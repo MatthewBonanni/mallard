@@ -476,6 +476,8 @@ class Solver {
         std::vector<double> monitored_values() const;
         /** @brief The step each was last written at (Probes::NO_VALUE before), on every rank. */
         std::vector<uint64_t> monitored_steps() const;
+        /** @brief Adds the internal probes of the region reductions triggers read (Triggers::region_reductions). */
+        void add_trigger_probes(region::Regions & regions);
         void init_triggers();
         /** @brief The values triggers read, in the order of init_triggers' names. */
         std::vector<double> trigger_values() const;
@@ -854,6 +856,8 @@ class Solver {
             CONDITIONAL_NODES  // conditional nodes fail, as NCCL across a network makes them: step graphs gate their bodies
         };
         void set_capture_fault(CaptureFault fault) { capture_fault = fault; }
+        /** @brief Tests only: keep the halo the setup searched, which drop_unread_halo would trim. */
+        void set_keep_unread_halo(bool keep) { keep_unread_halo = keep; }
         /**
          * @brief false gives each part of stage_scratch its own memory instead of sharing it, so that tests
          *        compare the two bit for bit. Call before init().
@@ -1225,7 +1229,7 @@ class Solver {
         // Run control
         bool control_enabled = false;
         bool control_socket = true;              // [run] control_socket
-        uint64_t control_file_interval = 0;      // [run] control_file_interval
+        std::optional<uint64_t> control_file_interval;  // [run] control_file_interval
         uint64_t control_files_polled = 0;       // step / control_file_interval at the last look
         int control_contributed = 0;             // this rank's requests in the last time-step reduction
         int control_reduced = 0;                 // every rank's
@@ -1261,6 +1265,9 @@ class Solver {
         bool distribute = true;
         int halo_layers = 0;
         std::optional<std::vector<int>> block_owners;  // owner of each block cell, during init only
+        curved::Surfaces curved_surfaces;               // of the local mesh, during init only
+        std::optional<TENO::Carried> carried_tables;    // for the next init_numerics (drop_unread_halo)
+        bool keep_unread_halo = false;                  // set_keep_unread_halo
         std::string partitioner;
         Distribution distribution;
         HaloExchange halo;
@@ -1268,6 +1275,16 @@ class Solver {
         int base_halo_layers() const;
         bool halo_too_shallow();
         void trim_halo();
+        /**
+         * @brief Rebuild the local mesh with the owned and received cells only, and set the boundaries and
+         *        numerics up on it again, carrying the TENO tables over.
+         */
+        void drop_unread_halo();
+        /**
+         * @brief Curved meshes, in drop_unread_halo: the kept cells take the geometry exchange_halo_geometry gave
+         *        them, as the trim reorients the faces of the halo's new edge, which curved cell rules sum over.
+         */
+        void keep_halo_geometry(Mesh & trimmed, const std::vector<int32_t> & new_cell) const;
         uint32_t n_gradient_cells() const;
         void describe_partition_surface();
         void init_rhs_split();
@@ -1369,9 +1386,9 @@ class Solver {
         std::vector<input_upgrade::Finding> deprecated_keys;  // read under their new names
 
         // Run parameters
-        uint64_t n_steps;
-        rtype t_stop;
-        rtype t_wall_stop;
+        std::optional<uint64_t> n_steps;  // empty: no limit, as t_stop and t_wall_stop
+        std::optional<rtype> t_stop;
+        std::optional<rtype> t_wall_stop;
         bool use_cfl;
         rtype dt = 0.0;
         rtype dt_cfl1 = 0.0;  // stable time step at CFL 1
