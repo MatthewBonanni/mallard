@@ -587,7 +587,6 @@ class Particles {
         Resolved resolve_fields(const std::vector<std::string> & names, const std::string & key, size_t line,
                                 const std::string & docs) const;
 
-        /** @brief Read [[particles.crossings]] and set up their files and device events. */
         /** @brief A [[particles.crossings]] entry as read without the mesh. */
         struct CrossingEntry {
             const Input * input = nullptr;
@@ -595,7 +594,9 @@ class Particles {
             Resolved fields;
         };
         std::vector<CrossingEntry> crossing_entries(const Input & table, region::Regions & regions) const;
-                void init_crossings(const Input & input, const Input & table, region::Regions & regions);
+
+        /** @brief Read [[particles.crossings]] and set up their files and device events. */
+        void init_crossings(const Input & input, const Input & table, region::Regions & regions);
 
         // [[particles.crossings]]
         std::vector<particles::Crossing> crossings;
