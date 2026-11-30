@@ -110,6 +110,44 @@ void Solver::locate_diagnostics(CheckReport & r, const std::string & input_file)
     }
 }
 
+void Solver::report_setup(CheckReport & r, const std::exception_ptr & stopped, const std::string & input_file,
+                          const bool keys_read) {
+    r.setup_done = !stopped && setup_errors.empty();
+    if (stopped) setup_errors.push_back({stopped, ""});
+    for (const SetupError & e : setup_errors) report_setup_error(r, e, input_file);
+    setup_errors.clear();
+    for (const Diagnostic & key : keys_read ? unused_keys(input) : std::vector<Diagnostic>{}) {
+        if (!r.setup_done && key.suggestion.empty()) continue;
+        r.unused.push_back(key);
+        r.error(diagnostic_code::KEY_UNUSED, describe(key), key);
+    }
+    for (const auto & finding : deprecated_keys) r.warning(diagnostic_code::KEY_DEPRECATED, input_upgrade::advice(finding));
+}
+
+CheckReport Solver::read_keys(const Input & input_in, const std::string & input_file) {
+    CheckReport r;
+    r.input_file = input_file;
+    struct Restore {
+        bool * collect;
+        ~Restore() { *collect = false; }
+    } restore{&collect_errors};
+    collect_errors = true;
+    setup_errors.clear();
+    std::exception_ptr stopped;
+    input = input_in;
+    try {
+        deprecated_keys = input_upgrade::apply(input);
+        preset = numerics_preset::apply(input);
+        read_input();
+    } catch (const SetupStopped &) {
+    } catch (const std::exception &) {
+        stopped = std::current_exception();
+    }
+    report_setup(r, stopped, input_file, true);
+    locate_diagnostics(r, input_file);
+    return r;
+}
+
 CheckReport Solver::check(const Input & input_in, const CheckOptions & options) {
     const comm::SelfScope scope = communication_scope();
     CheckReport r;
@@ -118,15 +156,18 @@ CheckReport Solver::check(const Input & input_in, const CheckOptions & options) 
     struct Restore {
         bool files = output_files_enabled();
         bool * check;
+        bool * collect;
         bool * geometry;
         ~Restore() {
             set_output_files_enabled(files);
             *check = false;
+            *collect = false;
             *geometry = false;
         }
-    } restore{output_files_enabled(), &check_only, &geometry_only};
+    } restore{output_files_enabled(), &check_only, &collect_errors, &geometry_only};
     set_output_files_enabled(false);
     check_only = true;
+    collect_errors = true;
     geometry_only = options.geometry_only;
 
     memory::Tracker tracker;
@@ -142,17 +183,8 @@ CheckReport Solver::check(const Input & input_in, const CheckOptions & options) 
         }
         for (const auto & [code, message] : setup_warnings.warnings) r.warning(code, message);
     }
-    r.setup_done = !stopped && setup_errors.empty();
-    if (stopped) setup_errors.push_back({stopped, ""});
-    for (const SetupError & e : setup_errors) report_setup_error(r, e, options.input_file);
-    setup_errors.clear();
     // A geometry-only setup leaves the keys of the numerics and the initial state unread
-    for (const Diagnostic & key : options.geometry_only ? std::vector<Diagnostic>{} : unused_keys(input)) {
-        if (!r.setup_done && key.suggestion.empty()) continue;
-        r.unused.push_back(key);
-        r.error(diagnostic_code::KEY_UNUSED, describe(key), key);
-    }
-    for (const auto & finding : deprecated_keys) r.warning(diagnostic_code::KEY_DEPRECATED, input_upgrade::advice(finding));
+    report_setup(r, stopped, options.input_file, !options.geometry_only);
     const ResolvedInput resolved = resolve_input(input);
     if (r.setup_done) r.resolved = resolved.toml;
     if (!options.catalog_file.empty() && comm::is_root()) {
