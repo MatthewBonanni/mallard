@@ -100,6 +100,8 @@ class Convergence {
         /** @brief A monitored value the solver passes: name (as triggers name it) and dimension. */
         using Monitored = std::pair<std::string, Dimension>;
 
+        /** @brief Reads [statistics.convergence] without the monitored values; the signals it lists. */
+        std::vector<std::string> read(const Input & input);
         /** @brief Read [statistics.convergence] if any; a restarted run appends to its file. Throws InputError. */
         void init(const Input & input, const std::vector<Monitored> & monitored, bool restart);
 
@@ -116,7 +118,7 @@ class Convergence {
 
         /** @brief The latest values (named by columns(); empty name before any). */
         const MonitorValues & last() const { return values; }
-        /** @brief The value columns: stationary, t_stationary, [converged], <signal>_{mean,ci,...,nonfinite}. */
+        /** @brief The value columns: STATIONARY, T_STATIONARY, [CONVERGED], <signal>_{MEAN,CI,...,NONFINITE}. */
         std::vector<Monitored> columns() const;
 
         RestartAttributes attributes() const;

@@ -33,19 +33,22 @@ Syntax and the unit table: [Units](guide/input_files.md#units).
 | Dimension | Keys |
 |---|---|
 | Time (s) | `run.dt`, `t_stop`, `t_wall_stop`; `write_data.time_interval`; `statistics.t_start`, `statistics.spectra.t_start`, `statistics.phase.t_start`, `period`, `t_reference`; `statistics.conditional.t_start`; `probes.time_interval`, `probes.spectra.t_start`, `length`, `time_interval`; `reactor.end_time`, `output_interval`; `benchmark.dt` |
-| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
+| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
 | Angle (plain numbers in degrees) | `mesh.transform.rotate` (2D), `rotate.angle` (3D); `probes.rotate` (2D), `rotate.angle` (3D), `angles`; region `rotate` (2D), `rotate.angle` (3D); `mesh.angle` (annulus); `periodic.angle` |
-| Temperature (K) | `T` of `initialize`, `boundaries`, `sponges`, `reactor`; `boundaries.T0`; `physics.T_ref`, `T_mu_ref`; `les.combustion.T_unburnt`, `T_burnt`; `output.mixture.progress.T_unburnt`, `T_burnt`; `chemistry.T_frozen`; `radiation.T_ambient`; `particles.temperature` |
+| Temperature (K) | `T` of `initialize`, `boundaries`, `sponges`, `reactor`; `boundaries.T0`; `physics.T_ref`, `T_mu_ref`; `les.combustion.T_unburnt`, `T_burnt`; `output.mixture.progress.T_unburnt`, `T_burnt`; `chemistry.T_frozen`; `radiation.T_ambient`; `particles.temperature`, `liquid.boiling_temperature`, `critical_temperature` |
 | Temperature difference (K; no `degC`, `degF`) | `physics.sutherland_S` |
-| Pressure (Pa) | `p` of `initialize`, `boundaries`, `sponges`, `reactor`, `probes.reference`, `output.reference`; `boundaries.p0`; `physics.p_ref` |
-| Density (kg/m^3) | `physics.rho_ref`; `rho` of `initialize` (`analytical`), `dirichlet` boundaries, `probes.reference` and `output.reference`; `particles.density` |
+| Pressure (Pa) | `p` of `initialize`, `boundaries`, `sponges`, `reactor`, `probes.reference`, `output.reference`; `boundaries.p0`; `physics.p_ref`; `particles.liquid.boiling_pressure`, `critical_pressure` |
+| Density (kg/m^3) | `physics.rho_ref`; `rho` of `initialize` (`analytical`), `dirichlet` boundaries, `probes.reference` and `output.reference`; `particles.density`, `liquid.density` |
 | Velocity (m/s) | `u` of `initialize`, `boundaries`, `sponges`, `probes.reference`, `output.reference`; `probes.spectra.strouhal.velocity`; `initialize.turbulence.intensity`; `turbulence.convection_velocity`; `les.combustion.s_L`; `particles.velocity` |
-| Velocity squared (m^2/s^2) | `turbulence.reynolds_stress` |
+| Velocity squared (m^2/s^2; J/kg) | `turbulence.reynolds_stress`; `particles.liquid.latent_heat` |
 | Acceleration (m/s^2) | `source.gravity`; `particles.gravity` |
 | Rate (1/s) | `sponges.strength` |
 | Wavenumber (1/m) | `initialize.turbulence.k_max` |
-| Dynamic viscosity (Pa s) | `physics.mu` |
-| Specific heat (J/(kg K)) | `particles.specific_heat` |
+| Dynamic viscosity (Pa s) | `physics.mu`; `particles.liquid.viscosity` |
+| Specific heat (J/(kg K)) | `particles.specific_heat`, `liquid.specific_heat` |
+| Thermal conductivity (W/(m K)) | `particles.liquid.conductivity` |
+| Surface tension (N/m) | `particles.liquid.surface_tension` |
+| Particles per parcel (plain number; per meter of depth in 2D) | `particles.weight` |
 | Heat flux (W/m^2) | `boundaries.q` |
 | Mass flux (kg/(m^2 s)) | `source.mass_flow`; `boundaries.mass_flux` |
 | Mass flow (kg/s; per meter of depth in 2D, per radian in axisymmetric runs) | `boundaries.mdot` |
@@ -90,12 +93,12 @@ statistics = "run1/restart_020000.restart"
 |---|---|
 | `cfl` | CFL number in the usual unstructured convention ([Blazek](references.md#blazek-2015) eqs. 6.20-6.21; see [time step](numerics/overview.md)): on a uniform 2D grid of spacing h, `dt = cfl * h / (abs(u) + abs(v) + 2a)`. Measured stability limits for smooth flow are 1.26-1.6 with SSPRK3 and 1.39-1.8 with RK4, depending on reconstruction and cell type ([table](numerics/overview.md#time-step)): use at most 1.2 (SSPRK3) or 1.35 (RK4), and 1.0 with SSPRK3 as a robust default, shocks included (but 0.25 for the Noh problem's infinite-strength shock with `bound_preserving`); with `[chemistry]` the splitting error may call for less (detonations: about 0.35 with Strang splitting, 1.0 with `coupling = "simpler"`). Mallard 0.5 and earlier inputs give the same time step with half their `cfl`. Exactly one of `cfl` and `dt` is required, except that with a [numerics preset](guide/numerics.md#presets) (also the default `high_order`, which applies when the input sets neither `[numerics] preset` nor `[numerics.face_reconstruction]`) and neither of them the preset sets `cfl`. |
 | `dt` | Fixed time step |
-| `t_stop` | Stop at this simulation time (the last step is shortened to land on it) |
-| `n_steps` | Stop after this many steps |
-| `t_wall_stop` | Stop after this many seconds of wall time |
+| `t_stop` | Stop at this simulation time (the last step is shortened to land on it). Default none: no simulated-time limit. At least one of `t_stop`, `n_steps` and `t_wall_stop` is required, and each given must be positive |
+| `n_steps` | Stop after this many steps. Default none: no step limit |
+| `t_wall_stop` | Stop after this many seconds of wall time. Default none: no wall-clock limit |
 | `keep_last_good` | Keep a copy of the state at the start of each step (one copy of the conservatives, and partial densities, per step), so that a diverging run writes the last valid state; see [run control](guide/running.md) (default `true`) |
 | `control_socket` | Serve `mallard ctl` on `mallard.sock` in the working directory (default `true`) |
-| `control_file_interval` | Every this many steps, look for the files `STOP` and `CHECKPOINT` in the working directory (default 0: never). A file found acts like `mallard ctl stop` or `checkpoint`: at the first step whose time-step reduction reads the request, within `step_queue` steps of the step the host had reached |
+| `control_file_interval` | Every this many steps, look for the files `STOP`, `CHECKPOINT` and `SET` in the working directory (default none: never; if given, positive; `--set control_file_interval=N` turns them on from the command line). A file found acts like `mallard ctl stop`, `checkpoint` or `set`: at the first step whose time-step reduction reads the request, within `step_queue` steps of the step the host had reached |
 | `cuda_graphs` | CUDA builds (HIP and SYCL builds take their steps kernel by kernel): run each step (time-step reduction, halo exchanges, stages, the step's end) as one CUDA graph, so the host launches one graph per step instead of launching each kernel (default `true`). Results are the same bit for bit. Steps run kernel by kernel with halos exchanged with MPI (`[parallel] halo_exchange = "mpi"`, or builds without NCCL) or before CUDA 12.4; the run log says so. Turn it off to check kernels with `compute-sanitizer` ([details](guide/running.md#compute-sanitizer)) |
 | `step_queue` | Steps the host enqueues ahead of the GPU (default 3, at most 64). Each step's time step, end and checks are decided on the device, so the host does not wait for a step before launching the next; snapshots and restarts are staged in pinned host memory and written from there; it stops the queue at the steps it acts on (outputs it writes itself, probes reading `[statistics]` confidence intervals, a moving region's probe outgrowing its staging, triggers that fire, requests, the end of the run, a divergence) and acts on that step's state. `1` waits for every step; `0` has the host take every step itself, kernel by kernel. Results and files are the same bit for bit with any value. More than one step ahead needs the CUDA graphs of CUDA 12.4 or later; CUDA runs without graphs, and HIP and SYCL builds (whose graphs have no conditional nodes), take one step at a time ([details](guide/parallel.md#threads-and-gpus)) |
 
@@ -373,8 +376,8 @@ zones = ["back", "front"]
 | `T_mu_ref`, `sutherland_S` | (`sutherland`) Reference temperature (default 273.15) and Sutherland temperature (default 110.4) |
 | `T_mu_ref`, `viscosity_exponent` | (`power_law`) Reference temperature and exponent, both required |
 | `gas` | `perfect` (default): a calorically perfect gas set by the keys above; `mixture`: a thermally perfect mixture of the species of a mechanism (no `gamma`, `p_ref`, `T_ref`, `rho_ref`); `flamelet`: tabulated chemistry from a flamelet table, transporting the mixture fraction `Z` and progress variable `C` ([Tabulated chemistry](guide/flamelet.md); no `gamma`, `p_ref`, `T_ref`, `rho_ref`, `mechanism`, `transport`) |
-| `table` | (`flamelet`) The flamelet table, an FPV table in [Mallard's format](design/table_format.md) with `saghafian2015` thermodynamics, its path relative to the directory the run starts in; needs a build with HDF5 |
-| `variance` | (`flamelet`, with `[les]` only) Closure of the subgrid variance of `Z` in the table lookups: `algebraic` (default without `[les.combustion]`), `min(C_Z Delta^2 |grad Z|^2, Z (1 - Z))` (Pierce & Moin 1998) with the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2` (output `Y_Z2`), with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero variance, the table's `Sz = 0` slice (default, and the only choice, with `[les.combustion]`: the thickened flame is resolved); see [LES of flamelets](guide/flamelet.md#les) |
+| `table` | (`flamelet`) The flamelet table, an FPV table in [Mallard's format](design/table_format.md) with `saghafian2015` thermodynamics (written by [chemtab](https://github.com/MatthewBonanni/chemtab)), its path relative to the directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport` (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error |
+| `variance` | (`flamelet`, with `[les]` only) Closure of the subgrid variance of `Z` in the table lookups: `algebraic` (default without `[les.combustion]`), `min(C_Z Delta^2 |grad Z|^2, Z (1 - Z))` (Pierce & Moin 1998) with the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2` (output `Y_Z2`), with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero variance, the table's `SZ = 0` slice (default, and the only choice, with `[les.combustion]`: the thickened flame is resolved); see [LES of flamelets](guide/flamelet.md#les) |
 | `C_Z` | (`flamelet`, `variance = "algebraic"`) The constant of the algebraic variance, non-negative, default 0.1 |
 | `C_chi` | (`flamelet`, `variance = "transported"`) The constant of the subgrid dissipation rate `chi_sgs = C_chi (D + D_t) Zvar / Delta^2`, positive, default 2 |
 | `mechanism` | (`mixture`) A [Cantera YAML](https://cantera.org/stable/yaml/index.html) file, e.g. `mechanisms/h2o2.yaml` (see `mechanisms/README.md`); Chemkin files convert with Cantera's `ck2yaml` |
@@ -444,7 +447,7 @@ the [LES guide](guide/les.md) ([design notes](design/les.md)).
 | `Sc_t` | Turbulent Schmidt number, default 0.9 |
 | `filter_width` | `scotti` (default in 3D): `V^(1/3) f(a_1, a_2)`, Scotti, Meneveau & Lilly's correction for anisotropic cells, `f = cosh(sqrt(4/27 ((ln a_1)^2 - ln a_1 ln a_2 + (ln a_2)^2)))` of the ratios `a_1 = h_1 / h_3`, `a_2 = h_2 / h_3` of the cell's extents (`V` over the eigenvalues of its projected-area tensor `1/2 sum_f A_f A_f^T / |A_f|`; 1.2 for an aspect ratio of 5, 1.4 for 10; 1 on cubes and regular cells); `volume` (the 2D default): `Delta = V^(1/d)`. For the eddy viscosity and the flamelet gas's subgrid variance only (`[les.combustion]` keeps `V^(1/3)`). Channel at `Re_tau = 395` and 590: `Re_tau` within 0.7% and 1.6% of MKM with `scotti`, 2.6% and 4.1% with `volume` |
 | `gradients` | The models' velocity gradients: `least_squares` (the least-squares gradients on the face neighbors, as the viscous fluxes'), or `reconstruction` (`TENO` only): in the cells TENO finds smooth (`TENO_SIGMA` below `troubled_threshold`), the gradient at the centroid of the central polynomial, which the reconstruction computes with it; troubled cells keep the least-squares gradients. Decaying isotropic turbulence with TENO5 and HLLC at $32^3$: spectral error 0.091 / 0.094 against 0.112 / 0.113 with `least_squares` at $32^3$, but 0.120 / 0.156 against 0.117 / 0.140 at $64^3$: experimental, for under-resolved meshes. See the [LES guide](guide/les.md#gradients-of-the-reconstruction). Default `least_squares` |
-| `dynamic` | `true`: the constant from the global dynamic procedure (Germano et al. 1991; Lilly 1992), once per step from the state: `C^2 = <L^d : M> / <M : M>` (Vreman's `c` without the square) summed over the domain, `L = (rho u u)^ - (rho u)^ (rho u)^ / rho^`, `M = 2 ((rho Delta^2 D(g) S^d)^ - rho^ Delta_hat^2 D(g^) S^d(g^))`, with `^` the volume-weighted average over a cell and its vertex neighbors, of width `Delta_hat^2 = Delta^2 + 12 / d tr(cov)` from the covariance of the neighbors' centroids (`3 Delta` on uniform hexahedra), and filtered gradients for the gradients of the filtered field. Clipped at zero; `C` is the value until the first step. The sums are exact (fixed point), so the constant is independent of the rank count. `integrals.csv` gets the column `les_C`. Default `false` |
+| `dynamic` | `true`: the constant from the global dynamic procedure (Germano et al. 1991; Lilly 1992), once per step from the state: `C^2 = <L^d : M> / <M : M>` (Vreman's `c` without the square) summed over the domain, `L = (rho u u)^ - (rho u)^ (rho u)^ / rho^`, `M = 2 ((rho Delta^2 D(g) S^d)^ - rho^ Delta_hat^2 D(g^) S^d(g^))`, with `^` the volume-weighted average over a cell and its vertex neighbors, of width `Delta_hat^2 = Delta^2 + 12 / d tr(cov)` from the covariance of the neighbors' centroids (`3 Delta` on uniform hexahedra), and filtered gradients for the gradients of the filtered field. Clipped at zero; `C` is the value until the first step. The sums are exact (fixed point), so the constant is independent of the rank count. `integrals.csv` gets the column `LES_C`. Default `false` |
 
 | `model` | `nu_t` | Zero for |
 |---|---|---|
@@ -469,7 +472,7 @@ subgrid scales at the filter width $F\delta_L$: by default $E = F^\beta$
 (Charlette, Meneveau & Veynante 2002) with $\beta$ from the dynamic procedure
 of Wang, Boileau & Veynante (2011), which compares the resolved flame surface
 $\lvert\nabla c\rvert$ before and after a test filter (global, exact sums; written to the
-integrals file as `tf_beta`).
+integrals file as `TF_BETA`).
 
 $$
 F = 1 + \left(\max\left(1, \frac{n_\mathrm{res}\Delta}{\delta_L}\right) - 1\right)\Omega, \qquad
@@ -487,7 +490,7 @@ for the autonomous constant-volume reactor). $F$, $E$ and $\Omega$ are computed 
 
 | Key | Description |
 |---|---|
-| `model` | `tfles` |
+| `model` | `tfles` (required) |
 | `sensor` | `progress` (the default and only sensor with `gas = "flamelet"`): the sensor $\Omega$ above of the table's normalized progress variable, $c = \Lambda$ (`C_NORM`), with `delta_L` and `s_L`; the table is looked up at zero subgrid variance ([guide](guide/flamelet.md#thickened-flames)). `temperature` (default with mixtures): the sensor $\Omega$ above, with `delta_L`, `s_L`, `T_unburnt`, `T_burnt`. `reaction`: for non-premixed and partially premixed flames, the consumption rate of `sensor_species` over the largest rate `omega_max(Z)` of the premixed flame of the cell's Bilger mixture fraction $Z$, ramped from 0 at 1% to 1 at 5% of it, zeroed where the flame is not premixed (Takeno's flame index of `sensor_species` and the oxidizer stream's most abundant species with O and without C or H is not positive), filtered by two passes of the volume average over the cell and its vertex neighbors and doubled (clipped at 1); $F$ and $E$ take `s_L(Z)` and `delta_L(Z)`; 0 (no thickening) where $Z$ is outside the table (the flammability limits). [Guide](guide/les.md#non-premixed-and-partially-premixed-flames) |
 | `delta_L` | `temperature` and `progress` only: laminar thermal thickness `(T_b - T_u) / max dT/dx` of the flame (m), e.g. from Cantera |
 | `s_L` | `temperature` and `progress` only: laminar flame speed (m/s) |
@@ -878,8 +881,8 @@ Error-based time steps ([Ranocha et al. 2022](references.md#ranocha-2022)), with
 
 | Key | Description |
 |---|---|
-| `tolerance` | Absolute and relative tolerance: a step's error is the largest over cells and conservative variables (and partial densities) of `abs(e) / (abs_tolerance + rel_tolerance max(abs(U^n), abs(U^n+1)))`, which the controller keeps near 1 |
-| `abs_tolerance`, `rel_tolerance` | Override `tolerance` for either part |
+| `tolerance` | Absolute and relative tolerance: a step's error is the largest over cells and conservative variables (and partial densities) of `abs(e) / (abs_tolerance + rel_tolerance max(abs(U^n), abs(U^n+1)))`, which the controller keeps near 1. Default none: then `abs_tolerance` and `rel_tolerance` set them |
+| `abs_tolerance`, `rel_tolerance` | Override `tolerance` for either part; both are required without `tolerance` |
 | `beta` | PID coefficients `[b1, b2, b3]`, default `[0.64, -0.31, 0.04]` (Ranocha et al.'s for RDPK3Sp35) |
 
 ### `[numerics.hybrid]`
@@ -903,14 +906,14 @@ Error-based time steps ([Ranocha et al. 2022](references.md#ranocha-2022)), with
 | `small_stencil_size` | (`TENO`) Cells per sector stencil, default 10 (18 in 3D) |
 | `troubled_threshold` | (`TENO`) Troubled-cell threshold on the density-jump variance, default 1e-3 |
 | `troubled_upper` | (`TENO`) Variance at which the adaptive cutoff reaches its largest value (most dissipative), default 1e-2 |
-| `C_T` | (`TENO`) Fixed TENO cutoff; adaptive (1e-10 to 1e-6) if omitted |
+| `C_T` | (`TENO`) Fixed TENO cutoff, positive; adaptive (1e-10 to 1e-6) if omitted |
 | `characteristic` | (`TENO`) Select stencils on characteristic variables, default true |
 | `max_condition` | (`TENO`) Stencils grow until the least-squares system's condition estimate is below this, default 1e8 |
-| `cache_file` | (`TENO`) Save the precomputed stencils and matrices here, and reuse them on later runs of the same mesh, boundary assignment and TENO options; anything else is detected and recomputed. Distributed runs write one file per rank, `<cache_file>.r<rank>-of-<ranks>`, for that rank count and partition, and record the halo depth the stencils need, so a cached run sets up its halo once. Partitions repeat for the same mesh and rank count. Size per cell: about 2.5 / 4 / 6 / 11 KB in 2D and 10 / 18 / 32 KB (hexahedra) or 9 / 13 / 29 / 63 KB (tetrahedra) in 3D for orders 3 / 4 / 5 / 6, e.g. 8.4 GB for 64³ hexahedra at order 5; reading it takes seconds; the 3D setup takes about 5 s per million hexahedra and 20 s per million tetrahedra on an A100 (order 5), and minutes on CPUs. The cache records whether the device or the host computed it; both give the same tables |
-| `cache_single_precision` | (`TENO`) Store the pseudo-inverses and smoothness-indicator matrices (3D: the cells' moments, from which the matrices are formed) of `cache_file` in single precision: about half the size (17 instead of 32 KB per cell for hexahedra at order 5). The run that writes the cache rounds them too, so it and the runs that read the cache agree with each other, but no longer with a run without it, whose results differ at single-precision round-off. Default false |
+| `cache_file` | (`TENO`) Save the precomputed stencils and matrices here, and reuse them on later runs of the same mesh, boundary assignment and TENO options; anything else is detected and recomputed. Distributed runs write one file per rank, `<cache_file>.r<rank>-of-<ranks>`, for that rank count and partition, and record the halo depth the stencils need, so a cached run sets up its halo once. Partitions repeat for the same mesh and rank count. The file stores each distinct table once: cells of one stencil shape (shared tables) take little more than their stencils, e.g. 207 MB for 64³ periodic hexahedra at order 5, and cells with tables of their own up to about 2.5 / 4 / 6 / 11 KB per cell in 2D and 10 / 18 / 32 KB (hexahedra) or 9 / 13 / 29 / 63 KB (tetrahedra) in 3D for orders 3 / 4 / 5 / 6; reading it takes seconds; the 3D setup takes about 5 s per million hexahedra and 20 s per million tetrahedra on an A100 (order 5), and minutes on CPUs. The cache records whether the device or the host computed it; both give the same tables |
+| `cache_single_precision` | (`TENO`) Store the pseudo-inverses and smoothness-indicator matrices (3D: the cells' moments, from which the matrices are formed) of `cache_file` in single precision: values take half the bytes (a cell with tables of its own: 17 instead of 32 KB for hexahedra at order 5). The run that writes the cache rounds them too, so it and the runs that read the cache agree with each other, but no longer with a run without it, whose results differ at single-precision round-off. Default false |
 | `bound_preserving` | (`TENO`) Scale troubled-cell polynomials to keep density and pressure within the neighbors' range, and (planar single gas) limit the convective fluxes so that every stage keeps density and pressure positive at `cfl` up to 0.5, default false |
 | `single_precision_tables` | (`TENO`, 3D, not with gas mixtures) Keep the pseudo-inverses on the device in single precision: about 40% less device memory for 3D TENO5 (25 instead of 40 KB per hexahedron, 31 instead of 51 KB per tetrahedron on an A100, everything included), so about 1.6 times the cells per GPU, and a 3-8% faster step. Results change at single-precision round-off: below 1e-7 of each field's range for smooth flow, but up to 1e-3 (order 3: 7e-3) behind shocks, where the stencil selection of some cells goes the other way (3D blast on hexahedra, 60-80 steps; [design notes](design/performance.md)); the cache, if any, holds the tables in single precision too. Default false |
-| `troubled_capacity` | (`TENO`) Fraction of the reconstructed cells that the troubled-cell passes take at a time, which sizes their scratch; more troubled cells are done in further rounds. Below 1, every round recomputes its cells' central coefficients, so results do not depend on which cells share a round. Default 0.25 in 3D (1 in 2D) |
+| `troubled_capacity` | (`TENO`) Fraction of the reconstructed cells that the troubled-cell passes take at a time, which sizes their scratch; more troubled cells are done in further rounds. Below 1, every round recomputes its cells' central coefficients, so results do not depend on which cells share a round. Default 0.125 in 3D (1 in 2D) |
 | `curved_mirrors` | (`TENO`) Also take mirror images across curved wall and symmetry faces (across each face's plane) into the stencils, default false: stencils are one-sided at curved walls, where mirroring is only second-order consistent (curved far fields and inflows keep their mirror images) |
 | `curved_wall_degree` | (`TENO`) Largest degree of the central polynomials of cells whose stencils reach a curved wall or symmetry face without mirror images, default 3: one-sided fits of degree 4 and 5 grow in time there, so orders 5 and 6 are fourth order at curved walls and of their order elsewhere |
 
@@ -940,7 +943,7 @@ variable-order BDF, in double precision in every build.
 | `atol` | Absolute tolerance on the mass fractions (default `1e-10`) |
 | `max_steps` | Sub-steps allowed per cell and chemistry call (default 100000); more stop the run |
 | `T_frozen` | No chemistry in cells below this temperature (default 0) |
-| `explicit_step` | `true` first advances each active cell whose last RODAS sub-step covered the whole call by one explicit Bogacki–Shampine 3(2) step, with no Jacobian and no factorization, and keeps it if its error estimate passes RODAS's test (`rtol`, `atol`), it leaves no negative mass fraction and it is not stiff (the stages' estimate of the Jacobian's spectral radius times the step at most 2.5); the other cells take RODAS as without it, and a cell whose step failed skips it until its RODAS sub-steps have fallen short of a call (default `false`). It pays where most active cells are not stiff over a call (a 2D H2/air flame: chemistry 1.8 times faster on an A100, 1.6 on CPUs) and costs little where they are (`flame_3d`: within 0.5%). Results change within the chemistry's tolerances (see the [design notes](design/chemistry.md#explicit-steps-for-non-stiff-cells-issue-298)) and stay bitwise independent of ranks, partition, balancing and step graphs. The examples where it pays set it ([measurements](design/chemistry.md#explicit-steps-in-the-examples-issue-1090)) |
+| `explicit_step` | `true` first advances each active cell whose last RODAS sub-step covered the whole call by one explicit Bogacki–Shampine 3(2) step, with no Jacobian and no factorization, and keeps it if its error estimate passes RODAS's test (`rtol`, `atol`), it leaves no negative mass fraction and it is not stiff (the stages' estimate of the Jacobian's spectral radius times the step at most 2.5); the other cells take RODAS as without it, and a cell whose step failed skips it until its RODAS sub-steps have fallen short of a call (default `false`). It pays where most active cells are not stiff over a call (a 2D H2/air flame: chemistry 1.8 times faster on an A100, 1.6 on CPUs) and costs little where they are (`flame_3d`: within 1%). Results change within the chemistry's tolerances (see the [design notes](design/chemistry.md#explicit-steps-for-non-stiff-cells-issue-298)) and stay bitwise independent of ranks, partition, balancing and step graphs. The examples where it pays set it ([measurements](design/chemistry.md#explicit-steps-in-the-examples-issue-1090)) |
 | `fuse_half_steps` | Strang: `true` fuses the closing half step of a step with the next step's opening one, one chemistry call per step (default `true`). Output, checks, probes and statistics read the state with the pending half step applied, as the run without fusing has it, on a copy the run does not continue from; restart files hold the state before it and its time (attribute `CHEMISTRY_PENDING`), so results do not depend on output, and a restarted run reproduces the uninterrupted one bitwise. A run from such a file without fusing, or with SIMPLER, applies the pending half step first; one without chemistry ignores it. `false` takes the two half steps separately, twice the chemistry's cost where cells take few sub-steps; results agree within the chemistry's tolerances |
 | `C_reg` | concentration [kmol/m³] below which reaction orders 0 < n < 1 follow a regularized law (default `1e-12`). Larger values (e.g. `1e-10`) make trace fuel burning out in hot gas much cheaper to integrate (`flame_3d`: chemistry 20 to 11.5 ms per step) but change results: after 100 steps of `flame_3d`, T by up to 0.54 K, Y by up to 3e-5, the integrated heat release by 0.08% |
 | `load_balance` | `true` moves the integration of cells from ranks with more chemistry work than the mean (sub-steps of their cells' last calls) to ranks with less, in every call where the most loaded rank exceeds the mean by 5%; only the cells' states travel, and results stay bitwise the same (default `false`). Each pair of ranks moves at most its capacity of cells per call, which starts at 0 and follows the cells the pair asked for (growing at once, shrinking after 256 steps of less than half); the rest stay with their owner, and a balanced run moves none. With NCCL the messages carry the whole capacity, so that the step's CUDA graph keeps its sizes; a change of the capacities records it again. The summary reports the time ranks wait for the slowest rank's chemistry with or without it |
@@ -986,9 +989,9 @@ background term: `species = ["H2O", "CO2"]` and `T_ambient = 0` reproduce it.
 ## `[[forces]]`
 
 Write the force of the fluid on a boundary zone to a CSV file
-(`step, t, Fx_pressure, Fy_pressure, Fx_viscous, Fy_viscous`, per unit depth, or per radian for
+(`step, t, F_X_PRESSURE, F_Y_PRESSURE, F_X_VISCOUS, F_Y_VISCOUS`, per unit depth, or per radian for
 axisymmetric flows; in
-3D `step, t, Fx_pressure, Fy_pressure, Fz_pressure, Fx_viscous, Fy_viscous, Fz_viscous`).
+3D `step, t, F_X_PRESSURE, F_Y_PRESSURE, F_Z_PRESSURE, F_X_VISCOUS, F_Y_VISCOUS, F_Z_VISCOUS`).
 Zones with a wall model report the modeled shear stress as the viscous force
 and add a column `Q`, the modeled heat flux into the fluid over the zone.
 
@@ -1000,9 +1003,9 @@ and add a column `Q`, the modeled heat flux into the fluid over the zone.
 
 ## `[integrals]`
 
-Write domain integrals to a CSV file (`step, t, kinetic_energy, enstrophy,
-dilatation_squared, pressure_dilatation, velocity_squared, vorticity_squared,
-density_squared, temperature, temperature_squared`): the integrals of
+Write domain integrals to a CSV file (`step, t, KINETIC_ENERGY, ENSTROPHY,
+DILATATION_SQUARED, PRESSURE_DILATATION, VELOCITY_SQUARED, VORTICITY_SQUARED,
+DENSITY_SQUARED, TEMPERATURE, TEMPERATURE_SQUARED`): the integrals of
 `rho |u|^2 / 2`, `rho |omega|^2 / 2`, `(div u)^2`, `p div u`, `|u|^2`,
 `|omega|^2`, `rho^2`, `T` and `T^2` (divided by the volume, the last ones give
 the mean squared velocity and vorticity and the density and temperature
@@ -1014,13 +1017,13 @@ second-order least-squares gradients of the viscous fluxes, which
 underestimate the enstrophy of under-resolved turbulence (by about 15% in
 that case). For decaying
 turbulence such as the Taylor-Green vortex, the kinetic energy dissipation
-rate is `-dE/dt` and its viscous part `2 mu * enstrophy / rho0`.
+rate is `-dE/dt` and its viscous part `2 mu * ENSTROPHY / rho0`.
 
 | Key | Description |
 |---|---|
 | `interval` | Every this many steps, default 1 |
 | `file` | Output file, default `integrals.csv` |
-| `budget` | `true` adds the kinetic-energy budget (planar runs): `ke_rate_convective`, `ke_rate_viscous` and `ke_rate_sgs`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the convective, molecular viscous and SGS fluxes of the current state (each `sum V (u . R_m - |u|^2 / 2 R_rho)` over that part `R` of the right-hand side), `pressure_work`, the rate a scheme without numerical dissipation would give (the two-point pressure flux `mean(p) n` of the cell values on interior faces, so `sum over faces mean(p) (u_1 - u_0) . n A`, plus the boundary faces' own fluxes), and `eps_numerical = pressure_work - ke_rate_convective`, the scheme's dissipation of kinetic energy on interior faces (the convective terms of the exact equations change the kinetic energy only by the pressure work and the boundary fluxes). `pressure_work` is the discrete counterpart of `pressure_dilatation`; unlike the latter it does not carry the gradients' discretization error, which matters where `p div u` is large (flames: thermal expansion at atmospheric pressure, several orders above the dissipation). `-ke_rate_viscous` and `-ke_rate_sgs` are the molecular and SGS dissipation. Costs one extra right-hand side per row and leaves the solution unchanged. Default `false` |
+| `budget` | `true` adds the kinetic-energy budget (planar runs): `KE_RATE_CONVECTIVE`, `KE_RATE_VISCOUS` and `KE_RATE_SGS`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the convective, molecular viscous and SGS fluxes of the current state (each `sum V (u . R_m - |u|^2 / 2 R_rho)` over that part `R` of the right-hand side), `PRESSURE_WORK`, the rate a scheme without numerical dissipation would give (the two-point pressure flux `mean(p) n` of the cell values on interior faces, so `sum over faces mean(p) (u_1 - u_0) . n A`, plus the boundary faces' own fluxes), and `EPS_NUMERICAL = PRESSURE_WORK - KE_RATE_CONVECTIVE`, the scheme's dissipation of kinetic energy on interior faces (the convective terms of the exact equations change the kinetic energy only by the pressure work and the boundary fluxes). `PRESSURE_WORK` is the discrete counterpart of `PRESSURE_DILATATION`; unlike the latter it does not carry the gradients' discretization error, which matters where `p div u` is large (flames: thermal expansion at atmospheric pressure, several orders above the dissipation). `-KE_RATE_VISCOUS` and `-KE_RATE_SGS` are the molecular and SGS dissipation. Costs one extra right-hand side per row and leaves the solution unchanged. Default `false` |
 
 ## `[statistics]`
 
@@ -1140,7 +1143,7 @@ weights and the trigger state.
 | Key | Description |
 |---|---|
 | `fields` | Variables to average: any of the `[statistics]` fields |
-| `bins` | Number of phase bins |
+| `bins` | Number of phase bins (required) |
 | `period`, `t_reference` | A fixed period, phase 0 at `t_reference` (default 0), or |
 | `probe`, `variable`, `level` | The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0) |
 | `interval`, `t_start` | Sampling, default those of `[statistics]` |
@@ -1190,25 +1193,25 @@ value gets a sample each time its monitor writes it. MSER-5 on each signal
 finds where its transient ends, again each time its series has grown by 5%;
 the run is stationary once an end in the first half of the series has been
 accepted for every signal, from the latest of the latest accepted ends
-(`t_stationary`, which can move later as the series grow). From then on, the samples after `t_stationary` and after
+(`T_STATIONARY`, which can move later as the series grow). From then on, the samples after `T_STATIONARY` and after
 the start of the `[statistics]` averages give the mean and the variance
 (of `(x - mean)^2`) with confidence intervals by non-overlapping batch means
 and Student's t, the integrated autocorrelation time `tau` (samples, Sokal's
-window `M >= 5 tau`) and `n_eff = samples / tau`. Converged: stationary, every
+window `M >= 5 tau`) and `N_EFF = samples / tau`. Converged: stationary, every
 half width within `tolerance` of the mean (and `variance_tolerance` of the
 variance) and every batch at least `10 tau` long. Triggers read the values as
-`convergence_stationary`, `convergence_t_stationary`, `convergence_converged`
-and `convergence_<signal>_{mean, ci, variance, variance_ci, tau, n_eff,
-samples}` (NaN before the run is stationary); restart files carry the
+`convergence_STATIONARY`, `convergence_T_STATIONARY`, `convergence_CONVERGED`
+and `convergence_<signal>_{MEAN, CI, VARIANCE, VARIANCE_CI, TAU, N_EFF,
+SAMPLES}` (NaN before the run is stationary); restart files carry the
 histories (reset with `statistics.reset`). Runs on the host, on every rank,
 only when a signal has a new sample.
 
 | Key | Description |
 |---|---|
-| `signals` | Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<reduction>_<variable>`, `<probe>_<variable>`. Required |
+| `signals` | Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required |
 | `confidence` | Confidence of the intervals, default 0.95 |
 | `batches` | Batches of the batch means (at least 2), default 20 |
-| `tolerance` | Relative half width of every mean at which the run is converged (adds `converged`), default none |
+| `tolerance` | Relative half width of every mean at which the run is converged (adds `CONVERGED`), default none |
 | `variance_tolerance` | Also of every variance (needs `tolerance`), default none |
 | `min_samples` | Samples of a signal before MSER-5 is tried (at least 10), default 100 |
 | `file` | Output CSV (`step, t` and the values, with units), default `convergence.csv` |
@@ -1296,7 +1299,7 @@ area exact); a plane through mesh faces takes each face once. Its normal is
 crosses (straight pieces at the cells' faces, others at the roots of the
 faces' distance along the curve; curved cells by their curved shapes): one
 sample per cell and crossing, at the middle of its length in the cell and
-weighing that length (the `area` column), written as segments with their
+weighing that length (the `AREA` column), written as segments with their
 values as cell data, and three Gauss points on each crossing, so its
 integrals are exact for the reconstruction polynomials up to degree 5 along
 straight pieces. A curve along a face between two cells is sampled once, in one
@@ -1308,7 +1311,7 @@ normal; the wall variables are for boundaries only. With
 `physics.axisymmetric`, where only boundary probes integrate over the
 revolved surface (per radian), cut planes and curves take no flux variables
 and cut planes no `reductions`. CSV rows of cut planes are
-`step, t, cell, x, y(, z), nx, ny(, nz), area, <variables>`; VTP and VTKHDF files are
+`step, t, cell, x, y(, z), N_X, N_Y(, N_Z), AREA, <variables>`; VTP and VTKHDF files are
 their polygons (segments in 2D) with cell data, and grids of resampled
 surfaces with point data.
 
@@ -1320,7 +1323,7 @@ means are: rank 0 updates them in double precision in the samples' global
 order, so they are the same bit for bit on any number of ranks. Every
 `interval` (or `time_interval`) of the probe, it writes the means so far, as
 `MEAN_<variable>` (the first row once a sample is taken), and its reductions
-are those of the averaged samples (`integral_MEAN_<variable>`, ...): the time
+are those of the averaged samples (`INTEGRAL_MEAN_<variable>`, ...): the time
 average of an `integral` or `mean`, while `min`, `max` and `rms` are those of
 the averaged samples, not time averages of the extrema. This averages what
 `[statistics]` cannot keep per cell: point values, fluxes and wall
@@ -1369,7 +1372,7 @@ cannot be changed during the run.
 
 | `spectra` key | Description |
 |---|---|
-| `fields` | Fields of the probe (`U` for its components) and columns of its reductions file (`<reduction>_<field>`); required |
+| `fields` | Fields of the probe (`U` for its components) and columns of its reductions file (`<REDUCTION>_<field>`, e.g. `MEAN_P`); required |
 | `length` | Time spanned by the history, at least 4 samples per segment; required |
 | `t_start` | Time of the first sample, default 0 |
 | `segments` | Welch segments, overlapping by half, default 1 |
@@ -1451,12 +1454,12 @@ boundary treatment: walls and symmetry planes carry no species flux,
 transmissive faces their image face's, `inlet_state` faces the cell's
 gradients, and outflow faces without an image none; they are molecular (no
 SGS part with LES). In axisymmetric runs a
-face's `area` and the `integral` reductions are per radian of the revolved
-wall (`area` is `r` times the face length, the reductions' column `area`), as
+face's `AREA` and the `integral` reductions are per radian of the revolved
+wall (`AREA` is `r` times the face length, the reductions' column `AREA`), as
 `[[forces]]` is. `TAU_W`, `Q_W` and the
 wall-friction quantities need `navier_stokes`. CSV rows of boundary probes are
-`step, t, face, x, y(, z), s (2D), nx, ny(, nz), area, <variables>`; HDF5
-files add `normals` and `area` (and in 3D `vertices` and `polygons/vertices`,
+`step, t, face, x, y(, z), s (2D), N_X, N_Y(, N_Z), AREA, <variables>`; HDF5
+files add `NORMAL` and `AREA` (and in 3D `vertices` and `polygons/vertices`,
 `polygons/offsets`); VTP and VTKHDF files are polylines of the face centers (2D) or the
 faces as polygons with cell data (3D).
 
@@ -1490,15 +1493,15 @@ HDF5 rows, the VTKHDF outputs and the `.pvd` entries after the restart back and
 continues them; a rewind first copies the HDF5 or VTKHDF file to
 `.rewound/<run_id>/` in its directory.
 
-**Reductions.** Rows `step, t, length` (curves, 2D boundaries), `area` (3D boundaries) or `count` (points), then
-`<reduction>_<variable>` for each reduction and variable: `integral` is
+**Reductions.** Rows `step, t, LENGTH` (curves, 2D boundaries), `AREA` (3D boundaries) or `COUNT` (points), then
+`<REDUCTION>_<variable>` (`INTEGRAL_P`, `MEAN_P`, ...) for each reduction and variable: `integral` is
 `int q ds`, `mean` `int q ds / int ds`, `favre` the density-weighted mean
 `int rho q ds / int rho ds`, `rms` `sqrt(int q^2 ds / int ds)`, and `min`, `max`
 the extrema over the samples and the integration points. `moment` (boundary
 probes) gives, for each vector variable listed with all its components
 (`TRACTION_PRESSURE`, `TRACTION_VISCOUS`, `MOMENTUM_FLUX`, `TAU_W_*`), its moment
 `int (x - moment_center) x q ds` over the faces with their one-point rule, in
-columns `moment_<variable>_<X,Y,Z>` (2D: `_Z` only), so that the moments of
+columns `MOMENT_<variable>_<X,Y,Z>` (2D: `_Z` only), so that the moments of
 the tractions are those of the `[[forces]]` forces. Curves integrate
 with three Gauss points on each element between consecutive samples (exact for
 polynomials of degree 5 along straight elements), boundaries with one point
@@ -1511,8 +1514,8 @@ cells the region covers, each weighted by its volume `V` times its volume
 fraction `f`: `integral` is `sum f V q`, `mean` `sum f V q / sum f V`, `favre`
 `sum f V rho q / sum f V rho`, `rms` `sqrt(sum f V q^2 / sum f V)`, and `min`,
 `max` the extrema over the cells with `f > 0`. They go to `reductions_file`, in
-rows `step, t, volume` (`area` in planar 2D runs: `sum f V`, per unit depth; per
-radian in axisymmetric runs), then `<reduction>_<variable>`. Rank 0 sums them
+rows `step, t, VOLUME` (`AREA` in planar 2D runs: `sum f V`, per unit depth; per
+radian in axisymmetric runs), then `<REDUCTION>_<variable>`. Rank 0 sums them
 in global cell order, so they are the same bit for bit on any number of ranks.
 With `sampling = "point"` (static filled regions), each sum is over the
 reconstruction instead: a cell entirely inside is one sample of its cell
@@ -1565,7 +1568,7 @@ reductions = ["mean", "rms"]
 
 ## `[particles]`
 
-Lagrangian particles: massless tracers or solid spheres
+Lagrangian particles: massless tracers, solid spheres or evaporating droplets
 ([Particles](guide/particles.md); equations in the theory manual's
 [Lagrangian particles](theory/particles.md)). Restart files carry them and their
 quantities: a run restarted from a file with particles continues them and does
@@ -1575,17 +1578,47 @@ keys.
 | Key | Description |
 |---|---|
 | `type` | `"tracer"`: massless particles moving with the gas velocity of the reconstruction polynomial at their position; `"solid"`: spheres that drag, gravity and the other `forces` accelerate ([Solid particles](guide/particles.md#solid-particles)), for a viscous single gas. Required |
-| `diameter` | Sphere diameter (`"solid"`). Required for solid particles |
-| `density` | Material density (`"solid"`). Required for solid particles |
+| `diameter` | Sphere diameter (`"solid"`): of the seeded particles, and of injected ones by default; initial diameter (`"droplet"`). Required for droplets, and for solid particles with seeds or with an injector that gives none |
+| `density` | Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles |
 | `drag` | `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; [drag laws](guide/particles.md#drag-laws)), default `"schiller_naumann"` |
 | `gravity` | Gravity on the particles (`"solid"`), default `[source] gravity`, else none |
 | `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, default none |
-| `velocity` | Velocity of every seeded particle (`"solid"`), default the gas velocity at its seed |
+| `velocity` | Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed |
 | `specific_heat` | Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas (Ranz-Marshall), default none (no heat transfer) |
-| `temperature` | Temperature of every seeded particle (`"solid"` with `specific_heat`), default the gas temperature at its seed |
+| `temperature` | Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required) |
+| `evaporation` | Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default `"abramzon_sirignano"` |
+| `minimum_diameter` | Droplets below this diameter are removed, their remains given to the gas with two-way coupling, default `diameter / 100` |
+| `coupling` | `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they exchange, `"solid"` and `"droplet"`) ([Two-way coupling](guide/particles.md#two-way-coupling)), default `"one-way"` |
+| `weight` | Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1 |
+| `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
-| `file` | CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `v_x`, `v_y`, `v_z` of solid particles, their temperature `T_p` with heat transfer, then the quantities, by id), default none |
-| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) |
+| `file` | CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`, `V_Z` of solid particles, their temperature `T_P` with heat transfer or as droplets, a droplet's diameter `D_P` and mass `M_P`, then the quantities, by id), default none |
+| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`) |
+| `seed` | Seed of the injectors' random numbers, default 0 |
+
+### `[particles.liquid]`
+
+The liquid of droplets (`type = "droplet"`), whose vapor is a species of the
+mechanism ([Evaporating droplets](guide/particles.md#evaporating-droplets)):
+a fluid of the library by name, whose properties are tables of the
+temperature ([Named liquids](guide/particles.md#named-liquids)), or one
+given property by property. A key given with `fluid` replaces that table
+with its constant. Its enthalpy is the vapor's at the boiling point less
+`latent_heat`, plus the integral of `specific_heat` from `boiling_temperature`.
+
+| Key | Description |
+|---|---|
+| `species` | The vapor species of the mechanism. Required |
+| `fluid` | A fluid of the liquid library: `"ammonia"`, `"ethanol"`, `"methane"`, `"methanol"`, `"n-decane"`, `"n-dodecane"`, `"n-heptane"`, `"n-hexane"`, `"n-octane"`, `"n-pentane"`, `"nitrogen"`, `"oxygen"`, `"propane"`, `"toluene"` or `"water"`; needs a build with `Mallard_ENABLE_COOLPROP`. Default none: the properties below are required |
+| `tolerance` | With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2, default 1e-6 |
+| `density` | Liquid density, constant. Required without `fluid` |
+| `specific_heat` | Liquid specific heat, constant; the Kirchhoff latent heat it gives must stay positive up to `critical_temperature`. Required without `fluid` |
+| `latent_heat` | Latent heat of vaporization at the boiling point; at other temperatures Kirchhoff's law. Required without `fluid` |
+| `boiling_temperature` | Boiling temperature at `boiling_pressure`. Required without `fluid` (with it, from the saturation curve) |
+| `boiling_pressure` | Pressure of the boiling point, default 101325 Pa |
+| `critical_temperature`, `critical_pressure` | Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999 of the critical temperature, and the saturation pressure there) |
+| `antoine` | `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the fluid's table, or else Clausius-Clapeyron through the boiling point with `latent_heat` |
+| `viscosity`, `conductivity`, `surface_tension` | The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`) |
 
 ### `[particles.lattice]`
 
@@ -1595,6 +1628,42 @@ Seeds on a lattice, after the `points` in id order (`x` varying fastest).
 |---|---|
 | `lo`, `hi` | Opposite corners. Required |
 | `n` | Points per direction (one: the middle of `lo` and `hi`). Required |
+
+### `[[particles.injectors]]`
+
+Particles seeded at random, at a point, on boundary zones or in a filled
+region, at once or continuously ([Injectors](guide/particles.md#injectors)), at most 8. Give exactly one
+of `point` and `region`, and of `count`, `mass`, `rate` and `mass_flow`; solid particles
+take at most one of `velocity` and `speed`. Keys marked *expression* take a number or an
+[expression](guide/expressions.md) of `x`, `y`, `z`, `t`, evaluated for each parcel where and
+when it enters ([Settings that vary](guide/particles.md#injectors)).
+
+| Key | Description |
+|---|---|
+| `name` | Its name: letters, digits and `_`, unique. Required |
+| `point` | Where a nozzle injects, `[x, y]` (`[x, y, z]` in 3D) |
+| `region` | Boundary zones (a zone name, injecting uniformly over their faces by area), or a filled region of shapes or of the mesh that does not move (uniformly in its volume), inline or a name |
+| `count` | Parcels released at once, at random, at `start` (at the run's start by default, before the first step); a restarted run does not release them again |
+| `mass` | Total mass released at once at `start`, as `count` (`"solid"`; per meter of depth in 2D): `count` is `mass / (weight m)` rounded, `m` the mean particle mass of `diameter` |
+| `rate` | Parcels per second; an expression of `t` |
+| `mass_flow` | Mass per second (`"solid"`; per meter of depth in 2D): `rate` is `mass_flow / (weight m)`, `m` the mean particle mass of `diameter` (a number, as `weight`); an expression of `t` |
+| `start`, `end` | Times it injects between, default 0 and for ever (`count` and `mass`: `start` only) |
+| `velocity` | Velocity of the particles (`"solid"`; components are *expressions*), default the gas velocity where each enters |
+| `speed` | Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each enters |
+| `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones (required elsewhere) |
+| `cone_angle` | Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0 |
+| `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |
+| `weight` | Particles per parcel (`"solid"`; *expression*), default `[particles] weight` |
+| `temperature` | Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default `[particles] temperature`, else the gas temperature where each enters |
+
+A size distribution is a table of (its parameters `size`, `spread`, `median`, `sigma`,
+`exponent`, `min` and `max` are *expressions*, but not those of `"table"`):
+
+| Distribution key | Description |
+|---|---|
+| `distribution` | `"rosin_rammler"` (`size` X, `spread` q: 1 - F = exp(-(d/X)^q)), `"log_normal"` (`median`, `sigma` of ln d), `"nukiyama_tanasawa"` (`size` X, `spread` q, `exponent` p: f ~ d^p exp(-(d/X)^q)), `"uniform"` (`min`, `max`) or `"table"` (`diameters` and `pdf`, linear between them). Required |
+| `basis` | `"number"` (the PDF of the particles' diameters) or `"mass"` (of their mass). Required |
+| `min`, `max` | Diameters it is clipped to, default the 1e-9 and 1 - 1e-9 quantiles of the distribution in its basis (the support of `"uniform"` and `"table"`) |
 
 ### `[[particles.walls]]`
 
@@ -1614,14 +1683,14 @@ rebound elastically.
 A value each particle follows along its path
 ([Per-particle quantities](guide/particles.md#per-particle-quantities)).
 Expressions read `x`, `y`, `z`, `t`, the gas at the particle (`RHO`, `U_X`,
-`U_Y`, `U_Z`, `P`, `T` for a single gas), the particle velocity `V_X`, `V_Y`,
-`V_Z` and temperature `T_P`, the quantities before this one, and `in(name)` of a region of
+`U_Y`, `U_Z`, `P`, `T` for a single gas and droplets), the particle velocity `V_X`, `V_Y`,
+`V_Z`, temperature `T_P` and diameter `D_P`, the quantities before this one, and `in(name)` of a region of
 `[regions]`. Give exactly one of `integral`, `max`, `min`, `first_time`,
 `winding`.
 
 | Key | Description |
 |---|---|
-| `name` | Its name. Required |
+| `name` | Its name, an uppercase field name (`[A-Z][A-Z0-9_]*`) other than the variables in any case, e.g. `TURNS`. Required |
 | `integral` | Expression whose time integral along the path it is, at the time integrator's order |
 | `max`, `min` | Expression whose largest (smallest) value at the steps' starts it is |
 | `first_time` | Condition: the first step start's `t` at which it holds, `nan` until then |
@@ -1632,7 +1701,7 @@ Expressions read `x`, `y`, `z`, `t`, the gas at the particle (`RHO`, `U_X`,
 
 Statistics of particle expressions over the particles in a region
 ([Particle probes](guide/particles.md#particle-probes)): per row `step`, `t`,
-`count`, and each field's mean, standard deviation, min and max.
+`COUNT`, and each field's `MEAN_`, `STD_`, `MIN_` and `MAX_`.
 
 | Key | Description |
 |---|---|
@@ -1650,7 +1719,7 @@ step ([Triggers](guide/running.md#triggers)). Each number a condition compares
 
 | Key | Description |
 |---|---|
-| `when` | Condition: a kexpr expression of `t`, `step`, `dt`, `wall` (seconds since the solver started) and the latest monitored values, `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<reduction>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of `[statistics.convergence]`, `convergence_<column>`; true when not 0. Required |
+| `when` | Condition: a kexpr expression of `t`, `step`, `dt`, `wall` (seconds since the solver started) and the latest monitored values, `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of `[statistics.convergence]`, `convergence_<column>`, and reductions over a region, `<reduction>(<field>, "<region>")` (`integral`, `mean`, `favre`, `min`, `max`, `rms`), e.g. `max(T, "domain")`; true when not 0. Required |
 | `do` | An action or a list of them: `"stop"` (restart and final output, exit status 0), `"checkpoint"` (a restart), `"write <prefix>"` (that `[[write_data]]` entry now), `"start statistics"` (the `[statistics]` averages start then; `t_start` must not be set), `"stop statistics"` (they keep their values from then on), `"log <message>"` (a line of the log, `{<name>}` replaced by that value), `"set <key>=<value> ..."` (as `mallard ctl set`). Required |
 | `name` | Name in the log, the run record and restart files (letters, digits, `_`), default `trigger_<index>` |
 | `for` | Simulated time the condition must hold before it fires, default 0 |
@@ -1659,7 +1728,7 @@ step ([Triggers](guide/running.md#triggers)). Each number a condition compares
 ```toml
 [[triggers]]
 name = "hot"
-when = "combustor_max_T > 2500"
+when = "combustor_MAX_T > 2500"
 do = ["checkpoint", "stop"]
 ```
 
@@ -1768,7 +1837,7 @@ units (`radius = "5 mm"`) and angles are in degrees unless given a unit;
 | `torus` | `center`, `axis` (default z in 2D), `major_radius`, `minor_radius` | filled |
 | `half_space` | `point` (default origin), `normal` | filled: the side `(x - point) . normal < 0` |
 | `implicit` | `f`, an expression in `x`, `y`, `z` | filled: `f < 0`. Smooth edges are in units of `f` (exact when `f` is a distance, e.g. `"sqrt(x^2 + y^2) - 1"`) |
-| `stl`, `obj` | `file`: an STL (binary or ASCII) or OBJ file, its path relative to the directory the run starts in (required); `units`: the unit of length of its coordinates, `"m"`, `"mm"`, `"in"`, ... (required: the files do not state it) | filled: inside the file's closed surface, which must be watertight and manifold; cavities and separate bodies allowed, not crossing each other; in 2D its section by z = 0 ([Regions from CAD surfaces](guide/geometry.md#regions-from-cad-surfaces)) |
+| `stl`, `obj` | `file`: an STL (binary or ASCII) or OBJ file, its path relative to the directory the run starts in (required); `units`: the unit of length of its coordinates, `"m"`, `"mm"`, `"in"`, ... (required: the files do not state it) | filled: inside the file's closed surface, which must be watertight and manifold; cavities and separate bodies allowed, not crossing each other; in 2D its section by z = 0 ([Regions from CAD surfaces](guide/geometry.md#regions-from-cad-surfaces)). With `filled = false`, the surface itself; an open one (edges of one triangle only) is a surface (2D: curve) only, facing as its first triangle by the right-hand rule ([Open surfaces from CAD](guide/geometry.md#open-surfaces-from-cad)) |
 | `where` | `condition`: comparisons (`<`, `<=`, `>`, `>=`) of expressions in `x`, `y`, `z`, `t` and the solution's `RHO`, `U_X`, `U_Y`, `U_Z` (3D), `P`, `T`, `Y_<species>`, `MACH`, `H`, `X_<species>`, `VORTICITY` (3D: `VORTICITY_X`, `_Y`, `_Z`) and `Q_CRITERION` (SI units), joined by `and`, `or`, `not` and parentheses, e.g. `"T > 1500 and Y_OH > 1e-3"` | filled: where the condition holds on the solution ([Regions defined by the solution](guide/geometry.md#regions-defined-by-the-solution)) |
 | `isosurface` | `field`: one of the variables of `where`; `value`, in the field's units (`"1500 K"`) | surface (2D: curve) where `field` equals `value`, facing toward increasing `field` (`flip = true`: decreasing): the boundary of `{type = "where", condition = "<field> < <value>"}` |
 | `union`, `intersection` | `regions` = `[{...}, ...]` | of regions of one dimension; an `intersection` of one surface or curve with filled regions clips it |
@@ -1825,7 +1894,9 @@ Filled regions and flat surfaces may also have `filled` (default `true`):
 `filled = false` is the region's boundary, the same as
 `{type = "boundary", of = {...}}`: `{type = "sphere", ..., filled = false}` is
 the sphere's surface (2D: its circle), `{type = "rectangle", ..., filled = false}`
-in 3D its four edges. On a curve, `filled = false` is an error; take the
+in 3D its four edges. An `stl` or `obj` file of an open surface needs
+`filled = false`, which is that surface itself (default `true`: an error, as it
+has no inside). On a curve, `filled = false` is an error; take the
 boundary of a region by name with `{type = "boundary", of = "<name>"}`.
 
 | Region | `boundary` | `interior` |
@@ -1833,6 +1904,7 @@ boundary of a region by name with `{type = "boundary", of = "<name>"}`.
 | filled (volume; 2D: area) | its closed surface (2D: curve), facing out | error: already filled |
 | closed surface (2D: closed curve), e.g. a sphere's surface, a `circle` in 2D | error: closed | the filled region it encloses |
 | open surface (3D), e.g. `disk`, `rectangle` | its edge curve | error: not closed |
+| open surface from an `stl` or `obj` file | error: not supported yet | error: not closed |
 | closed curve in 3D, e.g. `circle` | error: closed | error: needs a surface |
 | boundary zones | the zones' edges (2D: end points), if they are open; error if closed | the cells inside, if the zones are closed; error if open |
 
@@ -1957,11 +2029,14 @@ Used when Mallard runs on several MPI ranks (`mpirun -n N mallard -i input.toml`
 | `report` | The [run report](guide/output.md#run-report-reporthtml): one self-contained HTML page of the run (outcome, identity, configuration, health, plots of the monitors, cost, output index, divergence), built from the run's records and written at the first progress row, after each restart file and at the end, also of a run that stops, diverges or fails. Works with `run_log = ""` too. `""` writes none. Default `"report.html"` |
 | `divergence_report` | Prefix of the [divergence report](guide/running.md#the-divergence-report) a run that diverges writes: `PREFIX.txt`, `PREFIX.json` and the snapshot of the failure's neighborhood `PREFIX_neighborhood_<step>.vtkhdf` (`.vtu` without HDF5); the report is printed and in the run record either way. `""` writes no files. Default `"divergence_report"` |
 | `health` | Run health diagnostics at each progress row: admissibility margins, numerics and chemistry activity, output timings, the audit of numerical repairs and the conservation ledger, in the run record's progress records and a summary at the end of the terminal output ([details](guide/output.md#run-health)). Default `true` |
+| `heartbeat_interval` | Wall time between the run log's `heartbeat` records, which tell a hung run from a slow one; one is written after the first step at least this long after the previous ([run health events](guide/output.md#run-health-events)). `0` writes none. Default `60` (seconds, or with a unit) |
+| `steady_residual` | A run to a steady state: the residual (the change of the state over a step relative to the state, [`health.residuals`](guide/output.md#run-health)) at which it is converged, a `converged` event of the run log at the first progress row where every residual is at or below it, and `W-HEALTH-STALL` when it stops falling ([run health events](guide/output.md#run-health-events)). Needs `health`; the run goes on to its stop. Default none |
+| `stall_steps` | With `steady_residual`: steps within which the largest residual must halve, else `W-HEALTH-STALL`. Default `10000` |
 | `hash_mesh` | Record the SHA-256 of a mesh file (or directory) in the run block; `false` skips reading it again for very large meshes. Default `true` |
 | `async` | `true` (default) writes the `[[write_data]]` files on background threads while the run continues; `false` writes them before the run goes on. When a file is due, its values are copied out (on several ranks, regrouped where the file needs it) and the run goes on; a writer's next file first waits for its previous one. The files are the same as without `async`, byte for byte. VTKHDF and HDF5 output on several ranks stays synchronous: parallel HDF5 calls MPI, which only the main thread does. The run waits for every file before it ends, also when it stops on an error |
 | `io_threads` | Threads that copy out each snapshot and compress its files (default 1) |
 | `reference` | `{rho, u = [...], p}`: the free stream of the [derived field](guide/output.md#derived-fields) `CP`, and the default `reference` of every `[[probes]]` entry's `CF` and `CP` (a probe's own replaces it). Default none: `CP` is then an error that asks for it |
-| `write_stencils` | Path of an HDF5 file of every cell's reconstruction stencils as the run builds them, written once at the setup ([layout](guide/output.md#mesh-and-stencil-fields)); `""` writes none. Needs HDF5. Default `""` |
+| `write_stencils` | Path of an HDF5 file of every cell's reconstruction stencils as the run builds them, written once at the setup ([layout](guide/output.md#mesh-and-stencil-fields)). Needs HDF5. Default none: no stencil file |
 
 ### `[output.mixture]`
 
@@ -2074,6 +2149,7 @@ CSV (`t`, `T`, `p`, `Y_<species>`). It reads `[physics]` (`mechanism`,
 | `[chemistry] atol` | Absolute tolerance on `Y` (default `1e-10`) |
 | `[chemistry] max_steps` | Sub-steps allowed per output interval (default 100000) |
 | `[chemistry] sparse` | The linear solver, as in the solver's `[chemistry]` |
+| `[chemistry] explicit_step`, `T_frozen` | In the `[benchmark]` only, as in the solver's `[chemistry]` (defaults `false`, `0`) |
 | `[benchmark]` | Instead of the run, a chemistry benchmark: states sampled along this reactor's trajectory, replicated over `cells` cells and advanced by the solver's chemistry kernels over each splitting step of `dt`, with results in `output` (default `benchmark.csv`); see `benchmarks/README.md` |
 
 It prints the ignition delay, the time of the maximum of `dT/dt`, once

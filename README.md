@@ -61,6 +61,9 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 - Exponential integration of stiff particles; time step independent of particles
 - Wall bounces with restitution, located within the step; deposition on sticking walls
 - Path quantities: time integrals, extrema, first times, turns about an axis; particle probes over regions
+- Two-way coupling: momentum and energy conserved to round-off; sources spread over a physical width; dispersed-phase fields ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#two-way-coupling))
+- Injectors at points, boundary zones and regions; Rosin-Rammler, log-normal or tabulated sizes; same particles on any rank count ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#injectors))
+- Evaporating droplets in gas mixtures: d²-law and Abramzon-Sirignano, film properties from the mechanism, boiling; vapor sources conserve mass, species, momentum, energy ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#evaporating-droplets))
 - GPUs and MPI; bitwise identical on any rank count and across restarts
 
 **Boundary conditions** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/boundary_conditions/))
@@ -73,7 +76,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 **Performance** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/))
 
 - CPUs (OpenMP, threads), NVIDIA and AMD GPUs; single or double precision
-- MPI: GPU-aware or NCCL halo exchange overlapped with computation; multi-jagged, Hilbert-curve or graph partitioning
+- MPI: GPU-aware or NCCL halo exchange overlapped with computation; multi-jagged, Hilbert-curve or graph partitioning; 98.5% weak-scaling efficiency on 14 A100s over two nodes (3D TENO-E, [scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green))
 - Whole time step as one CUDA graph
 - Bitwise identical on any rank count; bitwise restarts
 

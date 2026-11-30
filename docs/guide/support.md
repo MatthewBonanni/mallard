@@ -11,7 +11,7 @@ this page by platform, with the support policy.
 When a job runs:
 
 - **every PR**: the gate, the CI run a pull request needs before it merges (`ci.yml`), and every push to `main` whose tree did not already pass it in a batch;
-- **main**: on `main` every 3 hours when it has changed since its last full run, and on a branch with `-f full=true`; a failure opens an issue labeled `ci-main`;
+- **main**: on `main` nightly when it has changed since its last full run, and on a branch with `-f full=true`; a failure opens an issue labeled `ci-main`;
 - **device PRs**: pull requests whose changes touch device code ([`device_changes.sh`](../../tools/dev/device_changes.sh)), before they merge;
 - **nightly**, **release** (each release, before its tag, and by hand on a branch) and **by hand** (before a release).
 
@@ -30,7 +30,7 @@ durations of `main`'s newest passed run, or [`test_times.json`](../../tools/dev/
 | OpenMP, single precision, 2D, zlib | x86-64 CPU | Run | Full suite, two copies at once | every PR | `ci.yml/float` |
 | OpenMP, single precision, 3D, HDF5, CGNS | x86-64 CPU | Run | Full suite | every PR | `ci.yml/float-3d` |
 | Serial, MPI, 2D, dKaMinPar, HDF5, zlib, Kokkos bounds checking | x86-64 CPU | Run | Full suite on 3 ranks; MPI tests on 1, 2 and 4 ranks; rank report on 2 and 3; split across 3 jobs | every PR | `ci.yml/mpi` |
-| Serial, MPI, 3D, HDF5, Kokkos bounds checking | x86-64 CPU | Run | Full suite on 3 ranks, and on 1 rank on main (PRs: the MPI tests on 1 rank); MPI tests on 2 and 4 ranks; split across 6 jobs | every PR | `ci.yml/mpi-3d` |
+| Serial, MPI, 3D, HDF5, CoolProp, Kokkos bounds checking | x86-64 CPU | Run | Full suite on 3 ranks, and on 1 rank on main (PRs: the MPI tests on 1 rank); MPI tests on 2 and 4 ranks; split across 6 jobs | every PR | `ci.yml/mpi-3d` |
 | Serial, MPI, HDF5, 2D and 3D, installed | x86-64 CPU | Run | Every [tutorial](../tutorials/index.md) at reduced size on 2 ranks, with its Gmsh mesh and scripts; every case template; the installed bash, zsh and fish completion | main | `ci.yml/tutorials` |
 | Serial, 2D | x86-64 CPU | Run | Full suite | main | `ci.yml/serial` |
 | Serial, 3D, HDF5 | x86-64 CPU | Run | Full suite | main | `ci.yml/serial-3d` |

@@ -18,8 +18,10 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numeric>
+#include <set>
 #include <unordered_map>
 #include <string>
 #include <utility>
@@ -116,10 +118,14 @@ struct CellTables {
     std::array<uint16_t, teno::MAX_FACES> small_size = {};
     std::vector<int32_t> small_cells, small_faces;  // the faces' sector stencils one after another
     std::vector<rtype> small_pinv;                  // (s, l)
+    // From a cache: its pseudo-inverses' blobs, which cells share exactly when their values are equal
+    uint32_t large_blob = NO_BLOB, small_blob = NO_BLOB;
+    static constexpr uint32_t NO_BLOB = ~0u;
 };
 
 using IndexRow = std::vector<int32_t> CellTables::*;
 using ValueRow = std::vector<rtype> CellTables::*;
+using BlobRow = uint32_t CellTables::*;
 
 template <typename T>
 using HostUnmanaged = Kokkos::View<T *, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
@@ -262,9 +268,9 @@ class PackedRows {
          *        after another.
          */
         PackedRows(uint8_t slice_shift, uint8_t values_per_slot, IndexRow cell_row, IndexRow face_row, ValueRow pinv_row,
-                   bool single_values, bool share_values, const uint64_t * global_ids, bool sectors)
+                   BlobRow blob_row, bool single_values, bool share_values, const uint64_t * global_ids, bool sectors)
             : shift(slice_shift), width(values_per_slot), single(single_values), share(share_values), gid(global_ids),
-              by_face(sectors), cells(cell_row), faces(face_row), pinv(pinv_row), store(values_per_slot) {}
+              by_face(sectors), cells(cell_row), faces(face_row), pinv(pinv_row), blob(blob_row), store(values_per_slot) {}
 
         /**
          * @brief Upload each chunk as it is added, for n_cells cells of at
@@ -814,12 +820,14 @@ class PackedRows {
                 slice_start.push_back(slice_start.back() + largest);
             }
             // Cells of one stencil shape (e.g. from a cache) hold bitwise-equal tables: each table is ranked
-            // once, with the lowest global id of its cells, which gives the shapes of ranking every cell
+            // once, with the lowest global id of its cells, which gives the shapes of ranking every cell. A cache's
+            // cells share a blob exactly when their tables are equal; others are compared by their bits
             using Bits = std::conditional_t<sizeof(rtype) == 8, uint64_t, uint32_t>;
             std::vector<uint64_t> bits(n);
             gated::parallel_for("teno_pack_bits", Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, n),
                                  [&](const uint32_t c) {
                 const CellTables & t = tables[c];
+                if (t.*blob != CellTables::NO_BLOB) return;
                 uint64_t h = (t.*pinv).size();
                 for (const uint16_t k : segments(t)) h = (h ^ k) * 0x9e3779b97f4a7c15ULL;
                 for (const rtype v : t.*pinv) h = ((h ^ std::bit_cast<Bits>(v)) * 0x9e3779b97f4a7c15ULL) ^ (h >> 29);
@@ -834,17 +842,25 @@ class PackedRows {
             constexpr uint32_t NO_ROW = ~0u;
             std::vector<uint32_t> row(n), first;  // (cell): its row; (row): its first cell
             std::vector<uint64_t> ids;
+            std::map<std::pair<uint32_t, std::vector<uint16_t>>, uint32_t> of_blob;
             std::unordered_multimap<uint64_t, uint32_t> seen;  // bits: row
             for (uint32_t c = 0; c < n; c++) {
                 const uint64_t id = gid != nullptr ? gid[c0 + c] : uint64_t(c0 + c);
+                const uint32_t b = tables[c].*blob;
                 uint32_t r = NO_ROW;
-                const auto range = seen.equal_range(bits[c]);
-                for (auto it = range.first; it != range.second && r == NO_ROW; ++it) {
-                    if (same_bits(first[it->second], c)) r = it->second;
+                if (b != CellTables::NO_BLOB) {
+                    r = of_blob.try_emplace({b, segments(tables[c])}, uint32_t(first.size())).first->second;
+                } else {
+                    const auto range = seen.equal_range(bits[c]);
+                    for (auto it = range.first; it != range.second && r == NO_ROW; ++it) {
+                        if (same_bits(first[it->second], c)) r = it->second;
+                    }
+                    if (r == NO_ROW) {
+                        r = static_cast<uint32_t>(first.size());
+                        seen.emplace(bits[c], r);
+                    }
                 }
-                if (r == NO_ROW) {
-                    r = static_cast<uint32_t>(first.size());
-                    seen.emplace(bits[c], r);
+                if (r == first.size()) {
                     first.push_back(c);
                     ids.push_back(id);
                 }
@@ -854,7 +870,13 @@ class PackedRows {
             const uint32_t n_rows = static_cast<uint32_t>(first.size());
             std::vector<teno::CanonicalTable> canonical(n_rows);
             std::vector<uint64_t> first_value(n_rows + 1, 0);
-            for (uint32_t r = 0; r < n_rows; r++) first_value[r + 1] = first_value[r] + (tables[first[r]].*pinv).size();
+            for (uint32_t r = 0; r < n_rows; r++) {
+                const CellTables & t = tables[first[r]];
+                if ((t.*pinv).size() != (t.*cells).size() * width) {
+                    throw std::logic_error("TENO: the first cell of a shared table must bring its values.");
+                }
+                first_value[r + 1] = first_value[r] + (t.*pinv).size();
+            }
             std::vector<rtype> ordered(first_value[n_rows]);
             gated::parallel_for("teno_pack_canonical", Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, n_rows),
                                  [&](const uint32_t r) {
@@ -954,6 +976,7 @@ class PackedRows {
         bool by_face;
         IndexRow cells, faces;
         ValueRow pinv;
+        BlobRow blob;
         std::vector<uint64_t> slice_start = {0};  // (slice + 1)
         uint32_t n_added = 0;
         teno::TableStore<> store;                 // shared: a table per stencil shape
@@ -995,21 +1018,129 @@ void store_cell_rows(TENO & scheme, const Kokkos::View<uint32_t *> & rows, const
 
 PackedRows large_rows(const TENO & scheme);
 PackedRows small_rows(const TENO & scheme);
-void download_tables(const TENO & scheme, const HostIndex & large_index, const HostIndex & small_index, uint32_t c0,
-                     std::vector<CellTables> & tables);
 
-/** @brief Pack every cell's stencils again, sharing the pseudo-inverses that are equal. */
+/** @brief Slot t < n of cells, faces and pinv: the sizes(t) entries of cell c0 + t's packed stencil. */
+void unpack_slots(const teno::PackedStencils & packed, const uint32_t c0, const uint32_t n,
+                  const Kokkos::View<uint16_t *> & sizes, const teno_setup::SlotArray<int32_t> & cells,
+                  const teno_setup::SlotArray<int32_t> & faces, const teno_setup::SlotArray<rtype> & pinv) {
+    const uint8_t sh = packed.shift;
+    const uint8_t w = packed.width;
+    const bool sg = packed.single;
+    auto start = packed.slice_start;
+    auto index = packed.pinv_index;
+    auto entries = packed.cells;
+    auto images = packed.images;
+    auto values = packed.pinv;
+    gated::parallel_for("teno_unpack_slots", Kokkos::RangePolicy<>(0, n), KOKKOS_LAMBDA(const uint32_t t) {
+        const uint32_t c = c0 + t;
+        const uint32_t lane = c & ((1u << sh) - 1);
+        const uint64_t s0 = start(c >> sh);
+        const uint64_t p0 = index(c) >> sh;
+        const uint64_t lane_pinv = index(c) & ((1u << sh) - 1);
+        const auto lc = cells.lane(t);
+        const auto lf = faces.lane(t);
+        const auto lp = pinv.lane(t);
+        for (uint32_t s = 0; s < sizes(t); s++) {
+            const int32_t e = entries(((s0 + s) << sh) + lane);
+            lc[s] = e >= 0 ? e : images(2 * (-1 - e));
+            lf[s] = e >= 0 ? -1 : images(2 * (-1 - e) + 1);
+            for (uint32_t l = 0; l < w; l++) {
+                const uint64_t k = (((p0 + s) * w + l) << sh) + lane_pinv;
+                lp[s * w + l] = sg ? rtype(reinterpret_cast<const float *>(values.data())[k]) : values(k);
+            }
+        }
+    });
+}
+
+/**
+ * @brief (slot t < n): the first slot whose table is bitwise that of slot t
+ *        (sizes, segments if any, and width pseudo-inverse entries per slot):
+ *        the same of PackedRows::add_batch(), which then ranks each table once.
+ */
+std::vector<uint32_t> bitwise_same(const uint32_t n, const Kokkos::View<uint16_t *> & sizes,
+                                   const teno_setup::TableBatch::V<uint16_t **> & segments, const uint32_t width,
+                                   const teno_setup::SlotArray<rtype> & pinv) {
+    using Bits = std::conditional_t<sizeof(rtype) == 8, uint64_t, uint32_t>;
+    const bool sectors = segments.is_allocated();
+    Kokkos::View<uint64_t *> hash(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_share_again_hash"), n);
+    gated::parallel_for("teno_share_again_hash", Kokkos::RangePolicy<>(0, n), KOKKOS_LAMBDA(const uint32_t t) {
+        uint64_t h = sizes(t);
+        if (sectors) {
+            for (int k = 0; k < teno::MAX_FACES; k++) h = (h ^ segments(t, k)) * 0x9e3779b97f4a7c15ULL;
+        }
+        const auto lp = pinv.lane(t);
+        for (uint32_t i = 0; i < sizes(t) * width; i++) {
+            h = ((h ^ Kokkos::bit_cast<Bits>(lp[i])) * 0x9e3779b97f4a7c15ULL) ^ (h >> 29);
+        }
+        hash(t) = h;
+    });
+    auto h_hash = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), hash);
+    std::vector<uint32_t> same(n);
+    std::unordered_map<uint64_t, uint32_t> first;
+    for (uint32_t t = 0; t < n; t++) same[t] = first.try_emplace(h_hash(t), t).first->second;
+    Kokkos::View<uint32_t *> candidate(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_share_again_candidate"), n);
+    Kokkos::deep_copy(candidate, HostUnmanaged<const uint32_t>(same.data(), n));
+    Kokkos::View<uint8_t *> equal(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_share_again_equal"), n);
+    gated::parallel_for("teno_share_again_equal", Kokkos::RangePolicy<>(0, n), KOKKOS_LAMBDA(const uint32_t t) {
+        const uint32_t r = candidate(t);
+        bool eq = sizes(r) == sizes(t);
+        for (int k = 0; sectors && k < teno::MAX_FACES && eq; k++) eq = segments(r, k) == segments(t, k);
+        const auto a = pinv.lane(t);
+        const auto b = pinv.lane(r);
+        for (uint32_t i = 0; i < sizes(t) * width && eq; i++) eq = Kokkos::bit_cast<Bits>(a[i]) == Kokkos::bit_cast<Bits>(b[i]);
+        equal(t) = eq ? 1 : 0;
+    });
+    auto h_equal = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), equal);
+    for (uint32_t t = 0; t < n; t++) {
+        if (!h_equal(t)) same[t] = t;
+    }
+    return same;
+}
+
+/** @brief Pack every cell's stencils again on the device, sharing the pseudo-inverses that are equal. */
 void share_again(TENO & scheme) {
     const uint32_t n_cells = static_cast<uint32_t>(scheme.scale.extent(0));
-    const HostIndex large_index = host_index(scheme.stencil_large);
-    const HostIndex small_index = host_index(scheme.stencil_small);
+    auto large_size = scheme.stencil_large_size;
+    auto small_size = scheme.stencil_small_size;
+    uint64_t max_large = 0, max_small = 0;
+    gated::parallel_reduce("teno_share_again_most", Kokkos::RangePolicy<>(0, n_cells),
+                            KOKKOS_LAMBDA(const uint32_t c, uint64_t & a, uint64_t & b) {
+        uint64_t total = 0;
+        for (int k = 0; k < teno::MAX_FACES; k++) total += small_size(c, k);
+        a = large_size(c) > a ? large_size(c) : a;
+        b = total > b ? total : b;
+    }, Kokkos::Max<uint64_t>(max_large), Kokkos::Max<uint64_t>(max_small));
+    const uint32_t slots = std::max(1u, std::min(CHUNK_CELLS, n_cells));
+    const bool interleaved = teno_setup::batch_interleaved();
+    using teno_setup::SlotArray;
+    using Sizes = teno_setup::TableBatch::V<uint16_t **>;
+    Kokkos::View<uint16_t *> large_slot_size("teno_share_again_large_size", slots);
+    Kokkos::View<uint16_t *> small_slot_total("teno_share_again_small_total", slots);
+    Sizes small_slot_size("teno_share_again_small_size", slots, teno::MAX_FACES);
+    SlotArray<int32_t> large_cells("teno_share_again_large_cells", max_large, slots, interleaved);
+    SlotArray<int32_t> large_faces("teno_share_again_large_faces", max_large, slots, interleaved);
+    SlotArray<rtype> large_pinv("teno_share_again_large_pinv", max_large * scheme.n_dof_large, slots, interleaved);
+    SlotArray<int32_t> small_cells("teno_share_again_small_cells", max_small, slots, interleaved);
+    SlotArray<int32_t> small_faces("teno_share_again_small_faces", max_small, slots, interleaved);
+    SlotArray<rtype> small_pinv("teno_share_again_small_pinv", max_small * teno::NK_SMALL, slots, interleaved);
     PackedRows large = large_rows(scheme), small = small_rows(scheme);
-    std::vector<CellTables> chunk;
-    for (uint32_t c0 = 0; c0 < n_cells; c0 += CHUNK_CELLS) {
-        chunk.assign(std::min(CHUNK_CELLS, n_cells - c0), CellTables());
-        download_tables(scheme, large_index, small_index, c0, chunk);
-        large.add(c0, chunk);
-        small.add(c0, chunk);
+    for (uint32_t c0 = 0; c0 < n_cells; c0 += slots) {
+        const uint32_t n = std::min(slots, n_cells - c0);
+        gated::parallel_for("teno_share_again_sizes", Kokkos::RangePolicy<>(0, n), KOKKOS_LAMBDA(const uint32_t t) {
+            uint16_t total = 0;
+            for (int k = 0; k < teno::MAX_FACES; k++) {
+                small_slot_size(t, k) = small_size(c0 + t, k);
+                total = static_cast<uint16_t>(total + small_size(c0 + t, k));
+            }
+            large_slot_size(t) = large_size(c0 + t);
+            small_slot_total(t) = total;
+        });
+        unpack_slots(scheme.stencil_large, c0, n, large_slot_size, large_cells, large_faces, large_pinv);
+        unpack_slots(scheme.stencil_small, c0, n, small_slot_total, small_cells, small_faces, small_pinv);
+        large.add_batch(c0, n, large_slot_size, {}, large_cells, large_faces, large_pinv,
+                        bitwise_same(n, large_slot_size, {}, scheme.n_dof_large, large_pinv));
+        small.add_batch(c0, n, small_slot_total, small_slot_size, small_cells, small_faces, small_pinv,
+                        bitwise_same(n, small_slot_total, small_slot_size, teno::NK_SMALL, small_pinv));
     }
     scheme.stencil_large = large.finish("teno_stencil_large");
     scheme.stencil_small = small.finish("teno_stencil_small");
@@ -1175,13 +1306,13 @@ void merge_tables(TENO & scheme, const Kokkos::View<uint32_t *> & rows, const te
 
 PackedRows large_rows(const TENO & scheme) {
     return PackedRows(scheme.slice_shift, scheme.n_dof_large, &CellTables::large_cells, &CellTables::large_faces,
-                      &CellTables::large_pinv, scheme.single_tables, scheme.share_tables,
+                      &CellTables::large_pinv, &CellTables::large_blob, scheme.single_tables, scheme.share_tables,
                       scheme.global_cell_ids(), false);
 }
 
 PackedRows small_rows(const TENO & scheme) {
     return PackedRows(scheme.slice_shift, teno::NK_SMALL, &CellTables::small_cells, &CellTables::small_faces,
-                      &CellTables::small_pinv, scheme.single_tables, scheme.share_tables,
+                      &CellTables::small_pinv, &CellTables::small_blob, scheme.single_tables, scheme.share_tables,
                       scheme.global_cell_ids(), true);
 }
 
@@ -1399,9 +1530,9 @@ class TableBuilder {
             scheme.stencil_small_size = Kokkos::View<uint16_t **>("teno_stencil_small_size", n_cells, teno::MAX_FACES);
             scheme.gather_depth.assign(n_cells, 0);
             if (GrowingBuffer::supported() && !scheme.share_tables) {
-                // The searches cap central stencils at 3.5 nk + 64 entries and sectors
-                // at twice small_stencil_size; the reservation is address space only
-                large.stream(n_cells, 4 * size_t(nk) + 64, "teno_stencil_large");
+                // The most entries a central stencil and sectors (twice small_stencil_size) can
+                // hold; the reservation is address space only
+                large.stream(n_cells, teno_setup::widest_large(nk), "teno_stencil_large");
                 small.stream(n_cells, teno::MAX_FACES * 2 * size_t(scheme.n_stencil_small), "teno_stencil_small");
             }
         }
@@ -1504,6 +1635,18 @@ void scatter_slots(const teno_setup::TableBatch & from, const std::vector<uint32
     });
 }
 
+/** @brief The moments of cells, on the host. */
+teno::Moments::host_mirror_type moment_rows(const teno::Moments & all, const std::vector<uint32_t> & cells) {
+    const uint32_t nm = static_cast<uint32_t>(all.extent(1));
+    Kokkos::View<uint32_t *> d_cells(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_shape_reps"), cells.size());
+    Kokkos::deep_copy(d_cells, HostUnmanaged<const uint32_t>(cells.data(), cells.size()));
+    teno::Moments picked(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_shape_rep_moments"), cells.size(), nm);
+    gated::parallel_for("teno_shape_rep_moments", Kokkos::RangePolicy<>(0, cells.size()), KOKKOS_LAMBDA(const size_t k) {
+        for (uint32_t m = 0; m < nm; m++) picked(k, m) = all(d_cells(k), m);
+    });
+    return Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), picked);
+}
+
 /**
  * @brief With shared tables, the setup fits one cell of each stencil shape
  *        (teno::ShapeKeys): the cell with the lowest global id of each key,
@@ -1520,11 +1663,12 @@ class KeyedSetup {
         KeyedSetup(const TENO & scheme, const Mesh & mesh, const BoundaryData & boundaries,
                    teno_setup::SetupHandle & setup_in, const Kokkos::View<uint32_t *> & cells, teno_setup::TableBatch & out)
             : setup(setup_in), keys(mesh, boundaries, setup_in.max_large(), scheme.n_stencil_small, out.slots),
-              bad("teno_shape_bad", out.slots), forced(scheme.setup_refit_cells) {
+              bad("teno_shape_bad", out.slots), forced(scheme.setup_refit_cells), have(mesh.n_cells, 0) {
             Kokkos::Timer timer;
             const uint32_t n = scheme.n_direct_rows;
             const uint32_t n_rows = scheme.n_rows();
-            const teno::ShapeGroups groups = teno::ShapeGroups::build(keys.keys(n), scheme.global_cell_ids());
+            teno::ShapeGroups groups = teno::ShapeGroups::build(keys.keys(n), scheme.global_cell_ids());
+            keys.check(groups);
             std::vector<std::vector<uint64_t>> records(groups.groups.size());
             std::vector<uint32_t> reps, rep_group;
             for (size_t k = 0; k < groups.groups.size(); k++) {
@@ -1533,8 +1677,9 @@ class KeyedSetup {
                 reps.push_back(g.rep_cell);
                 rep_group.push_back(uint32_t(k));
             }
+            reach(reps);
             const uint32_t batch = static_cast<uint32_t>(cells.extent(0));
-            Kokkos::View<uint32_t *> size("teno_shape_sizes", batch);
+            Kokkos::View<uint32_t *[2]> size("teno_shape_sizes", batch);
             for (size_t r0 = 0; r0 < reps.size(); r0 += batch) {
                 const uint32_t nb = static_cast<uint32_t>(std::min<size_t>(batch, reps.size() - r0));
                 Kokkos::deep_copy(Kokkos::subview(cells, std::make_pair(0u, nb)),
@@ -1544,7 +1689,23 @@ class KeyedSetup {
                 std::vector<std::vector<uint64_t>> chunk = teno::ShapeKeys::records(out, nb, size);
                 for (uint32_t j = 0; j < nb; j++) records[rep_group[r0 + j]] = std::move(chunk[j]);
             }
+            // 3D runs with smoothness matrices: the key's cells take its representative's moments too
+            // (on every rank: its cells may take the records of other ranks' representatives)
+            if (N_DIM == 3 && scheme.sector_stencils) n_moments = teno_setup::n_moments(scheme.degree);
+            if (n_moments > 0 && !reps.empty()) {
+                const teno::Moments all = setup.moments(uint32_t(mesh.n_cells), {});
+                const uint32_t nm = n_moments;
+                const auto h_picked = moment_rows(all, reps);
+                for (size_t k = 0; k < reps.size(); k++) {
+                    auto & rec = records[rep_group[k]];
+                    if (rec.empty() || rec[0] != 1) continue;
+                    for (uint32_t m = 0; m < nm; m++) rec.push_back(std::bit_cast<uint64_t>(h_picked(k, m)));
+                }
+            }
             groups.exchange(records);
+            // Records from other ranks may hold central stencils wider than any this rank has set up
+            const uint16_t widest = teno::ShapeKeys::widest(records);
+            if (widest > out.max_large) teno_setup::widen(out, widest, 0);
             host_group.assign(n_rows, teno::ShapeGroups::NONE);
             for (uint32_t c = 0; c < n; c++) {
                 const uint32_t k = groups.group[c];
@@ -1554,6 +1715,22 @@ class KeyedSetup {
             }
             group = Kokkos::View<uint32_t *>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_shape_groups"), n_rows);
             Kokkos::deep_copy(group, HostUnmanaged<const uint32_t>(host_group.data(), n_rows));
+            if (n_moments > 0) {
+                group_moments = teno::Moments::host_mirror_type("teno_shape_group_moments", records.size(), n_moments);
+                for (size_t k = 0; k < records.size(); k++) {
+                    const auto & rec = records[k];
+                    if (rec.empty() || rec[0] != 1) continue;
+                    for (uint32_t m = 0; m < n_moments; m++) {
+                        group_moments(k, m) = std::bit_cast<double>(rec[rec.size() - n_moments + m]);
+                    }
+                }
+            }
+            took_record.assign(n_rows, 0);
+            std::vector<uint32_t> fitted;
+            for (uint32_t r = 0; r < n_rows; r++) {
+                if (host_group[r] == teno::ShapeGroups::NONE) fitted.push_back(scheme.cell_of_row(r));
+            }
+            reach(fitted);
             table = teno::ShapeKeys::upload(records);
             n_representatives = static_cast<uint32_t>(reps.size());
             seconds = timer.seconds();
@@ -1606,6 +1783,7 @@ class KeyedSetup {
                 for (uint32_t t = 0; t < n; t++) refit[t] = h_bad(t);
             }
             same_slot = teno::ShapeGroups::first_slots(host_group.data() + c0, refit.data(), n);
+            for (uint32_t t = 0; t < n; t++) took_record[c0 + t] = host_group[c0 + t] != teno::ShapeGroups::NONE && refit[t] == 0;
             if (n_bad == 0) return 0;
             std::vector<uint32_t> redo, redo_slot;
             for (uint32_t t = 0; t < n; t++) {
@@ -1613,9 +1791,11 @@ class KeyedSetup {
                 redo.push_back(c0 + t);
                 redo_slot.push_back(t);
             }
+            reach(redo);
             Kokkos::deep_copy(Kokkos::subview(cells, std::make_pair(0u, n_bad)), HostUnmanaged<const uint32_t>(redo.data(), n_bad));
             teno_setup::TableBatch extra(n_bad, out.nk, out.max_large, out.max_small, out.large_pinv.interleaved);
             setup.compute(cells, n_bad, extra);
+            if (extra.max_large > out.max_large) teno_setup::widen(out, extra.max_large, n);
             scatter_slots(extra, redo_slot, out);
             return n_bad;
         }
@@ -1623,10 +1803,51 @@ class KeyedSetup {
         /** @brief (slot): the first slot of the batch with its key's tables (see PackedRows::add_batch()). */
         const std::vector<uint32_t> & same() const { return same_slot; }
 
+        /** @brief The rows that took their key's record take its moments (rows of moments). */
+        void take_moments(const teno::Moments & moments) const {
+            if (n_moments == 0) return;
+            std::vector<uint32_t> h_from(took_record.size(), teno::ShapeGroups::NONE);
+            for (size_t r = 0; r < took_record.size(); r++) {
+                if (took_record[r]) h_from[r] = host_group[r];
+            }
+            Kokkos::View<uint32_t *> from(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_shape_moment_groups"), h_from.size());
+            Kokkos::deep_copy(from, HostUnmanaged<const uint32_t>(h_from.data(), h_from.size()));
+            auto values = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), group_moments);
+            const uint32_t nm = n_moments;
+            gated::parallel_for("teno_shape_take_moments", Kokkos::RangePolicy<>(0, h_from.size()), KOKKOS_LAMBDA(const size_t r) {
+                if (from(r) == teno::ShapeGroups::NONE) return;
+                for (uint32_t m = 0; m < nm; m++) moments(r, m) = values(from(r), m);
+            });
+        }
+
         double seconds = 0.0;  // keys and representatives
         uint32_t n_representatives = 0;
 
     private:
+        /**
+         * @brief Moments of the cells that the setups of cells read, until
+         *        that is most of the mesh, or a search does not tell.
+         */
+        void reach(const std::vector<uint32_t> & cells) {
+            if (N_DIM == 2 || all_moments || cells.empty()) return;
+            const uint32_t n_cells = static_cast<uint32_t>(have.size());
+            bool complete = false;
+            std::vector<uint8_t> seen;
+            if (cells.size() <= n_cells / 16) seen = keys.reach(cells, complete);
+            if (!complete) {
+                setup.compute_all_moments();
+                all_moments = true;
+                return;
+            }
+            std::vector<uint32_t> fresh;
+            for (uint32_t c = 0; c < n_cells; c++) {
+                if (!seen[c] || have[c]) continue;
+                have[c] = 1;
+                fresh.push_back(c);
+            }
+            setup.compute_moments(fresh);
+        }
+
         teno_setup::SetupHandle & setup;
         teno::ShapeKeys keys;
         std::vector<uint32_t> host_group;    // (row): its group if it takes the group's record, else NONE
@@ -1635,6 +1856,11 @@ class KeyedSetup {
         Kokkos::View<uint8_t *> bad;         // (slot)
         std::vector<uint32_t> same_slot;  // (slot): see same()
         std::vector<uint32_t> forced;  // cells refitted although they match their records (tests)
+        std::vector<uint8_t> have;     // (cell): its moments are computed
+        bool all_moments = false;
+        uint32_t n_moments = 0;        // per record, after its fields, with smoothness matrices
+        teno::Moments::host_mirror_type group_moments;  // (group, moment)
+        std::vector<uint8_t> took_record;  // (row)
 };
 
 /** @brief Tables of the chunk of reconstructed cells starting at c0 from TENO's device arrays. */
@@ -1673,6 +1899,21 @@ void download_tables(const TENO & scheme, const HostIndex & large_index, const H
     small_rows(scheme).download(scheme.stencil_small, small_index, c0, n_small, tables);
 }
 
+/** @brief Renumber the cells of the entries of packed stencils that are no images by new_cell; the entries it maps to -1. */
+uint64_t renumber_cells(const teno::PackedStencils & packed, const Kokkos::View<int32_t *> & new_cell) {
+    auto slots = packed.cells;
+    uint64_t dropped = 0;
+    gated::parallel_reduce("teno_renumber_cells", Kokkos::RangePolicy<>(0, slots.extent(0)),
+                           KOKKOS_LAMBDA(const uint64_t k, uint64_t & n) {
+        const int32_t e = slots(k);
+        if (e < 0) return;
+        const int32_t d = new_cell(e);
+        n += d < 0 ? 1u : 0u;
+        slots(k) = d;
+    }, dropped);
+    return dropped;
+}
+
 } // namespace
 
 TENO::TENO() {
@@ -1683,7 +1924,7 @@ TENO::~TENO() {
     // Empty
 }
 
-void TENO::read_options(const Input & input) {
+void TENO::read(const Input & input) {
     const int order = find_value_or<int>(input, "order", 5);
     // The small stencils are degree 2, so the central polynomial must be at least degree 2
     if (order < 3 || order > teno::MAX_DEGREE + 1) {
@@ -1698,7 +1939,13 @@ void TENO::read_options(const Input & input) {
         find_value_or<int>(input, "small_stencil_size", (N_DIM == 2) ? 10 : 2 * teno::NK_SMALL));
     sigma_threshold = find_real_or(input, "troubled_threshold", dim::none, 1.0e-3_r);
     sigma_upper = find_real_or(input, "troubled_upper", dim::none, 1.0e-2_r);
-    C_T = find_real_or(input, "C_T", dim::none, -1.0);
+    C_T = find_real_optional(input, "C_T", dim::none, "adaptive cutoff from the troubled-cell measure");
+    if (C_T && !(*C_T > 0.0_r)) {
+        throw InputError({.key = "numerics.face_reconstruction.C_T",
+                          .line = line_of(input, "C_T"),
+                          .message = "must be positive",
+                          .fix = "Leave C_T out for the adaptive cutoff (before 0.12.0, a negative value meant that)"});
+    }
     characteristic = find_value_or<bool>(input, "characteristic", true);
     max_condition = find_real_or(input, "max_condition", dim::none, 1.0e8);
     bound_preserving = find_value_or<bool>(input, "bound_preserving", false);
@@ -1712,7 +1959,7 @@ void TENO::read_options(const Input & input) {
         throw std::runtime_error("TENO curved_wall_degree must be between 2 and " + std::to_string(teno::MAX_DEGREE) + ".");
     }
     curved_wall_degree = uint8_t(wall_degree);
-    cache_file = find_value_or<std::string>(input, "cache_file", "");
+    cache_file = find_optional<std::string>(input, "cache_file", "no stencil cache").value_or("");
     // Single-precision builds store their tables so anyway
     single_tables = find_value_or<bool>(input, "single_precision_tables", false) && sizeof(rtype) > sizeof(float);
     if (single_tables && N_DIM != 3) throw std::runtime_error("TENO: single_precision_tables is for 3D runs.");
@@ -1751,7 +1998,7 @@ void TENO::init_curved_source_rules() {
 }
 
 void TENO::init(const Input & input) {
-    read_options(input);
+    read(input);
     const int order = degree + 1;
     const int n_gp = std::max(1, std::min<int>(teno::MAX_FACE_QUAD, (order + 1) / 2));
     quadrature_face = GaussLegendre(static_cast<uint8_t>(n_gp));
@@ -1812,8 +2059,9 @@ void TENO::init(const Input & input) {
         Kokkos::deep_copy(entry_rotations, h_rotations);
     }
     choose_rows();
-    cache_loaded = !cache_file.empty() && load_cache();
-    if (!cache_loaded) {
+    const bool took_tables = carry_tables();
+    cache_loaded = !took_tables && !cache_file.empty() && load_cache();
+    if (!took_tables && !cache_loaded) {
         compute_stencils_and_matrices();
         // Runs that write the cache use the tables as they will be read back
         if (single_tables || (cache_single && !cache_file.empty())) round_to_single();
@@ -1853,7 +2101,7 @@ report::Summary TENO::summary() const {
     report::Summary s;
     s.setting("Reconstruction", logging::format("TENO, order %d (degree %d)", degree + 1, degree));
     s.setting("TENO switch", std::string("characteristic ") + (characteristic ? "yes" : "no") + ", bound-preserving " +
-                                 (bound_preserving ? "yes" : "no") + (C_T > 0.0_r ? "" : ", C_T adaptive"));
+                                 (bound_preserving ? "yes" : "no") + (C_T ? "" : ", C_T adaptive"));
     if (!setup_status.empty()) s.setting("TENO setup", setup_status);
     if (!cache_status.empty()) s.setting("TENO cache", cache_status);
     if (share_tables) {
@@ -1875,7 +2123,7 @@ report::Summary TENO::summary() const {
                    "by boundaries");
     }
     s.quantity("TENO troubled_threshold", logging::real(double(sigma_threshold)), "-", "switch");
-    if (C_T > 0.0_r) s.quantity("TENO C_T", logging::real(double(C_T)), "-", "cutoff");
+    if (C_T) s.quantity("TENO C_T", logging::real(double(*C_T)), "-", "cutoff");
     return s;
 }
 
@@ -1935,6 +2183,8 @@ void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
     options.wall_ns = static_cast<uint16_t>(std::ceil(stencil_factor * teno::n_dof(curved_wall_degree)));
     options.stencil_factor = double(stencil_factor);
     options.sector_stencils = sector_stencils;
+    const bool keyed_setup = subset == nullptr && share_tables && teno::ShapeKeys::supported(*mesh);
+    options.defer_moments = keyed_setup;
     for (size_t q = 0; q < quadrature_face.h_points.extent(0); q++) options.face_points.push_back(double(quadrature_face.h_points(q, 0)));
     auto handle = std::make_unique<teno_setup::SetupHandle>(*mesh, boundaries, face_quad_points, face_quad_weights, options);
     teno_setup::SetupHandle & setup = *handle;
@@ -1951,7 +2201,7 @@ void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
     if (subset == nullptr) builder = std::make_unique<TableBuilder>(*this, n_target);
     std::unique_ptr<KeyedSetup> keyed;
     if (subset == nullptr) n_cells_fitted = n_target;
-    if (subset == nullptr && share_tables && teno::ShapeKeys::supported(*mesh)) {
+    if (keyed_setup) {
         keyed = std::make_unique<KeyedSetup>(*this, *mesh, boundaries, setup, cells, out);
         n_cells_fitted = keyed->n_representatives;
     }
@@ -2010,7 +2260,10 @@ void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
         t_pack += pack_timer.seconds();
     }
     // Every cell's moments are a function of its geometry alone
-    if (N_DIM == 3 && n_failed_large == 0 && sector_stencils) moments = setup.moments(n_direct_rows, extra_cells_device);
+    if (N_DIM == 3 && n_failed_large == 0 && sector_stencils) {
+        moments = setup.moments(n_direct_rows, extra_cells_device);
+        if (keyed) keyed->take_moments(moments);
+    }
     Kokkos::fence();
     const teno_setup::Timings t = setup.timings();
     // The packed tables are allocated after the setup's workspace is freed, so that they do not add to its peak
@@ -2075,7 +2328,7 @@ struct TENOFunctor {
 
     rtype sigma_threshold;
     rtype sigma_upper;
-    rtype C_T;
+    rtype C_T;  // fixed cutoff, or 0 for the adaptive one
     bool characteristic;
     bool bound_preserving;
     rtype gamma;
@@ -2500,6 +2753,40 @@ struct TENOFunctor {
     Kokkos::View<rtype *[N_DIM]> point_offsets{};  // from the cell centroid, point_cells.extent(0) groups
     Kokkos::View<rtype *[N_CONSERVATIVE]> point_W{};
 
+    /** @brief The row of cell i_cell in the stencil tables. */
+    KOKKOS_INLINE_FUNCTION
+    uint32_t row_of(const uint32_t i_cell) const {
+        if (i_cell < n_direct_rows) return i_cell;
+        uint32_t lo = 0, hi = static_cast<uint32_t>(extra_cells.extent(0));
+        while (hi - lo > 1) {
+            const uint32_t mid = (lo + hi) / 2;
+            (extra_cells(mid) <= i_cell ? lo : hi) = mid;
+        }
+        KOKKOS_ASSERT(extra_cells(lo) == i_cell);
+        return n_direct_rows + lo;
+    }
+
+    /** @brief W at point p of its cell's central polynomial U0 + aK(l, i) (psi_l - mean psi_l), if admissible. */
+    template <typename Coefficients>
+    KOKKOS_INLINE_FUNCTION
+    void point_value(const uint32_t p, const uint32_t i_row, const rtype * U0, const Coefficients & aK) const {
+        const rtype h = scale(i_row);
+        const uint32_t row = cell_shape(i_row);
+        rtype xi[N_DIM];
+        FOR_I_DIM xi[i] = point_offsets(p, i) / h;
+        rtype psi[NK];
+        teno::monomials(DEG, xi, psi);
+        rtype U[N_CONSERVATIVE];
+        FOR_I_CONSERVATIVE U[i] = U0[i];
+        for (uint8_t l = 0; l < NK; l++) {
+            FOR_I_CONSERVATIVE U[i] = fmadd(aK(l, i), psi[l] - basis_mean(row, l), U[i]);
+        }
+        rtype Wq[N_CONSERVATIVE];
+        to_primitives(U, Wq);
+        if (!(Wq[0] > 0.0_r && Wq[N_DIM + 1] > 0.0_r && Kokkos::isfinite(Wq[N_DIM + 1]))) return;
+        FOR_I_CONSERVATIVE point_W(p, i) = Wq[i];
+    }
+
     /**
      * @brief W at the points of a cell from its central polynomial, if the
      *        cell is smooth by SmoothPass's measure and the value admissible.
@@ -2507,16 +2794,7 @@ struct TENOFunctor {
     KOKKOS_INLINE_FUNCTION
     void operator()(PointPass, const uint32_t k) const {
         const uint32_t i_cell = point_cells(k);
-        uint32_t i_row = i_cell;
-        if (i_cell >= n_direct_rows) {
-            uint32_t lo = 0, hi = static_cast<uint32_t>(extra_cells.extent(0));
-            while (hi - lo > 1) {
-                const uint32_t mid = (lo + hi) / 2;
-                (extra_cells(mid) <= i_cell ? lo : hi) = mid;
-            }
-            KOKKOS_ASSERT(extra_cells(lo) == i_cell);
-            i_row = n_direct_rows + lo;
-        }
+        const uint32_t i_row = row_of(i_cell);
         rtype U0[N_CONSERVATIVE];
         conservatives(i_cell, U0);
         const rtype rho0 = W(i_cell, 0);
@@ -2545,23 +2823,89 @@ struct TENOFunctor {
         }
         const rtype sigma = PRIM ? Kokkos::fmax(g_m2, m_m2) / ns : g_m2 / ns;
         if (sigma >= sigma_threshold) return;
-        const rtype h = scale(i_row);
-        const uint32_t row = cell_shape(i_row);
         const uint32_t m = static_cast<uint32_t>(point_offsets.extent(0) / point_cells.extent(0));
         for (uint32_t p = k * m; p < (k + 1) * m; p++) {
-            rtype xi[N_DIM];
-            FOR_I_DIM xi[i] = point_offsets(p, i) / h;
-            rtype psi[NK];
-            teno::monomials(DEG, xi, psi);
-            rtype U[N_CONSERVATIVE];
-            FOR_I_CONSERVATIVE U[i] = U0[i];
-            for (uint8_t l = 0; l < NK; l++) {
-                FOR_I_CONSERVATIVE U[i] = fmadd(aK[l][i], psi[l] - basis_mean(row, l), U[i]);
+            point_value(p, i_row, U0, [&](const uint8_t l, const uint8_t i) { return aK[l][i]; });
+        }
+    }
+
+    // PointTeamPass: PointPass for groups that come by cell (probes). A team
+    // takes POINT_GROUPS consecutive groups and fits the cell of each run of
+    // them once: its threads share out the coefficients, each summing its own
+    // over the stencil in PointPass's order (the entries staged in scratch
+    // POINT_STAGE at a time), then share out the run's points. The values are
+    // PointPass's bit for bit
+    struct PointTeamPass {};
+    static constexpr uint32_t POINT_GROUPS = 128;
+    static constexpr uint32_t POINT_STAGE = 32;
+    static constexpr size_t POINT_SCRATCH = sizeof(rtype) * (NK + POINT_STAGE) * N_CONSERVATIVE + sizeof(rtype);
+
+    template <typename Member>
+    KOKKOS_INLINE_FUNCTION
+    void operator()(PointTeamPass, const Member & team) const {
+        rtype * aK = static_cast<rtype *>(team.team_scratch(0).get_shmem(sizeof(rtype) * NK * N_CONSERVATIVE));
+        rtype * dU = static_cast<rtype *>(team.team_scratch(0).get_shmem(sizeof(rtype) * POINT_STAGE * N_CONSERVATIVE));
+        rtype * sigma = static_cast<rtype *>(team.team_scratch(0).get_shmem(sizeof(rtype)));
+        const uint32_t n = static_cast<uint32_t>(point_cells.extent(0));
+        const uint32_t m = static_cast<uint32_t>(point_offsets.extent(0) / n);
+        const uint32_t first = static_cast<uint32_t>(team.league_rank()) * POINT_GROUPS;
+        const uint32_t last = Kokkos::min(first + POINT_GROUPS, n);
+        for (uint32_t a = first, b = first; a < last; a = b) {
+            const uint32_t i_cell = point_cells(a);
+            while (b < last && point_cells(b) == i_cell) b++;
+            const uint32_t i_row = row_of(i_cell);
+            rtype U0[N_CONSERVATIVE];
+            conservatives(i_cell, U0);
+            const rtype rho0 = W(i_cell, 0);
+            const uint16_t ns = stencil_large_size(i_row);
+            const auto stencil = stencil_large.template row<TABLE>(i_row);
+            Kokkos::parallel_for(Kokkos::TeamThreadRange(team, uint32_t(NK) * N_CONSERVATIVE),
+                                 [&](const uint32_t j) { aK[j] = 0.0_r; });
+            rtype g_mean = 0.0, g_m2 = 0.0, m_mean = 0.0, m_m2 = 0.0;
+            for (uint32_t s0 = 0; s0 < ns; s0 += POINT_STAGE) {
+                const uint32_t n_s = Kokkos::min(uint32_t(POINT_STAGE), ns - s0);
+                team.team_barrier();
+                Kokkos::parallel_for(Kokkos::TeamThreadRange(team, n_s), [&](const uint32_t e) {
+                    rtype U[N_CONSERVATIVE];
+                    entry_conservatives(stencil.cell(s0 + e), stencil.face(s0 + e), U);
+                    FOR_I_CONSERVATIVE dU[e * N_CONSERVATIVE + i] = U[i] - U0[i];
+                });
+                team.team_barrier();
+                Kokkos::parallel_for(Kokkos::TeamThreadRange(team, uint32_t(NK) * N_CONSERVATIVE), [&](const uint32_t j) {
+                    const uint8_t l = static_cast<uint8_t>(j / N_CONSERVATIVE), i = static_cast<uint8_t>(j % N_CONSERVATIVE);
+                    rtype a_li = aK[j];
+                    for (uint32_t e = 0; e < n_s; e++) {
+                        a_li = fmadd(stencil.template pinv<NK>(s0 + e, l), dU[e * N_CONSERVATIVE + i], a_li);
+                    }
+                    aK[j] = a_li;
+                });
+                // SmoothPass's measure, the entries in order (U[0] - rho0 is dU, U0[0] being rho0)
+                Kokkos::single(Kokkos::PerTeam(team), [&]() {
+                    for (uint32_t e = 0; e < n_s; e++) {
+                        const uint16_t s = static_cast<uint16_t>(s0 + e);
+                        const rtype g = Kokkos::fabs(dU[e * N_CONSERVATIVE]) / rho0;
+                        const rtype delta = g - g_mean;
+                        g_mean += delta / (s + 1);
+                        g_m2 = fmadd(delta, g - g_mean, g_m2);
+                        if constexpr (PRIM) {
+                            const rtype M0 = cell_molar_mass(i_cell);
+                            const rtype mm = Kokkos::fabs(cell_molar_mass(stencil.cell(s)) - M0) / M0;
+                            const rtype delta_m = mm - m_mean;
+                            m_mean += delta_m / (s + 1);
+                            m_m2 = fmadd(delta_m, mm - m_mean, m_m2);
+                        }
+                    }
+                    *sigma = PRIM ? Kokkos::fmax(g_m2, m_m2) / ns : g_m2 / ns;
+                });
             }
-            rtype Wq[N_CONSERVATIVE];
-            to_primitives(U, Wq);
-            if (!(Wq[0] > 0.0_r && Wq[N_DIM + 1] > 0.0_r && Kokkos::isfinite(Wq[N_DIM + 1]))) continue;
-            FOR_I_CONSERVATIVE point_W(p, i) = Wq[i];
+            team.team_barrier();
+            if (*sigma < sigma_threshold) {
+                Kokkos::parallel_for(Kokkos::TeamThreadRange(team, (b - a) * m), [&](const uint32_t q) {
+                    point_value(a * m + q, i_row, U0,
+                                [&](const uint8_t l, const uint8_t i) { return aK[l * N_CONSERVATIVE + i]; });
+                });
+            }
+            team.team_barrier();
         }
     }
 
@@ -3609,7 +3953,7 @@ void TENO::launch_reconstruction(const Kokkos::DefaultExecutionSpace & exec,
                                  Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_solution,
                                  const IndexSet & cells, bool troubled_pass) {
     using Functor = TENOFunctor<DEG, PRIM, TABLE>;
-    Functor functor{sigma_threshold, sigma_upper, C_T, characteristic, bound_preserving, boundaries.gamma,
+    Functor functor{sigma_threshold, sigma_upper, C_T.value_or(0.0_r), characteristic, bound_preserving, boundaries.gamma,
                     mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
                     face_nodes, node_coords,
                     mesh->cell_coords, mesh->face_coords, mesh->face_normals, mesh->periodic_maps(), mesh->face_shift,
@@ -3719,7 +4063,7 @@ template <uint8_t DEG, bool PRIM, typename TABLE>
 void TENO::launch_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
                             Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, const uint32_t n_cells) {
     using Functor = TENOFunctor<DEG, PRIM, TABLE>;
-    Functor functor{sigma_threshold, sigma_upper, C_T, characteristic, bound_preserving, boundaries.gamma,
+    Functor functor{sigma_threshold, sigma_upper, C_T.value_or(0.0_r), characteristic, bound_preserving, boundaries.gamma,
                     mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
                     face_nodes, node_coords,
                     mesh->cell_coords, mesh->face_coords, mesh->face_normals, mesh->periodic_maps(), mesh->face_shift,
@@ -3733,9 +4077,10 @@ void TENO::launch_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
 
 template <uint8_t DEG, bool PRIM, typename TABLE>
 void TENO::launch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
-                         Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out) {
+                         Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
+                         const bool by_cell) {
     using Functor = TENOFunctor<DEG, PRIM, TABLE>;
-    Functor functor{sigma_threshold, sigma_upper, C_T, characteristic, bound_preserving, boundaries.gamma,
+    Functor functor{sigma_threshold, sigma_upper, C_T.value_or(0.0_r), characteristic, bound_preserving, boundaries.gamma,
                     mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
                     face_nodes, node_coords,
                     mesh->cell_coords, mesh->face_coords, mesh->face_normals, mesh->periodic_maps(), mesh->face_shift,
@@ -3749,6 +4094,17 @@ void TENO::launch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos:
     functor.extra_cells = extra_cells_device;
     functor.point_offsets = offsets;
     functor.point_W = out;
+    if (by_cell) {
+        using Space = Kokkos::DefaultExecutionSpace;
+        constexpr bool host = Kokkos::SpaceAccessibility<Kokkos::HostSpace, Space::memory_space>::accessible;
+        const uint32_t n = static_cast<uint32_t>(cells.extent(0));
+        const int league = static_cast<int>((n + Functor::POINT_GROUPS - 1) / Functor::POINT_GROUPS);
+        gated::parallel_for("teno_point_values",
+                             Kokkos::TeamPolicy<Space, typename Functor::PointTeamPass>(league, host ? 1 : 32)
+                                 .set_scratch_size(0, Kokkos::PerTeam(Functor::POINT_SCRATCH)),
+                             functor);
+        return;
+    }
     gated::parallel_for("teno_point_values", Kokkos::RangePolicy<typename Functor::PointPass>(0, cells.extent(0)),
                          functor);
 }
@@ -3757,7 +4113,7 @@ template <uint8_t DEG, bool PRIM, typename TABLE>
 void TENO::launch_source(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<rtype *, Kokkos::LayoutStride> mu,
                          Kokkos::View<rtype *> source, const uint32_t n_cells) {
     using Functor = TENOFunctor<DEG, PRIM, TABLE>;
-    Functor functor{sigma_threshold, sigma_upper, C_T, characteristic, bound_preserving, boundaries.gamma,
+    Functor functor{sigma_threshold, sigma_upper, C_T.value_or(0.0_r), characteristic, bound_preserving, boundaries.gamma,
                     mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
                     face_nodes, node_coords,
                     mesh->cell_coords, mesh->face_coords, mesh->face_normals, mesh->periodic_maps(), mesh->face_shift,
@@ -3802,7 +4158,7 @@ void TENO::set_mixture(Kokkos::View<rtype *, Kokkos::LayoutStride> gamma, Kokkos
     selection = Kokkos::View<uint8_t **>("teno_selection", mesh->n_state_faces(), 2);
 }
 
-bool TENO::cell_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
+void TENO::cell_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
                           Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, const uint32_t n_cells) {
 #if N_DIM == 3
     if (single_tables) {
@@ -3813,7 +4169,7 @@ bool TENO::cell_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
             case 5: launch_gradients<5, false, float>(solution, gradients, n_cells); break;
             default: throw std::runtime_error("TENO: unsupported degree.");
         }
-        return true;
+        return;
     }
 #endif
     switch (degree * 2 + primitive) {
@@ -3827,33 +4183,33 @@ bool TENO::cell_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
         case 11: launch_gradients<5, true, rtype>(solution, gradients, n_cells); break;
         default: throw std::runtime_error("TENO: unsupported degree.");
     }
-    return true;
 }
 
 bool TENO::point_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
-                        Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out) {
+                        Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
+                        const bool by_cell) {
     if (cells.extent(0) == 0) return true;
 #if N_DIM == 3
     if (single_tables) {
         switch (degree) {
-            case 2: launch_points<2, false, float>(solution, cells, offsets, out); break;
-            case 3: launch_points<3, false, float>(solution, cells, offsets, out); break;
-            case 4: launch_points<4, false, float>(solution, cells, offsets, out); break;
-            case 5: launch_points<5, false, float>(solution, cells, offsets, out); break;
+            case 2: launch_points<2, false, float>(solution, cells, offsets, out, by_cell); break;
+            case 3: launch_points<3, false, float>(solution, cells, offsets, out, by_cell); break;
+            case 4: launch_points<4, false, float>(solution, cells, offsets, out, by_cell); break;
+            case 5: launch_points<5, false, float>(solution, cells, offsets, out, by_cell); break;
             default: throw std::runtime_error("TENO: unsupported degree.");
         }
         return true;
     }
 #endif
     switch (degree * 2 + primitive) {
-        case 4: launch_points<2, false, rtype>(solution, cells, offsets, out); break;
-        case 6: launch_points<3, false, rtype>(solution, cells, offsets, out); break;
-        case 8: launch_points<4, false, rtype>(solution, cells, offsets, out); break;
-        case 10: launch_points<5, false, rtype>(solution, cells, offsets, out); break;
-        case 5: launch_points<2, true, rtype>(solution, cells, offsets, out); break;
-        case 7: launch_points<3, true, rtype>(solution, cells, offsets, out); break;
-        case 9: launch_points<4, true, rtype>(solution, cells, offsets, out); break;
-        case 11: launch_points<5, true, rtype>(solution, cells, offsets, out); break;
+        case 4: launch_points<2, false, rtype>(solution, cells, offsets, out, by_cell); break;
+        case 6: launch_points<3, false, rtype>(solution, cells, offsets, out, by_cell); break;
+        case 8: launch_points<4, false, rtype>(solution, cells, offsets, out, by_cell); break;
+        case 10: launch_points<5, false, rtype>(solution, cells, offsets, out, by_cell); break;
+        case 5: launch_points<2, true, rtype>(solution, cells, offsets, out, by_cell); break;
+        case 7: launch_points<3, true, rtype>(solution, cells, offsets, out, by_cell); break;
+        case 9: launch_points<4, true, rtype>(solution, cells, offsets, out, by_cell); break;
+        case 11: launch_points<5, true, rtype>(solution, cells, offsets, out, by_cell); break;
         default: throw std::runtime_error("TENO: unsupported degree.");
     }
     return true;
@@ -3953,8 +4309,11 @@ namespace {
 // version 24 fits curved_wall_degree in 2D stencils grown past their start to a curved-wall cell (#1202);
 // version 25 stops 3D stencils grown past their start short of a curved-wall cell at the full degree, and fits
 // curved_wall_degree only when no shorter stencil fits (#1202);
-// version 26 has shared tables fitted once per stencil shape (#986), which differ from version 25's at round-off
-constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-26";
+// version 26 has shared tables fitted once per stencil shape (#986), which differ from version 25's at round-off;
+// version 27 gives a stencil shape's cells its fitted cell's moments (#1166);
+// version 28 stores each distinct table once, after the cells, which refer to it (#935)
+constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-28";
+constexpr char TENO_CACHE_END[8] = {'T', 'E', 'N', 'O', '-', 'E', 'N', 'D'};
 constexpr char TENO_CACHE_FAMILY[] = "MALLARD-TENO-";
 
 struct Fnv1a {
@@ -4048,32 +4407,97 @@ bool get_values(std::istream & in, std::vector<T> & values, const bool single) {
     return true;
 }
 
+/** @brief Bytes of a cell's values in the cache: its rows, its central and its sector pseudo-inverses. */
+enum TableBlob { ROWS = 0, LARGE = 1, SMALL = 2, N_BLOBS = 3 };
+
+std::array<std::vector<char>, N_BLOBS> table_blobs(const CellTables & t, const bool single) {
+    std::array<std::vector<char>, N_BLOBS> out;
+    put(out[ROWS], t.basis_mean.data(), t.basis_mean.size());
+    put_values(out[ROWS], t.si, single);
+    put_values(out[ROWS], t.moments, single);
+    put_values(out[LARGE], t.large_pinv, single);
+    put_values(out[SMALL], t.small_pinv, single);
+    return out;
+}
+
+/** @brief Each distinct blob of a cache once, with how many cells refer to it. */
+class BlobWriter {
+    public:
+        explicit BlobWriter(std::ostream & out_in) : out(out_in) {}
+
+        uint32_t add(const std::vector<char> & bytes) {
+            uint64_t a = 0x243f6a8885a308d3ULL ^ bytes.size(), b = 0x13198a2e03707344ULL + bytes.size();
+            size_t i = 0;
+            for (; i + 8 <= bytes.size(); i += 8) {
+                uint64_t w;
+                std::memcpy(&w, bytes.data() + i, 8);
+                a = ((a ^ w) * 0x9e3779b97f4a7c15ULL) ^ (a >> 29);
+                b = ((b ^ w) * 0xc2b2ae3d27d4eb4fULL) ^ (b >> 31);
+            }
+            for (; i < bytes.size(); i++) {
+                a = (a ^ uint8_t(bytes[i])) * 0x100000001b3ULL;
+                b = (b ^ uint8_t(bytes[i])) * 0x9e3779b97f4a7c15ULL;
+            }
+            auto [it, added] = index.try_emplace({a, b}, uint32_t(blobs.size()));
+            if (added) {
+                blobs.push_back({offset, bytes.size(), 0});
+                out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+                offset += bytes.size();
+            }
+            blobs[it->second].refs++;
+            return it->second;
+        }
+
+        struct Blob {
+            uint64_t offset = 0, bytes = 0;
+            uint32_t refs = 0;
+        };
+        std::vector<Blob> blobs;
+
+    private:
+        struct PairHash {
+            size_t operator()(const std::pair<uint64_t, uint64_t> & k) const { return static_cast<size_t>(k.first ^ (k.second >> 1)); }
+        };
+        std::ostream & out;
+        uint64_t offset = 0;
+        std::unordered_map<std::pair<uint64_t, uint64_t>, uint32_t, PairHash> index;
+};
+
 /**
- * @brief Append one cell's record: its fixed-size data, then its stencils at
- *        their actual sizes; single stores the pseudo-inverses and the
- *        smoothness-indicator matrix in single precision.
+ * @brief Append one cell's record: its fixed-size data, its blobs' indices,
+ *        its stencils' cells at their actual sizes and the entries with a
+ *        face (slot, face).
  */
-void serialize(const CellTables & t, const bool single, std::vector<char> & buf) {
+void serialize(const CellTables & t, const std::array<uint32_t, N_BLOBS> & blob, std::vector<char> & buf) {
     const uint16_t n_large = static_cast<uint16_t>(t.large_cells.size());
     put(buf, &t.gather_depth, 1);
     put(buf, &t.scale, 1);
     put(buf, &n_large, 1);
     put(buf, t.small_size.data(), t.small_size.size());
-    put(buf, t.basis_mean.data(), t.basis_mean.size());
-    put_values(buf, t.si, single);
-    put_values(buf, t.moments, single);
+    put(buf, blob.data(), blob.size());
     put(buf, t.large_cells.data(), n_large);
-    put(buf, t.large_faces.data(), n_large);
-    put_values(buf, t.large_pinv, single);
     put(buf, t.small_cells.data(), t.small_cells.size());
-    put(buf, t.small_faces.data(), t.small_faces.size());
-    put_values(buf, t.small_pinv, single);
+    std::vector<std::pair<uint16_t, int32_t>> faces;
+    for (size_t k = 0; k < t.large_faces.size(); k++) {
+        if (t.large_faces[k] != -1) faces.emplace_back(uint16_t(k), t.large_faces[k]);
+    }
+    for (size_t k = 0; k < t.small_faces.size(); k++) {
+        if (t.small_faces[k] != -1) faces.emplace_back(uint16_t(n_large + k), t.small_faces[k]);
+    }
+    const uint32_t n_faces = static_cast<uint32_t>(faces.size());
+    put(buf, &n_faces, 1);
+    for (const auto & [slot, face] : faces) {
+        put(buf, &slot, 1);
+        put(buf, &face, 1);
+    }
 }
 
-bool deserialize(std::istream & in, const uint8_t nk, const uint16_t n_moments, const bool single, CellTables & t) {
+/** @brief One cell's record, without its values; blob receives its blobs' indices. */
+bool deserialize(std::istream & in, const uint8_t nk, const uint16_t n_moments, CellTables & t,
+                 std::array<uint32_t, N_BLOBS> & blob) {
     uint16_t n_large = 0;
     if (!get(in, &t.gather_depth, 1) || !get(in, &t.scale, 1) || !get(in, &n_large, 1) ||
-        !get(in, t.small_size.data(), t.small_size.size())) {
+        !get(in, t.small_size.data(), t.small_size.size()) || !get(in, blob.data(), blob.size())) {
         return false;
     }
     size_t n_small = 0;
@@ -4082,16 +4506,66 @@ bool deserialize(std::istream & in, const uint8_t nk, const uint16_t n_moments, 
     t.si.resize(N_DIM == 2 ? static_cast<size_t>(nk * (nk + 1) / 2) : 0);
     t.moments.resize(N_DIM == 3 ? n_moments : 0);
     t.large_cells.resize(n_large);
-    t.large_faces.resize(n_large);
-    t.large_pinv.resize(size_t(n_large) * nk);
+    t.large_faces.assign(n_large, -1);
     t.small_cells.resize(n_small);
-    t.small_faces.resize(n_small);
-    t.small_pinv.resize(n_small * teno::NK_SMALL);
-    return get(in, t.basis_mean.data(), t.basis_mean.size()) && get_values(in, t.si, single) &&
-           get_values(in, t.moments, single) &&
-           get(in, t.large_cells.data(), n_large) && get(in, t.large_faces.data(), n_large) &&
-           get_values(in, t.large_pinv, single) && get(in, t.small_cells.data(), n_small) &&
-           get(in, t.small_faces.data(), n_small) && get_values(in, t.small_pinv, single);
+    t.small_faces.assign(n_small, -1);
+    uint32_t n_faces = 0;
+    if (!get(in, t.large_cells.data(), n_large) || !get(in, t.small_cells.data(), n_small) || !get(in, &n_faces, 1) ||
+        n_faces > n_large + n_small) {
+        return false;
+    }
+    for (uint32_t k = 0; k < n_faces; k++) {
+        uint16_t slot = 0;
+        int32_t face = 0;
+        if (!get(in, &slot, 1) || !get(in, &face, 1) || slot >= n_large + n_small) return false;
+        (slot < n_large ? t.large_faces[slot] : t.small_faces[slot - n_large]) = face;
+    }
+    return true;
+}
+
+/** @brief Bytes that values take in a blob. */
+template <typename T>
+size_t value_bytes(const std::vector<T> & values, const bool single) {
+    return values.size() * (single ? sizeof(float) : sizeof(T));
+}
+
+/** @brief Values from a blob's bytes at p, stored in single precision if single; returns past them. */
+template <typename T>
+const char * take_values(const char * p, std::vector<T> & values, const bool single) {
+    if (!single) {
+        std::memcpy(values.data(), p, values.size() * sizeof(T));
+        return p + values.size() * sizeof(T);
+    }
+    for (size_t k = 0; k < values.size(); k++) {
+        float v;
+        std::memcpy(&v, p + k * sizeof(float), sizeof(float));
+        values[k] = static_cast<T>(v);
+    }
+    return p + values.size() * sizeof(float);
+}
+
+/**
+ * @brief Whether blobs hold t's values at their sizes, nk values per central
+ *        slot; if so, fills them in, its pseudo-inverses only where asked.
+ */
+bool take_blobs(CellTables & t, const std::array<const std::vector<char> *, N_BLOBS> & blob, const bool single,
+                const uint8_t nk, const bool large_pinv, const bool small_pinv) {
+    const size_t rows = t.basis_mean.size() * sizeof(rtype) + value_bytes(t.si, single) + value_bytes(t.moments, single);
+    const size_t value = single ? sizeof(float) : sizeof(rtype);
+    if (blob[ROWS]->size() != rows || blob[LARGE]->size() != t.large_cells.size() * nk * value ||
+        blob[SMALL]->size() != t.small_cells.size() * teno::NK_SMALL * value) {
+        return false;
+    }
+    if (large_pinv) t.large_pinv.resize(t.large_cells.size() * nk);
+    if (small_pinv) t.small_pinv.resize(t.small_cells.size() * teno::NK_SMALL);
+    const char * p = blob[ROWS]->data();
+    std::memcpy(t.basis_mean.data(), p, t.basis_mean.size() * sizeof(rtype));
+    p += t.basis_mean.size() * sizeof(rtype);
+    p = take_values(p, t.si, single);
+    take_values(p, t.moments, single);
+    take_values(blob[LARGE]->data(), t.large_pinv, single);
+    take_values(blob[SMALL]->data(), t.small_pinv, single);
+    return true;
 }
 
 } // namespace
@@ -4202,7 +4676,10 @@ void TENO::rebuild_cells(const std::vector<uint32_t> & cells) {
     }
     std::sort(sorted.begin(), sorted.end());
     sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
-    if (share_tables) {
+    // In single precision, a shared table is the fit of its shape's representative, wherever that is
+    // (teno::ShapeKeys::check), which no fit of the cells within reach reproduces
+    const bool every_table = share_tables && teno::ShapeKeys::CHECKED;
+    if (share_tables && !every_table) {
         const uint32_t n_rec = static_cast<uint32_t>(scale.extent(0));
         std::vector<uint32_t> more = owners_of_rebuilt_tables(stencil_large, sorted, global_cell_ids(), n_rec);
         const auto small = owners_of_rebuilt_tables(stencil_small, sorted, global_cell_ids(), n_rec);
@@ -4215,13 +4692,13 @@ void TENO::rebuild_cells(const std::vector<uint32_t> & cells) {
         sorted.insert(sorted.end(), more.begin(), more.end());
         std::sort(sorted.begin(), sorted.end());
         sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
-    } else if (sorted.empty()) {
+    } else if (!share_tables && sorted.empty()) {
         return;
     }
     // The face quadrature follows the mesh's geometry
     if constexpr (N_DIM == 3) init_face_quadrature_3d(degree + 1);
     expand_cell_rows(*this);
-    compute_stencils_and_matrices(&sorted);
+    compute_stencils_and_matrices(every_table ? nullptr : &sorted);
     release_planar_face_points();
     if (single_tables || (cache_single && !cache_file.empty())) round_to_single();
     uint16_t largest = 0;
@@ -4697,6 +5174,20 @@ std::vector<uint8_t> TENO::stencil_cells(const std::vector<uint8_t> & cells) con
     return used;
 }
 
+std::vector<uint32_t> TENO::mirror_face_cells() const {
+    const auto h_boundary_faces = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_faces);
+    std::vector<uint32_t> out;
+    for (const teno::PackedStencils * packed : {&stencil_large, &stencil_small}) {
+        const auto h_images = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), packed->images);
+        for (size_t k = 1; k < h_images.extent(0); k += 2) {
+            int32_t row, rel_row;
+            const int32_t f = teno::entry_face(h_images(k), h_boundary_faces, row, rel_row);
+            if (f >= 0) out.push_back(static_cast<uint32_t>(mesh->h_cells_of_face(static_cast<uint32_t>(f), 0)));
+        }
+    }
+    return out;
+}
+
 uint64_t TENO::options_key() const {
     Fnv1a hash;
     hash.add(sizeof(rtype));
@@ -4708,6 +5199,8 @@ uint64_t TENO::options_key() const {
     // A cache of shared tables holds each shape's table in canonical order; one of per-cell tables, which
     // sharing turns into the same, loads either way
     if (!share_tables) hash.add(uint8_t(1));
+    // Single precision shapes come from checked keys since #1172, which share tables earlier versions did not
+    if (share_tables && teno::ShapeKeys::CHECKED) hash.add(uint8_t(2));
     hash.add(comm::size());
     hash.add(comm::rank());
     return hash.h;
@@ -4757,7 +5250,7 @@ uint64_t TENO::cache_key() const {
 
 uint8_t TENO::cached_halo_layers(const Input & input) {
     TENO teno;
-    teno.read_options(input);
+    teno.read(input);
     if (teno.cache_file.empty()) return 0;
     std::ifstream in(teno.cache_file, std::ios::binary);
     CacheHeader header;
@@ -4787,18 +5280,53 @@ void TENO::save_cache(const uint8_t halo_layers) {
     write_header(out, header);
     const auto large_index = host_index(stencil_large);
     const auto small_index = host_index(stencil_small);
+    // The cells, then each distinct blob once (gathered aside), its index and where they start
+    const std::string blob_file = partial + ".blobs";
+    std::ofstream blob_out(blob_file, std::ios::binary);
+    BlobWriter blobs(blob_out);
     std::vector<CellTables> chunk;
+    std::vector<std::array<std::vector<char>, N_BLOBS>> bytes;
     std::vector<char> buf;
     for (uint32_t c0 = 0; c0 < n_table_rows; c0 += CHUNK_CELLS) {
         chunk.assign(std::min(CHUNK_CELLS, n_table_rows - c0), CellTables());
         download_tables(*this, large_index, small_index, c0, chunk);
+        bytes.assign(chunk.size(), {});
+        gated::parallel_for("teno_cache_blobs", Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, chunk.size()),
+                             [&](const size_t k) { bytes[k] = table_blobs(chunk[k], cache_single); });
         buf.clear();
-        for (const CellTables & t : chunk) serialize(t, cache_single, buf);
+        for (size_t k = 0; k < chunk.size(); k++) {
+            std::array<uint32_t, N_BLOBS> ids;
+            for (int b = 0; b < N_BLOBS; b++) ids[size_t(b)] = blobs.add(bytes[k][size_t(b)]);
+            serialize(chunk[k], ids, buf);
+        }
         out.write(buf.data(), static_cast<std::streamsize>(buf.size()));
     }
+    blob_out.close();
+    const uint64_t blob_start = static_cast<uint64_t>(out.tellp());
+    {
+        std::ifstream blob_in(blob_file, std::ios::binary);
+        std::vector<char> piece(size_t(1) << 24);
+        while (blob_in.read(piece.data(), static_cast<std::streamsize>(piece.size())) || blob_in.gcount() > 0) {
+            out.write(piece.data(), blob_in.gcount());
+        }
+    }
+    const uint64_t index_start = static_cast<uint64_t>(out.tellp());
+    buf.clear();
+    const uint64_t n_blobs = blobs.blobs.size();
+    put(buf, &n_blobs, 1);
+    for (const auto & b : blobs.blobs) {
+        put(buf, &b.offset, 1);
+        put(buf, &b.bytes, 1);
+        put(buf, &b.refs, 1);
+    }
+    put(buf, &blob_start, 1);
+    put(buf, &index_start, 1);
+    put(buf, TENO_CACHE_END, sizeof(TENO_CACHE_END));
+    out.write(buf.data(), static_cast<std::streamsize>(buf.size()));
     out.close();
     std::error_code error;
-    if (out.good()) std::filesystem::rename(partial, cache_file, error);
+    std::filesystem::remove(blob_file, error);
+    if (out.good() && blob_out.good()) std::filesystem::rename(partial, cache_file, error);
     if (!out.good() || error) {
         std::filesystem::remove(partial, error);
         logging::warning(diagnostic_code::TENO_CACHE, "TENO: could not write stencil cache " + cache_file + ".");
@@ -4826,19 +5354,87 @@ bool TENO::load_cache() {
         cache_status = cache_file + " does not match this case, recomputed";
         return false;
     }
+    // The blobs' index, at the end, and a reader of the blobs, each kept while cells still refer to it
+    struct Blob {
+        uint64_t offset = 0, bytes = 0;
+        uint32_t refs = 0;
+    };
+    std::vector<Blob> index;
+    uint64_t blob_start = 0;
+    std::ifstream blob_in(cache_file, std::ios::binary);
+    bool ok = false;
+    {
+        char end[sizeof(TENO_CACHE_END)] = {};
+        uint64_t index_start = 0, n_blobs = 0;
+        constexpr std::streamoff FOOTER = 2 * sizeof(uint64_t) + sizeof(TENO_CACHE_END);
+        blob_in.seekg(-FOOTER, std::ios::end);
+        const uint64_t file_end = static_cast<uint64_t>(blob_in.tellg()) + FOOTER;
+        ok = blob_in.good() && get(blob_in, &blob_start, 1) && get(blob_in, &index_start, 1) && get(blob_in, end, sizeof(end)) &&
+             std::memcmp(end, TENO_CACHE_END, sizeof(end)) == 0 && blob_start <= index_start && index_start < file_end;
+        if (ok) {
+            blob_in.seekg(static_cast<std::streamoff>(index_start));
+            ok = get(blob_in, &n_blobs, 1) && n_blobs * (2 * sizeof(uint64_t) + sizeof(uint32_t)) <= file_end - index_start;
+        }
+        if (ok) {
+            index.resize(n_blobs);
+            for (Blob & b : index) {
+                ok = ok && get(blob_in, &b.offset, 1) && get(blob_in, &b.bytes, 1) && get(blob_in, &b.refs, 1) &&
+                     b.offset + b.bytes <= index_start - blob_start;
+            }
+        }
+    }
+    std::unordered_map<uint32_t, std::vector<char>> held;
     TableBuilder builder(*this, n_table_rows);
     const uint16_t n_moments = N_DIM == 3 ? teno_setup::n_moments(degree) : 0;
     std::vector<CellTables> chunk;
-    bool ok = true;
+    std::vector<std::array<uint32_t, N_BLOBS>> ids;
     for (uint32_t c0 = 0; c0 < n_table_rows && ok; c0 += CHUNK_CELLS) {
         chunk.assign(std::min(CHUNK_CELLS, n_table_rows - c0), CellTables());
-        for (CellTables & t : chunk) {
-            ok = ok && deserialize(in, n_dof_large, n_moments, cache_single, t);
+        ids.assign(chunk.size(), {});
+        for (size_t k = 0; k < chunk.size() && ok; k++) {
+            ok = deserialize(in, n_dof_large, n_moments, chunk[k], ids[k]);
+            for (int b = 0; b < N_BLOBS && ok; b++) {
+                const uint32_t id = ids[k][size_t(b)];
+                ok = id < index.size() && index[id].refs > 0;
+                if (!ok || held.count(id)) continue;
+                std::vector<char> & v = held[id];
+                v.resize(index[id].bytes);
+                blob_in.seekg(static_cast<std::streamoff>(blob_start + index[id].offset));
+                ok = get(blob_in, v.data(), v.size());
+            }
+        }
+        if (!ok) break;
+        // Shared tables: the packing reads the pseudo-inverses of the first cell of each blob (and sector sizes) alone
+        std::vector<uint8_t> fits(chunk.size(), 1), large_pinv(chunk.size(), 1), small_pinv(chunk.size(), 1);
+        if (share_tables) {
+            std::set<uint32_t> large_seen;
+            std::set<std::pair<uint32_t, std::array<uint16_t, teno::MAX_FACES>>> small_seen;
+            for (size_t k = 0; k < chunk.size(); k++) {
+                large_pinv[k] = large_seen.insert(ids[k][LARGE]).second;
+                small_pinv[k] = small_seen.insert({ids[k][SMALL], chunk[k].small_size}).second;
+            }
+        }
+        gated::parallel_for("teno_cache_values", Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, chunk.size()),
+                             [&](const size_t k) {
+            std::array<const std::vector<char> *, N_BLOBS> blob;
+            for (int b = 0; b < N_BLOBS; b++) blob[size_t(b)] = &held.at(ids[k][size_t(b)]);
+            fits[k] = take_blobs(chunk[k], blob, cache_single, n_dof_large, large_pinv[k], small_pinv[k]);
+            chunk[k].large_blob = ids[k][LARGE];
+            chunk[k].small_blob = ids[k][SMALL];
+        });
+        for (size_t k = 0; k < chunk.size(); k++) {
+            ok = ok && fits[k];
+            for (int b = 0; b < N_BLOBS; b++) {
+                const uint32_t id = ids[k][size_t(b)];
+                if (--index[id].refs == 0) held.erase(id);
+            }
+            CellTables & t = chunk[k];
             if (!sector_stencils) {
                 t.small_cells.clear();
                 t.small_faces.clear();
                 t.small_pinv.clear();
                 t.small_size = {};
+                t.small_blob = CellTables::NO_BLOB;
             }
             largest_stencil = std::max(largest_stencil, static_cast<uint32_t>(t.large_cells.size()));
         }
@@ -4852,5 +5448,80 @@ bool TENO::load_cache() {
     cache_status = "loaded from " + cache_file + " (set up on " +
                    std::string(header.producer, strnlen(header.producer, sizeof(header.producer))) + ")";
     setup_producer = std::string(header.producer, strnlen(header.producer, sizeof(header.producer)));
+    return true;
+}
+
+bool TENO::carry_tables() {
+    if (!carried) return false;
+    TENO & from = *carried->from;
+    const std::vector<int32_t> & new_cell = carried->new_cell;
+    const std::vector<int32_t> & new_face = carried->new_face;
+    const uint32_t n_table_rows = n_rows();
+    bool same_rows = n_table_rows == from.n_rows();
+    for (uint32_t r = 0; same_rows && r < n_table_rows; r++) {
+        same_rows = new_cell[from.cell_of_row(r)] == int32_t(cell_of_row(r));
+    }
+    if (!same_rows) throw std::logic_error("TENO: the carried tables are for other cells");
+    // Boundary ordinals of the faces that rotated entries mirror across
+    const auto old_faces = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), from.boundary_faces);
+    std::vector<int32_t> new_ordinal;
+    if (mesh->is_rotational()) {
+        const auto faces = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_faces);
+        const int32_t * begin = faces.data();
+        const int32_t * end = begin + faces.extent(0);
+        for (size_t b = 0; b < old_faces.extent(0); b++) {
+            const int32_t f = new_face[static_cast<size_t>(old_faces(b))];
+            const int32_t * it = std::lower_bound(begin, end, f);
+            new_ordinal.push_back(f >= 0 && it != end && *it == f ? static_cast<int32_t>(it - begin) : -1);
+        }
+    }
+    auto cell = [&](const int32_t c) {
+        const int32_t d = new_cell[static_cast<size_t>(c)];
+        if (d < 0) throw std::logic_error("TENO: a carried stencil reads a dropped cell");
+        return d;
+    };
+    auto face = [&](const int32_t code) {
+        int32_t row, rel_row;
+        const int32_t f = teno::entry_face(code, old_faces, row, rel_row);
+        const int32_t g = f < 0 ? -1 : new_face[static_cast<size_t>(f)];
+        if (f >= 0 && g < 0) throw std::logic_error("TENO: a carried stencil mirrors across a dropped face");
+        if (code >= -1) return g;
+        const int32_t x = -2 - code;
+        const int32_t b = x / teno::ROTATION_SPAN - 1;
+        return teno::entry_code(g, b < 0 ? -1 : new_ordinal[static_cast<size_t>(b)], row - teno::TURN_BIAS,
+                                (x / teno::TURN_SPAN) % teno::REL_SPAN - teno::REL_BIAS);
+    };
+    // Rows keep their indices, so the tables move over as they are and only the cells and faces their entries name
+    // are renumbered: in place on the device, and the few images on the host
+    Kokkos::View<int32_t *> d_new_cell(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_new_cell"), new_cell.size());
+    Kokkos::deep_copy(d_new_cell, HostUnmanaged<const int32_t>(new_cell.data(), new_cell.size()));
+    for (teno::PackedStencils * packed : {&from.stencil_large, &from.stencil_small}) {
+        if (renumber_cells(*packed, d_new_cell) > 0) throw std::logic_error("TENO: a carried stencil reads a dropped cell");
+        if (packed->images.extent(0) == 0) continue;
+        auto h_images = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), packed->images);
+        for (size_t k = 0; k < h_images.extent(0); k += 2) {
+            h_images(k) = cell(h_images(k));
+            h_images(k + 1) = face(h_images(k + 1));
+        }
+        Kokkos::deep_copy(packed->images, h_images);
+    }
+    scale = from.scale;
+    cell_shape = from.cell_shape;
+    cell_shape_owner = std::move(from.cell_shape_owner);
+    basis_mean = from.basis_mean;
+    si_matrix = from.si_matrix;
+    moments = from.moments;
+    stencil_large_size = from.stencil_large_size;
+    stencil_small_size = from.stencil_small_size;
+    stencil_large = from.stencil_large;
+    stencil_small = from.stencil_small;
+    gather_depth = std::move(from.gather_depth);
+    table_memory = std::move(from.table_memory);
+    largest_stencil = from.largest_stencil;
+    n_sector_unavailable = from.n_sector_unavailable;
+    setup_status = from.setup_status;
+    setup_producer = from.setup_producer;
+    cache_status = from.cache_status;
+    carried.reset();
     return true;
 }
