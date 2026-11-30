@@ -15,6 +15,7 @@
 #include <cctype>
 #include <filesystem>
 #include <map>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,6 +26,7 @@
 #include "memory_tracker.h"
 #include "numerics_preset.h"
 #include "provenance.h"
+#include "check.h"
 #include "solver.h"
 #include "test_fixtures.h"
 
@@ -403,4 +405,34 @@ TEST_P(ExampleUnderPreset, ResolvedInputRunsBitwiseTheSameAndResolvesToItself) {
     const auto [again, state_again] = resolved_run(parse_toml(resolved), "resolved");
     EXPECT_EQ(again, resolved);
     EXPECT_EQ(state_again, state);
+}
+
+namespace {
+
+/** @brief The key catalog's entries, one per key. */
+std::map<std::string, std::string> catalog_entries(const Input & input) {
+    // One line per key: "  \"path\": {...},"
+    std::istringstream lines(key_catalog(resolve_input(input)));
+    std::map<std::string, std::string> out;
+    for (std::string line; std::getline(lines, line);) {
+        if (line.size() < 4 || line[2] != '"') continue;
+        const std::string key = line.substr(3, line.find('"', 3) - 3);
+        if (line.back() == ',') line.pop_back();
+        out[key] = line;
+    }
+    return out;
+}
+
+} // namespace
+
+// The input phase of the setup reads every key the whole setup reads, so mallard input resolve and list keys
+// need no mesh. Fails if any key is read only once the mesh is there.
+TEST_P(ExampleUnderPreset, InputPhaseReadsEveryKey) {
+    const Input input = example_under_preset(GetParam(), 1, N_DIM == 3 ? 8 : 16);
+    Solver whole;
+    CheckOptions options;
+    ASSERT_TRUE(whole.check(input, options).setup_done);
+    Solver phase;
+    phase.read_keys(input);
+    EXPECT_EQ(catalog_entries(phase.resolved_input()), catalog_entries(whole.resolved_input()));
 }
