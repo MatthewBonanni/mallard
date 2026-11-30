@@ -464,6 +464,7 @@ MeshInput read_mesh_input(const Input & input) {
     m.transform = mesh_transform(input);
     m.stretching = mesh_stretching(input);
     if (m.type == MeshType::FROM_FILE) {
+        record_path("mesh.filename", {.kind = "file_or_directory", .extensions = {".msh", ".cgns", ".cas", ".h5", ".hdf5"}});
         m.filename = find_value_or<std::string>(input, "mesh", "filename", "mesh.msh");
         if (m.stretching != Stretching{}) {
             throw InputError({.key = "mesh.stretching",
