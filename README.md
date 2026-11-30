@@ -15,11 +15,13 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 **What's new**
 
-- **Automatic structured fast path** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/#cell-numbering)): Mallard finds the structured blocks in any mesh, uniform, stretched or warped, reads their stencils by index and shares TENO tables between cells of the same shape; one A100-80GB runs 13.1M TENO5 cells, where 0.10.0 ran out of memory above 2M, and `teno5_3d` steps 1.41x faster
-- **[Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/)**: flamelet/progress-variable (FPV) tables, with LES and thickened flames
-- **[Lagrangian particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/)**: tracer and solid particles on the high-order reconstruction
-- **[C++ API](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/)** to run cases from your own program, and a **[Python package](https://matthewbonanni.github.io/mallard/docs/guide/python/)** for output files and post-processing
-- **[Desktop GUI](https://github.com/MatthewBonanni/mallard-gui)**, in progress: case setup, runs and results
+- **Automatic structured fast path** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path)): Mallard is an unstructured solver with an automatic structured fast path; it finds the structured blocks in any mesh, uniform, stretched or warped, reads their stencils by index and shares TENO tables between cells of the same shape, so one A100-80GB holds 13.7M TENO5 cells instead of 2.1M
+- **[Multi-GPU scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green)**: 99.4–100% weak-scaling efficiency on one node of A100s and 97.9% on 7 + 7 GPUs over two nodes, the whole step one CUDA graph
+- **[Particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/)**: evaporating droplets (d²-law, Abramzon-Sirignano) with two-way vapor sources, two-way coupling and deposition of solid particles, and named liquids tabulated from CoolProp
+- **[Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/)**: flamelet/progress-variable (FPV) tables with LES and thickened flames, in a table format co-designed with the generator [chemtab](https://github.com/MatthewBonanni/chemtab)
+- **[High-order snapshots](https://matthewbonanni.github.io/mallard/docs/guide/output/#high-order-view)**: TENO snapshots, boundary zones, cut planes and region surfaces and curves as VTK Lagrange cells of the reconstruction polynomials, so ParaView draws the solution inside cells
+- **Run control and inputs**: [triggers](https://matthewbonanni.github.io/mallard/docs/guide/running/#triggers) on reductions over a region (`max(T, "domain") > 2500`); [`mallard input resolve`](https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-input-resolve) and `mallard list keys` without the mesh
+- **[C++ API](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/)** to run cases from your own program, a **[Python package](https://matthewbonanni.github.io/mallard/docs/guide/python/)** for output files and post-processing, and a **[desktop GUI](https://github.com/MatthewBonanni/mallard-gui)** in progress
 
 </td></tr></table>
 
@@ -76,7 +78,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 **Performance** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/))
 
 - CPUs (OpenMP, threads), NVIDIA and AMD GPUs; single or double precision
-- MPI: GPU-aware or NCCL halo exchange overlapped with computation; multi-jagged, Hilbert-curve or graph partitioning; 98.5% weak-scaling efficiency on 14 A100s over two nodes (3D TENO-E, [scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green))
+- MPI: GPU-aware or NCCL halo exchange overlapped with computation; multi-jagged, Hilbert-curve or graph partitioning; weak-scaling efficiency on A100s of 99.4–100% on one node and 97.9% on 7 + 7 GPUs over two nodes (3D TENO-E, [scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green))
 - An unstructured solver with an automatic structured fast path ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path)): it finds the structured blocks of any mesh, where TENO and MUSCL read stencils by index and TENO shares its tables by stencil shape (1.05 kB instead of 32.0 kB per TENO5 hexahedron), while walls and irregular cells stay unstructured
 - Whole time step as one CUDA graph
 - Bitwise identical on any rank count; bitwise restarts
