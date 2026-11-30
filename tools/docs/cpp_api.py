@@ -278,8 +278,9 @@ def entry(group, heading):
     if len(group) == 1:
         out += [docs[0].doc + "\n"] if docs else []
     else:
-        out += [f"- `{d.text.rstrip(';')}`: {d.doc}" if "\n" not in d.doc else f"- `{d.text.rstrip(';')}`:\n\n    " +
-                d.doc.replace("\n", "\n    ") for d in docs] + [""]
+        # A loose list: an item's doc may hold paragraphs and a list of its own
+        items = [f"- `{d.text.rstrip(';')}`: " + re.sub(r"\n(?=.)", "\n    ", d.doc) for d in docs]
+        out += ["\n\n".join(items) + "\n"]
     return out
 
 

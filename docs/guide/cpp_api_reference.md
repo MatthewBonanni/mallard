@@ -100,7 +100,9 @@ Session(int & argc, char **& argv, const void * mpi_comm);
 ```
 
 - `Session()`: Without command-line options: Kokkos' defaults and its environment variables.
+
 - `Session(int & argc, char **& argv)`: With the program's options, as `mallard` takes them (`--kokkos-num-threads=N`, `--kokkos-device-id=N`); MPI and Kokkos remove the ones they consume.
+
 - `Session(int & argc, char **& argv, const void * mpi_comm)`: Solvers run on the processes of an MPI communicator instead of MPI_COMM_WORLD (on a copy of it, so their messages never match yours): `mpi_comm` points to an `MPI_Comm` (`&comm`) of an MPI the program initialized. Every process of the communicator creates the Session and runs the same cases. Throws Error if the library is built without MPI or MPI is not initialized.
 
 ### `mallard::Quantity`
@@ -119,6 +121,7 @@ Quantity(double value, std::string unit);
 ```
 
 - `Quantity(double value)`: A plain number: SI units, or the unit the key documents.
+
 - `Quantity(double value, std::string unit)`: A value with its unit, written "value unit" for setup to convert.
 
 #### `mallard::Quantity::value`
@@ -165,6 +168,7 @@ template <typename T> Value(const std::vector<T> & items);
 ```
 
 - `Value(double x)`: As written, it reads back as exactly this double.
+
 - `Value(const Quantity & q)`: A number, or a string of the number and its unit ("5 mm").
 
 #### `mallard::Value::toml`
@@ -249,6 +253,7 @@ Case set(const config::Table & table) const;
 ```
 
 - `Case set(std::string_view key, const Value & value) const`: This case with one key set, a new case (cases are values): its TOML text with that key's line changed, or added after its table's last key (a new table at the end), so toml() stays the run's whole record. `key` is a path of bare keys, an element of an array of tables by its index: "run.n_steps", "numerics.face_reconstruction.type", "probes[0].interval"; an index equal to the array's length appends an element ("probes[2]" of two probes, "probes[0]" of none). The text is reformatted (comments kept) only where the key's line cannot change alone (a dotted key, a key of an inline table, a value over several lines). Keys are checked by setup, as a file's are. Throws Error for a malformed key or value, or one whose table is not a table of the case.
+
 - `Case set(const config::Table & table) const`: This case with every key of a typed config set, in order, as set(key, value) sets each: `c.set(config::Run().dt(Quantity(1.0, "us")).n_steps(100))`. Throws Error for a table without a path (set it through its parent's setter).
 
 #### `mallard::Case::save`
@@ -724,15 +729,12 @@ bool step();
 bool step(uint64_t n);
 ```
 
-- `bool step()`:
+- `bool step()`: Takes one step (setup() first if not done).
 
-    Takes one step (setup() first if not done).
-    
     - Returns: false once the case's stop condition ([run] n_steps, t_stop, a trigger) is reached, then without taking a step.
-- `bool step(uint64_t n)`:
 
-    Takes n steps, as many calls of step() would, but queued on the device ahead of the host: the same steps and results bit for bit.
-    
+- `bool step(uint64_t n)`: Takes n steps, as many calls of step() would, but queued on the device ahead of the host: the same steps and results bit for bit.
+
     - Returns: false once the case's stop condition is reached, which ends the steps early.
 
 #### `mallard::Solver::advance_to`
