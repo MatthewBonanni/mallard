@@ -209,7 +209,7 @@ def test_a_typed_config_emits_the_toml_mallard_runs_bit_for_bit(tmp_path, monkey
     monkeypatch.chdir(py)
     solver = mallard.Solver(case.save("input.toml"))
     assert solver.run() == 0
-    assert solver.monitor("left_max_RHO") is not None and solver.time() <= 0.06
+    assert solver.monitor("left_MAX_RHO") is not None and solver.time() <= 0.06
     same_files(exe / "solut", py / "solut")
 
 
