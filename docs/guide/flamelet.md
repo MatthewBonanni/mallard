@@ -116,8 +116,10 @@ mass fractions that sum to one).
 
 A table in float32 (chemtab's `precision`) is looked up in float32 on the
 device too, halving the memory and bandwidth of lookups at a relative error of
-about 6e-8; lookups still sum in double. The run log says `float32` on the
-table's line. float64, the default, is exact.
+about 6e-8; lookups still sum in double. Each lookup record takes the precision
+of its own fields: the solver's fields and the bounds of `C` may differ, for
+example float64 bounds beside float32 fields. The run log says `float32` on the
+table's line when the solver's fields are. float64, the default, is exact.
 
 ### Transport of the flamelets
 
@@ -127,7 +129,8 @@ default). A table computed with another transport model (its `/model_data`
 attribute `transport`, for example `"mixture-averaged"`) is read with the
 warning `W-TABLE-TRANSPORT`: its flamelets carry differential diffusion that
 the solver's transport does not, which is a legitimate study but not a
-consistent model.
+consistent model. `transport` must be `"unity-lewis"`, `"mixture-averaged"` or
+`"multicomponent"`; any other value is an input error.
 
 ## Keys
 

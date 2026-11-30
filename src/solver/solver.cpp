@@ -2258,6 +2258,7 @@ void Solver::init_output(region::Regions & regions) {
     probes.init(input, *mesh, regions, species_names,
                 find_value_or<std::string>(input, "initialize", "type", "") == "restart", is_viscous(), data,
                 statistics);
+    add_trigger_probes(regions);
     run_log_on = (!run_log_file.empty() || !report_file.empty()) && output_files_enabled();
     if (run_log_on) {
         const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart" &&

@@ -75,9 +75,10 @@ struct Transport {
 
 /**
  * @brief Device side of the flamelet gas: the FPV map on the record of the
- *        fields the solver reads, packed from a table that meets the
- *        fpv / saghafian2015 contract in the table's precision (float32 when
- *        all those fields are), and in LES each cell's subgrid variance of Z.
+ *        fields the solver reads and the record of the bounds of C, packed
+ *        from a table that meets the fpv / saghafian2015 contract, each in its
+ *        fields' precision (float32 when all of them are), and in LES each
+ *        cell's subgrid variance of Z.
  *        Plain aggregate, captured by value in kernels; empty (inactive) unless
  *        gas = "flamelet". The transported scalars are Z and C, in this order,
  *        then the second moment Z2 (the filtered Z^2) with the transported variance.
@@ -86,9 +87,7 @@ template <typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
 struct Gas {
     static constexpr uint32_t Z = 0, C = 1, Z2 = 2;  // scalars of the species block
 
-    FPV<double, MemorySpace> fpv64;  // float64 records
-    FPV<float, MemorySpace> fpv32;   // float32 records
-    bool single = false;             // the record is float32
+    FPVRecords<MemorySpace> fpv;
     // The record's fields, in the order of solver_fields()
     uint32_t thermo_fields[5] = {0, 1, 2, 3, 4};  // T0, E0, R, GAMMA0, A_GAMMA
     uint32_t transport_fields[3] = {5, 6, 7};     // MU, KAPPA, CP
@@ -101,9 +100,7 @@ struct Gas {
         return {"T0", "E0", "R", "GAMMA0", "A_GAMMA", "MU", "KAPPA", "CP", "OMEGA_C", "RHO0"};
     }
 
-    KOKKOS_INLINE_FUNCTION bool active() const {
-        return (single ? fpv32.table.values.extent(0) : fpv64.table.values.extent(0)) > 0;
-    }
+    KOKKOS_INLINE_FUNCTION bool active() const { return fpv.table.active(); }
 
     /** @brief Scalars given as Z and C (host), completed with Z2 = Z^2 of zero variance if transported. */
     void complete(std::vector<double> & y) const {
@@ -117,19 +114,17 @@ struct Gas {
 
     /** @brief The table point of a mean Z, its subgrid variance and the mean C. */
     KOKKOS_INLINE_FUNCTION Point<3> locate(const double Z_mean, const double Zvar, const double C_mean) const {
-        return single ? fpv32.locate(Z_mean, Zvar, C_mean) : fpv64.locate(Z_mean, Zvar, C_mean);
+        return fpv.locate(Z_mean, Zvar, C_mean);
     }
 
     /** @brief The bounds C_MIN and C_MAX of the progress variable at the (Z, SZ) of point p. */
     KOKKOS_INLINE_FUNCTION void progress_bounds(const Point<3> & p, double & C_min, double & C_max) const {
-        if (single) fpv32.progress_bounds(p, C_min, C_max);
-        else fpv64.progress_bounds(p, C_min, C_max);
+        fpv.progress_bounds(p, C_min, C_max);
     }
 
     /** @brief Fields fields[0, n) of the record at point p into out[0, n). */
     KOKKOS_INLINE_FUNCTION void evaluate(const Point<3> & p, const uint32_t * fields, const uint32_t n, double * out) const {
-        if (single) fpv32.table.evaluate(p, fields, n, out);
-        else fpv64.table.evaluate(p, fields, n, out);
+        fpv.table.evaluate(p, fields, n, out);
     }
 
     /** @brief C of the burnt laminar flamelet state (LAMBDA = 1, C_MAX) at Z. */
@@ -175,9 +170,9 @@ struct Gas {
 };
 
 /**
- * @brief Host side of the flamelet gas (physics.gas = "flamelet"): the table
- *        and the device gas, with host conversions for setup (initial and
- *        boundary states).
+ * @brief Host side of the flamelet gas (physics.gas = "flamelet"): the device
+ *        gas and the output fields packed from a table, which it does not keep,
+ *        with host conversions for setup (initial and boundary states).
  */
 class FlameletModel {
     public:
@@ -195,9 +190,10 @@ class FlameletModel {
         static FlameletModel from_input(const Input & input);
 
         /** @brief From a table read elsewhere (tests). */
-        FlameletModel(std::shared_ptr<const Table> table, bool viscous);
+        FlameletModel(const Table & table, bool viscous);
 
-        const Table & table() const { return *m_table; }
+        /** @brief The pressure the table was generated at (Pa). */
+        double pressure() const { return m_pressure; }
         const Gas<> & device() const { return gas; }
         const Gas<Kokkos::HostSpace> & host() const { return host_gas; }
         bool viscous() const { return m_viscous; }
@@ -252,20 +248,17 @@ class FlameletModel {
         report::Summary summary() const;
 
     private:
-        std::shared_ptr<const Table> m_table;
         Gas<> gas;
         Gas<Kokkos::HostSpace> host_gas;
         bool m_viscous = false;
         std::string m_file;
+        std::string m_tags;       // "<model>, <thermodynamics>"
+        std::string m_table;      // "<generator>, <n> x <n> x <n> nodes"
+        std::string m_mechanism;  // as Table::mechanism()
+        double m_pressure = 0.0;
         std::vector<std::string> m_output_names;
-        /** @brief A table field on the host, a view of the table's own values in their precision. */
-        struct OutputField {
-            TableView<3, double, Kokkos::HostSpace> f64;
-            TableView<3, float, Kokkos::HostSpace> f32;
-            bool single = false;
-        };
-        std::vector<OutputField> m_output_fields;  // after T_TABLE: the fields of m_output_names
-        bool m_heat_release = false;               // the first of m_output_fields is HRR
+        std::vector<RecordView<3, Kokkos::HostSpace>> m_output_fields;  // after T_TABLE: the fields of m_output_names
+        bool m_heat_release = false;  // the first of m_output_fields is HRR
         Variance m_variance = Variance::NONE;
         bool m_les = false;
         double m_C_Z = 0.1;
