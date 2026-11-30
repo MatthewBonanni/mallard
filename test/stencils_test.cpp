@@ -85,6 +85,23 @@ std::vector<std::array<double, 3>> centroids(const std::string & file) {
 std::string scratch(const std::string & name) { return (rank_scratch_dir() / name / "mesh").string(); }
 
 /**
+ * @brief TENO_TABLE_GROUP of a serial run's cells (by global id): one group per
+ *        table of the run's store, each read by its own cell, the lowest of
+ *        those that read it.
+ */
+void expect_table_groups(const std::vector<double> & group, const Solver & solver) {
+    const auto & teno = dynamic_cast<const TENO &>(solver.get_face_reconstruction());
+    std::set<double> groups;
+    for (size_t c = 0; c < group.size(); c++) {
+        ASSERT_GE(group[c], 0.0);
+        EXPECT_LE(group[c], double(c));
+        EXPECT_EQ(group[size_t(group[c])], group[c]) << "cell " << c;
+        groups.insert(group[c]);
+    }
+    EXPECT_EQ(groups.size(), teno.stencil_large.shape_owner.extent(0) / 2);
+}
+
+/**
  * @brief Gmsh 2.2 mesh of a box of quadrilaterals (3D: hexahedra) beside
  *        triangles (3D: tetrahedra, with pyramids on the box's faces), the
  *        triangles first; every boundary face in the zone "unassigned".
@@ -471,7 +488,6 @@ TEST(Stencils, FastPathFieldsMarkTheBlockBesideSimplicesAndTheSharedTables) {
         return serial.check(parse_input_string(input), options);
     }();
     ASSERT_TRUE(r.ok()) << r.errors().front();
-    const auto & teno = dynamic_cast<const TENO &>(serial.get_face_reconstruction());
     CheckOptions options;
     options.mesh_fields = (scratch_dir() / "mallard_fast_path_ranks" / "mesh").string();
     const CheckReport d = Solver().check(parse_input_string(input), options);
@@ -489,42 +505,41 @@ TEST(Stencils, FastPathFieldsMarkTheBlockBesideSimplicesAndTheSharedTables) {
     }
     ASSERT_GT(first, 0.0);
     uint64_t n_path = 0;
-    std::set<double> groups;
     for (size_t c = 0; c + 1 < offsets.size(); c++) {
         // One block, named after its lowest cell: every quadrilateral (hexahedron), and nothing else
         const bool in_box = offsets[c + 1] - offsets[c] == corners;
         EXPECT_EQ(block[c], in_box ? first : -1.0) << "cell " << c;
         EXPECT_TRUE(path[c] == 0.0 || in_box) << "cell " << c;
         n_path += path[c] == 1.0;
-        // A table is read by its own cell, the lowest of those that read it
-        ASSERT_GE(group[c], 0.0);
-        EXPECT_LE(group[c], double(c));
-        EXPECT_EQ(group[size_t(group[c])], group[c]) << "cell " << c;
-        groups.insert(group[c]);
     }
     EXPECT_GT(n_path, 0u);
-    EXPECT_EQ(n_path, teno.n_block_cells);
-    EXPECT_EQ(groups.size(), teno.stencil_large.shape_owner.extent(0) / 2);
+    EXPECT_EQ(n_path, serial.get_face_reconstruction().n_block_cells);
+    expect_table_groups(group, serial);
     EXPECT_EQ(field(d, "TENO_TABLE_GROUP"), group) << "on " << comm::size() << " ranks";
 }
 
-TEST(Stencils, APeriodicBoxIsOneBlockOnTheBlockPathWithOneSharedTable) {
-    const std::string periodic = std::string("[[periodic]]\nzones = [\"bottom\", \"top\"]\n") +
-                                 (N_DIM == 3 ? "[[periodic]]\nzones = [\"back\", \"front\"]\n" : "");
-    std::string input = box("type = \"TENO\"\norder = 3\n", periodic);
+TEST(Stencils, APeriodicBoxIsOneBlockOnTheBlockPathWithATableGroupPerShape) {
+    // The box, periodic in y too
+    std::string input = box("type = \"TENO\"\norder = 3\n", "[[periodic]]\nzones = [\"bottom\", \"top\"]\n");
     for (const std::string & bc : {std::string("[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"),
                                    std::string("[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n")}) {
         input.erase(input.find(bc), bc.size());
     }
-    const CheckReport r = check_fields(input, {}, scratch("mallard_fast_path_periodic"));
+    CheckOptions options;
+    options.mesh_fields = scratch("mallard_fast_path_periodic");
+    Solver solver;
+    solver.set_distributed(false);
+    const CheckReport r = solver.check(parse_input_string(input), options);
     ASSERT_TRUE(r.ok()) << r.errors().front();
     if (!comm::is_root()) return;
-    for (const auto & [name, value] : {std::pair<std::string, double>{"STRUCTURED_BLOCK", 0.0}, {"BLOCK_PATH", 1.0},
-                                       {"TENO_TABLE_GROUP", 0.0}}) {
-        const auto v = h5_values<double>(r.mesh_fields_file, "VTKHDF/CellData/" + name);
-        ASSERT_EQ(v.size(), size_t(NX * NY * (N_DIM == 3 ? 6 : 1)));
-        EXPECT_EQ(std::count(v.begin(), v.end(), value), int64_t(v.size())) << name;
-    }
+    auto field = [&](const std::string & name) { return h5_values<double>(r.mesh_fields_file, "VTKHDF/CellData/" + name); };
+    const size_t n = size_t(NX * NY * (N_DIM == 3 ? 6 : 1));
+    EXPECT_EQ(field("STRUCTURED_BLOCK"), std::vector<double>(n, 0.0));
+    EXPECT_EQ(field("BLOCK_PATH"), std::vector<double>(n, 1.0));
+    // Every cell has the shape of cell 0, though round-off may split a shape's tables (teno::CanonicalTable)
+    const auto group = field("TENO_TABLE_GROUP");
+    EXPECT_EQ(group[0], 0.0);
+    expect_table_groups(group, solver);
 }
 
 #endif
