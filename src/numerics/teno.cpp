@@ -4900,6 +4900,7 @@ void TENO::init_wall_fits() {
         }
     }
     auto nearest = [&](const double * x, const double * ref, double * out) {
+        FOR_I_DIM out[i] = x[i];
         double best = std::numeric_limits<double>::max();
         for (const auto & v : images) {
             double d2 = 0.0;
@@ -5006,7 +5007,6 @@ void TENO::init_wall_fits() {
     std::vector<rtype> scales, means, free_pinv, wall_pinv, wall_sum;
     std::vector<uint8_t> fitted(m.n_state_faces(), 0);
     uint16_t max_size = 0;
-    std::vector<double> A, X;
     for_each_stencil([&](const uint32_t c, const CellStencils & st) {
         if (c >= n_direct_rows) return;
         std::vector<int32_t> walls;
