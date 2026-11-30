@@ -42,7 +42,10 @@ inline constexpr const char * WALL_Y_PLUS = "W-WALL-Y-PLUS";
 inline constexpr const char * WALL_SPACING = "W-WALL-SPACING";
 inline constexpr const char * WALL_MODEL_EXCHANGE = "W-WALL-MODEL-EXCHANGE";
 inline constexpr const char * DNS_ETA = "W-DNS-ETA";
+inline constexpr const char * PARTICLE_SIZE = "W-PARTICLE-SIZE";  // particles not much smaller than their cells
+inline constexpr const char * PARTICLE_VOLUME_FRACTION = "W-PARTICLE-VOLUME-FRACTION";  // not a dilute suspension
 inline constexpr const char * TABLE_PRESSURE = "W-TABLE-PRESSURE";  // a flamelet run far from its table's pressure
+inline constexpr const char * TABLE_TRANSPORT = "W-TABLE-TRANSPORT";  // a flamelet table of other than unity Lewis number
 inline constexpr const char * SIZING_FIXED = "W-SIZING-FIXED";  // the memory that does not scale with the cells
 inline constexpr const char * SIZING_PARTS = "W-SIZING-PARTS";  // no partition fits
 inline constexpr const char * TRIGGER_NEVER = "W-TRIGGER-NEVER";  // a trigger that cannot fire before the run ends
@@ -107,7 +110,7 @@ inline constexpr const char * RUN_PAGE = "docs/guide/running.md";
 inline constexpr const char * OUTPUT_PAGE = "docs/guide/output.md";
 
 /** @brief Every code. */
-inline constexpr std::array<Entry, 73> ALL = {{
+inline constexpr auto ALL = std::to_array<Entry>({
     {INPUT, CHECK_PAGE}, {SETUP, CHECK_PAGE}, {KEY_UNUSED, CHECK_PAGE}, {KEY_DEPRECATED, CHECK_PAGE},
     {CATALOG_WRITE, CHECK_PAGE}, {MESH_FIELDS, CHECK_PAGE}, {INITIAL_WRITE, CHECK_PAGE}, {RANKS, CHECK_PAGE}, {MEMORY_DEVICE, CHECK_PAGE},
     {VIEW_ENTRIES, CHECK_PAGE}, {REGION_EMPTY, CHECK_PAGE},
@@ -115,7 +118,9 @@ inline constexpr std::array<Entry, 73> ALL = {{
     {PROBE_OUTSIDE, CHECK_PAGE}, {QUALITY_NON_ORTHOGONALITY, CHECK_PAGE}, {QUALITY_SKEWNESS, CHECK_PAGE},
     {QUALITY_ASPECT_RATIO, CHECK_PAGE}, {QUALITY_VOLUME_RATIO, CHECK_PAGE}, {CFL_LIMIT, CHECK_PAGE},
     {TFLES_THICKENING, CHECK_PAGE}, {WALL_Y_PLUS, CHECK_PAGE}, {WALL_SPACING, CHECK_PAGE},
-    {WALL_MODEL_EXCHANGE, CHECK_PAGE}, {DNS_ETA, CHECK_PAGE}, {TABLE_PRESSURE, CHECK_PAGE}, {SIZING_FIXED, CHECK_PAGE},
+    {WALL_MODEL_EXCHANGE, CHECK_PAGE}, {DNS_ETA, CHECK_PAGE}, {PARTICLE_SIZE, CHECK_PAGE},
+    {PARTICLE_VOLUME_FRACTION, CHECK_PAGE}, {TABLE_PRESSURE, CHECK_PAGE}, {TABLE_TRANSPORT, CHECK_PAGE},
+    {SIZING_FIXED, CHECK_PAGE},
     {SIZING_PARTS, CHECK_PAGE}, {TRIGGER_NEVER, CHECK_PAGE},
     {ENV_GPU_AWARE_MPI, CHECK_PAGE}, {ENV_HOST_STAGING, CHECK_PAGE}, {ENV_PLACEMENT, CHECK_PAGE},
     {ENV_THREAD_BINDING, CHECK_PAGE},
@@ -130,7 +135,7 @@ inline constexpr std::array<Entry, 73> ALL = {{
     {USAGE, RUN_PAGE}, {DIMENSION, RUN_PAGE}, {EXECUTABLE, RUN_PAGE}, {ONE_RANK, RUN_PAGE}, {INFO, RUN_PAGE},
     {LIST, RUN_PAGE}, {DIFF, RUN_PAGE}, {MESH_CONVERT, RUN_PAGE}, {INPUT_UPGRADE, RUN_PAGE}, {EXTRACT, RUN_PAGE},
     {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
-}};
+});
 
 /** @brief The warning of each mesh-quality metric, in MeshQuality's order. */
 inline constexpr std::array<const char *, 4> QUALITY = {QUALITY_NON_ORTHOGONALITY, QUALITY_SKEWNESS,

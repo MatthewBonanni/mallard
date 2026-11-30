@@ -385,32 +385,38 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 ```text
 Usage: mallard input resolve input.toml > full.toml
 
-Sets up the case as mallard check does and writes to standard output the input
-the run uses: every key the setup reads, with the value it takes, whether the
-input sets it, a numerics preset fills it or it is the default. Renamed keys are
-under their new names, quantities with units are plain numbers in the units the
-key documents, keys are sorted and comments dropped. Keys the setup does not
-read are left out, and so are tables the input leaves out, whose presence can
-turn a feature on.
+Writes to standard output the input the run uses: every key the setup reads,
+with the value it takes, whether the input sets it, a numerics preset fills it
+or it is the default. It runs the setup's input phase alone, which reads every
+key and decides from them without the mesh, so it takes the same time on any
+mesh and needs no mesh file (with none, --dim states the dimension); mallard
+check finds the errors only the mesh shows. Renamed keys are under their new
+names, quantities with units are plain numbers in the units the key documents,
+keys are sorted and comments dropped. Keys the setup does not read are left out,
+and so are tables the input leaves out, whose presence can turn a feature on.
 
 The result runs bitwise the same as the input and resolves to itself. Every
 output file's run block holds the same text (input.resolved), so a run's results
 carry the full input that made them.
 
 Options:
-  --restart FILE  The input of the run as started from this restart file.
-  --kokkos-*      Kokkos options, e.g. --kokkos-num-threads=8 (threads per rank)
-                  or --kokkos-device-id=1 (the GPU; by default each rank gets
-                  its own).
-  -h, --help      Show this page.
+  --restart FILE      The input of the run as started from this restart file.
+  --format toml|json  toml (default), or JSON: the resolved input as text, the
+                      numerics preset as run blocks record it, and the Preset
+                      row of mallard check.
+  --kokkos-*          Kokkos options, e.g. --kokkos-num-threads=8 (threads per
+                      rank) or --kokkos-device-id=1 (the GPU; by default each
+                      rank gets its own).
+  -h, --help          Show this page.
 
 Examples:
   $ mallard input resolve input.toml > full.toml
   $ diff <(mallard input resolve a.toml) <(mallard input resolve b.toml)
+  $ mallard input resolve input.toml --format json
 
 Exit status:
   0  the resolved input was written
-  1  errors in the input or the setup, as mallard check reports them
+  1  errors in the input, or keys it does not use
   2  usage error
 
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-input-resolve
@@ -751,8 +757,9 @@ Usage: mallard list keys [SECTION] [INPUT] [--format text|json]
 
 Without an input file, lists the key catalog docs/input-keys/: every key the
 examples and tutorials read, by table, with its type, units (of a number with a
-physical dimension), default (or required) and accepted values; (2D) or (3D)
-marks a key only that dimension reads.
+physical dimension), default (or required, or for a key with no default what
+leaving it out means: unset: no wall-clock limit) and accepted values; (2D) or
+(3D) marks a key only that dimension reads.
 
 With an input file, sets the case up as mallard check does (reading its mesh,
 writing nothing) and lists the keys its setup reads, the same columns and
@@ -1160,7 +1167,7 @@ written as CSV.
 The averages are a snapshot of the last step, OUTPUT/NAME.vtkhdf, as a run
 writes its [statistics]. --homogeneous averages them further over directions in
 which the flow is statistically uniform and writes a CSV profile (the kept
-coordinates, n_cells, then the columns), which synthetic inflow profile reads;
+coordinates, N_CELLS, then the columns), which synthetic inflow profile reads;
 --statistics does that to the [statistics] fields one snapshot already holds.
 The states are read one at a time, so memory does not grow with the number of
 snapshots.
@@ -1279,11 +1286,11 @@ Sets up the case of a series of restart files or snapshots of a premixed flame,
 planar on average, and measures the flame in each: its profile along --direction
 (each row the mean over the other directions, weighted by cell volume), with the
 fresh gas at its colder end and the burnt gas at the other, gives its position
-x_f, where T is midway between the fresh temperature T_u and the burnt T_b (the
-peak, or --burnt-temperature); its thermal thickness delta_T = (T_b - T_u) / max
-|dT/dx|, and max |dT/dx| itself; its consumption speed S_c = -int omega_k dx /
+X_F, where T is midway between the fresh temperature T_u and the burnt T_b (the
+peak, or --burnt-temperature); its thermal thickness DELTA_T = (T_b - T_u) / max
+|dT/dx|, and max |dT/dx| itself; its consumption speed S_C = -int omega_k dx /
 (rho_u (Y_k,u - Y_k,b)) of the deficient reactant k, which in a steady flame is
-the flame speed, in any frame; and its displacement speed S_d, the speed of x_f
+the flame speed, in any frame; and its displacement speed S_D, the speed of X_F
 relative to the fresh gas.
 
 The production rates are the run's own: the OMEGA_* fields of snapshots that
@@ -1291,7 +1298,7 @@ hold them with T, RHO, the velocity and Y_* (read on the mesh alone), else
 computed from each stored state by the case's chemistry (restart files,
 snapshots of the state). The report gives the consumption speed and the
 thickness averaged over the last third of the series and the displacement speed
-from x_f fitted over its last half, which settle once the flame is steady,
+from X_F fitted over its last half, which settle once the flame is steady,
 against --reference-speed if given; OUTPUT/NAME.csv has a row per snapshot.
 
 FILE, the case and the choice of snapshots are as for mallard post extract: the
