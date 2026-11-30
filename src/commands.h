@@ -56,6 +56,8 @@ int list_keys_main(const cli::Args & args);
 json::Value general_key_catalog();
 
 /** @brief `mallard list templates`: the case templates of mallard new. */
+/** @brief mallard list models [INPUT]: the gas models and the keys that select each, and the one INPUT chooses. */
+int list_models_main(const cli::Args & args);
 int list_templates_main(const cli::Args & args);
 
 /** @brief `mallard diff A B`: how two solutions differ, field by field. */
@@ -89,6 +91,12 @@ int flame_main(const cli::Args & args);
 
 /** @brief The work of `mallard post flame`, with MPI and Kokkos started (tests call it). */
 int post_flame(const cli::Args & args);
+
+/** @brief `mallard post signal FILE --column NAME`: spectrum, autocorrelation and statistics of a CSV column. */
+int signal_main(const cli::Args & args);
+
+/** @brief The work of `mallard post signal` (tests call it). */
+int post_signal(const cli::Args & args);
 
 /** @brief `mallard pack RUN_DIR`: one archive that reproduces a run; `--verify ARCHIVE` checks one. */
 int pack_main(const cli::Args & args);

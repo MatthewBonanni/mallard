@@ -52,6 +52,7 @@ set(MALLARD_TEST_SOURCES
     numerics_preset_test.cpp
     tfles_test.cpp
     check_test.cpp
+    gas_models_test.cpp
     restart_changes_test.cpp
     stencils_test.cpp
     run_report_test.cpp
@@ -71,6 +72,7 @@ set(MALLARD_TEST_SOURCES
     post_average_test.cpp
     post_flame_test.cpp
     post_convergence_test.cpp
+    post_signal_test.cpp
     wall_model_test.cpp
     units_test.cpp
     periodic_pairs_test.cpp
