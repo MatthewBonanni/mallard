@@ -2144,6 +2144,7 @@ void Solver::read_output() {
                           .fix = "Use 1 to check every step"});
     }
     find_value_or<bool>(input, "output", "health", true);
+    record_path("output.write_stencils", {.output = true});
     find_optional<std::string>(input, "output", "write_stencils", "no stencil file");
     find_real_or(input, "output", "heartbeat_interval", dim::time, 60.0);
     if (contains_optional(input, "output") && input.at("output").contains("steady_residual")) {
