@@ -232,7 +232,7 @@ callbacks that only read takes the steps of `mallard -i` bit for bit.
 
 ```cpp
 solver.on_step([](mallard::Solver & s) {
-    if (auto p = s.monitor("wake_mean_P"); p && p->value > 2e5) std::cout << "high pressure at " << s.time() << "\n";
+    if (auto p = s.monitor("wake_MEAN_P"); p && p->value > 2e5) std::cout << "high pressure at " << s.time() << "\n";
 });
 ```
 
