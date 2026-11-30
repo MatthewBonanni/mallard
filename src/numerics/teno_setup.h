@@ -337,12 +337,9 @@ class SetupHandle {
 
 /**
  * @brief The vertex-neighbor layers the stencil search of each of cells visits (TableBatch::gather_depth),
- *        on the host, without the tables: in 2D from the search alone; in 3D with the central fits up to
- *        the first full-rank size, which decide whether a cell searches past the cap (WIDE_FACTOR).
- *        Options as for the setup.
+ *        from the search alone, on the host: no stencils or tables. Reads options.nk, nss and sector_stencils.
  */
-std::vector<uint8_t> search_depths(const Mesh & mesh, const BoundaryData & boundaries, const Options & options,
-                                   const std::vector<uint32_t> & cells);
+std::vector<uint8_t> search_depths(const Mesh & mesh, const Options & options, const std::vector<uint32_t> & cells);
 
 /** @brief The terms of every smoothness-matrix entry of the given degree, in the order the setup sums them. */
 teno::SmoothnessTerms smoothness_terms(uint8_t degree);

@@ -230,8 +230,13 @@ void Solver::setup_from_input() {
         });
     }
     timed_phase("numerics", [&] { init_numerics(); });
-    if (!geometry_only && halo_too_shallow(dynamic_cast<const TENO *>(face_reconstruction.get()))) {
-        throw std::logic_error("TENO: the stencil searches need a deeper halo than find_gather_depth found");
+    // Searches with no full-rank central stencil up to the cap go on past it (#1238), which only the fits tell
+    while (!geometry_only && halo_too_shallow(dynamic_cast<const TENO *>(face_reconstruction.get()))) {
+        timed_phase("numerics again (" + logging::count(uint64_t(halo_layers), "layer") + ")", [&] {
+            init_mesh();
+            init_boundaries();
+            init_numerics();
+        });
     }
     trim_halo();
     describe_partition_surface();

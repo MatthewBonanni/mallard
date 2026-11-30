@@ -117,9 +117,6 @@ static const std::unordered_map<FaceReconstructionType, std::string> FACE_RECONS
  * @brief Face reconstruction class.
  */
 class GrowingBuffer;
-namespace teno_setup {
-struct Options;
-}
 
 class FaceReconstruction {
     public:
@@ -804,8 +801,6 @@ class TENO : public FaceReconstruction {
                       Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_solution, const IndexSet & cells,
                       bool troubled_pass);
 
-        /** @brief The setup's options from the scheme's (find_gather_depth and the setup). */
-        teno_setup::Options setup_options() const;
         void compute_stencils_and_matrices(const std::vector<uint32_t> * subset = nullptr);
         /** @brief 3D meshes without curved faces: frees the face points, which only the setup reads. */
         void release_planar_face_points();

@@ -946,6 +946,8 @@ class Solver {
         void set_ledger_mutation(const LedgerMutation & m) { run_health.mutation = m; }
         /** @brief The run health of the latest report (empty without [output] health). */
         const health::Report & get_health() const { return run_health.last; }
+        /** @brief The phases of the setup and their wall times, in order. */
+        const std::vector<std::pair<std::string, double>> & get_setup_phases() const { return run_health.setup_phases; }
         /** @brief Collects the health report now, as a progress row does (collective). */
         void report_health();
 
