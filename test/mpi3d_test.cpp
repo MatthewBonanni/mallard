@@ -73,8 +73,22 @@ std::string box_input(const std::string & mesh, const std::string & recon, const
 TEST(MPI3DTest, TENOOnHexahedraMatchesSerial) {
     // Order 5 needs five distinct cell planes across a planar partition
     // interface; a halo that cuts the stencil search short must be deepened
-    // rather than reported as a rank-deficient stencil
-    expect_matches_serial(blast_input("cartesian", "type = \"TENO\"\norder = 5\n"));
+    // rather than reported as a rank-deficient stencil. The deep halo the searches
+    // visited is then dropped down to the cells received, with the tables carried over
+    expect_matches_serial(blast_input("cartesian", "type = \"TENO\"\norder = 5\n"), [](const Solver & solver) {
+        const Distribution & dist = solver.get_distribution();
+        uint64_t received = 0;
+        for (const auto & cells : dist.recv_cells) received += cells.size();
+        EXPECT_EQ(received, solver.get_mesh()->n_cells - solver.get_mesh()->n_owned());
+    });
+}
+
+TEST(MPI3DTest, TENOPlacesPlanarFacePointsAlikeWithAndWithoutStepGraphs) {
+    // The kernels place the quadrature points of planar faces from the faces'
+    // nodes, in the step graph too: smooth and troubled cells, triangles and
+    // quadrilaterals, the troubled cells over several rounds
+    expect_matches_serial_with_and_without_step_graphs(
+        blast_input("cartesian_mixed", "type = \"TENO\"\norder = 5\ntroubled_capacity = 0.05\n"));
 }
 
 TEST(MPI3DTest, TENOTablesCoverOnlyTheOwnedCells) {
@@ -286,6 +300,12 @@ TEST(MPI3DTest, DynamicFlameEfficiencyOnTetrahedraMatchesSerial) {
       << "[les.combustion]\nmodel = \"tfles\"\ndelta_L = 3e-4\ns_L = 2.3\nT_unburnt = 300.0\nT_burnt = 2300.0\n"
       << "efficiency = \"dynamic\"\n";
     expect_matches_serial(s.str(), [](const Solver & solver) { EXPECT_GT(solver.tfles_beta(), 0.0); });
+}
+
+TEST(MPI3DTest, TENOTroubledRoundsMatchSerialWithAndWithoutStepGraphs) {
+    // At the default capacity the blast's troubled cells take several rounds,
+    // which the step graph launches whether or not they find cells
+    expect_matches_serial_with_and_without_step_graphs(blast_input("cartesian", "type = \"TENO\"\norder = 5\n"));
 }
 
 TEST(MPI3DTest, CharacteristicBoundariesMatchSerial) {

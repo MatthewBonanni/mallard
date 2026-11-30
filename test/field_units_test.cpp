@@ -11,15 +11,20 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <regex>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "cli.h"
 #include "comm.h"
+#include "commands.h"
 #include "data_paths.h"
 #include "field_units.h"
+#include "json.h"
 #include "output_reader.h"
 #include "provenance.h"
 #include "scratch.h"
@@ -220,6 +225,47 @@ std::string channel(const std::string & dir) {
     return s.str();
 }
 
+
+/** @brief A channel with forces, probes with reductions, spectra and a restart file, in the given units. */
+std::string units_case(const std::string & dir, const std::string & system) {
+    std::ostringstream s;
+    s << "[run]\nn_steps = 2\ncfl = 0.25\n"
+      << "[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nLx = 1.0\nLy = 1.0\n"
+      << (N_DIM == 3 ? "Nz = 3\nLz = 1.0\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+      << "[[periodic]]\nzones = [\"left\", \"right\"]\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"
+      << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.1 * x\"\np = \"1.0\"\nu = "
+      << (N_DIM == 3 ? "[\"0.5\", \"0.0\", \"0.0\"]" : "[\"0.5\", \"0.0\"]") << "\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"FO\"\n"
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\nunits = \"" << system
+      << "\"\n[output]\nrun_log = \"\"\n"
+      << "[statistics]\nfields = [\"U_X\", \"P\"]\nproducts = [\"U_X*P\"]\n"
+      << "[statistics.spectra]\nfields = [\"U_X\", \"P\"]\nproducts = [\"U_X*P\"]\nfile = \"" << dir << "/spectra.csv\"\n"
+      << "[[forces]]\nzone = \"bottom\"\nfile = \"" << dir << "/forces.csv\"\n"
+      << "[[probes]]\nname = \"point\"\nfile = \"" << dir << "/point.csv\"\npoint = " << SIDE_POINT
+      << "\nfields = [\"RHO\", \"U\", \"P\"]\n"
+      << "[[probes]]\nname = \"line\"\nfile = \"" << dir << "/line.csv\"\nstart = "
+      << (N_DIM == 3 ? "[0.1, 0.5, 0.5]" : "[0.1, 0.5]") << "\nend = " << (N_DIM == 3 ? "[0.9, 0.5, 0.5]" : "[0.9, 0.5]")
+      << "\nn_points = 4\nfields = [\"RHO\", \"P\"]\nreductions = [\"integral\", \"mean\"]\n"
+      << "reductions_file = \"" << dir << "/line_reductions.csv\"\n"
+      << "[[write_data]]\nprefix = \"" << dir << "/restart\"\nformat = \"restart\"\ninterval = 2\n";
+    return s.str();
+}
+
+/** @brief Runs mallard post extract on words, quietly. */
+int post_extract_quietly(const std::vector<std::string> & words) {
+    cli::Args args;
+    std::string error;
+    EXPECT_TRUE(cli::parse(*cli::command("post extract"), words, args, error)) << error;
+    std::ostringstream report;
+    std::streambuf * out = std::cout.rdbuf(report.rdbuf());
+    const int status = post_extract(args);
+    std::cout.rdbuf(out);
+    comm::barrier();
+    return status;
+}
+
 } // namespace
 
 TEST(FieldUnitsTest, UnitsFollowFromTheDimensions) {
@@ -326,7 +372,7 @@ TEST(FieldUnitsTest, EveryWrittenFieldCarriesTheTablesUnits) {
     const std::string area = N_DIM == 3 ? "m2" : "m";
     for (const char * vtp : {"/vtp_000002.vtp", "/wall_vtp_000002.vtp", "/cut_vtp_000002.vtp", "/surface_vtp_000002.vtp",
                              "/wall_000002.vtp"}) {
-        expect_vtk_units(dir + vtp, {{"arc_length", "m"}, {"normal", "1"}, {"measure", area}});
+        expect_vtk_units(dir + vtp, {{"arc_length", "m"}, {"NORMAL", "1"}, {"AREA", area}});
     }
 
     // CSV: the columns' own units
@@ -336,49 +382,49 @@ TEST(FieldUnitsTest, EveryWrittenFieldCarriesTheTablesUnits) {
     EXPECT_EQ(point["x"], "m");
     for (const char * v : {"RHO", "U_X", "U_Y", "P", "T", "H"}) EXPECT_EQ(point[v], units_of(v)) << v;
     auto point_reductions = csv_units(dir + "/point_reductions.csv");
-    EXPECT_EQ(point_reductions["count"], "1");
-    EXPECT_EQ(point_reductions["integral_P"], units_of("P")) << "a sum over points";
-    EXPECT_EQ(point_reductions["mean_U_Y"], units_of("U_Y"));
+    EXPECT_EQ(point_reductions["COUNT"], "1");
+    EXPECT_EQ(point_reductions["INTEGRAL_P"], units_of("P")) << "a sum over points";
+    EXPECT_EQ(point_reductions["MEAN_U_Y"], units_of("U_Y"));
     auto line_reductions = csv_units(dir + "/line_reductions.csv");
-    EXPECT_EQ(line_reductions["length"], "m");
-    EXPECT_EQ(line_reductions["integral_RHO"], "kg m-2") << "per unit length";
-    EXPECT_EQ(line_reductions["rms_P"], units_of("P"));
+    EXPECT_EQ(line_reductions["LENGTH"], "m");
+    EXPECT_EQ(line_reductions["INTEGRAL_RHO"], "kg m-2") << "per unit length";
+    EXPECT_EQ(line_reductions["RMS_P"], units_of("P"));
     EXPECT_EQ(csv_units(dir + "/line.csv")["RHO"], "kg m-3");
     auto forces = csv_units(dir + "/forces.csv");
-    EXPECT_EQ(forces["Fx_pressure"], N_DIM == 3 ? "kg m s-2" : "kg s-2") << "per unit depth in 2D";
-    EXPECT_EQ(forces["Fy_viscous"], forces["Fx_pressure"]);
+    EXPECT_EQ(forces["F_X_PRESSURE"], N_DIM == 3 ? "kg m s-2" : "kg s-2") << "per unit depth in 2D";
+    EXPECT_EQ(forces["F_Y_VISCOUS"], forces["F_X_PRESSURE"]);
     auto wall = csv_units(dir + "/wall.csv");
     EXPECT_EQ(wall["face"], "1");
     EXPECT_EQ(wall["x"], "m");
     if (N_DIM == 2) {
         EXPECT_EQ(wall["s"], "m");
     }
-    EXPECT_EQ(wall["ny"], "1");
-    EXPECT_EQ(wall["area"], area) << "a segment's length in 2D";
+    EXPECT_EQ(wall["N_Y"], "1");
+    EXPECT_EQ(wall["AREA"], area) << "a segment's length in 2D";
     for (const char * v : {"P", "CP", "MASS_FLUX", "MOMENTUM_FLUX_X", "ENTHALPY_FLUX", "TRACTION_PRESSURE_Y"}) {
         EXPECT_EQ(wall[v], units_of(v)) << v;
     }
     auto wall_reductions = csv_units(dir + "/wall_reductions.csv");
-    EXPECT_EQ(wall_reductions[N_DIM == 3 ? "area" : "length"], area);
-    EXPECT_EQ(wall_reductions["integral_MASS_FLUX"], N_DIM == 3 ? "kg s-1" : "kg m-1 s-1");
-    EXPECT_EQ(wall_reductions["integral_TRACTION_PRESSURE_Y"], forces["Fy_pressure"]) << "a force";
-    EXPECT_EQ(wall_reductions["mean_CP"], "1");
+    EXPECT_EQ(wall_reductions[N_DIM == 3 ? "AREA" : "LENGTH"], area);
+    EXPECT_EQ(wall_reductions["INTEGRAL_MASS_FLUX"], N_DIM == 3 ? "kg s-1" : "kg m-1 s-1");
+    EXPECT_EQ(wall_reductions["INTEGRAL_TRACTION_PRESSURE_Y"], forces["F_Y_PRESSURE"]) << "a force";
+    EXPECT_EQ(wall_reductions["MEAN_CP"], "1");
     for (const char * name : {"cut", "surface"}) {
         auto samples = csv_units(dir + "/" + name + ".csv");
         EXPECT_EQ(samples["x"], "m") << name;
         EXPECT_EQ(samples["MASS_FLUX"], units_of("MASS_FLUX")) << name;
         auto reductions = csv_units(dir + "/" + name + "_csv_reductions.csv");
-        EXPECT_EQ(reductions[N_DIM == 3 ? "area" : "length"], area) << name;
-        EXPECT_EQ(reductions["integral_MASS_FLUX"], wall_reductions["integral_MASS_FLUX"]) << name;
+        EXPECT_EQ(reductions[N_DIM == 3 ? "AREA" : "LENGTH"], area) << name;
+        EXPECT_EQ(reductions["INTEGRAL_MASS_FLUX"], wall_reductions["INTEGRAL_MASS_FLUX"]) << name;
     }
     auto cut = csv_units(dir + "/cut.csv");
     EXPECT_EQ(cut["cell"], "1");
-    EXPECT_EQ(cut["nx"], "1");
-    EXPECT_EQ(cut["area"], area);
+    EXPECT_EQ(cut["N_X"], "1");
+    EXPECT_EQ(cut["AREA"], area);
     auto integrals = csv_units(dir + "/integrals.csv");
-    EXPECT_EQ(integrals["kinetic_energy"], N_DIM == 3 ? "kg m2 s-2" : "kg m s-2");
-    EXPECT_EQ(integrals["temperature"], N_DIM == 3 ? "m3 K" : "m2 K");
-    EXPECT_EQ(integrals["dilatation_squared"], measure + " s-2");
+    EXPECT_EQ(integrals["KINETIC_ENERGY"], N_DIM == 3 ? "kg m2 s-2" : "kg m s-2");
+    EXPECT_EQ(integrals["TEMPERATURE"], N_DIM == 3 ? "m3 K" : "m2 K");
+    EXPECT_EQ(integrals["DILATATION_SQUARED"], measure + " s-2");
     // Spectra: each row's value has its quantity's units (sums, not densities: the product's)
     {
         std::ifstream spectra(dir + "/spectra.csv");
@@ -454,7 +500,7 @@ TEST(FieldUnitsTest, EveryWrittenFieldCarriesTheTablesUnits) {
             h5::Handle h5file(H5Fopen((dir + "/wall_probe.vtkhdf").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose, "wall");
             const std::string data = N_DIM == 3 ? "VTKHDF/CellData/" : "VTKHDF/PointData/";
             for (const auto & [name, units] : std::map<std::string, std::string>{
-                     {"P", units_of("P")}, {"MASS_FLUX", units_of("MASS_FLUX")}, {"normal", "1"}, {"measure", area}}) {
+                     {"P", units_of("P")}, {"MASS_FLUX", units_of("MASS_FLUX")}, {"NORMAL", "1"}, {"AREA", area}}) {
                 h5::Handle dset(H5Dopen2(h5file, (data + name).c_str(), H5P_DEFAULT), H5Dclose, name);
                 EXPECT_EQ(h5::read_string_attribute(dset, "units"), units) << name;
             }
@@ -470,8 +516,8 @@ TEST(FieldUnitsTest, EveryWrittenFieldCarriesTheTablesUnits) {
         for (const auto & [path, data] : std::vector<std::pair<std::string, std::string>>{
                  {"/cut_probe.vtkhdf", "VTKHDF/CellData/"}, {"/surface_probe.vtkhdf", "VTKHDF/PointData/"}}) {
             h5::Handle h5file(H5Fopen((dir + path).c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose, path);
-            std::map<std::string, std::string> expected = {{"MASS_FLUX", units_of("MASS_FLUX")}, {"normal", "1"}};
-            if (path == "/cut_probe.vtkhdf") expected["measure"] = area;
+            std::map<std::string, std::string> expected = {{"MASS_FLUX", units_of("MASS_FLUX")}, {"NORMAL", "1"}};
+            if (path == "/cut_probe.vtkhdf") expected["AREA"] = area;
             for (const auto & [name, units] : expected) {
                 h5::Handle dset(H5Dopen2(h5file, (data + name).c_str(), H5P_DEFAULT), H5Dclose, path + " " + name);
                 EXPECT_EQ(h5::read_string_attribute(dset, "units"), units) << path << " " << name;
@@ -487,8 +533,8 @@ TEST(FieldUnitsTest, EveryWrittenFieldCarriesTheTablesUnits) {
         }
         h5::Handle wall_probe(H5Fopen((dir + "/wall_probe.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose, "wall");
         std::map<std::string, std::string> wall_units = {{"coordinates", "m"},
-                                                         {"normals", "1"},
-                                                         {"area", area},
+                                                         {"NORMAL", "1"},
+                                                         {"AREA", area},
                                                          {"fields/P", units_of("P")},
                                                          {"fields/MASS_FLUX", units_of("MASS_FLUX")}};
         if (N_DIM == 3) wall_units["vertices"] = "m";
@@ -498,7 +544,7 @@ TEST(FieldUnitsTest, EveryWrittenFieldCarriesTheTablesUnits) {
         }
         h5::Handle cut_probe(H5Fopen((dir + "/cut_probe.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose, "cut");
         for (const auto & [name, units] : std::map<std::string, std::string>{
-                 {"coordinates", "m"}, {"normals", "1"}, {"area", area}, {"fields/MASS_FLUX", units_of("MASS_FLUX")}}) {
+                 {"coordinates", "m"}, {"NORMAL", "1"}, {"AREA", area}, {"fields/MASS_FLUX", units_of("MASS_FLUX")}}) {
             h5::Handle dset(H5Dopen2(cut_probe, name.c_str(), H5P_DEFAULT), H5Dclose, name);
             EXPECT_EQ(h5::read_string_attribute(dset, "units"), units) << name;
         }
@@ -556,17 +602,17 @@ TEST(FieldUnitsTest, AxisymmetricMonitorsArePerRadian) {
     comm::barrier();
     if (!comm::is_root()) return;
     // Forces and volume integrals over a radian of the revolved domain
-    const std::string force = csv_units(dir + "/forces.csv")["Fx_pressure"];
+    const std::string force = csv_units(dir + "/forces.csv")["F_X_PRESSURE"];
     EXPECT_EQ(force, "kg m s-2 rad-1");
     // Boundary probes: faces of the revolved wall, per radian
-    EXPECT_EQ(csv_units(dir + "/top.csv")["area"], "m2 rad-1");
+    EXPECT_EQ(csv_units(dir + "/top.csv")["AREA"], "m2 rad-1");
     auto top = csv_units(dir + "/top_reductions.csv");
-    EXPECT_EQ(top["area"], "m2 rad-1");
-    EXPECT_EQ(top["integral_TRACTION_PRESSURE_Y"], force);
-    EXPECT_EQ(top["mean_P"], units_of("P"));
+    EXPECT_EQ(top["AREA"], "m2 rad-1");
+    EXPECT_EQ(top["INTEGRAL_TRACTION_PRESSURE_Y"], force);
+    EXPECT_EQ(top["MEAN_P"], units_of("P"));
     auto integrals = csv_units(dir + "/integrals.csv");
-    EXPECT_EQ(integrals["kinetic_energy"], "kg m2 s-2 rad-1");
-    EXPECT_EQ(integrals["temperature"], "m3 K rad-1");
+    EXPECT_EQ(integrals["KINETIC_ENERGY"], "kg m2 s-2 rad-1");
+    EXPECT_EQ(integrals["TEMPERATURE"], "m3 K rad-1");
     if (!::testing::Test::HasFailure()) std::filesystem::remove_all(dir);
 }
 
@@ -678,4 +724,165 @@ TEST(FieldUnitsTest, CatalogGroupsHoldEveryNamedField) {
     std::vector<size_t> ranks;
     for (const CatalogField & f : field_units::catalog()) ranks.push_back(field_units::group_rank(f.group));
     EXPECT_TRUE(std::is_sorted(ranks.begin(), ranks.end()));
+}
+
+TEST(FieldUnitsTest, NondimensionalCasesWriteDimensionlessUnitsLines) {
+    // The run log gives "1" for every physical quantity of a nondimensional case; so must every CSV file
+    for (const std::string system : {"nondimensional", "SI"}) {
+        const std::string dir = (scratch_dir() / ("mallard_units_" + system)).string();
+        const std::string extracted = dir + "/extract";
+        if (comm::is_root()) std::filesystem::remove_all(dir);
+        comm::barrier();
+        {
+            Solver solver;
+            solver.init(parse_toml(units_case(dir, system)));
+            solver.run();
+        }
+        comm::barrier();
+        ASSERT_EQ(post_extract_quietly({dir + "/restart_000002.restart", "-o", extracted}), 0) << system;
+        if (!comm::is_root()) continue;
+        std::map<std::string, std::map<std::string, std::string>> files;
+        for (const char * name : {"/forces.csv", "/point.csv", "/line.csv", "/line_reductions.csv"}) {
+            files[name] = csv_units(dir + name);
+        }
+        for (const char * name : {"/point.csv", "/line.csv", "/line_reductions.csv"}) {
+            files[std::string("/extract") + name] = csv_units(extracted + name);
+        }
+        std::map<std::string, std::string> spectra;
+        {
+            std::ifstream in(dir + "/spectra.csv");
+            bool header = true;
+            for (std::string row; std::getline(in, row);) {
+                if (row.empty() || row[0] == '#') continue;
+                if (!std::exchange(header, false)) {
+                    const auto cells = split(row, ',');
+                    spectra[cells[0] + " " + cells[1]] = cells.back();
+                }
+            }
+        }
+        if (system == "nondimensional") {
+            for (const auto & [file, units] : files) {
+                ASSERT_FALSE(units.empty()) << file;
+                for (const auto & [column, unit] : units) EXPECT_EQ(unit, "1") << file << ": " << column;
+            }
+            for (const auto & [row, unit] : spectra) EXPECT_EQ(unit, "1") << "spectra.csv: " << row;
+        } else {
+            for (const char * file : {"/point.csv", "/extract/point.csv"}) {
+                EXPECT_EQ(files[file]["step"], "1") << file;
+                EXPECT_EQ(files[file]["t"], "s") << file;
+                EXPECT_EQ(files[file]["x"], "m") << file;
+                EXPECT_EQ(files[file]["P"], "kg m-1 s-2") << file;
+            }
+            for (const char * file : {"/line.csv", "/extract/line.csv"}) {
+                EXPECT_EQ(files[file]["x"], "m") << file;
+                EXPECT_EQ(files[file]["P"], "kg m-1 s-2") << file;
+            }
+            EXPECT_EQ(files["/line_reductions.csv"]["LENGTH"], "m");
+            EXPECT_EQ(files["/extract/line_reductions.csv"], files["/line_reductions.csv"]);
+            EXPECT_EQ(files["/forces.csv"]["F_X_PRESSURE"], N_DIM == 3 ? "kg m s-2" : "kg s-2");
+            EXPECT_EQ(spectra["mean P"], "kg m-1 s-2");
+        }
+    }
+}
+
+TEST(FieldUnitsTest, NondimensionalCasesWriteDimensionlessUnitsMetadata) {
+    // The units stored in snapshot and probe files follow the case's units as the CSV units lines do
+    const std::string line = N_DIM == 3 ? "start = [0.1, 0.5, 0.5]\nend = [0.9, 0.5, 0.5]\n" : "start = [0.1, 0.5]\nend = [0.9, 0.5]\n";
+    bool hdf5 = false;
+#ifdef Mallard_HAS_HDF5
+    hdf5 = comm::size() == 1 || have_parallel_hdf5();
+#endif
+    for (const std::string system : {"nondimensional", "SI"}) {
+        const std::string dir = (scratch_dir() / ("mallard_units_metadata_" + system)).string();
+        if (comm::is_root()) std::filesystem::remove_all(dir);
+        comm::barrier();
+        std::ostringstream s;
+        s << units_case(dir, system)
+          << "[[write_data]]\nprefix = \"" << dir << "/f\"\nformat = \"vtu\"\ninterval = 2\n"
+          << "fields = [\"RHO\", \"U\", \"P\", \"MEAN_*\", \"COV_*\"]\n"
+          << "[[probes]]\nname = \"lv\"\nformat = \"vtp\"\nfile = \"" << dir << "/lv.pvd\"\n" << line
+          << "n_points = 4\nfields = [\"RHO\", \"P\"]\n"
+          << "[[probes]]\nname = \"blob\"\nregion = "
+          << (N_DIM == 3 ? "{type = \"sphere\", center = [0.5, 0.5, 0.5], radius = 0.2}"
+                         : "{type = \"disk\", center = [0.5, 0.5], radius = 0.2}")
+          << "\nfields = [\"RHO\"]\nreductions = [\"integral\"]\nreductions_file = \"" << dir << "/blob.csv\"\n";
+        if (hdf5) {
+            s << "[[write_data]]\nprefix = \"" << dir << "/h\"\nformat = \"xdmf\"\ninterval = 2\nfields = [\"RHO\", \"P\"]\n"
+              << "[[write_data]]\nprefix = \"" << dir << "/k\"\nformat = \"vtkhdf\"\nseries = false\ninterval = 2\n"
+              << "fields = [\"RHO\", \"P\"]\n"
+              << "[[probes]]\nname = \"h5\"\nformat = \"hdf5\"\nfile = \"" << dir << "/probe.h5\"\n" << line
+              << "n_points = 4\nfields = [\"RHO\", \"P\"]\n"
+              << "[[probes]]\nname = \"vk\"\nformat = \"vtkhdf\"\nfile = \"" << dir << "/probe.vtkhdf\"\n" << line
+              << "n_points = 4\nfields = [\"RHO\", \"P\"]\n";
+        }
+        {
+            Solver solver;
+            solver.init(parse_toml(s.str()));
+            solver.run();
+        }
+        comm::barrier();
+        if (!comm::is_root()) continue;
+
+        // Every units entry a file stores, by where it is: fields as the C++ reader finds them, the snapshot and
+        // probe sampling blocks' own units, and the CF attributes of the coordinates and times
+        std::map<std::string, std::string> stored;
+        auto block_units = [&](const std::string & where, const std::string & block) {
+            if (block.empty()) return;
+            const json::Value b = json::parse(block);
+            ASSERT_TRUE(b.has("units")) << where;
+            for (const std::string & key : b["units"].keys()) stored[where + " units." + key] = b["units"][key].string;
+        };
+        const std::string vtu = comm::size() > 1 ? "/f_000002_p0000.vtu" : "/f_000002.vtu";
+        std::vector<std::string> files = {vtu, "/lv_000002.vtp", "/blob.csv"};
+        if (hdf5) files.insert(files.end(), {"/h_000002.xmf", "/h_000002.h5", "/k_000002.vtkhdf", "/probe.h5", "/probe.vtkhdf"});
+        for (const std::string & file : files) {
+            const output::Contents c = output::open(dir + file);
+            for (const output::Field & f : c.fields) stored[file + " " + f.name] = f.units;
+            block_units(file + " sampling", c.sampling);
+        }
+        for (const std::string & file : {vtu, std::string("/lv_000002.vtp")}) {
+            block_units(file + " block", provenance::parse_comment(read_file(dir + file), snapshot_block::NAME));
+        }
+#ifdef Mallard_HAS_HDF5
+        if (hdf5) {
+            for (const auto & [file, dataset] : std::vector<std::pair<std::string, std::string>>{
+                     {"/h_mesh.h5", "nodes/coordinates"}, {"/k_000002.vtkhdf", "VTKHDF/Points"},
+                     {"/k_000002.vtkhdf", "VTKHDF/FieldData/TIME"}, {"/probe.h5", "time"},
+                     {"/probe.h5", "coordinates"}, {"/probe.vtkhdf", "VTKHDF/Points"}}) {
+                h5::Handle h(H5Fopen((dir + file).c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose, file);
+                h5::Handle d(H5Dopen2(h, dataset.c_str(), H5P_DEFAULT), H5Dclose, dataset);
+                stored[file + " " + dataset] = h5::read_string_attribute(d, "units");
+            }
+        }
+#endif
+        const std::string area = N_DIM == 3 ? "volume" : "area";
+        for (const auto & key : {vtu + " RHO", vtu + " MEAN_P", vtu + " block units.time",
+                                 vtu + " block units.statistics.average_start", vtu + " block units.fields.average.start",
+                                 std::string("/lv_000002.vtp P"), std::string("/lv_000002.vtp block units.time"),
+                                 std::string("/lv_000002.vtp sampling units.points.requested"),
+                                 "/blob.csv sampling units.measures.region." + area}) {
+            EXPECT_TRUE(stored.count(key)) << system << ": " << key;
+        }
+        if (system == "nondimensional") {
+            for (const auto & [where, unit] : stored) EXPECT_EQ(unit, "1") << where;
+        } else {
+            EXPECT_EQ(stored[vtu + " RHO"], "kg m-3");
+            EXPECT_EQ(stored[vtu + " MEAN_P"], "kg m-1 s-2");
+            EXPECT_EQ(stored[vtu + " block units.time"], "s");
+            EXPECT_EQ(stored[vtu + " block units.statistics.average_start"], "s");
+            EXPECT_EQ(stored["/lv_000002.vtp P"], "kg m-1 s-2");
+            EXPECT_EQ(stored["/lv_000002.vtp sampling units.points.requested"], "m");
+            EXPECT_EQ(stored["/blob.csv sampling units.measures.region." + area], N_DIM == 3 ? "m3" : "m2");
+            EXPECT_EQ(stored["/blob.csv sampling units.measures.in_domain." + std::string(N_DIM == 3 ? "surface_area" : "perimeter")],
+                      N_DIM == 3 ? "m2" : "m");
+            if (hdf5) {
+                for (const char * file : {"/h_000002.xmf", "/h_000002.h5", "/k_000002.vtkhdf", "/probe.h5", "/probe.vtkhdf"}) {
+                    EXPECT_EQ(stored[std::string(file) + " RHO"], "kg m-3") << file;
+                }
+                EXPECT_EQ(stored["/k_000002.vtkhdf VTKHDF/FieldData/TIME"], "s");
+                EXPECT_EQ(stored["/probe.h5 coordinates"], "m");
+            }
+        }
+        if (!::testing::Test::HasFailure()) std::filesystem::remove_all(dir);
+    }
 }
