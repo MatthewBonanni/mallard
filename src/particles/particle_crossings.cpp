@@ -260,8 +260,13 @@ void Particles::evaluate_crossings() {
     const auto out = crossing_values;
     const uint32_t w = width, n_aux = quantities.n_aux();
     const double gas_R = R;
-    const bool inertia = is_solid, heat = heated;
+    const bool inertia = is_solid, heat = heated, drops = is_droplet;
     const particles::Solid sphere = solid;
+    const particles::Droplet drop = droplet;
+    const auto Y = scalars;
+    const auto pc = point_cell;
+    const auto prop = props;
+    const auto mass_column = static_cast<uint32_t>(particles::N_BASE_VARIABLES + quantity_names().size());
     const particles::QuantityFunctor q = quantities.functor();
     gated::parallel_for("particle_evaluate_crossings", out.extent(0), KOKKOS_LAMBDA(const uint32_t k) {
         if (k >= recorded.count() || widths(recorded.entry(k)) == 0) return;
@@ -273,10 +278,24 @@ void Particles::evaluate_crossings() {
         rtype Ws[N_CONSERVATIVE];
         FOR_I_CONSERVATIVE Ws[i] = Wp(s, i);
         double vars[particles::MAX_VARIABLES];
-        const rtype Tp = heat ? sphere.temperature(values + N_DIM) : 0.0_r;
-        particles::fill_base(vars, values, 0.0, Ws, inertia ? values + N_DIM : Ws + 1, heat ? &Tp : nullptr, gas_R);
+        rtype v[N_DIM];
+        FOR_I_DIM v[i] = inertia ? values[N_DIM + i] : Ws[1 + i];
+        double Tp = heat ? static_cast<double>(sphere.temperature(values + N_DIM)) : 0.0;
+        double T_gas = gas_R > 0.0 ? static_cast<double>(Ws[N_DIM + 1]) / (static_cast<double>(Ws[0]) * gas_R)
+                                   : Kokkos::Experimental::quiet_NaN_v<double>;
+        double d = inertia ? static_cast<double>(prop(s, 0)) : Kokkos::Experimental::quiet_NaN_v<double>;
+        if (drops) {
+            drop.velocity(values + N_DIM, v);
+            Tp = drop.temperature(values + N_DIM);
+            T_gas = drop.gas_temperature(Ws, &Y(pc(s), 0));
+            d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]));
+        }
+        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d);
         q.fill(vars, values, a.data() + size_t(n_aux) * s, nullptr);
-        for (uint32_t j = 0; j < widths(e); j++) out(k, j) = vars[columns(e, j)];
+        for (uint32_t j = 0; j < widths(e); j++) {
+            const uint32_t c = columns(e, j);
+            out(k, j) = c == mass_column ? static_cast<double>(values[N_DIM + particles::Droplet::MASS]) : vars[c];
+        }
     });
 }
 

@@ -9,11 +9,14 @@ them. Each particle can carry
 [quantities](#per-particle-quantities) along its path (time integrals, extrema,
 first times, turns about an axis), and [probes](#particle-probes) give
 statistics of the particles in a region. With
-[two-way coupling](#two-way-coupling) solid particles act on the gas, and
+[two-way coupling](#two-way-coupling) solid particles act on the gas,
+[evaporating droplets](#evaporating-droplets) give it their vapor, and
 [dispersed-phase fields](#dispersed-phase-fields) put them on the mesh.
+Particles enter at points, on a lattice, at random in a region or on inlets,
+at the start or continuously ([Seeding](#seeding)), with size distributions.
 [Snapshots](#particle-snapshots) write every particle, with the mesh or
 alone, and [crossings](#particle-crossings) record the particles leaving
-through a boundary or crossing a surface. Sprays and injection during the run follow in later releases
+through a boundary or crossing a surface. Sprays follow in later releases
 ([#291](https://github.com/MatthewBonanni/mallard/issues/291)).
 
 - [Which particles?](#which-particles)
@@ -111,35 +114,91 @@ bitwise the same on any number of ranks.
 | Key | Default | Meaning |
 |---|---|---|
 | `type` | required | `"tracer"` |
-| `points` | none | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D) |
-| `lattice` | none | A table `lo`, `hi`, `n`: a lattice of `n[d]` points per direction from `lo` to `hi` (one point along a direction: its middle) |
-| `capacity` | the number of particles | Particles a rank can hold |
+| `points` | none | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D) ([Seeding](#seeding)) |
+| `lattice` | none | A table `lo`, `hi`, `n`: a lattice of `n[d]` points per direction from `lo` to `hi` (one point along a direction: its middle) ([Seeding](#seeding)) |
+| `injectors` | none | Particles at random in a region, on boundary zones or at a point, at the start or continuously ([Injectors](#injectors)) |
+| `capacity` | the number of particles, and those the [injectors](#injectors) emit over the run | Particles a rank can hold |
+| `seed` | 0 | Seed of the injectors' random numbers |
 
 ### Seeding
 
-Every particle is seeded at the start of the run, from `points`, a
-`lattice`, or both. Ids follow the seeds: the `points` first, in order, then
-the lattice with `x` varying fastest. A seed outside the mesh is an error,
+Particles enter the run in these ways, which combine freely:
+
+| How | Keys | When |
+|---|---|---|
+| At given points | `points` | At the start |
+| On a regular lattice | [`[particles.lattice]`](#tracers-particles) | At the start |
+| At random in a region, on boundary zones or at a point | [`[[particles.injectors]]`](#injectors) with `count`, or `mass` (solid particles) | All at once, at the start (or at its `start`) |
+| At random in a region, on boundary zones or at a nozzle, continuously | [`[[particles.injectors]]`](#injectors) with `rate` or `mass_flow` | Every step from `start` to `end` |
+| From a restart file | [`[initialize] type = "restart"`](#restarts) | The file's particles continue; a file without particles, or a `remap` start, seeds them as above |
+
+1000 tracers at random in a disk at the start:
+
+```toml
+[particles]
+type = "tracer"
+
+[[particles.injectors]]
+name = "cloud"
+region = {type = "disk", center = [0.5, 0.5], radius = 0.2}
+count = 1000
+```
+
+2 g of 50 µm droplets at random in a disk at the start (`mass` is the total;
+per meter of depth in 2D), as parcels of 1000 droplets, each at the gas
+velocity where it lands:
+
+```toml
+[particles]
+type = "solid"
+density = 800.0
+weight = 1e3
+
+[[particles.injectors]]
+name = "cloud"
+region = {type = "disk", center = [0.5, 0.5], radius = 0.2}
+mass = 2e-3
+diameter = 50e-6
+```
+
+20000 tracers per second at random in a rectangle, until t = 0.1:
+
+```toml
+[[particles.injectors]]
+name = "smoke"
+region = {type = "rectangle", center = [0.2, 0.5], size = [0.1, 0.4]}
+rate = 2e4
+end = 0.1
+```
+
+`region` is any filled region (shapes of
+[Geometry](geometry.md), `"domain"`, a cell zone) or boundary zones, and
+`point` a single point; solid particles also take a velocity and a diameter
+or size distribution ([Injectors](#injectors)), and start at the gas velocity
+(and temperature, with heat transfer) where they enter unless given one, as
+seeds do. Random places are the same on
+any number of ranks and after restarts.
+
+Ids follow the seeds: the `points` first, in order, then the lattice with `x`
+varying fastest, then the injected particles in the order they entered (those
+released at the start included). A seed point outside the mesh is an error,
 naming the point; a seed on a face between two cells goes to the one with the
 lowest global id, so every rank count seeds the same particles in the same
-cells.
-
-To follow particles released along a line, put `n = 1` along the other
-directions (`n = [1, 50]` seeds 50 particles on the vertical line through the
-middle of `lo` and `hi`); to release them in a region, cover its bounding box
-with a lattice and keep the particles inside afterward (the
-[quantities](#per-particle-quantities) with `in(name)` tell which particles
-were where). Seeding during the run, from injectors with rates, is not
-available yet ([#759](https://github.com/MatthewBonanni/mallard/issues/759)).
+cells. To release particles along a line, put `n = 1` along the other
+directions of the lattice (`n = [1, 50]` seeds 50 particles on the vertical
+line through the middle of `lo` and `hi`).
 
 ### Restarts
 
 Restart files carry the particles, and a restarted run continues their
 trajectories exactly, on any number of ranks; the seeds of `[particles]` are
-then not used. A restart file written without particles (by a run without
+then not used, and injectors continue where they were: a `count` injector
+that has released its particles does not release them again, and a rate
+continues its count. A restart file written without particles (by a run without
 `[particles]`) seeds them, which adds tracers to a developed flow: run the
 flow to its statistically steady state, then restart from it with
-`[particles]`. A `remap` start seeds them too.
+`[particles]`. A `remap` start seeds them too. In both, `count` injectors
+whose `start` has passed release their particles at the restart's time.
 
 ### Boundaries
 
@@ -489,6 +548,147 @@ CUDA graphs.
   `4 width^2 / h^2` in 2D and `6 width^2 / h^2` in 3D for cells of size `h`,
   each with a halo exchange on several ranks.
 
+## Evaporating droplets
+
+```toml
+[physics]
+type = "navier_stokes"
+gas = "mixture"
+mechanism = "mechanisms/h2o2.yaml"   # holds the vapor species
+transport = "mixture_averaged"
+
+[particles]
+type = "droplet"
+diameter = 50e-6
+temperature = 300.0
+evaporation = "abramzon_sirignano"   # or "d2_law"
+coupling = "two-way"
+weight = 1e4
+
+[particles.liquid]
+species = "H2O"
+density = 958.0
+specific_heat = 4216.0
+latent_heat = 2.257e6           # J/kg, at the boiling temperature
+boiling_temperature = 373.15
+critical_temperature = 647.1
+critical_pressure = 22.064e6
+```
+
+Droplets are solid particles of a liquid that evaporates into a gas mixture:
+sprays, fuel injection, humidification, quenching. Each droplet moves as a
+solid particle (drag, gravity, `forces`, walls), is heated by the gas and
+evaporates into the vapor species `species` of the mechanism, so its diameter
+falls until, below `minimum_diameter`, it is removed. With
+`coupling = "two-way"` the gas receives the vapor, with its momentum and
+energy, and gives the heat; the gas and droplets together conserve mass, every
+species, momentum and energy to round-off. Droplets need a viscous mixture
+(`gas = "mixture"`, `type = "navier_stokes"`).
+
+**The model.** A droplet is a sphere of uniform temperature (infinite liquid
+conductivity) of one component. Its surface is at its temperature `T_p`, up to
+the boiling temperature at the gas pressure, and the vapor there is at its
+saturation pressure: the surface's vapor mass fraction `Y_s` follows from
+Raoult's law of a pure liquid. The gas film around the droplet is evaluated by
+the 1/3 rule, `T_f = T_s + (T - T_s)/3`, `Y_f = Y_s + (Y - Y_s)/3`, with the
+mechanism's thermodynamics and transport (its viscosity also sets the drag).
+With the [Spalding (1953)](../references.md#spalding-1953) mass transfer number `B_M = (Y_s - Y)/(1 - Y_s)`:
+
+- `evaporation = "d2_law"`: `mdot = pi d rho_f D_f Sh0 ln(1 + B_M)` and the
+  heat from the gas `Q = pi d k_f Nu0 (T - T_s)`, [Ranz & Marshall (1952)](../references.md#ranz-marshall-1952)'s
+  `Sh0 = 2 + 0.6 Re^1/2 Sc^1/3`, `Nu0 = 2 + 0.6 Re^1/2 Pr^1/3`. At rest and at
+  its wet-bulb temperature, d² falls linearly:
+  `d² = d0² - K t`, `K = 8 rho_f D_f ln(1 + B_M) / rho_l`.
+- `evaporation = "abramzon_sirignano"` (default): the film model of
+  [Abramzon & Sirignano (1989)](../references.md#abramzon-sirignano-1989), which thickens the film by the Stefan flow and transfers heat by the
+  number `B_T = (1 + B_M)^phi - 1`, `phi = (c_p,v / c_p,f) (Sh*/Nu*) / Le_f`:
+  `mdot = pi d rho_f D_f Sh* ln(1 + B_M)`,
+  `Q = pi d k_f Nu* (T - T_s) ln(1 + B_T)/B_T`. The usual choice for sprays
+  in hot gas ([Miller et al. 1998](../references.md#miller-harstad-bellan-1998)).
+
+![A 50 µm water droplet at rest in air at 1000 K: d squared falls linearly at the rate of its film under both models, and the droplet heats from 300 K to its wet-bulb temperature in about 4 ms](../images/guide/droplet_evaporation-light.svg#gh-light-mode-only)
+![A 50 µm water droplet at rest in air at 1000 K: d squared falls linearly at the rate of its film under both models, and the droplet heats from 300 K to its wet-bulb temperature in about 4 ms](../images/guide/droplet_evaporation-dark.svg#gh-dark-mode-only)
+
+*A 50 µm water droplet at rest in air at 1000 K and 1 atm (Mallard
+runs). Released at its wet-bulb temperature (markers), its d² falls on the
+straight line `d0² - K t` of its film, whose properties, wet-bulb temperature
+and rate `K` are computed independently with Cantera from the same mechanism;
+released at 300 K (dashed), it first heats to that temperature (right), in a
+4 ms, and lives a little longer. At rest the two models differ in
+the heat only: Abramzon & Sirignano's blowing factor lowers the heat that
+reaches the surface, so the droplet is 4 K cooler and evaporates 22% more
+slowly.*
+
+The heat into the liquid is `Q - mdot L(T_s)`, so a droplet heats or cools to
+its wet-bulb temperature, where the heat from the gas just evaporates it. The
+liquid has a constant density and specific heat; its enthalpy is that of the
+mechanism's vapor at the boiling point less `latent_heat`, so the latent heat
+at other temperatures follows Kirchhoff's law and the liquid and the gas share
+one energy reference. The saturation pressure is Clausius-Clapeyron's through
+the boiling point, or Antoine's with `antoine`. A droplet at or above the
+boiling temperature boils: the heat it receives evaporates it and its superheat
+relaxes to the boiling temperature at its heating rate. Above the critical
+pressure the boiling temperature is the critical temperature, and the
+properties of a droplet driven past the critical temperature are those at it.
+
+A droplet that would evaporate entirely within a step evaporates within that
+step at its temperature, and droplets below `minimum_diameter` are removed
+after the step: with two-way coupling their remains (mass, momentum, energy)
+go to the gas as vapor. Restart files keep the count of evaporated droplets
+with those that left the domain, were lost or stuck (`PARTICLE_REMOVED`).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `type` | required | `"droplet"` |
+| `diameter` | required | Initial diameter of every seeded droplet |
+| `temperature` | required | Initial temperature, below `critical_temperature` |
+| `velocity` | gas velocity | Initial velocity |
+| `evaporation` | `"abramzon_sirignano"` | `"abramzon_sirignano"` or `"d2_law"` |
+| `minimum_diameter` | `diameter / 100` | Droplets below it are removed (their remains go to the gas with two-way coupling) |
+| `drag`, `gravity`, `forces`, `coupling`, `weight`, `deposition_width` | | As for [solid particles](#solid-particles) and [two-way coupling](#two-way-coupling) |
+
+| `[particles.liquid]` key | Default | Meaning |
+|---|---|---|
+| `species` | required | The vapor species of the mechanism |
+| `density` | required | Liquid density (constant) |
+| `specific_heat` | required | Liquid specific heat (constant) |
+| `latent_heat` | required | Latent heat of vaporization at the boiling point |
+| `boiling_temperature` | required | Boiling temperature at `boiling_pressure` |
+| `boiling_pressure` | 101325 Pa | Pressure of the boiling point |
+| `critical_temperature`, `critical_pressure` | required | Critical point; above the boiling point |
+| `antoine` | Clausius-Clapeyron | `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)` |
+
+Particle expressions read the droplet's temperature `T_P`, its diameter `D_P`
+and the gas temperature `T`; [snapshots](#particle-snapshots) also write the
+droplet's mass `M_P`. With two-way coupling, `PARTICLE_SOURCE_RHOY_<species>`
+writes the vapor source per volume and time.
+
+![Water vapor mass fraction and vapor source around two-way coupled droplets released at rest into a sheared stream of hot air: each droplet leaves a trail of vapor downstream](../images/guide/droplet_vapor_field-light.svg#gh-light-mode-only)
+![Water vapor mass fraction and vapor source around two-way coupled droplets released at rest into a sheared stream of hot air: each droplet leaves a trail of vapor downstream](../images/guide/droplet_vapor_field-dark.svg#gh-dark-mode-only)
+
+*Two-way coupled 20 µm water droplets (`weight = 3e3`,
+`deposition_width = 2e-4`) released at rest into a periodic stream of air at
+1000 K, `u = 10 + 4 sin(2 pi y / L)` m/s, after 1 ms (a Mallard run). The gas
+carries the vapor `Y_H2O` (left) downstream of the droplets, which lag behind
+it, and the shear tilts the trails; `PARTICLE_SOURCE_RHOY_H2O` (right) is
+each droplet's evaporation rate spread over the deposition width.*
+
+**Pitfalls.**
+
+- The gas composition at a droplet is the average of its cell, not
+  reconstructed to its position as the velocity and pressure are.
+- One-component liquids only; the liquid's temperature is uniform (no internal
+  conduction), its density and specific heat constant.
+- Supercritical droplets are outside the model: properties stop at the
+  critical temperature, and a gas above the critical pressure boils the
+  droplet at the critical temperature.
+- With two-way droplets, the conservation ledger of the run does not check
+  the gas's totals, which the droplets change; the closed-box totals of gas and
+  droplets together are conserved to round-off.
+- `density` and `specific_heat` of `[particles]` are errors for droplets: they
+  belong to `[particles.liquid]`. A `specific_heat` and `latent_heat` whose
+  Kirchhoff latent heat vanishes below the critical temperature are refused.
+
 ## Dispersed-phase fields
 
 ```toml
@@ -508,6 +708,255 @@ the coupling deposits them (over `deposition_width`):
 | `PARTICLE_SOURCE_<A>` | What the particles give the gas per volume and time at the written state, for `<A>` each conservative variable (`RHO`, `RHOU_X`, ..., `RHOE`); with `coupling = "two-way"` |
 
 They are written by `[[write_data]]` and listed by `mallard list fields`.
+
+## Injectors
+
+```toml
+[particles]
+type = "solid"
+density = 800.0
+weight = 1e3                  # droplets per parcel
+
+[[particles.injectors]]
+name = "spray"
+point = [0.0, 0.05]           # the nozzle
+rate = 2e5                    # parcels per second
+speed = 30.0                  # m/s
+direction = [1.0, 0.0]
+cone_angle = 12.0             # half angle, degrees
+start = 0.0
+end = 5e-3
+diameter = {distribution = "rosin_rammler", size = 40e-6, spread = 3.0, basis = "mass", min = 5e-6, max = 150e-6}
+
+[[particles.injectors]]
+name = "dust"
+region = "inlet"              # a boundary zone: along its inward normal
+mass_flow = 1e-4              # kg/s
+speed = 5.0
+diameter = 10e-6
+```
+
+Each `[[particles.injectors]]` seeds particles at random places
+([Seeding](#seeding) lists the other ways in). How many and when:
+
+- `count`: that many parcels at once, at `start`. By default `start` is the
+  run's start, and they are there with the seeds before the first step (and
+  in the initial output); a later `start` releases them at the end of the
+  first step that reaches it;
+- `mass` (solid particles): the same, the count being `mass / (weight m)`
+  rounded to the nearest parcel, `m` the mean mass of a particle of its size
+  distribution, so that the parcels' mass is `mass` to within half a parcel
+  of mean mass (for one diameter; a distribution's sampled diameters add
+  their statistical spread);
+- `rate` parcels per second (or `mass_flow`, from the mean mass of a
+  particle of its size distribution and `weight`): after every step, for the
+  part of the step between `start` and `end`, carrying fractions of a parcel
+  over to the next step so that over the run the count matches the rate.
+
+Where:
+
+- `point`: every particle at a nozzle;
+- `region` a boundary zone (or several, `{type = "zones", ...}`): uniformly
+  over the zone's faces, by area, with the velocity along the inward normal
+  unless `direction` is given;
+- `region` a filled region of shapes (a sphere, a box, their booleans) or of
+  the mesh (`"domain"`, a cell zone), inline or by name: uniformly in its
+  volume.
+
+Solid particles leave with `velocity`, or `speed` along `direction`, spread
+uniformly over a cone of half angle `cone_angle` about it (in angle in 2D, in
+solid angle in 3D); with neither, each takes the gas velocity where it enters,
+in equilibrium with the flow (`velocity = [0.0, 0.0]` starts them at rest).
+`diameter` is a diameter or a size distribution, `weight` defaults to that of
+`[particles]`, and `temperature` to that of `[particles]`, else the gas
+temperature where each enters. Tracers take
+none of these: they move with the gas.
+
+**Settings that vary.** Each of `rate`, `mass_flow`, `velocity` (per
+component), `speed`, `direction` (per component), `cone_angle`, `temperature`,
+`weight` and `diameter`, and each parameter of a size distribution (`size`,
+`spread`, `median`, `sigma`, `exponent`, `min`, `max`), may be an
+[expression](expressions.md) in place of a number. `rate` and `mass_flow`
+read `t` only; the others read `x`, `y`, `z` and `t`, evaluated for each
+parcel at the point where it enters and the time it enters (the end of its
+step). `count` and `mass` stay numbers, and so do `diameter` and `weight`
+with `mass` or `mass_flow`, whose mean mass they set. A pulsed rate:
+
+```toml
+[[particles.injectors]]
+name = "pulses"
+point = [0.0, 0.05]
+# 2e5 parcels/s for the first 30% of every 1 ms, ramping up over the first 5 ms
+rate = "2e5 * min(t / 5e-3, 1) * (frac(t / 1e-3) < 0.3 ? 1 : 0)"
+speed = 30.0
+direction = [1.0, 0.0]
+```
+
+A nozzle's exit profile, parabolic across an inlet of radius 2 mm about
+`y = 0.05`:
+
+```toml
+[[particles.injectors]]
+name = "nozzle"
+region = "inlet"
+rate = 1e5
+speed = "var r := (y - 0.05) / 2e-3; 40 * (1 - r^2)"
+cone_angle = "15 * abs(y - 0.05) / 2e-3"   # wider at the edge
+```
+
+A size that varies across the injector, here a Rosin–Rammler distribution
+whose size grows from the axis to the edge:
+
+```toml
+[[particles.injectors]]
+name = "spray"
+region = "inlet"
+rate = 1e5
+speed = 20.0
+diameter = {distribution = "rosin_rammler", basis = "mass", size = "20e-6 + 1e-2 * abs(y - 0.05)", spread = 3.0, min = 2e-6, max = 200e-6}
+```
+
+How the expressions are evaluated:
+
+- A rate of `t` is integrated over the part of each step within `start` and
+  `end` by adaptive Simpson quadrature, to 1e-7 parcels per step (or 1e-10 of
+  the step's parcels), carrying fractions of a parcel over as a constant rate
+  does: the count over the run is the integral of the rate to within one
+  parcel. Each step starts from 9 samples a quarter of a step apart in pairs,
+  so a pulse shorter than about an eighth of a step may be missed: resolve
+  pulses with the time step. `mallard check` and the default `capacity`
+  integrate it the same way.
+- A distribution whose parameters are expressions is drawn for each parcel
+  from its parameters there, by the same inversion of its cumulative
+  distribution as a distribution of numbers, computed for that parcel (on
+  1024 cells in ln d), which costs about 2000 evaluations of its density per
+  parcel. `"table"` distributions take numbers only.
+- A value that is invalid where a particle enters (a negative speed, rate or
+  diameter, a weight or temperature not above 0, a `cone_angle` outside
+  [0, 90], a zero direction, NaN) keeps that particle out and stops the run
+  at its next check, naming the injector, the key and the point.
+- Numbers, or strings with units (`"30 m/s"`), are constants and give the
+  same particles, bit for bit, as without expressions.
+
+![Where injectors put particles: along the inward normal of a boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-light.svg#gh-light-mode-only)
+![Where injectors put particles: along the inward normal of a boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-dark.svg#gh-dark-mode-only)
+
+*Each panel a Mallard run of solid particles of 100 µm into air at rest.
+Left: `region = "inner"`, the inner circle of an annulus, with `speed = 5.0`
+and no `direction`: particles enter uniformly along the circle and move along
+its inward normal (arrows), radially out, after 6 ms. Middle: a filled region,
+the union of a disk and a tilted rectangle, with `velocity = [0.0, 0.0]`:
+particles fill it uniformly in area, whatever cells (gray) it cuts. Right: two
+`point` injectors with `speed = 10.0` along x, after 5 ms: `cone_angle = 15`
+spreads the directions uniformly within ±15° (dotted), `cone_angle = 0`
+sends every particle along `direction`.*
+
+| Key | Default | Meaning |
+|---|---|---|
+| `name` | required | Its name: letters, digits and `_` |
+| `point`, `region` | one of them | Where it injects |
+| `count`, `mass`, `rate`, `mass_flow` | one of them | Parcels released at once at `start`, their total mass (solid particles; per meter of depth in 2D), parcels per second, or mass per second (solid particles; per meter of depth in 2D); `rate` and `mass_flow` may be expressions of `t` |
+| `start`, `end` | 0, never | When it injects (`count` and `mass`: `start` only) |
+| `velocity`, `speed` | the gas velocity where each enters | The particles' velocity, or their speed along `direction` (solid particles; at most one) |
+| `direction` | the inward normal of a zone | Direction of the velocity with `speed` |
+| `cone_angle` | 0 | Half angle of the cone of velocities, degrees |
+| `diameter` | `[particles] diameter` | A diameter or a size distribution |
+| `weight` | `[particles] weight` | Particles per parcel |
+| `temperature` | `[particles] temperature`, else the gas temperature where each enters | With heat transfer |
+
+Every key but `name`, `point`, `region`, `count`, `mass`, `start` and `end`
+may be an expression ([Settings that vary](#injectors)).
+
+![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-light.svg#gh-light-mode-only)
+![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-dark.svg#gh-dark-mode-only)
+
+*Two injectors in one Mallard run of fixed `dt = 1e-3`. Left: `rate = 700`
+is 0.7 parcels per step, so steps inject 0 or 1 parcel (dots), and the
+fraction left over (bottom) is carried to the next step: the count is always
+rate × time injecting minus that fraction, below one parcel. `start = 3.5e-3`
+and `end = 26.5e-3` fall within steps, which inject for the part of the step
+inside the window; after `end` the count stays at 16 of 16.1. Right:
+`mass_flow` with diameters uniform in [20, 40] µm sets a rate of 20 parcels
+per step from the mean mass of a particle; the mass injected follows
+mass_flow × t to within the randomness of the diameters (98.6% after 30
+steps).*
+
+**Size distributions.** `diameter = {distribution = ..., basis = ...}` with:
+
+| `distribution` | Parameters | PDF or CDF |
+|---|---|---|
+| `"rosin_rammler"` | `size` X, `spread` q | 1 - F(d) = exp(-(d/X)^q) |
+| `"log_normal"` | `median`, `sigma` | ln d normal, of standard deviation `sigma` |
+| `"nukiyama_tanasawa"` | `size` X, `spread` q, `exponent` p | f(d) ~ d^p exp(-(d/X)^q) |
+| `"uniform"` | `min`, `max` | f(d) constant |
+| `"table"` | `diameters`, `pdf` | f(d) linear between the points |
+
+`basis` is required: `"number"` makes it the distribution of the particles' diameters;
+`"mass"` that of their mass (Rosin–Rammler fits of sprays usually are),
+whose particles are then mostly the small ones, f by number being f by mass
+over d^3. `min` and `max` clip it, by default at the 1e-9 and 1 - 1e-9
+quantiles in its basis; a distribution by mass whose number of small
+particles diverges (Rosin–Rammler with `spread` below 3) needs a `min`. The
+setup log shows each injector's mean diameter D10 and Sauter mean diameter
+D32.
+
+![The diameters drawn from each of the five size distributions against its density, by number and by mass](../images/guide/particle_size_distributions-light.svg#gh-light-mode-only)
+![The diameters drawn from each of the five size distributions against its density, by number and by mass](../images/guide/particle_size_distributions-dark.svg#gh-dark-mode-only)
+
+*20000 diameters drawn by Mallard from each distribution (histograms)
+against its density (lines), by number (blue) and by mass (orange), both
+normalized. The solid line is the density the input gives, in its `basis`; the
+dashed one follows from it, f by mass being f by number times d³. The same
+parameters by mass put most particles at small diameters (`rosin_rammler`,
+`table`); by number, most of the mass is in the few large particles
+(`uniform` by number is far from uniform by mass). Parameters: `rosin_rammler`
+`size = 40e-6`, `spread = 3.0`, `min = 5e-6`, `max = 100e-6`; `log_normal`
+`median = 20e-6`, `sigma = 0.5`; `nukiyama_tanasawa` `size = 8e-6`,
+`spread = 1.0`, `exponent = 2.0`; `uniform` `min = 10e-6`, `max = 50e-6`;
+`table` `diameters = [10e-6, 30e-6, 60e-6, 90e-6]`, `pdf = [0.0, 1.0, 1.0, 0.0]`.*
+
+![A spray from a point injector with a 12° cone into air at rest, its parcels colored by diameter, and the diameters it drew against the Rosin-Rammler distribution by number and by mass](../images/guide/particle_injection-light.svg#gh-light-mode-only)
+![A spray from a point injector with a 12° cone into air at rest, its parcels colored by diameter, and the diameters it drew against the Rosin-Rammler distribution by number and by mass](../images/guide/particle_injection-dark.svg#gh-dark-mode-only)
+
+*A point injector (`rate = 1e6`, `speed = 30.0`, `cone_angle = 12.0`) of
+droplets of density 800 kg/m³ into air at rest, after 4 ms (a Mallard run).
+Left: the parcels within the cone, the small ones stopped by drag near the
+nozzle and the large ones carried farthest. Right: the 4000 diameters drawn
+from `{distribution = "rosin_rammler", size = 40e-6, spread = 3.0, basis = "mass", min = 5e-6, max = 150e-6}`
+against its density by mass and by number (`f / d³`), in `ln d`: by mass the
+distribution peaks near `size`, by number the particles are mostly the small
+ones.*
+
+**Reproducibility.** Each injected particle draws its place, direction and
+diameter from random numbers keyed by `[particles] seed`, its injector and its
+count within the injector, not from a sequence: the same particles enter on
+any number of ranks, with step graphs or without, and a restarted run
+continues the injection exactly (restart files carry each injector's count and
+fraction of a parcel, so a `count` injector releases once). Changing the time step changes when particles enter,
+not what they are.
+
+**Capacity.** By default every rank has slots for every particle the run can
+inject: the seeds and what the injectors emit up to `[run] t_stop` (or
+`n_steps` steps of a fixed `dt`). Without either, an injector with no `end`
+needs `capacity`. For long runs whose particles leave the domain, set
+`capacity` to the most that are in it at once: a run that runs out of slots
+stops, naming it. `mallard check` reports each injector (where, along what,
+its rate or count, mass flow and parcels over the run) in its JSON
+(`particle_injectors`).
+
+**Pitfalls.**
+
+- Particles of a rate enter at the end of a step, at the point or face where they are
+  drawn, all together: a step's particles have the same age. At large rates
+  per step, streams come in bunches a step's travel apart.
+- A filled region's particles are placed in the cells it covers by their
+  volume fractions, which sample its edge: in cells it cuts, the density is
+  as exact as the fractions. A shape that barely touches a cell (less than about
+  a thousandth of it) may put that cell's few particles at one point of it.
+- Particles that take the gas velocity or temperature get it from the gas
+  where they enter at the end of the step, which costs a pass over the
+  particles each step: give `velocity` (or `speed`) and `temperature` where
+  the values are known.
 
 ## Per-particle quantities
 
@@ -558,12 +1007,13 @@ Expressions follow the [expression syntax](expressions.md) and read, at the
 particle:
 
 - `x`, `y` (`z`) and `t`;
-- the gas: `RHO`, `U_X`, `U_Y` (`U_Z`), `P` and, for a single gas, `T`,
+- the gas: `RHO`, `U_X`, `U_Y` (`U_Z`), `P` and, for a single gas and for droplets, `T`,
   evaluated as the particle's velocity is, from the reconstruction polynomial
   of its cell;
 - the particle velocity `V_X`, `V_Y` (`V_Z`), for tracers the gas velocity;
-- the particle temperature `T_P`, for a single gas, the gas temperature for
-  particles without heat transfer;
+- the particle temperature `T_P`, for a single gas and for droplets, the gas
+  temperature for particles without heat transfer;
+- the particle diameter `D_P` (solid particles and droplets; `nan` for tracers);
 - the quantities listed before this one;
 - `in(name)`: 1 inside the region `name` of [regions](geometry.md#named-regions)
   and 0 outside, smooth across the region's `edge`.
@@ -633,8 +1083,9 @@ deposition history.
 
 **Pitfalls (quantities and probes).**
 
-- An expression reading `T` or `T_P` in a mixture is an error: particle
-  expressions have temperatures for a single gas only.
+- An expression reading `T` or `T_P` in a mixture is an error, except for
+  droplets: particle expressions have temperatures for a single gas and for
+  droplets only.
 - `in(name)` and probe regions are regions of primitives that do not move
   (boolean combinations included); at most 4 regions in all particle
   expressions, 4 probes with regions, and 16 quantities.

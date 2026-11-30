@@ -28,6 +28,7 @@ Particles::Resolved Particles::resolve_fields(const std::vector<std::string> & n
                                               const size_t line, const std::string & docs) const {
     std::vector<std::string> variables = particles::base_variables();
     for (const auto & name : quantity_names()) variables.push_back(name);
+    if (is_droplet) variables.push_back("M_P");
     auto index = [&](const std::string & name) -> int64_t {
         const auto it = std::find(variables.begin(), variables.end(), name);
         return it == variables.end() ? -1 : it - variables.begin();
@@ -67,8 +68,9 @@ Particles::Resolved Particles::resolve_fields(const std::vector<std::string> & n
             throw error("\"" + name + "\": every record holds the positions, time and ids",
                         "Remove it");
         }
-        const bool temperature = found[0] == particles::VAR_TEMPERATURE || (found[0] == particles::VAR_TP && !heated);
-        if (temperature && R <= 0.0) {
+        const bool temperature = found[0] == particles::VAR_TEMPERATURE ||
+                                 (found[0] == particles::VAR_TP && !heated && !is_droplet);
+        if (temperature && R <= 0.0 && !is_droplet) {
             throw error("\"" + name + "\" is known for a single gas only", "Remove it");
         }
         s.fields.push_back({name, static_cast<uint32_t>(columns.size()), static_cast<uint32_t>(found.size())});
@@ -77,7 +79,7 @@ Particles::Resolved Particles::resolve_fields(const std::vector<std::string> & n
             columns.push_back(v);
             const bool gas = v < particles::N_BASE_VARIABLES &&
                              (v < particles::VAR_V || (v < particles::VAR_TP && !is_solid) ||
-                              (v == particles::VAR_TP && !heated));
+                              (v == particles::VAR_TP && !heated && !is_droplet));
             s.gas = s.gas || gas;
         }
     }
@@ -118,8 +120,13 @@ void Particles::stage_snapshot(const uint32_t k) {
     const auto variable = snap.variable;
     const uint32_t w = width, n_columns = snap.n_columns, n_aux = quantities.n_aux();
     const double gas_R = R;
-    const bool inertia = is_solid, heat = heated, filtered = snap.filtered, gas = snap.gas;
+    const bool inertia = is_solid, heat = heated, drops = is_droplet, filtered = snap.filtered, gas = snap.gas;
     const particles::Solid sphere = solid;
+    const particles::Droplet drop = droplet;
+    const auto Y = scalars;
+    const auto pc = point_cell;
+    const auto prop = props;
+    const auto mass_column = static_cast<uint32_t>(particles::N_BASE_VARIABLES + quantity_names().size());
     const particles::QuantityFunctor q = quantities.functor();
     const region::RegionView<> where = snap.region;
     gated::parallel_for("particle_snapshot", capacity, KOKKOS_LAMBDA(const uint32_t s) {
@@ -132,11 +139,26 @@ void Particles::stage_snapshot(const uint32_t k) {
         rtype Ws[N_CONSERVATIVE];
         FOR_I_CONSERVATIVE Ws[i] = gas ? Wp(s, i) : 0.0_r;
         double vars[particles::MAX_VARIABLES];
-        const rtype Tp = heat ? sphere.temperature(values + N_DIM) : 0.0_r;
-        particles::fill_base(vars, values, 0.0, Ws, inertia ? values + N_DIM : Ws + 1, heat ? &Tp : nullptr, gas_R);
+        rtype v[N_DIM];
+        FOR_I_DIM v[i] = inertia ? values[N_DIM + i] : Ws[1 + i];
+        double Tp = heat ? static_cast<double>(sphere.temperature(values + N_DIM)) : 0.0;
+        double T_gas = gas && gas_R > 0.0 ? static_cast<double>(Ws[N_DIM + 1]) / (static_cast<double>(Ws[0]) * gas_R)
+                                          : Kokkos::Experimental::quiet_NaN_v<double>;
+        double d = inertia ? static_cast<double>(prop(s, 0)) : Kokkos::Experimental::quiet_NaN_v<double>;
+        if (drops) {
+            drop.velocity(values + N_DIM, v);
+            Tp = drop.temperature(values + N_DIM);
+            if (gas) T_gas = drop.gas_temperature(Ws, &Y(pc(s), 0));
+            d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]));
+        }
+        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d);
         q.fill(vars, values, a.data() + size_t(n_aux) * s, nullptr);
         FOR_I_DIM out(s, i) = vars[i];
-        for (uint32_t j = 0; j < n_columns; j++) out(s, N_DIM + j) = vars[variable(j)];
+        for (uint32_t j = 0; j < n_columns; j++) {
+            out(s, N_DIM + j) = variable(j) == mass_column
+                                    ? static_cast<double>(values[N_DIM + particles::Droplet::MASS])
+                                    : vars[variable(j)];
+        }
     });
     copy_to_pinned(mirrors, snap.h_id, snap.id);
     copy_to_pinned(mirrors, snap.h_values, snap.values);
