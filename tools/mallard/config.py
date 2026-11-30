@@ -927,7 +927,8 @@ class ParticlesQuantities(Table):
         integral: Expression whose time integral along the path it is, at the time integrator's order. 2D.
         max: Expression whose largest (smallest) value at the steps' starts it is. 2D.
         min: Expression whose largest (smallest) value at the steps' starts it is. 2D.
-        name: Its name. Required. Required; 2D.
+        name: Its name, an uppercase field name (`[A-Z][A-Z0-9_]*`) other than the variables in any case, e.g.
+            `TURNS`. Required. Required; 2D.
         while_: Condition gating the quantity: it integrates or samples only where this holds, default none. 2D.
         winding: Table `point`, `axis` (3D only): the signed turns about the axis through the point. 2D.
         """
@@ -1008,8 +1009,8 @@ class StatisticsConvergence(Table):
         file: Output CSV (`step, t` and the values, with units), default `convergence.csv`.
         min_samples: Samples of a signal before MSER-5 is tried (at least 10), default 100.
         signals: Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`,
-            `<probe>_<reduction>_<variable>`, `<probe>_<variable>`. Required. Required.
-        tolerance: Relative half width of every mean at which the run is converged (adds `converged`), default
+            `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required. Required.
+        tolerance: Relative half width of every mean at which the run is converged (adds `CONVERGED`), default
             none. Required.
         variance_tolerance: Also of every variance (needs `tolerance`), default none.
         """
@@ -1334,18 +1335,18 @@ class Integrals(Table):
 
     def __init__(self, *, budget: bool | None = None, file: str | None = None, interval: int | None = None):
         r"""
-        budget: `true` adds the kinetic-energy budget (planar runs): `ke_rate_convective`, `ke_rate_viscous` and
-            `ke_rate_sgs`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the
+        budget: `true` adds the kinetic-energy budget (planar runs): `KE_RATE_CONVECTIVE`, `KE_RATE_VISCOUS` and
+            `KE_RATE_SGS`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the
             convective, molecular viscous and SGS fluxes of the current state (each `sum V (u . R_m - |u|^2 / 2
-            R_rho)` over that part `R` of the right-hand side), `pressure_work`, the rate a scheme without numerical
+            R_rho)` over that part `R` of the right-hand side), `PRESSURE_WORK`, the rate a scheme without numerical
             dissipation would give (the two-point pressure flux `mean(p) n` of the cell values on interior faces, so
-            `sum over faces mean(p) (u_1 - u_0) . n A`, plus the boundary faces' own fluxes), and `eps_numerical =
-            pressure_work - ke_rate_convective`, the scheme's dissipation of kinetic energy on interior faces (the
+            `sum over faces mean(p) (u_1 - u_0) . n A`, plus the boundary faces' own fluxes), and `EPS_NUMERICAL =
+            PRESSURE_WORK - KE_RATE_CONVECTIVE`, the scheme's dissipation of kinetic energy on interior faces (the
             convective terms of the exact equations change the kinetic energy only by the pressure work and the
-            boundary fluxes). `pressure_work` is the discrete counterpart of `pressure_dilatation`; unlike the
+            boundary fluxes). `PRESSURE_WORK` is the discrete counterpart of `PRESSURE_DILATATION`; unlike the
             latter it does not carry the gradients' discretization error, which matters where `p div u` is large
             (flames: thermal expansion at atmospheric pressure, several orders above the dissipation).
-            `-ke_rate_viscous` and `-ke_rate_sgs` are the molecular and SGS dissipation. Costs one extra right-hand
+            `-KE_RATE_VISCOUS` and `-KE_RATE_SGS` are the molecular and SGS dissipation. Costs one extra right-hand
             side per row and leaves the solution unchanged. Default `false`.
         file: Output file, default `integrals.csv`.
         interval: Every this many steps, default 1.
@@ -1378,7 +1379,7 @@ class Les(Table):
             `Delta_hat^2 = Delta^2 + 12 / d tr(cov)` from the covariance of the neighbors' centroids (`3 Delta` on
             uniform hexahedra), and filtered gradients for the gradients of the filtered field. Clipped at zero; `C`
             is the value until the first step. The sums are exact (fixed point), so the constant is independent of
-            the rank count. `integrals.csv` gets the column `les_C`. Default `false`.
+            the rank count. `integrals.csv` gets the column `LES_C`. Default `false`.
         filter_width: `scotti` (default in 3D): `V^(1/3) f(a_1, a_2)`, Scotti, Meneveau & Lilly's correction for
             anisotropic cells, `f = cosh(sqrt(4/27 ((ln a_1)^2 - ln a_1 ln a_2 + (ln a_2)^2)))` of the ratios `a_1 =
             h_1 / h_3`, `a_2 = h_2 / h_3` of the cell's extents (`V` over the eigenvalues of its projected-area
@@ -1646,8 +1647,8 @@ class Particles(Table):
             a quantity with its unit; required; 2D.
         drag: `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; drag laws), default
             `"schiller_naumann"`. One of schiller_naumann, singh, stokes; 2D.
-        file: CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `v_x`, `v_y`,
-            `v_z` of solid particles, their temperature `T_p` with heat transfer, then the quantities, by id),
+        file: CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`,
+            `V_Z` of solid particles, their temperature `T_P` with heat transfer, then the quantities, by id),
             default none. 2D.
         forces: Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the
             buoyancy), `"added_mass"`, `"saffman_lift"`, default none. One of added_mass, pressure_gradient,
@@ -2115,7 +2116,7 @@ class Triggers(Table):
         repeat: `true` fires again each time the condition turns true after being false; default `false` (once).
         when: Condition: a kexpr expression of `t`, `step`, `dt`, `wall` (seconds since the solver started) and
             the latest monitored values, `integrals_<column>`, `forces_<zone>_<column>`,
-            `<probe>_<reduction>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of
+            `<probe>_<REDUCTION>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of
             `[statistics.convergence]`, `convergence_<column>`; true when not 0. Required. Required.
         """
         super().__init__(f"triggers[{index}]", {'do': do, 'for_': for_, 'name': name, 'repeat': repeat, 'when': when})
