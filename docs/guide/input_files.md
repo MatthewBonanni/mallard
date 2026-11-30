@@ -519,9 +519,9 @@ The report opens and closes with the result, and the exit status is 1 if there i
 
 Each error and warning has a stable code that scripts can match. Errors (`E-`) make the exit status 1; warnings (`W-`) do not. A run reports the same codes, and those of its own warnings and errors ([Warnings and errors](running.md#warnings-and-errors)).
 
-The check goes on past an error where the next part of the setup does not need the part that failed: `[run]`, the mesh and `[physics]` are checked independently, and so is each `[[boundaries]]` and `[[write_data]]` entry, so a single check reports their errors together. Warnings printed during the setup (`W-FORMAT-VTU`, `W-KEY-IGNORED`) are part of the report.
+The check goes on past an error where the next part of the setup does not need the part that failed: `[run]`, `[physics]` and the `[mesh]` keys are read independently, and so is each `[[boundaries]]` and `[[write_data]]` entry, so a single check reports their errors together. These reads need no mesh; what needs it (a boundary's zone, a writer's region) is checked once they all succeed, again entry by entry. Warnings printed during the setup (`W-FORMAT-VTU`, `W-KEY-IGNORED`) are part of the report.
 
-An input still being written fails on what it does not have yet: a required key or table, or its mesh file. These errors are *missing pieces* (`"missing": true` in the JSON). `--partial` makes the exit status 0 when they are the only errors, for an editor that checks the input after each change; [`mallard list keys input.toml`](#the-key-catalog) lists the keys of such an input as far as its setup got.
+An input still being written fails on what it does not have yet: a required key or table, or its mesh file. These errors are *missing pieces* (`"missing": true` in the JSON). `--partial` makes the exit status 0 when they are the only errors, for an editor that checks the input after each change; [`mallard list keys input.toml`](#the-key-catalog) and `mallard input resolve` report the same missing pieces of the keys, without the mesh.
 
 | Code | What it means | What to do |
 |---|---|---|
@@ -735,12 +735,14 @@ match it.
 `mallard list keys` shows that catalog as tables, one per input table, with
 each key's type, units, default (`unset: ...` for a key with none) and accepted values; `mallard list keys
 input.toml` shows the catalog of one case (what `--catalog` writes, with
-whether the input sets each key), and a section keeps one table or key path.
-For an input still being written it lists the keys the setup read before it
-stopped, with exit status 0 when the only errors are
+whether the input sets each key, read without the mesh), and a section keeps one
+table or key path. For an input still being written it lists the keys of the
+reads that completed, with exit status 0 when the only errors are
 [missing pieces](#diagnostics); its JSON then has `complete: false`, `missing`
 (the required keys not set) and `diagnostics` (as in
-[the report as JSON](#the-report-as-json)):
+[the report as JSON](#the-report-as-json)), which `mallard input resolve
+--format json` gives too. A mesh file not there yet is no error of either: the
+keys need no mesh, and `mallard check --partial` reports it:
 
 ```bash
 mallard list keys numerics                  # every [numerics] key there is
@@ -886,6 +888,19 @@ absence is a choice of its own (one of alternative keys such as `X` and `Y`, a
 full.toml` runs bitwise the same as `input.toml`, and resolves to `full.toml`
 again, so comparing two resolved inputs (`diff`) shows every setting in which
 two runs differ.
+
+The setup reads every key in its input phase, before the mesh, so `mallard
+input resolve` runs that phase alone: it takes a fraction of a second on any
+mesh and needs no mesh file (without one, `--dim 2` or `--dim 3` says which
+solver reads the input). What only the mesh can show, such as a boundary zone
+the mesh lacks or a probe outside the domain, is for `mallard check`. With
+`--format json` it writes the resolved input as a string with the numerics
+preset as the run block records it (`preset`) and the Preset row of `mallard
+check` (`preset_summary`), both `null` without a preset:
+
+```sh
+mallard input resolve input.toml --format json
+```
 
 Every output file's [run block](output.md#run-block) holds the same text,
 `input.resolved`, next to the input file's own text: the results of a run carry
