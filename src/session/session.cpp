@@ -142,6 +142,19 @@ CheckResult check_case(Context & context, const CheckOptions & options, const st
     return out;
 }
 
+CheckResult keys_case(Context & context) {
+    CheckResult out;
+    Solver solver;
+    try {
+        out.report = solver.read_keys(context.fresh_input(), context.path());
+        out.catalog = key_catalog(resolve_input(solver.resolved_input()));
+    } catch (const InputError & e) {
+        out.report.input_file = context.path();
+        out.report.error(diagnostic_code::INPUT, context.path() + ": " + error_text(e));
+    }
+    return out;
+}
+
 std::string string_param(const json::Value & params, const std::string & name, const std::string & fallback) {
     const json::Value * v = params.find(name);
     if (!v || v->is_null()) return fallback;
