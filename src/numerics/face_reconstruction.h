@@ -15,6 +15,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -555,7 +556,7 @@ class TENO : public FaceReconstruction {
         rtype stencil_factor = 2.0;
         rtype sigma_threshold = 1.0e-3_r;
         rtype sigma_upper = 1.0e-2_r;
-        rtype C_T = -1.0;  // Fixed cutoff; negative selects the adaptive cutoff
+        std::optional<rtype> C_T;  // Fixed cutoff; empty selects the adaptive cutoff
         bool characteristic = true;
         bool bound_preserving = false;
         // Stencils take mirror images across curved wall and symmetry faces too
@@ -693,6 +694,9 @@ class TENO : public FaceReconstruction {
         /** @brief Local cells that some stencil (central or sector) of the cells with tables flagged in cells reads. */
         std::vector<uint8_t> stencil_cells(const std::vector<uint8_t> & cells) const;
 
+        /** @brief Local cells holding the boundary faces that the stencils' images mirror across. */
+        std::vector<uint32_t> mirror_face_cells() const;
+
         /**
          * @brief Metric (3 x 3, row-major) in which the stencil candidates of
          *        cell i are ranked by distance: the identity unless the
@@ -720,7 +724,10 @@ class TENO : public FaceReconstruction {
          *        coordinates moved, geometry recomputed and on the device).
          *        Each cell's tables are a function of the mesh alone, so with
          *        the cells of cells_within_reach() the result is bitwise that
-         *        of a full setup. Collective when tables are shared.
+         *        of a full setup. Collective when tables are shared. In single
+         *        precision with shared tables every table is set up again: a
+         *        cell's table can be the fit of a cell of its stencil shape
+         *        anywhere in the mesh (teno::ShapeKeys::check).
          */
         void rebuild_cells(const std::vector<uint32_t> & cells);
 
@@ -730,6 +737,17 @@ class TENO : public FaceReconstruction {
          *        i.e. whose tables depend on those cells' geometry.
          */
         std::vector<uint32_t> cells_within_reach(const std::vector<uint32_t> & changed) const;
+
+        /**
+         * @brief Tables set up on a mesh that held more cells, whose cells and faces this one numbers
+         *        new_cell and new_face (-1: not here). Set before init(), which then takes them over instead
+         *        of setting them up (Solver::drop_unread_halo); its cells with tables must be those of `from`.
+         */
+        struct Carried {
+            std::unique_ptr<TENO> from;
+            std::vector<int32_t> new_cell, new_face;
+        };
+        std::optional<Carried> carried;
 
         // Setup: on the host only (tests), the cells per device batch (0: from the device memory), and
         // cells refitted after taking their stencil shape's tables (tests)
@@ -780,6 +798,7 @@ class TENO : public FaceReconstruction {
         uint64_t options_key() const;
         uint64_t cache_key() const;
         bool load_cache();
+        bool carry_tables();
         void round_to_single();
 
         void choose_rows();
