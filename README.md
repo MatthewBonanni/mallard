@@ -45,6 +45,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 - Compressible Euler and Navier-Stokes
 - Thermally perfect mixtures; finite-rate chemistry from [Cantera](https://cantera.org) mechanisms
+- [Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/): flamelet/progress-variable (FPV) tables from [chemtab](https://github.com/MatthewBonanni/chemtab), with LES and thickened flames
 - Detailed transport, Soret diffusion, optically thin radiation
 - Source terms and sponges as expressions over named [regions](https://matthewbonanni.github.io/mallard/docs/guide/geometry/#regions)
 - Regions: arrays of copies, moving with `t`, wrapping across periodic boundaries, solution-defined (`T > 1500`, isosurfaces)
@@ -66,6 +67,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 - Two-way coupling: momentum and energy conserved to round-off; sources spread over a physical width; dispersed-phase fields ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#two-way-coupling))
 - Injectors at points, boundary zones and regions; Rosin-Rammler, log-normal or tabulated sizes; same particles on any rank count ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#injectors))
 - Evaporating droplets in gas mixtures: d²-law and Abramzon-Sirignano, film properties from the mechanism, boiling; vapor sources conserve mass, species, momentum, energy ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#evaporating-droplets))
+- Named liquids: the saturated liquid's properties tabulated from CoolProp (water, alkanes, alcohols, ammonia, ...) ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#named-liquids))
 - GPUs and MPI; bitwise identical on any rank count and across restarts
 
 **Boundary conditions** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/boundary_conditions/))
@@ -92,6 +94,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
     - `mallard ctl`: steer a running job
     - `mallard diff`: compare two solutions
     - `mallard info`: inspect any output file
+    - `mallard input resolve`: the input as the run uses it, every key with its value, without reading the mesh
     - `mallard new`: case templates
     - `mallard pack`: one archive that reproduces a run; SHA-256 manifest, `--verify`
     - `mallard post average`: means, RMS, Reynolds and Favre covariances, plane averages, PDFs, conditional statistics
@@ -100,7 +103,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
     - `mallard post extract`: probes and region integrals from existing output
     - `mallard post flame`: premixed flame position, thermal thickness, consumption and displacement speeds
     - Tab completion: bash, zsh, fish
-- Triggers on time, probes, forces, integrals: stop, write restart or snapshot, start or stop statistics, log, change a setting; steps land exactly on tested times
+- [Triggers](https://matthewbonanni.github.io/mallard/docs/guide/running/#triggers) on time, probes, forces, integrals and reductions over regions (`max(T, "domain") > 2500`): stop, write restart or snapshot, start or stop statistics, log, change a setting; steps land exactly on tested times
 - [Run report](https://matthewbonanni.github.io/mallard/docs/guide/output/#run-report-reporthtml) `report.html` per run: outcome, configuration, health, monitor plots, cost, output; self-contained ([sample](https://matthewbonanni.github.io/mallard/docs/images/guide/run_report_sample.html))
 - [Divergence report](https://matthewbonanni.github.io/mallard/docs/guide/running/#the-divergence-report) on failure: where, when, ranked likely causes with evidence, what to try
 - VTKHDF output for ParaView
