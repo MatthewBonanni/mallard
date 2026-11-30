@@ -47,7 +47,7 @@ std::vector<Particles::CrossingEntry> Particles::crossing_entries(const Input & 
         const Input & e = entries[k];
         CrossingEntry c;
         c.where = "particles.crossings[" + std::to_string(k) + "]";
-        c.input = &e;
+        c.input = e;
         c.name = find_value<std::string>(e, "name");
         for (const auto & other : out) {
             if (other.name == c.name) {
@@ -73,7 +73,7 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
     bool any_exits = false;
     const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart";
     for (size_t k = 0; k < entries.size(); k++) {
-        const Input & e = *entries[k].input;
+        const Input & e = entries[k].input;
         const std::string & where = entries[k].where;
         particles::Crossing c;
         c.name = entries[k].name;

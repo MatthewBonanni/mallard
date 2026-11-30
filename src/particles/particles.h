@@ -589,7 +589,7 @@ class Particles {
 
         /** @brief A [[particles.crossings]] entry as read without the mesh. */
         struct CrossingEntry {
-            const Input * input = nullptr;
+            Input input;
             std::string where, name, file;
             Resolved fields;
         };
