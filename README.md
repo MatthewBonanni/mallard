@@ -15,7 +15,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 **What's new**
 
-- **Automatic structured fast path** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path)): Mallard is an unstructured solver with an automatic structured fast path; it finds the structured blocks in any mesh, uniform, stretched or warped, reads their stencils by index and shares TENO tables between cells of the same shape, so one A100-80GB holds 13.7M TENO5 cells instead of 2.1M
+- **Automatic structured fast path** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path)): Mallard is an unstructured solver with an automatic structured fast path; it finds the structured blocks in any mesh, uniform, stretched or warped, reads their stencils by index and shares TENO tables between cells of the same shape, so one A100-80GB holds 13.7M TENO5 hexahedra of a uniform box instead of 2.1M
 - **[Multi-GPU scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green)**: 99.4–100% weak-scaling efficiency on one node of A100s and 97.9% on 7 + 7 GPUs over two nodes, the whole step one CUDA graph
 - **[Particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/)**: evaporating droplets (d²-law, Abramzon-Sirignano) with two-way vapor sources, two-way coupling and deposition of solid particles, and named liquids tabulated from CoolProp
 - **[Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/)**: flamelet/progress-variable (FPV) tables with LES and thickened flames, in a table format co-designed with the generator [chemtab](https://github.com/MatthewBonanni/chemtab)
