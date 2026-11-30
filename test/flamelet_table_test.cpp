@@ -439,12 +439,13 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
             h5::check(H5Dwrite(data, H5T_NATIVE_DOUBLE, memory, space, H5P_DEFAULT, &v), "write");
         };
     };
-    // Replaces /fields/<name> by a float64 dataset of the given axes, chunked and shuffled if filtered
-    auto replace_field = [](const std::string & name, const std::vector<std::string> & axes,
-                            const std::vector<hsize_t> & dims, const bool filtered) {
+    // Writes /fields/<name>, replacing any, as a float64 dataset of the given axes holding value, chunked and
+    // shuffled if filtered
+    auto put_field = [](const std::string & name, const std::vector<std::string> & axes, const std::vector<hsize_t> & dims,
+                        const bool filtered, const std::string & units = "kg m-3", const double value = 0.1) {
         return [=](const hid_t h5) {
             const std::string path = "fields/" + name;
-            h5::check(H5Ldelete(h5, path.c_str(), H5P_DEFAULT), "delete " + path);
+            if (H5Lexists(h5, path.c_str(), H5P_DEFAULT) > 0) h5::check(H5Ldelete(h5, path.c_str(), H5P_DEFAULT), "delete " + path);
             const h5::Handle space(H5Screate_simple(static_cast<int>(dims.size()), dims.data(), nullptr), H5Sclose, "space");
             const h5::Handle dcpl(H5Pcreate(H5P_DATASET_CREATE), H5Pclose, "dcpl");
             if (filtered) {
@@ -455,10 +456,10 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
                                   H5Dclose, path);
             hsize_t n = 1;
             for (const hsize_t d : dims) n *= d;
-            const std::vector<double> values(n, 0.1);
+            const std::vector<double> values(n, value);
             h5::check(H5Dwrite(data, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, values.data()), "write");
             h5::write_strings_attribute(data, "axes", axes);
-            h5::write_string_scalar_attribute(data, "units", "kg m-3");
+            h5::write_string_scalar_attribute(data, "units", units);
         };
     };
 
@@ -499,15 +500,35 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
             "its field \"C_MAX\" has shape (5, 3), where its axes (Z, SZ, LAMBDA) need (5, 3, 4)");
     refused("order.h5", on("fields/C_MAX", [&](hid_t d) { set_texts(d, "axes", {"SZ", "Z"}); }),
             "the axes of the field \"C_MAX\" (SZ, Z) are not in the order of the table's");
-    refused("rank.h5", replace_field("C_MAX", {"Z", "SZ", "LAMBDA"}, {5, 3, 4}, false),
+    refused("rank.h5", put_field("C_MAX", {"Z", "SZ", "LAMBDA"}, {5, 3, 4}, false),
             "the field \"C_MAX\" is on the axes (Z, SZ, LAMBDA), where the bounds of the axis \"LAMBDA\" are on the "
             "axes before it (Z, SZ)");
-    refused("reduced.h5", replace_field("RHO0", {"Z", "SZ"}, {5, 3}, false),
+    refused("reduced.h5", put_field("RHO0", {"Z", "SZ"}, {5, 3}, false),
             "the field \"RHO0\" is on the axes (Z, SZ), where Mallard reads it on (Z, SZ, LAMBDA)");
-    refused("filtered.h5", replace_field("RHO0", {"Z", "SZ", "LAMBDA"}, {5, 3, 4}, true),
+    refused("filtered.h5", put_field("RHO0", {"Z", "SZ", "LAMBDA"}, {5, 3, 4}, true),
             "its field \"RHO0\" is stored with filters");
     refused("crossed.h5", set_value("fields/C_MAX", 4, -0.01), "C_MAX is below C_MIN at node 4 of (Z, SZ)");
     refused("transport.h5", drop("model_data", "transport"), "no valid attribute \"transport\" on /model_data");
+    for (const std::string typo : {"unity_lewis", ""}) {
+        refused("transport_value.h5", on("model_data", [&](hid_t g) { set_text(g, "transport", typo); }),
+                "its attribute \"transport\" on /model_data is \"" + typo + "\", which is not a transport model of the "
+                "format (unity-lewis, mixture-averaged, multicomponent)");
+    }
+    refused("old_layout.h5",
+            [&](hid_t h5) {
+                h5::check(H5Adelete(h5, "axes"), "axes");
+                move("fields/T0", "values")(h5);
+            },
+            "its layout (one packed dataset /values, no attribute \"axes\" on /) predates the revision of the format");
+    refused("empty_species.h5",
+            [&](hid_t h5) {
+                h5::check(H5Adelete(h5, "species"), "species");
+                const hsize_t zero = 0;
+                const h5::Handle space(H5Screate_simple(1, &zero, nullptr), H5Sclose, "space");
+                h5::Handle(H5Acreate2(h5, "species", H5T_IEEE_F64LE, space, H5P_DEFAULT, H5P_DEFAULT), H5Aclose, "species");
+            },
+            "its attribute \"species\" on / is an empty array of numbers, not of strings: h5py writes an empty Python "
+            "list as float64");
     refused("sha.h5", on("provenance/mechanism", [&](hid_t g) { set_text(g, "sha256", "x"); }),
             "\"sha256\" on /provenance/mechanism");
     refused("generator.h5", move("provenance/generator", "provenance/writer"), "no valid group /provenance/generator");
@@ -521,6 +542,27 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
             "attribute \"H2O\" on /model_data/progress_variable");
     refused("stream.h5", [&](hid_t h5) { set_number(h5, "model_data/streams/fuel/Y", "H2", 1.1); },
             "the mass fraction of H2 in /model_data/streams/fuel/Y is not in [0, 1]");
+
+    // A species source is OMEGA_Y_<species>, the species part in the mechanism's spelling; OMEGA_<species> of a
+    // species that is no name is not a field name, so that OMEGA_C stays the source of C whatever the species
+    const std::vector<hsize_t> full = {5, 3, 4};
+    auto with_species = [&](const std::string & source) {
+        return [&, source](hid_t h5) {
+            set_texts(h5, "species", {"H2", "O2", "H2O", "N2", "CH2(S)"});
+            put_field("Y_CH2(S)", {"Z", "SZ", "LAMBDA"}, full, false, "1", 0.0)(h5);
+            put_field(source, {"Z", "SZ", "LAMBDA"}, full, false, "kg m-3 s-1", 0.0)(h5);
+        };
+    };
+    refused("species_source.h5", with_species("OMEGA_CH2(S)"), "the field name \"OMEGA_CH2(S)\" is not of the form");
+    const std::string sources = (rank_scratch_dir() / "species_sources.h5").string();
+    std::filesystem::copy_file(FIXTURE, sources, std::filesystem::copy_options::overwrite_existing);
+    {
+        const std::lock_guard<std::mutex> lock(h5::mutex());
+        const h5::Handle h5(H5Fopen(sources.c_str(), H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, "opening " + sources);
+        with_species("OMEGA_Y_CH2(S)")(h5);
+        put_field("OMEGA_Y_CH2(S)_PROD", {"Z", "SZ", "LAMBDA"}, full, false, "kg m-3 s-1", 0.0)(h5);
+    }
+    EXPECT_EQ(Table::read(sources).species().back(), "CH2(S)");
 
     const Table fixture_table = Table::read(FIXTURE);
     const size_t n_Z = fixture_table.axes()[0].nodes.size(), n_Lambda = fixture_table.axes()[2].nodes.size();
