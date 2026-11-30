@@ -666,6 +666,8 @@ class Solver {
          *        to the radial momentum of owned cells.
          */
         void add_geometric_source(StateView rhs, Kokkos::View<rtype *, Kokkos::LayoutStride> mu);
+        /** @brief Hybrid flux: the upwind fraction of every cell from the gradients of W_cells. */
+        void update_upwind_sensor();
         void update_primitives_mixture();
         void init_temperature_seed();
         rtype calc_dt_cfl1_mixture(const Kokkos::View<rtype> & on_device);
@@ -1380,8 +1382,6 @@ class Solver {
         void init_les();
         /** @brief Exchange points of the modeled walls (after the boundary data). */
         void init_wall_model(const std::vector<int32_t> & face_bc, const std::vector<BoundaryCondition> & bcs);
-        /** @brief Hybrid flux: the upwind fraction of every cell from the gradients of W_cells. */
-        void update_upwind_sensor();
         /** @brief W of the owned cells, and the reconstruction of the cells independent of the halo on overlap_space. */
         void start_reconstruction(StateView solution);
         /**

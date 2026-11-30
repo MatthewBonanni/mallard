@@ -1117,7 +1117,7 @@ double sensor_gap(const double T) {
     const double a = std::sqrt(1.0 / 0.6 - 1.0);
     std::ostringstream s;
     s.precision(17);
-    s << "[run]\nn_steps = 0\ncfl = 0.5\n[mesh]\ntype = \"" << (N_DIM == 2 ? "cartesian_tri" : "cartesian_tet")
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"" << (N_DIM == 2 ? "cartesian_tri" : "cartesian_tet")
       << "\"\nNx = 8\nNy = 8\nLx = 1.0\nLy = 1.0\n";
     if (N_DIM == 3) s << "Nz = 3\nLz = 1.0\n[[periodic]]\nzones = [\"back\", \"front\"]\n";
     s << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
