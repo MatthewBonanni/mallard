@@ -199,6 +199,22 @@ TEST(CheckKeys, KeysReadOnlyIfPresentAreOptionalInTheCatalog) {
     }
 }
 
+TEST(CheckKeys, KeysWithNoDefaultSayWhatLeavingThemOutMeans) {
+    Solver solver;
+    solver.init(parse_input_string(box()));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    for (const auto & [key, unset] : {std::pair{"run.n_steps", "no step limit"},
+                                      std::pair{"run.t_wall_stop", "no wall-clock limit"},
+                                      std::pair{"run.control_file_interval", "control files are not polled"}}) {
+        ASSERT_TRUE(catalog.has(key)) << key;
+        EXPECT_FALSE(catalog[key].has("default")) << key;
+        EXPECT_FALSE(catalog[key].has("required")) << key;
+        EXPECT_EQ(catalog[key]["unset"].string, unset) << key;
+    }
+    EXPECT_EQ(catalog["run.t_stop"]["set"].boolean, true);
+    EXPECT_FALSE(catalog["run.t_stop"].has("default"));
+}
+
 TEST(CheckKeys, TheCatalogGivesEachTablesForm) {
     const Input input = parse_input_string("[[b]]\nx = 1\n[[b]]\nx = 2\n[t]\nn = 1\n[X]\nH2 = 1.0\nO2 = 2.0\n"
                                            "[f]\na = 1\n[regions.box]\ntype = \"box\"\n");
@@ -1301,7 +1317,7 @@ TEST(CheckRegions, TheCaseViewHoldsEveryRegionZoneAndProbeAndLabelsThem) {
     EXPECT_EQ(r.view_file, (dir / "case.vtkhdf").string());
     const auto datasets = h5_all_datasets(r.view_file);
     for (const std::string & block : blocks) EXPECT_TRUE(datasets.count("VTKHDF/" + block + "/Connectivity")) << block;
-    EXPECT_TRUE(datasets.count("VTKHDF/probes[name = \"s\"].region/CellData/normal"));
+    EXPECT_TRUE(datasets.count("VTKHDF/probes[name = \"s\"].region/CellData/NORMAL"));
 #else
     EXPECT_EQ(r.view_file, (dir / "case.vtm").string());
     const std::string vtm = read_file(r.view_file);

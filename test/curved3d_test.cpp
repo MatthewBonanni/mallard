@@ -240,7 +240,8 @@ TEST(Curved3DSolver, GasAtRestStaysExactlyAtRest) {
     // and runs on any number of ranks match (MPI3DTest covers more ranks)
     for (bool prisms : {false, true}) {
         for (const std::string geometry : {"curved", "quadratic"}) {
-            const std::string file = write_temp("curved_shell.msh", shell_gmsh(4, 3, prisms, geometry == "quadratic"));
+            const std::string file = write_temp("curved_shell_" + geometry + (prisms ? "_prisms" : "") + ".msh",
+                                                   shell_gmsh(4, 3, prisms, geometry == "quadratic"));
             Solver solver;
             solver.init(parse_toml(shell_input(file, geometry == "curved" ? SHAPES : "", "type = \"TENO\"\norder = 3\n",
                                                REST, 10)));

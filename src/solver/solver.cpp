@@ -273,6 +273,8 @@ void Solver::setup_from_input() {
     auto * teno = dynamic_cast<TENO *>(face_reconstruction.get());
     if (teno && output_files_enabled()) teno->save_cache(static_cast<uint8_t>(halo_layers));
     block_owners.reset();
+    drop_unread_halo();
+    curved_surfaces = {};
     timed_phase("fields and output", [&] {
         allocate_memory();
         used_regions = std::make_unique<region::Regions>(input, *mesh);
@@ -514,6 +516,7 @@ void Solver::init_mesh() {
         halo = HaloExchange(distribution, exchange == "nccl");
     }
     mesh->apply_curved(surfaces);
+    if (is_distributed()) curved_surfaces = std::move(surfaces);
     mesh_setup = describe_mesh(*mesh);
     Settings & mesh_settings = mesh_setup.settings;
     mesh_settings.emplace_back("Type", type == "file" ? "file " + find_value_or<std::string>(input, "mesh", "filename",
@@ -697,6 +700,49 @@ void Solver::trim_halo() {
     }
     trim_halo_exchange(distribution, needed);
     halo = HaloExchange(distribution, halo.uses_nccl());
+}
+
+void Solver::drop_unread_halo() {
+    if (keep_unread_halo || !is_distributed() || dynamic_cast<const TENO *>(face_reconstruction.get()) == nullptr) {
+        return;
+    }
+    std::vector<uint8_t> keep(mesh->n_cells, 0);
+    std::fill_n(keep.begin(), mesh->n_owned(), uint8_t(1));
+    for (const auto & cells : distribution.recv_cells) {
+        for (const uint32_t c : cells) keep[c] = 1;
+    }
+    // The walks to the wall model's points find the same cells again
+    for (const uint32_t c : wall_model_points.walked) keep[c] = 1;
+    // Images read their mirror faces' conditions and geometry, which may be the faces of cells no stencil reads
+    for (const uint32_t c : static_cast<const TENO &>(*face_reconstruction).mirror_face_cells()) keep[c] = 1;
+    const uint64_t dropped = static_cast<uint64_t>(std::count(keep.begin(), keep.end(), uint8_t(0)));
+    if (comm::allreduce(dropped, comm::Op::SUM) == 0) return;
+    timed_phase("halo trim (" + logging::count(comm::allreduce(dropped, comm::Op::MAX), "cell") + " dropped)", [&] {
+        TENO::Carried carried;
+        auto trimmed = restrict_local_mesh(*mesh, distribution, keep, carried.new_cell, carried.new_face);
+        trimmed->apply_curved(curved_surfaces);
+        if (axisymmetric) trimmed->make_axisymmetric();
+        if (trimmed->curved_geometry) keep_halo_geometry(*trimmed, carried.new_cell);
+        trimmed->copy_host_to_device();
+        carried.from.reset(static_cast<TENO *>(face_reconstruction.release()));
+        carried_tables = std::move(carried);
+        mesh = std::move(trimmed);
+        halo = HaloExchange(distribution, halo.uses_nccl());
+        init_boundaries();
+        init_numerics();
+    });
+}
+
+void Solver::keep_halo_geometry(Mesh & trimmed, const std::vector<int32_t> & new_cell) const {
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        if (new_cell[c] < 0) continue;
+        const auto d = static_cast<uint32_t>(new_cell[c]);
+        FOR_I_DIM trimmed.h_cell_coords(d, i) = mesh->h_cell_coords(c, i);
+        trimmed.h_cell_volume(d) = mesh->h_cell_volume(c);
+        if (!trimmed.axisymmetric) continue;
+        trimmed.h_cell_measure(d) = mesh->h_cell_measure(c);
+        for (uint32_t k = 0; k < 3; k++) trimmed.h_cell_covariance(d, k) = mesh->h_cell_covariance(c, k);
+    }
 }
 
 void Solver::describe_partition_surface() {
@@ -1760,6 +1806,7 @@ void Solver::init_numerics() {
     face_reconstruction->set_boundaries(boundary_data);
     if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
         teno->partition_faces_exchanged = exchanges_partition_faces();
+        teno->carried = std::exchange(carried_tables, std::nullopt);
         teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
         // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors
         if (state_reader && !writes_stencils()) teno->sector_stencils = false;
@@ -1798,6 +1845,7 @@ void Solver::init_numerics() {
             particles->velocity(solution.particles, rhs.particles, W_cells, *face_reconstruction, viscous_gradient(),
                                 viscous_gradients, c == 0.0_r, stage_time, dt,
                                 recording_step ? step_dt_device() : nullptr);
+            if (particles->two_way()) couple_particles(solution, rhs);
         }
     };
     check_nan = find_value_or<bool>(input, "numerics", "check_nan", false);
@@ -2019,13 +2067,31 @@ void Solver::init_run_parameters() {
                               .fix = "Give the time step in seconds, or use cfl for one that adapts to the flow"});
         }
     }
-    n_steps = find_value_or<uint64_t>(input, "run", "n_steps", 0);
+    n_steps = find_optional<uint64_t>(input, "run", "n_steps", "no step limit");
+    t_stop = find_real_optional(input, "run", "t_stop", dim::time, "no simulated-time limit");
+    t_wall_stop = find_real_optional(input, "run", "t_wall_stop", dim::time, "no wall-clock limit");
+    for (const auto & [key, limit, none] : {std::tuple{"n_steps", n_steps ? rtype(*n_steps) : 1.0_r, "step limit"},
+                                            {"t_stop", t_stop.value_or(1.0_r), "simulated-time limit"},
+                                            {"t_wall_stop", t_wall_stop.value_or(1.0_r), "wall-clock limit"}}) {
+        if (!(limit > 0.0_r)) {
+            throw InputError({.key = std::string("run.") + key,
+                              .line = line_of(run, key),
+                              .message = "must be positive",
+                              .fix = std::string("Leave ") + key + " out for no " + none +
+                                     " (before 0.12.0, 0 or a negative value meant that)"});
+        }
+    }
     cuda_graphs = find_value_or<bool>(input, "run", "cuda_graphs", true) && !cuda_graphs_off;
-    t_stop = find_real_or(input, "run", "t_stop", dim::time, -1.0);
-    t_wall_stop = find_real_or(input, "run", "t_wall_stop", dim::time, -1.0);
     keep_last_good = find_value_or<bool>(input, "run", "keep_last_good", true);
     control_socket = find_value_or<bool>(input, "run", "control_socket", true);
-    control_file_interval = find_value_or<uint64_t>(input, "run", "control_file_interval", 0);
+    control_file_interval = find_optional<uint64_t>(input, "run", "control_file_interval", "control files are not polled");
+    if (control_file_interval == 0u) {
+        throw InputError({.key = "run.control_file_interval",
+                          .line = line_of(run, "control_file_interval"),
+                          .message = "must be positive",
+                          .fix = "Leave control_file_interval out to never look for control files (before 0.12.0, 0 "
+                                 "meant that)"});
+    }
     step_queue_depth = find_value_or<uint64_t>(input, "run", "step_queue", 3);
     if (step_queue_depth > 64) {
         throw InputError({.key = "run.step_queue",
@@ -2151,6 +2217,7 @@ void Solver::init_output(region::Regions & regions) {
     probes.init(input, *mesh, regions, species_names,
                 find_value_or<std::string>(input, "initialize", "type", "") == "restart", is_viscous(), data,
                 statistics);
+    add_trigger_probes(regions);
     // An undistributed solver runs on every rank (tests): no run log or report unless asked for
     const std::string run_log_file =
         find_value_or<std::string>(input, "output", "run_log", distribute ? "mallard.jsonl" : "");
@@ -2294,22 +2361,22 @@ std::vector<std::pair<std::string, Dimension>> Solver::integral_columns() const 
     const Dimension V = measure_dimension(), rate2 = dim::rate.times(dim::rate);
     const Dimension energy = dim::pressure.times(V), power = energy.times(dim::time, -1);
     std::vector<std::pair<std::string, Dimension>> columns = {
-        {"kinetic_energy", energy},
-        {"enstrophy", dim::density.times(rate2).times(V)},
-        {"dilatation_squared", rate2.times(V)},
-        {"pressure_dilatation", dim::pressure.times(dim::rate).times(V)},
-        {"velocity_squared", dim::velocity_squared.times(V)},
-        {"vorticity_squared", rate2.times(V)},
-        {"density_squared", dim::density.times(dim::density).times(V)},
-        {"temperature", dim::temperature.times(V)},
-        {"temperature_squared", dim::temperature.times(dim::temperature).times(V)}};
+        {"KINETIC_ENERGY", energy},
+        {"ENSTROPHY", dim::density.times(rate2).times(V)},
+        {"DILATATION_SQUARED", rate2.times(V)},
+        {"PRESSURE_DILATATION", dim::pressure.times(dim::rate).times(V)},
+        {"VELOCITY_SQUARED", dim::velocity_squared.times(V)},
+        {"VORTICITY_SQUARED", rate2.times(V)},
+        {"DENSITY_SQUARED", dim::density.times(dim::density).times(V)},
+        {"TEMPERATURE", dim::temperature.times(V)},
+        {"TEMPERATURE_SQUARED", dim::temperature.times(dim::temperature).times(V)}};
     if (integral_monitor.budget) {
-        for (const char * name : {"ke_rate_convective", "ke_rate_viscous", "ke_rate_sgs", "eps_numerical", "pressure_work"}) {
+        for (const char * name : {"KE_RATE_CONVECTIVE", "KE_RATE_VISCOUS", "KE_RATE_SGS", "EPS_NUMERICAL", "PRESSURE_WORK"}) {
             columns.emplace_back(name, power);
         }
     }
-    if (les_on && les.dynamic) columns.emplace_back("les_C", dim::none);
-    if (dynamic_efficiency()) columns.emplace_back("tf_beta", dim::none);
+    if (les_on && les.dynamic) columns.emplace_back("LES_C", dim::none);
+    if (dynamic_efficiency()) columns.emplace_back("TF_BETA", dim::none);
     return columns;
 }
 
@@ -2317,8 +2384,8 @@ std::vector<std::pair<std::string, Dimension>> Solver::force_columns(const bool 
     // Over the zone's faces: per unit depth in 2D, per radian in axisymmetric runs
     const Dimension area = measure_dimension().times(dim::length, -1);
     std::vector<std::pair<std::string, Dimension>> columns;
-    for (const char * kind : {"pressure", "viscous"}) {
-        FOR_I_DIM columns.emplace_back(std::string("F") + "xyz"[i] + "_" + kind, dim::pressure.times(area));
+    for (const char * kind : {"PRESSURE", "VISCOUS"}) {
+        FOR_I_DIM columns.emplace_back(std::string("F_") + "XYZ"[i] + "_" + kind, dim::pressure.times(area));
     }
     if (modeled) columns.emplace_back("Q", dim::heat_flux.times(area));
     return columns;
@@ -2502,15 +2569,36 @@ void Solver::init_particles(region::Regions & regions) {
     }
     // A restart file's particles continue; a file without them (or a remap) seeds them from [particles]
     std::optional<RestartArrays> restart;
+    double t_begin = 0.0;
     if (find_value_or<std::string>(input, "initialize", "type", "constant") == "restart" &&
         input.at("initialize").contains("file")) {
         const std::string file = find_value<std::string>(input, "initialize", "file");
         std::ifstream in(file, std::ios::binary);
-        if (in) restart = read_restart_header(in, file).arrays;
+        if (in) {
+            RestartHeader header = read_restart_header(in, file);
+            restart = std::move(header.arrays);
+            t_begin = header.t;
+        }
+    }
+    // The latest the run can stop, which sizes the slots for the particles injected until then
+    double t_end = std::numeric_limits<double>::infinity();
+    if (t_stop) {
+        t_end = static_cast<double>(*t_stop);
+    } else if (!use_cfl && n_steps) {
+        t_end = t_begin + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
     }
     particles = std::make_unique<Particles>();
     particles->init(input, mesh, boundary_data, is_distributed() ? &distribution : nullptr,
-                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics);
+                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
+                    cell_scalars, t_begin, t_end);
+    if (particles->two_way() && axisymmetric) {
+        throw InputError(Diagnostic{.key = "particles.coupling",
+                                    .line = line_of(input.at("particles"), "coupling"),
+                                    .message = "\"two-way\" is not available in axisymmetric runs: the sources would "
+                                               "need the particles' ring volumes",
+                                    .fix = "Use coupling = \"one-way\", or a 2D or 3D run",
+                                    .docs = "docs/guide/particles.md#two-way-coupling"});
+    }
     if (particles->reads_time() && !stage_time.is_allocated()) stage_time = Kokkos::View<rtype>("stage_time");
     allocate_viscous_gradients();
     for (auto & setting : particles->settings()) mesh_setup.settings.push_back(setting);
@@ -2582,6 +2670,10 @@ void Solver::output_arrays_to_host() {
         source_terms->evaluate(state(), output_time(), source_values);
         copy(h_source_values, source_values);
     }
+    if (particle_fields.is_allocated()) {
+        update_particle_fields();
+        copy(h_particle_fields, particle_fields);
+    }
     // What restart files carry besides the cells; step graphs stage outputs at flushed steps only
     if (recording_step ? defer_chemistry : chemistry_flushed) {
         copy(h_unflushed, unflushed.flow);
@@ -2593,6 +2685,21 @@ void Solver::output_arrays_to_host() {
     if (particles) particles->stage_output();
     if (step_controller.enabled()) copy(h_step_control, step_controller.slots());
     if (characteristic_state_set) copy(h_char_state, boundary_data.char_state);
+}
+
+void Solver::update_particle_fields() {
+    if (!particles || !particle_fields.is_allocated()) return;
+    update_cell_fields(state());
+    particles->fields(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients,
+                      [this](const State & s) { halo.exchange(s); }, particle_fields);
+}
+
+void Solver::settle_injected_particles() {
+    if (!particles || !particles->injects_at_gas()) return;
+    // The boundary states stay those of the step's last stage: updating them here would advance the incoming waves
+    halo.exchange(state());
+    compute_cell_W();
+    particles->settle_injected(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
 }
 
 void Solver::allocate_restart_mirrors() {
@@ -2728,6 +2835,16 @@ void Solver::register_data() {
         for (size_t i = 0; i < h_source_values.extent(1); i++) {
             const std::string name = i < N_CONSERVATIVE ? CONSERVATIVE_NAMES[i] : "RHOY_" + species_names[i - N_CONSERVATIVE];
             data.push_back(Data("SOURCE_" + name, Kokkos::subview(h_source_values, Kokkos::ALL(), i)));
+        }
+    }
+    if (particles) {
+        const std::vector<std::string> names = Particles::field_names(input);
+        if (!names.empty() && !particle_fields.is_allocated()) {
+            particle_fields = Kokkos::View<rtype **, Kokkos::LayoutRight>("particle_fields", mesh->n_cells, names.size());
+            h_particle_fields = pinned_mirrors(particle_fields);
+        }
+        for (size_t i = 0; i < names.size(); i++) {
+            data.push_back(Data(names[i], Kokkos::subview(h_particle_fields, Kokkos::ALL(), i)));
         }
     }
     if (les_on) data.push_back(Data("MU_T", Kokkos::subview(h_les_coefficients, Kokkos::ALL(), 0)));
@@ -2893,6 +3010,7 @@ std::vector<std::string> Solver::init_fields(const Input & input_in) {
         for (const auto & name : CONSERVATIVE_NAMES) names.push_back("SOURCE_" + std::string(name));
         for (const auto & s : species_names) names.push_back("SOURCE_RHOY_" + s);
     }
+    for (const auto & name : Particles::field_names(input)) names.push_back(name);
     if (LES::in_input(input)) {
         names.emplace_back("MU_T");
         if (mixture_model && mixture_model->tabulated() &&
@@ -2900,7 +3018,7 @@ std::vector<std::string> Solver::init_fields(const Input & input_in) {
             names.emplace_back("MIXTURE_FRACTION_VARIANCE");
         }
         if (input.at("les").contains("combustion")) {
-            if (find_value_or<std::string>(input.at("les").at("combustion"), "model", "") == "pasr") {
+            if (find_value<std::string>(input.at("les").at("combustion"), "model") == "pasr") {
                 names.emplace_back("PASR_KAPPA");
             } else {
                 for (const char * name : {"TF_F", "TF_E", "TF_OMEGA"}) names.emplace_back(name);
@@ -3028,7 +3146,7 @@ void Solver::start_run() {
         publishing = control_enabled && control_socket && comm::is_root() && run_hold->server.start();
         control_stop = {};
         trigger_stop = {};
-        if (control_file_interval > 0) control_files_polled = step / control_file_interval;
+        if (control_file_interval) control_files_polled = step / *control_file_interval;
         wall_time_reached = false;
         checkpoint_requested = false;
         start_health_events();
@@ -3041,6 +3159,8 @@ void Solver::start_run() {
                 update_cell_W();
                 particles->start_from_gas(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
             }
+            if (particles) particles->start_injection(static_cast<double>(t));
+            settle_injected_particles();
             // The first step's calc_dt starts its reconstruction: one started here would be discarded, and its
             // troubled-cell measure would show in the start's output
             calc_dt(false);
@@ -3063,7 +3183,8 @@ void Solver::start_run() {
             if (control_enabled && comm::is_root()) {
                 run_endpoint::write(provenance::run_id(), comm::size(),
                                     {.state = "running", .outcome = "", .socket = publishing,
-                                     .control_file_interval = control_file_interval, .run_log = endpoint_run_log});
+                                     .control_file_interval = control_file_interval.value_or(0),
+                                     .run_log = endpoint_run_log});
             }
             // Strang splitting with the half steps of consecutive steps fused into one chemistry call
             defer_chemistry = reacting && fuse_chemistry;
@@ -3144,7 +3265,7 @@ void Solver::advance_once() {
         return;
     }
     // Acted on by every rank after the next step, whose time-step reduction carries it
-    if (t_wall_stop > 0 && timer.seconds() >= double(t_wall_stop)) run_control::request(run_control::WALL_TIME);
+    if (t_wall_stop && timer.seconds() >= double(*t_wall_stop)) run_control::request(run_control::WALL_TIME);
     Kokkos::Timer step_timer;
     calc_dt();
     take_step();
@@ -3160,6 +3281,7 @@ int Solver::finish_run() {
         defer_chemistry = false;
         destroy_step_graph();
         check_timed_boundaries();
+        if (particles) particles->check_capacity();
         flush_chemistry();
         const bool row_due = step != step_last_check;
         Kokkos::Timer output_timer;
@@ -3224,6 +3346,7 @@ void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * r
     if (step % check_interval == 0 && stop_reason().empty()) {
         Kokkos::Timer check_timer;
         check_timed_boundaries();
+        if (particles) particles->check_capacity();
         print_progress();
         t_wall_checks += check_timer.seconds();
     }
@@ -3236,18 +3359,18 @@ void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * r
 RunEnd Solver::stop_reason() const {
     if (!control_stop.empty()) return control_stop;
     if (!trigger_stop.empty()) return trigger_stop;
-    if (n_steps > 0 && step >= n_steps) return {"finished", "n_steps", "n_steps = " + logging::count(n_steps) + " reached"};
+    if (n_steps && step >= *n_steps) return {"finished", "n_steps", "n_steps = " + logging::count(*n_steps) + " reached"};
     // Within round-off: an output time n * time_interval that rounds just below t_stop lands there
-    if (t_stop > 0 && t >= t_stop_reached()) {
-        return {"finished", "t_stop", "t_stop = " + logging::real(double(t_stop)) + " reached"};
+    if (t_stop && t >= t_stop_reached()) {
+        return {"finished", "t_stop", "t_stop = " + logging::real(double(*t_stop)) + " reached"};
     }
-    if (wall_time_reached) {
-        return {"wall_time_limit", "", "t_wall_stop = " + logging::duration(double(t_wall_stop)) + " reached"};
+    if (wall_time_reached && t_wall_stop) {
+        return {"wall_time_limit", "", "t_wall_stop = " + logging::duration(double(*t_wall_stop)) + " reached"};
     }
     return {};
 }
 
-rtype Solver::t_stop_reached() const { return t_stop - precision_tol(1e-9, 1e-5) * t_stop; }
+rtype Solver::t_stop_reached() const { return *t_stop - precision_tol(1e-9, 1e-5) * *t_stop; }
 
 bool Solver::state_needed() const {
     if (!stop_reason().empty() || checkpoint_requested || step % check_interval == 0) return true;
@@ -3263,9 +3386,9 @@ bool Solver::state_needed() const {
 
 double Solver::progress() const {
     double f = 0.0;
-    if (n_steps > 0) f = std::max(f, static_cast<double>(step) / static_cast<double>(n_steps));
-    if (t_stop > 0) f = std::max(f, static_cast<double>(t / t_stop));
-    if (t_wall_stop > 0) f = std::max(f, timer.seconds() / double(t_wall_stop));
+    if (n_steps) f = std::max(f, static_cast<double>(step) / static_cast<double>(*n_steps));
+    if (t_stop) f = std::max(f, static_cast<double>(t / *t_stop));
+    if (t_wall_stop) f = std::max(f, timer.seconds() / double(*t_wall_stop));
     return std::min(f, 1.0);
 }
 
@@ -3443,8 +3566,8 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
                                            .dt = double(dt_fixed),
                                            .controlled = step_controller.enabled(),
                                            .n_steps = n_steps,
-                                           .t_stop = double(t_stop),
-                                           .wall_stop = double(t_wall_stop)});
+                                           .t_stop = t_stop ? std::optional(double(*t_stop)) : std::nullopt,
+                                           .wall_stop = t_wall_stop ? std::optional(double(*t_wall_stop)) : std::nullopt});
     if (!preset.name.empty()) numerical.emplace_back("Preset", preset.summary(resolved));
     numerics.add(face_reconstruction->summary());
     if (!block_path_setting.empty()) numerical.emplace_back("Structured blocks", block_path_setting);
@@ -3868,8 +3991,11 @@ void Solver::take_step() {
     }
     run_health.ledger.end_step(static_cast<double>(dt));
     if (particles) {
+        particles->remove_evaporated(state(), [this](const State & s) { halo.exchange(s); });
         particles->relocate();
         particles->migrate();
+        particles->inject(t + dt);
+        settle_injected_particles();
     }
     if (double_flux) {
         cells_frozen = false;
@@ -3924,7 +4050,7 @@ void Solver::update_p_max() {
 }
 
 rtype Solver::next_target_time(const bool unstaged) const {
-    rtype t_target = (t_stop > 0) ? t_stop : std::numeric_limits<rtype>::infinity();
+    rtype t_target = t_stop.value_or(std::numeric_limits<rtype>::infinity());
     t_target = std::min({t_target, next_landing_time(), pause_time});
     for (const auto & writer : data_writers) {
         if (!(unstaged && staged_outputs)) t_target = std::min(t_target, writer->next_time());
@@ -4349,6 +4475,10 @@ void Solver::update_velocity_gradients() {
 void Solver::update_cell_W() {
     halo.exchange(state());
     update_boundary_states(t);
+    compute_cell_W();
+}
+
+void Solver::compute_cell_W() {
     if (is_mixture()) {
         update_cell_states_and_primitives();
         return;
