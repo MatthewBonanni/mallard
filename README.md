@@ -15,11 +15,13 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 **What's new**
 
-- **Automatic structured fast path** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/#cell-numbering)): Mallard finds the structured blocks in any mesh, uniform, stretched or warped, reads their stencils by index and shares TENO tables between cells of the same shape; one A100-80GB runs 13.1M TENO5 cells, where 0.10.0 ran out of memory above 2M, and `teno5_3d` steps 1.41x faster
-- **[Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/)**: flamelet/progress-variable (FPV) tables, with LES and thickened flames
-- **[Lagrangian particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/)**: tracer and solid particles on the high-order reconstruction
-- **[C++ API](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/)** to run cases from your own program, and a **[Python package](https://matthewbonanni.github.io/mallard/docs/guide/python/)** for output files and post-processing
-- **[Desktop GUI](https://github.com/MatthewBonanni/mallard-gui)**, in progress: case setup, runs and results
+- **Automatic structured fast path** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path)): Mallard is an unstructured solver with an automatic structured fast path; it finds the structured blocks in any mesh, uniform, stretched or warped, reads their stencils by index and shares TENO tables between cells of the same shape, so one A100-80GB holds 13.7M TENO5 hexahedra of a uniform box instead of 2.1M
+- **[Multi-GPU scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green)**: 99.4–100% weak-scaling efficiency on one node of A100s and 97.9% on 7 + 7 GPUs over two nodes, the whole step one CUDA graph
+- **[Particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/)**: evaporating droplets (d²-law, Abramzon-Sirignano) with two-way vapor sources, two-way coupling and deposition of solid particles, and named liquids tabulated from CoolProp
+- **[Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/)**: flamelet/progress-variable (FPV) tables with LES and thickened flames, in a table format co-designed with the generator [chemtab](https://github.com/MatthewBonanni/chemtab)
+- **[High-order snapshots](https://matthewbonanni.github.io/mallard/docs/guide/output/#high-order-view)**: TENO snapshots, boundary zones, cut planes and region surfaces and curves as VTK Lagrange cells of the reconstruction polynomials, so ParaView draws the solution inside cells
+- **Run control and inputs**: [triggers](https://matthewbonanni.github.io/mallard/docs/guide/running/#triggers) on reductions over a region (`max(T, "domain") > 2500`); [`mallard input resolve`](https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-input-resolve) and `mallard list keys` without the mesh
+- **[C++ API](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/)** to run cases from your own program, a **[Python package](https://matthewbonanni.github.io/mallard/docs/guide/python/)** for output files and post-processing, and a **[desktop GUI](https://github.com/MatthewBonanni/mallard-gui)** in progress
 
 </td></tr></table>
 
@@ -43,6 +45,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 - Compressible Euler and Navier-Stokes
 - Thermally perfect mixtures; finite-rate chemistry from [Cantera](https://cantera.org) mechanisms
+- [Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/): flamelet/progress-variable (FPV) tables from [chemtab](https://github.com/MatthewBonanni/chemtab), with LES and thickened flames
 - Detailed transport, Soret diffusion, optically thin radiation
 - Source terms and sponges as expressions over named [regions](https://matthewbonanni.github.io/mallard/docs/guide/geometry/#regions)
 - Regions: arrays of copies, moving with `t`, wrapping across periodic boundaries, solution-defined (`T > 1500`, isosurfaces)
@@ -64,6 +67,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 - Two-way coupling: momentum and energy conserved to round-off; sources spread over a physical width; dispersed-phase fields ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#two-way-coupling))
 - Injectors at points, boundary zones and regions; Rosin-Rammler, log-normal or tabulated sizes; same particles on any rank count ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#injectors))
 - Evaporating droplets in gas mixtures: d²-law and Abramzon-Sirignano, film properties from the mechanism, boiling; vapor sources conserve mass, species, momentum, energy ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#evaporating-droplets))
+- Named liquids: the saturated liquid's properties tabulated from CoolProp (water, alkanes, alcohols, ammonia, ...) ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/#named-liquids))
 - GPUs and MPI; bitwise identical on any rank count and across restarts
 
 **Boundary conditions** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/boundary_conditions/))
@@ -76,7 +80,8 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 **Performance** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/))
 
 - CPUs (OpenMP, threads), NVIDIA and AMD GPUs; single or double precision
-- MPI: GPU-aware or NCCL halo exchange overlapped with computation; multi-jagged, Hilbert-curve or graph partitioning; 98.5% weak-scaling efficiency on 14 A100s over two nodes (3D TENO-E, [scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green))
+- MPI: GPU-aware or NCCL halo exchange overlapped with computation; multi-jagged, Hilbert-curve or graph partitioning; weak-scaling efficiency on A100s of 99.4–100% on one node and 97.9% on 7 + 7 GPUs over two nodes (3D TENO-E, [scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green))
+- An unstructured solver with an automatic structured fast path ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path)): it finds the structured blocks of any mesh, where TENO and MUSCL read stencils by index and TENO shares its tables by stencil shape (1.05 kB instead of 32.0 kB per TENO5 hexahedron), while walls and irregular cells stay unstructured
 - Whole time step as one CUDA graph
 - Bitwise identical on any rank count; bitwise restarts
 
@@ -89,6 +94,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
     - `mallard ctl`: steer a running job
     - `mallard diff`: compare two solutions
     - `mallard info`: inspect any output file
+    - `mallard input resolve`: the input as the run uses it, every key with its value, without reading the mesh
     - `mallard new`: case templates
     - `mallard pack`: one archive that reproduces a run; SHA-256 manifest, `--verify`
     - `mallard post average`: means, RMS, Reynolds and Favre covariances, plane averages, PDFs, conditional statistics
@@ -97,7 +103,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
     - `mallard post extract`: probes and region integrals from existing output
     - `mallard post flame`: premixed flame position, thermal thickness, consumption and displacement speeds
     - Tab completion: bash, zsh, fish
-- Triggers on time, probes, forces, integrals: stop, write restart or snapshot, start or stop statistics, log, change a setting; steps land exactly on tested times
+- [Triggers](https://matthewbonanni.github.io/mallard/docs/guide/running/#triggers) on time, probes, forces, integrals and reductions over regions (`max(T, "domain") > 2500`): stop, write restart or snapshot, start or stop statistics, log, change a setting; steps land exactly on tested times
 - [Run report](https://matthewbonanni.github.io/mallard/docs/guide/output/#run-report-reporthtml) `report.html` per run: outcome, configuration, health, monitor plots, cost, output; self-contained ([sample](https://matthewbonanni.github.io/mallard/docs/images/guide/run_report_sample.html))
 - [Divergence report](https://matthewbonanni.github.io/mallard/docs/guide/running/#the-divergence-report) on failure: where, when, ranked likely causes with evidence, what to try
 - VTKHDF output for ParaView
