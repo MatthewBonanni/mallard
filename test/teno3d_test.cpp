@@ -735,6 +735,10 @@ TEST(TENO3DSetup, PrismsStretchedAlongTheirAxisSearchPastTheCapForAFullRankOrder
     auto host = make_teno_with(mesh, bd, 6, [](TENO & t) { t.setup_on_host = true; });
     expect_same_tables(*reference, *batched, "batches of 64 cells");
     expect_same_tables(*reference, *host, "host setup");
+    // A setup again on a deeper halo knows those cells and skips the sizes up to the cap
+    ASSERT_FALSE(reference->wide_cells.empty());
+    auto known = make_teno_with(mesh, bd, 6, [&](TENO & t) { t.wide_cells = reference->wide_cells; });
+    expect_same_tables(*reference, *known, "cells known to search past the cap");
 }
 
 TEST(TENO3DSetup, CentralStencilsThatReachACurvedWallFitTheWallDegree) {

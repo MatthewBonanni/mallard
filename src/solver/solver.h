@@ -1370,6 +1370,10 @@ class Solver {
          *        numerics up on it again, carrying the TENO tables over.
          */
         void drop_unread_halo();
+        /** @brief Global ids of the cells whose TENO stencil searches visited the outermost halo layer. */
+        std::vector<uint64_t> cut_off_stencils() const;
+        /** @brief Rebuilds the mesh on the deeper halo_layers, keeping the TENO tables but those of refit_ids. */
+        void deepen_halo_keeping_tables(const std::vector<uint64_t> & refit_ids);
         /**
          * @brief Curved meshes, in drop_unread_halo: the kept cells take the geometry exchange_halo_geometry gave
          *        them, as the trim reorients the faces of the halo's new edge, which curved cell rules sum over.
