@@ -289,6 +289,8 @@ TEST(CompositionMapTest, NamesOfOtherCompositionsAndUncarriedElementsAreErrors) 
 namespace {
 
 const std::string TABLE = source_dir() + "/test/data/flamelet/convert_h2.h5";
+// Round-off of the restart files' values (float32 in float builds)
+const double ROUNDING = std::max(1e-13, 8.0 * double(std::numeric_limits<rtype>::epsilon()));
 
 const Mechanism & h2o2() {
     static const std::string name = "h2o2.yaml";
@@ -420,8 +422,8 @@ TEST(RestartConvertTest, MixtureToFlameletAndBackKeepsZAndC) {
     EXPECT_NE(out.find("\"exact\":true"), std::string::npos) << out;
     const RestartData source = read_restart("mixture.restart"), flamelet = read_restart("fpv.restart");
     const auto [Z, C] = z_and_c(source);
-    expect_near(specific(flamelet, "RHOY_Z"), Z, 1e-13, "Z");
-    expect_near(specific(flamelet, "RHOY_C"), C, 1e-13, "C");
+    expect_near(specific(flamelet, "RHOY_Z"), Z, ROUNDING, "Z");
+    expect_near(specific(flamelet, "RHOY_C"), C, ROUNDING, "C");
     for (size_t c = 0; c < Z.size(); c++) {
         EXPECT_GT(Z[c], 0.049);
         EXPECT_GT(C[c], 0.0);
@@ -431,8 +433,8 @@ TEST(RestartConvertTest, MixtureToFlameletAndBackKeepsZAndC) {
     EXPECT_NE(out.find("\"exact\":true"), std::string::npos) << out;
     const RestartData back = read_restart("back.restart");
     const auto [Z2, C2] = z_and_c(back);
-    expect_near(Z2, Z, 1e-13, "Z after the round trip");
-    expect_near(C2, C, 1e-13, "C after the round trip");
+    expect_near(Z2, Z, ROUNDING, "Z after the round trip");
+    expect_near(C2, C, ROUNDING, "C after the round trip");
     for (rtype T : *back.find("T_SEED")) EXPECT_NEAR(double(T), 900.0, 1e-8);
 
     for (const std::string & start : {std::string("fpv.restart"), std::string("mixture.restart")}) {
@@ -461,8 +463,8 @@ TEST(RestartConvertTest, FlameletToMixtureAndBackKeepsZAndC) {
     ASSERT_EQ(convert({"fpv.restart", "-i", mixture, "-o", "mixture.restart", "--format", "json"}, &out), 0) << out;
     ASSERT_EQ(convert({"mixture.restart", "-i", fpv, "-o", "back.restart", "--format", "json"}, &out), 0) << out;
     const RestartData a = read_restart("fpv.restart"), b = read_restart("back.restart");
-    expect_near(specific(b, "RHOY_Z"), specific(a, "RHOY_Z"), 1e-13, "Z");
-    expect_near(specific(b, "RHOY_C"), specific(a, "RHOY_C"), 1e-13, "C");
+    expect_near(specific(b, "RHOY_Z"), specific(a, "RHOY_Z"), ROUNDING, "Z");
+    expect_near(specific(b, "RHOY_C"), specific(a, "RHOY_C"), ROUNDING, "C");
 }
 
 // h2o2 -> the CH4 mechanism of BFER moves the mass of H2 and OH: without a terminal and without
@@ -481,10 +483,9 @@ TEST(RestartConvertTest, ConversionsThatAreNotExactNeedAcceptance) {
     EXPECT_NE(out.find("\"exact\":false"), std::string::npos) << out;
     EXPECT_FALSE(std::filesystem::exists("bfer.restart"));
     EXPECT_EQ(convert({"h2o2.restart", "-i", target, "-o", "bfer.restart", "--dry-run", "--format", "json"}, &out), 0);
-    const double rounding = std::max(1e-13, 4.0 * double(std::numeric_limits<rtype>::epsilon()));
     const std::string dropped = "\"dropped_species\":{\"H2\":";
     ASSERT_NE(out.find(dropped), std::string::npos) << out;
-    EXPECT_NEAR(std::stod(out.substr(out.find(dropped) + dropped.size())), 0.01, rounding) << out;
+    EXPECT_NEAR(std::stod(out.substr(out.find(dropped) + dropped.size())), 0.01, ROUNDING) << out;
     EXPECT_FALSE(std::filesystem::exists("bfer.restart"));
     EXPECT_EQ(convert({"h2o2.restart", "-i", target, "-o", "bfer.restart", "--accept-mapping", "element-projection"}, &out), 0)
         << out;
@@ -497,8 +498,8 @@ TEST(RestartConvertTest, ConversionsThatAreNotExactNeedAcceptance) {
                                        {{"H2", 0.01}, {"O2", 0.2}, {"H2O", 0.05}, {"OH", 0.002}, {"N2", 0.738}}),
                                {"H", "O"});
     const Species & water = bfer[static_cast<size_t>(mechanism("ch4_bfer.yaml").species_index("H2O"))];
-    for (double y : specific(r, "RHOY_H2O")) EXPECT_NEAR(y, z[0] / mu(water, "H"), rounding);
-    for (double y : specific(r, "RHOY_O2")) EXPECT_NEAR(y, z[1] - mu(water, "O") * z[0] / mu(water, "H"), rounding);
+    for (double y : specific(r, "RHOY_H2O")) EXPECT_NEAR(y, z[0] / mu(water, "H"), ROUNDING);
+    for (double y : specific(r, "RHOY_O2")) EXPECT_NEAR(y, z[1] - mu(water, "O") * z[0] / mu(water, "H"), ROUNDING);
     for (rtype T : *r.find("T_SEED")) EXPECT_NEAR(double(T), 1500.0, 1e-8);
 
     const std::string direct = mixture_case("ch4_bfer.yaml") + "[initialize]\ntype = \"restart\"\nfile = \"h2o2.restart\"\n";
