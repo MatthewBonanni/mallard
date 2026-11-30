@@ -275,6 +275,22 @@ Keys and options changed so far:
 | `[[write_data]]` `variables`, `[[probes]]` `variables` | `fields`, as `[statistics]` names them ([`mallard list fields`](cli.md#mallard-list-fields)) | 0.10.0 | 0.11.0 |
 | `[numerics]` `preset = "robust"`, `"accurate"` | `"second_order"`, `"high_order"`: presets are named by their order ([presets](numerics.md#presets)) | 0.10.0 | 0.11.0 |
 
+Before 1.0, names an input gives that a release makes stricter are not
+deprecated first: the run stops with an error naming the line and the new
+form, and `mallard input upgrade` rewrites them with their references. In
+0.11.0, `[[particles.quantities]]` names became uppercase field names, like
+`RHO` and `U_X`: `name = "turns"` becomes `"TURNS"`, and so do the
+expressions of quantities and of `[[particles.probes]]` `fields` that read it.
+A name whose uppercase form is a particle variable (`"t"`, `"x"`) is listed
+for renaming by hand. The names of monitored values and output columns
+became uppercase too: `integrals_kinetic_energy` is `integrals_KINETIC_ENERGY`,
+`forces_cylinder_Fx_pressure` is `forces_cylinder_F_X_PRESSURE`, a probe's
+`outlet_mean_T` is `outlet_MEAN_T` (the probe's name stays as written) and
+`convergence_converged` is `convergence_CONVERGED`. `mallard input upgrade`
+rewrites them in `[[triggers]]` `when` and `do`, `[statistics.convergence]`
+`signals` and `[[probes]]` `spectra.fields` (`mean_P` becomes `MEAN_P`);
+the lowercase names are input errors that name the uppercase ones.
+
 A changed default is not a deprecated key, and `mallard input upgrade`
 leaves the file as it is: it only prints a note, which does not change the
 exit status of `--check`. In 0.10.0 the default without a `[numerics] preset`
@@ -740,8 +756,8 @@ at a glance. It writes, without running the case:
   (`domain`), every boundary zone and cell zone, every region the case uses
   (as [Checking regions](geometry.md#checking-regions) describes), every probe
   on points, lines or surfaces of its own, and every periodic pair (each face
-  with `side` 0, its image on the partner zone with `side` 1). Boundary zones
-  carry each face's `normal` and `area`; walls also carry `y_plus`, the first
+  with `SIDE` 0, its image on the partner zone with `SIDE` 1). Boundary zones
+  carry each face's `NORMAL` and `AREA`; walls also carry `Y_PLUS`, the first
   cell's y+ of each face as the [resolution](#resolution) report estimates it,
   once it estimates one (a viscous case with a friction velocity).
 
