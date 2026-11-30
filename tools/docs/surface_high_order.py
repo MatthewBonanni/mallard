@@ -25,7 +25,8 @@ NORMAL = np.array([0.3, 1.0])
 CENTER = (0.45, 0.0)
 WIDTH = 0.08
 # Most of the bump's cells are troubled (TENO_SIGMA >= troubled_threshold) on this mesh; their elements follow
-# the polynomial the stencil selection chooses, here the central one, and curve as the others do
+# the polynomial the stencil selection chooses: most the central one, the rest the mean of the sector polynomials
+# that pass
 AMPLITUDE = 0.3
 
 
