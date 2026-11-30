@@ -33,8 +33,8 @@ const std::string DOCS = "docs/guide/particles.md#particle-crossings";
 
 } // namespace
 
-void Particles::init_crossings(const Input & input, const Input & table, region::Regions & regions) {
-    if (!contains_optional(table, "crossings")) return;
+std::vector<Particles::CrossingEntry> Particles::crossing_entries(const Input & table, region::Regions & regions) const {
+    if (!contains_optional(table, "crossings")) return {};
     const auto entries = find_value<std::vector<Input>>(table, "crossings");
     if (entries.size() > particles::MAX_CROSSINGS) {
         throw InputError(Diagnostic{.key = "particles.crossings", .line = line_of(table, "crossings"),
@@ -42,22 +42,42 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
                                                std::to_string(particles::MAX_CROSSINGS),
                                     .docs = DOCS});
     }
+    std::vector<CrossingEntry> out;
+    for (size_t k = 0; k < entries.size(); k++) {
+        const Input & e = entries[k];
+        CrossingEntry c;
+        c.where = "particles.crossings[" + std::to_string(k) + "]";
+        c.input = &e;
+        c.name = find_value<std::string>(e, "name");
+        for (const auto & other : out) {
+            if (other.name == c.name) {
+                throw InputError(Diagnostic{.key = c.where + ".name", .line = line_of(e, "name"),
+                                            .message = "\"" + c.name + "\" names two entries", .docs = DOCS});
+            }
+        }
+        c.file = find_value_or<std::string>(e, "file", "particle_crossings_" + c.name + ".csv");
+        regions.get(e.at("region"), c.where + ".region");
+        std::vector<std::string> names;
+        if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
+        c.fields = resolve_fields(names, c.where + ".fields", line_of(e, "fields"), DOCS);
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+void Particles::init_crossings(const Input & input, const Input & table, region::Regions & regions) {
+    const std::vector<CrossingEntry> entries = crossing_entries(table, regions);
+    if (entries.empty()) return;
     const auto h_action = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), walker.face_action);
     std::vector<uint32_t> mask(mesh->n_faces, 0u);
     bool any_exits = false;
     const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart";
     for (size_t k = 0; k < entries.size(); k++) {
-        const Input & e = entries[k];
-        const std::string where = "particles.crossings[" + std::to_string(k) + "]";
+        const Input & e = *entries[k].input;
+        const std::string & where = entries[k].where;
         particles::Crossing c;
-        c.name = find_value<std::string>(e, "name");
-        for (const auto & other : crossings) {
-            if (other.name == c.name) {
-                throw InputError(Diagnostic{.key = where + ".name", .line = line_of(e, "name"),
-                                            .message = "\"" + c.name + "\" names two entries", .docs = DOCS});
-            }
-        }
-        c.file = find_value_or<std::string>(e, "file", "particle_crossings_" + c.name + ".csv");
+        c.name = entries[k].name;
+        c.file = entries[k].file;
         const Input & value = e.at("region");
         const region::Region & region = regions.get(value, where + ".region");
         c.region = value.is_string() ? value.as_string() : region.summary();
@@ -130,9 +150,7 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
                 surfaces.push_back(s);
             }
         }
-        std::vector<std::string> names;
-        if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
-        const Resolved resolved = resolve_fields(names, where + ".fields", line_of(e, "fields"), DOCS);
+        const Resolved & resolved = entries[k].fields;
         c.fields = resolved.fields;
         c.columns = resolved.columns;
         if (comm::is_root() && output_files_enabled()) {
@@ -256,6 +274,7 @@ void Particles::evaluate_crossings() {
     const auto Y = scalars;
     const auto pc = point_cell;
     const auto prop = props;
+    const double rho_solid = is_solid ? static_cast<double>(solid.density) : Kokkos::Experimental::quiet_NaN_v<double>;
     const auto mass_column = static_cast<uint32_t>(particles::N_BASE_VARIABLES + quantity_names().size());
     const particles::QuantityFunctor q = quantities.functor();
     gated::parallel_for("particle_evaluate_crossings", out.extent(0), KOKKOS_LAMBDA(const uint32_t k) {
@@ -278,9 +297,11 @@ void Particles::evaluate_crossings() {
             drop.velocity(values + N_DIM, v);
             Tp = drop.temperature(values + N_DIM);
             T_gas = drop.gas_temperature(Ws, &Y(pc(s), 0));
-            d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]));
+            d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]), Tp);
         }
-        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d);
+        double material[particles::N_MATERIAL];
+        drop.material(drops, rho_solid, Tp, material);
+        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material);
         q.fill(vars, values, a.data() + size_t(n_aux) * s, nullptr);
         for (uint32_t j = 0; j < widths(e); j++) {
             const uint32_t c = columns(e, j);
