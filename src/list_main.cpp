@@ -38,8 +38,8 @@ namespace {
 struct CaseFields {
     std::vector<std::string> fields, species, errors;
     std::string keys;  // key_catalog
-    std::vector<CheckDiagnostic> diagnostics;  // of the check that read the keys
-    bool complete = false;                     // the setup read every key the case reads
+    std::vector<CheckDiagnostic> diagnostics;  // of the input phase that read the keys
+    bool complete = false;                     // every read of the input phase completed without an error
     bool only_missing = false;                 // CheckReport::only_missing
 };
 
@@ -74,14 +74,12 @@ CaseFields set_up(const std::string & input_file, const cli::Args & args) {
 }
 
 /**
- * @brief The keys the case's setup reads: sets it up as mallard check does, without its report. An input still
- *        being written gives those of the setup as far as it got, and the diagnostics that stopped it.
+ * @brief The keys the case's setup reads, from its input phase without the mesh. An input still being written gives
+ *        those of the reads that completed, and the diagnostics of those that did not.
  */
 CaseFields set_up_keys(const std::string & input_file, const cli::Args & args) {
     return quietly(input_file, args, [&](Solver & solver, CaseFields & out) {
-        CheckOptions options;
-        options.input_file = input_file;
-        const CheckReport report = solver.check(parse_input(input_file), options);
+        const CheckReport report = solver.read_keys(parse_input(input_file), input_file);
         out.errors = report.errors();
         out.diagnostics = report.diagnostics;
         out.complete = report.setup_done;

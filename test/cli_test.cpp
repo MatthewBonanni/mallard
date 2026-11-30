@@ -379,6 +379,21 @@ TEST(CliTest, InputUpgradeSaysWhereItLookedForTheMesh) {
 
 namespace {
 
+/** @brief Whether two JSON values are equal, member names and order included. */
+bool same(const json::Value & a, const json::Value & b) {
+    if (a.type != b.type || a.boolean != b.boolean || a.number != b.number || a.string != b.string ||
+        a.names != b.names || a.array.size() != b.array.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.array.size(); i++) {
+        if (!same(a.array[i], b.array[i])) return false;
+    }
+    for (size_t i = 0; i < a.members.size(); i++) {
+        if (!same(a.members[i], b.members[i])) return false;
+    }
+    return true;
+}
+
 /** @brief Runs a two-step case in the working directory: VTU snapshots and restart files under case/. */
 Result small_run() {
     const bool three = Mallard_DIM == 3;
@@ -1249,7 +1264,7 @@ TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     EXPECT_EQ(run({"check", "only_mesh.toml", "--partial"}, true).status, 0);
     EXPECT_EQ(run({"check", "only_mesh.toml"}, true).status, 1);
 
-    // A mesh file not there yet: the keys of the parts that do not need it
+    // A mesh file not there yet: list keys reads no mesh, check reports it as a missing piece
     ASSERT_EQ(small_run().status, 0);
     std::string text = read_file("small.toml");
     const size_t begin = text.find("type = \"cartesian\""), end = text.find("[initialize]");
@@ -1258,17 +1273,21 @@ TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     const Result no_mesh = run({"list", "keys", "no_mesh_yet.toml", "--format", "json"}, true);
     ASSERT_EQ(no_mesh.status, 0) << no_mesh.err;
     const json::Value keys = json::parse(no_mesh.out);
+    EXPECT_TRUE(keys["complete"].boolean) << no_mesh.out;
+    EXPECT_TRUE(keys["diagnostics"].array.empty()) << no_mesh.out;
     EXPECT_TRUE(keys["keys"].has("physics.gamma")) << no_mesh.out;
-    EXPECT_TRUE(keys["keys"].has("run.dt")) << no_mesh.out;
+    const Result checked = run({"check", "no_mesh_yet.toml", "--partial", "--format", "json"}, true);
+    EXPECT_EQ(checked.status, 0) << checked.out;
     std::vector<json::Value> errors;
-    for (const json::Value & d : keys["diagnostics"].array) {
+    for (const json::Value & d : json::parse(checked.out)["diagnostics"].array) {
         if (d["severity"].string == "error") errors.push_back(d);
     }
-    ASSERT_EQ(errors.size(), 1u) << no_mesh.out;
+    ASSERT_EQ(errors.size(), 1u) << checked.out;
     EXPECT_EQ(errors[0]["key"].string, "mesh.filename");
     EXPECT_TRUE(errors[0]["missing"].boolean);
     EXPECT_EQ(errors[0]["line"].number, 6.0);
     EXPECT_EQ(errors[0]["column"].number, 12.0);
+    EXPECT_EQ(run({"check", "no_mesh_yet.toml"}, true).status, 1);
 
     // A wrong value is an error, and the keys read so far are still listed
     std::string wrong_input = mesh;
@@ -1281,6 +1300,78 @@ TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     EXPECT_EQ(text_list.status, 0) << text_list.err;
     EXPECT_TRUE(contains(text_list.out, "before it stopped at the errors below")) << text_list.out;
     EXPECT_TRUE(contains(text_list.err, "the [physics] table is missing")) << text_list.err;
+
+    // input resolve: the same diagnostics, and no resolved input to use
+    const Result resolved = run({"input", "resolve", "only_mesh.toml", "--format", "json"}, true);
+    EXPECT_EQ(resolved.status, 1) << resolved.out;
+    const json::Value described = json::parse(resolved.out);
+    EXPECT_FALSE(described["complete"].boolean);
+    EXPECT_EQ(described["diagnostics"].array.size(), 2u) << resolved.out;
+    EXPECT_TRUE(contains(run({"input", "resolve", "only_mesh.toml"}, true).err, "the [run] table is missing"));
+}
+
+TEST(CliTest, InputResolveNeedsNoMesh) {
+    SKIP_UNDER_MPI();
+    const bool three = Mallard_DIM == 3;
+    fs::copy_file(source_dir() + (three ? "/test/data/meshes/cyl3d.msh" : "/test/data/meshes/cyl2d.msh"), "mesh.msh");
+    const std::string vector = three ? "[10.0, 0.0, 0.0]" : "[10.0, 0.0]";
+    std::ostringstream text;
+    text << "[run]\nn_steps = 1\n[mesh]\ntype = \"file\"\nfilename = \"mesh.msh\"\n"
+         << "[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = 101325.0\nT_ref = 300.0\nrho_ref = 1.1766\n"
+         << "mu = 1.8e-5\n[numerics]\npreset = \"second_order\"\n"
+         << "[initialize]\np = 101325.0\nT = 300.0\nu = " << vector << "\n"
+         << "[[boundaries]]\nname = \"inlet\"\ntype = \"inlet_state\"\nu = " << vector
+         << "\np = 101325.0\nT = 300.0\n"
+         << "[[boundaries]]\nname = \"outlet\"\ntype = \"outlet_pressure\"\np = 101325.0\n"
+         << "[[boundaries]]\nname = \"walls\"\ntype = \"symmetry\"\n"
+         << "[[boundaries]]\nname = \"cylinder\"\ntype = \"wall_adiabatic\"\n"
+         << (three ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
+                     "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
+                   : "")
+         << "[[probes]]\nname = \"wake\"\ntype = \"point\"\npoint = " << (three ? "[1.5, 0.5, 0.15]" : "[1.5, 0.5]")
+         << "\nfields = [\"P\", \"U\"]\n"
+         << "[[probes]]\nname = \"surface\"\nboundary = \"cylinder\"\nfields = [\"P\"]\nreductions = [\"mean\"]\n"
+         << "[[forces]]\nzone = \"cylinder\"\n"
+         << "[statistics]\nfields = [\"P\"]\n"
+         << "[[write_data]]\nprefix = \"flow\"\ninterval = 1\nfields = [\"RHO\", \"P\"]\n"
+         << "[[write_data]]\nregion = \"cylinder\"\nprefix = \"wall\"\ninterval = 1\nfields = [\"P\"]\n"
+         << "[output]\nhash_mesh = false\n";
+    std::ofstream("mesh.toml") << text.str();
+    std::string absent = text.str();
+    absent.replace(absent.find("\"mesh.msh\""), 10, "\"absent.msh\"");
+    std::ofstream("absent.toml") << absent;
+    ASSERT_FALSE(fs::exists("absent.msh"));
+
+    // Without the mesh, the keys and values the setup reads with it
+    ASSERT_EQ(run({"check", "mesh.toml", "--catalog", "keys.json"}, true).status, 0);
+    const Result listed = run({"list", "keys", "absent.toml", "--format", "json"}, true);
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value with_mesh = json::parse(read_file("keys.json"));
+    const json::Value without = json::parse(listed.out)["keys"];
+    EXPECT_EQ(without.keys(), with_mesh.keys());
+    for (const std::string & key : with_mesh.keys()) {
+        if (without.has(key)) {
+            EXPECT_TRUE(same(without[key], with_mesh[key])) << key;
+        }
+    }
+
+    const Result resolved = run({"input", "resolve", "mesh.toml"}, true);
+    ASSERT_EQ(resolved.status, 0) << resolved.err;
+    const Result resolved_absent = run({"input", "resolve", "absent.toml"}, true);
+    ASSERT_EQ(resolved_absent.status, 0) << resolved_absent.err;
+    std::string expected = resolved.out;
+    expected.replace(expected.find("\"mesh.msh\""), 10, "\"absent.msh\"");
+    EXPECT_EQ(resolved_absent.out, expected);
+    EXPECT_TRUE(contains(resolved.out, "[[probes]]")) << resolved.out;
+
+    const Result described = run({"input", "resolve", "absent.toml", "--format", "json"}, true);
+    ASSERT_EQ(described.status, 0) << described.err;
+    const json::Value v = json::parse(described.out);
+    EXPECT_EQ(v["resolved"].string, resolved_absent.out);
+    EXPECT_EQ(v["preset"]["name"].string, "second_order");
+    EXPECT_TRUE(contains(v["preset_summary"].string, "second_order")) << described.out;
+    EXPECT_TRUE(v["complete"].boolean);
+    EXPECT_TRUE(v["missing"].array.empty()) << described.out;
 }
 
 TEST(CliTest, KeyCatalogHasNoValueStandingForOffOrAutomatic) {

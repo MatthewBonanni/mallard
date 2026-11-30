@@ -626,23 +626,48 @@ TEST(ErrorMessages, CheckReportsErrorsOfIndependentPartsTogether) {
     ASSERT_EQ(setup.size(), 3u) << messages(setup);
     EXPECT_EQ(setup[0]["key"].string, "run");
     EXPECT_TRUE(setup[0]["missing"].boolean);
-    EXPECT_EQ(setup[1]["key"].string, "mesh.Nx");
-    EXPECT_EQ(setup[1]["element"].type, json::Value::Type::NUL);
-    EXPECT_FALSE(setup[1]["missing"].boolean);
-    EXPECT_EQ(setup[2]["key"].string, "physics.gamma");
-    EXPECT_TRUE(setup[2]["missing"].boolean);
+    EXPECT_EQ(setup[1]["key"].string, "physics.gamma");
+    EXPECT_TRUE(setup[1]["missing"].boolean);
+    EXPECT_EQ(setup[2]["key"].string, "mesh.Nx");
+    EXPECT_EQ(setup[2]["element"].type, json::Value::Type::NUL);
+    EXPECT_FALSE(setup[2]["missing"].boolean);
+    // The input phase, without the mesh, finds the same
+    Solver keys;
+    const CheckReport read = keys.read_keys(parse_input_string(input));
+    EXPECT_FALSE(read.setup_done);
+    std::vector<std::string> found;
+    for (const CheckDiagnostic & d : read.diagnostics) {
+        if (d.severity == report::Status::ERROR) found.push_back(d.key);
+    }
+    EXPECT_EQ(found, (std::vector<std::string>{"run", "physics.gamma", "mesh.Nx"}));
 
-    std::vector<std::string> zones = {"lefft", "right", "bottom"};
+    // Entries the input phase reads: each one's errors
+    std::vector<std::string> zones = {"left", "right", "bottom"};
     if (N_DIM == 3) zones.insert(zones.end(), {"back", "front"});
-    const std::string boundaries = box("t_stop = 0.5\ncfl = 0.8\n", "", zones) + "[[boundaries]]\nname = \"top\"\n";
+    const std::string boundaries = box("t_stop = 0.5\ncfl = 0.8\n", "", zones) + "[[boundaries]]\nname = \"top\"\n" +
+                                   "[[boundaries]]\ntype = \"symmetry\"\n";
     const std::vector<json::Value> entries = errors_of(check_diagnostics(boundaries));
     ASSERT_EQ(entries.size(), 2u) << messages(entries);
-    EXPECT_EQ(entries[0]["key"].string, "boundaries[name = \"lefft\"].name");
-    EXPECT_EQ(entries[0]["element"].string, "boundaries[name = \"lefft\"]");
-    EXPECT_EQ(entries[0]["line"].number, double(line_number(boundaries, "\"lefft\"")));
-    EXPECT_FALSE(entries[0]["missing"].boolean);
-    EXPECT_EQ(entries[1]["key"].string, "boundaries[name = \"top\"].type");
+    EXPECT_EQ(entries[0]["key"].string, "boundaries[name = \"top\"].type");
+    EXPECT_EQ(entries[0]["element"].string, "boundaries[name = \"top\"]");
+    EXPECT_TRUE(entries[0]["missing"].boolean);
+    const std::string last = "boundaries[" + std::to_string(zones.size() + 1) + "]";
+    EXPECT_EQ(entries[1]["key"].string, last + ".name");
     EXPECT_TRUE(entries[1]["missing"].boolean);
+
+    // Entries whose zone only the mesh shows: each one's errors, once the keys are read
+    std::vector<std::string> misspelled = {"lefft", "rigth", "bottom", "top"};
+    if (N_DIM == 3) misspelled.insert(misspelled.end(), {"back", "front"});
+    const std::string zones_input = box("t_stop = 0.5\ncfl = 0.8\n", "", misspelled);
+    Solver zone_keys;
+    EXPECT_TRUE(zone_keys.read_keys(parse_input_string(zones_input)).setup_done);
+    const std::vector<json::Value> unknown = errors_of(check_diagnostics(zones_input));
+    ASSERT_EQ(unknown.size(), 2u) << messages(unknown);
+    EXPECT_EQ(unknown[0]["key"].string, "boundaries[name = \"lefft\"].name");
+    EXPECT_EQ(unknown[0]["element"].string, "boundaries[name = \"lefft\"]");
+    EXPECT_EQ(unknown[0]["line"].number, double(line_number(zones_input, "\"lefft\"")));
+    EXPECT_FALSE(unknown[0]["missing"].boolean);
+    EXPECT_EQ(unknown[1]["key"].string, "boundaries[name = \"rigth\"].name");
 
     const std::string writers = box() + "[[write_data]]\nprefix = \"a\"\nformat = \"bogus\"\ninterval = 5\n" +
                                 "[[write_data]]\nprefix = \"b\"\ninterval = 0\n";
