@@ -501,14 +501,20 @@ owned or halo, of a connected set of hexahedra (quadrilaterals) that detection
 indexes also takes a lattice position, $i + n_i (j + n_j k)$ over the set's
 bounding box (`structured_lattice`, from the same walk across faces, periodic
 seams included), and `BlockStencils::lattice` holds the cell at each position.
-The owned cells outside the blocks whose stencils lie in one lattice take
-shapes from `BlockStencils::n_direct` on, whose offsets count from the cell's
-position ($	ext{lattice}[p_c + o_s]$), mirror faces too. A cut along any axis,
+The owned cells outside the blocks whose stencils lie in one lattice, and the
+block cells whose stencils leave their block (whose offsets from $c$ would
+depend on how the cells past it are numbered, one shape per cell), take shapes
+from `BlockStencils::n_direct` on, whose offsets count from the cell's
+position ($\text{lattice}[p_c + o_s]$), mirror faces too. A cut along any axis,
 its edges and corners, and the staircases of a Hilbert partition then need no
 special case: the shapes are one per distance from each seam or wall, as
-inside a block. The cost is one indirect read per slot on those cells and
-4 B per lattice position and per cell; the blocks' own cells keep reading
-$c + o_s$. As for the blocks, the shapes come from the packed stencils, so the
+inside a block. On 3 ranks of $48^3$ boxes (multi-jagged slabs and Hilbert
+staircases, periodic, walled and a stretched channel), every owned cell takes
+the block path, from DOC_BEFORE before, and TENO5's shapes per rank drop from up
+to 13,246 to at most 439 (50 in the periodic box). The cost is one indirect
+read per slot on those cells and 4 B per lattice position and per cell (about
+8 B per local cell; TENO's tables shrink by more, with fewer shapes); the
+interior cells of the blocks keep reading $c + o_s$. As for the blocks, the shapes come from the packed stencils, so the
 entries read are the same and results are bitwise unchanged. Not chosen:
 numbering the band cells along the cut as end slabs of their block with its
 strides, and the halo across the cut likewise, which needs no indirection but
