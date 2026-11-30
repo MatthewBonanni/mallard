@@ -4939,6 +4939,10 @@ void TENO::init_wall_fits() {
                 node(m.h_node_of_face(f, a), x);
                 nearest(x, xj, v[a].data());
             }
+            // From the least node, towards its lesser neighbor: dropping the unread halo renumbers the faces of
+            // halo cells, which may then start or turn otherwise, and the means must not depend on the partition
+            std::rotate(v.begin(), std::min_element(v.begin(), v.end()), v.end());
+            if (n_nodes > 2 && v.back() < v[1]) std::reverse(v.begin() + 1, v.end());
             if constexpr (N_DIM == 2) {
                 const double e1[2] = {v[0][0] - xj[0], v[0][1] - xj[1]}, e2[2] = {v[1][0] - xj[0], v[1][1] - xj[1]};
                 const double area = 0.5 * std::abs(e1[0] * e2[1] - e1[1] * e2[0]);
