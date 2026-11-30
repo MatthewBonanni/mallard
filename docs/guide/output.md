@@ -615,10 +615,11 @@ fields = ["U", "P", "Q_CRITERION", "TAU_W"]
 ![The high-order view of a TENO order 5 run on a coarse mesh, and a cut line and a wall of it: one value per element, flat across each, and Lagrange curves of degree 4 that follow the field inside each element](../images/guide/surface-high-order-dark.svg#gh-dark-mode-only)
 
 On the left, the [high-order view](#high-order-view) of the same run, each
-cell's own polynomial. Most of the bump's cells are troubled on this mesh;
-where the stencil selection rejects the central polynomial, as in the left
-column's second cell, the view shows the mean of the sector polynomials that
-pass, flatter than its neighbors, and the contours break at its faces.
+cell's own polynomial. The mesh is deliberately coarse: it under-resolves the
+bump, so 23 of its 36 cells are troubled, which a mesh that resolves the bump
+avoids. Where the stencil selection rejects the central polynomial, as in the
+left column's second cell, the view shows the mean of the sector polynomials
+that pass, flatter than its neighbors, and the contours break at its faces.
 
 At the nodes:
 
