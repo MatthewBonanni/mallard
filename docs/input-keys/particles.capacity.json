@@ -1,5 +1,4 @@
 {
- "default": "0",
  "dims": [
   2
  ],
@@ -10,5 +9,6 @@
  "set_in": [
   "examples/tracer_vortex/input.toml"
  ],
- "type": "integer"
+ "type": "integer",
+ "unset": "room for every particle on every rank"
 }

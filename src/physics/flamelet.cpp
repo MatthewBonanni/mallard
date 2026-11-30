@@ -13,9 +13,9 @@
 
 #include <algorithm>
 #include <stdexcept>
-#include <type_traits>
 
 #include "common.h"
+#include "diagnostic_code.h"
 #include "log.h"
 
 namespace flamelet {
@@ -23,76 +23,57 @@ namespace flamelet {
 namespace {
 
 /**
- * @brief The table's lookup in memory space Space with float64 values: the
- *        table's own (copied to the device on GPU backends) when they are
- *        float64; widened on the copy when they are float32, since the
- *        solver's lookups read float64.
+ * @brief The device gas of a table that meets the fpv / saghafian2015 contract: its record of the
+ *        solver's fields and the bounds of C, float32 when every one of them is float32 in the file.
  */
-template <typename Space>
-TableView<3, double, Space> table_view(const Table & table) {
-    if (!table.single()) {
-        if constexpr (std::is_same_v<Space, Kokkos::HostSpace>) {
-            return table.host<3, double>();
-        } else {
-            return table.device<3, double>();
-        }
+Gas<Kokkos::HostSpace> make_gas(const Table & table) {
+    std::vector<std::string> fields = Gas<>::solver_fields();
+    fields.insert(fields.end(), {"C_MIN", "C_MAX"});
+    Gas<Kokkos::HostSpace> g;
+    g.single = table.single(fields);
+    if (g.single) {
+        g.fpv32 = table.fpv_host<float>(Gas<>::solver_fields());
+    } else {
+        g.fpv64 = table.fpv_host<double>(Gas<>::solver_fields());
     }
-    const TableView<3, float, Kokkos::HostSpace> h = table.host<3, float>();
-    TableView<3, double, Space> t;
-    t.n_fields = h.n_fields;
-    for (uint32_t a = 0; a < 3; a++) {
-        t.n_nodes[a] = h.n_nodes[a];
-        t.axis_first[a] = h.axis_first[a];
-        t.stride[a] = h.stride[a];
-    }
-    Kokkos::View<double *, Space> axes("flamelet_axes", h.axes.size());
-    Kokkos::View<double *, Space> values("flamelet_values", h.values.size());
-    auto h_values = Kokkos::create_mirror_view(values);
-    for (size_t i = 0; i < h.values.size(); i++) h_values(i) = static_cast<double>(h.values(i));
-    Kokkos::deep_copy(axes, h.axes);
-    Kokkos::deep_copy(values, h_values);
-    t.axes = axes;
-    t.values = values;
-    return t;
+    return g;
 }
 
-template <typename Space>
-Gas<Space> make_gas(const Table & table) {
-    // Checks the fpv contract, which the solver's fields are part of
-    if (table.single()) {
-        (void)table.fpv_host<float>();
+/** @brief The host gas in the default device's memory: copies of its records, or on host backends the records themselves. */
+Gas<> to_device(const Gas<Kokkos::HostSpace> & h) {
+    Gas<> g;
+    g.single = h.single;
+    if (h.single) {
+        g.fpv32 = {on_device(h.fpv32.table), on_device(h.fpv32.bounds)};
     } else {
-        (void)table.fpv_host<double>();
+        g.fpv64 = {on_device(h.fpv64.table), on_device(h.fpv64.bounds)};
     }
-    Gas<Space> g;
-    g.fpv.table = table_view<Space>(table);
-    g.fpv.field_C = static_cast<uint32_t>(table.field("C"));
-    const char * thermo[5] = {"T0", "e0", "R", "gamma0", "a_gamma"};
-    const char * transport[3] = {"mu", "kappa", "cp"};
-    const char * source[2] = {"omega_C", "rho0"};
-    for (int i = 0; i < 5; i++) g.thermo_fields[i] = static_cast<uint32_t>(table.field(thermo[i]));
-    for (int i = 0; i < 3; i++) g.transport_fields[i] = static_cast<uint32_t>(table.field(transport[i]));
-    for (int i = 0; i < 2; i++) g.source_fields[i] = static_cast<uint32_t>(table.field(source[i]));
     return g;
 }
 
 } // namespace
 
 FlameletModel::FlameletModel(std::shared_ptr<const Table> table, const bool viscous) :
-    m_table(std::move(table)), gas(make_gas<Kokkos::DefaultExecutionSpace::memory_space>(*m_table)),
-    host_gas(make_gas<Kokkos::HostSpace>(*m_table)), m_viscous(viscous) {
+    m_table(std::move(table)), host_gas(make_gas(*m_table)), m_viscous(viscous) {
+    gas = to_device(host_gas);
+    auto output = [&](const std::string & field) {
+        OutputField o;
+        o.single = m_table->field(field)->single();
+        if (o.single) o.f32 = m_table->view<3, float>(field);
+        else o.f64 = m_table->view<3, double>(field);
+        m_output_fields.push_back(o);
+    };
     m_output_names.push_back("T_TABLE");
-    const int32_t hrr = m_table->field("HRR");
-    m_heat_release = hrr >= 0;
+    m_heat_release = m_table->field("HRR") != nullptr;
     if (m_heat_release) {
         m_output_names.push_back("HRR");
-        m_output_fields.push_back(static_cast<uint32_t>(hrr));
+        output("HRR");
     }
     const std::vector<std::string> scalars = scalar_names();
     for (const std::string & s : m_table->species()) {
         if (std::find(scalars.begin(), scalars.end(), s) != scalars.end()) continue;
         m_output_names.push_back("Y_" + s);
-        m_output_fields.push_back(static_cast<uint32_t>(m_table->field("Y_" + s)));
+        output("Y_" + s);
     }
 }
 
@@ -179,6 +160,13 @@ FlameletModel FlameletModel::from_input(const Input & input) {
                           .message = e.what(),
                           .docs = "docs/guide/flamelet.md"});
     }
+    if (table->transport() != "unity-lewis") {
+        logging::warning(diagnostic_code::TABLE_TRANSPORT,
+                         file + ": its flamelets were computed with \"" + table->transport() +
+                             "\" transport, while the flamelet gas diffuses Z, C and enthalpy at unity Lewis number. "
+                             "Generate the table with unity-lewis transport, unless differential diffusion in the "
+                             "flamelets is what is studied");
+    }
     FlameletModel model(table, type == "navier_stokes");
     model.m_file = file;
     model.m_variance = variance;
@@ -220,9 +208,14 @@ void FlameletModel::surrogates(const double T, const double Z, const double C, d
 void FlameletModel::outputs(const double rho, const double Z, const double C, const double Zvar, double * out) const {
     const Point<3> p = host_gas.locate(Z, Zvar, C);
     out[0] = host_gas.thermo(p).T0;
-    for (size_t i = 0; i < m_output_fields.size(); i++) out[1 + i] = host_gas.field(p, m_output_fields[i]);
+    for (size_t i = 0; i < m_output_fields.size(); i++) {
+        const OutputField & o = m_output_fields[i];
+        out[1 + i] = o.single ? o.f32(p, 0) : o.f64(p, 0);
+    }
     if (m_heat_release) {
-        const double r = rho / host_gas.field(p, host_gas.source_fields[1]);
+        double rho0 = 0.0;
+        host_gas.evaluate(p, &host_gas.source_fields[1], 1, &rho0);
+        const double r = rho / rho0;
         out[1] *= r * r;
     }
 }
@@ -233,7 +226,7 @@ report::Summary FlameletModel::summary() const {
     s.setting("Table", m_file + " (" + m_table->generator() + ", " + std::to_string(m_table->axes()[0].nodes.size()) +
                            " x " + std::to_string(m_table->axes()[1].nodes.size()) + " x " +
                            std::to_string(m_table->axes()[2].nodes.size()) + " nodes" +
-                           (m_table->single() ? ", float32" : "") + ")");
+                           (host_gas.single ? ", float32" : "") + ")");
     s.setting("Mechanism", m_table->mechanism());
     if (m_viscous) s.setting("Transport", "from the table, unity Lewis number");
     if (m_variance == Variance::ALGEBRAIC) {
