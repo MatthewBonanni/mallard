@@ -280,6 +280,7 @@ void Particles::evaluate_crossings() {
     const auto Y = scalars;
     const auto pc = point_cell;
     const auto prop = props;
+    const double rho_solid = is_solid ? static_cast<double>(solid.density) : Kokkos::Experimental::quiet_NaN_v<double>;
     const auto mass_column = static_cast<uint32_t>(particles::N_BASE_VARIABLES + quantity_names().size());
     const particles::QuantityFunctor q = quantities.functor();
     gated::parallel_for("particle_evaluate_crossings", out.extent(0), KOKKOS_LAMBDA(const uint32_t k) {
@@ -302,9 +303,11 @@ void Particles::evaluate_crossings() {
             drop.velocity(values + N_DIM, v);
             Tp = drop.temperature(values + N_DIM);
             T_gas = drop.gas_temperature(Ws, &Y(pc(s), 0));
-            d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]));
+            d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]), Tp);
         }
-        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d);
+        double material[particles::N_MATERIAL];
+        drop.material(drops, rho_solid, Tp, material);
+        particles::fill_base(vars, values, 0.0, Ws, v, heat || drops ? &Tp : nullptr, T_gas, d, material);
         q.fill(vars, values, a.data() + size_t(n_aux) * s, nullptr);
         for (uint32_t j = 0; j < widths(e); j++) {
             const uint32_t c = columns(e, j);
