@@ -22,6 +22,7 @@
 #include "commands.h"
 #include "diagnostic_code.h"
 #include "input.h"
+#include "json.h"
 #include "log.h"
 #include "parallel/binding.h"
 #include "parallel/comm.h"
@@ -70,6 +71,50 @@ void apply_command_line_settings(Solver & solver, const std::vector<std::string>
 }
 
 /**
+ * @brief The resolved input of the input phase of the setup, which reads every key without the mesh,
+ *        as TOML or, in JSON, with the numerics preset; or the input's errors, all of those of the reads that do
+ *        not depend on each other. In JSON also complete, missing (the required keys not set) and diagnostics,
+ *        then of the keys read so far, as mallard list keys gives them.
+ */
+std::string resolved_text(Solver & solver, const Input & parsed, const std::string & input_file, const bool as_json,
+                          std::string & error, std::string & code) {
+    const CheckReport report = solver.read_keys(parsed, input_file);
+    for (const CheckDiagnostic & d : report.diagnostics) {
+        if (d.severity != report::Status::ERROR || d.code == diagnostic_code::KEY_UNUSED) continue;
+        if (error.empty()) code = d.code;
+        error += (error.empty() ? "" : "\n") + d.message;
+    }
+    if (!report.unused.empty()) {
+        if (error.empty()) code = diagnostic_code::KEY_UNUSED;
+        error += std::string(error.empty() ? "" : "\n") +
+                 "keys that are unknown or unused with these settings (mallard check lists them all):";
+        for (const Diagnostic & key : report.unused) error += "\n  " + describe(key);
+    }
+    if (!as_json && !error.empty()) return "";
+    const ResolvedInput resolved = resolve_input(solver.resolved_input());
+    if (!as_json) return resolved.toml;
+    const numerics_preset::Resolution & preset = solver.get_numerics_preset();
+    json::Object out;
+    out.add("version", 1).add("resolved", resolved.toml).raw("preset", preset.json(resolved));
+    if (preset.name.empty()) {
+        out.raw("preset_summary", "null");
+    } else {
+        out.add("preset_summary", preset.summary(resolved));
+    }
+    const json::Value catalog = json::parse(key_catalog(resolved));
+    std::string missing;
+    for (const std::string & key : catalog.keys()) {
+        const json::Value & k = catalog[key];
+        if (!k.find("required") || !k["required"].boolean || (k.find("set") && k["set"].boolean)) continue;
+        missing += (missing.empty() ? "" : ",") + json::quote(key);
+    }
+    out.add("complete", report.setup_done)
+        .raw("missing", "[" + missing + "]")
+        .raw("diagnostics", diagnostics_json(report.diagnostics));
+    return out.str() + "\n";
+}
+
+/**
  * @brief With check: checks the case, and with resolve writes its resolved input (and nothing else) to stdout.
  *        With jsonl, stdout gets only the run's progress records and the text goes to stderr.
  */
@@ -101,36 +146,20 @@ int solve(const cli::Args & args, const std::string & input_file, const CheckOpt
         try {
             print_header(input_file);
             Solver solver;
-            if (check) {
-                CheckReport report;
-                if (resolve) {
-                    Input input = parse_input(input_file);
-                    if (!restart_file.empty()) Solver::start_from_restart(input, restart_file);
-                    report = solver.check(input, *check);
-                } else {
-                    session::Context context;
-                    if (!input_file.empty()) context.open(input_file);
-                    report = session::check_case(context, *check, restart_file).report;
-                }
-                if (resolve && report.ok()) {
-                    if (comm::is_root()) std::cout.rdbuf(out);
-                    std::cout << report.resolved << std::flush;
-                } else if (resolve) {
-                    for (const CheckDiagnostic & d : report.diagnostics) {
-                        if (d.severity != report::Status::ERROR || d.code == diagnostic_code::KEY_UNUSED) continue;
-                        if (error.empty()) code = d.code;
-                        error += (error.empty() ? "" : "\n") + d.message;
-                    }
-                    if (error.empty()) code = diagnostic_code::KEY_UNUSED;
-                    if (!report.unused.empty()) {
-                        error += std::string(error.empty() ? "" : "\n") +
-                                 "keys that are unknown or unused with these settings (mallard check lists them all):";
-                        for (const Diagnostic & key : report.unused) error += "\n  " + describe(key);
-                    }
-                } else {
-                    if (json && comm::is_root()) std::cout.rdbuf(out);
-                    print_check(report, json);
-                }
+            if (resolve) {
+                Input input = parse_input(input_file);
+                if (!restart_file.empty()) Solver::start_from_restart(input, restart_file);
+                const std::string text =
+                    resolved_text(solver, input, input_file, args.value_or("--format", "toml") == "json", error, code);
+                if (comm::is_root()) std::cout.rdbuf(out);
+                std::cout << text << std::flush;
+                status = error.empty() ? 0 : 1;
+            } else if (check) {
+                session::Context context;
+                if (!input_file.empty()) context.open(input_file);
+                const CheckReport report = session::check_case(context, *check, restart_file).report;
+                if (json && comm::is_root()) std::cout.rdbuf(out);
+                print_check(report, json);
                 status = report.ok() || (check->partial && report.only_missing()) ? 0 : 1;
             } else {
                 binding::report();
@@ -271,7 +300,8 @@ std::string check_options(const cli::Args & args, CheckOptions & options) {
 }
 
 int resolve_main(const cli::Args & args) {
-    CheckOptions options;
-    options.input_file = args.positional[0];
-    return solve(args, options.input_file, &options, true);
+    if (const std::string f = args.value_or("--format", "toml"); f != "toml" && f != "json") {
+        return cli::usage_error(*cli::command("input resolve"), "--format takes toml or json, not " + f);
+    }
+    return solve(args, args.positional[0], nullptr, true);
 }
