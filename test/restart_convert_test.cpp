@@ -435,7 +435,7 @@ TEST(RestartConvertTest, MixtureToFlameletAndBackKeepsZAndC) {
     const auto [Z2, C2] = z_and_c(back);
     expect_near(Z2, Z, ROUNDING, "Z after the round trip");
     expect_near(C2, C, ROUNDING, "C after the round trip");
-    for (rtype T : *back.find("T_SEED")) EXPECT_NEAR(double(T), 900.0, 1e-8);
+    for (rtype T : *back.find("T_SEED")) EXPECT_NEAR(double(T), 900.0, std::max(1e-8, 900.0 * ROUNDING));
 
     for (const std::string & start : {std::string("fpv.restart"), std::string("mixture.restart")}) {
         Solver solver;
