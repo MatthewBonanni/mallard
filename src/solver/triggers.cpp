@@ -23,6 +23,10 @@
 
 namespace {
 
+const char * const UPPERCASE_FIX = "Monitored values became uppercase, like field names "
+                                   "(integrals_KINETIC_ENERGY, forces_<zone>_F_X_PRESSURE, <probe>_MEAN_P): "
+                                   "mallard input upgrade rewrites the old names";
+
 const std::vector<std::string> ACTIONS = {"stop",           "checkpoint",      "write <prefix>",       "start statistics",
                                           "stop statistics", "log <message>", "set <key>=<value> ..."};
 
@@ -195,7 +199,9 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
     if (!contains_optional(input, "triggers")) return;
     const std::vector<RegionReduction> regional = region_reductions(input);
     const auto hidden = [&](size_t k, const std::string & reduction, const std::string & field) {
-        return region_probe(k) + "_" + reduction + "_" + field;
+        std::string column = reduction;
+        for (char & c : column) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return region_probe(k) + "_" + column + "_" + field;
     };
     for (size_t k = 0; k < regional.size(); k++) {
         for (const auto & reduction : regional[k].reductions) {
@@ -275,9 +281,15 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
             const size_t at = what.find("unknown symbol '");
             if (at != std::string::npos) {
                 const size_t begin = at + 16, end = what.find('\'', begin);
-                d.message = "unknown name '" + what.substr(begin, end - begin) + "' in \"" + when + "\"";
+                const std::string unknown = what.substr(begin, end - begin);
+                d.message = "unknown name '" + unknown + "' in \"" + when + "\"";
                 d.valid = visible;
-                d.suggestion = suggest_value(what.substr(begin, end - begin), visible);
+                d.suggestion = suggest_value(unknown, visible);
+                const std::string renamed = uppercase_name(unknown, visible);
+                if (!renamed.empty()) {
+                    d.suggestion = "\"" + renamed + "\"";
+                    d.fix = UPPERCASE_FIX;
+                }
             }
             throw InputError(d);
         }
@@ -328,12 +340,15 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
                 act.resolved = resolved + act.message.substr(at);
                 const std::string unknown = unknown_placeholder(act.resolved, names);
                 if (!unknown.empty()) {
+                    const std::string renamed = uppercase_name(unknown, visible);
                     throw InputError({.key = where + ".do",
                                       .line = line_of(entry, "do"),
                                       .message = "\"" + text + "\": {" + unknown + "} is not a name conditions read",
                                       .valid = visible,
-                                      .suggestion = suggest_value(unknown, visible),
-                                      .fix = "Write {<name>} with a name of t, step, dt, wall or a monitored value",
+                                      .suggestion = renamed.empty() ? suggest_value(unknown, visible) : "\"" + renamed + "\"",
+                                      .fix = renamed.empty() ? "Write {<name>} with a name of t, step, dt, wall or a "
+                                                               "monitored value"
+                                                             : UPPERCASE_FIX,
                                       .docs = "docs/guide/running.md#triggers"});
                 }
             } else if (text.rfind("set ", 0) == 0) {

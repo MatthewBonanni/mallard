@@ -244,6 +244,8 @@ void Solver::setup_from_input() {
     auto * teno = dynamic_cast<TENO *>(face_reconstruction.get());
     if (teno && output_files_enabled()) teno->save_cache(static_cast<uint8_t>(halo_layers));
     block_owners.reset();
+    drop_unread_halo();
+    curved_surfaces = {};
     timed_phase("fields and output", [&] {
         allocate_memory();
         used_regions = std::make_unique<region::Regions>(input, *mesh);
@@ -481,6 +483,7 @@ void Solver::init_mesh() {
         halo = HaloExchange(distribution, exchange == "nccl");
     }
     mesh->apply_curved(surfaces);
+    if (is_distributed()) curved_surfaces = std::move(surfaces);
     mesh_setup = describe_mesh(*mesh);
     Settings & mesh_settings = mesh_setup.settings;
     mesh_settings.emplace_back("Type", type == "file" ? "file " + find_value_or<std::string>(input, "mesh", "filename",
@@ -664,6 +667,49 @@ void Solver::trim_halo() {
     }
     trim_halo_exchange(distribution, needed);
     halo = HaloExchange(distribution, halo.uses_nccl());
+}
+
+void Solver::drop_unread_halo() {
+    if (keep_unread_halo || !is_distributed() || dynamic_cast<const TENO *>(face_reconstruction.get()) == nullptr) {
+        return;
+    }
+    std::vector<uint8_t> keep(mesh->n_cells, 0);
+    std::fill_n(keep.begin(), mesh->n_owned(), uint8_t(1));
+    for (const auto & cells : distribution.recv_cells) {
+        for (const uint32_t c : cells) keep[c] = 1;
+    }
+    // The walks to the wall model's points find the same cells again
+    for (const uint32_t c : wall_model_points.walked) keep[c] = 1;
+    // Images read their mirror faces' conditions and geometry, which may be the faces of cells no stencil reads
+    for (const uint32_t c : static_cast<const TENO &>(*face_reconstruction).mirror_face_cells()) keep[c] = 1;
+    const uint64_t dropped = static_cast<uint64_t>(std::count(keep.begin(), keep.end(), uint8_t(0)));
+    if (comm::allreduce(dropped, comm::Op::SUM) == 0) return;
+    timed_phase("halo trim (" + logging::count(comm::allreduce(dropped, comm::Op::MAX), "cell") + " dropped)", [&] {
+        TENO::Carried carried;
+        auto trimmed = restrict_local_mesh(*mesh, distribution, keep, carried.new_cell, carried.new_face);
+        trimmed->apply_curved(curved_surfaces);
+        if (axisymmetric) trimmed->make_axisymmetric();
+        if (trimmed->curved_geometry) keep_halo_geometry(*trimmed, carried.new_cell);
+        trimmed->copy_host_to_device();
+        carried.from.reset(static_cast<TENO *>(face_reconstruction.release()));
+        carried_tables = std::move(carried);
+        mesh = std::move(trimmed);
+        halo = HaloExchange(distribution, halo.uses_nccl());
+        init_boundaries();
+        init_numerics();
+    });
+}
+
+void Solver::keep_halo_geometry(Mesh & trimmed, const std::vector<int32_t> & new_cell) const {
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        if (new_cell[c] < 0) continue;
+        const auto d = static_cast<uint32_t>(new_cell[c]);
+        FOR_I_DIM trimmed.h_cell_coords(d, i) = mesh->h_cell_coords(c, i);
+        trimmed.h_cell_volume(d) = mesh->h_cell_volume(c);
+        if (!trimmed.axisymmetric) continue;
+        trimmed.h_cell_measure(d) = mesh->h_cell_measure(c);
+        for (uint32_t k = 0; k < 3; k++) trimmed.h_cell_covariance(d, k) = mesh->h_cell_covariance(c, k);
+    }
 }
 
 void Solver::describe_partition_surface() {
@@ -1694,6 +1740,7 @@ void Solver::init_numerics() {
     face_reconstruction->set_boundaries(boundary_data);
     if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
         teno->partition_faces_exchanged = exchanges_partition_faces();
+        teno->carried = std::exchange(carried_tables, std::nullopt);
         teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
         // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors
         if (state_reader && !writes_stencils()) teno->sector_stencils = false;
@@ -2222,22 +2269,22 @@ std::vector<std::pair<std::string, Dimension>> Solver::integral_columns() const 
     const Dimension V = measure_dimension(), rate2 = dim::rate.times(dim::rate);
     const Dimension energy = dim::pressure.times(V), power = energy.times(dim::time, -1);
     std::vector<std::pair<std::string, Dimension>> columns = {
-        {"kinetic_energy", energy},
-        {"enstrophy", dim::density.times(rate2).times(V)},
-        {"dilatation_squared", rate2.times(V)},
-        {"pressure_dilatation", dim::pressure.times(dim::rate).times(V)},
-        {"velocity_squared", dim::velocity_squared.times(V)},
-        {"vorticity_squared", rate2.times(V)},
-        {"density_squared", dim::density.times(dim::density).times(V)},
-        {"temperature", dim::temperature.times(V)},
-        {"temperature_squared", dim::temperature.times(dim::temperature).times(V)}};
+        {"KINETIC_ENERGY", energy},
+        {"ENSTROPHY", dim::density.times(rate2).times(V)},
+        {"DILATATION_SQUARED", rate2.times(V)},
+        {"PRESSURE_DILATATION", dim::pressure.times(dim::rate).times(V)},
+        {"VELOCITY_SQUARED", dim::velocity_squared.times(V)},
+        {"VORTICITY_SQUARED", rate2.times(V)},
+        {"DENSITY_SQUARED", dim::density.times(dim::density).times(V)},
+        {"TEMPERATURE", dim::temperature.times(V)},
+        {"TEMPERATURE_SQUARED", dim::temperature.times(dim::temperature).times(V)}};
     if (integral_monitor.budget) {
-        for (const char * name : {"ke_rate_convective", "ke_rate_viscous", "ke_rate_sgs", "eps_numerical", "pressure_work"}) {
+        for (const char * name : {"KE_RATE_CONVECTIVE", "KE_RATE_VISCOUS", "KE_RATE_SGS", "EPS_NUMERICAL", "PRESSURE_WORK"}) {
             columns.emplace_back(name, power);
         }
     }
-    if (les_on && les.dynamic) columns.emplace_back("les_C", dim::none);
-    if (dynamic_efficiency()) columns.emplace_back("tf_beta", dim::none);
+    if (les_on && les.dynamic) columns.emplace_back("LES_C", dim::none);
+    if (dynamic_efficiency()) columns.emplace_back("TF_BETA", dim::none);
     return columns;
 }
 
@@ -2245,8 +2292,8 @@ std::vector<std::pair<std::string, Dimension>> Solver::force_columns(const bool 
     // Over the zone's faces: per unit depth in 2D, per radian in axisymmetric runs
     const Dimension area = measure_dimension().times(dim::length, -1);
     std::vector<std::pair<std::string, Dimension>> columns;
-    for (const char * kind : {"pressure", "viscous"}) {
-        FOR_I_DIM columns.emplace_back(std::string("F") + "xyz"[i] + "_" + kind, dim::pressure.times(area));
+    for (const char * kind : {"PRESSURE", "VISCOUS"}) {
+        FOR_I_DIM columns.emplace_back(std::string("F_") + "XYZ"[i] + "_" + kind, dim::pressure.times(area));
     }
     if (modeled) columns.emplace_back("Q", dim::heat_flux.times(area));
     return columns;
@@ -2957,6 +3004,7 @@ void Solver::start_run() {
         if (control_file_interval > 0) control_files_polled = step / control_file_interval;
         wall_time_reached = false;
         checkpoint_requested = false;
+        start_health_events();
 
         try {
             // A restart's pending half step, where this run does not fuse it into its first step
@@ -2966,7 +3014,9 @@ void Solver::start_run() {
                 update_cell_W();
                 particles->start_from_gas(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
             }
-            calc_dt();
+            // The first step's calc_dt starts its reconstruction: one started here would be discarded, and its
+            // troubled-cell measure would show in the start's output
+            calc_dt(false);
             // Output before the progress row, which reports the monitors' values and counts the files
             if (step == 0) {
                 Kokkos::Timer output_timer;
@@ -3031,6 +3081,7 @@ void Solver::advance_once() {
         const step_queue::Record record = next_record();
         take_record(record);
         if (record.outcome != step_queue::ACCEPTED) return;
+        note_step_health();
         if (record.reasons != 0) {
             // The steps enqueued after this one do nothing
             drain_device_steps();
@@ -3064,6 +3115,7 @@ void Solver::advance_once() {
     Kokkos::Timer step_timer;
     calc_dt();
     take_step();
+    note_step_health();
     after_step(step_timer, nullptr);
 }
 
@@ -3288,18 +3340,23 @@ void Solver::print_progress(const step_queue::ProgressLocals & locals, const std
         report_health(locals, values);
         status.health = run_health.last;
     }
+    for (const auto & monitor : force_monitors) {
+        if (!monitor.last.name.empty()) status.monitored.push_back(monitor.last);
+    }
+    if (!integral_monitor.last.name.empty()) status.monitored.push_back(integral_monitor.last);
+    status.probes = probes.recorded();
+    if (comm::is_root()) {
+        std::vector<MonitorValues> monitored = status.monitored;
+        monitored.insert(monitored.end(), status.probes.begin(), status.probes.end());
+        health_event_row(status, std::move(monitored));
+    }
     if (run_log_on || run_log::streams_progress()) {
         const MemoryUsage m = memory_usage();
         const auto largest = comm::allreduce(std::array<double, 4>{m.host, m.host_peak, m.device, m.device_total},
                                              comm::Op::MAX);
         status.memory = {largest[0], largest[1], largest[2], largest[3]};
-        for (const auto & monitor : force_monitors) {
-            if (!monitor.last.name.empty()) status.monitored.push_back(monitor.last);
-        }
-        if (!integral_monitor.last.name.empty()) status.monitored.push_back(integral_monitor.last);
         if (!convergence.last().name.empty()) status.monitored.push_back(convergence.last());
         for (auto && peaks : probes.spectra_peaks()) status.monitored.push_back(std::move(peaks));
-        status.probes = probes.recorded();
         run_log::write_progress(status.record());
     }
 
@@ -3465,6 +3522,12 @@ void Solver::print_summary(const RunEnd & end) const {
         s.chemistry_slowest = comm::allreduce(t_wall_chemistry, comm::Op::MAX);
         s.chemistry_mean = sums[0] / comm::size();
         if (chemistry_load_balance && sums[1] > 0.0) s.chemistry_sent = sums[2] / sums[1];
+    }
+    if (reacting && chemistry_explicit_step) {
+        const comm::SelfScope scope = communication_scope();
+        const double active = comm::allreduce(double(cell_chemistry.statistics().active), comm::Op::SUM);
+        s.chemistry_explicit = active > 0.0 ? chemistry_explicit_steps() / active : 0.0;
+        s.chemistry_marked = chemistry_explicit_marked();
     }
     if (!data_writers.empty()) {
         uint64_t bytes = 0;
@@ -3831,10 +3894,10 @@ rtype Solver::next_target_time(const bool unstaged) const {
     return std::min(t_target, probes.next_time(unstaged));
 }
 
-void Solver::calc_dt() {
+void Solver::calc_dt(const bool overlap) {
     // Halo values are stale after the last stage of the previous step; the
     // first stage of the next one reuses them
-    exchange_for_first_stage();
+    exchange_for_first_stage(overlap);
     update_boundary_states(t);
     dt_cfl1 = calc_dt_cfl1();
     if (!(dt_cfl1 > 0.0_r)) throw DivergedError();

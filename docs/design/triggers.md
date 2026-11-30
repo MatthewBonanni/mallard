@@ -10,7 +10,7 @@
    monitor: `[integrals]`, `[[forces]]`, the reductions of `[[probes]]` and
    the values of one-point probes, named `<monitor>_<column>`. kexpr has no
    strings, so a monitor's name is part of the variable name rather than an
-   argument (`combustor_max_T`). A condition reads what the monitors wrote;
+   argument (`combustor_MAX_T`). A condition reads what the monitors wrote;
    `max(T, "combustor")` is written as a call but is a monitor too, an
    internal probe (decision 8).
 2. **Evaluated on the host after every step, once that step's probes are
