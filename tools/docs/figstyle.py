@@ -1,6 +1,8 @@
 """Shared style of the documentation figures: each figure is drawn twice, for
 the light and the dark theme of the website, as SVG with a transparent
-background and real text.
+background. Text is drawn as glyph outlines (svg.fonttype "path"): plain text in
+Helvetica, math in Computer Modern, so every browser shows the same glyphs and the SVGs
+name no fonts. Draw them on a machine with Helvetica.
 
 A figure is a function draw(P) -> matplotlib Figure, where P is the theme's
 palette; save(name, draw) writes docs/images/guide/<name>-light.svg and
@@ -67,9 +69,10 @@ PREVIEW = os.environ.get("MALLARD_FIGURE_PREVIEW")
 
 def _rc(P):
     return {
-        "font.family": ["Helvetica", "Arial", "DejaVu Sans"],
+        "font.family": ["Helvetica"],
         "font.size": 13,
-        "svg.fonttype": "none",
+        "svg.fonttype": "path",
+        "mathtext.fontset": "cm",
         "svg.hashsalt": "mallard",
         "text.color": P["fg"],
         "axes.labelcolor": P["fg"],

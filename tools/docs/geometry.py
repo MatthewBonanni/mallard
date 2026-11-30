@@ -265,8 +265,8 @@ def csg(P, args):
     X, Y = grid((0.05, 0.12), (0.95, 0.88))
     a = disk(X, Y, **A_DISK)
     b = rectangle(X, Y, **B_RECT)
-    panels = [("A", a, '"disk"'), ("B", b, '"rectangle"'), ("A ∪ B", np.minimum(a, b), '"union"'),
-              ("A ∩ B", np.maximum(a, b), '"intersection"'), ("A − B", np.maximum(a, -b), '"difference"')]
+    panels = [("A", a, '"disk"'), ("B", b, '"rectangle"'), (r"$A \cup B$", np.minimum(a, b), '"union"'),
+              (r"$A \cap B$", np.maximum(a, b), '"intersection"'), ("A − B", np.maximum(a, -b), '"difference"')]
     fig, axes = plt.subplots(1, 5, figsize=(11.0, 2.75), gridspec_kw=dict(wspace=0.04))
     for ax, (title, phi, kind) in zip(axes, panels):
         fill(ax, X, Y, phi, P["teal"], 0.6)
