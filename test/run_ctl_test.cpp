@@ -432,6 +432,8 @@ TEST(RunCtlProcessTest, ARunInAPodIsReachedByKubectlExecOrNamedAsTheCommandToRun
 
     const char * old_path = std::getenv("PATH");
     const std::string path = old_path ? old_path : "/usr/bin:/bin";
+    // Without kubectl on PATH, whatever the machine has installed
+    setenv("PATH", "/usr/bin:/bin", 1);
     try {
         control(dir, "status");
         ADD_FAILURE() << "reached without kubectl";
