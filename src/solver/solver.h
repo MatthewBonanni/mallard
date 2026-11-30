@@ -447,7 +447,8 @@ class Solver {
         void apply_sponges(const State & solution, const State & rhs, rtype t_stage, rtype c_stage);
         /** @brief Those of sponges in moving regions, weighted by their fractions at the stage time. */
         void apply_moving_sponges(const State & solution, const State & rhs, rtype t_stage, rtype c_stage);
-        void calc_dt();
+        /** @brief The step's dt; with overlap, also starts the first stage's reconstruction where it can. */
+        void calc_dt(bool overlap = true);
         /** @brief step_reduce(0), where calc_dt_cfl1 reduces this rank's time step (allocated at the first call). */
         Kokkos::View<rtype> dt_reduce_slot();
         /** @brief The time step and run-control requests in step_reduce, reduced over the ranks. */
@@ -878,6 +879,8 @@ class Solver {
             CONDITIONAL_NODES  // conditional nodes fail, as NCCL across a network makes them: step graphs gate their bodies
         };
         void set_capture_fault(CaptureFault fault) { capture_fault = fault; }
+        /** @brief Tests only: keep the halo the setup searched, which drop_unread_halo would trim. */
+        void set_keep_unread_halo(bool keep) { keep_unread_halo = keep; }
         /**
          * @brief false gives each part of stage_scratch its own memory instead of sharing it, so that tests
          *        compare the two bit for bit. Call before init().
@@ -889,6 +892,13 @@ class Solver {
             const comm::SelfScope scope = communication_scope();
             return comm::allreduce(double(cell_chemistry.statistics().sent), comm::Op::SUM);
         }
+        /** @brief Cell integrations done by an accepted explicit step so far ([chemistry] explicit_step). */
+        double chemistry_explicit_steps() const {
+            const comm::SelfScope scope = communication_scope();
+            return comm::allreduce(double(cell_chemistry.statistics().explicit_steps), comm::Op::SUM);
+        }
+        /** @brief Owned cells whose last explicit step failed ([chemistry] explicit_step; collective). */
+        double chemistry_explicit_marked() const;
         const Distribution & get_distribution() const { return distribution; }
 
         /** @brief Body force per unit volume, along the mass flow direction, of the last RHS ([source] mass_flow). */
@@ -1032,7 +1042,7 @@ class Solver {
         void check_cost(CheckReport & report, const CheckOptions & options, memory::Tracker & tracker);
         void check_sizing(CheckReport & report, const CheckOptions & options) const;
         /** @brief The largest part of the whole mesh on n ranks, as the run's partitioner would make it (serial). */
-        PartSize check_part(const DistributedMesh & whole, int n_ranks) const;
+        PartSize check_part(const DistributedMesh & whole, int n_ranks, int ranks_per_node = 0) const;
         void check_settings(CheckReport & report) const;
         void check_regions(CheckReport & report, const CheckOptions & options) const;
         /** @brief The initial state's primitive fields as a snapshot (check --initial). */
@@ -1125,6 +1135,12 @@ class Solver {
         void write_provenance();
         // Run health (solver_health.cpp)
         void init_health();
+        /** @brief At a run's start: the run health events' settings, the scheduler's end of the job, the heartbeat. */
+        void start_health_events();
+        /** @brief Rank 0, after each accepted step: the health events of its time step, and the heartbeat. */
+        void note_step_health();
+        /** @brief Rank 0, at a progress row: its health events, written to the log and the run log. */
+        void health_event_row(const RunStatus & status, std::vector<MonitorValues> monitored);
         /** @brief The ledger's terms of one RHS evaluation (viscous: the single gas's viscous flux, else null). */
         void ledger_stage(const State & state, const ViscousFluxFunctor * viscous);
         /** @brief The ledger's boundary fluxes of a single gas (solver_convective_flux.cpp). */
@@ -1245,7 +1261,7 @@ class Solver {
         // Run control
         bool control_enabled = false;
         bool control_socket = true;              // [run] control_socket
-        uint64_t control_file_interval = 0;      // [run] control_file_interval
+        std::optional<uint64_t> control_file_interval;  // [run] control_file_interval
         uint64_t control_files_polled = 0;       // step / control_file_interval at the last look
         int control_contributed = 0;             // this rank's requests in the last time-step reduction
         int control_reduced = 0;                 // every rank's
@@ -1279,6 +1295,9 @@ class Solver {
         bool distribute = true;
         int halo_layers = 0;
         std::optional<std::vector<int>> block_owners;  // owner of each block cell, during init only
+        curved::Surfaces curved_surfaces;               // of the local mesh, during init only
+        std::optional<TENO::Carried> carried_tables;    // for the next init_numerics (drop_unread_halo)
+        bool keep_unread_halo = false;                  // set_keep_unread_halo
         std::string partitioner;
         bool nccl_exchange = false;  // [parallel] halo_exchange = "nccl"
         Distribution distribution;
@@ -1287,6 +1306,16 @@ class Solver {
         int base_halo_layers() const;
         bool halo_too_shallow();
         void trim_halo();
+        /**
+         * @brief Rebuild the local mesh with the owned and received cells only, and set the boundaries and
+         *        numerics up on it again, carrying the TENO tables over.
+         */
+        void drop_unread_halo();
+        /**
+         * @brief Curved meshes, in drop_unread_halo: the kept cells take the geometry exchange_halo_geometry gave
+         *        them, as the trim reorients the faces of the halo's new edge, which curved cell rules sum over.
+         */
+        void keep_halo_geometry(Mesh & trimmed, const std::vector<int32_t> & new_cell) const;
         uint32_t n_gradient_cells() const;
         void describe_partition_surface();
         void init_rhs_split();
@@ -1308,7 +1337,7 @@ class Solver {
         /** @brief Abandon the reconstruction start_reconstruction() began (the state changed). */
         void discard_reconstruction();
         /** @brief calc_dt's exchange, which the first stage reuses; starts that stage's reconstruction where it can. */
-        void exchange_for_first_stage();
+        void exchange_for_first_stage(bool overlap = true);
         /** @brief sum over owned cells of u . R_m - |u|^2 / 2 R_rho for R the sum of face_flux over the cell's faces. */
         rtype kinetic_energy_rate() const;
         /** @brief kinetic_energy_rate into *out on the device. */
@@ -1374,9 +1403,9 @@ class Solver {
         std::vector<input_upgrade::Finding> deprecated_keys;  // read under their new names
 
         // Run parameters
-        uint64_t n_steps;
-        rtype t_stop;
-        rtype t_wall_stop;
+        std::optional<uint64_t> n_steps;  // empty: no limit, as t_stop and t_wall_stop
+        std::optional<rtype> t_stop;
+        std::optional<rtype> t_wall_stop;
         bool use_cfl;
         rtype dt = 0.0;
         rtype dt_cfl1 = 0.0;  // stable time step at CFL 1
