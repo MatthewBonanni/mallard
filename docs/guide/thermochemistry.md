@@ -41,9 +41,13 @@ and 12 more.
 | `soret` | `false` | `mixture_averaged`: thermal diffusion (the Soret effect) |
 
 **Mechanisms.** `mechanisms/` holds H2/O2 (`h2o2.yaml`, 10 species), GRI-Mech
-3.0 (`gri30.yaml`, 53), two-step propane and methane mechanisms for LES,
+3.0 (`gri30.yaml`, 53), FFCM-2 (`ffcm2.yaml`, 96, C0-C4; `ffcm2_9999K.yaml` has
+its thermo refitted to 9999 K for high temperatures), two-step propane and methane mechanisms for LES,
 helium-air for shock-bubble runs, air to 20,000 K (NASA-9, thermo only) and a
-100-species n-dodecane mechanism; its README lists them. Chemkin files convert
+100-species n-dodecane mechanism; its README lists them. FFCM-2
+([Zhang et al. 2023](../references.md#ffcm2-2023)) is the recommended mechanism
+for methane and the other C0-C4 fuels; GRI-Mech 3.0 is kept as the standard
+reference that earlier results are pinned to. Chemkin files convert
 with Cantera's `ck2yaml`. Species thermodynamics may be NASA-7, NASA-9 or
 constant-cp; reactions may be elementary, three-body, falloff (Lindemann,
 Troe, SRI), pressure-dependent Arrhenius (PLOG) and Chebyshev, with
