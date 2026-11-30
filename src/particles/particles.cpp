@@ -409,11 +409,8 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
 
 } // namespace
 
-void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, const BoundaryData & boundaries,
-                     const Distribution * distribution, const RestartArrays * restart, region::Regions & regions,
-                     const Euler * gas, const MixtureModel * mixture, Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars,
-                     const double t_begin, const double t_end) {
-    mesh = std::move(mesh_in);
+Particles::Start Particles::read_settings(const Input & input, region::Regions & regions, const Euler * gas,
+                                          const MixtureModel * mixture) {
     const Input & table = input.at("particles");
     record_options("particles.type", {"droplet", "solid", "tracer"});
     const std::string type = find_value<std::string>(table, "type");
@@ -424,24 +421,20 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     is_solid = type == "solid" || is_droplet;
     record_path("particles.file", {.extensions = {".csv"}});
     file = find_optional<std::string>(table, "file", "no particle file").value_or("");
-    distributed = distribution != nullptr;
     R = gas ? static_cast<double>(gas->R) : 0.0;
-    std::array<rtype, N_DIM> v_seed{};
-    rtype T_seed = 0.0_r;
-    bool v_given = false, T_given = false;
+    Start start;
     if (is_droplet) {
         droplet = read_droplet(input, table, mixture, vapor_name, liquid_tables);
         solid = droplet.motion;
-        scalars = gas_scalars;
         if (contains_optional(table, "velocity")) {
             const std::vector<rtype> v = read_vector(table, "velocity", dim::velocity);
-            FOR_I_DIM v_seed[i] = v[i];
-            v_given = true;
+            FOR_I_DIM start.v[i] = v[i];
+            start.v_given = true;
         }
         if (!contains_optional(table, "temperature")) throw missing_key(table, "particles.temperature");
-        T_seed = positive(table, "temperature", dim::temperature);
-        T_given = true;
-        if (!(static_cast<double>(T_seed) < droplet.liquid.critical_temperature)) {
+        start.T = positive(table, "temperature", dim::temperature);
+        start.T_given = true;
+        if (!(static_cast<double>(start.T) < droplet.liquid.critical_temperature)) {
             throw InputError(Diagnostic{.key = "particles.temperature",
                                         .line = line_of(table, "temperature"),
                                         .message = "is at or above the liquid's critical temperature",
@@ -455,14 +448,14 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                                         .docs = DROPLET_DOCS});
         }
         minimum_diameter = static_cast<double>(d_min);
-        droplet.minimum_mass = droplet.mass_of(static_cast<double>(d_min), static_cast<double>(T_seed));
+        droplet.minimum_mass = droplet.mass_of(static_cast<double>(d_min), static_cast<double>(start.T));
     } else if (is_solid) {
         solid = read_solid(input, table, gas);
         heated = solid.heated();
         if (contains_optional(table, "velocity")) {
             const std::vector<rtype> v = read_vector(table, "velocity", dim::velocity);
-            FOR_I_DIM v_seed[i] = v[i];
-            v_given = true;
+            FOR_I_DIM start.v[i] = v[i];
+            start.v_given = true;
         }
         if (contains_optional(table, "temperature")) {
             if (!heated) {
@@ -472,8 +465,8 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                                             .fix = "Give specific_heat, or remove temperature",
                                             .docs = SOLID_DOCS});
             }
-            T_seed = positive(table, "temperature", dim::temperature);
-            T_given = true;
+            start.T = positive(table, "temperature", dim::temperature);
+            start.T_given = true;
         }
     }
     record_options("particles.coupling", {"one-way", "two-way"});
@@ -490,14 +483,13 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                                     .fix = "Set type = \"solid\", or remove coupling",
                                     .docs = COUPLING_DOCS});
     }
-    rtype deposition_width = 0.0_r;
     if (is_solid) {
         // In 2D a parcel stands for particles per unit depth
         if (contains_optional(table, "weight")) {
             weight = positive(table, "weight", N_DIM == 3 ? dim::none : dim::of(0, -1, 0));
         }
-        deposition_width = find_real_or(table, "deposition_width", dim::length, 0.0_r);
-        if (!(deposition_width >= 0.0_r) || !std::isfinite(deposition_width)) {
+        start.deposition_width = find_real_or(table, "deposition_width", dim::length, 0.0_r);
+        if (!(start.deposition_width >= 0.0_r) || !std::isfinite(start.deposition_width)) {
             throw InputError(Diagnostic{.key = "particles.deposition_width",
                                         .line = line_of(table, "deposition_width"),
                                         .message = "must be 0 (each particle's own cell) or positive",
@@ -505,11 +497,36 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         }
         solid.energy_state = coupled && heated;
     }
-    const uint32_t first_quantity = is_droplet ? N_DIM + particles::Droplet::N_VALUES
+    start.first_quantity = is_droplet ? N_DIM + particles::Droplet::N_VALUES
                                     : is_solid ? 2 * N_DIM + (heated ? 1 : 0)
                                                : N_DIM;
-    quantities.init(table, regions, first_quantity, R > 0.0 || is_droplet);
+    quantities.init(table, regions, start.first_quantity, R > 0.0 || is_droplet);
     probes.init(table, regions, quantities);
+    return start;
+}
+
+void Particles::read(const Input & input, region::Regions & regions, const Euler * gas, const MixtureModel * mixture) {
+    read_settings(input, regions, gas, mixture);
+    const Input & table = input.at("particles");
+    wall_entries(table);
+    seed_points(table, contains_optional(table, "injectors"));
+    find_optional<uint64_t>(table, "capacity", "room for every particle on every rank");
+}
+
+void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, const BoundaryData & boundaries,
+                     const Distribution * distribution, const RestartArrays * restart, region::Regions & regions,
+                     const Euler * gas, const MixtureModel * mixture, Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars,
+                     const double t_begin, const double t_end) {
+    mesh = std::move(mesh_in);
+    const Input & table = input.at("particles");
+    distributed = distribution != nullptr;
+    const Start start = read_settings(input, regions, gas, mixture);
+    if (is_droplet) scalars = gas_scalars;
+    const std::array<rtype, N_DIM> v_seed = start.v;
+    const rtype T_seed = start.T;
+    const bool v_given = start.v_given, T_given = start.T_given;
+    const uint32_t first_quantity = start.first_quantity;
+    const rtype deposition_width = start.deposition_width;
     width = first_quantity + quantities.n_integrated();
     const uint32_t n_aux = quantities.n_aux();
     n_owned = mesh->n_owned();
@@ -1187,8 +1204,7 @@ void Particles::settle_injected(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceRec
     });
 }
 
-void Particles::read_walls(const Input & table, Kokkos::View<uint8_t *>::host_mirror_type & action) {
-    const uint32_t n_faces = mesh->n_faces;
+std::vector<Particles::Wall> Particles::wall_entries(const Input & table) const {
     if (!is_solid) {
         if (contains_optional(table, "walls")) {
             throw InputError(Diagnostic{.key = "particles.walls",
@@ -1197,62 +1213,73 @@ void Particles::read_walls(const Input & table, Kokkos::View<uint8_t *>::host_mi
                                         .fix = "Remove [[particles.walls]], or set type = \"solid\"",
                                         .docs = SOLID_DOCS});
         }
-        return;
+        return {};
     }
+    std::vector<Wall> walls;
+    if (!contains_optional(table, "walls")) return walls;
+    const auto entries = find_value<std::vector<Input>>(table, "walls");
+    record_options("particles.walls.interaction", {"rebound", "stick"});
+    for (size_t k = 0; k < entries.size(); k++) {
+        const Input & e = entries[k];
+        Wall wall;
+        wall.where = "particles.walls[" + std::to_string(k) + "]";
+        wall.line = line_of(e, "zones");
+        record_reference("particles.walls.zones", "zones");
+        wall.zones = find_value<std::vector<std::string>>(e, "zones");
+        const std::string interaction = find_value_or<std::string>(e, "interaction", "rebound");
+        if (interaction != "rebound" && interaction != "stick") {
+            throw not_accepted(e, wall.where + ".interaction", interaction, {"rebound", "stick"});
+        }
+        wall.stick = interaction == "stick";
+        if (!wall.stick) {
+            const char * keys[2] = {"restitution", "tangential_restitution"};
+            for (size_t j = 0; j < 2; j++) {
+                wall.coefficients[j] = find_real_or(e, keys[j], dim::none, 1.0_r);
+                if (!(wall.coefficients[j] >= 0.0_r && wall.coefficients[j] <= 1.0_r)) {
+                    throw InputError(Diagnostic{.key = wall.where + "." + keys[j], .line = line_of(e, keys[j]),
+                                                .message = "must be in [0, 1]", .docs = SOLID_DOCS});
+                }
+            }
+        }
+        walls.push_back(wall);
+    }
+    return walls;
+}
+
+void Particles::read_walls(const Input & table, Kokkos::View<uint8_t *>::host_mirror_type & action) {
+    const std::vector<Wall> walls = wall_entries(table);
+    if (!is_solid) return;
+    const uint32_t n_faces = mesh->n_faces;
     restitution = Kokkos::View<rtype *[2]>("particle_restitution", n_faces);
     auto h_restitution = Kokkos::create_mirror_view(restitution);
     Kokkos::deep_copy(h_restitution, 1.0_r);
-    if (contains_optional(table, "walls")) {
-        const auto entries = find_value<std::vector<Input>>(table, "walls");
-        record_options("particles.walls.interaction", {"rebound", "stick"});
-        for (size_t k = 0; k < entries.size(); k++) {
-            const Input & e = entries[k];
-            const std::string where = "particles.walls[" + std::to_string(k) + "]";
-            record_reference("particles.walls.zones", "zones");
-            const auto zones = find_value<std::vector<std::string>>(e, "zones");
-            const std::string interaction = find_value_or<std::string>(e, "interaction", "rebound");
-            if (interaction != "rebound" && interaction != "stick") {
-                throw not_accepted(e, where + ".interaction", interaction, {"rebound", "stick"});
-            }
-            const bool stick = interaction == "stick";
-            rtype coefficients[2] = {1.0_r, 1.0_r};
-            if (!stick) {
-                const char * keys[2] = {"restitution", "tangential_restitution"};
-                for (int j = 0; j < 2; j++) {
-                    coefficients[j] = find_real_or(e, keys[j], dim::none, 1.0_r);
-                    if (!(coefficients[j] >= 0.0_r && coefficients[j] <= 1.0_r)) {
-                        throw InputError(Diagnostic{.key = where + "." + keys[j], .line = line_of(e, keys[j]),
-                                                    .message = "must be in [0, 1]", .docs = SOLID_DOCS});
+    for (const Wall & wall : walls) {
+        for (const std::string & name : wall.zones) {
+            // [walls, other boundary faces] of the zone on all ranks
+            std::array<uint64_t, 2> faces{0, 0};
+            for (const FaceZone & zone : mesh->h_face_zones()) {
+                if (zone.get_name() != name) continue;
+                for (uint32_t i = 0; i < zone.n_faces(); i++) {
+                    const uint32_t f = zone.h_faces(i);
+                    if (action(f) == particles::REFLECT || action(f) == particles::STICK) {
+                        faces[0]++;
+                        action(f) = wall.stick ? particles::STICK : particles::REFLECT;
+                        h_restitution(f, 0) = wall.coefficients[0];
+                        h_restitution(f, 1) = wall.coefficients[1];
+                    } else if (action(f) == particles::EXIT) {
+                        faces[1]++;
                     }
                 }
             }
-            for (const std::string & name : zones) {
-                // [walls, other boundary faces] of the zone on all ranks
-                std::array<uint64_t, 2> faces{0, 0};
-                for (const FaceZone & zone : mesh->h_face_zones()) {
-                    if (zone.get_name() != name) continue;
-                    for (uint32_t i = 0; i < zone.n_faces(); i++) {
-                        const uint32_t f = zone.h_faces(i);
-                        if (action(f) == particles::REFLECT || action(f) == particles::STICK) {
-                            faces[0]++;
-                            action(f) = stick ? particles::STICK : particles::REFLECT;
-                            h_restitution(f, 0) = coefficients[0];
-                            h_restitution(f, 1) = coefficients[1];
-                        } else if (action(f) == particles::EXIT) {
-                            faces[1]++;
-                        }
-                    }
-                }
-                if (distributed) faces = comm::allreduce(faces, comm::Op::SUM);
-                if (faces[0] == 0 || faces[1] > 0) {
-                    throw InputError(Diagnostic{.key = where + ".zones",
-                                                .line = line_of(e, "zones"),
-                                                .message = "\"" + name + "\" " +
-                                                           (faces[0] + faces[1] == 0
-                                                                ? "is not a boundary of the mesh"
-                                                                : "is not a wall or symmetry boundary"),
-                                                .docs = SOLID_DOCS});
-                }
+            if (distributed) faces = comm::allreduce(faces, comm::Op::SUM);
+            if (faces[0] == 0 || faces[1] > 0) {
+                throw InputError(Diagnostic{.key = wall.where + ".zones",
+                                            .line = wall.line,
+                                            .message = "\"" + name + "\" " +
+                                                       (faces[0] + faces[1] == 0
+                                                            ? "is not a boundary of the mesh"
+                                                            : "is not a wall or symmetry boundary"),
+                                            .docs = SOLID_DOCS});
             }
         }
     }
