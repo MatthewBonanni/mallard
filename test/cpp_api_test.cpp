@@ -759,7 +759,7 @@ TEST(CppApiTest, ATypedConfigEmitsTheTomlThatReproducesTheRun) {
     mallard::Solver solver(on_disk);
     EXPECT_EQ(solver.run(), 0);
     expect_same_values(solver.monitors(), reference);
-    ASSERT_TRUE(solver.monitor("left_max_RHO").has_value());
+    ASSERT_TRUE(solver.monitor("left_MAX_RHO").has_value());
     EXPECT_LE(solver.time(), 0.06);
     EXPECT_EQ(last_restart("typed").fields, last_restart("typed_executable").fields);
     if (comm::is_root()) {
