@@ -3,6 +3,7 @@
   2,
   3
  ],
+ "form": "table",
  "set_in": [
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
