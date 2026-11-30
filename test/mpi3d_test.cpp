@@ -131,7 +131,9 @@ TEST(MPI3DTest, BlockPathAcrossPartitionCutsMatchesSerial) {
                     EXPECT_EQ(reconstruction.n_block_cells, solver.get_mesh()->n_owned());
                     const auto * teno = dynamic_cast<const TENO *>(&reconstruction);
                     const uint32_t classes = 2 * (teno ? 2 : 1) + 1;
-                    if (periodic) EXPECT_LE(reconstruction.n_block_shapes, 2 * classes * classes * classes);
+                    if (periodic) {
+                        EXPECT_LE(reconstruction.n_block_shapes, 2 * classes * classes * classes);
+                    }
                     if (!teno) return;
                     // Every block row names the packed stencil's cells and mirror faces
                     const teno::BlockStencils block = teno->block_stencils;
@@ -152,7 +154,9 @@ TEST(MPI3DTest, BlockPathAcrossPartitionCutsMatchesSerial) {
                         },
                         wrong, on_lattice);
                     EXPECT_EQ(wrong, 0u);
-                    if (comm::size() > 1) EXPECT_GT(on_lattice, 0u);
+                    if (comm::size() > 1) {
+                        EXPECT_GT(on_lattice, 0u);
+                    }
                 });
             }
         }

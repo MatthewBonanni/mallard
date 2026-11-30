@@ -510,7 +510,7 @@ its edges and corners, and the staircases of a Hilbert partition then need no
 special case: the shapes are one per distance from each seam or wall, as
 inside a block. On 3 ranks of $48^3$ boxes (multi-jagged slabs and Hilbert
 staircases, periodic, walled and a stretched channel), every owned cell takes
-the block path, from DOC_BEFORE before, and TENO5's shapes per rank drop from up
+the block path, from 65-92% with the blocks and walls alone, and TENO5's shapes per rank drop from up
 to 13,246 to at most 439 (50 in the periodic box). The cost is one indirect
 read per slot on those cells and 4 B per lattice position and per cell (about
 8 B per local cell; TENO's tables shrink by more, with fewer shapes); the

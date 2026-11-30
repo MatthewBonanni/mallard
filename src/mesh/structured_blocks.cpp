@@ -138,13 +138,13 @@ bool frame_across(std::span<const uint32_t> c, const Frame & fc, std::span<const
 /** The connected sets of hexahedra (quadrilaterals) and their cells' indices, one set at a time. */
 class Sets {
 public:
-    Sets(const CellNodes & cells, const std::vector<uint32_t> & node_key, const uint32_t n_cells)
-        : cells(cells), labeled(n_cells, 0), frame(n_cells), coord(n_cells), member(n_cells, NONE) {
+    Sets(const CellNodes & cell_nodes, const std::vector<uint32_t> & node_key, const uint32_t n_cells)
+        : cells(cell_nodes), labeled(n_cells, 0), frame(n_cells), coord(n_cells), member(n_cells, NONE) {
         if (!node_key.empty()) {
-            keyed_cells = cells;
+            keyed_cells = cell_nodes;
             for (uint32_t & v : keyed_cells.nodes) v = node_key[v];
         }
-        across = neighbors_across(cells, keyed(), n_cells);
+        across = neighbors_across(cell_nodes, keyed(), n_cells);
     }
 
     const CellNodes & keyed() const { return keyed_cells.nodes.empty() ? cells : keyed_cells; }
