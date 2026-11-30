@@ -969,7 +969,7 @@ TEST(ProbesTest, WallShearHeatFluxAndForcesOfReconstructionGradientsConverge) {
         double error_tau = 0.0, error_q = 0.0;
         for (const auto & row : read_csv(dir + "/walls.csv")) {
             if (row.at("step") != 0.0) continue;
-            const bool top = row.at("ny") > 0.0;
+            const bool top = row.at("N_Y") > 0.0;
             error_tau = std::max(error_tau, std::fabs(row.at("TAU_W") - tau) / tau);
             const double q = top ? q_top : q_bottom;
             error_q = std::max(error_q, std::fabs(row.at("Q_W") - q) / std::fabs(q));
@@ -980,7 +980,7 @@ TEST(ProbesTest, WallShearHeatFluxAndForcesOfReconstructionGradientsConverge) {
         n_cells.push_back(n);
         e_tau.push_back(error_tau);
         e_q.push_back(error_q);
-        e_force.push_back(std::fabs(forces[0].at("Fx_viscous") - tau) / tau);
+        e_force.push_back(std::fabs(forces[0].at("F_X_VISCOUS") - tau) / tau);
     }
     const std::string cells = "quadrilaterals";
     verification::expect_order({"viscous", "TENO5, reconstruction gradients", cells,
