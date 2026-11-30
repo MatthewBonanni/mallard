@@ -66,7 +66,7 @@ struct MixturePointGradientsFunctor {
                 unit<N_DIM>(n_vec, n_f);
                 const PlanarFace nodes = values.planar_nodes(f);
                 for (uint8_t q = 0; q < n_quad; q++) {
-                    rtype p[N_DIM], psi[NK], r[N_DIM], dY[N_CONSERVATIVE][N_DIM];
+                    rtype p[N_DIM] = {}, psi[NK], r[N_DIM], dY[N_CONSERVATIVE][N_DIM];
                     if (!values.face_point_basis(f, q, c, nodes, psi)) continue;
                     values.face_point(f, q, c, nodes, p);
                     FOR_I_DIM r[i] = p[i] - values.cell_coords(c, i);
