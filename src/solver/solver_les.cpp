@@ -1036,8 +1036,6 @@ void Solver::thicken_transport() {
 
 void Solver::read_les() {
     if (!les_on) return;
-    // TFLES's setup reads the vertex neighbors
-    init_vertex_gradient();
     les = LES::from_input(input);
     if (axisymmetric) throw InputError("[les] is not available for axisymmetric runs.");
     if (les.reconstruction_gradients && face_reconstruction_type != FaceReconstructionType::TENO) {
@@ -1065,6 +1063,8 @@ void Solver::read_les() {
 
 void Solver::init_les() {
     if (!les_on) return;
+    // TFLES's setup reads the vertex neighbors
+    init_vertex_gradient();
     les_delta = Kokkos::View<rtype *>("les_delta", mesh->n_cells);
     auto h_delta = Kokkos::create_mirror_view(les_delta);
     for (uint32_t c = 0; c < mesh->n_cells; c++) h_delta(c) = std::pow(mesh->h_cell_volume(c), 1.0_r / N_DIM);
