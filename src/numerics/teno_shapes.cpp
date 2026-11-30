@@ -165,22 +165,44 @@ KOKKOS_FUNCTION ShapeSearch::Result ShapeSearch::search(const uint32_t c, const 
             depth++;
         }
     };
-    if (box.extent(0) > 0 && box(c, 0) != 0) {
-        // The same layers by index: shell d holds the cells d indices away
-        const int64_t s1 = box(c, 0), s2 = box(c, 1);
+    if (box.extent(0) > 0 && box(c) != 0) {
+        // The same layers by index: shell d holds the cells d indices away, visited by their offsets along x,
+        // then y, then z, which is the key order when the block's axes follow the coordinates
+        const uint32_t b = box(c) - 1;
+        const int64_t first = blocks(b, 0), n[3] = {blocks(b, 1), blocks(b, 2), blocks(b, 3)};
+        const int64_t t = int64_t(c) - first;
+        const int64_t x[3] = {t % n[0], (t / n[0]) % n[1], t / (n[0] * n[1])};
+        int64_t axis[3], sign[3], side[3][3];
+        for (int a = 0; a < 3; a++) {
+            axis[a] = blocks(b, 13 + a);
+            sign[a] = blocks(b, 16 + a);
+            for (int m = 0; m < 3; m++) side[a][m] = blocks(b, 4 + 3 * a + m);
+        }
         const int64_t layers = Kokkos::min(box_layers, layer_limit);
         for (int64_t d = 1; d <= layers; d++) {
             const int64_t dk = N_DIM == 3 ? d : 0;
-            for (int64_t k = -dk; k <= dk; k++) {
-                for (int64_t j = -d; j <= d; j++) {
-                    const bool face = Kokkos::abs(k) == d || Kokkos::abs(j) == d;
-                    for (int64_t i = -d; i <= d; i += face ? 1 : 2 * d) {
-                        const uint32_t nb = uint32_t(int64_t(c) + i + j * s1 + k * s2);
+            for (int64_t i = -d; i <= d; i++) {
+                const int64_t step_j = N_DIM == 3 || Kokkos::abs(i) == d ? 1 : 2 * d;
+                for (int64_t j = -d; j <= d; j += step_j) {
+                    const int64_t step_k = N_DIM == 2 || Kokkos::abs(i) == d || Kokkos::abs(j) == d ? 1 : 2 * d;
+                    for (int64_t k = -dk; k <= dk; k += step_k) {
+                        const int64_t along[3] = {i, j, k};
+                        int64_t o[3];
+                        for (int a = 0; a < 3; a++) o[axis[a]] = sign[a] * along[a];
+                        int64_t index = 0, stride = 1, l[3] = {512, 512, 512};
+                        for (int a = 0; a < 3; a++) {
+                            const int64_t y = x[a] + o[a];
+                            const int64_t wrap = y < 0 ? -1 : (y >= n[a] ? 1 : 0);
+                            index += (y - wrap * n[a]) * stride;
+                            stride *= n[a];
+                            for (int m = 0; m < 3; m++) l[m] += wrap * side[a][m];
+                        }
+                        const uint32_t nb = uint32_t(first + index);
                         uint64_t slot = hash_slot(nb, mask);
                         while (w.hash[slot] != EMPTY) slot = (slot + 1) & mask;
                         w.hash[slot] = uint64_t(nb) | (uint64_t(r.n) << 32);
                         w.cell[r.n] = nb;
-                        w.lattice[r.n] = LATTICE_ZERO;
+                        w.lattice[r.n] = uint32_t(l[0]) | (uint32_t(l[1]) << 10) | (uint32_t(l[2]) << 20);
                         r.n++;
                     }
                 }
@@ -225,6 +247,9 @@ KOKKOS_FUNCTION ShapeSearch::Result ShapeSearch::search(const uint32_t c, const 
     };
     for (uint32_t layer = 1; layer < n_end; layer++) {
         const uint32_t b0 = end[layer - 1], n = end[layer] - b0;
+        bool sorted = true;
+        for (uint32_t k = b0 + 1; k < end[layer] && sorted; k++) sorted = before(k - 1, k);
+        if (sorted) continue;
         auto sift = [&](uint32_t root, const uint32_t size) {
             const uint32_t item = w.order[b0 + root];
             while (true) {
@@ -617,58 +642,120 @@ void ShapeKeys::lattice_boxes() {
     reach(8 * s.n_small, 6);
     const uint32_t depth = static_cast<uint32_t>(end.size() - 1);
     if (full || depth == 0 || mesh.structured_blocks.empty()) return;
-    // Regular cells: inside their block, their vertex neighbors exactly the block's cells one index away, unshifted
+    // Regular cells: their vertex neighbors exactly the block's cells one index away, across the sides that a
+    // periodicity of the block joins with that side's shift, and unshifted otherwise
     const VertexNeighbors & neighbors = mesh.vertex_neighbors();
     const auto & offsets = neighbors.h_offsets;
     const auto & cells = neighbors.h_cells;
     const auto & shift = neighbors.h_shift;
     constexpr uint32_t N_AROUND = N_DIM == 3 ? 26 : 8;
-    auto h_box = Kokkos::View<uint32_t *[2]>::host_mirror_type("teno_shape_boxes", n);
+    auto h_box = Kokkos::View<uint32_t *>::host_mirror_type("teno_shape_boxes", n);
+    auto h_blocks = Kokkos::View<int64_t *[19]>::host_mirror_type("teno_shape_blocks", mesh.structured_blocks.size());
     bool any = false;
     const int64_t r = int64_t(depth) - 1;
-    for (const StructuredBlock & b : mesh.structured_blocks) {
-        const int64_t n0 = b.n[0], n1 = b.n[1], n2 = N_DIM == 3 ? int64_t(b.n[N_DIM - 1]) : 1;
-        const int64_t total = n0 * n1 * n2;
-        if (b.first + uint64_t(total) > n || n0 < 2 * int64_t(depth) + 1 || n1 < 2 * int64_t(depth) + 1) continue;
+    for (size_t bi = 0; bi < mesh.structured_blocks.size(); bi++) {
+        const StructuredBlock & b = mesh.structured_blocks[bi];
+        const int64_t extent[3] = {b.n[0], b.n[1], N_DIM == 3 ? int64_t(b.n[N_DIM - 1]) : 1};
+        const int64_t stride[3] = {1, extent[0], extent[0] * extent[1]};
+        const int64_t total = extent[0] * extent[1] * extent[2];
+        if (b.first + uint64_t(total) > n) continue;
+        auto lattice_of = [&](const uint32_t m) {
+            const std::array<int8_t, 3> & l = mesh.shift_lattice[shift(m)];
+            return std::array<int64_t, 3>{l[0], l[1], l[2]};
+        };
+        // A periodic axis: the cell at its last index has the one at its first among its neighbors, shifted
+        std::array<std::array<int64_t, 3>, 3> side{};
+        bool periodic[3] = {false, false, false};
+        for (int a = 0; a < N_DIM; a++) {
+            if (extent[a] < 2 * int64_t(depth) + 1) continue;
+            const uint32_t last = b.first + uint32_t((extent[a] - 1) * stride[a]);
+            for (uint32_t m = offsets(last); m < offsets(last + 1); m++) {
+                if (cells(m) != b.first || shift(m) == 0) continue;
+                side[size_t(a)] = lattice_of(m);
+                periodic[a] = side[size_t(a)] != std::array<int64_t, 3>{0, 0, 0};
+            }
+        }
         std::vector<uint8_t> regular(size_t(total), 0);
         gated::parallel_for("teno_shape_regular", Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, total), [&](const int64_t t) {
-            const int64_t i = t % n0, j = (t / n0) % n1, k = t / (n0 * n1);
-            if (i == 0 || i == n0 - 1 || j == 0 || j == n1 - 1) return;
-            if (N_DIM == 3 && (k == 0 || k == n2 - 1)) return;
+            const int64_t x[3] = {t % extent[0], (t / extent[0]) % extent[1], t / (extent[0] * extent[1])};
+            for (int a = 0; a < N_DIM; a++) {
+                if (!periodic[a] && (x[a] == 0 || x[a] == extent[a] - 1)) return;
+            }
             const uint32_t c = b.first + uint32_t(t);
             if (offsets(c + 1) - offsets(c) != N_AROUND) return;
             for (uint32_t m = offsets(c); m < offsets(c + 1); m++) {
                 const int64_t u = int64_t(cells(m)) - int64_t(b.first);
-                if (u < 0 || u >= total || shift(m) != 0) return;
-                const int64_t ui = u % n0 - i, uj = (u / n0) % n1 - j, uk = u / (n0 * n1) - k;
-                if (std::abs(ui) > 1 || std::abs(uj) > 1 || std::abs(uk) > 1 || (ui == 0 && uj == 0 && uk == 0)) return;
+                if (u < 0 || u >= total) return;
+                const int64_t ux[3] = {u % extent[0], (u / extent[0]) % extent[1], u / (extent[0] * extent[1])};
+                std::array<int64_t, 3> expected{0, 0, 0};
+                bool wrapped = false, moved = false;
+                for (int a = 0; a < 3; a++) {
+                    int64_t o = ux[a] - x[a], wrap = 0;
+                    if (periodic[a] && o == extent[a] - 1) wrap = -1;
+                    if (periodic[a] && o == 1 - extent[a]) wrap = 1;
+                    o += wrap * extent[a];
+                    if (std::abs(o) > 1) return;
+                    moved = moved || o != 0;
+                    wrapped = wrapped || wrap != 0;
+                    for (size_t k = 0; k < 3; k++) expected[k] += wrap * side[size_t(a)][k];
+                }
+                if (!moved || (wrapped ? lattice_of(m) != expected : shift(m) != 0)) return;
             }
             regular[size_t(t)] = 1;
         });
         // Cells whose cells within r indices are all regular: an erosion along each axis
         std::vector<uint8_t> in = regular;
         std::vector<uint8_t> tmp(static_cast<size_t>(total));
-        const int64_t stride[3] = {1, n0, n0 * n1}, extent[3] = {n0, n1, n2};
         for (int a = 0; a < N_DIM; a++) {
             for (int64_t t = 0; t < total; t++) {
                 const int64_t x = (t / stride[a]) % extent[a];
                 uint8_t all = 1;
                 for (int64_t o = -r; o <= r && all; o++) {
-                    all = x + o >= 0 && x + o < extent[a] && in[size_t(t + o * stride[a])];
+                    int64_t y = x + o;
+                    if (periodic[a]) y = (y + extent[a]) % extent[a];
+                    all = y >= 0 && y < extent[a] && in[size_t(t + (y - x) * stride[a])];
                 }
                 tmp[size_t(t)] = all;
             }
             std::swap(in, tmp);
         }
+        // The axis nearest each coordinate's, if that pairs them off
+        int64_t axis[3] = {0, 1, 2}, sign[3] = {1, 1, 1};
+        bool paired = true, taken[3] = {false, false, false};
+        for (int a = 0; a < N_DIM && paired; a++) {
+            paired = extent[a] > 1;
+            if (!paired) break;
+            const uint32_t c0 = b.first, c1 = b.first + uint32_t(stride[a]);
+            int dir = 0;
+            for (int d = 1; d < N_DIM; d++) {
+                if (std::abs(double(mesh.h_cell_coords(c1, d) - mesh.h_cell_coords(c0, d))) >
+                    std::abs(double(mesh.h_cell_coords(c1, dir) - mesh.h_cell_coords(c0, dir)))) {
+                    dir = d;
+                }
+            }
+            paired = !taken[dir];
+            taken[dir] = true;
+            axis[dir] = a;
+            sign[dir] = mesh.h_cell_coords(c1, dir) < mesh.h_cell_coords(c0, dir) ? -1 : 1;
+        }
+        h_blocks(bi, 0) = b.first;
+        for (int a = 0; a < 3; a++) {
+            h_blocks(bi, 13 + size_t(a)) = paired ? axis[a] : a;
+            h_blocks(bi, 16 + size_t(a)) = paired ? sign[a] : 1;
+        }
+        for (int a = 0; a < 3; a++) {
+            h_blocks(bi, 1 + size_t(a)) = extent[a];
+            for (size_t k = 0; k < 3; k++) h_blocks(bi, 4 + 3 * size_t(a) + k) = side[size_t(a)][k];
+        }
         for (int64_t t = 0; t < total; t++) {
             if (!in[size_t(t)]) continue;
-            h_box(b.first + uint32_t(t), 0) = uint32_t(n0);
-            h_box(b.first + uint32_t(t), 1) = uint32_t(n0 * n1);
+            h_box(b.first + uint32_t(t)) = uint32_t(bi + 1);
             any = true;
         }
     }
     if (!any) return;
     s.box = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), h_box);
+    s.blocks = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), h_blocks);
     s.box_layers = depth;
 }
 
