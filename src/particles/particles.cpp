@@ -13,6 +13,7 @@
 #include "particles.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -311,7 +312,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     }
     is_droplet = type == "droplet";
     is_solid = type == "solid" || is_droplet;
-    file = find_value_or<std::string>(table, "file", "");
+    file = find_optional<std::string>(table, "file", "no particle file").value_or("");
     distributed = distribution != nullptr;
     R = gas ? static_cast<double>(gas->R) : 0.0;
     std::array<rtype, N_DIM> v_seed{};
@@ -513,7 +514,14 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         // Quantities the file has continue; others start afresh
         std::vector<const std::vector<double> *> restored_q(quantities.size(), nullptr);
         for (uint32_t q = 0; q < quantities.size(); q++) {
-            restored_q[q] = find_array(("PARTICLE_Q_" + quantities.names()[q]).c_str());
+            const std::string key = "PARTICLE_Q_" + quantities.names()[q];
+            restored_q[q] = find_array(key.c_str());
+            // Restart files from before quantity names were uppercase hold them as given
+            for (const auto & [name, values] : *restart) {
+                if (restored_q[q]) break;
+                const auto same_upper = [](char a, char b) { return std::toupper(static_cast<unsigned char>(a)) == b; };
+                if (std::equal(name.begin(), name.end(), key.begin(), key.end(), same_upper)) restored_q[q] = &values;
+            }
             if (restored_q[q] && restored_q[q]->size() != n_restored) {
                 throw std::runtime_error("particles: the restart file's quantity " + quantities.names()[q] +
                                          " is inconsistent.");
@@ -586,8 +594,16 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     }
     const uint64_t n_local = new_ids.size();
     // Every rank can hold every particle unless told otherwise: migration never runs out of slots
-    const uint64_t asked = find_value_or<uint64_t>(table, "capacity", 0);
-    const uint64_t n_slots = asked > 0 ? asked : std::max<uint64_t>(n_global, 1);
+    const std::optional<uint64_t> asked =
+        find_optional<uint64_t>(table, "capacity", "room for every particle on every rank");
+    if (asked == 0u) {
+        throw InputError(Diagnostic{.key = "particles.capacity",
+                                    .line = line_of(table, "capacity"),
+                                    .message = "must be positive",
+                                    .fix = "Leave capacity out for room for every particle on every rank (before "
+                                           "0.12.0, 0 meant that)"});
+    }
+    const uint64_t n_slots = asked.value_or(std::max<uint64_t>(n_global, 1));
     if (n_slots < n_local) {
         throw InputError(Diagnostic{.key = "particles.capacity",
                                     .line = line_of(table, "capacity"),
@@ -822,7 +838,7 @@ void Particles::remove_evaporated(const State & state, const std::function<void(
 std::vector<std::string> Particles::field_names(const Input & input) {
     if (!configured(input)) return {};
     const Input & table = input.at("particles");
-    const std::string type = find_value_or<std::string>(table, "type", "");
+    const std::string type = find_value<std::string>(table, "type");
     if (type != "solid" && type != "droplet") return {};
     std::vector<std::string> names = {"PARTICLE_VOLUME_FRACTION", "PARTICLE_NUMBER_DENSITY"};
     FOR_I_DIM names.push_back(std::string("PARTICLE_U_") + "XYZ"[i]);
@@ -1340,7 +1356,7 @@ void Particles::write(const uint64_t step, const double t) const {
     out << "id";
     for (size_t d = 0; d < N_DIM; d++) out << "," << names[d];
     if (is_solid) {
-        for (size_t d = 0; d < N_DIM; d++) out << ",v_" << names[d];
+        for (size_t d = 0; d < N_DIM; d++) out << ",V_" << "XYZ"[d];
     }
     if (heated || is_droplet) out << ",T_P";
     if (is_droplet) out << ",D_P,M_P";
