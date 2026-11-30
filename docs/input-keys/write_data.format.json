@@ -19,6 +19,7 @@
   "examples/channel_wmles/tl_m3.0.toml",
   "examples/detonation_2d/input.toml",
   "examples/detonation_3d/input.toml",
+  "examples/detonation_3d/input_2d.toml",
   "examples/flame_turbulence/hit.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",

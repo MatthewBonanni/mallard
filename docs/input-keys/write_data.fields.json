@@ -21,6 +21,7 @@
   "examples/detonation_1d/input.toml",
   "examples/detonation_2d/input.toml",
   "examples/detonation_3d/input.toml",
+  "examples/detonation_3d/input_2d.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
