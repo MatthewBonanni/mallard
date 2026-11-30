@@ -76,12 +76,6 @@ Table::Axis axis(const std::string & name, const std::vector<double> & nodes) {
     return a;
 }
 
-std::vector<uint32_t> first_fields(const size_t n) {
-    std::vector<uint32_t> f(n);
-    for (uint32_t k = 0; k < n; k++) f[k] = k;
-    return f;
-}
-
 /** @brief The values of f at the nodes of axes, in C order (last axis fastest). */
 std::vector<double> sample(const std::vector<const Table::Axis *> & axes,
                            const std::function<double(const std::vector<double> &)> & f) {
@@ -252,6 +246,12 @@ TEST(FlameletTableTest, RecordsHoldFieldsOfTheirOwnAxes) {
 #ifdef Mallard_HAS_HDF5
 
 namespace {
+
+std::vector<uint32_t> first_fields(const size_t n) {
+    std::vector<uint32_t> f(n);
+    for (uint32_t k = 0; k < n; k++) f[k] = k;
+    return f;
+}
 
 /** @brief The values of /fields/<name> exactly as HDF5 reads them, as float. */
 std::vector<float> h5_field32(const std::string & file, const std::string & name) {
