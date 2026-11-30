@@ -1,10 +1,12 @@
 {
  "default": "1.0",
+ "description": "(3D) Cells along and length of the axis (default 16 and 1)",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",

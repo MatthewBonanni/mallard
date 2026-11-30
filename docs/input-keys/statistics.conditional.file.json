@@ -1,8 +1,10 @@
 {
  "default": "\"conditional_PROGRESS_VARIABLE.csv\"",
+ "description": "Output CSV file, default `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); entries need files of their own",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#statisticsconditional",
  "set_in": [
   "examples/flame_turbulence/input.toml"
  ],

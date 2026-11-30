@@ -1,8 +1,10 @@
 {
+ "description": "`point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, and in 3D `surface` (below); without it, `point` or `start`/`end` select a point or a line",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [],
  "type": "string",
  "unset": "point or line, from point or start and end",

@@ -1,8 +1,10 @@
 {
  "default": "[]",
+ "description": "Variables whose conditional mean and variance to keep: any of the `[statistics]` fields (default none: the PDF only)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#statisticsconditional",
  "set_in": [
   "examples/flame_turbulence/input.toml"
  ],

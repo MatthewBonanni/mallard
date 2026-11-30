@@ -1,7 +1,9 @@
 {
+ "description": "One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields. Required",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#statisticsconditional",
  "required": true,
  "set_in": [
   "examples/flame_turbulence/input.toml"

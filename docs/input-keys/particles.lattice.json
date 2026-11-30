@@ -1,7 +1,9 @@
 {
+ "description": "Seeds on a lattice, after the `points` in id order (`x` varying fastest).",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particleslattice",
  "set_in": [
   "examples/particle_cloud/input.toml",
   "examples/particle_settling/input.toml",

@@ -1,0 +1,10 @@
+{
+ "description": "Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml"
+ ]
+}

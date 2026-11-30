@@ -1,8 +1,10 @@
 {
+ "description": "Opposite corners. Required",
  "dimension": "length (m)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particleslattice",
  "required": true,
  "set_in": [
   "examples/particle_cloud/input.toml",

@@ -1,7 +1,9 @@
 {
+ "description": "With `scale`: the scales of the data, e.g. `{length = 0.01, velocity = 30}` (default: the file's metadata)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializedata",
  "set_in": [
   "tools/dev/catalog_inputs/2d/profile_files.toml"
  ]

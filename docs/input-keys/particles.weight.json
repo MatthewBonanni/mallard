@@ -1,8 +1,10 @@
 {
+ "description": "Particles per parcel (`\"solid\"`, `\"droplet\"`; per meter of depth in 2D), default 1",
  "dimension": "m^-1",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particles",
  "set_in": [
   "examples/particle_cloud/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml"

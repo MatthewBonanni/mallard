@@ -1,10 +1,12 @@
 {
  "default": "0.0",
+ "description": "Start time, default 0; a [trigger](docs/input.md#triggers) with `\"start statistics\"` starts them instead",
  "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statistics",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_les/input.toml",

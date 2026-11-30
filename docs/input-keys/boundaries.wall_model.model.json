@@ -1,8 +1,10 @@
 {
  "default": "\"gfm\"",
+ "description": "`gfm` (default): Griffin, Fu & Moin's (2023) inverse velocity transformation with the generalized Reynolds analogy, for isothermal and adiabatic walls; `equilibrium`: the equilibrium ODE model (thin-layer momentum and energy with a damped mixing length), for every wall type",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#wall-models-wall_model",
  "set_in": [
   "examples/channel_wmles/lm2000.toml",
   "examples/channel_wmles/lm5200.toml",

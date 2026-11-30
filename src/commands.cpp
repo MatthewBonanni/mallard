@@ -469,7 +469,9 @@ constexpr Option PACK_OPTIONS[] = {
 constexpr Option RESOLVE_OPTIONS[] = {
     {"--restart", "", "FILE", "The input of the run as started from this restart file."},
     {"--format", "", "toml|json", "toml (default), or JSON: the resolved input as text, the numerics preset as run "
-                                  "blocks record it, and the Preset row of mallard check."},
+                                  "blocks record it, the Preset row of mallard check, and the variables of each "
+                                  "key that takes an expression, by its path (those of its entry's data "
+                                  "apart)."},
     KOKKOS,
 };
 

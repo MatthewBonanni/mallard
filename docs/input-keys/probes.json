@@ -1,8 +1,10 @@
 {
+ "description": "Samples of the solution on a geometry (points, curves, surfaces, exact cut planes or boundary zones; [geometry guide](docs/guide/geometry.md#points-and-curves)), or reductions over a [region](docs/input.md#regions) (below), every `interval` steps or `time_interval` of simulation time, written raw and/or reduced. Setup locates the samples in the cells of each rank; a write evaluates them on the device of the ranks that own them and gathers them on rank 0, which writes them in a fixed order, so the files are the same bit for bit on any number of ranks. A probe that is not due costs nothing.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",

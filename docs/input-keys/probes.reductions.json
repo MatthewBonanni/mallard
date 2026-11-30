@@ -1,9 +1,11 @@
 {
  "default": "[]",
+ "description": "Any of `integral`, `mean`, `favre`, `min`, `max`, `rms`, and for boundary probes `moment` (below); default none, and `[\"integral\", \"mean\", \"min\", \"max\"]` with `region`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [
   "examples/hot_gas_regions/input.toml",
   "examples/moving_heaters/input.toml",

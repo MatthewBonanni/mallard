@@ -1,9 +1,11 @@
 {
  "default": "true",
+ "description": "`false` keeps the mixture non-reacting (default `true`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#chemistry",
  "set_in": [],
  "type": "bool"
 }

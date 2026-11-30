@@ -1,7 +1,9 @@
 {
+ "description": "(`dirichlet`) Exterior density [kg/m^3]",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundaries",
  "expression": {
   "variables": [
    "x",
@@ -19,5 +21,6 @@
   "examples/noh_axisymmetric/input.toml",
   "examples/shu_osher/input.toml",
   "tutorials/cluster/input.toml"
- ]
+ ],
+ "when": "type = \"dirichlet\""
 }

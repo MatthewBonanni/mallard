@@ -1,8 +1,10 @@
 {
+ "description": "The run's terminal output, run record, run report and output files' writing.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",

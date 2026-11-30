@@ -1,7 +1,9 @@
 {
+ "description": "`{species = [...], burnt = ...}`: c = the sum of the species' mass fractions divided by `burnt` (default 1: the raw sum); or `{T_unburnt = ..., T_burnt = ...}`: c = (T - T_unburnt) / (T_burnt - T_unburnt)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#outputmixture",
  "set_in": [
   "examples/flame_turbulence/input.toml"
  ]

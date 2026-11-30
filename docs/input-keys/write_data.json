@@ -1,8 +1,10 @@
 {
+ "description": "Snapshots of the solution (one entry per series of files) and restart files.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",
