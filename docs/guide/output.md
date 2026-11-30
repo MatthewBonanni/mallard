@@ -642,7 +642,7 @@ At the nodes:
 Cell fields stay the value of the element's cell at all its nodes: `MEAN_*`
 and the other statistics (accumulated as cell averages, with no
 reconstruction of their own), `HRR`, `P_MAX`, `CFL`, `TENO_SIGMA` and the
-other fields of the cell. The element's `measure` is not written (its nodes'
+other fields of the cell. The element's `AREA` is not written (its nodes'
 coordinates give it), and nodes on a curved wall lie on the straight face.
 
 The nodes are not shared between elements, so the jumps between neighbors'
