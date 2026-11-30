@@ -491,11 +491,12 @@ std::string key_catalog(const ResolvedInput & resolved) {
             out += ", \"type\": " + json_string(entry.use.type);
             if (!d.same_as(dim::none)) out += ", \"dimension\": " + json_string(d.describe());
             if (std::string(d.plain_unit) != "SI") out += ", \"unit\": " + json_string(d.plain_unit);
-            // An optional key without a fallback has a default the run sets (e.g. from the mesh)
             if (entry.use.required) {
                 out += ", \"required\": true";
             } else if (!entry.use.fallback.empty()) {
                 out += ", \"default\": " + json_string(entry.use.fallback);
+            } else if (!entry.use.unset.empty()) {
+                out += ", \"unset\": " + json_string(entry.use.unset);
             }
         }
         if (!entry.values.empty()) {
@@ -797,6 +798,24 @@ std::string suggest_value(const std::string & value, const std::vector<std::stri
         text += (i == 0 ? "" : i + 1 == containing.size() ? " or " : ", ") + ("\"" + containing[i] + "\"");
     }
     return text;
+}
+
+std::string uppercase_name(const std::string & old, const std::vector<std::string> & names) {
+    if (std::find(names.begin(), names.end(), old) != names.end()) return "";
+    const auto key = [](const std::string & name) {
+        std::string out;
+        for (const char c : name) {
+            if (c != '_') out += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        return out;
+    };
+    std::string found;
+    for (const auto & name : names) {
+        if (key(name) != key(old)) continue;
+        if (!found.empty()) return "";
+        found = name;
+    }
+    return found;
 }
 
 InputError missing_key(const Input & table, const std::string & key, const std::string & fix) {
