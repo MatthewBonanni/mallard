@@ -107,24 +107,56 @@ TEST(MPI3DTest, TENOTablesCoverOnlyTheOwnedCells) {
     }
 }
 
-TEST(MPI3DTest, TENOBlockPathAcrossPeriodicSeamsMatchesSerial) {
-    // The partition cuts the box along x; the y and z seams, split across the
-    // ranks, close each rank's block on itself, and every cell away from the
-    // partition faces takes the block path. On up to 4 ranks, each rank's
-    // interior is whole slabs (48 is a multiple of the ranks) at least
-    // 2 layers + 1 = 5 cells thick, a block's least extent. The serial run
-    // numbers its cells as the input does, which leaves them all on the
-    // unstructured path
-    std::string input = blast_input("cartesian", "type = \"TENO\"\norder = 5\n");
-    const std::string generated = "Nx = 12\nNy = 12\nNz = 12\nLx = 1.0\n";
-    input.replace(input.find(generated), generated.size(), "Nx = 48\nNy = 8\nNz = 8\nLx = 6.0\ncell_order = \"auto\"\n");
-    input.erase(input.find("[[boundaries]]"), input.find("[numerics]") - input.find("[[boundaries]]"));
-    input += "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
-             "[[periodic]]\nzones = [\"back\", \"front\"]\n[parallel]\npartitioner = \"multijagged\"\n";
-    expect_matches_serial(input, [](const Solver & solver) {
-        const auto & teno = dynamic_cast<const TENO &>(solver.get_face_reconstruction());
-        EXPECT_EQ(teno.n_block_cells, solver.get_mesh()->n_interior());
-    });
+TEST(MPI3DTest, BlockPathAcrossPartitionCutsMatchesSerial) {
+    // Every owned cell takes the block path: the cells along a partition cut, its edges and corners read their
+    // stencils by offsets from their lattice positions, through the halo across the cut, near walls with their
+    // mirror images too. Multijagged cuts the box into slabs, Hilbert into staircases cut along every axis. In a
+    // periodic box the shapes stay few, one per distance from a seam along each axis, wherever the cuts are
+    for (const std::string partitioner : {"multijagged", "hilbert"}) {
+        for (const bool periodic : {true, false}) {
+            for (const std::string recon : {"type = \"TENO\"\norder = 5\n", "type = \"MUSCL\"\n"}) {
+                SCOPED_TRACE(partitioner + (periodic ? " periodic " : " bounded ") + recon);
+                std::string input = blast_input("cartesian", recon);
+                const std::string generated = "Nx = 12\nNy = 12\nNz = 12\nLx = 1.0\n";
+                input.replace(input.find(generated), generated.size(),
+                              "Nx = 24\nNy = 12\nNz = 10\nLx = 2.0\ncell_order = \"auto\"\n");
+                if (periodic) {
+                    input.erase(input.find("[[boundaries]]"), input.find("[numerics]") - input.find("[[boundaries]]"));
+                    input += "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+                             "[[periodic]]\nzones = [\"back\", \"front\"]\n";
+                }
+                input += "[parallel]\npartitioner = \"" + partitioner + "\"\n";
+                expect_matches_serial(input, [&](const Solver & solver) {
+                    const FaceReconstruction & reconstruction = solver.get_face_reconstruction();
+                    EXPECT_EQ(reconstruction.n_block_cells, solver.get_mesh()->n_owned());
+                    const auto * teno = dynamic_cast<const TENO *>(&reconstruction);
+                    const uint32_t classes = 2 * (teno ? 2 : 1) + 1;
+                    if (periodic) EXPECT_LE(reconstruction.n_block_shapes, 2 * classes * classes * classes);
+                    if (!teno) return;
+                    // Every block row names the packed stencil's cells and mirror faces
+                    const teno::BlockStencils block = teno->block_stencils;
+                    const teno::PackedStencils packed = teno->stencil_large;
+                    const auto sizes = teno->stencil_large_size;
+                    uint64_t wrong = 0, on_lattice = 0;
+                    Kokkos::parallel_reduce(
+                        "block_rows", solver.get_mesh()->n_owned(),
+                        KOKKOS_LAMBDA(const uint32_t c, uint64_t & w, uint64_t & l) {
+                            const uint32_t k = block.shape_of(c);
+                            if (k == teno::BlockStencils::NONE) return;
+                            l += k >= block.n_direct;
+                            const auto shaped = packed.block_row(c, block.shape_at(c, k));
+                            const auto row = packed.row(c);
+                            for (uint32_t s = 0; s < sizes(c); s++) {
+                                w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
+                            }
+                        },
+                        wrong, on_lattice);
+                    EXPECT_EQ(wrong, 0u);
+                    if (comm::size() > 1) EXPECT_GT(on_lattice, 0u);
+                });
+            }
+        }
+    }
 }
 
 TEST(MPI3DTest, SharedTENOTablesOnTetrahedraMatchSerial) {

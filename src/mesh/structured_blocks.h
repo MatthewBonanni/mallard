@@ -53,6 +53,18 @@ std::vector<StructuredBlock> structured_blocks(const CellNodes & cells, uint32_t
                                                uint32_t min_extent, std::vector<uint32_t> & block_cells,
                                                const std::vector<uint32_t> & node_key = {});
 
+/**
+ * @brief Lattice positions of cells [0, n_cells) of `cells`: the cells of a
+ *        connected set that structured_blocks indexes (across periodic
+ *        boundaries with node_key) take i + n_i (j + n_j k) over the set's
+ *        bounding box, after the positions of the sets before it, so that
+ *        cells one index apart along an axis are one stride apart wherever
+ *        the set's blocks end; -1 for the other cells and for sets that would
+ *        leave most of their box empty. Returns the number of positions.
+ */
+uint32_t structured_lattice(const CellNodes & cells, uint32_t n_cells, std::vector<int32_t> & position,
+                            const std::vector<uint32_t> & node_key = {});
+
 /** @brief Cells in the blocks, which come first: the end of the last block. */
 uint32_t structured_block_cells(const std::vector<StructuredBlock> & blocks);
 

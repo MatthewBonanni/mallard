@@ -135,30 +135,30 @@ bool frame_across(std::span<const uint32_t> c, const Frame & fc, std::span<const
     return true;
 }
 
-} // namespace
-
-std::vector<StructuredBlock> structured_blocks(const CellNodes & cells, const uint32_t n_cells,
-                                               const uint32_t min_extent, std::vector<uint32_t> & block_cells,
-                                               const std::vector<uint32_t> & node_key) {
-    std::vector<std::pair<std::array<uint32_t, N_DIM>, std::vector<uint32_t>>> boxes;
-    CellNodes keyed_cells;
-    if (!node_key.empty()) {
-        keyed_cells = cells;
-        for (uint32_t & v : keyed_cells.nodes) v = node_key[v];
+/** The connected sets of hexahedra (quadrilaterals) and their cells' indices, one set at a time. */
+class Sets {
+public:
+    Sets(const CellNodes & cells, const std::vector<uint32_t> & node_key, const uint32_t n_cells)
+        : cells(cells), labeled(n_cells, 0), frame(n_cells), coord(n_cells), member(n_cells, NONE) {
+        if (!node_key.empty()) {
+            keyed_cells = cells;
+            for (uint32_t & v : keyed_cells.nodes) v = node_key[v];
+        }
+        across = neighbors_across(cells, keyed(), n_cells);
     }
-    const CellNodes & keyed = node_key.empty() ? cells : keyed_cells;
-    const std::vector<Across> across = neighbors_across(cells, keyed, n_cells);
-    std::vector<uint8_t> labeled(n_cells, 0), used(n_cells, 0);
-    std::vector<Frame> frame(n_cells);
-    std::vector<Coord> coord(n_cells);
-    std::vector<uint32_t> member(n_cells, NONE), members;
-    // neighbor[member[c]][2 g + up]: the cell one away from c along axis g, where their faces agree
-    std::vector<std::array<uint32_t, N_SIDES>> neighbor;
-    std::unordered_map<uint64_t, uint32_t> at;
-    std::vector<std::array<uint32_t, 3>> deferred;
-    for (uint32_t seed = 0; seed < n_cells; seed++) {
-        if (cells[seed].size() != N_CORNERS || labeled[seed]) continue;
-        // Indices from the seed along its local axes, across faces whose nodes agree
+
+    const CellNodes & keyed() const { return keyed_cells.nodes.empty() ? cells : keyed_cells; }
+
+    /**
+     * Labels the set of seed, if it starts one: its members, their indices
+     * from the seed along its local axes (across faces whose nodes agree)
+     * and their neighbors along each axis. A previous set's members are
+     * released.
+     */
+    bool label(const uint32_t seed) {
+        for (uint32_t c : members) member[c] = NONE;
+        members.clear();
+        if (cells[seed].size() != N_CORNERS || labeled[seed]) return false;
         at.clear();
         members.assign(1, seed);
         neighbor.assign(1, {});
@@ -171,6 +171,7 @@ std::vector<StructuredBlock> structured_blocks(const CellNodes & cells, const ui
         at[pack(coord[seed])] = seed;
         // Across periodic boundaries only once no cell is left to reach without, so that a box
         // that a periodic direction closes on itself is cut at its periodic boundary
+        const CellNodes & k_cells = keyed();
         auto visit = [&](const uint32_t q, const uint32_t g, const uint32_t up, const bool defer) {
             const uint32_t c = members[q];
             const uint32_t side = 2 * frame[c].axis[g] + (frame[c].grows[g] == (up == 1) ? 1 : 0);
@@ -181,7 +182,7 @@ std::vector<StructuredBlock> structured_blocks(const CellNodes & cells, const ui
                 return;
             }
             Frame fo;
-            if (!frame_across(keyed[c], frame[c], keyed[o], o_side, g, up == 1, fo)) return;
+            if (!frame_across(k_cells[c], frame[c], k_cells[o], o_side, g, up == 1, fo)) return;
             Coord x = coord[c];
             x[g] += up ? 1 : -1;
             if (!labeled[o]) {
@@ -209,7 +210,39 @@ std::vector<StructuredBlock> structured_blocks(const CellNodes & cells, const ui
             const auto [dq, g, up] = deferred[d++];
             visit(dq, g, up, false);
         }
-        // Block axes in the order of the seed's nearest neighbor along each in the given numbering, indices growing with it
+        return true;
+    }
+
+    const CellNodes & cells;
+    std::vector<uint8_t> labeled;
+    std::vector<Frame> frame;
+    std::vector<Coord> coord;
+    std::vector<uint32_t> member, members;
+    // neighbor[member[c]][2 g + up]: the cell one away from c along axis g, where their faces agree
+    std::vector<std::array<uint32_t, N_SIDES>> neighbor;
+
+private:
+    CellNodes keyed_cells;
+    std::vector<Across> across;
+    std::unordered_map<uint64_t, uint32_t> at;
+    std::vector<std::array<uint32_t, 3>> deferred;
+};
+
+} // namespace
+
+std::vector<StructuredBlock> structured_blocks(const CellNodes & cells, const uint32_t n_cells,
+                                               const uint32_t min_extent, std::vector<uint32_t> & block_cells,
+                                               const std::vector<uint32_t> & node_key) {
+    std::vector<std::pair<std::array<uint32_t, N_DIM>, std::vector<uint32_t>>> boxes;
+    Sets sets(cells, node_key, n_cells);
+    std::vector<uint8_t> used(n_cells, 0);
+    const std::vector<Coord> & coord = sets.coord;
+    const std::vector<uint32_t> & member = sets.member;
+    std::vector<uint32_t> & members = sets.members;
+    const auto & neighbor = sets.neighbor;
+    for (uint32_t seed = 0; seed < n_cells; seed++) {
+        if (!sets.label(seed)) continue;
+    // Block axes in the order of the seed's nearest neighbor along each in the given numbering, indices growing with it
         std::array<uint32_t, N_DIM> gap, axes;
         std::array<bool, N_DIM> flip{};
         for (uint32_t g = 0; g < N_DIM; g++) {
@@ -271,7 +304,6 @@ std::vector<StructuredBlock> structured_blocks(const CellNodes & cells, const ui
                 boxes.emplace_back(n, std::move(box));
             }
         }
-        for (uint32_t c : members) member[c] = NONE;
     }
     std::sort(boxes.begin(), boxes.end(), [](const auto & a, const auto & b) {
         return *std::min_element(a.second.begin(), a.second.end()) < *std::min_element(b.second.begin(), b.second.end());
@@ -283,6 +315,38 @@ std::vector<StructuredBlock> structured_blocks(const CellNodes & cells, const ui
         block_cells.insert(block_cells.end(), box.begin(), box.end());
     }
     return blocks;
+}
+
+uint32_t structured_lattice(const CellNodes & cells, const uint32_t n_cells, std::vector<int32_t> & position,
+                            const std::vector<uint32_t> & node_key) {
+    Sets sets(cells, node_key, n_cells);
+    position.assign(n_cells, -1);
+    int64_t n_positions = 0;
+    for (uint32_t seed = 0; seed < n_cells; seed++) {
+        if (!sets.label(seed) || sets.members.size() < 2) continue;
+        Coord lo = sets.coord[seed], hi = lo;
+        for (const uint32_t c : sets.members) {
+            for (size_t d = 0; d < N_DIM; d++) {
+                lo[d] = std::min(lo[d], sets.coord[c][d]);
+                hi[d] = std::max(hi[d], sets.coord[c][d]);
+            }
+        }
+        std::array<int64_t, N_DIM> stride;
+        int64_t volume = 1;
+        for (size_t d = 0; d < N_DIM; d++) {
+            stride[d] = volume;
+            volume *= hi[d] - lo[d] + 1;
+        }
+        // A set that winds through its box (an O-grid) would leave most of it empty
+        if (volume > 4 * int64_t(sets.members.size()) || n_positions + volume > std::numeric_limits<int32_t>::max()) continue;
+        for (const uint32_t c : sets.members) {
+            int64_t p = n_positions;
+            for (size_t d = 0; d < N_DIM; d++) p += (sets.coord[c][d] - lo[d]) * stride[d];
+            position[c] = static_cast<int32_t>(p);
+        }
+        n_positions += volume;
+    }
+    return static_cast<uint32_t>(n_positions);
 }
 
 uint32_t structured_block_cells(const std::vector<StructuredBlock> & blocks) {

@@ -1521,7 +1521,7 @@ TEST(TENO3DSetup, BlockShapesNameThePackedStencilsCellsAndMirrorFaces) {
                     w++;
                     return;
                 }
-                const auto shaped = packed.block_row(c, block.shape_at(k));
+                const auto shaped = packed.block_row(c, block.shape_at(c, k));
                 const auto row = packed.row(c);
                 for (uint32_t s = 0; s < sizes(c); s++) {
                     w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);

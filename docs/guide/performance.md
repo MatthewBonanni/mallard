@@ -134,7 +134,7 @@ On generated boxes, already numbered x first, the curve is within a few percent 
 
 ## Structured fast path {#structured-fast-path}
 
-The cells of [structured blocks](#cell-numbering) can take the block path: the reconstruction reads a cell's stencil as the cell's index plus offsets its block shape shares with the cells around it, instead of reading the stencil's members one by one. Near a wall or a symmetry boundary the shape also holds the mirror images: each image's cell and mirror face are found by offsets too, so the cells along the walls share shapes, one per distance from the wall. Only a stencil that reaches across a rotational periodic boundary keeps the unstructured path. TENO also shares its central least-squares tables: the cells of one stencil shape read the table of the shape's cell with the lowest global id, whatever the partition. The log gives the totals: the blocks and their share of the cells in the Mesh section's cell order, the share on the block path under Structured blocks, and TENO shared tables, the pseudo-inverse entries stored, as a percentage of one table per cell.
+The cells of [structured blocks](#cell-numbering) can take the block path: the reconstruction reads a cell's stencil as the cell's index plus offsets its block shape shares with the cells around it, instead of reading the stencil's members one by one. Near a wall or a symmetry boundary the shape also holds the mirror images: each image's cell and mirror face are found by offsets too, so the cells along the walls share shapes, one per distance from the wall. The quadrilaterals or hexahedra outside the blocks, along partition cuts (whichever axes they cut, edges and corners included) and beside blocks, take the block path through their positions in the lattice of their connected cells, halo cells included: one indirect read per stencil member. Only a stencil that reaches across a rotational periodic boundary keeps the unstructured path. TENO also shares its central least-squares tables: the cells of one stencil shape read the table of the shape's cell with the lowest global id, whatever the partition. The log gives the totals: the blocks and their share of the cells in the Mesh section's cell order, the share on the block path under Structured blocks, and TENO shared tables, the pseudo-inverse entries stored, as a percentage of one table per cell.
 
 Three output fields show which cells these are, for `[[write_data]]` and `mallard check --mesh-fields` ([mesh and stencil fields](output.md#mesh-and-stencil-fields)):
 
@@ -144,7 +144,7 @@ Three output fields show which cells these are, for `[[write_data]]` and `mallar
 | `BLOCK_PATH` | 1 where the reconstruction reads the cell's stencil by index |
 | `TENO_TABLE_GROUP` | TENO: the global id of the cell whose shared central table the cell reads; -1 with other reconstructions |
 
-`TENO_TABLE_GROUP` does not depend on the partition. The blocks and the block path do: each rank finds its blocks among its owned cells beyond the reconstruction's reach of its partition faces, so a block cut by a partition reads as two, and its cells along the cut read -1.
+`TENO_TABLE_GROUP` does not depend on the partition. The blocks do: each rank finds its blocks among its owned cells beyond the reconstruction's reach of its partition faces, so a block cut by a partition reads as two, and its cells along the cut read -1 in `STRUCTURED_BLOCK`. They stay on the block path through the lattice.
 
 ```toml
 [[write_data]]
