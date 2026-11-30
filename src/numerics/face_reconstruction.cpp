@@ -151,7 +151,7 @@ void FaceReconstruction::image_point_values(Kokkos::View<rtype *[N_CONSERVATIVE]
     gated::parallel_for("image_point_averages", W.extent(0), KOKKOS_LAMBDA(const uint32_t p) {
         FOR_I_CONSERVATIVE W(p, i) = solution(cells(p / n_quad), i);
     });
-    point_values(solution, cells, image_point_offsets, W);
+    point_values(solution, cells, image_point_offsets, W, false);
     gated::parallel_for("image_point_values", W.extent(0), KOKKOS_LAMBDA(const uint32_t p) {
         FOR_I_CONSERVATIVE face_solution(faces(p / n_quad), p % n_quad, 1, i) = W(p, i);
     });
@@ -501,11 +501,15 @@ MUSCL::~MUSCL() {
     // Empty
 }
 
-void MUSCL::init(const Input & input) {
+void MUSCL::read(const Input & input) {
     const std::string limiter_str = find_value_or<std::string>(input, "limiter", "venkatakrishnan");
     auto it = find_option(LIMITER_TYPES, "numerics.face_reconstruction.limiter", limiter_str);
     limiter = it->second;
     venkat_K = find_real_or(input, "venkatakrishnan_K", dim::none, 5.0);
+}
+
+void MUSCL::init(const Input & input) {
+    read(input);
     gradients = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("gradients", mesh->n_cells);
     limiters = Kokkos::View<rtype *[N_CONSERVATIVE]>("limiters", mesh->n_cells);
     gradient = make_vertex_gradient(make_gradient(*mesh, boundaries, {}, gradients), *mesh, false);
