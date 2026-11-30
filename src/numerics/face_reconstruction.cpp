@@ -1082,28 +1082,46 @@ void MUSCL::find_tables() {
     std::vector<uint8_t> on_lattice_shape;
     std::unordered_map<std::vector<int32_t>, uint32_t, OffsetsHash> index[2];
     std::vector<int32_t> offsets;
-    for (const uint32_t c : cells) {
-        const bool on_lattice = c >= n_blocks;
-        auto at = [&](const int32_t e) { return on_lattice ? position[size_t(e)] : e; };
+    const std::vector<uint32_t> block_of = teno::cells_block(mesh->structured_blocks, n_blocks);
+    bool leaves = false;
+    // The cell's offsets from itself or from its lattice position; false if a neighbor has none
+    auto keyed = [&](const uint32_t c, const bool on_lattice) {
+        auto at = [&](const int32_t e) {
+            if (!on_lattice) leaves = leaves || uint32_t(e) >= n_blocks || block_of[uint32_t(e)] != block_of[c];
+            return on_lattice ? position[size_t(e)] : e;
+        };
         const int32_t base = at(int32_t(c));
-        if (base < 0) continue;
+        if (base < 0) return false;
         offsets.clear();
-        bool readable = true;
-        for (uint32_t k = k_of(c); k < k_of(c + 1) && readable; k++) {
+        leaves = false;
+        for (uint32_t k = k_of(c); k < k_of(c + 1); k++) {
             const uint32_t f = mesh->h_faces_of_cell(k);
             const int32_t c0 = mesh->h_cells_of_face(f, 0), c1 = mesh->h_cells_of_face(f, 1);
-            const int32_t j = c1 < 0 ? -1 : at(c0 == int32_t(c) ? c1 : c0);
-            readable = c1 < 0 || j >= 0;
-            offsets.push_back(c1 < 0 ? MUSCLTables::BOUNDARY : j - base);
+            if (c1 < 0) {
+                offsets.push_back(MUSCLTables::BOUNDARY);
+                continue;
+            }
+            const int32_t j = at(c0 == int32_t(c) ? c1 : c0);
+            if (j < 0) return false;
+            offsets.push_back(j - base);
         }
-        if (!readable) continue;
+        return true;
+    };
+    for (const uint32_t c : cells) {
+        // A block cell with a neighbor past its block reads through the lattice (teno::find_block_stencils)
+        bool on_lattice = c >= n_blocks;
+        if (!on_lattice && (!keyed(c, false) || leaves)) on_lattice = true;
+        if (on_lattice && !keyed(c, true)) {
+            on_lattice = false;
+            if (c >= n_blocks || !keyed(c, false)) continue;
+        }
         const auto [it, fresh] = index[on_lattice].try_emplace(offsets, uint32_t(shapes.size()));
         if (fresh) {
             shapes.push_back(offsets);
             on_lattice_shape.push_back(on_lattice);
         }
         shape[c] = it->second;
-        n_block_cells++;
+        n_block_cells += c < mesh->n_owned();
     }
     if (shapes.empty()) return;
     std::vector<uint32_t> order(shapes.size()), new_shape(shapes.size());

@@ -193,7 +193,7 @@ class FaceReconstruction {
          */
         virtual bool exchanges_partition_faces() const { return false; }
 
-        uint64_t n_block_cells = 0;   // reconstructed cells on the block path (this rank)
+        uint64_t n_block_cells = 0;   // owned cells on the block path (this rank)
         uint32_t n_block_shapes = 0;  // their block shapes (this rank)
 
         /**

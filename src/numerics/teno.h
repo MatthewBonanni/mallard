@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "common.h"
+#include "structured_blocks.h"
 
 namespace teno {
 
@@ -328,6 +329,9 @@ struct BlockStencils {
                           on_lattice ? position(c) : static_cast<int32_t>(c)};
     }
 };
+
+/** @brief The block of each of cells [0, n_blocks): its index in blocks. */
+std::vector<uint32_t> cells_block(const std::vector<StructuredBlock> & blocks, uint32_t n_blocks);
 
 /**
  * @brief Sets b's lattice from the local cells' lattice positions (Mesh::

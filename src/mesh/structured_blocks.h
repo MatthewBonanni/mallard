@@ -29,6 +29,12 @@ struct CellNodes;
 struct StructuredBlock {
     uint32_t first = 0;
     std::array<uint32_t, N_DIM> n{};
+
+    uint32_t size() const {
+        uint32_t m = 1;
+        for (const uint32_t e : n) m *= e;
+        return m;
+    }
 };
 
 /**

@@ -4818,6 +4818,15 @@ struct OffsetsHash {
 
 namespace teno {
 
+std::vector<uint32_t> cells_block(const std::vector<StructuredBlock> & blocks, const uint32_t n_blocks) {
+    std::vector<uint32_t> block_of(n_blocks);
+    for (uint32_t k = 0; k < blocks.size(); k++) {
+        const uint32_t end = std::min(n_blocks, blocks[k].first + blocks[k].size());
+        for (uint32_t c = blocks[k].first; c < end; c++) block_of[c] = k;
+    }
+    return block_of;
+}
+
 void upload_lattice(BlockStencils & b, const std::vector<int32_t> & position, const uint32_t n_positions,
                     const uint32_t n_rows, const std::string & label) {
     std::vector<int32_t> lattice(n_positions, -1);
@@ -4862,44 +4871,59 @@ void TENO::find_block_stencils() {
     std::vector<uint8_t> kind;
     std::unordered_map<std::vector<int32_t>, uint32_t, OffsetsHash> index[2];
     std::vector<int32_t> key;
-    for (uint32_t c = 0; c < n; c++) {
-        const bool on_lattice = c >= n_blocks;
-        if (on_lattice && position[c] < 0) continue;
-        auto at = [&](const int32_t e) { return on_lattice ? position[size_t(e)] : e; };
+    const std::vector<uint32_t> block_of = teno::cells_block(mesh->structured_blocks, n_blocks);
+    bool mirror = false, leaves = false;
+    // The cell's key from itself or from its lattice position; false if a slot has neither
+    auto keyed = [&](const uint32_t c, const bool on_lattice) {
+        auto at = [&](const int32_t e) {
+            if (!on_lattice) leaves = leaves || uint32_t(e) >= n_blocks || block_of[uint32_t(e)] != block_of[c];
+            return on_lattice ? position[size_t(e)] : e;
+        };
         const int32_t base = at(int32_t(c));
+        if (base < 0) return false;
         const uint64_t first = (start[c >> sh] << sh) + (c & ((1u << sh) - 1));
         const uint32_t ns = sizes[c];
         key.assign(3 * size_t(ns), teno::BlockShape::NO_MIRROR);
-        bool readable = true, mirror = false;
-        for (uint32_t s = 0; s < ns && readable; s++) {
+        mirror = leaves = false;
+        for (uint32_t s = 0; s < ns; s++) {
             int32_t e = slots[first + (uint64_t(s) << sh)];
             if (e < 0) {
                 const size_t image = size_t(-1 - e);
                 e = images(2 * image);
                 const int32_t f = images(2 * image + 1);
                 // Images across a periodic rotation keep the packed stencil
-                readable = f >= -1;
+                if (f < -1) return false;
                 if (f >= 0) {
                     const int32_t w = mesh->h_cells_of_face(uint32_t(f), 0);
                     uint32_t k = mesh->h_offsets_faces_of_cell(uint32_t(w));
                     while (mesh->h_faces_of_cell(k) != uint32_t(f)) k++;
-                    readable = readable && at(w) >= 0;
+                    if (at(w) < 0) return false;
                     key[ns + 2 * s] = at(w) - base;
                     key[ns + 2 * s + 1] = static_cast<int32_t>(k - mesh->h_offsets_faces_of_cell(uint32_t(w)));
                     mirror = true;
                 }
             }
-            readable = readable && at(e) >= 0;
+            if (at(e) < 0) return false;
             key[s] = at(e) - base;
         }
-        if (!readable) continue;
+        return true;
+    };
+    for (uint32_t c = 0; c < n; c++) {
+        // A block cell whose stencil leaves its block reads it through the lattice, whose offsets do
+        // not depend on how the cells past the block are numbered
+        bool on_lattice = c >= n_blocks;
+        if (!on_lattice && (!keyed(c, false) || leaves)) on_lattice = true;
+        if (on_lattice && !keyed(c, true)) {
+            on_lattice = false;
+            if (c >= n_blocks || !keyed(c, false)) continue;
+        }
         const auto [it, fresh] = index[on_lattice].try_emplace(key, uint32_t(shapes.size()));
         if (fresh) {
             shapes.push_back(key);
             kind.push_back(on_lattice ? LATTICE : mirror ? MIRRORED : PLAIN);
         }
         shape[c] = it->second;
-        n_block_cells++;
+        n_block_cells += c < mesh->n_owned();
     }
     if (shapes.empty()) return;
     // Plain block shapes, then those with images, then the lattice's
