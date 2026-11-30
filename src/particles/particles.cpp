@@ -412,8 +412,16 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     }
     const uint64_t n_local = new_ids.size();
     // Every rank can hold every particle unless told otherwise: migration never runs out of slots
-    const uint64_t asked = find_value_or<uint64_t>(table, "capacity", 0);
-    const uint64_t n_slots = asked > 0 ? asked : std::max<uint64_t>(n_global, 1);
+    const std::optional<uint64_t> asked =
+        find_optional<uint64_t>(table, "capacity", "room for every particle on every rank");
+    if (asked == 0u) {
+        throw InputError(Diagnostic{.key = "particles.capacity",
+                                    .line = line_of(table, "capacity"),
+                                    .message = "must be positive",
+                                    .fix = "Leave capacity out for room for every particle on every rank (before "
+                                           "0.12.0, 0 meant that)"});
+    }
+    const uint64_t n_slots = asked.value_or(std::max<uint64_t>(n_global, 1));
     if (n_slots < n_local) {
         throw InputError(Diagnostic{.key = "particles.capacity",
                                     .line = line_of(table, "capacity"),
@@ -586,7 +594,7 @@ void Particles::couple(const ParticleView & x_stage, const State & rhs,
 std::vector<std::string> Particles::field_names(const Input & input) {
     if (!configured(input)) return {};
     const Input & table = input.at("particles");
-    if (find_value_or<std::string>(table, "type", "") != "solid") return {};
+    if (find_value<std::string>(table, "type") != "solid") return {};
     std::vector<std::string> names = {"PARTICLE_VOLUME_FRACTION", "PARTICLE_NUMBER_DENSITY"};
     FOR_I_DIM names.push_back(std::string("PARTICLE_U_") + "XYZ"[i]);
     if (find_value_or<std::string>(table, "coupling", "one-way") == "two-way") {
