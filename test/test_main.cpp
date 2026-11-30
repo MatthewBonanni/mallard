@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include <unistd.h>
 
@@ -45,6 +46,31 @@ class RankFailures : public ::testing::EmptyTestEventListener {
 
     private:
         std::string name;
+};
+
+/**
+ * @brief Tests that failed only on other ranks, which rank 0 lists after its
+ *        summary, which counts them as passed.
+ */
+class OtherRankFailures : public ::testing::EmptyTestEventListener {
+    public:
+        void OnTestEnd(const ::testing::TestInfo & test) override {
+            const bool here = test.result()->Failed();
+            if (comm::allreduce(int32_t(here), comm::Op::MAX) != 0 && !here) {
+                names.push_back(std::string(test.test_suite_name()) + "." + test.name());
+            }
+        }
+
+        void report() const {
+            if (!comm::is_root() || names.empty()) return;
+            std::cout << "[  FAILED  ] " << names.size()
+                      << " tests failed only on other ranks (their [rank N] lines say why):\n";
+            for (const auto & name : names) std::cout << "[  FAILED  ] " << name << "\n";
+            std::cout << std::flush;
+        }
+
+    private:
+        std::vector<std::string> names;
 };
 
 /**
@@ -121,6 +147,8 @@ int main(int argc, char** argv) {
         delete listeners.Release(listeners.default_result_printer());
         listeners.Append(new RankFailures);
     }
+    auto * others = new OtherRankFailures;
+    ::testing::UnitTest::GetInstance()->listeners().Append(others);
     if (const char * limit = std::getenv("MALLARD_TEST_TIMEOUT")) {
         ::testing::UnitTest::GetInstance()->listeners().Append(new Watchdog(std::atof(limit)));
     }
@@ -130,7 +158,8 @@ int main(int argc, char** argv) {
     }
     if (!install_scratch_directories()) return 1;
     Kokkos::initialize(argc, argv);
-    int result = RUN_ALL_TESTS();
+    const int result = comm::allreduce(int32_t(RUN_ALL_TESTS()), comm::Op::MAX);
+    others->report();
     Kokkos::finalize();
     return result;
 }
