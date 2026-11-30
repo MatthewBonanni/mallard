@@ -163,13 +163,16 @@ toml::detail::parse_value<InputConfig>(location & loc, context<InputConfig> & ct
 
 namespace {
 
-void forget_lookups(Input & v) {
+/** @brief Forget the lookups parsing made, and give every table its path. */
+void forget_lookups(Input & v, const std::string & path = "") {
     if (v.is_table()) {
         auto & table = v.as_table();
         table.forget_lookups();
-        for (auto & entry : table.entries()) forget_lookups(entry.second);
+        table.set_path(path);
+        for (auto & entry : table.entries()) forget_lookups(entry.second, path.empty() ? entry.first : path + "." + entry.first);
     } else if (v.is_array()) {
-        for (auto & item : v.as_array()) forget_lookups(item);
+        auto & array = v.as_array();
+        for (size_t i = 0; i < array.size(); i++) forget_lookups(array[i], path + "[" + std::to_string(i) + "]");
     }
 }
 
@@ -488,11 +491,12 @@ std::string key_catalog(const ResolvedInput & resolved) {
             out += ", \"type\": " + json_string(entry.use.type);
             if (!d.same_as(dim::none)) out += ", \"dimension\": " + json_string(d.describe());
             if (std::string(d.plain_unit) != "SI") out += ", \"unit\": " + json_string(d.plain_unit);
-            // An optional key without a fallback has a default the run sets (e.g. from the mesh)
             if (entry.use.required) {
                 out += ", \"required\": true";
             } else if (!entry.use.fallback.empty()) {
                 out += ", \"default\": " + json_string(entry.use.fallback);
+            } else if (!entry.use.unset.empty()) {
+                out += ", \"unset\": " + json_string(entry.use.unset);
             }
         }
         if (!entry.values.empty()) {
@@ -685,6 +689,24 @@ std::string suggest_value(const std::string & value, const std::vector<std::stri
     return text;
 }
 
+std::string uppercase_name(const std::string & old, const std::vector<std::string> & names) {
+    if (std::find(names.begin(), names.end(), old) != names.end()) return "";
+    const auto key = [](const std::string & name) {
+        std::string out;
+        for (const char c : name) {
+            if (c != '_') out += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        return out;
+    };
+    std::string found;
+    for (const auto & name : names) {
+        if (key(name) != key(old)) continue;
+        if (!found.empty()) return "";
+        found = name;
+    }
+    return found;
+}
+
 InputError missing_key(const Input & table, const std::string & key, const std::string & fix) {
     Diagnostic d;
     d.key = key;
@@ -824,7 +846,7 @@ const Input * holder(const Input & v, const std::string & table, const std::stri
     const Input * outer = holder(v, table + "." + key);
     if (!outer || !outer->as_table().contains(table)) return nullptr;
     const Input & inner = outer->as_table().at(table);
-    if (!inner.is_table()) throw wrong_type(inner, table, "a table", 0, 0);
+    if (!inner.is_table()) throw wrong_type(inner, path_of(v, table), "a table", 0, 0);
     return &inner;
 }
 
