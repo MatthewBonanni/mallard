@@ -855,8 +855,9 @@ Requests acted on during the run (a checkpoint, a stop, a setting changed,
 ```
 
 The run ends with a **Summary**: why and where it stopped, a table of wall
-time by phase (setup, time stepping and its chemistry, diagnostics, output),
-the throughput, the bytes written and every file kind written, then the
+time by phase (setup, time stepping and its chemistry, step graph capture in
+CUDA builds, diagnostics, output), the throughput over time stepping alone,
+the bytes written and every file kind written, then the
 [run health](#run-health). The same information, in machine-readable form,
 goes to the run record. Errors go to stderr from any rank. Colors are off when
 the output is not a terminal or `NO_COLOR` is set (`CLICOLOR_FORCE=1` forces
@@ -900,7 +901,7 @@ Each record has a `type`:
 | `divergence` | A run that diverged, before its `error` record | the [divergence report](running.md#the-divergence-report): `step`, `t`, `invalid_cells`, `failed` (cells by the quantity that failed first), `box` (their extent), `last_valid` (`step`, `t`, `file`, or `null`), `causes` (most likely first: `kind` (`time_step`, `mesh`, `boundary`, `initial_state`, `chemistry`, `numerics`), `title`, `score`, `evidence`, `fix`), `cell`, `neighbors`, `others` (`id`, `rank`, `x`, `failed`, `rho`, `speed`, `p`, `T`, `cfl`, `quality`, `repaired`, `troubled`), `time_step` (`integrator`, `limit`, `dt`, `dt_cfl1`, `cfl`, `cells_over_limit`), `zones` (`name`, `type`, `near`, and where compared `inadmissible`, `ratio`, `jump`), `history` (the last progress rows), `snapshot`, `units` (of `t`, `dt`, `x`, `rho`, `speed`, `p` and `T`, as the CSV files' units lines write them; `"1"` for each in a nondimensional case) |
 | `warning`, `error` | A warning (those of the setup right after the `start` record), or the error that ended the run | `code` (stable: [Warnings and errors](running.md#warnings-and-errors)), `message`, `docs` (the page and anchor that explain the code); the run health warnings (`W-HEALTH-...`) also `step` and `t`, and the [run health events](#run-health-events) `values`, the numbers they judged |
 | `probe` | After the `start` record, for each filled region probe | `probe` (its name), `sampling` (its [probe sampling block](#probe-sampling), with the region's `measures`) |
-| `end` | The end of the run, also on a stop signal, divergence or an error (on rank 0): a run without one was killed (`SIGKILL`, a lost node) or is still running | `outcome` (`finished`, `stopped`, `signal`, `wall_time_limit`, `diverged`, `error`), `cause` (`finished`: `n_steps` or `t_stop`; `stopped`: `stop_file`, `mallard_ctl`, `trigger` or `caller`, a program that ended the run through the [C++ API](cpp_api.md); `signal`: `SIGTERM`, `SIGINT` or `SIGUSR2`), `trigger` (the [trigger](running.md#triggers) that stopped the run, by name), `reason` (in words; the error's message), `step`, `t`, `last_snapshot` and `last_restart` (the last of each recorded complete: `step`, `t`, `path`; none if the run wrote none), `steps` (this run's), `wall` and its parts `wall_setup`, `wall_stepping`, `wall_diagnostics`, `wall_output` (and `wall_chemistry`), `rejected_steps` (with error control), `cells_per_second` |
+| `end` | The end of the run, also on a stop signal, divergence or an error (on rank 0): a run without one was killed (`SIGKILL`, a lost node) or is still running | `outcome` (`finished`, `stopped`, `signal`, `wall_time_limit`, `diverged`, `error`), `cause` (`finished`: `n_steps` or `t_stop`; `stopped`: `stop_file`, `mallard_ctl`, `trigger` or `caller`, a program that ended the run through the [C++ API](cpp_api.md); `signal`: `SIGTERM`, `SIGINT` or `SIGUSR2`), `trigger` (the [trigger](running.md#triggers) that stopped the run, by name), `reason` (in words; the error's message), `step`, `t`, `last_snapshot` and `last_restart` (the last of each recorded complete: `step`, `t`, `path`; none if the run wrote none), `steps` (this run's), `wall` and its parts `wall_setup`, `wall_stepping`, `wall_diagnostics`, `wall_output` (and `wall_chemistry`; `wall_capture`, the step graphs' captures, which `wall_stepping` and `cells_per_second` leave out), `rejected_steps` (with error control), `cells_per_second` |
 
 Progress records:
 
@@ -997,6 +998,7 @@ source; `tools/docs/run_report.py` builds it). It shows
   occurred, the numerics' activity, the numerical repairs, the conservation
   ledger, and the warnings and errors;
 - plots of the **monitors** over the run: the time step and CFL number, the
+  [residuals](#run-health-events) of the progress rows on a log axis, the
   progress row's minima and maxima, throughput and memory, the `[integrals]`,
   each `[[forces]]` zone, each probe's reductions and one-point values, and the
   conservation ledger, with a table of each
@@ -1153,6 +1155,13 @@ the run health (`[output] health`), measured at progress rows, so
 `steady_residual` needs it, and the residual is judged every
 `check_interval` steps. A run that is unsteady by nature never converges:
 leave `steady_residual` unset there.
+
+The run report plots them on a log axis, as here for a pressure pulse in a
+uniform flow leaving a box through its outlets (`tools/docs/runs.py`): they
+fall by about six decades as the box settles to the uniform flow.
+
+![The residuals of rho, momentum and energy of a run settling to a steady state against the step, on a log axis, falling from about 1e-3 to 1e-8](../images/guide/residuals-light.svg#gh-light-mode-only)
+![The residuals of rho, momentum and energy of a run settling to a steady state against the step, on a log axis, falling from about 1e-3 to 1e-8](../images/guide/residuals-dark.svg#gh-dark-mode-only)
 
 ### Conservation ledger
 
