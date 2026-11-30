@@ -399,13 +399,14 @@ void Particles::read(const Input & input, region::Regions & regions, const Euler
     read_settings(input, regions, gas, mixture);
     const Input & table = input.at("particles");
     wall_entries(table);
-    seed_points(table);
+    seed_points(table, contains_optional(table, "injectors"));
     find_optional<uint64_t>(table, "capacity", "room for every particle on every rank");
 }
 
 void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, const BoundaryData & boundaries,
                      const Distribution * distribution, const RestartArrays * restart, region::Regions & regions,
-                     const Euler * gas) {
+                     const Euler * gas, const MixtureModel * mixture, Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars,
+                     const double t_begin, const double t_end) {
     mesh = std::move(mesh_in);
     const Input & table = input.at("particles");
     distributed = distribution != nullptr;
