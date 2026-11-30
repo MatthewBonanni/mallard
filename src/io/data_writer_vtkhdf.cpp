@@ -83,6 +83,8 @@ std::optional<FieldDescription> particle_field_description(const std::string & n
         return FieldDescription{dim::velocity, "particle velocity", "", ""};
     }
     if (name == "T_P") return FieldDescription{dim::temperature, "particle temperature", "", ""};
+    if (name == "D_P") return FieldDescription{dim::length, "particle diameter", "", ""};
+    if (name == "M_P") return FieldDescription{dim::of(1, 0, 0), "droplet mass", "", ""};
     if (name == "ID") return FieldDescription{dim::none, "particle id", "", ""};
     for (const char * gas : {"RHO", "U", "U_X", "U_Y", "U_Z", "P", "T"}) {
         if (name == gas) return field_units::find(name);
