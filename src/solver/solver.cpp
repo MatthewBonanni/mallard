@@ -1890,6 +1890,7 @@ void Solver::init_numerics() {
             particles->velocity(solution.particles, rhs.particles, W_cells, *face_reconstruction, viscous_gradient(),
                                 viscous_gradients, c == 0.0_r, stage_time, dt,
                                 recording_step ? step_dt_device() : nullptr);
+            if (particles->two_way()) couple_particles(solution, rhs);
         }
     };
     if (step_controller.enabled()) {
@@ -2553,15 +2554,36 @@ void Solver::init_particles(region::Regions & regions) {
     }
     // A restart file's particles continue; a file without them (or a remap) seeds them from [particles]
     std::optional<RestartArrays> restart;
+    double t_begin = 0.0;
     if (find_value_or<std::string>(input, "initialize", "type", "constant") == "restart" &&
         input.at("initialize").contains("file")) {
         const std::string file = find_value<std::string>(input, "initialize", "file");
         std::ifstream in(file, std::ios::binary);
-        if (in) restart = read_restart_header(in, file).arrays;
+        if (in) {
+            RestartHeader header = read_restart_header(in, file);
+            restart = std::move(header.arrays);
+            t_begin = header.t;
+        }
+    }
+    // The latest the run can stop, which sizes the slots for the particles injected until then
+    double t_end = std::numeric_limits<double>::infinity();
+    if (t_stop) {
+        t_end = static_cast<double>(*t_stop);
+    } else if (!use_cfl && n_steps) {
+        t_end = t_begin + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
     }
     particles = std::make_unique<Particles>();
     particles->init(input, mesh, boundary_data, is_distributed() ? &distribution : nullptr,
-                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics);
+                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
+                    cell_scalars, t_begin, t_end);
+    if (particles->two_way() && axisymmetric) {
+        throw InputError(Diagnostic{.key = "particles.coupling",
+                                    .line = line_of(input.at("particles"), "coupling"),
+                                    .message = "\"two-way\" is not available in axisymmetric runs: the sources would "
+                                               "need the particles' ring volumes",
+                                    .fix = "Use coupling = \"one-way\", or a 2D or 3D run",
+                                    .docs = "docs/guide/particles.md#two-way-coupling"});
+    }
     if (particles->reads_time() && !stage_time.is_allocated()) stage_time = Kokkos::View<rtype>("stage_time");
     allocate_viscous_gradients();
     for (auto & setting : particles->settings()) mesh_setup.settings.push_back(setting);
@@ -2633,6 +2655,10 @@ void Solver::output_arrays_to_host() {
         source_terms->evaluate(state(), output_time(), source_values);
         copy(h_source_values, source_values);
     }
+    if (particle_fields.is_allocated()) {
+        update_particle_fields();
+        copy(h_particle_fields, particle_fields);
+    }
     // What restart files carry besides the cells; step graphs stage outputs at flushed steps only
     if (recording_step ? defer_chemistry : chemistry_flushed) {
         copy(h_unflushed, unflushed.flow);
@@ -2644,6 +2670,21 @@ void Solver::output_arrays_to_host() {
     if (particles) particles->stage_output();
     if (step_controller.enabled()) copy(h_step_control, step_controller.slots());
     if (characteristic_state_set) copy(h_char_state, boundary_data.char_state);
+}
+
+void Solver::update_particle_fields() {
+    if (!particles || !particle_fields.is_allocated()) return;
+    update_cell_fields(state());
+    particles->fields(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients,
+                      [this](const State & s) { halo.exchange(s); }, particle_fields);
+}
+
+void Solver::settle_injected_particles() {
+    if (!particles || !particles->injects_at_gas()) return;
+    // The boundary states stay those of the step's last stage: updating them here would advance the incoming waves
+    halo.exchange(state());
+    compute_cell_W();
+    particles->settle_injected(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
 }
 
 void Solver::allocate_restart_mirrors() {
@@ -2779,6 +2820,16 @@ void Solver::register_data() {
         for (size_t i = 0; i < h_source_values.extent(1); i++) {
             const std::string name = i < N_CONSERVATIVE ? CONSERVATIVE_NAMES[i] : "RHOY_" + species_names[i - N_CONSERVATIVE];
             data.push_back(Data("SOURCE_" + name, Kokkos::subview(h_source_values, Kokkos::ALL(), i)));
+        }
+    }
+    if (particles) {
+        const std::vector<std::string> names = Particles::field_names(input);
+        if (!names.empty() && !particle_fields.is_allocated()) {
+            particle_fields = Kokkos::View<rtype **, Kokkos::LayoutRight>("particle_fields", mesh->n_cells, names.size());
+            h_particle_fields = pinned_mirrors(particle_fields);
+        }
+        for (size_t i = 0; i < names.size(); i++) {
+            data.push_back(Data(names[i], Kokkos::subview(h_particle_fields, Kokkos::ALL(), i)));
         }
     }
     if (les_on) data.push_back(Data("MU_T", Kokkos::subview(h_les_coefficients, Kokkos::ALL(), 0)));
@@ -2944,6 +2995,7 @@ std::vector<std::string> Solver::init_fields(const Input & input_in) {
         for (const auto & name : CONSERVATIVE_NAMES) names.push_back("SOURCE_" + std::string(name));
         for (const auto & s : species_names) names.push_back("SOURCE_RHOY_" + s);
     }
+    for (const auto & name : Particles::field_names(input)) names.push_back(name);
     if (LES::in_input(input)) {
         names.emplace_back("MU_T");
         if (mixture_model && mixture_model->tabulated() &&
@@ -3099,6 +3151,8 @@ void Solver::start_run() {
                 update_cell_W();
                 particles->start_from_gas(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
             }
+            if (particles) particles->start_injection(static_cast<double>(t));
+            settle_injected_particles();
             // The first step's calc_dt starts its reconstruction: one started here would be discarded, and its
             // troubled-cell measure would show in the start's output
             calc_dt(false);
@@ -3212,6 +3266,7 @@ int Solver::finish_run() {
         defer_chemistry = false;
         destroy_step_graph();
         check_timed_boundaries();
+        if (particles) particles->check_capacity();
         flush_chemistry();
         const bool row_due = step != step_last_check;
         Kokkos::Timer output_timer;
@@ -3272,6 +3327,7 @@ void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * r
     if (step % check_interval == 0 && stop_reason().empty()) {
         Kokkos::Timer check_timer;
         check_timed_boundaries();
+        if (particles) particles->check_capacity();
         print_progress();
         t_wall_checks += check_timer.seconds();
     }
@@ -3915,8 +3971,11 @@ void Solver::take_step() {
     }
     run_health.ledger.end_step(static_cast<double>(dt));
     if (particles) {
+        particles->remove_evaporated(state(), [this](const State & s) { halo.exchange(s); });
         particles->relocate();
         particles->migrate();
+        particles->inject(t + dt);
+        settle_injected_particles();
     }
     if (double_flux) {
         cells_frozen = false;
@@ -4396,6 +4455,10 @@ void Solver::update_velocity_gradients() {
 void Solver::update_cell_W() {
     halo.exchange(state());
     update_boundary_states(t);
+    compute_cell_W();
+}
+
+void Solver::compute_cell_W() {
     if (is_mixture()) {
         update_cell_states_and_primitives();
         return;
