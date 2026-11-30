@@ -218,7 +218,8 @@ DataWriter::Settings DataWriter::read(const Input & input) {
             throw InputError("write_data.relative_error must be between 0 and 1.");
         }
     }
-    if (input.contains("high_order")) out.high_order = find_value<bool>(input, "high_order");
+    out.high_order = find_optional<bool>(
+        input, "high_order", "on where it applies: whole-mesh vtkhdf and vtu snapshots of TENO runs with a field of the state");
     return out;
 }
 
