@@ -139,11 +139,11 @@ TEST(SurfaceHighOrderTest, SliceAndCurveNodesHoldThePolynomialsAndTheirDerivativ
             n_checked++;
             for (size_t k = first; k < first + n; k++) {
                 const double x = rho.points[3 * k], y = rho.points[3 * k + 1];
-                EXPECT_NEAR(rho.values[k], rho_of(x, y), 1e-12) << region << " cell " << c;
-                EXPECT_NEAR(u[k], u_of(x, y), 1e-12) << region;
-                EXPECT_NEAR(w[k], vorticity, 1e-11) << region;
-                EXPECT_NEAR(qc[k], q, 1e-11) << region;
-                EXPECT_NEAR(schlieren[k], std::hypot(0.3 + 0.4 * y, -0.2 + 0.4 * x + y), 1e-11) << region;
+                EXPECT_NEAR(rho.values[k], rho_of(x, y), roundoff(1e-12)) << region << " cell " << c;
+                EXPECT_NEAR(u[k], u_of(x, y), roundoff(1e-12)) << region;
+                EXPECT_NEAR(w[k], vorticity, roundoff(1e-11)) << region;
+                EXPECT_NEAR(qc[k], q, roundoff(1e-11)) << region;
+                EXPECT_NEAR(schlieren[k], std::hypot(0.3 + 0.4 * y, -0.2 + 0.4 * x + y), roundoff(1e-11)) << region;
                 lo_error = std::max(lo_error, std::fabs(lo_rho[c] - rho_of(x, y)));
             }
         }
