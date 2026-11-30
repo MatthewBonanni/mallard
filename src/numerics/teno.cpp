@@ -2153,6 +2153,21 @@ void batch_counts(const teno_setup::TableBatch & out, const uint32_t n, uint32_t
 
 } // namespace
 
+teno_setup::Options TENO::setup_options() const {
+    teno_setup::Options options;
+    options.degree = degree;
+    options.nk = n_dof_large;
+    options.ns = n_stencil_large;
+    options.nss = n_stencil_small;
+    options.max_condition = double(max_condition);
+    options.curved_mirrors = curved_mirrors;
+    options.curved_wall_degree = curved_wall_degree;
+    options.wall_ns = static_cast<uint16_t>(std::ceil(stencil_factor * teno::n_dof(curved_wall_degree)));
+    options.stencil_factor = double(stencil_factor);
+    options.sector_stencils = sector_stencils;
+    return options;
+}
+
 void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
     const uint32_t n_cells = mesh->n_cells;
     for (uint32_t i = 0; i < n_cells; i++) {
@@ -2161,12 +2176,7 @@ void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
                                      std::to_string(teno::MAX_FACES) + " faces.");
         }
     }
-    teno_setup::Options options;
-    options.degree = degree;
-    options.nk = n_dof_large;
-    options.ns = n_stencil_large;
-    options.nss = n_stencil_small;
-    options.max_condition = double(max_condition);
+    teno_setup::Options options = setup_options();
     options.batch_cells = setup_batch_cells;
     options.host_only = setup_on_host;
     // The rows to set up (subset, or all) and their cells, unless both are [0, n_reconstructed)
@@ -2178,11 +2188,6 @@ void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
         for (const uint32_t r : rows) setup_cells.push_back(cell_of_row(r));
         options.cells = &setup_cells;
     }
-    options.curved_mirrors = curved_mirrors;
-    options.curved_wall_degree = curved_wall_degree;
-    options.wall_ns = static_cast<uint16_t>(std::ceil(stencil_factor * teno::n_dof(curved_wall_degree)));
-    options.stencil_factor = double(stencil_factor);
-    options.sector_stencils = sector_stencils;
     const bool keyed_setup = subset == nullptr && share_tables && teno::ShapeKeys::supported(*mesh);
     options.defer_moments = keyed_setup;
     for (size_t q = 0; q < quadrature_face.h_points.extent(0); q++) options.face_points.push_back(double(quadrature_face.h_points(q, 0)));
@@ -4604,11 +4609,7 @@ void TENO::find_gather_depth(const Input & input) {
     choose_rows();
     std::vector<uint32_t> cells(n_rows());
     for (uint32_t r = 0; r < n_rows(); r++) cells[r] = cell_of_row(r);
-    teno_setup::Options options;
-    options.nk = n_dof_large;
-    options.nss = n_stencil_small;
-    options.sector_stencils = sector_stencils;
-    gather_depth = teno_setup::search_depths(*mesh, options, cells);
+    gather_depth = teno_setup::search_depths(*mesh, boundaries, setup_options(), cells);
 }
 
 std::vector<uint32_t> TENO::cells_within_reach(const std::vector<uint32_t> & changed) const {

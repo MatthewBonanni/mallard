@@ -693,14 +693,17 @@ TEST(TENO3DSetup, TablesDoNotDependOnTheBatchOrOnWhetherTheDeviceOrTheHostSetsTh
 }
 
 TEST(TENO3DSetup, TheSearchAloneFindsTheGatherDepthOfTheFullSetup) {
-    // Mixed cells with walls, and a periodic box whose searches meet its cells again in other periods;
-    // at order 3 the sector stencils' search goes deeper than the central one's
-    auto box = std::make_shared<Mesh>();
-    box->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 1.0\n"
-                         "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
-                         "[[periodic]]\nzones = [\"back\", \"front\"]\n"));
+    // Mixed cells with walls, and periodic boxes whose searches meet their cells again in other periods;
+    // at order 3 the sector stencils' search goes deeper than the central one's, and at order 6 the
+    // prisms stretched 1.3 : 1 along their axis search past the cap for a full-rank stencil (#1232)
+    const std::string periodic = "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+                                 "[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    auto box = std::make_shared<Mesh>(), prisms = std::make_shared<Mesh>();
+    box->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 1.0\n" + periodic));
+    prisms->init(parse_toml("[mesh]\ntype = \"cartesian_prism\"\nNx = 4\nNy = 4\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 1.3\n" + periodic));
     box->copy_host_to_device();
-    for (const auto & mesh : {make_mesh_3d("cartesian_mixed", 4, 4, 4), box}) {
+    prisms->copy_host_to_device();
+    for (const auto & mesh : {make_mesh_3d("cartesian_mixed", 4, 4, 4), box, prisms}) {
         BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
         for (const int order : {3, 6}) {
             for (const bool sectors : {true, false}) {

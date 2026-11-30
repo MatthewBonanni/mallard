@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -80,8 +81,10 @@ constexpr uint32_t wide_search_cells(const uint16_t nss) { return 8u * nss; }
 /** @brief Largest central stencil of nk monomials (Setup3D). */
 inline uint16_t largest_central_3d(const uint8_t nk) { return static_cast<uint16_t>(std::ceil(3.5 * nk)) + 64; }
 
+#if N_DIM == 2
 /** @brief Largest central stencil of nk monomials (Setup2D). */
 inline uint16_t largest_central_2d(const uint8_t nk) { return static_cast<uint16_t>(std::ceil(3.5 * nk)); }
+#endif
 
 /** @brief Most turns about a periodic rotation's axis a search can make (one per layer). */
 constexpr int MAX_TURNS = 64;
@@ -978,6 +981,8 @@ struct CellSetup {
     bool sector_stencils = true;
     // Central stencil size up to which a cell with no full-rank size up to ns_max searches on (WIDE_FACTOR)
     uint16_t ns_wide = 0;
+    // The gather depth alone (search_depths): fits only up to the first full-rank size, no tables
+    bool depth_only = false;
 
     /** @brief Whether one of the first n sorted entries is a cell at a curved wall without mirror images. */
     KOKKOS_INLINE_FUNCTION
@@ -1699,6 +1704,10 @@ struct CellSetup {
             for (uint32_t n_try = n_from > n_first ? n_from : n_first; n_try <= n_max; n_try++) {
                 if (splits_tie(static_cast<uint32_t>(n_entries), n_try)) continue;
                 if (!build(static_cast<int>(n_try))) continue;
+                if (depth_only) {
+                    full_rank = true;
+                    return true;
+                }
                 const double lebesgue = lebesgue_constant(w.psi, n_psi, nk, w.X, static_cast<int>(n_try), w.coef, w.A);
                 w.tried_n[n_tried] = n_try;
                 w.tried_lebesgue[n_tried] = lebesgue;
@@ -1723,13 +1732,24 @@ struct CellSetup {
             }
             return found;
         };
+        // Past the central stencil's search, the depth depends on the search alone
+        auto depth_alone = [&]() {
+            if (sector_stencils) {
+                const int depth_wide = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, wide_search_cells(nss), WIDE_SEARCH_LAYERS, end, n_end, exhausted, n_hash, truncated, ok);
+                if (!ok) return uint8_t(OUT_OF_SCRATCH);
+                layers_used = depth_wide > layers_used ? depth_wide : layers_used;
+            }
+            gather_depth = uint8_t(layers_used);
+            return uint8_t(OK);
+        };
         bool found = select(try_max);
         if (!full_rank && !truncated && ns_wide > ns_max) {
             // Only the host's batches have rows for ns_wide entries
-            if (out.max_large < ns_wide) return OUT_OF_SCRATCH;
+            if (!depth_only && out.max_large < ns_wide) return OUT_OF_SCRATCH;
             const int depth = reach_layers(g, w, scratch.caps.hash, scratch.caps.visits, ns_wide, 64, end, n_end, exhausted, n_hash, truncated, ok);
             if (!ok) return OUT_OF_SCRATCH;
             layers_used = depth > layers_used ? depth : layers_used;
+            if (depth_only) return depth_alone();
             // The same list holds no full-rank size up to try_max; a deeper one is sorted anew
             uint32_t n_from = try_max + 1;
             if (depth != entries_depth) {
@@ -1743,6 +1763,7 @@ struct CellSetup {
             try_max = uint32_t(n_entries) < ns_wide ? uint32_t(n_entries) : ns_wide;
             found = select(try_max, n_from);
         }
+        if (depth_only) return depth_alone();
         // The search grows stencils past their first n_full entries, possibly to a curved-wall
         // cell: they stop short of it, or else fit the wall degree
         if (found && !at_wall && wall_nk < nk && reaches_wall(w, n_used)) {
@@ -3952,6 +3973,42 @@ class Setup3D {
 
         const Timings & timings() const { return timing; }
 
+        /** @brief The gather depth of each of cells (search_depths), on the host, growing the scratch until they fit. */
+        std::vector<uint8_t> gather_depths(const std::vector<uint32_t> & cells) {
+            ensure_host();
+            const uint32_t n_threads = static_cast<uint32_t>(Kokkos::DefaultHostExecutionSpace().concurrency());
+            std::vector<uint8_t> depths(cells.size());
+            std::vector<uint32_t> which(cells.size());
+            std::iota(which.begin(), which.end(), 0u);
+            for (uint32_t scale = 1; !which.empty(); scale *= 4) {
+                if (scale > MAX_SCALE) out_of_scratch(cells[which[0]], which.size() - 1);
+                const uint32_t m = static_cast<uint32_t>(which.size());
+                Kokkos::View<uint32_t *, HostMem> h_cells("teno_depth_cells", m);
+                for (uint32_t j = 0; j < m; j++) h_cells(j) = cells[which[j]];
+                TableBatchT<HostMem> h_out(m, nk, 0, 0, false);
+                Scratch<HostMem> h_scratch(caps.scaled(scale), n_threads, nk, false, tables.n_low);
+                CellSetup<Kokkos::DefaultHostExecutionSpace> task{host, &tables, h_scratch, h_out, h_cells, {}, r, nk, ns,
+                                                                  nss, ns_max, nss_max, double(options.max_condition), wall_nk, wall_ns,
+                                                                  double(options.stencil_factor), pyramid_ns, pyramid_wall_ns, options.sector_stencils, ns_wide, true};
+                gated::parallel_for("teno_gather_depths",
+                                    Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace, Kokkos::Schedule<Kokkos::Dynamic>>(0, m),
+                                    task);
+                Kokkos::fence();
+                std::vector<uint32_t> again;
+                for (uint32_t j = 0; j < m; j++) {
+                    if (h_out.status(j) == OK) {
+                        depths[which[j]] = h_out.gather_depth(j);
+                    } else if (h_out.status(j) == OUT_OF_SCRATCH) {
+                        again.push_back(which[j]);
+                    } else {
+                        too_many_planes(h_cells(j));
+                    }
+                }
+                which.swap(again);
+            }
+            return depths;
+        }
+
         void compute_moments(const std::vector<uint32_t> & cells) {
             if (cells.empty()) return;
             Kokkos::Timer timer;
@@ -4016,20 +4073,29 @@ class Setup3D {
                                    double(host.cell_coords(c, 1)), double(host.cell_coords(c, 2)));
         }
 
+        [[noreturn]] void too_many_planes(const uint32_t c) const {
+            throw std::runtime_error(logging::format(
+                "TENO setup: the stencil search of %s meets more than %u distinct mirror planes (boundary "
+                "faces with mirror images, e.g. of a faceted curved boundary).",
+                describe(c).c_str(), MAX_PLANES));
+        }
+
+        [[noreturn]] void out_of_scratch(const uint32_t c, const size_t n_more) const {
+            const Caps most = caps.scaled(MAX_SCALE);
+            throw std::runtime_error(logging::format(
+                "TENO setup: the stencil search of %s (and %zu more) does not fit in memory with %ux the "
+                "scratch (%u visits, %u entries, %u mirror planes, %u mirror faces).",
+                describe(c).c_str(), n_more, MAX_SCALE, most.visits, most.entries, most.planes, most.plane_faces));
+        }
+
+        static constexpr uint32_t MAX_SCALE = 1024;
+
         /** @brief Tables of the batch slots in which (cells[t]) on the host, growing the scratch until they fit. */
         void on_host(const Kokkos::View<uint32_t *, HostMem> & cells, std::vector<uint32_t> which, TableBatch & out) {
             ensure_host();
             const uint32_t n_threads = static_cast<uint32_t>(Kokkos::DefaultHostExecutionSpace().concurrency());
-            constexpr uint32_t MAX_SCALE = 1024;
             for (uint32_t scale = 1; !which.empty(); scale *= 4) {
-                if (scale > MAX_SCALE) {
-                    const Caps most = caps.scaled(MAX_SCALE);
-                    throw std::runtime_error(logging::format(
-                        "TENO setup: the stencil search of %s (and %zu more) does not fit in memory with %ux the "
-                        "scratch (%u visits, %u entries, %u mirror planes, %u mirror faces).",
-                        describe(cells(which[0])).c_str(), which.size() - 1, MAX_SCALE, most.visits, most.entries,
-                        most.planes, most.plane_faces));
-                }
+                if (scale > MAX_SCALE) out_of_scratch(cells(which[0]), which.size() - 1);
                 const uint32_t m = static_cast<uint32_t>(which.size());
                 Kokkos::View<uint32_t *, HostMem> h_cells("teno_setup_host_cells", m);
                 for (uint32_t j = 0; j < m; j++) h_cells(j) = cells(which[j]);
@@ -4051,10 +4117,7 @@ class Setup3D {
                     } else if (h_out.status(j) == OUT_OF_SCRATCH) {
                         again.push_back(which[j]);
                     } else {
-                        throw std::runtime_error(logging::format(
-                            "TENO setup: the stencil search of %s meets more than %u distinct mirror planes (boundary "
-                            "faces with mirror images, e.g. of a faceted curved boundary).",
-                            describe(h_cells(j)).c_str(), MAX_PLANES));
+                        too_many_planes(h_cells(j));
                     }
                 }
                 // Compact the finished ones and move them to their slots of out
@@ -5665,13 +5728,17 @@ std::array<double, 9> ranking_metric(const Mesh & mesh, const Kokkos::View<int32
 }
 
 
-std::vector<uint8_t> search_depths(const Mesh & mesh, const Options & options, const std::vector<uint32_t> & cells) {
-    const VertexNeighbors & neighbors = mesh.vertex_neighbors();
-#if N_DIM == 2
-    Geometry2D<HostMem> g;
+std::vector<uint8_t> search_depths(const Mesh & mesh, [[maybe_unused]] const BoundaryData & boundaries,
+                                   const Options & options, const std::vector<uint32_t> & cells) {
+#if N_DIM == 3
+    // A cell with no full-rank central stencil up to the cap searches on (WIDE_FACTOR): its fits decide how far
+    Options probe = options;
+    probe.cells = &cells;
+    probe.defer_moments = false;
+    return Setup3D(mesh, boundaries, {}, {}, probe).gather_depths(cells);
 #else
-    Geometry<HostMem> g;
-#endif
+    const VertexNeighbors & neighbors = mesh.vertex_neighbors();
+    Geometry2D<HostMem> g;
     g.offsets_cells_of_cell = neighbors.h_offsets;
     g.cells_of_cell = neighbors.h_cells;
     g.cells_of_cell_shift.rows = neighbors.h_shift.rows;
@@ -5680,7 +5747,7 @@ std::vector<uint8_t> search_depths(const Mesh & mesh, const Options & options, c
     for (size_t s = 0; s < mesh.shift_lattice.size(); s++) {
         for (size_t a = 0; a < 3; a++) g.shift_lattice(s, a) = mesh.shift_lattice[s][a];
     }
-    const uint32_t n_large = N_DIM == 3 ? largest_central_3d(options.nk) : largest_central_2d(options.nk);
+    const uint32_t n_large = largest_central_2d(options.nk);
     const uint32_t n_wide = wide_search_cells(options.nss);
     struct Visits {
         uint32_t * visit_cell;
@@ -5717,6 +5784,7 @@ std::vector<uint8_t> search_depths(const Mesh & mesh, const Options & options, c
         }
     });
     return depths;
+#endif
 }
 
 }  // namespace teno_setup
