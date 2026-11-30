@@ -33,6 +33,7 @@
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
   "examples/taylor_green_3d/remap.toml",
+  "examples/taylor_green_3d/scaling.toml",
   "examples/tracer_vortex/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
@@ -41,7 +42,9 @@
   "tools/dev/catalog_inputs/2d/check.toml",
   "tools/dev/catalog_inputs/2d/sector.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml",
-  "tools/dev/catalog_inputs/3d/sector.toml"
+  "tools/dev/catalog_inputs/2d/steady.toml",
+  "tools/dev/catalog_inputs/3d/sector.toml",
+  "tools/dev/catalog_inputs/3d/steady.toml"
  ],
  "type": "array"
 }
