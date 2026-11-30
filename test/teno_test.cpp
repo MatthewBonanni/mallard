@@ -922,7 +922,9 @@ TEST(TENOTest, RebuildingTheCellsWithinReachOfMovedNodesGivesTheTablesOfAFullSet
     // The move changed tables beyond the moved cells: rebuilding only those is not enough (in single
     // precision every shared table is rebuilt)
     changed_only->rebuild_cells(changed);
-    if (!teno::ShapeKeys::CHECKED) EXPECT_FALSE(teno_tables(*changed_only) == tables);
+    if (!teno::ShapeKeys::CHECKED) {
+        EXPECT_FALSE(teno_tables(*changed_only) == tables);
+    }
     EXPECT_FALSE(before == tables);
 }
 
@@ -984,8 +986,8 @@ void expect_shared_tables_match_own_fits(const double h, const double x1, const 
         auto face_values = [&](TENO & teno) {
             Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", m.n_faces, teno.n_face_quadrature_points());
             teno.calc_face_values(W, face_W);
-            auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
-            return std::vector<rtype>(h.data(), h.data() + h.span());
+            auto host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+            return std::vector<rtype>(host.data(), host.data() + host.span());
         };
         auto own = setup(false), shared = setup(true);
         EXPECT_LE(shared->n_cells_fitted, most_fitted) << "order " << order;
