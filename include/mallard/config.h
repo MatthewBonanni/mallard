@@ -781,7 +781,7 @@ class LesCombustion : public Table {
         LesCombustion & fuel(const LesCombustionFuel & t) { put("fuel", t); return *this; }
         /** @brief fuel as a value (a region's name, an inline table). */
         LesCombustion & fuel(const Value & v) { put("fuel", v); return *this; }
-        /** @brief `tfles`.
+        /** @brief `tfles` (required). Required.
          */
         LesCombustion & model(std::string_view v) { put("model", v); return *this; }
         /** @brief Cells across the thickened flame, default 5.
@@ -846,19 +846,19 @@ class MeshTransform : public Table {
 class NumericsErrorControl : public Table {
     public:
         NumericsErrorControl() : Table("numerics.error_control") {}
-        /** @brief Override `tolerance` for either part. 2D.
+        /** @brief Override `tolerance` for either part; both are required without `tolerance`. 2D.
          */
         NumericsErrorControl & abs_tolerance(double v) { put("abs_tolerance", v); return *this; }
         /** @brief PID coefficients `[b1, b2, b3]`, default `[0.64, -0.31, 0.04]` (Ranocha et al.'s for RDPK3Sp35).
          *        Required; 2D.
          */
         NumericsErrorControl & beta(const Value & v) { put("beta", v); return *this; }
-        /** @brief Override `tolerance` for either part. 2D.
+        /** @brief Override `tolerance` for either part; both are required without `tolerance`. 2D.
          */
         NumericsErrorControl & rel_tolerance(double v) { put("rel_tolerance", v); return *this; }
         /** @brief Absolute and relative tolerance: a step's error is the largest over cells and conservative variables (and
          *        partial densities) of `abs(e) / (abs_tolerance + rel_tolerance max(abs(U^n), abs(U^n+1)))`, which the
-         *        controller keeps near 1. 2D.
+         *        controller keeps near 1. Default none: then `abs_tolerance` and `rel_tolerance` set them. 2D.
          */
         NumericsErrorControl & tolerance(double v) { put("tolerance", v); return *this; }
 };
@@ -868,7 +868,7 @@ class NumericsErrorControl : public Table {
 class NumericsFaceReconstruction : public Table {
     public:
         NumericsFaceReconstruction() : Table("numerics.face_reconstruction") {}
-        /** @brief (`TENO`) Fixed TENO cutoff; adaptive (1e-10 to 1e-6) if omitted.
+        /** @brief (`TENO`) Fixed TENO cutoff, positive; adaptive (1e-10 to 1e-6) if omitted.
          */
         NumericsFaceReconstruction & C_T(double v) { put("C_T", v); return *this; }
         /** @brief (`TENO`) Scale troubled-cell polynomials to keep density and pressure within the neighbors' range, and
@@ -1135,7 +1135,8 @@ class StatisticsConditional : public Table {
         /** @brief Sampling, default those of `[statistics]`. 3D.
          */
         StatisticsConditional & interval(std::int64_t v) { put("interval", v); return *this; }
-        /** @brief One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields. Required. 3D.
+        /** @brief One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields. Required.
+         *        Required; 3D.
          */
         StatisticsConditional & on(std::string_view v) { put("on", v); return *this; }
         /** @brief `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default `[0.0, 1.0]`
@@ -1180,7 +1181,6 @@ class StatisticsConvergence : public Table {
          */
         StatisticsConvergence & signals(const Value & v) { put("signals", v); return *this; }
         /** @brief Relative half width of every mean at which the run is converged (adds `CONVERGED`), default none.
-         *        Required.
          */
         StatisticsConvergence & tolerance(double v) { put("tolerance", v); return *this; }
         /** @brief Also of every variance (needs `tolerance`), default none.
@@ -1193,7 +1193,7 @@ class StatisticsConvergence : public Table {
 class StatisticsPhase : public Table {
     public:
         StatisticsPhase() : Table("statistics.phase") {}
-        /** @brief Number of phase bins. 2D.
+        /** @brief Number of phase bins (required). Required; 2D.
          */
         StatisticsPhase & bins(std::int64_t v) { put("bins", v); return *this; }
         /** @brief Variables to average: any of the `[statistics]` fields. 2D.
@@ -1207,7 +1207,7 @@ class StatisticsPhase : public Table {
          */
         StatisticsPhase & level(Quantity v) { put("level", v); return *this; }
         /** @brief A fixed period, phase 0 at `t_reference` (default 0), or. Time (s), a number in SI units or a quantity
-         *        with its unit; 2D.
+         *        with its unit; required; 2D.
          */
         StatisticsPhase & period(Quantity v) { put("period", v); return *this; }
         /** @brief The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0). Length
@@ -1876,7 +1876,7 @@ class Output : public Table {
          */
         Output & steady_residual(double v) { put("steady_residual", v); return *this; }
         /** @brief Path of an HDF5 file of every cell's reconstruction stencils as the run builds them, written once at the
-         *        setup (layout); `""` writes none. Needs HDF5. Default `""`.
+         *        setup (layout). Needs HDF5. Default none: no stencil file.
          */
         Output & write_stencils(std::string_view v) { put("write_stencils", v); return *this; }
 };
@@ -2065,8 +2065,10 @@ class Physics : public Table {
          *        Temperature (K), a number in SI units or a quantity with its unit; 2D.
          */
         Physics & sutherland_S(Quantity v) { put("sutherland_S", v); return *this; }
-        /** @brief (`flamelet`) The flamelet table, an FPV table in Mallard's format with `saghafian2015` thermodynamics,
-         *        its path relative to the directory the run starts in; needs a build with HDF5. Required.
+        /** @brief (`flamelet`) The flamelet table, an FPV table in Mallard's format with `saghafian2015` thermodynamics
+         *        (written by chemtab), its path relative to the directory the run starts in; needs a build with HDF5.
+         *        Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport`
+         *        warns `W-TABLE-TRANSPORT`. Required.
          */
         Physics & table(std::string_view v) { put("table", v); return *this; }
         /** @brief (`mixture`, `navier_stokes`) `mixture_averaged` (default: Wilke viscosity, Mathur conductivity,
@@ -2087,7 +2089,7 @@ class Physics : public Table {
          *        (default without `[les.combustion]`), `min(C_Z Delta^2 |grad Z|^2, Z (1 - Z))` (Pierce & Moin 1998) with
          *        the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2` (output `Y_Z2`),
          *        with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero variance, the
-         *        table's `Sz = 0` slice (default, and the only choice, with `[les.combustion]`: the thickened flame is
+         *        table's `SZ = 0` slice (default, and the only choice, with `[les.combustion]`: the thickened flame is
          *        resolved); see LES of flamelets.
          */
         Physics & variance(std::string_view v) { put("variance", v); return *this; }
@@ -2256,9 +2258,9 @@ class Run : public Table {
          */
         Run & cfl(double v) { put("cfl", v); return *this; }
         /** @brief Every this many steps, look for the files `STOP`, `CHECKPOINT` and `SET` in the working directory
-         *        (default 0: never; `--set control_file_interval=N` turns them on from the command line). A file found
-         *        acts like `mallard ctl stop`, `checkpoint` or `set`: at the first step whose time-step reduction reads
-         *        the request, within `step_queue` steps of the step the host had reached.
+         *        (default none: never; if given, positive; `--set control_file_interval=N` turns them on from the command
+         *        line). A file found acts like `mallard ctl stop`, `checkpoint` or `set`: at the first step whose
+         *        time-step reduction reads the request, within `step_queue` steps of the step the host had reached.
          */
         Run & control_file_interval(std::int64_t v) { put("control_file_interval", v); return *this; }
         /** @brief Serve `mallard ctl` on `mallard.sock` in the working directory (default `true`).
@@ -2278,7 +2280,7 @@ class Run : public Table {
          *        per step), so that a diverging run writes the last valid state; see run control (default `true`).
          */
         Run & keep_last_good(bool v) { put("keep_last_good", v); return *this; }
-        /** @brief Stop after this many steps.
+        /** @brief Stop after this many steps. Default none: no step limit.
          */
         Run & n_steps(std::int64_t v) { put("n_steps", v); return *this; }
         /** @brief Steps the host enqueues ahead of the GPU (default 3, at most 64). Each step's time step, end and checks
@@ -2292,11 +2294,13 @@ class Run : public Table {
          *        conditional nodes), take one step at a time (details).
          */
         Run & step_queue(std::int64_t v) { put("step_queue", v); return *this; }
-        /** @brief Stop at this simulation time (the last step is shortened to land on it). Time (s), a number in SI units
-         *        or a quantity with its unit.
+        /** @brief Stop at this simulation time (the last step is shortened to land on it). Default none: no simulated-time
+         *        limit. At least one of `t_stop`, `n_steps` and `t_wall_stop` is required, and each given must be
+         *        positive. Time (s), a number in SI units or a quantity with its unit.
          */
         Run & t_stop(Quantity v) { put("t_stop", v); return *this; }
-        /** @brief Stop after this many seconds of wall time. Time (s), a number in SI units or a quantity with its unit.
+        /** @brief Stop after this many seconds of wall time. Default none: no wall-clock limit. Time (s), a number in SI
+         *        units or a quantity with its unit.
          */
         Run & t_wall_stop(Quantity v) { put("t_wall_stop", v); return *this; }
 };
@@ -2611,9 +2615,9 @@ class WriteData : public Table {
          *        is shortened to land on each output time. Time (s), a number in SI units or a quantity with its unit.
          */
         WriteData & time_interval(Quantity v) { put("time_interval", v); return *this; }
-        /** @brief Default ""; 3D.
+        /** @brief 3D.
          */
-        WriteData & type(std::string_view v) { put("type", v); return *this; }
+        WriteData & type(const Value & v) { put("type", v); return *this; }
 };
 
 } // namespace mallard::config
