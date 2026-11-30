@@ -990,36 +990,60 @@ class ParticlesLiquid(Table):
         'antoine': ('antoine', 'value', None),
         'boiling_pressure': ('boiling_pressure', 'quantity', None),
         'boiling_temperature': ('boiling_temperature', 'quantity', None),
+        'conductivity': ('conductivity', 'quantity', None),
         'critical_pressure': ('critical_pressure', 'quantity', None),
         'critical_temperature': ('critical_temperature', 'quantity', None),
         'density': ('density', 'quantity', None),
+        'fluid': ('fluid', 'value', None),
         'latent_heat': ('latent_heat', 'quantity', None),
         'species': ('species', 'value', None),
         'specific_heat': ('specific_heat', 'quantity', None),
+        'surface_tension': ('surface_tension', 'quantity', None),
+        'tolerance': ('tolerance', 'value', None),
+        'viscosity': ('viscosity', 'quantity', None),
     }
 
-    def __init__(self, *, antoine: list | None = None, boiling_pressure: float | str | tuple | None = None, boiling_temperature: float | str | tuple | None = None, critical_pressure: float | str | tuple | None = None, critical_temperature: float | str | tuple | None = None, density: float | str | tuple | None = None, latent_heat: float | str | tuple | None = None, species: str | None = None, specific_heat: float | str | tuple | None = None):
+    def __init__(self, *, antoine: list | None = None, boiling_pressure: float | str | tuple | None = None, boiling_temperature: float | str | tuple | None = None, conductivity: float | str | tuple | None = None, critical_pressure: float | str | tuple | None = None, critical_temperature: float | str | tuple | None = None, density: float | str | tuple | None = None, fluid: Literal['ammonia', 'ethanol', 'methane', 'methanol', 'n-decane', 'n-dodecane', 'n-heptane', 'n-hexane', 'n-octane', 'n-pentane', 'nitrogen', 'oxygen', 'propane', 'toluene', 'water'] | str | None = None, latent_heat: float | str | tuple | None = None, species: str | None = None, specific_heat: float | str | tuple | None = None, surface_tension: float | str | tuple | None = None, tolerance: float | None = None, viscosity: float | str | tuple | None = None):
         r"""
-        antoine: `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default
-            Clausius-Clapeyron through the boiling point with `latent_heat`. 2D.
+        antoine: `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the
+            fluid's table, or else Clausius-Clapeyron through the boiling point with `latent_heat`. 2D.
         boiling_pressure: Pressure of the boiling point, default 101325 Pa. Pressure (kg m^-1 s^-2), a number in
             SI units or a quantity with its unit; 2D.
-        boiling_temperature: Boiling temperature at `boiling_pressure`. Required. Temperature (K), a number in
-            SI units or a quantity with its unit; 2D.
-        critical_pressure: Critical point, above the boiling point. Required. Pressure (kg m^-1 s^-2), a number
-            in SI units or a quantity with its unit; 2D.
-        critical_temperature: Critical point, above the boiling point. Required. Temperature (K), a number in SI
-            units or a quantity with its unit; 2D.
-        density: Liquid density, constant. Required. Density (kg m^-3), a number in SI units or a quantity with
-            its unit; 2D.
-        latent_heat: Latent heat of vaporization at the boiling point. Required. Squared velocity (m^2 s^-2), a
-            number in SI units or a quantity with its unit; 2D.
+        boiling_temperature: Boiling temperature at `boiling_pressure`. Required without `fluid` (with it, from
+            the saturation curve). Temperature (K), a number in SI units or a quantity with its unit; 2D.
+        conductivity: The liquid's viscosity, thermal conductivity and surface tension, constant, for particle
+            expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Thermal
+            conductivity (kg m s^-3 K^-1), a number in SI units or a quantity with its unit; 2D.
+        critical_pressure: Critical point, above the boiling point. Required without `fluid` (with it, the end
+            of the tables, 0.999 of the critical temperature, and the saturation pressure there). Pressure (kg m^-1
+            s^-2), a number in SI units or a quantity with its unit; 2D.
+        critical_temperature: Critical point, above the boiling point. Required without `fluid` (with it, the
+            end of the tables, 0.999 of the critical temperature, and the saturation pressure there). Temperature
+            (K), a number in SI units or a quantity with its unit; 2D.
+        density: Liquid density, constant. Required without `fluid`. Density (kg m^-3), a number in SI units or
+            a quantity with its unit; 2D.
+        fluid: A fluid of the liquid library: `"ammonia"`, `"ethanol"`, `"methane"`, `"methanol"`, `"n-decane"`,
+            `"n-dodecane"`, `"n-heptane"`, `"n-hexane"`, `"n-octane"`, `"n-pentane"`, `"nitrogen"`, `"oxygen"`,
+            `"propane"`, `"toluene"` or `"water"`; needs a build with `Mallard_ENABLE_COOLPROP`. Default none: the
+            properties below are required. One of ammonia, ethanol, methane, methanol, n-decane, n-dodecane,
+            n-heptane, n-hexane, n-octane, n-pentane, nitrogen, oxygen, propane, toluene, water; 2D.
+        latent_heat: Latent heat of vaporization at the boiling point; at other temperatures Kirchhoff's law.
+            Required without `fluid`. Squared velocity (m^2 s^-2), a number in SI units or a quantity with its unit;
+            2D.
         species: The vapor species of the mechanism. Required. 2D.
         specific_heat: Liquid specific heat, constant; the Kirchhoff latent heat it gives must stay positive up
-            to `critical_temperature`. Required. Specific heat (m^2 s^-2 K^-1), a number in SI units or a quantity
-            with its unit; 2D.
+            to `critical_temperature`. Required without `fluid`. Specific heat (m^2 s^-2 K^-1), a number in SI units
+            or a quantity with its unit; 2D.
+        surface_tension: The liquid's viscosity, thermal conductivity and surface tension, constant, for
+            particle expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Surface
+            tension (kg s^-2), a number in SI units or a quantity with its unit; 2D.
+        tolerance: With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2,
+            default 1e-6. 2D.
+        viscosity: The liquid's viscosity, thermal conductivity and surface tension, constant, for particle
+            expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Dynamic viscosity
+            (kg m^-1 s^-1), a number in SI units or a quantity with its unit; 2D.
         """
-        super().__init__('particles.liquid', {'antoine': antoine, 'boiling_pressure': boiling_pressure, 'boiling_temperature': boiling_temperature, 'critical_pressure': critical_pressure, 'critical_temperature': critical_temperature, 'density': density, 'latent_heat': latent_heat, 'species': species, 'specific_heat': specific_heat})
+        super().__init__('particles.liquid', {'antoine': antoine, 'boiling_pressure': boiling_pressure, 'boiling_temperature': boiling_temperature, 'conductivity': conductivity, 'critical_pressure': critical_pressure, 'critical_temperature': critical_temperature, 'density': density, 'fluid': fluid, 'latent_heat': latent_heat, 'species': species, 'specific_heat': specific_heat, 'surface_tension': surface_tension, 'tolerance': tolerance, 'viscosity': viscosity})
 
 class ParticlesProbes(Table):
     """[[particles.probes]]: the keys of this array of tables its parent's keyword takes."""
