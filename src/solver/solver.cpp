@@ -2325,9 +2325,27 @@ std::vector<Solver::WriterTarget> Solver::write_data_targets(const Input & outpu
                             .key = key,
                             .entry_key = entry_key,
                             .prefix = one ? prefix : prefix + "_" + (r.name.empty() ? std::to_string(i) : r.name)};
+        const bool with_particles = output.contains("particle_fields");
         if (r.kind == probe::RegionValue::Kind::VOLUME) {
-            region::require_full_dimension(regions.get(*value, key), *value, key);
+            const region::Region & region = regions.get(*value, key);
+            region::require_full_dimension(region, *value, key);
+            if (with_particles && (!region.analytic() || region.moving())) {
+                throw InputError({.key = key,
+                                  .line = line_of(output, one ? "region" : "regions"),
+                                  .message = "filters particle_fields, which needs a filled region of shapes that does "
+                                             "not move",
+                                  .fix = "Write the particles from another [[write_data]] with such a region, or none",
+                                  .docs = "docs/guide/output.md#particle-snapshots"});
+            }
         } else if (r.kind != probe::RegionValue::Kind::WHOLE_MESH) {
+            if (with_particles) {
+                throw InputError({.key = key,
+                                  .line = line_of(output, one ? "region" : "regions"),
+                                  .message = "is a boundary, surface, curve or points, which holds no particles",
+                                  .fix = "Give a filled region for particle_fields; the particles crossing a surface "
+                                         "are recorded by [[particles.crossings]]",
+                                  .docs = "docs/guide/output.md#particle-snapshots"});
+            }
             // Boundary zones, cut planes, surfaces, curves and points: point values, written as a probe writes them
             const std::string format = find_value_or<std::string>(output, "format", have_hdf5() ? "vtkhdf" : "vtu");
             if (format != "vtkhdf" && format != "vtu") {
@@ -2413,14 +2431,6 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions) {
             const Input & value = *target.value;
             const std::string & key = target.key;
             const region::Region & region = regions.get(value, key);
-            if (with_particles && (!region.analytic() || region.moving())) {
-                throw InputError({.key = key,
-                                  .line = line_of(output, output.contains("region") ? "region" : "regions"),
-                                  .message = "filters particle_fields, which needs a filled region of shapes that does "
-                                             "not move",
-                                  .fix = "Write the particles from another [[write_data]] with such a region, or none",
-                                  .docs = "docs/guide/output.md#particle-snapshots"});
-            }
             CellSubset subset;
             subset.name = region.summary();
             if (region.moving() || region.solution()) {
@@ -2445,14 +2455,6 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions) {
             }
             add_writer(&subset, file_prefix, &region);
         } else {
-            if (with_particles) {
-                throw InputError({.key = target.key,
-                                  .line = line_of(output, output.contains("region") ? "region" : "regions"),
-                                  .message = "is a boundary, surface, curve or points, which holds no particles",
-                                  .fix = "Give a filled region for particle_fields; the particles crossing a surface "
-                                         "are recorded by [[particles.crossings]]",
-                                  .docs = "docs/guide/output.md#particle-snapshots"});
-            }
             const Probes::Snapshot snapshot = snapshot_of(target);
             if (output_files_enabled()) create_parent_directories("the output", file_prefix);
             probes.add_snapshot(input, *mesh, regions, species_names,
