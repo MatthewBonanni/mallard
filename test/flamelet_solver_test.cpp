@@ -144,9 +144,7 @@ TEST(FlameletSolverTest, ClosedReactorFollowsTheTabulatedSource) {
           << flamelet_physics("solver_reactor.h5", "euler");
     Solver solver;
     run(solver, input.str());
-    const flamelet::FlameletModel table(std::make_shared<const flamelet::Table>(
-                                            flamelet::Table::read(TABLES + "solver_reactor.h5")),
-                                        false);
+    const flamelet::FlameletModel table(flamelet::Table::read(TABLES + "solver_reactor.h5"), false);
     const double t_end = double(solver.get_time());
     const double C = C_max * (1.0 - std::exp(-t_end / tau));
     double U0[N_CONSERVATIVE], rhoY0[2], u[3] = {0.0, 0.0, 0.0};
@@ -306,9 +304,7 @@ TEST(FlameletSolverTest, WallsConductEnthalpyToTheirSteadyProfile) {
     Solver solver;
     run(solver, input.str());
     ASSERT_GT(solver.get_time(), 0.999 * t);
-    const flamelet::FlameletModel table(std::make_shared<const flamelet::Table>(
-                                            flamelet::Table::read(TABLES + "solver_mixing.h5")),
-                                        false);
+    const flamelet::FlameletModel table(flamelet::Table::read(TABLES + "solver_mixing.h5"), false);
     const flamelet::Thermo th = table.thermo(Z, 0.0);
     const double rise = q * cp / kappa * L;
     double err = 0.0;
@@ -351,9 +347,7 @@ TEST(FlameletSolverTest, StagnationInletFollowsTheTablesIsentrope) {
           << channel_initial(p, T0, Z) << flamelet_physics("solver_reactor.h5", "euler");
     Solver solver;
     run(solver, input.str());
-    const flamelet::FlameletModel table(std::make_shared<const flamelet::Table>(
-                                            flamelet::Table::read(TABLES + "solver_reactor.h5")),
-                                        false);
+    const flamelet::FlameletModel table(flamelet::Table::read(TABLES + "solver_reactor.h5"), false);
     const double C = table.burnt_progress(Z);
     const flamelet::Thermo th = table.thermo(Z, C);
     double lo = 200.0, hi = T0;

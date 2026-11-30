@@ -371,6 +371,46 @@ class OutputMixtureProgress : public Table {
         OutputMixtureProgress & species(const Value & v) { put("species", v); return *this; }
 };
 
+/** @brief [particles.injectors.diameter]: the keys of this table its parent's setter takes.
+ */
+class ParticlesInjectorsDiameter : public Table {
+    public:
+        ParticlesInjectorsDiameter() : Table("") {}
+        /** @brief One of mass, number; required; 2D.
+         */
+        ParticlesInjectorsDiameter & basis(std::string_view v) { put("basis", v); return *this; }
+        /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
+         */
+        ParticlesInjectorsDiameter & diameters(const std::vector<Quantity> & v) { put("diameters", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+        /** @brief One of log_normal, nukiyama_tanasawa, rosin_rammler, table, uniform; required; 2D.
+         */
+        ParticlesInjectorsDiameter & distribution(std::string_view v) { put("distribution", v); return *this; }
+        /** @brief Required; 2D.
+         */
+        ParticlesInjectorsDiameter & exponent(const Value & v) { put("exponent", v); return *this; }
+        /** @brief Length (m), a number in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesInjectorsDiameter & max(const Value & v) { put("max", v); return *this; }
+        /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
+         */
+        ParticlesInjectorsDiameter & median(const Value & v) { put("median", v); return *this; }
+        /** @brief Length (m), a number in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesInjectorsDiameter & min(const Value & v) { put("min", v); return *this; }
+        /** @brief M^-1, a number in SI units or a quantity with its unit; required; 2D.
+         */
+        ParticlesInjectorsDiameter & pdf(const std::vector<Quantity> & v) { put("pdf", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+        /** @brief Required; 2D.
+         */
+        ParticlesInjectorsDiameter & sigma(const Value & v) { put("sigma", v); return *this; }
+        /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
+         */
+        ParticlesInjectorsDiameter & size(const Value & v) { put("size", v); return *this; }
+        /** @brief Required; 2D.
+         */
+        ParticlesInjectorsDiameter & spread(const Value & v) { put("spread", v); return *this; }
+};
+
 /** @brief [particles.quantities.winding]: the keys of this table its parent's setter takes.
  */
 class ParticlesQuantitiesWinding : public Table {
@@ -1025,6 +1065,84 @@ class OutputMixture : public Table {
         OutputMixture & progress(const Value & v) { put("progress", v); return *this; }
 };
 
+/** @brief [[particles.injectors]]: the keys of this array of tables its parent's setter takes.
+ */
+class ParticlesInjectors : public Table {
+    public:
+        ParticlesInjectors() : Table("") {}
+        /** @brief Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill (uniformly in
+         *        angle in 2D, in solid angle in 3D; *expression*), default 0. Angle (rad), a number in deg or a quantity
+         *        with its unit; 2D.
+         */
+        ParticlesInjectors & cone_angle(const Value & v) { put("cone_angle", v); return *this; }
+        /** @brief Parcels released at once, at random, at `start` (at the run's start by default, before the first step); a
+         *        restarted run does not release them again. 2D.
+         */
+        ParticlesInjectors & count(std::int64_t v) { put("count", v); return *this; }
+        /** @brief A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default
+         *        `[particles] diameter`. Length (m), a number in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesInjectors & diameter(const ParticlesInjectorsDiameter & t) { put("diameter", t); return *this; }
+        /** @brief diameter as a value (a region's name, an inline table). */
+        ParticlesInjectors & diameter(const Value & v) { put("diameter", v); return *this; }
+        /** @brief Direction of their velocity with `speed` (components are *expressions*), default the inward normal on
+         *        boundary zones (required elsewhere). 2D.
+         */
+        ParticlesInjectors & direction(const Value & v) { put("direction", v); return *this; }
+        /** @brief Times it injects between, default 0 and for ever (`count` and `mass`: `start` only). Time (s), a number
+         *        in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesInjectors & end(Quantity v) { put("end", v); return *this; }
+        /** @brief Total mass released at once at `start`, as `count` (`"solid"`; per meter of depth in 2D): `count` is
+         *        `mass / (weight m)` rounded, `m` the mean particle mass of `diameter`. Kg m^-1, a number in SI units or a
+         *        quantity with its unit; 2D.
+         */
+        ParticlesInjectors & mass(Quantity v) { put("mass", v); return *this; }
+        /** @brief Mass per second (`"solid"`; per meter of depth in 2D): `rate` is `mass_flow / (weight m)`, `m` the mean
+         *        particle mass of `diameter` (a number, as `weight`); an expression of `t`. Dynamic viscosity (kg m^-1
+         *        s^-1), a number in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesInjectors & mass_flow(const Value & v) { put("mass_flow", v); return *this; }
+        /** @brief Its name: letters, digits and `_`, unique. Required. Required; 2D.
+         */
+        ParticlesInjectors & name(std::string_view v) { put("name", v); return *this; }
+        /** @brief Where a nozzle injects, `[x, y]` (`[x, y, z]` in 3D). Length (m), a number in SI units or a quantity with
+         *        its unit; 2D.
+         */
+        ParticlesInjectors & point(const std::vector<Quantity> & v) { put("point", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+        /** @brief Parcels per second; an expression of `t`. Rate (s^-1), a number in SI units or a quantity with its unit;
+         *        2D.
+         */
+        ParticlesInjectors & rate(const Value & v) { put("rate", v); return *this; }
+        /** @brief Boundary zones (a zone name, injecting uniformly over their faces by area), or a filled region of shapes
+         *        or of the mesh that does not move (uniformly in its volume), inline or a name. 2D.
+         */
+        ParticlesInjectors & region(const Region & t) { put("region", t); return *this; }
+        /** @brief region as a value (the name of a region, an inline table). */
+        ParticlesInjectors & region(const Value & v) { put("region", v); return *this; }
+        /** @brief Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each enters.
+         *        Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesInjectors & speed(const Value & v) { put("speed", v); return *this; }
+        /** @brief Times it injects between, default 0 and for ever (`count` and `mass`: `start` only). Time (s), a number
+         *        in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesInjectors & start(Quantity v) { put("start", v); return *this; }
+        /** @brief Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default `[particles]
+         *        temperature`, else the gas temperature where each enters. Temperature (K), a number in SI units or a
+         *        quantity with its unit; 2D.
+         */
+        ParticlesInjectors & temperature(const Value & v) { put("temperature", v); return *this; }
+        /** @brief Velocity of the particles (`"solid"`; components are *expressions*), default the gas velocity where each
+         *        enters. Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesInjectors & velocity(const std::vector<Quantity> & v) { put("velocity", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+        /** @brief Particles per parcel (`"solid"`; *expression*), default `[particles] weight`. M^-1, a number in SI units
+         *        or a quantity with its unit; 2D.
+         */
+        ParticlesInjectors & weight(const Value & v) { put("weight", v); return *this; }
+};
+
 /** @brief [particles.lattice]: the keys of this table the case sets.
  */
 class ParticlesLattice : public Table {
@@ -1039,6 +1157,49 @@ class ParticlesLattice : public Table {
         /** @brief Points per direction (one: the middle of `lo` and `hi`). Required. Required; 2D.
          */
         ParticlesLattice & n(const Value & v) { put("n", v); return *this; }
+};
+
+/** @brief [particles.liquid]: the keys of this table the case sets.
+ */
+class ParticlesLiquid : public Table {
+    public:
+        ParticlesLiquid() : Table("particles.liquid") {}
+        /** @brief `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default Clausius-Clapeyron
+         *        through the boiling point with `latent_heat`. 2D.
+         */
+        ParticlesLiquid & antoine(const Value & v) { put("antoine", v); return *this; }
+        /** @brief Pressure of the boiling point, default 101325 Pa. Pressure (kg m^-1 s^-2), a number in SI units or a
+         *        quantity with its unit; 2D.
+         */
+        ParticlesLiquid & boiling_pressure(Quantity v) { put("boiling_pressure", v); return *this; }
+        /** @brief Boiling temperature at `boiling_pressure`. Required. Temperature (K), a number in SI units or a quantity
+         *        with its unit; 2D.
+         */
+        ParticlesLiquid & boiling_temperature(Quantity v) { put("boiling_temperature", v); return *this; }
+        /** @brief Critical point, above the boiling point. Required. Pressure (kg m^-1 s^-2), a number in SI units or a
+         *        quantity with its unit; 2D.
+         */
+        ParticlesLiquid & critical_pressure(Quantity v) { put("critical_pressure", v); return *this; }
+        /** @brief Critical point, above the boiling point. Required. Temperature (K), a number in SI units or a quantity
+         *        with its unit; 2D.
+         */
+        ParticlesLiquid & critical_temperature(Quantity v) { put("critical_temperature", v); return *this; }
+        /** @brief Liquid density, constant. Required. Density (kg m^-3), a number in SI units or a quantity with its unit;
+         *        2D.
+         */
+        ParticlesLiquid & density(Quantity v) { put("density", v); return *this; }
+        /** @brief Latent heat of vaporization at the boiling point. Required. Squared velocity (m^2 s^-2), a number in SI
+         *        units or a quantity with its unit; 2D.
+         */
+        ParticlesLiquid & latent_heat(Quantity v) { put("latent_heat", v); return *this; }
+        /** @brief The vapor species of the mechanism. Required. 2D.
+         */
+        ParticlesLiquid & species(std::string_view v) { put("species", v); return *this; }
+        /** @brief Liquid specific heat, constant; the Kirchhoff latent heat it gives must stay positive up to
+         *        `critical_temperature`. Required. Specific heat (m^2 s^-2 K^-1), a number in SI units or a quantity with
+         *        its unit; 2D.
+         */
+        ParticlesLiquid & specific_heat(Quantity v) { put("specific_heat", v); return *this; }
 };
 
 /** @brief [[particles.probes]]: the keys of this array of tables its parent's setter takes.
@@ -1906,24 +2067,40 @@ class Parallel : public Table {
 class Particles : public Table {
     public:
         Particles() : Table("particles") {}
-        /** @brief Particles each rank can hold, default the number seeded (or restored from the restart file). 2D.
+        /** @brief Particles each rank can hold, default the number seeded (or restored from the restart file) plus those
+         *        the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`). 2D.
          */
         Particles & capacity(std::int64_t v) { put("capacity", v); return *this; }
-        /** @brief Material density (`"solid"`). Required for solid particles. Density (kg m^-3), a number in SI units or a
-         *        quantity with its unit; required; 2D.
+        /** @brief `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they
+         *        exchange, `"solid"` and `"droplet"`) (Two-way coupling), default `"one-way"`. One of one-way, two-way;
+         *        2D.
+         */
+        Particles & coupling(std::string_view v) { put("coupling", v); return *this; }
+        /** @brief Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles. Density (kg
+         *        m^-3), a number in SI units or a quantity with its unit; required; 2D.
          */
         Particles & density(Quantity v) { put("density", v); return *this; }
-        /** @brief Sphere diameter (`"solid"`). Required for solid particles. Length (m), a number in SI units or a quantity
-         *        with its unit; required; 2D.
+        /** @brief Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over
+         *        (`"solid"`, `"droplet"`), default 0 (each particle's own cell). Length (m), a number in SI units or a
+         *        quantity with its unit; 2D.
+         */
+        Particles & deposition_width(Quantity v) { put("deposition_width", v); return *this; }
+        /** @brief Sphere diameter (`"solid"`): of the seeded particles, and of injected ones by default; initial diameter
+         *        (`"droplet"`). Required for droplets, and for solid particles with seeds or with an injector that gives
+         *        none. Length (m), a number in SI units or a quantity with its unit; required; 2D.
          */
         Particles & diameter(Quantity v) { put("diameter", v); return *this; }
         /** @brief `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; drag laws), default `"schiller_naumann"`. One
          *        of schiller_naumann, singh, stokes; 2D.
          */
         Particles & drag(std::string_view v) { put("drag", v); return *this; }
+        /** @brief Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default `"abramzon_sirignano"`. One
+         *        of abramzon_sirignano, d2_law; 2D.
+         */
+        Particles & evaporation(std::string_view v) { put("evaporation", v); return *this; }
         /** @brief CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`, `V_Z` of
-         *        solid particles, their temperature `T_P` with heat transfer, then the quantities, by id), default none.
-         *        2D.
+         *        solid particles, their temperature `T_P` with heat transfer or as droplets, a droplet's diameter `D_P`
+         *        and mass `M_P`, then the quantities, by id), default none. 2D.
          */
         Particles & file(std::string_view v) { put("file", v); return *this; }
         /** @brief Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy),
@@ -1936,9 +2113,21 @@ class Particles : public Table {
         Particles & gravity(const std::vector<Quantity> & v) { put("gravity", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
         /** @brief 2D.
          */
+        Particles & injectors(const std::vector<ParticlesInjectors> & items) { for (std::size_t i = 0; i < items.size(); i++) put("injectors" "[" + std::to_string(i) + "]", items[i]); return *this; }
+        /** @brief 2D.
+         */
         Particles & lattice(const ParticlesLattice & t) { put("lattice", t); return *this; }
         /** @brief lattice as a value (a region's name, an inline table). */
         Particles & lattice(const Value & v) { put("lattice", v); return *this; }
+        /** @brief 2D.
+         */
+        Particles & liquid(const ParticlesLiquid & t) { put("liquid", t); return *this; }
+        /** @brief liquid as a value (a region's name, an inline table). */
+        Particles & liquid(const Value & v) { put("liquid", v); return *this; }
+        /** @brief Droplets below this diameter are removed, their remains given to the gas with two-way coupling, default
+         *        `diameter / 100`. Length (m), a number in SI units or a quantity with its unit; 2D.
+         */
+        Particles & minimum_diameter(Quantity v) { put("minimum_diameter", v); return *this; }
         /** @brief Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none. Length (m), a number in SI units
          *        or a quantity with its unit; required; 2D.
          */
@@ -1949,27 +2138,35 @@ class Particles : public Table {
         /** @brief 2D.
          */
         Particles & quantities(const std::vector<ParticlesQuantities> & items) { for (std::size_t i = 0; i < items.size(); i++) put("quantities" "[" + std::to_string(i) + "]", items[i]); return *this; }
+        /** @brief Seed of the injectors' random numbers, default 0. 2D.
+         */
+        Particles & seed(std::int64_t v) { put("seed", v); return *this; }
         /** @brief Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas
          *        (Ranz-Marshall), default none (no heat transfer). Specific heat (m^2 s^-2 K^-1), a number in SI units or
          *        a quantity with its unit; 2D.
          */
         Particles & specific_heat(Quantity v) { put("specific_heat", v); return *this; }
-        /** @brief Temperature of every seeded particle (`"solid"` with `specific_heat`), default the gas temperature at its
-         *        seed. Temperature (K), a number in SI units or a quantity with its unit; 2D.
+        /** @brief Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its
+         *        seed; `"droplet"`, below the liquid's `critical_temperature`, required). Temperature (K), a number in SI
+         *        units or a quantity with its unit; 2D.
          */
         Particles & temperature(Quantity v) { put("temperature", v); return *this; }
         /** @brief `"tracer"`: massless particles moving with the gas velocity of the reconstruction polynomial at their
          *        position; `"solid"`: spheres that drag, gravity and the other `forces` accelerate (Solid particles), for
-         *        a viscous single gas. Required. One of solid, tracer; required; 2D.
+         *        a viscous single gas. Required. One of droplet, solid, tracer; required; 2D.
          */
         Particles & type(std::string_view v) { put("type", v); return *this; }
-        /** @brief Velocity of every seeded particle (`"solid"`), default the gas velocity at its seed. Velocity (m s^-1), a
-         *        number in SI units or a quantity with its unit; 2D.
+        /** @brief Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed.
+         *        Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
          */
         Particles & velocity(const std::vector<Quantity> & v) { put("velocity", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
         /** @brief 2D.
          */
         Particles & walls(const std::vector<ParticlesWalls> & items) { for (std::size_t i = 0; i < items.size(); i++) put("walls" "[" + std::to_string(i) + "]", items[i]); return *this; }
+        /** @brief Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1. M^-1, a number in SI
+         *        units or a quantity with its unit; 2D.
+         */
+        Particles & weight(Quantity v) { put("weight", v); return *this; }
 };
 
 /** @brief [[periodic]]: the keys of this array of tables the case sets in its element index (index = its length appends
@@ -2069,7 +2266,8 @@ class Physics : public Table {
         /** @brief (`flamelet`) The flamelet table, an FPV table in Mallard's format with `saghafian2015` thermodynamics
          *        (written by chemtab), its path relative to the directory the run starts in; needs a build with HDF5.
          *        Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport`
-         *        warns `W-TABLE-TRANSPORT`. Required.
+         *        (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error.
+         *        Required.
          */
         Physics & table(std::string_view v) { put("table", v); return *this; }
         /** @brief (`mixture`, `navier_stokes`) `mixture_averaged` (default: Wilke viscosity, Mathur conductivity,
@@ -2501,7 +2699,9 @@ class Triggers : public Table {
         /** @brief Condition: a kexpr expression of `t`, `step`, `dt`, `wall` (seconds since the solver started) and the
          *        latest monitored values, `integrals_<column>`, `forces_<zone>_<column>`,
          *        `<probe>_<REDUCTION>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of
-         *        `[statistics.convergence]`, `convergence_<column>`; true when not 0. Required. Required.
+         *        `[statistics.convergence]`, `convergence_<column>`, and reductions over a region, `<reduction>(<field>,
+         *        "<region>")` (`integral`, `mean`, `favre`, `min`, `max`, `rms`), e.g. `max(T, "domain")`; true when not
+         *        0. Required. Required.
          */
         Triggers & when(std::string_view v) { put("when", v); return *this; }
 };
