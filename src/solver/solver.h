@@ -529,6 +529,8 @@ class Solver {
          *         or, if it cannot stage it (Probes::can_stage), the probe is left to the host and the queue stops there. */
         bool triggers_read_probe(size_t k) const;
         bool triggers_read_probes() const;
+        /** @brief Whether a trigger reads the residuals of the progress rows, which the host computes at each row. */
+        bool triggers_read_residuals() const;
         /** @brief Whether the step graph's triggers read a convergence value: the step graph updates the convergence. */
         bool convergence_on_device() const;
         /** @brief Whether a convergence value the step graph's triggers read is of probe k, which it then reduces. */
