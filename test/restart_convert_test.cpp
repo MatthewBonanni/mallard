@@ -47,6 +47,11 @@ const Mechanism & mechanism(const std::string & name) {
     return it->second;
 }
 
+const Mechanism & h2o2() {
+    static const std::string name = "h2o2.yaml";
+    return mechanism(name);
+}
+
 double element_weight(const std::string & e) { return chemistry::atomic_weight(e); }
 
 /** @brief Element mass per species mass, from the atomic weights, independently of CompositionMap. */
@@ -318,7 +323,7 @@ std::string number(double v) {
 }
 
 double W(const std::string & name) {
-    const Mechanism & m = mechanism("h2o2.yaml");
+    const Mechanism & m = h2o2();
     return m.species[static_cast<size_t>(m.species_index(name))].molecular_weight;
 }
 
@@ -376,7 +381,7 @@ std::vector<double> specific(const RestartData & r, const std::string & name) {
 
 /** @brief Bilger's Z and C = Y_H2O of each cell of a restart file of the h2o2 mechanism. */
 std::pair<std::vector<double>, std::vector<double>> z_and_c(const RestartData & r) {
-    const Mechanism & m = mechanism("h2o2.yaml");
+    const Mechanism & m = h2o2();
     double beta_F = 0.0, beta_O = 0.0;
     for (const Species & s : m.species) {
         const double b = chemistry::bilger_coefficient(s);
