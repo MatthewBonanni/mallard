@@ -41,9 +41,13 @@ and 12 more.
 | `soret` | `false` | `mixture_averaged`: thermal diffusion (the Soret effect) |
 
 **Mechanisms.** `mechanisms/` holds H2/O2 (`h2o2.yaml`, 10 species), GRI-Mech
-3.0 (`gri30.yaml`, 53), two-step propane and methane mechanisms for LES,
+3.0 (`gri30.yaml`, 53), FFCM-2 (`ffcm2.yaml`, 96, C0-C4; `ffcm2_9999K.yaml` has
+its thermo refitted to 9999 K for high temperatures), two-step propane and methane mechanisms for LES,
 helium-air for shock-bubble runs, air to 20,000 K (NASA-9, thermo only) and a
-100-species n-dodecane mechanism; its README lists them. Chemkin files convert
+100-species n-dodecane mechanism; its README lists them. FFCM-2
+([Zhang et al. 2023](../references.md#ffcm2-2023)) is the recommended mechanism
+for methane and the other C0-C4 fuels; GRI-Mech 3.0 is kept as the standard
+reference that earlier results are pinned to. Chemkin files convert
 with Cantera's `ck2yaml`. Species thermodynamics may be NASA-7, NASA-9 or
 constant-cp; reactions may be elementary, three-body, falloff (Lindemann,
 Troe, SRI), pressure-dependent Arrhenius (PLOG) and Chebyshev, with
@@ -266,7 +270,8 @@ A `[benchmark]` table turns the run into a chemistry benchmark: states sampled
 along the reactor's trajectory, replicated over many cells and advanced by the
 solver's chemistry kernels, which prints cells per second (see
 `benchmarks/README.md`; keys `cells`, `samples`, `dt`, `repeats`,
-`igniting_fraction`, `lanes`, `threads`, `shared`, `bin_by_cost`, `output`).
+`igniting_fraction`, `lanes`, `threads`, `shared`, `bin_by_cost`, `output`;
+`[chemistry]` `explicit_step` and `T_frozen` apply as in the solver).
 
 ## Flame speed and thickness
 
@@ -283,11 +288,11 @@ fresh gas at its colder end, and reports:
 
 | Column | Meaning |
 |---|---|
-| `x_f` | Flame position: where T is midway between the fresh temperature T_u (at the colder end) and the burnt temperature T_b: the peak temperature, or `--burnt-temperature` |
-| `delta_T` | Thermal thickness (T_b − T_u) / max \|dT/dx\| |
-| `dTdx_max` | max \|dT/dx\|, between neighbouring rows |
-| `S_c` | Consumption speed −∫ ω_k dx / (ρ_u (Y_k,u − Y_k,b)) of the deficient reactant k: in a steady flame the flame speed, in any frame |
-| `S_d` | Displacement speed: the speed of `x_f` relative to the fresh gas |
+| `X_F` | Flame position: where T is midway between the fresh temperature T_u (at the colder end) and the burnt temperature T_b: the peak temperature, or `--burnt-temperature` |
+| `DELTA_T` | Thermal thickness (T_b − T_u) / max \|dT/dx\| |
+| `DTDX_MAX` | max \|dT/dx\|, between neighbouring rows |
+| `S_C` | Consumption speed −∫ ω_k dx / (ρ_u (Y_k,u − Y_k,b)) of the deficient reactant k: in a steady flame the flame speed, in any frame |
+| `S_D` | Displacement speed: the speed of `X_F` relative to the fresh gas |
 
 ![The last profile of the premixed flame tutorial with what post flame reads from it: the fresh temperature T_u at the colder end and the peak T_b, the flame position x_f where T is midway between them, the tangent at the steepest gradient whose span from T_u to T_b is delta_T, and the consumption of H2 whose integral gives S_c](../images/guide/post_flame_profile-light.svg#gh-light-mode-only)
 ![The last profile of the premixed flame tutorial with what post flame reads from it: the fresh temperature T_u at the colder end and the peak T_b, the flame position x_f where T is midway between them, the tangent at the steepest gradient whose span from T_u to T_b is delta_T, and the consumption of H2 whose integral gives S_c](../images/guide/post_flame_profile-dark.svg#gh-dark-mode-only)
@@ -299,9 +304,9 @@ alone), else computed from each stored state by the case's `[chemistry]`
 follows from the equivalence ratio φ = (2 C + H/2) / O of the fresh gas's
 atoms: the fuel when φ ≤ 1.01 (H2 of a lean or stoichiometric H2/air flame),
 else the oxidizer (O2 of a rich one); of several, the one the flame depletes
-most relative to its fresh mass fraction. The summary averages `S_c`,
-`delta_T` and `dTdx_max` over the last third of the series and fits `x_f` over
-its last half for `S_d`; choose the
+most relative to its fresh mass fraction. The summary averages `S_C`,
+`DELTA_T` and `DTDX_MAX` over the last third of the series and fits `X_F` over
+its last half for `S_D`; choose the
 snapshots of a settled flame with `--times`. The table, with a row per
 snapshot, goes to `flame/flame.csv` (`-o`, `--name`); `--format json` gives the
 report to scripts.
@@ -312,13 +317,13 @@ report to scripts.
 *The [premixed flame tutorial](../tutorials/premixed_flame.md) at φ = 1, 300 cells, four flame times
 (`python tools/docs/post_flame.py`).*
 
-`delta_T` depends on T_b. The burnt gas of a short domain is often still below
+`DELTA_T` depends on T_b. The burnt gas of a short domain is often still below
 its adiabatic equilibrium temperature, so with the peak as T_b the thickness
 falls short of a reference flame's while the slope agrees: in the premixed
 flame tutorial the burnt gas reaches 2231 K against Cantera's 2379 K, and
-`delta_T` is 6.7% below Cantera's thickness while max |dT/dx| is within 0.6%:
-the gap is the burnt gas's, not the flame's. Compare `dTdx_max`, or give the
-reference's T_b with `--burnt-temperature` (`2379.43` there brings `delta_T`
+`DELTA_T` is 6.7% below Cantera's thickness while max |dT/dx| is within 0.6%:
+the gap is the burnt gas's, not the flame's. Compare `DTDX_MAX`, or give the
+reference's T_b with `--burnt-temperature` (`2379.43` there brings `DELTA_T`
 within 0.6% of Cantera's).
 
 On a mesh whose cells do not line up in rows normal to `--direction`, each

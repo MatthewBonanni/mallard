@@ -713,7 +713,7 @@ TEST(TENOTest, PackedStencilsAndTheirCacheDoNotDependOnTheSliceWidth) {
     std::filesystem::remove(file_of(cache));
 }
 
-TEST(TENOTest, SinglePrecisionCacheHalvesTheFileAndRunsThatWriteAndReadItAgree) {
+TEST(TENOTest, SinglePrecisionCacheShrinksTheFileAndRunsThatWriteAndReadItAgree) {
     if constexpr (sizeof(rtype) == sizeof(float)) GTEST_SKIP() << "tables are single precision already";
     auto mesh = make_mesh("cartesian_tri", 10, 8);
     BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
@@ -731,12 +731,33 @@ TEST(TENOTest, SinglePrecisionCacheHalvesTheFileAndRunsThatWriteAndReadItAgree) 
     }
     EXPECT_GT(max_diff, 0.0);
     EXPECT_LT(max_diff, 1e-5 * max_value);
-    EXPECT_LT(static_cast<double>(std::filesystem::file_size(file_of(single))), 0.6 * static_cast<double>(std::filesystem::file_size(file_of(full))));
+    // Values take half the bytes; stencils as many
+    EXPECT_LT(static_cast<double>(std::filesystem::file_size(file_of(single))), 0.8 * static_cast<double>(std::filesystem::file_size(file_of(full))));
     // A cache in the other precision is recomputed, never reinterpreted
     const auto exact_again = teno_outputs(mesh, bd, 4, single, teno::SLICE_SHIFT, true);
     expect_bitwise_equal(exact, exact_again, "double run given a single-precision cache");
     std::filesystem::remove(file_of(single));
     std::filesystem::remove(file_of(full));
+}
+
+TEST(TENOTest, ACacheHoldsEachDistinctTableOnce) {
+    // A periodic lattice: every cell shares one shape's tables, which the cache
+    // stores once instead of once per cell, and reads back bit for bit
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 32\nNy = 32\nLx = 1.0\nLy = 1.0\n"
+                          "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"));
+    mesh->copy_host_to_device();
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    const std::string cache = temp_cache("mallard_teno_cache_distinct.bin");
+    const auto written = teno_outputs(mesh, bd, 4, cache, teno::SLICE_SHIFT, true);
+    const auto loaded = teno_outputs(mesh, bd, 4, cache, teno::SLICE_SHIFT, true);
+    expect_bitwise_equal(written, loaded, "cache written, then read");
+    auto teno = make_teno(mesh, bd, 4);
+    const auto sizes = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->stencil_large_size);
+    double per_cell = 0.0;
+    for (uint32_t c = 0; c < mesh->n_cells; c++) per_cell += double(sizes(c)) * teno->n_dof_large * sizeof(rtype);
+    EXPECT_LT(static_cast<double>(std::filesystem::file_size(file_of(cache))), 0.5 * per_cell);
+    std::filesystem::remove(file_of(cache));
 }
 
 TEST(TENOTest, StencilCacheIsRecomputedForOtherMeshesOrOptionsAndWhenTruncated) {
@@ -904,35 +925,51 @@ TEST(TENOTest, RebuildingTheCellsWithinReachOfMovedNodesGivesTheTablesOfAFullSet
     const auto tables = teno_tables(*full);
     const auto rebuilt = teno_tables(*incremental);
     for (size_t k = 0; k < tables.size(); k++) EXPECT_TRUE(rebuilt[k] == tables[k]) << "table " << k;
-    // The move changed tables beyond the moved cells: rebuilding only those is not enough
+    // The move changed tables beyond the moved cells: rebuilding only those is not enough (in single
+    // precision every shared table is rebuilt)
     changed_only->rebuild_cells(changed);
-    EXPECT_FALSE(teno_tables(*changed_only) == tables);
+    if (!teno::ShapeKeys::CHECKED) {
+        EXPECT_FALSE(teno_tables(*changed_only) == tables);
+    }
     EXPECT_FALSE(before == tables);
 }
 
 namespace {
 
-/**
- * @brief Two separate blocks of 10 x 10 squares with symmetry walls, the second
- *        three times as large and at (x1, y1): the tables shared by stencil
- *        shape against each cell's own fit, and how many cells were fitted.
- */
-void expect_shared_tables_match_own_fits(const double x1, const double y1, const uint32_t most_fitted) {
+/** @brief Blocks of quads, block b with node (i, j) at (x[b][i], y[b][j]). */
+std::shared_ptr<Mesh> quad_blocks(const std::vector<std::array<std::vector<double>, 2>> & blocks) {
     std::vector<std::array<rtype, N_DIM>> nodes;
     std::vector<std::vector<uint32_t>> cells;
-    for (const auto & [x0, y0, h] : {std::tuple{0.0, 0.0, 0.125}, std::tuple{x1, y1, 0.375}}) {
+    for (const auto & [x, y] : blocks) {
         const uint32_t base = static_cast<uint32_t>(nodes.size());
-        for (uint32_t j = 0; j <= 10; j++) {
-            for (uint32_t i = 0; i <= 10; i++) nodes.push_back({rtype(x0 + i * h), rtype(y0 + j * h)});
+        const uint32_t nx = static_cast<uint32_t>(x.size());
+        for (const double yj : y) {
+            for (const double xi : x) nodes.push_back({rtype(xi), rtype(yj)});
         }
-        for (uint32_t j = 0; j < 10; j++) {
-            for (uint32_t i = 0; i < 10; i++) {
-                const uint32_t a = base + j * 11 + i;
-                cells.push_back({a, a + 1, a + 12, a + 11});
+        for (uint32_t j = 0; j + 1 < y.size(); j++) {
+            for (uint32_t i = 0; i + 1 < nx; i++) {
+                const uint32_t a = base + j * nx + i;
+                cells.push_back({a, a + 1, a + nx + 1, a + nx});
             }
         }
     }
-    auto mesh = mesh_from(nodes, cells);
+    return mesh_from(nodes, cells);
+}
+
+/** @brief 11 nodes from x0, h apart. */
+std::vector<double> lattice(const double x0, const double h) {
+    std::vector<double> x(11);
+    for (uint32_t i = 0; i <= 10; i++) x[i] = x0 + double(i) * h;
+    return x;
+}
+
+/**
+ * @brief Two separate blocks of 10 x 10 squares of size h with symmetry walls,
+ *        the second three times as large and at (x1, y1): the tables shared by
+ *        stencil shape against each cell's own fit, and how many cells were fitted.
+ */
+void expect_shared_tables_match_own_fits(const double h, const double x1, const double y1, const uint32_t most_fitted) {
+    auto mesh = quad_blocks({{lattice(0.0, h), lattice(0.0, h)}, {lattice(x1, 3 * h), lattice(y1, 3 * h)}});
     const Mesh & m = *mesh;
     BoundaryData bd = make_uniform_boundaries(m, BoundaryType::SYMMETRY, GAMMA);
     Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", m.n_cells);
@@ -955,8 +992,8 @@ void expect_shared_tables_match_own_fits(const double x1, const double y1, const
         auto face_values = [&](TENO & teno) {
             Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", m.n_faces, teno.n_face_quadrature_points());
             teno.calc_face_values(W, face_W);
-            auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
-            return std::vector<rtype>(h.data(), h.data() + h.span());
+            auto host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+            return std::vector<rtype>(host.data(), host.data() + host.span());
         };
         auto own = setup(false), shared = setup(true);
         EXPECT_LE(shared->n_cells_fitted, most_fitted) << "order " << order;
@@ -989,14 +1026,98 @@ TEST(TENOTest, CellsOfOneStencilShapeAndDifferentSizesTakeOneFitWithTheirOwnScal
     // second block has the stencil shape of a cell of the first, whose fit it
     // takes, with its own scale and its own wall faces for the mirror images
     // (faces of its own block), and the face values of its own fit up to round-off
-    expect_shared_tables_match_own_fits(2.0, 2.0, 100);
+    expect_shared_tables_match_own_fits(0.125, 2.0, 2.0, 100);
 }
 
 TEST(TENOTest, CellsFacingABoundaryBehindTheirWallsTakeTheirOwnFit) {
     // Side by side, 0.75 apart: 6 small cells but 2 large ones, so the images
     // that the other block's wall drops (past the far side of a thin body)
     // differ between cells of one shape
-    expect_shared_tables_match_own_fits(2.0, 0.0, 200);
+    expect_shared_tables_match_own_fits(0.125, 2.0, 0.0, 200);
+}
+
+TEST(TENOTest, CellsOfOneStencilShapeWithCoordinatesNotExactInBinaryTakeOneFit) {
+    // Coordinates that round differently in every cell, by about 1e-7 of their
+    // size in single precision, are one shape all the same (#1172)
+    expect_shared_tables_match_own_fits(0.1, 2.0, 2.0, 100);
+}
+
+TEST(TENOTest, CellsThatReadANodeMovedByLessThanTheKeysGridTakeTheirOwnFit) {
+    // A node of a lattice of squares moved by a 500th of a cell: single precision
+    // keys, on a grid of a 16th of a cell, group cells whose stencils reach it
+    // with cells of the lattice, but their tables are their own fits (taking a
+    // lattice cell's, the face values differ by 7e-5 of the largest in single
+    // precision)
+    const uint32_t n = 20, moved = 10 * (n + 1) + 10;
+    const double h = 0.05;
+    std::vector<std::array<rtype, N_DIM>> nodes;
+    std::vector<std::vector<uint32_t>> cells;
+    for (uint32_t j = 0; j <= n; j++) {
+        for (uint32_t i = 0; i <= n; i++) nodes.push_back({rtype(i * h), rtype(j * h)});
+    }
+    nodes[moved] = {rtype(10 * h + 0.002 * h), rtype(10 * h + 0.001 * h)};
+    for (uint32_t j = 0; j < n; j++) {
+        for (uint32_t i = 0; i < n; i++) {
+            const uint32_t a = j * (n + 1) + i;
+            cells.push_back({a, a + 1, a + n + 2, a + n + 1});
+        }
+    }
+    auto mesh = mesh_from(nodes, cells);
+    const Mesh & m = *mesh;
+    const BoundaryData bd = make_uniform_boundaries(m, BoundaryType::SYMMETRY, GAMMA);
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", m.n_cells);
+    auto h_W = Kokkos::create_mirror_view(W);
+    for (uint32_t c = 0; c < m.n_cells; c++) {
+        double U[N_CONSERVATIVE];
+        smooth_conservatives(double(m.h_cell_coords(c, 0)), double(m.h_cell_coords(c, 1)), U);
+        FOR_I_CONSERVATIVE h_W(c, i) = rtype(U[i]);
+    }
+    Kokkos::deep_copy(W, h_W);
+    for (const int order : {3, 4}) {
+        auto setup = [&](const bool share) {
+            auto teno = std::make_unique<TENO>();
+            teno->set_mesh(mesh);
+            teno->set_boundaries(bd);
+            teno->share_tables = share;
+            teno->init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
+            Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", m.n_faces, teno->n_face_quadrature_points());
+            teno->calc_face_values(W, face_W);
+            return std::make_pair(std::move(teno), Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W));
+        };
+        const auto [own, a] = setup(false);
+        const auto [shared, b] = setup(true);
+        EXPECT_LT(shared->n_cells_fitted, m.n_cells) << "order " << order;
+        double largest = 0.0, difference = 0.0;
+        for (uint32_t f = 0; f < m.n_faces; f++) {
+            for (int side = 0; side < 2; side++) {
+                if (m.h_cells_of_face(f, side) < 0) continue;
+                for (uint8_t q = 0; q < own->n_face_quadrature_points(); q++) {
+                    FOR_I_CONSERVATIVE {
+                        largest = std::max(largest, std::abs(double(a(f, q, side, i))));
+                        difference = std::max(difference, std::abs(double(a(f, q, side, i)) - double(b(f, q, side, i))));
+                    }
+                }
+            }
+        }
+        // Round-off only: tables in the shared store's slot order sum in another order
+        EXPECT_LT(difference, 16 * double(std::numeric_limits<rtype>::epsilon()) * largest) << "order " << order;
+    }
+}
+
+TEST(TENOSetup, CellsOfAStructuredBlockTakeTheKeysOfTheirSearch) {
+    // Cells deep in a structured block key their search by index: the keys are the walk's
+    if (comm::size() > 1) GTEST_SKIP() << "a run on one rank";
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 14\nNy = 13\nLx = 0.7\nLy = 0.9\n"
+                          "[[periodic]]\nzones = [\"left\", \"right\"]\n"));
+    mesh->copy_host_to_device();
+    ASSERT_FALSE(mesh->structured_blocks.empty());
+    const BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    const auto by_block = teno::ShapeKeys(*mesh, bd, 32, 4, 256).keys(mesh->n_reconstructed());
+    mesh->structured_blocks.clear();
+    const auto walked = teno::ShapeKeys(*mesh, bd, 32, 4, 256).keys(mesh->n_reconstructed());
+    ASSERT_EQ(by_block.size(), walked.size());
+    for (size_t c = 0; c < walked.size(); c++) EXPECT_TRUE(by_block[c] == walked[c]) << c;
 }
 
 TEST(TENOSetup, StencilShapeKeysAreTheSameOnEveryBackend) {
@@ -1016,15 +1137,13 @@ TEST(TENOSetup, StencilShapeKeysAreTheSameOnEveryBackend) {
         if (k) distinct.insert({k.hash, k.check});
     }
     const auto n_keyed = std::count_if(keys.begin(), keys.end(), [](const teno::ShapeKey & k) { return bool(k); });
-    // Single precision coordinates are not exact on the keys' grid, so cells of one shape get keys of their own (#1172)
-#ifdef Mallard_USE_DOUBLE
     EXPECT_EQ(n_keyed, 144);
     EXPECT_EQ(distinct.size(), 27u);
-    EXPECT_EQ(digest, 10394126703101117812ULL);
+    // Single precision keys are on a coarser grid (#1172)
+#ifdef Mallard_USE_DOUBLE
+    EXPECT_EQ(digest, 6490497294593806500ULL);
 #else
-    EXPECT_EQ(n_keyed, 110);
-    EXPECT_EQ(distinct.size(), 110u);
-    EXPECT_EQ(digest, 11754670380066181648ULL);
+    EXPECT_EQ(digest, 14212164260475540880ULL);
 #endif
 }
 
@@ -1038,11 +1157,11 @@ KOKKOS_INLINE_FUNCTION rtype record_pinv(const uint32_t s, const size_t k) { ret
 
 // The setup's writes of slots [0, n) with a record (size(j) > 0), and nothing else (a free function: CUDA's
 // extended lambdas cannot be in a test's TestBody)
-void set_up_record_slots(const teno_setup::TableBatch & b, const uint32_t n, const Kokkos::View<uint32_t *> & size,
+void set_up_record_slots(const teno_setup::TableBatch & b, const uint32_t n, const Kokkos::View<uint32_t *[2]> & size,
                          const Kokkos::View<uint16_t *> & large, const Kokkos::View<uint16_t *> & small) {
     const size_t nk = b.nk;
     Kokkos::parallel_for(Kokkos::RangePolicy<>(0, n), KOKKOS_LAMBDA(const uint32_t j) {
-        if (size(j) == 0) return;
+        if (size(j, 0) == 0) return;
         b.gather_depth(j) = uint8_t(2 + j);
         b.invalid_small(j) = uint8_t(j);
         b.large_size(j) = large(j);
@@ -1071,12 +1190,17 @@ TEST(TENOSetup, ShapeRecordsHoldWhatTheirSlotsSetUp) {
     if (comm::size() > 1) GTEST_SKIP() << "a run on one rank";
     constexpr uint32_t slots = 4, n = 3;
     constexpr uint8_t nk = 3;
-    const std::vector<uint32_t> h_size = {7, 0, 9};
+    const std::vector<uint32_t> h_size = {7, 0, 9}, h_layers = {2, 0, 3};
     const std::vector<uint16_t> n_large = {2, 0, 3}, n_small = {4, 0, 1};
     for (const bool interleaved : {false, true}) {
         teno_setup::TableBatch batch(slots, nk, 4, 5, interleaved);
-        Kokkos::View<uint32_t *> size("size", n);
-        Kokkos::deep_copy(size, Kokkos::View<const uint32_t *, Kokkos::HostSpace>(h_size.data(), n));
+        Kokkos::View<uint32_t *[2]> size("size", n);
+        auto h = Kokkos::create_mirror_view(size);
+        for (uint32_t j = 0; j < n; j++) {
+            h(j, 0) = h_size[j];
+            h(j, 1) = h_layers[j];
+        }
+        Kokkos::deep_copy(size, h);
         Kokkos::View<uint16_t *> large("large", n), small("small", n);
         Kokkos::deep_copy(large, Kokkos::View<const uint16_t *, Kokkos::HostSpace>(n_large.data(), n));
         Kokkos::deep_copy(small, Kokkos::View<const uint16_t *, Kokkos::HostSpace>(n_small.data(), n));
@@ -1085,7 +1209,7 @@ TEST(TENOSetup, ShapeRecordsHoldWhatTheirSlotsSetUp) {
         ASSERT_EQ(records.size(), n);
         EXPECT_EQ(records[1], std::vector<uint64_t>{0});
         for (const uint32_t j : {0u, 2u}) {
-            std::vector<uint64_t> want = {1, h_size[j], 2 + j, j, n_large[j]};
+            std::vector<uint64_t> want = {1, h_size[j], h_layers[j], 2 + j, j, n_large[j]};
             for (uint32_t f = 0; f < teno::MAX_FACES; f++) want.push_back(uint64_t(f + j));
             auto bits = [](const rtype v) { return std::bit_cast<uint64_t>(double(v)); };
             for (size_t k = 0; k < batch.basis_mean.cap; k++) want.push_back(bits(record_mean(j, k)));
