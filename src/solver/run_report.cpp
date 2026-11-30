@@ -145,12 +145,12 @@ std::vector<Row> time_quantities(const TimeSetup & t) {
     } else {
         rows.push_back({Status::NONE, {"time step", real(t.dt), units::column("s"), "", first}});
     }
-    if (t.n_steps > 0) rows.push_back({Status::NONE, {"stop at step", logging::count(t.n_steps), "steps", "", ""}});
-    if (t.t_stop > 0.0) {
-        rows.push_back({Status::NONE, {"stop at time", real(t.t_stop), units::column("s"), "", "simulated time"}});
+    if (t.n_steps) rows.push_back({Status::NONE, {"stop at step", logging::count(*t.n_steps), "steps", "", ""}});
+    if (t.t_stop) {
+        rows.push_back({Status::NONE, {"stop at time", real(*t.t_stop), units::column("s"), "", "simulated time"}});
     }
-    if (t.wall_stop > 0.0) {
-        rows.push_back({Status::NONE, {"stop at wall time", real(t.wall_stop), "s", "", "of this run"}});
+    if (t.wall_stop) {
+        rows.push_back({Status::NONE, {"stop at wall time", real(*t.wall_stop), "s", "", "of this run"}});
     }
     return rows;
 }
@@ -299,6 +299,12 @@ void summary_section(report::Text & text, const RunSummary & s) {
             rows.push_back({Status::NONE, {"integrations on other ranks", format("%.1f", 100.0 * s.chemistry_sent),
                                            "%", "", "chemistry load balancing"}});
         }
+    }
+    if (s.reacting && s.chemistry_explicit >= 0.0) {
+        rows.push_back({Status::NONE, {"integrations by an explicit step", format("%.1f", 100.0 * s.chemistry_explicit),
+                                       "%", "", "explicit_step"}});
+        rows.push_back({Status::NONE, {"cells whose last explicit step failed", format("%.0f", s.chemistry_marked),
+                                       "cells", "", "at the end"}});
     }
     if (s.writers) {
         const auto [value, bytes_unit] = bytes_parts(s.bytes);
