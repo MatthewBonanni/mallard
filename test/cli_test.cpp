@@ -1278,8 +1278,9 @@ TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     EXPECT_TRUE(keys["keys"].has("physics.gamma")) << no_mesh.out;
     const Result checked = run({"check", "no_mesh_yet.toml", "--partial", "--format", "json"}, true);
     EXPECT_EQ(checked.status, 0) << checked.out;
+    const json::Value report = json::parse(checked.out);
     std::vector<json::Value> errors;
-    for (const json::Value & d : json::parse(checked.out)["diagnostics"].array) {
+    for (const json::Value & d : report["diagnostics"].array) {
         if (d["severity"].string == "error") errors.push_back(d);
     }
     ASSERT_EQ(errors.size(), 1u) << checked.out;
@@ -1307,7 +1308,7 @@ TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     const json::Value described = json::parse(resolved.out);
     EXPECT_FALSE(described["complete"].boolean);
     EXPECT_EQ(described["diagnostics"].array.size(), 2u) << resolved.out;
-    EXPECT_TRUE(contains(run({"input", "resolve", "only_mesh.toml"}, true).err, "the [run] table is missing"));
+    EXPECT_TRUE(contains(run({"input", "resolve", "only_mesh.toml"}, true).err, "the [physics] table is missing"));
 }
 
 TEST(CliTest, InputResolveNeedsNoMesh) {

@@ -637,7 +637,7 @@ TEST(ErrorMessages, CheckReportsErrorsOfIndependentPartsTogether) {
     EXPECT_FALSE(read.setup_done);
     std::vector<std::string> found;
     for (const CheckDiagnostic & d : read.diagnostics) {
-        if (d.severity == report::Status::ERROR) found.push_back(d.key);
+        if (d.code == diagnostic_code::INPUT) found.push_back(d.key);
     }
     EXPECT_EQ(found, (std::vector<std::string>{"run", "physics.gamma", "mesh.Nx"}));
 
