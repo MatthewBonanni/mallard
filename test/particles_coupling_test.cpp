@@ -369,7 +369,7 @@ double spread_error(uint32_t n, double sigma) {
     keys << "deposition_width = " << sigma << "\npoints = [" << numbers(p[0], p[1], p[2]) << "]\n";
     Solver solver;
     solver.set_distributed(false);
-    solver.init(parse_toml(box(n, strings("0.0", "0.0", "0.0"), run(0, 0.01), sphere(density, tau, weight, keys.str()),
+    solver.init(parse_toml(box(n, strings("0.0", "0.0", "0.0"), run(1, 0.01), sphere(density, tau, weight, keys.str()),
                                "type = \"FO\"\n")));
     solver.update_particle_fields();
     const auto fields = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), solver.get_particle_fields());
@@ -411,7 +411,7 @@ TEST(ParticleCouplingTest, DispersedPhaseFieldsOfAUniformSuspension) {
     const uint32_t n = 8;
     const double tau = 0.1, density = 1000.0, weight = 50.0;
     const double d = diameter_for(tau, density), m = sphere_mass(density, d), V = cell_volume(n);
-    const std::string input = box(n, strings("0.2", "0.0", "0.0"), run(0, 0.01),
+    const std::string input = box(n, strings("0.2", "0.0", "0.0"), run(1, 0.01),
                                   sphere(density, tau, weight, "velocity = " + numbers(1.0, 0.5, 0.0) + "\n") + every_cell(n));
     Solver solver;
     solver.set_distributed(false);
