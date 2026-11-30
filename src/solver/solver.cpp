@@ -955,8 +955,8 @@ void Solver::init_boundaries() {
             for (uint32_t i = 0; i < z->n_faces(); i++) zone_faces[i] = z->h_faces(i);
             std::vector<double> keep(zone_faces.size(), 1.0);
             if (b.contains("where")) {
-                const Expression w(find_value<std::string>(b, "name") + ".where", line_of(b, "where"),
-                                   find_value<std::string>(b, "where"));
+                const Expression w("boundaries[name = \"" + find_value<std::string>(b, "name") + "\"].where",
+                                   line_of(b, "where"), find_value<std::string>(b, "where"));
                 keep = evaluate_at({&w}, mesh->face_coords, zone_faces);
             }
             for (size_t k = 0; k < zone_faces.size(); k++) {
@@ -1020,7 +1020,7 @@ void Solver::init_boundaries() {
         // Optional filter selecting part of the zone by face centroid
         std::unique_ptr<Expression> where;
         if (contains_optional(bound, "where")) {
-            where = std::make_unique<Expression>(name + ".where", line_of(bound, "where"),
+            where = std::make_unique<Expression>(where_name + ".where", line_of(bound, "where"),
                                                  find_value<std::string>(bound, "where"));
         }
         DirichletBoundary dirichlet;
@@ -1037,7 +1037,7 @@ void Solver::init_boundaries() {
             const auto & u = bound.at("u").as_array();
             auto add_state = [&](const Input & v, const std::string & field, const Dimension & dimension) {
                 dirichlet.W.push_back(std::make_shared<const kexpr::Program>(compile_expression(
-                    name + field, line_of(v), quantity_or_expression(v, where_name + field, dimension),
+                    where_name + field, line_of(v), quantity_or_expression(v, where_name + field, dimension),
                     BoundaryValue::variables(bound), BoundaryValue::hint, boundary_variable::FIRST_LOCAL)));
             };
             add_state(bound.at("rho"), ".rho", dim::density);

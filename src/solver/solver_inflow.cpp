@@ -101,6 +101,7 @@ std::vector<double> Solver::mass_flow_inlet_fluxes(const Input & bound, const st
         mdot = v.at(Point{}, 0.0);
         if (v.depends_on_time()) mdot_program = v.compiled();
     } else {
+        record_expression(where + ".mdot", BoundaryValue::variables(bound));
         mdot = find_double(bound, "mdot", dim::mass_flow);
     }
     if (mdot_program ? !(mdot >= 0.0) : !(mdot > 0.0)) {

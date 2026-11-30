@@ -536,7 +536,10 @@ class Parser {
         /** @brief A value of the key that may be an expression of t (program set, else -1). */
         double scalar(const Input & v, const std::string & key, const Dimension & dimension, int32_t & program) {
             program = -1;
-            if (!v.is_string() || has_unit(v.as_string())) return as_double(v, key, dimension);
+            if (!v.is_string() || has_unit(v.as_string())) {
+                record_expression(key, {"t"});
+                return as_double(v, key, dimension);
+            }
             kexpr::Program p = compile_expression(key, line_of(v), quantity_or_expression(v, key, dimension), {"t"});
             const double t0 = 0.0;
             const double value = p(&t0);
