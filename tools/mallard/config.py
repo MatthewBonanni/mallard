@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from ._config import Inline, Table
+from ._config import Expression, Inline, Table
 
 
 class RegionRepeatRotate(Table):
@@ -2396,4 +2396,4 @@ class WriteData(Table):
         super().__init__(f"write_data[{index}]", {'chunk_cells': chunk_cells, 'compression': compression, 'fields': fields, 'format': format, 'interval': interval, 'prefix': prefix, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'time_interval': time_interval})
 
 
-__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'Radiation', 'Region', 'RegionRepeat', 'RegionRepeatRotate', 'RegionRotate', 'Regions', 'Run', 'Source', 'Sources', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
+__all__ = ['Expression', 'Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'Radiation', 'Region', 'RegionRepeat', 'RegionRepeatRotate', 'RegionRotate', 'Regions', 'Run', 'Source', 'Sources', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']

@@ -188,11 +188,12 @@ def config_reference():
            "Typed configs: a class per table of the input, generated from the key catalog by",
            "`tools/dev/input_config.py`, with a keyword per key, documented in its docstring as",
            "[the input reference](../input.md) documents the key. `mallard.Case.set(table)` writes its keys;",
-           "`mallard.config.Inline(dict)` passes a table as one inline value.\n",
+           "`mallard.config.Inline(dict)` passes a table as one inline value, and `mallard.config.Expression(text)`",
+           "an expression to a key that takes one.\n",
            "| Class | Table | Keywords |", "|---|---|---|"]
     classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
     for name in names:
-        if name in ("Inline", "Table"):
+        if name in ("Expression", "Inline", "Table"):
             continue
         node = classes.get(name)
         if node is None:

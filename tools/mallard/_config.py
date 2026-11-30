@@ -4,9 +4,25 @@ import re
 import sys
 
 
+class Expression:
+    """An expression, for the keyword of a key that takes one (the key catalog marks them): text in the variables
+    the key documents (x, y, z; t, ... for some keys), in SI units, as the input writes it:
+    config.Initialize(p=config.Expression("x < 0.5 ? 1e5 : 1e4")). A keyword also takes the string itself."""
+
+    def __init__(self, text):
+        if not isinstance(text, str):
+            raise TypeError(f"an expression is a string, not {type(text).__name__}")
+        self.text = text
+
+    def __repr__(self):
+        return f"Expression({self.text!r})"
+
+
 def quantity(value):
     """A dimensional value as the input writes it: a number (SI, or the key's documented unit), a string with its
-    unit ("5 mm"), or (value, unit)."""
+    unit ("5 mm"), (value, unit), or an Expression."""
+    if isinstance(value, Expression):
+        return value.text
     if isinstance(value, tuple) and len(value) == 2 and isinstance(value[1], str):
         number = value[0]
         if isinstance(number, bool) or not isinstance(number, numbers.Real):
@@ -63,7 +79,9 @@ class Table:
             if value is None:
                 continue
             key, kind, child = self._keys[name]
-            if isinstance(value, Inline):
+            if isinstance(value, Expression):
+                self._entries.append((key, value.text))
+            elif isinstance(value, Inline):
                 self._entries.append((key, value.table))
             elif kind == "quantity":
                 self._entries.append((key, quantity(value)))
