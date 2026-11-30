@@ -14,6 +14,7 @@
 #define TENO_SHAPES_H
 
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <Kokkos_Core.hpp>
@@ -36,6 +37,8 @@ struct ShapeKey {
 struct ShapeKeyHash {
     size_t operator()(const ShapeKey & k) const { return static_cast<size_t>(k.hash ^ (k.check * 0x9e3779b97f4a7c15ULL)); }
 };
+
+struct ShapeGroups;
 
 /** @brief One cell's scratch of a neighborhood search. */
 struct ShapeLanes {
@@ -63,9 +66,14 @@ struct ShapeSearch {
     Kokkos::View<uint8_t *> behind;  // (cell): has a face with boundary behind it (teno_setup::boundary_behind; 2D)
     uint32_t n_translations = 0, n_complete = 0, n_large = 0, n_small = 0;
     uint32_t cap = 0;  // visits per search
-    // (cell): the strides of its structured block if its search's layers are the block's cells within
-    // box_layers indices of it (a lattice's vertex neighbors, unshifted), else 0; empty without such cells
-    Kokkos::View<uint32_t *[2]> box;
+    // (cell): 1 + its structured block's row of blocks if its search's layers are the block's cells within
+    // box_layers indices of it, across the sides the block's periodicity joins (a lattice's vertex
+    // neighbors), else 0; empty without such cells
+    Kokkos::View<uint32_t *> box;
+    // (block): its first cell, its extents (1 past the mesh's dimensions), for each axis the shift lattice
+    // of a step past its last index onto its first (zero: none), and the axes along x, y and z with the
+    // direction of each (+1 or -1), the order in which its shells are visited
+    Kokkos::View<int64_t *[19]> blocks;
     uint32_t box_layers = 0;
     teno_setup::SlotArray<uint32_t> cell, lattice, order;
     teno_setup::SlotArray<int64_t> q;
@@ -123,12 +131,23 @@ struct ShapeSearch {
  *        number of layers is that of the search, a function of the layers'
  *        cell counts. Cells of one key agree to within 2^-SHAPE_GRID_BITS of
  *        their size in every coordinate the key reads.
+ *        In double precision that grid, 2^-30, is far above the round-off of
+ *        the coordinates and far below anything the tables resolve. Single
+ *        precision coordinates carry round-off of about 1e-7 of their
+ *        magnitude, which is more than 2^-30 of a cell's size and can be far
+ *        more than any grid fine enough to stand for the shape: its keys are
+ *        on a grid of a 16th of a cell, which only groups cells, and check()
+ *        keeps in a group only the cells whose geometry is its
+ *        representative's to within a few times that round-off.
  *        Everything runs on the device, so that every backend has the same
  *        keys.
  */
 class ShapeKeys {
     public:
-        static constexpr int SHAPE_GRID_BITS = 30;
+        static constexpr bool CHECKED = std::numeric_limits<rtype>::digits < std::numeric_limits<double>::digits;
+        static constexpr int SHAPE_GRID_BITS = CHECKED ? 4 : 30;
+        /** @brief check()'s tolerance, in round-offs of the largest coordinate (with periodic translations). */
+        static constexpr double CHECK_ROUND_OFFS = 16.0;
 
         /** @brief Whether keys describe the mesh's setups: no curved geometry, rotational periodicity or axisymmetry. */
         static bool supported(const Mesh & mesh);
@@ -157,6 +176,17 @@ class ShapeKeys {
         std::vector<uint8_t> reach(const std::vector<uint32_t> & cells, bool & complete) const;
 
         /**
+         * @brief With CHECKED, takes out of their groups (to be fitted) the
+         *        cells of groups.group whose geometry differs from their
+         *        representative's by more than CHECK_ROUND_OFFS round-offs of
+         *        the mesh's largest coordinate: every value the key reads,
+         *        relative to the cell and in units of its size, to within that
+         *        tolerance over the cell's size, relative to the larger of 1
+         *        and the value (collective).
+         */
+        void check(ShapeGroups & groups) const;
+
+        /**
          * @brief Rewrites the stencils of slots [0, n) of batch, the tables of
          *        cells[0, n), as positions in the key order: an entry's cell's
          *        position, and its face's (-1: none) as its cell's position
@@ -178,6 +208,9 @@ class ShapeKeys {
          */
         static std::vector<std::vector<uint64_t>> records(const teno_setup::TableBatch & batch, uint32_t n,
                                                           const Kokkos::View<uint32_t *[2]> & size);
+
+        /** @brief The largest central size of the records. */
+        static uint16_t widest(const std::vector<std::vector<uint64_t>> & records);
 
         /** @brief Records per group, on the device. */
         struct Records {

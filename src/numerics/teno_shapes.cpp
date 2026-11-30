@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
+#include <limits>
 #include <unordered_map>
 
 #include <Kokkos_BitManipulation.hpp>
@@ -163,22 +165,44 @@ KOKKOS_FUNCTION ShapeSearch::Result ShapeSearch::search(const uint32_t c, const 
             depth++;
         }
     };
-    if (box.extent(0) > 0 && box(c, 0) != 0) {
-        // The same layers by index: shell d holds the cells d indices away
-        const int64_t s1 = box(c, 0), s2 = box(c, 1);
+    if (box.extent(0) > 0 && box(c) != 0) {
+        // The same layers by index: shell d holds the cells d indices away, visited by their offsets along x,
+        // then y, then z, which is the key order when the block's axes follow the coordinates
+        const uint32_t b = box(c) - 1;
+        const int64_t first = blocks(b, 0), n[3] = {blocks(b, 1), blocks(b, 2), blocks(b, 3)};
+        const int64_t t = int64_t(c) - first;
+        const int64_t x[3] = {t % n[0], (t / n[0]) % n[1], t / (n[0] * n[1])};
+        int64_t axis[3], sign[3], side[3][3];
+        for (int a = 0; a < 3; a++) {
+            axis[a] = blocks(b, 13 + a);
+            sign[a] = blocks(b, 16 + a);
+            for (int m = 0; m < 3; m++) side[a][m] = blocks(b, 4 + 3 * a + m);
+        }
         const int64_t layers = Kokkos::min(box_layers, layer_limit);
         for (int64_t d = 1; d <= layers; d++) {
             const int64_t dk = N_DIM == 3 ? d : 0;
-            for (int64_t k = -dk; k <= dk; k++) {
-                for (int64_t j = -d; j <= d; j++) {
-                    const bool face = Kokkos::abs(k) == d || Kokkos::abs(j) == d;
-                    for (int64_t i = -d; i <= d; i += face ? 1 : 2 * d) {
-                        const uint32_t nb = uint32_t(int64_t(c) + i + j * s1 + k * s2);
+            for (int64_t i = -d; i <= d; i++) {
+                const int64_t step_j = N_DIM == 3 || Kokkos::abs(i) == d ? 1 : 2 * d;
+                for (int64_t j = -d; j <= d; j += step_j) {
+                    const int64_t step_k = N_DIM == 2 || Kokkos::abs(i) == d || Kokkos::abs(j) == d ? 1 : 2 * d;
+                    for (int64_t k = -dk; k <= dk; k += step_k) {
+                        const int64_t along[3] = {i, j, k};
+                        int64_t o[3];
+                        for (int a = 0; a < 3; a++) o[axis[a]] = sign[a] * along[a];
+                        int64_t index = 0, stride = 1, l[3] = {512, 512, 512};
+                        for (int a = 0; a < 3; a++) {
+                            const int64_t y = x[a] + o[a];
+                            const int64_t wrap = y < 0 ? -1 : (y >= n[a] ? 1 : 0);
+                            index += (y - wrap * n[a]) * stride;
+                            stride *= n[a];
+                            for (int m = 0; m < 3; m++) l[m] += wrap * side[a][m];
+                        }
+                        const uint32_t nb = uint32_t(first + index);
                         uint64_t slot = hash_slot(nb, mask);
                         while (w.hash[slot] != EMPTY) slot = (slot + 1) & mask;
                         w.hash[slot] = uint64_t(nb) | (uint64_t(r.n) << 32);
                         w.cell[r.n] = nb;
-                        w.lattice[r.n] = LATTICE_ZERO;
+                        w.lattice[r.n] = uint32_t(l[0]) | (uint32_t(l[1]) << 10) | (uint32_t(l[2]) << 20);
                         r.n++;
                     }
                 }
@@ -223,6 +247,9 @@ KOKKOS_FUNCTION ShapeSearch::Result ShapeSearch::search(const uint32_t c, const 
     };
     for (uint32_t layer = 1; layer < n_end; layer++) {
         const uint32_t b0 = end[layer - 1], n = end[layer] - b0;
+        bool sorted = true;
+        for (uint32_t k = b0 + 1; k < end[layer] && sorted; k++) sorted = before(k - 1, k);
+        if (sorted) continue;
         auto sift = [&](uint32_t root, const uint32_t size) {
             const uint32_t item = w.order[b0 + root];
             while (true) {
@@ -292,51 +319,115 @@ KOKKOS_FUNCTION int64_t ShapeSearch::boundary_face(const uint32_t c, const int r
 
 namespace {
 
+/**
+ * @brief Cell c's nodes and boundary faces: items[i] their positions relative
+ *        to c on the grid, in its units, and the face's condition (-1: a
+ *        node), sorted; source[i] the node, or -1 minus the face.
+ * @return Their number, or -1 if there are more than MAX_SHAPE_ITEMS.
+ */
+KOKKOS_INLINE_FUNCTION int shape_items(const ShapeSearch & g, const uint32_t c, int64_t (*items)[N_DIM + 1],
+                                       int64_t * source) {
+    const uint32_t n0 = g.offsets_nodes_of_cell(c), n1 = g.offsets_nodes_of_cell(c + 1);
+    const uint32_t f0 = g.offsets_faces_of_cell(c), f1 = g.offsets_faces_of_cell(c + 1);
+    double xc[N_DIM];
+    for (int d = 0; d < N_DIM; d++) xc[d] = double(g.cell_coords(c, d));
+    const double hc = g.h(c);
+    int n = 0;
+    for (uint32_t k = n0; k < n1; k++) {
+        if (n == MAX_SHAPE_ITEMS) return -1;
+        const uint32_t node = g.nodes_of_cell(k);
+        for (int d = 0; d < N_DIM; d++) items[n][d] = ShapeSearch::on_grid((double(g.node_coords(node, d)) - xc[d]) / hc);
+        items[n][N_DIM] = -1;
+        source[n++] = int64_t(node);
+    }
+    for (uint32_t k = f0; k < f1; k++) {
+        const uint32_t f = g.faces_of_cell(k);
+        if (g.cells_of_face(f, 1) >= 0) continue;
+        if (n == MAX_SHAPE_ITEMS) return -1;
+        for (int d = 0; d < N_DIM; d++) items[n][d] = ShapeSearch::on_grid((double(g.face_coords(f, d)) - xc[d]) / hc);
+        items[n][N_DIM] = g.face_bc(f);
+        source[n++] = -1 - int64_t(f);
+    }
+    for (int i = 1; i < n; i++) {
+        for (int j = i; j > 0 && less<N_DIM + 1>(items[j], items[j - 1]); j--) {
+            for (int d = 0; d <= N_DIM; d++) {
+                const int64_t t = items[j][d];
+                items[j][d] = items[j - 1][d];
+                items[j - 1][d] = t;
+            }
+            const int64_t t = source[j];
+            source[j] = source[j - 1];
+            source[j - 1] = t;
+        }
+    }
+    return n;
+}
+
 /** @brief Each cell's hash of its nodes and boundary faces with their conditions, sorted, in its own units. */
 void compute_shapes(const ShapeSearch & g, const uint32_t n_cells) {
     gated::parallel_for("teno_shape_shapes", Kokkos::RangePolicy<>(0, n_cells), KOKKOS_LAMBDA(const uint32_t c) {
         int64_t items[MAX_SHAPE_ITEMS][N_DIM + 1];
-        const uint32_t n0 = g.offsets_nodes_of_cell(c), n1 = g.offsets_nodes_of_cell(c + 1);
-        const uint32_t f0 = g.offsets_faces_of_cell(c), f1 = g.offsets_faces_of_cell(c + 1);
-        double xc[N_DIM];
-        for (int d = 0; d < N_DIM; d++) xc[d] = double(g.cell_coords(c, d));
-        const double hc = g.h(c);
-        int n = 0;
-        bool fits = true;
-        for (uint32_t k = n0; k < n1 && fits; k++) {
-            fits = n < MAX_SHAPE_ITEMS;
-            if (!fits) break;
-            for (int d = 0; d < N_DIM; d++) items[n][d] = ShapeSearch::on_grid((double(g.node_coords(g.nodes_of_cell(k), d)) - xc[d]) / hc);
-            items[n++][N_DIM] = -1;
-        }
-        for (uint32_t k = f0; k < f1 && fits; k++) {
-            const uint32_t f = g.faces_of_cell(k);
-            if (g.cells_of_face(f, 1) >= 0) continue;
-            fits = n < MAX_SHAPE_ITEMS;
-            if (!fits) break;
-            for (int d = 0; d < N_DIM; d++) items[n][d] = ShapeSearch::on_grid((double(g.face_coords(f, d)) - xc[d]) / hc);
-            items[n++][N_DIM] = g.face_bc(f);
-        }
-        if (!fits) {
+        int64_t source[MAX_SHAPE_ITEMS];
+        const int n = shape_items(g, c, items, source);
+        if (n < 0) {
             g.shape(c) = 0;
             return;
         }
-        for (int i = 1; i < n; i++) {
-            for (int j = i; j > 0 && less<N_DIM + 1>(items[j], items[j - 1]); j--) {
-                for (int d = 0; d <= N_DIM; d++) {
-                    const int64_t t = items[j][d];
-                    items[j][d] = items[j - 1][d];
-                    items[j - 1][d] = t;
-                }
-            }
-        }
         Hasher hs;
-        hs.add(f1 - f0);
+        hs.add(g.offsets_faces_of_cell(c + 1) - g.offsets_faces_of_cell(c));
         for (int i = 0; i < n; i++) {
             for (int d = 0; d <= N_DIM; d++) hs.add_signed(items[i][d]);
         }
         g.shape(c) = hs.a == 0 ? 1 : hs.a;
     });
+}
+
+/**
+ * @brief emit(value) for every value cell c's key reads, unrounded, relative
+ *        to the cell and in units of its size, in the key's order, after a
+ *        search of c that visited n cells.
+ * @return False if a visited cell has more than MAX_SHAPE_ITEMS nodes and boundary faces.
+ */
+template <class Emit>
+KOKKOS_INLINE_FUNCTION bool each_value(const ShapeSearch & g, const uint32_t c, const ShapeLanes & w, const uint32_t n,
+                                       Emit && emit) {
+    double x0[N_DIM];
+    for (int d = 0; d < N_DIM; d++) x0[d] = double(g.cell_coords(c, d));
+    const double hc = g.h(c);
+    for (uint32_t k = g.offsets_faces_of_cell(c); k < g.offsets_faces_of_cell(c + 1); k++) {
+        const uint32_t f = g.faces_of_cell(k);
+        const bool second = g.cells_of_face(f, 1) == int32_t(c);
+        for (int d = 0; d < N_DIM; d++) {
+            const double shift = second ? double(g.shifts(g.face_shift(f), d)) : 0.0;
+            emit((double(g.face_coords(f, d)) - shift - x0[d]) / hc);
+        }
+    }
+    int64_t items[MAX_SHAPE_ITEMS][N_DIM + 1];
+    int64_t source[MAX_SHAPE_ITEMS];
+    for (uint32_t p = 0; p < n; p++) {
+        const uint32_t k = w.order[p];
+        const uint32_t v = w.cell[k];
+        double origin[N_DIM];  // of v's image, in c's frame
+        for (int d = 0; d < N_DIM; d++) {
+            double x = -x0[d];
+            for (uint32_t j = 0; j < g.n_translations; j++) {
+                x = Kokkos::fma(double(lattice_component(w.lattice[k], int(j))), g.translations(j, d), x);
+            }
+            origin[d] = x;
+            emit((double(g.cell_coords(v, d)) + x) / hc);
+        }
+        emit(g.h(v) / hc);
+        const int m = shape_items(g, v, items, source);
+        if (m < 0) return false;
+        for (int i = 0; i < m; i++) {
+            for (int d = 0; d < N_DIM; d++) {
+                const double x = source[i] >= 0 ? double(g.node_coords(uint32_t(source[i]), d))
+                                                : double(g.face_coords(uint32_t(-1 - source[i]), d));
+                emit((x + origin[d]) / hc);
+            }
+        }
+    }
+    return true;
 }
 
 /** @brief f(t, scratch) for t < n, slots searches at a time. */
@@ -551,58 +642,120 @@ void ShapeKeys::lattice_boxes() {
     reach(8 * s.n_small, 6);
     const uint32_t depth = static_cast<uint32_t>(end.size() - 1);
     if (full || depth == 0 || mesh.structured_blocks.empty()) return;
-    // Regular cells: inside their block, their vertex neighbors exactly the block's cells one index away, unshifted
+    // Regular cells: their vertex neighbors exactly the block's cells one index away, across the sides that a
+    // periodicity of the block joins with that side's shift, and unshifted otherwise
     const VertexNeighbors & neighbors = mesh.vertex_neighbors();
     const auto & offsets = neighbors.h_offsets;
     const auto & cells = neighbors.h_cells;
     const auto & shift = neighbors.h_shift;
     constexpr uint32_t N_AROUND = N_DIM == 3 ? 26 : 8;
-    auto h_box = Kokkos::View<uint32_t *[2]>::host_mirror_type("teno_shape_boxes", n);
+    auto h_box = Kokkos::View<uint32_t *>::host_mirror_type("teno_shape_boxes", n);
+    auto h_blocks = Kokkos::View<int64_t *[19]>::host_mirror_type("teno_shape_blocks", mesh.structured_blocks.size());
     bool any = false;
     const int64_t r = int64_t(depth) - 1;
-    for (const StructuredBlock & b : mesh.structured_blocks) {
-        const int64_t n0 = b.n[0], n1 = b.n[1], n2 = N_DIM == 3 ? int64_t(b.n[N_DIM - 1]) : 1;
-        const int64_t total = n0 * n1 * n2;
-        if (b.first + uint64_t(total) > n || n0 < 2 * int64_t(depth) + 1 || n1 < 2 * int64_t(depth) + 1) continue;
+    for (size_t bi = 0; bi < mesh.structured_blocks.size(); bi++) {
+        const StructuredBlock & b = mesh.structured_blocks[bi];
+        const int64_t extent[3] = {b.n[0], b.n[1], N_DIM == 3 ? int64_t(b.n[N_DIM - 1]) : 1};
+        const int64_t stride[3] = {1, extent[0], extent[0] * extent[1]};
+        const int64_t total = extent[0] * extent[1] * extent[2];
+        if (b.first + uint64_t(total) > n) continue;
+        auto lattice_of = [&](const uint32_t m) {
+            const std::array<int8_t, 3> & l = mesh.shift_lattice[shift(m)];
+            return std::array<int64_t, 3>{l[0], l[1], l[2]};
+        };
+        // A periodic axis: the cell at its last index has the one at its first among its neighbors, shifted
+        std::array<std::array<int64_t, 3>, 3> side{};
+        bool periodic[3] = {false, false, false};
+        for (int a = 0; a < N_DIM; a++) {
+            if (extent[a] < 2 * int64_t(depth) + 1) continue;
+            const uint32_t last = b.first + uint32_t((extent[a] - 1) * stride[a]);
+            for (uint32_t m = offsets(last); m < offsets(last + 1); m++) {
+                if (cells(m) != b.first || shift(m) == 0) continue;
+                side[size_t(a)] = lattice_of(m);
+                periodic[a] = side[size_t(a)] != std::array<int64_t, 3>{0, 0, 0};
+            }
+        }
         std::vector<uint8_t> regular(size_t(total), 0);
         gated::parallel_for("teno_shape_regular", Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, total), [&](const int64_t t) {
-            const int64_t i = t % n0, j = (t / n0) % n1, k = t / (n0 * n1);
-            if (i == 0 || i == n0 - 1 || j == 0 || j == n1 - 1) return;
-            if (N_DIM == 3 && (k == 0 || k == n2 - 1)) return;
+            const int64_t x[3] = {t % extent[0], (t / extent[0]) % extent[1], t / (extent[0] * extent[1])};
+            for (int a = 0; a < N_DIM; a++) {
+                if (!periodic[a] && (x[a] == 0 || x[a] == extent[a] - 1)) return;
+            }
             const uint32_t c = b.first + uint32_t(t);
             if (offsets(c + 1) - offsets(c) != N_AROUND) return;
             for (uint32_t m = offsets(c); m < offsets(c + 1); m++) {
                 const int64_t u = int64_t(cells(m)) - int64_t(b.first);
-                if (u < 0 || u >= total || shift(m) != 0) return;
-                const int64_t ui = u % n0 - i, uj = (u / n0) % n1 - j, uk = u / (n0 * n1) - k;
-                if (std::abs(ui) > 1 || std::abs(uj) > 1 || std::abs(uk) > 1 || (ui == 0 && uj == 0 && uk == 0)) return;
+                if (u < 0 || u >= total) return;
+                const int64_t ux[3] = {u % extent[0], (u / extent[0]) % extent[1], u / (extent[0] * extent[1])};
+                std::array<int64_t, 3> expected{0, 0, 0};
+                bool wrapped = false, moved = false;
+                for (int a = 0; a < 3; a++) {
+                    int64_t o = ux[a] - x[a], wrap = 0;
+                    if (periodic[a] && o == extent[a] - 1) wrap = -1;
+                    if (periodic[a] && o == 1 - extent[a]) wrap = 1;
+                    o += wrap * extent[a];
+                    if (std::abs(o) > 1) return;
+                    moved = moved || o != 0;
+                    wrapped = wrapped || wrap != 0;
+                    for (size_t k = 0; k < 3; k++) expected[k] += wrap * side[size_t(a)][k];
+                }
+                if (!moved || (wrapped ? lattice_of(m) != expected : shift(m) != 0)) return;
             }
             regular[size_t(t)] = 1;
         });
         // Cells whose cells within r indices are all regular: an erosion along each axis
         std::vector<uint8_t> in = regular;
         std::vector<uint8_t> tmp(static_cast<size_t>(total));
-        const int64_t stride[3] = {1, n0, n0 * n1}, extent[3] = {n0, n1, n2};
         for (int a = 0; a < N_DIM; a++) {
             for (int64_t t = 0; t < total; t++) {
                 const int64_t x = (t / stride[a]) % extent[a];
                 uint8_t all = 1;
                 for (int64_t o = -r; o <= r && all; o++) {
-                    all = x + o >= 0 && x + o < extent[a] && in[size_t(t + o * stride[a])];
+                    int64_t y = x + o;
+                    if (periodic[a]) y = (y + extent[a]) % extent[a];
+                    all = y >= 0 && y < extent[a] && in[size_t(t + (y - x) * stride[a])];
                 }
                 tmp[size_t(t)] = all;
             }
             std::swap(in, tmp);
         }
+        // The axis nearest each coordinate's, if that pairs them off
+        int64_t axis[3] = {0, 1, 2}, sign[3] = {1, 1, 1};
+        bool paired = true, taken[3] = {false, false, false};
+        for (int a = 0; a < N_DIM && paired; a++) {
+            paired = extent[a] > 1;
+            if (!paired) break;
+            const uint32_t c0 = b.first, c1 = b.first + uint32_t(stride[a]);
+            int dir = 0;
+            for (int d = 1; d < N_DIM; d++) {
+                if (std::abs(double(mesh.h_cell_coords(c1, d) - mesh.h_cell_coords(c0, d))) >
+                    std::abs(double(mesh.h_cell_coords(c1, dir) - mesh.h_cell_coords(c0, dir)))) {
+                    dir = d;
+                }
+            }
+            paired = !taken[dir];
+            taken[dir] = true;
+            axis[dir] = a;
+            sign[dir] = mesh.h_cell_coords(c1, dir) < mesh.h_cell_coords(c0, dir) ? -1 : 1;
+        }
+        h_blocks(bi, 0) = b.first;
+        for (int a = 0; a < 3; a++) {
+            h_blocks(bi, 13 + size_t(a)) = paired ? axis[a] : a;
+            h_blocks(bi, 16 + size_t(a)) = paired ? sign[a] : 1;
+        }
+        for (int a = 0; a < 3; a++) {
+            h_blocks(bi, 1 + size_t(a)) = extent[a];
+            for (size_t k = 0; k < 3; k++) h_blocks(bi, 4 + 3 * size_t(a) + k) = side[size_t(a)][k];
+        }
         for (int64_t t = 0; t < total; t++) {
             if (!in[size_t(t)]) continue;
-            h_box(b.first + uint32_t(t), 0) = uint32_t(n0);
-            h_box(b.first + uint32_t(t), 1) = uint32_t(n0 * n1);
+            h_box(b.first + uint32_t(t)) = uint32_t(bi + 1);
             any = true;
         }
     }
     if (!any) return;
     s.box = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), h_box);
+    s.blocks = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), h_blocks);
     s.box_layers = depth;
 }
 
@@ -629,6 +782,115 @@ std::vector<uint8_t> ShapeKeys::reach(const std::vector<uint32_t> & cells, bool 
     return out;
 }
 
+void ShapeKeys::check(ShapeGroups & groups) const {
+    if constexpr (!CHECKED) {
+        (void)groups;
+    } else {
+        double largest = 0.0;
+        for (size_t i = 0; i < mesh.h_node_coords.extent(0); i++) {
+            for (int d = 0; d < N_DIM; d++) largest = std::max(largest, std::abs(double(mesh.h_node_coords(i, d))));
+        }
+        for (const auto & t : mesh.periodic_translations) {
+            for (int d = 0; d < N_DIM; d++) largest += std::abs(double(t[size_t(d)]));
+        }
+        largest = comm::allreduce(largest, comm::Op::MAX);
+        const double tolerance = CHECK_ROUND_OFFS * double(std::numeric_limits<rtype>::epsilon()) * largest;
+        const ShapeSearch g = s;
+        // The representatives' values
+        std::vector<uint32_t> reps, rep_group;
+        for (size_t k = 0; k < groups.groups.size(); k++) {
+            const ShapeGroups::Group & group = groups.groups[k];
+            if (group.single || group.rep_cell == ShapeGroups::NONE) continue;
+            reps.push_back(group.rep_cell);
+            rep_group.push_back(uint32_t(k));
+        }
+        const uint32_t n_reps = static_cast<uint32_t>(reps.size());
+        Kokkos::View<uint32_t *> rep_cells("teno_shape_check_reps", n_reps);
+        Kokkos::deep_copy(rep_cells, Kokkos::View<const uint32_t *, Kokkos::HostSpace>(reps.data(), n_reps));
+        Kokkos::View<uint64_t *> count("teno_shape_check_counts", n_reps);
+        each_search(g, slots, n_reps, KOKKOS_LAMBDA(const uint32_t t, const ShapeLanes & w) {
+            uint32_t end[MAX_END];
+            const uint32_t c = rep_cells(t);
+            const ShapeSearch::Result r = g.search(c, w, end);
+            uint64_t m = 0;
+            const bool ok = r.ok && each_value(g, c, w, r.n, [&](double) { m++; });
+            count(t) = ok ? m : 0;
+            g.clear(w, r.n);
+        });
+        auto h_count = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), count);
+        std::vector<uint64_t> first(n_reps + 1, 0);
+        for (uint32_t t = 0; t < n_reps; t++) first[t + 1] = first[t] + h_count(t);
+        Kokkos::View<uint64_t *> rep_first("teno_shape_check_first", n_reps + 1);
+        Kokkos::deep_copy(rep_first, Kokkos::View<const uint64_t *, Kokkos::HostSpace>(first.data(), n_reps + 1));
+        Kokkos::View<double *> values(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_shape_check_values"),
+                                      first[n_reps]);
+        each_search(g, slots, n_reps, KOKKOS_LAMBDA(const uint32_t t, const ShapeLanes & w) {
+            if (rep_first(t + 1) == rep_first(t)) return;
+            uint32_t end[MAX_END];
+            const uint32_t c = rep_cells(t);
+            const ShapeSearch::Result r = g.search(c, w, end);
+            uint64_t at = rep_first(t);
+            each_value(g, c, w, r.n, [&](const double v) { values(at++) = v; });
+            g.clear(w, r.n);
+        });
+        auto h_values = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), values);
+        std::vector<std::vector<uint64_t>> records(groups.groups.size());
+        for (uint32_t t = 0; t < n_reps; t++) {
+            auto & r = records[rep_group[t]];
+            for (uint64_t i = first[t]; i < first[t + 1]; i++) r.push_back(std::bit_cast<uint64_t>(h_values(i)));
+        }
+        groups.exchange(records);
+        // Each cell's values against its representative's
+        const uint32_t n = static_cast<uint32_t>(groups.group.size());
+        std::vector<uint32_t> host_group(n, ShapeGroups::NONE);
+        std::vector<uint64_t> offset(groups.groups.size() + 1, 0);
+        for (size_t k = 0; k < groups.groups.size(); k++) offset[k + 1] = offset[k] + records[k].size();
+        std::vector<double> data(offset.back());
+        for (size_t k = 0; k < groups.groups.size(); k++) {
+            for (size_t i = 0; i < records[k].size(); i++) data[offset[k] + i] = std::bit_cast<double>(records[k][i]);
+        }
+        for (uint32_t c = 0; c < n; c++) {
+            const uint32_t k = groups.group[c];
+            if (k != ShapeGroups::NONE && !groups.groups[k].single) host_group[c] = k;
+        }
+        Kokkos::View<uint32_t *> cell_group("teno_shape_check_groups", n);
+        Kokkos::deep_copy(cell_group, Kokkos::View<const uint32_t *, Kokkos::HostSpace>(host_group.data(), n));
+        Kokkos::View<uint64_t *> group_first("teno_shape_check_group_first", offset.size());
+        Kokkos::deep_copy(group_first, Kokkos::View<const uint64_t *, Kokkos::HostSpace>(offset.data(), offset.size()));
+        Kokkos::View<double *> group_values("teno_shape_check_group_values", data.size());
+        Kokkos::deep_copy(group_values, Kokkos::View<const double *, Kokkos::HostSpace>(data.data(), data.size()));
+        Kokkos::View<uint8_t *> differs("teno_shape_check_differs", n);
+        each_search(g, slots, n, KOKKOS_LAMBDA(const uint32_t c, const ShapeLanes & w) {
+            const uint32_t k = cell_group(c);
+            if (k == ShapeGroups::NONE) return;
+            uint32_t end[MAX_END];
+            const ShapeSearch::Result r = g.search(c, w, end);
+            const uint64_t first_value = group_first(k), n_values = group_first(k + 1) - first_value;
+            const double tol = tolerance / g.h(c);
+            bool same = r.ok && n_values > 0;
+            uint64_t at = 0;
+            if (same) {
+                const bool read = each_value(g, c, w, r.n, [&](const double v) {
+                    if (same && at < n_values) {
+                        const double ref = group_values(first_value + at);
+                        same = Kokkos::fabs(v - ref) <= tol * Kokkos::fmax(1.0, Kokkos::fabs(ref));
+                    } else {
+                        same = false;
+                    }
+                    at++;
+                });
+                same = same && read && at == n_values;
+            }
+            differs(c) = !same;
+            g.clear(w, r.n);
+        });
+        auto h_differs = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), differs);
+        for (uint32_t c = 0; c < n; c++) {
+            if (h_differs(c)) groups.group[c] = ShapeGroups::NONE;
+        }
+    }
+}
+
 void ShapeKeys::encode(const Kokkos::View<uint32_t *> & cells, const uint32_t n, const teno_setup::TableBatch & batch,
                        const Kokkos::View<uint32_t *[2]> & size) const {
     const ShapeSearch g = s;
@@ -636,8 +898,9 @@ void ShapeKeys::encode(const Kokkos::View<uint32_t *> & cells, const uint32_t n,
         uint32_t end[MAX_END];
         const uint32_t c = cells(j);
         const ShapeSearch::Result r = g.search(c, w, end);
+        // Central stencils alone (no sector stencils) gather fewer layers than the key reads
         bool ok = r.ok && batch.status(j) == teno_setup::OK && batch.failed_large(j) == 0 &&
-                  batch.gather_depth(j) == r.layers;
+                  batch.gather_depth(j) <= r.layers;
         int64_t last = 0;  // the last position the stencils reach
         auto stencil = [&](const teno_setup::Lane<int32_t> & entries, const teno_setup::Lane<int32_t> & faces,
                            const uint32_t count) {
@@ -725,6 +988,14 @@ std::vector<std::vector<uint64_t>> ShapeKeys::records(const teno_setup::TableBat
     return out;
 }
 
+uint16_t ShapeKeys::widest(const std::vector<std::vector<uint64_t>> & records) {
+    uint16_t out = 0;
+    for (const auto & rec : records) {
+        if (!rec.empty() && rec[0] == 1) out = std::max(out, static_cast<uint16_t>(rec[4]));
+    }
+    return out;
+}
+
 ShapeKeys::Records ShapeKeys::upload(const std::vector<std::vector<uint64_t>> & records) {
     Records out;
     out.offset = Kokkos::View<uint64_t *>("teno_shape_record_offsets", records.size() + 1);
@@ -758,11 +1029,9 @@ void ShapeKeys::decode(const uint32_t c0, const uint32_t n, const Kokkos::View<u
         const uint8_t depth = static_cast<uint8_t>(rec[at++]);
         const uint8_t invalid = static_cast<uint8_t>(rec[at++]);
         const uint32_t n_large = static_cast<uint32_t>(rec[at++]);
+        const size_t at_small = at;
         uint32_t n_small = 0;
-        for (int k = 0; k < teno::MAX_FACES; k++) {
-            out.small_size(t, k) = static_cast<uint16_t>(rec[at + size_t(k)]);
-            n_small += static_cast<uint32_t>(rec[at + size_t(k)]);
-        }
+        for (int k = 0; k < teno::MAX_FACES; k++) n_small += static_cast<uint32_t>(rec[at + size_t(k)]);
         at += teno::MAX_FACES;
         ok = ok && n_large <= out.max_large && n_small <= out.max_small;
         if (ok) {
@@ -796,12 +1065,14 @@ void ShapeKeys::decode(const uint32_t c0, const uint32_t n, const Kokkos::View<u
             if (ok) stencil(out.small_cells.lane(t), out.small_faces.lane(t), n_small);
             if (ok) values(out.small_pinv.lane(t), size_t(n_small) * teno::NK_SMALL);
         }
+        // A rejected slot holds no stencils, which the batch's copies rely on
         out.status(t) = teno_setup::OK;
         out.gather_depth(t) = depth;
         out.failed_large(t) = 0;
         out.invalid_small(t) = invalid;
-        out.large_size(t) = static_cast<uint16_t>(n_large);
-        out.small_total(t) = static_cast<uint16_t>(n_small);
+        out.large_size(t) = ok ? static_cast<uint16_t>(n_large) : uint16_t(0);
+        out.small_total(t) = ok ? static_cast<uint16_t>(n_small) : uint16_t(0);
+        for (int k = 0; k < teno::MAX_FACES; k++) out.small_size(t, k) = ok ? static_cast<uint16_t>(rec[at_small + size_t(k)]) : uint16_t(0);
         out.scale.lane(t)[0] = rtype(g.h(c));
         bad(t) = !ok;
         g.clear(w, r.n);
