@@ -1,5 +1,4 @@
 {
- "default": "\"\"",
  "dims": [
   2,
   3
@@ -9,5 +8,6 @@
   "kind": "file"
  },
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "unset": "no stencil file"
 }

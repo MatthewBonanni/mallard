@@ -1,5 +1,4 @@
 {
- "default": "\"\"",
  "dims": [
   2,
   3
@@ -14,6 +13,7 @@
    "docs": "docs/theory/les.md#thickened-flame-model"
   }
  },
+ "required": true,
  "set_in": [
   "examples/flame_turbulence/les.toml",
   "examples/triple_flame/tfles/input.toml",

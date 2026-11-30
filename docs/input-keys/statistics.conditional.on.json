@@ -1,9 +1,9 @@
 {
- "default": "\"\"",
  "dims": [
   3
  ],
  "references": "fields",
+ "required": true,
  "set_in": [
   "examples/flame_turbulence/input.toml"
  ],

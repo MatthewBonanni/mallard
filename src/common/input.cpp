@@ -601,7 +601,6 @@ std::string key_catalog(const ResolvedInput & resolved) {
             out += ", \"type\": " + json_string(entry.use.type);
             if (!d.same_as(dim::none)) out += ", \"dimension\": " + json_string(d.describe());
             if (std::string(d.plain_unit) != "SI") out += ", \"unit\": " + json_string(d.plain_unit);
-            // An optional key without a fallback has a default the run sets (e.g. from the mesh)
             if (entry.use.required && !placeholder) {
                 out += ", \"required\": true";
                 if (!entry.untyped && !entry.required_types.empty()) {
@@ -609,6 +608,8 @@ std::string key_catalog(const ResolvedInput & resolved) {
                 }
             } else if (!entry.use.required && !entry.use.fallback.empty()) {
                 out += ", \"default\": " + json_string(entry.use.fallback);
+            } else if (!entry.use.unset.empty()) {
+                out += ", \"unset\": " + json_string(entry.use.unset);
             }
         }
         if (!entry.untyped && !entry.types.empty()) out += ", \"for_types\": " + json_strings(entry.types);

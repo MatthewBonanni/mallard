@@ -545,6 +545,7 @@ Each error and warning has a stable code that scripts can match. Errors (`E-`) m
 | <a id="w-wall-model-exchange"></a>`W-WALL-MODEL-EXCHANGE` | A wall model's exchange points reach below the log layer (y+ 30) that its law assumes | Raise `exchange_distance` or `exchange_cells` |
 | <a id="w-dns-eta"></a>`W-DNS-ETA` | A case without `[les]` (DNS) whose mean cell is more than 2 Kolmogorov lengths, over the domain or over a [region](#values-per-region). The dissipation is not resolved | Refine to the cell size the message gives, or model the small scales (`[les]`) ([Resolution](#resolution)) |
 | <a id="w-table-pressure"></a>`W-TABLE-PRESSURE` | `gas = "flamelet"`: the initial pressure, or a boundary's prescribed pressure, differs by more than 10% from the pressure the table was generated at. Its flamelets' chemistry and transport hold at that pressure | Generate the table at the run's pressure ([Tabulated chemistry](flamelet.md)) |
+| <a id="w-table-transport"></a>`W-TABLE-TRANSPORT` | `gas = "flamelet"`: the table's flamelets were computed with other than unity-Lewis transport (its `/model_data` attribute `transport`), while the flamelet gas diffuses `Z`, `C` and enthalpy at unity Lewis number | Generate the table with `unity-lewis` transport, unless differential diffusion in the flamelets is what is studied ([Tabulated chemistry](flamelet.md#transport-of-the-flamelets)) |
 | <a id="w-sizing-fixed"></a>`W-SIZING-FIXED` | With `--memory` (or a GPU's own), even the memory that does not grow with the cells does not fit in the memory per rank | Size for a larger memory |
 | <a id="w-sizing-parts"></a>`W-SIZING-PARTS` | No partition into a few thousand parts fits in the memory per rank | Size for a larger memory, or coarsen the mesh |
 | <a id="e-env-gpu-aware-mpi"></a>`E-ENV-GPU-AWARE-MPI` | The build passes device buffers to MPI (`-DMallard_GPU_AWARE_MPI=ON`), but the MPI library says it cannot read device memory (Open MPI's `MPIX_Query_cuda_support`, `MPIX_Query_rocm_support`): the run would crash or read garbage | Load an MPI built with CUDA or ROCm support, or rebuild with `-DMallard_GPU_AWARE_MPI=OFF` ([MPI](parallel.md#mpi)) |
@@ -705,11 +706,13 @@ short. Without `check.statistics` the mean `eta` stands for the whole domain, so
 
 `--catalog keys.json` also writes, as JSON, every key the setup looked up for
 this input: whether the input set it, the type the setup reads it as, its
-physical dimension (see [units](#units)), its default (as TOML) or that it is
-required, and the values it accepts, by path
+physical dimension (see [units](#units)), its default (as TOML), that it is
+required, or, for a key with no default, what leaving it out means (`"unset":
+"no wall-clock limit"`: the feature is off, or the run chooses), and the values
+it accepts, by path
 (`numerics.riemann_solver`, `boundaries.type`). It is written even when the
 setup stops on an error, with the keys read up to there. The setup's accessors
-(`find_value`, `find_value_or`, `find_real_or` and `find_option` in
+(`find_value`, `find_value_or`, `find_optional`, `find_real_or` and `find_option` in
 `src/common/input.h`) record these, so the catalog is what the code does; a key
 the setup reads only when present, which it tests with `contains_optional`, is
 optional. Beside these, setup records:
@@ -738,7 +741,7 @@ that every key this reference documents is in it and that the defaults it states
 match it.
 
 `mallard list keys` shows that catalog as tables, one per input table, with
-each key's type, units, default and accepted values; `mallard list keys
+each key's type, units, default (`unset: ...` for a key with none) and accepted values; `mallard list keys
 input.toml` shows the catalog of one case (what `--catalog` writes, with
 whether the input sets each key), and a section keeps one table or key path:
 

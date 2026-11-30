@@ -1842,7 +1842,7 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
                                                      (entry.contains("boundary") || entry.contains("boundary_type")));
     // A snapshot's entry is a [[write_data]] entry, which takes no probe keys (type, point, reference)
     const bool own_keys = !p.from_region && !(snapshot && where == &entry);
-    const std::string type = own_keys ? find_value_or<std::string>(*where, "type", "") : "";
+    const std::string type = own_keys && contains_optional(*where, "type") ? find_value<std::string>(*where, "type") : "";
     const auto has = [&](const char * k) { return own_keys && where->contains(k); };
     const bool cut = type == "cut_plane";
     const bool oriented = (region && region->dimension() == N_DIM - 1) ||

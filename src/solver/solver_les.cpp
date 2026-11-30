@@ -1114,7 +1114,7 @@ void Solver::init_les() {
     record_models("les.combustion.model",
                   {{"tfles", "docs/theory/les.md#thickened-flame-model", "Colin et al. 2000"},
                    {"pasr", "docs/theory/les.md#partially-stirred-reactor", "Sabelnikov & Fureby 2013"}});
-    if (find_value_or<std::string>(combustion, "model", "") == "pasr") {
+    if (find_value<std::string>(combustion, "model") == "pasr") {
         pasr = PartiallyStirredReactor::from_input(combustion);
         pasr_on = true;
         chem_time_scale = Kokkos::View<rtype *>("chem_time_scale", mesh->n_cells);
