@@ -33,19 +33,22 @@ Syntax and the unit table: [Units](guide/input_files.md#units).
 | Dimension | Keys |
 |---|---|
 | Time (s) | `run.dt`, `t_stop`, `t_wall_stop`; `write_data.time_interval`; `statistics.t_start`, `statistics.spectra.t_start`, `statistics.phase.t_start`, `period`, `t_reference`; `statistics.conditional.t_start`; `probes.time_interval`, `probes.spectra.t_start`, `length`, `time_interval`; `reactor.end_time`, `output_interval`; `benchmark.dt` |
-| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
+| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
 | Angle (plain numbers in degrees) | `mesh.transform.rotate` (2D), `rotate.angle` (3D); `probes.rotate` (2D), `rotate.angle` (3D), `angles`; region `rotate` (2D), `rotate.angle` (3D); `mesh.angle` (annulus); `periodic.angle` |
-| Temperature (K) | `T` of `initialize`, `boundaries`, `sponges`, `reactor`; `boundaries.T0`; `physics.T_ref`, `T_mu_ref`; `les.combustion.T_unburnt`, `T_burnt`; `output.mixture.progress.T_unburnt`, `T_burnt`; `chemistry.T_frozen`; `radiation.T_ambient`; `particles.temperature` |
+| Temperature (K) | `T` of `initialize`, `boundaries`, `sponges`, `reactor`; `boundaries.T0`; `physics.T_ref`, `T_mu_ref`; `les.combustion.T_unburnt`, `T_burnt`; `output.mixture.progress.T_unburnt`, `T_burnt`; `chemistry.T_frozen`; `radiation.T_ambient`; `particles.temperature`, `liquid.boiling_temperature`, `critical_temperature` |
 | Temperature difference (K; no `degC`, `degF`) | `physics.sutherland_S` |
-| Pressure (Pa) | `p` of `initialize`, `boundaries`, `sponges`, `reactor`, `probes.reference`, `output.reference`; `boundaries.p0`; `physics.p_ref` |
-| Density (kg/m^3) | `physics.rho_ref`; `rho` of `initialize` (`analytical`), `dirichlet` boundaries, `probes.reference` and `output.reference`; `particles.density` |
+| Pressure (Pa) | `p` of `initialize`, `boundaries`, `sponges`, `reactor`, `probes.reference`, `output.reference`; `boundaries.p0`; `physics.p_ref`; `particles.liquid.boiling_pressure`, `critical_pressure` |
+| Density (kg/m^3) | `physics.rho_ref`; `rho` of `initialize` (`analytical`), `dirichlet` boundaries, `probes.reference` and `output.reference`; `particles.density`, `liquid.density` |
 | Velocity (m/s) | `u` of `initialize`, `boundaries`, `sponges`, `probes.reference`, `output.reference`; `probes.spectra.strouhal.velocity`; `initialize.turbulence.intensity`; `turbulence.convection_velocity`; `les.combustion.s_L`; `particles.velocity` |
-| Velocity squared (m^2/s^2) | `turbulence.reynolds_stress` |
+| Velocity squared (m^2/s^2; J/kg) | `turbulence.reynolds_stress`; `particles.liquid.latent_heat` |
 | Acceleration (m/s^2) | `source.gravity`; `particles.gravity` |
 | Rate (1/s) | `sponges.strength` |
 | Wavenumber (1/m) | `initialize.turbulence.k_max` |
-| Dynamic viscosity (Pa s) | `physics.mu` |
-| Specific heat (J/(kg K)) | `particles.specific_heat` |
+| Dynamic viscosity (Pa s) | `physics.mu`; `particles.liquid.viscosity` |
+| Specific heat (J/(kg K)) | `particles.specific_heat`, `liquid.specific_heat` |
+| Thermal conductivity (W/(m K)) | `particles.liquid.conductivity` |
+| Surface tension (N/m) | `particles.liquid.surface_tension` |
+| Particles per parcel (plain number; per meter of depth in 2D) | `particles.weight` |
 | Heat flux (W/m^2) | `boundaries.q` |
 | Mass flux (kg/(m^2 s)) | `source.mass_flow`; `boundaries.mass_flux` |
 | Mass flow (kg/s; per meter of depth in 2D, per radian in axisymmetric runs) | `boundaries.mdot` |
@@ -373,7 +376,7 @@ zones = ["back", "front"]
 | `T_mu_ref`, `sutherland_S` | (`sutherland`) Reference temperature (default 273.15) and Sutherland temperature (default 110.4) |
 | `T_mu_ref`, `viscosity_exponent` | (`power_law`) Reference temperature and exponent, both required |
 | `gas` | `perfect` (default): a calorically perfect gas set by the keys above; `mixture`: a thermally perfect mixture of the species of a mechanism (no `gamma`, `p_ref`, `T_ref`, `rho_ref`); `flamelet`: tabulated chemistry from a flamelet table, transporting the mixture fraction `Z` and progress variable `C` ([Tabulated chemistry](guide/flamelet.md); no `gamma`, `p_ref`, `T_ref`, `rho_ref`, `mechanism`, `transport`) |
-| `table` | (`flamelet`) The flamelet table, an FPV table in [Mallard's format](design/table_format.md) with `saghafian2015` thermodynamics (written by [chemtab](https://github.com/MatthewBonanni/chemtab)), its path relative to the directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport` warns `W-TABLE-TRANSPORT` |
+| `table` | (`flamelet`) The flamelet table, an FPV table in [Mallard's format](design/table_format.md) with `saghafian2015` thermodynamics (written by [chemtab](https://github.com/MatthewBonanni/chemtab)), its path relative to the directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport` (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error |
 | `variance` | (`flamelet`, with `[les]` only) Closure of the subgrid variance of `Z` in the table lookups: `algebraic` (default without `[les.combustion]`), `min(C_Z Delta^2 |grad Z|^2, Z (1 - Z))` (Pierce & Moin 1998) with the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2` (output `Y_Z2`), with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero variance, the table's `SZ = 0` slice (default, and the only choice, with `[les.combustion]`: the thickened flame is resolved); see [LES of flamelets](guide/flamelet.md#les) |
 | `C_Z` | (`flamelet`, `variance = "algebraic"`) The constant of the algebraic variance, non-negative, default 0.1 |
 | `C_chi` | (`flamelet`, `variance = "transported"`) The constant of the subgrid dissipation rate `chi_sgs = C_chi (D + D_t) Zvar / Delta^2`, positive, default 2 |
@@ -1565,7 +1568,7 @@ reductions = ["mean", "rms"]
 
 ## `[particles]`
 
-Lagrangian particles: massless tracers or solid spheres
+Lagrangian particles: massless tracers, solid spheres or evaporating droplets
 ([Particles](guide/particles.md); equations in the theory manual's
 [Lagrangian particles](theory/particles.md)). Restart files carry them and their
 quantities: a run restarted from a file with particles continues them and does
@@ -1575,17 +1578,47 @@ keys.
 | Key | Description |
 |---|---|
 | `type` | `"tracer"`: massless particles moving with the gas velocity of the reconstruction polynomial at their position; `"solid"`: spheres that drag, gravity and the other `forces` accelerate ([Solid particles](guide/particles.md#solid-particles)), for a viscous single gas. Required |
-| `diameter` | Sphere diameter (`"solid"`). Required for solid particles |
-| `density` | Material density (`"solid"`). Required for solid particles |
+| `diameter` | Sphere diameter (`"solid"`): of the seeded particles, and of injected ones by default; initial diameter (`"droplet"`). Required for droplets, and for solid particles with seeds or with an injector that gives none |
+| `density` | Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles |
 | `drag` | `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; [drag laws](guide/particles.md#drag-laws)), default `"schiller_naumann"` |
 | `gravity` | Gravity on the particles (`"solid"`), default `[source] gravity`, else none |
 | `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, default none |
-| `velocity` | Velocity of every seeded particle (`"solid"`), default the gas velocity at its seed |
+| `velocity` | Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed |
 | `specific_heat` | Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas (Ranz-Marshall), default none (no heat transfer) |
-| `temperature` | Temperature of every seeded particle (`"solid"` with `specific_heat`), default the gas temperature at its seed |
+| `temperature` | Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required) |
+| `evaporation` | Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default `"abramzon_sirignano"` |
+| `minimum_diameter` | Droplets below this diameter are removed, their remains given to the gas with two-way coupling, default `diameter / 100` |
+| `coupling` | `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they exchange, `"solid"` and `"droplet"`) ([Two-way coupling](guide/particles.md#two-way-coupling)), default `"one-way"` |
+| `weight` | Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1 |
+| `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
-| `file` | CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`, `V_Z` of solid particles, their temperature `T_P` with heat transfer, then the quantities, by id), default none |
-| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) |
+| `file` | CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`, `V_Z` of solid particles, their temperature `T_P` with heat transfer or as droplets, a droplet's diameter `D_P` and mass `M_P`, then the quantities, by id), default none |
+| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`) |
+| `seed` | Seed of the injectors' random numbers, default 0 |
+
+### `[particles.liquid]`
+
+The liquid of droplets (`type = "droplet"`), whose vapor is a species of the
+mechanism ([Evaporating droplets](guide/particles.md#evaporating-droplets)):
+a fluid of the library by name, whose properties are tables of the
+temperature ([Named liquids](guide/particles.md#named-liquids)), or one
+given property by property. A key given with `fluid` replaces that table
+with its constant. Its enthalpy is the vapor's at the boiling point less
+`latent_heat`, plus the integral of `specific_heat` from `boiling_temperature`.
+
+| Key | Description |
+|---|---|
+| `species` | The vapor species of the mechanism. Required |
+| `fluid` | A fluid of the liquid library: `"ammonia"`, `"ethanol"`, `"methane"`, `"methanol"`, `"n-decane"`, `"n-dodecane"`, `"n-heptane"`, `"n-hexane"`, `"n-octane"`, `"n-pentane"`, `"nitrogen"`, `"oxygen"`, `"propane"`, `"toluene"` or `"water"`; needs a build with `Mallard_ENABLE_COOLPROP`. Default none: the properties below are required |
+| `tolerance` | With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2, default 1e-6 |
+| `density` | Liquid density, constant. Required without `fluid` |
+| `specific_heat` | Liquid specific heat, constant; the Kirchhoff latent heat it gives must stay positive up to `critical_temperature`. Required without `fluid` |
+| `latent_heat` | Latent heat of vaporization at the boiling point; at other temperatures Kirchhoff's law. Required without `fluid` |
+| `boiling_temperature` | Boiling temperature at `boiling_pressure`. Required without `fluid` (with it, from the saturation curve) |
+| `boiling_pressure` | Pressure of the boiling point, default 101325 Pa |
+| `critical_temperature`, `critical_pressure` | Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999 of the critical temperature, and the saturation pressure there) |
+| `antoine` | `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the fluid's table, or else Clausius-Clapeyron through the boiling point with `latent_heat` |
+| `viscosity`, `conductivity`, `surface_tension` | The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`) |
 
 ### `[particles.lattice]`
 
@@ -1595,6 +1628,42 @@ Seeds on a lattice, after the `points` in id order (`x` varying fastest).
 |---|---|
 | `lo`, `hi` | Opposite corners. Required |
 | `n` | Points per direction (one: the middle of `lo` and `hi`). Required |
+
+### `[[particles.injectors]]`
+
+Particles seeded at random, at a point, on boundary zones or in a filled
+region, at once or continuously ([Injectors](guide/particles.md#injectors)), at most 8. Give exactly one
+of `point` and `region`, and of `count`, `mass`, `rate` and `mass_flow`; solid particles
+take at most one of `velocity` and `speed`. Keys marked *expression* take a number or an
+[expression](guide/expressions.md) of `x`, `y`, `z`, `t`, evaluated for each parcel where and
+when it enters ([Settings that vary](guide/particles.md#injectors)).
+
+| Key | Description |
+|---|---|
+| `name` | Its name: letters, digits and `_`, unique. Required |
+| `point` | Where a nozzle injects, `[x, y]` (`[x, y, z]` in 3D) |
+| `region` | Boundary zones (a zone name, injecting uniformly over their faces by area), or a filled region of shapes or of the mesh that does not move (uniformly in its volume), inline or a name |
+| `count` | Parcels released at once, at random, at `start` (at the run's start by default, before the first step); a restarted run does not release them again |
+| `mass` | Total mass released at once at `start`, as `count` (`"solid"`; per meter of depth in 2D): `count` is `mass / (weight m)` rounded, `m` the mean particle mass of `diameter` |
+| `rate` | Parcels per second; an expression of `t` |
+| `mass_flow` | Mass per second (`"solid"`; per meter of depth in 2D): `rate` is `mass_flow / (weight m)`, `m` the mean particle mass of `diameter` (a number, as `weight`); an expression of `t` |
+| `start`, `end` | Times it injects between, default 0 and for ever (`count` and `mass`: `start` only) |
+| `velocity` | Velocity of the particles (`"solid"`; components are *expressions*), default the gas velocity where each enters |
+| `speed` | Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each enters |
+| `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones (required elsewhere) |
+| `cone_angle` | Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0 |
+| `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |
+| `weight` | Particles per parcel (`"solid"`; *expression*), default `[particles] weight` |
+| `temperature` | Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default `[particles] temperature`, else the gas temperature where each enters |
+
+A size distribution is a table of (its parameters `size`, `spread`, `median`, `sigma`,
+`exponent`, `min` and `max` are *expressions*, but not those of `"table"`):
+
+| Distribution key | Description |
+|---|---|
+| `distribution` | `"rosin_rammler"` (`size` X, `spread` q: 1 - F = exp(-(d/X)^q)), `"log_normal"` (`median`, `sigma` of ln d), `"nukiyama_tanasawa"` (`size` X, `spread` q, `exponent` p: f ~ d^p exp(-(d/X)^q)), `"uniform"` (`min`, `max`) or `"table"` (`diameters` and `pdf`, linear between them). Required |
+| `basis` | `"number"` (the PDF of the particles' diameters) or `"mass"` (of their mass). Required |
+| `min`, `max` | Diameters it is clipped to, default the 1e-9 and 1 - 1e-9 quantiles of the distribution in its basis (the support of `"uniform"` and `"table"`) |
 
 ### `[[particles.walls]]`
 
@@ -1614,8 +1683,8 @@ rebound elastically.
 A value each particle follows along its path
 ([Per-particle quantities](guide/particles.md#per-particle-quantities)).
 Expressions read `x`, `y`, `z`, `t`, the gas at the particle (`RHO`, `U_X`,
-`U_Y`, `U_Z`, `P`, `T` for a single gas), the particle velocity `V_X`, `V_Y`,
-`V_Z` and temperature `T_P`, the quantities before this one, and `in(name)` of a region of
+`U_Y`, `U_Z`, `P`, `T` for a single gas and droplets), the particle velocity `V_X`, `V_Y`,
+`V_Z`, temperature `T_P` and diameter `D_P`, the quantities before this one, and `in(name)` of a region of
 `[regions]`. Give exactly one of `integral`, `max`, `min`, `first_time`,
 `winding`.
 
@@ -1650,7 +1719,7 @@ step ([Triggers](guide/running.md#triggers)). Each number a condition compares
 
 | Key | Description |
 |---|---|
-| `when` | Condition: a kexpr expression of `t`, `step`, `dt`, `wall` (seconds since the solver started) and the latest monitored values, `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of `[statistics.convergence]`, `convergence_<column>`; true when not 0. Required |
+| `when` | Condition: a kexpr expression of `t`, `step`, `dt`, `wall` (seconds since the solver started) and the latest monitored values, `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of `[statistics.convergence]`, `convergence_<column>`, and reductions over a region, `<reduction>(<field>, "<region>")` (`integral`, `mean`, `favre`, `min`, `max`, `rms`), e.g. `max(T, "domain")`; true when not 0. Required |
 | `do` | An action or a list of them: `"stop"` (restart and final output, exit status 0), `"checkpoint"` (a restart), `"write <prefix>"` (that `[[write_data]]` entry now), `"start statistics"` (the `[statistics]` averages start then; `t_start` must not be set), `"stop statistics"` (they keep their values from then on), `"log <message>"` (a line of the log, `{<name>}` replaced by that value), `"set <key>=<value> ..."` (as `mallard ctl set`). Required |
 | `name` | Name in the log, the run record and restart files (letters, digits, `_`), default `trigger_<index>` |
 | `for` | Simulated time the condition must hold before it fires, default 0 |

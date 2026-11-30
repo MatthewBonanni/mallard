@@ -7,6 +7,7 @@
   "tracer"
  ],
  "set_in": [
+  "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"
  ],

@@ -178,6 +178,7 @@ OTHER_GUARDS = [
     ("src/mesh/curved.cpp", "a curved zone on an open surface from an STL or OBJ file is not supported yet"),
     ("src/solver/probes.cpp", "is not supported for a moving region"),
     ("src/common/region_input.cpp", "only filled regions move"),
+    ("src/particles/particles.cpp", "are not available for droplets yet"),
     ("src/solver/solver.cpp", "is not available yet with chemistry.coupling"),
     ("src/solver/solver.cpp", "is not available for gas mixtures yet"),
     ("src/solver/solver.cpp", "is not available for axisymmetric runs yet"),
@@ -187,6 +188,7 @@ OTHER_GUARDS = [
     ("src/solver/solver.cpp", "is not available with rotational periodicity yet"),
     ("src/solver/solver_mixture.cpp", "with Z varying in time is not supported"),
     ("src/particles/particles.cpp", "the drag of mixtures is not available yet"),
+    ("src/solver/solver.cpp", "\"two-way\" is not available in axisymmetric runs"),
 ]
 GUARD_WORDS = re.compile(r"not (supported|available)")
 

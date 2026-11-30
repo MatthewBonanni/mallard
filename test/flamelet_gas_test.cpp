@@ -15,9 +15,9 @@
 #include <Kokkos_Core.hpp>
 
 #include <cmath>
-#include <memory>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common.h"
@@ -37,13 +37,18 @@ double cv_integral(const flamelet::Thermo & th, const double T) {
 }
 
 // A table of the fpv / saghafian2015 contract whose fields are multilinear in (Z, SZ, LAMBDA), so that
-// lookups reproduce them exactly anywhere in the table; C = LAMBDA C_MAX(Z, SZ) between C_MIN = 0 and C_MAX.
+// lookups reproduce them exactly anywhere in the table; C = C_MIN + LAMBDA (C_MAX - C_MIN) between bilinear bounds,
+// C_MIN nonzero.
 const std::vector<std::string> FIELDS = {"OMEGA_C", "RHO0",    "T0", "E0",    "R",
                                          "GAMMA0",  "A_GAMMA", "MU", "KAPPA", "CP"};
 const std::vector<std::string> UNITS = {"kg m-3 s-1", "kg m-3", "K",    "J kg-1",    "J kg-1 K-1",
                                         "1",          "K-1",    "Pa s", "W m-1 K-1", "J kg-1 K-1"};
 
+double C_min(const double Z, const double Sz) { return 0.01 + 0.02 * Z * (1.0 - Sz); }
 double C_max(const double Z, const double Sz) { return (0.05 + 0.25 * Z) * (1.0 - 0.4 * Sz); }
+double progress(const double Z, const double Sz, const double Lambda) {
+    return C_min(Z, Sz) + Lambda * (C_max(Z, Sz) - C_min(Z, Sz));
+}
 
 double exact(const size_t f, const double Z, const double Sz, const double Lambda) {
     switch (f) {
@@ -60,15 +65,15 @@ double exact(const size_t f, const double Z, const double Sz, const double Lambd
     }
 }
 
-/** @brief The synthetic table, its values float32 if single. */
-std::shared_ptr<const Table> synthetic_table(const bool single = false) {
+/** @brief The synthetic table, the solver's fields float32 if single, the bounds float32 if single_bounds. */
+Table synthetic_table(const bool single = false, const bool single_bounds = false) {
     const std::vector<Table::Axis> axes = {{"Z", {0.0, 0.15, 0.4, 1.0}, "1", "Z", "identity", ""},
                                            {"SZ", {0.0, 0.3, 1.0}, "1", "ZVAR", "normalized-variance", "Z"},
                                            {"LAMBDA", {0.0, 0.25, 0.6, 1.0}, "1", "C", "bounds", ""}};
     auto field = [&](const std::string & name, const std::string & units, std::vector<std::string> on,
                      const std::vector<double> & values) {
         Table::Field f{name, units, std::move(on), {}, {}};
-        if (single) {
+        if (f.axes.size() == 3 ? single : single_bounds) {
             for (const double v : values) f.values32.push_back(static_cast<float>(v));
         } else {
             f.values = values;
@@ -78,7 +83,7 @@ std::shared_ptr<const Table> synthetic_table(const bool single = false) {
     std::vector<double> lo, hi;
     for (double Z : axes[0].nodes) {
         for (double Sz : axes[1].nodes) {
-            lo.push_back(0.0);
+            lo.push_back(C_min(Z, Sz));
             hi.push_back(C_max(Z, Sz));
         }
     }
@@ -92,13 +97,13 @@ std::shared_ptr<const Table> synthetic_table(const bool single = false) {
         }
         fields.push_back(field(FIELDS[f], UNITS[f], {"Z", "SZ", "LAMBDA"}, values));
     }
-    return std::make_shared<const Table>("fpv", "saghafian2015", axes, fields);
+    return Table("fpv", "saghafian2015", axes, fields);
 }
 
 /** @brief The table's normalized coordinates (Sz, Lambda) of a point (Z, Zvar, C) inside its bounds. */
 void coordinates(const double Z, const double Zvar, const double C, double & Sz, double & Lambda) {
     Sz = Zvar / (Z * (1.0 - Z));
-    Lambda = C / C_max(Z, Sz);
+    Lambda = (C - C_min(Z, Sz)) / (C_max(Z, Sz) - C_min(Z, Sz));
 }
 
 /** @brief The fields at each point q, from a device kernel. */
@@ -131,9 +136,9 @@ TEST(FlameletGasTest, ThermodynamicsIntegrateTheSpecificHeat) {
 }
 
 // Device lookups at transported points (Z, Zvar, C) return each field as the table holds it at
-// (Z, SZ, LAMBDA), the source OMEGA_C (rho / RHO0)^2 and LAMBDA itself: catches swapped field indices in
-// the packed record, a variance that does not reach the map, and a source scaled other than to second
-// order in density.
+// (Z, SZ, LAMBDA), the source OMEGA_C (rho / RHO0)^2 and LAMBDA itself, with C_MIN nonzero: catches swapped
+// field indices in the packed record, a variance that does not reach the map, a source scaled other than to
+// second order in density, and LAMBDA normalized from zero rather than from C_MIN.
 TEST(FlameletGasTest, DeviceLookupsReturnTheTabulatedFields) {
     const flamelet::FlameletModel model(synthetic_table(), true);
     const flamelet::Gas<> gas = model.device();
@@ -148,7 +153,7 @@ TEST(FlameletGasTest, DeviceLookupsReturnTheTabulatedFields) {
         const double Z = 0.02 + 0.96 * u(rng), Sz = 0.9 * u(rng), Lambda = u(rng);
         h_q(i, 0) = Z;
         h_q(i, 1) = Sz * Z * (1.0 - Z);
-        h_q(i, 2) = Lambda * C_max(Z, Sz);
+        h_q(i, 2) = progress(Z, Sz, Lambda);
         h_q(i, 3) = 0.5 + u(rng);  // rho
     }
     Kokkos::deep_copy(q, h_q);
@@ -173,7 +178,7 @@ TEST(FlameletGasTest, DeviceLookupsReturnTheTabulatedFields) {
 TEST(FlameletGasTest, HostStatesAreConsistentWithTheTable) {
     const flamelet::FlameletModel model(synthetic_table(), false);
     const double p = 1.2e5, T = 850.0, u[3] = {12.0, -3.0, 4.0}, Z = 0.3;
-    const double C = 0.4 * model.burnt_progress(Z);
+    const double C = progress(Z, 0.0, 0.4);
     EXPECT_NEAR(model.burnt_progress(Z), C_max(Z, 0.0), 1e-15);
     double U[N_CONSERVATIVE], rhoY[2];
     model.conservatives(p, T, u, Z, C, U, rhoY);
@@ -194,27 +199,15 @@ TEST(FlameletGasTest, HostStatesAreConsistentWithTheTable) {
     EXPECT_NEAR(U[0] * e, p / (gamma - 1.0) + U[0] * e0, 1e-9 * std::abs(U[0] * e));
 }
 
-// A float32 table packs a float32 record for the device, whose lookups sum in double: they are
-// bitwise those of the same values stored as float64. Catches a float32 record read with the wrong
+// Each record (the solver's fields, the bounds of C) packs float32 exactly when its own fields are
+// float32, and lookups of float32 records sum in double: bitwise those of the same values stored as
+// float64. Catches a precision decided over both records at once, a float32 record read with the wrong
 // strides or order, or lookups summed in float.
 TEST(FlameletGasTest, Float32RecordsLookUpAsTheirValuesInFloat64) {
-    const flamelet::FlameletModel f32(synthetic_table(true), true);
-    ASSERT_TRUE(f32.device().single);
-    const std::shared_ptr<const Table> single = synthetic_table(true);
-    std::vector<Table::Field> widened;
-    for (Table::Field f : single->fields()) {
-        for (const float v : f.values32) f.values.push_back(static_cast<double>(v));
-        f.values32.clear();
-        widened.push_back(f);
-    }
-    const flamelet::FlameletModel f64(
-        std::make_shared<const Table>("fpv", "saghafian2015", synthetic_table()->axes(), widened), true);
-    ASSERT_FALSE(f64.device().single);
     std::mt19937 rng(1582);
     std::uniform_real_distribution<double> u(0.0, 1.0);
     const uint32_t n = 100;
     Kokkos::View<double *[4]> q("q", n);
-    Kokkos::View<double *[10]> a("a", n), b("b", n);
     auto h_q = Kokkos::create_mirror_view(q);
     for (uint32_t i = 0; i < n; i++) {
         const double Z = u(rng);
@@ -224,11 +217,26 @@ TEST(FlameletGasTest, Float32RecordsLookUpAsTheirValuesInFloat64) {
         h_q(i, 3) = 0.5 + u(rng);
     }
     Kokkos::deep_copy(q, h_q);
-    look_up(f32.device(), q, a);
-    look_up(f64.device(), q, b);
-    auto h_a = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), a);
-    auto h_b = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), b);
-    for (uint32_t i = 0; i < n; i++) {
-        for (int k = 0; k < 10; k++) EXPECT_EQ(h_a(i, k), h_b(i, k)) << i << " " << k;
+    for (const auto & [single, single_bounds] : {std::pair{true, true}, {true, false}, {false, true}}) {
+        const Table table = synthetic_table(single, single_bounds);
+        const flamelet::FlameletModel f32(table, true);
+        ASSERT_EQ(f32.device().fpv.table.single, single);
+        ASSERT_EQ(f32.device().fpv.bounds.single, single_bounds);
+        std::vector<Table::Field> widened;
+        for (Table::Field f : table.fields()) {
+            for (const float v : f.values32) f.values.push_back(static_cast<double>(v));
+            f.values32.clear();
+            widened.push_back(f);
+        }
+        const flamelet::FlameletModel f64(Table("fpv", "saghafian2015", table.axes(), widened), true);
+        ASSERT_FALSE(f64.device().fpv.table.single || f64.device().fpv.bounds.single);
+        Kokkos::View<double *[10]> a("a", n), b("b", n);
+        look_up(f32.device(), q, a);
+        look_up(f64.device(), q, b);
+        auto h_a = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), a);
+        auto h_b = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), b);
+        for (uint32_t i = 0; i < n; i++) {
+            for (int k = 0; k < 10; k++) EXPECT_EQ(h_a(i, k), h_b(i, k)) << single << single_bounds << " " << i << " " << k;
+        }
     }
 }
