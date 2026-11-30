@@ -251,7 +251,7 @@ class ParticlesQuantitiesWinding(Table):
         super().__init__("", {'point': point})
 
 class ProbesRegionRegions(Table):
-    """[[probes.region.regions]]: the keys of this array of tables its parent's keyword takes."""
+    """[probes.region.regions]: the keys of this table its parent's keyword takes."""
     _keys = {
         'center': ('center', 'value', None),
         'filled': ('filled', 'value', None),
@@ -641,7 +641,7 @@ class LesCombustion(Table):
         fuel: `reaction` only, required: the streams of the mixture fraction, as in
             [`[output.mixture]`](#outputmixture): a composition or the name of a `[[boundaries]]` entry of uniform
             composition; those the table was built with. 2D.
-        model: `tfles`.
+        model: `tfles` (required). Required.
         n_res: Cells across the thickened flame, default 5.
         oxidizer: `reaction` only, required: the streams of the mixture fraction, as in
             [`[output.mixture]`](#outputmixture): a composition or the name of a `[[boundaries]]` entry of uniform
@@ -697,13 +697,14 @@ class NumericsErrorControl(Table):
 
     def __init__(self, *, abs_tolerance: float | None = None, beta: list | None = None, rel_tolerance: float | None = None, tolerance: float | None = None):
         r"""
-        abs_tolerance: Override `tolerance` for either part. 2D.
+        abs_tolerance: Override `tolerance` for either part; both are required without `tolerance`. 2D.
         beta: PID coefficients `[b1, b2, b3]`, default `[0.64, -0.31, 0.04]` (Ranocha et al.'s for RDPK3Sp35).
             Required; 2D.
-        rel_tolerance: Override `tolerance` for either part. 2D.
+        rel_tolerance: Override `tolerance` for either part; both are required without `tolerance`. 2D.
         tolerance: Absolute and relative tolerance: a step's error is the largest over cells and conservative
             variables (and partial densities) of `abs(e) / (abs_tolerance + rel_tolerance max(abs(U^n),
-            abs(U^n+1)))`, which the controller keeps near 1. 2D.
+            abs(U^n+1)))`, which the controller keeps near 1. Default none: then `abs_tolerance` and `rel_tolerance`
+            set them. 2D.
         """
         super().__init__('numerics.error_control', {'abs_tolerance': abs_tolerance, 'beta': beta, 'rel_tolerance': rel_tolerance, 'tolerance': tolerance})
 
@@ -732,7 +733,7 @@ class NumericsFaceReconstruction(Table):
 
     def __init__(self, *, C_T: float | None = None, bound_preserving: bool | None = None, cache_file: str | None = None, cache_single_precision: bool | None = None, characteristic: bool | None = None, curved_mirrors: bool | None = None, curved_wall_degree: int | None = None, limiter: Literal['barth_jespersen', 'none', 'venkatakrishnan'] | str | None = None, max_condition: float | None = None, order: int | None = None, single_precision_tables: bool | None = None, small_stencil_size: int | None = None, stencil_factor: float | None = None, troubled_capacity: float | None = None, troubled_threshold: float | None = None, troubled_upper: float | None = None, type: Literal['FO', 'MUSCL', 'TENO'] | str | None = None, venkatakrishnan_K: float | None = None):
         r"""
-        C_T: (`TENO`) Fixed TENO cutoff; adaptive (1e-10 to 1e-6) if omitted.
+        C_T: (`TENO`) Fixed TENO cutoff, positive; adaptive (1e-10 to 1e-6) if omitted.
         bound_preserving: (`TENO`) Scale troubled-cell polynomials to keep density and pressure within the
             neighbors' range, and (planar single gas) limit the convective fluxes so that every stage keeps density
             and pressure positive at `cfl` up to 0.5, default false.
@@ -946,7 +947,7 @@ class ProbesRegion(Table):
         'flip': ('flip', 'value', None),
         'pivot': ('pivot', 'value', None),
         'radius': ('radius', 'value', None),
-        'regions': ('regions', 'array', 'ProbesRegionRegions'),
+        'regions': ('regions', 'table', 'ProbesRegionRegions'),
         'repeat': ('repeat', 'value', None),
         'resolution': ('resolution', 'value', None),
         'rotate': ('rotate', 'value', None),
@@ -956,7 +957,7 @@ class ProbesRegion(Table):
         'value': ('value', 'value', None),
     }
 
-    def __init__(self, *, a: object = None, b: object = None, center: object = None, edge: object = None, field: str | None = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, regions: list[ProbesRegionRegions] | None = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, value: object = None):
+    def __init__(self, *, a: object = None, b: object = None, center: object = None, edge: object = None, field: str | None = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, regions: ProbesRegionRegions | dict | Inline | str | None = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, value: object = None):
         r"""
         a: 2D.
         b: 2D.
@@ -1086,7 +1087,7 @@ class StatisticsConditional(Table):
             entries need files of their own. 3D.
         interval: Sampling, default those of `[statistics]`. 3D.
         on: One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields. Required.
-            3D.
+            Required; 3D.
         range: `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default
             `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The
             upper end falls in the last bin. 3D.
@@ -1120,7 +1121,7 @@ class StatisticsConvergence(Table):
         signals: Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`,
             `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required. Required.
         tolerance: Relative half width of every mean at which the run is converged (adds `CONVERGED`), default
-            none. Required.
+            none.
         variance_tolerance: Also of every variance (needs `tolerance`), default none.
         """
         super().__init__('statistics.convergence', {'batches': batches, 'confidence': confidence, 'file': file, 'min_samples': min_samples, 'signals': signals, 'tolerance': tolerance, 'variance_tolerance': variance_tolerance})
@@ -1141,13 +1142,13 @@ class StatisticsPhase(Table):
 
     def __init__(self, *, bins: int | None = None, fields: list | None = None, interval: int | None = None, level: float | str | tuple | None = None, period: float | str | tuple | None = None, probe: list | None = None, t_reference: float | str | tuple | None = None, t_start: float | str | tuple | None = None, variable: str | None = None):
         r"""
-        bins: Number of phase bins. 2D.
+        bins: Number of phase bins (required). Required; 2D.
         fields: Variables to average: any of the `[statistics]` fields. 2D.
         interval: Sampling, default those of `[statistics]`. 2D.
         level: The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0).
             Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
         period: A fixed period, phase 0 at `t_reference` (default 0), or. Time (s), a number in SI units or a
-            quantity with its unit; 2D.
+            quantity with its unit; required; 2D.
         probe: The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0).
             Length (m), a number in SI units or a quantity with its unit; required; 2D.
         t_reference: A fixed period, phase 0 at `t_reference` (default 0), or. Time (s), a number in SI units or
@@ -1700,7 +1701,7 @@ class Output(Table):
             progress row where every residual is at or below it, and `W-HEALTH-STALL` when it stops falling (run
             health events). Needs `health`; the run goes on to its stop. Default none. Required.
         write_stencils: Path of an HDF5 file of every cell's reconstruction stencils as the run builds them,
-            written once at the setup (layout); `""` writes none. Needs HDF5. Default `""`.
+            written once at the setup (layout). Needs HDF5. Default none: no stencil file.
         """
         super().__init__('output', {'async_': async_, 'check_interval': check_interval, 'divergence_report': divergence_report, 'hash_mesh': hash_mesh, 'health': health, 'heartbeat_interval': heartbeat_interval, 'io_threads': io_threads, 'mixture': mixture, 'reference': reference, 'report': report, 'run_log': run_log, 'stall_steps': stall_steps, 'steady_residual': steady_residual, 'write_stencils': write_stencils})
 
@@ -1871,7 +1872,9 @@ class Physics(Table):
         sutherland_S: (`sutherland`) Reference temperature (default 273.15) and Sutherland temperature (default
             110.4). Temperature (K), a number in SI units or a quantity with its unit; 2D.
         table: (`flamelet`) The flamelet table, an FPV table in Mallard's format with `saghafian2015`
-            thermodynamics, its path relative to the directory the run starts in; needs a build with HDF5. Required.
+            thermodynamics (written by chemtab), its path relative to the directory the run starts in; needs a build
+            with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis
+            `transport` warns `W-TABLE-TRANSPORT`. Required.
         transport: (`mixture`, `navier_stokes`) `mixture_averaged` (default: Wilke viscosity, Mathur
             conductivity, mixture-averaged diffusion coefficients), `unity_lewis` (diffusion coefficients `lambda /
             (rho cp)`) or `constant_lewis` (`lambda / (rho cp Le_k)`), as Cantera's models, from the species'
@@ -1884,7 +1887,7 @@ class Physics(Table):
             `algebraic` (default without `[les.combustion]`), `min(C_Z Delta^2 |grad Z|^2, Z (1 - Z))` (Pierce &
             Moin 1998) with the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2`
             (output `Y_Z2`), with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero
-            variance, the table's `Sz = 0` slice (default, and the only choice, with `[les.combustion]`: the
+            variance, the table's `SZ = 0` slice (default, and the only choice, with `[les.combustion]`: the
             thickened flame is resolved); see LES of flamelets.
         viscosity_exponent: (`power_law`) Reference temperature and exponent, both required. Required; 3D.
         viscosity_model: (`navier_stokes`) `constant` (default), `sutherland` or `power_law` (`mu (T /
@@ -2032,9 +2035,10 @@ class Run(Table):
             `high_order`, which applies when the input sets neither `[numerics] preset` nor
             `[numerics.face_reconstruction]`) and neither of them the preset sets `cfl`.
         control_file_interval: Every this many steps, look for the files `STOP`, `CHECKPOINT` and `SET` in the
-            working directory (default 0: never; `--set control_file_interval=N` turns them on from the command
-            line). A file found acts like `mallard ctl stop`, `checkpoint` or `set`: at the first step whose
-            time-step reduction reads the request, within `step_queue` steps of the step the host had reached.
+            working directory (default none: never; if given, positive; `--set control_file_interval=N` turns them
+            on from the command line). A file found acts like `mallard ctl stop`, `checkpoint` or `set`: at the
+            first step whose time-step reduction reads the request, within `step_queue` steps of the step the host
+            had reached.
         control_socket: Serve `mallard ctl` on `mallard.sock` in the working directory (default `true`).
         cuda_graphs: CUDA builds (HIP and SYCL builds take their steps kernel by kernel): run each step
             (time-step reduction, halo exchanges, stages, the step's end) as one CUDA graph, so the host launches
@@ -2046,7 +2050,7 @@ class Run(Table):
         keep_last_good: Keep a copy of the state at the start of each step (one copy of the conservatives, and
             partial densities, per step), so that a diverging run writes the last valid state; see run control
             (default `true`).
-        n_steps: Stop after this many steps.
+        n_steps: Stop after this many steps. Default none: no step limit.
         step_queue: Steps the host enqueues ahead of the GPU (default 3, at most 64). Each step's time step, end
             and checks are decided on the device, so the host does not wait for a step before launching the next;
             snapshots and restarts are staged in pinned host memory and written from there; it stops the queue at
@@ -2056,10 +2060,11 @@ class Run(Table):
             itself, kernel by kernel. Results and files are the same bit for bit with any value. More than one step
             ahead needs the CUDA graphs of CUDA 12.4 or later; CUDA runs without graphs, and HIP and SYCL builds
             (whose graphs have no conditional nodes), take one step at a time (details).
-        t_stop: Stop at this simulation time (the last step is shortened to land on it). Time (s), a number in
-            SI units or a quantity with its unit.
-        t_wall_stop: Stop after this many seconds of wall time. Time (s), a number in SI units or a quantity
-            with its unit.
+        t_stop: Stop at this simulation time (the last step is shortened to land on it). Default none: no
+            simulated-time limit. At least one of `t_stop`, `n_steps` and `t_wall_stop` is required, and each given
+            must be positive. Time (s), a number in SI units or a quantity with its unit.
+        t_wall_stop: Stop after this many seconds of wall time. Default none: no wall-clock limit. Time (s), a
+            number in SI units or a quantity with its unit.
         """
         super().__init__('run', {'cfl': cfl, 'control_file_interval': control_file_interval, 'control_socket': control_socket, 'cuda_graphs': cuda_graphs, 'dt': dt, 'keep_last_good': keep_last_good, 'n_steps': n_steps, 'step_queue': step_queue, 't_stop': t_stop, 't_wall_stop': t_wall_stop})
 
@@ -2253,7 +2258,7 @@ class WriteData(Table):
         'type': ('type', 'value', None),
     }
 
-    def __init__(self, index, *, boundary: object = None, boundary_type: object = None, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, end: object = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, interval: int | None = None, point: object = None, prefix: str | None = None, reference: object = None, region: object = None, regions: object = None, relative_error: object = None, series: object = None, start: object = None, time_interval: float | str | tuple | None = None, type: str | None = None):
+    def __init__(self, index, *, boundary: object = None, boundary_type: object = None, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, end: object = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, interval: int | None = None, point: object = None, prefix: str | None = None, reference: object = None, region: object = None, regions: object = None, relative_error: object = None, series: object = None, start: object = None, time_interval: float | str | tuple | None = None, type: object = None):
         r"""
         boundary: 3D.
         boundary_type: 3D.
@@ -2324,7 +2329,7 @@ class WriteData(Table):
         time_interval: Write every this many steps / this much simulation time (exactly one). With
             `time_interval` the time step is shortened to land on each output time. Time (s), a number in SI units
             or a quantity with its unit.
-        type: Default ""; 3D.
+        type: 3D.
         """
         super().__init__(f"write_data[{index}]", {'boundary': boundary, 'boundary_type': boundary_type, 'chunk_cells': chunk_cells, 'compression': compression, 'end': end, 'fields': fields, 'format': format, 'interval': interval, 'point': point, 'prefix': prefix, 'reference': reference, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'start': start, 'time_interval': time_interval, 'type': type})
 

@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iomanip>
 #include <map>
 #include <memory>
@@ -26,6 +27,9 @@
 
 #include "data_paths.h"
 #include "flamelet.h"
+#ifdef Mallard_HAS_HDF5
+#include "hdf5_util.h"
+#endif
 #include "output_reader.h"
 #include "scratch.h"
 #include "solver.h"
@@ -251,6 +255,38 @@ TEST(FlameletSolverTest, PressuresFarFromTheTablesWarn) {
     const std::string outlet = warnings("1e5", "type = \"outlet_pressure\"\np = 2e5\n");
     EXPECT_NE(outlet.find("boundary right"), std::string::npos) << outlet;
     EXPECT_EQ(outlet.find("initial pressure"), std::string::npos) << outlet;
+}
+
+// A table whose flamelets were computed with other than unity-Lewis transport warns W-TABLE-TRANSPORT
+// naming its transport; a unity-Lewis table does not. Catches a missing check, or one that reads the
+// wrong attribute.
+TEST(FlameletSolverTest, TablesOfOtherTransportWarn) {
+    const std::string table = (rank_scratch_dir() / "mixture_averaged.h5").string();
+    std::filesystem::copy_file(TABLES + "solver_reactor.h5", table, std::filesystem::copy_options::overwrite_existing);
+    {
+        const std::lock_guard<std::mutex> lock(h5::mutex());
+        const h5::Handle h5(H5Fopen(table.c_str(), H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, "opening " + table);
+        const h5::Handle model_data(H5Gopen2(h5, "model_data", H5P_DEFAULT), H5Gclose, "model_data");
+        h5::check(H5Adelete(model_data, "transport"), "transport");
+        h5::write_string_scalar_attribute(model_data, "transport", "mixture-averaged");
+    }
+    auto warnings = [](const std::string & file) {
+        std::string physics = flamelet_physics("solver_reactor.h5", "euler");
+        const std::string reactor = TABLES + "solver_reactor.h5";
+        physics.replace(physics.find(reactor), reactor.size(), file);
+        const std::string input = "[run]\nn_steps = 1\ncfl = 0.5\n" + strip(4, 1.0) +
+                                  "[initialize]\np = 101325.0\nT = 300.0\nu = " +
+                                  (N_DIM == 2 ? "[0.0, 0.0]" : "[0.0, 0.0, 0.0]") + "\nZ = 0.3\n" + physics;
+        Solver solver;
+        solver.set_distributed(false);
+        testing::internal::CaptureStderr();
+        solver.init(parse_toml(input));
+        return testing::internal::GetCapturedStderr();
+    };
+    EXPECT_EQ(warnings(TABLES + "solver_reactor.h5").find("W-TABLE-TRANSPORT"), std::string::npos);
+    const std::string other = warnings(table);
+    EXPECT_NE(other.find("W-TABLE-TRANSPORT"), std::string::npos) << other;
+    EXPECT_NE(other.find("\"mixture-averaged\" transport"), std::string::npos) << other;
 }
 
 // Steady conduction at rest between a heat-flux wall (q into the fluid) at x = 0 and an isothermal
