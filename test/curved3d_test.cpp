@@ -240,7 +240,8 @@ TEST(Curved3DSolver, GasAtRestStaysExactlyAtRest) {
     // and runs on any number of ranks match (MPI3DTest covers more ranks)
     for (bool prisms : {false, true}) {
         for (const std::string geometry : {"curved", "quadratic"}) {
-            const std::string file = write_temp("curved_shell.msh", shell_gmsh(4, 3, prisms, geometry == "quadratic"));
+            const std::string file = write_temp("curved_shell_" + geometry + (prisms ? "_prisms" : "") + ".msh",
+                                                   shell_gmsh(4, 3, prisms, geometry == "quadratic"));
             Solver solver;
             solver.init(parse_toml(shell_input(file, geometry == "curved" ? SHAPES : "", "type = \"TENO\"\norder = 3\n",
                                                REST, 10)));
@@ -319,7 +320,7 @@ std::pair<double, double> shell_wall_errors(int n, const std::string & geometry,
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, n_quad);
     teno->calc_face_values(W, face_W);
     auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
-    auto h_points = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->face_quad_points);
+    const auto h_points = teno->host_face_points();
     auto h_weights = teno->face_quad_weights.host();
     double err = 0.0, sum = 0.0, area = 0.0;
     for (uint32_t f = 0; f < mesh->n_faces; f++) {

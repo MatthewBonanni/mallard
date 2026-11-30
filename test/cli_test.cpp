@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +34,7 @@
 #include "comm.h"
 #include "common_typedef.h"
 #include "data_paths.h"
+#include "interfaces.h"
 #include "json.h"
 #include "output_reader.h"
 
@@ -377,6 +379,21 @@ TEST(CliTest, InputUpgradeSaysWhereItLookedForTheMesh) {
 
 namespace {
 
+/** @brief Whether two JSON values are equal, member names and order included. */
+bool same(const json::Value & a, const json::Value & b) {
+    if (a.type != b.type || a.boolean != b.boolean || a.number != b.number || a.string != b.string ||
+        a.names != b.names || a.array.size() != b.array.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.array.size(); i++) {
+        if (!same(a.array[i], b.array[i])) return false;
+    }
+    for (size_t i = 0; i < a.members.size(); i++) {
+        if (!same(a.members[i], b.members[i])) return false;
+    }
+    return true;
+}
+
 /** @brief Runs a two-step case in the working directory: VTU snapshots and restart files under case/. */
 Result small_run() {
     const bool three = Mallard_DIM == 3;
@@ -645,6 +662,33 @@ TEST(CliTest, InfoOfAMeshFileReportsItsQualityAndWritesIt) {
     EXPECT_TRUE(contains(not_a_mesh.err, "--mesh-fields takes a mesh file")) << not_a_mesh.err;
 }
 
+TEST(CliTest, InfoOfAMeshFileListsItsCaseViewBlocksWithTheirZones) {
+    SKIP_UNDER_MPI();
+    const std::string mesh =
+        source_dir() + (Mallard_DIM == 3 ? "/test/data/meshes/cyl3d.msh" : "/test/data/meshes/cyl2d.msh");
+    const Result r = run({"info", "--view", "view", "--format", "json", mesh}, true);
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value view = json::parse(r.out)["view"];
+    EXPECT_EQ(view["schema"].string, interfaces::CASE_VIEW.name);
+    EXPECT_TRUE(view["geometry_only"].boolean);
+    size_t zones = 0;
+    for (const json::Value & b : view["blocks"].array) {
+        if (b["kind"].string != "boundary") continue;
+        zones++;
+        EXPECT_EQ(b["zone"].string, b["name"].string);
+        EXPECT_TRUE(b["key"].is_null());
+        EXPECT_GT(b["cells"].number, 0.0);
+    }
+    EXPECT_GT(zones, 0u);
+}
+
+TEST(CliTest, GeometryOnlyChecksRefuseTheOptionsOfTheWholeCheck) {
+    SKIP_UNDER_MPI();
+    const Result r = run({"check", "input.toml", "--geometry-only", "--initial", "state"});
+    EXPECT_EQ(r.status, 2);
+    EXPECT_TRUE(contains(r.err, "--initial needs the whole check, not --geometry-only")) << r.err;
+}
+
 namespace {
 
 /** @brief The working directory moved to dir while it lives. */
@@ -776,6 +820,45 @@ TEST(CliTest, PackReproducesARunBitForBit) {
     EXPECT_TRUE(contains(changed.err, "changed since the run read it")) << changed.err;
     EXPECT_FALSE(fs::exists("changed.tar"));
     EXPECT_FALSE(fs::exists("changed.tar.partial"));
+}
+
+TEST(CliTest, RunSetChangesSettingsAsCtlSetDoesAndPackRepeatsThem) {
+    SKIP_UNDER_MPI();
+    fs::create_directories("set_run");
+    {
+        const InDirectory in("set_run");
+        ASSERT_EQ(small_run().status, 0);
+        const Result r =
+            run({"-i", "small.toml", "--set", "n_steps=4", "--set=write_data.1.interval=1", "--kokkos-num-threads=1"}, true);
+        ASSERT_EQ(r.status, 0) << r.err;
+        for (const char * file : {"case/restart_000001.restart", "case/restart_000003.restart", "case/restart_000004.restart"}) {
+            EXPECT_TRUE(fs::exists(file)) << file;
+        }
+        EXPECT_FALSE(fs::exists("case/restart_000005.restart"));
+        std::vector<std::string> settings;
+        std::ifstream log("mallard.jsonl");
+        for (std::string line; std::getline(log, line);) {
+            const json::Value v = json::parse(line);
+            if (v["type"].string != "event" || v["kind"].string != "set") continue;
+            EXPECT_EQ(v["source"].string, "--set");
+            settings.push_back(v["setting"].string);
+        }
+        EXPECT_EQ(settings, (std::vector<std::string>{"n_steps=4", "write_data.1.interval=1"}));
+    }
+    if (std::system("tar --version > /dev/null 2>&1") == 0) {
+        const Result packed = run({"pack", "set_run", "-o", "set_run.tar", "--format", "json"}, true);
+        ASSERT_EQ(packed.status, 0) << packed.err;
+        EXPECT_EQ(json::parse(packed.out)["rerun"]["command"].string,
+                  "mallard -i small.toml --set n_steps=4 --set write_data.1.interval=1");
+    }
+    const InDirectory in("set_run");
+    // The checks of mallard ctl set: a key it does not change, or a setting without a value, is an input error
+    const Result refused = run({"-i", "small.toml", "--set", "n_steps=3", "--set", "cfl=0.5", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(refused.status, 1);
+    EXPECT_TRUE(contains(refused.err, "error E-INPUT: --set cfl: cannot be changed while the run goes on")) << refused.err;
+    const Result bare = run({"-i", "small.toml", "--set", "n_steps", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(bare.status, 1);
+    EXPECT_TRUE(contains(bare.err, "--set expected key=value, got 'n_steps'")) << bare.err;
 }
 
 TEST(CliTest, ListFieldsGivesTheCatalogOrOneCasesFields) {
@@ -945,6 +1028,103 @@ TEST(CliTest, ListFieldsAndSpeciesNeedNoMesh) {
     EXPECT_EQ(names, (std::vector<std::string>{"H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "AR", "N2"}));
 }
 
+namespace {
+
+/**
+ * @brief A reactor input of the repository, run from anywhere and cut short:
+ *        its mechanism by absolute path, fewer cells and a shorter time (the same keys).
+ */
+std::string short_reactor_input(const fs::path & file) {
+    const std::map<std::string, std::string> shorter = {
+        {"end_time", "2.0e-6"}, {"output_interval", "1.0e-6"}, {"cells", "16"}, {"samples", "4"}, {"repeats", "1"}};
+    std::istringstream in(read_file(file));
+    std::string out;
+    for (std::string line; std::getline(in, line);) {
+        const std::string key = line.substr(0, line.find_first_of(" ="));
+        if (key == "mechanism") {
+            const size_t open = line.find('"');
+            const fs::path mechanism = line.substr(open + 1, line.rfind('"') - open - 1);
+            line = "mechanism = \"" + (file.parent_path() / mechanism).lexically_normal().string() + "\"";
+        } else if (shorter.count(key)) {
+            line = key + " = " + shorter.at(key);
+        }
+        out += line + "\n";
+    }
+    return out;
+}
+
+/** @brief The line of the input's text that starts with this text, from 1. */
+size_t line_starting(const std::string & text, const std::string & start) {
+    std::istringstream in(text);
+    size_t n = 1;
+    for (std::string line; std::getline(in, line); n++) {
+        if (line.rfind(start, 0) == 0) return n;
+    }
+    return 0;
+}
+
+} // namespace
+
+TEST(CliTest, ReactorRejectsUnusedKeysAsARunDoes) {
+    SKIP_UNDER_MPI();
+    const std::string input = short_reactor_input(source_dir() + "/examples/h2_ignition/input.toml");
+    const auto with = [&](const std::string & after, const std::string & line) {
+        std::string text = input;
+        text.insert(text.find(after) + after.size(), line);
+        std::ofstream("reactor_keys.toml") << text;
+        return text;
+    };
+    fs::remove("reactor.csv");
+    const std::string misspelled = with("[chemistry]\n", "max_step = 1000\n");
+    const Result unused = run({"reactor", "-i", "reactor_keys.toml", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(unused.status, 1);
+    EXPECT_TRUE(contains(unused.err, "E-KEY-UNUSED")) << unused.err;
+    EXPECT_TRUE(contains(unused.err, "reactor_keys.toml: keys that are unknown or unused with these settings "
+                                     "(mallard check lists them all):\n  line " +
+                                         std::to_string(line_starting(misspelled, "max_step")) +
+                                         ": chemistry.max_step (did you mean chemistry.max_steps?)"))
+        << unused.err;
+    EXPECT_FALSE(fs::exists("reactor.csv"));
+
+    const std::string benchmark = with("atol = 1.0e-10\n", "[benchmark]\ncells = 16\nsamples = 4\nrepeats = 1\n"
+                                                           "dt = [1.0e-8]\nlane = 4\noutput = \"keys.csv\"\n");
+    const Result bench = run({"reactor", "-i", "reactor_keys.toml", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(bench.status, 1);
+    EXPECT_TRUE(contains(bench.err, "line " + std::to_string(line_starting(benchmark, "lane =")) +
+                                        ": benchmark.lane (did you mean benchmark.lanes?)"))
+        << bench.err;
+
+    std::string missing = input;
+    missing.replace(missing.find("\nend_time = "), 12, "\nend_tim = ");
+    std::ofstream("reactor_keys.toml") << missing;
+    const Result stopped = run({"reactor", "-i", "reactor_keys.toml", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(stopped.status, 1);
+    EXPECT_TRUE(contains(stopped.err, "possibly misspelled:\n  line " +
+                                          std::to_string(line_starting(missing, "end_tim =")) +
+                                          ": reactor.end_tim (did you mean reactor.end_time?)"))
+        << stopped.err;
+}
+
+TEST(CliTest, EveryReactorInputOfTheRepositoryRunsClean) {
+    SKIP_UNDER_MPI();
+    if (!fs::exists(source_dir() + "/benchmarks")) GTEST_SKIP() << "no benchmarks in an install tree";
+    size_t ran = 0;
+    for (const char * dir : {"/examples", "/benchmarks"}) {
+        for (const auto & entry : fs::recursive_directory_iterator(source_dir() + dir)) {
+            if (entry.path().extension() != ".toml" || line_starting(read_file(entry.path()), "[reactor]") == 0) continue;
+            const std::string text = short_reactor_input(entry.path());
+            const size_t open = text.find("mechanism = \"") + 13;
+            if (!fs::exists(text.substr(open, text.find('"', open) - open))) continue;  // a mechanism fetched apart
+            std::ofstream("reactor_input.toml") << text;
+            const Result r = run({"reactor", "-i", "reactor_input.toml", "--kokkos-num-threads=1"}, true);
+            EXPECT_EQ(r.status, 0) << entry.path() << "\n" << r.err;
+            EXPECT_FALSE(contains(r.err, "E-")) << entry.path() << "\n" << r.err;
+            ran++;
+        }
+    }
+    EXPECT_GE(ran, 5u);
+}
+
 TEST(CliTest, CheckWithoutAnInputChecksTheEnvironment) {
     SKIP_UNDER_MPI();
     const Result text = run({"check", "--kokkos-num-threads=1"}, true);
@@ -1064,6 +1244,97 @@ TEST(CliTest, ListKeysGivesTheCatalogOrOneCasesKeys) {
     EXPECT_EQ(keys.keys(), json::parse(read_file("keys.json")).keys());
     EXPECT_TRUE(keys["physics.gamma"]["set"].boolean);
     EXPECT_FALSE(keys["run.cfl"]["set"].boolean);
+}
+
+TEST(CliTest, InputResolveNeedsNoMesh) {
+    SKIP_UNDER_MPI();
+    const bool three = Mallard_DIM == 3;
+    fs::copy_file(source_dir() + (three ? "/test/data/meshes/cyl3d.msh" : "/test/data/meshes/cyl2d.msh"), "mesh.msh");
+    const std::string vector = three ? "[10.0, 0.0, 0.0]" : "[10.0, 0.0]";
+    std::ostringstream text;
+    text << "[run]\nn_steps = 1\n[mesh]\ntype = \"file\"\nfilename = \"mesh.msh\"\n"
+         << "[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = 101325.0\nT_ref = 300.0\nrho_ref = 1.1766\n"
+         << "mu = 1.8e-5\n[numerics]\npreset = \"second_order\"\n"
+         << "[initialize]\np = 101325.0\nT = 300.0\nu = " << vector << "\n"
+         << "[[boundaries]]\nname = \"inlet\"\ntype = \"inlet_state\"\nu = " << vector
+         << "\np = 101325.0\nT = 300.0\n"
+         << "[[boundaries]]\nname = \"outlet\"\ntype = \"outlet_pressure\"\np = 101325.0\n"
+         << "[[boundaries]]\nname = \"walls\"\ntype = \"symmetry\"\n"
+         << "[[boundaries]]\nname = \"cylinder\"\ntype = \"wall_adiabatic\"\n"
+         << (three ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
+                     "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
+                   : "")
+         << "[[probes]]\nname = \"wake\"\ntype = \"point\"\npoint = " << (three ? "[1.5, 0.5, 0.15]" : "[1.5, 0.5]")
+         << "\nfields = [\"P\", \"U\"]\n"
+         << "[[probes]]\nname = \"surface\"\nboundary = \"cylinder\"\nfields = [\"P\"]\nreductions = [\"mean\"]\n"
+         << "[[forces]]\nzone = \"cylinder\"\n"
+         << "[statistics]\nfields = [\"P\"]\n"
+         << "[[write_data]]\nprefix = \"flow\"\ninterval = 1\nfields = [\"RHO\", \"P\"]\n"
+         << "[[write_data]]\nregion = \"cylinder\"\nprefix = \"wall\"\ninterval = 1\nfields = [\"P\"]\n"
+         << "[output]\nhash_mesh = false\n";
+    std::ofstream("mesh.toml") << text.str();
+    std::string absent = text.str();
+    absent.replace(absent.find("\"mesh.msh\""), 10, "\"absent.msh\"");
+    std::ofstream("absent.toml") << absent;
+    ASSERT_FALSE(fs::exists("absent.msh"));
+
+    // Without the mesh, the keys and values the setup reads with it
+    ASSERT_EQ(run({"check", "mesh.toml", "--catalog", "keys.json"}, true).status, 0);
+    const Result listed = run({"list", "keys", "absent.toml", "--format", "json"}, true);
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value with_mesh = json::parse(read_file("keys.json"));
+    const json::Value without = json::parse(listed.out)["keys"];
+    EXPECT_EQ(without.keys(), with_mesh.keys());
+    for (const std::string & key : with_mesh.keys()) {
+        if (without.has(key)) {
+            EXPECT_TRUE(same(without[key], with_mesh[key])) << key;
+        }
+    }
+
+    const Result resolved = run({"input", "resolve", "mesh.toml"}, true);
+    ASSERT_EQ(resolved.status, 0) << resolved.err;
+    const Result resolved_absent = run({"input", "resolve", "absent.toml"}, true);
+    ASSERT_EQ(resolved_absent.status, 0) << resolved_absent.err;
+    std::string expected = resolved.out;
+    expected.replace(expected.find("\"mesh.msh\""), 10, "\"absent.msh\"");
+    EXPECT_EQ(resolved_absent.out, expected);
+    EXPECT_TRUE(contains(resolved.out, "[[probes]]")) << resolved.out;
+
+    const Result described = run({"input", "resolve", "absent.toml", "--format", "json"}, true);
+    ASSERT_EQ(described.status, 0) << described.err;
+    const json::Value v = json::parse(described.out);
+    EXPECT_EQ(v["resolved"].string, resolved_absent.out);
+    EXPECT_EQ(v["preset"]["name"].string, "second_order");
+    EXPECT_TRUE(contains(v["preset_summary"].string, "second_order")) << described.out;
+}
+
+TEST(CliTest, KeyCatalogHasNoValueStandingForOffOrAutomatic) {
+    SKIP_UNDER_MPI();
+    const Result all = run({"list", "keys", "--format", "json"}, true);
+    ASSERT_EQ(all.status, 0) << all.err;
+    const json::Value catalog = json::parse(all.out)["keys"];
+    // A key with no default says what leaving it out means ("unset") instead of a sentinel default
+    const auto sentinel = [](const std::string & text) {
+        if (text == "\"\"" || text == "''") return true;
+        char * end = nullptr;
+        const double x = std::strtod(text.c_str(), &end);
+        return end != text.c_str() && *end == '\0' && (x < 0.0 || !std::isfinite(x) || std::abs(x) >= 1e15);
+    };
+    for (const std::string & key : catalog.keys()) {
+        const json::Value & entry = catalog[key];
+        if (const json::Value * d = entry.find("default")) {
+            EXPECT_FALSE(sentinel(d->string)) << key << " = " << d->string;
+        }
+        if (const json::Value * by_dim = entry.find("defaults_by_dim")) {
+            for (const std::string & dim : by_dim->keys()) {
+                EXPECT_FALSE(sentinel((*by_dim)[dim].string)) << key << " (" << dim << "D) = " << (*by_dim)[dim].string;
+            }
+        }
+    }
+    EXPECT_EQ(catalog["run.t_wall_stop"]["unset"].string, "no wall-clock limit");
+    const Result text = run({"list", "keys", "run"}, true);
+    ASSERT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(has_row(text.out, {"run.t_wall_stop", "number", "s", "unset: no wall-clock limit"})) << text.out;
 }
 
 TEST(CliTest, ListTemplatesIsWhatNewListShowedWhichStillWorks) {
