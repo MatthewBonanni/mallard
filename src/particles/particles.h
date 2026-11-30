@@ -240,6 +240,9 @@ class Particles {
                   Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars = {}, double t_begin = 0.0,
                   double t_end = std::numeric_limits<double>::infinity());
 
+        /** @brief Reads and checks [particles] without the mesh; init reads it again. */
+        void read(const Input & input, region::Regions & regions, const Euler * gas, const MixtureModel * mixture);
+
         /** @brief The values of the particle block of a State: width() per slot. */
         size_t n_values() const { return size_t(capacity) * width; }
 
@@ -562,6 +565,27 @@ class Particles {
         /** @brief Where inject() puts new particles. */
         particles::InjectionTarget injection_target() const;
 
+        /** @brief The velocity and temperature particles are seeded with, if given, and the first quantity column. */
+        struct Start {
+            std::array<rtype, N_DIM> v{};
+            rtype T = 0.0_r;
+            bool v_given = false, T_given = false;
+            uint32_t first_quantity = N_DIM;
+            rtype deposition_width = 0.0_r;
+        };
+        /** @brief Reads the type, the solid's or droplet's properties, the coupling, the quantities and the probes of [particles]. */
+        Start read_settings(const Input & input, region::Regions & regions, const Euler * gas, const MixtureModel * mixture);
+
+        /** @brief An entry of [[particles.walls]]. */
+        struct Wall {
+            std::string where;
+            size_t line = 0;
+            std::vector<std::string> zones;
+            bool stick = false;
+            rtype coefficients[2] = {1.0_r, 1.0_r};
+        };
+        std::vector<Wall> wall_entries(const Input & table) const;
+
         /** @brief Read [[particles.walls]] into the face actions and restitution coefficients. */
         void read_walls(const Input & table, Kokkos::View<uint8_t *>::host_mirror_type & action);
 
@@ -611,6 +635,16 @@ class Particles {
         /** @brief The header of a records file: step, t, id, the position, then extra and the fields. */
         static std::string record_header(const std::vector<ParticleField> & fields, const std::string & extra);
 
+        /** @brief A [[particles.trajectories]] entry as read without the mesh. */
+        struct TrajectoryEntry {
+            Input input;
+            std::string where;
+            particles::Trajectory trajectory;
+            const region::Region * region = nullptr;
+            Resolved fields;
+        };
+        std::vector<TrajectoryEntry> trajectory_entries(const Input & table, region::Regions & regions) const;
+
         /**
          * @brief Read [[particles.trajectories]], the membership of each particle by its seed point (points in id
          *        order), and set up their files.
@@ -623,6 +657,16 @@ class Particles {
 
         /** @brief The header of the files of [[particles.fluxes]]. */
         std::string flux_header() const;
+
+        /** @brief A [[particles.crossings]] or [[particles.fluxes]] entry as read without the mesh. */
+        struct CrossingEntry {
+            Input input;
+            std::string where, name, file;
+            bool tally = false;  // [[particles.fluxes]]
+            uint64_t interval = 0;
+            Resolved fields;
+        };
+        std::vector<CrossingEntry> crossing_entries(const Input & table, region::Regions & regions) const;
 
         /** @brief Read [[particles.crossings]] and [[particles.fluxes]] and set up their files and device events. */
         void init_crossings(const Input & input, const Input & table, region::Regions & regions);

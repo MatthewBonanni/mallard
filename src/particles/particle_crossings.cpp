@@ -35,14 +35,9 @@ const std::string FLUX_DOCS = "docs/guide/particles.md#particle-fluxes";
 
 } // namespace
 
-void Particles::init_crossings(const Input & input, const Input & table, region::Regions & regions) {
-    if (!contains_optional(table, "crossings") && !contains_optional(table, "fluxes")) return;
-    const auto h_action = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), walker.face_action);
-    std::vector<uint32_t> mask(mesh->n_faces, 0u);
-    bool any_exits = false;
-    size_t n_recorded_pieces = 0;
-    bool recorded_exits = false;
-    const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart";
+std::vector<Particles::CrossingEntry> Particles::crossing_entries(const Input & table,
+                                                                  region::Regions & regions) const {
+    std::vector<CrossingEntry> out;
     for (const bool tally : {false, true}) {
         const std::string key = tally ? "fluxes" : "crossings";
         if (!contains_optional(table, key)) continue;
@@ -54,15 +49,17 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
                                                    std::to_string(particles::MAX_CROSSINGS),
                                         .docs = docs});
         }
-        const size_t first = crossings.size();
+        const size_t first = out.size();
         for (size_t k = 0; k < entries.size(); k++) {
             const Input & e = entries[k];
-            const std::string where = "particles." + key + "[" + std::to_string(k) + "]";
-            particles::Crossing c;
+            CrossingEntry c;
+            c.input = e;
+            c.tally = tally;
+            c.where = "particles." + key + "[" + std::to_string(k) + "]";
             c.name = find_value<std::string>(e, "name");
-            for (size_t j = first; j < crossings.size(); j++) {
-                if (crossings[j].name == c.name) {
-                    throw InputError(Diagnostic{.key = where + ".name", .line = line_of(e, "name"),
+            for (size_t j = first; j < out.size(); j++) {
+                if (out[j].name == c.name) {
+                    throw InputError(Diagnostic{.key = c.where + ".name", .line = line_of(e, "name"),
                                                 .message = "\"" + c.name + "\" names two entries", .docs = docs});
                 }
             }
@@ -70,102 +67,126 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
             if (tally) {
                 c.interval = find_value_or<uint64_t>(e, "interval", 1);
                 if (c.interval == 0) {
-                    throw InputError(Diagnostic{.key = where + ".interval", .line = line_of(e, "interval"),
+                    throw InputError(Diagnostic{.key = c.where + ".interval", .line = line_of(e, "interval"),
                                                 .message = "must be positive", .docs = docs});
                 }
             }
-            const Input & value = e.at("region");
-            const region::Region & region = regions.get(value, where + ".region");
-            c.region = value.is_string() ? value.as_string() : region.summary();
-            auto fail = [&](const std::string & message, const std::string & fix) {
-                return InputError(Diagnostic{.key = where + ".region", .line = line_of(e, "region"), .message = message,
-                                             .fix = fix, .docs = docs});
-            };
-            if (region.dimension() != N_DIM - 1 || region.moving() || region.pieces().empty()) {
-                throw fail("must be a boundary zone or a surface (a curve in 2D) that does not move",
-                           "Name a boundary zone, or give the surface of a region of shapes, e.g. "
-                           "{type = \"boundary\", of = ...}");
-            }
-            size_t n_zones = 0;
-            for (const auto & piece : region.pieces()) n_zones += piece.zones.empty() ? 0u : 1u;
-            if (n_zones != 0 && n_zones != region.pieces().size()) {
-                throw fail("mixes boundary zones and other surfaces", "Give each its own entry");
-            }
-            c.exits = n_zones > 0;
-            const uint32_t entry = static_cast<uint32_t>(crossings.size());
-            if (tally) events.tallied |= 1u << entry;
-            if (c.exits) {
-                any_exits = true;
-                recorded_exits = recorded_exits || !tally;
-                bool leaves = false;
-                for (const auto & piece : region.pieces()) {
-                    for (const std::string & name : piece.zones) {
-                        for (const FaceZone & zone : mesh->h_face_zones()) {
-                            if (zone.get_name() != name) continue;
-                            for (uint32_t i = 0; i < zone.n_faces(); i++) {
-                                const uint32_t f = zone.h_faces(i);
-                                mask[f] |= 1u << entry;
-                                leaves = leaves || h_action(f) == particles::EXIT || h_action(f) == particles::STICK;
-                            }
-                        }
-                    }
-                }
-                leaves = distributed ? comm::allreduce(uint32_t(leaves), comm::Op::MAX) > 0 : leaves;
-                if (!leaves) {
-                    throw fail("\"" + c.region + "\" is a boundary no particle leaves through: they reflect off it",
-                               "Name an inlet, outlet or far-field zone, or a wall of [[particles.walls]] that catches "
-                               "particles");
-                }
-            } else {
-                for (const auto & piece : region.pieces()) {
-                    if (piece.carriers.size() != 1 || piece.edges || piece.cells >= 0 ||
-                        piece.inside.size() + piece.outside.size() > particles::MAX_CLIPS) {
-                        throw fail("is a surface particle crossings do not follow: the boundary of a region of shapes "
-                                   "(clipped to at most " + std::to_string(particles::MAX_CLIPS) + " others) is",
-                                   "Use {type = \"boundary\", of = ...} of a region of shapes, a flat disk or rectangle");
-                    }
-                    auto shapes = [&](const uint32_t filled) {
-                        if (region.filled()[filled].kind != region::Filled::Kind::SHAPES) {
-                            throw fail("is a surface of the mesh or of the solution, which crossings do not follow",
-                                       "Use a surface of a region of shapes");
-                        }
-                        return region.with_root(filled).device();
-                    };
-                    if (surfaces.size() == particles::MAX_SURFACES) {
-                        throw fail("adds more than " + std::to_string(particles::MAX_SURFACES) +
-                                       " pieces of surfaces over every entry",
-                                   "Use fewer surfaces");
-                    }
-                    particles::Surface s;
-                    s.carrier = shapes(piece.carriers[0]);
-                    for (const uint32_t f : piece.inside) {
-                        s.clip_inside[s.n_clips] = true;
-                        s.clip[s.n_clips++] = shapes(f);
-                    }
-                    for (const uint32_t f : piece.outside) s.clip[s.n_clips++] = shapes(f);
-                    s.entry = entry;
-                    s.sign = piece.flip ? -1.0 : 1.0;
-                    surfaces.push_back(s);
-                    n_recorded_pieces += tally ? 0 : 1;
-                }
-            }
+            regions.get(e.at("region"), c.where + ".region");
             if (!tally) {
                 std::vector<std::string> names;
                 if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
-                const Resolved resolved = resolve_fields(names, where + ".fields", line_of(e, "fields"), DOCS);
-                c.fields = resolved.fields;
-                c.columns = resolved.columns;
+                c.fields = resolve_fields(names, c.where + ".fields", line_of(e, "fields"), DOCS);
             }
-            if (comm::is_root() && output_files_enabled()) {
-                const std::string what = tally ? "the particle fluxes file" : "the particle crossings file";
-                create_parent_directories(what, c.file);
-                const bool append = resume && std::filesystem::exists(c.file) && std::filesystem::file_size(c.file) > 0;
-                std::ofstream out(c.file, append ? std::ios::app : std::ios::trunc);
-                if (!out) throw cannot_write(what, c.file);
-                if (!append) out << (tally ? flux_header() : record_header(c.fields, c.exits ? "" : ",DIRECTION")) << "\n";
-            }
-            crossings.push_back(std::move(c));
+            out.push_back(std::move(c));
+        }
     }
+    return out;
+}
+
+void Particles::init_crossings(const Input & input, const Input & table, region::Regions & regions) {
+    const std::vector<CrossingEntry> entries = crossing_entries(table, regions);
+    if (entries.empty()) return;
+    const auto h_action = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), walker.face_action);
+    std::vector<uint32_t> mask(mesh->n_faces, 0u);
+    bool any_exits = false;
+    size_t n_recorded_pieces = 0;
+    bool recorded_exits = false;
+    const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart";
+    for (const CrossingEntry & entry_keys : entries) {
+        const bool tally = entry_keys.tally;
+        const std::string docs = tally ? FLUX_DOCS : DOCS;
+        const Input & e = entry_keys.input;
+        const std::string & where = entry_keys.where;
+        particles::Crossing c;
+        c.name = entry_keys.name;
+        c.file = entry_keys.file;
+        c.interval = entry_keys.interval;
+        const Input & value = e.at("region");
+        const region::Region & region = regions.get(value, where + ".region");
+        c.region = value.is_string() ? value.as_string() : region.summary();
+        auto fail = [&](const std::string & message, const std::string & fix) {
+            return InputError(Diagnostic{.key = where + ".region", .line = line_of(e, "region"), .message = message,
+                                         .fix = fix, .docs = docs});
+        };
+        if (region.dimension() != N_DIM - 1 || region.moving() || region.pieces().empty()) {
+            throw fail("must be a boundary zone or a surface (a curve in 2D) that does not move",
+                       "Name a boundary zone, or give the surface of a region of shapes, e.g. "
+                       "{type = \"boundary\", of = ...}");
+        }
+        size_t n_zones = 0;
+        for (const auto & piece : region.pieces()) n_zones += piece.zones.empty() ? 0u : 1u;
+        if (n_zones != 0 && n_zones != region.pieces().size()) {
+            throw fail("mixes boundary zones and other surfaces", "Give each its own entry");
+        }
+        c.exits = n_zones > 0;
+        const uint32_t entry = static_cast<uint32_t>(crossings.size());
+        if (tally) events.tallied |= 1u << entry;
+        if (c.exits) {
+            any_exits = true;
+            recorded_exits = recorded_exits || !tally;
+            bool leaves = false;
+            for (const auto & piece : region.pieces()) {
+                for (const std::string & name : piece.zones) {
+                    for (const FaceZone & zone : mesh->h_face_zones()) {
+                        if (zone.get_name() != name) continue;
+                        for (uint32_t i = 0; i < zone.n_faces(); i++) {
+                            const uint32_t f = zone.h_faces(i);
+                            mask[f] |= 1u << entry;
+                            leaves = leaves || h_action(f) == particles::EXIT || h_action(f) == particles::STICK;
+                        }
+                    }
+                }
+            }
+            leaves = distributed ? comm::allreduce(uint32_t(leaves), comm::Op::MAX) > 0 : leaves;
+            if (!leaves) {
+                throw fail("\"" + c.region + "\" is a boundary no particle leaves through: they reflect off it",
+                           "Name an inlet, outlet or far-field zone, or a wall of [[particles.walls]] that catches "
+                           "particles");
+            }
+        } else {
+            for (const auto & piece : region.pieces()) {
+                if (piece.carriers.size() != 1 || piece.edges || piece.cells >= 0 ||
+                    piece.inside.size() + piece.outside.size() > particles::MAX_CLIPS) {
+                    throw fail("is a surface particle crossings do not follow: the boundary of a region of shapes "
+                               "(clipped to at most " + std::to_string(particles::MAX_CLIPS) + " others) is",
+                               "Use {type = \"boundary\", of = ...} of a region of shapes, a flat disk or rectangle");
+                }
+                auto shapes = [&](const uint32_t filled) {
+                    if (region.filled()[filled].kind != region::Filled::Kind::SHAPES) {
+                        throw fail("is a surface of the mesh or of the solution, which crossings do not follow",
+                                   "Use a surface of a region of shapes");
+                    }
+                    return region.with_root(filled).device();
+                };
+                if (surfaces.size() == particles::MAX_SURFACES) {
+                    throw fail("adds more than " + std::to_string(particles::MAX_SURFACES) +
+                                   " pieces of surfaces over every entry",
+                               "Use fewer surfaces");
+                }
+                particles::Surface s;
+                s.carrier = shapes(piece.carriers[0]);
+                for (const uint32_t f : piece.inside) {
+                    s.clip_inside[s.n_clips] = true;
+                    s.clip[s.n_clips++] = shapes(f);
+                }
+                for (const uint32_t f : piece.outside) s.clip[s.n_clips++] = shapes(f);
+                s.entry = entry;
+                s.sign = piece.flip ? -1.0 : 1.0;
+                surfaces.push_back(s);
+                n_recorded_pieces += tally ? 0 : 1;
+            }
+        }
+        c.fields = entry_keys.fields.fields;
+        c.columns = entry_keys.fields.columns;
+        if (comm::is_root() && output_files_enabled()) {
+            const std::string what = tally ? "the particle fluxes file" : "the particle crossings file";
+            create_parent_directories(what, c.file);
+            const bool append = resume && std::filesystem::exists(c.file) && std::filesystem::file_size(c.file) > 0;
+            std::ofstream out(c.file, append ? std::ios::app : std::ios::trunc);
+            if (!out) throw cannot_write(what, c.file);
+            if (!append) out << (tally ? flux_header() : record_header(c.fields, c.exits ? "" : ",DIRECTION")) << "\n";
+        }
+        crossings.push_back(std::move(c));
     }
 
     // Each particle crosses each recorded piece at most once per step, and leaves once

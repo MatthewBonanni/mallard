@@ -31,9 +31,9 @@ const std::string DOCS = "docs/guide/particles.md#particle-trajectories";
 
 } // namespace
 
-void Particles::init_trajectories(const Input & input, const Input & table, region::Regions & regions,
-                                  const std::vector<std::array<double, N_DIM>> & points) {
-    if (!contains_optional(table, "trajectories")) return;
+std::vector<Particles::TrajectoryEntry> Particles::trajectory_entries(const Input & table,
+                                                                      region::Regions & regions) const {
+    if (!contains_optional(table, "trajectories")) return {};
     const auto entries = find_value<std::vector<Input>>(table, "trajectories");
     if (entries.size() > particles::MAX_TRAJECTORIES) {
         throw InputError(Diagnostic{.key = "particles.trajectories", .line = line_of(table, "trajectories"),
@@ -41,20 +41,24 @@ void Particles::init_trajectories(const Input & input, const Input & table, regi
                                                std::to_string(particles::MAX_TRAJECTORIES),
                                     .docs = DOCS});
     }
-    const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart";
-    std::vector<uint32_t> members(points.size(), 0u);
+    std::vector<TrajectoryEntry> out;
     for (size_t k = 0; k < entries.size(); k++) {
         const Input & e = entries[k];
-        const std::string where = "particles.trajectories[" + std::to_string(k) + "]";
+        TrajectoryEntry entry;
+        entry.input = e;
+        entry.where = "particles.trajectories[" + std::to_string(k) + "]";
+        const std::string & where = entry.where;
         auto fail = [&](const std::string & key, const std::string & message, const std::string & fix) {
             return InputError(Diagnostic{.key = where + (key.empty() ? "" : "." + key),
                                          .line = key.empty() ? line_of(e) : line_of(e, key),
                                          .message = message, .fix = fix, .docs = DOCS});
         };
-        particles::Trajectory tr;
+        particles::Trajectory & tr = entry.trajectory;
         tr.name = find_value<std::string>(e, "name");
-        for (const auto & other : trajectories) {
-            if (other.name == tr.name) throw fail("name", "\"" + tr.name + "\" names two entries", "Rename one");
+        for (const auto & other : out) {
+            if (other.trajectory.name == tr.name) {
+                throw fail("name", "\"" + tr.name + "\" names two entries", "Rename one");
+            }
         }
         tr.file = find_value_or<std::string>(e, "file", "particle_trajectories_" + tr.name + ".csv");
         const bool by_steps = contains_optional(e, "interval"), by_time = contains_optional(e, "time_interval");
@@ -75,16 +79,39 @@ void Particles::init_trajectories(const Input & input, const Input & table, regi
         if (!(tr.fraction > 0.0 && tr.fraction <= 1.0)) {
             throw fail("fraction", "must be in (0, 1]", "Give the share of the particles to follow, e.g. 0.01");
         }
-        const region::Region * region = nullptr;
         if (contains_optional(e, "region")) {
             const Input & value = e.at("region");
-            region = &regions.get(value, where + ".region");
-            if (!region->analytic() || region->moving()) {
+            entry.region = &regions.get(value, where + ".region");
+            if (!entry.region->analytic() || entry.region->moving()) {
                 throw fail("region", "must be a filled region of shapes that does not move",
                            "Give a region of shapes: the particles whose seed points are inside it are followed");
             }
-            tr.region = value.is_string() ? value.as_string() : region->summary();
+            tr.region = value.is_string() ? value.as_string() : entry.region->summary();
         }
+        std::vector<std::string> names;
+        if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
+        entry.fields = resolve_fields(names, where + ".fields", line_of(e, "fields"), DOCS);
+        out.push_back(std::move(entry));
+    }
+    return out;
+}
+
+void Particles::init_trajectories(const Input & input, const Input & table, region::Regions & regions,
+                                  const std::vector<std::array<double, N_DIM>> & points) {
+    const std::vector<TrajectoryEntry> entries = trajectory_entries(table, regions);
+    if (entries.empty()) return;
+    const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart";
+    std::vector<uint32_t> members(points.size(), 0u);
+    for (size_t k = 0; k < entries.size(); k++) {
+        const Input & e = entries[k].input;
+        const std::string & where = entries[k].where;
+        auto fail = [&](const std::string & key, const std::string & message, const std::string & fix) {
+            return InputError(Diagnostic{.key = where + (key.empty() ? "" : "." + key),
+                                         .line = key.empty() ? line_of(e) : line_of(e, key),
+                                         .message = message, .fix = fix, .docs = DOCS});
+        };
+        particles::Trajectory tr = entries[k].trajectory;
+        const region::Region * region = entries[k].region;
         uint64_t n_members = 0;
         for (size_t p = 0; p < points.size(); p++) {
             const double at[3] = {points[p][0], points[p][1], N_DIM == 3 ? points[p][N_DIM - 1] : 0.0};
@@ -97,9 +124,7 @@ void Particles::init_trajectories(const Input & input, const Input & table, regi
                                                            " particles seeded",
                        "Raise fraction, or give a region that holds seed points");
         }
-        std::vector<std::string> names;
-        if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
-        const Resolved resolved = resolve_fields(names, where + ".fields", line_of(e, "fields"), DOCS);
+        const Resolved & resolved = entries[k].fields;
         tr.snapshot = add_staging(resolved, nullptr, static_cast<uint32_t>(k));
         if (comm::is_root() && output_files_enabled()) {
             create_parent_directories("the particle trajectories file", tr.file);
