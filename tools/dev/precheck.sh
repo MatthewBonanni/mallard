@@ -64,6 +64,7 @@ checks() {
     run "\"Used in\" lines of the guide" "$python" tools/docs/used_in.py --check
     run "feature matrix" "$python" tools/docs/feature_matrix.py --check
     run "Python API reference" "$python" tools/docs/python_api.py --check
+    run "figures name no fonts" "$python" tools/docs/check_figure_fonts.py
     cd "$repo" || return 1
 }
 if [ -z "$failed" ]; then checks; fi

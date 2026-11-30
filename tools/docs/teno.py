@@ -417,7 +417,7 @@ def stability(P):
     b.set_ylabel("largest growth rate (sound speed / block size)")
     b.set_title("Pyramid lattice, odd degrees", loc="left", fontsize=13)
     b.legend(loc="upper right", fontsize=11)
-    label(b, 120, 1.6e-8, "▼ below 1e-8", P, size=10.5, color=P["muted"])
+    label(b, 120, 1.6e-8, "below 1e-8", P, size=10.5, color=P["muted"])
     return fig
 
 

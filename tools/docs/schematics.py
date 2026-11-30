@@ -187,7 +187,7 @@ def rotational_periodic(P):
     ix, iy = turn(cx, cy, -alpha)
     v = turn(u[0], u[1], -alpha)
     arrow(ax, (ix, iy), (ix + v[0], iy + v[1]), P, color=P["teal"], lw=2.0)
-    label(ax, ix - 0.05, iy - 0.3, "R(α)ᵀ u: the same cell\nseen from the cells next to A", P,
+    label(ax, ix - 0.05, iy - 0.3, "$R(\\alpha)^{T}\\,u$: the same cell\nseen from the cells next to A", P,
           color=P["teal"], ha="left", va="top", size=11)
     bare(ax)
     ax.set_xlim(-2.2, 3.1)

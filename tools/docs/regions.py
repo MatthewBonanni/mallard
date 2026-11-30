@@ -720,7 +720,7 @@ def measured_run(binary, work, toml, view=False):
         rows = [r for r in (work / "surface.csv").read_text().splitlines() if r and not r.startswith(("#", "step"))]
         header = (work / "surface.csv").read_text().splitlines()[0].split(",")
         surface = dict(zip(header, map(float, rows[-1].split(","))))
-    warnings = [w for w in run.stderr.splitlines() if w.startswith("warning:")]
+    warnings = [w for w in run.stderr.splitlines() if w.startswith("warning")]
     return pts, cells, data["SOURCE_RHOE"], probe_sampling(str(work / "disk.csv")), surface, warnings
 
 
@@ -895,7 +895,7 @@ def region_control_surface(P, args):
     text = (f"u = 0.1 (x, y), div u = 0.2\n"
             f"net mass outflow    {surface['INTEGRAL_MASS_FLUX']:.7f} kg/(m s)\n"
             f"0.2 x area inside   {0.2 * area:.7f}\n"
-            f"perimeter           {surface['length']:.7f} m")
+            f"perimeter           {surface['LENGTH']:.7f} m")
     ax.text(0.0, -0.02, text, fontsize=9, family="monospace", color=P["fg"], va="top", ha="left",
             transform=ax.transAxes)
     return fig
@@ -969,9 +969,8 @@ def region_outside(P, args):
     bare(ax)
     ax.set_xlim(-0.02, 1.2)
     ax.set_ylim(-0.02, 1.2)
-    warning = warnings[0].replace("warning: ", "")
-    head, tail = warning.split(": ", 1)
-    ax.set_title(f"warning: {head}:\n{tail.replace(', and', ',\nand')}", fontsize=8.5, family="monospace",
+    code, head, tail = warnings[0].split(": ", 2)
+    ax.set_title(f"{code}: {head}:\n{tail.replace(', and', ',\nand')}", fontsize=8.5, family="monospace",
                  loc="left")
     return fig
 
