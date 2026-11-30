@@ -305,6 +305,17 @@ $\lceil f N'\rceil$ entries for their number $N'$; the coefficients of the
 dropped monomials are zero, so the run-time kernels are unchanged. A strip
 not aligned with an axis is not detected and still fails as below.
 
+**Past the cap (3D).** Degree $r$ needs $r + 1$ cell layers along every
+axis, and physical distance reaches them along the coarsest axis only from
+about the square of the spacing ratio times as many candidates. Below the
+metric's cut-off that can exceed $n_\mathrm{max}$: order-6 prisms stretched
+1.2 to 1.6 : 1 along their axis, or graded along $x$ with `stretching` of 0.9
+and up, hold five layers along the axis in their nearest $n_\mathrm{max}$
+candidates and need 1.2 to 1.85 times as many (#1232). A cell with no
+full-rank size up to $n_\mathrm{max}$ searches on, the same way, up to
+$2n_\mathrm{max}$ (`WIDE_FACTOR`), on the host; cells with a full-rank size
+within $n_\mathrm{max}$ keep their stencils.
+
 If no size has full rank, the setup stops ("could not build a full-rank
 large stencil"), unless the search was cut off by the halo of an MPI
 partition, in which case the cell is redone once the halo is deep enough.
@@ -358,7 +369,7 @@ multiply-adds, so it equals the entry the setup would have stored.
 
 Each step, every reconstructed cell runs the smooth pass; the troubled cells
 it queues then run the troubled passes, in rounds of at most
-`troubled_capacity` of the cells (default 0.25 in 3D, 1 in 2D) to bound
+`troubled_capacity` of the cells (default 0.125 in 3D, 1 in 2D) to bound
 their scratch memory.
 
 ### Troubled-cell measure
@@ -654,6 +665,17 @@ they take one table instead of two. In 2D, a cell whose search reads a wall
 with another boundary behind it (a thin body, whose far side can drop mirror
 images) has no key and is fitted on its own.
 
+In single precision the coordinates carry round-off of about $10^{-7}$ of their
+magnitude, which is more than $2^{-30} h$: cells of one shape would get keys of
+their own (#1172). Single precision keys are on a grid of $h/16$ instead, which
+only groups the cells, and each cell of a group is then compared with the
+group's representative, on the device: every value its key reads, unrounded,
+must agree to within 16 round-offs of the mesh's largest coordinate (with the
+periodic translations), over $h$, relative to the larger of 1 and the value.
+Cells that differ by more are fitted on their own. A table taken from a group
+is the representative's fit, which no fit of another cell reproduces bitwise in
+single precision: `rebuild_cells` then sets every table up again.
+
 **Cache.** `cache_file` writes the tables after the setup and reads them back
 on later runs (format version 26; one file per MPI rank). The file is used
 only if its key matches: the options that change the tables, the precision,
@@ -687,6 +709,12 @@ sound speed over the box size, with the bound of 10 and of 4:
 | jittered prisms, aspect ratio 1.5, side walls, order 6 | 0.32 | 7e-6 |
 | Kuhn tetrahedra, aspect ratio 25, side walls, order 4 / 6 | 1.1 / 0.27 | 8e-8 / 0.022 |
 | mixed tilings (4³), walls, order 4 / 6 | 0.19 / 0.08 | 8e-4 / 1e-7 |
+
+The same growth rates on a log scale, with those of the pyramid lattice's odd
+degrees (below) against the central stencil size:
+
+![Largest growth rate of the linearized operator with Lebesgue bounds 10 and 4 for each 3D case, and on the pyramid lattice against the central stencil size at orders 4 and 6](../images/theory/teno_3d_stability-light.svg#gh-light-mode-only)
+![Largest growth rate of the linearized operator with Lebesgue bounds 10 and 4 for each 3D case, and on the pyramid lattice against the central stencil size at orders 4 and 6](../images/theory/teno_3d_stability-dark.svg#gh-dark-mode-only)
 
 Making only the near-degenerate cells first order removes these modes, and
 in the walled boxes the energy is produced at their wall faces. Bounds of 5

@@ -161,50 +161,38 @@ std::vector<std::string> Statistics::data_names(const Input & input) {
     return names;
 }
 
-void Statistics::init(const Input & input, const std::vector<std::string> & species_names, const Mesh & mesh,
-                      const derived::Selection & derived, const ConditionalStatistics::Context & context) {
+void Statistics::read(const Input & input, region::Regions * regions) {
     if (!input.contains("statistics")) return;
     const Input & table = input.at("statistics");
     interval = find_value_or<uint64_t>(table, "interval", 1);
     if (interval == 0) throw InputError("statistics.interval must be positive.");
     t_start = find_real_or(table, "t_start", dim::time, 0.0);
     reset = find_value_or<bool>(table, "reset", false);
-    const bool use_nccl = context.distributed && context.nccl;
-    if (table.contains("spectra")) spectra.init(table.at("spectra"), input, species_names, mesh, interval, t_start, use_nccl);
-    if (table.contains("phase")) phase.init(table.at("phase"), mesh, species_names, mesh.n_cells, interval, t_start, use_nccl);
-    // The clock also holds the t_start the spectra and phases sample from
-    clock = Kokkos::View<Clock>("statistics_clock");
-    h_clock = pinned_mirrors(clock);
-    t_sample = Kokkos::View<rtype>("statistics_t_sample");
-    set_clock({0.0_r, 0.0_r, t_start, 0.0_r, 0});
+    if (table.contains("spectra")) Spectra().read(table.at("spectra"), input, interval, t_start);
+    if (table.contains("phase")) PhaseAverage().read(table.at("phase"), interval, t_start);
     const std::vector<Input> entries = find_value_or<std::vector<Input>>(table, "conditional", {});
-    conditional.resize(entries.size());
-    ConditionalStatistics::Context with_derived = context;
-    with_derived.derived = &derived;
+    std::vector<ConditionalStatistics> read_conditional(entries.size());
     for (size_t i = 0; i < entries.size(); i++) {
-        const std::string key = "statistics.conditional[" + std::to_string(i) + "]";
-        conditional[i].init(entries[i], static_cast<uint32_t>(i), species_names, mesh, with_derived, interval, t_start);
+        read_conditional[i].read(entries[i], static_cast<uint32_t>(i), interval, t_start, regions);
         for (size_t j = 0; j < i; j++) {
-            if (conditional[j].file() == conditional[i].file()) {
-                throw InputError(key + ": statistics.conditional[" + std::to_string(j) + "] writes " +
-                                 conditional[i].file() + " too; give each entry its own file.");
+            if (read_conditional[j].file() == read_conditional[i].file()) {
+                throw InputError("statistics.conditional[" + std::to_string(i) + "]: statistics.conditional[" +
+                                 std::to_string(j) + "] writes " + read_conditional[i].file() +
+                                 " too; give each entry its own file.");
             }
-        }
-        for (const int32_t c : conditional[i].sampled_codes()) {
-            derived_sampled = derived_sampled || c >= CellSampler::FIRST_DERIVED;
-            chemistry_sampled = chemistry_sampled || CellSampler::is_chemistry(c);
         }
     }
     read_fields(table);
     if (fields.empty()) {
-        if (spectra.enabled() || phase.enabled() || !conditional.empty() || table.contains("convergence")) return;
+        if (table.contains("spectra") || table.contains("phase") || !entries.empty() || table.contains("convergence")) {
+            return;
+        }
         for (const auto & probe : find_value_or<std::vector<Input>>(input, "probes", {})) {
             if (find_value_or<bool>(probe, "average", false)) return;
         }
         throw InputError("statistics: list at least one of fields and products (or add spectra, phase, conditional, convergence or "
                          "a probe with average = true).");
     }
-    const uint32_t n_cells = mesh.n_cells;
     if (contains_optional(table, "batch")) {
         batch = find_real(table, "batch", dim::time);
         if (!(batch > 0.0_r)) {
@@ -222,6 +210,36 @@ void Statistics::init(const Input & input, const std::vector<std::string> & spec
                               .fix = "e.g. confidence = 0.95",
                               .docs = "docs/guide/statistics.md#confidence-intervals"});
         }
+    }
+}
+
+void Statistics::init(const Input & input, const std::vector<std::string> & species_names, const Mesh & mesh,
+                      const derived::Selection & derived, const ConditionalStatistics::Context & context) {
+    if (!input.contains("statistics")) return;
+    read(input, context.regions);
+    const Input & table = input.at("statistics");
+    const bool use_nccl = context.distributed && context.nccl;
+    if (table.contains("spectra")) spectra.init(table.at("spectra"), input, species_names, mesh, interval, t_start, use_nccl);
+    if (table.contains("phase")) phase.init(table.at("phase"), mesh, species_names, mesh.n_cells, interval, t_start, use_nccl);
+    // The clock also holds the t_start the spectra and phases sample from
+    clock = Kokkos::View<Clock>("statistics_clock");
+    h_clock = pinned_mirrors(clock);
+    t_sample = Kokkos::View<rtype>("statistics_t_sample");
+    set_clock({0.0_r, 0.0_r, t_start, 0.0_r, 0});
+    const std::vector<Input> entries = find_value_or<std::vector<Input>>(table, "conditional", {});
+    conditional.resize(entries.size());
+    ConditionalStatistics::Context with_derived = context;
+    with_derived.derived = &derived;
+    for (size_t i = 0; i < entries.size(); i++) {
+        conditional[i].init(entries[i], static_cast<uint32_t>(i), species_names, mesh, with_derived, interval, t_start);
+        for (const int32_t c : conditional[i].sampled_codes()) {
+            derived_sampled = derived_sampled || c >= CellSampler::FIRST_DERIVED;
+            chemistry_sampled = chemistry_sampled || CellSampler::is_chemistry(c);
+        }
+    }
+    if (fields.empty()) return;
+    const uint32_t n_cells = mesh.n_cells;
+    if (batch > 0.0_r) {
         const size_t n = fields.size() + products.size();
         batch_value = Kokkos::View<rtype **, Kokkos::LayoutLeft>("statistics_batch", n_cells, n);
         batch_avg = Kokkos::View<rtype **, Kokkos::LayoutLeft>("statistics_batch_avg", n_cells, n);
@@ -671,7 +689,7 @@ Dimension variable_dimension(const std::string & name) {
 
 void PhaseAverage::read_variables(const Input & table) {
     const std::string key = "statistics.phase";
-    bins = find_value_or<uint32_t>(table, "bins", 0);
+    bins = find_value<uint32_t>(table, "bins");
     if (bins == 0) throw InputError(key + ".bins must be positive.");
     fields = find_value_or<std::vector<std::string>>(table, "fields", {});
     if (fields.empty()) throw InputError(key + ".fields: list at least one variable.");
@@ -682,22 +700,17 @@ void PhaseAverage::read_variables(const Input & table) {
     }
 }
 
-void PhaseAverage::init(const Input & table, const Mesh & mesh, const std::vector<std::string> & species_names,
-                        uint32_t n_cells, uint64_t interval_in, rtype t_start_in, const bool use_nccl_) {
+void PhaseAverage::read(const Input & table, uint64_t interval_in, rtype t_start_in) {
     const std::string key = "statistics.phase";
     interval = find_value_or<uint64_t>(table, "interval", interval_in);
     if (interval == 0) throw InputError(key + ".interval must be positive.");
     t_start = find_real_or(table, "t_start", dim::time, t_start_in);
     read_variables(table);
-    std::vector<int32_t> h_codes;
-    for (const auto & name : fields) h_codes.push_back(CellSampler::code(name, species_names, key + ".fields"));
-    codes = to_device(h_codes, "phase_codes");
-
     const bool periodic = table.contains("period");
     const bool triggered = table.contains("probe");
     if (periodic == triggered) throw InputError(key + ": give either period or probe (with variable and level).");
     if (periodic) {
-        period = find_double_or(table, "period", dim::time, 0.0);
+        period = find_double(table, "period", dim::time);
         if (!(period > 0.0)) throw InputError(key + ".period must be positive.");
         t_reference = find_double_or(table, "t_reference", dim::time, 0.0);
     } else {
@@ -706,8 +719,19 @@ void PhaseAverage::init(const Input & table, const Mesh & mesh, const std::vecto
         for (size_t d = 0; d < N_DIM; d++) trigger_point[d] = static_cast<double>(x[d]);
         if (!table.contains("variable")) throw InputError(key + ": variable (of the probe) not specified.");
         trigger_variable = find_value<std::string>(table, "variable");
-        trigger_code = CellSampler::code(trigger_variable, species_names, key + ".variable");
         level = find_double_or(table, "level", variable_dimension(trigger_variable), 0.0);
+    }
+}
+
+void PhaseAverage::init(const Input & table, const Mesh & mesh, const std::vector<std::string> & species_names,
+                        uint32_t n_cells, uint64_t interval_in, rtype t_start_in, const bool use_nccl_) {
+    const std::string key = "statistics.phase";
+    read(table, interval_in, t_start_in);
+    std::vector<int32_t> h_codes;
+    for (const auto & name : fields) h_codes.push_back(CellSampler::code(name, species_names, key + ".fields"));
+    codes = to_device(h_codes, "phase_codes");
+    if (table.contains("probe")) {
+        trigger_code = CellSampler::code(trigger_variable, species_names, key + ".variable");
         trigger_cell = locate_points(mesh, {trigger_point})[0];
         distributed = mesh.n_global_cells > 0;
         use_nccl = use_nccl_;
@@ -971,6 +995,53 @@ OutputSummary PhaseAverage::summary() const {
     return {.kind = "phase averages", .file = "", .steps = interval, .contents = text};
 }
 
+namespace {
+
+using Point3 = std::array<double, 3>;
+using Tetrahedron = std::array<Point3, 4>;
+
+Point3 minus(const Point3 & a, const Point3 & b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+double dot3(const Point3 & a, const Point3 & b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+Point3 cross3(const Point3 & a, const Point3 & b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+
+/** @brief Whether a face of the 3D cell of these nodes leaves the plane through its vertex average by more than tol. */
+bool warped(const std::vector<Point3> & nodes, const double tol) {
+    for (const auto & face : cell_local_faces(static_cast<uint32_t>(nodes.size()))) {
+        const size_t n = face.size();
+        if (n == 3) continue;
+        Point3 c = {0.0, 0.0, 0.0}, a = {0.0, 0.0, 0.0};
+        for (const uint8_t k : face) {
+            for (size_t i = 0; i < 3; i++) c[i] += nodes[k][i] / static_cast<double>(n);
+        }
+        for (size_t k = 0; k < n; k++) {
+            const Point3 w = cross3(minus(nodes[face[k]], c), minus(nodes[face[(k + 1) % n]], c));
+            for (size_t i = 0; i < 3; i++) a[i] += w[i];
+        }
+        const double length = std::sqrt(dot3(a, a));
+        for (const uint8_t k : face) {
+            if (std::abs(dot3(minus(nodes[k], c), a)) > tol * length) return true;
+        }
+    }
+    return false;
+}
+
+/** @brief Whether x is within tol of tetrahedron t (either orientation; never if it is flat). */
+bool in_tetrahedron(const Tetrahedron & t, const Point3 & x, const double tol) {
+    static constexpr size_t FACES[4][4] = {{1, 2, 3, 0}, {0, 3, 2, 1}, {0, 1, 3, 2}, {0, 2, 1, 3}};  // and the opposite corner
+    for (const auto & f : FACES) {
+        const Point3 n = cross3(minus(t[f[1]], t[f[0]]), minus(t[f[2]], t[f[0]]));
+        const double opposite = dot3(minus(t[f[3]], t[f[0]]), n);
+        if (opposite == 0.0) return false;
+        const double side = dot3(minus(x, t[f[0]]), n);
+        if ((opposite > 0.0 ? side : -side) < -tol * std::sqrt(dot3(n, n))) return false;
+    }
+    return true;
+}
+
+} // namespace
+
 std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::array<double, N_DIM>> & points,
                                    std::vector<uint8_t> * contained) {
     const uint32_t n_points = static_cast<uint32_t>(points.size());
@@ -1020,6 +1091,8 @@ std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::arr
     }
 
     const curved::Geometry * curves = mesh.curved_geometry.get();
+    std::vector<Point3> cell_nodes;
+    std::vector<Tetrahedron> tets;
     for (uint32_t c = 0; c < n_owned && n_points > 0; c++) {
         const uint32_t n_nodes = mesh.h_n_nodes_of_cell(c);
         const bool curved_cell = curves && curves->cell_is_curved(c);
@@ -1055,12 +1128,27 @@ std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::arr
             b0[d] = bin(c_lo[d], d);
             b1[d] = bin(c_hi[d], d);
         }
-        // Each face's plane through its centroid, with the normal out of c
+        // A cell with warped faces is the tetrahedra that define it (cell_tetrahedra), which its neighbors share;
+        // the planes of its faces would leave gaps along its edges
+        tets.clear();
+        if (N_DIM == 3 && !curved_cell) {
+            cell_nodes.resize(n_nodes);
+            for (uint32_t k = 0; k < n_nodes; k++) {
+                for (size_t d = 0; d < 3; d++) cell_nodes[k][d] = d < N_DIM ? node(c, k, d) : 0.0;
+            }
+            if (warped(cell_nodes, tol)) cell_tetrahedra(cell_nodes, tets);
+        }
+        // Else each face's plane through its centroid, with the normal out of c
         auto contains = [&](const std::array<double, N_DIM> & x) {
             if (curved_cell) {
                 curved::Vec3 y = {0.0, 0.0, 0.0};
                 for (size_t d = 0; d < N_DIM; d++) y[d] = x[d];
                 return curves->contains(c, y, relative_tol);
+            }
+            if (!tets.empty()) {
+                Point3 y = {0.0, 0.0, 0.0};
+                for (size_t d = 0; d < N_DIM; d++) y[d] = x[d];
+                return std::any_of(tets.begin(), tets.end(), [&](const Tetrahedron & t) { return in_tetrahedron(t, y, tol); });
             }
             for (uint32_t k = 0; k < mesh.h_n_faces_of_cell(c); k++) {
                 const uint32_t f = mesh.h_face_of_cell(c, k);
