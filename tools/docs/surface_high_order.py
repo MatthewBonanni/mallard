@@ -59,7 +59,7 @@ def run(mallard, work):
 
 def view_cells(points, offsets, types, values, p, n_sub=24):
     """Each Lagrange quadrilateral's polynomial (Q_p through its nodes, in the reference coordinates of the
-    cell's bilinear map) at the centers of an n_sub x n_sub lattice of the cell, with the lattice's corners."""
+    cell's bilinear map) at the corners and the centers of an n_sub x n_sub lattice of the cell."""
     mono = [(a, b) for a in range(p + 1) for b in range(p + 1)]
     r = np.linspace(0, 1, n_sub + 1)
     R, S = np.meshgrid(r, r)
@@ -70,9 +70,8 @@ def view_cells(points, offsets, types, values, p, n_sub=24):
         v = x[:4]
         ref = np.array([bilinear_inverse(v, q) for q in x])
         coef = np.linalg.solve(np.array([[u ** a * w ** b for a, b in mono] for u, w in ref]), f)
-        F = sum(c * Rc ** a * Sc ** b for c, (a, b) in zip(coef, mono))
         X, Y = bilinear(v[:, :, None, None], R, S)
-        cells.append((X, Y, F))
+        cells.append((X, Y, *(sum(c * U ** a * W ** b for c, (a, b) in zip(coef, mono)) for U, W in ((R, S), (Rc, Sc)))))
         start = end
     return cells
 
@@ -134,9 +133,11 @@ def draw(P, data):
     ax = fig.add_subplot(grid[0])
     figstyle.bare(ax)
     cells = view_cells(*data["view"], ORDER - 1)
-    norm = plt.Normalize(min(c[2].min() for c in cells), max(c[2].max() for c in cells))
-    for X, Y, F in cells:
-        ax.pcolormesh(X, Y, F, shading="flat", norm=norm, cmap=P["cmap"], rasterized=True)
+    lo, hi = min(c[2].min() for c in cells), max(c[2].max() for c in cells)
+    levels = np.linspace(lo, hi, 8)[1:-1]
+    for X, Y, corners, centers in cells:
+        ax.pcolormesh(X, Y, centers, shading="flat", norm=plt.Normalize(lo, hi), cmap=P["cmap"], rasterized=True)
+        ax.contour(X, Y, corners, levels=levels, colors="#f2f2f2", linewidths=0.6, alpha=0.8)
     for k in range(N + 1):
         ax.plot([k / N, k / N], [0, 1], color=P["bg"], lw=0.7)
         ax.plot([0, 1], [k / N, k / N], color=P["bg"], lw=0.7)
