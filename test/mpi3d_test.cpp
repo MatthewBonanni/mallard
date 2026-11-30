@@ -146,10 +146,17 @@ TEST(MPI3DTest, BlockPathAcrossPartitionCutsMatchesSerial) {
                             const uint32_t k = block.shape_of(c);
                             if (k == teno::BlockStencils::NONE) return;
                             l += k >= block.n_direct;
-                            const auto shaped = packed.block_row(c, block.shape_at(c, k));
                             const auto row = packed.row(c);
-                            for (uint32_t s = 0; s < sizes(c); s++) {
-                                w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
+                            const teno::BlockShape shape = block.shape_at(c, k);
+                            auto compare = [&](const auto & shaped) {
+                                for (uint32_t s = 0; s < sizes(c); s++) {
+                                    w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
+                                }
+                            };
+                            if (k >= block.n_direct) {
+                                compare(packed.block_row<rtype, true>(c, shape));
+                            } else {
+                                compare(packed.block_row<rtype, false>(c, shape));
                             }
                         },
                         wrong, on_lattice);

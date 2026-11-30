@@ -1138,7 +1138,7 @@ void MUSCL::find_tables() {
         std::copy(shapes[order[k]].begin(), shapes[order[k]].end(), table.begin() + std::ptrdiff_t(k * width));
     }
     tables.block.stride = static_cast<uint32_t>(width);
-    tables.block.n_plain = static_cast<uint32_t>(shapes.size());
+    tables.block.n_plain = tables.block.n_mirrored = static_cast<uint32_t>(shapes.size());
     tables.block.n_direct = static_cast<uint32_t>(std::count(on_lattice_shape.begin(), on_lattice_shape.end(), uint8_t(0)));
     tables.block.shape = Kokkos::View<uint32_t *>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "muscl_block_shape"), mesh->n_cells);
     Kokkos::deep_copy(tables.block.shape, Kokkos::View<const uint32_t *, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(shape.data(), shape.size()));

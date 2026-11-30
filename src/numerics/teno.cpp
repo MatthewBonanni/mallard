@@ -2970,7 +2970,12 @@ struct TENOFunctor {
         if (k == teno::BlockStencils::NONE) {
             smooth(i_cell, stencil_large.template row<TABLE>(i_cell));
         } else {
-            smooth(i_cell, stencil_large.template block_row<TABLE>(i_cell, block.shape_at(i_cell, k)));
+            const teno::BlockShape shape = block.shape_at(i_cell, k);
+            if (k < block.n_direct) {
+                smooth(i_cell, stencil_large.template block_row<TABLE, false>(i_cell, shape));
+            } else {
+                smooth(i_cell, stencil_large.template block_row<TABLE, true>(i_cell, shape));
+            }
         }
     }
 
@@ -4865,7 +4870,7 @@ void TENO::find_block_stencils() {
     auto images = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), p.images);
     // A shape is its offsets, then a pair per slot: where its image's mirror face is (BlockShape::mirrors).
     // Block cells count from themselves, the other cells from their lattice positions
-    enum Kind : uint8_t { PLAIN, MIRRORED, LATTICE };
+    enum Kind : uint8_t { PLAIN, MIRRORED, LATTICE_MIRRORED, LATTICE_PLAIN };
     std::vector<uint32_t> shape(n_rec, teno::BlockStencils::NONE);
     std::vector<std::vector<int32_t>> shapes;
     std::vector<uint8_t> kind;
@@ -4920,13 +4925,13 @@ void TENO::find_block_stencils() {
         const auto [it, fresh] = index[on_lattice].try_emplace(key, uint32_t(shapes.size()));
         if (fresh) {
             shapes.push_back(key);
-            kind.push_back(on_lattice ? LATTICE : mirror ? MIRRORED : PLAIN);
+            kind.push_back(on_lattice ? (mirror ? LATTICE_MIRRORED : LATTICE_PLAIN) : mirror ? MIRRORED : PLAIN);
         }
         shape[c] = it->second;
         n_block_cells += c < mesh->n_owned();
     }
     if (shapes.empty()) return;
-    // Plain block shapes, then those with images, then the lattice's
+    // Plain block shapes, those with images, the lattice's with images, then its plain ones
     std::vector<uint32_t> order(shapes.size()), new_shape(shapes.size());
     std::iota(order.begin(), order.end(), 0u);
     std::stable_sort(order.begin(), order.end(), [&](const uint32_t a, const uint32_t b) { return kind[a] < kind[b]; });
@@ -4936,21 +4941,23 @@ void TENO::find_block_stencils() {
     }
     const uint32_t n_plain = static_cast<uint32_t>(std::count(kind.begin(), kind.end(), uint8_t(PLAIN)));
     const uint32_t n_direct = n_plain + static_cast<uint32_t>(std::count(kind.begin(), kind.end(), uint8_t(MIRRORED)));
+    const uint32_t n_mirrored = n_direct + static_cast<uint32_t>(std::count(kind.begin(), kind.end(), uint8_t(LATTICE_MIRRORED)));
     size_t stride = 0;
     for (const auto & o : shapes) stride = std::max(stride, o.size() / 3);
     std::vector<int32_t> table(shapes.size() * stride, 0);
-    std::vector<int32_t> mirrors((shapes.size() - n_plain) * stride * 2, teno::BlockShape::NO_MIRROR);
+    std::vector<int32_t> mirrors((n_mirrored - n_plain) * stride * 2, teno::BlockShape::NO_MIRROR);
     for (size_t i = 0; i < order.size(); i++) {
         const std::vector<int32_t> & o = shapes[order[i]];
         const size_t ns = o.size() / 3;
         std::copy(o.begin(), o.begin() + std::ptrdiff_t(ns), table.begin() + std::ptrdiff_t(i * stride));
-        if (i >= n_plain) {
+        if (i >= n_plain && i < n_mirrored) {
             std::copy(o.begin() + std::ptrdiff_t(ns), o.end(), mirrors.begin() + std::ptrdiff_t((i - n_plain) * stride * 2));
         }
     }
     block_stencils.stride = static_cast<uint32_t>(stride);
     block_stencils.n_plain = n_plain;
     block_stencils.n_direct = n_direct;
+    block_stencils.n_mirrored = n_mirrored;
     block_stencils.shape = Kokkos::View<uint32_t *>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_block_shape"), n_rec);
     Kokkos::deep_copy(block_stencils.shape, HostUnmanaged<const uint32_t>(shape.data(), shape.size()));
     block_stencils.offsets = Kokkos::View<int32_t *>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_block_offsets"),
