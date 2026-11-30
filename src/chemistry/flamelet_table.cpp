@@ -152,6 +152,11 @@ bool is_sha256(const std::string & s) {
     }
     return true;
 }
+
+const std::vector<std::string> & transport_models() {
+    static const std::vector<std::string> t = {"unity-lewis", "mixture-averaged", "multicomponent"};
+    return t;
+}
 #endif
 
 bool is_name(const std::string & s) {
@@ -162,15 +167,15 @@ bool is_name(const std::string & s) {
     return true;
 }
 
-/** A field name: [A-Z][A-Z0-9_]*, or Y_<k> or OMEGA_<k> (with an optional _PROD or _CONS) of a species k of the block. */
+/** A field name: [A-Z][A-Z0-9_]*, or Y_<k> or OMEGA_Y_<k> (with an optional _PROD or _CONS) of a species k of the block. */
 bool is_field_name(const std::string & s, const std::vector<std::string> & species) {
     if (is_name(s)) return true;
-    auto of_species = [&](std::string k) {
+    auto of_species = [&](const std::string & k) {
         return std::find(species.begin(), species.end(), k) != species.end();
     };
     if (s.starts_with("Y_")) return of_species(s.substr(2));
-    if (s.starts_with("OMEGA_")) {
-        std::string k = s.substr(6);
+    if (s.starts_with("OMEGA_Y_")) {
+        const std::string k = s.substr(8);
         if (of_species(k)) return true;
         for (const char * suffix : {"_PROD", "_CONS"}) {
             if (k.ends_with(suffix)) return of_species(k.substr(0, k.size() - 5));
@@ -242,7 +247,7 @@ void Table::finish() {
     for (const auto & f : m_fields) {
         if (!is_field_name(f.name, m_species)) {
             fail(where, "the field name \"" + f.name + "\" is not of the form [A-Z][A-Z0-9_]*, nor Y_<species> or "
-                        "OMEGA_<species> of a species of the block");
+                        "OMEGA_Y_<species> of a species of the block");
         }
         if (!names.insert(f.name).second) fail(where, "the field \"" + f.name + "\" appears twice");
         uint64_t nodes = 1;
@@ -380,6 +385,13 @@ struct Reader {
         return Handle(H5Aopen(object, name.c_str(), H5P_DEFAULT), H5Aclose, name);
     }
 
+    /** The number of points of a dataspace; HDF5 reports a failure as a negative count. */
+    size_t points(const hid_t space, const std::string & what) const {
+        const hssize_t n = H5Sget_simple_extent_npoints(space);
+        if (n < 0) throw InputError(file + ": the size of " + what + " cannot be read; the file may be damaged");
+        return static_cast<size_t>(n);
+    }
+
     /** A number: a scalar integer or floating-point attribute. */
     double number(const hid_t object, const std::string & name, const std::string & on) const {
         const Handle a = attribute(object, name, on);
@@ -397,7 +409,7 @@ struct Reader {
         const Handle type(is_attribute ? H5Aget_type(object) : H5Dget_type(object), H5Tclose, "H5Aget_type");
         const Handle space(is_attribute ? H5Aget_space(object) : H5Dget_space(object), H5Sclose, "H5Aget_space");
         if (H5Tget_class(type) != H5T_STRING || H5Sget_simple_extent_ndims(space) > 1) missing(what);
-        const size_t n = static_cast<size_t>(H5Sget_simple_extent_npoints(space));
+        const size_t n = points(space, what);
         auto read = [&](const hid_t memory, void * buffer) {
             const herr_t status = is_attribute ? H5Aread(object, memory, buffer)
                                                : H5Dread(object, memory, H5S_ALL, H5S_ALL, H5P_DEFAULT, buffer);
@@ -502,11 +514,27 @@ Table Table::read(const std::string & file) {
             fail(file, "it is a Mallard table of version " + v.str() +
                            ", which this version of Mallard does not read (it reads version 1)");
         }
+        if (H5Aexists(h5, "axes") <= 0 && H5Lexists(h5, "values", H5P_DEFAULT) > 0) {
+            fail(file, "its layout (one packed dataset /values, no attribute \"axes\" on /) predates the revision of the "
+                       "format before its first release, which stores each field as its own dataset /fields/<NAME>. "
+                       "Regenerate the table with chemtab, or with a writer updated to the current format (the "
+                       "generator's input is in its /provenance/input)");
+        }
         t.m_model = r.text(h5, "model", "/");
         t.m_thermodynamics = r.text(h5, "thermodynamics", "/");
         const Contract & model = *supported(model_contracts(), "model", t.m_model, file);
         const Contract & thermo = *supported(thermo_contracts(), "thermodynamics", t.m_thermodynamics, file);
-        t.m_species = r.texts(h5, "species", "/");
+        {
+            const Handle species = r.attribute(h5, "species", "/");
+            const Handle type(H5Aget_type(species), H5Tclose, "H5Aget_type");
+            const Handle space(H5Aget_space(species), H5Sclose, "H5Aget_space");
+            if (H5Tget_class(type) != H5T_STRING && r.points(space, "the attribute \"species\" on /") == 0) {
+                fail(file, "its attribute \"species\" on / is an empty array of numbers, not of strings: h5py writes an "
+                           "empty Python list as float64. Write an empty array of strings, "
+                           "numpy.array([], dtype=h5py.string_dtype())");
+            }
+            t.m_species = r.strings(species, true, "attribute \"species\" on /");
+        }
 
         for (const std::string & name : r.texts(h5, "axes", "/")) {
             if (!is_name(name)) fail(file, "the axis name \"" + name + "\" is not of the form [A-Z][A-Z0-9_]*");
@@ -519,7 +547,7 @@ Table Table::read(const std::string & file) {
             if (H5Tget_class(type) != H5T_FLOAT || H5Sget_simple_extent_ndims(space) != 1) {
                 fail(file, "its dataset " + path + " is not one-dimensional floating point");
             }
-            axis.nodes.resize(static_cast<size_t>(H5Sget_simple_extent_npoints(space)));
+            axis.nodes.resize(r.points(space, "the dataset " + path));
             if (!axis.nodes.empty() &&
                 H5Dread(nodes, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, axis.nodes.data()) < 0) {
                 fail(file, "its dataset " + path + " cannot be read");
@@ -539,6 +567,10 @@ Table Table::read(const std::string & file) {
 
         const Handle model_data = r.group(h5, "model_data", "/model_data");
         t.m_transport = r.text(model_data, "transport", "/model_data");
+        if (std::find(transport_models().begin(), transport_models().end(), t.m_transport) == transport_models().end()) {
+            fail(file, "its attribute \"transport\" on /model_data is \"" + t.m_transport + "\", which is not a transport "
+                       "model of the format (" + list(transport_models()) + ")");
+        }
         if (t.m_model == "fpv") {
             const double Z_st = r.number(model_data, "stoichiometric_mixture_fraction", "/model_data");
             if (!(Z_st > 0.0 && Z_st < 1.0)) r.missing("stoichiometric_mixture_fraction", "/model_data");
@@ -590,7 +622,7 @@ Table Table::read(const std::string & file) {
         for (const std::string & name : member_names(fields)) {
             if (!is_field_name(name, t.m_species)) {
                 fail(file, "the field name \"" + name + "\" is not of the form [A-Z][A-Z0-9_]*, nor Y_<species> or "
-                           "OMEGA_<species> of a species of the block");
+                           "OMEGA_Y_<species> of a species of the block");
             }
             if (name.starts_with("Y_") &&
                 std::find(t.m_species.begin(), t.m_species.end(), name.substr(2)) == t.m_species.end()) {
@@ -627,7 +659,7 @@ Table Table::read(const std::string & file) {
                 fail(file, "its field \"" + name + "\" has shape " + shape(dims) + ", where its axes (" + list(f.axes) +
                                ") need " + shape(need));
             }
-            const size_t n = static_cast<size_t>(H5Sget_simple_extent_npoints(space));
+            const size_t n = r.points(space, "the field \"" + name + "\"");
             herr_t status = 0;
             if (size == 4) {
                 f.values32.resize(n);
@@ -679,13 +711,6 @@ std::vector<uint32_t> Table::record_axes(const std::vector<std::string> & names,
                           " axes, where this lookup reads " + std::to_string(d));
     }
     return field_axes(m_where, first->name, first->axes, m_axes);
-}
-
-void Table::require_precision(const Field & f, const bool single) const {
-    if (f.single() != single) {
-        fail(m_where, "the field \"" + f.name + "\" is " + (f.single() ? "float32" : "float64") +
-                          ", where this lookup reads " + (single ? "float32" : "float64"));
-    }
 }
 
 void Table::require_fpv() const {

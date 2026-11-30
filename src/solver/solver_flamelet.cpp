@@ -251,7 +251,7 @@ void Solver::add_progress_source(SpeciesView rhs) {
 }
 
 void Solver::check_table_pressure() const {
-    const double p_table = mixture_model->flamelet().table().pressure();
+    const double p_table = mixture_model->flamelet().pressure();
     const auto P = primitives;
     double lo = 0.0, hi = 0.0;
     gated::parallel_reduce(
