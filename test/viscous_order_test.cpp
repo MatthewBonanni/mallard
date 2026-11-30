@@ -647,6 +647,20 @@ std::array<double, N_CONSERVATIVE> flux_of_face_0(const ViscousFluxFunctor & f) 
     return out;
 }
 
+/** @brief Both sides of face 0's point: velocity u[k] and temperature p[k] / rho[k], with zero gradients. */
+void store_face_0_points(const FacePointGradients & points, const double p[2], const double rho[2], const double u[2][3]) {
+    const rtype T[2] = {rtype(p[0] / rho[0]), rtype(p[1] / rho[1])};
+    const rtype v[2][3] = {{rtype(u[0][0]), rtype(u[0][1]), rtype(u[0][2])}, {rtype(u[1][0]), rtype(u[1][1]), rtype(u[1][2])}};
+    Kokkos::parallel_for("face_0_points", 1, KOKKOS_LAMBDA(const int) {
+        for (uint8_t k = 0; k < 2; k++) {
+            rtype q[FacePointGradients::NQ], g[FacePointGradients::NQ][N_DIM] = {};
+            FOR_I_DIM q[i] = v[k][i];
+            q[N_DIM] = T[k];
+            points.store(0, 0, k, q, g);
+        }
+    });
+}
+
 } // namespace
 
 TEST(ViscousReconstructionGradients, FluxBetweenConstantStatesIsTheJumpDampingAtNishikawasCoefficient) {
@@ -682,17 +696,7 @@ TEST(ViscousReconstructionGradients, FluxBetweenConstantStatesIsTheJumpDampingAt
     h_area(0) = rtype(area);
     h_cells(0, 0) = 0;
     h_cells(0, 1) = 1;
-    const FacePointGradients points = f.point_gradients;
-    const rtype T[2] = {rtype(p[0] / rho[0]), rtype(p[1] / rho[1])};
-    const rtype v[2][3] = {{rtype(u[0][0]), rtype(u[0][1]), rtype(u[0][2])}, {rtype(u[1][0]), rtype(u[1][1]), rtype(u[1][2])}};
-    Kokkos::parallel_for("face_0_points", 1, KOKKOS_LAMBDA(const int) {
-        for (uint8_t k = 0; k < 2; k++) {
-            rtype q[FacePointGradients::NQ], g[FacePointGradients::NQ][N_DIM] = {};
-            FOR_I_DIM q[i] = v[k][i];
-            q[N_DIM] = T[k];
-            points.store(0, 0, k, q, g);
-        }
-    });
+    store_face_0_points(f.point_gradients, p, rho, u);
     Kokkos::deep_copy(f.normals, h_normals);
     Kokkos::deep_copy(f.face_area, h_area);
     Kokkos::deep_copy(f.cell_coords, h_coords);
