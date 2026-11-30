@@ -597,7 +597,7 @@ void Particles::couple(const ParticleView & x_stage, const State & rhs,
 std::vector<std::string> Particles::field_names(const Input & input) {
     if (!configured(input)) return {};
     const Input & table = input.at("particles");
-    if (find_value_or<std::string>(table, "type", "") != "solid") return {};
+    if (find_value<std::string>(table, "type") != "solid") return {};
     std::vector<std::string> names = {"PARTICLE_VOLUME_FRACTION", "PARTICLE_NUMBER_DENSITY"};
     FOR_I_DIM names.push_back(std::string("PARTICLE_U_") + "XYZ"[i]);
     if (find_value_or<std::string>(table, "coupling", "one-way") == "two-way") {
