@@ -18,6 +18,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -43,6 +44,7 @@ struct KeyUse {
     Dimension dimension{};  // of a number; dim::none if it has none
     std::string fallback;   // the value used when absent, as TOML writes it
     bool required = false;
+    std::string unset;      // what absence means for a key with no default ("no wall-clock limit"), or empty
 };
 
 /**
@@ -97,11 +99,15 @@ class InputTable : public std::map<K, V> {
             lookups->uses[k] = std::move(use);
         }
         void forget_lookups() { lookups = std::make_shared<Lookups>(); }
+        /** @brief Where the table is in its input file ("boundaries[2]"), empty for the root or a table the program made. */
+        const std::string & path() const { return path_; }
+        void set_path(std::string path) { path_ = std::move(path); }
 
     private:
         void note(const K & k) const { lookups->keys.insert(k); }
 
         std::shared_ptr<Lookups> lookups = std::make_shared<Lookups>();
+        std::string path_;
 };
 
 struct InputConfig : toml::type_config {
@@ -183,6 +189,15 @@ std::size_t line_of(const Input & table, const std::string & key);
 std::string suggest_value(const std::string & value, const std::vector<std::string> & names);
 
 /**
+ * @brief The one name of names that `old`, an output name of a release
+ *        before 0.11.0, became when output names became uppercase
+ *        (integrals_kinetic_energy: integrals_KINETIC_ENERGY,
+ *        forces_wall_Fx_pressure: forces_wall_F_X_PRESSURE, outlet_mean_P:
+ *        outlet_MEAN_P), or empty if none or several.
+ */
+std::string uppercase_name(const std::string & old, const std::vector<std::string> & names);
+
+/**
  * @brief An invalid or missing input value. The message names the key and the
  *        offending value; the caller adds the input file name.
  */
@@ -194,6 +209,18 @@ struct InputError : std::runtime_error {
     Diagnostic diagnostic;  // empty key for errors given as text only
     const char * code = diagnostic_code::INPUT;
 };
+
+/**
+ * @brief Throws an InputError (E-KEY-UNUSED) listing the keys no setup code
+ *        read, if there are any: once the setup has read every key it takes.
+ */
+void reject_unused_keys(const Input & input);
+
+/**
+ * @brief The unused keys with a suggestion, for an error that stopped the setup:
+ *        "\npossibly misspelled:\n  line 3: mesh.Nxx (did you mean mesh.Nx?)", or empty.
+ */
+std::string possibly_misspelled(const Input & input);
 
 /** @brief A required key that is absent: names it, the line of its table, and its docs. */
 InputError missing_key(const Input & table, const std::string & key, const std::string & fix = "");
@@ -312,6 +339,11 @@ inline const InputTable<std::string, Input> * table_of(const Input & v, const st
     return v.is_table() && v.contains(table) && v.at(table).is_table() ? &v.at(table).as_table() : nullptr;
 }
 
+/** @brief The full path of key in v ("reactor.T"): key prefixed by the path of the table v, if it has one. */
+inline std::string path_of(const Input & v, const std::string & key) {
+    return v.is_table() && !v.as_table().path().empty() ? v.as_table().path() + "." + key : key;
+}
+
 /**
  * @brief The table the accessors read key from: v, or nullptr if v is empty (no
  *        table given); an InputError naming key if v is a value of another type.
@@ -330,7 +362,7 @@ inline const Input * lookup(const Input * table, const std::string & key, KeyUse
 
 /** @brief The KeyUse of a real-valued key of this dimension, with this fallback text or required. */
 inline KeyUse real_use(const std::string & type, const Dimension & dimension, std::string fallback, bool required) {
-    return {type, dimension, std::move(fallback), required};
+    return {type, dimension, std::move(fallback), required, ""};
 }
 
 /** @brief What a value of type T is called in messages: "an integer", "an array of strings". */
@@ -406,8 +438,8 @@ T find_value(const Input & v, const Tables &... keys) {
     const std::string path[] = {keys...};
     const std::string & key = path[sizeof...(Tables) - 1];
     const Input * table = sizeof...(Tables) == 1 ? input_detail::holder(v, key) : input_detail::holder(v, path[0], key);
-    const std::string name = sizeof...(Tables) == 1 ? key : path[0] + "." + key;
-    const Input * value = input_detail::lookup(table, key, {input_detail::type_name<T>(), {}, "", true});
+    const std::string name = input_detail::path_of(v, sizeof...(Tables) == 1 ? key : path[0] + "." + key);
+    const Input * value = input_detail::lookup(table, key, {input_detail::type_name<T>(), {}, "", true, ""});
     if (!value) throw missing_key(table ? *table : v, name);
     return input_detail::get<T>(*value, name);
 }
@@ -415,15 +447,37 @@ T find_value(const Input & v, const Tables &... keys) {
 template <typename T>
 T find_value_or(const Input & v, const std::string & key, const T & fallback) {
     const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
-                                               {input_detail::type_name<T>(), {}, input_detail::toml_text(fallback), false});
-    return value ? input_detail::get<T>(*value, key) : fallback;
+                                               {input_detail::type_name<T>(), {}, input_detail::toml_text(fallback), false, ""});
+    return value ? input_detail::get<T>(*value, input_detail::path_of(v, key)) : fallback;
 }
 
 template <typename T>
 T find_value_or(const Input & v, const std::string & table_name, const std::string & key, const T & fallback) {
     const Input * value = input_detail::lookup(input_detail::holder(v, table_name, key), key,
-                                               {input_detail::type_name<T>(), {}, input_detail::toml_text(fallback), false});
-    return value ? input_detail::get<T>(*value, table_name + "." + key) : fallback;
+                                               {input_detail::type_name<T>(), {}, input_detail::toml_text(fallback), false, ""});
+    return value ? input_detail::get<T>(*value, input_detail::path_of(v, table_name + "." + key)) : fallback;
+}
+
+/**
+ * Optional keys with no default: absent, the feature they set is off or the run
+ * chooses, which `unset` says for the key catalog ("no wall-clock limit"). Such a
+ * key never takes a value that stands for "off" (-1, 0, "").
+ */
+template <typename T>
+std::optional<T> find_optional(const Input & v, const std::string & key, const std::string & unset) {
+    const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
+                                               {input_detail::type_name<T>(), {}, "", false, unset});
+    if (!value) return std::nullopt;
+    return input_detail::get<T>(*value, input_detail::path_of(v, key));
+}
+
+template <typename T>
+std::optional<T> find_optional(const Input & v, const std::string & table_name, const std::string & key,
+                               const std::string & unset) {
+    const Input * value = input_detail::lookup(input_detail::holder(v, table_name, key), key,
+                                               {input_detail::type_name<T>(), {}, "", false, unset});
+    if (!value) return std::nullopt;
+    return input_detail::get<T>(*value, input_detail::path_of(v, table_name + "." + key));
 }
 
 /**
@@ -459,37 +513,40 @@ inline double as_double(const Input & v, const std::string & key, const Dimensio
 inline double find_double(const Input & v, const std::string & key, const Dimension & dimension) {
     const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
                                                input_detail::real_use("number", dimension, "", true));
-    if (!value) throw missing_key(v, key);
-    return as_double(*value, key, dimension);
+    const std::string name = input_detail::path_of(v, key);
+    if (!value) throw missing_key(v, name);
+    return as_double(*value, name, dimension);
 }
 
 inline double find_double_or(const Input & v, const std::string & key, const Dimension & dimension,
                              const double fallback) {
     const Input * value = input_detail::lookup(
         input_detail::holder(v, key), key, input_detail::real_use("number", dimension, input_detail::toml_text(fallback), false));
-    return value ? as_double(*value, key, dimension) : fallback;
+    return value ? as_double(*value, input_detail::path_of(v, key), dimension) : fallback;
 }
 
 inline rtype find_real(const Input & v, const std::string & key, const Dimension & dimension) {
     const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
                                                input_detail::real_use("number", dimension, "", true));
-    if (!value) throw missing_key(v, key);
-    return as_real(*value, key, dimension);
+    const std::string name = input_detail::path_of(v, key);
+    if (!value) throw missing_key(v, name);
+    return as_real(*value, name, dimension);
 }
 
 inline rtype find_real(const Input & v, const std::string & table, const std::string & key,
                        const Dimension & dimension) {
     const Input * t = input_detail::holder(v, table, key);
     const Input * value = input_detail::lookup(t, key, input_detail::real_use("number", dimension, "", true));
-    if (!value) throw missing_key(t ? *t : v, table + "." + key);
-    return as_real(*value, table + "." + key, dimension);
+    const std::string name = input_detail::path_of(v, table + "." + key);
+    if (!value) throw missing_key(t ? *t : v, name);
+    return as_real(*value, name, dimension);
 }
 
 inline rtype find_real_or(const Input & v, const std::string & key, const Dimension & dimension,
                           const rtype fallback) {
     const Input * value = input_detail::lookup(
         input_detail::holder(v, key), key, input_detail::real_use("number", dimension, input_detail::toml_text(fallback), false));
-    return value ? as_real(*value, key, dimension) : fallback;
+    return value ? as_real(*value, input_detail::path_of(v, key), dimension) : fallback;
 }
 
 inline rtype find_real_or(const Input & v, const std::string & table, const std::string & key,
@@ -497,7 +554,23 @@ inline rtype find_real_or(const Input & v, const std::string & table, const std:
     const Input * value = input_detail::lookup(
         input_detail::holder(v, table, key), key,
         input_detail::real_use("number", dimension, input_detail::toml_text(fallback), false));
-    return value ? as_real(*value, table + "." + key, dimension) : fallback;
+    return value ? as_real(*value, input_detail::path_of(v, table + "." + key), dimension) : fallback;
+}
+
+/** @brief An optional real-valued key with no default; `unset` says what absence means (see find_optional). */
+inline std::optional<rtype> find_real_optional(const Input & v, const std::string & key, const Dimension & dimension,
+                                               const std::string & unset) {
+    const Input * value = input_detail::lookup(input_detail::holder(v, key), key, {"number", dimension, "", false, unset});
+    if (!value) return std::nullopt;
+    return as_real(*value, input_detail::path_of(v, key), dimension);
+}
+
+inline std::optional<rtype> find_real_optional(const Input & v, const std::string & table, const std::string & key,
+                                               const Dimension & dimension, const std::string & unset) {
+    const Input * value =
+        input_detail::lookup(input_detail::holder(v, table, key), key, {"number", dimension, "", false, unset});
+    if (!value) return std::nullopt;
+    return as_real(*value, input_detail::path_of(v, table + "." + key), dimension);
 }
 
 inline std::vector<rtype> as_real_vector(const Input & v, const std::string & key, const Dimension & dimension) {
@@ -510,16 +583,18 @@ inline std::vector<rtype> as_real_vector(const Input & v, const std::string & ke
 inline std::vector<rtype> find_real_vector(const Input & v, const std::string & key, const Dimension & dimension) {
     const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
                                                input_detail::real_use("array", dimension, "", true));
-    if (!value) throw missing_key(v, key);
-    return as_real_vector(*value, key, dimension);
+    const std::string name = input_detail::path_of(v, key);
+    if (!value) throw missing_key(v, name);
+    return as_real_vector(*value, name, dimension);
 }
 
 inline std::vector<rtype> find_real_vector(const Input & v, const std::string & table, const std::string & key,
                                            const Dimension & dimension) {
     const Input * t = input_detail::holder(v, table, key);
     const Input * value = input_detail::lookup(t, key, input_detail::real_use("array", dimension, "", true));
-    if (!value) throw missing_key(t ? *t : v, table + "." + key);
-    return as_real_vector(*value, table + "." + key, dimension);
+    const std::string name = input_detail::path_of(v, table + "." + key);
+    if (!value) throw missing_key(t ? *t : v, name);
+    return as_real_vector(*value, name, dimension);
 }
 
 #endif // INPUT_H

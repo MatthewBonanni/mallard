@@ -105,6 +105,12 @@ cmake --build build -j
       `uint16_t` wrap the offset, and the build rejects them.
     - Data lives in `Kokkos::View`s in the default memory space; copy to the host
       with `Kokkos::deep_copy` (or a mirror) outside the time loop, not per step.
+    - Only contiguous subviews copy between host and device. A row range of a
+      View of rank 2 or more is contiguous in `LayoutRight` but not in `LayoutLeft`,
+      the default on CUDA and HIP, so its copy works on host backends and throws on
+      GPUs. Copy the whole View, pack the rows on the device first, or declare the
+      View `LayoutRight`; `tools/dev/check_subview_copies.py` (in `precheck.sh`)
+      flags such copies.
     - A View of rank 2 or more holds at most 2^32 entries: Kokkos computes its offset
       in 32 bits, which Mallard's copy of `Kokkos_View.hpp` makes unsigned
       (`src/CMakeLists.txt`), and every allocation is checked
@@ -243,7 +249,7 @@ fix and a `fixed` fragment; a documentation fix needs neither.
   and a test that reruns the test binary passes its own `--gtest_filter` (CI sets
   `GTEST_FILTER`) and unsets `GTEST_TOTAL_SHARDS` and `GTEST_SHARD_INDEX`.
   Documentation-only changes skip the build jobs (the run takes about a minute).
-- **`main` runs everything every 3 hours** when it has changed: every supported compiler
+- **`main` runs everything nightly** when it has changed: every supported compiler
   on x86-64 and arm64, macOS, Spack on RHEL 8 and 9, every CUDA version, the tutorials and
   case templates, and the fuzzers, so a full run never holds the runners PRs need. Each
   merge runs the gate on `main` too, unless it lands a tree that already passed the gate in
@@ -261,7 +267,7 @@ fix and a `fixed` fragment; a documentation fix needs neither.
   shared headers or anything the whole suite exercises needs the full run.
 - **Only the tests a change can affect**: `-f gtest_filter=<pattern>` runs only those tests
   in the backend jobs (`-*` for none), which still build and run their other checks in full.
-  Each push to `main` maps every test to the files it depends on (`coverage.yml`,
+  Each night `main` maps every test to the files it depends on (`coverage.yml`,
   `tools/dev/test_coverage.py`), and each backend job uploads its results as JUnit XML
   (`junit-<job>`), so the tooling that dispatches CI can pick the filter.
 - **Device builds**: CUDA, HIP (ROCm) and SYCL (oneAPI), 2D and 3D, compile only,
