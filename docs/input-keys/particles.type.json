@@ -1,8 +1,8 @@
 {
- "default": "\"\"",
  "dims": [
   2
  ],
+ "required": true,
  "set_in": [
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
