@@ -224,7 +224,7 @@ The gradients come from the cell's least-squares gradient. The Basset history
 force is not included.
 
 **Heat transfer.** With `specific_heat`, each particle carries a temperature
-`T_p`, which convection relaxes toward the gas temperature at the rate of the
+$T_p$, which convection relaxes toward the gas temperature at the rate of the
 [Ranz & Marshall (1952)](../references.md#ranz-marshall-1952) Nusselt number:
 
 $$\frac{dT_p}{dt} = \frac{T - T_p}{\tau_T}, \qquad \tau_T = \frac{\rho_p c_p d^2}{6 k Nu},
@@ -550,7 +550,7 @@ and each takes:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | required | The quantity's name: letters, digits and `_`, not one of the variables below |
+| `name` | required | The quantity's name, a field name: uppercase letters, digits and `_`, starting with a letter (`TURNS`, `T_MAX`), and none of the variables below in any case |
 | `while` | none | A condition: the quantity integrates, or samples, only where it holds |
 
 Expressions follow the [expression syntax](expressions.md) and read, at the
@@ -611,8 +611,8 @@ interval = 100
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field
-over them: one row per sample of its CSV file (`step`, `t`, `count`, then
-`<field> mean`, `<field> std`, `<field> min`, `<field> max`).
+over them: one row per sample of its CSV file (`step`, `t`, `COUNT`, then
+`MEAN_<field>`, `STD_<field>`, `MIN_<field>`, `MAX_<field>`).
 
 | Key | Default | Meaning |
 |---|---|---|
