@@ -193,6 +193,14 @@ The specification is [table_format.md](table_format.md). In short:
   per field, float64 or float32, unfiltered, on its own subset of the axes
   (attributes `axes`, `units`; axes attached as HDF5 dimension scales). Names
   are all-caps, as Mallard's output fields.
+- A source is named `OMEGA_` and the name of the quantity it is the source
+  of: `OMEGA_C` for the progress variable, `OMEGA_Y_<species>` for a species,
+  mirroring its mass fraction `Y_<species>`. Species sources named
+  `OMEGA_<species>` would make `OMEGA_C` ambiguous in every mechanism with
+  atomic carbon (species `C`, as in GRI-3.0): a table could not hold both the
+  progress source and the source of `C`. The table's names differ from
+  Mallard's output here (`OMEGA_<species>`), as they already do for `T0`; the
+  two are separate namespaces.
 - The format is generic. It has N axes of named control variables, named
   fields with units, and a species block (`Y_k` fields). A **model tag**
   (`fpv`) sets the axes, their transforms and the model's fields. A
@@ -222,7 +230,14 @@ The specification is [table_format.md](table_format.md). In short:
   `Lambda`, and widened float32 tables to float64 on the copy anyway; it was
   replaced before its first release (#1582). Reading into memory keeps the
   CPU finding of the first layout: lookups on page-cache pages ran about 20%
-  slower than on anonymous memory, which gets transparent huge pages.
+  slower than on anonymous memory, which gets transparent huge pages. Once the
+  records and the output fields are packed, the fields as read are freed, so
+  a rank's host memory holds each value once (on host backends the packed
+  records are the device's).
+- **Each record takes its own fields' precision**, rather than one precision
+  for the table: a writer may keep the bounds of `C` in float64, where they
+  set `Lambda`, beside float32 fields, and gets float32 solver lookups without
+  widening the whole table.
 
 **Why HDF5 and not a custom format.** The first version of this design used
 a custom format (a magic line, one line of JSON, raw little-endian float64),
@@ -422,8 +437,9 @@ settles four points the sections above left open:
   and the correction velocity (`Z` and `C` are not mass fractions). Conducting
   along `grad T` instead would heat a mixing layer of streams at one
   temperature by hundreds of kelvin.
-- **float32 tables** stay float32 in the solver's packed record (`Gas` holds a
-  float64 and a float32 map and branches on the record's precision, uniform
+- **float32 tables** stay float32 in the solver's packed records (each record
+  of `Gas`, the solver's fields and the bounds of `C`, is a
+  `flamelet::RecordView` of either precision and branches on it, uniform
   across a launch); lookups sum in double, so they are bitwise those of the
   same values stored as float64.
 

@@ -101,7 +101,7 @@ def merge(merged, keys, dim, source, untyped):
         if entry.get("set") and source not in m["set_in"]:
             m["set_in"].append(source)
         if "type" in entry:
-            types = set(filter(None, m.get("type", "").split("|"))) | {entry["type"]}
+            types = set(filter(None, m.get("type", "").split("|"))) | set(entry["type"].split("|"))
             m["type"] = "|".join(sorted(types))
         if ("type" in entry or entry.get("set")) and "for_types" not in entry:
             untyped.add((key, "for_types"))

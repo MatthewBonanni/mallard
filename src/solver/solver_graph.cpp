@@ -299,7 +299,10 @@ void Solver::record_step() {
         step_controller.update(dt, step_scalars.data() + STEP_DT, state(), solution_vec.back());
     }
     // After a rejected step the positions are those of its start, where they stay
-    if (particles) particles->relocate();
+    if (particles) {
+        particles->remove_evaporated(state(), [this](const State & exchanged) { halo.exchange(exchanged); });
+        particles->relocate();
+    }
     if (double_flux) {
         cells_frozen = false;
         reset_energy();
@@ -419,6 +422,9 @@ void Solver::device_step_body() {
         step_queue::end_step(in, L, record);
         if (L.advanced) s(T) = record.t_end;
     });
+    // At the time the step reached: nothing after a rejected step
+    if (particles) particles->inject(step_time_device());
+    settle_injected_particles();
     const uint32_t * const advanced = &step_loop.data()->advanced;
     run_health.ledger.end_step(step_scalars.data() + STEP_DT, advanced);
     if (reacting) {

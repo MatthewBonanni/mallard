@@ -7,6 +7,7 @@
   "tracer"
  ],
  "set_in": [
+  "examples/particle_cloud/input.toml",
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",
