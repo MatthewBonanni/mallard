@@ -32,7 +32,8 @@
 
 /**
  * @brief Write content to a file in the test's scratch_dir(); returns its path.
- *        Ranks that write the same file never expose a partial one to each other.
+ *        Ranks that write the same file never expose a partial one to each other;
+ *        every rank must write the same content under a name.
  */
 inline std::string write_temp(const std::string & name, const std::string & content) {
     const auto path = scratch_dir() / name;
