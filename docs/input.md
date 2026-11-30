@@ -1650,7 +1650,7 @@ Statistics of particle expressions over the particles in a region
 The particles leaving through a boundary zone, once each, or crossing a
 surface, at each crossing ([Particle crossings](guide/particles.md#particle-crossings)):
 per row `step`, `t` (of the crossing), `id`, the crossing point `x`, `y`, (`z`),
-for a surface `direction`, then the fields. At most 8 entries.
+for a surface `DIRECTION`, then the fields. At most 8 entries.
 
 | Key | Description |
 |---|---|

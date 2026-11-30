@@ -693,7 +693,7 @@ region = {type = "boundary", of = {type = "half_space", point = [0.2, 0, 0], nor
 A `[[particles.crossings]]` entry writes a row to its CSV file
 (`particle_crossings_<name>.csv`) for each particle that leaves through a
 boundary zone, or that crosses a surface: `step`, `t`, `id`, the point where
-it crossed (`x`, `y`, `z`), for a surface its `direction` (`1` out of the
+it crossed (`x`, `y`, `z`), for a surface its `DIRECTION` (`1` out of the
 region the surface bounds, `-1` into it), then the `fields`.
 
 - **A boundary zone** (`region = "outlet"`): inlets, outlets and far-field

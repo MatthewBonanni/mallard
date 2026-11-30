@@ -141,7 +141,7 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
             std::ofstream out(c.file, append ? std::ios::app : std::ios::trunc);
             if (!out) throw cannot_write("the particle crossings file", c.file);
             if (!append) {
-                out << "step,t,id,x,y" << (N_DIM == 3 ? ",z" : "") << (c.exits ? "" : ",direction");
+                out << "step,t,id,x,y" << (N_DIM == 3 ? ",z" : "") << (c.exits ? "" : ",DIRECTION");
                 for (const auto & f : c.fields) {
                     if (f.n_components == 1) {
                         out << "," << f.name;
