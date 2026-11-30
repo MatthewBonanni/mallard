@@ -990,6 +990,7 @@ source; `tools/docs/run_report.py` builds it). It shows
   occurred, the numerics' activity, the numerical repairs, the conservation
   ledger, and the warnings and errors;
 - plots of the **monitors** over the run: the time step and CFL number, the
+  [residuals](#run-health-events) of the progress rows on a log axis, the
   progress row's minima and maxima, throughput and memory, the `[integrals]`,
   each `[[forces]]` zone, each probe's reductions and one-point values, and the
   conservation ledger, with a table of each
@@ -1146,6 +1147,13 @@ the run health (`[output] health`), measured at progress rows, so
 `steady_residual` needs it, and the residual is judged every
 `check_interval` steps. A run that is unsteady by nature never converges:
 leave `steady_residual` unset there.
+
+The run report plots them on a log axis, as here for a pressure pulse in a
+uniform flow leaving a box through its outlets (`tools/docs/runs.py`): they
+fall by about six decades as the box settles to the uniform flow.
+
+![The residuals of rho, momentum and energy of a run settling to a steady state against the step, on a log axis, falling from about 1e-3 to 1e-8](../images/guide/residuals-light.svg#gh-light-mode-only)
+![The residuals of rho, momentum and energy of a run settling to a steady state against the step, on a log axis, falling from about 1e-3 to 1e-8](../images/guide/residuals-dark.svg#gh-dark-mode-only)
 
 ### Conservation ledger
 

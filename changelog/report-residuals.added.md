@@ -1,0 +1,1 @@
+- The run report plots the progress rows' residuals (`health.residuals`: rho, momentum, energy) on a log axis, in a group of their own (#1558).
