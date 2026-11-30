@@ -45,7 +45,7 @@ std::vector<Particles::TrajectoryEntry> Particles::trajectory_entries(const Inpu
     for (size_t k = 0; k < entries.size(); k++) {
         const Input & e = entries[k];
         TrajectoryEntry entry;
-        entry.input = &e;
+        entry.input = e;
         entry.where = "particles.trajectories[" + std::to_string(k) + "]";
         const std::string & where = entry.where;
         auto fail = [&](const std::string & key, const std::string & message, const std::string & fix) {
@@ -103,7 +103,7 @@ void Particles::init_trajectories(const Input & input, const Input & table, regi
     const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart";
     std::vector<uint32_t> members(points.size(), 0u);
     for (size_t k = 0; k < entries.size(); k++) {
-        const Input & e = *entries[k].input;
+        const Input & e = entries[k].input;
         const std::string & where = entries[k].where;
         auto fail = [&](const std::string & key, const std::string & message, const std::string & fix) {
             return InputError(Diagnostic{.key = where + (key.empty() ? "" : "." + key),

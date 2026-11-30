@@ -620,7 +620,7 @@ class Particles {
 
         /** @brief A [[particles.trajectories]] entry as read without the mesh. */
         struct TrajectoryEntry {
-            const Input * input = nullptr;
+            Input input;
             std::string where;
             particles::Trajectory trajectory;
             const region::Region * region = nullptr;
