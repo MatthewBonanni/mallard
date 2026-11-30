@@ -13,6 +13,7 @@
 #define TENO_H
 
 #include <Kokkos_Core.hpp>
+#include <limits>
 
 #include "common.h"
 
@@ -111,6 +112,27 @@ constexpr uint8_t SLICE_SHIFT =
     Kokkos::SpaceAccessibility<Kokkos::DefaultExecutionSpace, Kokkos::HostSpace>::accessible ? 0 : 5;
 
 /**
+ * @brief A block shape (BlockStencils) as a cell's central stencil reads it:
+ *        slot s holds cell c + offsets[s]. With mirrors, a slot s whose
+ *        mirrors[2 s] is not NO_MIRROR holds that cell's image across face
+ *        slot mirrors[2 s + 1] of cell c + mirrors[2 s]. No offsets: the cell
+ *        reads its packed stencil.
+ */
+struct BlockShape {
+    static constexpr int32_t NO_MIRROR = std::numeric_limits<int32_t>::min();
+    const int32_t * offsets = nullptr;
+    const int32_t * mirrors = nullptr;
+    const uint32_t * face_offsets = nullptr;  // the mesh's offsets_faces_of_cell
+    const uint32_t * faces = nullptr;         // the mesh's faces_of_cell
+
+    KOKKOS_INLINE_FUNCTION
+    int32_t face(const int32_t c, const uint32_t s) const {
+        if (!mirrors || mirrors[2 * s] == NO_MIRROR) return -1;
+        return static_cast<int32_t>(faces[face_offsets[c + mirrors[2 * s]] + static_cast<uint32_t>(mirrors[2 * s + 1])]);
+    }
+};
+
+/**
  * @brief Per-cell stencils of different sizes, stored without padding to the
  *        largest one in the mesh. Slot s of a cell's stencil holds an entry
  *        and `width` pseudo-inverse entries. An entry e >= 0 is the stencil
@@ -178,22 +200,22 @@ struct PackedStencils {
     using Row = RowT<rtype>;
 
     /**
-     * @brief RowT of a cell whose slot s holds the cell plus offsets[s], none
-     *        an image: the same entries and pseudo-inverse entries, without
-     *        reading the cell's slots.
+     * @brief RowT of a cell that reads its central stencil by a block shape:
+     *        the same entries and pseudo-inverse entries, without reading the
+     *        cell's slots.
      */
     template <typename T>
     struct BlockRowT {
         const T * pinv_;
-        const int32_t * offsets_;
+        BlockShape shape_;
         int32_t cell_;
         uint8_t shift;
 
         KOKKOS_INLINE_FUNCTION
-        int32_t cell(const uint32_t s) const { return cell_ + offsets_[s]; }
+        int32_t cell(const uint32_t s) const { return cell_ + shape_.offsets[s]; }
 
         KOKKOS_INLINE_FUNCTION
-        int32_t face(const uint32_t) const { return -1; }
+        int32_t face(const uint32_t s) const { return shape_.face(cell_, s); }
 
         template <uint8_t WIDTH>
         KOKKOS_INLINE_FUNCTION
@@ -201,20 +223,20 @@ struct PackedStencils {
     };
 
     /**
-     * @brief BlockRowT if offsets_ is set, else RowT: for threads of one team
-     *        whose cells take either.
+     * @brief BlockRowT if the shape has offsets, else RowT: for threads of one
+     *        team whose cells take either.
      */
     template <typename T>
     struct MixedRowT {
         RowT<T> packed;
-        const int32_t * offsets_;
+        BlockShape shape_;
         int32_t cell_;
 
         KOKKOS_INLINE_FUNCTION
-        int32_t cell(const uint32_t s) const { return offsets_ ? cell_ + offsets_[s] : packed.cell(s); }
+        int32_t cell(const uint32_t s) const { return shape_.offsets ? cell_ + shape_.offsets[s] : packed.cell(s); }
 
         KOKKOS_INLINE_FUNCTION
-        int32_t face(const uint32_t s) const { return offsets_ ? -1 : packed.face(s); }
+        int32_t face(const uint32_t s) const { return shape_.offsets ? shape_.face(cell_, s) : packed.face(s); }
 
         template <uint8_t WIDTH>
         KOKKOS_INLINE_FUNCTION
@@ -242,39 +264,52 @@ struct PackedStencils {
         return RowT<T>{pinv_of<T>(c), cells.data() + (start << shift) + lane, images.data(), shift};
     }
 
-    /** @brief block_row(c, offsets) if offsets, else row(c). */
+    /** @brief block_row(c, shape) if the shape has offsets, else row(c). */
     template <typename T = rtype>
     KOKKOS_INLINE_FUNCTION
-    MixedRowT<T> mixed_row(const uint32_t c, const int32_t * offsets) const {
-        if (offsets) return MixedRowT<T>{RowT<T>{pinv_of<T>(c), nullptr, nullptr, shift}, offsets, static_cast<int32_t>(c)};
-        return MixedRowT<T>{row<T>(c), nullptr, static_cast<int32_t>(c)};
+    MixedRowT<T> mixed_row(const uint32_t c, const BlockShape & shape) const {
+        if (shape.offsets) return MixedRowT<T>{RowT<T>{pinv_of<T>(c), nullptr, nullptr, shift}, shape, static_cast<int32_t>(c)};
+        return MixedRowT<T>{row<T>(c), shape, static_cast<int32_t>(c)};
     }
 
-    /** @brief The row of cell c, whose slot s holds cell c + offsets[s]. */
+    /** @brief The row of cell c, which reads its stencil by the block shape. */
     template <typename T = rtype>
     KOKKOS_INLINE_FUNCTION
-    BlockRowT<T> block_row(const uint32_t c, const int32_t * offsets) const {
-        return BlockRowT<T>{pinv_of<T>(c), offsets, static_cast<int32_t>(c), shift};
+    BlockRowT<T> block_row(const uint32_t c, const BlockShape & shape) const {
+        return BlockRowT<T>{pinv_of<T>(c), shape, static_cast<int32_t>(c), shift};
     }
 };
 
 /**
  * @brief Central stencils of the cells of structured blocks by index
- *        arithmetic (see docs/design/structured_blocks.md): a cell of a
- *        block shape has no image in its central stencil, and its slot s
- *        holds the cell plus the shape's offset s.
+ *        arithmetic (see docs/design/structured_blocks.md): slot s of a cell
+ *        of a block shape holds the cell plus the shape's offset s, and the
+ *        shapes from n_plain on hold mirror images, whose mirror faces they
+ *        find as faces of cells at offsets too (BlockShape).
  */
 struct BlockStencils {
     static constexpr uint32_t NONE = ~0u;
     Kokkos::View<uint32_t *> shape;   // (reconstructed cell): its block shape, or NONE; empty if no cell has one
     Kokkos::View<int32_t *> offsets;  // (shape stride + s)
+    Kokkos::View<int32_t *> mirrors;  // (((shape - n_plain) stride + s) 2 + {0, 1}): BlockShape::mirrors
+    Kokkos::View<uint32_t *> offsets_faces_of_cell;
+    Kokkos::View<uint32_t *> faces_of_cell;
     uint32_t stride = 0;
+    uint32_t n_plain = 0;
 
     KOKKOS_INLINE_FUNCTION
     uint32_t shape_of(const uint32_t c) const { return shape.extent(0) ? shape(c) : NONE; }
 
     KOKKOS_INLINE_FUNCTION
     const int32_t * offsets_of(const uint32_t k) const { return offsets.data() + size_t(k) * stride; }
+
+    /** @brief Shape k, or none (the packed stencil) for NONE. */
+    KOKKOS_INLINE_FUNCTION
+    BlockShape shape_at(const uint32_t k) const {
+        if (k == NONE) return BlockShape{};
+        return BlockShape{offsets_of(k), k < n_plain ? nullptr : mirrors.data() + size_t(k - n_plain) * stride * 2,
+                          offsets_faces_of_cell.data(), faces_of_cell.data()};
+    }
 };
 
 /** @brief (cell, k): central moments of each cell, mean of ((x - x_c) / h_c)^a ... (3D). */
