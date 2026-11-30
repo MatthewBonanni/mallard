@@ -250,6 +250,11 @@ class DataWriter {
         /** @brief Waits for a snapshot still being written. */
         ~DataWriter();
 
+        /** @brief What leaving out [[write_data]] high_order means, for the key catalog. */
+        static constexpr const char * HIGH_ORDER_UNSET =
+            "on where it applies: TENO runs' whole-mesh vtkhdf and vtu snapshots with a field of the state, and "
+            "their boundary zones, cut planes and region surfaces and curves";
+
         /** @brief A [[write_data]] entry's settings, as read without the mesh or the fields. */
         struct Settings {
             std::string prefix;
