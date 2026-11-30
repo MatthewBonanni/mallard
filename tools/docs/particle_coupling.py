@@ -5,9 +5,11 @@ guide (docs/images/guide/) and the theory manual (docs/images/theory/).
 
 From short Mallard runs (a 2D build, seconds each on 2 CPU threads): the
 cloud of examples/particle_cloud falling through gas at rest, coupled one way and
-two ways (particle_cloud_coupling), and the deposit of one particle's volume
-fraction over a Gaussian of deposition_width on meshes of 16 to 128 cells per
-side against the Gaussian itself (particle_deposition). Particle positions
+two ways (particle_cloud_coupling), one particle's volume fraction deposited
+in its own cell (deposition_width = 0) and over a Gaussian of deposition_width
+= 0.08 on meshes of 16 to 128 cells per side (particle_deposition_width), and
+the Gaussian deposit's convergence to the Gaussian itself
+(particle_deposition). Particle positions
 are read from restart files (tools/mallard/restart.py), fields from VTU
 snapshots.
 """
@@ -223,7 +225,37 @@ def particle_deposition(P, args):
     return fig
 
 
-GUIDE_RUNS = {"particle_cloud_coupling": particle_cloud_coupling}
+def particle_deposition_width(P, args):
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.0), gridspec_kw=dict(wspace=0.28))
+    volume = math.pi / 6.0 * DIAMETER ** 3
+    ns = [16, 32, 64, 128]
+    colors = [P["flame"], P["teal"], P["blue"], P["plum"]]
+    for ax, sigma in zip(axes, [0.0, SIGMA]):
+        for n, color in zip(ns, colors):
+            c, _, _, alpha = deposit(args.mallard, n, sigma)
+            row = np.abs(c[:, 1] - POINT[1]) <= 0.5 / n + 1e-12
+            order = np.argsort(c[row, 0])
+            edges = np.concatenate([c[row, 0][order] - 0.5 / n, [c[row, 0][order][-1] + 0.5 / n]])
+            ax.stairs(alpha[row][order] / volume, edges, color=color, lw=1.3, label=f"{n} cells per side")
+        ax.axvline(POINT[0], color=P["muted"], lw=0.8, ls=":")
+        ax.set_xlim(0.05, 1.0)
+        ax.set_xlabel("x, through the particle's row of cells")
+    xs = np.linspace(0, 1, 400)
+    axes[1].plot(xs, gaussian(xs, POINT[1], SIGMA) / volume, color=P["fg"], lw=1.4, ls="--",
+                 label=rf"Gaussian, $\sigma$ = {SIGMA:g}")
+    axes[0].set_yscale("log")
+    axes[0].set_ylim(1, 4e4)
+    axes[0].set_ylabel("volume fraction / particle volume")
+    axes[0].set_title("deposition_width = 0: one cell, $1/h^2$", fontsize=12)
+    axes[1].set_ylim(0, None)
+    axes[1].set_title(f"deposition_width = {SIGMA:g}: the same on every mesh", fontsize=12)
+    axes[0].legend(fontsize=9.5, loc="upper right")
+    axes[1].legend(fontsize=9.5, loc="upper right")
+    return fig
+
+
+GUIDE_RUNS = {"particle_cloud_coupling": particle_cloud_coupling,
+              "particle_deposition_width": particle_deposition_width}
 THEORY_RUNS = {"particle_deposition": particle_deposition}
 
 
