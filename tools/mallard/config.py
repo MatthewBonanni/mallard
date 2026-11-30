@@ -202,6 +202,74 @@ class OutputMixtureProgress(Table):
         """
         super().__init__('output.mixture.progress', {'T_burnt': T_burnt, 'T_unburnt': T_unburnt, 'species': species})
 
+class ParticlesInjectorsDiameter(Table):
+    """[particles.injectors.diameter]: the keys of this table its parent's keyword takes."""
+    _keys = {
+        'basis': ('basis', 'value', None),
+        'diameters': ('diameters', 'quantity', None),
+        'distribution': ('distribution', 'value', None),
+        'exponent': ('exponent', 'value', None),
+        'max': ('max', 'quantity', None),
+        'median': ('median', 'quantity', None),
+        'min': ('min', 'quantity', None),
+        'pdf': ('pdf', 'quantity', None),
+        'sigma': ('sigma', 'value', None),
+        'size': ('size', 'quantity', None),
+        'spread': ('spread', 'value', None),
+    }
+
+    def __init__(self, *, basis: Literal['mass', 'number'] | str | None = None, diameters: list | None = None, distribution: Literal['log_normal', 'nukiyama_tanasawa', 'rosin_rammler', 'table', 'uniform'] | str | None = None, exponent: object = None, max: float | str | tuple | None = None, median: float | str | tuple | None = None, min: float | str | tuple | None = None, pdf: list | None = None, sigma: object = None, size: float | str | tuple | None = None, spread: object = None):
+        r"""
+        basis: One of mass, number; required; 2D.
+        diameters: Length (m), a number in SI units or a quantity with its unit; required; 2D.
+        distribution: One of log_normal, nukiyama_tanasawa, rosin_rammler, table, uniform; required; 2D.
+        exponent: Required; 2D.
+        max: Length (m), a number in SI units or a quantity with its unit; 2D.
+        median: Length (m), a number in SI units or a quantity with its unit; required; 2D.
+        min: Length (m), a number in SI units or a quantity with its unit; 2D.
+        pdf: M^-1, a number in SI units or a quantity with its unit; required; 2D.
+        sigma: Required; 2D.
+        size: Length (m), a number in SI units or a quantity with its unit; required; 2D.
+        spread: Required; 2D.
+        """
+        super().__init__("", {'basis': basis, 'diameters': diameters, 'distribution': distribution, 'exponent': exponent, 'max': max, 'median': median, 'min': min, 'pdf': pdf, 'sigma': sigma, 'size': size, 'spread': spread})
+
+class ParticlesInjectorsRegion(Table):
+    """[particles.injectors.region]: the keys of this table its parent's keyword takes."""
+    _keys = {
+        'center': ('center', 'value', None),
+        'edge': ('edge', 'value', None),
+        'filled': ('filled', 'value', None),
+        'flip': ('flip', 'value', None),
+        'pivot': ('pivot', 'value', None),
+        'radius': ('radius', 'value', None),
+        'repeat': ('repeat', 'value', None),
+        'resolution': ('resolution', 'value', None),
+        'rotate': ('rotate', 'value', None),
+        'scale': ('scale', 'value', None),
+        'translate': ('translate', 'value', None),
+        'type': ('type', 'value', None),
+    }
+
+    def __init__(self, *, center: object = None, edge: object = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
+        r"""
+        center: 2D.
+        edge: 2D.
+        filled: 2D.
+        flip: Default false; 2D.
+        pivot: 2D.
+        radius: 2D.
+        repeat: 2D.
+        resolution: 2D.
+        rotate: 2D.
+        scale: 2D.
+        translate: 2D.
+        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+            union, where; required; 2D.
+        """
+        super().__init__("", {'center': center, 'edge': edge, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type})
+
 class ParticlesProbesRegion(Table):
     """[particles.probes.region]: the keys of this table its parent's keyword takes."""
     _keys = {
@@ -854,6 +922,67 @@ class OutputMixture(Table):
         """
         super().__init__('output.mixture', {'fuel': fuel, 'fuel_species': fuel_species, 'oxidizer': oxidizer, 'oxidizer_species': oxidizer_species, 'progress': progress})
 
+class ParticlesInjectors(Table):
+    """[[particles.injectors]]: the keys of this array of tables its parent's keyword takes."""
+    _keys = {
+        'cone_angle': ('cone_angle', 'quantity', None),
+        'count': ('count', 'value', None),
+        'diameter': ('diameter', 'table', 'ParticlesInjectorsDiameter'),
+        'direction': ('direction', 'value', None),
+        'end': ('end', 'quantity', None),
+        'mass': ('mass', 'quantity', None),
+        'mass_flow': ('mass_flow', 'quantity', None),
+        'name': ('name', 'value', None),
+        'point': ('point', 'quantity', None),
+        'rate': ('rate', 'quantity', None),
+        'region': ('region', 'table', 'ParticlesInjectorsRegion'),
+        'speed': ('speed', 'quantity', None),
+        'start': ('start', 'quantity', None),
+        'temperature': ('temperature', 'quantity', None),
+        'velocity': ('velocity', 'quantity', None),
+        'weight': ('weight', 'quantity', None),
+    }
+
+    def __init__(self, *, cone_angle: float | str | tuple | None = None, count: int | None = None, diameter: ParticlesInjectorsDiameter | dict | Inline | str | None = None, direction: list | None = None, end: float | str | tuple | None = None, mass: float | str | tuple | None = None, mass_flow: float | str | tuple | None = None, name: str | None = None, point: list | None = None, rate: float | str | tuple | None = None, region: ParticlesInjectorsRegion | dict | Inline | str | None = None, speed: float | str | tuple | None = None, start: float | str | tuple | None = None, temperature: float | str | tuple | None = None, velocity: list | None = None, weight: float | str | tuple | None = None):
+        r"""
+        cone_angle: Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill
+            (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0. Angle (rad), a number in deg
+            or a quantity with its unit; 2D.
+        count: Parcels released at once, at random, at `start` (at the run's start by default, before the first
+            step); a restarted run does not release them again. 2D.
+        diameter: A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`),
+            default `[particles] diameter`. Length (m), a number in SI units or a quantity with its unit; 2D.
+        direction: Direction of their velocity with `speed` (components are *expressions*), default the inward
+            normal on boundary zones (required elsewhere). 2D.
+        end: Times it injects between, default 0 and for ever (`count` and `mass`: `start` only). Time (s), a
+            number in SI units or a quantity with its unit; 2D.
+        mass: Total mass released at once at `start`, as `count` (`"solid"`; per meter of depth in 2D): `count`
+            is `mass / (weight m)` rounded, `m` the mean particle mass of `diameter`. Kg m^-1, a number in SI units
+            or a quantity with its unit; 2D.
+        mass_flow: Mass per second (`"solid"`; per meter of depth in 2D): `rate` is `mass_flow / (weight m)`,
+            `m` the mean particle mass of `diameter` (a number, as `weight`); an expression of `t`. Dynamic
+            viscosity (kg m^-1 s^-1), a number in SI units or a quantity with its unit; 2D.
+        name: Its name: letters, digits and `_`, unique. Required. Required; 2D.
+        point: Where a nozzle injects, `[x, y]` (`[x, y, z]` in 3D). Length (m), a number in SI units or a
+            quantity with its unit; 2D.
+        rate: Parcels per second; an expression of `t`. Rate (s^-1), a number in SI units or a quantity with its
+            unit; 2D.
+        region: Boundary zones (a zone name, injecting uniformly over their faces by area), or a filled region
+            of shapes or of the mesh that does not move (uniformly in its volume), inline or a name. 2D.
+        speed: Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each
+            enters. Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
+        start: Times it injects between, default 0 and for ever (`count` and `mass`: `start` only). Time (s), a
+            number in SI units or a quantity with its unit; 2D.
+        temperature: Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default
+            `[particles] temperature`, else the gas temperature where each enters. Temperature (K), a number in SI
+            units or a quantity with its unit; 2D.
+        velocity: Velocity of the particles (`"solid"`; components are *expressions*), default the gas velocity
+            where each enters. Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
+        weight: Particles per parcel (`"solid"`; *expression*), default `[particles] weight`. M^-1, a number in
+            SI units or a quantity with its unit; 2D.
+        """
+        super().__init__("", {'cone_angle': cone_angle, 'count': count, 'diameter': diameter, 'direction': direction, 'end': end, 'mass': mass, 'mass_flow': mass_flow, 'name': name, 'point': point, 'rate': rate, 'region': region, 'speed': speed, 'start': start, 'temperature': temperature, 'velocity': velocity, 'weight': weight})
+
 class ParticlesLattice(Table):
     """[particles.lattice]: the keys of this table the case sets."""
     _keys = {
@@ -871,6 +1000,67 @@ class ParticlesLattice(Table):
         n: Points per direction (one: the middle of `lo` and `hi`). Required. Required; 2D.
         """
         super().__init__('particles.lattice', {'hi': hi, 'lo': lo, 'n': n})
+
+class ParticlesLiquid(Table):
+    """[particles.liquid]: the keys of this table the case sets."""
+    _keys = {
+        'antoine': ('antoine', 'value', None),
+        'boiling_pressure': ('boiling_pressure', 'quantity', None),
+        'boiling_temperature': ('boiling_temperature', 'quantity', None),
+        'conductivity': ('conductivity', 'quantity', None),
+        'critical_pressure': ('critical_pressure', 'quantity', None),
+        'critical_temperature': ('critical_temperature', 'quantity', None),
+        'density': ('density', 'quantity', None),
+        'fluid': ('fluid', 'value', None),
+        'latent_heat': ('latent_heat', 'quantity', None),
+        'species': ('species', 'value', None),
+        'specific_heat': ('specific_heat', 'quantity', None),
+        'surface_tension': ('surface_tension', 'quantity', None),
+        'tolerance': ('tolerance', 'value', None),
+        'viscosity': ('viscosity', 'quantity', None),
+    }
+
+    def __init__(self, *, antoine: list | None = None, boiling_pressure: float | str | tuple | None = None, boiling_temperature: float | str | tuple | None = None, conductivity: float | str | tuple | None = None, critical_pressure: float | str | tuple | None = None, critical_temperature: float | str | tuple | None = None, density: float | str | tuple | None = None, fluid: Literal['ammonia', 'ethanol', 'methane', 'methanol', 'n-decane', 'n-dodecane', 'n-heptane', 'n-hexane', 'n-octane', 'n-pentane', 'nitrogen', 'oxygen', 'propane', 'toluene', 'water'] | str | None = None, latent_heat: float | str | tuple | None = None, species: str | None = None, specific_heat: float | str | tuple | None = None, surface_tension: float | str | tuple | None = None, tolerance: float | None = None, viscosity: float | str | tuple | None = None):
+        r"""
+        antoine: `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the
+            fluid's table, or else Clausius-Clapeyron through the boiling point with `latent_heat`. 2D.
+        boiling_pressure: Pressure of the boiling point, default 101325 Pa. Pressure (kg m^-1 s^-2), a number in
+            SI units or a quantity with its unit; 2D.
+        boiling_temperature: Boiling temperature at `boiling_pressure`. Required without `fluid` (with it, from
+            the saturation curve). Temperature (K), a number in SI units or a quantity with its unit; 2D.
+        conductivity: The liquid's viscosity, thermal conductivity and surface tension, constant, for particle
+            expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Thermal
+            conductivity (kg m s^-3 K^-1), a number in SI units or a quantity with its unit; 2D.
+        critical_pressure: Critical point, above the boiling point. Required without `fluid` (with it, the end
+            of the tables, 0.999 of the critical temperature, and the saturation pressure there). Pressure (kg m^-1
+            s^-2), a number in SI units or a quantity with its unit; 2D.
+        critical_temperature: Critical point, above the boiling point. Required without `fluid` (with it, the
+            end of the tables, 0.999 of the critical temperature, and the saturation pressure there). Temperature
+            (K), a number in SI units or a quantity with its unit; 2D.
+        density: Liquid density, constant. Required without `fluid`. Density (kg m^-3), a number in SI units or
+            a quantity with its unit; 2D.
+        fluid: A fluid of the liquid library: `"ammonia"`, `"ethanol"`, `"methane"`, `"methanol"`, `"n-decane"`,
+            `"n-dodecane"`, `"n-heptane"`, `"n-hexane"`, `"n-octane"`, `"n-pentane"`, `"nitrogen"`, `"oxygen"`,
+            `"propane"`, `"toluene"` or `"water"`; needs a build with `Mallard_ENABLE_COOLPROP`. Default none: the
+            properties below are required. One of ammonia, ethanol, methane, methanol, n-decane, n-dodecane,
+            n-heptane, n-hexane, n-octane, n-pentane, nitrogen, oxygen, propane, toluene, water; 2D.
+        latent_heat: Latent heat of vaporization at the boiling point; at other temperatures Kirchhoff's law.
+            Required without `fluid`. Squared velocity (m^2 s^-2), a number in SI units or a quantity with its unit;
+            2D.
+        species: The vapor species of the mechanism. Required. 2D.
+        specific_heat: Liquid specific heat, constant; the Kirchhoff latent heat it gives must stay positive up
+            to `critical_temperature`. Required without `fluid`. Specific heat (m^2 s^-2 K^-1), a number in SI units
+            or a quantity with its unit; 2D.
+        surface_tension: The liquid's viscosity, thermal conductivity and surface tension, constant, for
+            particle expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Surface
+            tension (kg s^-2), a number in SI units or a quantity with its unit; 2D.
+        tolerance: With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2,
+            default 1e-6. 2D.
+        viscosity: The liquid's viscosity, thermal conductivity and surface tension, constant, for particle
+            expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Dynamic viscosity
+            (kg m^-1 s^-1), a number in SI units or a quantity with its unit; 2D.
+        """
+        super().__init__('particles.liquid', {'antoine': antoine, 'boiling_pressure': boiling_pressure, 'boiling_temperature': boiling_temperature, 'conductivity': conductivity, 'critical_pressure': critical_pressure, 'critical_temperature': critical_temperature, 'density': density, 'fluid': fluid, 'latent_heat': latent_heat, 'species': species, 'specific_heat': specific_heat, 'surface_tension': surface_tension, 'tolerance': tolerance, 'viscosity': viscosity})
 
 class ParticlesProbes(Table):
     """[[particles.probes]]: the keys of this array of tables its parent's keyword takes."""
@@ -1732,59 +1922,84 @@ class Particles(Table):
     """[particles]: the keys of this table the case sets."""
     _keys = {
         'capacity': ('capacity', 'value', None),
+        'coupling': ('coupling', 'value', None),
         'density': ('density', 'quantity', None),
+        'deposition_width': ('deposition_width', 'quantity', None),
         'diameter': ('diameter', 'quantity', None),
         'drag': ('drag', 'value', None),
+        'evaporation': ('evaporation', 'value', None),
         'file': ('file', 'value', None),
         'forces': ('forces', 'value', None),
         'gravity': ('gravity', 'quantity', None),
+        'injectors': ('injectors', 'array', 'ParticlesInjectors'),
         'lattice': ('lattice', 'table', 'ParticlesLattice'),
+        'liquid': ('liquid', 'table', 'ParticlesLiquid'),
+        'minimum_diameter': ('minimum_diameter', 'quantity', None),
         'points': ('points', 'quantity', None),
         'probes': ('probes', 'array', 'ParticlesProbes'),
         'quantities': ('quantities', 'array', 'ParticlesQuantities'),
+        'seed': ('seed', 'value', None),
         'specific_heat': ('specific_heat', 'quantity', None),
         'temperature': ('temperature', 'quantity', None),
         'type': ('type', 'value', None),
         'velocity': ('velocity', 'quantity', None),
         'walls': ('walls', 'array', 'ParticlesWalls'),
+        'weight': ('weight', 'quantity', None),
     }
 
-    def __init__(self, *, capacity: int | None = None, density: float | str | tuple | None = None, diameter: float | str | tuple | None = None, drag: Literal['schiller_naumann', 'singh', 'stokes'] | str | None = None, file: str | None = None, forces: list | None = None, gravity: list | None = None, lattice: ParticlesLattice | dict | Inline | str | None = None, points: list | None = None, probes: list[ParticlesProbes] | None = None, quantities: list[ParticlesQuantities] | None = None, specific_heat: float | str | tuple | None = None, temperature: float | str | tuple | None = None, type: Literal['solid', 'tracer'] | str | None = None, velocity: list | None = None, walls: list[ParticlesWalls] | None = None):
+    def __init__(self, *, capacity: int | None = None, coupling: Literal['one-way', 'two-way'] | str | None = None, density: float | str | tuple | None = None, deposition_width: float | str | tuple | None = None, diameter: float | str | tuple | None = None, drag: Literal['schiller_naumann', 'singh', 'stokes'] | str | None = None, evaporation: Literal['abramzon_sirignano', 'd2_law'] | str | None = None, file: str | None = None, forces: list | None = None, gravity: list | None = None, injectors: list[ParticlesInjectors] | None = None, lattice: ParticlesLattice | dict | Inline | str | None = None, liquid: ParticlesLiquid | dict | Inline | str | None = None, minimum_diameter: float | str | tuple | None = None, points: list | None = None, probes: list[ParticlesProbes] | None = None, quantities: list[ParticlesQuantities] | None = None, seed: int | None = None, specific_heat: float | str | tuple | None = None, temperature: float | str | tuple | None = None, type: Literal['droplet', 'solid', 'tracer'] | str | None = None, velocity: list | None = None, walls: list[ParticlesWalls] | None = None, weight: float | str | tuple | None = None):
         r"""
-        capacity: Particles each rank can hold, default the number seeded (or restored from the restart file).
-            2D.
-        density: Material density (`"solid"`). Required for solid particles. Density (kg m^-3), a number in SI
-            units or a quantity with its unit; required; 2D.
-        diameter: Sphere diameter (`"solid"`). Required for solid particles. Length (m), a number in SI units or
-            a quantity with its unit; required; 2D.
+        capacity: Particles each rank can hold, default the number seeded (or restored from the restart file)
+            plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`). 2D.
+        coupling: `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and
+            energy they exchange, `"solid"` and `"droplet"`) (Two-way coupling), default `"one-way"`. One of
+            one-way, two-way; 2D.
+        density: Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles.
+            Density (kg m^-3), a number in SI units or a quantity with its unit; required; 2D.
+        deposition_width: Standard deviation of the Gaussian that the coupling sources and dispersed-phase
+            fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell). Length (m), a number
+            in SI units or a quantity with its unit; 2D.
+        diameter: Sphere diameter (`"solid"`): of the seeded particles, and of injected ones by default; initial
+            diameter (`"droplet"`). Required for droplets, and for solid particles with seeds or with an injector
+            that gives none. Length (m), a number in SI units or a quantity with its unit; required; 2D.
         drag: `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; drag laws), default
             `"schiller_naumann"`. One of schiller_naumann, singh, stokes; 2D.
+        evaporation: Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default
+            `"abramzon_sirignano"`. One of abramzon_sirignano, d2_law; 2D.
         file: CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`,
-            `V_Z` of solid particles, their temperature `T_P` with heat transfer, then the quantities, by id),
-            default none. 2D.
+            `V_Z` of solid particles, their temperature `T_P` with heat transfer or as droplets, a droplet's
+            diameter `D_P` and mass `M_P`, then the quantities, by id), default none. 2D.
         forces: Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the
             buoyancy), `"added_mass"`, `"saffman_lift"`, default none. One of added_mass, pressure_gradient,
             saffman_lift; 2D.
         gravity: Gravity on the particles (`"solid"`), default `[source] gravity`, else none. Acceleration (m
             s^-2), a number in SI units or a quantity with its unit; 2D.
+        injectors: 2D.
         lattice: 2D.
+        liquid: 2D.
+        minimum_diameter: Droplets below this diameter are removed, their remains given to the gas with two-way
+            coupling, default `diameter / 100`. Length (m), a number in SI units or a quantity with its unit; 2D.
         points: Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none. Length (m), a number in
             SI units or a quantity with its unit; required; 2D.
         probes: 2D.
         quantities: 2D.
+        seed: Seed of the injectors' random numbers, default 0. 2D.
         specific_heat: Specific heat of the particle material (`"solid"`): the particles exchange heat with the
             gas (Ranz-Marshall), default none (no heat transfer). Specific heat (m^2 s^-2 K^-1), a number in SI
             units or a quantity with its unit; 2D.
-        temperature: Temperature of every seeded particle (`"solid"` with `specific_heat`), default the gas
-            temperature at its seed. Temperature (K), a number in SI units or a quantity with its unit; 2D.
+        temperature: Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas
+            temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required). Temperature
+            (K), a number in SI units or a quantity with its unit; 2D.
         type: `"tracer"`: massless particles moving with the gas velocity of the reconstruction polynomial at
             their position; `"solid"`: spheres that drag, gravity and the other `forces` accelerate (Solid
-            particles), for a viscous single gas. Required. One of solid, tracer; required; 2D.
-        velocity: Velocity of every seeded particle (`"solid"`), default the gas velocity at its seed. Velocity
-            (m s^-1), a number in SI units or a quantity with its unit; 2D.
+            particles), for a viscous single gas. Required. One of droplet, solid, tracer; required; 2D.
+        velocity: Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its
+            seed. Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
         walls: 2D.
+        weight: Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1. M^-1, a
+            number in SI units or a quantity with its unit; 2D.
         """
-        super().__init__('particles', {'capacity': capacity, 'density': density, 'diameter': diameter, 'drag': drag, 'file': file, 'forces': forces, 'gravity': gravity, 'lattice': lattice, 'points': points, 'probes': probes, 'quantities': quantities, 'specific_heat': specific_heat, 'temperature': temperature, 'type': type, 'velocity': velocity, 'walls': walls})
+        super().__init__('particles', {'capacity': capacity, 'coupling': coupling, 'density': density, 'deposition_width': deposition_width, 'diameter': diameter, 'drag': drag, 'evaporation': evaporation, 'file': file, 'forces': forces, 'gravity': gravity, 'injectors': injectors, 'lattice': lattice, 'liquid': liquid, 'minimum_diameter': minimum_diameter, 'points': points, 'probes': probes, 'quantities': quantities, 'seed': seed, 'specific_heat': specific_heat, 'temperature': temperature, 'type': type, 'velocity': velocity, 'walls': walls, 'weight': weight})
 
 class Periodic(Table):
     """[[periodic]]: the keys of this array of tables the case sets in its element index (its length appends one)."""
@@ -1876,7 +2091,8 @@ class Physics(Table):
         table: (`flamelet`) The flamelet table, an FPV table in Mallard's format with `saghafian2015`
             thermodynamics (written by chemtab), its path relative to the directory the run starts in; needs a build
             with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis
-            `transport` warns `W-TABLE-TRANSPORT`. Required.
+            `transport` (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport`
+            is an error. Required.
         transport: (`mixture`, `navier_stokes`) `mixture_averaged` (default: Wilke viscosity, Mathur
             conductivity, mixture-averaged diffusion coefficients), `unity_lewis` (diffusion coefficients `lambda /
             (rho cp)`) or `constant_lewis` (`lambda / (rho cp Le_k)`), as Cantera's models, from the species'
@@ -2233,7 +2449,9 @@ class Triggers(Table):
         when: Condition: a kexpr expression of `t`, `step`, `dt`, `wall` (seconds since the solver started) and
             the latest monitored values, `integrals_<column>`, `forces_<zone>_<column>`,
             `<probe>_<REDUCTION>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of
-            `[statistics.convergence]`, `convergence_<column>`; true when not 0. Required. Required.
+            `[statistics.convergence]`, `convergence_<column>`, and reductions over a region, `<reduction>(<field>,
+            "<region>")` (`integral`, `mean`, `favre`, `min`, `max`, `rms`), e.g. `max(T, "domain")`; true when not
+            0. Required. Required.
         """
         super().__init__(f"triggers[{index}]", {'do': do, 'for_': for_, 'name': name, 'repeat': repeat, 'when': when})
 
@@ -2336,4 +2554,4 @@ class WriteData(Table):
         super().__init__(f"write_data[{index}]", {'boundary': boundary, 'boundary_type': boundary_type, 'chunk_cells': chunk_cells, 'compression': compression, 'end': end, 'fields': fields, 'format': format, 'interval': interval, 'point': point, 'prefix': prefix, 'reference': reference, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'start': start, 'time_interval': time_interval, 'type': type})
 
 
-__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsRegion', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesLattice', 'ParticlesProbes', 'ParticlesProbesRegion', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'ProbesRegion', 'ProbesRegionRegions', 'Radiation', 'Regions', 'RegionsRepeat', 'Run', 'Source', 'Sources', 'SourcesRegion', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
+__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsRegion', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesInjectorsRegion', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesProbesRegion', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'ProbesRegion', 'ProbesRegionRegions', 'Radiation', 'Regions', 'RegionsRepeat', 'Run', 'Source', 'Sources', 'SourcesRegion', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
