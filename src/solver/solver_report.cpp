@@ -104,9 +104,9 @@ constexpr int HEADER_EVERY = 25;
 
 double Solver::progress() const {
     double f = 0.0;
-    if (n_steps > 0) f = std::max(f, static_cast<double>(step) / static_cast<double>(n_steps));
-    if (t_stop > 0) f = std::max(f, static_cast<double>(t / t_stop));
-    if (t_wall_stop > 0) f = std::max(f, timer.seconds() / double(t_wall_stop));
+    if (n_steps) f = std::max(f, static_cast<double>(step) / static_cast<double>(*n_steps));
+    if (t_stop) f = std::max(f, static_cast<double>(t / *t_stop));
+    if (t_wall_stop) f = std::max(f, timer.seconds() / double(*t_wall_stop));
     return std::min(f, 1.0);
 }
 
@@ -284,8 +284,8 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
                                            .dt = double(dt_fixed),
                                            .controlled = step_controller.enabled(),
                                            .n_steps = n_steps,
-                                           .t_stop = double(t_stop),
-                                           .wall_stop = double(t_wall_stop)});
+                                           .t_stop = t_stop ? std::optional(double(*t_stop)) : std::nullopt,
+                                           .wall_stop = t_wall_stop ? std::optional(double(*t_wall_stop)) : std::nullopt});
     if (!preset.name.empty()) numerical.emplace_back("Preset", preset.summary(resolved));
     numerics.add(face_reconstruction->summary());
     if (!block_path_setting.empty()) numerical.emplace_back("Structured blocks", block_path_setting);

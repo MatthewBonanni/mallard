@@ -112,18 +112,6 @@ MeshSetup describe_mesh(const Mesh & mesh) {
 
 void Solver::init_mesh() {
     const std::string type = find_value_or<std::string>(input, "mesh", "type", "file");
-    // Read in every run, so that an input runs unchanged on any number of ranks
-    partitioner = find_value_or<std::string>(input, "parallel", "partitioner", "multijagged");
-    record_options("parallel.partitioner", {"graph", "hilbert", "multijagged"});
-    if (partitioner != "graph" && partitioner != "hilbert" && partitioner != "multijagged") {
-        throw not_accepted(input.at("parallel"), "parallel.partitioner", partitioner, {"graph", "hilbert", "multijagged"});
-    }
-    const std::string exchange =
-        find_value_or<std::string>(input, "parallel", "halo_exchange", comm::nccl_available() ? "nccl" : "mpi");
-    record_options("parallel.halo_exchange", {"nccl", "mpi"});
-    if (exchange != "nccl" && exchange != "mpi") {
-        throw not_accepted(input.at("parallel"), "parallel.halo_exchange", exchange, {"mpi", "nccl"});
-    }
     curved::Surfaces surfaces;
     if (!is_distributed()) {
         mesh = std::make_shared<Mesh>();
@@ -151,14 +139,14 @@ void Solver::init_mesh() {
         setup.distribute(*block_owners);
         surfaces = curved::surfaces_of_block(setup.mesh_block(), input);
         mesh = std::move(setup).build_local_mesh(halo_layers, distribution, cell_numbering_of_input(input));
-        if (exchange == "nccl" && !comm::nccl_available()) {
+        if (nccl_exchange && !comm::nccl_available()) {
             throw InputError({.key = "parallel.halo_exchange",
                               .line = line_of(input.at("parallel"), "halo_exchange"),
                               .message = "\"nccl\" needs a build with NCCL, and this one has none",
                               .fix = "Set halo_exchange = \"mpi\", or rebuild with -DMallard_ENABLE_NCCL=ON",
                               .docs = "docs/guide/parallel.md#mpi"});
         }
-        halo = HaloExchange(distribution, exchange == "nccl");
+        halo = HaloExchange(distribution, nccl_exchange);
     }
     mesh->apply_curved(surfaces);
     if (is_distributed()) curved_surfaces = std::move(surfaces);
@@ -171,13 +159,6 @@ void Solver::init_mesh() {
     if (!transform.is_identity()) mesh_settings.emplace_back("Transform", transform.description);
     const Stretching stretching = mesh_stretching(input);
     if (stretching != Stretching{}) {
-        if (type == "file") {
-            throw InputError({.key = "mesh.stretching",
-                              .line = line_of(input.at("mesh"), "stretching"),
-                              .message = "applies only to generated meshes, not to a mesh file",
-                              .fix = "Remove stretching and grade the mesh in the program that made the file",
-                              .docs = "docs/guide/meshes.md#stretching"});
-        }
         std::string text;
         FOR_I_DIM text += (i ? ", " : "[") + logging::real(double(stretching[i]));
         mesh_settings.emplace_back("Stretching", text + "] (tanh, toward both ends)");
@@ -247,7 +228,6 @@ void Solver::init_mesh() {
         for (const auto & shape : surfaces.shapes) text += ", " + shape.zone + " projected";
         mesh_settings.emplace_back("Curved boundary", text);
     }
-    axisymmetric = find_value_or<bool>(input, "physics", "axisymmetric", false);
     if (axisymmetric) {
         if (mesh->is_rotational()) {
             throw InputError({.key = "physics.axisymmetric",

@@ -74,6 +74,14 @@ void Solver::stop_diverged() {
     diverged();
 }
 
+void Solver::settle_injected_particles() {
+    if (!particles || !particles->injects_at_gas()) return;
+    // The boundary states stay those of the step's last stage: updating them here would advance the incoming waves
+    halo.exchange(state());
+    compute_cell_W();
+    particles->settle_injected(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
+}
+
 void Solver::start_run() {
     if (run_hold) throw std::logic_error("start_run: the run is already started");
     end_recorded = false;
@@ -91,7 +99,7 @@ void Solver::start_run() {
         publishing = control_enabled && control_socket && comm::is_root() && run_hold->server.start();
         control_stop = {};
         trigger_stop = {};
-        if (control_file_interval > 0) control_files_polled = step / control_file_interval;
+        if (control_file_interval) control_files_polled = step / *control_file_interval;
         wall_time_reached = false;
         checkpoint_requested = false;
         start_health_events();
@@ -104,6 +112,8 @@ void Solver::start_run() {
                 update_cell_W();
                 particles->start_from_gas(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
             }
+            if (particles) particles->start_injection(static_cast<double>(t));
+            settle_injected_particles();
             // The first step's calc_dt starts its reconstruction: one started here would be discarded, and its
             // troubled-cell measure would show in the start's output
             calc_dt(false);
@@ -201,7 +211,7 @@ void Solver::advance_once() {
         return;
     }
     // Acted on by every rank after the next step, whose time-step reduction carries it
-    if (t_wall_stop > 0 && timer.seconds() >= double(t_wall_stop)) run_control::request(run_control::WALL_TIME);
+    if (t_wall_stop && timer.seconds() >= double(*t_wall_stop)) run_control::request(run_control::WALL_TIME);
     Kokkos::Timer step_timer;
     calc_dt();
     take_step();
@@ -217,6 +227,7 @@ int Solver::finish_run() {
         defer_chemistry = false;
         destroy_step_graph();
         check_timed_boundaries();
+        if (particles) particles->check_capacity();
         flush_chemistry();
         const bool row_due = step != step_last_check;
         Kokkos::Timer output_timer;
@@ -277,6 +288,7 @@ void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * r
     if (step % check_interval == 0 && stop_reason().empty()) {
         Kokkos::Timer check_timer;
         check_timed_boundaries();
+        if (particles) particles->check_capacity();
         print_progress();
         t_wall_checks += check_timer.seconds();
     }
@@ -289,18 +301,18 @@ void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * r
 RunEnd Solver::stop_reason() const {
     if (!control_stop.empty()) return control_stop;
     if (!trigger_stop.empty()) return trigger_stop;
-    if (n_steps > 0 && step >= n_steps) return {"finished", "n_steps", "n_steps = " + logging::count(n_steps) + " reached"};
+    if (n_steps && step >= *n_steps) return {"finished", "n_steps", "n_steps = " + logging::count(*n_steps) + " reached"};
     // Within round-off: an output time n * time_interval that rounds just below t_stop lands there
-    if (t_stop > 0 && t >= t_stop_reached()) {
-        return {"finished", "t_stop", "t_stop = " + logging::real(double(t_stop)) + " reached"};
+    if (t_stop && t >= t_stop_reached()) {
+        return {"finished", "t_stop", "t_stop = " + logging::real(double(*t_stop)) + " reached"};
     }
-    if (wall_time_reached) {
-        return {"wall_time_limit", "", "t_wall_stop = " + logging::duration(double(t_wall_stop)) + " reached"};
+    if (wall_time_reached && t_wall_stop) {
+        return {"wall_time_limit", "", "t_wall_stop = " + logging::duration(double(*t_wall_stop)) + " reached"};
     }
     return {};
 }
 
-rtype Solver::t_stop_reached() const { return t_stop - precision_tol(1e-9, 1e-5) * t_stop; }
+rtype Solver::t_stop_reached() const { return *t_stop - precision_tol(1e-9, 1e-5) * *t_stop; }
 
 bool Solver::state_needed() const {
     if (!stop_reason().empty() || checkpoint_requested || step % check_interval == 0) return true;
@@ -363,8 +375,11 @@ void Solver::take_step() {
     }
     run_health.ledger.end_step(static_cast<double>(dt));
     if (particles) {
+        particles->remove_evaporated(state(), [this](const State & s) { halo.exchange(s); });
         particles->relocate();
         particles->migrate();
+        particles->inject(t + dt);
+        settle_injected_particles();
     }
     if (double_flux) {
         cells_frozen = false;

@@ -444,6 +444,8 @@ constexpr Option PACK_OPTIONS[] = {
 
 constexpr Option RESOLVE_OPTIONS[] = {
     {"--restart", "", "FILE", "The input of the run as started from this restart file."},
+    {"--format", "", "toml|json", "toml (default), or JSON: the resolved input as text, the numerics preset as run "
+                                  "blocks record it, and the Preset row of mallard check."},
     KOKKOS,
 };
 
@@ -730,10 +732,13 @@ constexpr Command COMMANDS[] = {
         .summary = "Write the input as a run uses it: every key explicit, defaults and preset included",
         .synopsis = "mallard input resolve input.toml > full.toml",
         .description =
-            "Sets up the case as mallard check does and writes to standard output the input the run uses: every "
-            "key the setup reads, with the value it takes, whether the input sets it, a numerics preset fills it "
-            "or it is the default. Renamed keys are under their new names, quantities with units are plain "
-            "numbers in the units the key documents, keys are sorted and comments dropped. Keys the setup does "
+            "Writes to standard output the input the run uses: every key the setup reads, with the value it "
+            "takes, whether the input sets it, a numerics preset fills it or it is the default. It runs the "
+            "setup's input phase alone, which reads every key and decides from them without the mesh, so it "
+            "takes the same time on any mesh and needs no mesh file (with none, --dim states the dimension); "
+            "mallard check finds the errors only the mesh shows. Renamed keys are under their new names, "
+            "quantities with units are plain numbers in the units the key documents, keys are sorted and "
+            "comments dropped. Keys the setup does "
             "not read are left out, and so are tables the input leaves out, whose presence can turn a feature "
             "on.\n"
             "\n"
@@ -743,9 +748,10 @@ constexpr Command COMMANDS[] = {
         .options = RESOLVE_OPTIONS,
         .arguments = FILE_ARGUMENTS,
         .examples = "$ mallard input resolve input.toml > full.toml\n"
-                    "$ diff <(mallard input resolve a.toml) <(mallard input resolve b.toml)",
+                    "$ diff <(mallard input resolve a.toml) <(mallard input resolve b.toml)\n"
+                    "$ mallard input resolve input.toml --format json",
         .exit_status = "0  the resolved input was written\n"
-                       "1  errors in the input or the setup, as mallard check reports them\n"
+                       "1  errors in the input, or keys it does not use\n"
                        "2  usage error",
         .dim = Case::input,
         .run = resolve_main,
@@ -893,7 +899,8 @@ constexpr Command COMMANDS[] = {
         .description =
             "Without an input file, lists the key catalog docs/input-keys/: every key the examples and "
             "tutorials read, by table, with its type, units (of a number with a physical dimension), default "
-            "(or required) and accepted values; (2D) or (3D) marks a key only that dimension reads.\n"
+            "(or required, or for a key with no default what leaving it out means: unset: no wall-clock limit) "
+            "and accepted values; (2D) or (3D) marks a key only that dimension reads.\n"
             "\n"
             "With an input file, sets the case up as mallard check does (reading its mesh, writing nothing) and "
             "lists the keys its setup reads, the same columns and whether the input sets each: what mallard check "

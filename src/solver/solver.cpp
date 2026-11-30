@@ -154,12 +154,7 @@ int Solver::init(const Input & input_in) {
     if (!check_only && !state_reader) reject_unused_keys(input);
     const ResolvedInput resolved = resolve_input(input);
     provenance::set_resolved(resolved.toml);
-    std::vector<std::tuple<std::string, std::string, bool>> preset_settings;
-    for (const auto & s : preset.settings) {
-        const KeyRecord * record = resolved.find(s.key);
-        preset_settings.emplace_back(s.key, record ? record->value : "", s.from_preset);
-    }
-    provenance::set_preset(preset.name, preset.is_default, preset_settings);
+    provenance::set_preset(preset.json(resolved));
     print_setup(resolved);
     provenance::set_placement();
     provenance::set_read_files();
@@ -218,15 +213,12 @@ void Solver::setup_from_input() {
     run_health.setup_phases.clear();
 
     logging::section("Setup");
-    init_run_parameters();
+    timed_phase("input", [&] { read_input(); });
     timed_phase("mesh", [&] {
         init_mesh();
         record_mesh_provenance();
     });
-    timed_phase("physics and boundaries", [&] {
-        init_physics();
-        init_boundaries();
-    });
+    timed_phase("boundaries", [&] { init_boundaries(); });
     timed_phase("numerics", [&] { init_numerics(); });
     while (!geometry_only && halo_too_shallow()) {
         timed_phase("halo rebuild (" + logging::count(uint64_t(halo_layers), "layer") + ")", [&] {
@@ -283,6 +275,57 @@ void Solver::setup_from_input() {
 #endif
     logging::begin_phase("total");
     logging::end_phase(t_wall_setup);
+}
+
+void Solver::read_input() {
+    init_run_parameters();
+    init_physics();
+    read_mesh_keys();
+    read_boundaries();
+    read_numerics();
+    read_les();
+    std::vector<std::string> zones;
+    for (const BoundaryEntry & entry : boundary_entries) zones.push_back(entry.name);
+    for (const Mesh::PeriodicPair & pair : Mesh::periodic_pairs(input)) {
+        zones.push_back(pair.zone_a);
+        zones.push_back(pair.zone_b);
+    }
+    region::Regions regions(input, region::MeshRegions::without_mesh(zones));
+    read_sources(regions);
+    read_sponges(regions);
+    read_output();
+    Statistics().read(input, &regions);
+    convergence.read(input);
+    Triggers::read(input);
+    read_check_inputs(regions);
+    Probes probe_reader;
+    probe_reader.read(input, regions, species_names, is_viscous());
+    read_write_data(regions, probe_reader);
+    read_initialize();
+    read_particles(regions);
+}
+
+void Solver::read_mesh_keys() {
+    read_mesh_input(input);
+    // Read in every run, so that an input runs unchanged on any number of ranks
+    partitioner = find_value_or<std::string>(input, "parallel", "partitioner", "multijagged");
+    record_options("parallel.partitioner", {"graph", "hilbert", "multijagged"});
+    if (partitioner != "graph" && partitioner != "hilbert" && partitioner != "multijagged") {
+        throw not_accepted(input.at("parallel"), "parallel.partitioner", partitioner, {"graph", "hilbert", "multijagged"});
+    }
+    const std::string exchange =
+        find_value_or<std::string>(input, "parallel", "halo_exchange", comm::nccl_available() ? "nccl" : "mpi");
+    record_options("parallel.halo_exchange", {"nccl", "mpi"});
+    if (exchange != "nccl" && exchange != "mpi") {
+        throw not_accepted(input.at("parallel"), "parallel.halo_exchange", exchange, {"mpi", "nccl"});
+    }
+    nccl_exchange = exchange == "nccl";
+    // The mesh phase builds what these describe
+    Mesh::periodic_pairs(input);
+    cell_numbering_of_input(input);
+    curved::read_shapes(input);
+    curved::enabled(input);
+    axisymmetric = find_value_or<bool>(input, "physics", "axisymmetric", false);
 }
 
 void Solver::record_mesh_provenance() const {
@@ -386,9 +429,31 @@ void Solver::init_physics() {
     init_radiation();
 }
 
-void Solver::init_numerics() {
-    const Input face_reconstruction_input =
-        toml::find_or(input, "numerics", "face_reconstruction", Input(Input::table_type{}));
+namespace {
+std::unique_ptr<FaceReconstruction> make_face_reconstruction(const FaceReconstructionType type) {
+    switch (type) {
+        case FaceReconstructionType::MUSCL: return std::make_unique<MUSCL>();
+        case FaceReconstructionType::TENO: return std::make_unique<TENO>();
+        case FaceReconstructionType::FIRST_ORDER: break;
+    }
+    return std::make_unique<FirstOrder>();
+}
+
+Input face_reconstruction_table(const Input & input) {
+    return toml::find_or(input, "numerics", "face_reconstruction", Input(Input::table_type{}));
+}
+
+InputError viscous_gradients_unavailable(const Input & input, const std::string & why, const std::string & fix) {
+    return InputError({.key = "numerics.viscous_gradients",
+                       .line = line_of(input.at("numerics"), "viscous_gradients"),
+                       .message = "\"reconstruction\" " + why,
+                       .fix = fix + ", or remove viscous_gradients",
+                       .docs = "docs/guide/numerics.md#viscous-gradients"});
+}
+} // namespace
+
+void Solver::read_numerics() {
+    const Input face_reconstruction_input = face_reconstruction_table(input);
     const std::string face_reconstruction_str = find_value_or<std::string>(face_reconstruction_input, "type", "FO");
     const std::string riemann_solver_str = find_value_or<std::string>(input, "numerics", "riemann_solver", "HLLC");
     const std::string time_integrator_str = find_value_or<std::string>(input, "numerics", "time_integrator", "SSPRK3");
@@ -403,18 +468,10 @@ void Solver::init_numerics() {
     auto it_time = find_option(TIME_INTEGRATOR_TYPES, "numerics.time_integrator", time_integrator_str,
                                numerics_line("time_integrator"));
 
-    // The case view's geometry needs no stencils
-    switch (geometry_only ? FaceReconstructionType::FIRST_ORDER : it_face->second) {
-        case FaceReconstructionType::FIRST_ORDER:
-            face_reconstruction = std::make_unique<FirstOrder>();
-            break;
-        case FaceReconstructionType::MUSCL:
-            face_reconstruction = std::make_unique<MUSCL>();
-            break;
-        case FaceReconstructionType::TENO:
-            face_reconstruction = std::make_unique<TENO>();
-            break;
-    }
+    face_reconstruction_type = it_face->second;
+    const std::unique_ptr<FaceReconstruction> reconstruction = make_face_reconstruction(face_reconstruction_type);
+    reconstruction->read(face_reconstruction_input);
+    const auto * teno = dynamic_cast<const TENO *>(reconstruction.get());
 
     riemann_solver_type = it_riemann->second;
 
@@ -438,27 +495,6 @@ void Solver::init_numerics() {
             time_integrator = std::make_unique<RDPK3Sp35>();
             break;
     }
-
-    face_reconstruction->set_mesh(mesh);
-    face_reconstruction->set_boundaries(boundary_data);
-    if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
-        teno->partition_faces_exchanged = exchanges_partition_faces();
-        teno->carried = std::exchange(carried_tables, std::nullopt);
-        teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
-        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors
-        if (state_reader && !writes_stencils()) teno->sector_stencils = false;
-    }
-    face_reconstruction->init(face_reconstruction_input);
-    describe_block_path();
-    flux_weights = face_reconstruction->face_quad_weights;
-    flux_normals = face_reconstruction->face_quad_normals;
-    if (axisymmetric) init_axisymmetric_weights();
-    const auto * teno = dynamic_cast<const TENO *>(face_reconstruction.get());
-    positivity_limiter = teno && teno->bound_preserving && !axisymmetric && !is_mixture();
-    if (is_mixture() && !state_reader) {
-        scalar_reconstruction.own_scratch = false;
-        scalar_reconstruction.init(mesh, boundary_data, mixture, *face_reconstruction);
-    }
     double_flux = find_value_or<bool>(input, "numerics", "double_flux", false);
     if (double_flux && !is_mixture()) {
         throw InputError({.key = "numerics.double_flux",
@@ -474,16 +510,6 @@ void Solver::init_numerics() {
                           .fix = "Set coupling = \"strang\" in [chemistry], or remove double_flux"});
     }
 
-    rhs_func = [this](State solution, State rhs, rtype t_stage, rtype c) {
-        calc_rhs(solution, rhs, t_stage, c);
-        if (particles) {
-            if (particles->reads_time()) set_stage_time(t_stage, c);
-            // The first stage of every integrator is the step's start, c = 0
-            particles->velocity(solution.particles, rhs.particles, W_cells, *face_reconstruction, viscous_gradient(),
-                                viscous_gradients, c == 0.0_r, stage_time, dt,
-                                recording_step ? step_dt_device() : nullptr);
-        }
-    };
     check_nan = find_value_or<bool>(input, "numerics", "check_nan", false);
     low_mach_cutoff = find_real_or(input, "numerics", "low_mach_cutoff", dim::none, 0.1_r);
     if (!(low_mach_cutoff > 0.0_r)) {
@@ -498,7 +524,7 @@ void Solver::init_numerics() {
         throw not_accepted(input.at("numerics"), "numerics.convective_flux", flux, {"hybrid", "riemann"});
     }
     hybrid_flux = flux == "hybrid";
-    init_viscous_gradients(teno);
+    read_viscous_gradients(teno);
     if (hybrid_flux && simpler) {
         throw InputError({.key = "numerics.convective_flux",
                           .line = line_of(input.at("numerics"), "convective_flux"),
@@ -539,10 +565,51 @@ void Solver::init_numerics() {
                           .message = "must be finite and at least 0",
                           .fix = "The default is 1e-5; 0 drops epsilon"});
     }
-    init_error_control();
+    read_error_control();
 }
 
-void Solver::init_viscous_gradients(const TENO * teno) {
+void Solver::init_numerics() {
+    // The case view's geometry needs no stencils
+    face_reconstruction =
+        make_face_reconstruction(geometry_only ? FaceReconstructionType::FIRST_ORDER : face_reconstruction_type);
+    face_reconstruction->set_mesh(mesh);
+    face_reconstruction->set_boundaries(boundary_data);
+    if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
+        teno->partition_faces_exchanged = exchanges_partition_faces();
+        teno->carried = std::exchange(carried_tables, std::nullopt);
+        teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
+        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors
+        if (state_reader && !writes_stencils()) teno->sector_stencils = false;
+    }
+    face_reconstruction->init(face_reconstruction_table(input));
+    describe_block_path();
+    flux_weights = face_reconstruction->face_quad_weights;
+    flux_normals = face_reconstruction->face_quad_normals;
+    if (axisymmetric) init_axisymmetric_weights();
+    const auto * teno = dynamic_cast<const TENO *>(face_reconstruction.get());
+    positivity_limiter = teno && teno->bound_preserving && !axisymmetric && !is_mixture();
+    if (is_mixture() && !state_reader) {
+        scalar_reconstruction.own_scratch = false;
+        scalar_reconstruction.init(mesh, boundary_data, mixture, *face_reconstruction);
+    }
+    init_viscous_gradients();
+    rhs_func = [this](State solution, State rhs, rtype t_stage, rtype c) {
+        calc_rhs(solution, rhs, t_stage, c);
+        if (particles) {
+            if (particles->reads_time()) set_stage_time(t_stage, c);
+            // The first stage of every integrator is the step's start, c = 0
+            particles->velocity(solution.particles, rhs.particles, W_cells, *face_reconstruction, viscous_gradient(),
+                                viscous_gradients, c == 0.0_r, stage_time, dt,
+                                recording_step ? step_dt_device() : nullptr);
+            if (particles->two_way()) couple_particles(solution, rhs);
+        }
+    };
+    if (step_controller.enabled()) {
+        characteristic_start = Kokkos::View<rtype *[2]>("char_state_start", boundary_data.char_faces.extent(0));
+    }
+}
+
+void Solver::read_viscous_gradients(const TENO * teno) {
     const std::string gradients = find_value_or<std::string>(input, "numerics", "viscous_gradients", "least_squares");
     record_options("numerics.viscous_gradients", {"least_squares", "reconstruction"});
     if (gradients != "least_squares" && gradients != "reconstruction") {
@@ -552,11 +619,7 @@ void Solver::init_viscous_gradients(const TENO * teno) {
     polynomial_viscous = gradients == "reconstruction";
     if (!polynomial_viscous) return;
     auto unavailable = [&](const std::string & why, const std::string & fix) {
-        return InputError({.key = "numerics.viscous_gradients",
-                           .line = line_of(input.at("numerics"), "viscous_gradients"),
-                           .message = "\"reconstruction\" " + why,
-                           .fix = fix + ", or remove viscous_gradients",
-                           .docs = "docs/guide/numerics.md#viscous-gradients"});
+        return viscous_gradients_unavailable(input, why, fix);
     };
     if (is_mixture()) throw unavailable("is not available for gas mixtures yet", "Use gas = \"perfect\"");
     if (!physics.is_viscous()) {
@@ -576,11 +639,17 @@ void Solver::init_viscous_gradients(const TENO * teno) {
     if (hybrid_flux) {
         throw unavailable("is not available with the hybrid convective flux yet", "Set convective_flux = \"riemann\"");
     }
+}
+
+void Solver::init_viscous_gradients() const {
+    if (!polynomial_viscous) return;
     if (mesh->curved_geometry) {
-        throw unavailable("is not available on curved meshes yet", "Use a mesh with straight faces");
+        throw viscous_gradients_unavailable(input, "is not available on curved meshes yet",
+                                            "Use a mesh with straight faces");
     }
     if (mesh->is_rotational()) {
-        throw unavailable("is not available with rotational periodicity yet", "Use translational periodicity");
+        throw viscous_gradients_unavailable(input, "is not available with rotational periodicity yet",
+                                            "Use translational periodicity");
     }
 }
 
@@ -636,13 +705,31 @@ void Solver::init_run_parameters() {
                               .fix = "Give the time step in seconds, or use cfl for one that adapts to the flow"});
         }
     }
-    n_steps = find_value_or<uint64_t>(input, "run", "n_steps", 0);
+    n_steps = find_optional<uint64_t>(input, "run", "n_steps", "no step limit");
+    t_stop = find_real_optional(input, "run", "t_stop", dim::time, "no simulated-time limit");
+    t_wall_stop = find_real_optional(input, "run", "t_wall_stop", dim::time, "no wall-clock limit");
+    for (const auto & [key, limit, none] : {std::tuple{"n_steps", n_steps ? rtype(*n_steps) : 1.0_r, "step limit"},
+                                            {"t_stop", t_stop.value_or(1.0_r), "simulated-time limit"},
+                                            {"t_wall_stop", t_wall_stop.value_or(1.0_r), "wall-clock limit"}}) {
+        if (!(limit > 0.0_r)) {
+            throw InputError({.key = std::string("run.") + key,
+                              .line = line_of(run, key),
+                              .message = "must be positive",
+                              .fix = std::string("Leave ") + key + " out for no " + none +
+                                     " (before 0.12.0, 0 or a negative value meant that)"});
+        }
+    }
     cuda_graphs = find_value_or<bool>(input, "run", "cuda_graphs", true) && !cuda_graphs_off;
-    t_stop = find_real_or(input, "run", "t_stop", dim::time, -1.0);
-    t_wall_stop = find_real_or(input, "run", "t_wall_stop", dim::time, -1.0);
     keep_last_good = find_value_or<bool>(input, "run", "keep_last_good", true);
     control_socket = find_value_or<bool>(input, "run", "control_socket", true);
-    control_file_interval = find_value_or<uint64_t>(input, "run", "control_file_interval", 0);
+    control_file_interval = find_optional<uint64_t>(input, "run", "control_file_interval", "control files are not polled");
+    if (control_file_interval == 0u) {
+        throw InputError({.key = "run.control_file_interval",
+                          .line = line_of(run, "control_file_interval"),
+                          .message = "must be positive",
+                          .fix = "Leave control_file_interval out to never look for control files (before 0.12.0, 0 "
+                                 "meant that)"});
+    }
     step_queue_depth = find_value_or<uint64_t>(input, "run", "step_queue", 3);
     if (step_queue_depth > 64) {
         throw InputError({.key = "run.step_queue",
@@ -652,25 +739,51 @@ void Solver::init_run_parameters() {
     }
 }
 
-void Solver::init_particles(region::Regions & regions) {
-    if (!Particles::configured(input)) return;
+void Solver::read_particles(region::Regions & regions) const {
+    if (state_reader || !Particles::configured(input)) return;
     if (simpler) {
         throw InputError(Diagnostic{.key = "particles",
                                     .line = line_of(input.at("particles")),
                                     .message = "is not available yet with chemistry.coupling = \"simpler\"",
                                     .docs = "docs/guide/particles.md"});
     }
+    Particles().read(input, regions, is_mixture() ? nullptr : &physics, mixture_model.get());
+}
+
+void Solver::init_particles(region::Regions & regions) {
+    if (!Particles::configured(input)) return;
     // A restart file's particles continue; a file without them (or a remap) seeds them from [particles]
     std::optional<RestartArrays> restart;
+    double t_begin = 0.0;
     if (find_value_or<std::string>(input, "initialize", "type", "constant") == "restart" &&
         input.at("initialize").contains("file")) {
         const std::string file = find_value<std::string>(input, "initialize", "file");
         std::ifstream in(file, std::ios::binary);
-        if (in) restart = read_restart_header(in, file).arrays;
+        if (in) {
+            RestartHeader header = read_restart_header(in, file);
+            restart = std::move(header.arrays);
+            t_begin = header.t;
+        }
+    }
+    // The latest the run can stop, which sizes the slots for the particles injected until then
+    double t_end = std::numeric_limits<double>::infinity();
+    if (t_stop) {
+        t_end = static_cast<double>(*t_stop);
+    } else if (!use_cfl && n_steps) {
+        t_end = t_begin + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
     }
     particles = std::make_unique<Particles>();
     particles->init(input, mesh, boundary_data, is_distributed() ? &distribution : nullptr,
-                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics);
+                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
+                    cell_scalars, t_begin, t_end);
+    if (particles->two_way() && axisymmetric) {
+        throw InputError(Diagnostic{.key = "particles.coupling",
+                                    .line = line_of(input.at("particles"), "coupling"),
+                                    .message = "\"two-way\" is not available in axisymmetric runs: the sources would "
+                                               "need the particles' ring volumes",
+                                    .fix = "Use coupling = \"one-way\", or a 2D or 3D run",
+                                    .docs = "docs/guide/particles.md#two-way-coupling"});
+    }
     if (particles->reads_time() && !stage_time.is_allocated()) stage_time = Kokkos::View<rtype>("stage_time");
     allocate_viscous_gradients();
     for (auto & setting : particles->settings()) mesh_setup.settings.push_back(setting);
