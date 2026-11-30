@@ -1,5 +1,4 @@
 {
- "default": "-1.0",
  "dimension": "time (s)",
  "dims": [
   2,
@@ -46,6 +45,7 @@
   "examples/noh_axisymmetric/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
+  "examples/particle_cloud/input.toml",
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",
@@ -86,5 +86,6 @@
   "tutorials/cluster/input.toml",
   "tutorials/wedge/input.toml"
  ],
- "type": "number"
+ "type": "number",
+ "unset": "no simulated-time limit"
 }

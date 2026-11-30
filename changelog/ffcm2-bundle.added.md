@@ -1,0 +1,1 @@
+- FFCM-2 (Foundational Fuel Chemistry Model 2.0, 96 species, 1054 reactions), the recommended C0-C4 mechanism, is bundled as `mechanisms/ffcm2.yaml`, with `mechanisms/ffcm2_9999K.yaml` for its thermo refitted to 9999 K. GRI-Mech 3.0 stays as the standard reference.
