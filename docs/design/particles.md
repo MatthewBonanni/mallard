@@ -46,8 +46,11 @@ prefix sum over `id == EMPTY`, and the *k*-th incoming particle takes the
 in this layer, and output sorts by id.
 
 The default capacity is the global particle count, so that every rank can hold
-every particle and migration never runs out of slots. Injection (#759) will
-size it from the injectors' rates; load balancing (#763) bounds it.
+every particle and migration never runs out of slots: the seeds plus, for each
+injector, `ceil(rate * duration) + 1` parcels up to the end of the run (its
+`count` if it releases at once).
+Load balancing (#763) bounds it. Solid particles carry `props` (diameter and
+weight, per slot), which injectors set per particle.
 
 ## The particle block of the State
 
@@ -185,6 +188,60 @@ order of kernels. Its stages read the polynomial of its start cell, which is
 owned, and the flow is bitwise independent of the rank count, so trajectories
 are too (tested on 2 and 3 ranks). Counters of removed particles are integer
 atomics.
+
+## Injection (#759)
+
+`Injectors` (`particle_injection.h`) emits, after every step, the parcels each
+injector owes for the part of the step between its `start` and `end`, carrying
+the fraction of a parcel left over. Four kernels, all of fixed size, so the
+step graph captures them: one thread counts each injector's parcels from the
+device's step time and advances the injected counts and the next id (a step
+the time step control rejects advances no time, so it injects nothing); a
+prefix sum lists the parcels whose element this rank owns; another lists the
+free slots; the *k*-th local parcel takes the *k*-th free slot. Overflow
+counts on the device and the host checks it at check intervals and the end.
+
+An injector with `count` owes its count less what it has injected once the
+step reaches its `start`, and nothing otherwise: the same counting kernel, so
+a burst is drawn from the same keys as a rate's parcels and needs no other
+state. The run's start calls the injection once at its own time, after the
+particles that start at the gas velocity take it, so a burst at `start = 0`
+is there before the first step without its velocities being overwritten; a
+rate owes nothing over that empty interval. Restart files carry the injected
+count, so the burst is not repeated. Particles given neither a velocity nor (with heat transfer) a temperature
+take the gas's: injection flags their slots, and right after it the
+solver brings the cell states up to date (halo, not the boundary states,
+which would advance the incoming waves) and samples the gas at every
+particle as `start_from_gas` does, for the flagged ones; on the step path,
+capturable. A `mass` sets the count at setup,
+rounded to the nearest parcel of the distribution's mean mass, as `mass_flow`
+sets a rate.
+
+Each parcel draws everything (its element, the point in it, the cone, the
+diameter) from a counter-based generator: SplitMix64 of (seed, injector,
+the parcel's count within the injector, draw number). The count makes the step
+implicit, so parcels do not depend on where steps fall, only on when they
+enter; no generator state exists to save, distribute or advance. Every rank
+holds the global CDF of each injector's elements (zone faces by area, cells by
+volume times the region's fraction), sorted by global cell id and face
+centroid so it is the same on any partition; every rank draws every parcel's
+element and only the owner places it. Points use `locate_points`. Within an
+element a parcel is uniform in a simplex (a face is a fan of triangles, a cell
+of tetrahedra) chosen by volume; an analytic region rejects points outside its
+signed distance. A cell's tries succeed at the rate of its fraction, so the
+mean cost per particle is the cut cells' volume over the region's, bounded; a
+particle whose 1024 tries all miss (cells the region barely touches) takes a
+point of the cell in the region found at setup, and cells where none of many
+points is drop out.
+
+Size distributions are tabulated on 4096 cells in ln d between their clip
+bounds and inverted by the cumulative trapezoid, linear in ln d within a cell;
+by mass they weigh the PDF by d^-3. Their moments come from the same table, so
+`mass_flow` sets the rate from the mean mass the sampler gives.
+
+Restart files carry `PARTICLE_D`, `PARTICLE_W`, `PARTICLE_NEXT_ID` and per
+injector `PARTICLE_INJECTOR_<name>` (count, carry): a restarted run continues
+the injection bit for bit.
 
 ## Per-particle quantities (#756)
 
@@ -400,7 +457,61 @@ registry work of #502.
 
 **Validity.** `mallard check` reports particles above a tenth of their cell's
 size and volume fractions above 1% at the initial state; the run-health checks
-during the run, and the liquid's critical point (#760), are left for later.
+during the run are left for later.
+
+## Evaporating droplets (#760)
+
+`particles::Droplet` (`particle_evaporation.h`) is a solid particle
+(`Solid::motion`, the drag and forces at a per-droplet diameter) of a
+`Liquid` in the gas `Mixture`. Three decisions shape it.
+
+**Conserved block values.** After the position a droplet's block holds its
+momentum `P = M v`, energy `E = M (c_l (T_p - T_b) + |v|^2 / 2)` and mass
+`M`, not `v`, `T_p` and `d`. The gas receives the opposite of their stage
+rates, so the gas and the droplets conserve mass, momentum and energy to
+round-off whatever the integrator, as for solid particles; with `v` and `T_p`
+in the block, the products `M v` and `M e` would be conserved only to the
+integrator's order once `M` changes. Rebounds and periodic rotations act on
+`P` directly (rotated as a vector; converted to `v` only for a rebound), so
+relocation adds no rounding to it.
+
+**One energy reference.** The liquid's enthalpy is
+`h_l(T) = h_v(T_b) - L_b + c_l (T - T_b)` from the mechanism's vapor enthalpy
+(formation included), so the latent heat at any temperature is
+`h_v(T) - h_l(T)` (Kirchhoff) and the gas, whose `rho E` carries formation
+enthalpies, and the liquid share one reference: the gas receives
+`-(dE + dM h_l(T_b))` and its vapor `-dM`. The input refuses a liquid whose
+Kirchhoff latent heat vanishes below the critical temperature.
+
+**Stiff temperature, finite mass.** The droplet temperature relaxes to its
+wet-bulb value on the heat-up time `rho_l c_l d^2 / (6 k Nu)`, far below the
+gas step for small droplets. The first stage linearizes `dT/dt` by a backward
+difference of the heating at `T_p` and stores the equilibrium and relaxation
+time (`T_EQ`, `TAU_T`); stages integrate it exponentially above
+`EXPONENTIAL_ABOVE`, as the velocity is. The evaporation rate is capped at
+the step's starting mass over `dt`; a capped droplet stops heating and
+evaporates within the step at its temperature, which keeps a vanishing
+droplet's temperature bounded. Below `minimum_mass` (from `minimum_diameter`)
+a droplet's rates are zero, and `remove_evaporated`, after the step and
+before relocation (in `take_step` and in the recorded step graph), deposits
+its remains through the coupling's `Deposition` and empties its slot
+(`n_removed(3)`).
+
+The gas film uses the mechanism's tables on the device: `ThermoTable` for
+`R`, `c_p` and `h_v`, `TransportTable::properties` for `mu`, `k` and the
+vapor's mixture-averaged diffusivity, with `n_species` doubles of work memory
+per slot (`work`). The composition at a droplet is its cell's average
+(`cell_scalars`), the one per-cell composition the solver keeps; reconstructing
+species to the droplet's position would need their gradients at every stage.
+The vapor source is the deposition's mass column, so deposition carries
+`N_CONSERVATIVE` columns as before, and the ledger leaves the gas totals
+unchecked for two-way droplets.
+
+The critical point bounds the model rather than describing it: the boiling
+temperature `T_b(p)` from the saturation curve stops at `T_crit`, the transfer
+is evaluated at `min(T_p, T_crit)`, and seeded temperatures must be below
+`T_crit`. Real-fluid surface equilibrium, multicomponent liquids, internal
+conduction and evaporation of droplets touching walls are left out.
 
 ## Particle probes (#756)
 
@@ -420,9 +531,11 @@ every few steps of a large run.
 Restart files carry the particles as named arrays (version 6), written by rank
 0 sorted by id (every rank gathers them, since each lays out the header): `PARTICLE_ID`, `PARTICLE_CELL` (the global id of the cell
 holding each particle), `PARTICLE_X` (positions, exact in double precision),
-`PARTICLE_V` (velocities of solid particles), `PARTICLE_T` (their temperatures, with heat transfer), `PARTICLE_Q_<name>` (quantities)
+`PARTICLE_V` (velocities of solid particles), `PARTICLE_T` (their temperatures, with heat transfer), `PARTICLE_M`, `PARTICLE_P`
+and `PARTICLE_E` (the block values of droplets, restored exactly), `PARTICLE_Q_<name>` (quantities)
 and `PARTICLE_REMOVED` (the counts of particles that left the domain, that
-were lost, and that stuck to walls). The device copies them into pinned host mirrors with the other restart
+were lost, that stuck to walls, and of droplets that evaporated; files with
+the first two or three counts restart too). The device copies them into pinned host mirrors with the other restart
 data (`Particles::stage_output`, capturable), so a restart staged by the step
 graph holds the particles of its own step. On a restart each rank takes the
 particles of the cells it owns, so the file restarts on any rank count, and a
@@ -445,18 +558,21 @@ parallel I/O are #753; `Particles::gather` is the interface it replaces.
   every rank, which suits thousands of particles, not millions.
 - **Remapped restarts** (#541): `type = "remap"` seeds the particles from
   `[particles]` instead of relocating the file's.
-- **Seeding during the run**, regions and weights (#759), counter-based random
-  numbers keyed by (seed, injector, step, index).
+- **Of #759:** injection from data (a file of particles, or another run's
+  exits), moving injection regions, rates as expressions of time, arrays of
+  injectors (#501), per-injector dispersion, and the case view's glyphs.
 - **Compaction**: kernels run over every slot; dense packing of the live
   particles (or sorting them by cell, for memory locality) matters at the
-  scale of #291 and comes with injection.
+  scale of #291, with parcel splitting and merging.
 - **Particle fields in the registry** (#502) and Lagrangian statistics (#764).
 - **Further models** (#757 follow-ups): thermophoresis, the Basset force,
-  splashing, mass transfer (evaporation), drag and heat transfer in mixtures,
+  splashing, drag and heat transfer of solid particles in mixtures,
   and validation against DNS of particle-laden flow.
 - **Of #758:** four-way coupling (collisions), statistics and probes of the
-  dispersed-phase fields, run-health warnings, and mass and species sources
-  (with evaporation, #760).
+  dispersed-phase fields, and run-health warnings.
+- **Of #760:** multicomponent liquids, internal conduction, real-fluid
+  (supercritical) droplets, the species composition reconstructed to the
+  droplet's position, wall films, and a ledger term for the droplets.
 - **Of #756:** probes through surfaces (fluxes of particles), histograms, the
   residence time per visit and visit counts, crossings located within a stage,
   and probes staged in the step graph.
