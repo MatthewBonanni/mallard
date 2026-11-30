@@ -141,7 +141,7 @@ TEST(GasModels, APerfectGasRefusesTheTablesItRemoves) {
     }
     Solver ok;
     EXPECT_TRUE(ok.check(parse_input_string(perfect), {}).setup_done);
-    for (const std::string & table : {"chemistry", "radiation"}) {
+    for (const char * table : {"chemistry", "radiation"}) {
         Solver solver;
         const CheckReport r = solver.check(parse_input_string(perfect + "[" + table + "]\n"), {});
         EXPECT_FALSE(r.errors().empty()) << table;
