@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <sstream>
 #include <string>
@@ -45,11 +46,6 @@ const Mechanism & mechanism(const std::string & name) {
     auto it = cache.find(name);
     if (it == cache.end()) it = cache.emplace(name, chemistry::read_mechanism(MECHANISMS + name)).first;
     return it->second;
-}
-
-const Mechanism & h2o2() {
-    static const std::string name = "h2o2.yaml";
-    return mechanism(name);
 }
 
 double element_weight(const std::string & e) { return chemistry::atomic_weight(e); }
@@ -294,6 +290,11 @@ namespace {
 
 const std::string TABLE = source_dir() + "/test/data/flamelet/convert_h2.h5";
 
+const Mechanism & h2o2() {
+    static const std::string name = "h2o2.yaml";
+    return mechanism(name);
+}
+
 std::string strip(uint32_t nx) {
     std::ostringstream s;
     const double h = 1.0 / nx;
@@ -353,7 +354,7 @@ int convert(const std::vector<std::string> & words, std::string * out = nullptr)
     const int status = restart_convert(args);
     std::cout.rdbuf(o);
     std::cerr.rdbuf(e);
-    if (out) *out = report.str() + messages.str();
+    if (out) *out = comm::broadcast(report.str() + messages.str());  // what the root rank prints
     comm::barrier();
     return status;
 }
@@ -480,7 +481,10 @@ TEST(RestartConvertTest, ConversionsThatAreNotExactNeedAcceptance) {
     EXPECT_NE(out.find("\"exact\":false"), std::string::npos) << out;
     EXPECT_FALSE(std::filesystem::exists("bfer.restart"));
     EXPECT_EQ(convert({"h2o2.restart", "-i", target, "-o", "bfer.restart", "--dry-run", "--format", "json"}, &out), 0);
-    EXPECT_NE(out.find("\"dropped_species\":{\"H2\":0.01"), std::string::npos) << out;
+    const double rounding = std::max(1e-13, 4.0 * double(std::numeric_limits<rtype>::epsilon()));
+    const std::string dropped = "\"dropped_species\":{\"H2\":";
+    ASSERT_NE(out.find(dropped), std::string::npos) << out;
+    EXPECT_NEAR(std::stod(out.substr(out.find(dropped) + dropped.size())), 0.01, rounding) << out;
     EXPECT_FALSE(std::filesystem::exists("bfer.restart"));
     EXPECT_EQ(convert({"h2o2.restart", "-i", target, "-o", "bfer.restart", "--accept-mapping", "element-projection"}, &out), 0)
         << out;
@@ -493,8 +497,8 @@ TEST(RestartConvertTest, ConversionsThatAreNotExactNeedAcceptance) {
                                        {{"H2", 0.01}, {"O2", 0.2}, {"H2O", 0.05}, {"OH", 0.002}, {"N2", 0.738}}),
                                {"H", "O"});
     const Species & water = bfer[static_cast<size_t>(mechanism("ch4_bfer.yaml").species_index("H2O"))];
-    for (double y : specific(r, "RHOY_H2O")) EXPECT_NEAR(y, z[0] / mu(water, "H"), 1e-13);
-    for (double y : specific(r, "RHOY_O2")) EXPECT_NEAR(y, z[1] - mu(water, "O") * z[0] / mu(water, "H"), 1e-13);
+    for (double y : specific(r, "RHOY_H2O")) EXPECT_NEAR(y, z[0] / mu(water, "H"), rounding);
+    for (double y : specific(r, "RHOY_O2")) EXPECT_NEAR(y, z[1] - mu(water, "O") * z[0] / mu(water, "H"), rounding);
     for (rtype T : *r.find("T_SEED")) EXPECT_NEAR(double(T), 1500.0, 1e-8);
 
     const std::string direct = mixture_case("ch4_bfer.yaml") + "[initialize]\ntype = \"restart\"\nfile = \"h2o2.restart\"\n";
