@@ -9,8 +9,10 @@ more than a non-reacting one: six or seven values per cell instead of
 HDF5. Design and rationale: [design notes](../design/flamelet.md); the table
 format: [table_format.md](../design/table_format.md).
 
-Mallard does not generate tables: they come from a separate generator library
-that writes [Mallard's format](../design/table_format.md). Laminar runs look
+Mallard does not generate tables: they come from
+[chemtab](https://github.com/MatthewBonanni/chemtab), a separate table
+generator that writes [Mallard's format](../design/table_format.md), or any
+other program that writes it. Laminar runs look
 the table up at zero subgrid variance of `Z`; with `[les]` the variance comes
 from the resolved gradient of `Z` ([LES](#les)), or is zero with
 `variance = "none"` and with thickened flames ([thickened flames](#thickened-flames)).
@@ -43,10 +45,12 @@ C = 0.0
 
 The transported scalars are `rho Z` and `rho C`, in the species block
 (output `Y_Z`, `Y_C`, restart and probes as any species). The table's axes are
-`(Z, Sz, Lambda)`, named as in FPVgen: `Sz` the normalized variance of `Z`
-and `Lambda = (C - C_min) / (C_max - C_min)` the normalized progress variable
-at `(Z, Sz)`. Mallard finds `Lambda` from the transported `C`, exactly,
-because the format requires `C` to be linear in `Lambda`.
+`Z`, `SZ` and `LAMBDA` (written `Sz` and `Lambda` below, as in FPVgen): `Sz`
+the normalized variance of `Z` and `Lambda = (C - C_min) / (C_max - C_min)` the
+normalized progress variable at `(Z, Sz)`, between the bounds of `C` the table
+stores as its fields `C_MIN` and `C_MAX`. Mallard finds `Lambda` from the
+transported `C` with those bounds, so the table's `C` at a lookup is the
+transported `C` exactly.
 
 FPV tables hold the whole S-curve of steady counterflow flamelets, not only
 its burning flames. The S-curve has three branches: the stable (burning)
@@ -92,23 +96,41 @@ nodes of the table cell around `(Z, Sz, Lambda)`
 ![Bounds of C against Z at 3 normalized variances, with a transported state mapped to Lambda = 0.6, and the 8 corners of a table cell around a query point](../images/guide/flamelet_lookup-dark.svg#gh-dark-mode-only)
 
 - **Thermodynamics** (Saghafian et al. 2015): the table holds, per node, `T0`,
-  `e0 = e(T0)`, `R`, `gamma0` and `a_gamma`, with `gamma(T) = gamma0 +
+  `E0 = e(T0)`, `R`, `GAMMA0` and `A_GAMMA`, with `gamma(T) = gamma0 +
   a_gamma (T - T0)`. The temperature follows from the transported energy in
   closed form, `p = rho R T`, so heat release, compression and acoustics are
   consistent with the energy equation; every Riemann solver and face
   reconstruction works.
-- **Transport** (`navier_stokes`): `mu`, `kappa` and `cp` from the table;
+- **Transport** (`navier_stokes`): `MU`, `KAPPA` and `CP` from the table;
   unity Lewis number, `rho D = kappa / cp` for both scalars, and the heat
   flux `-(kappa / cp) grad h` (so that enthalpy diffuses with `Z`, as in the
   flamelets the table came from). The time step includes the largest of
   `4/3 mu / rho`, `kappa / (rho cv)` and `D`.
-- **Source**: `omega_C` from the table, an explicit source of `rho C` in the
-  RHS, scaled from the table's density `rho0` at that node to the local density
+- **Source**: `OMEGA_C` from the table, an explicit source of `rho C` in the
+  RHS, scaled from the table's density `RHO0` at that node to the local density
   by `(rho / rho0)^2` (a second-order rate). It is a pointwise kernel on the
   device, with no chemistry step.
 
 Each scalar is limited by its own slope cut in reconstruction (they are not
 mass fractions that sum to one).
+
+A table in float32 (chemtab's `precision`) is looked up in float32 on the
+device too, halving the memory and bandwidth of lookups at a relative error of
+about 6e-8; lookups still sum in double. Each lookup record takes the precision
+of its own fields: the solver's fields and the bounds of `C` may differ, for
+example float64 bounds beside float32 fields. The run log says `float32` on the
+table's line when the solver's fields are. float64, the default, is exact.
+
+### Transport of the flamelets
+
+The flamelet gas diffuses `Z`, `C` and enthalpy at unity Lewis number, so the
+table's flamelets should be computed with unity-Lewis transport too (chemtab's
+default). A table computed with another transport model (its `/model_data`
+attribute `transport`, for example `"mixture-averaged"`) is read with the
+warning `W-TABLE-TRANSPORT`: its flamelets carry differential diffusion that
+the solver's transport does not, which is a legitimate study but not a
+consistent model. `transport` must be `"unity-lewis"`, `"mixture-averaged"` or
+`"multicomponent"`; any other value is an input error.
 
 ## Keys
 
@@ -120,7 +142,7 @@ mass fractions that sum to one).
 | `C_Z` | `[physics]`, `variance = "algebraic"` | Constant of the algebraic variance, default 0.1, non-negative |
 | `C_chi` | `[physics]`, `variance = "transported"` | Constant of the subgrid dissipation rate, default 2, positive |
 
-`C` must lie between the table's `C_min` and `C_max` at its `Z`; values
+`C` must lie between the table's `C_MIN` and `C_MAX` at its `Z`; values
 outside are clamped in lookups.
 
 ## Output
@@ -131,8 +153,8 @@ table's fields at each cell's `Z` and `C` ([[write_data]] only):
 | Field | Meaning |
 |---|---|
 | `Y_<species>` | Mass fraction of each species of the table's species block (`Y_*` selects them with `Y_Z` and `Y_C`); a species named `Z` or `C` is not written |
-| `T_TABLE` | Temperature of the tabulated flamelet state, `T0`. `T` is the temperature of the energy equation, which compression and heat loss move away from it |
-| `HRR` | Heat release rate, if the table has the optional field `HRR` (W m-3), scaled from the table's density by `(rho / rho0)^2` as the source of `C` (and by `E / F` in a thickened flame) |
+| `T_TABLE` | Temperature of the tabulated flamelet state, the table's field `T0` (not the output's stagnation temperature `T0`). `T` is the temperature of the energy equation, which compression and heat loss move away from it |
+| `HRR` | Heat release rate, if the table has the optional field `HRR` (W m-3), scaled from the table's density `RHO0` by `(rho / rho0)^2` as the source of `C` (and by `E / F` in a thickened flame) |
 | `MIXTURE_FRACTION` | `Z` |
 | `C_NORM` | The table's normalized progress variable `Lambda = (C - C_min) / (C_max - C_min)` at `(Z, Sz)`, in [0, 1] (FPVgen's Λ). `PROGRESS_VARIABLE` is the mixtures' own, defined by `[output.mixture]`, and not a field of flamelet runs |
 | `MIXTURE_FRACTION_VARIANCE` | (`[les]`, `variance` other than `none`) The subgrid variance of `Z` of each cell's lookups |
