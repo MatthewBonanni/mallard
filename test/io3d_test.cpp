@@ -463,7 +463,8 @@ TEST(IO3DTest, VTKHDFWritesCurvedCellsAsQuadraticLagrangeCells) {
     const std::string dir = (rank_scratch_dir() / "mallard_vtkhdf_shell").string();
     const double tol = 64.0 * double(std::numeric_limits<rtype>::epsilon());
     for (bool prisms : {false, true}) {
-        const std::string file = write_temp("vtkhdf_shell.msh", shell_gmsh(3, 3, prisms, false));
+        const std::string file = write_temp(prisms ? "vtkhdf_shell_prisms.msh" : "vtkhdf_shell.msh",
+                                            shell_gmsh(3, 3, prisms, false));
         Solver solver;
         solver.set_distributed(false);
         solver.init(parse_toml(
