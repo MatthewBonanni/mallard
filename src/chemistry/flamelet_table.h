@@ -137,15 +137,53 @@ TableView<D, Value, Space> on_device(const TableView<D, Value, Kokkos::HostSpace
 }
 
 /**
+ * @brief A record of fields on D axes whose precision, float64 or float32, is chosen when it is
+ *        packed: lookups branch on it uniformly across a launch. Copyable by value into kernels.
+ */
+template <uint32_t D, typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
+struct RecordView {
+    TableView<D, double, MemorySpace> f64;
+    TableView<D, float, MemorySpace> f32;
+    bool single = false;  // the values are f32's
+
+    KOKKOS_INLINE_FUNCTION bool active() const { return (single ? f32.values.extent(0) : f64.values.extent(0)) > 0; }
+
+    KOKKOS_INLINE_FUNCTION void locate_axis(const uint32_t a, const double x, uint32_t & lo, double & t) const {
+        if (single) f32.locate_axis(a, x, lo, t);
+        else f64.locate_axis(a, x, lo, t);
+    }
+
+    KOKKOS_INLINE_FUNCTION double operator()(const Point<D> & p, const uint32_t f) const {
+        return single ? f32(p, f) : f64(p, f);
+    }
+
+    KOKKOS_INLINE_FUNCTION void evaluate(const Point<D> & p, const uint32_t * fields, const uint32_t n, double * out) const {
+        if (single) f32.evaluate(p, fields, n, out);
+        else f64.evaluate(p, fields, n, out);
+    }
+};
+
+/** @brief A host record of either precision in memory space Space, as on_device() of its view. */
+template <typename Space = Kokkos::DefaultExecutionSpace::memory_space, uint32_t D>
+RecordView<D, Space> on_device(const RecordView<D, Kokkos::HostSpace> & h) {
+    RecordView<D, Space> r;
+    r.single = h.single;
+    if (h.single) r.f32 = on_device<Space>(h.f32);
+    else r.f64 = on_device<Space>(h.f64);
+    return r;
+}
+
+/**
  * @brief The FPV map (axes Z, SZ = Zvar / (Z (1 - Z)) and LAMBDA, the mean progress
  *        variable normalized between its bounds C_MIN and C_MAX at that (Z, SZ)), on
- *        a record of the fields a caller packed and the record of the bounds. Plain
- *        aggregate, captured by value in kernels.
+ *        a record of the fields a caller packed (on the three axes) and the record of
+ *        the bounds (on Z and SZ), each a TableView or a RecordView. Plain aggregate,
+ *        captured by value in kernels.
  */
-template <typename Value = double, typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
-struct FPV {
-    TableView<3, Value, MemorySpace> table;
-    TableView<2, Value, MemorySpace> bounds;  // C_MIN, C_MAX on (Z, SZ)
+template <typename Record3, typename Record2>
+struct FPVMap {
+    Record3 table;
+    Record2 bounds;  // C_MIN, C_MAX on (Z, SZ)
 
     /** @brief Normalized variance of Z, clamped to [0, 1] (0 where Z (1 - Z) vanishes). */
     KOKKOS_INLINE_FUNCTION static double normalized_variance(const double Z, const double Zvar) {
@@ -186,6 +224,14 @@ struct FPV {
         return p;
     }
 };
+
+/** @brief The FPV map on records of one precision. */
+template <typename Value = double, typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
+using FPV = FPVMap<TableView<3, Value, MemorySpace>, TableView<2, Value, MemorySpace>>;
+
+/** @brief The FPV map on records each of its own precision. */
+template <typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
+using FPVRecords = FPVMap<RecordView<3, MemorySpace>, RecordView<2, MemorySpace>>;
 
 /**
  * @brief A table read from an HDF5 file (docs/design/table_format.md): the
@@ -303,41 +349,17 @@ class Table {
         }
 
         /**
-         * @brief The named field alone, a record of it in host memory that views this object's
-         *        values, valid while it lives.
-         * @throws std::runtime_error unless the field exists on D axes with values of type Value
+         * @brief The record of the named fields in host memory, in their order, in the precision of
+         *        the format (float32 when every one of them is float32, else float64).
+         * @throws std::runtime_error as pack()
          */
-        template <uint32_t D, typename Value = double>
-        TableView<D, Value, Kokkos::HostSpace> view(const std::string & name) const {
-            const std::vector<uint32_t> axes = record_axes({name}, D, std::is_same_v<Value, float>);
-            const Field & f = *field(name);
-            require_precision(f, std::is_same_v<Value, float>);
-            TableView<D, Value, Kokkos::HostSpace> t;
-            t.n_fields = 1;
-            size_t n_axis_nodes = 0;
-            for (uint32_t a = 0; a < D; a++) {
-                t.n_nodes[a] = static_cast<uint32_t>(m_axes[axes[a]].nodes.size());
-                t.axis_first[a] = static_cast<uint32_t>(n_axis_nodes);
-                n_axis_nodes += t.n_nodes[a];
-            }
-            uint64_t n_values = 1;
-            for (uint32_t a = D; a-- > 0;) {
-                t.stride[a] = n_values;
-                n_values *= t.n_nodes[a];
-            }
-            Kokkos::View<double *, Kokkos::HostSpace> axis_nodes("flamelet_axes", n_axis_nodes);
-            for (uint32_t a = 0; a < D; a++) {
-                for (uint32_t i = 0; i < t.n_nodes[a]; i++) axis_nodes(t.axis_first[a] + i) = m_axes[axes[a]].nodes[i];
-            }
-            t.axes = axis_nodes;
-            const Value * data = nullptr;
-            if constexpr (std::is_same_v<Value, float>) {
-                data = f.values32.data();
-            } else {
-                data = f.values.data();
-            }
-            t.values = Kokkos::View<const Value *, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(data, n_values);
-            return t;
+        template <uint32_t D>
+        RecordView<D, Kokkos::HostSpace> record(const std::vector<std::string> & names) const {
+            RecordView<D, Kokkos::HostSpace> r;
+            r.single = single(names);
+            if (r.single) r.f32 = pack<D, float>(names);
+            else r.f64 = pack<D, double>(names);
+            return r;
         }
 
         /**
@@ -349,6 +371,16 @@ class Table {
         FPV<Value, Kokkos::HostSpace> fpv_host(const std::vector<std::string> & names) const {
             require_fpv();
             return FPV<Value, Kokkos::HostSpace>{pack<3, Value>(names), pack<2, Value>({"C_MIN", "C_MAX"})};
+        }
+
+        /**
+         * @brief The FPV map of a table that meets the contract of model "fpv", in host memory, on
+         *        the record of the named fields and that of the bounds, each in its fields' precision.
+         * @throws std::runtime_error naming what the table lacks, or as pack()
+         */
+        FPVRecords<Kokkos::HostSpace> fpv_records(const std::vector<std::string> & names) const {
+            require_fpv();
+            return {record<3>(names), record<2>({"C_MIN", "C_MAX"})};
         }
 
         /** @brief As fpv_host(), in the default device's memory. */
@@ -364,7 +396,6 @@ class Table {
         void check_contract() const;  // the model's and thermodynamics' axes, fields and values
         void require_fpv() const;
         std::vector<uint32_t> record_axes(const std::vector<std::string> & names, uint32_t d, bool single) const;
-        void require_precision(const Field & f, bool single) const;
 
         std::string m_where = "table";  // the file, in errors
         std::string m_model;
