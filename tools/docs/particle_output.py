@@ -130,7 +130,7 @@ def particle_crossings(P, args):
     a.plot(cx + r * np.cos(theta), cy + r * np.sin(theta), color=P["line"], lw=1.2)
     a.plot(X.ravel(), Y.ravel(), "o", color=P["muted"], ms=2.5, label="seeds")
     for direction, color, name in [(1, P["flame"], "out"), (-1, P["blue"], "in")]:
-        sel = crossings["direction"] == direction
+        sel = crossings["DIRECTION"] == direction
         a.plot(crossings["x"][sel], crossings["y"][sel], "o", color=color, ms=5, mfc="none",
                label=f"{name} (direction {direction}): {sel.sum()}")
     bare(a)
@@ -140,7 +140,7 @@ def particle_crossings(P, args):
     a.set_title("crossings of the core's circle", fontsize=12)
     order = np.argsort(crossings["t"], kind="stable")
     t = np.concatenate([[0], crossings["t"][order], [probe["t"][-1]]])
-    net = np.cumsum(crossings["direction"][order])
+    net = np.cumsum(crossings["DIRECTION"][order])
     count = inside0 - np.concatenate([[0], net, net[-1:]])
     b.step(t, count, where="post", color=P["flame"], label="seeds inside less net crossings out")
     sampled = probe["COUNT"] if "COUNT" in probe else probe["count"]  # probe columns are uppercase since #1466

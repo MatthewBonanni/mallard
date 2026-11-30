@@ -140,7 +140,7 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
             const bool append = resume && std::filesystem::exists(c.file) && std::filesystem::file_size(c.file) > 0;
             std::ofstream out(c.file, append ? std::ios::app : std::ios::trunc);
             if (!out) throw cannot_write("the particle crossings file", c.file);
-            if (!append) out << record_header(c.fields, c.exits ? "" : ",direction") << "\n";
+            if (!append) out << record_header(c.fields, c.exits ? "" : ",DIRECTION") << "\n";
         }
         crossings.push_back(std::move(c));
     }
