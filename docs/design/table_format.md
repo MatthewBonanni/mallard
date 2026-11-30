@@ -91,9 +91,14 @@ node count of its axis `a`.
 
 **Names.** Axis and field names match `[A-Z][A-Z0-9_]*`, uppercased faithfully
 from their symbols (`RHO0`, `A_GAMMA`, `OMEGA_C`), except that the species part
-of `Y_<species>` and `OMEGA_<species>` keeps the mechanism's spelling, as in
-Mallard's output (`Y_CH2(S)`). Reserved namespaces: `Y_<species>` (mass
-fraction), `OMEGA_<species>` (species source at `RHO0`, `kg m-3 s-1`), the
+of `Y_<species>` and `OMEGA_Y_<species>` keeps the mechanism's spelling, as in
+Mallard's output (`Y_CH2(S)`). A source is named `OMEGA_` and the name of the
+transported quantity it is the source of: `OMEGA_C` is the source of the
+progress variable `C`, `OMEGA_Y_<species>` that of the mass fraction
+`Y_<species>`, so that a species named `C` (atomic carbon) never collides with
+the progress source ([flamelet.md](flamelet.md#3-table-format-decision-4)).
+Reserved namespaces: `Y_<species>` (mass fraction), `OMEGA_<Q>` (source of the
+quantity `Q` at `RHO0`, `kg m-3 s-1`; `OMEGA_Y_<species>` for a species), the
 suffixes `_PROD` and `_CONS` of a source split into production and
 consumption, and `<Q>_MIN`, `<Q>_MAX` (bounds). Every other name is free.
 Structural names (groups and attributes) are lower-case, as Mallard's TOML
@@ -122,15 +127,16 @@ and the species block) into memory and ignores the others, so fields a run
 does not use (unused species, diagnostics) cost disk only. From them it packs
 its own lookup records: the fields the solver reads in every cell (the
 thermodynamics, transport and source fields, one record on all the axes) and
-the bounds (a record on the axes before the bounds axis), node-major with a
-node's fields contiguous, so one lookup reads `2^d` short runs. A record takes
-the precision of its fields: float32 when every one of them is float32,
-float64 otherwise. A float32 table therefore halves the memory and bandwidth
+the bounds (a record on the axes before the bounds axis), node-major with a node's fields contiguous, so one lookup reads `2^d` short
+runs. Each record takes the precision of its own fields: float32 when every
+one of them is float32, float64 otherwise, whatever the other record's
+(float64 bounds beside float32 fields give a float32 solver record). A float32 table therefore halves the memory and bandwidth
 of the solver's lookups, and looks up as its float64 source to float32
 rounding (a relative error of 6e-8 of the largest value in the lookup's cell);
 lookups of a float32 record are bitwise those of the same values stored as
 float64. The packed records are copied to the device on GPU backends. Output
-fields (`HRR`, `Y_<species>`) are looked up on the host, from the fields as
+fields (`HRR`, `Y_<species>`) are looked up on the host, each packed as a
+record of its own in its precision. After packing, Mallard frees the fields as
 read.
 
 ## 3. Attributes of the root group
@@ -141,7 +147,7 @@ read.
 | `version` | integer | yes | `1` |
 | `model` | string | yes | Model tag ([section 5](#5-models)): what the axes and the model's fields mean |
 | `thermodynamics` | string | yes | Thermodynamics tag ([section 6](#6-thermodynamics)) |
-| `species` | array of strings | yes | The species block, possibly empty: species names as in the mechanism. Species `k` is stored as the field `Y_k` (mass fraction, units `"1"`). Every field whose name starts with `Y_` must be in this list |
+| `species` | array of strings | yes | The species block, possibly empty: species names as in the mechanism. Species `k` is stored as the field `Y_k` (mass fraction, units `"1"`). Every field whose name starts with `Y_` must be in this list. An empty block is an empty array of strings: h5py writes an empty Python list as float64, which is refused, so write `numpy.array([], dtype=h5py.string_dtype())` |
 | `axes` | array of strings | yes | The table's axes, in order; each names a dataset `/axes/<NAME>` |
 | `pressure` | number | yes, unless an axis is named `P` | The pressure the table was generated at, in Pa, positive. A table with a pressure axis `P` has none |
 
@@ -192,7 +198,8 @@ tabulated state.
 
 The string attribute `transport` of `/model_data` (required) names the
 transport model the flamelets were computed with: `"unity-lewis"`,
-`"mixture-averaged"` or `"multicomponent"`. Mallard's flamelet gas diffuses
+`"mixture-averaged"` or `"multicomponent"`; Mallard refuses any other value.
+Mallard's flamelet gas diffuses
 every control variable at unity Lewis number, `rho D = KAPPA / CP`; it reads a
 table of any other `transport` with the warning `W-TABLE-TRANSPORT`, since
 differential-diffusion tables are a legitimate study but not what the solver
@@ -351,14 +358,16 @@ reason, unless:
    unknown or reserved tag is refused by name, with the list of supported tags.
 4. Every required attribute, group and dataset is present with its type.
    `pressure` is positive (unless an axis is `P`). `/model_data` has
-   `transport`. `/provenance` has `generator` (`name`, `version`), `created`,
+   `transport`, one of the three of [section 4.1](#41-transport). `/provenance` has `generator` (`name`, `version`), `created`,
    `input`, `dependencies` and `mechanism` (`name`, `sha256` of 64 lowercase
    hexadecimal digits). The model's `/model_data` is present and in range.
 5. There is at least one axis; neither the format nor Mallard limits their
    number. Each axis has at least 2 finite, strictly increasing nodes, and its
    `transform` is one of the four; a `normalized-variance` axis names an axis
    before it in `of`. Axis and field names are of the form `[A-Z][A-Z0-9_]*`
-   (or `Y_`/`OMEGA_` of a species of the block), and unique.
+   (or `Y_`/`OMEGA_Y_` of a species of the block), and unique. A file in the
+   layout before the format's revision (one packed `/values` dataset, no root
+   `axes`) is refused as such, with how to regenerate it.
 6. Every `Y_` field is a species in `species`.
 7. Every field Mallard reads is float64 or float32, unfiltered, on a subset of
    the table's axes in their order, with the shape of their node counts, and
