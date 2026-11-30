@@ -760,16 +760,18 @@ class NumericsFaceReconstruction(Table):
             the same mesh, boundary assignment and TENO options; anything else is detected and recomputed.
             Distributed runs write one file per rank, `<cache_file>.r<rank>-of-<ranks>`, for that rank count and
             partition, and record the halo depth the stencils need, so a cached run sets up its halo once.
-            Partitions repeat for the same mesh and rank count. Size per cell: about 2.5 / 4 / 6 / 11 KB in 2D and
-            10 / 18 / 32 KB (hexahedra) or 9 / 13 / 29 / 63 KB (tetrahedra) in 3D for orders 3 / 4 / 5 / 6, e.g. 8.4
-            GB for 64³ hexahedra at order 5; reading it takes seconds; the 3D setup takes about 5 s per million
-            hexahedra and 20 s per million tetrahedra on an A100 (order 5), and minutes on CPUs. The cache records
-            whether the device or the host computed it; both give the same tables.
+            Partitions repeat for the same mesh and rank count. The file stores each distinct table once: cells of
+            one stencil shape (shared tables) take little more than their stencils, e.g. 207 MB for 64³ periodic
+            hexahedra at order 5, and cells with tables of their own up to about 2.5 / 4 / 6 / 11 KB per cell in 2D
+            and 10 / 18 / 32 KB (hexahedra) or 9 / 13 / 29 / 63 KB (tetrahedra) in 3D for orders 3 / 4 / 5 / 6;
+            reading it takes seconds; the 3D setup takes about 5 s per million hexahedra and 20 s per million
+            tetrahedra on an A100 (order 5), and minutes on CPUs. The cache records whether the device or the host
+            computed it; both give the same tables.
         cache_single_precision: (`TENO`) Store the pseudo-inverses and smoothness-indicator matrices (3D: the
-            cells' moments, from which the matrices are formed) of `cache_file` in single precision: about half the
-            size (17 instead of 32 KB per cell for hexahedra at order 5). The run that writes the cache rounds them
-            too, so it and the runs that read the cache agree with each other, but no longer with a run without it,
-            whose results differ at single-precision round-off. Default false.
+            cells' moments, from which the matrices are formed) of `cache_file` in single precision: values take
+            half the bytes (a cell with tables of its own: 17 instead of 32 KB for hexahedra at order 5). The run
+            that writes the cache rounds them too, so it and the runs that read the cache agree with each other, but
+            no longer with a run without it, whose results differ at single-precision round-off. Default false.
         characteristic: (`TENO`) Select stencils on characteristic variables, default true.
         curved_mirrors: (`TENO`) Also take mirror images across curved wall and symmetry faces (across each
             face's plane) into the stencils, default false: stencils are one-sided at curved walls, where mirroring
