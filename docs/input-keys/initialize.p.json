@@ -17,6 +17,7 @@
   "examples/average_outlet/local.toml",
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
+  "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/forced_inlet/input.toml",
@@ -64,6 +65,7 @@
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",
+  "tools/dev/catalog_inputs/2d/named_liquid.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml",
   "tools/dev/catalog_inputs/2d/profile_files.toml",
@@ -77,6 +79,7 @@
   "tools/dev/catalog_inputs/3d/mesh_file.toml",
   "tools/dev/catalog_inputs/3d/sector.toml",
   "tools/dev/catalog_inputs/3d/steady.toml",
+  "tutorials/cluster/input.toml",
   "tutorials/wedge/input.toml"
  ],
  "type": "number"
