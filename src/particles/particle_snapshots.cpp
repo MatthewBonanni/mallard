@@ -68,7 +68,8 @@ uint32_t Particles::add_snapshot(const std::vector<std::string> & names, const r
             throw error("\"" + name + "\": the positions are the snapshot's points, and its time is the snapshot's",
                         "Remove it: every particle snapshot holds the positions and ids");
         }
-        const bool temperature = found[0] == particles::VAR_TEMPERATURE || (found[0] == particles::VAR_TP && !heated && !is_droplet);
+        const bool temperature = found[0] == particles::VAR_TEMPERATURE ||
+                                 (found[0] == particles::VAR_TP && !heated && !is_droplet);
         if (temperature && R <= 0.0 && !is_droplet) {
             throw error("\"" + name + "\" is known for a single gas only", "Remove it");
         }
