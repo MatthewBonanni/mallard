@@ -585,7 +585,7 @@ namespace {
  */
 std::string wall_channel(const uint32_t n, const std::string & mesh, const std::string & les) {
     std::ostringstream s;
-    s << "[run]\nn_steps = 0\ncfl = 0.5\n[mesh]\ntype = \"" << mesh << "\"\nNx = " << n << "\nNy = " << n
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"" << mesh << "\"\nNx = " << n << "\nNy = " << n
       << "\nLx = 1.0\nLy = 1.0\n"
       << (N_DIM == 3 ? "Nz = " + std::to_string(n / 2) + "\nLz = 0.5\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
       << "[[periodic]]\nzones = [\"left\", \"right\"]\n"
