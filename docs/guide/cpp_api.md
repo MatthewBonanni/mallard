@@ -320,7 +320,9 @@ every rank. `monitors()` gives the same values on every rank; fields hold each
 rank's owned cells, which `GLOBAL_ID` places in the whole mesh. Callbacks run on
 every rank, but `on_output` and `on_record` run on rank 0, which writes the run
 log and knows every file. Rank 0 prints the console output, and every rank its
-errors, to its sink.
+errors, to its sink. `session.rank()` and `session.size()` give the process's
+rank among those the solvers run on and their number (0 and 1 without MPI), so
+a program prints its own lines once, from rank 0, without calling MPI itself.
 
 To run on some of the processes only, for instance beside another code, initialize
 MPI in your program and give the session a communicator:
