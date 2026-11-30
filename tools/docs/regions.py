@@ -648,7 +648,7 @@ type = "symmetry"
             b = f["VTKHDF"][f'probes[name = "c{i}"].region']
             pts, conn, offs = b["Points"][:, :2], b["Connectivity"][:], b["Offsets"][:]
             segs = np.array([pts[conn[offs[k]:offs[k + 1]]] for k in range(len(offs) - 1)])
-            out[i] = (segs, b["CellData"]["normal"][:, :2], b["CellData"]["length"][:])
+            out[i] = (segs, b["CellData"]["NORMAL"][:, :2], b["CellData"]["LENGTH"][:])
     pts, cells, _ = fractions(mallard, mesh.name, '"domain"', work, "dom", 2, zones=("outer", "hole"))
     return out, pts, cells
 
@@ -791,7 +791,7 @@ fields = ["SOURCE_RHOE"]
         b = h["VTKHDF"]['probes[name = "surface"].region']
         p, conn, offs = b["Points"][:, :2], b["Connectivity"][:], b["Offsets"][:]
         segs = np.array([p[conn[offs[k]:offs[k + 1]]] for k in range(len(offs) - 1)])
-        normals = b["CellData"]["normal"][:, :2]
+        normals = b["CellData"]["NORMAL"][:, :2]
     return pts, cells, f, sampling, surface, segs, normals
 
 
@@ -893,7 +893,7 @@ def region_control_surface(P, args):
     label(ax, 1.17, -0.33, "the disk's edge in the domain", P, size=10, color=P["blue"], box=True)
     area = sampling["measures"]["in_domain"]["area"]
     text = (f"u = 0.1 (x, y), div u = 0.2\n"
-            f"net mass outflow    {surface['integral_MASS_FLUX']:.7f} kg/(m s)\n"
+            f"net mass outflow    {surface['INTEGRAL_MASS_FLUX']:.7f} kg/(m s)\n"
             f"0.2 x area inside   {0.2 * area:.7f}\n"
             f"perimeter           {surface['length']:.7f} m")
     ax.text(0.0, -0.02, text, fontsize=9, family="monospace", color=P["fg"], va="top", ha="left",
@@ -1099,7 +1099,7 @@ fields = ["SOURCE_RHOE"]
         b = h["VTKHDF"]['probes[name = "surface"].region']
         p, conn, offs = b["Points"][:], b["Connectivity"][:], b["Offsets"][:]
         polys = [p[conn[offs[k]:offs[k + 1]]] for k in range(len(offs) - 1)]
-        normals = b["CellData"]["normal"][:]
+        normals = b["CellData"]["NORMAL"][:]
     return pts, cells, f, sampling, surface, polys, normals
 
 
@@ -1189,7 +1189,7 @@ def region_curved_wall_3d(P, args):
             f"volume              {m['volume']:.7f}     {volume:.7f}\n"
             f"surface area        {m['surface_area']:.7f}     {area:.7f}\n"
             f"outside: {100 * sampling['clipped']['volume_fraction']:.3g}% of its volume\n"
-            f"u = 0.1 (x, y, z): net mass outflow {surface['integral_MASS_FLUX']:.7f} kg/s, "
+            f"u = 0.1 (x, y, z): net mass outflow {surface['INTEGRAL_MASS_FLUX']:.7f} kg/s, "
             f"0.3 x volume inside {0.3 * m['volume']:.7f}")
     fig.text(0.03, 0.22, text, fontsize=9, family="monospace", color=P["fg"], va="top", ha="left")
     return fig
@@ -1248,8 +1248,8 @@ def data_solution(mallard):
                   '[[probes]]\nname = "circle"\nfields = ["T"]\nregion = {type = "isosurface", field = "T", value = 1.09}\n')
         solution_run(mallard, work, f"n{n}", f'type = "cartesian_tri"\nNx = {n}\nNy = {n}\nLx = 1.0\nLy = 1.0\n',
                      "1 + (x - 0.5)^2 + (y - 0.5)^2", probes)
-        area = reductions_row(work / "probe_disk_reductions.csv")["area"]
-        length = reductions_row(work / "probe_circle_reductions.csv")["length"]
+        area = reductions_row(work / "probe_disk_reductions.csv")["AREA"]
+        length = reductions_row(work / "probe_circle_reductions.csv")["LENGTH"]
         errors.append((abs(area - np.pi * 0.09) / (np.pi * 0.09), abs(length - 2 * np.pi * 0.3) / (2 * np.pi * 0.3)))
     return hot, np.array(errors)
 
@@ -1421,12 +1421,12 @@ region = {CAD_OPEN_REGION}
             b = f["VTKHDF"][block]
             pts, conn, offs = b["Points"][:, :2], b["Connectivity"][:], b["Offsets"][:]
             segs = np.array([pts[conn[offs[k]:offs[k + 1]]] for k in range(len(offs) - 1)])
-            normals, lengths = b["CellData"]["normal"][:, :2], b["CellData"]["length"][:]
+            normals, lengths = b["CellData"]["NORMAL"][:, :2], b["CellData"]["LENGTH"][:]
     else:  # builds without HDF5 write the case view's blocks as VTK files
         pts, conn, offs, _, data = read_vtu_cells(str(work / "view" / "case_blocks" / f"{block}.vtu"))
         starts = np.concatenate([[0], offs[:-1]])
         segs = np.array([pts[conn[a:b], :2] for a, b in zip(starts, offs)])
-        normals, lengths = data["normal"][:, :2], data["length"]
+        normals, lengths = data["NORMAL"][:, :2], data["LENGTH"]
     mesh_pts, cells, _ = fractions(mallard, mesh.name, '"domain"', work, "dom", 2)
     return tris, segs, normals, lengths, mesh_pts, cells
 
