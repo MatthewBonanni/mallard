@@ -1164,42 +1164,69 @@ class ParticlesLattice : public Table {
 class ParticlesLiquid : public Table {
     public:
         ParticlesLiquid() : Table("particles.liquid") {}
-        /** @brief `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default Clausius-Clapeyron
-         *        through the boiling point with `latent_heat`. 2D.
+        /** @brief `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the fluid's table,
+         *        or else Clausius-Clapeyron through the boiling point with `latent_heat`. 2D.
          */
         ParticlesLiquid & antoine(const Value & v) { put("antoine", v); return *this; }
         /** @brief Pressure of the boiling point, default 101325 Pa. Pressure (kg m^-1 s^-2), a number in SI units or a
          *        quantity with its unit; 2D.
          */
         ParticlesLiquid & boiling_pressure(Quantity v) { put("boiling_pressure", v); return *this; }
-        /** @brief Boiling temperature at `boiling_pressure`. Required. Temperature (K), a number in SI units or a quantity
-         *        with its unit; 2D.
+        /** @brief Boiling temperature at `boiling_pressure`. Required without `fluid` (with it, from the saturation curve).
+         *        Temperature (K), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesLiquid & boiling_temperature(Quantity v) { put("boiling_temperature", v); return *this; }
-        /** @brief Critical point, above the boiling point. Required. Pressure (kg m^-1 s^-2), a number in SI units or a
-         *        quantity with its unit; 2D.
+        /** @brief The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions
+         *        (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Thermal conductivity (kg m
+         *        s^-3 K^-1), a number in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesLiquid & conductivity(Quantity v) { put("conductivity", v); return *this; }
+        /** @brief Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999
+         *        of the critical temperature, and the saturation pressure there). Pressure (kg m^-1 s^-2), a number in SI
+         *        units or a quantity with its unit; 2D.
          */
         ParticlesLiquid & critical_pressure(Quantity v) { put("critical_pressure", v); return *this; }
-        /** @brief Critical point, above the boiling point. Required. Temperature (K), a number in SI units or a quantity
-         *        with its unit; 2D.
+        /** @brief Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999
+         *        of the critical temperature, and the saturation pressure there). Temperature (K), a number in SI units or
+         *        a quantity with its unit; 2D.
          */
         ParticlesLiquid & critical_temperature(Quantity v) { put("critical_temperature", v); return *this; }
-        /** @brief Liquid density, constant. Required. Density (kg m^-3), a number in SI units or a quantity with its unit;
-         *        2D.
+        /** @brief Liquid density, constant. Required without `fluid`. Density (kg m^-3), a number in SI units or a quantity
+         *        with its unit; 2D.
          */
         ParticlesLiquid & density(Quantity v) { put("density", v); return *this; }
-        /** @brief Latent heat of vaporization at the boiling point. Required. Squared velocity (m^2 s^-2), a number in SI
-         *        units or a quantity with its unit; 2D.
+        /** @brief A fluid of the liquid library: `"ammonia"`, `"ethanol"`, `"methane"`, `"methanol"`, `"n-decane"`,
+         *        `"n-dodecane"`, `"n-heptane"`, `"n-hexane"`, `"n-octane"`, `"n-pentane"`, `"nitrogen"`, `"oxygen"`,
+         *        `"propane"`, `"toluene"` or `"water"`; needs a build with `Mallard_ENABLE_COOLPROP`. Default none: the
+         *        properties below are required. One of ammonia, ethanol, methane, methanol, n-decane, n-dodecane,
+         *        n-heptane, n-hexane, n-octane, n-pentane, nitrogen, oxygen, propane, toluene, water; 2D.
+         */
+        ParticlesLiquid & fluid(std::string_view v) { put("fluid", v); return *this; }
+        /** @brief Latent heat of vaporization at the boiling point; at other temperatures Kirchhoff's law. Required without
+         *        `fluid`. Squared velocity (m^2 s^-2), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesLiquid & latent_heat(Quantity v) { put("latent_heat", v); return *this; }
         /** @brief The vapor species of the mechanism. Required. 2D.
          */
         ParticlesLiquid & species(std::string_view v) { put("species", v); return *this; }
         /** @brief Liquid specific heat, constant; the Kirchhoff latent heat it gives must stay positive up to
-         *        `critical_temperature`. Required. Specific heat (m^2 s^-2 K^-1), a number in SI units or a quantity with
-         *        its unit; 2D.
+         *        `critical_temperature`. Required without `fluid`. Specific heat (m^2 s^-2 K^-1), a number in SI units or
+         *        a quantity with its unit; 2D.
          */
         ParticlesLiquid & specific_heat(Quantity v) { put("specific_heat", v); return *this; }
+        /** @brief The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions
+         *        (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Surface tension (kg s^-2), a
+         *        number in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesLiquid & surface_tension(Quantity v) { put("surface_tension", v); return *this; }
+        /** @brief With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2, default 1e-6. 2D.
+         */
+        ParticlesLiquid & tolerance(double v) { put("tolerance", v); return *this; }
+        /** @brief The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions
+         *        (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Dynamic viscosity (kg m^-1
+         *        s^-1), a number in SI units or a quantity with its unit; 2D.
+         */
+        ParticlesLiquid & viscosity(Quantity v) { put("viscosity", v); return *this; }
 };
 
 /** @brief [[particles.probes]]: the keys of this array of tables its parent's setter takes.
