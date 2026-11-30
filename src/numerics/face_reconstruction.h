@@ -135,6 +135,9 @@ class FaceReconstruction {
          */
         virtual void init(const Input & input) = 0;
 
+        /** @brief Read and check the options of [numerics.face_reconstruction], without the mesh (init reads them too). */
+        virtual void read(const Input & input) { (void)input; }
+
         /**
          * @brief Display lines for the run log.
          */
@@ -475,6 +478,7 @@ class MUSCL : public FaceReconstruction {
         MUSCL();
         ~MUSCL();
         void init(const Input & input) override;
+        void read(const Input & input) override;
         report::Summary summary() const override;
         uint8_t n_face_quadrature_points() const override;
         void calc_face_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
@@ -524,6 +528,7 @@ class TENO : public FaceReconstruction {
         TENO();
         ~TENO();
         void init(const Input & input) override;
+        void read(const Input & input) override;
         report::Summary summary() const override;
         uint8_t n_face_quadrature_points() const override;
         void calc_face_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
@@ -556,7 +561,7 @@ class TENO : public FaceReconstruction {
         rtype stencil_factor = 2.0;
         rtype sigma_threshold = 1.0e-3_r;
         rtype sigma_upper = 1.0e-2_r;
-        rtype C_T = -1.0;  // Fixed cutoff; negative selects the adaptive cutoff
+        std::optional<rtype> C_T;  // Fixed cutoff; empty selects the adaptive cutoff
         bool characteristic = true;
         bool bound_preserving = false;
         // Stencils take mirror images across curved wall and symmetry faces too
@@ -724,7 +729,10 @@ class TENO : public FaceReconstruction {
          *        coordinates moved, geometry recomputed and on the device).
          *        Each cell's tables are a function of the mesh alone, so with
          *        the cells of cells_within_reach() the result is bitwise that
-         *        of a full setup. Collective when tables are shared.
+         *        of a full setup. Collective when tables are shared. In single
+         *        precision with shared tables every table is set up again: a
+         *        cell's table can be the fit of a cell of its stencil shape
+         *        anywhere in the mesh (teno::ShapeKeys::check).
          */
         void rebuild_cells(const std::vector<uint32_t> & cells);
 
@@ -793,7 +801,6 @@ class TENO : public FaceReconstruction {
                       Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_solution, const IndexSet & cells,
                       bool troubled_pass);
 
-        void read_options(const Input & input);
         void compute_stencils_and_matrices(const std::vector<uint32_t> * subset = nullptr);
         /** @brief 3D meshes without curved faces: frees the face points, which only the setup reads. */
         void release_planar_face_points();

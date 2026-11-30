@@ -616,9 +616,12 @@ TEST_P(TENO3DIncremental, RebuildingTheCellsWithinReachOfMovedNodesGivesTheTable
     incremental->rebuild_cells(cells);
     auto full = make_teno(mesh, bd, order);
     expect_same_tables(*incremental, *full, "rebuilt within reach");
-    // The move changed tables beyond the moved cells: rebuilding only those is not enough
+    // The move changed tables beyond the moved cells: rebuilding only those is not enough (in single
+    // precision every shared table is rebuilt)
     changed_only->rebuild_cells(changed);
-    EXPECT_FALSE(teno_tables(*changed_only) == teno_tables(*full));
+    if (!teno::ShapeKeys::CHECKED) {
+        EXPECT_FALSE(teno_tables(*changed_only) == teno_tables(*full));
+    }
     // but a cell's scale, basis means and moments depend on its own geometry only
     const auto rows = [](const TENO & teno) {
         const auto all = teno_tables(teno);
@@ -712,6 +715,26 @@ TEST(TENO3DSetup, TheSearchAloneFindsTheGatherDepthOfTheFullSetup) {
             }
         }
     }
+}
+
+TEST(TENO3DSetup, PrismsStretchedAlongTheirAxisSearchPastTheCapForAFullRankOrderSixStencil) {
+    // Order 6 needs six cell layers along the prisms' axis; at 1.3 : 1, below
+    // the ranking metric's cut-off, the nearest 257 candidates hold five (#1232).
+    // The device leaves those cells to the host, which widens the batch
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"cartesian_prism\"\nNx = 4\nNy = 4\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 1.3\n"
+                          "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+                          "[[periodic]]\nzones = [\"back\", \"front\"]\n"));
+    mesh->copy_host_to_device();
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    auto reference = make_teno(mesh, bd, 6);
+    size_t largest = 0;
+    reference->for_each_stencil([&](uint32_t, const TENO::CellStencils & st) { largest = std::max<size_t>(largest, st.central); }, false);
+    EXPECT_GT(double(largest), std::ceil(3.5 * reference->n_dof_large) + 64.0);
+    auto batched = make_teno_with(mesh, bd, 6, [](TENO & t) { t.setup_batch_cells = 64; });
+    auto host = make_teno_with(mesh, bd, 6, [](TENO & t) { t.setup_on_host = true; });
+    expect_same_tables(*reference, *batched, "batches of 64 cells");
+    expect_same_tables(*reference, *host, "host setup");
 }
 
 TEST(TENO3DSetup, CentralStencilsThatReachACurvedWallFitTheWallDegree) {
@@ -1155,6 +1178,37 @@ TEST(TENO3DSetup, CellsOfAStencilShapeShareOneTableThatChangesFaceValuesOnlyByRo
     }
 }
 
+TEST(TENO3DSetup, AKeyedSetupComputesTheMomentsOfTheCellsItsFitsReadAndTheirFaceValuesAreTheirOwn) {
+    // On a large lattice the 27 fitted cells' stencils cover few cells, so the
+    // setup computes only their moments: every cell's face values still match
+    // those of its own tables up to round-off
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 32\nNy = 32\nNz = 32\nLx = 1.0\nLy = 1.0\nLz = 1.0\n"
+                          "[[periodic]]\nzones = [\"left\", \"right\"]\ntranslation = [1.0, 0.0, 0.0]\n"
+                          "[[periodic]]\nzones = [\"bottom\", \"top\"]\ntranslation = [0.0, 1.0, 0.0]\n"
+                          "[[periodic]]\nzones = [\"back\", \"front\"]\ntranslation = [0.0, 0.0, 1.0]\n"));
+    mesh->copy_host_to_device();
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    auto avg = cell_averages_3d(*mesh, periodic_conservatives);
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
+    Kokkos::deep_copy(W, avg);
+    auto face_values = [&](const bool share) {
+        auto teno = make_teno_with(mesh, bd, 3, [&](TENO & t) { t.share_tables = share; });
+        EXPECT_EQ(teno->n_cells_fitted, share ? 27u : mesh->n_cells);
+        Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, teno->n_face_quadrature_points());
+        teno->calc_face_values(W, face_W);
+        auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+        return std::vector<rtype>(h.data(), h.data() + h.span());
+    };
+    const auto own = face_values(false), shared = face_values(true);
+    double largest = 0.0, difference = 0.0;
+    for (size_t k = 0; k < own.size(); k++) {
+        largest = std::max(largest, std::abs(double(own[k])));
+        difference = std::max(difference, std::abs(double(shared[k]) - double(own[k])));
+    }
+    EXPECT_LT(difference, 1e3 * double(std::numeric_limits<rtype>::epsilon()) * largest);
+}
+
 TEST(TENO3DSetup, APeriodicLatticeIsFittedOncePerFaceClassAndItsCellsTakeThoseTables) {
     // Cells differ only in which of their faces are periodic (low, high or neither
     // along each axis): the setup fits 27 cells, and every cell's face values are
@@ -1386,6 +1440,42 @@ TEST(TENO3DSetup, AShapeKeyedByItsCallerTakesTheTableOfItsLowestGlobalIdAndStays
     EXPECT_NE(shape[0], k);
 }
 
+TEST(TENO3DSetup, CellsOfAStructuredBlockTakeTheKeysOfTheirSearch) {
+    // Cells deep in a structured block key their search by index: the keys are the walk's
+    if (comm::size() > 1) GTEST_SKIP() << "a run on one rank";
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 14\nNy = 13\nNz = 12\nLx = 0.7\nLy = 0.9\nLz = 1.1\n"
+                          "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n"));
+    mesh->copy_host_to_device();
+    ASSERT_FALSE(mesh->structured_blocks.empty());
+    const BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    const auto by_block = teno::ShapeKeys(*mesh, bd, 32, 4, 256).keys(mesh->n_reconstructed());
+    mesh->structured_blocks.clear();
+    const auto walked = teno::ShapeKeys(*mesh, bd, 32, 4, 256).keys(mesh->n_reconstructed());
+    ASSERT_EQ(by_block.size(), walked.size());
+    for (size_t c = 0; c < walked.size(); c++) EXPECT_TRUE(by_block[c] == walked[c]) << c;
+}
+
+TEST(TENO3DSetup, CellsOfABlockPeriodicEverywhereTakeTheKeysOfTheirSearchUnlessItMeetsItself) {
+    // Searches across periodic sides by index: three layers fit exactly in 7 cells, and in 6 the walk
+    // meets a cell twice, which leaves it without a key
+    if (comm::size() > 1) GTEST_SKIP() << "a run on one rank";
+    for (const char * n : {"Nx = 14\nNy = 7\nNz = 12\n", "Nx = 14\nNy = 13\nNz = 6\n"}) {
+        auto mesh = std::make_shared<Mesh>();
+        mesh->init(parse_toml(std::string("[mesh]\ntype = \"cartesian\"\n") + n +
+                              "Lx = 0.7\nLy = 0.9\nLz = 1.1\n[[periodic]]\nzones = [\"left\", \"right\"]\n"
+                              "[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n"));
+        mesh->copy_host_to_device();
+        ASSERT_FALSE(mesh->structured_blocks.empty());
+        const BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+        const auto by_block = teno::ShapeKeys(*mesh, bd, 150, 4, 256).keys(mesh->n_reconstructed());
+        mesh->structured_blocks.clear();
+        const auto walked = teno::ShapeKeys(*mesh, bd, 150, 4, 256).keys(mesh->n_reconstructed());
+        ASSERT_EQ(by_block.size(), walked.size());
+        for (size_t c = 0; c < walked.size(); c++) EXPECT_TRUE(by_block[c] == walked[c]) << n << c;
+    }
+}
+
 TEST(TENO3DSetup, StencilShapeKeysAreTheSameOnEveryBackend) {
     // A digest of the keys of a box periodic in x, with walls, of sizes that are
     // not exact in binary, against the host builds' value: GPU CI runs it on the device
@@ -1403,14 +1493,12 @@ TEST(TENO3DSetup, StencilShapeKeysAreTheSameOnEveryBackend) {
         if (k) distinct.insert({k.hash, k.check});
     }
     const auto n_keyed = std::count_if(keys.begin(), keys.end(), [](const teno::ShapeKey & k) { return bool(k); });
-    // Single precision coordinates are not exact on the keys' grid, so cells of one shape get keys of their own (#1172)
-#ifdef Mallard_USE_DOUBLE
     EXPECT_EQ(n_keyed, 1728);
     EXPECT_EQ(distinct.size(), 147u);
-    EXPECT_EQ(digest, 2977545027036466055ULL);
+    // Single precision keys are on a coarser grid (#1172)
+#ifdef Mallard_USE_DOUBLE
+    EXPECT_EQ(digest, 16533836760420377906ULL);
 #else
-    EXPECT_EQ(n_keyed, 1557);
-    EXPECT_EQ(distinct.size(), 1557u);
-    EXPECT_EQ(digest, 13203929841608398468ULL);
+    EXPECT_EQ(digest, 8925152527771295078ULL);
 #endif
 }

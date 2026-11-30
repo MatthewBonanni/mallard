@@ -156,19 +156,70 @@ constexpr double BATCH_TAUS = 10.0;
 
 } // namespace
 
-void Convergence::init(const Input & input, const std::vector<Monitored> & monitored, bool restart) {
-    signals.clear();
-    source.clear();
-    if (!input.contains("statistics") || !input.at("statistics").contains("convergence")) return;
+std::vector<std::string> Convergence::read(const Input & input) {
+    if (!input.contains("statistics") || !input.at("statistics").contains("convergence")) return {};
     const Input & table = input.at("statistics").at("convergence");
     const std::string key = "statistics.convergence";
     if (!table.contains("signals")) {
         throw missing_key(table, key + ".signals",
                           "List the monitored values to follow, e.g. signals = [\"integrals_KINETIC_ENERGY\"]");
     }
+    const auto listed = find_value<std::vector<std::string>>(table, "signals");
+    confidence = find_value_or<double>(table, "confidence", 0.95);
+    if (!(confidence > 0.0 && confidence < 1.0)) {
+        throw InputError({.key = key + ".confidence",
+                          .line = line_of(table, "confidence"),
+                          .message = "must lie between 0 and 1",
+                          .fix = "e.g. confidence = 0.95",
+                          .docs = DOCS});
+    }
+    batches = find_value_or<uint32_t>(table, "batches", 20);
+    if (batches < 2) {
+        throw InputError({.key = key + ".batches",
+                          .line = line_of(table, "batches"),
+                          .message = "needs at least 2 batches",
+                          .fix = "Use 10 to 30 batches, e.g. batches = 20",
+                          .docs = DOCS});
+    }
+    min_samples = find_value_or<uint64_t>(table, "min_samples", 100);
+    if (min_samples < 2 * time_series::MSER_BATCH) {
+        throw InputError({.key = key + ".min_samples",
+                          .line = line_of(table, "min_samples"),
+                          .message = "must be at least " + std::to_string(2 * time_series::MSER_BATCH) +
+                                     " (two batches of MSER-5)",
+                          .docs = DOCS});
+    }
+    tolerance = find_optional<double>(table, "tolerance", "no convergence criterion").value_or(0.0);
+    variance_tolerance = find_optional<double>(table, "variance_tolerance", "no variance criterion").value_or(0.0);
+    for (const auto & [name, value] : {std::pair{"tolerance", tolerance}, {"variance_tolerance", variance_tolerance}}) {
+        if (table.contains(name) && !(value > 0.0)) {
+            throw InputError({.key = key + "." + name,
+                              .line = line_of(table, name),
+                              .message = "must be positive",
+                              .fix = "A fraction of the value, e.g. 0.01 for intervals of +-1%",
+                              .docs = DOCS});
+        }
+    }
+    if (variance_tolerance > 0.0 && tolerance == 0.0) {
+        throw InputError({.key = key + ".variance_tolerance",
+                          .line = line_of(table, "variance_tolerance"),
+                          .message = "set without tolerance, the one on the means",
+                          .fix = "Add tolerance as well",
+                          .docs = DOCS});
+    }
+    file = find_value_or<std::string>(table, "file", "convergence.csv");
+    return listed;
+}
+
+void Convergence::init(const Input & input, const std::vector<Monitored> & monitored, bool restart) {
+    signals.clear();
+    source.clear();
+    if (!input.contains("statistics") || !input.at("statistics").contains("convergence")) return;
+    const std::vector<std::string> listed = read(input);
+    const Input & table = input.at("statistics").at("convergence");
+    const std::string key = "statistics.convergence";
     std::vector<std::string> names;
     for (const auto & [name, dimension] : monitored) names.push_back(name);
-    const auto listed = find_value<std::vector<std::string>>(table, "signals");
     if (listed.empty()) {
         throw InputError({.key = key + ".signals",
                           .line = line_of(table, "signals"),
@@ -204,49 +255,6 @@ void Convergence::init(const Input & input, const std::vector<Monitored> & monit
         signal.dimension = monitored[index].second;
         signals.push_back(std::move(signal));
     }
-    confidence = find_value_or<double>(table, "confidence", 0.95);
-    if (!(confidence > 0.0 && confidence < 1.0)) {
-        throw InputError({.key = key + ".confidence",
-                          .line = line_of(table, "confidence"),
-                          .message = "must lie between 0 and 1",
-                          .fix = "e.g. confidence = 0.95",
-                          .docs = DOCS});
-    }
-    batches = find_value_or<uint32_t>(table, "batches", 20);
-    if (batches < 2) {
-        throw InputError({.key = key + ".batches",
-                          .line = line_of(table, "batches"),
-                          .message = "needs at least 2 batches",
-                          .fix = "Use 10 to 30 batches, e.g. batches = 20",
-                          .docs = DOCS});
-    }
-    min_samples = find_value_or<uint64_t>(table, "min_samples", 100);
-    if (min_samples < 2 * time_series::MSER_BATCH) {
-        throw InputError({.key = key + ".min_samples",
-                          .line = line_of(table, "min_samples"),
-                          .message = "must be at least " + std::to_string(2 * time_series::MSER_BATCH) +
-                                     " (two batches of MSER-5)",
-                          .docs = DOCS});
-    }
-    tolerance = table.contains("tolerance") ? find_value<double>(table, "tolerance") : 0.0;
-    variance_tolerance = find_value_or<double>(table, "variance_tolerance", 0.0);
-    for (const auto & [name, value] : {std::pair{"tolerance", tolerance}, {"variance_tolerance", variance_tolerance}}) {
-        if (table.contains(name) && !(value > 0.0)) {
-            throw InputError({.key = key + "." + name,
-                              .line = line_of(table, name),
-                              .message = "must be positive",
-                              .fix = "A fraction of the value, e.g. 0.01 for intervals of +-1%",
-                              .docs = DOCS});
-        }
-    }
-    if (variance_tolerance > 0.0 && tolerance == 0.0) {
-        throw InputError({.key = key + ".variance_tolerance",
-                          .line = line_of(table, "variance_tolerance"),
-                          .message = "set without tolerance, the one on the means",
-                          .fix = "Add tolerance as well",
-                          .docs = DOCS});
-    }
-    file = find_value_or<std::string>(table, "file", "convergence.csv");
     stationary = false;
     t_stationary = 0.0;
     values = {};

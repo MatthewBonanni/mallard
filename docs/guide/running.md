@@ -30,7 +30,7 @@ stopped at step 12415, t = 0.82239; restart: restart_012415.restart
 
 Restarts on request go to the `[[write_data]]` restart writers, or to `restart_<step>.restart` in the working directory if there is none. `mallard ctl` talks to rank 0 through the Unix-domain socket `mallard.sock` in the directory the run was started from, readable and writable by its owner only, so it must run on rank 0's node (in Kubernetes: `kubectl exec`). `[run] control_socket = false` turns the socket off.
 
-Control files work from anywhere the run directory is visible (a login node, a GUI, a job script), without a process on rank 0's node. Rank 0 looks for them in the directory the run was started from every `[run] control_file_interval` steps; with the default 0 it never does, and `--set control_file_interval=10` turns them on without editing the input. A `SET` file holds one setting per line, `#` starting a comment; write it under another name and rename it to `SET`, so the run never reads half of it:
+Control files work from anywhere the run directory is visible (a login node, a GUI, a job script), without a process on rank 0's node. Rank 0 looks for them in the directory the run was started from every `[run] control_file_interval` steps; left out, it never does (`set control_file_interval=0` turns them off again), and `--set control_file_interval=10` turns them on without editing the input. A `SET` file holds one setting per line, `#` starting a comment; write it under another name and rename it to `SET`, so the run never reads half of it:
 
 ```bash
 $ mallard -i input.toml --set control_file_interval=10 --set t_wall_stop=11h
@@ -96,6 +96,21 @@ front (columns are uppercase, like field names):
 | [`[statistics.convergence]`](statistics.md#convergence-statisticsconvergence) | `convergence_<column>`, e.g. `convergence_STATIONARY`, `convergence_CONVERGED`, `convergence_integrals_KINETIC_ENERGY_CI` |
 
 Characters other than letters, digits and `_` in these names become `_`.
+
+**Reductions over a region.** `<reduction>(<field>, "<region>")` reduces a
+field over a region at every step without a `[[probes]]` entry:
+`max(T, "domain") > 2500`, `integral(RHO, "combustor") < 0.1`, `{mean(P,
+'inlet')}` in a log message. The reductions are those of region probes,
+`integral`, `mean`, `favre`, `min`, `max` and `rms`; the field is any field a
+probe takes, one component of a vector (`U_X`); the region is `"domain"`, a
+named region, a cell zone or a boundary zone. The run reduces the fields each
+region is read with in a probe of its own, every step and on the device as
+other probes, and writes it nowhere; the `values` of a firing name it as the
+condition does. In TOML, write the condition in single quotes (`when =
+'max(T, "domain") > 2500'`) or the region in them (`"max(T, 'domain') >
+2500"`). A probe of a large region reduced every step costs a reduction of
+its cells per step; a `[[probes]]` region probe written every n steps is the
+cheaper choice when the condition can wait for it.
 A misspelled name is an input error (also of `mallard check`) that lists
 the names the run has.
 
