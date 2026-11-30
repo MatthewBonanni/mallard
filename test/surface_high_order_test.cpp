@@ -284,13 +284,15 @@ TEST(SurfaceHighOrderTest, ACutPlaneOfEveryCellShapeHoldsThePolynomial) {
             bool clear = true;
             for (size_t k = first; k < first + n; k++) {
                 const double * x = &s.points[3 * k];
-                EXPECT_NEAR((x[0] - 0.5) * 1.0 + (x[1] - 0.5) * 0.7 + (x[2] - 0.5) * 0.4, 0.0, 1e-14);
+                // On the plane as the build reads its normal (rtype)
+                EXPECT_NEAR((x[0] - 0.5) + (x[1] - 0.5) * double(rtype(0.7)) + (x[2] - 0.5) * double(rtype(0.4)), 0.0, 1e-14);
                 clear = clear && std::min({x[0], x[1], x[2], 1.0 - x[0], 1.0 - x[1], 1.0 - x[2]}) > 0.26;
             }
             if (!clear) continue;
             n_checked++;
             for (size_t k = first; k < first + n; k++) {
-                EXPECT_NEAR(s.values[k], rho(s.points[3 * k], s.points[3 * k + 1], s.points[3 * k + 2]), 1e-11) << type;
+                EXPECT_NEAR(s.values[k], rho(s.points[3 * k], s.points[3 * k + 1], s.points[3 * k + 2]), roundoff(1e-11))
+                    << type;
             }
         }
         EXPECT_GT(n_checked, 10u) << type;
