@@ -300,7 +300,7 @@ solver = mallard.Solver(mallard.Case.from_toml_file("input.toml"))
 solver.setup()
 while solver.advance_to(solver.time() + 0.01):
     p = solver.field("P")                              # numpy, the solver's own memory
-    print(solver.time(), p.max(), solver.monitor("integrals_kinetic_energy").value)
+    print(solver.time(), p.max(), solver.monitor("integrals_KINETIC_ENERGY").value)
 solver.finish()
 ```
 
