@@ -161,6 +161,7 @@ void Solver::init_mesh() {
         halo = HaloExchange(distribution, exchange == "nccl");
     }
     mesh->apply_curved(surfaces);
+    if (is_distributed()) curved_surfaces = std::move(surfaces);
     mesh_setup = describe_mesh(*mesh);
     Settings & mesh_settings = mesh_setup.settings;
     mesh_settings.emplace_back("Type", type == "file" ? "file " + find_value_or<std::string>(input, "mesh", "filename",
