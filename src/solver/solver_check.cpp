@@ -824,10 +824,10 @@ void Solver::check_particles(CheckReport & r) {
         j.mean_diameter = info.mean_diameter;
         j.sauter_diameter = info.sauter_diameter;
         double run_end = std::numeric_limits<double>::infinity();
-        if (t_stop > 0.0_r) {
-            run_end = static_cast<double>(t_stop);
-        } else if (!use_cfl && n_steps > 0) {
-            run_end = static_cast<double>(t) + static_cast<double>(n_steps) * static_cast<double>(dt_fixed);
+        if (t_stop) {
+            run_end = static_cast<double>(*t_stop);
+        } else if (!use_cfl && n_steps) {
+            run_end = static_cast<double>(t) + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
         }
         const double stop = std::fmin(info.end, run_end);
         const double from = std::fmax(info.start, static_cast<double>(t));
