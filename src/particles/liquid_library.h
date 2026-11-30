@@ -66,8 +66,8 @@ struct PropertySource {
 PropertySource coolprop_source(const std::string & coolprop_name);
 
 /** @brief Samples y at points s, and dy/ds if slopes (else slope may be left empty). */
-using Sampler = std::function<void(const std::vector<double> & s, bool slopes, std::vector<double> & y,
-                                   std::vector<double> & slope)>;
+using CurveSampler = std::function<void(const std::vector<double> & s, bool slopes, std::vector<double> & y,
+                                        std::vector<double> & slope)>;
 
 /** @brief How a curve is fitted and how its error is measured. */
 struct FitOptions {
@@ -94,7 +94,7 @@ struct CurveFit {
  * @brief The curve of f on [s_min, s_max] with the fewest knots, 2^m + 1 from 9 up to options.max_knots,
  *        whose error at the quarters of its intervals is at most options.tolerance.
  */
-CurveFit fit_curve(const Sampler & f, double s_min, double s_max, const FitOptions & options);
+CurveFit fit_curve(const CurveSampler & f, double s_min, double s_max, const FitOptions & options);
 
 /** @brief The curve of the inverse of an increasing fitted curve over its range of values. */
 CurveFit fit_inverse(const CurveFit & forward, const FitOptions & options);

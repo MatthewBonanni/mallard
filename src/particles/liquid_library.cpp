@@ -74,7 +74,7 @@ double deviation(const double y, const double exact, const FitOptions & options)
 }
 
 /** @brief The curve on n knots of f's values and slopes there. */
-CurveFit knots(const Sampler & f, const double s_min, const double s_max, const double a, const uint32_t n) {
+CurveFit knots(const CurveSampler & f, const double s_min, const double s_max, const double a, const uint32_t n) {
     CurveFit fit;
     fit.curve = Curve{s_min, s_max, a, n, 0};
     std::vector<double> s(n), y, slope;
@@ -95,7 +95,7 @@ constexpr double SLOPE_PEAK = 0.21132486540518713;
 
 } // namespace
 
-CurveFit fit_curve(const Sampler & f, const double s_min, const double s_max, const FitOptions & options) {
+CurveFit fit_curve(const CurveSampler & f, const double s_min, const double s_max, const FitOptions & options) {
     CurveFit fit;
     for (uint32_t n = 9;; n = 2 * n - 1) {
         fit = knots(f, s_min, s_max, options.a, n);
@@ -124,7 +124,8 @@ CurveFit fit_curve(const Sampler & f, const double s_min, const double s_max, co
 
 CurveFit fit_inverse(const CurveFit & forward, const FitOptions & options) {
     const double lo = forward.curve.s_min, hi = forward.curve.s_max;
-    const Sampler inverse = [&](const std::vector<double> & y, bool, std::vector<double> & s, std::vector<double> & slope) {
+    const CurveSampler inverse = [&](const std::vector<double> & y, bool, std::vector<double> & s,
+                                     std::vector<double> & slope) {
         s.resize(y.size());
         slope.resize(y.size());
         for (size_t i = 0; i < y.size(); i++) {
@@ -186,7 +187,7 @@ private:
 using Property = double (*)(const LiquidState &);
 
 /** @brief A sampler of one property of the states, its slopes by central differences of width 2e-6 T. */
-Sampler property(StateCache & states, const Property get) {
+CurveSampler property(StateCache & states, const Property get) {
     return [&states, get](const std::vector<double> & T, const bool slopes, std::vector<double> & y,
                           std::vector<double> & slope) {
         const size_t m = slopes ? 3 : 1;
@@ -242,7 +243,7 @@ LiquidTables tabulate(const PropertySource & source, const double T_ref, const d
     const CurveFit density = curve_of([](const LiquidState & s) { return s.density; }, relative);
     add("density", density, t.density, density.error);
     // Enthalpy above T_ref: the integral of c_p by Gauss-Legendre between the sorted points; slope c_p
-    const Sampler enthalpy = [&](const std::vector<double> & T, bool, std::vector<double> & y, std::vector<double> & slope) {
+    const CurveSampler enthalpy = [&](const std::vector<double> & T, bool, std::vector<double> & y, std::vector<double> & slope) {
         std::vector<double> points = T;
         points.push_back(T_ref);
         std::sort(points.begin(), points.end());
