@@ -751,12 +751,12 @@ TEST(ErrorMessages, CheckReportsTheErrorsOfSectionsPastTheIndependentEntriesThat
               (std::vector<std::string>{"run.cfll", "run.gamma", "write_data[1].prefixx"}))
         << listed(report);
 
-    // A zone without a condition, as a symmetry plane
+    // A zone without a condition, as a symmetry plane; the writer, read without the mesh, fails first
     std::vector<std::string> zones = {"left", "right", "bottom"};
     if (N_DIM == 3) zones.insert(zones.end(), {"back", "front"});
     const std::string uncovered =
         box("t_stop = 0.5\ncfl = 0.8\n", "", zones) + "[[write_data]]\nprefix = \"b\"\nfields = [\"P\"]\ninterval = 0\n";
     const CheckReport past = check_of(uncovered);
-    EXPECT_EQ(keys_of(past, diagnostic_code::INPUT), (std::vector<std::string>{"boundaries", "write_data[0].interval"}))
+    EXPECT_EQ(keys_of(past, diagnostic_code::INPUT), (std::vector<std::string>{"write_data[0].interval", "boundaries"}))
         << listed(past);
 }

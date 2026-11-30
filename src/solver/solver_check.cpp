@@ -164,11 +164,15 @@ std::vector<Diagnostic> Solver::check_past_errors(CheckReport & r, const Input &
         return entry->first + "[" + std::to_string(from[entry->second]) + key.substr(key.find(']'));
     };
 
-    std::set<std::string> zones;  // that take a condition, over every rank
-    if (mesh_read) {
-        for (const CheckUnassigned & zone : zones_not_named(Input())) zones.insert(zone.zone);
-        for (const std::string & zone : mesh->periodic_zones) zones.erase(zone);
-    }
+    std::set<std::string> zones;  // that take a condition, over every rank, once a setup read the mesh
+    bool zones_known = false;
+    const auto learn_zones = [&](const Solver & from) {
+        if (zones_known || !from.mesh_read) return;
+        for (const CheckUnassigned & zone : from.zones_not_named(Input())) zones.insert(zone.zone);
+        for (const std::string & zone : from.mesh->periodic_zones) zones.erase(zone);
+        zones_known = true;
+    };
+    learn_zones(*this);
     const auto is_boundary_zone = [&](const std::string & name) { return zones.count(name) > 0; };
     std::vector<std::string> pruned;  // "write_data[2]", of original
     std::vector<SetupError> failed = setup_errors;
@@ -190,7 +194,7 @@ std::vector<Diagnostic> Solver::check_past_errors(CheckReport & r, const Input &
             std::string zone;
             if (entry->first == "boundaries") {
                 zone = zone_named(root.at("boundaries").as_array()[entry->second]);
-                if (!is_boundary_zone(zone)) {
+                if (zones_known && !is_boundary_zone(zone)) {
                     try {
                         std::rethrow_exception(e.error);
                     } catch (const InputError & error) {
@@ -265,6 +269,7 @@ std::vector<Diagnostic> Solver::check_past_errors(CheckReport & r, const Input &
             });
             if (!known) r.diagnostics.push_back(std::move(d));
         }
+        learn_zones(*again);
         failed = again->setup_errors;
         uncovered = again->unassigned_zones;
         complete = failed.empty();
