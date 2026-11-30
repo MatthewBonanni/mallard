@@ -184,7 +184,7 @@ void Solver::timed_phase(const std::string & name, F && f) {
 
 template <typename F>
 bool Solver::independently(const std::string & element, F && f) {
-    if (!check_only) {
+    if (!collect_errors) {
         f();
         return true;
     }
@@ -227,12 +227,7 @@ int Solver::init(const Input & input_in) {
     if (!check_only && !state_reader) reject_unused_keys(input);
     const ResolvedInput resolved = resolve_input(input);
     provenance::set_resolved(resolved.toml);
-    std::vector<std::tuple<std::string, std::string, bool>> preset_settings;
-    for (const auto & s : preset.settings) {
-        const KeyRecord * record = resolved.find(s.key);
-        preset_settings.emplace_back(s.key, record ? record->value : "", s.from_preset);
-    }
-    provenance::set_preset(preset.name, preset.is_default, preset_settings);
+    provenance::set_preset(preset.json(resolved));
     print_setup(resolved);
     provenance::set_placement();
     provenance::set_read_files();
@@ -248,18 +243,12 @@ void Solver::setup_from_input() {
     run_health.setup_phases.clear();
 
     logging::section("Setup");
-    independently("", [&] { init_run_parameters(); });
+    timed_phase("input", [&] { read_input(); });
     timed_phase("mesh", [&] {
-        independently("", [&] {
-            init_mesh();
-            record_mesh_provenance();
-        });
+        init_mesh();
+        record_mesh_provenance();
     });
-    timed_phase("physics and boundaries", [&] {
-        independently("", [&] { init_physics(); });
-        stop_if_failed();
-        init_boundaries();
-    });
+    timed_phase("boundaries", [&] { init_boundaries(); });
     timed_phase("numerics", [&] { init_numerics(); });
     while (!geometry_only && halo_too_shallow()) {
         timed_phase("halo rebuild (" + logging::count(uint64_t(halo_layers), "layer") + ")", [&] {
@@ -316,6 +305,60 @@ void Solver::setup_from_input() {
 #endif
     logging::begin_phase("total");
     logging::end_phase(t_wall_setup);
+}
+
+void Solver::read_input() {
+    independently("", [&] { init_run_parameters(); });
+    independently("", [&] { init_physics(); });
+    independently("", [&] { read_mesh_keys(); });
+    stop_if_failed();
+    read_boundaries();
+    stop_if_failed();
+    read_numerics();
+    read_les();
+    std::vector<std::string> zones;
+    for (const BoundaryEntry & entry : boundary_entries) zones.push_back(entry.name);
+    for (const Mesh::PeriodicPair & pair : Mesh::periodic_pairs(input)) {
+        zones.push_back(pair.zone_a);
+        zones.push_back(pair.zone_b);
+    }
+    region::Regions regions(input, region::MeshRegions::without_mesh(zones));
+    read_sources(regions);
+    read_sponges(regions);
+    read_output();
+    Statistics().read(input, &regions);
+    convergence.read(input);
+    Triggers::read(input);
+    read_check_inputs(regions);
+    Probes probe_reader;
+    probe_reader.read(input, regions, species_names, is_viscous());
+    read_write_data(regions, probe_reader);
+    read_initialize();
+    read_particles(regions);
+    stop_if_failed();
+}
+
+void Solver::read_mesh_keys() {
+    read_mesh_input(input);
+    // Read in every run, so that an input runs unchanged on any number of ranks
+    partitioner = find_value_or<std::string>(input, "parallel", "partitioner", "multijagged");
+    record_options("parallel.partitioner", {"graph", "hilbert", "multijagged"});
+    if (partitioner != "graph" && partitioner != "hilbert" && partitioner != "multijagged") {
+        throw not_accepted(input.at("parallel"), "parallel.partitioner", partitioner, {"graph", "hilbert", "multijagged"});
+    }
+    const std::string exchange =
+        find_value_or<std::string>(input, "parallel", "halo_exchange", comm::nccl_available() ? "nccl" : "mpi");
+    record_options("parallel.halo_exchange", {"nccl", "mpi"});
+    if (exchange != "nccl" && exchange != "mpi") {
+        throw not_accepted(input.at("parallel"), "parallel.halo_exchange", exchange, {"mpi", "nccl"});
+    }
+    nccl_exchange = exchange == "nccl";
+    // The mesh phase builds what these describe
+    Mesh::periodic_pairs(input);
+    cell_numbering_of_input(input);
+    curved::read_shapes(input);
+    curved::enabled(input);
+    axisymmetric = find_value_or<bool>(input, "physics", "axisymmetric", false);
 }
 
 void Solver::record_mesh_provenance() const {
@@ -464,18 +507,6 @@ bool writes_variable(const Input & input, const std::string & name) {
 
 void Solver::init_mesh() {
     const std::string type = find_value_or<std::string>(input, "mesh", "type", "file");
-    // Read in every run, so that an input runs unchanged on any number of ranks
-    partitioner = find_value_or<std::string>(input, "parallel", "partitioner", "multijagged");
-    record_options("parallel.partitioner", {"graph", "hilbert", "multijagged"});
-    if (partitioner != "graph" && partitioner != "hilbert" && partitioner != "multijagged") {
-        throw not_accepted(input.at("parallel"), "parallel.partitioner", partitioner, {"graph", "hilbert", "multijagged"});
-    }
-    const std::string exchange =
-        find_value_or<std::string>(input, "parallel", "halo_exchange", comm::nccl_available() ? "nccl" : "mpi");
-    record_options("parallel.halo_exchange", {"nccl", "mpi"});
-    if (exchange != "nccl" && exchange != "mpi") {
-        throw not_accepted(input.at("parallel"), "parallel.halo_exchange", exchange, {"mpi", "nccl"});
-    }
     curved::Surfaces surfaces;
     if (!is_distributed()) {
         mesh = std::make_shared<Mesh>();
@@ -503,14 +534,14 @@ void Solver::init_mesh() {
         setup.distribute(*block_owners);
         surfaces = curved::surfaces_of_block(setup.mesh_block(), input);
         mesh = std::move(setup).build_local_mesh(halo_layers, distribution, cell_numbering_of_input(input));
-        if (exchange == "nccl" && !comm::nccl_available()) {
+        if (nccl_exchange && !comm::nccl_available()) {
             throw InputError({.key = "parallel.halo_exchange",
                               .line = line_of(input.at("parallel"), "halo_exchange"),
                               .message = "\"nccl\" needs a build with NCCL, and this one has none",
                               .fix = "Set halo_exchange = \"mpi\", or rebuild with -DMallard_ENABLE_NCCL=ON",
                               .docs = "docs/guide/parallel.md#mpi"});
         }
-        halo = HaloExchange(distribution, exchange == "nccl");
+        halo = HaloExchange(distribution, nccl_exchange);
     }
     mesh->apply_curved(surfaces);
     if (is_distributed()) curved_surfaces = std::move(surfaces);
@@ -523,13 +554,6 @@ void Solver::init_mesh() {
     if (!transform.is_identity()) mesh_settings.emplace_back("Transform", transform.description);
     const Stretching stretching = mesh_stretching(input);
     if (stretching != Stretching{}) {
-        if (type == "file") {
-            throw InputError({.key = "mesh.stretching",
-                              .line = line_of(input.at("mesh"), "stretching"),
-                              .message = "applies only to generated meshes, not to a mesh file",
-                              .fix = "Remove stretching and grade the mesh in the program that made the file",
-                              .docs = "docs/guide/meshes.md#stretching"});
-        }
         std::string text;
         FOR_I_DIM text += (i ? ", " : "[") + logging::real(double(stretching[i]));
         mesh_settings.emplace_back("Stretching", text + "] (tanh, toward both ends)");
@@ -599,7 +623,6 @@ void Solver::init_mesh() {
         for (const auto & shape : surfaces.shapes) text += ", " + shape.zone + " projected";
         mesh_settings.emplace_back("Curved boundary", text);
     }
-    axisymmetric = find_value_or<bool>(input, "physics", "axisymmetric", false);
     if (axisymmetric) {
         if (mesh->is_rotational()) {
             throw InputError({.key = "physics.axisymmetric",
@@ -1010,6 +1033,123 @@ void Solver::check_frames(CheckReport & r) const {
     }
 }
 
+void Solver::read_boundaries() {
+    const std::vector<Input> input_boundaries =
+        contains_optional(input, "boundaries") ? find_value<std::vector<Input>>(input, "boundaries")
+                                               : std::vector<Input>{};
+    boundary_entries.clear();
+    for (size_t i_bc = 0; i_bc < input_boundaries.size(); i_bc++) {
+        const Input & bound = input_boundaries[i_bc];
+        BoundaryEntry & e = boundary_entries.emplace_back();
+        const std::string entry = "boundaries[" + std::to_string(i_bc) + "]";
+        independently(entry, [&] {
+            if (!bound.contains("name")) {
+                throw missing_key(bound, entry + ".name",
+                                  "Add name = \"...\": the mesh zone this condition applies to");
+            }
+            const std::string name = find_value<std::string>(bound, "name");
+            const std::string where_name = "boundaries[name = \"" + name + "\"]";
+            e.name = name;
+            e.where_name = where_name;
+            if (!bound.contains("type")) {
+                std::vector<std::string> types;
+                for (const auto & entry_type : BOUNDARY_TYPES) types.push_back(entry_type.first);
+                std::sort(types.begin(), types.end());
+                Diagnostic d = missing_key(bound, where_name + ".type").diagnostic;
+                d.valid = types;
+                d.fix = "Add type = \"...\"";
+                d.docs = "docs/guide/boundary_conditions.md#available-boundary-conditions";
+                throw InputError(d);
+            }
+            e.profiles = std::make_shared<const BoundaryProfiles>(bound, where_name);
+            e.bc = BoundaryCondition::from_input(bound, physics);
+            if (bound.contains("wall_model")) {
+                e.wall_model = WallModelSpec::from_input(bound.at("wall_model"), e.bc, where_name + ".wall_model");
+                e.bc.modeled = true;
+            }
+            // Optional filter selecting part of the zone by face centroid
+            if (contains_optional(bound, "where")) {
+                e.where = std::make_shared<const Expression>(name + ".where", line_of(bound, "where"),
+                                                             find_value<std::string>(bound, "where"));
+            }
+            if (e.bc.type == BoundaryType::DIRICHLET) {
+                for (const char * key : {"rho", "u", "p"}) {
+                    if (!bound.contains(key)) throw missing_key(bound, where_name + "." + key);
+                }
+                if (!bound.at("u").is_array() || bound.at("u").as_array().size() != N_DIM) {
+                    throw InputError({.key = where_name + ".u",
+                                      .line = line_of(bound, "u"),
+                                      .message = "must be an array of " + std::to_string(N_DIM) + " components",
+                                      .fix = N_DIM == 3 ? "Write u = [ux, uy, uz]" : "Write u = [ux, uy]"});
+                }
+                const auto & u = bound.at("u").as_array();
+                auto add_state = [&](const Input & v, const std::string & field, const Dimension & dimension) {
+                    e.dirichlet.push_back(std::make_shared<const kexpr::Program>(compile_expression(
+                        name + field, line_of(v), quantity_or_expression(v, where_name + field, dimension),
+                        BoundaryValue::variables(bound), BoundaryValue::hint, boundary_variable::FIRST_LOCAL)));
+                };
+                add_state(bound.at("rho"), ".rho", dim::density);
+                FOR_I_DIM add_state(u[i], ".u[" + std::to_string(i) + "]", dim::velocity);
+                add_state(bound.at("p"), ".p", dim::pressure);
+            }
+            e.fields = std::make_shared<BoundaryFields>(bound, e.bc, where_name);
+            e.coordinates = local_coordinates_used(bound);
+            for (const uint16_t i : e.profiles->coordinates_used()) {
+                if (std::find(e.coordinates.begin(), e.coordinates.end(), i) == e.coordinates.end()) {
+                    e.coordinates.push_back(i);
+                }
+            }
+            std::sort(e.coordinates.begin(), e.coordinates.end());
+            bool reads_n = false, reads_patch = false;
+            for (const uint16_t i : e.coordinates) {
+                const bool wall = i == boundary_variable::N || i == boundary_variable::N_M;
+                reads_n = reads_n || wall;
+                reads_patch = reads_patch || !wall;
+            }
+            auto unused_key = [&](const std::string & key, const std::string & what) {
+                return InputError({.key = where_name + "." + key, .line = line_of(bound, key),
+                                   .message = "no expression of the entry reads " + what + ", so " + key +
+                                              " has no effect",
+                                   .fix = "Remove " + key + ", or write a value in the local coordinates",
+                                   .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
+            };
+            if (bound.contains("walls")) {
+                if (!reads_n) throw unused_key("walls", "the wall distance n");
+                e.walls = find_value<std::vector<std::string>>(bound, "walls");
+                if (e.walls.empty()) {
+                    throw InputError({.key = where_name + ".walls", .line = line_of(bound, "walls"),
+                                      .message = "the list of zones is empty",
+                                      .fix = "Name the zones n measures the distance from, or remove walls to "
+                                             "measure from every wall entry",
+                                      .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
+                }
+            }
+            for (const char * key : {"corners", "origin", "toward"}) {
+                if (!bound.contains(key)) continue;
+                if (N_DIM == 2 && std::string(key) != "origin") {
+                    throw InputError({.key = where_name + "." + key, .line = line_of(bound, key),
+                                      .message = std::string(key) == "corners"
+                                                     ? "a 2D boundary is a curve, which has two ends and no corners"
+                                                     : "a 2D boundary is a curve: origin alone says which end u "
+                                                       "starts from",
+                                      .fix = "Remove " + std::string(key) +
+                                             ": u runs along the boundary from 0 to 1, from the end nearest to "
+                                             "origin = [x, y] if that is given",
+                                      .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
+                }
+                if (!reads_patch) throw unused_key(key, "u or v");
+            }
+            read_patch_points(bound, where_name);  // read again with the faces, in local_coordinates
+            e.mass_flow = read_mass_flow(bound, e.bc, where_name);
+            if (is_mixture()) read_mixture_boundary(bound, e);
+            if (e.bc.type == BoundaryType::INLET_STATE && e.bc.is_characteristic()) {
+                e.inlet = std::make_shared<const InletProfile>(bound, where_name);
+                if (InletProfile::turbulent(bound)) e.turbulence = SyntheticInflow::read(bound, where_name);
+            }
+        });
+    }
+}
+
 void Solver::init_boundaries() {
     // A fully periodic mesh has no boundary faces
     const std::vector<Input> input_boundaries =
@@ -1041,24 +1181,18 @@ void Solver::init_boundaries() {
     auto default_wall_distance = [&]() -> const WallDistance & {
         if (default_walls) return *default_walls;
         std::vector<uint32_t> faces;
-        for (const Input & b : input_boundaries) {
-            if (!b.contains("name") || !b.contains("type")) continue;
-            const auto type = BOUNDARY_TYPES.find(find_value<std::string>(b, "type"));
-            if (type == BOUNDARY_TYPES.end() || (type->second != BoundaryType::WALL_ADIABATIC &&
-                                                 type->second != BoundaryType::WALL_ISOTHERMAL &&
-                                                 type->second != BoundaryType::WALL_HEAT_FLUX)) {
+        for (const BoundaryEntry & b : boundary_entries) {
+            const BoundaryType type = b.bc.type;
+            if (type != BoundaryType::WALL_ADIABATIC && type != BoundaryType::WALL_ISOTHERMAL &&
+                type != BoundaryType::WALL_HEAT_FLUX) {
                 continue;
             }
-            const FaceZone * z = mesh->get_face_zone(find_value<std::string>(b, "name"));
+            const FaceZone * z = mesh->get_face_zone(b.name);
             if (z == nullptr || z->get_type() != FaceZoneType::BOUNDARY) continue;
             std::vector<uint32_t> zone_faces(z->n_faces());
             for (uint32_t i = 0; i < z->n_faces(); i++) zone_faces[i] = z->h_faces(i);
             std::vector<double> keep(zone_faces.size(), 1.0);
-            if (b.contains("where")) {
-                const Expression w(find_value<std::string>(b, "name") + ".where", line_of(b, "where"),
-                                   find_value<std::string>(b, "where"));
-                keep = evaluate_at({&w}, mesh->face_coords, zone_faces);
-            }
+            if (b.where) keep = evaluate_at({b.where.get()}, mesh->face_coords, zone_faces);
             for (size_t k = 0; k < zone_faces.size(); k++) {
                 if (keep[k] != 0.0) faces.push_back(zone_faces[k]);
             }
@@ -1069,27 +1203,11 @@ void Solver::init_boundaries() {
 
     for (size_t i_bc = 0; i_bc < input_boundaries.size(); i_bc++) {
         const Input & bound = input_boundaries[i_bc];
-        const std::string entry = "boundaries[" + std::to_string(i_bc) + "]";
-        std::string name, where_name;
+        const BoundaryEntry & e = boundary_entries[i_bc];
+        const std::string & name = e.name;
+        const std::string & where_name = e.where_name;
         FaceZone * zone = nullptr;
-        std::optional<BoundaryProfiles> profiles;
-        const bool read = independently(entry, [&] {
-            if (!bound.contains("name")) {
-                throw missing_key(bound, entry + ".name",
-                                  "Add name = \"...\": the mesh zone this condition applies to");
-            }
-            name = find_value<std::string>(bound, "name");
-            where_name = "boundaries[name = \"" + name + "\"]";
-            if (!bound.contains("type")) {
-                std::vector<std::string> types;
-                for (const auto & entry_type : BOUNDARY_TYPES) types.push_back(entry_type.first);
-                std::sort(types.begin(), types.end());
-                Diagnostic d = missing_key(bound, where_name + ".type").diagnostic;
-                d.valid = types;
-                d.fix = "Add type = \"...\"";
-                d.docs = "docs/guide/boundary_conditions.md#available-boundary-conditions";
-                throw InputError(d);
-            }
+        const bool found = independently("boundaries[" + std::to_string(i_bc) + "]", [&] {
             const auto & periodic = mesh->periodic_zones;
             if (std::find(periodic.begin(), periodic.end(), name) != periodic.end()) {
                 throw InputError({.key = where_name,
@@ -1112,45 +1230,15 @@ void Solver::init_boundaries() {
                                          "bottom, top (back, front in 3D) for generated meshes",
                                   .docs = "docs/guide/boundary_conditions.md"});
             }
-            profiles.emplace(bound, where_name);
-            bcs.push_back(BoundaryCondition::from_input(bound, physics));
         });
-        if (!read) continue;
-        WallModelSpec wall_model_spec;
-        if (bound.contains("wall_model")) {
-            wall_model_spec = WallModelSpec::from_input(bound.at("wall_model"), bcs.back(),
-                                                        "boundaries[name = \"" + name + "\"].wall_model");
-            bcs.back().modeled = true;
-        }
-        wall_model_specs.push_back(wall_model_spec);
-        // Optional filter selecting part of the zone by face centroid
-        std::unique_ptr<Expression> where;
-        if (contains_optional(bound, "where")) {
-            where = std::make_unique<Expression>(name + ".where", line_of(bound, "where"),
-                                                 find_value<std::string>(bound, "where"));
-        }
+        if (!found) continue;
+        const BoundaryProfiles & profiles = *e.profiles;
+        bcs.push_back(e.bc);
+        wall_model_specs.push_back(e.wall_model);
+        const Expression * where = e.where.get();
         DirichletBoundary dirichlet;
-        if (bcs.back().type == BoundaryType::DIRICHLET) {
-            for (const char * key : {"rho", "u", "p"}) {
-                if (!bound.contains(key)) throw missing_key(bound, where_name + "." + key);
-            }
-            if (!bound.at("u").is_array() || bound.at("u").as_array().size() != N_DIM) {
-                throw InputError({.key = where_name + ".u",
-                                  .line = line_of(bound, "u"),
-                                  .message = "must be an array of " + std::to_string(N_DIM) + " components",
-                                  .fix = N_DIM == 3 ? "Write u = [ux, uy, uz]" : "Write u = [ux, uy]"});
-            }
-            const auto & u = bound.at("u").as_array();
-            auto add_state = [&](const Input & v, const std::string & field, const Dimension & dimension) {
-                dirichlet.W.push_back(std::make_shared<const kexpr::Program>(compile_expression(
-                    name + field, line_of(v), quantity_or_expression(v, where_name + field, dimension),
-                    BoundaryValue::variables(bound), BoundaryValue::hint, boundary_variable::FIRST_LOCAL)));
-            };
-            add_state(bound.at("rho"), ".rho", dim::density);
-            FOR_I_DIM add_state(u[i], ".u[" + std::to_string(i) + "]", dim::velocity);
-            add_state(bound.at("p"), ".p", dim::pressure);
-        }
-        auto fields = std::make_shared<BoundaryFields>(bound, bcs.back(), "boundaries[name = \"" + name + "\"]");
+        dirichlet.W = e.dirichlet;
+        const std::shared_ptr<BoundaryFields> & fields = e.fields;
         boundary_fields[i_bc] = fields;
         const bool composition = is_mixture() && bcs.back().prescribes_composition() &&
                                  MixtureModel::composition_varies(bound);
@@ -1174,7 +1262,7 @@ void Solver::init_boundaries() {
         if (where && zone) {
             std::vector<uint32_t> zone_faces(zone->n_faces());
             for (uint32_t i = 0; i < zone->n_faces(); i++) zone_faces[i] = zone->h_faces(i);
-            selected = evaluate_at({where.get()}, mesh->face_coords, zone_faces);
+            selected = evaluate_at({where}, mesh->face_coords, zone_faces);
         }
         std::string coordinates, data_summary;
         {
@@ -1182,37 +1270,13 @@ void Solver::init_boundaries() {
             for (uint32_t i = 0; zone && i < zone->n_faces(); i++) {
                 if (!where || selected[i] != 0.0) entry_faces.push_back(zone->h_faces(i));
             }
-            std::vector<uint16_t> used = local_coordinates_used(bound);
-            for (const uint16_t i : profiles->coordinates_used()) {
-                if (std::find(used.begin(), used.end(), i) == used.end()) used.push_back(i);
-            }
-            std::sort(used.begin(), used.end());
-            bool reads_n = false, reads_patch = false;
-            for (const uint16_t i : used) {
-                const bool wall = i == boundary_variable::N || i == boundary_variable::N_M;
-                reads_n = reads_n || wall;
-                reads_patch = reads_patch || !wall;
-            }
-            auto unused_key = [&](const std::string & key, const std::string & what) {
-                return InputError({.key = where_name + "." + key, .line = line_of(bound, key),
-                                   .message = "no expression of the entry reads " + what + ", so " + key +
-                                              " has no effect",
-                                   .fix = "Remove " + key + ", or write a value in the local coordinates",
-                                   .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
-            };
+            const std::vector<uint16_t> & used = e.coordinates;
+            bool reads_n = false;
+            for (const uint16_t i : used) reads_n = reads_n || i == boundary_variable::N || i == boundary_variable::N_M;
             std::optional<WallDistance> named;
-            if (bound.contains("walls")) {
-                if (!reads_n) throw unused_key("walls", "the wall distance n");
-                const auto wall_zones = find_value<std::vector<std::string>>(bound, "walls");
-                if (wall_zones.empty()) {
-                    throw InputError({.key = where_name + ".walls", .line = line_of(bound, "walls"),
-                                      .message = "the list of zones is empty",
-                                      .fix = "Name the zones n measures the distance from, or remove walls to "
-                                             "measure from every wall entry",
-                                      .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
-                }
+            if (!e.walls.empty()) {
                 std::vector<uint32_t> faces;
-                for (const std::string & wall : wall_zones) {
+                for (const std::string & wall : e.walls) {
                     const FaceZone * z = mesh->get_face_zone(wall);
                     if (z != nullptr && z->get_type() != FaceZoneType::BOUNDARY) z = nullptr;
                     if (comm::allreduce(uint32_t(z != nullptr), comm::Op::SUM) == 0) {
@@ -1229,27 +1293,13 @@ void Solver::init_boundaries() {
                 }
                 named = WallDistance(*mesh, faces, is_distributed());
             }
-            for (const char * key : {"corners", "origin", "toward"}) {
-                if (!bound.contains(key)) continue;
-                if (N_DIM == 2 && std::string(key) != "origin") {
-                    throw InputError({.key = where_name + "." + key, .line = line_of(bound, key),
-                                      .message = std::string(key) == "corners"
-                                                     ? "a 2D boundary is a curve, which has two ends and no corners"
-                                                     : "a 2D boundary is a curve: origin alone says which end u "
-                                                       "starts from",
-                                      .fix = "Remove " + std::string(key) + ": u runs along the boundary from 0 to 1, from "
-                                             "the end nearest to origin = [x, y] if that is given",
-                                      .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
-                }
-                if (!reads_patch) throw unused_key(key, "u or v");
-            }
             const uint64_t n_entry = comm::allreduce(static_cast<uint64_t>(entry_faces.size()), comm::Op::SUM);
-            if ((!used.empty() || !profiles->empty()) && n_entry > 0) {
+            if ((!used.empty() || !profiles.empty()) && n_entry > 0) {
                 const WallDistance none;
                 const WallDistance & walls = !reads_n ? none : named ? *named : default_wall_distance();
                 std::vector<FacePoint> points = local_coordinates(*mesh, entry_faces, bound, where_name, used, walls,
                                                                   is_distributed(), coordinates);
-                if (!profiles->empty()) data_summary = profiles->evaluate(*mesh, entry_faces, points, is_distributed());
+                if (!profiles.empty()) data_summary = profiles.evaluate(*mesh, entry_faces, points, is_distributed());
                 for (size_t k = 0; k < entry_faces.size(); k++) boundary_points[entry_faces[k]] = points[k];
             }
         }
@@ -1258,12 +1308,13 @@ void Solver::init_boundaries() {
             if (where && selected[i] == 0.0) continue;
             if (face_bc[i_face] != -1 && twice.empty()) {
                 const auto & first = input_boundaries[static_cast<size_t>(face_bc[i_face])];
+                const std::string & first_name = boundary_entries[static_cast<size_t>(face_bc[i_face])].name;
                 std::string at;
                 for (uint8_t d = 0; d < N_DIM; d++) {
                     at += (d ? ", " : "(") + logging::real(double(mesh->h_face_coords(i_face, d)));
                 }
                 twice = "the face at " + at + ") already has a condition, from the entry on line " +
-                        std::to_string(line_of(first)) + " (name = \"" + find_value<std::string>(first, "name") + "\")";
+                        std::to_string(line_of(first)) + " (name = \"" + first_name + "\")";
             }
             face_bc[i_face] = static_cast<int>(i_bc);
             if (directed) {
@@ -1332,7 +1383,7 @@ void Solver::init_boundaries() {
                               .docs = "docs/guide/boundary_conditions.md"});
         }
         MassFlowProfile timed_profile;
-        const std::vector<double> flux = mass_flow_inlet_fluxes(bound, dirichlet.faces, bcs.back(), timed_profile);
+        const std::vector<double> flux = mass_flow_inlet_fluxes(e, dirichlet.faces, bcs.back(), timed_profile);
         if (timed_profile.shape) mass_flow_profiles.emplace_back(i_bc, std::move(timed_profile));
         for (size_t k = 0; k < dirichlet.faces.size(); k++) {
             if (!profiled && flux.empty()) break;
@@ -1364,7 +1415,7 @@ void Solver::init_boundaries() {
         if (composition) detail("varying composition");
         if (fields->varies()) detail(fields->depends_on_time() ? "time dependent" : "varying along it");
         if (!mass_flow_profiles.empty() && mass_flow_profiles.back().first == i_bc) detail("mass flow of t");
-        if (bcs.back().modeled) detail(wall_model_spec.summary());
+        if (bcs.back().modeled) detail(e.wall_model.summary());
         if (!coordinates.empty()) detail("local coordinates: " + coordinates);
         if (!data_summary.empty()) detail(data_summary);
         boundary_summary.push_back({name, BOUNDARY_NAMES.at(bcs.back().type), n_owned_selected, details, ""});
@@ -1430,7 +1481,7 @@ void Solver::init_boundaries() {
     }
     t_characteristic = -1.0;
     characteristic_state_set = false;
-    if (is_mixture()) init_mixture_boundaries(input_boundaries, profiled_faces, bcs);
+    if (is_mixture()) init_mixture_boundaries(profiled_faces, bcs);
     boundary_data = make_boundary_data(*mesh, face_bc, bcs, physics.gamma, physics.R, is_viscous(), physics, &image_reach);
     if (is_distributed()) mesh->n_state_faces_count = count_state_faces(*mesh, boundary_data);
     boundary_data.mixture = is_mixture();
@@ -1516,17 +1567,9 @@ region::CellFields Solver::cell_fields() const {
     return fields;
 }
 
-void Solver::init_sources(region::Regions & regions) {
-    auto terms = std::make_unique<sources::SourceTerms>(input, mesh, species_names, cell_fields(), regions,
-                                                         is_distributed() && halo.uses_nccl());
-    if (!terms->empty()) {
-        source_summary.add(terms->summary());
-        source_terms = std::move(terms);
-        stage_time = Kokkos::View<rtype>("stage_time");
-    }
-    if (!input.contains("source")) {
-        return;
-    }
+void Solver::read_sources(region::Regions & regions) {
+    sources::SourceTerms::read(input, species_names, regions);
+    if (!input.contains("source")) return;
     const Input & source = input.at("source");
     if (contains_optional(source, "gravity")) {
         std::vector<rtype> g = find_real_vector(input, "source", "gravity", dim::acceleration);
@@ -1539,10 +1582,6 @@ void Solver::init_sources(region::Regions & regions) {
         }
         has_gravity = true;
         FOR_I_DIM gravity[i] = g[i];
-        FOR_I_DIM boundary_data.gravity[i] = g[i];
-        face_reconstruction->set_boundaries(boundary_data);
-        FOR_I_DIM source_summary.quantity(std::string("gravity ") + "xyz"[i], logging::real(double(gravity[i])),
-                                          units::column("m/s^2"), "");
     }
     if (contains_optional(source, "mass_flow")) {
         const std::vector<rtype> m = find_real_vector(input, "source", "mass_flow", dim::mass_flux);
@@ -1565,6 +1604,24 @@ void Solver::init_sources(region::Regions & regions) {
         hold_mass_flow = true;
         mass_flow_target = double(norm);
         FOR_I_DIM mass_flow_direction[i] = m[i] / norm;
+    }
+}
+
+void Solver::init_sources(region::Regions & regions) {
+    auto terms = std::make_unique<sources::SourceTerms>(input, mesh, species_names, cell_fields(), regions,
+                                                         is_distributed() && halo.uses_nccl());
+    if (!terms->empty()) {
+        source_summary.add(terms->summary());
+        source_terms = std::move(terms);
+        stage_time = Kokkos::View<rtype>("stage_time");
+    }
+    if (has_gravity) {
+        FOR_I_DIM boundary_data.gravity[i] = gravity[i];
+        face_reconstruction->set_boundaries(boundary_data);
+        FOR_I_DIM source_summary.quantity(std::string("gravity ") + "xyz"[i], logging::real(double(gravity[i])),
+                                          units::column("m/s^2"), "");
+    }
+    if (hold_mass_flow) {
         const uint64_t n_global = is_distributed() ? n_cells_global : mesh->n_owned();
         const int bits = 62 - static_cast<int>(std::ceil(std::log2(static_cast<double>(n_global) + 1.0)));
         mass_flow_unit = std::ldexp(1.0, bits);
@@ -1574,7 +1631,8 @@ void Solver::init_sources(region::Regions & regions) {
         mass_flow_totals = Kokkos::View<double *>("mass_flow_totals", 3);
         init_mass_flow_volume();
         source_summary.setting("Mass flow", "volume average of rho u, held by a uniform body force");
-        FOR_I_DIM source_summary.quantity(std::string("mass flow ") + "xyz"[i], logging::real(double(m[i])),
+        FOR_I_DIM source_summary.quantity(std::string("mass flow ") + "xyz"[i],
+                                          logging::real(mass_flow_target * double(mass_flow_direction[i])),
                                           units::column("kg/(m^2 s)"), "volume average of rho u");
     }
 }
@@ -1745,9 +1803,31 @@ void Solver::update_boundary_states(const rtype t_eval, const rtype c) {
     update_inflow(t_eval, c);
 }
 
-void Solver::init_numerics() {
-    const Input face_reconstruction_input =
-        toml::find_or(input, "numerics", "face_reconstruction", Input(Input::table_type{}));
+namespace {
+std::unique_ptr<FaceReconstruction> make_face_reconstruction(const FaceReconstructionType type) {
+    switch (type) {
+        case FaceReconstructionType::MUSCL: return std::make_unique<MUSCL>();
+        case FaceReconstructionType::TENO: return std::make_unique<TENO>();
+        case FaceReconstructionType::FIRST_ORDER: break;
+    }
+    return std::make_unique<FirstOrder>();
+}
+
+Input face_reconstruction_table(const Input & input) {
+    return toml::find_or(input, "numerics", "face_reconstruction", Input(Input::table_type{}));
+}
+
+InputError viscous_gradients_unavailable(const Input & input, const std::string & why, const std::string & fix) {
+    return InputError({.key = "numerics.viscous_gradients",
+                       .line = line_of(input.at("numerics"), "viscous_gradients"),
+                       .message = "\"reconstruction\" " + why,
+                       .fix = fix + ", or remove viscous_gradients",
+                       .docs = "docs/guide/numerics.md#viscous-gradients"});
+}
+} // namespace
+
+void Solver::read_numerics() {
+    const Input face_reconstruction_input = face_reconstruction_table(input);
     const std::string face_reconstruction_str = find_value_or<std::string>(face_reconstruction_input, "type", "FO");
     const std::string riemann_solver_str = find_value_or<std::string>(input, "numerics", "riemann_solver", "HLLC");
     const std::string time_integrator_str = find_value_or<std::string>(input, "numerics", "time_integrator", "SSPRK3");
@@ -1762,18 +1842,10 @@ void Solver::init_numerics() {
     auto it_time = find_option(TIME_INTEGRATOR_TYPES, "numerics.time_integrator", time_integrator_str,
                                numerics_line("time_integrator"));
 
-    // The case view's geometry needs no stencils
-    switch (geometry_only ? FaceReconstructionType::FIRST_ORDER : it_face->second) {
-        case FaceReconstructionType::FIRST_ORDER:
-            face_reconstruction = std::make_unique<FirstOrder>();
-            break;
-        case FaceReconstructionType::MUSCL:
-            face_reconstruction = std::make_unique<MUSCL>();
-            break;
-        case FaceReconstructionType::TENO:
-            face_reconstruction = std::make_unique<TENO>();
-            break;
-    }
+    face_reconstruction_type = it_face->second;
+    const std::unique_ptr<FaceReconstruction> reconstruction = make_face_reconstruction(face_reconstruction_type);
+    reconstruction->read(face_reconstruction_input);
+    const auto * teno = dynamic_cast<const TENO *>(reconstruction.get());
 
     riemann_solver_type = it_riemann->second;
 
@@ -1797,27 +1869,6 @@ void Solver::init_numerics() {
             time_integrator = std::make_unique<RDPK3Sp35>();
             break;
     }
-
-    face_reconstruction->set_mesh(mesh);
-    face_reconstruction->set_boundaries(boundary_data);
-    if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
-        teno->partition_faces_exchanged = exchanges_partition_faces();
-        teno->carried = std::exchange(carried_tables, std::nullopt);
-        teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
-        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors
-        if (state_reader && !writes_stencils()) teno->sector_stencils = false;
-    }
-    face_reconstruction->init(face_reconstruction_input);
-    describe_block_path();
-    flux_weights = face_reconstruction->face_quad_weights;
-    flux_normals = face_reconstruction->face_quad_normals;
-    if (axisymmetric) init_axisymmetric_weights();
-    const auto * teno = dynamic_cast<const TENO *>(face_reconstruction.get());
-    positivity_limiter = teno && teno->bound_preserving && !axisymmetric && !is_mixture();
-    if (is_mixture() && !state_reader) {
-        scalar_reconstruction.own_scratch = false;
-        scalar_reconstruction.init(mesh, boundary_data, mixture, *face_reconstruction);
-    }
     double_flux = find_value_or<bool>(input, "numerics", "double_flux", false);
     if (double_flux && !is_mixture()) {
         throw InputError({.key = "numerics.double_flux",
@@ -1833,17 +1884,6 @@ void Solver::init_numerics() {
                           .fix = "Set coupling = \"strang\" in [chemistry], or remove double_flux"});
     }
 
-    rhs_func = [this](State solution, State rhs, rtype t_stage, rtype c) {
-        calc_rhs(solution, rhs, t_stage, c);
-        if (particles) {
-            if (particles->reads_time()) set_stage_time(t_stage, c);
-            // The first stage of every integrator is the step's start, c = 0
-            particles->velocity(solution.particles, rhs.particles, W_cells, *face_reconstruction, viscous_gradient(),
-                                viscous_gradients, c == 0.0_r, stage_time, dt,
-                                recording_step ? step_dt_device() : nullptr);
-            if (particles->two_way()) couple_particles(solution, rhs);
-        }
-    };
     check_nan = find_value_or<bool>(input, "numerics", "check_nan", false);
     low_mach_cutoff = find_real_or(input, "numerics", "low_mach_cutoff", dim::none, 0.1_r);
     if (!(low_mach_cutoff > 0.0_r)) {
@@ -1858,7 +1898,7 @@ void Solver::init_numerics() {
         throw not_accepted(input.at("numerics"), "numerics.convective_flux", flux, {"hybrid", "riemann"});
     }
     hybrid_flux = flux == "hybrid";
-    init_viscous_gradients(teno);
+    read_viscous_gradients(teno);
     if (hybrid_flux && simpler) {
         throw InputError({.key = "numerics.convective_flux",
                           .line = line_of(input.at("numerics"), "convective_flux"),
@@ -1899,10 +1939,51 @@ void Solver::init_numerics() {
                           .message = "must be finite and at least 0",
                           .fix = "The default is 1e-5; 0 drops epsilon"});
     }
-    init_error_control();
+    read_error_control();
 }
 
-void Solver::init_viscous_gradients(const TENO * teno) {
+void Solver::init_numerics() {
+    // The case view's geometry needs no stencils
+    face_reconstruction =
+        make_face_reconstruction(geometry_only ? FaceReconstructionType::FIRST_ORDER : face_reconstruction_type);
+    face_reconstruction->set_mesh(mesh);
+    face_reconstruction->set_boundaries(boundary_data);
+    if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
+        teno->partition_faces_exchanged = exchanges_partition_faces();
+        teno->carried = std::exchange(carried_tables, std::nullopt);
+        teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
+        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors
+        if (state_reader && !writes_stencils()) teno->sector_stencils = false;
+    }
+    face_reconstruction->init(face_reconstruction_table(input));
+    describe_block_path();
+    flux_weights = face_reconstruction->face_quad_weights;
+    flux_normals = face_reconstruction->face_quad_normals;
+    if (axisymmetric) init_axisymmetric_weights();
+    const auto * teno = dynamic_cast<const TENO *>(face_reconstruction.get());
+    positivity_limiter = teno && teno->bound_preserving && !axisymmetric && !is_mixture();
+    if (is_mixture() && !state_reader) {
+        scalar_reconstruction.own_scratch = false;
+        scalar_reconstruction.init(mesh, boundary_data, mixture, *face_reconstruction);
+    }
+    init_viscous_gradients();
+    rhs_func = [this](State solution, State rhs, rtype t_stage, rtype c) {
+        calc_rhs(solution, rhs, t_stage, c);
+        if (particles) {
+            if (particles->reads_time()) set_stage_time(t_stage, c);
+            // The first stage of every integrator is the step's start, c = 0
+            particles->velocity(solution.particles, rhs.particles, W_cells, *face_reconstruction, viscous_gradient(),
+                                viscous_gradients, c == 0.0_r, stage_time, dt,
+                                recording_step ? step_dt_device() : nullptr);
+            if (particles->two_way()) couple_particles(solution, rhs);
+        }
+    };
+    if (step_controller.enabled()) {
+        characteristic_start = Kokkos::View<rtype *[2]>("char_state_start", boundary_data.char_faces.extent(0));
+    }
+}
+
+void Solver::read_viscous_gradients(const TENO * teno) {
     const std::string gradients = find_value_or<std::string>(input, "numerics", "viscous_gradients", "least_squares");
     record_options("numerics.viscous_gradients", {"least_squares", "reconstruction"});
     if (gradients != "least_squares" && gradients != "reconstruction") {
@@ -1912,11 +1993,7 @@ void Solver::init_viscous_gradients(const TENO * teno) {
     polynomial_viscous = gradients == "reconstruction";
     if (!polynomial_viscous) return;
     auto unavailable = [&](const std::string & why, const std::string & fix) {
-        return InputError({.key = "numerics.viscous_gradients",
-                           .line = line_of(input.at("numerics"), "viscous_gradients"),
-                           .message = "\"reconstruction\" " + why,
-                           .fix = fix + ", or remove viscous_gradients",
-                           .docs = "docs/guide/numerics.md#viscous-gradients"});
+        return viscous_gradients_unavailable(input, why, fix);
     };
     if (is_mixture()) throw unavailable("is not available for gas mixtures yet", "Use gas = \"perfect\"");
     if (!physics.is_viscous()) {
@@ -1936,11 +2013,17 @@ void Solver::init_viscous_gradients(const TENO * teno) {
     if (hybrid_flux) {
         throw unavailable("is not available with the hybrid convective flux yet", "Set convective_flux = \"riemann\"");
     }
+}
+
+void Solver::init_viscous_gradients() const {
+    if (!polynomial_viscous) return;
     if (mesh->curved_geometry) {
-        throw unavailable("is not available on curved meshes yet", "Use a mesh with straight faces");
+        throw viscous_gradients_unavailable(input, "is not available on curved meshes yet",
+                                            "Use a mesh with straight faces");
     }
     if (mesh->is_rotational()) {
-        throw unavailable("is not available with rotational periodicity yet", "Use translational periodicity");
+        throw viscous_gradients_unavailable(input, "is not available with rotational periodicity yet",
+                                            "Use translational periodicity");
     }
 }
 
@@ -2097,7 +2180,7 @@ void Solver::init_run_parameters() {
     }
 }
 
-void Solver::init_output(region::Regions & regions) {
+void Solver::read_output() {
     check_interval = find_value_or<uint32_t>(input, "output", "check_interval", 1);
     if (check_interval == 0) {
         throw InputError({.key = "output.check_interval",
@@ -2105,47 +2188,35 @@ void Solver::init_output(region::Regions & regions) {
                           .message = "must be positive",
                           .fix = "Use 1 to check every step"});
     }
-    const bool async_output = find_value_or<bool>(input, "output", "async", true);
-    const uint32_t io_threads = find_value_or<uint32_t>(input, "output", "io_threads", 1);
+    find_value_or<bool>(input, "output", "health", true);
+    find_optional<std::string>(input, "output", "write_stencils", "no stencil file");
+    find_real_or(input, "output", "heartbeat_interval", dim::time, 60.0);
+    if (contains_optional(input, "output") && input.at("output").contains("steady_residual")) {
+        find_value<double>(input.at("output"), "steady_residual");
+        find_value_or<uint64_t>(input, "output", "stall_steps", 10000);
+    }
+    const derived::Settings on_request = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous());
+    for (uint8_t f = 0; f < derived::N_FIELDS; f++) {
+        if (writes_variable(input, derived::FIELDS[f].name)) on_request.require(static_cast<derived::Field>(f), input);
+    }
+    for (const derived::Field field : Statistics::derived_fields(input)) on_request.require(field, input);
+    async_output = find_value_or<bool>(input, "output", "async", true);
+    io_threads = find_value_or<uint32_t>(input, "output", "io_threads", 1);
     if (io_threads == 0) {
         throw InputError({.key = "output.io_threads",
                           .line = line_of(input.at("output"), "io_threads"),
                           .message = "must be positive",
                           .fix = "Use 1 (the default), or more to write several files at once"});
     }
+    if (find_value_or<std::string>(input, "mesh", "type", "file") == "file") {
+        find_value_or<bool>(input, "output", "hash_mesh", true);
+    }
+    force_monitors.clear();
     if (contains_optional(input, "forces")) {
         for (const auto & entry : find_value<std::vector<Input>>(input, "forces")) {
             ForceMonitor monitor;
             monitor.zone = find_value<std::string>(entry, "zone");
-            FaceZone * zone = mesh->get_face_zone(monitor.zone);
-            if (zone != nullptr && zone->get_type() != FaceZoneType::BOUNDARY) zone = nullptr;
-            if (comm::allreduce(uint32_t(zone != nullptr), comm::Op::SUM) == 0) {
-                const std::vector<std::string> names = boundary_zone_names(*mesh, is_distributed());
-                throw InputError({.key = "forces.zone",
-                                  .line = line_of(entry, "zone"),
-                                  .message = "the mesh has no boundary zone \"" + monitor.zone + "\"",
-                                  .valid = names,
-                                  .suggestion = suggest_value(monitor.zone, names)});
-            }
-            std::vector<uint32_t> owned;
-            for (uint32_t i = 0; zone && i < zone->n_faces(); i++) {
-                const uint32_t f = zone->h_faces(i);
-                if (static_cast<uint32_t>(mesh->h_cells_of_face(f, 0)) < mesh->n_owned()) owned.push_back(f);
-            }
-            monitor.faces = Kokkos::View<uint32_t *>("force_faces", owned.size());
-            auto h_faces = Kokkos::create_mirror_view(monitor.faces);
-            for (size_t i = 0; i < owned.size(); i++) h_faces(i) = owned[i];
-            Kokkos::deep_copy(monitor.faces, h_faces);
-            uint32_t modeled = 0;
-            if (wall_model_on) {
-                const auto h_face_bc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_data.face_bc);
-                for (const uint32_t f : owned) {
-                    const int32_t i_bc = h_face_bc(f);
-                    modeled |= i_bc >= 0 && wall_model_specs[static_cast<size_t>(i_bc)].parameters.type !=
-                                                WallModelType::NONE;
-                }
-            }
-            monitor.modeled = comm::allreduce(modeled, comm::Op::MAX) > 0;
+            monitor.line = line_of(entry, "zone");
             monitor.interval = find_value_or<uint64_t>(entry, "interval", 1);
             if (monitor.interval == 0) {
                 throw InputError({.key = "forces.interval",
@@ -2153,28 +2224,11 @@ void Solver::init_output(region::Regions & regions) {
                                   .message = "must be positive",
                                   .fix = "Use 1 to write the forces every step"});
             }
-            const std::string file = find_value_or<std::string>(entry, "file", "forces_" + monitor.zone + ".csv");
-            monitor.file = file;
-            if (comm::is_root() && output_files_enabled()) {
-                create_parent_directories("the forces file", file);
-                // init_output runs before the restart state is read, so check the input
-                const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart" &&
-                                    std::filesystem::exists(file) && std::filesystem::file_size(file) > 0;
-                monitor.out = std::make_shared<std::ofstream>(file, resume ? std::ios::app : std::ios::trunc);
-                if (!monitor.out->good()) throw cannot_write("the forces file", file);
-                if (!resume) {
-                    std::vector<Dimension> units = {dim::none, dim::time};
-                    *monitor.out << "step,t";
-                    for (const auto & [name, dimension] : force_columns(monitor.modeled)) {
-                        *monitor.out << "," << name;
-                        units.push_back(dimension);
-                    }
-                    *monitor.out << "\n" << field_units::csv_line(units) << "\n";
-                }
-            }
+            monitor.file = find_value_or<std::string>(entry, "file", "forces_" + monitor.zone + ".csv");
             force_monitors.push_back(monitor);
         }
     }
+    integral_monitor = IntegralMonitor();
     if (input.contains("integrals")) {
         integral_monitor.interval = find_value_or<uint64_t>(input, "integrals", "interval", 1);
         if (integral_monitor.interval == 0) {
@@ -2183,14 +2237,72 @@ void Solver::init_output(region::Regions & regions) {
                               .message = "must be positive",
                               .fix = "Use 1 to write the integrals every step"});
         }
-        allocate_viscous_gradients();
         integral_monitor.budget = find_value_or<bool>(input, "integrals", "budget", false);
         if (integral_monitor.budget && axisymmetric) {
             throw InputError("integrals.budget is for planar runs (the geometric source of axisymmetric runs is not "
                              "in it).");
         }
-        const std::string file = find_value_or<std::string>(input, "integrals", "file", "integrals.csv");
-        integral_monitor.file = file;
+        integral_monitor.file = find_value_or<std::string>(input, "integrals", "file", "integrals.csv");
+    }
+    // An undistributed solver runs on every rank (tests): no run log or report unless asked for
+    run_log_file = find_value_or<std::string>(input, "output", "run_log", distribute ? "mallard.jsonl" : "");
+    report_file = find_value_or<std::string>(input, "output", "report", distribute ? "report.html" : "");
+    divergence_prefix = find_value_or<std::string>(input, "output", "divergence_report", "divergence_report");
+}
+
+void Solver::init_output(region::Regions & regions) {
+    for (auto & monitor : force_monitors) {
+        FaceZone * zone = mesh->get_face_zone(monitor.zone);
+        if (zone != nullptr && zone->get_type() != FaceZoneType::BOUNDARY) zone = nullptr;
+        if (comm::allreduce(uint32_t(zone != nullptr), comm::Op::SUM) == 0) {
+            const std::vector<std::string> names = boundary_zone_names(*mesh, is_distributed());
+            throw InputError({.key = "forces.zone",
+                              .line = monitor.line,
+                              .message = "the mesh has no boundary zone \"" + monitor.zone + "\"",
+                              .valid = names,
+                              .suggestion = suggest_value(monitor.zone, names)});
+        }
+        std::vector<uint32_t> owned;
+        for (uint32_t i = 0; zone && i < zone->n_faces(); i++) {
+            const uint32_t f = zone->h_faces(i);
+            if (static_cast<uint32_t>(mesh->h_cells_of_face(f, 0)) < mesh->n_owned()) owned.push_back(f);
+        }
+        monitor.faces = Kokkos::View<uint32_t *>("force_faces", owned.size());
+        auto h_faces = Kokkos::create_mirror_view(monitor.faces);
+        for (size_t i = 0; i < owned.size(); i++) h_faces(i) = owned[i];
+        Kokkos::deep_copy(monitor.faces, h_faces);
+        uint32_t modeled = 0;
+        if (wall_model_on) {
+            const auto h_face_bc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_data.face_bc);
+            for (const uint32_t f : owned) {
+                const int32_t i_bc = h_face_bc(f);
+                modeled |= i_bc >= 0 && wall_model_specs[static_cast<size_t>(i_bc)].parameters.type !=
+                                            WallModelType::NONE;
+            }
+        }
+        monitor.modeled = comm::allreduce(modeled, comm::Op::MAX) > 0;
+        const std::string & file = monitor.file;
+        if (comm::is_root() && output_files_enabled()) {
+            create_parent_directories("the forces file", file);
+            // init_output runs before the restart state is read, so check the input
+            const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart" &&
+                                std::filesystem::exists(file) && std::filesystem::file_size(file) > 0;
+            monitor.out = std::make_shared<std::ofstream>(file, resume ? std::ios::app : std::ios::trunc);
+            if (!monitor.out->good()) throw cannot_write("the forces file", file);
+            if (!resume) {
+                std::vector<Dimension> units = {dim::none, dim::time};
+                *monitor.out << "step,t";
+                for (const auto & [name, dimension] : force_columns(monitor.modeled)) {
+                    *monitor.out << "," << name;
+                    units.push_back(dimension);
+                }
+                *monitor.out << "\n" << field_units::csv_line(units) << "\n";
+            }
+        }
+    }
+    if (integral_monitor.interval > 0) {
+        allocate_viscous_gradients();
+        const std::string & file = integral_monitor.file;
         if (comm::is_root() && output_files_enabled()) {
             create_parent_directories("the integrals file", file);
             const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart" &&
@@ -2214,12 +2326,7 @@ void Solver::init_output(region::Regions & regions) {
                 find_value_or<std::string>(input, "initialize", "type", "") == "restart", is_viscous(), data,
                 statistics);
     add_trigger_probes(regions);
-    // An undistributed solver runs on every rank (tests): no run log or report unless asked for
-    const std::string run_log_file =
-        find_value_or<std::string>(input, "output", "run_log", distribute ? "mallard.jsonl" : "");
-    const std::string report_file = find_value_or<std::string>(input, "output", "report", distribute ? "report.html" : "");
     run_log_on = (!run_log_file.empty() || !report_file.empty()) && output_files_enabled();
-    divergence_prefix = find_value_or<std::string>(input, "output", "divergence_report", "divergence_report");
     if (run_log_on) {
         const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart" &&
                             std::filesystem::exists(run_log_file);
@@ -2231,8 +2338,7 @@ void Solver::init_output(region::Regions & regions) {
     if (contains_optional(input, "write_data")) {
         const auto outputs = find_value<std::vector<Input>>(input, "write_data");
         for (size_t i = 0; i < outputs.size(); i++) {
-            independently("write_data[" + std::to_string(i) + "]",
-                          [&] { add_data_writers(outputs[i], regions, async_output, io_threads); });
+            independently("write_data[" + std::to_string(i) + "]", [&] { add_data_writers(outputs[i], regions); });
         }
         stop_if_failed();
     }
@@ -2246,17 +2352,12 @@ void Solver::init_output(region::Regions & regions) {
     init_triggers();
 }
 
-void Solver::add_data_writers(const Input & output, region::Regions & regions, bool async_output,
-                              uint32_t io_threads) {
-    auto add_writer = [&](const CellSubset * subset, const std::string & prefix) {
-        data_writers.push_back(std::make_unique<DataWriter>());
-        data_writers.back()->init(output, data, mesh, restart_variables(), subset, prefix);
-        data_writers.back()->set_async(async_output, io_threads);
-    };
+std::vector<Solver::WriterTarget> Solver::write_data_targets(const Input & output, region::Regions & regions) const {
     const bool one = output.contains("region"), several = output.contains("regions");
     if (!one && !several) {
-        add_writer(nullptr, "");
-        return;
+        WriterTarget whole_mesh;
+        whole_mesh.kind = probe::RegionValue::Kind::WHOLE_MESH;
+        return {whole_mesh};
     }
     if (one && several) {
         throw InputError({.key = "write_data.regions",
@@ -2284,39 +2385,18 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions, b
             values.emplace_back(&list.as_array()[i], entry_key + ".regions[" + std::to_string(i) + "]");
         }
     }
+    std::vector<WriterTarget> targets;
     for (size_t i = 0; i < values.size(); i++) {
         const auto & [value, key] = values[i];
         const probe::RegionValue r = probe::classify_region(input, regions, *value, key);
-        const std::string file_prefix = one ? prefix : prefix + "_" + (r.name.empty() ? std::to_string(i) : r.name);
-        if (r.kind == probe::RegionValue::Kind::WHOLE_MESH) {
-            add_writer(nullptr, file_prefix);
-        } else if (r.kind == probe::RegionValue::Kind::VOLUME) {
-            const region::Region & region = regions.get(*value, key);
-            region::require_full_dimension(region, *value, key);
-            CellSubset subset;
-            subset.name = region.summary();
-            if (region.moving() || region.solution()) {
-                // Its cells at each write: those of positive fraction where it is then
-                std::shared_ptr<const region::SolutionLevels> levels;
-                if (region.solution()) {
-                    levels = std::make_shared<region::SolutionLevels>(*mesh, region.conditions(), species_names,
-                                                                      cell_fields());
-                }
-                auto fractions = std::make_shared<region::MovingFractions>(*mesh, region, levels);
-                subset.update = [fractions](const Kokkos::View<const rtype> & time) { fractions->update(time); };
-                subset.moving_fractions = fractions->fractions();
-                subset.solution = region.solution();
-            } else {
-                subset.fractions = regions.fractions(*value, key);
-                for (uint32_t c = 0; c < mesh->n_owned(); c++) {
-                    if (subset.fractions[c] > 0.0) subset.cells.push_back(c);
-                }
-                if (comm::allreduce(uint64_t(subset.cells.size()), comm::Op::SUM) == 0) {
-                    throw InputError(key + " contains no part of any cell.");
-                }
-            }
-            add_writer(&subset, file_prefix);
-        } else {
+        WriterTarget target{.kind = r.kind,
+                            .value = value,
+                            .key = key,
+                            .entry_key = entry_key,
+                            .prefix = one ? prefix : prefix + "_" + (r.name.empty() ? std::to_string(i) : r.name)};
+        if (r.kind == probe::RegionValue::Kind::VOLUME) {
+            region::require_full_dimension(regions.get(*value, key), *value, key);
+        } else if (r.kind != probe::RegionValue::Kind::WHOLE_MESH) {
             // Boundary zones, cut planes, surfaces, curves and points: point values, written as a probe writes them
             const std::string format = find_value_or<std::string>(output, "format", have_hdf5() ? "vtkhdf" : "vtu");
             if (format != "vtkhdf" && format != "vtu") {
@@ -2338,9 +2418,79 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions, b
                                   .message = "is false, but a surface, curve or points is written as one series file",
                                   .fix = "Remove series"});
             }
-            const bool vtkhdf = format == "vtkhdf";
-            Probes::Snapshot snapshot{file_prefix, entry_key, value, key, file_prefix + (vtkhdf ? ".vtkhdf" : ".pvd"),
-                                      vtkhdf ? Probes::Format::VTKHDF : Probes::Format::VTP};
+            target.vtkhdf = format == "vtkhdf";
+        }
+        targets.push_back(std::move(target));
+    }
+    return targets;
+}
+
+Probes::Snapshot Solver::snapshot_of(const WriterTarget & target) {
+    return {target.prefix,
+            target.entry_key,
+            target.value,
+            target.key,
+            target.prefix + (target.vtkhdf ? ".vtkhdf" : ".pvd"),
+            target.vtkhdf ? Probes::Format::VTKHDF : Probes::Format::VTP};
+}
+
+void Solver::read_write_data(region::Regions & regions, Probes & probe_reader) {
+    if (!contains_optional(input, "write_data")) return;
+    const auto outputs = find_value<std::vector<Input>>(input, "write_data");
+    for (size_t i = 0; i < outputs.size(); i++) {
+        independently("write_data[" + std::to_string(i) + "]", [&] {
+            for (const WriterTarget & target : write_data_targets(outputs[i], regions)) {
+                if (target.kind == probe::RegionValue::Kind::WHOLE_MESH ||
+                    target.kind == probe::RegionValue::Kind::VOLUME) {
+                    DataWriter::read(outputs[i]);
+                } else {
+                    probe_reader.read_snapshot(input, regions, species_names, is_viscous(), outputs[i],
+                                               snapshot_of(target));
+                }
+            }
+        });
+    }
+}
+
+void Solver::add_data_writers(const Input & output, region::Regions & regions) {
+    auto add_writer = [&](const CellSubset * subset, const std::string & prefix) {
+        data_writers.push_back(std::make_unique<DataWriter>());
+        data_writers.back()->init(output, data, mesh, restart_variables(), subset, prefix);
+        data_writers.back()->set_async(async_output, io_threads);
+    };
+    for (const WriterTarget & target : write_data_targets(output, regions)) {
+        const std::string & file_prefix = target.prefix;
+        if (target.kind == probe::RegionValue::Kind::WHOLE_MESH) {
+            add_writer(nullptr, target.value ? file_prefix : "");
+        } else if (target.kind == probe::RegionValue::Kind::VOLUME) {
+            const Input & value = *target.value;
+            const std::string & key = target.key;
+            const region::Region & region = regions.get(value, key);
+            CellSubset subset;
+            subset.name = region.summary();
+            if (region.moving() || region.solution()) {
+                // Its cells at each write: those of positive fraction where it is then
+                std::shared_ptr<const region::SolutionLevels> levels;
+                if (region.solution()) {
+                    levels = std::make_shared<region::SolutionLevels>(*mesh, region.conditions(), species_names,
+                                                                      cell_fields());
+                }
+                auto fractions = std::make_shared<region::MovingFractions>(*mesh, region, levels);
+                subset.update = [fractions](const Kokkos::View<const rtype> & time) { fractions->update(time); };
+                subset.moving_fractions = fractions->fractions();
+                subset.solution = region.solution();
+            } else {
+                subset.fractions = regions.fractions(value, key);
+                for (uint32_t c = 0; c < mesh->n_owned(); c++) {
+                    if (subset.fractions[c] > 0.0) subset.cells.push_back(c);
+                }
+                if (comm::allreduce(uint64_t(subset.cells.size()), comm::Op::SUM) == 0) {
+                    throw InputError(key + " contains no part of any cell.");
+                }
+            }
+            add_writer(&subset, file_prefix);
+        } else {
+            const Probes::Snapshot snapshot = snapshot_of(target);
             if (output_files_enabled()) create_parent_directories("the output", file_prefix);
             probes.add_snapshot(input, *mesh, regions, species_names,
                                 find_value_or<std::string>(input, "initialize", "type", "") == "restart", is_viscous(),
@@ -2553,14 +2703,19 @@ void Solver::allocate_time_stepping() {
     }
 }
 
-void Solver::init_particles(region::Regions & regions) {
-    if (!Particles::configured(input)) return;
+void Solver::read_particles(region::Regions & regions) const {
+    if (state_reader || !Particles::configured(input)) return;
     if (simpler) {
         throw InputError(Diagnostic{.key = "particles",
                                     .line = line_of(input.at("particles")),
                                     .message = "is not available yet with chemistry.coupling = \"simpler\"",
                                     .docs = "docs/guide/particles.md"});
     }
+    Particles().read(input, regions, is_mixture() ? nullptr : &physics, mixture_model.get());
+}
+
+void Solver::init_particles(region::Regions & regions) {
+    if (!Particles::configured(input)) return;
     // A restart file's particles continue; a file without them (or a remap) seeds them from [particles]
     std::optional<RestartArrays> restart;
     double t_begin = 0.0;
