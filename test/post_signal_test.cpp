@@ -225,13 +225,13 @@ TEST(PostSignalTest, WindowStatisticsAreThoseOfStatisticsConvergenceAndOfADirect
         ADD_FAILURE() << name;
         return 0.0;
     };
-    EXPECT_EQ(st["t_stationary"].number, value("t_stationary"));
-    EXPECT_EQ(st["mean"].number, value("probe_u_mean"));
-    EXPECT_EQ(st["mean_ci"].number, value("probe_u_ci"));
-    EXPECT_EQ(st["variance"].number, value("probe_u_variance"));
-    EXPECT_EQ(st["variance_ci"].number, value("probe_u_variance_ci"));
-    EXPECT_EQ(st["converged"].boolean, value("converged") == 1.0);
-    EXPECT_NEAR(st["tau"].number, value("probe_u_tau"), 0.05 * value("probe_u_tau"));
+    EXPECT_EQ(st["t_stationary"].number, value("T_STATIONARY"));
+    EXPECT_EQ(st["mean"].number, value("probe_u_MEAN"));
+    EXPECT_EQ(st["mean_ci"].number, value("probe_u_CI"));
+    EXPECT_EQ(st["variance"].number, value("probe_u_VARIANCE"));
+    EXPECT_EQ(st["variance_ci"].number, value("probe_u_VARIANCE_CI"));
+    EXPECT_EQ(st["converged"].boolean, value("CONVERGED") == 1.0);
+    EXPECT_NEAR(st["tau"].number, value("probe_u_TAU"), 0.05 * value("probe_u_TAU"));
 
     // And a direct computation: mean and variance of the window; batch means of its latest 20 m samples
     const uint64_t w = n - i0, m = w / 20;
@@ -301,7 +301,7 @@ TEST(PostSignalTest, ForceCoefficientsAlongAndAcrossTheReferenceVelocity) {
         const double fx = q * (cd * 0.6 - cl * 0.8), fy = q * (cd * 0.8 + cl * 0.6);
         rows.push_back({static_cast<double>(i), t, 0.75 * fx, 0.75 * fy, 0.25 * fx, 0.25 * fy});
     }
-    const std::string file = write_table("forces", {"step", "t", "Fx_pressure", "Fy_pressure", "Fx_viscous", "Fy_viscous"},
+    const std::string file = write_table("forces", {"step", "t", "F_X_PRESSURE", "F_Y_PRESSURE", "F_X_VISCOUS", "F_Y_VISCOUS"},
                                          {"1", "s", "kg s-2", "kg s-2", "kg s-2", "kg s-2"}, rows);
     const std::string reference = "{rho = 1.2, u = [3, 4], length = 0.1}";
     const Result cd = signal_cmd({file, "--column", "CD", "--reference", reference, "--format", "json"});
@@ -374,11 +374,11 @@ TEST(PostSignalTest, BadColumnsAndFilesAreExplained) {
     // Not equally spaced: statistics, but no spectrum, and the spectrum's options are an error
     std::vector<std::vector<double>> rows;
     for (int i = 0; i < 200; i++) rows.push_back({static_cast<double>(i), 0.1 * i + 0.01 * (i % 2), std::cos(0.2 * i)});
-    const std::string uneven = write_table("uneven", {"step", "t", "Fx_pressure"}, {"1", "s", "kg s-2"}, rows);
-    const Result stats = signal_cmd({uneven, "--column", "Fx_pressure", "--format", "json"});
+    const std::string uneven = write_table("uneven", {"step", "t", "F_X_PRESSURE"}, {"1", "s", "kg s-2"}, rows);
+    const Result stats = signal_cmd({uneven, "--column", "F_X_PRESSURE", "--format", "json"});
     ASSERT_EQ(stats.status, 0) << stats.err;
     EXPECT_TRUE(stats.json()["spectrum"].is_null());
-    const Result spectrum = signal_cmd({uneven, "--column", "Fx_pressure", "--segment", "5"});
+    const Result spectrum = signal_cmd({uneven, "--column", "F_X_PRESSURE", "--segment", "5"});
     EXPECT_EQ(spectrum.status, 1);
     EXPECT_NE(spectrum.err.find("not equally spaced in time"), std::string::npos) << spectrum.err;
 

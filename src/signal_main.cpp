@@ -217,12 +217,12 @@ const char * detrend_name(probe_spectra::Detrend d) {
     return "";
 }
 
-/** @brief The columns a force file's coefficients need: F<axis>_pressure and F<axis>_viscous. */
+/** @brief The columns a force file's coefficients need: F_<AXIS>_PRESSURE and F_<AXIS>_VISCOUS. */
 uint32_t force_axes(const output::Contents & c) {
     uint32_t axes = 0;
-    for (const char a : {'x', 'y', 'z'}) {
-        const std::string f = std::string("F") + a;
-        if (!c.field(f + "_pressure") || !c.field(f + "_viscous")) break;
+    for (const char a : {'X', 'Y', 'Z'}) {
+        const std::string f = std::string("F_") + a;
+        if (!c.field(f + "_PRESSURE") || !c.field(f + "_VISCOUS")) break;
         axes++;
     }
     return axes;
@@ -347,11 +347,11 @@ Signal read_signal(const std::string & path, const cli::Args & args) {
     if (args.has("--reference")) {
         if (axes < 2) {
             throw OptionError({.key = "--reference",
-                               .message = "is for the force files of [[forces]], whose columns Fx_pressure, "
-                                          "Fx_viscous, ... " + path + " lacks",
+                               .message = "is for the force files of [[forces]], whose columns F_X_PRESSURE, "
+                                          "F_X_VISCOUS, ... " + path + " lacks",
                                .docs = DOCS});
         }
-        reference = parse_reference(args.value_or("--reference", ""), axes, c.field("Fx_pressure")->units);
+        reference = parse_reference(args.value_or("--reference", ""), axes, c.field("F_X_PRESSURE")->units);
         columns.emplace_back("CD");
         if (!reference->lift.empty()) columns.emplace_back("CL");
     }
@@ -372,8 +372,8 @@ Signal read_signal(const std::string & path, const cli::Args & args) {
         const std::vector<double> & e = s.column == "CD" ? reference->drag : reference->lift;
         const double q = 0.5 * reference->rho * reference->speed * reference->speed * reference->size;
         for (uint32_t a = 0; a < axes; a++) {
-            const std::string f = std::string("F") + "xyz"[a];
-            const std::vector<double> p = output::read_all(c, f + "_pressure"), v = output::read_all(c, f + "_viscous");
+            const std::string f = std::string("F_") + "XYZ"[a];
+            const std::vector<double> p = output::read_all(c, f + "_PRESSURE"), v = output::read_all(c, f + "_VISCOUS");
             if (all.empty()) all.assign(p.size(), 0.0);
             for (size_t i = 0; i < p.size(); i++) all[i] += (p[i] + v[i]) * e[a] / q;
         }

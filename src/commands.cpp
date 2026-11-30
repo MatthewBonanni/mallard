@@ -396,7 +396,7 @@ constexpr Option FLAME_OPTIONS[] = {
 
 constexpr Option SIGNAL_OPTIONS[] = {
     {"--column", "", "NAME",
-     "The column to analyze, as the file's header names it (U_Y, integral_P, Fy_pressure), or with --reference "
+     "The column to analyze, as the file's header names it (U_Y, INTEGRAL_P, F_Y_PRESSURE), or with --reference "
      "the force coefficient CD or CL. Required."},
     {"--point", "", "K",
      "In a probe file of several samples (one row per sample at each time), the K-th row of each time, from 0: "
@@ -1242,7 +1242,7 @@ constexpr Command COMMANDS[] = {
         .options = SIGNAL_OPTIONS,
         .arguments = FILE_ARGUMENTS,
         .examples = "$ mallard post signal solut/probe_wake_point.csv --column U_Y --times 60: --strouhal 1,0.2\n"
-                    "$ mallard post signal solut/probe_wake_arc_reductions.csv --column mean_P --tolerance 0.01\n"
+                    "$ mallard post signal solut/probe_wake_arc_reductions.csv --column MEAN_P --tolerance 0.01\n"
                     "$ mallard post signal solut/probe_line.csv --column P --point 12 --segment 20 -o line_12\n"
                     "$ mallard post signal solut/forces_cylinder.csv --column CD --times 60: \\\n"
                     "      --reference '{rho = 1, u = [0.2, 0], length = 1}' --format json | jq .statistics",
