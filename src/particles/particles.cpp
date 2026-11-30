@@ -447,7 +447,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
                                         .docs = DROPLET_DOCS});
         }
         minimum_diameter = static_cast<double>(d_min);
-        droplet.minimum_mass = droplet.mass_of(static_cast<double>(d_min), static_cast<double>(T_seed));
+        droplet.minimum_mass = droplet.mass_of(static_cast<double>(d_min), static_cast<double>(start.T));
     } else if (is_solid) {
         solid = read_solid(input, table, gas);
         heated = solid.heated();
