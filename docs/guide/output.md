@@ -50,7 +50,7 @@ fields = ["P", "T"]
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 56 more.
+and 57 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -132,6 +132,10 @@ other fields.
 |  | `TF_OMEGA` | `1` | flame sensor | [les.combustion] (TFLES) | write_data |
 |  | `PASR_KAPPA` | `1` | PaSR reacting fraction | [les.combustion] model = "pasr" | write_data |
 | sources | `SOURCE_<A>` | `A's s-1` | source of A, per second | [[sources]] or [source] | write_data |
+| particles | `PARTICLE_VOLUME_FRACTION` | `1` | particle volume fraction | [particles] type = "solid" or "droplet" | write_data |
+|  | `PARTICLE_NUMBER_DENSITY` | `m-3` | particles per volume | [particles] type = "solid" or "droplet" | write_data |
+|  | `PARTICLE_U` | `m s-1` | mass-weighted mean particle velocity (vector) | [particles] type = "solid" or "droplet" | write_data |
+|  | `PARTICLE_SOURCE_<A>` | `A's s-1` | particle coupling source of A, per second | [particles] coupling = "two-way" | write_data |
 | statistics | `MEAN_<A>` | `A's` | time average of A | [statistics] fields with A, or [[probes]] averaging A | write_data, probes |
 |  | `COV_<A>_<B>` | `A's times B's` | covariance of A and B | [statistics] products with A*B | write_data, probes |
 |  | `PHASE_<bin>_<A>` | `A's` | phase average of A in a bin | [statistics.phase] | write_data, probes |
@@ -770,7 +774,7 @@ check_interval = 100   # a progress row every 100 steps
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 61 more.
+and 62 more.
 
 Rank 0 prints a header (version, build, device), the setup time of each
 stage, then the Mesh, Physics (with the case's units, `physics.units`),
@@ -1193,6 +1197,18 @@ error, so neither is a repair.
 
 ## In every output file
 
+### Field names
+
+Every field, column and quantity Mallard writes or reads by name is an
+uppercase identifier: `RHO`, `U_X`, `MEAN_P`, a probe's `MEAN_T`, the
+`[integrals]` `KINETIC_ENERGY`, a particle quantity's `TURNS`. Names built
+on a species are an uppercase prefix and the species as its mechanism writes
+it: `Y_CH4`, `X_cC3H6`, `OMEGA_CH2(S)`. Coordinates and abscissae (`step`,
+`t`, `x`, `y`, `z`, `id`, a probe line's `s`, a spectrum's `f`) are not
+fields and stay lowercase, as do labels an input gives (probe, trigger and
+zone names), which keep their case inside the names built on them
+(`outlet_MEAN_T`, `forces_cylinder_F_X_PRESSURE`).
+
 ### Units
 
 Every value Mallard writes is in SI units (the mesh-quality angle
@@ -1216,7 +1232,7 @@ units by definition, for Mallard to read back.
 import mallard                                     # the Python package: any file Mallard writes
 f = mallard.open("solut/flow.vtkhdf")
 f.fields["U"].units, f.fields["U"].long_name       # ('m s-1', 'velocity')
-mallard.open("forces_cylinder.csv").fields["Fx_pressure"].units   # 'kg s-2' (2D: per unit depth)
+mallard.open("forces_cylinder.csv").fields["F_X_PRESSURE"].units   # 'kg s-2' (2D: per unit depth)
 
 import h5py                                        # or the attributes themselves
 f = h5py.File("solut/flow_000100.h5")
@@ -1246,20 +1262,20 @@ those of `A` per second.
 | `SCHLIEREN` | `kg m-4` | | |
 | `WALL_MODEL_U` | `m s-1` | `WALL_MODEL_T`, `WALL_MODEL_H` | `K`, `m` |
 
-CSV columns: `t` in `s`, coordinates, `s` and probe `length` in `m`, `step`,
-`point`, `face`, `cell`, `count` and the normal `nx`, `ny`, `nz` `1`; the
-`area` of a sample of a boundary, cut plane or surface, and its reductions'
-`area`, in `m2` (in 2D, where these are curves, `m`, the reductions' column
-`length`); forces in `N` (`kg m s-2`), per unit depth in 2D
+CSV columns: `t` in `s`, coordinates, `s` and probe `LENGTH` in `m`, `step`,
+`point`, `face`, `cell`, `COUNT` and the normal `N_X`, `N_Y`, `N_Z` `1`; the
+`AREA` of a sample of a boundary, cut plane or surface, and its reductions'
+`AREA`, in `m2` (in 2D, where these are curves, `m`, the reductions' column
+`LENGTH`); forces in `N` (`kg m s-2`), per unit depth in 2D
 (`kg s-2`), and the wall model's `Q` in `W`; domain integrals carry the
 volume's `m3` (per unit depth in 2D: `m2`); probe reductions have their
 variable's units, `integral` times those of the measure (`m` along a curve,
-`m2` over a 3D boundary, cut plane or surface: `integral_MASS_FLUX` in `kg s-1`; `moment` those of
+`m2` over a 3D boundary, cut plane or surface: `INTEGRAL_MASS_FLUX` in `kg s-1`; `moment` those of
 `integral` times `m`; over a region its
-`volume`, `m3`, or `area`, `m2`, per unit depth in 2D). In axisymmetric runs,
+`VOLUME`, `m3`, or `AREA`, `m2`, per unit depth in 2D). In axisymmetric runs,
 forces, integrals and region probes are per radian of the revolved domain, and their units
-say so: `kg m s-2 rad-1`, `kg m2 s-2 rad-1`; so are boundary probes' `area`
-(`m2 rad-1`), region probes' `volume` (`m3 rad-1`) and `integral` reductions. Spectra rows: a `mean` has its
+say so: `kg m s-2 rad-1`, `kg m2 s-2 rad-1`; so are boundary probes' `AREA`
+(`m2 rad-1`), region probes' `VOLUME` (`m3 rad-1`) and `integral` reductions. Spectra rows: a `mean` has its
 field's units, `spectrum`, `correlation` and `shell` (sums, not densities)
 the product of their pair's (`U_X*U_Y`: `m2 s-2`); the `abscissa` is a
 wavenumber in `m-1` (spectra, shells) or a separation in `m` (correlations).

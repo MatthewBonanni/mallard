@@ -275,6 +275,22 @@ Keys and options changed so far:
 | `[[write_data]]` `variables`, `[[probes]]` `variables` | `fields`, as `[statistics]` names them ([`mallard list fields`](cli.md#mallard-list-fields)) | 0.10.0 | 0.11.0 |
 | `[numerics]` `preset = "robust"`, `"accurate"` | `"second_order"`, `"high_order"`: presets are named by their order ([presets](numerics.md#presets)) | 0.10.0 | 0.11.0 |
 
+Before 1.0, names an input gives that a release makes stricter are not
+deprecated first: the run stops with an error naming the line and the new
+form, and `mallard input upgrade` rewrites them with their references. In
+0.11.0, `[[particles.quantities]]` names became uppercase field names, like
+`RHO` and `U_X`: `name = "turns"` becomes `"TURNS"`, and so do the
+expressions of quantities and of `[[particles.probes]]` `fields` that read it.
+A name whose uppercase form is a particle variable (`"t"`, `"x"`) is listed
+for renaming by hand. The names of monitored values and output columns
+became uppercase too: `integrals_kinetic_energy` is `integrals_KINETIC_ENERGY`,
+`forces_cylinder_Fx_pressure` is `forces_cylinder_F_X_PRESSURE`, a probe's
+`outlet_mean_T` is `outlet_MEAN_T` (the probe's name stays as written) and
+`convergence_converged` is `convergence_CONVERGED`. `mallard input upgrade`
+rewrites them in `[[triggers]]` `when` and `do`, `[statistics.convergence]`
+`signals` and `[[probes]]` `spectra.fields` (`mean_P` becomes `MEAN_P`);
+the lowercase names are input errors that name the uppercase ones.
+
 A changed default is not a deprecated key, and `mallard input upgrade`
 leaves the file as it is: it only prints a note, which does not change the
 exit status of `--check`. In 0.10.0 the default without a `[numerics] preset`
@@ -528,7 +544,10 @@ Each error and warning has a stable code that scripts can match. Errors (`E-`) m
 | <a id="w-wall-spacing"></a>`W-WALL-SPACING` | Wall cells longer along the flow (x+) or wider across it (z+) than the regime needs: 15 and 8 for DNS, 150 and 40 for wall-resolved LES | Refine along the walls ([Resolution](#resolution)) |
 | <a id="w-wall-model-exchange"></a>`W-WALL-MODEL-EXCHANGE` | A wall model's exchange points reach below the log layer (y+ 30) that its law assumes | Raise `exchange_distance` or `exchange_cells` |
 | <a id="w-dns-eta"></a>`W-DNS-ETA` | A case without `[les]` (DNS) whose mean cell is more than 2 Kolmogorov lengths, over the domain or over a [region](#values-per-region). The dissipation is not resolved | Refine to the cell size the message gives, or model the small scales (`[les]`) ([Resolution](#resolution)) |
+| <a id="w-particle-size"></a>`W-PARTICLE-SIZE` | Solid particles whose diameter is more than a tenth of their cell's size (its volume to the power 1/3, area to 1/2 in 2D). The point-particle model takes the gas at a particle to be undisturbed by it ([Particles](particles.md#two-way-coupling)) | Coarsen the mesh where the particles are, or use smaller particles |
+| <a id="w-particle-volume-fraction"></a>`W-PARTICLE-VOLUME-FRACTION` | The particle volume fraction exceeds 1% in some cell at the initial state. The suspension is not dilute: collisions (four-way coupling) and the volume the particles take from the gas, which the model leaves out, matter there ([Particles](particles.md#two-way-coupling)) | Fewer or smaller particles, or a wider `deposition_width` if the concentration is a deposition artifact |
 | <a id="w-table-pressure"></a>`W-TABLE-PRESSURE` | `gas = "flamelet"`: the initial pressure, or a boundary's prescribed pressure, differs by more than 10% from the pressure the table was generated at. Its flamelets' chemistry and transport hold at that pressure | Generate the table at the run's pressure ([Tabulated chemistry](flamelet.md)) |
+| <a id="w-table-transport"></a>`W-TABLE-TRANSPORT` | `gas = "flamelet"`: the table's flamelets were computed with other than unity-Lewis transport (its `/model_data` attribute `transport`), while the flamelet gas diffuses `Z`, `C` and enthalpy at unity Lewis number | Generate the table with `unity-lewis` transport, unless differential diffusion in the flamelets is what is studied ([Tabulated chemistry](flamelet.md#transport-of-the-flamelets)) |
 | <a id="w-sizing-fixed"></a>`W-SIZING-FIXED` | With `--memory` (or a GPU's own), even the memory that does not grow with the cells does not fit in the memory per rank | Size for a larger memory |
 | <a id="w-sizing-parts"></a>`W-SIZING-PARTS` | No partition into a few thousand parts fits in the memory per rank | Size for a larger memory, or coarsen the mesh |
 | <a id="w-output-size"></a>`W-OUTPUT-SIZE` | A `[[write_data]]` entry writes a [high-order view](output.md#high-order-view) of more than 10 GB per snapshot. The message gives its size and that of the cell values | Write that entry less often, or set `high_order = false` to write the cell values alone (`mallard post derive --high-order on` can write the view later) |
@@ -547,6 +566,7 @@ Each error and warning has a stable code that scripts can match. Errors (`E-`) m
 | `diagnostics` | `[{severity, code, message, docs}]`, in the order found |
 | `unused_keys` | `[{key, line, suggestion}]` (`null` where unknown) |
 | `boundaries` | `[{zone, condition, faces, details, turbulence}]` |
+| `particle_injectors` | `[{name, site (point, zones, region), where, center, box, measure, direction (a vector, "inward_normal", or "gas" for particles at the gas velocity), speed, cone_angle (degrees), rate, count (`null` for rate and mass_flow injectors), mass (`null` unless given), mass_flow, start, end, weight, mean_diameter, sauter_diameter, parcels}]` ([Injectors](particles.md#injectors)); `parcels` over the run, `null` when it does not end; `speed`, `direction`, `cone_angle`, `rate`, `weight` and the diameters are `null` where they are expressions |
 | `unassigned` | `[{zone, faces}]`: the zones whose faces have no condition, as the `E-INPUT` error names them (the setup stops; `--view` then draws the mesh alone) |
 | `periodic` | `[{zones, map, translation, angle, center, axis, faces, area, node_offset_max, node_offset_relative}]`, one per pair the mesh joined: `zones` (`null` for a generated mesh's sides joined without names), `map` (`translation` or `rotation`; `angle` in degrees about `axis` through `center`), the faces joined (one per face of each zone) and their `area` (2D: length), and the largest distance between a node and its partner's image, in m and over the mean face size (round-off for a periodic mesh) |
 | `regions`, `case_view`, `case_view_images`, `initial_file` | `[{name, of_mesh, dimension, measure, per_radian, cells, exact, resolution}]`; the case view's ParaView file, and its images ([The case view](#the-case-view)); the file of `--initial` ([The initial state before a run](#the-initial-state-before-a-run)) |
@@ -691,11 +711,13 @@ short. Without `check.statistics` the mean `eta` stands for the whole domain, so
 
 `--catalog keys.json` also writes, as JSON, every key the setup looked up for
 this input: whether the input set it, the type the setup reads it as, its
-physical dimension (see [units](#units)), its default (as TOML) or that it is
-required, and the values it accepts, by path
+physical dimension (see [units](#units)), its default (as TOML), that it is
+required, or, for a key with no default, what leaving it out means (`"unset":
+"no wall-clock limit"`: the feature is off, or the run chooses), and the values
+it accepts, by path
 (`numerics.riemann_solver`, `boundaries.type`). It is written even when the
 setup stops on an error, with the keys read up to there. The setup's accessors
-(`find_value`, `find_value_or`, `find_real_or` and `find_option` in
+(`find_value`, `find_value_or`, `find_optional`, `find_real_or` and `find_option` in
 `src/common/input.h`) record these, so the catalog is what the code does; a key
 the setup reads only when present, which it tests with `contains_optional`, is
 optional.
@@ -709,7 +731,7 @@ that every key this reference documents is in it and that the defaults it states
 match it.
 
 `mallard list keys` shows that catalog as tables, one per input table, with
-each key's type, units, default and accepted values; `mallard list keys
+each key's type, units, default (`unset: ...` for a key with none) and accepted values; `mallard list keys
 input.toml` shows the catalog of one case (what `--catalog` writes, with
 whether the input sets each key), and a section keeps one table or key path:
 
@@ -742,8 +764,8 @@ at a glance. It writes, without running the case:
   (`domain`), every boundary zone and cell zone, every region the case uses
   (as [Checking regions](geometry.md#checking-regions) describes), every probe
   on points, lines or surfaces of its own, and every periodic pair (each face
-  with `side` 0, its image on the partner zone with `side` 1). Boundary zones
-  carry each face's `normal` and `area`; walls also carry `y_plus`, the first
+  with `SIDE` 0, its image on the partner zone with `SIDE` 1). Boundary zones
+  carry each face's `NORMAL` and `AREA`; walls also carry `Y_PLUS`, the first
   cell's y+ of each face as the [resolution](#resolution) report estimates it,
   once it estimates one (a viscous case with a friction velocity).
 

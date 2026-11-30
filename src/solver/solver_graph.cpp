@@ -298,7 +298,10 @@ void Solver::record_step() {
         step_controller.update(dt, step_scalars.data() + STEP_DT, state(), solution_vec.back());
     }
     // After a rejected step the positions are those of its start, where they stay
-    if (particles) particles->relocate();
+    if (particles) {
+        particles->remove_evaporated(state(), [this](const State & exchanged) { halo.exchange(exchanged); });
+        particles->relocate();
+    }
     if (double_flux) {
         cells_frozen = false;
         reset_energy();
@@ -418,6 +421,9 @@ void Solver::device_step_body() {
         step_queue::end_step(in, L, record);
         if (L.advanced) s(T) = record.t_end;
     });
+    // At the time the step reached: nothing after a rejected step
+    if (particles) particles->inject(step_time_device());
+    settle_injected_particles();
     const uint32_t * const advanced = &step_loop.data()->advanced;
     run_health.ledger.end_step(step_scalars.data() + STEP_DT, advanced);
     if (reacting) {
@@ -1315,8 +1321,8 @@ void Solver::begin_device_steps() {
 
 step_queue::Horizon Solver::step_horizon() const {
     step_queue::Horizon h;
-    if (n_steps > 0) h.at_step(n_steps);
-    if (t_stop > 0) h.at_time(t_stop_reached());
+    if (n_steps) h.at_step(*n_steps);
+    if (t_stop) h.at_time(t_stop_reached());
     h.at_step(pause_step);
     if (pause_time < std::numeric_limits<rtype>::infinity()) {
         h.at_time(pause_time - precision_tol(1e-9, 1e-5) * Kokkos::abs(pause_time));
@@ -1400,7 +1406,7 @@ void Solver::resume_device_steps() {
 void Solver::post_requests() {
     // Acted on by every rank after the step whose time-step reduction carries it
     poll_control_files();
-    if (t_wall_stop > 0 && timer.seconds() >= double(t_wall_stop)) run_control::request(run_control::WALL_TIME);
+    if (t_wall_stop && timer.seconds() >= double(*t_wall_stop)) run_control::request(run_control::WALL_TIME);
     const int pending = run_control::pending();
     for (int k = 0; k < run_control::N_REQUESTS; k++) requests_posted(k) = (pending >> k) & 1 ? rtype(-1) : rtype(0);
     // Rank 0's wall time, as the host's triggers read it: the reduction's minimum of its negative

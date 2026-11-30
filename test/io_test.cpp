@@ -881,7 +881,8 @@ TEST(IOTest, VTKHDFWritesCurvedCellsAsQuadraticLagrangeCells) {
     constexpr uint32_t N_T = 24;
     const double tol = 64.0 * double(std::numeric_limits<rtype>::epsilon());
     for (bool triangles : {false, true}) {
-        const std::string file = write_temp("vtkhdf_annulus.msh", annulus_gmsh(3, N_T, 1, triangles));
+        const std::string file = write_temp(triangles ? "vtkhdf_annulus_tri.msh" : "vtkhdf_annulus.msh",
+                                            annulus_gmsh(3, N_T, 1, triangles));
         Solver solver;
         solver.set_distributed(false);
         solver.init(parse_toml(
