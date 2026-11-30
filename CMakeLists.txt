@@ -442,6 +442,10 @@ option(${PROJECT_NAME}_ENABLE_TESTS "Build the test suite (fetches GoogleTest)" 
 option(${PROJECT_NAME}_INSTALL_TESTS "Install mallard-test2d/3d and its data, for mallard test on an installed build" ON)
 
 add_subdirectory(src)
+# The programs of the API guides, built against the library so a guide's program that stops compiling fails the build
+if(${PROJECT_NAME}_ENABLE_LIBRARY)
+    add_subdirectory(examples/api ${CMAKE_BINARY_DIR}/examples/api)
+endif()
 if(${PROJECT_NAME}_ENABLE_TESTS)
     add_subdirectory(test)
 endif()

@@ -571,11 +571,13 @@ jobs:
           } & others=$!
           ok=true; wait $others || ok=false; wait $three || ok=false; $ok
           if [ -n "$mpi" ]; then mpirun -n 4 --oversubscribe ./build/src/mallard test --gtest_filter="$mpi"; fi
-      - name: Python bindings on a communicator (MPI)
+      - name: Python bindings on a communicator, and the API tutorials (MPI)
         if: matrix.backend.name == 'mpi' && (!matrix.backend.shard || matrix.backend.shard == 1)
         run: |
           python3 -m pip install -q --break-system-packages './tools[mpi]' pytest
           PATH="$PWD/build/src:$PATH" mpirun -n 3 --oversubscribe python3 -m pytest -q -p no:cacheprovider test/python/test_solver_mpi.py
+          # The API tutorials on 2 ranks, and the programs of the guides that need MPI
+          PATH="$PWD/build/src:$PATH" MALLARD_TEST_MPI=1 python3 -m pytest -q test/python/test_api_examples.py -k "ranks"
       # Every rank in the report, and no warning about a sensible placement
       - &rank-report
         name: Rank report (MPI)
