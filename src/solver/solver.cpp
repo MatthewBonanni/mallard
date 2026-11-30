@@ -2531,15 +2531,28 @@ void Solver::init_particles(region::Regions & regions) {
     }
     // A restart file's particles continue; a file without them (or a remap) seeds them from [particles]
     std::optional<RestartArrays> restart;
+    double t_begin = 0.0;
     if (find_value_or<std::string>(input, "initialize", "type", "constant") == "restart" &&
         input.at("initialize").contains("file")) {
         const std::string file = find_value<std::string>(input, "initialize", "file");
         std::ifstream in(file, std::ios::binary);
-        if (in) restart = read_restart_header(in, file).arrays;
+        if (in) {
+            RestartHeader header = read_restart_header(in, file);
+            restart = std::move(header.arrays);
+            t_begin = header.t;
+        }
+    }
+    // The latest the run can stop, which sizes the slots for the particles injected until then
+    double t_end = std::numeric_limits<double>::infinity();
+    if (t_stop) {
+        t_end = static_cast<double>(*t_stop);
+    } else if (!use_cfl && n_steps) {
+        t_end = t_begin + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
     }
     particles = std::make_unique<Particles>();
     particles->init(input, mesh, boundary_data, is_distributed() ? &distribution : nullptr,
-                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics);
+                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
+                    cell_scalars, t_begin, t_end);
     if (particles->two_way() && axisymmetric) {
         throw InputError(Diagnostic{.key = "particles.coupling",
                                     .line = line_of(input.at("particles"), "coupling"),
@@ -2641,6 +2654,14 @@ void Solver::update_particle_fields() {
     update_cell_fields(state());
     particles->fields(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients,
                       [this](const State & s) { halo.exchange(s); }, particle_fields);
+}
+
+void Solver::settle_injected_particles() {
+    if (!particles || !particles->injects_at_gas()) return;
+    // The boundary states stay those of the step's last stage: updating them here would advance the incoming waves
+    halo.exchange(state());
+    compute_cell_W();
+    particles->settle_injected(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
 }
 
 void Solver::allocate_restart_mirrors() {
@@ -3100,6 +3121,8 @@ void Solver::start_run() {
                 update_cell_W();
                 particles->start_from_gas(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
             }
+            if (particles) particles->start_injection(static_cast<double>(t));
+            settle_injected_particles();
             // The first step's calc_dt starts its reconstruction: one started here would be discarded, and its
             // troubled-cell measure would show in the start's output
             calc_dt(false);
@@ -3214,6 +3237,7 @@ int Solver::finish_run() {
         defer_chemistry = false;
         destroy_step_graph();
         check_timed_boundaries();
+        if (particles) particles->check_capacity();
         flush_chemistry();
         const bool row_due = step != step_last_check;
         Kokkos::Timer output_timer;
@@ -3275,6 +3299,7 @@ void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * r
     if (step % check_interval == 0 && stop_reason().empty()) {
         Kokkos::Timer check_timer;
         check_timed_boundaries();
+        if (particles) particles->check_capacity();
         print_progress();
         t_wall_checks += check_timer.seconds();
     }
@@ -3942,8 +3967,11 @@ void Solver::take_step() {
     }
     run_health.ledger.end_step(static_cast<double>(dt));
     if (particles) {
+        particles->remove_evaporated(state(), [this](const State & s) { halo.exchange(s); });
         particles->relocate();
         particles->migrate();
+        particles->inject(t + dt);
+        settle_injected_particles();
     }
     if (double_flux) {
         cells_frozen = false;
@@ -4423,6 +4451,10 @@ void Solver::update_velocity_gradients() {
 void Solver::update_cell_W() {
     halo.exchange(state());
     update_boundary_states(t);
+    compute_cell_W();
+}
+
+void Solver::compute_cell_W() {
     if (is_mixture()) {
         update_cell_states_and_primitives();
         return;
