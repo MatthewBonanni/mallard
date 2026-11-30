@@ -66,9 +66,14 @@ struct ShapeSearch {
     Kokkos::View<uint8_t *> behind;  // (cell): has a face with boundary behind it (teno_setup::boundary_behind; 2D)
     uint32_t n_translations = 0, n_complete = 0, n_large = 0, n_small = 0;
     uint32_t cap = 0;  // visits per search
-    // (cell): the strides of its structured block if its search's layers are the block's cells within
-    // box_layers indices of it (a lattice's vertex neighbors, unshifted), else 0; empty without such cells
-    Kokkos::View<uint32_t *[2]> box;
+    // (cell): 1 + its structured block's row of blocks if its search's layers are the block's cells within
+    // box_layers indices of it, across the sides the block's periodicity joins (a lattice's vertex
+    // neighbors), else 0; empty without such cells
+    Kokkos::View<uint32_t *> box;
+    // (block): its first cell, its extents (1 past the mesh's dimensions), for each axis the shift lattice
+    // of a step past its last index onto its first (zero: none), and the axes along x, y and z with the
+    // direction of each (+1 or -1), the order in which its shells are visited
+    Kokkos::View<int64_t *[19]> blocks;
     uint32_t box_layers = 0;
     teno_setup::SlotArray<uint32_t> cell, lattice, order;
     teno_setup::SlotArray<int64_t> q;
