@@ -201,6 +201,13 @@ class Probes {
         void add_snapshot(const Input & input, const Mesh & mesh, region::Regions & regions,
                           const std::vector<std::string> & species_names, bool resume, bool viscous,
                           const Input & entry, const Snapshot & snapshot, const std::vector<Data> & cell_data);
+        /**
+         * @brief Adds a probe the run reads but does not write, list or record (a region reduction of a trigger's
+         *        condition), from entry, a [[probes]] table, after init.
+         */
+        void add_internal(const Input & input, const Mesh & mesh, region::Regions & regions,
+                          const std::vector<std::string> & species_names, bool viscous, const Input & entry,
+                          const std::vector<Data> & cell_data);
         /** @brief A restarted run at (step, t): next output times, and series cut back to t. */
         void resume(uint64_t step, rtype t);
 
@@ -264,6 +271,8 @@ class Probes {
         /** @brief Whether a probe due now samples point values (ProbeFields::W must then be current). */
         bool point_values_due(uint64_t step, rtype t) const;
         bool any_point_values() const;
+        /** @brief Whether a probe or snapshot reads the cell data array. */
+        bool reads(const Data & data) const;
         /** @brief Whether a probe due now needs the gradients (ProbeFields::W current) / mixture transport properties. */
         bool gradients_due(uint64_t step, rtype t) const;
         /**
@@ -335,9 +344,10 @@ class Probes {
         void evaluate_staged(size_t k, const ProbeFields & fields, const uint64_t * seq);
         /**
          * @brief Reduces staged probe k's values just evaluated on the device into out (device memory), as values()
-         *        holds them after the probe's write, if *due (device memory) is nonzero (collective).
+         *        holds them after the probe's write, if *due (device memory) is nonzero; with seq, also into record
+         *        slot (*seq - 1) % n_records of its staged_reductions, if it has them (collective).
          */
-        void reduce_staged(size_t k, const uint32_t * due, double * out) const;
+        void reduce_staged(size_t k, const uint32_t * due, double * out, const uint64_t * seq = nullptr) const;
         /** @brief Writes staged probe k at (step, t) from the values of record slot `slot` (collective). */
         void write_staged(size_t k, uint64_t step, rtype t, uint64_t slot);
 
@@ -347,7 +357,7 @@ class Probes {
         std::string set_time_interval(const std::string & name, rtype value, rtype t, bool snapshot = false,
                                       bool apply = true);
 
-        /** @brief Names of the monitored values: <probe>_<reduction>_<variable>, and <probe>_<variable> of one-point probes. */
+        /** @brief Names of the monitored values: <probe>_<REDUCTION>_<variable> (outlet_MEAN_P), and <probe>_<variable> of one-point probes. */
         std::vector<std::string> value_names() const;
         /** @brief The latest monitored values, as value_names(); NaN before a probe's first write. Rank 0 when distributed. */
         std::vector<double> values() const;
@@ -525,6 +535,7 @@ class Probes {
             bool from_region = false;
             bool resampled = false;  // a surface region on an n_points grid
             bool snapshot = false;   // of a [[write_data]] entry
+            bool internal = false;   // read by the run (triggers), never written or listed
             bool staged = false;     // evaluated in the step graph
             CellColumns cell_columns;
             // Staged: the device columns of cell_columns' fields
@@ -557,6 +568,10 @@ class Probes {
                 bool use_nccl = false;
             };
             std::shared_ptr<DeviceReduction> device_reduction;
+            // Reduced on the device for its writes (reduces_on_device): last of each record slot, instead of the
+            // samples' values; reduced_for_triggers: reduce_staged writes them where the triggers read theirs
+            Kokkos::View<double **, Kokkos::LayoutRight, Kokkos::SharedHostPinnedSpace> staged_reductions;
+            bool reduced_for_triggers = false;
             Samples nodes;
             Samples quadrature;  // curves with reductions; regions: the cells they cover
             std::shared_ptr<std::ofstream> out, out_reductions;
@@ -682,6 +697,9 @@ class Probes {
             uint64_t n_evaluated() const { return codes.extent(0); }
             bool samples_nodes() const;
             bool samples_quadrature() const;
+            /** @brief Whether its writes need only last (no samples, averages, spectra or moving samples): staged,
+             *         its reductions are those of the device, and its samples' values stay there. */
+            bool reduces_on_device() const;
             /**
              * @brief Evaluates and gathers what a write needs (collective): rank 0 gets node and quadrature values.
              *        With a record slot, the slot's staged values instead.
@@ -710,16 +728,20 @@ class Probes {
             /** @brief Into last and measure: the reductions of the samples, by reduction then variable. */
             void reduce(const std::vector<double> & nodes, const std::vector<double> & quad);
             std::vector<double> reduction_terms;  // reused across writes
-            /** @brief Names of the reduced values in last: <reduction>_<variable>, moment_<vector>_<axis>. */
+            /** @brief Names of the reduced values in last: <REDUCTION>_<variable>, MOMENT_<vector>_<axis>. */
             std::vector<std::string> reduction_names() const;
             /** @brief Writes a row of the reductions in last. */
             void write_reductions(uint64_t step, rtype t) const;
             void write_spectra(uint64_t step, rtype t);
         };
-        /** @brief copy: with copies = "each", the index of the region's copy the probe covers (-1: all). */
+        /**
+         * @brief copy: with copies = "each", the index of the region's copy the probe covers (-1: all); internal:
+         *        a probe the run reads but does not write (see add_internal).
+         */
         void add(const Input & input, const Mesh & mesh, region::Regions & regions,
                  const std::vector<std::string> & species_names, bool resume, bool viscous, const Input & entry,
-                 const Snapshot * snapshot, const std::vector<Data> * cell_data, int32_t copy = -1);
+                 const Snapshot * snapshot, const std::vector<Data> * cell_data, int32_t copy = -1,
+                 bool internal = false);
         /** @brief A snapshot's samples of a region of lower dimension: one at each element's center. */
         static void select_snapshot_elements(Probe & p, const Mesh & mesh, const region::Region & r, uint32_t n_variables);
         static void select_snapshot_elements(Probe & p, const Mesh & mesh, const region::Elements & e, int dimension,

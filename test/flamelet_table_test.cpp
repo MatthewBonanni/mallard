@@ -2,8 +2,9 @@
  * @file flamelet_table_test.cpp
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief Tabulated chemistry: the table format and its reader contract
- *        (docs/design/table_format.md), the device lookup and the FPV map,
- *        against exact multilinear functions and a synthetic fixture table.
+ *        (docs/design/table_format.md), the packed records, the device lookup
+ *        and the FPV map, against exact multilinear functions and a synthetic
+ *        fixture table.
  * @version 0.1
  * @date 2026-11-15
  *
@@ -40,35 +41,6 @@ namespace {
 
 const std::string FIXTURE = source_dir() + "/test/data/flamelet/fixture_fpv.h5";
 
-#ifdef Mallard_HAS_HDF5
-const std::string FIXTURE_F32 = source_dir() + "/test/data/flamelet/fixture_fpv_f32.h5";
-
-// The fixture's fields, as the writer in test/data/flamelet/fixture_fpv.h5 (/provenance/input) computes them:
-// multilinear in (Z, Sz, Lambda), so multilinear lookups reproduce them anywhere in the table. fixture_fpv_f32.h5
-// holds them rounded to float32.
-const std::vector<std::string> FIXTURE_FIELDS = {"C",     "omega_C", "rho0", "T0",   "e0",   "R",     "gamma0", "a_gamma",
-                                                 "mu",    "kappa",   "cp",   "Y_H2", "Y_O2", "Y_H2O", "Y_N2"};
-double fixture(const size_t f, const double Z, const double Sz, const double Lambda) {
-    switch (f) {
-        case 0: return Lambda * (0.1 + 0.2 * Z) * (1.0 - 0.5 * Sz);
-        case 1: return 40.0 * Lambda * (1.0 + Z) * (1.0 - Sz);
-        case 2: return 1.2 - 0.8 * Lambda + 0.1 * Z;
-        case 3: return 300.0 + 1500.0 * Lambda * (1.0 - 0.5 * Sz) + 20.0 * Z;
-        case 4: return -2.0e5 + 1.2e6 * Lambda - 1.0e5 * Z;
-        case 5: return 287.0 * (1.0 + Z);
-        case 6: return 1.4 - 0.1 * Lambda - 0.05 * Z;
-        case 7: return -1.0e-4 * (1.0 + Lambda);
-        case 8: return 1.8e-5 * (1.0 + Lambda) * (1.0 + 0.1 * Z);
-        case 9: return 0.026 * (1.0 + 2.0 * Lambda) * (1.0 + 0.1 * Sz);
-        case 10: return 1000.0 * (1.0 + 0.4 * Z) * (1.0 + 0.2 * Lambda);
-        case 11: return 0.1 * Z * (1.0 - Lambda);
-        case 12: return 0.23 * (1.0 - Z) * (1.0 - Lambda);
-        case 13: return Lambda * (0.1 + 0.2 * Z) * (1.0 - 0.5 * Sz);
-        default: return 0.7 - 0.1 * Z;
-    }
-}
-#endif
-
 /** @brief Fields fields at each query point q[i] (D coordinates each), looked up in a device kernel. */
 template <uint32_t D, typename Value>
 std::vector<double> lookup_device(const flamelet::TableView<D, Value> & t, const std::vector<std::vector<double>> & q,
@@ -96,7 +68,66 @@ std::vector<double> lookup_device(const flamelet::TableView<D, Value> & t, const
     return out;
 }
 
+/** @brief An axis without a transform. */
+Table::Axis axis(const std::string & name, const std::vector<double> & nodes) {
+    Table::Axis a;
+    a.name = name;
+    a.nodes = nodes;
+    return a;
+}
+
+/** @brief The values of f at the nodes of axes, in C order (last axis fastest). */
+std::vector<double> sample(const std::vector<const Table::Axis *> & axes,
+                           const std::function<double(const std::vector<double> &)> & f) {
+    std::vector<double> values;
+    std::vector<size_t> i(axes.size(), 0);
+    while (true) {
+        std::vector<double> x(axes.size());
+        for (size_t a = 0; a < axes.size(); a++) x[a] = axes[a]->nodes[i[a]];
+        values.push_back(f(x));
+        size_t a = axes.size();
+        while (a > 0 && ++i[a - 1] == axes[a - 1]->nodes.size()) i[--a] = 0;
+        if (a == 0) return values;
+    }
+}
+
+void expect_refused(const std::function<void()> & action, const std::string & reason) {
+    try {
+        action();
+        ADD_FAILURE() << "not refused: " << reason;
+    } catch (const std::runtime_error & e) {
+        EXPECT_NE(std::string(e.what()).find(reason), std::string::npos) << e.what();
+    }
+}
+
 #ifdef Mallard_HAS_HDF5
+const std::string FIXTURE_F32 = source_dir() + "/test/data/flamelet/fixture_fpv_f32.h5";
+
+// The fixture's full-rank fields, as the writer in test/data/flamelet/fixture_fpv.h5 (/provenance/input) computes
+// them: multilinear in (Z, SZ, LAMBDA), so multilinear lookups reproduce them anywhere in the table; the bounds of
+// C = Y_H2O are C_MIN = 0 and C_MAX, bilinear in (Z, SZ). fixture_fpv_f32.h5 holds them rounded to float32.
+const std::vector<std::string> FIXTURE_FIELDS = {"OMEGA_C", "RHO0", "T0",   "E0",   "R",     "GAMMA0", "A_GAMMA",
+                                                 "MU",      "KAPPA", "CP",  "Y_H2", "Y_O2",  "Y_H2O",  "Y_N2"};
+double fixture(const size_t f, const double Z, const double Sz, const double Lambda) {
+    switch (f) {
+        case 0: return 40.0 * Lambda * (1.0 + Z) * (1.0 - Sz);
+        case 1: return 1.2 - 0.8 * Lambda + 0.1 * Z;
+        case 2: return 300.0 + 1500.0 * Lambda * (1.0 - 0.5 * Sz) + 20.0 * Z;
+        case 3: return -2.0e5 + 1.2e6 * Lambda - 1.0e5 * Z;
+        case 4: return 287.0 * (1.0 + Z);
+        case 5: return 1.4 - 0.1 * Lambda - 0.05 * Z;
+        case 6: return -1.0e-4 * (1.0 + Lambda);
+        case 7: return 1.8e-5 * (1.0 + Lambda) * (1.0 + 0.1 * Z);
+        case 8: return 0.026 * (1.0 + 2.0 * Lambda) * (1.0 + 0.1 * Sz);
+        case 9: return 1000.0 * (1.0 + 0.4 * Z) * (1.0 + 0.2 * Lambda);
+        case 10: return 0.1 * Z * (1.0 - Lambda);
+        case 11: return 0.23 * (1.0 - Z) * (1.0 - Lambda);
+        case 12: return Lambda * (0.1 + 0.2 * Z) * (1.0 - 0.5 * Sz);
+        default: return 0.7 - 0.1 * Z;
+    }
+}
+double fixture_C_max(const double Z, const double Sz) { return (0.1 + 0.2 * Z) * (1.0 - 0.5 * Sz); }
+
 /** @brief Fields at the FPV points (Z, Zvar, C), looked up in a device kernel. */
 template <typename Value>
 std::vector<double> fpv_device(const flamelet::FPV<Value> & fpv, const std::vector<std::array<double, 3>> & q,
@@ -124,43 +155,29 @@ std::vector<double> fpv_device(const flamelet::FPV<Value> & fpv, const std::vect
     }
     return out;
 }
-
-uint32_t field(const Table & t, const std::string & name) {
-    const int32_t f = t.field(name);
-    EXPECT_GE(f, 0) << name;
-    return static_cast<uint32_t>(std::max(f, 0));
-}
 #endif
 
 } // namespace
 
 // Multilinear interpolation reproduces every multilinear function exactly, on uneven axes, and
-// clamps to the ends outside them: catches wrong strides, corner order or weights.
+// clamps to the ends outside them, from a record packed in the order asked: catches wrong strides,
+// corner order or weights, and fields packed out of order.
 TEST(FlameletTableTest, LookupIsExactForMultilinearFunctions) {
-    const std::vector<Table::Axis> axes = {{"x", {0.0, 0.1, 0.35, 1.0}, "1"},
-                                           {"y", {-1.0, 2.0, 2.5}, "1"},
-                                           {"z", {0.0, 0.2, 0.3, 0.7, 1.0}, "1"},
-                                           {"w", {1.0, 4.0}, "1"}};
+    const std::vector<Table::Axis> axes = {axis("X", {0.0, 0.1, 0.35, 1.0}), axis("Y", {-1.0, 2.0, 2.5}),
+                                           axis("Z", {0.0, 0.2, 0.3, 0.7, 1.0}), axis("W", {1.0, 4.0})};
     auto f0 = [](double x, double y, double z, double w) { return 1.0 + 2.0 * x - 3.0 * y + 0.5 * z + 7.0 * x * y * z * w; };
     auto f1 = [](double x, double y, double z, double w) { return x * y - z * w + 4.0 * x * z * w; };
-    std::vector<double> values;
-    for (double x : axes[0].nodes) {
-        for (double y : axes[1].nodes) {
-            for (double z : axes[2].nodes) {
-                for (double w : axes[3].nodes) {
-                    values.push_back(f0(x, y, z, w));
-                    values.push_back(f1(x, y, z, w));
-                }
-            }
-        }
-    }
-    const Table t("test", "test", axes, {{"f0", "1"}, {"f1", "1"}}, values);
+    const std::vector<const Table::Axis *> all = {&axes[0], &axes[1], &axes[2], &axes[3]};
+    const std::vector<std::string> names = {"X", "Y", "Z", "W"};
+    const Table t("test", "test", axes,
+                  {{"F0", "1", names, sample(all, [&](const auto & x) { return f0(x[0], x[1], x[2], x[3]); }), {}},
+                   {"F1", "1", names, sample(all, [&](const auto & x) { return f1(x[0], x[1], x[2], x[3]); }), {}}});
     std::mt19937 rng(631);
     std::uniform_real_distribution<double> u(0.0, 1.0);
     std::vector<std::vector<double>> q;
     for (int i = 0; i < 200; i++) q.push_back({u(rng), -1.0 + 3.5 * u(rng), u(rng), 1.0 + 3.0 * u(rng)});
     q.push_back({-0.5, 3.0, 2.0, 0.0});  // outside every axis: the corner node
-    const auto out = lookup_device(t.device<4>(), q, {1, 0});
+    const auto out = lookup_device(flamelet::on_device(t.pack<4>({"F1", "F0"})), q, {0, 1});
     for (size_t i = 0; i < q.size(); i++) {
         auto c = [&](size_t a) { return std::clamp(q[i][a], axes[a].nodes.front(), axes[a].nodes.back()); };
         EXPECT_NEAR(out[2 * i], f1(c(0), c(1), c(2), c(3)), 1e-12) << i;
@@ -173,10 +190,12 @@ TEST(FlameletTableTest, LookupIsExactForMultilinearFunctions) {
 TEST(FlameletTableTest, LookupTakesAnyNumberOfAxes) {
     constexpr uint32_t D = 6;
     std::vector<Table::Axis> axes;
+    std::vector<std::string> names;
     for (uint32_t a = 0; a < D; a++) {
-        Table::Axis axis{"x" + std::to_string(a), {}, "1"};
-        for (uint32_t i = 0; i < 2 + a % 3; i++) axis.nodes.push_back(static_cast<double>(i * i) - static_cast<double>(a));
-        axes.push_back(axis);
+        Table::Axis x = axis("X" + std::to_string(a), {});
+        for (uint32_t i = 0; i < 2 + a % 3; i++) x.nodes.push_back(static_cast<double>(i * i) - static_cast<double>(a));
+        axes.push_back(x);
+        names.push_back(x.name);
     }
     auto f = [](const std::vector<double> & x) {
         double v = 1.0, product = 1.0;
@@ -186,18 +205,9 @@ TEST(FlameletTableTest, LookupTakesAnyNumberOfAxes) {
         }
         return v + product;
     };
-    std::vector<double> values;
-    std::vector<size_t> i(D, 0);
-    while (i[0] < axes[0].nodes.size()) {
-        std::vector<double> x(D);
-        for (uint32_t a = 0; a < D; a++) x[a] = axes[a].nodes[i[a]];
-        values.push_back(f(x));
-        for (uint32_t a = D; a-- > 0;) {
-            if (++i[a] < axes[a].nodes.size() || a == 0) break;
-            i[a] = 0;
-        }
-    }
-    const Table t("test", "test", axes, {{"f", "1"}}, values);
+    std::vector<const Table::Axis *> all;
+    for (const auto & a : axes) all.push_back(&a);
+    const Table t("test", "test", axes, {{"F", "1", names, sample(all, f), {}}});
     std::mt19937 rng(6);
     std::uniform_real_distribution<double> u(-0.1, 1.1);
     std::vector<std::vector<double>> q;
@@ -206,7 +216,7 @@ TEST(FlameletTableTest, LookupTakesAnyNumberOfAxes) {
         for (uint32_t a = 0; a < D; a++) x[a] = axes[a].nodes.front() + u(rng) * (axes[a].nodes.back() - axes[a].nodes.front());
         q.push_back(x);
     }
-    const auto out = lookup_device(t.device<D>(), q, {0});
+    const auto out = lookup_device(flamelet::on_device(t.pack<D>({"F"})), q, {0});
     for (size_t k = 0; k < q.size(); k++) {
         std::vector<double> c(D);
         for (uint32_t a = 0; a < D; a++) c[a] = std::clamp(q[k][a], axes[a].nodes.front(), axes[a].nodes.back());
@@ -214,28 +224,47 @@ TEST(FlameletTableTest, LookupTakesAnyNumberOfAxes) {
     }
 }
 
+// A field on a subset of the axes (here the middle one left out) packs onto its own axes and looks up
+// exactly, and a record never mixes fields of different axes or reads a field on other than its own
+// number of axes: catches a reduced field read with the full table's strides.
+TEST(FlameletTableTest, RecordsHoldFieldsOfTheirOwnAxes) {
+    const std::vector<Table::Axis> axes = {axis("X", {0.0, 0.4, 1.0}), axis("Y", {0.0, 1.0}), axis("Z", {-1.0, 0.5, 2.0, 3.0})};
+    auto g = [](const std::vector<double> & x) { return 2.0 - x[0] + 0.25 * x[1] + 3.0 * x[0] * x[1]; };
+    const std::vector<double> full = sample({&axes[0], &axes[1], &axes[2]}, [](const auto & x) { return x[0] + x[1] + x[2]; });
+    const Table t("test", "test", axes,
+                  {{"F", "1", {"X", "Y", "Z"}, full, {}}, {"G", "1", {"X", "Z"}, sample({&axes[0], &axes[2]}, g), {}}});
+    std::mt19937 rng(1582);
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    std::vector<std::vector<double>> q;
+    for (int i = 0; i < 100; i++) q.push_back({u(rng), -1.0 + 4.0 * u(rng)});
+    const auto out = lookup_device(flamelet::on_device(t.pack<2>({"G"})), q, {0});
+    for (size_t i = 0; i < q.size(); i++) EXPECT_NEAR(out[i], g(q[i]), 1e-12) << i;
+    expect_refused([&] { t.pack<3>({"F", "G"}); }, "the fields \"F\" and \"G\" are on different axes");
+    expect_refused([&] { t.pack<3>({"G"}); }, "the field \"G\" is on 2 axes, where this lookup reads 3");
+}
 
 #ifdef Mallard_HAS_HDF5
 
 namespace {
 
-// GPU builds map the values to stage them for the device; host builds read them into memory
-constexpr bool MAPPED = !std::is_same_v<Kokkos::DefaultExecutionSpace::memory_space, Kokkos::HostSpace>;
-
-/** @brief The values of /values exactly as HDF5 reads them, as bytes. */
-std::vector<char> h5_values(const std::string & file, const size_t value_size) {
-    const std::lock_guard<std::mutex> lock(h5::mutex());
-    const h5::Handle h5(H5Fopen(file.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose, "opening " + file);
-    const h5::Handle values(H5Dopen2(h5, "values", H5P_DEFAULT), H5Dclose, "values");
-    const h5::Handle space(H5Dget_space(values), H5Sclose, "space");
-    std::vector<char> bytes(static_cast<size_t>(H5Sget_simple_extent_npoints(space)) * value_size);
-    h5::check(H5Dread(values, value_size == 4 ? H5T_NATIVE_FLOAT : H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                      bytes.data()),
-              "reading values");
-    return bytes;
+std::vector<uint32_t> first_fields(const size_t n) {
+    std::vector<uint32_t> f(n);
+    for (uint32_t k = 0; k < n; k++) f[k] = k;
+    return f;
 }
 
-/** @brief Random points of the fixture's (Z, Sz, Lambda) space, a fifth of them outside it. */
+/** @brief The values of /fields/<name> exactly as HDF5 reads them, as float. */
+std::vector<float> h5_field32(const std::string & file, const std::string & name) {
+    const std::lock_guard<std::mutex> lock(h5::mutex());
+    const h5::Handle h5(H5Fopen(file.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose, "opening " + file);
+    const h5::Handle data(H5Dopen2(h5, ("fields/" + name).c_str(), H5P_DEFAULT), H5Dclose, name);
+    const h5::Handle space(H5Dget_space(data), H5Sclose, "space");
+    std::vector<float> values(static_cast<size_t>(H5Sget_simple_extent_npoints(space)));
+    h5::check(H5Dread(data, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT, values.data()), "reading " + name);
+    return values;
+}
+
+/** @brief Random points of the fixture's (Z, SZ, LAMBDA) space, a fifth of them outside it. */
 std::vector<std::vector<double>> fixture_points(const uint32_t seed) {
     std::mt19937 rng(seed);
     std::uniform_real_distribution<double> u(-0.1, 1.1);
@@ -244,41 +273,26 @@ std::vector<std::vector<double>> fixture_points(const uint32_t seed) {
     return q;
 }
 
-std::vector<uint32_t> all_fields(const Table & t) {
-    std::vector<uint32_t> f(t.fields().size());
-    for (uint32_t k = 0; k < f.size(); k++) f[k] = k;
-    return f;
-}
-
 } // namespace
 
-// The FPV map returns the transported C itself wherever C lies between the table's bounds at
-// (Z, Sz), and the bounds outside, in float64 tables and to float32 rounding in float32 tables:
-// catches a normalization of Lambda against the wrong bounds.
+// The FPV map returns the transported C itself wherever C lies between its bounds C_MIN and C_MAX at
+// (Z, SZ), and the bounds outside, in float64 tables and to float32 rounding in float32 tables: with
+// C = Y_H2O in the fixture, the lookup of Y_H2O at the mapped point is C. Catches a normalization of
+// LAMBDA against the wrong bounds, or bounds read with the full table's strides.
 TEST(FlameletTableTest, FpvReproducesTheProgressVariable) {
     auto check = [](const Table & t, auto value, const double tolerance) {
         using Value = decltype(value);
-        const flamelet::FPV<Value, Kokkos::HostSpace> host = t.fpv_host<Value>();
-        const uint32_t C = field(t, "C");
         std::mt19937 rng(287);
         std::uniform_real_distribution<double> u(0.0, 1.0);
         std::vector<std::array<double, 3>> q;
         std::vector<double> expected;
         for (int i = 0; i < 300; i++) {
             const double Z = u(rng), Sz = u(rng) * u(rng);
-            flamelet::Point<3> p;
-            host.table.locate_axis(0, Z, p.lo[0], p.t[0]);
-            host.table.locate_axis(1, Sz, p.lo[1], p.t[1]);
-            p.t[2] = 0.0;
-            const double lo = host.table(p, C);
-            p.lo[2] = host.table.n_nodes[2] - 2;
-            p.t[2] = 1.0;
-            const double hi = host.table(p, C);
-            const double target = lo + (-0.2 + 1.4 * u(rng)) * (hi - lo);
+            const double hi = fixture_C_max(Z, Sz), target = (-0.2 + 1.4 * u(rng)) * hi;
             q.push_back({Z, Sz * Z * (1.0 - Z), target});
-            expected.push_back(std::clamp(target, lo, hi));
+            expected.push_back(std::clamp(target, 0.0, hi));
         }
-        const auto out = fpv_device(t.fpv<Value>(), q, {C});
+        const auto out = fpv_device(t.fpv<Value>({"Y_H2O"}), q, {0});
         for (size_t i = 0; i < q.size(); i++) EXPECT_NEAR(out[i], expected[i], 1e-12 + tolerance * expected[i]) << i;
     };
     check(Table::read(FIXTURE), 0.0, 1e-10);
@@ -286,85 +300,79 @@ TEST(FlameletTableTest, FpvReproducesTheProgressVariable) {
 }
 
 // The fixture, written by an independent writer (h5py, its /provenance/input), reads with its tags,
-// species, pressure and provenance, and every field looks up as the writer computed it: catches a
-// wrong node order, field order, stride, or the wrong offset of mapped values.
+// species, pressure, transport, axes and provenance, and every field looks up as the writer computed
+// it, the bounds on (Z, SZ): catches a wrong node order, field order, stride, or axis attribute.
 TEST(FlameletTableTest, ReadsTheFixture) {
     const Table t = Table::read(FIXTURE);
     EXPECT_EQ(t.model(), "fpv");
     EXPECT_EQ(t.thermodynamics(), "saghafian2015");
     EXPECT_EQ(t.species(), (std::vector<std::string>{"H2", "O2", "H2O", "N2"}));
     EXPECT_EQ(t.pressure(), 101325.0);
-    EXPECT_EQ(t.generator(), "mallard-test-fixture 2");
+    EXPECT_EQ(t.transport(), "unity-lewis");
+    EXPECT_EQ(t.generator(), "mallard-test-fixture 3");
     EXPECT_EQ(t.mechanism(), "h2o2.yaml sha256:0efc6c52862741a29e0c29b65d979c7d8cb409db5282bca83b9c5437b3d8c8d4");
-    EXPECT_FALSE(t.single());
-    EXPECT_EQ(t.mapped(), MAPPED);
-    ASSERT_EQ(t.fields().size(), FIXTURE_FIELDS.size());
-    std::vector<uint32_t> fields;
-    for (const auto & name : FIXTURE_FIELDS) fields.push_back(field(t, name));
+    ASSERT_EQ(t.axes().size(), 3u);
+    EXPECT_EQ(t.axes()[1].name, "SZ");
+    EXPECT_EQ(t.axes()[1].quantity, "ZVAR");
+    EXPECT_EQ(t.axes()[1].transform, "normalized-variance");
+    EXPECT_EQ(t.axes()[1].of, "Z");
+    EXPECT_EQ(t.axes()[2].transform, "bounds");
+    EXPECT_EQ(t.fields().size(), FIXTURE_FIELDS.size() + 2);
+    EXPECT_FALSE(t.single(FIXTURE_FIELDS));
     std::mt19937 rng(631);
     std::uniform_real_distribution<double> u(0.0, 1.0);
     std::vector<std::vector<double>> q;
     for (int i = 0; i < 200; i++) q.push_back({u(rng), u(rng), u(rng)});
     for (double Z : t.axes()[0].nodes) q.push_back({Z, 1.0, 0.25});
-    const auto out = lookup_device(t.device<3>(), q, fields);
+    const auto out = lookup_device(flamelet::on_device(t.pack<3>(FIXTURE_FIELDS)), q, first_fields(FIXTURE_FIELDS.size()));
+    std::vector<std::vector<double>> zs;
+    for (const auto & x : q) zs.push_back({x[0], x[1]});
+    const auto bounds = lookup_device(flamelet::on_device(t.pack<2>({"C_MIN", "C_MAX"})), zs, {0, 1});
+    const size_t nf = FIXTURE_FIELDS.size();
     for (size_t i = 0; i < q.size(); i++) {
-        for (size_t k = 0; k < fields.size(); k++) {
+        for (size_t k = 0; k < nf; k++) {
             const double expected = fixture(k, q[i][0], q[i][1], q[i][2]);
-            EXPECT_NEAR(out[i * fields.size() + k], expected, 1e-12 * (1.0 + std::abs(expected)))
+            EXPECT_NEAR(out[i * nf + k], expected, 1e-12 * (1.0 + std::abs(expected)))
                 << FIXTURE_FIELDS[k] << " at query " << i;
         }
+        EXPECT_EQ(bounds[2 * i], 0.0) << i;
+        EXPECT_NEAR(bounds[2 * i + 1], fixture_C_max(q[i][0], q[i][1]), 1e-15) << i;
     }
 }
 
-// The loaded values (mapped in GPU builds, read in host builds) are bitwise those HDF5 reads, in
-// float64 and float32 tables, and a float32 table looks up as its float64 source to float32 rounding:
-// catches a wrong offset or type of mapped values, and float32 values read as float64.
-TEST(FlameletTableTest, LoadedValuesAreThoseHdf5Reads) {
+// A float32 table packs float32 records holding bitwise the values HDF5 reads, and looks up as its
+// float64 source to float32 rounding; a float64 table never packs into float32: catches float32
+// fields widened, mis-ordered or rounded twice, and silent narrowing.
+TEST(FlameletTableTest, Float32TablesPackFloat32Records) {
+    const Table t32 = Table::read(FIXTURE_F32);
+    const Table t64 = Table::read(FIXTURE);
+    ASSERT_TRUE(t32.single(FIXTURE_FIELDS));
+    const flamelet::TableView<3, float, Kokkos::HostSpace> h = t32.pack<3, float>(FIXTURE_FIELDS);
+    const size_t nf = FIXTURE_FIELDS.size();
+    for (size_t k = 0; k < nf; k++) {
+        const std::vector<float> expected = h5_field32(FIXTURE_F32, FIXTURE_FIELDS[k]);
+        ASSERT_EQ(h.values.size(), expected.size() * nf);
+        for (size_t node = 0; node < expected.size(); node++) {
+            EXPECT_EQ(std::memcmp(&h.values(node * nf + k), &expected[node], sizeof(float)), 0) << FIXTURE_FIELDS[k];
+        }
+    }
     const auto q = fixture_points(1222);
-    auto lookups = [&](const std::string & file, auto value) {
-        using Value = decltype(value);
-        const Table t = Table::read(file);
-        EXPECT_EQ(t.mapped(), MAPPED) << file;
-        EXPECT_EQ(t.single(), (std::is_same_v<Value, float>)) << file;
-        const flamelet::TableView<3, Value, Kokkos::HostSpace> h = t.host<3, Value>();
-        const std::vector<char> expected = h5_values(file, sizeof(Value));
-        EXPECT_EQ(h.values.size() * sizeof(Value), expected.size()) << file;
-        EXPECT_EQ(std::memcmp(h.values.data(), expected.data(), std::min(expected.size(), h.values.size() * sizeof(Value))), 0)
-            << file;
-        return lookup_device(t.device<3, Value>(), q, all_fields(t));
-    };
-    const auto f64 = lookups(FIXTURE, 0.0);
-    const auto f32 = lookups(FIXTURE_F32, 0.0f);
-    const Table t = Table::read(FIXTURE);
-    const size_t nf = t.fields().size();
-    const flamelet::TableView<3, double, Kokkos::HostSpace> h = t.host<3>();
+    const auto f32 = lookup_device(flamelet::on_device(h), q, first_fields(nf));
+    const auto f64 = lookup_device(flamelet::on_device(t64.pack<3>(FIXTURE_FIELDS)), q, first_fields(nf));
     for (size_t k = 0; k < nf; k++) {
         double scale = 0.0;
-        for (uint64_t i = k; i < h.values.size(); i += nf) scale = std::max(scale, std::abs(h.values(i)));
+        for (const double v : t64.field(FIXTURE_FIELDS[k])->values) scale = std::max(scale, std::abs(v));
         for (size_t i = 0; i < q.size(); i++) {
             EXPECT_NEAR(f32[i * nf + k], f64[i * nf + k], 1.2e-7 * scale) << FIXTURE_FIELDS[k] << " at query " << i;
         }
     }
-    try {
-        Table::read(FIXTURE_F32).device<3>();
-        ADD_FAILURE() << "float32 values were looked up as float64";
-    } catch (const std::runtime_error & e) {
-        EXPECT_NE(std::string(e.what()).find("its values are float32, where this lookup reads float64"), std::string::npos)
-            << e.what();
-    }
+    expect_refused([&] { t64.pack<3, float>(FIXTURE_FIELDS); }, "is float64, where this lookup reads float32");
 }
 
 // Files that break the format or the contract are refused with the file and the reason, never
 // read as garbage: catches a check that is dropped or that tests the wrong thing.
 TEST(FlameletTableTest, RefusesMalformedTables) {
-    const Table fixture_table = Table::read(FIXTURE);
-    std::vector<std::string> names, units;
-    for (const auto & f : fixture_table.fields()) {
-        names.push_back(f.name);
-        units.push_back(f.units);
-    }
-    auto expect_refused = [&](const std::string & name, const std::function<void(hid_t)> & edit,
-                              const std::string & reason) {
+    auto refused = [&](const std::string & name, const std::function<void(hid_t)> & edit, const std::string & reason) {
         const std::string file = (rank_scratch_dir() / name).string();
         std::filesystem::copy_file(FIXTURE, file, std::filesystem::copy_options::overwrite_existing);
         {
@@ -381,8 +389,14 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
             EXPECT_NE(what.find(reason), std::string::npos) << name << ": " << what;
         }
     };
+    auto on = [](const std::string & path, const std::function<void(hid_t)> & edit) {
+        return [path, edit](const hid_t h5) {
+            const h5::Handle object(H5Oopen(h5, path.c_str(), H5P_DEFAULT), H5Oclose, path);
+            edit(object);
+        };
+    };
     auto set_text = [](const hid_t object, const char * attribute, const std::string & value) {
-        h5::check(H5Adelete(object, attribute), attribute);
+        if (H5Aexists(object, attribute) > 0) h5::check(H5Adelete(object, attribute), attribute);
         h5::write_string_scalar_attribute(object, attribute, value);
     };
     auto set_texts = [](const hid_t object, const char * attribute, const std::vector<std::string> & values) {
@@ -393,28 +407,59 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
         const h5::Handle g(H5Oopen(parent, group, H5P_DEFAULT), H5Oclose, group);
         h5::set_attribute(g, attribute, value);
     };
-    auto replaced = [](std::vector<std::string> v, const std::string & from, const std::string & to) {
-        std::replace(v.begin(), v.end(), from, to);
-        return v;
+    auto remove = [](const std::string & path) {
+        return [path](const hid_t h5) { h5::check(H5Ldelete(h5, path.c_str(), H5P_DEFAULT), "delete " + path); };
     };
-    auto set_value = [&](const size_t node, const std::string & name, const double v) {
-        return [&names, node, name, v](const hid_t h5) {
-            const h5::Handle values(H5Dopen2(h5, "values", H5P_DEFAULT), H5Dclose, "values");
-            const h5::Handle space(H5Dget_space(values), H5Sclose, "space");
-            hsize_t dims[4] = {};
-            H5Sget_simple_extent_dims(space, dims, nullptr);
-            const hsize_t at[4] = {node / (dims[1] * dims[2]), node / dims[2] % dims[1], node % dims[2],
-                                   static_cast<hsize_t>(std::find(names.begin(), names.end(), name) - names.begin())};
-            h5::check(H5Sselect_elements(space, H5S_SELECT_SET, 1, at), "select");
-            const hsize_t one = 1;
-            const h5::Handle memory(H5Screate_simple(1, &one, nullptr), H5Sclose, "memory");
-            h5::check(H5Dwrite(values, H5T_NATIVE_DOUBLE, memory, space, H5P_DEFAULT, &v), "write");
+    auto move = [](const std::string & from, const std::string & to) {
+        return [from, to](const hid_t h5) {
+            h5::check(H5Lmove(h5, from.c_str(), h5, to.c_str(), H5P_DEFAULT, H5P_DEFAULT), "move " + from);
         };
     };
-    auto on_values = [](const std::function<void(hid_t)> & edit) {
-        return [edit](const hid_t h5) {
-            const h5::Handle values(H5Dopen2(h5, "values", H5P_DEFAULT), H5Dclose, "values");
-            edit(values);
+    auto drop = [](const std::string & path, const char * attribute) {
+        return [path, attribute](const hid_t h5) {
+            const h5::Handle object(H5Oopen(h5, path.c_str(), H5P_DEFAULT), H5Oclose, path);
+            h5::check(H5Adelete(object, attribute), attribute);
+        };
+    };
+    // Value i (C order) of a dataset
+    auto set_value = [](const std::string & path, const hsize_t i, const double v) {
+        return [path, i, v](const hid_t h5) {
+            const h5::Handle data(H5Dopen2(h5, path.c_str(), H5P_DEFAULT), H5Dclose, path);
+            const h5::Handle space(H5Dget_space(data), H5Sclose, "space");
+            std::vector<hsize_t> dims(static_cast<size_t>(H5Sget_simple_extent_ndims(space))), at(dims.size());
+            H5Sget_simple_extent_dims(space, dims.data(), nullptr);
+            hsize_t rest = i;
+            for (size_t a = dims.size(); a-- > 0;) {
+                at[a] = rest % dims[a];
+                rest /= dims[a];
+            }
+            h5::check(H5Sselect_elements(space, H5S_SELECT_SET, 1, at.data()), "select");
+            const hsize_t one = 1;
+            const h5::Handle memory(H5Screate_simple(1, &one, nullptr), H5Sclose, "memory");
+            h5::check(H5Dwrite(data, H5T_NATIVE_DOUBLE, memory, space, H5P_DEFAULT, &v), "write");
+        };
+    };
+    // Writes /fields/<name>, replacing any, as a float64 dataset of the given axes holding value, chunked and
+    // shuffled if filtered
+    auto put_field = [](const std::string & name, const std::vector<std::string> & axes, const std::vector<hsize_t> & dims,
+                        const bool filtered, const std::string & units = "kg m-3", const double value = 0.1) {
+        return [=](const hid_t h5) {
+            const std::string path = "fields/" + name;
+            if (H5Lexists(h5, path.c_str(), H5P_DEFAULT) > 0) h5::check(H5Ldelete(h5, path.c_str(), H5P_DEFAULT), "delete " + path);
+            const h5::Handle space(H5Screate_simple(static_cast<int>(dims.size()), dims.data(), nullptr), H5Sclose, "space");
+            const h5::Handle dcpl(H5Pcreate(H5P_DATASET_CREATE), H5Pclose, "dcpl");
+            if (filtered) {
+                h5::check(H5Pset_chunk(dcpl, static_cast<int>(dims.size()), dims.data()), "chunk");
+                h5::check(H5Pset_shuffle(dcpl), "shuffle");
+            }
+            const h5::Handle data(H5Dcreate2(h5, path.c_str(), H5T_IEEE_F64LE, space, H5P_DEFAULT, dcpl, H5P_DEFAULT),
+                                  H5Dclose, path);
+            hsize_t n = 1;
+            for (const hsize_t d : dims) n *= d;
+            const std::vector<double> values(n, value);
+            h5::check(H5Dwrite(data, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, values.data()), "write");
+            h5::write_strings_attribute(data, "axes", axes);
+            h5::write_string_scalar_attribute(data, "units", units);
         };
     };
 
@@ -424,92 +469,118 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
     const std::string text = (rank_scratch_dir() / "text.h5").string();
     std::ofstream(text) << "mallard-table 1\n";
     for (const std::string & file : {truncated, text}) {
-        try {
-            Table::read(file);
-            ADD_FAILURE() << file << " was read";
-        } catch (const std::runtime_error & e) {
-            EXPECT_NE(std::string(e.what()).find(file + ": it is not an HDF5 file, or it is damaged"), std::string::npos)
-                << e.what();
-        }
+        expect_refused([&] { Table::read(file); }, file + ": it is not an HDF5 file, or it is damaged");
     }
-    expect_refused("format.h5", [&](hid_t h5) { set_text(h5, "format", "mallard-mesh"); }, "it is not a Mallard table");
-    expect_refused("version.h5", [&](hid_t h5) { set_number(h5, ".", "version", 2.0); },
-                   "a Mallard table of version 2, which this version of Mallard does not read");
-    expect_refused("nan.h5", set_value(7, "T0", std::nan("")), "is not finite");
-    expect_refused("model.h5", [&](hid_t h5) { set_text(h5, "model", "fgm"); },
-                   "model \"fgm\" is not supported by this version of Mallard (supported: fpv)");
-    expect_refused("thermo.h5", [&](hid_t h5) { set_text(h5, "thermodynamics", "low-mach"); },
-                   "thermodynamics \"low-mach\" is not supported");
-    expect_refused("units.h5", on_values([&](hid_t v) {
-        std::vector<std::string> u = units;
-        u[static_cast<size_t>(fixture_table.field("mu"))] = "P";
-        set_texts(v, "units", u);
-    }), "the field \"mu\" is in \"P\", where Mallard reads \"Pa s\"");
-    expect_refused("missing.h5", on_values([&](hid_t v) { set_texts(v, "fields", replaced(names, "kappa", "lambda")); }),
-                   "no field \"kappa\"");
-    expect_refused("species.h5", [&](hid_t h5) { set_texts(h5, "species", {"H2", "O2", "H2O"}); },
-                   "\"Y_N2\" is not of a species");
-    expect_refused("axes.h5", [&](hid_t h5) {
-        h5::check(H5Lmove(h5, "axes/Sz", h5, "axes/chi", H5P_DEFAULT, H5P_DEFAULT), "move");
-        on_values([&](hid_t v) { set_texts(v, "axes", {"Z", "chi", "Lambda"}); })(h5);
-    }, "axis 1 of a table of model \"fpv\" is \"Sz\"");
-    expect_refused("axis.h5", [&](hid_t h5) { h5::check(H5Ldelete(h5, "axes/Lambda", H5P_DEFAULT), "delete"); },
-                   "no valid dataset /axes/Lambda");
-    expect_refused("shape.h5", on_values([&](hid_t v) {
-        std::vector<std::string> n = names, u = units;
-        n.push_back("extra");
-        u.push_back("1");
-        set_texts(v, "fields", n);
-        set_texts(v, "units", u);
-    }), "its values have shape (5, 3, 4, 15), where its axes and fields need (5, 3, 4, 16)");
-    expect_refused("sha.h5", [&](hid_t h5) {
-        const h5::Handle g(H5Gopen2(h5, "provenance/mechanism", H5P_DEFAULT), H5Gclose, "mechanism");
-        set_text(g, "sha256", "x");
-    }, "\"sha256\" on /provenance/mechanism");
-    expect_refused("generator.h5", [&](hid_t h5) {
-        h5::check(H5Lmove(h5, "provenance/generator", h5, "provenance/writer", H5P_DEFAULT, H5P_DEFAULT), "move");
-    }, "no valid group /provenance/generator");
-    expect_refused("input.h5", [&](hid_t h5) { h5::check(H5Ldelete(h5, "provenance/input", H5P_DEFAULT), "delete"); },
-                   "no valid dataset /provenance/input");
-    expect_refused("Zst.h5", [&](hid_t h5) { set_number(h5, "model_data", "Z_st", 1.3); },
-                   "attribute \"Z_st\" on /model_data");
-    expect_refused("gamma.h5", set_value(5, "gamma0", 0.9), "the field \"gamma0\" is not above 1 at node 5");
-    expect_refused("fraction.h5", set_value(3, "Y_O2", 1.5), "the field \"Y_O2\" is outside [0, 1] at node 3");
-    expect_refused("linear.h5", set_value(1, "C", 0.5), "C is not linear in Lambda at (Z, Sz) node 0");
-    expect_refused("name.h5", on_values([&](hid_t v) { set_texts(v, "fields", replaced(names, "Y_N2", "Y N2")); }),
-                   "field name \"Y N2\" is not of the form");
-    expect_refused("weights.h5", [&](hid_t h5) {
-        const h5::Handle g(H5Gopen2(h5, "model_data/progress_variable", H5P_DEFAULT), H5Gclose, "weights");
-        set_text(g, "H2O", "1");
-    }, "attribute \"H2O\" on /model_data/progress_variable");
-    expect_refused("stream.h5", [&](hid_t h5) { set_number(h5, "model_data/streams/fuel/Y", "H2", 1.1); },
-                   "the mass fraction of H2 in /model_data/streams/fuel/Y is not in [0, 1]");
-    expect_refused("stream_sum.h5", [&](hid_t h5) { set_number(h5, "model_data/streams/fuel/Y", "H2", 0.2); },
-                   "the mass fractions of /model_data/streams/fuel/Y sum to 1.1, not 1");
-    expect_refused("definition.h5", [&](hid_t h5) {
-        const h5::Handle g(H5Gopen2(h5, "model_data", H5P_DEFAULT), H5Gclose, "model_data");
-        set_text(g, "mixture_fraction", "elements");
-    }, "its attribute \"mixture_fraction\" on /model_data is \"elements\", where Mallard reads \"bilger\"");
-    expect_refused("undefined.h5", [&](hid_t h5) {
-        const h5::Handle g(H5Gopen2(h5, "model_data", H5P_DEFAULT), H5Gclose, "model_data");
-        h5::check(H5Adelete(g, "mixture_fraction"), "delete");
-    }, "no valid attribute \"mixture_fraction\" on /model_data");
-    expect_refused("weighs.h5", [&](hid_t h5) { set_number(h5, "model_data/progress_variable", "OH", 1.0); },
-                   "its progress variable weighs OH, which is not in its species block");
-    expect_refused("weighted.h5", set_value(5, "Y_H2O", 0.9),
-                   "its field C (0.02) is not the weighted sum of its mass fractions sum_k w_k Y_k (0.9)");
+    refused("format.h5", [&](hid_t h5) { set_text(h5, "format", "mallard-mesh"); }, "it is not a Mallard table");
+    refused("version.h5", [&](hid_t h5) { set_number(h5, ".", "version", 2.0); },
+            "a Mallard table of version 2, which this version of Mallard does not read");
+    refused("model.h5", [&](hid_t h5) { set_text(h5, "model", "fgm"); },
+            "model \"fgm\" is not supported by this version of Mallard (supported: fpv)");
+    refused("thermo.h5", [&](hid_t h5) { set_text(h5, "thermodynamics", "low-mach"); },
+            "thermodynamics \"low-mach\" is not supported");
+    refused("pressure.h5", drop(".", "pressure"), "no valid attribute \"pressure\" on /");
+    refused("nan.h5", set_value("fields/T0", 7, std::nan("")), "the value of field \"T0\" at node 7 is not finite");
+    refused("units.h5", on("fields/MU", [&](hid_t d) { set_text(d, "units", "P"); }),
+            "the field \"MU\" is in \"P\", where Mallard reads \"Pa s\"");
+    refused("missing.h5", move("fields/KAPPA", "fields/CONDUCTIVITY"), "it has no field \"KAPPA\"");
+    refused("old_name.h5", move("fields/RHO0", "fields/rho0"), "the field name \"rho0\" is not of the form [A-Z][A-Z0-9_]*");
+    refused("species.h5", [&](hid_t h5) { set_texts(h5, "species", {"H2", "O2", "H2O"}); }, "\"Y_N2\" is not of a species");
+    refused("axis.h5", remove("axes/LAMBDA"), "no valid dataset /axes/LAMBDA");
+    refused("range.h5", set_value("axes/SZ", 2, 1.5),
+            "axis 1 of a table of model \"fpv\" is \"SZ\", in units \"1\", from 0 to at most 1");
+    refused("end.h5", set_value("axes/LAMBDA", 3, 0.9), "axis 2 of a table of model \"fpv\" is \"LAMBDA\"");
+    refused("transform.h5", on("axes/LAMBDA", [&](hid_t d) { set_text(d, "transform", "identity"); }),
+            "the axis \"LAMBDA\" maps \"C\" by \"identity\", where Mallard's map for model \"fpv\" takes \"C\" by "
+            "\"bounds\"");
+    refused("of.h5", on("axes/SZ", [&](hid_t d) { set_text(d, "of", "LAMBDA"); }),
+            "the axis \"SZ\" is a normalized variance of \"LAMBDA\", which is not an axis before it");
+    refused("quantity.h5", on("axes/LAMBDA", [&](hid_t d) { set_text(d, "quantity", "H"); }),
+            "it has no field \"H_MIN\", a bound of \"H\" for the axis \"LAMBDA\"");
+    refused("shape.h5", on("fields/C_MAX", [&](hid_t d) { set_texts(d, "axes", {"Z", "SZ", "LAMBDA"}); }),
+            "its field \"C_MAX\" has shape (5, 3), where its axes (Z, SZ, LAMBDA) need (5, 3, 4)");
+    refused("order.h5", on("fields/C_MAX", [&](hid_t d) { set_texts(d, "axes", {"SZ", "Z"}); }),
+            "the axes of the field \"C_MAX\" (SZ, Z) are not in the order of the table's");
+    refused("rank.h5", put_field("C_MAX", {"Z", "SZ", "LAMBDA"}, {5, 3, 4}, false),
+            "the field \"C_MAX\" is on the axes (Z, SZ, LAMBDA), where the bounds of the axis \"LAMBDA\" are on the "
+            "axes before it (Z, SZ)");
+    refused("reduced.h5", put_field("RHO0", {"Z", "SZ"}, {5, 3}, false),
+            "the field \"RHO0\" is on the axes (Z, SZ), where Mallard reads it on (Z, SZ, LAMBDA)");
+    refused("filtered.h5", put_field("RHO0", {"Z", "SZ", "LAMBDA"}, {5, 3, 4}, true),
+            "its field \"RHO0\" is stored with filters");
+    refused("crossed.h5", set_value("fields/C_MAX", 4, -0.01), "C_MAX is below C_MIN at node 4 of (Z, SZ)");
+    refused("transport.h5", drop("model_data", "transport"), "no valid attribute \"transport\" on /model_data");
+    for (const std::string typo : {"unity_lewis", ""}) {
+        refused("transport_value.h5", on("model_data", [&](hid_t g) { set_text(g, "transport", typo); }),
+                "its attribute \"transport\" on /model_data is \"" + typo + "\", which is not a transport model of the "
+                "format (unity-lewis, mixture-averaged, multicomponent)");
+    }
+    refused("old_layout.h5",
+            [&](hid_t h5) {
+                h5::check(H5Adelete(h5, "axes"), "axes");
+                move("fields/T0", "values")(h5);
+            },
+            "its layout (one packed dataset /values, no attribute \"axes\" on /) predates the revision of the format");
+    refused("empty_species.h5",
+            [&](hid_t h5) {
+                h5::check(H5Adelete(h5, "species"), "species");
+                const hsize_t zero = 0;
+                const h5::Handle space(H5Screate_simple(1, &zero, nullptr), H5Sclose, "space");
+                h5::Handle(H5Acreate2(h5, "species", H5T_IEEE_F64LE, space, H5P_DEFAULT, H5P_DEFAULT), H5Aclose, "species");
+            },
+            "its attribute \"species\" on / is an empty array of numbers, not of strings: h5py writes an empty Python "
+            "list as float64");
+    refused("sha.h5", on("provenance/mechanism", [&](hid_t g) { set_text(g, "sha256", "x"); }),
+            "\"sha256\" on /provenance/mechanism");
+    refused("generator.h5", move("provenance/generator", "provenance/writer"), "no valid group /provenance/generator");
+    refused("input.h5", remove("provenance/input"), "no valid dataset /provenance/input");
+    refused("dependencies.h5", remove("provenance/dependencies"), "no valid group /provenance/dependencies");
+    refused("Zst.h5", [&](hid_t h5) { set_number(h5, "model_data", "stoichiometric_mixture_fraction", 1.3); },
+            "attribute \"stoichiometric_mixture_fraction\" on /model_data");
+    refused("gamma.h5", set_value("fields/GAMMA0", 5, 0.9), "the field \"GAMMA0\" is not above 1 at node 5");
+    refused("fraction.h5", set_value("fields/Y_O2", 3, 1.5), "the field \"Y_O2\" is outside [0, 1] at node 3");
+    refused("weights.h5", on("model_data/progress_variable", [&](hid_t g) { set_text(g, "H2O", "1"); }),
+            "attribute \"H2O\" on /model_data/progress_variable");
+    refused("stream.h5", [&](hid_t h5) { set_number(h5, "model_data/streams/fuel/Y", "H2", 1.1); },
+            "the mass fraction of H2 in /model_data/streams/fuel/Y is not in [0, 1]");
+    refused("stream_sum.h5", [&](hid_t h5) { set_number(h5, "model_data/streams/fuel/Y", "H2", 0.2); },
+            "the mass fractions of /model_data/streams/fuel/Y sum to 1.1, not 1");
+    refused("weighs.h5", [&](hid_t h5) { set_number(h5, "model_data/progress_variable", "OH", 1.0); },
+            "its progress variable weighs OH, which is not in its species block");
+    refused("weighted.h5", set_value("fields/Y_H2O", 5, 0.9),
+            "its progress variable C = C_MIN + LAMBDA (C_MAX - C_MIN) (0.02) is not the weighted sum of its mass "
+            "fractions sum_k w_k Y_k (0.9)");
 
-    const std::vector<double> zeros(fixture_table.axes()[0].nodes.size() * fixture_table.axes()[2].nodes.size() *
-                                        fixture_table.fields().size(),
-                                    0.0);
-    const Table two_axes("fpv", "saghafian2015", {fixture_table.axes()[0], fixture_table.axes()[2]},
-                         fixture_table.fields(), zeros, "two axes");
-    try {
-        two_axes.fpv();
-        ADD_FAILURE() << "a table of two axes has an FPV map";
-    } catch (const std::runtime_error & e) {
-        EXPECT_NE(std::string(e.what()).find("a table of model \"fpv\" has 3 axes"), std::string::npos) << e.what();
+    // A species source is OMEGA_Y_<species>, the species part in the mechanism's spelling; OMEGA_<species> of a
+    // species that is no name is not a field name, so that OMEGA_C stays the source of C whatever the species
+    const std::vector<hsize_t> full = {5, 3, 4};
+    auto with_species = [&](const std::string & source) {
+        return [&, source](hid_t h5) {
+            set_texts(h5, "species", {"H2", "O2", "H2O", "N2", "CH2(S)"});
+            put_field("Y_CH2(S)", {"Z", "SZ", "LAMBDA"}, full, false, "1", 0.0)(h5);
+            put_field(source, {"Z", "SZ", "LAMBDA"}, full, false, "kg m-3 s-1", 0.0)(h5);
+        };
+    };
+    refused("species_source.h5", with_species("OMEGA_CH2(S)"), "the field name \"OMEGA_CH2(S)\" is not of the form");
+    const std::string sources = (rank_scratch_dir() / "species_sources.h5").string();
+    std::filesystem::copy_file(FIXTURE, sources, std::filesystem::copy_options::overwrite_existing);
+    {
+        const std::lock_guard<std::mutex> lock(h5::mutex());
+        const h5::Handle h5(H5Fopen(sources.c_str(), H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, "opening " + sources);
+        with_species("OMEGA_Y_CH2(S)")(h5);
+        put_field("OMEGA_Y_CH2(S)_PROD", {"Z", "SZ", "LAMBDA"}, full, false, "kg m-3 s-1", 0.0)(h5);
     }
+    EXPECT_EQ(Table::read(sources).species().back(), "CH2(S)");
+
+    const Table fixture_table = Table::read(FIXTURE);
+    const size_t n_Z = fixture_table.axes()[0].nodes.size(), n_Lambda = fixture_table.axes()[2].nodes.size();
+    std::vector<Table::Field> fields;
+    for (Table::Field f : fixture_table.fields()) {
+        f.axes = f.axes.size() == 3 ? std::vector<std::string>{"Z", "LAMBDA"} : std::vector<std::string>{"Z"};
+        f.values.assign(f.axes.size() == 2 ? n_Z * n_Lambda : n_Z, 0.0);
+        fields.push_back(f);
+    }
+    const Table two_axes("fpv", "saghafian2015", {fixture_table.axes()[0], fixture_table.axes()[2]}, fields, "two axes");
+    expect_refused([&] { two_axes.fpv({"RHO0"}); }, "a table of model \"fpv\" has 3 axes");
 }
 
 #else

@@ -3,6 +3,7 @@
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief Tabulated chemistry: Mallard's table format (HDF5, written by an
  *        external table generator; specified in docs/design/table_format.md),
+ *        the lookup records Mallard packs from a table's fields,
  *        multilinear lookup on the host and in device kernels,
  *        and the flamelet/progress-variable (FPV) map from the
  *        transported mean mixture fraction, its variance and the mean progress
@@ -36,7 +37,7 @@ struct Point {
 };
 
 /**
- * @brief A table of D axes in one memory space, copyable by value into kernels.
+ * @brief A record of fields on D axes in one memory space, copyable by value into kernels.
  *        Values (float64 or float32; lookups sum in double either way) are
  *        node-major (last axis fastest) with a node's fields
  *        contiguous, so one lookup of several fields reads 2^D short runs.
@@ -90,53 +91,100 @@ struct TableView {
         return v;
     }
 
-    /** @brief Fields fields[0, n) at point p into out[0, n), the corner weights computed once. */
-    KOKKOS_INLINE_FUNCTION void evaluate(const Point<D> & p, const uint32_t * fields, const uint32_t n, double * out) const {
-        corners<D>(p, fields, n, out, 0);
-    }
-
     /**
-     * @brief Field f at point p with the last axis held at its node k: interpolated over the
-     *        first D - 1 axes alone, 2^(D - 1) nodes.
+     * @brief Fields fields[0, n) at point p into out[0, n), the corner weights computed once: the
+     *        2^D corners of p's cell summed in a fixed order (axis 0 slowest).
      */
-    KOKKOS_INLINE_FUNCTION double at_last_node(const Point<D> & p, const uint32_t k, const uint32_t f) const {
-        double v = 0.0;
-        corners<D - 1>(p, &f, 1, &v, k * stride[D - 1]);
-        return v;
-    }
-
-    private:
-        // Sums the 2^M corners of p's cell over its first M axes, from the node offset base along the
-        // others, in a fixed order (axis 0 slowest)
-        template <uint32_t M>
-        KOKKOS_INLINE_FUNCTION void corners(const Point<D> & p, const uint32_t * fields, const uint32_t n, double * out,
-                                            uint64_t base) const {
-            for (uint32_t i = 0; i < n; i++) out[i] = 0.0;
-            for (uint32_t a = 0; a < M; a++) base += p.lo[a] * stride[a];
-            constexpr uint32_t n_corners = 1u << M;
-            for (uint32_t k = 0; k < n_corners; k++) {
-                uint64_t node = base;
-                double w = 1.0;
-                for (uint32_t a = 0; a < M; a++) {
-                    const uint32_t up = (k >> (M - 1 - a)) & 1u;
-                    node += up * stride[a];
-                    w *= up ? p.t[a] : 1.0 - p.t[a];
-                }
-                const Value * row = values.data() + node;
-                for (uint32_t i = 0; i < n; i++) out[i] += w * static_cast<double>(row[fields[i]]);
+    KOKKOS_INLINE_FUNCTION void evaluate(const Point<D> & p, const uint32_t * fields, const uint32_t n, double * out) const {
+        for (uint32_t i = 0; i < n; i++) out[i] = 0.0;
+        uint64_t base = 0;
+        for (uint32_t a = 0; a < D; a++) base += p.lo[a] * stride[a];
+        constexpr uint32_t n_corners = 1u << D;
+        for (uint32_t k = 0; k < n_corners; k++) {
+            uint64_t node = base;
+            double w = 1.0;
+            for (uint32_t a = 0; a < D; a++) {
+                const uint32_t up = (k >> (D - 1 - a)) & 1u;
+                node += up * stride[a];
+                w *= up ? p.t[a] : 1.0 - p.t[a];
             }
+            const Value * row = values.data() + node;
+            for (uint32_t i = 0; i < n; i++) out[i] += w * static_cast<double>(row[fields[i]]);
         }
+    }
 };
 
+/** @brief A host record in memory space Space: a copy, or on host backends the record itself. */
+template <typename Space = Kokkos::DefaultExecutionSpace::memory_space, uint32_t D, typename Value>
+TableView<D, Value, Space> on_device(const TableView<D, Value, Kokkos::HostSpace> & h) {
+    if constexpr (std::is_same_v<Space, Kokkos::HostSpace>) {
+        return h;
+    } else {
+        TableView<D, Value, Space> t;
+        t.n_fields = h.n_fields;
+        for (uint32_t a = 0; a < D; a++) {
+            t.n_nodes[a] = h.n_nodes[a];
+            t.axis_first[a] = h.axis_first[a];
+            t.stride[a] = h.stride[a];
+        }
+        Kokkos::View<double *, Space> axes("flamelet_axes", h.axes.size());
+        Kokkos::View<Value *, Space> values("flamelet_values", h.values.size());
+        Kokkos::deep_copy(axes, h.axes);
+        Kokkos::deep_copy(values, h.values);
+        t.axes = axes;
+        t.values = values;
+        return t;
+    }
+}
+
 /**
- * @brief The FPV map (axes Z, Sz = Zvar / (Z (1 - Z)) and Lambda, the mean progress
- *        variable normalized between the table's ends at that (Z, Sz)), on
- *        a TableView. Plain aggregate, captured by value in kernels.
+ * @brief A record of fields on D axes whose precision, float64 or float32, is chosen when it is
+ *        packed: lookups branch on it uniformly across a launch. Copyable by value into kernels.
  */
-template <typename Value = double, typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
-struct FPV {
-    TableView<3, Value, MemorySpace> table;
-    uint32_t field_C = 0;
+template <uint32_t D, typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
+struct RecordView {
+    TableView<D, double, MemorySpace> f64;
+    TableView<D, float, MemorySpace> f32;
+    bool single = false;  // the values are f32's
+
+    KOKKOS_INLINE_FUNCTION bool active() const { return (single ? f32.values.extent(0) : f64.values.extent(0)) > 0; }
+
+    KOKKOS_INLINE_FUNCTION void locate_axis(const uint32_t a, const double x, uint32_t & lo, double & t) const {
+        if (single) f32.locate_axis(a, x, lo, t);
+        else f64.locate_axis(a, x, lo, t);
+    }
+
+    KOKKOS_INLINE_FUNCTION double operator()(const Point<D> & p, const uint32_t f) const {
+        return single ? f32(p, f) : f64(p, f);
+    }
+
+    KOKKOS_INLINE_FUNCTION void evaluate(const Point<D> & p, const uint32_t * fields, const uint32_t n, double * out) const {
+        if (single) f32.evaluate(p, fields, n, out);
+        else f64.evaluate(p, fields, n, out);
+    }
+};
+
+/** @brief A host record of either precision in memory space Space, as on_device() of its view. */
+template <typename Space = Kokkos::DefaultExecutionSpace::memory_space, uint32_t D>
+RecordView<D, Space> on_device(const RecordView<D, Kokkos::HostSpace> & h) {
+    RecordView<D, Space> r;
+    r.single = h.single;
+    if (h.single) r.f32 = on_device<Space>(h.f32);
+    else r.f64 = on_device<Space>(h.f64);
+    return r;
+}
+
+/**
+ * @brief The FPV map (axes Z, SZ = Zvar / (Z (1 - Z)) and LAMBDA, the mean progress
+ *        variable normalized between its bounds C_MIN and C_MAX at that (Z, SZ)), on
+ *        a record of the fields a caller packed (on the three axes) and the record of
+ *        the bounds (on Z and SZ), each a TableView or a RecordView. Plain aggregate,
+ *        captured by value in kernels.
+ */
+template <typename Record3, typename Record2>
+struct FPVMap {
+    Record3 table;
+    Record2 bounds;  // C_MIN, C_MAX on (Z, SZ)
 
     /** @brief Normalized variance of Z, clamped to [0, 1] (0 where Z (1 - Z) vanishes). */
     KOKKOS_INLINE_FUNCTION static double normalized_variance(const double Z, const double Zvar) {
@@ -146,18 +194,31 @@ struct FPV {
         return s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s);
     }
 
+    /** @brief The bounds C_MIN and C_MAX of the progress variable at the (Z, SZ) of point p. */
+    KOKKOS_INLINE_FUNCTION void progress_bounds(const Point<3> & p, double & C_min, double & C_max) const {
+        Point<2> q;
+        for (uint32_t a = 0; a < 2; a++) {
+            q.lo[a] = p.lo[a];
+            q.t[a] = p.t[a];
+        }
+        const uint32_t fields[2] = {0, 1};
+        double v[2];
+        bounds.evaluate(q, fields, 2, v);
+        C_min = v[0];
+        C_max = v[1];
+    }
+
     /**
      * @brief The table point of a mean mixture fraction Z, its variance Zvar
-     *        and the mean progress variable C. C between its table bounds
-     *        at (Z, Sz) is reproduced exactly by the C field (to the rounding
-     *        of float32 values in a float32 table); outside, it is clamped to them.
+     *        and the mean progress variable C: LAMBDA = (C - C_MIN) / (C_MAX - C_MIN),
+     *        clamped to the axis (0 where the bounds coincide).
      */
     KOKKOS_INLINE_FUNCTION Point<3> locate(const double Z, const double Zvar, const double C) const {
         Point<3> p;
         table.locate_axis(0, Z, p.lo[0], p.t[0]);
         table.locate_axis(1, normalized_variance(Z, Zvar), p.lo[1], p.t[1]);
-        const double C_min = table.at_last_node(p, 0, field_C);
-        const double C_max = table.at_last_node(p, table.n_nodes[2] - 1, field_C);
+        double C_min, C_max;
+        progress_bounds(p, C_min, C_max);
         const double span = C_max - C_min;
         const double Lambda = span > 0.0 ? (C - C_min) / span : 0.0;
         table.locate_axis(2, Lambda, p.lo[2], p.t[2]);
@@ -165,55 +226,75 @@ struct FPV {
     }
 };
 
+/** @brief The FPV map on records of one precision. */
+template <typename Value = double, typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
+using FPV = FPVMap<TableView<3, Value, MemorySpace>, TableView<2, Value, MemorySpace>>;
+
+/** @brief The FPV map on records each of its own precision. */
+template <typename MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
+using FPVRecords = FPVMap<RecordView<3, MemorySpace>, RecordView<2, MemorySpace>>;
+
 /**
  * @brief A table read from an HDF5 file (docs/design/table_format.md): the
  *        model and thermodynamics tags, species and pressure as attributes,
- *        the axes' nodes, the values (float64 or float32, node-major) with the
- *        names and units of their fields, model data and provenance.
+ *        the axes' nodes, the fields Mallard reads (each on its own subset of
+ *        the axes, float64 or float32, with its units), model data and
+ *        provenance. Lookups run on records packed from named fields.
  */
 class Table {
     public:
-        /** @brief An axis: a control variable's name, its nodes (strictly increasing) and units. */
+        /**
+         * @brief An axis: a control variable's name, its nodes (strictly increasing), units, the
+         *        quantity the solver enters it with, and the transform from that quantity
+         *        ("identity", "normalized-variance" of the axis `of`, "bounds", "log").
+         */
         struct Axis {
             std::string name;
             std::vector<double> nodes;
             std::string units = "1";
+            std::string quantity;
+            std::string transform;
+            std::string of;
         };
 
-        /** @brief A stored quantity: its name and units. */
+        /** @brief A stored quantity: its name, units, axes and values (C order over its axes), float64 or float32. */
         struct Field {
             std::string name;
             std::string units;
+            std::vector<std::string> axes;  // a subset of the table's, in the table's order
+            std::vector<double> values;     // a float64 field's values
+            std::vector<float> values32;    // a float32 field's values
+
+            bool single() const { return !values32.empty(); }
+            uint64_t size() const { return single() ? values32.size() : values.size(); }
+            double value(const uint64_t i) const { return single() ? static_cast<double>(values32[i]) : values[i]; }
         };
 
         /**
-         * @brief The definitions of an fpv table's control variables, from /model_data: the progress variable
-         *        C = sum_k w_k Y_k, the mixture fraction's definition ("bilger") and the mass fractions of its
-         *        fuel and oxidizer streams, each by species.
+         * @brief The definitions of an fpv table's control variables, from /model_data: the weights w_k of the
+         *        progress variable C = sum_k w_k Y_k and the mass fractions of its fuel and oxidizer streams, each by
+         *        species. Z is Bilger's mixture fraction between the two streams.
          */
         struct Definitions {
             std::vector<std::pair<std::string, double>> progress_variable;
-            std::string mixture_fraction;
             std::vector<std::pair<std::string, double>> fuel, oxidizer;
         };
 
         /**
          * @brief Read a table file and check it against the format and the contract of its
-         *        model and thermodynamics tags. Builds for a GPU map the values from the file
-         *        when its layout allows (contiguous, unfiltered, native byte order, aligned),
-         *        since they only stage them for the copy to the device; other builds, and files
-         *        that cannot be mapped, read them into memory.
+         *        model and thermodynamics tags. Reads the fields of the contract, HRR and the
+         *        species block; other fields are ignored.
          * @throws InputError in a build without HDF5
          * @throws std::runtime_error naming the file and what is wrong with it
          */
         static Table read(const std::string & file);
 
         /**
-         * @brief A table from its parts, for tests: checked as a container (axes, fields, values),
-         *        not against its tags' contract until fpv() is called.
+         * @brief A table from its parts, for tests: checked as a container (axes, fields, values,
+         *        bounds), not against its tags' contract until fpv() is called.
          */
         Table(std::string model, std::string thermodynamics, std::vector<Axis> axes, std::vector<Field> fields,
-              std::vector<double> values, const std::string & where = "table");
+              const std::string & where = "table");
 
         const std::string & model() const { return m_model; }
         const std::string & thermodynamics() const { return m_thermodynamics; }
@@ -223,104 +304,112 @@ class Table {
         const std::vector<std::string> & species() const { return m_species; }
         /** @brief The pressure the table was generated at (Pa); 0 for a table built from parts. */
         double pressure() const { return m_pressure; }
+        /** @brief The transport model of the flamelets ("unity-lewis", ...); empty for a table built from parts. */
+        const std::string & transport() const { return m_transport; }
         /** @brief "<name> <version>" of the generator that wrote the table, for the run log. */
         const std::string & generator() const { return m_generator; }
         /** @brief "<name> sha256:<hash>" of the mechanism the table was generated with, for the run log. */
         const std::string & mechanism() const { return m_mechanism; }
-        /** @brief The definitions of an fpv table's control variables (empty for a table from parts). */
+        /** @brief The definitions of an fpv table's control variables (empty for a table built from parts). */
         const Definitions & definitions() const { return m_definitions; }
-        /** @brief Whether the values are float32 (else float64). */
-        bool single() const { return m_single; }
-        /** @brief Whether the values are mapped from the file (GPU builds), else read into memory. */
-        bool mapped() const { return m_mapped; }
 
-        /** @brief Index of the named field, or -1. */
-        int32_t field(const std::string & name) const;
+        /** @brief The named field, or null. */
+        const Field * field(const std::string & name) const;
+
+        /** @brief Whether every named field is float32, so that a record of them packs as float32. */
+        bool single(const std::vector<std::string> & names) const;
 
         /**
-         * @brief The table in host memory: views of this object's storage, valid while it lives.
-         * @throws std::runtime_error unless the table has D axes and values of type Value
+         * @brief The record of the named fields in host memory, in their order: float32 values only
+         *        from float32 fields, float64 from either.
+         * @throws std::runtime_error unless the fields exist, share the same D axes, and are float32 if Value is
          */
         template <uint32_t D, typename Value = double>
-        TableView<D, Value, Kokkos::HostSpace> host() const {
-            require_value(std::is_same_v<Value, float>);
-            using Unmanaged = Kokkos::MemoryTraits<Kokkos::Unmanaged>;
-            return view<D, Value, Kokkos::HostSpace>(
-                Kokkos::View<const double *, Kokkos::HostSpace, Unmanaged>(m_axis_nodes.data(), m_axis_nodes.size()),
-                Kokkos::View<const Value *, Kokkos::HostSpace, Unmanaged>(static_cast<const Value *>(m_values), m_n_values));
-        }
-
-        /**
-         * @brief The table in the default device's memory: a copy, or on host backends the
-         *        storage itself, valid while this object lives.
-         * @throws std::runtime_error unless the table has D axes and values of type Value
-         */
-        template <uint32_t D, typename Value = double>
-        TableView<D, Value> device() const {
-            using Space = Kokkos::DefaultExecutionSpace::memory_space;
-            const TableView<D, Value, Kokkos::HostSpace> h = host<D, Value>();
-            if constexpr (std::is_same_v<Space, Kokkos::HostSpace>) {
-                return h;
-            } else {
-                Kokkos::View<double *, Space> axes("flamelet_axes", h.axes.size());
-                Kokkos::View<Value *, Space> values("flamelet_values", h.values.size());
-                Kokkos::deep_copy(axes, h.axes);
-                Kokkos::deep_copy(values, h.values);
-                return view<D, Value, Space>(axes, values);
-            }
-        }
-
-        /**
-         * @brief The FPV map of a table that meets the contract of model "fpv".
-         * @throws std::runtime_error naming what the table lacks, or unless its values are of type Value
-         */
-        template <typename Value = double>
-        FPV<Value> fpv() const {
-            const uint32_t C = fpv_field();
-            return FPV<Value>{device<3, Value>(), C};
-        }
-
-        /** @brief As fpv(), in host memory. */
-        template <typename Value = double>
-        FPV<Value, Kokkos::HostSpace> fpv_host() const {
-            const uint32_t C = fpv_field();
-            return FPV<Value, Kokkos::HostSpace>{host<3, Value>(), C};
-        }
-
-    private:
-        Table() = default;
-        void finish();                // container checks, and gathers the axes' nodes
-        void check_contract() const;  // the model's and thermodynamics' axes, fields and values
-        void check_definitions() const;  // fpv: the weights name species of the block, and C = sum_k w_k Y_k
-        uint32_t fpv_field() const;
-        void require_axes(uint32_t d) const;
-        void require_value(bool single) const;
-        template <typename F>
-        decltype(auto) with_values(F && f) const {  // f(pointer to the values, float or double)
-            return m_single ? f(static_cast<const float *>(m_values)) : f(static_cast<const double *>(m_values));
-        }
-
-        template <uint32_t D, typename Value, typename MemorySpace>
-        TableView<D, Value, MemorySpace> view(Kokkos::View<const double *, MemorySpace> axis_nodes,
-                                              Kokkos::View<const Value *, MemorySpace> values) const {
-            require_axes(D);
-            TableView<D, Value, MemorySpace> t;
-            t.n_fields = static_cast<uint32_t>(m_fields.size());
-            uint32_t first = 0;
+        TableView<D, Value, Kokkos::HostSpace> pack(const std::vector<std::string> & names) const {
+            const std::vector<uint32_t> axes = record_axes(names, D, std::is_same_v<Value, float>);
+            TableView<D, Value, Kokkos::HostSpace> t;
+            t.n_fields = static_cast<uint32_t>(names.size());
+            size_t n_axis_nodes = 0;
             for (uint32_t a = 0; a < D; a++) {
-                t.n_nodes[a] = static_cast<uint32_t>(m_axes[a].nodes.size());
-                t.axis_first[a] = first;
-                first += t.n_nodes[a];
+                t.n_nodes[a] = static_cast<uint32_t>(m_axes[axes[a]].nodes.size());
+                t.axis_first[a] = static_cast<uint32_t>(n_axis_nodes);
+                n_axis_nodes += t.n_nodes[a];
             }
-            uint64_t stride = t.n_fields;
+            uint64_t n_values = t.n_fields;
             for (uint32_t a = D; a-- > 0;) {
-                t.stride[a] = stride;
-                stride *= t.n_nodes[a];
+                t.stride[a] = n_values;
+                n_values *= t.n_nodes[a];
+            }
+            Kokkos::View<double *, Kokkos::HostSpace> axis_nodes("flamelet_axes", n_axis_nodes);
+            for (uint32_t a = 0; a < D; a++) {
+                for (uint32_t i = 0; i < t.n_nodes[a]; i++) axis_nodes(t.axis_first[a] + i) = m_axes[axes[a]].nodes[i];
+            }
+            Kokkos::View<Value *, Kokkos::HostSpace> values(Kokkos::view_alloc(Kokkos::WithoutInitializing, "flamelet_values"),
+                                                            n_values);
+            for (uint32_t f = 0; f < t.n_fields; f++) {
+                const Field & source = *field(names[f]);
+                for (uint64_t node = 0; node < source.size(); node++) {
+                    if constexpr (std::is_same_v<Value, float>) {
+                        values(node * t.n_fields + f) = source.values32[node];
+                    } else {
+                        values(node * t.n_fields + f) = source.value(node);
+                    }
+                }
             }
             t.axes = axis_nodes;
             t.values = values;
             return t;
         }
+
+        /**
+         * @brief The record of the named fields in host memory, in their order, in the precision of
+         *        the format (float32 when every one of them is float32, else float64).
+         * @throws std::runtime_error as pack()
+         */
+        template <uint32_t D>
+        RecordView<D, Kokkos::HostSpace> record(const std::vector<std::string> & names) const {
+            RecordView<D, Kokkos::HostSpace> r;
+            r.single = single(names);
+            if (r.single) r.f32 = pack<D, float>(names);
+            else r.f64 = pack<D, double>(names);
+            return r;
+        }
+
+        /**
+         * @brief The FPV map of a table that meets the contract of model "fpv", in host memory, on
+         *        the record of the named fields.
+         * @throws std::runtime_error naming what the table lacks, or as pack()
+         */
+        template <typename Value = double>
+        FPV<Value, Kokkos::HostSpace> fpv_host(const std::vector<std::string> & names) const {
+            require_fpv();
+            return FPV<Value, Kokkos::HostSpace>{pack<3, Value>(names), pack<2, Value>({"C_MIN", "C_MAX"})};
+        }
+
+        /**
+         * @brief The FPV map of a table that meets the contract of model "fpv", in host memory, on
+         *        the record of the named fields and that of the bounds, each in its fields' precision.
+         * @throws std::runtime_error naming what the table lacks, or as pack()
+         */
+        FPVRecords<Kokkos::HostSpace> fpv_records(const std::vector<std::string> & names) const {
+            require_fpv();
+            return {record<3>(names), record<2>({"C_MIN", "C_MAX"})};
+        }
+
+        /** @brief As fpv_host(), in the default device's memory. */
+        template <typename Value = double>
+        FPV<Value> fpv(const std::vector<std::string> & names) const {
+            const FPV<Value, Kokkos::HostSpace> h = fpv_host<Value>(names);
+            return FPV<Value>{on_device(h.table), on_device(h.bounds)};
+        }
+
+    private:
+        Table() = default;
+        void finish();                // container checks: axes, fields, values and bounds
+        void check_contract() const;  // the model's and thermodynamics' axes, fields and values
+        void require_fpv() const;
+        void check_definitions() const;  // fpv: the weights name species of the block, and C = sum_k w_k Y_k
+        std::vector<uint32_t> record_axes(const std::vector<std::string> & names, uint32_t d, bool single) const;
 
         std::string m_where = "table";  // the file, in errors
         std::string m_model;
@@ -328,12 +417,7 @@ class Table {
         std::vector<Axis> m_axes;
         std::vector<Field> m_fields;
         std::vector<std::string> m_species;
-        std::vector<double> m_axis_nodes;  // every axis' nodes, in order
-        std::shared_ptr<const void> m_storage;  // owns the values: a vector, or the file's mapping
-        const void * m_values = nullptr;
-        uint64_t m_n_values = 0;
-        bool m_single = false;
-        bool m_mapped = false;
+        std::string m_transport;
         std::string m_generator;
         std::string m_mechanism;
         double m_pressure = 0.0;

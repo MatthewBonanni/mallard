@@ -165,21 +165,21 @@ TEST(StatisticalConvergenceTest, StationaryAfterTheTransientThenConvergedAtTheTo
     uint64_t stationary_at = 0, converged_at = 0;
     for (uint64_t i = 0; i < x.size() && converged_at == 0; i++) {
         feed(c, x, i, i + 1, NO_WINDOW);
-        if (stationary_at == 0 && value("stationary") == 1.0) stationary_at = i;
-        if (value("converged") == 1.0) converged_at = i;
+        if (stationary_at == 0 && value("STATIONARY") == 1.0) stationary_at = i;
+        if (value("CONVERGED") == 1.0) converged_at = i;
     }
     ASSERT_GT(stationary_at, 0u);
     // By then the start has moved past the decay, whose rest biases the mean by 15 * 400 e^-2.5 / n = 0.05
-    EXPECT_GE(value("t_stationary"), 10.0);
-    EXPECT_LE(value("t_stationary"), 40.0);
+    EXPECT_GE(value("T_STATIONARY"), 10.0);
+    EXPECT_LE(value("T_STATIONARY"), 40.0);
     // Relative half width t sqrt(tau var / n) / 10 = 0.01 at n = t^2 tau var / 0.1^2, about 11000 (t = 2.093
     // for 19 degrees of freedom); 20 batches estimate the variance of the mean to about 30%
     ASSERT_GT(converged_at, 0u);
-    const double n = value("probe_u_samples"), expected = 2.093 * 2.093 * 9.0 / 0.36 / 1e-2;
+    const double n = value("probe_u_SAMPLES"), expected = 2.093 * 2.093 * 9.0 / 0.36 / 1e-2;
     EXPECT_GT(n, 0.5 * expected);
     EXPECT_LT(n, 2.0 * expected);
-    EXPECT_NEAR(value("probe_u_mean"), 10.0, 0.15);
-    EXPECT_NEAR(value("probe_u_tau"), 9.0, 1.5);
+    EXPECT_NEAR(value("probe_u_MEAN"), 10.0, 0.15);
+    EXPECT_NEAR(value("probe_u_TAU"), 9.0, 1.5);
 }
 
 TEST(StatisticalConvergenceTest, IntervalsCoverOnlyTheAveragingWindowOfTheStatistics) {
@@ -190,7 +190,7 @@ TEST(StatisticalConvergenceTest, IntervalsCoverOnlyTheAveragingWindowOfTheStatis
     feed(c, x, 0, 3000, 20.0);
     double samples = 0.0;
     for (const auto & [n, v] : c.last().values) {
-        if (n == "probe_u_samples") samples = v;
+        if (n == "probe_u_SAMPLES") samples = v;
     }
     EXPECT_EQ(samples, 999.0);
 }
@@ -222,12 +222,137 @@ TEST(StatisticalConvergenceTest, RestartedHistoryContinuesBitwise) {
     }
 }
 
+TEST(StatisticalConvergenceTest, RestartFilesOfLowercaseSignalNamesStillRestore) {
+    // Before 0.11.0 the signals were lowercase, integrals_enstrophy, and restart files name their histories so
+    const std::vector<double> x = ar1(0.8, 600, 43);
+    const auto input = [] {
+        return parse_toml("[statistics.convergence]\nsignals = [\"integrals_ENSTROPHY\"]\nfile = \"" +
+                          (scratch_dir() / "convergence_renamed.csv").string() + "\"\n");
+    };
+    Convergence a, b;
+    a.init(input(), {{"integrals_ENSTROPHY", dim::none}}, false);
+    b.init(input(), {{"integrals_ENSTROPHY", dim::none}}, false);
+    feed(a, x, 0, 600, NO_WINDOW);
+    RestartData restart;
+    const auto lowercase = [](std::string name) {
+        const size_t at = name.find("ENSTROPHY");
+        return at == std::string::npos ? name : name.replace(at, 9, "enstrophy");
+    };
+    for (const auto & [name, value] : a.attributes()) restart.attributes.emplace_back(lowercase(name), value);
+    for (const auto & [name, values] : a.arrays()) restart.arrays.emplace_back(lowercase(name), values);
+    b.restore(restart, "restart", NO_WINDOW);
+    ASSERT_EQ(b.last().values.size(), a.last().values.size());
+    for (size_t k = 0; k < a.last().values.size(); k++) {
+        const double va = a.last().values[k].second, vb = b.last().values[k].second;
+        EXPECT_TRUE(va == vb || (std::isnan(va) && std::isnan(vb))) << a.last().values[k].first;
+    }
+}
+
+TEST(StatisticalConvergenceTest, NonFiniteSamplesAreReportedAndNeverConverge) {
+    // Samples whose sums would not be finite, the first among them, between those of a signal that converges: the
+    // statistics are those without them, bitwise, they are counted, and the run, diverged, never converges, also
+    // after a restart and on the device
+    std::vector<double> x = ar1(0.8, 6000, 61);
+    for (size_t i = 0; i < x.size(); i++) x[i] += i < 800 ? 18.0 : 10.0;
+    const double inf = std::numeric_limits<double>::infinity();
+    const std::vector<std::pair<uint64_t, double>> bad = {{0, std::numeric_limits<double>::quiet_NaN()},
+                                                          {150, inf},
+                                                          {1500, -inf},
+                                                          {3000, 1e300},
+                                                          {4500, std::numeric_limits<double>::quiet_NaN()}};
+    const auto make = [] {
+        Convergence c;
+        c.init(convergence_input("tolerance = 0.05\n"), {{"probe_u", dim::velocity}}, false);
+        return c;
+    };
+    Convergence clean = make(), poisoned = make(), resumed = make(), device = make();
+    device.stage();
+    device.resume_staged();
+    const Kokkos::View<double *> result("result", clean.columns().size());
+    const Kokkos::View<uint32_t> due("due");
+    Kokkos::deep_copy(due, 1u);
+    const auto h_result = Kokkos::create_mirror_view(result);
+    const auto h_written = Kokkos::create_mirror_view(device.staged_written());
+    const auto h_input = Kokkos::create_mirror_view(device.staged_input());
+    uint64_t device_mismatches = 0;
+    const auto add = [&](uint64_t i, double t, double value) {
+        poisoned.add(i, t, {{0, value}}, NO_WINDOW);
+        // Within the device's first room (4096 samples), after the clean run converges
+        if (i > 4000) return;
+        h_written(0) = 1;
+        h_input(0) = value;
+        h_input(1) = t;
+        h_input(2) = NO_WINDOW;
+        Kokkos::deep_copy(device.staged_written(), h_written);
+        Kokkos::deep_copy(device.staged_input(), h_input);
+        device.add_staged(due.data(), result.data());
+        Kokkos::deep_copy(h_result, result);
+        for (size_t k = 0; k < poisoned.last().values.size(); k++) {
+            const double a = poisoned.last().values[k].second, b = h_result(k);
+            if (std::memcmp(&a, &b, sizeof a) != 0 && device_mismatches++ < 10) {
+                ADD_FAILURE() << "device, " << poisoned.last().values[k].first << ": " << a << " vs " << b;
+            }
+        }
+    };
+    double skipped = 0.0;
+    uint64_t compared = 0;
+    const auto compare = [&](const Convergence & c) {
+        for (size_t k = 0; k < clean.last().values.size(); k++) {
+            const auto & [name, a] = clean.last().values[k];
+            const double b = c.last().values[k].second;
+            if (name == "probe_u_NONFINITE") {
+                EXPECT_EQ(b, skipped);
+            } else if (name == "CONVERGED") {
+                EXPECT_EQ(b, 0.0);
+            } else if (std::memcmp(&a, &b, sizeof a) != 0 && compared++ < 10) {
+                ADD_FAILURE() << name << ": " << a << " vs " << b;
+            }
+        }
+    };
+    for (uint64_t i = 0; i < x.size(); i++) {
+        const double t = 0.01 * static_cast<double>(i);
+        for (const auto & [at, value] : bad) {
+            if (at != i) continue;
+            add(i, t - 0.005, value);
+            skipped += 1.0;
+        }
+        clean.add(i, t, {{0, x[i]}}, NO_WINDOW);
+        add(i, t, x[i]);
+        if (i == 2000) {
+            RestartData restart;
+            restart.attributes = poisoned.attributes();
+            restart.arrays = poisoned.arrays();
+            resumed.restore(restart, "restart", NO_WINDOW);
+        }
+        if (i > 2000) {
+            for (const auto & [at, value] : bad) {
+                if (at == i) resumed.add(i, t - 0.005, {{0, value}}, NO_WINDOW);
+            }
+            resumed.add(i, t, {{0, x[i]}}, NO_WINDOW);
+        }
+        compare(poisoned);
+        if (i >= 2000) compare(resumed);
+        if (i == 4000) {
+            EXPECT_EQ(clean.last().values[2].second, 1.0);
+        }
+    }
+    EXPECT_EQ(compared, 0u);
+    EXPECT_EQ(device_mismatches, 0u);
+    EXPECT_EQ(skipped, 5.0);
+    EXPECT_EQ(clean.last().values[2].first, "CONVERGED");
+    EXPECT_EQ(clean.last().values[2].second, 1.0);
+}
+
 TEST(StatisticalConvergenceTest, DeviceUpdateIsTheHostsBitForBit) {
     // add_staged, as a step graph runs it, against add: two signals, the second sampled at every third sample, the
     // averages' window starting midway, histories of odd and even lengths; phi = 0.99 (tau = 199) keeps Sokal's window
-    // over several chunks of 256 lags. Launches that are not due change nothing.
+    // over several chunks of 256 lags, samples that are not finite in both. Launches that are not due change nothing.
     const uint64_t n = 3001;
-    const std::vector<double> x = ar1(0.99, n, 51), y = ar1(0.6, n, 52);
+    std::vector<double> x = ar1(0.99, n, 51), y = ar1(0.6, n, 52);
+    x[0] = std::numeric_limits<double>::quiet_NaN();
+    x[700] = std::numeric_limits<double>::infinity();
+    x[1800] = 1e300;
+    y[999] = -std::numeric_limits<double>::infinity();
     const std::vector<Convergence::Monitored> monitored = {{"probe_u", dim::velocity}, {"probe_v", dim::velocity}};
     const auto input = [](const std::string & name) {
         return parse_toml("[statistics.convergence]\nsignals = [\"probe_u\", \"probe_v\"]\nfile = \"" +
@@ -280,7 +405,7 @@ TEST(StatisticalConvergenceTest, DeviceUpdateIsTheHostsBitForBit) {
     }
     EXPECT_EQ(mismatches, 0u);
     for (const auto & [name, value] : host.last().values) {
-        if (name == "probe_u_tau") {
+        if (name == "probe_u_TAU") {
             EXPECT_GT(5.0 * value, 256.0);
         }
     }

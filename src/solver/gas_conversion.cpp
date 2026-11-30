@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <memory>
 #include <optional>
 #include <sstream>
 
@@ -243,17 +242,17 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
 
     // The source's gas, and the catalogs of species compositions
     std::optional<MixtureModel> source_mixture;
-    std::shared_ptr<const flamelet::Table> source_table;
+    std::optional<flamelet::Table> source_table;
     std::optional<flamelet::FlameletModel> source_flamelet;
     std::optional<chemistry::Mechanism> table_mechanism;
     if (from_table) {
         s.source_model = resolve(options.table, "table", "--table", source.model, source.directory, "table");
         try {
-            source_table = std::make_shared<const flamelet::Table>(flamelet::Table::read(s.source_model));
+            source_table.emplace(flamelet::Table::read(s.source_model));
         } catch (const std::runtime_error & e) {
             throw InputError(Diagnostic{.key = std::string(KEY) + ".table", .message = e.what(), .docs = DOCS});
         }
-        source_flamelet.emplace(source_table, false);
+        source_flamelet.emplace(*source_table, false);
         s.table_mechanism = source_table->mechanism();
     } else {
         s.source_model = resolve(options.mechanism, "mechanism", "--mechanism", source.model, source.directory,
@@ -271,7 +270,7 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
     }
     if (to_table) {
         s.target_model = target.flamelet().file();
-        s.table_mechanism = target.flamelet().table().mechanism();
+        s.table_mechanism = target.flamelet().mechanism();
     } else {
         s.target_model = target.mechanism().file;
     }
@@ -315,6 +314,7 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
     // The composition: over the source mechanism's species, or the table's
     std::vector<Species> composition;
     std::vector<uint32_t> table_fields;
+    flamelet::FPVRecords<Kokkos::HostSpace> table_species;  // the table's mass fractions of composition
     const chemistry::Mechanism * target_mechanism = to_table ? nullptr : &target.mechanism();
     std::vector<const std::vector<Species> *> catalogs;
     if (from_table) {
@@ -328,8 +328,8 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
                     unknown.push_back(name);
                     continue;
                 }
+                table_fields.push_back(static_cast<uint32_t>(composition.size()));
                 composition.push_back(*sp);
-                table_fields.push_back(static_cast<uint32_t>(source_table->field("Y_" + name)));
             }
             if (!unknown.empty()) {
                 throw InputError(Diagnostic{
@@ -345,6 +345,9 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
                 throw std::runtime_error("the table " + s.source_model + " has no species block: a conversion to a "
                                          "mixture takes the composition from it");
             }
+            std::vector<std::string> names;
+            for (const Species & sp : composition) names.push_back("Y_" + sp.name);
+            table_species = source_table->fpv_records(names);
         }
     } else {
         composition = source_mixture->mechanism().species;
@@ -372,14 +375,13 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
     }
 
     // Z and C: the target table's definitions, or the source table's for the round trip
-    const flamelet::Table * table = to_table ? &target.flamelet().table() : source_table.get();
-    std::optional<Definitions> defs;
+    const Definitions * defs = to_table ? &target.flamelet().definitions()
+                                        : (source_table ? &source_table->definitions() : nullptr);
     std::optional<Bilger> bilger;
     std::vector<double> z_weights, c_weights;
     double z_offset = 0.0;
     std::vector<std::string> missing_weights;
-    if (table) {
-        defs = table->definitions();
+    if (defs) {
         try {
             bilger.emplace(*defs, catalogs);
         } catch (const std::runtime_error & e) {
@@ -406,6 +408,7 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
             }
         }
     }
+    source_table.reset();  // its records are packed
 
     // The cells
     const size_t n_cells = U_source[0]->size();
@@ -419,7 +422,10 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
     double mass = 0.0, max_shared = 0.0, e_source = 0.0, e_target = 0.0, e_scale = 0.0, Z_trip = 0.0, C_trip = 0.0;
     double sum_error = 0.0;
     uint64_t projected = 0, Z_clamped = 0, C_clamped = 0;
-    const double tol = table && table->single() ? 1e-6 : 1e-9;
+    auto single = [](const flamelet::FPVRecords<Kokkos::HostSpace> & r) { return r.table.single || r.bounds.single; };
+    const bool float32 = (to_table && single(target.flamelet().host().fpv)) ||
+                         (from_table && (single(source_flamelet->host().fpv) || single(table_species)));
+    const double tol = float32 ? 1e-6 : 1e-9;
     std::string error;
     try {
         std::vector<double> Y_source(source_block.size()), Y_comp(composition.size()), Y_target(map ? n_target : 0);
@@ -444,12 +450,10 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
                 T = th.temperature(e);
                 p = rho * th.R * T;
                 if (!to_table) {
-                    const flamelet::Point<3> point = host.locate(Z, Zvar, C);
+                    table_species.table.evaluate(table_species.locate(Z, Zvar, C), table_fields.data(),
+                                                 static_cast<uint32_t>(table_fields.size()), Y_comp.data());
                     double sum = 0.0;
-                    for (size_t k = 0; k < composition.size(); k++) {
-                        Y_comp[k] = host.field(point, table_fields[k]);
-                        sum += Y_comp[k];
-                    }
+                    for (const double y : Y_comp) sum += y;
                     if (std::abs(sum - 1.0) > 1e-3) {
                         throw std::runtime_error("the mass fractions of the table's species block sum to " + real(sum) +
                                                  " at Z = " + real(Z) + ", C = " + real(C) + ": a conversion to a "
@@ -460,9 +464,8 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
                     for (double & y : Y_comp) y /= sum;
                     // The C a lookup reads: clamped to the table's range at (Z, Sz)
                     const double Lambda = host.lambda(Z, Zvar, C);
-                    const flamelet::Point<3> at = host.locate(Z, Zvar, 0.0);
-                    const double C_min = host.fpv.table.at_last_node(at, 0, host.fpv.field_C);
-                    const double C_max = host.fpv.table.at_last_node(at, host.fpv.table.n_nodes[2] - 1, host.fpv.field_C);
+                    double C_min, C_max;
+                    host.progress_bounds(host.locate(Z, Zvar, 0.0), C_min, C_max);
                     const double C_lookup = C_min + Lambda * (C_max - C_min);
                     if (owned && std::abs(C_lookup - C) > tol * std::max(1.0, std::abs(C_max))) C_clamped++;
                     C = C_lookup;
@@ -486,9 +489,8 @@ Summary convert(RestartData & restart, const std::string & file, const Options &
                     const double Z_in = std::clamp(Z, 0.0, 1.0);
                     if (owned && std::abs(Z_in - Z) > tol) Z_clamped++;
                     Z = Z_in;
-                    const double C_min = fl.host().fpv.table.at_last_node(fl.host().locate(Z, 0.0, 0.0), 0,
-                                                                          fl.host().fpv.field_C);
-                    const double C_max = fl.burnt_progress(Z);
+                    double C_min, C_max;
+                    fl.host().progress_bounds(fl.host().locate(Z, 0.0, 0.0), C_min, C_max);
                     const double C_in = std::clamp(C, C_min, C_max);
                     if (owned && std::abs(C_in - C) > tol * std::max(1.0, std::abs(C_max))) C_clamped++;
                     C = C_in;
