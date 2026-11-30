@@ -314,6 +314,25 @@ TEST(TriggersTest, UnknownNameInAConditionIsAnInputErrorWithItsLine) {
     }
 }
 
+TEST(TriggersTest, LowercaseNamesOfMonitoredValuesAreInputErrorsNamingTheUppercaseOnes) {
+    const std::string dir = fresh_dir("lowercase");
+    for (const auto & [extra, renamed] : std::vector<std::pair<std::string, std::string>>{
+             {"[[triggers]]\nwhen = \"integrals_kinetic_energy > 1\"\ndo = \"stop\"\n", "integrals_KINETIC_ENERGY"},
+             {"[[triggers]]\nwhen = \"t > 1\"\ndo = \"log {integrals_enstrophy}\"\n", "integrals_ENSTROPHY"},
+             {"[statistics.convergence]\nsignals = [\"integrals_enstrophy\"]\n", "integrals_ENSTROPHY"}}) {
+        Solver solver;
+        try {
+            const std::string integrals = "[integrals]\nfile = \"" + dir + "/integrals.csv\"\n";
+            solver.init(parse_toml(case_input(dir, "n_steps = 2\ncfl = 0.25\n", integrals + extra)));
+            ADD_FAILURE() << "no error: " << extra;
+        } catch (const InputError & e) {
+            const std::string what = e.what();
+            EXPECT_NE(what.find("did you mean \"" + renamed + "\""), std::string::npos) << what;
+            EXPECT_NE(what.find("mallard input upgrade"), std::string::npos) << what;
+        }
+    }
+}
+
 TEST(TriggersTest, UnknownActionOrWriterIsAnInputError) {
     const std::string dir = fresh_dir("unknown_action");
     for (const char * action : {"halt", "write nowhere", "set cfl=0.5", "set n_steps=-1", "set n_steps", "log {nowhere}",
@@ -324,6 +343,27 @@ TEST(TriggersTest, UnknownActionOrWriterIsAnInputError) {
                                                            "\"\n"))),
                      InputError)
             << action;
+    }
+}
+
+TEST(TriggersTest, RegionReductionsThatNoProbeCanGiveAreInputErrorsOfTheCondition) {
+    const std::string dir = fresh_dir("region_errors");
+    const std::vector<std::pair<std::string, std::vector<std::string>>> cases = {
+        {"avg(P, \"domain\") > 1", {"triggers[0].when", "avg is not a reduction", "integral, mean, favre, min, max, rms"}},
+        {"max(U, \"domain\") > 1", {"triggers[0].when", "U is not a field of one value", "max(U_X, \"domain\")"}},
+        {"max(P, \"nowhere\") > 1", {"triggers[0].when", "max(P, \"nowhere\")"}},
+        {"max(NOT_A_FIELD, \"domain\") > 1", {"triggers[0].when", "NOT_A_FIELD"}}};
+    for (const auto & [when, parts] : cases) {
+        Solver solver;
+        try {
+            solver.init(parse_toml(case_input(dir, "n_steps = 2\ncfl = 0.25\n",
+                                              "[[triggers]]\nwhen = '" + when + "'\ndo = \"stop\"\n")));
+            ADD_FAILURE() << when << ": no error";
+        } catch (const InputError & e) {
+            const std::string what = e.what();
+            for (const std::string & part : parts) EXPECT_NE(what.find(part), std::string::npos) << part << " not in: " << what;
+            EXPECT_EQ(what.find("__trigger"), std::string::npos) << what;
+        }
     }
 }
 
@@ -344,7 +384,7 @@ std::string convergence_case(const std::string & dir) {
     return "[[probes]]\nname = \"far\"\npoint = [0.95, 0.5]\nfields = [\"P\"]\ninterval = 1\nfile = \"" + dir +
            "/far.csv\"\n[statistics]\nfields = [\"P\"]\n[statistics.convergence]\nsignals = [\"far_P\"]\n"
            "min_samples = 10\nbatches = 4\ntolerance = 1e-3\nfile = \"" + dir + "/convergence.csv\"\n"
-           "[[triggers]]\nname = \"steady\"\nwhen = \"convergence_stationary\"\ndo = \"start statistics\"\n";
+           "[[triggers]]\nname = \"steady\"\nwhen = \"convergence_STATIONARY\"\ndo = \"start statistics\"\n";
 }
 
 } // namespace

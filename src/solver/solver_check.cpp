@@ -567,8 +567,8 @@ void Solver::check_sizing(CheckReport & r, const CheckOptions & options) const {
 }
 
 void Solver::check_cost(CheckReport & r, const CheckOptions & options, memory::Tracker & tracker) {
-    r.t_stop = static_cast<double>(t_stop);
-    r.n_steps = n_steps;
+    r.t_stop = t_stop ? static_cast<double>(*t_stop) : 0.0;
+    r.n_steps = n_steps.value_or(0);
     double step_measured = 0.0;
     if (options.steps > 0) {
         calc_dt();
@@ -772,7 +772,7 @@ void Solver::check_settings(CheckReport & r) const {
                                                          r.cfl, r.cfl_limit, r.integrator.c_str()));
     }
     const double t0 = static_cast<double>(t);
-    const double t_end = t_stop > 0 ? static_cast<double>(t_stop) : std::numeric_limits<double>::infinity();
+    const double t_end = t_stop ? static_cast<double>(*t_stop) : std::numeric_limits<double>::infinity();
     for (size_t i = 0; i < triggers.size(); i++) {
         const Triggers::Trigger & trigger = triggers[i];
         const std::string which = "triggers[" + std::to_string(i) + "] (" + trigger.name + ")";
@@ -827,10 +827,10 @@ void Solver::check_particles(CheckReport & r) {
         j.mean_diameter = info.mean_diameter;
         j.sauter_diameter = info.sauter_diameter;
         double run_end = std::numeric_limits<double>::infinity();
-        if (t_stop > 0.0_r) {
-            run_end = static_cast<double>(t_stop);
-        } else if (!use_cfl && n_steps > 0) {
-            run_end = static_cast<double>(t) + static_cast<double>(n_steps) * static_cast<double>(dt_fixed);
+        if (t_stop) {
+            run_end = static_cast<double>(*t_stop);
+        } else if (!use_cfl && n_steps) {
+            run_end = static_cast<double>(t) + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
         }
         const double stop = std::fmin(info.end, run_end);
         const double from = std::fmax(info.start, static_cast<double>(t));
@@ -887,8 +887,8 @@ struct OnMesh {
 
 /** @brief The elements of a surface, curve or points as cells of the block, with their direction and measure. */
 void add_elements(case_view::Block & block, const region::Elements & e) {
-    block.field(N_DIM == 3 && e.dimension == 1 ? "tangent" : "normal", 3);
-    block.field(e.dimension == 2 ? "area" : e.dimension == 1 ? "length" : "count", 1);
+    block.field(N_DIM == 3 && e.dimension == 1 ? "TANGENT" : "NORMAL", 3);
+    block.field(e.dimension == 2 ? "AREA" : e.dimension == 1 ? "LENGTH" : "COUNT", 1);
     for (size_t k = 0; k < e.size(); k++) {
         const std::vector<std::array<double, 3>> v(e.vertices.begin() + e.offsets[k], e.vertices.begin() + e.offsets[k + 1]);
         block.add_cell(v.size() == 1 ? case_view::VERTEX : v.size() == 2 ? case_view::LINE : case_view::POLYGON, v);
@@ -930,7 +930,7 @@ OnMesh on_mesh(const Mesh & mesh, const region::Region & region, const std::stri
             m.own = region::measures(region, mesh.axisymmetric);
             m.in = region::measures_in_domain(mesh, region, f);
         }
-        auto & fraction = m.block.field("fraction", 1);
+        auto & fraction = m.block.field("FRACTION", 1);
         for (uint32_t c = 0; c < mesh.n_owned(); c++) {
             if (f[c] == 0.0) continue;
             m.measure += f[c] * double(mesh.h_cell_measure(c));
@@ -1016,7 +1016,7 @@ std::vector<case_view::Block> periodic_blocks(const Mesh & mesh) {
             map += ") m";
         }
         b.label = "periodic" + (named ? " " + a + " / " + z : "") + ": " + map;
-        b.field("side", 1);
+        b.field("SIDE", 1);
     }
     if (n_directions == 0) return blocks;
     for (uint32_t f = 0; f < mesh.n_faces; f++) {
@@ -1139,7 +1139,7 @@ void add_wall_y_plus(const Mesh & mesh, const std::vector<double> & face_y_plus,
         comm::allreduce(uint64_t(values.size()), comm::Op::SUM) == 0) {
         return;
     }
-    block.field("y_plus", 1).values = std::move(values);
+    block.field("Y_PLUS", 1).values = std::move(values);
 }
 
 /** @brief Boundary entry i as the view labels it: its type and the keys the input sets, "inlet_mass_flow, mdot = 0.2 kg/s". */
