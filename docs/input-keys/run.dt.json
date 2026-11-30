@@ -8,7 +8,8 @@
  "set_in": [
   "tools/dev/catalog_inputs/2d/check.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
-  "tools/dev/catalog_inputs/2d/named_liquid.toml"
+  "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],
  "type": "number"
 }

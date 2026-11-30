@@ -150,6 +150,7 @@ add_library(MallardCore STATIC
     parallel/partition.cpp
     particles/liquid_library.cpp
     particles/particle_coupling.cpp
+    particles/particle_injection.cpp
     particles/particle_probes.cpp
     particles/particle_quantities.cpp
     particles/particles.cpp
