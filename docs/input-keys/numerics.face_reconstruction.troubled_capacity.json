@@ -1,7 +1,7 @@
 {
- "default": "0.125",
+ "default": "1.0",
  "defaults_by_dim": {
-  "2": "1.0"
+  "3": "0.125"
  },
  "dims": [
   2,

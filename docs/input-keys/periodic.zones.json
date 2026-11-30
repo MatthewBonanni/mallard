@@ -45,7 +45,9 @@
   "tools/dev/catalog_inputs/2d/named_liquid.toml",
   "tools/dev/catalog_inputs/2d/sector.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml",
-  "tools/dev/catalog_inputs/3d/sector.toml"
+  "tools/dev/catalog_inputs/2d/steady.toml",
+  "tools/dev/catalog_inputs/3d/sector.toml",
+  "tools/dev/catalog_inputs/3d/steady.toml"
  ],
  "type": "array"
 }

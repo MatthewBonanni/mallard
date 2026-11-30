@@ -15,8 +15,11 @@
 
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <limits>
+#include <regex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -24,6 +27,7 @@
 
 #include "kexpr.h"
 #include "expression.h"
+#include "data_paths.h"
 
 namespace {
 
@@ -599,4 +603,46 @@ TEST(KexprTest, StoppedReportsTheLowestProgram) {
     const kexpr::ProgramTable<> table(pointers);
     evaluate_programs_1_to_4(table);
     EXPECT_EQ(table.stopped(), 2u);
+}
+
+TEST(KexprTest, BuiltinListGivesWhatTheParserAccepts) {
+    const auto call = [](const std::string & name, int n) {
+        std::string text = name + "(";
+        for (int i = 0; i < n; i++) text += (i ? ", " : "") + std::string("0.5");
+        return text + ")";
+    };
+    for (const kexpr::Builtin & f : kexpr::builtin_functions()) {
+        EXPECT_FALSE(f.description.empty()) << f.name;
+        EXPECT_NO_THROW(kexpr::Program("test", call(f.name, f.min_args), VARIABLES)) << f.name;
+        EXPECT_THROW(kexpr::Program("test", call(f.name, f.min_args - 1), VARIABLES), kexpr::SyntaxError) << f.name;
+        if (f.max_args >= 0) {
+            EXPECT_NO_THROW(kexpr::Program("test", call(f.name, f.max_args), VARIABLES)) << f.name;
+            EXPECT_THROW(kexpr::Program("test", call(f.name, f.max_args + 1), VARIABLES), kexpr::SyntaxError) << f.name;
+        } else {
+            EXPECT_NO_THROW(kexpr::Program("test", call(f.name, 5), VARIABLES)) << f.name;
+        }
+    }
+}
+
+TEST(KexprTest, ExpressionsGuideListsEveryBuiltin) {
+    std::ifstream file(source_dir() + "/docs/guide/expressions.md");
+    std::string line, functions, constants;
+    while (std::getline(file, line)) {
+        if (line.rfind("| Functions |", 0) == 0) functions = line;
+        if (line.rfind("| Constants |", 0) == 0) constants = line;
+    }
+    const auto names = [](const std::string & row) {
+        std::set<std::string> out;
+        const std::regex name("`([a-z0-9]+)[`(]");
+        for (auto m = std::sregex_iterator(row.begin(), row.end(), name); m != std::sregex_iterator(); ++m) {
+            out.insert((*m)[1]);
+        }
+        return out;
+    };
+    std::set<std::string> listed_functions, listed_constants;
+    for (const kexpr::Builtin & f : kexpr::builtin_functions()) listed_functions.insert(f.name);
+    for (const kexpr::Builtin & c : kexpr::builtin_constants()) listed_constants.insert(c.name);
+    listed_functions.erase("not");  // under Logic
+    EXPECT_EQ(names(functions), listed_functions);
+    EXPECT_EQ(names(constants), listed_constants);
 }

@@ -14,6 +14,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -34,6 +35,7 @@
 #include "comm.h"
 #include "common_typedef.h"
 #include "data_paths.h"
+#include "expression.h"
 #include "interfaces.h"
 #include "json.h"
 #include "output_reader.h"
@@ -1197,6 +1199,9 @@ TEST(CliTest, VersionJsonGivesTheBuildAndTheSchemaOfEveryInterface) {
     const Result keys = run({"list", "keys", "--format", "json"}, true);
     ASSERT_EQ(keys.status, 0) << keys.err;
     expect_listed("key_catalog", json::parse(keys.out));
+    const Result functions = run({"list", "expressions", "--format", "json"}, true);
+    ASSERT_EQ(functions.status, 0) << functions.err;
+    expect_listed("expressions", json::parse(functions.out));
     ASSERT_EQ(small_run().status, 0);
     std::ifstream log("mallard.jsonl");
     std::string first;
@@ -1248,6 +1253,65 @@ TEST(CliTest, ListKeysGivesTheCatalogOrOneCasesKeys) {
     EXPECT_EQ(keys.keys(), json::parse(read_file("keys.json")).keys());
     EXPECT_TRUE(keys["physics.gamma"]["set"].boolean);
     EXPECT_FALSE(keys["run.cfl"]["set"].boolean);
+    // Keys that take expressions say of which variables, array components (u) included
+    const std::vector<std::string> xyz = {"x", "y", "z"};
+    for (const char * key : {"initialize.rho", "initialize.u", "initialize.p"}) {
+        ASSERT_TRUE(keys[key].has("expression")) << key;
+        std::vector<std::string> variables;
+        for (const json::Value & v : keys[key]["expression"]["variables"].array) variables.push_back(v.string);
+        EXPECT_EQ(variables, xyz) << key;
+    }
+    EXPECT_FALSE(keys["physics.gamma"].has("expression"));
+}
+
+TEST(CliTest, ExpressionEvalIsTheSolversEvaluatorBitForBit) {
+    SKIP_UNDER_MPI();
+    const std::string text = "1 + 0.1*sin(2*pi*x)*exp(-y) + x^3 / (1 + x*y)";
+    const Result r = run({"expression", "eval", "--key", "initialize.rho", "--expr", text, "--grid", "x=0:1:5",
+                          "--grid", "y=0:0.5:3", "--format", "json", "--kokkos-num-threads=1"},
+                         true);
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value v = json::parse(r.out);
+    EXPECT_EQ(v["schema"].string, interfaces::EXPRESSION_EVAL.name);
+    ASSERT_EQ(v["shape"].array.size(), 2u);
+    const auto & xs = v["grid"]["x"].array;
+    const auto & ys = v["grid"]["y"].array;
+    const auto & values = v["values"].array;
+    ASSERT_EQ(xs.size() * ys.size(), values.size());
+    // The values setup gets at those points (the solver's evaluate_at, on its device), bit for bit
+    Kokkos::View<rtype *[N_DIM]> coords("coords", values.size());
+    const auto h = Kokkos::create_mirror_view(coords);
+    std::vector<uint32_t> rows(values.size());
+    for (size_t i = 0; i < xs.size(); i++) {
+        for (size_t j = 0; j < ys.size(); j++) {
+            const size_t k = i * ys.size() + j;
+            rows[k] = static_cast<uint32_t>(k);
+            for (int d = 0; d < N_DIM; d++) h(k, d) = 0;
+            h(k, 0) = static_cast<rtype>(xs[i].number);
+            h(k, 1) = static_cast<rtype>(ys[j].number);
+            ASSERT_EQ(double(h(k, 0)), xs[i].number);
+            ASSERT_EQ(double(h(k, 1)), ys[j].number);
+        }
+    }
+    Kokkos::deep_copy(coords, h);
+    const Expression expression("initialize.rho", 0, text, {"x", "y", "z"});
+    const std::vector<double> expected = evaluate_at({&expression}, coords, rows);
+    for (size_t k = 0; k < values.size(); k++) {
+        EXPECT_EQ(std::memcmp(&values[k].number, &expected[k], sizeof(double)), 0)
+            << k << ": " << values[k].number << " vs " << expected[k];
+    }
+
+    // The parser's error, naming the key, instead of values
+    const Result bad = run({"expression", "eval", "--key", "initialize.rho", "--expr", "1 + w", "--format", "json"}, true);
+    EXPECT_EQ(bad.status, 1);
+    const json::Value e = json::parse(bad.out);
+    EXPECT_TRUE(e["values"].is_null());
+    EXPECT_EQ(e["error"]["key"].string, "initialize.rho");
+    EXPECT_TRUE(contains(e["error"]["message"].string, "unknown symbol 'w'")) << bad.out;
+    const Result none = run({"expression", "eval", "--key", "physics.gamma", "--expr", "1.4"}, true);
+    EXPECT_EQ(none.status, 1);
+    EXPECT_TRUE(contains(none.err, "does not take an expression")) << none.err;
+    EXPECT_EQ(run({"expression", "eval", "--key", "initialize.rho", "--expr", "x", "--grid", "w=0:1:2"}, true).status, 2);
 }
 
 TEST(CliTest, InputResolveNeedsNoMesh) {
