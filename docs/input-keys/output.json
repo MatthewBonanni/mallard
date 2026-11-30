@@ -79,6 +79,8 @@
   "examples/vortex_ring_3d/input.toml",
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/steady.toml",
+  "tools/dev/catalog_inputs/3d/steady.toml",
   "tutorials/wedge/input.toml"
  ]
 }

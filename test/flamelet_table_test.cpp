@@ -542,6 +542,13 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
             "attribute \"H2O\" on /model_data/progress_variable");
     refused("stream.h5", [&](hid_t h5) { set_number(h5, "model_data/streams/fuel/Y", "H2", 1.1); },
             "the mass fraction of H2 in /model_data/streams/fuel/Y is not in [0, 1]");
+    refused("stream_sum.h5", [&](hid_t h5) { set_number(h5, "model_data/streams/fuel/Y", "H2", 0.2); },
+            "the mass fractions of /model_data/streams/fuel/Y sum to 1.1, not 1");
+    refused("weighs.h5", [&](hid_t h5) { set_number(h5, "model_data/progress_variable", "OH", 1.0); },
+            "its progress variable weighs OH, which is not in its species block");
+    refused("weighted.h5", set_value("fields/Y_H2O", 5, 0.9),
+            "its progress variable C = C_MIN + LAMBDA (C_MAX - C_MIN) (0.02) is not the weighted sum of its mass "
+            "fractions sum_k w_k Y_k (0.9)");
 
     // A species source is OMEGA_Y_<species>, the species part in the mechanism's spelling; OMEGA_<species> of a
     // species that is no name is not a field name, so that OMEGA_C stays the source of C whatever the species

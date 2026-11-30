@@ -577,16 +577,28 @@ Table Table::read(const std::string & file) {
             const Handle weights = r.group(model_data, "progress_variable", "/model_data/progress_variable");
             const std::vector<std::string> species = Reader::attribute_names(weights);
             if (species.empty()) fail(file, "its group /model_data/progress_variable has no weights");
-            for (const auto & s : species) r.number(weights, s, "/model_data/progress_variable");
+            for (const auto & s : species) {
+                t.m_definitions.progress_variable.emplace_back(s, r.number(weights, s, "/model_data/progress_variable"));
+            }
             for (const char * s : {"fuel", "oxidizer"}) {
                 const std::string path = "/model_data/streams/" + std::string(s);
                 const Handle stream = r.group(model_data, "streams/" + std::string(s), path);
                 if (!(r.number(stream, "T", path) > 0.0)) r.missing("T", path);
                 const Handle Y = r.group(stream, "Y", path + "/Y");
+                auto & composition = std::string(s) == "fuel" ? t.m_definitions.fuel : t.m_definitions.oxidizer;
+                double sum = 0.0;
                 for (const auto & k : Reader::attribute_names(Y)) {
-                    if (!within(r.number(Y, k, path + "/Y"), Bound::FRACTION)) {
+                    const double y = r.number(Y, k, path + "/Y");
+                    if (!within(y, Bound::FRACTION)) {
                         fail(file, "the mass fraction of " + k + " in " + path + "/Y is not in [0, 1]");
                     }
+                    composition.emplace_back(k, y);
+                    sum += y;
+                }
+                if (!(std::abs(sum - 1.0) <= 1e-6)) {
+                    std::ostringstream o;
+                    o << sum;
+                    fail(file, "the mass fractions of " + path + "/Y sum to " + o.str() + ", not 1");
                 }
             }
         }
@@ -674,8 +686,48 @@ Table Table::read(const std::string & file) {
     }
     t.finish();
     t.check_contract();
+    if (t.m_model == "fpv") t.check_definitions();
     return t;
 #endif
+}
+
+void Table::check_definitions() const {
+    std::vector<const Field *> Y;
+    std::vector<double> weights;
+    const Field & lo = *field("C_MIN");
+    const Field & hi = *field("C_MAX");
+    bool single = lo.single() || hi.single();
+    for (const auto & [species, w] : m_definitions.progress_variable) {
+        const Field * f = std::find(m_species.begin(), m_species.end(), species) == m_species.end() ? nullptr
+                                                                                                   : field("Y_" + species);
+        if (f == nullptr) {
+            fail(m_where, "its progress variable weighs " + species +
+                              ", which is not in its species block: C = sum_k w_k Y_k needs every Y_k it weighs");
+        }
+        Y.push_back(f);
+        weights.push_back(w);
+        single = single || f->single();
+    }
+    // C = C_MIN + LAMBDA (C_MAX - C_MIN) is the weighted sum of the stored mass fractions, to the rounding of the values
+    const std::vector<double> & Lambda = m_axes[2].nodes;
+    const double tolerance = single ? 1e-6 : 1e-9;
+    double scale = 0.0;
+    for (uint64_t k = 0; k < hi.size(); k++) scale = std::max({scale, std::abs(lo.value(k)), std::abs(hi.value(k))});
+    for (uint64_t node = 0; node < Y[0]->size(); node++) {
+        const uint64_t column = node / Lambda.size();
+        const double C = lo.value(column) + Lambda[node % Lambda.size()] * (hi.value(column) - lo.value(column));
+        double sum = 0.0, magnitude = 0.0;
+        for (size_t i = 0; i < Y.size(); i++) {
+            sum += weights[i] * Y[i]->value(node);
+            magnitude += std::abs(weights[i] * Y[i]->value(node));
+        }
+        if (std::abs(C - sum) > tolerance * std::max(scale, magnitude)) {
+            std::ostringstream o;
+            o << "its progress variable C = C_MIN + LAMBDA (C_MAX - C_MIN) (" << C << ") is not the weighted sum of its "
+              << "mass fractions sum_k w_k Y_k (" << sum << ") of /model_data/progress_variable at node " << node;
+            fail(m_where, o.str());
+        }
+    }
 }
 
 const Table::Field * Table::field(const std::string & name) const {

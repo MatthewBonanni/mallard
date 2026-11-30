@@ -194,6 +194,12 @@ class FlameletModel {
 
         /** @brief The pressure the table was generated at (Pa). */
         double pressure() const { return m_pressure; }
+        /** @brief The table's file, as the input names it (empty for a table read elsewhere). */
+        const std::string & file() const { return m_file; }
+        /** @brief "<name> sha256:<hash>" of the mechanism the table was generated with. */
+        const std::string & mechanism() const { return m_mechanism; }
+        /** @brief The table's definitions of Z and C: the progress variable's weights and the streams. */
+        const Table::Definitions & definitions() const { return m_definitions; }
         const Gas<> & device() const { return gas; }
         const Gas<Kokkos::HostSpace> & host() const { return host_gas; }
         bool viscous() const { return m_viscous; }
@@ -256,6 +262,7 @@ class FlameletModel {
         std::string m_table;      // "<generator>, <n> x <n> x <n> nodes"
         std::string m_mechanism;  // as Table::mechanism()
         double m_pressure = 0.0;
+        Table::Definitions m_definitions;
         std::vector<std::string> m_output_names;
         std::vector<RecordView<3, Kokkos::HostSpace>> m_output_fields;  // after T_TABLE: the fields of m_output_names
         bool m_heat_release = false;  // the first of m_output_fields is HRR

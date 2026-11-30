@@ -33,7 +33,7 @@ Gas<Kokkos::HostSpace> make_gas(const Table & table) {
 
 FlameletModel::FlameletModel(const Table & table, const bool viscous) :
     host_gas(make_gas(table)), m_viscous(viscous), m_tags(table.model() + ", " + table.thermodynamics()),
-    m_mechanism(table.mechanism()), m_pressure(table.pressure()) {
+    m_mechanism(table.mechanism()), m_pressure(table.pressure()), m_definitions(table.definitions()) {
     gas.fpv = {on_device(host_gas.fpv.table), on_device(host_gas.fpv.bounds)};
     m_table = table.generator() + ", " + std::to_string(table.axes()[0].nodes.size()) + " x " +
               std::to_string(table.axes()[1].nodes.size()) + " x " + std::to_string(table.axes()[2].nodes.size()) +
