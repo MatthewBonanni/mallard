@@ -42,7 +42,10 @@ inline constexpr const char * WALL_Y_PLUS = "W-WALL-Y-PLUS";
 inline constexpr const char * WALL_SPACING = "W-WALL-SPACING";
 inline constexpr const char * WALL_MODEL_EXCHANGE = "W-WALL-MODEL-EXCHANGE";
 inline constexpr const char * DNS_ETA = "W-DNS-ETA";
+inline constexpr const char * PARTICLE_SIZE = "W-PARTICLE-SIZE";  // particles not much smaller than their cells
+inline constexpr const char * PARTICLE_VOLUME_FRACTION = "W-PARTICLE-VOLUME-FRACTION";  // not a dilute suspension
 inline constexpr const char * TABLE_PRESSURE = "W-TABLE-PRESSURE";  // a flamelet run far from its table's pressure
+inline constexpr const char * TABLE_TRANSPORT = "W-TABLE-TRANSPORT";  // a flamelet table of other than unity Lewis number
 inline constexpr const char * SIZING_FIXED = "W-SIZING-FIXED";  // the memory that does not scale with the cells
 inline constexpr const char * SIZING_PARTS = "W-SIZING-PARTS";  // no partition fits
 inline constexpr const char * TRIGGER_NEVER = "W-TRIGGER-NEVER";  // a trigger that cannot fire before the run ends
@@ -55,6 +58,15 @@ inline constexpr const char * ENV_THREAD_BINDING = "W-ENV-THREAD-BINDING";  // O
 inline constexpr const char * RUN = "E-RUN";            // the run stopped on an error after its setup
 inline constexpr const char * DIVERGED = "E-DIVERGED";  // the divergence report
 inline constexpr const char * HEALTH_MARGIN = "W-HEALTH-MARGIN";
+// Run health events, explained in the output guide
+inline constexpr const char * HEALTH_CFL_LIMIT = "W-HEALTH-CFL-LIMIT";
+inline constexpr const char * HEALTH_CFL_SPIKE = "W-HEALTH-CFL-SPIKE";
+inline constexpr const char * HEALTH_DT_COLLAPSE = "W-HEALTH-DT-COLLAPSE";
+inline constexpr const char * HEALTH_REJECTED_STEPS = "W-HEALTH-REJECTED-STEPS";
+inline constexpr const char * HEALTH_STALL = "W-HEALTH-STALL";
+inline constexpr const char * HEALTH_JOB_TIME = "W-HEALTH-JOB-TIME";
+inline constexpr const char * HEALTH_LEDGER = "W-HEALTH-LEDGER";
+inline constexpr const char * HEALTH_NONFINITE = "W-HEALTH-NONFINITE";
 inline constexpr const char * RESTART_SKIPPED = "W-RESTART-SKIPPED";  // --restart latest passed over a file
 inline constexpr const char * MESH_DIFFERS = "W-MESH-DIFFERS";        // a file written on a mesh of other contents
 inline constexpr const char * SNAPSHOT_INDEX = "W-SNAPSHOT-INDEX";
@@ -95,9 +107,10 @@ struct Entry {
 
 inline constexpr const char * CHECK_PAGE = "docs/guide/input_files.md";
 inline constexpr const char * RUN_PAGE = "docs/guide/running.md";
+inline constexpr const char * OUTPUT_PAGE = "docs/guide/output.md";
 
 /** @brief Every code. */
-inline constexpr std::array<Entry, 65> ALL = {{
+inline constexpr auto ALL = std::to_array<Entry>({
     {INPUT, CHECK_PAGE}, {SETUP, CHECK_PAGE}, {KEY_UNUSED, CHECK_PAGE}, {KEY_DEPRECATED, CHECK_PAGE},
     {CATALOG_WRITE, CHECK_PAGE}, {MESH_FIELDS, CHECK_PAGE}, {INITIAL_WRITE, CHECK_PAGE}, {RANKS, CHECK_PAGE}, {MEMORY_DEVICE, CHECK_PAGE},
     {VIEW_ENTRIES, CHECK_PAGE}, {REGION_EMPTY, CHECK_PAGE},
@@ -105,11 +118,16 @@ inline constexpr std::array<Entry, 65> ALL = {{
     {PROBE_OUTSIDE, CHECK_PAGE}, {QUALITY_NON_ORTHOGONALITY, CHECK_PAGE}, {QUALITY_SKEWNESS, CHECK_PAGE},
     {QUALITY_ASPECT_RATIO, CHECK_PAGE}, {QUALITY_VOLUME_RATIO, CHECK_PAGE}, {CFL_LIMIT, CHECK_PAGE},
     {TFLES_THICKENING, CHECK_PAGE}, {WALL_Y_PLUS, CHECK_PAGE}, {WALL_SPACING, CHECK_PAGE},
-    {WALL_MODEL_EXCHANGE, CHECK_PAGE}, {DNS_ETA, CHECK_PAGE}, {TABLE_PRESSURE, CHECK_PAGE}, {SIZING_FIXED, CHECK_PAGE},
+    {WALL_MODEL_EXCHANGE, CHECK_PAGE}, {DNS_ETA, CHECK_PAGE}, {PARTICLE_SIZE, CHECK_PAGE},
+    {PARTICLE_VOLUME_FRACTION, CHECK_PAGE}, {TABLE_PRESSURE, CHECK_PAGE}, {TABLE_TRANSPORT, CHECK_PAGE},
+    {SIZING_FIXED, CHECK_PAGE},
     {SIZING_PARTS, CHECK_PAGE}, {TRIGGER_NEVER, CHECK_PAGE},
     {ENV_GPU_AWARE_MPI, CHECK_PAGE}, {ENV_HOST_STAGING, CHECK_PAGE}, {ENV_PLACEMENT, CHECK_PAGE},
     {ENV_THREAD_BINDING, CHECK_PAGE},
-    {RUN, RUN_PAGE}, {DIVERGED, RUN_PAGE}, {HEALTH_MARGIN, RUN_PAGE}, {RESTART_SKIPPED, RUN_PAGE},
+    {RUN, RUN_PAGE}, {DIVERGED, RUN_PAGE}, {HEALTH_MARGIN, RUN_PAGE},
+    {HEALTH_CFL_LIMIT, OUTPUT_PAGE}, {HEALTH_CFL_SPIKE, OUTPUT_PAGE}, {HEALTH_DT_COLLAPSE, OUTPUT_PAGE},
+    {HEALTH_REJECTED_STEPS, OUTPUT_PAGE}, {HEALTH_STALL, OUTPUT_PAGE}, {HEALTH_JOB_TIME, OUTPUT_PAGE},
+    {HEALTH_LEDGER, OUTPUT_PAGE}, {HEALTH_NONFINITE, OUTPUT_PAGE}, {RESTART_SKIPPED, RUN_PAGE},
     {MESH_DIFFERS, RUN_PAGE}, {SNAPSHOT_INDEX, RUN_PAGE}, {FORMAT_VTU, RUN_PAGE}, {KEY_IGNORED, RUN_PAGE},
     {SPECTRA_RESTARTED, RUN_PAGE}, {CUDA_GRAPH, RUN_PAGE}, {TENO_CACHE, RUN_PAGE}, {QUADRATURE_WEIGHTS, RUN_PAGE},
     {SIGNAL_HANDLERS, RUN_PAGE}, {CONTROL_SOCKET, RUN_PAGE}, {SET_REFUSED, RUN_PAGE}, {RUN_REPORT, RUN_PAGE}, {EXTRACT_AVERAGED, RUN_PAGE},
@@ -117,7 +135,7 @@ inline constexpr std::array<Entry, 65> ALL = {{
     {USAGE, RUN_PAGE}, {DIMENSION, RUN_PAGE}, {EXECUTABLE, RUN_PAGE}, {ONE_RANK, RUN_PAGE}, {INFO, RUN_PAGE},
     {LIST, RUN_PAGE}, {DIFF, RUN_PAGE}, {MESH_CONVERT, RUN_PAGE}, {INPUT_UPGRADE, RUN_PAGE}, {EXTRACT, RUN_PAGE},
     {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
-}};
+});
 
 /** @brief The warning of each mesh-quality metric, in MeshQuality's order. */
 inline constexpr std::array<const char *, 4> QUALITY = {QUALITY_NON_ORTHOGONALITY, QUALITY_SKEWNESS,

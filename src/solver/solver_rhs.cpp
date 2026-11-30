@@ -353,10 +353,10 @@ void Solver::reconstruct_near_partition(const State & state, const bool exchange
     if (late_cells.size() > 0) face_reconstruction->calc_cell_face_values(comm_space, W_cells, face_solution, late_cells);
 }
 
-void Solver::exchange_for_first_stage() {
+void Solver::exchange_for_first_stage(const bool overlap) {
     // The first stage's interior reconstruction does not depend on dt: start it
     // before the exchange and the dt reduction, so that it covers both
-    if (halo.active() && exchanges_partition_faces() && inflows.empty() && average_pressure_outlets.empty()) {
+    if (overlap && halo.active() && exchanges_partition_faces() && inflows.empty() && average_pressure_outlets.empty()) {
         if (reconstruction_started) {
             discard_reconstruction();
         } else if (les_on && les.reconstruction_gradients) {
@@ -408,6 +408,13 @@ void Solver::add_sources(const State & solution, const State & rhs_state, const 
     if (!source_terms) return;
     if (source_terms->time_dependent()) set_stage_time(t_stage, c);
     source_terms->add(solution, rhs_state, stage_time);
+}
+
+void Solver::couple_particles(const State & solution, const State & rhs) {
+    particles->couple(solution.particles, rhs, [this](const State & s) { halo.exchange(s); });
+    if (run_health.ledger.on()) {
+        run_health.ledger.add_sources(LedgerSourceTerms{particles->coupling_sources().flow}, mesh->n_owned());
+    }
 }
 
 uint32_t Solver::n_gradient_cells() const {
