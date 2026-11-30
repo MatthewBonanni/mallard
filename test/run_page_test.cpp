@@ -302,6 +302,35 @@ TEST(RunPageTest, ARunRecordsTheCheckAtSetupAsMallardCheckMeasuresIt) {
     EXPECT_NE(html.find("<td>aspect ratio</td>"), std::string::npos);
 }
 
+// The progress rows' residuals are plotted, each on a log axis, from the records: catches residuals left out of
+// the plots, or plotted on the linear axis their decades flatten.
+TEST(RunPageTest, ResidualsArePlottedOnALogAxis) {
+    run_page::Page page;
+    page.add(json::parse(R"({"type":"start","run_id":"r"})"));
+    for (int i = 1; i <= 4; i++) {
+        const double r = std::pow(10.0, -2 * i);
+        page.add(json::parse(R"({"type":"progress","step":)" + std::to_string(i) + R"(,"t":)" + std::to_string(i) +
+                             R"(,"dt":1,"monitors":{"min_rho":1},"health":{"residuals":{"rho":)" + json::number(r) +
+                             R"(,"momentum":)" + json::number(2 * r) + R"(,"energy":)" + json::number(3 * r) + "}}}"));
+    }
+    const json::Value data = embedded_series(page.html());
+    const json::Value * group = nullptr;
+    for (const json::Value & g : data["groups"].array) {
+        if (g["title"].string == "Residuals") group = &g;
+    }
+    ASSERT_NE(group, nullptr);
+    std::vector<std::string> names;
+    for (const json::Value & s : (*group)["series"].array) {
+        names.push_back(s["name"].string);
+        EXPECT_TRUE(s.has("log") && s["log"].boolean) << s["name"].string;
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"rho", "momentum", "energy"}));
+    std::vector<double> energy;
+    for (const json::Value & v : (*find_series(data, "energy"))["y"].array) energy.push_back(v.number);
+    EXPECT_EQ(energy, (std::vector<double>{3e-2, 3e-4, 3e-6, 3e-8}));
+    EXPECT_FALSE(find_series(data, "min_rho")->has("log"));
+}
+
 TEST(RunPageTest, ProbeValuesArePlottedFromTheProgressRecordsWithTheirUnitsUpToTheCap) {
     const std::string dir = fresh_dir("report_probes");
     const std::string z = N_DIM == 3 ? ", 0.125" : "";

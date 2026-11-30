@@ -30,6 +30,7 @@ import flamelet
 import geometry
 import gui_mockups
 import high_order_cost
+import high_order_view
 import inlets
 import les_models
 import limiters
@@ -49,6 +50,7 @@ import scaling
 import schematics
 import structured_blocks
 import structured_fast_path
+import surface_high_order
 import teno
 import thickened_flames
 import theory
@@ -96,11 +98,13 @@ def main():
     work_precision.figures()
     if args.mallard:
         case_view.figures(args.mallard, args.mallard3d)
+        high_order_view.figures(args.mallard)
         mesh_fields.figures(args.mallard, args.mallard3d)
         sys.argv = [sys.argv[0], "--mallard", args.mallard] + (["--mallard3d", args.mallard3d] if args.mallard3d else [])
         probes.main()
         python.figures(args.mallard)
         regions.figures(args.mallard, args.mallard3d)
+        surface_high_order.figures(args.mallard)
         sys.argv = [sys.argv[0], "--mallard", args.mallard]
         run_report.main()
         sys.argv = [sys.argv[0], "--mallard", args.mallard, "--mpirun", args.mpirun]
