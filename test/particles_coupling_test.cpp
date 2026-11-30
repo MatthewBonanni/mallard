@@ -422,7 +422,7 @@ Moments deposit_moments(uint32_t n, double sigma, const std::array<double, 3> & 
     keys << "deposition_width = " << sigma << "\npoints = [" << numbers(p[0], p[1], p[2]) << "]\n";
     Solver solver;
     solver.set_distributed(false);
-    solver.init(parse_toml(box(n, strings("0.0", "0.0", "0.0"), run(0, 0.01), sphere(density, tau, weight, keys.str()),
+    solver.init(parse_toml(box(n, strings("0.0", "0.0", "0.0"), run(1, 0.01), sphere(density, tau, weight, keys.str()),
                                "type = \"FO\"\n")));
     solver.update_particle_fields();
     const auto fields = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), solver.get_particle_fields());
