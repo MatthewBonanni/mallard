@@ -126,7 +126,7 @@ L 3.5 0
       </g>
      </g>
      <g id="text_8">
-      <text style="font-size: 13px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: middle; fill: #1f1a1d" x="324.079176" y="137.076" transform="rotate(-90 324.079176 137.076)">mass per row (mass_out)</text>
+      <text style="font-size: 13px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: middle; fill: #1f1a1d" x="324.079176" y="137.076" transform="rotate(-90 324.079176 137.076)">mass per row (MASS_OUT)</text>
      </g>
      <g id="text_9">
       <text style="font-size: 12px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: end; fill: #1f1a1d" x="286.649176" y="14.88" transform="rotate(-0 286.649176 14.88)">1e−5</text>
@@ -846,7 +846,7 @@ z
 " style="fill: #d9730d"/>
     </g>
     <g id="text_23">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="187.611676" y="34.38" transform="rotate(-0 187.611676 34.38)">parcels_out</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="187.611676" y="34.38" transform="rotate(-0 187.611676 34.38)">PARCELS_OUT</text>
     </g>
     <g id="patch_78">
      <path d="M 159.611676 48.964375 
@@ -857,7 +857,7 @@ z
 " style="fill: #2f6db5"/>
     </g>
     <g id="text_24">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="187.611676" y="48.964375" transform="rotate(-0 187.611676 48.964375)">parcels_in (down): 0</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="187.611676" y="48.964375" transform="rotate(-0 187.611676 48.964375)">PARCELS_IN (down): 0</text>
     </g>
    </g>
   </g>
@@ -1140,7 +1140,7 @@ L 458.070625 30.88
 " style="fill: none; stroke: #d9730d; stroke-width: 1.8; stroke-linecap: square"/>
     </g>
     <g id="text_39">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="466.070625" y="34.38" transform="rotate(-0 466.070625 34.38)">seeds inside less summed parcels_net</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="466.070625" y="34.38" transform="rotate(-0 466.070625 34.38)">seeds inside less summed PARCELS_NET</text>
     </g>
     <g id="line2d_33">
      <g>

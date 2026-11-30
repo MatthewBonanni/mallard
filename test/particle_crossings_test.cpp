@@ -365,9 +365,9 @@ TEST(ParticleFluxesTest, TheNetFluxOutOfACircleIsWhatItsProbeLoses) {
             EXPECT_EQ(fluxes["step"][k], 8.0 * static_cast<double>(k + 1));
             EXPECT_EQ(fluxes["t_start"][k], previous) << "row " << k;
             previous = fluxes["t"][k];
-            EXPECT_EQ(fluxes["parcels_net"][k], fluxes["parcels_out"][k] - fluxes["parcels_in"][k]);
-            net += fluxes["parcels_net"][k];
-            in += fluxes["parcels_in"][k];
+            EXPECT_EQ(fluxes["PARCELS_NET"][k], fluxes["PARCELS_OUT"][k] - fluxes["PARCELS_IN"][k]);
+            net += fluxes["PARCELS_NET"][k];
+            in += fluxes["PARCELS_IN"][k];
             EXPECT_EQ(static_cast<double>(inside0) - net, count[k]) << "step " << fluxes["step"][k];
         }
         EXPECT_GE(in, 10.0) << "particles enter as well as leave";
@@ -399,11 +399,11 @@ TEST(ParticleFluxesTest, ParcelsParticlesAndMassLeavingThroughAZoneByInterval) {
     const std::vector<double> expected = {4.0, 4.0, 0.0, 4.0, 4.0};
     ASSERT_EQ(c["step"].size(), expected.size());
     for (size_t k = 0; k < expected.size(); k++) {
-        EXPECT_EQ(c["parcels_out"][k], expected[k]) << "interval ending at step " << c["step"][k];
-        EXPECT_EQ(c["parcels_in"][k], 0.0);
-        EXPECT_EQ(c["particles_out"][k], weight * expected[k]);
-        EXPECT_NEAR(c["mass_out"][k], mass * expected[k], roundoff(1e-14));
-        EXPECT_NEAR(c["mass_rate"][k], mass * expected[k] / (c["t"][k] - c["t_start"][k]), roundoff(1e-10));
+        EXPECT_EQ(c["PARCELS_OUT"][k], expected[k]) << "interval ending at step " << c["step"][k];
+        EXPECT_EQ(c["PARCELS_IN"][k], 0.0);
+        EXPECT_EQ(c["PARTICLES_OUT"][k], weight * expected[k]);
+        EXPECT_NEAR(c["MASS_OUT"][k], mass * expected[k], roundoff(1e-14));
+        EXPECT_NEAR(c["MASS_RATE"][k], mass * expected[k] / (c["t"][k] - c["t_start"][k]), roundoff(1e-10));
     }
 }
 

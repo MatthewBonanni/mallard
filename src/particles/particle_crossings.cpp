@@ -162,7 +162,7 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
                 const bool append = resume && std::filesystem::exists(c.file) && std::filesystem::file_size(c.file) > 0;
                 std::ofstream out(c.file, append ? std::ios::app : std::ios::trunc);
                 if (!out) throw cannot_write(what, c.file);
-                if (!append) out << (tally ? flux_header() : record_header(c.fields, c.exits ? "" : ",direction")) << "\n";
+                if (!append) out << (tally ? flux_header() : record_header(c.fields, c.exits ? "" : ",DIRECTION")) << "\n";
             }
             crossings.push_back(std::move(c));
     }
@@ -400,8 +400,8 @@ bool Particles::fluxes_due(const uint64_t step) const {
 }
 
 std::string Particles::flux_header() const {
-    std::string out = "step,t,t_start,parcels_out,parcels_in,parcels_net";
-    if (is_solid) out += ",particles_out,particles_in,particles_net,mass_out,mass_in,mass_net,mass_rate";
+    std::string out = "step,t,t_start,PARCELS_OUT,PARCELS_IN,PARCELS_NET";
+    if (is_solid) out += ",PARTICLES_OUT,PARTICLES_IN,PARTICLES_NET,MASS_OUT,MASS_IN,MASS_NET,MASS_RATE";
     return out;
 }
 

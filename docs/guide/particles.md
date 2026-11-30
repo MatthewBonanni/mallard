@@ -227,7 +227,7 @@ The gradients come from the cell's least-squares gradient. The Basset history
 force is not included.
 
 **Heat transfer.** With `specific_heat`, each particle carries a temperature
-`T_p`, which convection relaxes toward the gas temperature at the rate of the
+$T_p$, which convection relaxes toward the gas temperature at the rate of the
 [Ranz & Marshall (1952)](../references.md#ranz-marshall-1952) Nusselt number:
 
 $$\frac{dT_p}{dt} = \frac{T - T_p}{\tau_T}, \qquad \tau_T = \frac{\rho_p c_p d^2}{6 k Nu},
@@ -553,7 +553,7 @@ and each takes:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | required | The quantity's name: letters, digits and `_`, not one of the variables below |
+| `name` | required | The quantity's name, a field name: uppercase letters, digits and `_`, starting with a letter (`TURNS`, `T_MAX`), and none of the variables below in any case |
 | `while` | none | A condition: the quantity integrates, or samples, only where it holds |
 
 Expressions follow the [expression syntax](expressions.md) and read, at the
@@ -614,8 +614,8 @@ interval = 100
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field
-over them: one row per sample of its CSV file (`step`, `t`, `count`, then
-`<field> mean`, `<field> std`, `<field> min`, `<field> max`).
+over them: one row per sample of its CSV file (`step`, `t`, `COUNT`, then
+`MEAN_<field>`, `STD_<field>`, `MIN_<field>`, `MAX_<field>`).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -695,7 +695,7 @@ region = {type = "boundary", of = {type = "half_space", point = [0.2, 0, 0], nor
 A `[[particles.crossings]]` entry writes a row to its CSV file
 (`particle_crossings_<name>.csv`) for each particle that leaves through a
 boundary zone, or that crosses a surface: `step`, `t`, `id`, the point where
-it crossed (`x`, `y`, `z`), for a surface its `direction` (`1` out of the
+it crossed (`x`, `y`, `z`), for a surface its `DIRECTION` (`1` out of the
 region the surface bounds, `-1` into it), then the `fields`.
 
 - **A boundary zone** (`region = "outlet"`): inlets, outlets and far-field
@@ -774,14 +774,14 @@ finds them, and writes one row per `interval` steps to its CSV file
 |---|---|
 | `step`, `t` | The step and time of the row |
 | `t_start` | The time of the previous row (0, or the restart's time, for the first): the row counts the crossings in (`t_start`, `t`] |
-| `parcels_out`, `parcels_in`, `parcels_net` | Parcels crossing out of the region the surface bounds, into it, and out less in; through a boundary zone, those leaving (`in` is 0) |
-| `particles_out`, `particles_in`, `particles_net` | Solid particles only: parcels times `weight`, the physical particles (per unit depth in 2D) |
-| `mass_out`, `mass_in`, `mass_net` | Solid particles only: particles times the mass of one, `density * pi * diameter^3 / 6` |
-| `mass_rate` | Solid particles only: `mass_net / (t - t_start)`, the mass flux through the surface over the interval |
+| `PARCELS_OUT`, `PARCELS_IN`, `PARCELS_NET` | Parcels crossing out of the region the surface bounds, into it, and out less in; through a boundary zone, those leaving (`in` is 0) |
+| `PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET` | Solid particles only: parcels times `weight`, the physical particles (per unit depth in 2D) |
+| `MASS_OUT`, `MASS_IN`, `MASS_NET` | Solid particles only: particles times the mass of one, `density * pi * diameter^3 / 6` |
+| `MASS_RATE` | Solid particles only: `MASS_NET / (t - t_start)`, the mass flux through the surface over the interval |
 
 A half space is the side its `normal` points away from: the plane above
 bounds `x < 0.2`, so `out` counts the particles crossing it toward `+x`,
-downstream, and `mass_rate` is the mass flux in that direction. Tracers are massless and get the parcel counts
+downstream, and `MASS_RATE` is the mass flux in that direction. Tracers are massless and get the parcel counts
 only. The counts are integers summed on the device, so the rows are bitwise
 the same on any number of ranks and with or without step graphs, and no
 per-crossing rows are written or held: a run with millions of crossings
@@ -795,7 +795,7 @@ rows, as for [probes](#particle-probes).
 example with fluxes through the boundary of its probe's disk every 50 steps,
 the probe's interval (a Mallard run). Left: the parcels out of and into the
 disk per row (20 out, none in) and their mass. Right: the 21 seeds inside
-less the summed `parcels_net`, against the probe `core`'s count at the same
+less the summed `PARCELS_NET`, against the probe `core`'s count at the same
 steps: equal at every row.*
 
 **Pitfalls.**

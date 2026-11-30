@@ -131,7 +131,7 @@ def particle_crossings(P, args):
     a.plot(cx + r * np.cos(theta), cy + r * np.sin(theta), color=P["line"], lw=1.2)
     a.plot(X.ravel(), Y.ravel(), "o", color=P["muted"], ms=2.5, label="seeds")
     for direction, color, name in [(1, P["flame"], "out"), (-1, P["blue"], "in")]:
-        sel = crossings["direction"] == direction
+        sel = crossings["DIRECTION"] == direction
         a.plot(crossings["x"][sel], crossings["y"][sel], "o", color=color, ms=5, mfc="none",
                label=f"{name} (direction {direction}): {sel.sum()}")
     bare(a)
@@ -141,7 +141,7 @@ def particle_crossings(P, args):
     a.set_title("crossings of the core's circle", fontsize=12)
     order = np.argsort(crossings["t"], kind="stable")
     t = np.concatenate([[0], crossings["t"][order], [probe["t"][-1]]])
-    net = np.cumsum(crossings["direction"][order])
+    net = np.cumsum(crossings["DIRECTION"][order])
     count = inside0 - np.concatenate([[0], net, net[-1:]])
     b.step(t, count, where="post", color=P["flame"], label="seeds inside less net crossings out")
     sampled = probe["COUNT"] if "COUNT" in probe else probe["count"]  # probe columns are uppercase since #1466
@@ -175,26 +175,26 @@ def particle_fluxes(P, args):
     inside0 = int(np.sum(np.hypot(X - cx, Y - cy) < r))
     sampled = probe["COUNT"] if "COUNT" in probe else probe["count"]
     assert np.array_equal(fluxes["step"], probe["step"]), "the fluxes and the probe sample the same steps"
-    remaining = inside0 - np.cumsum(fluxes["parcels_net"])
+    remaining = inside0 - np.cumsum(fluxes["PARCELS_NET"])
     assert np.array_equal(remaining, sampled), "the integrated net flux accounts for the probe's count"
     fig, (a, b) = plt.subplots(1, 2, figsize=(11.0, 4.3), gridspec_kw=dict(wspace=0.42))
     width = fluxes["t"] - fluxes["t_start"]
-    a.bar(fluxes["t_start"], fluxes["parcels_out"], width, align="edge", color=P["flame"], label="parcels_out")
-    a.bar(fluxes["t_start"], -fluxes["parcels_in"], width, align="edge", color=P["blue"],
-          label=f"parcels_in (down): {int(fluxes['parcels_in'].sum())}")
+    a.bar(fluxes["t_start"], fluxes["PARCELS_OUT"], width, align="edge", color=P["flame"], label="PARCELS_OUT")
+    a.bar(fluxes["t_start"], -fluxes["PARCELS_IN"], width, align="edge", color=P["blue"],
+          label=f"PARCELS_IN (down): {int(fluxes['PARCELS_IN'].sum())}")
     a.axhline(0, color=P["line"], lw=0.8)
     a.set_xlabel("t")
     a.set_ylabel("parcels per row (50 steps)")
     a.set_xlim(0, fluxes["t"][-1])
     a.set_ylim(-1, None)
     a.yaxis.get_major_locator().set_params(integer=True)
-    per_parcel = float(np.sum(fluxes["mass_out"]) / np.sum(fluxes["parcels_out"]))
+    per_parcel = float(np.sum(fluxes["MASS_OUT"]) / np.sum(fluxes["PARCELS_OUT"]))
     m = a.secondary_yaxis("right", functions=(lambda n: n * per_parcel, lambda w: w / per_parcel))
-    m.set_ylabel("mass per row (mass_out)")
+    m.set_ylabel("mass per row (MASS_OUT)")
     a.legend(fontsize=10, loc="upper right")
     a.set_title("fluxes through the core's circle", fontsize=12)
     b.step(np.concatenate([[0], fluxes["t"]]), np.concatenate([[inside0], remaining]), where="post", color=P["flame"],
-           label="seeds inside less summed parcels_net")
+           label="seeds inside less summed PARCELS_NET")
     b.plot(probe["t"], sampled, "o", color=P["blue"], ms=4, mfc="none", label="probe count")
     b.set_xlabel("t")
     b.set_ylabel("particles in the core")
