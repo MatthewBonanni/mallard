@@ -1035,7 +1035,8 @@ class ParticlesQuantities : public Table {
         /** @brief Expression whose largest (smallest) value at the steps' starts it is. 2D.
          */
         ParticlesQuantities & min(const Value & v) { put("min", v); return *this; }
-        /** @brief Its name. Required. Required; 2D.
+        /** @brief Its name, an uppercase field name (`[A-Z][A-Z0-9_]*`) other than the variables in any case, e.g. `TURNS`.
+         *        Required. Required; 2D.
          */
         ParticlesQuantities & name(std::string_view v) { put("name", v); return *this; }
         /** @brief Condition gating the quantity: it integrates or samples only where this holds, default none. 2D.
@@ -1293,10 +1294,10 @@ class StatisticsConvergence : public Table {
          */
         StatisticsConvergence & min_samples(std::int64_t v) { put("min_samples", v); return *this; }
         /** @brief Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`,
-         *        `<probe>_<reduction>_<variable>`, `<probe>_<variable>`. Required. Required.
+         *        `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required. Required.
          */
         StatisticsConvergence & signals(const Value & v) { put("signals", v); return *this; }
-        /** @brief Relative half width of every mean at which the run is converged (adds `converged`), default none.
+        /** @brief Relative half width of every mean at which the run is converged (adds `CONVERGED`), default none.
          *        Required.
          */
         StatisticsConvergence & tolerance(double v) { put("tolerance", v); return *this; }
@@ -1684,18 +1685,18 @@ class Initialize : public Table {
 class Integrals : public Table {
     public:
         Integrals() : Table("integrals") {}
-        /** @brief `true` adds the kinetic-energy budget (planar runs): `ke_rate_convective`, `ke_rate_viscous` and
-         *        `ke_rate_sgs`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the
+        /** @brief `true` adds the kinetic-energy budget (planar runs): `KE_RATE_CONVECTIVE`, `KE_RATE_VISCOUS` and
+         *        `KE_RATE_SGS`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the
          *        convective, molecular viscous and SGS fluxes of the current state (each `sum V (u . R_m - |u|^2 / 2
-         *        R_rho)` over that part `R` of the right-hand side), `pressure_work`, the rate a scheme without numerical
+         *        R_rho)` over that part `R` of the right-hand side), `PRESSURE_WORK`, the rate a scheme without numerical
          *        dissipation would give (the two-point pressure flux `mean(p) n` of the cell values on interior faces, so
-         *        `sum over faces mean(p) (u_1 - u_0) . n A`, plus the boundary faces' own fluxes), and `eps_numerical =
-         *        pressure_work - ke_rate_convective`, the scheme's dissipation of kinetic energy on interior faces (the
+         *        `sum over faces mean(p) (u_1 - u_0) . n A`, plus the boundary faces' own fluxes), and `EPS_NUMERICAL =
+         *        PRESSURE_WORK - KE_RATE_CONVECTIVE`, the scheme's dissipation of kinetic energy on interior faces (the
          *        convective terms of the exact equations change the kinetic energy only by the pressure work and the
-         *        boundary fluxes). `pressure_work` is the discrete counterpart of `pressure_dilatation`; unlike the latter
+         *        boundary fluxes). `PRESSURE_WORK` is the discrete counterpart of `PRESSURE_DILATATION`; unlike the latter
          *        it does not carry the gradients' discretization error, which matters where `p div u` is large (flames:
-         *        thermal expansion at atmospheric pressure, several orders above the dissipation). `-ke_rate_viscous` and
-         *        `-ke_rate_sgs` are the molecular and SGS dissipation. Costs one extra right-hand side per row and leaves
+         *        thermal expansion at atmospheric pressure, several orders above the dissipation). `-KE_RATE_VISCOUS` and
+         *        `-KE_RATE_SGS` are the molecular and SGS dissipation. Costs one extra right-hand side per row and leaves
          *        the solution unchanged. Default `false`.
          */
         Integrals & budget(bool v) { put("budget", v); return *this; }
@@ -1733,7 +1734,7 @@ class Les : public Table {
          *        `Delta_hat^2 = Delta^2 + 12 / d tr(cov)` from the covariance of the neighbors' centroids (`3 Delta` on
          *        uniform hexahedra), and filtered gradients for the gradients of the filtered field. Clipped at zero; `C`
          *        is the value until the first step. The sums are exact (fixed point), so the constant is independent of
-         *        the rank count. `integrals.csv` gets the column `les_C`. Default `false`.
+         *        the rank count. `integrals.csv` gets the column `LES_C`. Default `false`.
          */
         Les & dynamic(bool v) { put("dynamic", v); return *this; }
         /** @brief `scotti` (default in 3D): `V^(1/3) f(a_1, a_2)`, Scotti, Meneveau & Lilly's correction for anisotropic
@@ -2035,8 +2036,8 @@ class Particles : public Table {
          *        of schiller_naumann, singh, stokes; 2D.
          */
         Particles & drag(std::string_view v) { put("drag", v); return *this; }
-        /** @brief CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `v_x`, `v_y`, `v_z` of
-         *        solid particles, their temperature `T_p` with heat transfer, then the quantities, by id), default none.
+        /** @brief CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`, `V_Z` of
+         *        solid particles, their temperature `T_P` with heat transfer, then the quantities, by id), default none.
          *        2D.
          */
         Particles & file(std::string_view v) { put("file", v); return *this; }
@@ -2608,7 +2609,7 @@ class Triggers : public Table {
         Triggers & repeat(bool v) { put("repeat", v); return *this; }
         /** @brief Condition: a kexpr expression of `t`, `step`, `dt`, `wall` (seconds since the solver started) and the
          *        latest monitored values, `integrals_<column>`, `forces_<zone>_<column>`,
-         *        `<probe>_<reduction>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of
+         *        `<probe>_<REDUCTION>_<variable>`, for probes of one point `<probe>_<variable>`, and the values of
          *        `[statistics.convergence]`, `convergence_<column>`; true when not 0. Required. Required.
          */
         Triggers & when(std::string_view v) { put("when", v); return *this; }
