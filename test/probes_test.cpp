@@ -917,7 +917,7 @@ TEST(ProbesTest, DiffusiveFluxesOfReconstructionGradientsAreTheSchemesPolynomial
         double error = 0.0;
         for (const auto & row : read_csv(dir + "/walls.csv")) {
             if (row.at("step") != 0.0) continue;
-            const double e = row.at("ny") > 0.0 ? e_top : e_bottom;
+            const double e = row.at("N_Y") > 0.0 ? e_top : e_bottom;
             error = std::max(error, std::fabs(row.at("ENERGY_DIFFUSIVE_FLUX") - e) / std::fabs(e));
         }
         n_cells.push_back(n);
