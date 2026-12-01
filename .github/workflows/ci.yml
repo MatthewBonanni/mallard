@@ -1101,7 +1101,7 @@ jobs:
 
   # spack install of this checkout on Red Hat's Universal Base Images 8 and 9, as a user of
   # a RHEL-based cluster (TOSS 4 and 5) would: Spack builds GCC 15 with the system's GCC,
-  # then Open MPI, HDF5 and Mallard's other dependencies with GCC 15, then Mallard, running
+  # then Open MPI, HDF5, KaMinPar, and Mallard's other dependencies with GCC 15, then Mallard, running
   # its 2D and 3D suites. The Spack installs are cached across runs, so a run with the cache
   # builds only Mallard. Spack runs as a user: the suites start runs under mpirun, which
   # refuses root.
@@ -1152,7 +1152,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /opt/spack-opt
-          key: spack-${{ matrix.name }}-${{ env.SPACK_VERSION }}-${{ env.SPACK_PACKAGES_VERSION }}-${{ hashFiles('spack/spack_repo/mallard/packages/mallard/package.py') }}
+          key: spack-${{ matrix.name }}-${{ env.SPACK_VERSION }}-${{ env.SPACK_PACKAGES_VERSION }}-${{ hashFiles('spack/spack_repo/mallard/packages/**') }}
           restore-keys: spack-${{ matrix.name }}-${{ env.SPACK_VERSION }}-${{ env.SPACK_PACKAGES_VERSION }}-
       - name: Hand the checkout and the installs to the user
         shell: bash -e {0}
@@ -1173,7 +1173,7 @@ jobs:
           spack install --fail-fast gcc@15
           cat > /opt/env/spack.yaml << EOF
           spack:
-            specs: ["mallard@main %gcc@15"]
+            specs: ["mallard@main +kaminpar %gcc@15"]
             view: false
             develop:
               mallard: {spec: mallard@=main, path: $GITHUB_WORKSPACE}
