@@ -736,6 +736,29 @@ double inside(const Shape shape, const lagrange::Point & xi) {
     return m;
 }
 
+/** @brief Solves J x = r by Cramer's rule. */
+template <size_t n>
+void cramer(const double (&J)[n][n], const double (&r)[n], double (&x)[n]) {
+    if constexpr (n == 2) {
+        const double det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+        x[0] = (r[0] * J[1][1] - r[1] * J[0][1]) / det;
+        x[1] = (J[0][0] * r[1] - J[1][0] * r[0]) / det;
+    } else {
+        const auto det3 = [](const double (&m)[n][n]) {
+            return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                   m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        };
+        const double det = det3(J);
+        for (size_t j = 0; j < n; j++) {
+            double m[n][n];
+            for (size_t a = 0; a < n; a++) {
+                for (size_t b = 0; b < n; b++) m[a][b] = b == j ? r[a] : J[a][b];
+            }
+            x[j] = det3(m) / det;
+        }
+    }
+}
+
 /**
  * @brief The reference coordinates of x in a Lagrange cell of degree q: Newton's method on its map from the
  *        reference cell's center, with a central-difference Jacobian.
@@ -763,24 +786,7 @@ lagrange::Point reference_point(const lagrange::Piece & piece, const uint32_t q,
             for (size_t d = 0; d < N_DIM; d++) J[d][j] = (fa[d] - fb[d]) / (2.0 * H);
         }
         double step[N_DIM];
-        if constexpr (N_DIM == 2) {
-            const double det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
-            step[0] = (r[0] * J[1][1] - r[1] * J[0][1]) / det;
-            step[1] = (J[0][0] * r[1] - J[1][0] * r[0]) / det;
-        } else {
-            const auto det3 = [](const double (&m)[N_DIM][N_DIM]) {
-                return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
-                       m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-            };
-            const double det = det3(J);
-            for (size_t j = 0; j < N_DIM; j++) {
-                double m[N_DIM][N_DIM];
-                for (size_t a = 0; a < N_DIM; a++) {
-                    for (size_t b = 0; b < N_DIM; b++) m[a][b] = b == j ? r[a] : J[a][b];
-                }
-                step[j] = det3(m) / det;
-            }
-        }
+        cramer(J, r, step);
         double change = 0.0;
         for (size_t d = 0; d < N_DIM; d++) {
             xi[d] += step[d];
