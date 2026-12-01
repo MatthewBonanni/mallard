@@ -1,7 +1,8 @@
 """Figure of region snapshots of lower dimension from the polynomials ([[write_data]]
 region, high_order): a cut line and a wall of a TENO order 5 run on a coarse
 mesh, written with one value per element (high_order = false) and as Lagrange
-curves (the default), against the initial field.
+curves (the default), against the initial field, beside the high-order view of
+the whole mesh from the same run.
 
     python tools/docs/surface_high_order.py --mallard build/src/mallard
 """
@@ -15,6 +16,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 import figstyle
+from high_order_view import bilinear, bilinear_inverse, read_view
 
 N = 6
 ORDER = 5
@@ -23,7 +25,8 @@ NORMAL = np.array([0.3, 1.0])
 CENTER = (0.45, 0.0)
 WIDTH = 0.08
 # Most of the bump's cells are troubled (TENO_SIGMA >= troubled_threshold) on this mesh; their elements follow
-# the polynomial the stencil selection chooses, here the central one, and curve as the others do
+# the polynomial the stencil selection chooses: most the central one, the rest the mean of the sector polynomials
+# that pass
 AMPLITUDE = 0.3
 
 
@@ -37,6 +40,7 @@ def run(mallard, work):
     writers = "".join(f'[[write_data]]\nprefix = "out/{name}"\nformat = "vtu"\ninterval = 1\n{keys}'
                       'regions = ["cut", "bottom"]\nfields = ["RHO"]\n'
                       for name, keys in (("lagrange", ""), ("element", "high_order = false\n")))
+    writers += '[[write_data]]\nprefix = "out/flow"\nformat = "vtu"\ninterval = 1\nfields = ["RHO"]\n'
     (work / "input.toml").write_text(
         f'[run]\nn_steps = 1\ncfl = 0.2\n[mesh]\ntype = "cartesian"\nNx = {N}\nNy = {N}\nLx = 1.0\nLy = 1.0\n'
         f'[initialize]\ntype = "analytical"\nrho = "{rho}"\nu = ["0.0", "0.0"]\np = "1.0"\n{sides}'
@@ -48,8 +52,29 @@ def run(mallard, work):
     subprocess.run([mallard, "-i", "input.toml", "--kokkos-num-threads=2"], cwd=work, check=True,
                    stdout=subprocess.DEVNULL)
     out = work / "out"
-    return {region: (read_vtk(out / f"element_{region}_000000.vtp"), read_vtk(out / f"lagrange_{region}_000000.vtu"))
+    data = {region: (read_vtk(out / f"element_{region}_000000.vtp"), read_vtk(out / f"lagrange_{region}_000000.vtu"))
             for region in ("cut", "bottom")}
+    data["view"] = read_view(out / "flow_high_order_000000.vtu")
+    return data
+
+
+def view_cells(points, offsets, types, values, p, n_sub=24):
+    """Each Lagrange quadrilateral's polynomial (Q_p through its nodes, in the reference coordinates of the
+    cell's bilinear map) at the corners and the centers of an n_sub x n_sub lattice of the cell."""
+    mono = [(a, b) for a in range(p + 1) for b in range(p + 1)]
+    r = np.linspace(0, 1, n_sub + 1)
+    R, S = np.meshgrid(r, r)
+    Rc, Sc = np.meshgrid((r[:-1] + r[1:]) / 2, (r[:-1] + r[1:]) / 2)
+    cells, start = [], 0
+    for end in offsets:
+        x, f = points[start:end, :2], values[start:end]
+        v = x[:4]
+        ref = np.array([bilinear_inverse(v, q) for q in x])
+        coef = np.linalg.solve(np.array([[u ** a * w ** b for a, b in mono] for u, w in ref]), f)
+        X, Y = bilinear(v[:, :, None, None], R, S)
+        cells.append((X, Y, *(sum(c * U ** a * W ** b for c, (a, b) in zip(coef, mono)) for U, W in ((R, S), (Rc, Sc)))))
+        start = end
+    return cells
 
 
 def read_vtk(path):
@@ -108,9 +133,12 @@ def draw(P, data):
     grid = fig.add_gridspec(1, 3, width_ratios=[0.8, 1.15, 1.15], wspace=0.3)
     ax = fig.add_subplot(grid[0])
     figstyle.bare(ax)
-    xs = np.linspace(0, 1, 200)
-    X, Y = np.meshgrid(xs, xs)
-    ax.contourf(X, Y, exact(X, Y), levels=14, cmap=P["cmap"]).set_rasterized(True)
+    cells = view_cells(*data["view"], ORDER - 1)
+    lo, hi = min(c[2].min() for c in cells), max(c[2].max() for c in cells)
+    levels = np.linspace(lo, hi, 8)[1:-1]
+    for X, Y, corners, centers in cells:
+        ax.pcolormesh(X, Y, centers, shading="flat", norm=plt.Normalize(lo, hi), cmap=P["cmap"], rasterized=True)
+        ax.contour(X, Y, corners, levels=levels, colors="#f2f2f2", linewidths=0.6, alpha=0.8)
     for k in range(N + 1):
         ax.plot([k / N, k / N], [0, 1], color=P["bg"], lw=0.7)
         ax.plot([0, 1], [k / N, k / N], color=P["bg"], lw=0.7)
@@ -124,7 +152,7 @@ def draw(P, data):
     ax.set_xlim(-0.02, 1.02)
     ax.set_ylim(-0.04, 1.02)
     ax.set_aspect("equal")
-    ax.set_title(f"RHO, TENO order {ORDER}, {N} x {N} cells", fontsize=12)
+    ax.set_title(f"RHO, high-order view\nTENO order {ORDER}, {N} x {N} cells", fontsize=12)
 
     for k, (region, title) in enumerate((("cut", "Along the cut"), ("bottom", "Along the wall"))):
         ax = fig.add_subplot(grid[k + 1])
