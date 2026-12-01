@@ -343,6 +343,7 @@ command's own failure status (1, or 3 for `mallard diff`; [Command line](cli.md)
 | <a id="e-convergence"></a>`E-CONVERGENCE` | `mallard post convergence` cannot read a run or compare the runs | The message names the run ([Grid convergence](convergence.md)) |
 | <a id="e-signal"></a>`E-SIGNAL` | `mallard post signal` cannot read the file, or it lacks the column, point or samples asked for | The message names the option and what it accepts ([Spectra and statistics of a column](output.md#spectra-and-statistics-of-a-column-mallard-post-signal)) |
 | <a id="e-pack"></a>`E-PACK` | `mallard pack` cannot write the archive, or `--verify` finds one that is not of `mallard pack` or of a newer version | The message names the file |
+| <a id="e-table"></a>`E-TABLE` | `mallard table check` refused the table, or the build has no HDF5 | The message is the reason a run would give ([Tabulated chemistry](flamelet.md#checking-a-table-mallard-table-check)) |
 | <a id="w-option-deprecated"></a>`W-OPTION-DEPRECATED` | An option that is being removed: `mallard check --quality`, `mallard info --quality`, `mallard new --list` | Use the option the message names |
 
 ## compute-sanitizer

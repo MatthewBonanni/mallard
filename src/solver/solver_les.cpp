@@ -1045,13 +1045,19 @@ void Solver::read_les() {
                          ". Set [numerics.face_reconstruction] type = \"TENO\", or remove the key "
                          "(docs/guide/les.md).");
     }
-    if (!input.at("les").contains("combustion")) return;
-    if (!(reacting || mixture.tabulated()) || !is_viscous()) {
-        throw InputError("[les.combustion] needs a reacting viscous mixture (gas = \"mixture\", navier_stokes, "
-                         "[chemistry]) or gas = \"flamelet\" with navier_stokes.");
+    if (!(reacting || mixture.tabulated()) || !is_viscous()) { // unread, so the key catalog leaves it out
+        if (input.at("les").as_table().entries().contains("combustion")) {
+            throw InputError("[les.combustion] needs a reacting viscous mixture (gas = \"mixture\", navier_stokes, "
+                             "[chemistry]) or gas = \"flamelet\" with navier_stokes.");
+        }
+        return;
     }
+    if (!input.at("les").contains("combustion")) return;
     const Input & combustion = input.at("les").at("combustion");
-    if (find_value<std::string>(combustion, "model") == "pasr") {
+    const std::unordered_map<std::string, bool> models = {{"pasr", true}, {"tfles", false}};
+    if (find_option(models, "les.combustion.model", find_value<std::string>(combustion, "model"),
+                    line_of(combustion, "model"))
+            ->second) {
         pasr = PartiallyStirredReactor::from_input(combustion);
         pasr_on = true;
         return;

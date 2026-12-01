@@ -3210,7 +3210,7 @@ std::vector<std::string> Solver::init_fields(const Input & input_in) {
             mixture_model->flamelet().variance() != flamelet::FlameletModel::Variance::NONE) {
             names.emplace_back("MIXTURE_FRACTION_VARIANCE");
         }
-        if (input.at("les").contains("combustion")) {
+        if (input.at("les").as_table().entries().contains("combustion")) {
             if (find_value<std::string>(input.at("les").at("combustion"), "model") == "pasr") {
                 names.emplace_back("PASR_KAPPA");
             } else {
