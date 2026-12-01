@@ -131,6 +131,30 @@ constexpr Option LIST_OPTIONS[] = {
     KOKKOS,
 };
 
+constexpr Option EXPRESSIONS_OPTIONS[] = {
+    {"--format", "", "text|json",
+     "text: a table of the functions and one of the constants; json: the same as one JSON object, for scripts. "
+     "Default: text."},
+};
+
+constexpr Option EVAL_OPTIONS[] = {
+    {"--expr", "", "TEXT", "The expression. Required."},
+    {"--key", "", "KEY",
+     "The input key it is for (initialize.rho, boundaries.u): the key catalog gives its variables, and errors name "
+     "it."},
+    {"--variables", "", "LIST",
+     "The variables, separated by commas (x,y,t), instead of the key catalog's: for a key whose variables a case "
+     "adds (species, data columns)."},
+    {"--grid", "", "NAME=START:STOP:N",
+     "N evenly spaced values of a variable from START to STOP, both included, or NAME=VALUE for one; repeat it for "
+     "each variable. The values are on every combination, the first --grid varying slowest; variables without one "
+     "are 0. Default: none, one point."},
+    {"--format", "", "text|json",
+     "text: a table of the grid's points and the values; json: one JSON object with the values or the error, for "
+     "scripts. Default: text."},
+    KOKKOS,
+};
+
 constexpr Option NEW_OPTIONS[] = {
     {"--list", "-l", "", "Deprecated: mallard list templates. List the templates."},
     {"--quick", "", "",
@@ -573,6 +597,8 @@ std::string capabilities_json() {
                                  .raw("run_control", control)
                                  .raw("convergence", entry(interfaces::CONVERGENCE))
                                  .raw("pack", entry(interfaces::PACK))
+                                 .raw("expressions", entry(interfaces::EXPRESSIONS))
+                                 .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
                                  .str();
     return json::Object()
         .add("schema", interfaces::CAPABILITIES.name)
@@ -929,6 +955,24 @@ constexpr Command COMMANDS[] = {
         .run = list_keys_main,
     },
     {
+        .name = "list expressions",
+        .group = "Inspect",
+        .summary = "The functions and constants of expressions, with their arguments",
+        .synopsis = "mallard list expressions [--format text|json]",
+        .description =
+            "Lists every function expressions may call, with how many arguments it takes and what it computes, and "
+            "every named constant with its value, from the parser's own tables. Operators, conditionals, local "
+            "variables and loops are in docs/guide/expressions.md; mallard list keys --format json marks the keys "
+            "that take expressions with their variables.",
+        .options = EXPRESSIONS_OPTIONS,
+        .arguments = {},
+        .examples = "$ mallard list expressions\n"
+                    "$ mallard list expressions --format json",
+        .exit_status = "0  listed\n"
+                       "2  usage error",
+        .run = list_expressions_main,
+    },
+    {
         .name = "list templates",
         .group = "Inspect",
         .summary = "The case templates of mallard new",
@@ -940,6 +984,34 @@ constexpr Command COMMANDS[] = {
                     "$ mallard new cylinder",
         .exit_status = "0  listed",
         .run = list_templates_main,
+    },
+    {
+        .name = "expression eval",
+        .group = "Inspect",
+        .summary = "Evaluate an expression for a key on a grid of its variables, as the solver does",
+        .synopsis = "mallard expression eval --expr TEXT --key KEY [--grid NAME=START:STOP:N...] [--format text|json]\n"
+                    "mallard expression eval --expr TEXT --variables LIST [--grid NAME=START:STOP:N...] [options]",
+        .description =
+            "Compiles the expression as setup compiles the key's (the same parser, variables and errors) and "
+            "evaluates it on the grid by the solver's own evaluator, on its device: the values are the bits a run "
+            "gets at those points. The key's variables are those mallard list keys --format json gives it under "
+            "expression; --variables gives others.\n"
+            "\n"
+            "Each --grid sets a variable's values; the expression is evaluated on every combination of them, the "
+            "first --grid varying slowest, with the variables no --grid names at 0. Values are in the solver's "
+            "units (SI, or the case's nondimensional units). With --format json the result holds the variables, the "
+            "grid, its shape and the values in that order (null where a value is not finite), or the parser's "
+            "error instead of the values. For previews of expressions as they are typed.",
+        .options = EVAL_OPTIONS,
+        .arguments = {},
+        .examples = "$ mallard expression eval --key initialize.rho --expr \"1 + 0.1*x\" --grid x=0:1:101\n"
+                    "$ mallard expression eval --key initialize.p --expr \"1 + 0.1*sin(2*pi*x)*exp(-y)\" "
+                    "--grid x=0:1:5 --grid y=0:1:3 --format json\n"
+                    "$ mallard expression eval --variables t --expr \"t < 1 ? t : 1\" --grid t=0:2:5",
+        .exit_status = "0  evaluated\n"
+                       "1  the expression does not compile or its loops do not end, or the key takes no expression\n"
+                       "2  usage error",
+        .run = expression_eval_main,
     },
     {
         .name = "diff",
@@ -1349,9 +1421,10 @@ constexpr Command COMMANDS[] = {
 };
 
 constexpr Family FAMILIES[] = {
+    {"expression", "Commands on expressions: evaluate one as the solver does."},
     {"input", "Commands on input files."},
     {"install", "Commands on this install of Mallard."},
-    {"list", "Catalogs: the fields, species, input keys and case templates there are."},
+    {"list", "Catalogs: the fields, species, input keys, expression functions and case templates there are."},
     {"mesh", "Commands on meshes."},
     {"post", "Commands on a run's output: probes, integrals, snapshots, derived fields and averages of it, the speeds of a premixed flame in it, and the grid convergence of several runs."},
 };
