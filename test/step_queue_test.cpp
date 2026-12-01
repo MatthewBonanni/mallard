@@ -429,17 +429,6 @@ Outcome expect_queue_invariant(const std::string & name, const Case & c, const b
     return host;
 }
 
-/**
- * @brief x as a condition's literal it reads exactly, an integer over a power of two: conditions convert decimal
- *        literals as exprtk does, not to the nearest double.
- */
-std::string exact_literal(const double x) {
-    if (x == 0.0) return "0";
-    int e = 0;
-    const double m = std::frexp(x, &e);
-    return "(" + std::to_string(static_cast<int64_t>(std::ldexp(m, 53))) + " / 2^" + std::to_string(53 - e) + ")";
-}
-
 const std::string RESTARTS = "[[write_data]]\nprefix = \"{dir}/restart\"\nformat = \"restart\"\ninterval = 1000\n";
 
 /**
@@ -476,9 +465,14 @@ std::string written_at(const Outcome & reference, const std::string & line, cons
     values = comm::allgatherv(values);
     EXPECT_EQ(values.size(), names.size() + 1);
     if (values.size() != names.size() + 1) return "false";
+    const auto exactly = [](const double x) {
+        int e = 0;
+        const double m = std::frexp(x, &e);
+        return "(" + std::to_string(static_cast<int64_t>(std::ldexp(m, 53))) + " / 2^" + std::to_string(53 - e) + ")";
+    };
     std::string when;
-    for (size_t i = 0; i < names.size(); i++) when += line + "_" + names[i] + " == " + exact_literal(values[i]) + " and ";
-    return when + point + "_" + point_variable + " == " + exact_literal(values.back());
+    for (size_t i = 0; i < names.size(); i++) when += line + "_" + names[i] + " == " + exactly(values[i]) + " and ";
+    return when + point + "_" + point_variable + " == " + exactly(values.back());
 }
 
 /** @brief The value of column in reference's file at the row of step (root), NaN if there is none. */
@@ -542,9 +536,15 @@ std::pair<uint64_t, std::string> convergence_row(const Outcome & reference, cons
     std::istringstream list(joined);
     for (std::string name; std::getline(list, name, ',');) names.push_back(name);
     EXPECT_EQ(names.size() + 1, values.size());
+    const auto exactly = [](const double x) {
+        if (x == 0.0) return std::string("0");
+        int e = 0;
+        const double m = std::frexp(x, &e);
+        return "(" + std::to_string(static_cast<int64_t>(std::ldexp(m, 53))) + " / 2^" + std::to_string(53 - e) + ")";
+    };
     std::string when;
     for (size_t i = 0; i < names.size() && i + 1 < values.size(); i++) {
-        when += (i ? " and " : "") + ("convergence_" + names[i]) + " == " + exact_literal(values[i + 1]);
+        when += (i ? " and " : "") + ("convergence_" + names[i]) + " == " + exactly(values[i + 1]);
     }
     return {static_cast<uint64_t>(values[0]), when};
 }
@@ -1190,9 +1190,10 @@ TEST(StepQueueTest, TriggersOnResidualsStopAfterTheRowThatMeetsThem) {
     std::vector<double> at = comm::allgatherv(rows.size() > 6 ? std::vector<double>(rows[6].second.begin(), rows[6].second.end())
                                                               : std::vector<double>{});
     ASSERT_EQ(at.size(), 3u);
-    const std::string when = "residuals_RHO <= " + exact_literal(at[0]) + " and residuals_MOMENTUM <= " +
-                             exact_literal(at[1]) + " and residuals_ENERGY <= " + exact_literal(at[2]);
-    c.extra += "[[triggers]]\nname = \"steady\"\nwhen = \"" + when + "\"\ndo = \"stop\"\n";
+    char when[256];
+    std::snprintf(when, sizeof when, "residuals_RHO <= %.17g and residuals_MOMENTUM <= %.17g and residuals_ENERGY <= %.17g",
+                  at[0], at[1], at[2]);
+    c.extra += std::string("[[triggers]]\nname = \"steady\"\nwhen = \"") + when + "\"\ndo = \"stop\"\n";
     const Outcome o = expect_queue_invariant("residual_triggers", c);
     if (!comm::is_root()) return;
     const auto met = std::find_if(rows.begin(), rows.end(), [&](const auto & row) {
