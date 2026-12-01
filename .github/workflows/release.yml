@@ -165,7 +165,7 @@ jobs:
             set -e
             dnf install -y -q gcc-toolset-16-gcc-c++ ${{ matrix.devel }} zlib-devel
             source /opt/rh/gcc-toolset-16/enable
-            git config --global --add safe.directory /src
+            git config --global --add safe.directory "*"
             JOBS=$(nproc) /src/docker/archive.sh /src /src/out cpu ${{ matrix.mpi }}'
           sudo chown -R "$(id -u)" out
       - name: Smoke test
