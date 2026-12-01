@@ -24,6 +24,7 @@ import boundary_data
 import case_view
 import check_resolution
 import chemistry
+import continuous_surfaces
 import domains
 import effective_resolution
 import flamelet
@@ -98,6 +99,7 @@ def main():
     work_precision.figures()
     if args.mallard:
         case_view.figures(args.mallard, args.mallard3d)
+        continuous_surfaces.figures(args.mallard)
         high_order_view.figures(args.mallard)
         mesh_fields.figures(args.mallard, args.mallard3d)
         sys.argv = [sys.argv[0], "--mallard", args.mallard] + (["--mallard3d", args.mallard3d] if args.mallard3d else [])

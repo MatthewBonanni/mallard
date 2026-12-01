@@ -677,3 +677,160 @@ TEST(RegionSnapshotsTest, RegionsOfTheSolutionDoNotDependOnTheRankCount) {
     expect_vtkhdf_output_matches_serial(input, fields + front, dir + "/front", {""});
 #endif
 }
+
+namespace {
+
+/**
+ * @brief The edges (2D: vertices) of a snapshot's elements that bound one element only, off the faces of the unit
+ *        box, and those that bound more than two.
+ */
+std::pair<size_t, size_t> unpaired_edges(const std::string & text) {
+    const std::vector<double> x = as<double>(appended_array(text, "Points"));
+    const std::vector<int64_t> ids = as<int64_t>(appended_array(text, "connectivity"));
+    const std::vector<int64_t> ends = as<int64_t>(appended_array(text, "offsets"));
+    const auto on_box = [&](const int64_t i) {
+        for (size_t d = 0; d < N_DIM; d++) {
+            const double v = x[3 * size_t(i) + d];
+            if (std::abs(v) < 1e-12 || std::abs(v - 1.0) < 1e-12) return true;
+        }
+        return false;
+    };
+    std::map<std::pair<int64_t, int64_t>, int> count;
+    int64_t start = 0;
+    for (const int64_t end : ends) {
+        for (int64_t j = start; j < end; j++) {
+            const int64_t a = ids[size_t(j)], b = N_DIM == 3 ? ids[size_t(start + (j + 1 - start) % (end - start))] : a;
+            count[{std::min(a, b), std::max(a, b)}]++;
+        }
+        start = end;
+    }
+    size_t open = 0, over = 0;
+    for (const auto & [e, c] : count) {
+        if (c == 1 && !(on_box(e.first) && on_box(e.second))) open++;
+        if (c > 2) over++;
+    }
+    // Neighbors face the same way: a shared edge runs both ways (2D: a shared vertex ends one segment, starts one)
+    std::map<std::pair<int64_t, int64_t>, int> directed;
+    start = 0;
+    for (const int64_t end : ends) {
+        for (int64_t j = start; j < end; j++) {
+            const int64_t a = ids[size_t(j)], b = ids[size_t(start + (j + 1 - start) % (end - start))];
+            if (N_DIM == 3) directed[{a, b}]++;
+            if (N_DIM == 2) directed[{a, j == start ? 0 : 1}]++;
+        }
+        start = end;
+    }
+    for (const auto & [e, c] : directed) {
+        if (c > 1) over++;
+    }
+    return {open, over};
+}
+
+std::string c0_case(const std::string & mesh, const int n, const std::string & writers, const std::string & run) {
+    std::ostringstream s;
+    s << "[run]\n" << run << "[mesh]\ntype = \"" << mesh << "\"\nNx = " << n << "\nNy = " << n
+      << "\nLx = 1.0\nLy = 1.0\n" << (N_DIM == 3 ? "Nz = 4\nLz = 1.0\n" : "")
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.2 * sin(2 * pi * x) * cos(pi * y)\"\n"
+      << "u = " << (N_DIM == 3 ? "[\"0.3\", \"-0.1 * x\", \"0.2\"]" : "[\"0.3\", \"-0.1 * x\"]") << "\np = \"1.0\"\n";
+    const char * zones[6] = {"left", "right", "bottom", "top", "back", "front"};
+    for (int k = 0; k < 2 * N_DIM; k++) s << "[[boundaries]]\nname = \"" << zones[k] << "\"\ntype = \"outlet_extrapolation\"\n";
+    s << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n[numerics.face_reconstruction]\n"
+      << "type = \"MUSCL\"\n[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[output]\ncheck_interval = 1000000\n" << writers;
+    return s.str();
+}
+
+const std::string FRONT = "region = {type = \"isosurface\", field = \"RHO\", value = 1.1}\n";
+
+} // namespace
+
+TEST(RegionSnapshotsTest, C0IsosurfacesAreWatertightWithPointDataAtSharedVertices) {
+    // Each cell's own cut leaves every edge of a discontinuous isosurface bounding one element; the C0 one
+    // shares each edge inside the box between two
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_watertight");
+    for (const char * mesh : {"cartesian", N_DIM == 3 ? "cartesian_tet" : "cartesian_tri"}) {
+        const std::string fields = "format = \"vtu\"\ninterval = 1\nfields = [\"RHO\", \"U\"]\n" + FRONT;
+        // And a cut plane through cell centers, where the cuts pass through the node averages of cells and faces
+        const std::string plane = std::string("format = \"vtu\"\ninterval = 1\nfields = [\"RHO\"]\ncontinuity = \"C0\"\n") +
+                                  "region = {type = \"cut_plane\", point = " + point(0.5625, 0.41, 0.375) + ", normal = " +
+                                  point(N_DIM == 3 ? 0.0 : 1.0, 0.0, 1.0) + "}\n";
+        run_case(c0_case(mesh, 8,
+                         "[[write_data]]\nprefix = \"" + dir + "/" + mesh + "_c\"\ncontinuity = \"C0\"\n" + fields +
+                             "[[write_data]]\nprefix = \"" + dir + "/" + mesh + "_d\"\n" + fields +
+                             "[[write_data]]\nprefix = \"" + dir + "/" + mesh + "_p\"\n" + plane,
+                         "n_steps = 1\ndt = 1.0e-6\n"));
+        const std::string centers = read_all(dir + "/" + mesh + "_p_000000.vtp");
+        EXPECT_EQ(unpaired_edges(centers), std::make_pair(size_t(0), size_t(0))) << mesh;
+        for (const double n : as<double>(appended_array(centers, "NORMAL"))) EXPECT_TRUE(n == 0.0 || n == 1.0) << mesh;
+        const std::string c0 = read_all(dir + "/" + mesh + "_c_000000.vtp");
+        const std::string cells = read_all(dir + "/" + mesh + "_d_000000.vtp");
+        const auto [open, over] = unpaired_edges(c0);
+        EXPECT_EQ(open, 0u) << mesh;
+        EXPECT_EQ(over, 0u) << mesh;
+        EXPECT_GT(unpaired_edges(cells).first, 20u) << mesh << ": the per-cell surface is not watertight";
+        const size_t n_points = as<double>(appended_array(c0, "Points")).size() / 3;
+        EXPECT_EQ(as<double>(appended_array(c0, "RHO")).size(), n_points) << mesh;
+        EXPECT_EQ(as<double>(appended_array(c0, "NORMAL")).size(), 3 * n_points) << mesh;
+        EXPECT_NE(c0.find("\"continuity\":\"C0\""), std::string::npos) << mesh;
+        EXPECT_NE(c0.find("Name=\"CONTINUITY\""), std::string::npos) << mesh;
+        EXPECT_EQ(cells.find("CONTINUITY"), std::string::npos) << mesh;
+        // The surface's point values of RHO are its level
+        for (const double rho : as<double>(appended_array(c0, "RHO"))) EXPECT_NEAR(rho, 1.1, 1e-12) << mesh;
+    }
+}
+
+TEST(RegionSnapshotsTest, C0IsosurfacesConvergeToTheExactIsosurfaceAtSecondOrder) {
+    // rho = 1.1 where sin(2 pi x) cos(pi y) = 1/2: the largest distance of a vertex from it, to first order
+    // |F| / |grad F|, falls by about 4 per halving of the cells
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_convergence");
+    std::vector<double> errors;
+    for (const int n : {8, 16, 32}) {
+        const std::string prefix = dir + "/n" + std::to_string(n);
+        run_case(c0_case("cartesian", n,
+                         "[[write_data]]\nprefix = \"" + prefix + "\"\ncontinuity = \"C0\"\nformat = \"vtu\"\n"
+                         "interval = 1\nfields = [\"RHO\"]\n" + FRONT,
+                         "n_steps = 1\ndt = 1.0e-6\n"));
+        const std::vector<double> x = as<double>(appended_array(read_all(prefix + "_000000.vtp"), "Points"));
+        ASSERT_GT(x.size(), 30u) << n;
+        double worst = 0.0;
+        for (size_t i = 0; i < x.size(); i += 3) {
+            const double a = 2.0 * std::numbers::pi * x[i], b = std::numbers::pi * x[i + 1];
+            const double F = std::sin(a) * std::cos(b) - 0.5;
+            const double gx = 2.0 * std::numbers::pi * std::cos(a) * std::cos(b), gy = -std::numbers::pi * std::sin(a) * std::sin(b);
+            worst = std::max(worst, std::abs(F) / std::hypot(gx, gy));
+        }
+        errors.push_back(worst);
+    }
+    EXPECT_GT(errors[0] / errors[1], 3.0) << errors[0] << " " << errors[1];
+    EXPECT_GT(errors[1] / errors[2], 3.0) << errors[1] << " " << errors[2];
+}
+
+TEST(RegionSnapshotsTest, C0SurfacesDoNotDependOnTheRankCount) {
+    const std::string dir = fresh_dir("c0_ranks");
+    const std::string plane = std::string("region = {type = \"cut_plane\", point = ") + point(0.43, 0.5, 0.5) +
+                              ", normal = " + point(1.0, 0.4, 0.2) + "}\n";
+    const auto with = [&](const std::string & sub) {
+        const std::string fields = "format = \"vtu\"\ninterval = 2\ncontinuity = \"C0\"\nfields = [\"RHO\", \"P\", \"U\"]\n";
+        return c0_case(N_DIM == 3 ? "cartesian" : "cartesian_tri", 10,
+                       "[[write_data]]\nprefix = \"" + dir + "/" + sub + "/f\"\n" + fields + FRONT +
+                           "[[write_data]]\nprefix = \"" + dir + "/" + sub + "/c\"\n" + fields + plane,
+                       "n_steps = 4\ndt = 2.0e-2\n");
+    };
+    Solver distributed;
+    distributed.init(parse_toml(with("d")));
+    distributed.run();
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(with(serial_name("s"))));
+    serial.run();
+    comm::barrier();
+    if (!comm::is_root()) return;
+    for (const char * file : {"/f_000000.vtp", "/f_000004.vtp", "/c_000004.vtp"}) {
+        const std::string s = read_all(dir + "/s" + file);
+        EXPECT_GT(s.size(), 500u) << file;
+        EXPECT_EQ(without_run_metadata(read_all(dir + "/d" + file)), without_run_metadata(s)) << file << " on "
+                                                                                              << comm::size() << " ranks";
+    }
+}
