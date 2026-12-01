@@ -3,6 +3,18 @@
  "dims": [
   2
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "n",
+   "n_m",
+   "u",
+   "u_m"
+  ]
+ },
  "set_in": [
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",

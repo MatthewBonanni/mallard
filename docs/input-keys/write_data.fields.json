@@ -22,6 +22,7 @@
   "examples/detonation_2d/input.toml",
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
+  "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
@@ -66,6 +67,7 @@
   "examples/viscous_shock_tube/input.toml",
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/high_order_view.toml",
+  "tutorials/cluster/input.toml",
   "tutorials/wedge/input.toml"
  ],
  "type": "array"
