@@ -8,5 +8,9 @@
   3
  ],
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "values": [
+  "scotti",
+  "volume"
+ ]
 }
