@@ -6,6 +6,7 @@
  "for_types": [
   "dirichlet",
   "inlet_mass_flow",
+  "symmetry",
   "wall_adiabatic"
  ],
  "set_in": [
