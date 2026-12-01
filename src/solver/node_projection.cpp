@@ -141,8 +141,9 @@ double dot(const Vec & a, const Vec & b) { return a[0] * b[0] + a[1] * b[1] + a[
 
 class Cutter {
     public:
-        Cutter(const Mesh & mesh, const std::vector<double> & levels, const std::vector<double> & values, uint32_t m)
-            : mesh(mesh), levels(levels), values(values), m(m) {
+        Cutter(const Mesh & mesh_in, const std::vector<double> & levels_in, const std::vector<double> & values_in,
+               const uint32_t m_in)
+            : mesh(mesh_in), levels(levels_in), values(values_in), m(m_in) {
             out.elements.dimension = N_DIM - 1;
             out.elements.exact = false;
         }
