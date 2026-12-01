@@ -136,6 +136,9 @@ int post_flame(const cli::Args & args);
 /** @brief `mallard pack RUN_DIR`: one archive that reproduces a run; `--verify ARCHIVE` checks one. */
 int pack_main(const cli::Args & args);
 
+/** @brief `mallard table check FILE`: reads a flamelet table as a run does, and summarizes it. */
+int table_check_main(const cli::Args & args);
+
 /** @brief `mallard mesh convert INPUT OUTPUT.h5`. */
 int mesh_convert_main(const cli::Args & args);
 
