@@ -99,6 +99,7 @@ inline constexpr const char * EXTRACT = "E-EXTRACT";
 inline constexpr const char * CONVERGENCE = "E-CONVERGENCE";
 inline constexpr const char * PACK = "E-PACK";
 inline constexpr const char * SIGNAL = "E-SIGNAL";
+inline constexpr const char * TABLE = "E-TABLE";  // mallard table check refused the table, or cannot read it
 inline constexpr const char * OPTION_DEPRECATED = "W-OPTION-DEPRECATED";
 
 /** @brief A code and the page that explains it, at the anchor of its lowercase name. */
@@ -136,7 +137,7 @@ inline constexpr auto ALL = std::to_array<Entry>({
     {PACK_RERUN, RUN_PAGE}, {CONVERGENCE_NONFINITE, RUN_PAGE},
     {USAGE, RUN_PAGE}, {DIMENSION, RUN_PAGE}, {EXECUTABLE, RUN_PAGE}, {ONE_RANK, RUN_PAGE}, {INFO, RUN_PAGE},
     {LIST, RUN_PAGE}, {DIFF, RUN_PAGE}, {MESH_CONVERT, RUN_PAGE}, {INPUT_UPGRADE, RUN_PAGE}, {EXTRACT, RUN_PAGE},
-    {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {SIGNAL, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
+    {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {SIGNAL, RUN_PAGE}, {TABLE, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
 });
 
 /** @brief The warning of each mesh-quality metric, in MeshQuality's order. */
