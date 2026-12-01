@@ -1012,6 +1012,25 @@ TEST(RegionSnapshotsTest, C0VolumesHaveOneValuePerNodeAtTheOrderOfTheReconstruct
     EXPECT_GT(errors[0] / errors[1], 8.0) << errors[0] << " " << errors[1];
 }
 
+TEST(RegionSnapshotsTest, C0VolumesAreOfTheirOwnStep) {
+    // A snapshot inside a run, which the step queue runs past, has the node values of its step: those of the same
+    // step written at the end of a run
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_volume_step");
+    std::vector<double> rho;
+    for (const int n_steps : {4, 2}) {
+        const std::string prefix = dir + "/s" + std::to_string(n_steps);
+        run_case(c0_case("cartesian", 8,
+                         "[[write_data]]\nprefix = \"" + prefix +
+                             "\"\ncontinuity = \"C0\"\nformat = \"vtu\"\ninterval = 2\nfields = [\"RHO\"]\n",
+                         "n_steps = " + std::to_string(n_steps) + "\ndt = 1.0e-3\n"));
+        rho.push_back(0.0);
+        for (const double v : as<double>(appended_array(read_all(prefix + "_000002.vtu"), "RHO"))) rho.back() += v * v;
+        EXPECT_NE(rho.back(), 0.0);
+    }
+    EXPECT_EQ(rho[0], rho[1]);
+}
+
 TEST(RegionSnapshotsTest, C0VolumesKeysThatDoNotFitAreErrors) {
     const std::string dir = fresh_dir("c0_volume_errors");
     auto message = [&](const std::string & keys) {
