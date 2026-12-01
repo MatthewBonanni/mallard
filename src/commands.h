@@ -102,6 +102,12 @@ std::string capabilities_json();
 /** @brief `mallard session [INPUT]`: answers JSON-RPC requests on stdin and stdout (session.h). */
 int session_main(const cli::Args & args);
 
+/** @brief `mallard list expressions`: the functions and constants of expressions. */
+int list_expressions_main(const cli::Args & args);
+
+/** @brief `mallard expression eval`: an expression's values on a grid, by the solver's evaluator. */
+int expression_eval_main(const cli::Args & args);
+
 /** @brief `mallard list templates`: the case templates of mallard new. */
 int list_templates_main(const cli::Args & args);
 
