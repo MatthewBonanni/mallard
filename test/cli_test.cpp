@@ -1248,12 +1248,21 @@ TEST(CliTest, ListKeysGivesTheCatalogOrOneCasesKeys) {
 
 TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     SKIP_UNDER_MPI();
+    // A failure names the output that is not JSON (a CI failure under the MPI launcher could not be reproduced)
+    const auto parsed = [](const Result & r) {
+        try {
+            return json::parse(r.out);
+        } catch (const std::exception & e) {
+            ADD_FAILURE() << e.what() << "\nexit status " << r.status << "\nstdout:\n" << r.out << "\nstderr:\n" << r.err;
+            return json::Value();
+        }
+    };
     const std::string mesh = "[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 3\nLx = 1.0\nLy = 1.0\n" +
                              std::string(Mallard_DIM == 3 ? "Nz = 3\nLz = 1.0\n" : "");
     std::ofstream("only_mesh.toml") << mesh;
     const Result listed = run({"list", "keys", "only_mesh.toml", "--format", "json"}, true);
     ASSERT_EQ(listed.status, 0) << listed.err;
-    const json::Value out = json::parse(listed.out);
+    const json::Value out = parsed(listed);
     EXPECT_TRUE(out["keys"]["mesh.Nx"]["set"].boolean);
     EXPECT_FALSE(out["complete"].boolean);
     std::vector<std::string> missing;
@@ -1272,13 +1281,13 @@ TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     std::ofstream("no_mesh_yet.toml") << text;
     const Result no_mesh = run({"list", "keys", "no_mesh_yet.toml", "--format", "json"}, true);
     ASSERT_EQ(no_mesh.status, 0) << no_mesh.err;
-    const json::Value keys = json::parse(no_mesh.out);
+    const json::Value keys = parsed(no_mesh);
     EXPECT_TRUE(keys["complete"].boolean) << no_mesh.out;
     EXPECT_TRUE(keys["diagnostics"].array.empty()) << no_mesh.out;
     EXPECT_TRUE(keys["keys"].has("physics.gamma")) << no_mesh.out;
     const Result checked = run({"check", "no_mesh_yet.toml", "--partial", "--format", "json"}, true);
     EXPECT_EQ(checked.status, 0) << checked.out;
-    const json::Value report = json::parse(checked.out);
+    const json::Value report = parsed(checked);
     std::vector<json::Value> errors;
     for (const json::Value & d : report["diagnostics"].array) {
         if (d["severity"].string == "error") errors.push_back(d);
@@ -1296,7 +1305,7 @@ TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     std::ofstream("wrong.toml") << wrong_input;
     const Result wrong = run({"list", "keys", "wrong.toml", "--format", "json"}, true);
     EXPECT_EQ(wrong.status, 1) << wrong.out;
-    EXPECT_TRUE(json::parse(wrong.out)["keys"].has("mesh.type")) << wrong.out;
+    EXPECT_TRUE(parsed(wrong)["keys"].has("mesh.type")) << wrong.out;
     const Result text_list = run({"list", "keys", "only_mesh.toml"}, true);
     EXPECT_EQ(text_list.status, 0) << text_list.err;
     EXPECT_TRUE(contains(text_list.out, "before it stopped at the errors below")) << text_list.out;
@@ -1305,7 +1314,7 @@ TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     // input resolve: the same diagnostics, and no resolved input to use
     const Result resolved = run({"input", "resolve", "only_mesh.toml", "--format", "json"}, true);
     EXPECT_EQ(resolved.status, 1) << resolved.out;
-    const json::Value described = json::parse(resolved.out);
+    const json::Value described = parsed(resolved);
     EXPECT_FALSE(described["complete"].boolean);
     EXPECT_EQ(described["diagnostics"].array.size(), 2u) << resolved.out;
     EXPECT_TRUE(contains(run({"input", "resolve", "only_mesh.toml"}, true).err, "the [physics] table is missing"));
