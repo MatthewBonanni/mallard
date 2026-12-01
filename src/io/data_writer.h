@@ -229,6 +229,20 @@ struct LagrangeView {
     std::vector<uint8_t> types;           // [Lagrange cell]: VTK cell type
     /** @brief A requested field's values at the nodes, [node][1 or 3 components]. */
     std::function<const rtype *(const std::string &)> values;
+    /**
+     * @brief The C0 view (continuity = "C0"): the nodes that coincide, on the
+     *        cells sharing them, one point, its values the average of theirs.
+     */
+    struct Welded {
+        bool wanted = false;             // a writer writes it
+        std::vector<uint64_t> point_of;  // [node]
+        std::vector<rtype> points;       // [point][3]
+        std::vector<uint64_t> ids;       // [point]: global, in [0, n_global)
+        uint64_t n_global = 0;
+        /** @brief A requested field's values at the points, [point][1 or 3 components]. */
+        std::function<const rtype *(const std::string &)> values;
+        uint64_t n_points() const { return points.size() / 3; }
+    } welded;
 
     bool can_write(const std::string & name) const { return std::find(fields.begin(), fields.end(), name) != fields.end(); }
     uint64_t n_nodes() const { return first_node.empty() ? 0 : first_node.back(); }
@@ -556,6 +570,8 @@ class DataWriter {
         // The high-order view: its writer, or as that writer the view and its fields at the nodes
         std::unique_ptr<DataWriter> high_order;
         const LagrangeView * view = nullptr;
+        bool welded = false;  // writes view's welded points (continuity = "C0")
+        uint64_t view_points() const { return welded ? view->welded.n_points() : view->n_nodes(); }
         // continuity = "C0": the projection, whose values at the nodes node_fields take
         const NodeValues * nodes = nullptr;
         std::vector<Field> node_fields;  // their values come from view or nodes

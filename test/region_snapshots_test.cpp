@@ -1039,6 +1039,42 @@ TEST(RegionSnapshotsTest, C0VolumesAreOfTheirOwnStep) {
     EXPECT_EQ(rho[0], rho[1]);
 }
 
+TEST(RegionSnapshotsTest, C0HighOrderViewsShareTheirPoints) {
+    // With TENO, a C0 snapshot also writes the high-order view, its Lagrange cells welded: one point per position (a
+    // pyramid's base and its neighbor's face too), its values the mean of the per-cell view's values there
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_high_order");
+    const std::string fields = "format = \"vtu\"\ninterval = 1\nfields = [\"RHO\", \"U\"]\n";
+    run_case(c0_case(N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", 4,
+                     "[[write_data]]\nprefix = \"" + dir + "/c\"\ncontinuity = \"C0\"\n" + fields +
+                         "[[write_data]]\nprefix = \"" + dir + "/d\"\n" + fields,
+                     "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_TENO));
+    const std::string c = read_all(dir + "/c_high_order_000001.vtu"), d = read_all(dir + "/d_high_order_000001.vtu");
+    EXPECT_NE(c.find("Name=\"CONTINUITY\""), std::string::npos);
+    using Position = std::array<int64_t, 3>;
+    const auto position = [](const std::vector<double> & x, const size_t i) {
+        return Position{std::llround(x[3 * i] * 1e9), std::llround(x[3 * i + 1] * 1e9), std::llround(x[3 * i + 2] * 1e9)};
+    };
+    const std::vector<double> xd = as<double>(appended_array(d, "Points")), rho_d = as<double>(appended_array(d, "RHO"));
+    // Per cell: a pyramid's two tetrahedra give its value twice
+    std::map<Position, std::map<int64_t, double>> cells;
+    for (size_t i = 0; i < rho_d.size(); i++) cells[position(xd, i)][std::llround(rho_d[i] * 1e11)] = rho_d[i];
+    std::map<Position, std::pair<double, size_t>> mean;
+    for (const auto & [x, values] : cells) {
+        for (const auto & [key, v] : values) mean[x].first += v;
+        mean[x].second = values.size();
+    }
+    const std::vector<double> xc = as<double>(appended_array(c, "Points")), rho_c = as<double>(appended_array(c, "RHO"));
+    ASSERT_EQ(rho_c.size(), mean.size());
+    ASSERT_LT(rho_c.size(), rho_d.size());
+    for (size_t i = 0; i < rho_c.size(); i++) {
+        const auto match = mean.find(position(xc, i));
+        ASSERT_NE(match, mean.end()) << i;
+        EXPECT_NEAR(rho_c[i], match->second.first / double(match->second.second), 1e-13) << i;
+    }
+    EXPECT_EQ(as<int64_t>(appended_array(c, "connectivity")).size(), rho_d.size());
+}
+
 TEST(RegionSnapshotsTest, C0VolumesKeysThatDoNotFitAreErrors) {
     const std::string dir = fresh_dir("c0_volume_errors");
     auto message = [&](const std::string & keys) {
@@ -1053,8 +1089,7 @@ TEST(RegionSnapshotsTest, C0VolumesKeysThatDoNotFitAreErrors) {
         return std::string();
     };
     EXPECT_NE(message("format = \"restart\"\n").find("restart files hold the cell averages"), std::string::npos);
-    EXPECT_NE(message("format = \"vtu\"\nhigh_order = true\nfields = [\"RHO\"]\n").find("written per cell so far"),
-              std::string::npos);
+    EXPECT_EQ(message("format = \"vtu\"\nhigh_order = true\nfields = [\"RHO\"]\n"), "");
     EXPECT_NE(message("format = \"vtu\"\nfields = [\"CFL\"]\n").find("no field with values at the nodes"),
               std::string::npos);
     EXPECT_EQ(message("format = \"vtu\"\nfields = [\"RHO\", \"CFL\"]\n"), "");
@@ -1131,8 +1166,11 @@ TEST(RegionSnapshotsTest, C0VolumesDoNotDependOnTheRankCount) {
         const std::string sub = reconstruction == RECONSTRUCTION_MUSCL ? "muscl" : "teno";
         const std::string input = c0_case(mesh, 10, "", "n_steps = 2\ndt = 2.0e-2\n", reconstruction);
         const std::string writer = "interval = 2\nseries = false\ncontinuity = \"C0\"\nfields = [\"RHO\", \"U\", \"CFL\"]\n";
+        // With TENO, the welded high-order view too
+        std::vector<std::string> stems = {"_000002"};
+        if (reconstruction == RECONSTRUCTION_TENO) stems.push_back("_high_order_000002");
         expect_vtkhdf_output_matches_serial(input, writer, (scratch_dir() / ("region_snapshots_c0_ranks_" + sub)).string(),
-                                            {"_000002"});
+                                            stems);
         expect_vtkhdf_output_matches_serial(input, writer + box,
                                             (scratch_dir() / ("region_snapshots_c0_ranks_box_" + sub)).string(),
                                             {"_000002"});
