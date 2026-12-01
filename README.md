@@ -68,7 +68,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 - CPUs (OpenMP, threads) and NVIDIA and AMD GPUs; single or double precision
 - MPI with GPU-aware or NCCL halo exchange overlapped with computation; the whole step as one CUDA graph
-- Automatic structured fast path on unstructured meshes; walls and irregular cells stay unstructured
+- Automatic [structured fast path](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path) on unstructured meshes; walls and irregular cells stay unstructured
 - Bitwise identical on any rank count and across restarts
 
 **[Input and output](https://matthewbonanni.github.io/mallard/docs/guide/input_files/)**
@@ -87,12 +87,12 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 ## Installing
 
-| | Best for |
-|---|---|
-| Container: `ghcr.io/matthewbonanni/mallard` (CPU) or `:cuda` (NVIDIA) | Trying Mallard; workstations; GPU nodes; Kubernetes |
-| Portable Linux binaries, CPU only (MPICH or Open MPI) | Linux CPU clusters without a container runtime |
-| [Spack](https://spack.io): `spack install mallard` (this repository's package) | Clusters: your compilers, MPI, and GPUs |
-| From source with CMake | Development |
+| | Best for | Limits |
+|---|---|---|
+| Container: `ghcr.io/matthewbonanni/mallard` (CPU) or `:cuda` (NVIDIA) | Trying Mallard; Docker or Apptainer users; Kubernetes, multi-node included | The image's own MPI |
+| Portable Linux binaries (MPICH or Open MPI) | Linux CPU runs with no compiling: unpack and run | CPU only; built for a generic CPU target |
+| [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack repo add` this repository, then `spack install mallard` | Clusters, workstations, and GPUs: a native build with your compilers, MPI, and GPUs | Slow for changing Mallard: each edit rebuilds through Spack |
+| From source with CMake | Development: unreleased changes, tests, and modifying Mallard | |
 
 ```sh
 git clone --recursive https://github.com/MatthewBonanni/mallard.git && cd mallard
