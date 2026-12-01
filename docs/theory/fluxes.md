@@ -325,9 +325,11 @@ mass flux, and $\rho Y_k$ stays non-negative under the flow's CFL limit.
 
 ## Viscous fluxes
 
-The viscous fluxes use one point per face, at its centroid
+By default the viscous fluxes use one point per face, at its centroid
 (`ViscousFluxFunctor`, `src/numerics/viscous_flux.h`;
-`MixtureViscousFluxFunctor`, `src/numerics/mixture_viscous_flux.h`).
+`MixtureViscousFluxFunctor`, `src/numerics/mixture_viscous_flux.h`), and with
+[polynomial face gradients](#polynomial-face-gradients) the convective flux's
+quadrature points.
 
 ### Face values and gradients
 
@@ -370,6 +372,56 @@ Boundary faces:
 - **outflow, far-field and characteristic faces** (and transmissive faces
     without an image): the cell's values with the normal derivatives removed;
 - **mixture `inlet_state` faces**: the cell's values and gradients.
+
+### Polynomial face gradients
+
+With `viscous_gradients = "reconstruction"`
+([Numerics](../guide/numerics.md#viscous-gradients)), a face between two cells
+TENO finds smooth takes, at each of its quadrature points $\mathbf{x}_q$, the
+values $q_L$, $q_R$ and gradients of the two cells' central polynomials there,
+
+$$
+\begin{equation}
+\nabla q_q = \tfrac12\left(\nabla q_L + \nabla q_R\right) + \alpha\,\frac{q_R - q_L}{\lvert\mathbf{d}\cdot\mathbf{n}\rvert}\,\mathbf{n},
+\qquad \alpha = \tfrac43,
+\label{eq:polynomial-face-gradients}
+\end{equation}
+$$
+
+with $\mathbf{d}$ between the cell centers
+([Nishikawa 2010](../references.md#nishikawa-2010)); wall faces of fitted cells
+take the jump to the wall value over $2\lvert\mathbf{d}\cdot\mathbf{n}\rvert$ to the
+center. On smooth data the jump is $O(h^{p})$ for polynomials of degree $p - 1$,
+so the term keeps the gradients' order $p - 1$ in general. For even degrees
+(TENO5) on triangles and tetrahedra, however, the jump over the distance is the
+leading error and its sign changes from face to face, so the residual's
+order drops from $p - 1$ to $p - 2$ there; $\alpha = 0$ restores it on triangles.
+The value of $\alpha$ was chosen by measuring both effects:
+
+- **Accuracy.** For $0.25 \le \alpha \le 2$ the observed orders do not change on
+  any cell type or degree; only the error constants do, in opposite directions
+  on different meshes. $\alpha = 4/3$ is near the minimum of the residual error
+  of TENO4 and TENO6 on quadrilaterals and hexahedra. Smaller values lower the
+  interior error of TENO5 (by 1.7 to 5.6 times at $\alpha = 0.75$) but raise
+  it next to walls on triangles (1.6 times), so no other constant is at least
+  as accurate everywhere.
+- **Stability.** Without damping the operator has growing modes: eigenvalues
+  of the linearized viscous residual with real parts up to a quarter of its
+  spectral radius, on quadrilaterals, triangles, cells of aspect ratio 10 and
+  stretched cells, for TENO4 to 6. They persist up to $\alpha = 0.4$ on
+  stretched quadrilaterals and are gone from $\alpha = 0.5$ on every mesh
+  measured, 2D and 3D. The spectral radius grows about linearly with
+  $\alpha$; at $4/3$ it is up to 1.5 times the compact gradients' on periodic
+  boxes, 2.0 on hexahedra of aspect ratio 10 and 2.2 at stretched walls, which
+  the factor 2.05 on the viscous term of the time step covers
+  ([Time integration](time_integration.md#time-step)).
+
+![Observed order and error of the viscous residual against the jump damping alpha on quadrilaterals and triangles for TENO4 to 6, and the spectral radius and largest real part of the linearized viscous operator against alpha on six 2D boxes](../images/theory/jump-damping-light.svg#gh-light-mode-only)
+![Observed order and error of the viscous residual against the jump damping alpha on quadrilaterals and triangles for TENO4 to 6, and the spectral radius and largest real part of the linearized viscous operator against alpha on six 2D boxes](../images/theory/jump-damping-dark.svg#gh-dark-mode-only)
+
+The stiffness panels are the 2D boxes (quadrilaterals and triangles: square,
+aspect ratio 10, and stretched); the data and how they were measured are in
+`tools/docs/jump_damping.py`.
 
 ### Single gas
 

@@ -11,8 +11,11 @@
 #include <gtest/gtest.h>
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -772,5 +775,130 @@ TEST(ViscousReconstructionGradients, InputsItCannotServeAreRejectedWithTheReason
         const std::string e = error_of(text);
         EXPECT_NE(e.find(reason), std::string::npos) << e;
         EXPECT_NE(e.find("viscous_gradients"), std::string::npos) << e;
+    }
+}
+
+namespace {
+
+/** @brief A box of n[i] x L[i] (stretched toward y = 0 and y = Ly by beta, between walls there if walls), at rest. */
+std::string rest_box(const std::string & mesh, const std::array<int, 3> & n, const std::array<double, 3> & L,
+                     double beta, bool walls) {
+    std::ostringstream s;
+    s << "[run]\nn_steps = 1\ncfl = 1\n[mesh]\ntype = \"" << mesh << "\"\n";
+    for (size_t i = 0; i < N_DIM; i++) s << "N" << "xyz"[i] << " = " << n[i] << "\nL" << "xyz"[i] << " = " << L[i] << "\n";
+    if (beta > 0.0) s << "stretching = [0.0, " << beta << (N_DIM == 3 ? ", 0.0]\n" : "]\n");
+    s << "[[periodic]]\nzones = [\"left\", \"right\"]\n";
+    if (N_DIM == 3) s << "[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    if (walls) {
+        s << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = 1.0\n"
+          << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n";
+    } else {
+        s << "[[periodic]]\nzones = [\"bottom\", \"top\"]\n";
+    }
+    s << "[initialize]\ntype = \"analytical\"\nrho = \"1\"\nu = [\"0\", \"0\"" << (N_DIM == 3 ? ", \"0\"" : "")
+      << "]\np = \"1\"\n[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "mu = 100.0\nPr = 0.72\n[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "viscous_gradients = \"reconstruction\"\n[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 5\n"
+      << "[output]\ncheck_interval = 1000000\n";
+    return s.str();
+}
+
+/**
+ * @brief The largest growth per step of SSPRK3 at the given CFL (viscous's time step) on the viscous
+ *        residual (viscous's less inviscid's) linearized about the initial state by finite differences, by
+ *        power iteration over steps steps: the geometric mean of the growth over the second half.
+ */
+double linearized_step_growth(Solver & viscous, Solver & inviscid, double cfl, int steps) {
+    const Mesh & m = *viscous.get_mesh();
+    const uint32_t n_owned = m.n_owned();
+    State u("u", m.n_cells, 0), rhs("rhs", m.n_cells, 0);
+    Kokkos::deep_copy(u.flow, viscous.state().flow);
+    auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), u.flow);
+    const auto h_base = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), viscous.state().flow);
+    using Vec = std::vector<std::array<double, N_CONSERVATIVE>>;
+    auto residual = [&](Vec & out) {
+        out.assign(n_owned, {});
+        for (const auto & [solver, sign] : {std::pair{&viscous, 1.0}, std::pair{&inviscid, -1.0}}) {
+            Kokkos::deep_copy(rhs.flow, 0.0_r);
+            solver->calc_rhs(u, rhs, 0.0_r);
+            auto r = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), rhs.flow);
+            for (uint32_t c = 0; c < n_owned; c++) FOR_I_CONSERVATIVE out[c][i] += sign * double(r(c, i));
+        }
+    };
+    Vec r0, r;
+    residual(r0);
+    const double dt = cfl * double(viscous.calc_dt_cfl1());
+    // v + dt J v
+    auto step = [&](const Vec & v) {
+        double scale = 0.0;
+        for (const auto & row : v) for (const double x : row) scale = std::max(scale, std::abs(x));
+        const double eps = 1e-7 / scale;
+        for (uint32_t c = 0; c < n_owned; c++) FOR_I_CONSERVATIVE h(c, i) = h_base(c, i) + rtype(eps * v[c][i]);
+        Kokkos::deep_copy(u.flow, h);
+        residual(r);
+        Vec out(n_owned);
+        for (uint32_t c = 0; c < n_owned; c++) FOR_I_CONSERVATIVE out[c][i] = v[c][i] + dt * (r[c][i] - r0[c][i]) / eps;
+        return out;
+    };
+    Vec v(n_owned);
+    uint64_t state = 12345;
+    for (auto & row : v) {
+        for (double & x : row) {
+            state = state * 6364136223846793005ull + 1442695040888963407ull;
+            x = double(state >> 11) / double(1ull << 53) - 0.5;
+        }
+    }
+    auto norm = [](const Vec & a) {
+        double s = 0.0;
+        for (const auto & row : a) for (const double x : row) s += x * x;
+        return std::sqrt(s);
+    };
+    double log_growth = 0.0;
+    for (int k = 0; k < steps; k++) {
+        const Vec w1 = step(v);
+        Vec w2 = step(w1);
+        for (uint32_t c = 0; c < n_owned; c++) FOR_I_CONSERVATIVE w2[c][i] = 0.75 * v[c][i] + 0.25 * w2[c][i];
+        Vec g = step(w2);
+        for (uint32_t c = 0; c < n_owned; c++) FOR_I_CONSERVATIVE g[c][i] = v[c][i] / 3.0 + 2.0 / 3.0 * g[c][i];
+        const double ng = norm(g), nv = norm(v);
+        if (2 * k >= steps) log_growth += std::log(ng / nv);
+        for (auto & row : g) for (double & x : row) x /= ng;
+        v = std::move(g);
+    }
+    Kokkos::deep_copy(u.flow, h_base);
+    return std::exp(log_growth / (steps - steps / 2));
+}
+
+} // namespace
+
+TEST(ViscousReconstructionGradients, LinearizedStepHasNoGrowingModesAndFitsTheViscousTimeStep) {
+    // The jump damping of 4/3 (Nishikawa 2010) leaves the viscous operator of the polynomial gradients no
+    // growing modes, and its spectral radius within the 2.05 of the time step's viscous term, so SSPRK3
+    // amplifies no mode at CFL 2. Without damping (alpha = 0) the eigenvalues reach real parts of a quarter
+    // of the spectral radius and these boxes grow by 1.005 to 1.024 per step; with a factor of 1.5 instead of
+    // 2.05, triangles at a stretched wall grow by 1.4 and hexahedra of aspect ratio 10 by 1.3.
+    // Viscosity-dominated, at rest, TENO5; the growth over 400 steps of power iteration
+    SKIP_IN_SINGLE_PRECISION("the finite-difference Jacobian needs double precision");
+    const std::vector<std::pair<std::string, std::string>> cases =
+        N_DIM == 2 ? std::vector<std::pair<std::string, std::string>>{
+                         {"triangles", rest_box("cartesian_tri", {8, 8, 0}, {1.0, 1.0, 0.0}, 0.0, false)},
+                         {"quadrilaterals of aspect ratio 10", rest_box("cartesian", {8, 8, 0}, {1.0, 0.1, 0.0}, 0.0, false)},
+                         {"stretched quadrilaterals", rest_box("cartesian", {8, 12, 0}, {1.0, 1.0, 0.0}, 3.0, false)},
+                         {"triangles at stretched walls", rest_box("cartesian_tri", {8, 12, 0}, {1.0, 1.0, 0.0}, 2.5, true)}}
+                   : std::vector<std::pair<std::string, std::string>>{
+                         {"tetrahedra", rest_box("cartesian_tet", {4, 4, 4}, {1.0, 1.0, 1.0}, 0.0, false)},
+                         {"hexahedra of aspect ratio 10", rest_box("cartesian", {6, 6, 6}, {1.0, 1.0, 0.1}, 0.0, false)}};
+    for (const auto & [name, input] : cases) {
+        Solver viscous, inviscid;
+        viscous.set_distributed(false);
+        inviscid.set_distributed(false);
+        viscous.init(parse_toml(input));
+        std::string euler = input;
+        for (const std::string key : {"mu = 100.0\nPr = 0.72\n", "viscous_gradients = \"reconstruction\"\n"}) {
+            euler.erase(euler.find(key), key.size());
+        }
+        euler.replace(euler.find("navier_stokes"), 13, "euler");
+        inviscid.init(parse_toml(euler));
+        EXPECT_LT(linearized_step_growth(viscous, inviscid, 2.0, 400), 1.001) << name;
     }
 }
