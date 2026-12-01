@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Movie of a cut-plane series: each polygon flat in its own value (no interpolation, no smoothing).
 
-    animate_plane.py PREFIX OUTPUT_BASE --field NAME:CMAP:VMIN:VMAX:LABEL [--field ...]
+    animate_plane.py PREFIX OUTPUT_BASE --field NAME:CMAP:VMIN:VMAX:LABEL [--field ...] [--columns 1]
         [--axes x,y] [--scale 1000] [--units mm] [--title TEXT] [--crop=X0,X1,Y0,Y1] [--fps 24]
         [--every 1] [--t-scale 1000] [--t-unit ms] [--poster-time T]
 
-PREFIX is the series' path prefix (PREFIX_<step>.vtkhdf, cut planes of a run's [[write_data]], or
-PREFIX_<step>.vtp). Each --field is drawn as its own panel, stacked; a field of a vector's components
-(e.g. VORTICITY_Z) is read as is, and "|U|" style magnitudes are not computed. Writes OUTPUT_BASE.mp4,
-OUTPUT_BASE_poster.png (at --poster-time, default the last frame) and OUTPUT_BASE_frames/.
+PREFIX is the series' path prefix (PREFIX_<step>.vtkhdf, .vtp or .vtu: the cut planes of a run's
+[[write_data]]). Each --field is a panel, --columns per row; a component such as VORTICITY_Z is read
+as is, NAME*FACTOR scales it (VORTICITY_Z*1e-3), and magnitudes are not computed. Writes
+OUTPUT_BASE.mp4, OUTPUT_BASE_poster.png (at --poster-time, default the last frame) and
+OUTPUT_BASE_frames/.
 """
 import argparse
 import glob
@@ -66,11 +67,13 @@ def main():
     ap.add_argument("--poster-time", type=float)
     ap.add_argument("--width", type=float, default=19.2)
     ap.add_argument("--height", type=float, default=10.8)
+    ap.add_argument("--columns", type=int, default=1, help="panels per row")
     a = ap.parse_args()
     fields = []
     for f in a.field:
         name, cmap, lo, hi, label = f.split(":", 4)
-        fields.append((name, cmap, float(lo), float(hi), label))
+        name, _, factor = name.partition("*")
+        fields.append((name, cmap, float(lo), float(hi), label, float(factor or 1.0)))
     i0, i1 = (AX[c] for c in a.axes.split(","))
     files = snapshots(a.prefix)[:: a.every]
     frames = a.output_base + "_frames"
@@ -89,12 +92,19 @@ def main():
         verts = geometry[1]
         fig = plt.figure(figsize=(a.width, a.height), dpi=100, facecolor=BG)
         k = len(fields)
-        top, bottom = 0.86, 0.06
-        h = (top - bottom) / k
-        for j, (name, cmap, lo, hi, label) in enumerate(fields):
-            ax = fig.add_axes([0.05, top - (j + 1) * h + 0.05 * h, 0.84, 0.86 * h])
+        nc = max(1, min(a.columns, k))
+        nr = -(-k // nc)
+        top, bottom, left, right = 0.86, 0.06, 0.05, 0.98
+        h = (top - bottom) / nr
+        w = (right - left) / nc
+        for j, (name, cmap, lo, hi, label, factor) in enumerate(fields):
+            r, c = divmod(j, nc)
+            px = left + c * w
+            py = top - (r + 1) * h
+            ax = fig.add_axes([px, py + 0.05 * h, 0.80 * w, 0.86 * h] if nc == 1 else
+                              [px + 0.03 * w, py + 0.30 * h, 0.92 * w, 0.66 * h])
             ax.set_facecolor(BG)
-            pc = PolyCollection(verts, array=np.asarray(m.cell_data[name]), cmap=cmap, edgecolors="face",
+            pc = PolyCollection(verts, array=factor * np.asarray(m.cell_data[name]), cmap=cmap, edgecolors="face",
                                 linewidths=0.0, antialiased=False)
             pc.set_clim(lo, hi)
             ax.add_collection(pc)
@@ -110,11 +120,16 @@ def main():
             ax.tick_params(colors=MUTED, labelcolor=FG)
             for s in ax.spines.values():
                 s.set_color(MUTED)
-            if j == k - 1:
+            if r == nr - 1 and nc == 1:
                 ax.set_xlabel(f"{a.axes[0]} [{a.units}]", color=FG)
-            ax.set_ylabel(f"{a.axes[-1]} [{a.units}]", color=FG)
-            cax = fig.add_axes([0.905, top - (j + 1) * h + 0.15 * h, 0.012, 0.66 * h])
-            cb = fig.colorbar(pc, cax=cax)
+            if c == 0:
+                ax.set_ylabel(f"{a.axes[-1]} [{a.units}]", color=FG)
+            if nc == 1:
+                cax = fig.add_axes([px + 0.82 * w, py + 0.15 * h, 0.012, 0.66 * h])
+                cb = fig.colorbar(pc, cax=cax)
+            else:
+                cax = fig.add_axes([px + 0.24 * w, py + 0.10 * h, 0.54 * w, 0.025])
+                cb = fig.colorbar(pc, cax=cax, orientation="horizontal")
             cb.set_label(label, color=FG)
             cb.ax.tick_params(colors=MUTED, labelcolor=FG)
         fig.text(0.05, 0.93, a.title, fontsize=22, color=FG)

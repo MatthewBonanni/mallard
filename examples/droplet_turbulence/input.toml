@@ -1,9 +1,9 @@
 # Evaporating water droplets in decaying isotropic turbulence of hot air,
 # two-way coupled (3D build, CoolProp: -DMallard_ENABLE_COOLPROP=ON). A
-# periodic box of side 2 cm, 128^3 hexahedra (h = 156 um), air at 800 K and
-# 1 atm with a Passot-Pouquet field of u' = 2 m/s and integral length 4 mm
-# (Re_l = 95, eta = 131 um at eps = u'^3 / l, tau_eta = 0.2 ms). 216,000
-# droplets of water (a named liquid: CoolProp's saturated properties) of
+# periodic box of side 2 cm, 80^3 hexahedra (h = 250 um, h / eta = 1.9), air
+# at 800 K and 1 atm with a Passot-Pouquet field of u' = 2 m/s and integral
+# length 4 mm (Re_l = 95, eta = 131 um at eps = u'^3 / l, tau_eta = 0.2 ms).
+# 216,000 droplets of water (a named liquid: CoolProp's saturated properties) of
 # 15 um at 300 K, on a lattice, at the gas velocity, one droplet per parcel:
 # a liquid mass loading of 0.108. Relaxation time 0.34 ms (St_eta = 1.7):
 # the droplets gather between the vortices as they heat and evaporate
@@ -26,9 +26,9 @@ cfl = 0.8
 
 [mesh]
 type = "cartesian"
-Nx = 128
-Ny = 128
-Nz = 128
+Nx = 80
+Ny = 80
+Nz = 80
 Lx = 0.02
 Ly = 0.02
 Lz = 0.02
@@ -117,6 +117,6 @@ time_interval = 1.0e-3
 
 [[write_data]]
 prefix = "./movie/plane"
-region = {type = "cut_plane", point = [0.0, 0.0, 0.01015625], normal = [0.0, 0.0, 1.0]}
+region = {type = "cut_plane", point = [0.0, 0.0, 0.010125], normal = [0.0, 0.0, 1.0]}
 time_interval = 1.0e-4
 fields = ["T", "Y_H2O", "VORTICITY_Z", "PARTICLE_NUMBER_DENSITY"]

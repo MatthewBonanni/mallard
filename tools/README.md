@@ -374,10 +374,10 @@ Several cases side by side, synchronized in normalized time t / t_end, from a JS
 
 ```sh
 python tools/post/animate_plane.py movie/midspan midspan --field "VORTICITY_Z:RdBu_r:-8000:8000:vorticity [1/s]" \
-    [--field ...] [--axes x,y] [--scale 1000 --units mm] [--crop=X0,X1,Y0,Y1] [--t-scale 1000 --t-unit ms]
+    [--field ...] [--columns 1] [--axes x,y] [--scale 1000 --units mm] [--crop=X0,X1,Y0,Y1] [--t-scale 1000 --t-unit ms]
 ```
 
-An MP4 of a `cut_plane` region series (`PREFIX_<step>.vtkhdf`, `.vtp` or `.vtu`), one stacked panel per `--field` (name, colormap, limits and label), each cut cell drawn flat in its own value: nothing is interpolated. Writes `OUTPUT_poster.png` (the last frame, or the one nearest `--poster-time`) and keeps the PNG frames in `OUTPUT_frames/`.
+An MP4 of a `cut_plane` region series (`PREFIX_<step>.vtkhdf`, `.vtp` or `.vtu`), a panel per `--field` (name, optionally `NAME*FACTOR` to scale it, colormap, limits and label), `--columns` per row, each cut cell drawn flat in its own value: nothing is interpolated. Writes `OUTPUT_poster.png` (the last frame, or the one nearest `--poster-time`) and keeps the PNG frames in `OUTPUT_frames/`.
 
 ### `insitu_statistics.py`: spectra, correlations and phase averages
 
