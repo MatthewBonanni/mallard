@@ -208,6 +208,7 @@ void anchor_points(const Mesh & mesh, const uint32_t c, std::vector<Vec> & x, st
 }
 
 double level(const Field & field, const double * row, const Vec & x) {
+    if (field.analytic) return field.analytic(x);
     if (!field.plane) return row[0] - field.value;
     double l = 0.0;
     for (size_t d = 0; d < N_DIM; d++) l += field.n[d] * (x[d] - field.x0[d]);
@@ -462,6 +463,9 @@ class Cutter {
                         points[n + j] = average(std::move(corners), key[n + j], static_cast<uint16_t>(n + j));
                     }
                     points[a.center] = average(std::vector<Point>(points.begin(), points.begin() + n), key[a.center], a.center);
+                    if (field.analytic) {
+                        for (size_t k = n; k < points.size(); k++) points[k].level = field.analytic(points[k].x);
+                    }
                 }
                 bool positive = false, negative = false;
                 for (const Point & p : points) (p.level >= 0.0 ? positive : negative) = true;
@@ -507,14 +511,39 @@ class Cutter {
         size_t crossing(const uint32_t c, const Point & p, const Point & r) {
             const Point & a = before(p, r) ? p : r;
             const Point & b = before(p, r) ? r : p;
-            Vec x{};
-            if (field.q == 1) {
-                const double t = a.level / (a.level - b.level);
-                for (size_t d = 0; d < 3; d++) x[d] = a.x[d] + t * (b.x[d] - a.x[d]);
-                out.elements.vertices.push_back(x);
-                for (uint32_t j = 0; j < m; j++) out.vertex_values.push_back(a.values[j] + t * (b.values[j] - a.values[j]));
-                return out.elements.vertices.size() - 1;
+            if (field.analytic) {
+                // The zero of the given level on the edge, by bisection from its ends' signs
+                const bool up = a.level >= 0.0;
+                double lo = 0.0, hi = 1.0;
+                for (int k = 0; k < 64; k++) {
+                    const double mid = 0.5 * (lo + hi);
+                    Vec y{};
+                    for (size_t d = 0; d < 3; d++) y[d] = a.x[d] + mid * (b.x[d] - a.x[d]);
+                    ((field.analytic(y) >= 0.0) == up ? lo : hi) = mid;
+                }
+                return vertex(c, a, b, 0.5 * (lo + hi));
             }
+            if (field.q == 1) return vertex(c, a, b, a.level / (a.level - b.level));
+            double t = a.level / (a.level - b.level);
+            if (!field.plane) {
+                // The root of the level's polynomial on the edge, by bisection from its ends' signs
+                const std::vector<const double *> rows = edge_rows(c, a, b);
+                const bool up = a.level >= 0.0;
+                double lo = 0.0, hi = 1.0;
+                for (int k = 0; k < 64; k++) {
+                    const double mid = 0.5 * (lo + hi);
+                    const std::vector<double> w = lagrange_weights(field.q, mid);
+                    double l = 0.0;
+                    for (uint32_t i = 0; i <= field.q; i++) l += w[i] * (rows[i][0] - field.value);
+                    ((l >= 0.0) == up ? lo : hi) = mid;
+                }
+                t = 0.5 * (lo + hi);
+            }
+            return vertex(c, a, b, t);
+        }
+
+        /** @brief Degree > 1: the rows of the edge from a to b, its ends' and its points'. */
+        std::vector<const double *> edge_rows(const uint32_t c, const Point & a, const Point & b) const {
             const uint32_t q = field.q;
             const size_t i_edge = field.edge_first[c] + static_cast<size_t>(anchors(mesh.h_n_nodes_of_cell(c)).edge(a.anchor, b.anchor));
             const int64_t first = field.edge_row[i_edge];
@@ -524,52 +553,66 @@ class Cutter {
             rows[0] = a.row;
             rows[q] = b.row;
             for (uint32_t i = 1; i < q; i++) rows[i] = field.rows.data() + size_t(first + (flip ? q - i : i) - 1) * stride;
-            double t = a.level / (a.level - b.level);
-            if (!field.plane) {
-                // The root of the level's polynomial on the edge, by bisection from its ends' signs
-                const bool up = a.level >= 0.0;
-                double lo = 0.0, hi = 1.0;
-                for (int k = 0; k < 64; k++) {
-                    const double mid = 0.5 * (lo + hi);
-                    const std::vector<double> w = lagrange_weights(q, mid);
-                    double l = 0.0;
-                    for (uint32_t i = 0; i <= q; i++) l += w[i] * (rows[i][0] - field.value);
-                    ((l >= 0.0) == up ? lo : hi) = mid;
-                }
-                t = 0.5 * (lo + hi);
-            }
-            const std::vector<double> w = lagrange_weights(q, t);
+            return rows;
+        }
+
+        /** @brief The vertex at t from a to b, its values linear (degree 1) or from the edge's polynomial. */
+        size_t vertex(const uint32_t c, const Point & a, const Point & b, const double t) {
+            Vec x{};
             for (size_t d = 0; d < 3; d++) x[d] = a.x[d] + t * (b.x[d] - a.x[d]);
             out.elements.vertices.push_back(x);
-            for (uint32_t j = 0; j < m; j++) {
-                double v = 0.0;
-                for (uint32_t i = 0; i <= q; i++) v += w[i] * rows[i][1 + j];
-                out.vertex_values.push_back(v);
+            if (field.q == 1) {
+                for (uint32_t j = 0; j < m; j++) out.vertex_values.push_back(a.values[j] + t * (b.values[j] - a.values[j]));
+            } else {
+                const std::vector<const double *> rows = edge_rows(c, a, b);
+                const std::vector<double> w = lagrange_weights(field.q, t);
+                for (uint32_t j = 0; j < m; j++) {
+                    double v = 0.0;
+                    for (uint32_t i = 0; i <= field.q; i++) v += w[i] * rows[i][1 + j];
+                    out.vertex_values.push_back(v);
+                }
             }
             return out.elements.vertices.size() - 1;
         }
 
-        /** @brief An element of the crossings v, facing toward increasing level: away from x_off if side < 0. */
-        void element(const uint32_t c, std::vector<size_t> v, const Vec & x_off, const double side) {
-            const Vec a = out.elements.vertices[v[0]];
-            const Vec t = sub(out.elements.vertices[v[1]], a);
-            Vec n{};
+        /** @brief The normal of the element through xs in their order (2D: the segment's, to its right). */
+        static Vec normal(const std::vector<Vec> & xs) {
+            const Vec t = sub(xs[1], xs[0]);
             if constexpr (N_DIM == 2) {
-                n = {t[1], -t[0], 0.0};
+                return {t[1], -t[0], 0.0};
             } else {
-                n = cross(t, sub(out.elements.vertices[v[2]], a));
+                return cross(t, sub(xs[2], xs[0]));
             }
+        }
+
+        /**
+         * @brief An element of the crossings v of the simplex edges ends, facing toward increasing level, from
+         *        up (the mean of the ends at or above zero) less down. Its order comes from the element of the
+         *        edges' midpoints, which only the simplex shapes: an element through or near a point of the
+         *        simplex, all but flat, faces the way its neighbors do.
+         */
+        void element(const uint32_t c, std::vector<size_t> v, const std::vector<std::pair<const Point *, const Point *>> & ends,
+                     const Vec & up) {
+            std::vector<Vec> mid;
+            for (const auto & [p, r] : ends) {
+                Vec x{};
+                for (size_t d = 0; d < 3; d++) x[d] = 0.5 * (p->x[d] + r->x[d]);
+                mid.push_back(x);
+            }
+            std::vector<Vec> xs;
+            for (const size_t i : v) xs.push_back(out.elements.vertices[i]);
+            Vec n = normal(xs);
             if (dot(n, n) == 0.0) {
                 out.elements.vertices.resize(out.elements.vertices.size() - v.size());
                 out.vertex_values.resize(out.elements.vertices.size() * m);
                 return;
             }
-            if (side * dot(n, sub(x_off, a)) < 0.0) {
+            if (dot(normal(mid), up) < 0.0) {
                 std::swap(v[0], v[1]);
                 for (double & x : n) x = -x;
             }
             // Each element's vertices are the last ones, in order
-            std::vector<Vec> xs;
+            xs.clear();
             std::vector<double> vs;
             for (const size_t i : v) {
                 xs.push_back(out.elements.vertices[i]);
@@ -602,32 +645,119 @@ class Cutter {
             std::vector<size_t> up, down;
             for (size_t i = 0; i < s.size(); i++) (s[i].level >= 0.0 ? up : down).push_back(i);
             if (up.empty() || down.empty()) return;
-            // The point farthest from the zero set (strictly off it) orients the elements
-            size_t far = 0;
-            for (size_t i = 1; i < s.size(); i++) {
-                if (std::abs(s[i].level) > std::abs(s[far].level)) far = i;
+            Vec rise{};
+            for (size_t d = 0; d < 3; d++) {
+                for (const size_t i : up) rise[d] += s[i].x[d] / static_cast<double>(up.size());
+                for (const size_t i : down) rise[d] -= s[i].x[d] / static_cast<double>(down.size());
             }
-            const Vec & x_off = s[far].x;
-            const double side = s[far].level > 0.0 ? 1.0 : -1.0;
             if (up.size() == 2 && down.size() == 2) {
                 const size_t a = up[0], b = up[1], p = down[0], q = down[1];
                 const size_t ap = crossing(c, s[a], s[p]), aq = crossing(c, s[a], s[q]), bq = crossing(c, s[b], s[q]);
-                element(c, {ap, aq, bq}, x_off, side);
+                element(c, {ap, aq, bq}, {{&s[a], &s[p]}, {&s[a], &s[q]}, {&s[b], &s[q]}}, rise);
                 const size_t ap2 = crossing(c, s[a], s[p]), bq2 = crossing(c, s[b], s[q]), bp = crossing(c, s[b], s[p]);
-                element(c, {ap2, bq2, bp}, x_off, side);
+                element(c, {ap2, bq2, bp}, {{&s[a], &s[p]}, {&s[b], &s[q]}, {&s[b], &s[p]}}, rise);
                 return;
             }
             const bool lone_up = up.size() == 1;
             const size_t i = lone_up ? up[0] : down[0];
             const std::vector<size_t> & others = lone_up ? down : up;
             std::vector<size_t> v;
-            for (const size_t j : others) v.push_back(crossing(c, s[i], s[j]));
-            element(c, v, x_off, side);
+            std::vector<std::pair<const Point *, const Point *>> ends;
+            for (const size_t j : others) {
+                v.push_back(crossing(c, s[i], s[j]));
+                ends.emplace_back(&s[i], &s[j]);
+            }
+            element(c, v, ends, rise);
         }
 };
 
 } // namespace
 
 Cut cut(const Mesh & mesh, const Field & field) { return Cutter(mesh, field).run(); }
+
+Cut clip(const Cut & in, const uint32_t m, const Vec & lo, const Vec & hi) {
+    struct Vertex {
+        Vec x{};
+        std::vector<double> v;
+    };
+    // Where the edge between p and r crosses side's zero, from the end first by its coordinates
+    const auto crossing = [&](const Vertex & p, const Vertex & r, const auto & side) {
+        const Vertex & a = p.x < r.x ? p : r;
+        const Vertex & b = p.x < r.x ? r : p;
+        const double fa = side(a.x), t = fa / (fa - side(b.x));
+        Vertex c;
+        for (size_t d = 0; d < 3; d++) c.x[d] = a.x[d] + t * (b.x[d] - a.x[d]);
+        for (uint32_t j = 0; j < m; j++) c.v.push_back(a.v[j] + t * (b.v[j] - a.v[j]));
+        return c;
+    };
+    Cut out;
+    region::Elements & o = out.elements;
+    o.dimension = in.elements.dimension;
+    o.exact = false;
+    const auto add = [&](const uint32_t cell, const std::vector<Vertex> & vs, const Vec & direction) {
+        double measure = 0.0;
+        if constexpr (N_DIM == 2) {
+            measure = std::sqrt(dot(sub(vs[1].x, vs[0].x), sub(vs[1].x, vs[0].x)));
+        } else {
+            const Vec n = cross(sub(vs[1].x, vs[0].x), sub(vs[2].x, vs[0].x));
+            measure = 0.5 * std::sqrt(dot(n, n));
+        }
+        if (measure == 0.0) return;
+        Vec center{};
+        for (const Vertex & v : vs) {
+            for (size_t d = 0; d < 3; d++) center[d] += v.x[d] / static_cast<double>(vs.size());
+            o.vertices.push_back(v.x);
+            out.vertex_values.insert(out.vertex_values.end(), v.v.begin(), v.v.end());
+        }
+        o.cell.push_back(cell);
+        o.center.push_back(center);
+        o.direction.push_back(direction);
+        o.measure.push_back(measure);
+        o.offsets.push_back(static_cast<uint32_t>(o.vertices.size()));
+        o.quad_points.push_back(center);
+        o.quad_weights.push_back(measure);
+        o.quad_normals.push_back(direction);
+        o.quad_offsets.push_back(static_cast<uint32_t>(o.quad_points.size()));
+    };
+    const region::Elements & e = in.elements;
+    for (size_t k = 0; k < e.size(); k++) {
+        std::vector<Vertex> poly;
+        for (uint32_t i = e.offsets[k]; i < e.offsets[k + 1]; i++) {
+            poly.push_back({e.vertices[i], std::vector<double>(in.vertex_values.begin() + std::ptrdiff_t(size_t(i) * m),
+                                                               in.vertex_values.begin() + std::ptrdiff_t(size_t(i + 1) * m))});
+        }
+        for (size_t d = 0; d < N_DIM && !poly.empty(); d++) {
+            for (const double s : {-1.0, 1.0}) {
+                const double bound = s < 0.0 ? lo[d] : hi[d];
+                const auto side = [d, s, bound](const Vec & x) { return s * (x[d] - bound); };
+                std::vector<Vertex> kept;
+                if (N_DIM == 2) {
+                    const bool in0 = side(poly[0].x) <= 0.0, in1 = side(poly[1].x) <= 0.0;
+                    if (in0 && in1) kept = poly;
+                    if (in0 != in1) kept = in0 ? std::vector<Vertex>{poly[0], crossing(poly[0], poly[1], side)}
+                                               : std::vector<Vertex>{crossing(poly[0], poly[1], side), poly[1]};
+                } else {
+                    for (size_t i = 0; i < poly.size(); i++) {
+                        const Vertex & a = poly[i];
+                        const Vertex & b = poly[(i + 1) % poly.size()];
+                        const bool in_a = side(a.x) <= 0.0, in_b = side(b.x) <= 0.0;
+                        if (in_a) kept.push_back(a);
+                        if (in_a != in_b) kept.push_back(crossing(a, b, side));
+                    }
+                    if (kept.size() < 3) kept.clear();
+                }
+                poly = std::move(kept);
+                if (poly.empty()) break;
+            }
+        }
+        if (poly.empty()) continue;
+        if (N_DIM == 2) {
+            add(e.cell[k], poly, e.direction[k]);
+            continue;
+        }
+        for (size_t j = 1; j + 1 < poly.size(); j++) add(e.cell[k], {poly[0], poly[j], poly[j + 1]}, e.direction[k]);
+    }
+    return out;
+}
 
 } // namespace node_projection

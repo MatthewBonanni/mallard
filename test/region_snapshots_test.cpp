@@ -681,17 +681,18 @@ TEST(RegionSnapshotsTest, RegionsOfTheSolutionDoNotDependOnTheRankCount) {
 namespace {
 
 /**
- * @brief The edges (2D: vertices) of a snapshot's elements that bound one element only, off the faces of the unit
- *        box, and those that bound more than two.
+ * @brief The edges (2D: vertices) of a snapshot's elements that bound one element only, off the faces of the box
+ *        [lo, hi], and those that bound more than two.
  */
-std::pair<size_t, size_t> unpaired_edges(const std::string & text) {
+std::pair<size_t, size_t> unpaired_edges(const std::string & text, const std::array<double, 3> & lo = {0.0, 0.0, 0.0},
+                                         const std::array<double, 3> & hi = {1.0, 1.0, 1.0}) {
     const std::vector<double> x = as<double>(appended_array(text, "Points"));
     const std::vector<int64_t> ids = as<int64_t>(appended_array(text, "connectivity"));
     const std::vector<int64_t> ends = as<int64_t>(appended_array(text, "offsets"));
     const auto on_box = [&](const int64_t i) {
         for (size_t d = 0; d < N_DIM; d++) {
             const double v = x[3 * size_t(i) + d];
-            if (std::abs(v) < 1e-12 || std::abs(v - 1.0) < 1e-12) return true;
+            if (std::abs(v - lo[d]) < 1e-12 || std::abs(v - hi[d]) < 1e-12) return true;
         }
         return false;
     };
@@ -841,13 +842,20 @@ TEST(RegionSnapshotsTest, C0SurfacesDoNotDependOnTheRankCount) {
     const std::string dir = fresh_dir("c0_ranks");
     const std::string plane = std::string("region = {type = \"cut_plane\", point = ") + point(0.43, 0.5, 0.5) +
                               ", normal = " + point(1.0, 0.4, 0.2) + "}\n";
+    const std::string bounded = std::string("region = {type = \"cut_plane\", point = ") + point(0.43, 0.5, 0.5) +
+                                ", normal = " + point(1.0, 0.4, 0.2) + ", bounds = [" + point(0.2, 0.25, 0.1) + ", " +
+                                point(0.8, 0.7, 0.9) + "]}\n";
     for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
         const std::string sub = reconstruction == RECONSTRUCTION_MUSCL ? "muscl" : "teno";
         const auto with = [&](const std::string & run) {
             const std::string fields = "format = \"vtu\"\ninterval = 2\ncontinuity = \"C0\"\nfields = [\"RHO\", \"P\", \"U\"]\n";
             return c0_case(N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", 10,
                            "[[write_data]]\nprefix = \"" + dir + "/" + run + "/f\"\n" + fields + FRONT +
-                               "[[write_data]]\nprefix = \"" + dir + "/" + run + "/c\"\n" + fields + plane,
+                               "[[write_data]]\nprefix = \"" + dir + "/" + run + "/c\"\n" + fields + plane +
+                               "[[write_data]]\nprefix = \"" + dir + "/" + run + "/s\"\n" + fields +
+                               "region = {type = \"sphere\", center = " + point(0.45, 0.5, 0.5) +
+                               ", radius = 0.3, filled = false}\n[[write_data]]\nprefix = \"" + dir + "/" + run +
+                               "/b\"\n" + fields + bounded,
                            "n_steps = 4\ndt = 2.0e-2\n", reconstruction);
         };
         Solver distributed;
@@ -859,12 +867,61 @@ TEST(RegionSnapshotsTest, C0SurfacesDoNotDependOnTheRankCount) {
         serial.run();
         comm::barrier();
         if (!comm::is_root()) continue;
-        for (const char * file : {"/f_000000.vtp", "/f_000004.vtp", "/c_000004.vtp"}) {
+        for (const char * file : {"/f_000000.vtp", "/f_000004.vtp", "/c_000004.vtp", "/s_000004.vtp", "/b_000004.vtp"}) {
             const std::string s = read_all(dir + "/" + sub + "_s" + file);
             EXPECT_GT(s.size(), 500u) << sub << file;
             EXPECT_EQ(without_run_metadata(read_all(dir + "/" + sub + "_d" + file)), without_run_metadata(s))
                 << sub << file << " on " << comm::size() << " ranks";
         }
+    }
+}
+
+TEST(RegionSnapshotsTest, C0SurfacesOfShapesAndBoundedCutPlanes) {
+    // A shape's surface is cut where its distance is zero on each edge, exactly, closed and facing out; a bounded
+    // cut plane is clipped to its box, open only on the box's faces
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_shapes");
+    const std::array<double, 3> center{0.45, 0.5, 0.5}, lo{0.2, 0.25, 0.1}, hi{0.8, 0.7, 0.9};
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        const std::string prefix = dir + "/" + (reconstruction == RECONSTRUCTION_MUSCL ? "muscl" : "teno");
+        const std::string fields = "continuity = \"C0\"\nformat = \"vtu\"\ninterval = 1\nfields = [\"RHO\"]\n";
+        run_case(c0_case(N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", 10,
+                         "[[write_data]]\nprefix = \"" + prefix + "_s\"\n" + fields +
+                             "region = {type = \"sphere\", center = " + point(center[0], center[1], center[2]) +
+                             ", radius = 0.3, filled = false}\n[[write_data]]\nprefix = \"" + prefix + "_b\"\n" + fields +
+                             "region = {type = \"cut_plane\", point = " + point(0.43, 0.5, 0.5) + ", normal = " +
+                             point(1.0, 0.4, 0.2) + ", bounds = [" + point(lo[0], lo[1], lo[2]) + ", " +
+                             point(hi[0], hi[1], hi[2]) + "]}\n",
+                         "n_steps = 1\ndt = 1.0e-6\n", reconstruction));
+        const std::string sphere = read_all(prefix + "_s_000000.vtp");
+        EXPECT_EQ(unpaired_edges(sphere), std::make_pair(size_t(0), size_t(0))) << prefix;
+        EXPECT_NE(sphere.find("Name=\"CONTINUITY\""), std::string::npos) << prefix;
+        const std::vector<double> x = as<double>(appended_array(sphere, "Points")), n = as<double>(appended_array(sphere, "NORMAL"));
+        ASSERT_GT(x.size(), 60u) << prefix;
+        for (size_t i = 0; i < x.size(); i += 3) {
+            double r = 0.0, outward = 0.0;
+            for (size_t d = 0; d < N_DIM; d++) {
+                r += (x[i + d] - center[d]) * (x[i + d] - center[d]);
+                outward += n[i + d] * (x[i + d] - center[d]);
+            }
+            EXPECT_NEAR(std::sqrt(r), 0.3, 1e-12) << prefix;
+            EXPECT_GT(outward, 0.0) << prefix;
+        }
+        const std::string box = read_all(prefix + "_b_000000.vtp");
+        const std::vector<double> y = as<double>(appended_array(box, "Points"));
+        ASSERT_GT(y.size(), 30u) << prefix;
+        size_t on_faces = 0;
+        for (size_t i = 0; i < y.size(); i += 3) {
+            bool face = false;
+            for (size_t d = 0; d < N_DIM; d++) {
+                EXPECT_GE(y[i + d], lo[d]) << prefix;
+                EXPECT_LE(y[i + d], hi[d]) << prefix;
+                face = face || y[i + d] == lo[d] || y[i + d] == hi[d];
+            }
+            if (face) on_faces++;
+        }
+        EXPECT_GT(on_faces, N_DIM == 3 ? 8u : 1u) << prefix;
+        EXPECT_EQ(unpaired_edges(box, lo, hi), std::make_pair(size_t(0), size_t(0))) << prefix;
     }
 }
 
