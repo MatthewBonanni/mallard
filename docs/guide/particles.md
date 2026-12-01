@@ -522,10 +522,21 @@ one small cell, so the result depends on the mesh. A `deposition_width` in
 meters spreads it over a Gaussian of that width whatever the cells, so coupled
 results converge as the mesh is refined: second order in the cell size at a
 fixed width (the deposit keeps each particle's position within its cell, not
-only its cell). Choose a width of the order of the cell size of the coarsest
+only its cell, and its spread is the Gaussian's wherever in the cell the
+particle sits). Choose a width of the order of the cell size of the coarsest
 mesh you would trust, or of the physical size of the region a particle
 disturbs. The spreading never moves sources across walls or out of the domain,
 and conserves them exactly.
+
+![One particle's volume fraction along its row of cells on meshes of 16 to 128 cells per side: with deposition_width = 0 it fills one cell, whose peak grows as 1/h squared; with deposition_width = 0.08 every mesh gives the same Gaussian](../images/guide/particle_deposition_width-light.svg#gh-light-mode-only)
+![One particle's volume fraction along its row of cells on meshes of 16 to 128 cells per side: with deposition_width = 0 it fills one cell, whose peak grows as 1/h squared; with deposition_width = 0.08 every mesh gives the same Gaussian](../images/guide/particle_deposition_width-dark.svg#gh-dark-mode-only)
+
+*One coupled particle in a periodic unit box, deposited on four meshes
+(Mallard runs, `PARTICLE_VOLUME_FRACTION` along the particle's row of cells).
+Left: in its own cell, the deposit is the particle's volume over one cell's,
+4 times higher at each refinement (log scale). Right: over a Gaussian of
+width 0.08, every mesh samples the same Gaussian (dashed); its error falls at
+second order ([theory](../theory/particles.md#deposition)).*
 
 | Key | Default | Meaning |
 |---|---|---|
