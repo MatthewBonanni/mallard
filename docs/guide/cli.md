@@ -529,9 +529,10 @@ Options:
                             VOLUME_RATIO), the stencils as built for the run
                             (STENCIL_SIZE, STENCIL_SECTORS, STENCIL_DEGREE,
                             STENCIL_CONDITION, STENCIL_WALL, STENCIL_SEAM,
-                            STENCIL_PARTITION) and the resolution estimates
-                            (Y_PLUS, DELTA_OVER_ETA, CELLS_PER_DELTA_L).
-                            Default: none.
+                            STENCIL_PARTITION), the structured fast path
+                            (STRUCTURED_BLOCK, BLOCK_PATH, TENO_TABLE_GROUP) and
+                            the resolution estimates (Y_PLUS, DELTA_OVER_ETA,
+                            CELLS_PER_DELTA_L). Default: none.
   --stencils all            With --mesh-fields: also write every cell's
                             stencils, member by member with their roles, to
                             PREFIX_stencils.h5 (HDF5 builds); about 0.6 KB per

@@ -83,8 +83,9 @@ constexpr Option CHECK_OPTIONS[] = {
      "Write the mesh and stencil fields of every cell to PREFIX_000000.vtkhdf (PREFIX_000000.vtu in builds "
      "without HDF5), the default snapshot format: the mesh quality (NON_ORTHOGONALITY, SKEWNESS, ASPECT_RATIO, "
      "VOLUME_RATIO), the stencils as built for the run (STENCIL_SIZE, STENCIL_SECTORS, STENCIL_DEGREE, "
-     "STENCIL_CONDITION, STENCIL_WALL, STENCIL_SEAM, STENCIL_PARTITION) and the resolution estimates (Y_PLUS, "
-     "DELTA_OVER_ETA, CELLS_PER_DELTA_L). Default: none."},
+     "STENCIL_CONDITION, STENCIL_WALL, STENCIL_SEAM, STENCIL_PARTITION), the structured fast path "
+     "(STRUCTURED_BLOCK, BLOCK_PATH, TENO_TABLE_GROUP) and the resolution estimates (Y_PLUS, DELTA_OVER_ETA, "
+     "CELLS_PER_DELTA_L). Default: none."},
     {"--stencils", "", "all",
      "With --mesh-fields: also write every cell's stencils, member by member with their roles, to "
      "PREFIX_stencils.h5 (HDF5 builds); about 0.6 KB per cell in 3D with TENO order 5. Default: none."},
