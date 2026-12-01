@@ -401,20 +401,21 @@ The value of $\alpha$ was chosen by measuring both effects:
 - **Accuracy.** For $0.25 \le \alpha \le 2$ the observed orders do not change on
   any cell type or degree; only the error constants do, in opposite directions
   on different meshes. $\alpha = 4/3$ is near the minimum of the residual error
-  of TENO4 and TENO6 on quadrilaterals and hexahedra. Smaller values lower the
-  interior error of TENO5 (by 1.7 to 5.6 times at $\alpha = 0.75$) but raise
-  it next to walls on triangles (1.6 times), so no other constant is at least
-  as accurate everywhere.
+  of TENO4 and TENO6 on quadrilaterals and of TENO4 on hexahedra. Smaller
+  values lower the interior error of TENO5 (by 1.5 to 5.6 times at
+  $\alpha = 0.75$) but raise it next to walls on triangles (1.6 times), so no
+  other constant is at least as accurate everywhere.
 - **Stability.** Without damping the operator has growing modes: eigenvalues
   of the linearized viscous residual with real parts up to a quarter of its
   spectral radius, on quadrilaterals, triangles, cells of aspect ratio 10 and
   stretched cells, for TENO4 to 6. They persist up to $\alpha = 0.4$ on
   stretched quadrilaterals and are gone from $\alpha = 0.5$ on every mesh
   measured, 2D and 3D. The spectral radius grows about linearly with
-  $\alpha$; at $4/3$ it is up to 1.5 times the compact gradients' on periodic
-  boxes, 2.0 on hexahedra of aspect ratio 10 and 2.2 at stretched walls, which
-  the factor 2.05 on the viscous term of the time step covers
-  ([Time integration](time_integration.md#time-step)).
+  $\alpha$; at $4/3$ it is up to 1.6 times the compact gradients' on periodic
+  boxes, 2.0 on hexahedra of aspect ratio 10 and 2.2 at stretched walls. With
+  the factor 2.05 on the viscous term of the time step
+  ([Time integration](time_integration.md#time-step)), SSPRK3 stays stable to
+  CFL 2.3 or more on all of them.
 
 ![Observed order and error of the viscous residual against the jump damping alpha on quadrilaterals and triangles for TENO4 to 6, and the spectral radius and largest real part of the linearized viscous operator against alpha on six 2D boxes](../images/theory/jump-damping-light.svg#gh-light-mode-only)
 ![Observed order and error of the viscous residual against the jump damping alpha on quadrilaterals and triangles for TENO4 to 6, and the spectral radius and largest real part of the linearized viscous operator against alpha on six 2D boxes](../images/theory/jump-damping-dark.svg#gh-dark-mode-only)
