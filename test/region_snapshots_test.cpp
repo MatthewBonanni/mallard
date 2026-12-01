@@ -1409,4 +1409,29 @@ TEST(RegionSnapshotsTest, C0ProbesKeysThatDoNotFitAreErrors) {
     EXPECT_NE(message(at + "fields = [\"RHO\"]\nsampling = \"cell\"\n").find("reads cell averages"), std::string::npos);
     EXPECT_NE(message(at + "fields = [\"MEAN_P\"]\n").find("no value at a point"), std::string::npos);
     EXPECT_NE(message("boundary = \"bottom\"\nfields = [\"P\"]\n").find("not boundary probes"), std::string::npos);
+    std::string curved = c0_case("cartesian", 6, "[[probes]]\nname = \"p\"\ninterval = 1\ncontinuity = \"C0\"\n"
+                                                     "type = \"point\"\npoint = " + point(1.5, 0.1, 0.4) +
+                                                     "\nfields = [\"RHO\"]\n", "n_steps = 1\ndt = 1.0e-6\n");
+    const size_t mesh = curved.find("[mesh]"), init = curved.find("[initialize]");
+    curved.replace(mesh, init - mesh, std::string("[mesh]\ntype = \"annulus\"\nNtheta = 16\nNr = 4\n") +
+                                          (N_DIM == 3 ? "Nz = 2\nLz = 1.0\n[[mesh.curved]]\nzone = \"inner\"\ntype = \"cylinder\"\n"
+                                                        "filled = false\ncenter = [0.0, 0.0, 0.0]\naxis = [0.0, 0.0, 1.0]\n"
+                                                        "radius = 1.0\n"
+                                                      : "[[mesh.curved]]\nzone = \"inner\"\ntype = \"circle\"\n"
+                                                        "center = [0.0, 0.0]\nradius = 1.0\n"));
+    for (const auto & [from, to] : {std::pair{"left", "inner"}, {"right", "outer"}}) {
+        curved.replace(curved.find("\"" + std::string(from) + "\""), std::strlen(from) + 2, "\"" + std::string(to) + "\"");
+    }
+    const size_t bottom = curved.find("[[boundaries]]\nname = \"bottom\"");
+    curved.erase(bottom, curved.find("[numerics]") - bottom);
+    if (N_DIM == 3) curved.insert(bottom, "[[boundaries]]\nname = \"back\"\ntype = \"outlet_extrapolation\"\n"
+                                          "[[boundaries]]\nname = \"front\"\ntype = \"outlet_extrapolation\"\n");
+    std::string error;
+    try {
+        Solver solver;
+        solver.init(parse_toml(curved));
+    } catch (const InputError & e) {
+        error = e.what();
+    }
+    EXPECT_NE(error.find("without curved cells"), std::string::npos) << error;
 }

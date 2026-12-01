@@ -3162,6 +3162,13 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     }
 
     if (probe_c0 && mesh_in) {
+        if (mesh_in->curved_geometry) {
+            throw InputError(Diagnostic{.key = key + "." + continuity::KEY,
+                                        .line = line_of(entry, continuity::KEY),
+                                        .message = "= \"" + continuity::C0 + "\" is for meshes without curved cells so far",
+                                        .fix = "Remove " + continuity::KEY,
+                                        .docs = "docs/guide/probes.md#continuous-values"});
+        }
         for (Samples * set : {&p.nodes, &p.quadrature}) {
             if (set->n_global > 0) attach_c0(*set, *mesh_in, h_codes, p.nodes.polynomial_gradients);
         }
