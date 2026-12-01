@@ -132,6 +132,77 @@ the solver's transport does not, which is a legitimate study but not a
 consistent model. `transport` must be `"unity-lewis"`, `"mixture-averaged"` or
 `"multicomponent"`; any other value is an input error.
 
+## Checking a table: mallard table check
+
+`mallard table check FILE` reads a table with the reader a run uses, so it
+refuses a table for the reasons a run would, with the same message (the checks
+of [the format](../design/table_format.md#7-what-mallard-checks)), and a table
+it accepts, a run reads. It then summarizes what it read: the tags, pressure,
+precision, species, provenance, axes, and the fields Mallard reads (it ignores
+the others). What depends on a case, the run's pressure against the table's
+(`W-TABLE-PRESSURE`), is left to `mallard check`. It exits with 0 when the
+table is read, 1 when it is refused or the build has no HDF5.
+
+```sh
+mallard table check h2_fpv.h5                        # the verdict and the summary
+mallard table check h2_fpv.h5 --format json | jq .valid
+```
+
+The reference fixture ([table format](../design/table_format.md#10-reference-fixtures)):
+
+```text
+$ mallard table check test/data/flamelet/fixture_fpv.h5
+== Table test/data/flamelet/fixture_fpv.h5 ============================================= ok
+  A Mallard table of format version 1 that this Mallard reads: it meets the format and the
+  contract of its model and thermodynamics.
+  model: fpv
+  thermodynamics: saghafian2015
+  transport: unity-lewis
+  pressure: 101325 Pa
+  precision: float64
+  species: H2, O2, H2O, N2
+  generator: mallard-test-fixture 3
+  created: 2026-11-29T00:00:00Z
+  mechanism: h2o2.yaml
+  mechanism sha256: 0efc6c52862741a29e0c29b65d979c7d8cb409db5282bca83b9c5437b3d8c8d4
+  dependencies: h5py 3.16.0, numpy 2.5.3
+
+== Axes ===================================================================================
+  axis    nodes  from  to  units  quantity  transform
+  Z       5      0     1   1      Z         identity
+  SZ      3      0     1   1      ZVAR      normalized-variance of Z
+  LAMBDA  4      0     1   1      C         bounds
+
+== Fields =================================================================================
+  The fields Mallard reads; it ignores the others.
+  field    axes           precision  units (UDUNITS-2)
+  A_GAMMA  Z, SZ, LAMBDA  float64    K-1
+  ...
+```
+
+With `--format json` the report is one JSON object, for scripts and for a
+table generator's conformance tests. Its schema is `mallard-table-check`, version 1, and it is printed for a
+refused table too. An added member keeps the version; a member removed or
+changed in meaning increments it ([Command line](cli.md)).
+
+| Member | Type | Meaning |
+|---|---|---|
+| `schema`, `version` | string, integer | `"mallard-table-check"`, `1` |
+| `file` | string | The file, as given |
+| `valid` | boolean | Whether a run reads the table |
+| `error` | string or null | Why the table is refused, as a run says it; null when `valid` |
+| `warnings` | array | `{code, message}` of each warning a run gives of the table alone (`W-TABLE-TRANSPORT`); empty if none |
+| `table` | object or null | The summary below; null unless `valid` |
+| `table.format_version` | integer | The table format's version, `1` |
+| `table.model`, `table.thermodynamics` | string | The model and thermodynamics tags |
+| `table.transport` | string | `/model_data` `transport`: `unity-lewis`, `mixture-averaged` or `multicomponent` |
+| `table.pressure` | number or null | The table's pressure in Pa; null for a table with a pressure axis `P` |
+| `table.precision` | string | `float64` or `float32` when every field read is, else `mixed` |
+| `table.species` | array of strings | The species block |
+| `table.axes[]` | object | In the table's order: `name`, `nodes` (count), `min`, `max`, `units`, `quantity`, `transform`, `of` (the axis of a `normalized-variance`, else null) |
+| `table.fields[]` | object | Each field Mallard reads, in name order: `name`, `units`, `axes` (array of axis names), `precision` (`float64` or `float32`) |
+| `table.provenance` | object | `generator` (`name`, `version`), `created`, `mechanism` (`name`, `sha256`), `dependencies` (library to version) |
+
 ## Keys
 
 | Key | Where | Meaning |
