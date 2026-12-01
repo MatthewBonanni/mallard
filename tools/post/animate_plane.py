@@ -120,7 +120,7 @@ def main():
             ax.tick_params(colors=MUTED, labelcolor=FG)
             for s in ax.spines.values():
                 s.set_color(MUTED)
-            if r == nr - 1 and nc == 1:
+            if r == nr - 1:
                 ax.set_xlabel(f"{a.axes[0]} [{a.units}]", color=FG)
             if c == 0:
                 ax.set_ylabel(f"{a.axes[-1]} [{a.units}]", color=FG)
@@ -128,7 +128,9 @@ def main():
                 cax = fig.add_axes([px + 0.82 * w, py + 0.15 * h, 0.012, 0.66 * h])
                 cb = fig.colorbar(pc, cax=cax)
             else:
-                cax = fig.add_axes([px + 0.24 * w, py + 0.10 * h, 0.54 * w, 0.025])
+                ax.apply_aspect()
+                b = ax.get_position()
+                cax = fig.add_axes([b.x0 + 0.2 * b.width, b.y0 - 0.15, 0.6 * b.width, 0.022])
                 cb = fig.colorbar(pc, cax=cax, orientation="horizontal")
             cb.set_label(label, color=FG)
             cb.ax.tick_params(colors=MUTED, labelcolor=FG)
