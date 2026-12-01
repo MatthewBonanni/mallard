@@ -3993,11 +3993,11 @@ void Solver::update_point_gradients() {
     face_reconstruction->calc_face_values(W_cells, face_solution);
     if (is_mixture()) {
         scalar_reconstruction.calc(cell_scalars, W_cells, face_solution, face_thermo);
-        scalar_reconstruction.point_gradients(cell_scalars, teno.point_gradients);
+        scalar_reconstruction.point_gradients(cell_scalars, teno.face_point_gradients);
     } else if (exchanges_partition_faces()) {
         comm::enqueue_wait(comm_space, Kokkos::DefaultExecutionSpace());
-        point_gradient_exchange.start(comm_space, teno.point_gradients.values);
-        point_gradient_exchange.finish(comm_space, teno.point_gradients.values);
+        point_gradient_exchange.start(comm_space, teno.face_point_gradients.values);
+        point_gradient_exchange.finish(comm_space, teno.face_point_gradients.values);
         comm::enqueue_wait(Kokkos::DefaultExecutionSpace(), comm_space);
     }
 }
@@ -4031,7 +4031,7 @@ ProbeFields Solver::probe_fields(ProbeFluxes & fluxes) {
             transport_gradients, cell_transport, cell_diffusion, {}, {}, axisymmetric, mesh->cell_covariance,
             {}, false, {}};
         if (polynomial_viscous) {
-            fluxes.mixture.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).point_gradients;
+            fluxes.mixture.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
             fluxes.mixture.quad_weights = face_reconstruction->quadrature_face.weights;
             fluxes.mixture.face_weights = flux_weights;
             if (axisymmetric) fluxes.mixture.planar_area = mesh->face_area;
