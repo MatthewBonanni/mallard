@@ -355,14 +355,6 @@ void DataWriter::init(const Input & input,
     one_file = format == DataFormat::VTKHDF && settings.series.value_or(true);
     if (settings.c0) {
         if (!nodes_in) throw std::logic_error("DataWriter: continuity = \"C0\" without the projection");
-        if (mesh->curved_geometry) {
-            throw InputError(Diagnostic{.key = "write_data." + continuity::KEY,
-                                        .line = line_of(input, continuity::KEY),
-                                        .message = "= \"" + continuity::C0 + "\" is written on meshes without curved "
-                                                   "cells so far",
-                                        .fix = "Remove " + continuity::KEY,
-                                        .docs = "docs/guide/output.md#continuous-volumes"});
-        }
         nodes = nodes_in;
         std::vector<Field> cell_fields;
         for (const Field & field : fields) {

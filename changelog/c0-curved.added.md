@@ -1,0 +1,1 @@
+- `continuity = "C0"` volumes, boundary zones, the welded high-order view, and C0 probes work on meshes with curved cells: the nodes of curved cells lie on their exact shape, each welded point where its lowest-numbered cell places it, the same on any number of ranks.
