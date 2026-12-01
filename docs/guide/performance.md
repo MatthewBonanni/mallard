@@ -132,7 +132,7 @@ The count and the curve add to setup: 0.7 s for `muscl_2d`, 2-3 s for `teno5_3d`
 
 On generated boxes, already numbered x first, the curve is within a few percent either way: faster where the reconstruction reads several layers (TENO) or in 2D, and up to 11% slower for one-layer reconstructions in 3D, where `auto` keeps the x-first order of `air_3d` and `flame_3d`. Details: [design notes](../design/performance.md#cell-numbering).
 
-## Structured fast path {#structured-fast-path}
+## Block path {#block-path}
 
 The cells of [structured blocks](#cell-numbering) can take the block path: the reconstruction reads a cell's stencil as the cell's index plus offsets its block shape shares with the cells around it, instead of reading the stencil's members one by one. A block cell whose central stencil holds a mirror image (near a wall or a symmetry boundary) keeps the unstructured path. TENO also shares its central least-squares tables: the cells of one stencil shape read the table of the shape's cell with the lowest global id, whatever the partition. The log gives the totals: the blocks and their share of the cells in the Mesh section's cell order, the share on the block path under Structured blocks, and TENO shared tables, the pseudo-inverse entries stored, as a percentage of one table per cell.
 
