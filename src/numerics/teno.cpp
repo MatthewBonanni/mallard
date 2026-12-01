@@ -2377,7 +2377,7 @@ struct TENOFunctor {
     // Rotational periodicity: TENO::entry_rotations
     Kokkos::View<rtype *[N_DIM][N_DIM]> entry_rotations;
     Kokkos::View<int32_t *> boundary_faces;
-    // TENO::point_gradients: when allocated, the smooth passes also write there the gradients of their cells'
+    // TENO::face_point_gradients: when allocated, the smooth passes also write there the gradients of their cells'
     // central polynomials at the face points
     FacePointGradients point_gradients{};
     teno::WallFits wall_fits{};
@@ -4185,7 +4185,7 @@ void TENO::launch_reconstruction(const Kokkos::DefaultExecutionSpace & exec,
                     n_troubled,
                     solution, face_solution, cells, smooth_gradients, cell_gamma, cell_molar_mass, selection,
                     entry_rotations, boundary_faces};
-    functor.point_gradients = point_gradients;
+    functor.point_gradients = face_point_gradients;
     using Dynamic = Kokkos::Schedule<Kokkos::Dynamic>;
     using Space = Kokkos::DefaultExecutionSpace;
     // A cell's place in the queue follows the order of the atomic increments.
@@ -4206,7 +4206,7 @@ void TENO::launch_reconstruction(const Kokkos::DefaultExecutionSpace & exec,
                                       .set_scratch_size(0, Kokkos::PerTeam(Functor::SMOOTH_SCRATCH));
             gated::parallel_for("teno_smooth", policy, functor);
         };
-        if (point_gradients.on()) {
+        if (face_point_gradients.on()) {
             // In 3D the team's threads share out the face points' gradients, whatever DEG
             if constexpr (!host && N_DIM == 3) {
                 launch_team(typename Functor::SmoothTeamGradientPass{});
@@ -4272,7 +4272,7 @@ void TENO::launch_reconstruction(const Kokkos::DefaultExecutionSpace & exec,
     }
     gated::fill(exec, n_troubled, 0u);
     if constexpr (!PRIM) {
-        if (point_gradients.on() && wall_fits.n_fits() > 0) {
+        if (face_point_gradients.on() && wall_fits.n_fits() > 0) {
             functor.wall_fits = wall_fits;
             gated::parallel_for("teno_wall_fits",
                                 Kokkos::RangePolicy<Space, typename Functor::WallFitPass, HeavyBounds>(exec, 0, wall_fits.n_fits()),
@@ -5126,7 +5126,7 @@ struct TetrahedronRule {
 void TENO::init_wall_fits() {
     wall_fits = {};
     fitted_walls = {};
-    if (!point_gradients.on() || primitive) return;
+    if (!face_point_gradients.on() || primitive) return;
     const Mesh & m = *mesh;
     const uint8_t nk = n_dof_large;
     const auto h_face_bc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.face_bc);

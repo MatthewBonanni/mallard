@@ -1374,7 +1374,7 @@ TEST(TENO3DSetup, BlockCellsReadTheirStencilsByOffsetsAndGiveTheUnstructuredPath
                 teno->block_path = block_path;
                 teno->init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
                 teno->smooth_gradients = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("gradients", mesh->n_cells);
-                teno->point_gradients = {Kokkos::View<rtype **[2][N_CONSERVATIVE]>(
+                teno->face_point_gradients = {Kokkos::View<rtype **[2][N_CONSERVATIVE]>(
                                              "point_gradients", mesh->n_faces,
                                              FacePointGradients::n_slots(teno->n_face_quadrature_points())),
                                          1.0_r, 1.4_r};
@@ -1382,7 +1382,7 @@ TEST(TENO3DSetup, BlockCellsReadTheirStencilsByOffsetsAndGiveTheUnstructuredPath
                 teno->calc_face_values(W, face_W);
                 auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
                 auto g = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->smooth_gradients);
-                auto p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->point_gradients.values);
+                auto p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->face_point_gradients.values);
                 std::vector<rtype> out(h.data(), h.data() + h.span());
                 out.insert(out.end(), g.data(), g.data() + g.span());
                 // NaN marks troubled cells' sides, so compare their bits
