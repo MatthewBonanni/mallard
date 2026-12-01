@@ -41,6 +41,7 @@
 #include "radiation.h"
 #include "scalar_reconstruction.h"
 #include "data_writer.h"
+#include "high_order_output.h"
 #include "derived_fields.h"
 #include "probes.h"
 #include "statistics.h"
@@ -658,7 +659,7 @@ class Solver {
          * @brief Statistics, probes, outputs, triggers and checks after a step (the run loop's body after the step):
          *        the host's own, or a device step it stopped after (record), whose statistics the device sampled.
          */
-        void after_step(Kokkos::Timer & step_timer, const step_queue::Record * record);
+        void after_step(const Kokkos::Timer & step_timer, double capture_before, const step_queue::Record * record);
         void calc_rhs_mixture(State solution, State rhs, rtype t, rtype c);
         /**
          * @brief Axisymmetric runs: add geometric_source, made high order by the
@@ -890,9 +891,11 @@ class Solver {
         /** @brief What breaks a step graph's capture inside the step's conditional body (tests). */
         enum class CaptureFault {
             NONE,
-            FENCE,             // fails while the stream captures
-            LEGACY_STREAM,     // an unchecked copy on the legacy stream: only cudaStreamEndCapture reports it
-            CONDITIONAL_NODES  // conditional nodes fail, as NCCL across a network makes them: step graphs gate their bodies
+            FENCE,               // fails while the stream captures
+            LEGACY_STREAM,       // an unchecked copy on the legacy stream: only cudaStreamEndCapture reports it
+            LEGACY_STREAM_ONCE,  // that copy in the first capture alone, as a unit's first kernel launch makes it
+            SLOW,                // the capture takes a second longer, as loading device code can make it
+            CONDITIONAL_NODES    // conditional nodes fail, as NCCL across a network makes them: step graphs gate their bodies
         };
         void set_capture_fault(CaptureFault fault) { capture_fault = fault; }
         /** @brief Tests only: keep the halo the setup searched, which drop_unread_halo would trim. */
@@ -1043,6 +1046,8 @@ class Solver {
         stencils::Table stencil_table(const std::vector<uint32_t> & targets, bool weights) const;
         /** @brief Whether the setup writes STENCIL_* fields or the stencil file of [output] write_stencils. */
         bool writes_stencils() const;
+        /** @brief Whether output evaluates the polynomials at points: probes with sampling = "point" or a high-order view. */
+        bool samples_points() const;
         /**
          * @brief The mesh and stencil fields [[write_data]] asks for, once, and
          *        the stencil file of [output] write_stencils.
@@ -1064,6 +1069,8 @@ class Solver {
         /** @brief The largest part of the whole mesh on n ranks, as the run's partitioner would make it (serial). */
         PartSize check_part(const DistributedMesh & whole, int n_ranks, int ranks_per_node = 0) const;
         void check_settings(CheckReport & report) const;
+        /** @brief Each [[write_data]] entry's projected size per snapshot, with its high-order view's (collective). */
+        void check_outputs(CheckReport & report) const;
         /** @brief W-PARTICLE-SIZE and W-PARTICLE-VOLUME-FRACTION where the point-particle model is invalid. */
         void check_particles(CheckReport & report);
         void check_regions(CheckReport & report, const CheckOptions & options) const;
@@ -1476,6 +1483,7 @@ class Solver {
         double t_wall_stepping = 0.0;
         double t_wall_checks = 0.0;
         double t_wall_output = 0.0;
+        double t_wall_capture = 0.0;  // step graphs' captures, out of t_wall_stepping
         double t_wall_run_start = 0.0;
         double t_stepping_last_check = 0.0;
         double progress_run_start = 0.0;
@@ -1743,6 +1751,8 @@ class Solver {
         // Outputs
         std::vector<Data> data;
         std::vector<std::unique_ptr<DataWriter>> data_writers;
+        LagrangeView lagrange_view;  // the snapshots' high-order view, filled by high_order_output
+        HighOrderOutput high_order_output;
         std::vector<ForceMonitor> force_monitors;
         IntegralMonitor integral_monitor;
         Statistics statistics;
