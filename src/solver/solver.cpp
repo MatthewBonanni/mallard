@@ -2292,7 +2292,7 @@ void Solver::init_output(region::Regions & regions) {
     } else {
         run_log::close();
     }
-    high_order_output.init(mesh, face_reconstruction.get(), is_mixture(), lagrange_view);
+    high_order_output.init(mesh, face_reconstruction.get(), is_mixture(), species_names, lagrange_view);
     probes.init_nodes(node_values, *mesh, species_names);
     if (contains_optional(input, "write_data")) {
         for (const auto & output : find_value<std::vector<Input>>(input, "write_data")) {
@@ -2301,6 +2301,9 @@ void Solver::init_output(region::Regions & regions) {
     }
     high_order_output.setup(&distribution, halo.uses_nccl());
     probes.setup_nodes();
+    if (is_mixture() && (high_order_output.species() || probes.point_species())) {
+        species_points.init(scalar_reconstruction);
+    }
     if (probes.any_gradients()) allocate_viscous_gradients();
     if (std::none_of(data_writers.begin(), data_writers.end(),
                      [](const auto & writer) { return writer->get_format() == DataFormat::RESTART; })) {
@@ -3910,7 +3913,10 @@ void Solver::write_data(bool force) {
         update_cell_W();
     }
     update_primitives();
-    if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics);
+    if (high_order) {
+        high_order_output.update(*face_reconstruction, W_cells, physics,
+                                 species_points.active() ? &species_points : nullptr, cell_scalars);
+    }
     if (nodes) {
         ProbeFluxes fluxes;
         probes.update_nodes(probe_fields(fluxes));
@@ -4043,6 +4049,8 @@ ProbeFields Solver::probe_fields(ProbeFluxes & fluxes) {
     if (is_mixture()) {
         fields.cell_gamma = Kokkos::subview(cell_scalars, Kokkos::ALL(), species_names.size());
         if (is_viscous()) fields.transport = cell_transport;
+        if (species_points.active()) fields.species = &species_points;
+        fields.scalars = cell_scalars;
     }
     if (wall_model_on) {
         fields.wall_model = WallModelFunctor{wall_model,        mesh->face_normals, mesh->face_area, W_cells,

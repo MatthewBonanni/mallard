@@ -710,8 +710,8 @@ the reconstruction:
   vertices, interpolated from the nodes; a `NORMAL` per vertex is the sum of
   its triangles' area vectors, normalized, along the gradient of the
   projected field. Cell fields (statistics, `HRR`, `TENO_SIGMA`, `CFL`, ...)
-  stay cell data of each element's cell, as do the mass fractions `Y_<s>`
-  for now.
+  stay cell data of each element's cell, as do, on these surfaces, the mass
+  fractions `Y_<s>`.
 
 The file says it is smoothed: its snapshot block has `"continuity": "C0"`,
 VTK files a `CONTINUITY` string in their field data, and `vtkhdf` files a
@@ -764,9 +764,27 @@ fields of the reconstruction (the state, its derived fields, `VORTICITY`,
 over the cells sharing the node of their reconstruction there, exactly the
 nodes of the continuous surfaces above. The viewer interpolates them across
 each cell, so contours and colors are continuous. Cell fields (statistics,
-`CFL`, `REGION_FRACTION`, ...) and, for now, the mass fractions `Y_<s>` stay
-cell data. A volume region's nodes carry the values of the whole mesh: the
-average includes the cells outside the region.
+`CFL`, `REGION_FRACTION`, ...) stay cell data. A volume region's nodes carry
+the values of the whole mesh: the average includes the cells outside the region.
+
+The mass fractions `Y_<s>` of a mixture are point data too, from the
+polynomials the step gives the species at the faces:
+
+- first order: the cell values;
+- MUSCL: the step's limited linear reconstruction, its limiter run again on
+  the written state;
+- TENO: in smooth cells the step's polynomial; in troubled cells the step
+  picks the stencils of each face separately, from the entropy field there,
+  so the output picks them once for the whole cell, from the cell's own
+  state, and averages the stencils kept as the step does. This is the
+  step's polynomial wherever every face of a troubled cell keeps the central
+  stencil, and an approximation of it where the faces chose differently.
+  The step's bound-preserving factor scales both.
+
+The step keeps each mass fraction in [0, 1] at the face points only, so at
+the nodes, and between them, the values can leave [0, 1] slightly. They sum
+to one at every point, to round-off. Snapshots without `continuity = "C0"`
+and their high-order view keep the mass fractions as cell data.
 
 ![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-light.svg#gh-light-mode-only)
 ![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-dark.svg#gh-dark-mode-only)

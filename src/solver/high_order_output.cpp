@@ -41,8 +41,12 @@ std::vector<std::string> field_names(bool mixture) {
     return out;
 }
 
-uint8_t code_of(const std::string & name) {
-    return static_cast<uint8_t>(std::find(std::begin(NAMES), std::end(NAMES), name) - std::begin(NAMES));
+/** @brief A field's code: of NAMES, or N_CODES + k for the mass fraction Y_k of species k. */
+uint16_t code_of(const std::string & name, const std::vector<std::string> & species) {
+    for (size_t k = 0; k < species.size(); k++) {
+        if (name == "Y_" + species[k]) return static_cast<uint16_t>(N_CODES + k);
+    }
+    return static_cast<uint16_t>(std::find(std::begin(NAMES), std::end(NAMES), name) - std::begin(NAMES));
 }
 
 constexpr uint64_t CHUNK_NODES = uint64_t(1) << 18;
@@ -63,8 +67,9 @@ constexpr uint32_t ID_COLUMNS = 3;
 } // namespace
 
 void HighOrderOutput::init(std::shared_ptr<Mesh> mesh_in, const FaceReconstruction * reconstruction, bool mixture,
-                           LagrangeView & view_in) {
+                           const std::vector<std::string> & names, LagrangeView & view_in) {
     mesh = std::move(mesh_in);
+    species_names = mixture ? names : std::vector<std::string>{};
     view = &view_in;
     built.reset();
     *view = LagrangeView{};
@@ -74,6 +79,7 @@ void HighOrderOutput::init(std::shared_ptr<Mesh> mesh_in, const FaceReconstructi
     view->method = "TENO";
     view->reconstruction_order = int(degree) + 1;
     view->fields = field_names(mixture);
+    for (const std::string & s : species_names) view->c0_fields.push_back("Y_" + s);
 }
 
 void HighOrderOutput::setup(const Distribution * dist, const bool nccl) {
@@ -486,15 +492,24 @@ void HighOrderOutput::build(Built & b) {
     }
 
     // The requested fields' columns
-    std::vector<uint8_t> h_codes;
+    std::vector<uint16_t> h_codes;
     std::vector<uint32_t> h_columns;
     uint32_t n_columns = 0;
     for (const std::string & name : v.requested) {
-        h_codes.push_back(code_of(name));
+        h_codes.push_back(code_of(name, species_names));
+        b.species = b.species || h_codes.back() >= N_CODES;
         h_columns.push_back(n_columns);
         n_columns += LagrangeView::components(name);
     }
     b.codes = upload(h_codes, "high_order_codes");
+    if (b.species) {
+        std::vector<uint32_t> cells(mesh->n_owned());
+        std::iota(cells.begin(), cells.end(), 0u);
+        b.owned = upload(cells, "high_order_owned");
+        for (Group & g : b.groups) {
+            g.Y = Kokkos::View<rtype **, Kokkos::LayoutRight>("high_order_Y", size_t(g.chunk) * g.m, species_names.size());
+        }
+    }
     b.columns = upload(h_columns, "high_order_columns");
     b.values = Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace>("high_order_values", b.n_nodes * n_columns);
     v.values = [values = b.values, n = b.n_nodes, h_columns, names = v.requested](const std::string & name) {
@@ -504,13 +519,14 @@ void HighOrderOutput::build(Built & b) {
 }
 
 void HighOrderOutput::update(FaceReconstruction & reconstruction, Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells,
-                             const Euler & physics) {
+                             const Euler & physics, const ScalarPointValues * species_points, ScalarView scalars) {
     const Kokkos::View<rtype *[N_DIM]> centroids = mesh->cell_coords;
     const Euler phys = physics;
     if (built) {
         const Built & b = *built;
         const Kokkos::View<rtype *[N_DIM]> geom = b.geometry;
-        const Kokkos::View<uint8_t *> code = b.codes;
+        const Kokkos::View<uint16_t *> code = b.codes;
+        if (b.species) species_points->prepare(scalars, W_cells, b.owned, nullptr);
         const Kokkos::View<uint32_t *> column = b.columns;
         const Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace> out = b.values;
         const uint64_t n = b.n_nodes;
@@ -525,6 +541,7 @@ void HighOrderOutput::update(FaceReconstruction & reconstruction, Kokkos::View<r
             const uint32_t n_basis = g.n_basis;
             const bool exact = g.exact;
             const uint32_t n_cells = g.n_cells;
+            const Kokkos::View<rtype **, Kokkos::LayoutRight> Y = g.Y;
             for (uint32_t a = 0; a < n_cells; a += g.chunk) {
                 const Kokkos::View<uint32_t *> cells = Kokkos::subview(g.cells, std::make_pair(a, a + g.chunk));
                 gated::parallel_for("high_order_nodes", g.chunk * m, KOKKOS_LAMBDA(const uint32_t p) {
@@ -542,6 +559,7 @@ void HighOrderOutput::update(FaceReconstruction & reconstruction, Kokkos::View<r
                     FOR_I_CONSERVATIVE W(p, i) = W_cells(c, i);
                 });
                 reconstruction.point_values(W_cells, cells, offsets, W, true, false);
+                if (b.species) species_points->evaluate(scalars, cells, {}, m, nullptr, offsets, Y);
                 gated::parallel_for("high_order_fields", g.chunk * m, KOKKOS_LAMBDA(const uint32_t p) {
                     const uint32_t j = p / m;
                     if (a + j >= n_cells) return;
@@ -553,7 +571,11 @@ void HighOrderOutput::update(FaceReconstruction & reconstruction, Kokkos::View<r
                     phys.compute_primitives_from_conservatives(prim, cons);
                     for (uint32_t f = 0; f < n_fields; f++) {
                         const uint64_t at = uint64_t(column(f)) * n;
-                        const uint8_t k = code(f);
+                        const uint16_t k = code(f);
+                        if (k >= N_CODES) {
+                            out(at + node) = Y(p, k - N_CODES);
+                            continue;
+                        }
                         if (k == RHOU || k == U) {
                             for (uint32_t d = 0; d < 3; d++) {
                                 const rtype u = d < N_DIM ? Wn[1 + d] : 0.0_r;
