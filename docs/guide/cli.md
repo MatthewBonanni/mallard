@@ -52,6 +52,35 @@ A few things hold for every command:
 | Grid convergence | `mallard post convergence --format json` | `mallard-convergence` |
 | Pack manifest | `manifest.json` of `mallard pack` | `mallard-pack` |
 | Gas models | `mallard list models [INPUT] --format json` ([Gas models](thermochemistry.md#gas-models); JSON Schema [`docs/schemas/gas-models.schema.json`](../schemas/gas-models.schema.json)) | `mallard-gas-models` |
+| Expression functions | `mallard list expressions --format json` | `mallard-expressions` |
+| Expression values | `mallard expression eval --format json` | `mallard-expression-eval` |
+
+## Expressions from other programs
+
+An editor that offers expressions (the GUI's expression builder, a script) takes
+everything from Mallard rather than keeping a copy:
+
+- **Which keys take one:** each such key of `mallard list keys --format json` (the
+  catalog, or one case's keys with an input) has
+  `"expression": {"variables": ["x", "y", "z", "t"]}`, or the subset it reads (`["t"]`
+  for a region's motion); an array of expressions (`initialize.u`) is marked the same
+  way. A case's own keys (`mallard list keys INPUT`) add `case_variables`, those
+  of its species and data (`Y_O2`, `inflow_u`); the catalog lists the variables
+  every case has, per build under `expression_by_dim` where 2D and 3D differ.
+- **The language:** `mallard list expressions --format json` gives every function with
+  `min_args`, `max_args` (`null`: any number) and a one-line description, and every
+  constant with its value (`null` for `inf`), from the parser's own tables.
+- **Previews:** `mallard expression eval --key KEY --expr TEXT --grid x=0:1:101`
+  compiles the text as setup compiles the key's and evaluates it on the grid with the
+  solver's own evaluator, on its device, so the values are the bits a run gets there;
+  with `--format json` it returns the grid, its `shape` and the `values` (first
+  `--grid` slowest), or the parser's `error` (`key`, `message`, `docs`) with exit
+  status 1:
+
+```sh
+$ mallard expression eval --key initialize.rho --expr "1 + 0.1*x" --grid x=0:1:3 --format json
+{"schema":"mallard-expression-eval","version":1,"key":"initialize.rho","expression":"1 + 0.1*x","variables":["x","y","z"],"grid":{"x":[0,0.5,1]},"shape":[3],"values":[1,1.05,1.1],"error":null}
+```
 
 ## Shell completion
 
@@ -140,7 +169,11 @@ Commands:
                               case: type, units, default, values
     mallard list models       The gas models a case chooses between, and the
                               keys that select each
+    mallard list expressions  The functions and constants of expressions, with
+                              their arguments
     mallard list templates    The case templates of mallard new
+    mallard expression eval   Evaluate an expression for a key on a grid of its
+                              variables, as the solver does
     mallard diff              Compare two solutions field by field: norms of the
                               difference, where it is largest, bitwise
   Mesh
@@ -495,9 +528,10 @@ Options:
                             VOLUME_RATIO), the stencils as built for the run
                             (STENCIL_SIZE, STENCIL_SECTORS, STENCIL_DEGREE,
                             STENCIL_CONDITION, STENCIL_WALL, STENCIL_SEAM,
-                            STENCIL_PARTITION) and the resolution estimates
-                            (Y_PLUS, DELTA_OVER_ETA, CELLS_PER_DELTA_L).
-                            Default: none.
+                            STENCIL_PARTITION), the structured fast path
+                            (STRUCTURED_BLOCK, BLOCK_PATH, TENO_TABLE_GROUP) and
+                            the resolution estimates (Y_PLUS, DELTA_OVER_ETA,
+                            CELLS_PER_DELTA_L). Default: none.
   --stencils all            With --mesh-fields: also write every cell's
                             stencils, member by member with their roles, to
                             PREFIX_stencils.h5 (HDF5 builds); about 0.6 KB per
@@ -667,7 +701,8 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 ```text
 Usage: mallard list <command> [options]
 
-Catalogs: the fields, species, input keys and case templates there are.
+Catalogs: the fields, species, input keys, expression functions and case
+templates there are.
 
 Commands:
   mallard list fields         The output fields there are, or exactly those of
@@ -677,6 +712,8 @@ Commands:
                               case: type, units, default, values
   mallard list models         The gas models a case chooses between, and the
                               keys that select each
+  mallard list expressions    The functions and constants of expressions, with
+                              their arguments
   mallard list templates      The case templates of mallard new
 
 mallard list <command> --help shows the page of a command.
@@ -830,6 +867,34 @@ Exit status:
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-list-models
 ```
 
+### mallard list expressions
+
+```text
+Usage: mallard list expressions [--format text|json]
+
+Lists every function expressions may call, with how many arguments it takes and
+what it computes, and every named constant with its value, from the parser's own
+tables. Operators, conditionals, local variables and loops are in
+docs/guide/expressions.md; mallard list keys --format json marks the keys that
+take expressions with their variables.
+
+Options:
+  --format text|json  text: a table of the functions and one of the constants;
+                      json: the same as one JSON object, for scripts. Default:
+                      text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard list expressions
+  $ mallard list expressions --format json
+
+Exit status:
+  0  listed
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-list-expressions
+```
+
 ### mallard list templates
 
 ```text
@@ -849,6 +914,77 @@ Exit status:
   0  listed
 
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-list-templates
+```
+
+### mallard expression
+
+```text
+Usage: mallard expression <command> [options]
+
+Commands on expressions: evaluate one as the solver does.
+
+Commands:
+  mallard expression eval     Evaluate an expression for a key on a grid of its
+                              variables, as the solver does
+
+mallard expression <command> --help shows the page of a command.
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-expression
+```
+
+### mallard expression eval
+
+```text
+Usage: mallard expression eval --expr TEXT --key KEY [--grid NAME=START:STOP:N...] [--format text|json]
+       mallard expression eval --expr TEXT --variables LIST [--grid NAME=START:STOP:N...] [options]
+
+Compiles the expression as setup compiles the key's (the same parser, variables
+and errors) and evaluates it on the grid by the solver's own evaluator, on its
+device: the values are the bits a run gets at those points. The key's variables
+are those mallard list keys --format json gives it under expression; --variables
+gives others.
+
+Each --grid sets a variable's values; the expression is evaluated on every
+combination of them, the first --grid varying slowest, with the variables no
+--grid names at 0. Values are in the solver's units (SI, or the case's
+nondimensional units). With --format json the result holds the variables, the
+grid, its shape and the values in that order (null where a value is not finite),
+or the parser's error instead of the values. For previews of expressions as they
+are typed.
+
+Options:
+  --expr TEXT               The expression. Required.
+  --key KEY                 The input key it is for (initialize.rho,
+                            boundaries.u): the key catalog gives its variables,
+                            and errors name it.
+  --variables LIST          The variables, separated by commas (x,y,t), instead
+                            of the key catalog's: for a key whose variables a
+                            case adds (species, data columns).
+  --grid NAME=START:STOP:N  N evenly spaced values of a variable from START to
+                            STOP, both included, or NAME=VALUE for one; repeat
+                            it for each variable. The values are on every
+                            combination, the first --grid varying slowest;
+                            variables without one are 0. Default: none, one
+                            point.
+  --format text|json        text: a table of the grid's points and the values;
+                            json: one JSON object with the values or the error,
+                            for scripts. Default: text.
+  --kokkos-*                Kokkos options, e.g. --kokkos-num-threads=8 (threads
+                            per rank) or --kokkos-device-id=1 (the GPU; by
+                            default each rank gets its own).
+  -h, --help                Show this page.
+
+Examples:
+  $ mallard expression eval --key initialize.rho --expr "1 + 0.1*x" --grid x=0:1:101
+  $ mallard expression eval --key initialize.p --expr "1 + 0.1*sin(2*pi*x)*exp(-y)" --grid x=0:1:5 --grid y=0:1:3 --format json
+  $ mallard expression eval --variables t --expr "t < 1 ? t : 1" --grid t=0:2:5
+
+Exit status:
+  0  evaluated
+  1  the expression does not compile or its loops do not end, or the key takes no expression
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-expression-eval
 ```
 
 ### mallard diff

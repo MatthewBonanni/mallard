@@ -3,6 +3,13 @@
   2,
   3
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z"
+  ]
+ },
  "set_in": [
   "examples/turbulent_hot_spot_2d/input.toml"
  ]
