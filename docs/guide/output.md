@@ -767,7 +767,7 @@ average includes the cells outside the region.
 ![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-light.svg#gh-light-mode-only)
 ![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-dark.svg#gh-dark-mode-only)
 
-`vtkhdf`, `vtu`, and `hdf5` (xdmf) write it, compressed and rounded as
+`vtkhdf`, `vtu`, and `xdmf` write it, compressed and rounded as
 any snapshot; the files are labeled like the surfaces', and xdmf marks the
 fields `Center="Node"`. The values are the same on any number of ranks. The
 node values are of degree one between the nodes even with TENO: the
