@@ -752,11 +752,11 @@ Cut clip(const Cut & in, const uint32_t m, const Vec & lo, const Vec & hi) {
             }
         }
         if (poly.empty()) continue;
-        if (N_DIM == 2) {
+        if constexpr (N_DIM == 2) {
             add(e.cell[k], poly, e.direction[k]);
-            continue;
+        } else {
+            for (size_t j = 1; j + 1 < poly.size(); j++) add(e.cell[k], {poly[0], poly[j], poly[j + 1]}, e.direction[k]);
         }
-        for (size_t j = 1; j + 1 < poly.size(); j++) add(e.cell[k], {poly[0], poly[j], poly[j + 1]}, e.direction[k]);
     }
     return out;
 }
