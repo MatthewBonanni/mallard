@@ -1,8 +1,7 @@
 {
  "dimension": "length (m)",
  "dims": [
-  2,
-  3
+  2
  ],
  "required": true,
  "set_in": [

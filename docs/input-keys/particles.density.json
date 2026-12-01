@@ -1,8 +1,7 @@
 {
  "dimension": "density (kg m^-3)",
  "dims": [
-  2,
-  3
+  2
  ],
  "required": true,
  "set_in": [

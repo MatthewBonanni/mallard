@@ -1,7 +1,6 @@
 {
  "dims": [
-  2,
-  3
+  2
  ],
  "set_in": [
   "examples/particle_vortex/input.toml",

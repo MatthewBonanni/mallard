@@ -24,12 +24,12 @@ X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }   # mole fractions, normalized
 ```
 
 *Used in:*
-[`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
 [`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
-[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube)
-and 13 more.
+[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube),
+[`detonation_1d`](https://matthewbonanni.github.io/mallard/docs/examples/#detonation-1d)
+and 12 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -111,12 +111,12 @@ atol = 1.0e-10
 ```
 
 *Used in:*
-[`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
 [`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
-[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube)
-and 12 more.
+[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube),
+[`detonation_1d`](https://matthewbonanni.github.io/mallard/docs/examples/#detonation-1d)
+and 11 more.
 
 A mixture whose mechanism has reactions reacts when the input has a
 `[chemistry]` table.

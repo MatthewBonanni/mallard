@@ -1,8 +1,7 @@
 {
  "dimension": "m^-1",
  "dims": [
-  2,
-  3
+  2
  ],
  "set_in": [],
  "type": "number"

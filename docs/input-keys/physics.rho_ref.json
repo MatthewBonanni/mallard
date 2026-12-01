@@ -54,7 +54,6 @@
   "examples/source_regions/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
-  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/tracer_vortex/input.toml",

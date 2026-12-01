@@ -1,8 +1,7 @@
 {
  "dimension": "density (kg m^-3)",
  "dims": [
-  2,
-  3
+  2
  ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/droplets.toml"

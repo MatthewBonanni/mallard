@@ -1,11 +1,9 @@
 {
  "dims": [
-  2,
-  3
+  2
  ],
  "required": true,
  "set_in": [
-  "examples/droplet_turbulence/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"

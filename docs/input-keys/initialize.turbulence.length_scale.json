@@ -1,12 +1,10 @@
 {
  "dimension": "length (m)",
  "dims": [
-  2,
-  3
+  2
  ],
  "required": true,
  "set_in": [
-  "examples/droplet_turbulence/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml"
  ],
  "type": "number"
