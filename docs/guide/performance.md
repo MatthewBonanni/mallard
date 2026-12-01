@@ -132,6 +132,31 @@ The count and the curve add to setup: 0.7 s for `muscl_2d`, 2-3 s for `teno5_3d`
 
 On generated boxes, already numbered x first, the curve is within a few percent either way: faster where the reconstruction reads several layers (TENO) or in 2D, and up to 11% slower for one-layer reconstructions in 3D, where `auto` keeps the x-first order of `air_3d` and `flame_3d`. Details: [design notes](../design/performance.md#cell-numbering).
 
+## Block path {#block-path}
+
+The cells of [structured blocks](#cell-numbering) can take the block path: the reconstruction reads a cell's stencil as the cell's index plus offsets its block shape shares with the cells around it, instead of reading the stencil's members one by one. A block cell whose central stencil holds a mirror image (near a wall or a symmetry boundary) keeps the unstructured path. TENO also shares its central least-squares tables: the cells of one stencil shape read the table of the shape's cell with the lowest global id, whatever the partition. The log gives the totals: the blocks and their share of the cells in the Mesh section's cell order, the share on the block path under Structured blocks, and TENO shared tables, the pseudo-inverse entries stored, as a percentage of one table per cell.
+
+Three output fields show which cells these are, for `[[write_data]]` and `mallard check --mesh-fields` ([mesh and stencil fields](output.md#mesh-and-stencil-fields)):
+
+| Field | Meaning |
+|---|---|
+| `STRUCTURED_BLOCK` | The cell's structured block, named by the lowest global id of its cells; -1 outside the blocks |
+| `BLOCK_PATH` | 1 where the reconstruction reads the cell's stencil by index |
+| `TENO_TABLE_GROUP` | TENO: the global id of the cell whose shared central table the cell reads; -1 with other reconstructions |
+
+`TENO_TABLE_GROUP` does not depend on the partition. The blocks and the block path do: each rank finds its blocks among its owned cells beyond the reconstruction's reach of its partition faces, so a block cut by a partition reads as two, and its cells along the cut read -1.
+
+```toml
+[[write_data]]
+prefix = "solut/fast_path"
+fields = ["STRUCTURED_BLOCK", "BLOCK_PATH", "TENO_TABLE_GROUP"]
+```
+
+![The structured fast path of a 2D mesh of quadrilateral patches and triangles, from STRUCTURED_BLOCK, BLOCK_PATH and TENO_TABLE_GROUP: two blocks, with their cells near the walls off the block path, and the cells that read each shared TENO table](../images/guide/structured_fast_path-light.svg#gh-light-mode-only)
+![The structured fast path of a 2D mesh of quadrilateral patches and triangles, from STRUCTURED_BLOCK, BLOCK_PATH and TENO_TABLE_GROUP: two blocks, with their cells near the walls off the block path, and the cells that read each shared TENO table](../images/guide/structured_fast_path-dark.svg#gh-dark-mode-only)
+
+`mallard check --mesh-fields` of fifth-order TENO on a mesh of 636 cells with symmetry boundaries all around: a patch of 10 × 14 quadrilaterals at the left, one of 12 × 7 at the lower right, a strip of 12 × 3 above it, and triangles elsewhere. Top: `STRUCTURED_BLOCK` and `BLOCK_PATH`. The two large patches are blocks (named by their lowest cells, 0 and 30), 35.2% of the cells; the strip, three cells tall where fifth order needs five, stays unstructured. Hatched block cells hold mirror images in their central stencils, within two vertex layers of a wall, and keep the unstructured path, which leaves 15.7% of the cells on the block path. Bottom: `TENO_TABLE_GROUP`. Cells of one color read one central table, that of the circled cell (the lowest global id of the shape); the seven largest tables are colored. The interiors of both blocks, and the wall cells whose mirrored stencils have the same shape, read one table; the triangles in the middle read four, one per orientation. The check's log agrees: cell order with `structured blocks first (2 blocks, 35.2% of the cells)`, `Structured blocks: 15.7% of the cells on the block path, 64 block shapes` and `TENO shared tables 20.5%`, 129 tables for 636 cells.
+
 ## Chemistry {#chemistry}
 
 Mallard runs the stiff chemistry of reacting flows on GPUs with one thread per cell for small mechanisms. Larger ones use one warp per cell, or a team of up to 16 warps for the few cells that need many sub-steps, and a sparse LU factorization from 30 species up. The benchmark (`benchmarks/chemistry/` in the repository) advances states sampled along a constant-volume ignition (fresh, igniting and burnt gas, replicated over many cells) by one splitting step, as the solver does in every cell. Cells per second, the best of several calls after a warm-up, in double precision:
