@@ -30,7 +30,7 @@ std::string precision(const Table::Field & f) { return f.single() ? "float32" : 
 /** float64 or float32 when every field read is, else mixed. */
 std::string table_precision(const Table & t) {
     size_t single = 0;
-    for (const Table::Field & f : t.fields()) single += f.single() ? 1 : 0;
+    for (const Table::Field & f : t.fields()) single += f.single() ? 1U : 0U;
     return single == 0 ? "float64" : (single == t.fields().size() ? "float32" : "mixed");
 }
 
