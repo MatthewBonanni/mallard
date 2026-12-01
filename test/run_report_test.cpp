@@ -160,7 +160,11 @@ TEST(RunReport, UnitsOfSetupPhaseTimesStartInOneColumn) {
     std::cout.rdbuf(saved);
     std::vector<std::string> times;
     std::istringstream lines(out.str());
-    for (std::string l; std::getline(lines, l);) times.push_back(l.substr(2 + logging::KEY_WIDTH + 10));
+    // A phase another test left open is closed by the first begin_phase with a bare newline
+    const size_t at = 2 + logging::KEY_WIDTH + 10;
+    for (std::string l; std::getline(lines, l);) {
+        if (!l.empty()) times.push_back(l.substr(at));
+    }
     const std::string one_us = logging::duration(1.0e-6), us = one_us.substr(one_us.find(' ') + 1);
     const std::vector<std::string> expected = {"260    " + us, "827    " + us, "  5.36 ms", " 12.3  s", "   2m 05s"};
     EXPECT_EQ(times, expected);
