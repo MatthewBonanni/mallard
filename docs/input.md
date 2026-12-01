@@ -1268,10 +1268,12 @@ The curves (`line`, `polyline`, `circle`, `arc`, `curve`) take `n_points = "cell
 **Point values.** With TENO, `sampling = "point"` evaluates each cell's
 central reconstruction polynomial at the sample (order-consistent: the error
 falls at the scheme's order, e.g. fifth order for `order = 5`); cells that the
-TENO indicator flags troubled, schemes without such polynomials (FO, MUSCL),
-and values with a nonpositive density or pressure take the linear
-least-squares reconstruction (second order), and failing that the cell
-average. `RHO`, `U_*` and `P` are reconstructed; `T` and `H` follow `p / rho`
+TENO indicator flags troubled take the polynomial the stencil selection
+chooses for the whole cell ([Troubled cells](guide/output.md#troubled-cells));
+schemes without such polynomials (FO, MUSCL), values with a nonpositive density
+or pressure, and troubled cells whose polynomial has one at a face point
+take the linear least-squares reconstruction (second order), and failing that
+the cell average. `RHO`, `U_*` and `P` are reconstructed; `T` and `H` follow `p / rho`
 at the cell's composition (exact for a perfect gas), and mass fractions are
 cell averages. A sample on a face between cells belongs to the cell with the lowest global
 id, so any number of ranks pick the same cell. A sample on a boundary face is
@@ -2102,7 +2104,7 @@ per step, the throughput in cell updates per second, the estimated time remainin
 density and pressure, the maximum Mach number, with TENO the percentage of troubled cells, and
 the files written since the previous row; a row under the column names gives their units
 ([Terminal output](guide/output.md#terminal-output)). The run ends with a summary of wall
-time (setup, time stepping, diagnostics, output), average throughput and the files written.
+time (setup, time stepping, step graph capture, diagnostics, output), average throughput over time stepping and the files written.
 
 Only rank 0 prints, except for errors, which go to stderr from any rank and carry the rank in
 parallel runs. Output on a terminal is colored unless `NO_COLOR` is set (`CLICOLOR_FORCE=1`
@@ -2121,6 +2123,7 @@ forces color, e.g. under `mpirun`); logs written to files are plain ASCII.
 | `particle_fields` | (`vtkhdf`, with `[particles]`) The [particles](guide/output.md#particle-snapshots) at each snapshot, with their positions and `ID`: variables of particle expressions (`RHO`, `U`, `P`, `T` of the gas at each particle; `V`, `T_P`, `D_P`), `M_P` of droplets, and names of `[[particles.quantities]]`; vectors by name (`U`, `V`), with 3 components. Default none. With `region`, the particles in it, a volume of primitives that does not move. An entry needs `fields` or `particle_fields`, or both |
 | `particles` | (with `fields` and `particle_fields`) `combined` (default): the series file `PREFIX.vtkhdf` indexes the mesh and the particles as two blocks, a VTKHDF `PartitionedDataSetCollection` that ParaView 6.0+ reads; `separate`: the mesh's series `PREFIX.vtkhdf` and the particles' `PREFIX_particles.vtkhdf`, for ParaView 5.12+; with `series = false` always separate |
 | `regions` | (`vtkhdf`, `vtu`) Instead of `region`: a list of regions, each written as `region` writes it, to `PREFIX_<name>` (a named region or zone) or `PREFIX_<index>` (inline, from 0) |
+| `high_order` | (`vtkhdf`, `vtu`, the whole mesh, TENO) Also write the [high-order view](guide/output.md#high-order-view), `PREFIX_high_order...` in the same format and layout: each cell a VTK Lagrange cell (pyramids two tetrahedra) of the degree of the reconstruction polynomials (order 3: quadratic), its nodes holding the requested fields from them (in troubled cells from the polynomial the stencil selection chooses for the whole cell), on the exact shape of curved boundaries, the other fields as cell data; the solution files are unchanged. `false`: the cell values alone. `true` is an error with MUSCL or first order and without a field of the state (`RHO`, `U`, `P`, `T`, `MACH`, ...), and the key is one on other formats and volume regions. On a boundary zone, cut plane, or surface or curve of `[regions]` (TENO): write each element as a [Lagrange cell](guide/output.md#surfaces-from-the-polynomials) of the polynomials' degree, its nodes holding their values and the fields of their derivatives, `false` one value per element; `true` is an error on points, lines and resampled surfaces. Default: on where it applies (a whole-mesh `vtkhdf` or `vtu` entry of a TENO run with a field of the state, and those regions of a TENO run), off elsewhere |
 | `compression` | `none` (default) or `zlib`, lossless: VTU arrays are compressed as ParaView's `vtkZLibDataCompressor` reads them (needs `Mallard_ENABLE_ZLIB`); VTKHDF and XDMF's HDF5 datasets are chunked, byte-shuffled and deflated (HDF5's standard filters, which every HDF5 reader has); restart files become version 5 (6 with averaged spectra), each variable in byte-shuffled, deflated chunks (`Mallard_ENABLE_ZLIB` to write and to read them), and restart bitwise like uncompressed ones. Filled regions only: boundary zones and other regions of lower dimension are written uncompressed |
 | `relative_error` | (`vtkhdf`, `vtu`, `xdmf`, with `compression = "zlib"`) Error bound of lossy compression: each cell value is rounded to the fewest mantissa bits that keep it within this relative error of itself (\|x′ − x\| ≤ `relative_error` · \|x\|; zeros, subnormals, infinities and NaNs are kept), and the zeroed trailing bits compress well. The mesh stays exact. Restart files are always lossless |
 | `chunk_cells` | (`restart`, with `compression = "zlib"`) Cells per compressed chunk (default 65536); a rank reading some cells decompresses only the chunks that hold them |
