@@ -546,7 +546,7 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
     // The characteristic faces read the reconstructed gamma of this stage
     scalar_reconstruction.calc(cell_scalars, W_cells, face_solution, face_thermo);
     if (polynomial_viscous) {
-        scalar_reconstruction.point_gradients(cell_scalars, dynamic_cast<const TENO &>(*face_reconstruction).point_gradients);
+        scalar_reconstruction.point_gradients(cell_scalars, dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients);
     }
     if (!budget_pass) update_characteristic_boundaries(t_stage);
     if (hybrid_flux) update_upwind_sensor();
@@ -572,7 +572,7 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
                 mesh->cell_covariance, les_coefficients, sgs_only,
                 double_flux ? face_energy_1 : Kokkos::View<rtype *>()};
             if (polynomial_viscous) {
-                functor.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).point_gradients;
+                functor.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
                 functor.quad_weights = face_reconstruction->quadrature_face.weights;
                 functor.face_weights = flux_weights;
                 if (axisymmetric) functor.planar_area = mesh->face_area;
