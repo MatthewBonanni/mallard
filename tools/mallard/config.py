@@ -2465,6 +2465,7 @@ class WriteData(Table):
         'end': ('end', 'value', None),
         'fields': ('fields', 'value', None),
         'format': ('format', 'value', None),
+        'high_order': ('high_order', 'value', None),
         'interval': ('interval', 'value', None),
         'point': ('point', 'value', None),
         'prefix': ('prefix', 'value', None),
@@ -2478,7 +2479,7 @@ class WriteData(Table):
         'type': ('type', 'value', None),
     }
 
-    def __init__(self, index, *, boundary: object = None, boundary_type: object = None, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, end: object = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, interval: int | None = None, point: object = None, prefix: str | None = None, reference: object = None, region: object = None, regions: object = None, relative_error: object = None, series: object = None, start: object = None, time_interval: float | str | tuple | None = None, type: object = None):
+    def __init__(self, index, *, boundary: object = None, boundary_type: object = None, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, end: object = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, high_order: bool | None = None, interval: int | None = None, point: object = None, prefix: str | None = None, reference: object = None, region: object = None, regions: object = None, relative_error: object = None, series: object = None, start: object = None, time_interval: float | str | tuple | None = None, type: object = None):
         r"""
         boundary: 3D.
         boundary_type: 3D.
@@ -2519,6 +2520,18 @@ class WriteData(Table):
             ParaView of any version) or `restart`. `hdf5`, the name of `xdmf` before 0.10.0, is an error (VTKHDF is
             HDF5 too); `mallard input upgrade` rewrites it to `vtkhdf`. Builds without HDF5, or without parallel
             HDF5 on several ranks, default to `vtu` with a warning. One of restart, vtkhdf, vtu, xdmf.
+        high_order: (`vtkhdf`, `vtu`, the whole mesh, TENO) Also write the high-order view,
+            `PREFIX_high_order...` in the same format and layout: each cell a VTK Lagrange cell (pyramids two
+            tetrahedra) of the degree of the reconstruction polynomials (order 3: quadratic), its nodes holding the
+            requested fields from them (in troubled cells from the polynomial the stencil selection chooses for the
+            whole cell), on the exact shape of curved boundaries, the other fields as cell data; the solution files
+            are unchanged. `false`: the cell values alone. `true` is an error with MUSCL or first order and without
+            a field of the state (`RHO`, `U`, `P`, `T`, `MACH`, ...), and the key is one on other formats and volume
+            regions. On a boundary zone, cut plane, or surface or curve of `[regions]` (TENO): write each element as
+            a Lagrange cell of the polynomials' degree, its nodes holding their values and the fields of their
+            derivatives, `false` one value per element; `true` is an error on points, lines and resampled surfaces.
+            Default: on where it applies (a whole-mesh `vtkhdf` or `vtu` entry of a TENO run with a field of the
+            state, and those regions of a TENO run), off elsewhere.
         interval: Write every this many steps / this much simulation time (exactly one). With `time_interval`
             the time step is shortened to land on each output time.
         point: 3D.
@@ -2551,7 +2564,7 @@ class WriteData(Table):
             or a quantity with its unit.
         type: 3D.
         """
-        super().__init__(f"write_data[{index}]", {'boundary': boundary, 'boundary_type': boundary_type, 'chunk_cells': chunk_cells, 'compression': compression, 'end': end, 'fields': fields, 'format': format, 'interval': interval, 'point': point, 'prefix': prefix, 'reference': reference, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'start': start, 'time_interval': time_interval, 'type': type})
+        super().__init__(f"write_data[{index}]", {'boundary': boundary, 'boundary_type': boundary_type, 'chunk_cells': chunk_cells, 'compression': compression, 'end': end, 'fields': fields, 'format': format, 'high_order': high_order, 'interval': interval, 'point': point, 'prefix': prefix, 'reference': reference, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'start': start, 'time_interval': time_interval, 'type': type})
 
 
 __all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsRegion', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesInjectorsRegion', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesProbesRegion', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'ProbesRegion', 'ProbesRegionRegions', 'Radiation', 'Regions', 'RegionsRepeat', 'Run', 'Source', 'Sources', 'SourcesRegion', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']

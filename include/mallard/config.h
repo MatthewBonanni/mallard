@@ -2950,6 +2950,20 @@ class WriteData : public Table {
          *        ranks, default to `vtu` with a warning. One of restart, vtkhdf, vtu, xdmf.
          */
         WriteData & format(std::string_view v) { put("format", v); return *this; }
+        /** @brief (`vtkhdf`, `vtu`, the whole mesh, TENO) Also write the high-order view, `PREFIX_high_order...` in the
+         *        same format and layout: each cell a VTK Lagrange cell (pyramids two tetrahedra) of the degree of the
+         *        reconstruction polynomials (order 3: quadratic), its nodes holding the requested fields from them (in
+         *        troubled cells from the polynomial the stencil selection chooses for the whole cell), on the exact shape
+         *        of curved boundaries, the other fields as cell data; the solution files are unchanged. `false`: the cell
+         *        values alone. `true` is an error with MUSCL or first order and without a field of the state (`RHO`, `U`,
+         *        `P`, `T`, `MACH`, ...), and the key is one on other formats and volume regions. On a boundary zone, cut
+         *        plane, or surface or curve of `[regions]` (TENO): write each element as a Lagrange cell of the
+         *        polynomials' degree, its nodes holding their values and the fields of their derivatives, `false` one
+         *        value per element; `true` is an error on points, lines and resampled surfaces. Default: on where it
+         *        applies (a whole-mesh `vtkhdf` or `vtu` entry of a TENO run with a field of the state, and those regions
+         *        of a TENO run), off elsewhere.
+         */
+        WriteData & high_order(bool v) { put("high_order", v); return *this; }
         /** @brief Write every this many steps / this much simulation time (exactly one). With `time_interval` the time step
          *        is shortened to land on each output time.
          */
