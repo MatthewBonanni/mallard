@@ -324,12 +324,17 @@ std::vector<ExampleCase> examples_of_this_build() {
     std::vector<ExampleCase> list;
     for (const auto & c : EXAMPLES) {
         if (c.dim != N_DIM) continue;
-#ifndef Mallard_HAS_COOLPROP
+#if !defined(Mallard_HAS_COOLPROP) || !defined(Mallard_HAS_HDF5)
         const Input input = parse_input(example_path(c.file).string());
+#endif
+#ifndef Mallard_HAS_COOLPROP
         if (input.contains("particles") && input.at("particles").contains("liquid") &&
             input.at("particles").at("liquid").contains("fluid")) {
             continue;  // a named liquid needs CoolProp
         }
+#endif
+#ifndef Mallard_HAS_HDF5
+        if (input.contains("physics") && input.at("physics").contains("table")) continue;  // tables are HDF5
 #endif
         list.push_back(c);
     }
