@@ -44,9 +44,9 @@ bool read_c0(const Input & entry, const std::string & key) {
 
 } // namespace continuity
 
-NodeProjection::NodeProjection(const Mesh & mesh, const uint32_t width, const std::vector<uint32_t> & group_offsets,
+NodeProjection::NodeProjection(const Mesh & mesh, const uint32_t width_in, const std::vector<uint32_t> & group_offsets,
                                const std::vector<uint32_t> & group_slots)
-    : n_owned(mesh.n_owned()), n_cells(mesh.n_cells), width(width), groups(static_cast<uint32_t>(group_offsets.size()) - 1) {
+    : n_owned(mesh.n_owned()), n_cells(mesh.n_cells), width(width_in), groups(static_cast<uint32_t>(group_offsets.size()) - 1) {
     const auto to_device = [](const std::vector<uint32_t> & v, const char * label) {
         Kokkos::View<uint32_t *> d(label, v.size());
         Kokkos::deep_copy(d, Kokkos::View<const uint32_t *, Kokkos::HostSpace>(v.data(), v.size()));
@@ -215,7 +215,7 @@ double level(const Field & field, const double * row, const Vec & x) {
     return l;
 }
 
-Layout::Layout(const Mesh & mesh, const uint32_t q) : q(q) {
+Layout::Layout(const Mesh & mesh, const uint32_t q_in) : q(q_in) {
     const uint32_t n_owned = mesh.n_owned(), n_cells = mesh.n_cells;
     const bool classes = !mesh.h_node_key.empty() && !mesh.is_rotational();
     node_class.resize(mesh.n_nodes);
@@ -437,7 +437,8 @@ bool before(const Point & a, const Point & b) { return a.key < b.key; }
 
 class Cutter {
     public:
-        Cutter(const Mesh & mesh, const Field & field) : mesh(mesh), field(field), m(field.m), stride(1 + field.m) {
+        Cutter(const Mesh & mesh_in, const Field & field_in)
+            : mesh(mesh_in), field(field_in), m(field_in.m), stride(1 + field_in.m) {
             out.elements.dimension = N_DIM - 1;
             out.elements.exact = false;
         }
