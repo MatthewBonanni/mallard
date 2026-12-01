@@ -7,5 +7,9 @@
  ],
  "docs": "docs/input.md#les",
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "values": [
+  "least_squares",
+  "reconstruction"
+ ]
 }

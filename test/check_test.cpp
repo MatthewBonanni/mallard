@@ -254,6 +254,28 @@ TEST(CheckKeys, ABoundaryListsTheKeysOfItsTypeAndDimensionOnly) {
     EXPECT_NE(wall["boundaries.walls"]["when"].string.find("reads n"), std::string::npos);
 }
 
+TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
+    std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[les]\nmodel = \"vreman\"\n");
+    input.replace(input.find("type = \"euler\""), 14, "type = \"navier_stokes\"\nmu = 1e-3");
+    Solver solver;
+    solver.init(parse_input_string(input));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    const auto values = [&](const std::string & key) {
+        std::vector<std::string> names;
+        for (const auto & v : catalog[key]["values"].array) names.push_back(v.string);
+        return names;
+    };
+    EXPECT_FALSE(catalog.has("les.combustion"));
+    EXPECT_FALSE(catalog.has("les.combustion.model"));
+    std::vector<std::string> models = {"smagorinsky", "vreman", "wale"};
+    if (N_DIM == 3) models.insert(models.begin(), "sigma");
+    EXPECT_EQ(values("les.model"), models);
+    const std::vector<std::string> widths =
+        N_DIM == 3 ? std::vector<std::string>{"scotti", "volume"} : std::vector<std::string>{"volume"};
+    EXPECT_EQ(values("les.filter_width"), widths);
+    EXPECT_EQ(values("les.gradients"), (std::vector<std::string>{"least_squares", "reconstruction"}));
+}
+
 TEST(CheckKeys, NormalSetupRejectsUnusedKeys) {
     std::string input = box();
     input.replace(input.find("Ny = 8"), 6, "Nyy = 8");
@@ -713,29 +735,43 @@ TEST(CheckUnits, PhysicsUnitsSetsTheUnitsOfWhatIsPrinted) {
     EXPECT_NE(first_error(check(mixture)).find("always in SI units"), std::string::npos);
 }
 
+namespace {
+
+std::string tfles_box(double delta_L) {
+    std::ostringstream s;
+    s << "[run]\nn_steps = 1\ndt = 1e-7\n[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nLx = 0.04\nLy = 0.04\n"
+      << (N_DIM == 3 ? "Nz = 4\nLz = 0.04\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n")
+      << "[initialize]\ntype = \"analytical\"\np = \"101325.0\"\nT = \"300.0\"\nu = " << U_ZERO << "\n"
+      << "X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\n"
+      << "[physics]\ntype = \"navier_stokes\"\ngas = \"mixture\"\nmechanism = \"" + source_dir() +
+"/mechanisms/h2o2.yaml\"\n[chemistry]\n[les]\nmodel = \""
+      << (N_DIM == 3 ? "sigma" : "wale") << "\"\n[les.combustion]\nmodel = \"tfles\"\ndelta_L = " << delta_L
+      << "\ns_L = 2.0\nT_unburnt = 300.0\nT_burnt = 2400.0\nn_res = 5.0\n";
+    return s.str();
+}
+
+} // namespace
+
 TEST(CheckSettings, TflesThickeningAboveFiveIsAWarning) {
     // Delta = 1 cm (4 x 4 cells of a 4 cm box), so F = n_res Delta / delta_L
-    auto input = [](double delta_L) {
-        std::ostringstream s;
-        s << "[run]\nn_steps = 1\ndt = 1e-7\n[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nLx = 0.04\nLy = 0.04\n"
-          << (N_DIM == 3 ? "Nz = 4\nLz = 0.04\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n")
-          << "[initialize]\ntype = \"analytical\"\np = \"101325.0\"\nT = \"300.0\"\nu = " << U_ZERO << "\n"
-          << "X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }\n"
-          << "[numerics]\nriemann_solver = \"HLLC\"\n"
-          << "[physics]\ntype = \"navier_stokes\"\ngas = \"mixture\"\nmechanism = \"" + source_dir() +
-"/mechanisms/h2o2.yaml\"\n[chemistry]\n[les]\nmodel = \""
-          << (N_DIM == 3 ? "sigma" : "wale") << "\"\n[les.combustion]\nmodel = \"tfles\"\ndelta_L = " << delta_L
-          << "\ns_L = 2.0\nT_unburnt = 300.0\nT_burnt = 2400.0\nn_res = 5.0\n";
-        return s.str();
-    };
     const double delta = 0.01;
-    const CheckReport fine = check(input(5.0 * delta / 4.0));    // F = 4
+    const CheckReport fine = check(tfles_box(5.0 * delta / 4.0));    // F = 4
     ASSERT_TRUE(fine.ok()) << (first_error(fine));
     EXPECT_FALSE(mentions(fine.warnings(), "TFLES"));
-    const CheckReport coarse = check(input(5.0 * delta / 10.0));  // F = 10
+    const CheckReport coarse = check(tfles_box(5.0 * delta / 10.0));  // F = 10
     EXPECT_TRUE(mentions(coarse.warnings(), "F = 10"));
     EXPECT_NEAR(fine.cells_per_delta_L_min, 1.25, roundoff(1e-12));
     EXPECT_NEAR(coarse.cells_per_delta_L_max, 0.5, roundoff(1e-12));
+}
+
+TEST(CheckKeys, LesCombustionModelListsItsValues) {
+    Solver solver;
+    solver.init(parse_input_string(tfles_box(0.0125)));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    std::vector<std::string> names;
+    for (const auto & v : catalog["les.combustion.model"]["values"].array) names.push_back(v.string);
+    EXPECT_EQ(names, (std::vector<std::string>{"pasr", "tfles"}));
 }
 
 TEST(CheckSettings, TriggerThatCannotFireBeforeTStopIsAWarning) {

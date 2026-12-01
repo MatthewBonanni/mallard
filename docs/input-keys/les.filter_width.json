@@ -10,5 +10,9 @@
  ],
  "docs": "docs/input.md#les",
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "values": [
+  "scotti",
+  "volume"
+ ]
 }

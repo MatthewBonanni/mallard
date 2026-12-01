@@ -12,5 +12,9 @@
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/3d/flamelet_tfles.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "pasr",
+  "tfles"
+ ]
 }
