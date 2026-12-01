@@ -55,6 +55,12 @@ int list_keys_main(const cli::Args & args);
  */
 json::Value general_key_catalog();
 
+/** @brief `mallard list expressions`: the functions and constants of expressions. */
+int list_expressions_main(const cli::Args & args);
+
+/** @brief `mallard expression eval`: an expression's values on a grid, by the solver's evaluator. */
+int expression_eval_main(const cli::Args & args);
+
 /** @brief `mallard list templates`: the case templates of mallard new. */
 int list_templates_main(const cli::Args & args);
 

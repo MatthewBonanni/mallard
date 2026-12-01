@@ -25,9 +25,9 @@ class FaceReconstruction;
 namespace stencils {
 
 /** @brief The per-cell summary fields, in the order of Table::summary_fields. */
-inline constexpr std::array<const char *, 7> FIELDS = {"STENCIL_SIZE",    "STENCIL_SECTORS", "STENCIL_DEGREE",
-                                                       "STENCIL_CONDITION", "STENCIL_WALL",  "STENCIL_SEAM",
-                                                       "STENCIL_PARTITION"};
+inline constexpr std::array<const char *, 10> FIELDS = {
+    "STENCIL_SIZE",      "STENCIL_SECTORS", "STENCIL_DEGREE", "STENCIL_CONDITION", "STENCIL_WALL",
+    "STENCIL_SEAM",      "STENCIL_PARTITION", "STRUCTURED_BLOCK", "BLOCK_PATH", "TENO_TABLE_GROUP"};
 
 /** @brief Whether name is one of FIELDS. */
 bool is_field(const std::string & name);
@@ -50,6 +50,9 @@ struct Summary {
     std::array<uint16_t, N_STENCILS> sizes{};  // members of the central stencil, then of each face's sector stencil
     double condition = 0.0;  // 2-norm condition number of the central least-squares fit, 0 without one
     uint8_t reach = 0;       // Reach bits
+    int64_t block = -1;        // its structured block's lowest global cell id, -1 outside the blocks
+    bool block_path = false;   // the reconstruction's block kernel reads the cell by index
+    int64_t table_group = -1;  // TENO: global id of the cell whose shared central table it reads
 };
 
 /**
