@@ -127,7 +127,7 @@ mallard -i input.toml --kokkos-num-threads=8
 ## License
 
 - [Apache 2.0](LICENSE), with the attribution in [NOTICE](NOTICE); versions 0.1.0–0.6.0 are AGPL v3.0
-- Parts derived from [Cantera](licenses/Cantera-BSD-3-Clause.txt) (BSD 3-Clause) and [exprtk](licenses/exprtk-MIT.txt) (MIT)
+- Parts derived from [Cantera](https://cantera.org) ([BSD 3-Clause](licenses/Cantera-BSD-3-Clause.txt)) and [exprtk](https://www.partow.net/programming/exprtk/) ([MIT](licenses/exprtk-MIT.txt))
 
 ---
 
