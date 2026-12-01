@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "comm.h"
+#include "data_paths.h"
 #include "input.h"
 #include "mesh_block.h"
 #include "region_input.h"
@@ -1513,4 +1514,229 @@ TEST(RegionSnapshotsTest, C0ProbesKeysThatDoNotFitAreErrors) {
     EXPECT_NE(message(at + "fields = [\"RHO\"]\nsampling = \"cell\"\n").find("reads cell averages"), std::string::npos);
     EXPECT_NE(message(at + "fields = [\"MEAN_P\"]\n").find("no value at a point"), std::string::npos);
     EXPECT_NE(message("boundary = \"bottom\"\nfields = [\"P\"]\n").find("not boundary probes"), std::string::npos);
+}
+
+namespace {
+
+/**
+ * @brief c0_case for the h2o2 gas: O2 quadratic in x, H2 jumping at x = 0.8 (TENO's cells there are troubled), N2
+ *        the balance.
+ */
+std::string mixture_case(const std::string & mesh, const int n, const std::string & writers, const std::string & run,
+                         const std::string & reconstruction) {
+    std::string s = c0_case(mesh, n, writers, run, reconstruction);
+    const size_t init = s.find("[initialize]"), bcs = s.find("[[boundaries]]");
+    s.replace(init, bcs - init,
+              std::string("[initialize]\ntype = \"analytical\"\np = \"1.0e5\"\nT = \"300.0\"\nu = ") +
+                  (N_DIM == 3 ? "[\"30.0\", \"-10.0 * x\", \"20.0\"]" : "[\"30.0\", \"-10.0 * x\"]") +
+                  "\nY = { H2 = \"x < 0.8 ? 0.02 : 0.12\", O2 = \"0.1 + 0.08 * x^2\" }\nbalance = \"N2\"\n");
+    const size_t physics = s.find("[physics]"), output = s.find("[output]");
+    s.replace(physics, output - physics,
+              "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" + source_dir() + "/mechanisms/h2o2.yaml\"\n");
+    return s;
+}
+
+const std::vector<std::string> H2O2_SPECIES = {"H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "AR", "N2"};
+
+/** @brief The largest |sum of Y_k - 1| over the points of a vtu file's point data. */
+double worst_sum(const std::string & text) {
+    std::vector<double> sum;
+    for (const std::string & s : H2O2_SPECIES) {
+        const std::vector<double> y = as<double>(appended_array(text, "Y_" + s));
+        sum.resize(y.size(), 0.0);
+        for (size_t i = 0; i < y.size(); i++) sum[i] += y[i];
+    }
+    double worst = 0.0;
+    for (const double v : sum) worst = std::max(worst, std::abs(v - 1.0));
+    EXPECT_GT(sum.size(), 20u);
+    return worst;
+}
+
+std::string point_data(const std::string & s) {
+    const size_t a = s.find("<PointData>");
+    return a == std::string::npos ? "" : s.substr(a, s.find("</PointData>") - a);
+}
+
+} // namespace
+
+TEST(RegionSnapshotsTest, C0MassFractionsAreTheSpeciesReconstructionAtTheNodes) {
+    // The C0 volumes' and the welded high-order view's mass fractions sum to one at every point, troubled cells
+    // included, and TENO's reproduce a quadratic profile at the nodes away from the boundaries (the cell averages
+    // miss it by 1e-4, the polynomials by 2e-7); a C0 probe at a node reads the volume's value there; plain snapshots and their high-order view keep the
+    // mass fractions as cell data
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_species");
+    const int n = 16;
+    std::vector<std::array<double, 3>> x;
+    for (const int i : {5, 8, 12, 13}) x.push_back({i / double(n), 8.0 / n, N_DIM == 3 ? 0.5 : 0.0});
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        SCOPED_TRACE(reconstruction);
+        const bool teno = reconstruction == RECONSTRUCTION_TENO;
+        const std::string fields = "format = \"vtu\"\ninterval = 1\nfields = [\"RHO\", \"Y_*\"]\n";
+        run_case(mixture_case("cartesian", n,
+                              "[[write_data]]\nprefix = \"" + dir + "/c\"\ncontinuity = \"C0\"\n" + fields +
+                                  "[[write_data]]\nprefix = \"" + dir + "/d\"\n" + fields +
+                                  "[[probes]]\nname = \"p\"\nfile = \"" + dir + "/p.csv\"\ncontinuity = \"C0\"\n"
+                                  "type = \"points\"\npoints = " + points_list(x) + "\ninterval = 1\nfields = [\"Y_*\"]\n",
+                              "n_steps = 1\ndt = 1.0e-6\n", reconstruction));
+        const std::string c = read_all(dir + "/c_000001.vtu");
+        EXPECT_NE(point_data(c).find("Name=\"Y_H2\""), std::string::npos);
+        EXPECT_LT(worst_sum(c), 1.0e-12);
+        const std::vector<double> points = as<double>(appended_array(c, "Points"));
+        const std::vector<double> o2 = as<double>(appended_array(c, "Y_O2")), h2 = as<double>(appended_array(c, "Y_H2"));
+        if (teno) {
+            // At the initial state: the profile moves with the flow
+            const std::string c0 = read_all(dir + "/c_000000.vtu");
+            const std::vector<double> o2_0 = as<double>(appended_array(c0, "Y_O2"));
+            ASSERT_EQ(o2_0.size(), o2.size());
+            double worst = 0.0;
+            size_t at = 0;
+            for (size_t i = 0; i < o2.size(); i++) {
+                const double xi = points[3 * i];
+                const bool inner = points[3 * i + 1] > 0.1 && points[3 * i + 1] < 0.9 &&
+                                   (N_DIM == 2 || (points[3 * i + 2] > 0.1 && points[3 * i + 2] < 0.9));
+                if (xi < 0.3 || xi > 0.55 || !inner) continue;
+                const double e = std::abs(o2_0[i] - (0.1 + 0.08 * xi * xi));
+                if (e > worst) at = i;
+                worst = std::max(worst, e);
+            }
+            EXPECT_LT(worst, 1.0e-6) << point(points[3 * at], points[3 * at + 1], points[3 * at + 2]);
+            const std::string welded = read_all(dir + "/c_high_order_000001.vtu");
+            EXPECT_NE(point_data(welded).find("Name=\"Y_H2\""), std::string::npos);
+            EXPECT_LT(worst_sum(welded), 1.0e-12);
+            const std::string plain = read_all(dir + "/d_high_order_000001.vtu");
+            EXPECT_EQ(point_data(plain).find("Name=\"Y_H2\""), std::string::npos);
+            EXPECT_NE(plain.find("Name=\"Y_H2\""), std::string::npos);
+        }
+        EXPECT_EQ(point_data(read_all(dir + "/d_000001.vtu")).find("Name=\"Y_H2\""), std::string::npos);
+        const auto rows = probe_rows(dir + "/p.csv");
+        ASSERT_GE(rows.size(), x.size());
+        for (size_t i = 0; i < x.size(); i++) {
+            const auto & row = rows[rows.size() - x.size() + i];
+            size_t found = o2.size();
+            for (size_t p = 0; p < o2.size(); p++) {
+                bool same = true;
+                for (size_t d = 0; d < N_DIM; d++) same = same && std::abs(points[3 * p + d] - x[i][d]) < 1e-12;
+                if (same) found = p;
+            }
+            ASSERT_LT(found, o2.size()) << i;
+            EXPECT_NEAR(row.at("Y_O2"), o2[found], 1e-13) << i;
+            EXPECT_NEAR(row.at("Y_H2"), h2[found], 1e-13) << i;
+        }
+    }
+}
+
+TEST(RegionSnapshotsTest, C0MassFractionsAreContinuousAcrossCells) {
+    // Pairs of points 1e-7 apart on either side of faces about H2's jump: plain point probes read the cell values,
+    // which jump there, C0 ones do not
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_species_continuous");
+    std::vector<std::array<double, 3>> x;
+    for (const double face : {4.0 / 6.0, 5.0 / 6.0}) {
+        for (const double side : {-1.0e-7, 1.0e-7}) x.push_back({face + side, 0.43, 0.61});
+    }
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        SCOPED_TRACE(reconstruction);
+        const std::string fields = "type = \"points\"\npoints = " + points_list(x) + "\ninterval = 1\nfields = [\"Y_*\"]\n";
+        run_case(mixture_case(N_DIM == 3 ? "cartesian_tet" : "cartesian_tri", 6,
+                              "[[probes]]\nname = \"c\"\nfile = \"" + dir + "/c.csv\"\ncontinuity = \"C0\"\n" + fields +
+                                  "[[probes]]\nname = \"d\"\nfile = \"" + dir + "/d.csv\"\nsampling = \"point\"\n" + fields,
+                              "n_steps = 1\ndt = 1.0e-6\n", reconstruction));
+        const auto c = probe_rows(dir + "/c.csv"), d = probe_rows(dir + "/d.csv");
+        ASSERT_EQ(c.size(), d.size());
+        ASSERT_GE(c.size(), x.size());
+        double jump_c = 0.0, jump_d = 0.0;
+        for (size_t r = c.size() - x.size(); r < c.size(); r += 2) {
+            for (const char * v : {"Y_H2", "Y_O2", "Y_N2"}) {
+                jump_c = std::max(jump_c, std::abs(c[r].at(v) - c[r + 1].at(v)));
+                jump_d = std::max(jump_d, std::abs(d[r].at(v) - d[r + 1].at(v)));
+            }
+        }
+        EXPECT_GT(jump_d, 1.0e-3);
+        EXPECT_LT(jump_c, 1.0e-6);
+    }
+}
+
+TEST(RegionSnapshotsTest, C0MassFractionsAreTheSameOnTheStepGraph) {
+    // Mass fractions at the points, projected inside the step graph (no fence, allocation or host copy in its
+    // capture), are those of the host's steps, bit for bit
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    if (Solver::are_cuda_graphs_off()) GTEST_SKIP() << "MALLARD_TEST_CUDA_GRAPHS=off";
+    const std::string dir = fresh_dir("c0_species_step_graph");
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        const bool teno = reconstruction == RECONSTRUCTION_TENO;
+        std::map<std::string, std::string> files[2];
+        for (const int queue : {0, 1}) {
+            const std::string sub = dir + "/" + (teno ? "t" : "m") + std::to_string(queue);
+            const std::string writers =
+                "[[write_data]]\nprefix = \"" + sub + "/v\"\nformat = \"vtu\"\ninterval = 2\ncontinuity = \"C0\"\n"
+                "fields = [\"Y_*\"]\n"
+                "[[probes]]\nname = \"line\"\nfile = \"" + sub + "/line.csv\"\ncontinuity = \"C0\"\ntype = \"line\"\n"
+                "start = " + point(0.05, 0.3, 0.4) + "\nend = " + point(0.95, 0.7, 0.6) + "\nn_points = 17\ninterval = 1\n"
+                "fields = [\"Y_H2\", \"Y_O2\", \"RHO\"]\n";
+            const StepGraphGuard guard;
+            Solver solver;
+            solver.set_uncaptured_step_graphs(queue > 0);
+            solver.init(parse_toml(mixture_case(N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", 6, writers,
+                                                "n_steps = 4\ndt = 1.0e-6\nstep_queue = " + std::to_string(queue == 0 ? 0 : 3) + "\n",
+                                                reconstruction)));
+            solver.run();
+            if (queue > 0) {
+                EXPECT_TRUE(solver.step_graph_unsupported().empty()) << solver.step_graph_unsupported();
+                EXPECT_GT(guard.captures(), 0u);
+                EXPECT_GT(solver.get_queued_steps(), 0u);
+                for (const std::string & violation : guard.violations()) ADD_FAILURE() << "in a step graph's capture: " << violation;
+            }
+            std::vector<std::string> vtus = {"v_000002.vtu", "v_000004.vtu"};
+            if (teno) vtus.push_back("v_high_order_000004.vtu");
+            for (const std::string & f : vtus) {
+                const std::string text = read_all(sub + "/" + f);
+                files[queue][f] = appended_array(text, "Y_H2") + appended_array(text, "Y_O2") + appended_array(text, "Y_H2O");
+            }
+            std::string rows;
+            std::ifstream in(sub + "/line.csv");
+            for (std::string line; std::getline(in, line);) {
+                if (!line.empty() && std::isdigit(static_cast<unsigned char>(line[0]))) rows += line + "\n";
+            }
+            files[queue]["line.csv"] = rows;
+        }
+        for (const auto & [f, bytes] : files[0]) {
+            EXPECT_GT(bytes.size(), 100u) << f;
+            EXPECT_TRUE(bytes == files[1][f]) << reconstruction << f << " differs between the host's steps and the step graph's";
+        }
+    }
+}
+
+TEST(RegionSnapshotsTest, C0MassFractionsDoNotDependOnTheRankCount) {
+    const std::string dir = fresh_dir("c0_species_ranks");
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        const auto input = [&](const std::string & sub) {
+            const std::string probe =
+                "[[probes]]\nname = \"line\"\nfile = \"" + dir + "/" + sub + ".csv\"\ncontinuity = \"C0\"\n"
+                "type = \"line\"\nstart = " + point(0.05, 0.3, 0.4) + "\nend = " + point(0.95, 0.7, 0.6) +
+                "\nn_points = 23\ninterval = 2\nfields = [\"Y_*\"]\n"
+                "reductions_file = \"" + dir + "/" + sub + "_reductions.csv\"\nreductions = [\"mean\", \"max\"]\n";
+            return mixture_case(N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", 6, probe, "n_steps = 4\ndt = 1.0e-6\n",
+                                reconstruction);
+        };
+        {
+            Solver distributed;
+            distributed.set_uncaptured_step_graphs(true);
+            distributed.init(parse_toml(input("d")));
+            distributed.run();
+            Solver serial;
+            serial.set_distributed(false);
+            serial.set_uncaptured_step_graphs(true);
+            serial.init(parse_toml(input(serial_name("s"))));
+            serial.run();
+        }
+        comm::barrier();
+        if (!comm::is_root()) continue;
+        for (const std::string f : {".csv", "_reductions.csv"}) {
+            const std::string serial = without_run_metadata(read_all(dir + "/s" + f));
+            EXPECT_GT(serial.size(), 500u) << f;
+            EXPECT_EQ(without_run_metadata(read_all(dir + "/d" + f)), serial)
+                << reconstruction << f << " on " << comm::size() << " ranks";
+        }
+    }
 }

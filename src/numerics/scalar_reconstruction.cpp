@@ -320,9 +320,54 @@ struct FaceThermoFunctor {
 };
 
 /**
- * @brief TENO: the bound-preserving factor theta of each cell, then the face
- *        values of [gamma, e0] with it.
+ * @brief TENO: the bound-preserving factor theta of cell c from its face values without theta (values): the
+ *        largest in [0, 1] keeping every Y_k in [0, 1] and gamma - 1 above half its cell value at every face
+ *        point, and in troubled cells every scalar within the range of the cell and its face neighbors.
  */
+template <typename Eval>
+KOKKOS_INLINE_FUNCTION
+rtype bound_factor(const Eval & values, const uint32_t c, const bool troubled, const uint32_t n_species) {
+    const uint32_t begin = values.offsets_faces_of_cell(c);
+    const uint8_t n_faces = static_cast<uint8_t>(values.offsets_faces_of_cell(c + 1) - begin);
+    const uint8_t nq = values.n_quad();
+    constexpr rtype BIG = Kokkos::Experimental::finite_max_v<rtype>;
+    rtype t = 1.0_r;
+    for (uint32_t j = 0; j < n_species + 2; j++) {
+        const rtype S_c = values.scalars(c, j);
+        rtype lo = -BIG, hi = BIG;
+        if (j < n_species) {
+            lo = 0.0_r;
+            hi = 1.0_r;
+        } else if (j == n_species) {
+            lo = 1.0_r + 0.5_r * (S_c - 1.0_r);
+        }
+        if (troubled) {
+            rtype n_lo = S_c, n_hi = S_c;
+            for (uint8_t i = 0; i < n_faces; i++) {
+                const uint32_t f = values.faces_of_cell(begin + i);
+                const int32_t c0 = values.cells_of_face(f, 0), c1 = values.cells_of_face(f, 1);
+                const int32_t nb = (c0 == static_cast<int32_t>(c)) ? c1 : c0;
+                if (nb < 0) continue;
+                n_lo = Kokkos::fmin(n_lo, values.scalars(nb, j));
+                n_hi = Kokkos::fmax(n_hi, values.scalars(nb, j));
+            }
+            lo = Kokkos::fmax(lo, n_lo);
+            hi = Kokkos::fmin(hi, n_hi);
+        }
+        FacePointValues S[teno::MAX_FACES];
+        values.cell_values(c, j, S);
+        for (uint8_t i = 0; i < n_faces; i++) {
+            for (uint8_t q = 0; q < nq; q++) {
+                const rtype d = S[i][q] - S_c;
+                if (d > 0.0_r && hi < BIG) t = Kokkos::fmin(t, (hi - S_c) / d);
+                if (d < 0.0_r && lo > -BIG) t = Kokkos::fmin(t, (lo - S_c) / d);
+            }
+        }
+    }
+    return Kokkos::fmax(t, 0.0_r);
+}
+
+/** @brief TENO: the bound-preserving factor theta of each cell, then the face values of [gamma, e0] with it. */
 template <typename Eval>
 struct ScalarThetaFunctor {
     Eval values;  // without theta
@@ -337,43 +382,7 @@ struct ScalarThetaFunctor {
         const uint32_t begin = values.offsets_faces_of_cell(c);
         const uint8_t n_faces = static_cast<uint8_t>(values.offsets_faces_of_cell(c + 1) - begin);
         const uint8_t nq = values.n_quad();
-        const bool troubled = sigma(c) >= sigma_threshold;
-        constexpr rtype BIG = Kokkos::Experimental::finite_max_v<rtype>;
-        rtype t = 1.0_r;
-        for (uint32_t j = 0; j < n_species + 2; j++) {
-            const rtype S_c = values.scalars(c, j);
-            // Physical bounds: mass fractions in [0, 1]; gamma - 1 keeps half its cell value
-            rtype lo = -BIG, hi = BIG;
-            if (j < n_species) {
-                lo = 0.0_r;
-                hi = 1.0_r;
-            } else if (j == n_species) {
-                lo = 1.0_r + 0.5_r * (S_c - 1.0_r);
-            }
-            if (troubled) {
-                rtype n_lo = S_c, n_hi = S_c;
-                for (uint8_t i = 0; i < n_faces; i++) {
-                    const uint32_t f = values.faces_of_cell(begin + i);
-                    const int32_t c0 = values.cells_of_face(f, 0), c1 = values.cells_of_face(f, 1);
-                    const int32_t nb = (c0 == static_cast<int32_t>(c)) ? c1 : c0;
-                    if (nb < 0) continue;
-                    n_lo = Kokkos::fmin(n_lo, values.scalars(nb, j));
-                    n_hi = Kokkos::fmax(n_hi, values.scalars(nb, j));
-                }
-                lo = Kokkos::fmax(lo, n_lo);
-                hi = Kokkos::fmin(hi, n_hi);
-            }
-            FacePointValues S[teno::MAX_FACES];
-            values.cell_values(c, j, S);
-            for (uint8_t i = 0; i < n_faces; i++) {
-                for (uint8_t q = 0; q < nq; q++) {
-                    const rtype d = S[i][q] - S_c;
-                    if (d > 0.0_r && hi < BIG) t = Kokkos::fmin(t, (hi - S_c) / d);
-                    if (d < 0.0_r && lo > -BIG) t = Kokkos::fmin(t, (lo - S_c) / d);
-                }
-            }
-        }
-        t = Kokkos::fmax(t, 0.0_r);
+        const rtype t = bound_factor(values, c, sigma(c) >= sigma_threshold, n_species);
         theta(c) = t;
         for (uint32_t j = n_species; j < n_species + 2; j++) {
             const rtype S_c = values.scalars(c, j);
@@ -524,5 +533,131 @@ void ScalarReconstruction::species_slots(ScalarView scalars, Kokkos::View<rtype 
             break;
         default:
             throw std::runtime_error("ScalarReconstruction: unsupported TENO degree.");
+    }
+}
+
+void ScalarPointValues::init(const ScalarReconstruction & reconstruction) {
+    owner = &reconstruction;
+    const uint32_t n_cells = reconstruction.mesh->n_cells, n_scalars = reconstruction.n_species + 2;
+    if (reconstruction.teno) {
+        theta = Kokkos::View<rtype *>("species_point_theta", n_cells);
+        sigma = Kokkos::View<rtype *>("species_point_sigma", n_cells);
+        selection = Kokkos::View<uint8_t *>("species_point_selection", n_cells);
+    } else if (reconstruction.linear) {
+        gradients = Kokkos::View<rtype ***, Kokkos::LayoutRight>("species_point_gradients", n_cells, n_scalars,
+                                                                 uint32_t(N_DIM));
+        density_slope = Kokkos::View<rtype *[N_DIM]>("species_point_density_slope", n_cells);
+        limiter = Kokkos::View<rtype *>("species_point_limiter", n_cells);
+    }
+}
+
+template <uint8_t DEG>
+void ScalarPointValues::prepare_teno(ScalarView scalars, Kokkos::View<uint32_t *> cells, const uint32_t * count) const {
+    const ScalarReconstruction & r = *owner;
+    auto values = make_teno_scalar_values<DEG>(*r.teno, *r.mesh, r.boundaries, scalars, Kokkos::View<rtype *>(),
+                                               r.n_species);
+    values.sigma = sigma;
+    values.cell_selection = selection;
+    const Kokkos::View<rtype *> out = theta;
+    const rtype threshold = r.teno->sigma_threshold;
+    const uint32_t n_species = r.n_species;
+    gated::parallel_for("species_point_theta", static_cast<uint32_t>(cells.extent(0)), KOKKOS_LAMBDA(const uint32_t k) {
+        if (count && k >= *count) return;
+        const uint32_t c = cells(k);
+        out(c) = bound_factor(values, c, values.sigma(c) >= threshold, n_species);
+    });
+}
+
+void ScalarPointValues::prepare(ScalarView scalars, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
+                                Kokkos::View<uint32_t *> cells, const uint32_t * count) const {
+    const ScalarReconstruction & r = *owner;
+    if (r.teno) {
+        r.teno->species_selection(W, cells, count, sigma, selection);
+        switch (r.teno->degree) {
+            case 2: prepare_teno<2>(scalars, cells, count); break;
+            case 3: prepare_teno<3>(scalars, cells, count); break;
+            case 4: prepare_teno<4>(scalars, cells, count); break;
+            case 5: prepare_teno<5>(scalars, cells, count); break;
+            default: throw std::runtime_error("ScalarPointValues: unsupported TENO degree.");
+        }
+        return;
+    }
+    if (!r.linear) return;
+    const Mesh & mesh = *r.mesh;
+    with_rotations(mesh.periodic_maps(), [&](auto rotations) {
+        const ScalarLimiterFunctor<decltype(rotations)::value> functor{
+            mesh.offsets_faces_of_cell, mesh.faces_of_cell, mesh.cells_of_face, mesh.cell_coords, mesh.face_coords,
+            mesh.face_normals, mesh.periodic_maps(), mesh.face_shift, mesh.cell_volume, r.boundaries, scalars, W,
+            gradients, density_slope, limiter, r.limiter_type, r.venkat_K, r.n_species, r.thermo, r.independent};
+        gated::parallel_for("species_point_limiter", static_cast<uint32_t>(cells.extent(0)), KOKKOS_LAMBDA(const uint32_t k) {
+            if (count && k >= *count) return;
+            functor(cells(k));
+        });
+    });
+}
+
+template <uint8_t DEG>
+void ScalarPointValues::evaluate_teno(ScalarView scalars, Kokkos::View<uint32_t *> cells, Kokkos::View<uint32_t *> first,
+                                      const uint32_t m, const uint32_t * n_runs, Kokkos::View<rtype *[N_DIM]> offsets,
+                                      Kokkos::View<rtype **, Kokkos::LayoutRight> out) const {
+    const ScalarReconstruction & r = *owner;
+    auto values = make_teno_scalar_values<DEG>(*r.teno, *r.mesh, r.boundaries, scalars, theta, r.n_species);
+    values.sigma = sigma;
+    values.cell_selection = selection;
+    const uint32_t n_species = r.n_species;
+    const bool runs = first.extent(0) > 0;
+    gated::parallel_for("species_point_values", static_cast<uint32_t>(cells.extent(0)) * n_species,
+                        KOKKOS_LAMBDA(const uint32_t task) {
+        const uint32_t run = task / n_species, j = task % n_species;
+        if (n_runs && run >= *n_runs) return;
+        const uint32_t c = cells(run);
+        rtype aK[TENOScalarValues<DEG>::NK];
+        rtype aS[teno::MAX_FACES][teno::NK_SMALL];
+        values.coefficients(c, j, aK, aS);
+        const uint32_t a = runs ? first(run) : run * m, b = runs ? first(run + 1) : (run + 1) * m;
+        for (uint32_t p = a; p < b; p++) {
+            rtype x[N_DIM];
+            FOR_I_DIM x[i] = offsets(p, i);
+            out(p, j) = values.point_value(c, j, x, aK, aS);
+        }
+    });
+}
+
+void ScalarPointValues::evaluate_linear(ScalarView scalars, Kokkos::View<uint32_t *> cells,
+                                        Kokkos::View<uint32_t *> first, const uint32_t m, const uint32_t * n_runs,
+                                        Kokkos::View<rtype *[N_DIM]> offsets,
+                                        Kokkos::View<rtype **, Kokkos::LayoutRight> out) const {
+    ScalarFaceValues values = owner->face_values(scalars);
+    values.gradients = gradients;
+    values.limiter = limiter;
+    const uint32_t n_species = owner->n_species;
+    const bool runs = first.extent(0) > 0;
+    gated::parallel_for("species_point_values", static_cast<uint32_t>(cells.extent(0)) * n_species,
+                        KOKKOS_LAMBDA(const uint32_t task) {
+        const uint32_t run = task / n_species, j = task % n_species;
+        if (n_runs && run >= *n_runs) return;
+        const uint32_t c = cells(run);
+        const uint32_t a = runs ? first(run) : run * m, b = runs ? first(run + 1) : (run + 1) * m;
+        for (uint32_t p = a; p < b; p++) {
+            rtype x[N_DIM];
+            FOR_I_DIM x[i] = offsets(p, i);
+            out(p, j) = values.value(c, j, x);
+        }
+    });
+}
+
+void ScalarPointValues::evaluate(ScalarView scalars, Kokkos::View<uint32_t *> cells, Kokkos::View<uint32_t *> first,
+                                 const uint32_t m, const uint32_t * n_runs, Kokkos::View<rtype *[N_DIM]> offsets,
+                                 Kokkos::View<rtype **, Kokkos::LayoutRight> out) const {
+    if (!owner->teno) {
+        evaluate_linear(scalars, cells, first, m, n_runs, offsets, out);
+        return;
+    }
+    switch (owner->teno->degree) {
+        case 2: evaluate_teno<2>(scalars, cells, first, m, n_runs, offsets, out); break;
+        case 3: evaluate_teno<3>(scalars, cells, first, m, n_runs, offsets, out); break;
+        case 4: evaluate_teno<4>(scalars, cells, first, m, n_runs, offsets, out); break;
+        case 5: evaluate_teno<5>(scalars, cells, first, m, n_runs, offsets, out); break;
+        default: throw std::runtime_error("ScalarPointValues: unsupported TENO degree.");
     }
 }

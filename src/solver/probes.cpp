@@ -812,6 +812,7 @@ struct Probes::Projection {
     Samples chunk;  // refilled from the arrays below
     std::vector<uint32_t> first = {0}, unique_first = {0};  // per chunk: its first sample, its first unique cell
     Kokkos::View<uint32_t *> cells, unique, slots;           // per sample, per chunk's cells once each, per sample
+    Kokkos::View<uint32_t *> unique_start;                   // per unique cell: its first sample
     Kokkos::View<rtype *[N_DIM]> offsets;
     Kokkos::View<rtype *> radius;
     Kokkos::View<uint32_t> count, unique_count;
@@ -834,7 +835,9 @@ struct Probes::Projection {
     /** @brief Chunk k's samples into chunk. */
     void load(const size_t k) const {
         const uint32_t a = first[k], n = first[k + 1] - first[k], u = unique_first[k], n_unique = unique_first[k + 1] - u;
-        const auto all_cells = cells, all_unique = unique;
+        const auto all_cells = cells, all_unique = unique, all_start = unique_start;
+        const auto uf = chunk.unique_first;
+        const bool runs = uf.extent(0) > 0;
         const auto all_offsets = offsets;
         const auto all_radius = radius;
         const auto c = chunk.cells, uc = chunk.unique_cells;
@@ -842,12 +845,13 @@ struct Probes::Projection {
         const auto r = chunk.radius;
         const auto counted = count, unique_counted = unique_count;
         const bool radii = r.extent(0) > 0;
-        gated::parallel_for("c0_projection_load", std::max(n, n_unique), KOKKOS_LAMBDA(const uint32_t i) {
+        gated::parallel_for("c0_projection_load", std::max(n, n_unique + 1), KOKKOS_LAMBDA(const uint32_t i) {
             if (i == 0) {
                 counted() = n;
                 unique_counted() = n_unique;
             }
             if (i < n_unique) uc(i) = all_unique(u + i);
+            if (runs && i <= n_unique) uf(i) = i < n_unique ? all_start(u + i) - a : n;
             if (i >= n) return;
             c(i) = all_cells(a + i);
             for (int d = 0; d < N_DIM; d++) o(i, d) = all_offsets(a + i, d);
@@ -881,6 +885,10 @@ struct Probes::C0Samples {
 
 namespace {
 
+bool mass_fraction(const int32_t code) {
+    return code >= CellSampler::FIRST_SPECIES && code < CellSampler::FIRST_PARTIAL_DENSITY;
+}
+
 /**
  * @brief The C0 projection of degree q of the Lagrange nodes of the owned cells targets (in increasing order):
  *        groups of their slots' keys over the local cells sharing them (every local cell a candidate with all, else
@@ -890,6 +898,7 @@ namespace {
 std::shared_ptr<Probes::Projection> build_projection(
     const Mesh & mesh, const Distribution * dist, const bool nccl, const uint32_t q, const bool interior,
     const std::vector<uint32_t> & targets, const bool all, const uint32_t n_columns, const bool gradients,
+    const uint32_t n_species,
     const std::function<void(uint32_t, const node_projection::LagrangeSlots &, const std::vector<int64_t> &)> & on_target) {
     using node_projection::LagrangeKey;
     const curved::Geometry * curves = mesh.curved_geometry.get();
@@ -975,17 +984,21 @@ std::shared_ptr<Probes::Projection> build_projection(
     Probes::Projection & p = *out;
     constexpr size_t CHUNK = size_t(1) << 20;
     const size_t n = h_cells.size();
-    std::vector<uint32_t> h_unique;
+    std::vector<uint32_t> h_unique, h_unique_start;
     for (size_t a = 0; a < n; a += CHUNK) {
         const size_t b = std::min(n, a + CHUNK);
         for (size_t i = a; i < b; i++) {
-            if (i == a || h_cells[i] != h_cells[i - 1]) h_unique.push_back(h_cells[i]);
+            if (i == a || h_cells[i] != h_cells[i - 1]) {
+                h_unique.push_back(h_cells[i]);
+                h_unique_start.push_back(static_cast<uint32_t>(i));
+            }
         }
         p.first.push_back(static_cast<uint32_t>(b));
         p.unique_first.push_back(static_cast<uint32_t>(h_unique.size()));
     }
     p.cells = to_device(h_cells, "c0_projection_cells");
     p.unique = to_device(h_unique, "c0_projection_unique");
+    p.unique_start = to_device(h_unique_start, "c0_projection_unique_start");
     p.slots = to_device(h_slots, "c0_projection_slots");
     p.offsets = Kokkos::View<rtype *[N_DIM]>("c0_projection_offsets", n);
     const auto h_offsets_view = Kokkos::create_mirror_view(p.offsets);
@@ -1009,6 +1022,10 @@ std::shared_ptr<Probes::Projection> build_projection(
     s.inside_offsets = Kokkos::View<rtype *[N_DIM]>("c0_chunk_offsets", m);
     s.unique_cells = Kokkos::View<uint32_t *>("c0_chunk_unique", m);
     s.unique_count = p.unique_count;
+    if (n_species > 0) {
+        s.unique_first = Kokkos::View<uint32_t *>("c0_chunk_unique_first", m + 1);
+        s.species_points = Kokkos::View<rtype **, Kokkos::LayoutRight>("c0_chunk_species", m, n_species);
+    }
     s.inside_W = Kokkos::View<rtype *[N_CONSERVATIVE]>("c0_chunk_inside_W", m);
     s.W = Kokkos::View<rtype *[N_CONSERVATIVE]>("c0_chunk_W", m);
     s.values = Kokkos::View<rtype **, Kokkos::LayoutRight>("c0_chunk_values", m, n_columns);
@@ -1028,7 +1045,8 @@ std::shared_ptr<Probes::Projection> build_projection(
 
 } // namespace
 
-void Probes::attach_c0(Samples & s, const Mesh & mesh, const std::vector<int32_t> & codes, const bool gradients) const {
+void Probes::attach_c0(Samples & s, const Mesh & mesh, const std::vector<int32_t> & codes, const bool gradients,
+                       const uint32_t n_species) const {
     const uint32_t q = std::max<uint32_t>(polynomial_degree, 1);
     const size_t n = s.cells.extent(0);
     // Each sample's point: its cell's centroid moved by its offset (its centroid where it is the cell's average)
@@ -1052,6 +1070,7 @@ void Probes::attach_c0(Samples & s, const Mesh & mesh, const std::vector<int32_t
     auto c0 = std::make_shared<C0Samples>();
     c0->projection = build_projection(
         mesh, distribution_c0, nccl_c0, q, true, targets, false, static_cast<uint32_t>(codes.size()), gradients,
+        std::ranges::any_of(codes, mass_fraction) ? n_species : 0,
         [&](const uint32_t t, const node_projection::LagrangeSlots & cs, const std::vector<int64_t> & group) {
             Target & target = of[t];
             target.pieces = cs.pieces;
@@ -1986,6 +2005,13 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
             if (counted && j >= *counted) return;
             FOR_I_CONSERVATIVE Ws(in(j), i) = in_W(j, i);
         });
+        if (species_points.extent(0) > 0) {
+            // C0 projections' samples: all inside their cells, in order, in runs of one cell each (unique_first)
+            if (!fields.species) throw std::logic_error("Probes: mass fractions at points without ScalarPointValues");
+            fields.species->prepare(fields.scalars, Wc, unique_cells, unique_count.data());
+            fields.species->evaluate(fields.scalars, unique_cells, unique_first, 0, unique_count.data(), in_offsets,
+                                     species_points);
+        }
         if (polynomial_gradients) {
             // The polynomial's gradients where it has them, the cell's elsewhere
             const auto dWs = dW;
@@ -2082,6 +2108,8 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
     const auto dWs = dW;
     const auto ex = exact;
     const auto radii = radius;
+    const auto Y_points = species_points;
+    const bool point_species = sampling == Sampling::POINT && species_points.extent(0) > 0;
     gated::parallel_for("probe_values", n, KOKKOS_LAMBDA(const uint32_t s) {
         if (counted && s >= *counted) return;
         const uint32_t c = cell(s);
@@ -2222,6 +2250,8 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
                 value = T;
             } else if (k == CellSampler::FIRST_PRIMITIVE + N_DIM + 2) {
                 value = h;
+            } else if (point_species && k >= CellSampler::FIRST_SPECIES && k < CellSampler::FIRST_PARTIAL_DENSITY) {
+                value = Y_points(s, k - CellSampler::FIRST_SPECIES);
             } else if (k < code::FIRST) {
                 value = sampler(c, k);
             } else if (k == code::MASS_FLUX) {
@@ -2925,7 +2955,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
             const int32_t k = h_codes[v];
             const bool cell_column = std::any_of(p.cell_columns.begin(), p.cell_columns.end(),
                                                  [&](const auto & c) { return c.first == v; });
-            if (!cell_column && (k >= code::POINT_DERIVED || k < CellSampler::FIRST_SPECIES)) continue;
+            if (!cell_column && (k >= code::POINT_DERIVED || k < CellSampler::FIRST_PARTIAL_DENSITY)) continue;
             throw InputError(Diagnostic{.key = key + ".fields",
                                         .line = line_of(entry, "fields"),
                                         .message = "lists " + p.variables[v] + ", which has no value at a point to "
@@ -3167,15 +3197,19 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
 
     if (probe_c0 && mesh_in) {
         for (Samples * set : {&p.nodes, &p.quadrature}) {
-            if (set->n_global > 0) attach_c0(*set, *mesh_in, h_codes, p.nodes.polynomial_gradients);
+            if (set->n_global > 0) {
+                attach_c0(*set, *mesh_in, h_codes, p.nodes.polynomial_gradients,
+                          static_cast<uint32_t>(species_names.size()));
+            }
         }
         p.continuity = continuity::C0;
+        point_species_wanted = point_species_wanted || std::ranges::any_of(h_codes, mass_fraction);
     }
     for (size_t v = 0; v < p.variables.size(); v++) {
         const int32_t k = h_codes[v];
         const bool cell_column = std::any_of(p.cell_columns.begin(), p.cell_columns.end(),
                                              [&](const auto & c) { return c.first == v; });
-        const bool species = k >= CellSampler::FIRST_SPECIES && k < code::FIRST;
+        const bool species = k >= CellSampler::FIRST_SPECIES && k < code::FIRST && !(probe_c0 && mass_fraction(k));
         if (cell_column || species || (p.sampling == Sampling::CELL && !boundary)) {
             p.value_kinds.push_back(snapshot_block::value_kind(p.variables[v]));
         } else {
@@ -5219,7 +5253,7 @@ void Probes::init_nodes(NodeValues & nodes, const Mesh & mesh, const std::vector
     nodes.point_field = [species_names](const std::string & name) {
         if (code::point_code(name) >= 0) return true;
         try {
-            return variable_code(name, species_names, "") < CellSampler::FIRST_SPECIES;
+            return variable_code(name, species_names, "") < CellSampler::FIRST_PARTIAL_DENSITY;
         } catch (const InputError &) {
             return false;
         }
@@ -5247,8 +5281,11 @@ void Probes::setup_nodes() {
     o.codes = to_device(codes, "c0_node_codes");
     std::vector<uint32_t> owned(mesh.n_owned()), node_group(mesh.n_nodes, UINT32_MAX);
     std::iota(owned.begin(), owned.end(), 0u);
+    const bool species = std::ranges::any_of(codes, mass_fraction);
+    point_species_wanted = point_species_wanted || species;
     o.projection = build_projection(
         mesh, distribution_c0, nccl_c0, 1, false, owned, true, static_cast<uint32_t>(codes.size()), gradients,
+        species ? static_cast<uint32_t>(o.species_names.size()) : 0,
         [&](uint32_t, const node_projection::LagrangeSlots & cs, const std::vector<int64_t> & group) {
             for (size_t i = 0; i < cs.keys.size(); i++) node_group[cs.local[i][0]] = static_cast<uint32_t>(group[i]);
         });

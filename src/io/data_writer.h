@@ -222,6 +222,7 @@ struct LagrangeView {
     std::string method;                   // the reconstruction, as snapshot blocks name it
     int reconstruction_order = 0;         // and its order
     std::vector<std::string> fields;      // those that can be written at the nodes
+    std::vector<std::string> c0_fields;   // and those that only the welded view writes there (Y_*)
     std::vector<std::string> requested;   // those the writers write there
     std::vector<uint64_t> first_entry;    // [owned cell in global-id order + 1]: where its Lagrange cells start
     std::vector<uint64_t> first_node;     // [Lagrange cell + 1]: where its nodes start
@@ -244,7 +245,11 @@ struct LagrangeView {
         uint64_t n_points() const { return points.size() / 3; }
     } welded;
 
-    bool can_write(const std::string & name) const { return std::find(fields.begin(), fields.end(), name) != fields.end(); }
+    /** @brief Whether a field can be written at the nodes, by the welded view (for_welded) or by both views. */
+    bool can_write(const std::string & name, bool for_welded = false) const {
+        return std::find(fields.begin(), fields.end(), name) != fields.end() ||
+               (for_welded && std::find(c0_fields.begin(), c0_fields.end(), name) != c0_fields.end());
+    }
     uint64_t n_nodes() const { return first_node.empty() ? 0 : first_node.back(); }
     uint64_t n_entries() const { return types.size(); }
     /** @brief Components of a field at the nodes: 3 for the vectors U and RHOU (z zero in 2D), else 1. */

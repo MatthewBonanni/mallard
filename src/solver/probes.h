@@ -44,6 +44,7 @@
 #include "data.h"
 #include "exact_sums.h"
 #include "probe_reduction.h"
+#include "scalar_reconstruction.h"
 #include "statistics.h"
 #include "wall_exchange.h"
 
@@ -90,6 +91,8 @@ struct ProbeFields {
     Kokkos::View<rtype *[3]> transport;                      // viscous mixtures: (cell, [mu, lambda, ...]), else empty
     WallModelFunctor wall_model = {};                        // wall-modeled runs, else empty
     const ProbeFluxes * fluxes = nullptr;                    // viscous runs (probe_fluxes.h)
+    const ScalarPointValues * species = nullptr;             // C0 projections of mass fractions (mixtures)
+    ScalarView scalars = {};                                 // mixtures: the cell scalars
     const Distribution * distribution = nullptr;             // distributed runs: the halo's, for C0 projections
     bool nccl = false;                                       // whose halo exchanges go through NCCL
 };
@@ -311,6 +314,8 @@ class Probes {
          *        the writers requested theirs, update_nodes fills its values.
          */
         void init_nodes(NodeValues & nodes, const Mesh & mesh, const std::vector<std::string> & species_names);
+        /** @brief Whether a C0 probe or projection samples mass fractions, from ProbeFields::species. */
+        bool point_species() const { return point_species_wanted; }
         /** @brief Once the writers requested their fields: readies update_nodes (collective). */
         void setup_nodes();
         /**
@@ -478,6 +483,10 @@ class Probes {
             Kokkos::View<rtype *[N_CONSERVATIVE]> inside_W;
             Kokkos::View<uint32_t *> unique_cells;  // cells of the inside samples, once each
             Kokkos::View<const uint32_t> unique_count;  // isosurfaces cut on the device: the first count() of them
+            // C0 projections of mass fractions: per unique cell its first sample (and the end), and the samples'
+            // mass fractions from ScalarPointValues
+            Kokkos::View<uint32_t *> unique_first;
+            Kokkos::View<rtype **, Kokkos::LayoutRight> species_points;
             Kokkos::View<rtype *[N_CONSERVATIVE]> W;
             // Gradients of W at the samples from the polynomials' derivatives (polynomial_gradients): of the
             // inside samples where the reconstruction has them (inside_exact), then of every sample, the cell's
@@ -558,6 +567,7 @@ class Probes {
                                            const ProbeFields & fields, const ProbeReference & reference);
         struct NodeOutput;
         std::shared_ptr<NodeOutput> node_output;
+        bool point_species_wanted = false;
 
         struct Probe {
             std::string name;
@@ -899,7 +909,8 @@ class Probes {
         const Distribution * distribution_c0 = nullptr;
         bool nccl_c0 = false;
         /** @brief continuity = "C0" of a probe: its samples read the C0 projection of degree q (collective). */
-        void attach_c0(Samples & s, const Mesh & mesh, const std::vector<int32_t> & codes, bool gradients) const;
+        void attach_c0(Samples & s, const Mesh & mesh, const std::vector<int32_t> & codes, bool gradients,
+                       uint32_t n_species) const;
         std::vector<std::string> statistics_variables;
         uint64_t average_interval = 1;
         rtype average_start = 0.0;
