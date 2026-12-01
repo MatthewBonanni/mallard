@@ -40,6 +40,10 @@
 #include "json.h"
 #include "output_reader.h"
 
+#ifdef Mallard_HAS_HDF5
+#include "hdf5_util.h"
+#endif
+
 extern char ** environ;
 
 namespace {
@@ -1903,4 +1907,87 @@ TEST(CliTest, CompletionOffersPostDeriveOnlyTheFieldsItWrites) {
     for (std::string w; in >> w;) fish_words.push_back(w.substr(1, w.size() - 2));
     std::sort(fish_words.begin(), fish_words.end());
     EXPECT_EQ(fish_words, derived);
+}
+
+// mallard table check accepts the fixture tables and reports what the reader read, in the JSON a table
+// generator's conformance tests read; refuses a damaged table with the reader's reason and status 1; and
+// warns of a table a run warns of. Catches a summary of other fields than the table's (precision, axes,
+// provenance), a refusal that exits 0 or loses its reason, and a dropped transport warning.
+TEST(CliTest, TableCheckReadsTablesAsARunDoes) {
+    SKIP_UNDER_MPI();
+    const std::string fixture = source_dir() + "/test/data/flamelet/fixture_fpv.h5";
+    const Result r = run({"table", "check", fixture, "--format", "json"});
+    const json::Value v = json::parse(r.out);
+    EXPECT_EQ(v["schema"].string, interfaces::TABLE_CHECK.name);
+    EXPECT_EQ(v["version"].number, interfaces::TABLE_CHECK.version);
+#ifndef Mallard_HAS_HDF5
+    EXPECT_EQ(r.status, 1);
+    EXPECT_FALSE(v["valid"].boolean);
+    EXPECT_TRUE(contains(v["error"].string, "this build has no HDF5")) << r.out;
+#else
+    ASSERT_EQ(r.status, 0) << r.err;
+    EXPECT_TRUE(v["valid"].boolean);
+    EXPECT_TRUE(v["error"].is_null());
+    EXPECT_TRUE(v["warnings"].array.empty());
+    const json::Value & t = v["table"];
+    EXPECT_EQ(t["model"].string, "fpv");
+    EXPECT_EQ(t["thermodynamics"].string, "saghafian2015");
+    EXPECT_EQ(t["transport"].string, "unity-lewis");
+    EXPECT_EQ(t["pressure"].number, 101325.0);
+    EXPECT_EQ(t["precision"].string, "float64");
+    ASSERT_EQ(t["axes"].array.size(), 3u);
+    const json::Value & sz = t["axes"].array[1];
+    EXPECT_EQ(sz["name"].string, "SZ");
+    EXPECT_EQ(sz["nodes"].number, 3);
+    EXPECT_EQ(sz["of"].string, "Z");
+    EXPECT_TRUE(t["axes"].array[0]["of"].is_null());
+    bool bounds = false;
+    for (const json::Value & f : t["fields"].array) {
+        if (f["name"].string != "C_MAX") continue;
+        bounds = true;
+        EXPECT_EQ(f["axes"].array.size(), 2u);
+        EXPECT_EQ(f["precision"].string, "float64");
+    }
+    EXPECT_TRUE(bounds) << r.out;
+    const json::Value & p = t["provenance"];
+    EXPECT_EQ(p["generator"]["name"].string, "mallard-test-fixture");
+    EXPECT_EQ(p["generator"]["version"].string, "3");
+    EXPECT_EQ(p["created"].string, "2026-11-29T00:00:00Z");
+    EXPECT_EQ(p["mechanism"]["sha256"].string, "0efc6c52862741a29e0c29b65d979c7d8cb409db5282bca83b9c5437b3d8c8d4");
+    EXPECT_EQ(p["dependencies"]["h5py"].string, "3.16.0");
+
+    const Result f32 = run({"table", "check", source_dir() + "/test/data/flamelet/fixture_fpv_f32.h5", "--format", "json"});
+    ASSERT_EQ(f32.status, 0) << f32.err;
+    EXPECT_EQ(json::parse(f32.out)["table"]["precision"].string, "float32");
+
+    const Result text = run({"table", "check", fixture});
+    EXPECT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(has_row(text.out, {"SZ", "3", "0", "1", "1", "ZVAR", "normalized-variance of Z"})) << text.out;
+
+    fs::copy_file(fixture, "table_check_damaged.h5", fs::copy_options::overwrite_existing);
+    fs::resize_file("table_check_damaged.h5", fs::file_size(fixture) - 8);
+    const Result damaged = run({"table", "check", "table_check_damaged.h5", "--format", "json"});
+    EXPECT_EQ(damaged.status, 1);
+    const json::Value refused = json::parse(damaged.out);
+    EXPECT_FALSE(refused["valid"].boolean);
+    EXPECT_TRUE(refused["table"].is_null());
+    EXPECT_TRUE(contains(refused["error"].string, "table_check_damaged.h5: it is not an HDF5 file, or it is damaged"))
+        << damaged.out;
+    EXPECT_EQ(damaged.err.rfind("error E-TABLE: mallard table check: ", 0), 0u) << damaged.err;
+
+    fs::copy_file(fixture, "table_check_transport.h5", fs::copy_options::overwrite_existing);
+    {
+        const std::lock_guard<std::mutex> lock(h5::mutex());
+        const h5::Handle h5(H5Fopen("table_check_transport.h5", H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, "opening");
+        const h5::Handle model_data(H5Gopen2(h5, "model_data", H5P_DEFAULT), H5Gclose, "model_data");
+        h5::check(H5Adelete(model_data, "transport"), "transport");
+        h5::write_string_scalar_attribute(model_data, "transport", "mixture-averaged");
+    }
+    const Result other = run({"table", "check", "table_check_transport.h5", "--format", "json"});
+    EXPECT_EQ(other.status, 0) << other.err;
+    const json::Value warned = json::parse(other.out);
+    ASSERT_EQ(warned["warnings"].array.size(), 1u) << other.out;
+    EXPECT_EQ(warned["warnings"].array[0]["code"].string, "W-TABLE-TRANSPORT");
+    EXPECT_EQ(warned["table"]["transport"].string, "mixture-averaged");
+#endif
 }
