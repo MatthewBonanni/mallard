@@ -735,6 +735,7 @@ class Probes {
                 std::array<double, 3> lo{}, hi{};       // a bounded cut plane's box
                 std::shared_ptr<const region::Region> surface;  // or a region's surface: its carrier's distance
                 uint32_t carrier = 0;
+                bool zone = false;                      // or boundary zones: the faces' boundary states averaged
                 double value = 0.0;                     // an isosurface's level
                 const Mesh * mesh = nullptr;
                 std::string summary;
@@ -744,6 +745,10 @@ class Probes {
             std::shared_ptr<Continuous> continuous;
             /** @brief Cuts the C0 surface of the current solution and selects its samples (collective). */
             void extract_continuous(const ProbeFields & fields);
+            /** @brief Rank 0, boundary zones: the vertices shared by their faces (2D: by their segments), and NORMAL. */
+            void weld_zone();
+            /** @brief Rank 0, boundary zones: each vertex's point variables, the mean over its faces' of values. */
+            void average_zone(const std::vector<double> & values);
             /** @brief Rank 0: the C0 surface's point data, its point variables then NORMAL. */
             std::vector<probe::GeometryArray> continuous_point_arrays() const;
             /** @brief As extract, from the levels and values the step graph staged in record slot `slot` (collective). */
