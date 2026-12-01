@@ -1755,6 +1755,7 @@ class Solver {
         std::vector<std::unique_ptr<DataWriter>> data_writers;
         LagrangeView lagrange_view;  // the snapshots' high-order view, filled by high_order_output
         HighOrderOutput high_order_output;
+        NodeValues node_values;  // the snapshots' C0 projection (continuity = "C0"), filled by probes
         std::vector<ForceMonitor> force_monitors;
         IntegralMonitor integral_monitor;
         Statistics statistics;

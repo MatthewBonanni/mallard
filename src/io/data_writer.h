@@ -231,6 +231,20 @@ struct LagrangeView {
     static uint32_t components(const std::string & name) { return name == "U" || name == "RHOU" ? 3 : 1; }
 };
 
+/**
+ * @brief The C0 projection of the snapshots (continuity = "C0"): fields at
+ *        the mesh nodes, each the average of the reconstructions of the cells
+ *        sharing the node there. The solver sets point_field, the writers add
+ *        the fields they write to requested, and the solver fills values
+ *        before each snapshot whose writer writes them.
+ */
+struct NodeValues {
+    std::function<bool(const std::string &)> point_field;  // whether a field has values at the nodes
+    std::vector<std::string> requested;
+    /** @brief A requested field's values at the local mesh nodes (0 at those of no owned cell). */
+    std::function<const rtype *(const std::string &)> values;
+};
+
 
 /**
  * @brief Writes snapshots either every `interval` steps or every
@@ -267,6 +281,7 @@ class DataWriter {
             uint64_t chunk_cells = 0;  // 0: the default
             double relative_error = 0.0;
             std::optional<bool> high_order;  // empty: on where it applies
+            bool c0 = false;                 // continuity = "C0"
         };
 
         /** @brief Reads and checks a [[write_data]] entry without the mesh or the fields. */
@@ -281,6 +296,9 @@ class DataWriter {
          * @param view_in The high-order view (vtkhdf and vtu of the whole mesh, with high_order):
          *        this writer's fields at the nodes are added to its requested ones, and each
          *        snapshot then also writes the view as <prefix>_high_order.
+         * @param nodes_in The C0 projection (vtkhdf, vtu and xdmf, with continuity = "C0"): this
+         *        writer's fields with values at the nodes are added to its requested ones and
+         *        written as point data.
          */
         void init(const Input & input,
                   std::vector<Data> & data,
@@ -288,7 +306,8 @@ class DataWriter {
                   const std::vector<std::string> & restart_variables = {},
                   const CellSubset * subset = nullptr,
                   const std::string & prefix = "",
-                  LagrangeView * view_in = nullptr);
+                  LagrangeView * view_in = nullptr,
+                  NodeValues * nodes_in = nullptr);
 
         /**
          * @brief Write files on a background thread ([output] async), and
@@ -374,6 +393,10 @@ class DataWriter {
          */
         double snapshot_bytes() const;
 
+        /** @brief Whether a write at (step, t) writes the C0 projection, whose values must then be current. */
+        bool nodes_due(uint64_t step, rtype t, bool force) const {
+            return nodes && (force || due(step, t)) && step != step_last;
+        }
         /** @brief Whether a write at (step, t) also writes the high-order view, whose values must then be current. */
         bool high_order_due(uint64_t step, rtype t, bool force) const {
             return high_order && (force || due(step, t)) && step != step_last;
@@ -525,7 +548,15 @@ class DataWriter {
         // The high-order view: its writer, or as that writer the view and its fields at the nodes
         std::unique_ptr<DataWriter> high_order;
         const LagrangeView * view = nullptr;
-        std::vector<Field> node_fields;  // no components: their values come from view
+        // continuity = "C0": the projection, whose values at the nodes node_fields take
+        const NodeValues * nodes = nullptr;
+        std::vector<Field> node_fields;  // their values come from view or nodes
+        uint32_t node_components(const Field & field) const {
+            return view ? LagrangeView::components(field.name) : field.n_vtk_components();
+        }
+        /** @brief The values of a node field at the given local nodes, from the local nodes' (C0). */
+        std::vector<rtype> at_nodes(const Field & field, const std::vector<rtype> & local,
+                                    const std::vector<uint32_t> & at) const;
 
         std::string prefix;
         uint64_t interval = 0;
@@ -610,6 +641,8 @@ class DataWriter {
         bool hdf5_mesh_written = false;
         bool hdf5_reuse_mesh = false;  // a continued series: check the mesh file rather than write it
         uint64_t hdf5_n_nodes = 0, hdf5_topology_size = 0;
+        std::vector<uint32_t> hdf5_nodes;  // the local nodes written, in the order of hdf5_node_order
+        GlobalOrder hdf5_node_order;
         // VTKHDF output: this rank's block of the topology, in global order, built by the first snapshot
         struct VtkhdfMesh {
             bool built = false;
@@ -620,6 +653,8 @@ class DataWriter {
             std::vector<uint8_t> types;                      // cells only
             GlobalOrder order;                               // of the cells
             std::vector<uint32_t> repeat;                    // high-order view: Lagrange cells of each block cell
+            std::vector<uint32_t> nodes;                     // C0: the local nodes of point_order's points
+            GlobalOrder point_order;
         } vtkhdf;
         // vtkhdf with series = true (the default): a file per snapshot, the mesh in <prefix>_mesh.vtkhdf unless
         // it changes, and the series file <prefix>.vtkhdf, an index of them (vtkhdf_series.h) built by rank 0
