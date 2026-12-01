@@ -34,6 +34,10 @@ boundary conditions the boundary's local coordinates `u`, `v`, `n` and their
 lengths `u_m`, `v_m`, `n_m` ([Boundary conditions](boundary_conditions.md#local-coordinates))
 and the columns of their data ([profiles from data](boundary_conditions.md#profiles-from-data)),
 and probe curves their parameter `s`. Names are case sensitive: `T` is not `t`.
+`mallard list keys --format json` marks every key that takes an expression with
+its variables (`"expression": {"variables": ["x", "y", "z", "t"]}`), and
+`mallard list expressions` lists the functions and constants below
+([Command line](cli.md#expressions-from-other-programs)).
 
 **Operators and functions.**
 
