@@ -220,13 +220,22 @@ DataWriter::Settings DataWriter::read(const Input & input) {
         }
     }
     out.high_order = find_optional<bool>(input, "high_order", HIGH_ORDER_UNSET);
-    if (continuity::read_c0(input, "write_data")) {
+    out.c0 = continuity::read_c0(input, "write_data");
+    if (out.c0 && restart) {
         throw InputError(Diagnostic{.key = "write_data." + continuity::KEY,
                                     .line = line_of(input, continuity::KEY),
-                                    .message = "= \"" + continuity::C0 + "\" is written for isosurfaces, cut planes and "
-                                               "surfaces of shapes so far, not the whole mesh or volume regions",
-                                    .fix = "Remove " + continuity::KEY + ", or give the entry such a region",
-                                    .docs = "docs/guide/output.md#continuous-surfaces"});
+                                    .message = "= \"" + continuity::C0 + "\" is for snapshots; restart files hold the "
+                                               "cell averages",
+                                    .fix = "Remove " + continuity::KEY,
+                                    .docs = "docs/guide/output.md#continuous-volumes"});
+    }
+    if (out.c0 && out.high_order.value_or(false)) {
+        throw InputError(Diagnostic{.key = "write_data.high_order",
+                                    .line = line_of(input, "high_order"),
+                                    .message = "= true with " + continuity::KEY + " = \"" + continuity::C0 +
+                                               "\": the high-order view is written per cell so far",
+                                    .fix = "Remove high_order, or " + continuity::KEY,
+                                    .docs = "docs/guide/output.md#continuous-volumes"});
     }
     return out;
 }
@@ -237,7 +246,8 @@ void DataWriter::init(const Input & input,
                       const std::vector<std::string> & restart_variables,
                       const CellSubset * cell_subset,
                       const std::string & prefix_in,
-                      LagrangeView * view_in) {
+                      LagrangeView * view_in,
+                      NodeValues * nodes_in) {
     const Settings settings = read(input);
     prefix = prefix_in.empty() ? settings.prefix : prefix_in;
     interval = settings.interval;
@@ -351,6 +361,37 @@ void DataWriter::init(const Input & input,
         }
     }
     one_file = format == DataFormat::VTKHDF && settings.series.value_or(true);
+    if (settings.c0) {
+        if (!nodes_in) throw std::logic_error("DataWriter: continuity = \"C0\" without the projection");
+        if (mesh->curved_geometry) {
+            throw InputError(Diagnostic{.key = "write_data." + continuity::KEY,
+                                        .line = line_of(input, continuity::KEY),
+                                        .message = "= \"" + continuity::C0 + "\" is written on meshes without curved "
+                                                   "cells so far",
+                                        .fix = "Remove " + continuity::KEY,
+                                        .docs = "docs/guide/output.md#continuous-volumes"});
+        }
+        nodes = nodes_in;
+        std::vector<Field> cell_fields;
+        for (const Field & field : fields) {
+            const bool point = std::ranges::all_of(field.components, [&](const Data * d) { return nodes_in->point_field(d->name()); });
+            (point ? node_fields : cell_fields).push_back(field);
+            for (const Data * d : point ? field.components : std::vector<const Data *>{}) {
+                if (std::ranges::find(nodes_in->requested, d->name()) == nodes_in->requested.end()) {
+                    nodes_in->requested.push_back(d->name());
+                }
+            }
+        }
+        fields = std::move(cell_fields);
+        if (node_fields.empty()) {
+            throw InputError(Diagnostic{.key = "write_data.fields",
+                                        .line = line_of(input, "fields"),
+                                        .message = "has no field with values at the nodes for " + continuity::KEY +
+                                                   " = \"" + continuity::C0 + "\"",
+                                        .fix = "Add one of RHO, U, P, T, MACH, ... to fields, or remove " + continuity::KEY,
+                                        .docs = "docs/guide/output.md#continuous-volumes"});
+        }
+    }
 
     if (cell_subset) {
         if (format != DataFormat::VTU && format != DataFormat::VTKHDF) {
@@ -398,8 +439,8 @@ void DataWriter::init(const Input & input,
                           .docs = "docs/guide/output.md#high-order-view"});
     }
     const bool teno = view_in && view_in->order > 0;
-    const bool node_field =
-        teno && std::ranges::any_of(fields, [&](const Field & f) { return view_in->can_write(f.name); });
+    const bool node_field = teno && !nodes &&
+                            std::ranges::any_of(fields, [&](const Field & f) { return view_in->can_write(f.name); });
     if (whole_mesh && settings.high_order.value_or(node_field)) {
         if (!teno) {
             throw InputError({.key = "write_data.high_order",
@@ -506,7 +547,12 @@ OutputSummary DataWriter::summary() const {
     if (format != DataFormat::RESTART) {
         std::string names;
         for (const auto & field : fields) names += (names.empty() ? "" : ", ") + field.name;
-        parts.push_back(names);
+        if (!names.empty()) parts.push_back(names);
+        if (nodes) {
+            names.clear();
+            for (const auto & field : node_fields) names += (names.empty() ? "" : ", ") + field.name;
+            parts.push_back("C0 at the nodes: " + names);
+        }
     }
     if (high_order) {
         parts.push_back("high-order view " + high_order->index_file() + " (degree " + std::to_string(high_order->view->order) + ")");
@@ -531,7 +577,7 @@ double DataWriter::snapshot_bytes() const {
     const double points = view ? double(counts[1]) : double(distributed ? mesh->n_global_nodes : mesh->n_nodes);
     double values = 0.0;
     for (const Field & field : fields) values += cells * (format == DataFormat::RESTART ? 1 : field.n_vtk_components());
-    for (const Field & field : node_fields) values += points * LagrangeView::components(field.name);
+    for (const Field & field : node_fields) values += points * node_components(field);
     const double mesh_bytes = 3.0 * points * sizeof(rtype) + double(counts[1]) * 8.0 + cells * 9.0;
     const bool repeated = format == DataFormat::VTU || (format == DataFormat::VTKHDF && !one_file);
     return values * sizeof(rtype) + (repeated ? mesh_bytes : 0.0);
@@ -768,7 +814,28 @@ DataWriter::Values DataWriter::capture(uint32_t n_cells, bool in_subset, bool by
             for (uint32_t k = 0; k < n_comp; k++) out[size_t(i) * n_comp + k] = field.value(cell ? cell[i] : i, k);
         }
     });
+    if (nodes) {
+        for (const Field & field : node_fields) {
+            const uint32_t n_comp = field.n_vtk_components();
+            std::vector<rtype> local(size_t(mesh->n_nodes) * n_comp, rtype(0));
+            for (size_t k = 0; k < field.components.size(); k++) {
+                const rtype * v = nodes->values(field.components[k]->name());
+                for (uint32_t n = 0; n < mesh->n_nodes; n++) local[size_t(n) * n_comp + k] = v[n];
+            }
+            values.push_back(std::move(local));
+        }
+    }
     return values;
+}
+
+std::vector<rtype> DataWriter::at_nodes(const Field & field, const std::vector<rtype> & local,
+                                        const std::vector<uint32_t> & at) const {
+    const uint32_t n_comp = field.n_vtk_components();
+    std::vector<rtype> out(at.size() * n_comp);
+    for (size_t i = 0; i < at.size(); i++) {
+        for (uint32_t k = 0; k < n_comp; k++) out[i * n_comp + k] = local[size_t(at[i]) * n_comp + k];
+    }
+    return out;
 }
 
 void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttributes & attributes,
@@ -930,6 +997,7 @@ DataWriter::Block DataWriter::snapshot_of(uint64_t step, rtype t, bool force) co
     Block block = snapshot_block::make(step, double(t), snapshot_block::current_reason(force), FORMAT_NAMES.at(format),
                                        version, std::move(list));
     if (view) block.reconstruction = {view->method, view->reconstruction_order, {"cell_average"}};
+    if (nodes) block.continuity = continuity::C0;
     return block;
 }
 
@@ -1851,7 +1919,7 @@ void DataWriter::write_pvtu(const std::string & filename, const std::string & st
         out << "    <PPointData>\n";
         for (const auto & field : node_fields) {
             out << "      <PDataArray type=\"" << vtk_float_type() << "\" Name=\"" << field.name << "\"";
-            if (LagrangeView::components(field.name) > 1) out << " NumberOfComponents=\"3\"";
+            if (node_components(field) > 1) out << " NumberOfComponents=\"3\"";
             out << "/>\n";
         }
         out << "    </PPointData>\n";
@@ -1892,6 +1960,11 @@ std::string DataWriter::vtu_field_data(const Block & block) const {
     out << "      <DataArray type=\"Int32\" Name=\"MALLARD_FORMAT_VERSION\" NumberOfTuples=\"1\" format=\"ascii\">"
         << file_format::VTU_OUTPUT.version << "</DataArray>\n";
     out << field_units::vtk_field_data(names, descriptions, "      ");
+    if (!block.continuity.empty()) {
+        out << "      <Array type=\"String\" Name=\"CONTINUITY\" NumberOfTuples=\"1\" format=\"ascii\">";
+        for (const char c : block.continuity) out << int(c) << " ";
+        out << "0</Array>\n";
+    }
     out << "    </FieldData>\n";
     return out.str();
 }
@@ -2003,6 +2076,20 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
             for (auto & array : arrays) array = vtu_zlib_array(array.data(), array.size(), io_threads);
         }
     }
+    if (nodes) {
+        // The points' values: of every local node, or of those of the subset's cells, in order
+        std::vector<bool> point(mesh->n_nodes, !subset);
+        for (uint32_t i = 0; subset && i < n_out; i++) {
+            for (uint32_t j = 0; j < mesh->h_n_nodes_of_cell(subset_cells[i]); j++) point[mesh->h_node_of_cell(subset_cells[i], j)] = true;
+        }
+        std::vector<uint32_t> at;
+        for (uint32_t n = 0; n < mesh->n_nodes; n++) {
+            if (point[n]) at.push_back(n);
+        }
+        for (size_t f = 0; f < node_fields.size(); f++) {
+            values[fields.size() + f] = at_nodes(node_fields[f], values[fields.size() + f], at);
+        }
+    }
     if (relative_error > 0.0) {
         for (auto & field : values) compression::round_to_relative_error(field, relative_error);
     }
@@ -2038,7 +2125,7 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
     if (!node_fields.empty()) {
         out << "      <PointData>\n";
         for (size_t f = 0; f < node_fields.size(); f++) {
-            data_array(vtk_float_type(), node_fields[f].name, LagrangeView::components(node_fields[f].name),
+            data_array(vtk_float_type(), node_fields[f].name, node_components(node_fields[f]),
                        appended_size(fields.size() + f, nullptr));
         }
         out << "      </PointData>\n";

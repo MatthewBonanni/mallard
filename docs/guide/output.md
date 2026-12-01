@@ -737,11 +737,42 @@ periodicity rotates, where each side keeps its own).
 
 The values are the same on any number of ranks, threads and partitions: each
 point sums its cells in the order of their global ids, the halo's values
-from their owners. For now the projection writes isosurfaces, cut planes
-and surfaces of single shapes of `[[write_data]]`, on meshes without curved
-cells; volumes, boundary zones and probes come next. `mallard post extract` and
-`mallard post derive` take
-`--continuity C0` to write it from saved restarts and snapshots.
+from their owners. For now the projection writes isosurfaces, cut planes,
+surfaces of single shapes and volumes (below) of `[[write_data]]`, on meshes
+without curved cells; boundary zones and probes come next. `mallard post
+extract` and `mallard post derive` take `--continuity C0` to write surfaces
+from saved restarts and snapshots.
+
+#### Continuous volumes
+
+```toml
+[[write_data]]
+prefix = "flow"
+time_interval = 1.0e-2
+fields = ["RHO", "U", "P", "T", "CFL"]
+continuity = "C0"
+```
+
+A snapshot of the whole mesh, or of a volume region, holds one value per
+cell by default, which ParaView paints flat. `continuity = "C0"` writes the
+fields of the reconstruction (the state, its derived fields, `VORTICITY`,
+`Q_CRITERION`, ...) as point data at the mesh nodes instead, each the average
+over the cells sharing the node of their reconstruction there, exactly the
+nodes of the continuous surfaces above. The viewer interpolates them across
+each cell, so contours and colors are continuous. Cell fields (statistics,
+`CFL`, `REGION_FRACTION`, ...) and, for now, the mass fractions `Y_<s>` stay
+cell data. A volume region's nodes carry the values of the whole mesh: the
+average includes the cells outside the region.
+
+![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-light.svg#gh-light-mode-only)
+![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-dark.svg#gh-dark-mode-only)
+
+`vtkhdf`, `vtu`, and `hdf5` (xdmf) write it, compressed and rounded as
+any snapshot; the files are labeled like the surfaces', and xdmf marks the
+fields `Center="Node"`. The values are the same on any number of ranks. The
+node values are of degree one between the nodes even with TENO: the
+high-order view (`high_order = true`) is not written with `"C0"` so far.
+Restart files hold cell averages, so `"C0"` is an error there.
 
 ## Mesh and stencil fields
 
