@@ -66,8 +66,9 @@ Shape shape_of(uint32_t dim, uint32_t n_vertices);
 /** @brief A Lagrange cell of a mesh cell: its shape, and its vertices or (exact) its nodes. */
 struct Piece {
     Shape shape;
-    std::vector<Point> points;  // the vertices in VTK order, or (exact) every node
+    std::vector<Point> points;     // the vertices in VTK order, or (exact) every node
     bool exact = false;
+    std::vector<uint32_t> nodes;  // the mesh nodes at its vertices, in VTK order
 };
 
 /**
