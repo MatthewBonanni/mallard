@@ -578,8 +578,9 @@ void Solver::init_numerics() {
         teno->partition_faces_exchanged = exchanges_partition_faces();
         teno->carried = std::exchange(carried_tables, std::nullopt);
         teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
-        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors
-        if (state_reader && !writes_stencils()) teno->sector_stencils = false;
+        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors,
+        // and point values of troubled cells select among them
+        if (state_reader && !writes_stencils() && !samples_points()) teno->sector_stencils = false;
     }
     face_reconstruction->init(face_reconstruction_table(input));
     describe_block_path();

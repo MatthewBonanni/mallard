@@ -387,6 +387,7 @@ void Solver::print_summary(const RunEnd & end) const {
                  .total = total,
                  .setup = t_wall_setup,
                  .stepping = t_wall_stepping,
+                 .capture = t_wall_capture,
                  .diagnostics = t_wall_checks,
                  .output = t_wall_output,
                  .reacting = reacting,
@@ -471,6 +472,7 @@ void Solver::write_end_record(const RunEnd & how) {
         .add("wall_stepping", t_wall_stepping)
         .add("wall_diagnostics", t_wall_checks)
         .add("wall_output", t_wall_output);
+    if (t_wall_capture > 0.0) end.add("wall_capture", t_wall_capture);
     if (reacting) end.add("wall_chemistry", t_wall_chemistry);
     if (step_controller.enabled()) end.add("rejected_steps", n_rejected);
     end.add_known("cells_per_second", steps > 0 && t_wall_stepping > 0.0

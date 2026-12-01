@@ -191,11 +191,13 @@ void Solver::init_output(region::Regions & regions) {
     } else {
         run_log::close();
     }
+    high_order_output.init(mesh, face_reconstruction.get(), is_mixture(), lagrange_view);
     if (contains_optional(input, "write_data")) {
         for (const auto & output : find_value<std::vector<Input>>(input, "write_data")) {
             add_data_writers(output, regions);
         }
     }
+    high_order_output.setup();
     if (probes.any_gradients()) allocate_viscous_gradients();
     if (std::none_of(data_writers.begin(), data_writers.end(),
                      [](const auto & writer) { return writer->get_format() == DataFormat::RESTART; })) {
@@ -304,7 +306,8 @@ void Solver::read_write_data(region::Regions & regions, Probes & probe_reader) c
 void Solver::add_data_writers(const Input & output, region::Regions & regions) {
     auto add_writer = [&](const CellSubset * subset, const std::string & prefix) {
         data_writers.push_back(std::make_unique<DataWriter>());
-        data_writers.back()->init(output, data, mesh, restart_variables(), subset, prefix);
+        data_writers.back()->init(output, data, mesh, restart_variables(), subset, prefix,
+                                  subset ? nullptr : &lagrange_view);
         data_writers.back()->set_async(async_output, io_threads);
     };
     for (const WriterTarget & target : write_data_targets(output, regions)) {
@@ -396,11 +399,15 @@ void Solver::write_data(bool force) {
     if (!any_due) {
         return;
     }
-    if (std::any_of(data_writers.begin(), data_writers.end(),
-                    [&](const auto & w) { return w->follows_solution() && (force || w->due(step, t)); })) {
+    const bool high_order = std::any_of(data_writers.begin(), data_writers.end(),
+                                        [&](const auto & w) { return w->high_order_due(step, t, force); });
+    if (high_order || std::any_of(data_writers.begin(), data_writers.end(), [&](const auto & w) {
+            return w->follows_solution() && (force || w->due(step, t));
+        })) {
         update_cell_W();
     }
     update_primitives();
+    if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics);
     copy_device_to_host();
     write_outputs(force);
     if (snapshots) {
