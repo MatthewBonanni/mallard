@@ -777,7 +777,7 @@ fields = ["RHO", "P", "NON_ORTHOGONALITY", "STENCIL_CONDITION"]
 | `STENCIL_CONDITION` | `1` | 2-norm condition number of the central least-squares fit (TENO) or of the gradient fit (MUSCL): how much the fit amplifies rounding and noise in the cell values. 0 at first order, which fits nothing |
 | `STENCIL_WALL`, `STENCIL_SEAM`, `STENCIL_PARTITION` | `1` | 1 where a stencil reaches a wall, a periodic image, or a cell of another rank |
 | `STRUCTURED_BLOCK` | `1` | The cell's [structured block](performance.md#structured-fast-path), named by the lowest global id of its cells; -1 outside the blocks |
-| `BLOCK_PATH` | `1` | 1 where the reconstruction's block kernel reads the cell's stencil by index (the [block path](performance.md#structured-fast-path)) |
+| `BLOCK_PATH` | `1` | 1 where the reconstruction's block kernel reads the cell's stencil by index (the [block path](performance.md#block-path)) |
 | `TENO_TABLE_GROUP` | `1` | TENO: the global id of the cell whose shared central table the cell reads (its own where none is shared); -1 with other reconstructions |
 
 ![Non-orthogonality, the condition number of the central fit, and the central stencil of one triangle next to a symmetry boundary (with its five mirror images, hatched) on a mesh of quadrilaterals and triangles, from mallard check --mesh-fields](../images/guide/mesh_fields-light.svg#gh-light-mode-only)
