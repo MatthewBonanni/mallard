@@ -234,7 +234,7 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
         face_exchange.start(comm_space, face_solution);
         Kokkos::View<rtype **[2][N_CONSERVATIVE]> point_gradients;
         if (polynomial_viscous) {
-            point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).point_gradients.values;
+            point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients.values;
             point_gradient_exchange.start(comm_space, point_gradients);
         }
         if (viscous_gradients_due) {
@@ -320,7 +320,7 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
 
 void Solver::set_polynomial_flux(ViscousFluxFunctor & functor) const {
     const auto & teno = dynamic_cast<const TENO &>(*face_reconstruction);
-    functor.point_gradients = teno.point_gradients;
+    functor.point_gradients = teno.face_point_gradients;
     functor.face_solution = face_solution;
     functor.quad_weights = teno.quadrature_face.weights;
     functor.face_weights = flux_weights;

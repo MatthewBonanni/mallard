@@ -2377,7 +2377,7 @@ struct TENOFunctor {
     // Rotational periodicity: TENO::entry_rotations
     Kokkos::View<rtype *[N_DIM][N_DIM]> entry_rotations;
     Kokkos::View<int32_t *> boundary_faces;
-    // TENO::point_gradients: when allocated, the smooth passes also write there the gradients of their cells'
+    // TENO::face_point_gradients: when allocated, the smooth passes also write there the gradients of their cells'
     // central polynomials at the face points
     FacePointGradients point_gradients{};
 
@@ -4088,7 +4088,7 @@ void TENO::launch_reconstruction(const Kokkos::DefaultExecutionSpace & exec,
                     n_troubled,
                     solution, face_solution, cells, smooth_gradients, cell_gamma, cell_molar_mass, selection,
                     entry_rotations, boundary_faces};
-    functor.point_gradients = point_gradients;
+    functor.point_gradients = face_point_gradients;
     using Dynamic = Kokkos::Schedule<Kokkos::Dynamic>;
     using Space = Kokkos::DefaultExecutionSpace;
     // A cell's place in the queue follows the order of the atomic increments.
@@ -4110,7 +4110,7 @@ void TENO::launch_reconstruction(const Kokkos::DefaultExecutionSpace & exec,
             gated::parallel_for("teno_smooth", policy, functor);
         };
         if constexpr (!PRIM) {
-            if (point_gradients.on()) {
+            if (face_point_gradients.on()) {
                 // In 3D the team's threads share out the face points' gradients, whatever DEG
                 if constexpr (!host && N_DIM == 3) {
                     launch_team(typename Functor::SmoothTeamGradientPass{});

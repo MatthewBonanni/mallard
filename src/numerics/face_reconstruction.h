@@ -647,7 +647,7 @@ class TENO : public FaceReconstruction {
         // When allocated, the reconstruction also writes there the gradients of u and T of the central
         // polynomials of the cells it finds smooth at their face points, and marks the sides of the troubled
         // cells and of those whose face values fall back to the cell mean (inadmissible at a face point)
-        FacePointGradients point_gradients;
+        FacePointGradients face_point_gradients;
 
         // Per-cell precomputed data, by table row (n_rows(); cell_of_row)
         Kokkos::View<rtype *> scale;                       // h = sqrt(V)

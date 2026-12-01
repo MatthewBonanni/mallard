@@ -881,10 +881,10 @@ void Solver::init_rhs_split() {
 void Solver::allocate_point_gradients() {
     auto & teno = dynamic_cast<TENO &>(*face_reconstruction);
     const uint8_t n_slots = FacePointGradients::n_slots(teno.n_face_quadrature_points());
-    teno.point_gradients.values =
+    teno.face_point_gradients.values =
         Kokkos::View<rtype **[2][N_CONSERVATIVE]>("point_gradients", mesh->n_state_faces(), n_slots);
-    teno.point_gradients.R = physics.R;
-    teno.point_gradients.gamma = physics.gamma;
+    teno.face_point_gradients.R = physics.R;
+    teno.face_point_gradients.gamma = physics.gamma;
 }
 
 void Solver::init_physics() {
