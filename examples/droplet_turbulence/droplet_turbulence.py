@@ -195,6 +195,9 @@ def main():
     print(f"end state (constant volume, all evaporated): T = {T_end:.2f} K, p = {p_end:.0f} Pa, Y_H2O = {Y_end:.5f}")
     print(f"run: last t = {integ['t'][-1] * 1e3:.3f} ms, mean gas T = {Tg_run[-1]:.2f} K "
           f"({Tg_run[-1] - T_end:+.2f} K from the end state), droplets left {probe['COUNT'][-1]:.0f}")
+    inside = integ["t"] <= tm[-1]
+    dT = np.abs(Tg_run[inside] - np.interp(integ["t"][inside], tm, Tgm))
+    print(f"run: mean gas T within {dT.max():.2f} K of the well-mixed box while it has liquid")
     for i, frac in enumerate((0.5, 0.1)):
         k = np.argmax(n_run < frac) if np.any(n_run < frac) else None
         if k:
