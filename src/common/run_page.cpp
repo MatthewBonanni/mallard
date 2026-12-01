@@ -229,6 +229,10 @@ std::string group_note(const std::string & group) {
                "diverges.";
     }
     if (group == "Throughput and memory") return "The cost of each step and the memory in use.";
+    if (group == "Residuals") {
+        return "The change of the state over the step before each progress row, relative to the state, on a log axis: "
+               "a run to a steady state has converged once they reach round-off.";
+    }
     if (group == "Integrals over the domain") {
         return "The [integrals] over the domain, as integrals.csv records them; per unit depth in 2D.";
     }
@@ -250,6 +254,7 @@ std::string group_note(const std::string & group) {
 /** @brief What a plotted series is, in words: its quantity's description, or what its group makes of it. */
 std::string caption(const Series & s) {
     if (s.group == "Conservation") return "unexplained change of the " + s.name + " total, relative to its scale";
+    if (s.group == "Residuals") return "root mean square change of " + s.name + " over a step, relative to its scale";
     if (s.group == "Numerical repairs") return "times the repair " + s.name + " has acted";
     if (s.group.starts_with("Probe ")) {
         static const std::vector<std::pair<std::string, std::string>> REDUCTIONS = {
@@ -419,6 +424,12 @@ void Page::progress(const json::Value & r) {
     };
     add("Time step", "dt", r.find("dt"), step, t, unit("", "dt"));
     add("Time step", "cfl", r.find("cfl"), step, t, unit("", "cfl"));
+    if (const json::Value * res = at(r, {"health", "residuals"}); res && res->type == Type::OBJECT) {
+        for (size_t i = 0; i < res->names.size(); i++) {
+            add("Residuals", res->names[i], &res->members[i], step, t, "-");
+            series("Residuals", res->names[i], "-").log = true;
+        }
+    }
     if (const json::Value * m = r.find("monitors"); m && m->type == Type::OBJECT) {
         for (size_t i = 0; i < m->names.size(); i++) {
             add("Extremes over the cells", m->names[i], &m->members[i], step, t, unit("monitors", m->names[i]));
@@ -793,8 +804,8 @@ std::string Page::text(const bool color) const {
         const double wall = number_of(end.find("wall"));
         quantity("wall time", format("%.4g", wall), "s", "the whole run");
         for (const auto & [key, name] : {std::pair{"wall_setup", "setup"}, {"wall_stepping", "time stepping"},
-                                         {"wall_chemistry", "chemistry"}, {"wall_diagnostics", "diagnostics"},
-                                         {"wall_output", "output"}}) {
+                                         {"wall_chemistry", "chemistry"}, {"wall_capture", "step graph capture"},
+                                         {"wall_diagnostics", "diagnostics"}, {"wall_output", "output"}}) {
             if (const json::Value * v = end.find(key)) {
                 quantity(name, format("%.4g", number_of(v)), "s",
                          wall > 0.0 ? format("%.1f%% of the wall time", 100.0 * number_of(v) / wall) : "");
@@ -1169,7 +1180,7 @@ std::string Page::html() const {
             data += std::string(i ? "," : "") + "{\"name\":" + json::quote(s.name) +
                     ",\"unit\":" + json::quote(s.unit) + ",\"label\":" + json::quote(label(s.name, s.unit)) +
                     ",\"title\":" + json::quote(caption(s)) +
-                    ",\"axis\":" + std::to_string(it->second) + ",\"y\":[" + ys + "]" +
+                    ",\"axis\":" + std::to_string(it->second) + (s.log ? ",\"log\":true" : "") + ",\"y\":[" + ys + "]" +
                     (band ? ",\"lo\":[" + lo + "],\"hi\":[" + hi + "]" : "") + "}";
         }
         data += "]}";
@@ -1210,6 +1221,7 @@ std::string Page::html() const {
             {"Setup", share("wall_setup")},
             {"Time stepping", share("wall_stepping")},
             {"Chemistry", end.find("wall_chemistry") ? share("wall_chemistry") : ""},
+            {"Step graph capture", end.find("wall_capture") ? share("wall_capture") : ""},
             {"Diagnostics", share("wall_diagnostics")},
             {"Output", share("wall_output")},
             {"Steps", text_of(end.find("steps"))},
