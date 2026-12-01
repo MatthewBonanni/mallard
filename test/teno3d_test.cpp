@@ -36,6 +36,7 @@
 #include "solver.h"
 #include "teno_sharing.h"
 #include "curved.h"
+#include "memory_tracker.h"
 
 namespace {
 
@@ -690,6 +691,22 @@ TEST(TENO3DSetup, TablesDoNotDependOnTheBatchOrOnWhetherTheDeviceOrTheHostSetsTh
         expect_same_tables(*reference, *batched, "order " + std::to_string(order) + ", batches of 64 cells");
         expect_same_tables(*reference, *host, "order " + std::to_string(order) + ", host setup");
     }
+}
+
+TEST(TENO3DSetup, SharedTablesOfAStencilShapePerCellDoNotRaiseThePeakMemoryWhilePacking) {
+    // Jittered tetrahedra give every cell a shape of its own: keeping each
+    // shape's table on the device while packing held a second copy of every
+    // pseudo-inverse by the last batch (#1155)
+    const std::string file = write_temp("mallard_teno3d_peak_tets.msh", jittered_tetrahedral_mesh(4));
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"file\"\nfilename = \"" + file + "\"\n"));
+    mesh->copy_host_to_device();
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    const size_t tables = static_cast<size_t>(memory::Category::TABLES);
+    memory::Tracker tracker;
+    auto teno = make_teno_with(mesh, bd, 3, [](TENO & t) { t.setup_batch_cells = 32; });
+    const memory::Usage usage = tracker.device().peak > 0 ? tracker.device() : tracker.host();
+    EXPECT_LE(double(usage.at_peak[tables]), 1.25 * double(usage.by_category[tables]));
 }
 
 TEST(TENO3DSetup, PrismsStretchedAlongTheirAxisSearchPastTheCapForAFullRankOrderSixStencil) {

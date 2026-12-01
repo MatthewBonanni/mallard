@@ -605,7 +605,9 @@ class PackedRows {
         /**
          * @brief For each match, whether the table of row cell (slot
          *        slot(cell) of a batch, in order(cell, s)) is equal on the grid
-         *        to that of row held or, if held < 0, of the shape in the pool.
+         *        to that of row held or, if held < 0, of the shape, whose
+         *        table the store holds: only the tables of the shapes the
+         *        matches name are copied to the device, a batch's at most.
          */
         std::vector<uint8_t> share_compare(const std::vector<teno::TableStore<>::Match> & matches,
                                            const Kokkos::View<uint16_t *> & sizes, const Kokkos::View<uint32_t *> & slot,
@@ -613,16 +615,28 @@ class PackedRows {
                                            const Kokkos::View<uint16_t **, Kokkos::LayoutLeft> & order,
                                            const teno_setup::SlotArray<rtype> & batch_pinv) const {
             const uint32_t w = width;
-            const auto pool_values = pool;
             const size_t m = matches.size();
             std::vector<uint8_t> out(m, 0);
             if (m == 0) return out;
             Kokkos::View<int64_t **, Kokkos::HostSpace> h_pairs("teno_share_pairs", m, 2);
+            std::unordered_map<uint32_t, uint64_t> at;  // shape: its table in h_tables
+            std::vector<rtype> h_tables;
             for (size_t i = 0; i < m; i++) {
                 h_pairs(i, 0) = matches[i].cell;
-                h_pairs(i, 1) = matches[i].held >= 0 ? -1 - matches[i].held : int64_t(pool_at[matches[i].shape]);
+                if (matches[i].held >= 0) {
+                    h_pairs(i, 1) = -1 - matches[i].held;
+                    continue;
+                }
+                const auto [it, added] = at.try_emplace(matches[i].shape, h_tables.size());
+                if (added) {
+                    const std::vector<rtype> & v = store.values(matches[i].shape);
+                    h_tables.insert(h_tables.end(), v.begin(), v.end());
+                }
+                h_pairs(i, 1) = int64_t(it->second);
             }
             auto pairs = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), h_pairs);
+            Kokkos::View<rtype *> tables(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_share_tables"), h_tables.size());
+            Kokkos::deep_copy(tables, HostUnmanaged<const rtype>(h_tables.data(), h_tables.size()));
             Kokkos::View<uint8_t *> equal("teno_share_equal", m);
             gated::parallel_for("teno_share_compare", Kokkos::RangePolicy<>(0, m), KOKKOS_LAMBDA(const size_t i) {
                 const uint32_t r = static_cast<uint32_t>(pairs(i, 0));
@@ -635,7 +649,7 @@ class PackedRows {
                 for (uint32_t s = 0; s < sizes(slot(r)) && eq; s++) {
                     for (uint32_t l = 0; l < w && eq; l++) {
                         const rtype x = a[order(r, s) * w + l];
-                        const rtype y = ref < 0 ? b[order(h, s) * w + l] : pool_values(uint64_t(ref) + s * w + l);
+                        const rtype y = ref < 0 ? b[order(h, s) * w + l] : tables(uint64_t(ref) + s * w + l);
                         eq = teno::on_grid(x, e) == teno::on_grid(y, e);
                     }
                 }
@@ -739,18 +753,15 @@ class PackedRows {
             auto compare = [&](const std::vector<teno::TableStore<>::Match> & matches) {
                 return share_compare(matches, sizes, slot, exponent, order, batch_pinv);
             };
-            const size_t first_new = store.size();
             std::vector<std::pair<uint32_t, uint32_t>> taken;
             const std::vector<uint32_t> shapes = store.add(n_rows, canonical.data(), ids.data(), compare, taken);
             for (uint32_t t = 0; t < n; t++) cell_shape.push_back(shapes[h_row[t]]);
-            // The tables the shapes take, in canonical order; new shapes (the last of taken) also join the pool
+            // The tables the shapes take, in canonical order
             const size_t n_taken = taken.size();
             Kokkos::View<uint64_t **, Kokkos::HostSpace> h_take("teno_share_take", n_taken + 1, 2);
-            size_t first_pooled = n_taken;
             for (size_t i = 0; i < n_taken; i++) {
                 h_take(i, 0) = taken[i].second;
                 h_take(i + 1, 1) = h_take(i, 1) + uint64_t(h_sizes(h_slot[taken[i].second])) * w;
-                if (taken[i].first >= first_new && first_pooled == n_taken) first_pooled = i;
             }
             auto take = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), h_take);
             Kokkos::View<rtype *> rows(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_share_rows"), h_take(n_taken, 1));
@@ -765,21 +776,6 @@ class PackedRows {
             std::vector<rtype> h_rows(rows.extent(0));
             Kokkos::deep_copy(HostUnmanaged<rtype>(h_rows.data(), h_rows.size()), rows);
             for (size_t i = 0; i < n_taken; i++) store.set_values(taken[i].first, h_rows.data() + h_take(i, 1));
-            pool_at.resize(store.size(), 0);
-            const size_t n_pooled = h_take(n_taken, 1) - h_take(first_pooled, 1);
-            if (n_pooled > 0) {
-                if (pool_used + n_pooled > pool.extent(0)) {
-                    Kokkos::View<rtype *> grown(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_share_pool"),
-                                                std::max(2 * pool.extent(0), pool_used + n_pooled));
-                    const std::pair<size_t, size_t> used(0, pool_used);
-                    Kokkos::deep_copy(Kokkos::subview(grown, used), Kokkos::subview(pool, used));
-                    pool = grown;
-                }
-                Kokkos::deep_copy(Kokkos::subview(pool, std::make_pair(pool_used, pool_used + n_pooled)),
-                                  Kokkos::subview(rows, std::make_pair(size_t(h_take(first_pooled, 1)), size_t(h_take(n_taken, 1)))));
-                for (size_t i = first_pooled; i < n_taken; i++) pool_at[taken[i].first] = pool_used + h_take(i, 1) - h_take(first_pooled, 1);
-                pool_used += n_pooled;
-            }
             return order;
         }
 
@@ -930,8 +926,6 @@ class PackedRows {
          *        its cells.
          */
         void finish_shared(teno::PackedStencils & out, const std::string & label) {
-            pool = Kokkos::View<rtype *>();
-            pool_at = std::vector<uint64_t>();
             store.agree();
             const uint32_t lanes = 1u << shift;
             const size_t n_shapes = store.size();
@@ -980,9 +974,6 @@ class PackedRows {
         std::vector<uint64_t> slice_start = {0};  // (slice + 1)
         uint32_t n_added = 0;
         teno::TableStore<> store;                 // shared: a table per stencil shape
-        Kokkos::View<rtype *> pool;               // shared, while adding: a table of each shape (canonical order)
-        size_t pool_used = 0;
-        std::vector<uint64_t> pool_at;            // (shape): its table in the pool
         std::vector<uint32_t> cell_shape;         // shared: (cell)
         std::vector<int32_t> images;              // (2 image + {cell, face field})
         std::vector<Chunk> chunks;
