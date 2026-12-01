@@ -98,6 +98,7 @@ MassFlowInput Solver::read_mass_flow(const Input & bound, const BoundaryConditio
         m.mdot = v.at(Point{}, 0.0);
         if (v.depends_on_time()) m.mdot_of_t = v.compiled();
     } else {
+        record_expression(where + ".mdot", BoundaryValue::variables(bound));
         m.mdot = find_double(bound, "mdot", dim::mass_flow);
     }
     if (m.mdot_of_t ? !(m.mdot >= 0.0) : !(m.mdot > 0.0)) {
