@@ -6,8 +6,8 @@ Four ways to install Mallard, quickest first:
 |---|---|---|---|
 | [Container](#container) (Docker, Apptainer, Kubernetes) | Trying Mallard; Docker or Apptainer users; Kubernetes, multi-node included | The image's own MPI | None |
 | [Portable binaries](#portable-binaries) | Linux CPU runs with no compiling: unpack and run, with an MPICH-based MPI or Open MPI | CPU only; built for a generic CPU target | None |
-| [Spack](#spack) | Clusters, workstations, and GPUs: a native build with your compilers, MPI, and GPUs | Until Spack's own repository has the package, `spack repo add` this repository first | Yes, by Spack: Mallard and its dependencies |
-| [From source](#from-source) | Development: unreleased changes, tests, fuzzing, sanitizers, and modifying Mallard | | With CMake |
+| [Spack](#spack) | Clusters, workstations, and GPUs: a native build with your compilers, MPI, and GPUs | Slow for changing Mallard: each edit rebuilds through Spack (`spack develop`) | Yes, by Spack: Mallard and its dependencies |
+| [From source](#from-source) | Development: unreleased changes, tests, fuzzing, sanitizers, and modifying Mallard | | Yes, with CMake |
 
 Each needs a [supported platform](#supported-platforms): GCC 15, Clang 22 or Apple Clang 21 (Xcode 26.4) or newer, and CMake 4.2 or newer.
 
