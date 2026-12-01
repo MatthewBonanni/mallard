@@ -249,13 +249,21 @@ void Solver::setup_from_input() {
         record_mesh_provenance();
     });
     timed_phase("boundaries", [&] { init_boundaries(); });
-    timed_phase("numerics", [&] { init_numerics(); });
-    while (!geometry_only && halo_too_shallow()) {
+    // The halo holds every layer the stencil searches visit before the numerics are set up on it
+    while (!geometry_only && halo_too_shallow(stencil_reach().get())) {
         timed_phase("halo rebuild (" + logging::count(uint64_t(halo_layers), "layer") + ")", [&] {
             init_mesh();
             init_boundaries();
-            init_numerics();
         });
+    }
+    timed_phase("numerics", [&] { init_numerics(); });
+    // Searches with no full-rank central stencil up to the cap go on past it (#1238), which only the fits tell
+    while (!geometry_only && halo_too_shallow(dynamic_cast<const TENO *>(face_reconstruction.get()))) {
+        const std::vector<uint64_t> refit = cut_off_stencils();
+        const uint64_t n_refit = comm::allreduce(uint64_t(refit.size()), comm::Op::SUM);
+        timed_phase("numerics again (" + logging::count(uint64_t(halo_layers), "layer") + ", " +
+                        logging::count(n_refit, "stencil") + " set up anew)",
+                    [&] { deepen_halo_keeping_tables(refit); });
     }
     trim_halo();
     describe_partition_surface();
@@ -775,6 +783,74 @@ void Solver::drop_unread_halo() {
     });
 }
 
+std::vector<uint64_t> Solver::cut_off_stencils() const {
+    const auto * teno = dynamic_cast<const TENO *>(face_reconstruction.get());
+    if (teno == nullptr) return {};
+    // A stencil whose search visited no cell of the outermost halo layer, whose vertex neighbors are
+    // missing, is the serial one already: its cell lies farther from that layer than its gather depth
+    uint8_t deepest = 0;
+    for (uint32_t r = 0; r < teno->n_rows(); r++) deepest = std::max(deepest, teno->gather_depth[r]);
+    constexpr uint8_t FAR = std::numeric_limits<uint8_t>::max();
+    std::vector<uint8_t> distance(mesh->n_cells, FAR);
+    std::fill(distance.begin() + mesh->n_complete(), distance.end(), uint8_t(0));
+    const VertexNeighbors & neighbors = mesh->vertex_neighbors();
+    for (uint8_t d = 1; d <= deepest; d++) {
+        for (uint32_t c = 0; c < mesh->n_complete(); c++) {
+            if (distance[c] != FAR) continue;
+            for (uint32_t k = neighbors.h_offsets(c); k < neighbors.h_offsets(c + 1); k++) {
+                if (distance[neighbors.h_cells(k)] == d - 1) {
+                    distance[c] = d;
+                    break;
+                }
+            }
+        }
+    }
+    std::vector<uint64_t> refit_ids;
+    for (uint32_t r = 0; r < teno->n_rows(); r++) {
+        const uint32_t c = teno->cell_of_row(r);
+        if (distance[c] <= teno->gather_depth[r]) refit_ids.push_back(mesh->h_global_cell_id[c]);
+    }
+    return refit_ids;
+}
+
+void Solver::deepen_halo_keeping_tables(const std::vector<uint64_t> & refit_ids) {
+    if (dynamic_cast<const TENO *>(face_reconstruction.get()) == nullptr) {
+        init_mesh();
+        init_boundaries();
+        init_numerics();
+        return;
+    }
+    const std::shared_ptr<Mesh> old = mesh;
+    init_mesh();
+    init_boundaries();
+    std::unordered_map<uint64_t, uint32_t> local;
+    for (uint32_t c = 0; c < mesh->n_cells; c++) local.emplace(mesh->h_global_cell_id[c], c);
+    TENO::Carried carried;
+    carried.new_cell.assign(old->n_cells, -1);
+    carried.new_face.assign(old->n_faces, -1);
+    for (uint32_t c = 0; c < old->n_cells; c++) {
+        const auto it = local.find(old->h_global_cell_id[c]);
+        if (it == local.end()) throw std::logic_error("deepen_halo_keeping_tables: a cell left the halo");
+        const uint32_t d = it->second;
+        carried.new_cell[c] = int32_t(d);
+        // Every cell keeps its faces in their local order
+        if (mesh->h_n_faces_of_cell(d) != old->h_n_faces_of_cell(c)) {
+            throw std::logic_error("deepen_halo_keeping_tables: faces differ");
+        }
+        for (uint32_t k = 0; k < old->h_n_faces_of_cell(c); k++) {
+            int32_t & f = carried.new_face[old->h_face_of_cell(c, k)];
+            const auto g = static_cast<int32_t>(mesh->h_face_of_cell(d, k));
+            if (f >= 0 && f != g) throw std::logic_error("deepen_halo_keeping_tables: a face splits");
+            f = g;
+        }
+    }
+    carried.refit.emplace();
+    for (const uint64_t id : refit_ids) carried.refit->push_back(local.at(id));
+    carried.from.reset(static_cast<TENO *>(face_reconstruction.release()));
+    carried_tables = std::move(carried);
+    init_numerics();
+}
+
 void Solver::keep_halo_geometry(Mesh & trimmed, const std::vector<int32_t> & new_cell) const {
     for (uint32_t c = 0; c < mesh->n_cells; c++) {
         if (new_cell[c] < 0) continue;
@@ -810,9 +886,19 @@ void Solver::describe_partition_surface() {
     p.received_all = total[2];
 }
 
-bool Solver::halo_too_shallow() {
+std::unique_ptr<TENO> Solver::stencil_reach() {
+    const Input reconstruction = toml::find_or(input, "numerics", "face_reconstruction", Input(Input::table_type{}));
+    if (!is_distributed() || find_value_or<std::string>(reconstruction, "type", "FO") != "TENO") return nullptr;
+    auto teno = std::make_unique<TENO>();
+    timed_phase("stencil reach (" + logging::count(uint64_t(halo_layers), "layer") + ")", [&] {
+        configure_teno(*teno);
+        teno->find_gather_depth(reconstruction);
+    });
+    return teno;
+}
+
+bool Solver::halo_too_shallow(const TENO * teno) {
     if (!is_distributed()) return false;
-    auto * teno = dynamic_cast<TENO *>(face_reconstruction.get());
     // Every rank takes part in the reduction below, also those without image neighbors
     const bool images = comm::allreduce(int(boundary_data.image_neighbors.extent(0) > 0), comm::Op::MAX) > 0;
     if (teno == nullptr && !wall_model_on && !images) return false;
@@ -1826,6 +1912,16 @@ void Solver::update_boundary_states(const rtype t_eval, const rtype c) {
     update_inflow(t_eval, c);
 }
 
+void Solver::configure_teno(TENO & teno) const {
+    teno.set_mesh(mesh);
+    teno.set_boundaries(boundary_data);
+    teno.partition_faces_exchanged = is_distributed() && !is_mixture() && teno.exchanges_partition_faces();
+    teno.own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
+    // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors,
+    // and point values of troubled cells select among them
+    if (state_reader && !writes_stencils() && !samples_points()) teno.sector_stencils = false;
+}
+
 namespace {
 std::unique_ptr<FaceReconstruction> make_face_reconstruction(const FaceReconstructionType type) {
     switch (type) {
@@ -1972,12 +2068,8 @@ void Solver::init_numerics() {
     face_reconstruction->set_mesh(mesh);
     face_reconstruction->set_boundaries(boundary_data);
     if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
-        teno->partition_faces_exchanged = exchanges_partition_faces();
+        configure_teno(*teno);
         teno->carried = std::exchange(carried_tables, std::nullopt);
-        teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
-        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors,
-        // and point values of troubled cells select among them
-        if (state_reader && !writes_stencils() && !samples_points()) teno->sector_stencils = false;
     }
     face_reconstruction->init(face_reconstruction_table(input));
     describe_block_path();
