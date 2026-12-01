@@ -49,6 +49,7 @@ import runs
 import scaling
 import schematics
 import structured_blocks
+import structured_fast_path
 import surface_high_order
 import teno
 import thickened_flames
@@ -108,6 +109,7 @@ def main():
         run_report.main()
         sys.argv = [sys.argv[0], "--mallard", args.mallard, "--mpirun", args.mpirun]
         runs.main()
+        structured_fast_path.figures(args.mallard)
 
 
 if __name__ == "__main__":
