@@ -20,7 +20,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 - [Particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/): evaporating droplets, two-way coupling, deposition, and CoolProp liquids
 - [Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/): FPV tables from [chemtab](https://github.com/MatthewBonanni/chemtab), with LES and thickened flames
 - [High-order view](https://matthewbonanni.github.io/mallard/docs/guide/output/#high-order-view): snapshots as VTK Lagrange cells of the reconstruction polynomials
-- [C++](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/), and [Python](https://matthewbonanni.github.io/mallard/docs/guide/python/) APIs
+- [C++](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/) and [Python](https://matthewbonanni.github.io/mallard/docs/guide/python/) APIs
 - [Desktop GUI](https://github.com/MatthewBonanni/mallard-gui), in progress
 
 </td></tr></table>
