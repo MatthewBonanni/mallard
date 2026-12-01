@@ -2186,6 +2186,7 @@ void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
     const bool keyed_setup = subset == nullptr && share_tables && teno::ShapeKeys::supported(*mesh);
     options.defer_moments = keyed_setup;
     for (size_t q = 0; q < quadrature_face.h_points.extent(0); q++) options.face_points.push_back(double(quadrature_face.h_points(q, 0)));
+    if (!wide_cells.empty()) options.wide_cells = &wide_cells;
     auto handle = std::make_unique<teno_setup::SetupHandle>(*mesh, boundaries, face_quad_points, face_quad_weights, options);
     teno_setup::SetupHandle & setup = *handle;
 
@@ -2270,6 +2271,9 @@ void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
     out = teno_setup::TableBatch();
     cells = Kokkos::View<uint32_t *>();
     batch_rows = Kokkos::View<uint32_t *>();
+    for (const uint32_t c : handle->wide_cells()) wide_cells.push_back(c);
+    std::sort(wide_cells.begin(), wide_cells.end());
+    wide_cells.erase(std::unique(wide_cells.begin(), wide_cells.end()), wide_cells.end());
     handle.reset();
     const double t_shapes = keyed ? keyed->seconds : -1.0;
     keyed.reset();
@@ -5042,6 +5046,18 @@ void TENO::find_block_stencils() {
     n_block_shapes = static_cast<uint32_t>(shapes.size());
 }
 
+void TENO::find_gather_depth(const Input & input) {
+    read(input);
+    choose_rows();
+    std::vector<uint32_t> cells(n_rows());
+    for (uint32_t r = 0; r < n_rows(); r++) cells[r] = cell_of_row(r);
+    teno_setup::Options options;
+    options.nk = n_dof_large;
+    options.nss = n_stencil_small;
+    options.sector_stencils = sector_stencils;
+    gather_depth = teno_setup::search_depths(*mesh, options, cells);
+}
+
 std::vector<uint32_t> TENO::cells_within_reach(const std::vector<uint32_t> & changed) const {
     const uint32_t n_rec = n_rows();
     uint8_t max_depth = 0;
@@ -5789,12 +5805,16 @@ bool TENO::carry_tables() {
     stencil_large = from.stencil_large;
     stencil_small = from.stencil_small;
     gather_depth = std::move(from.gather_depth);
+    for (const uint32_t c : from.wide_cells) wide_cells.push_back(uint32_t(cell(int32_t(c))));
+    std::sort(wide_cells.begin(), wide_cells.end());
     table_memory = std::move(from.table_memory);
     largest_stencil = from.largest_stencil;
     n_sector_unavailable = from.n_sector_unavailable;
     setup_status = from.setup_status;
     setup_producer = from.setup_producer;
     cache_status = from.cache_status;
+    const std::optional<std::vector<uint32_t>> refit = std::move(carried->refit);
     carried.reset();
+    if (refit) rebuild_cells(*refit);
     return true;
 }
