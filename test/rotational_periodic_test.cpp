@@ -412,7 +412,7 @@ TEST(RotationalPeriodicSetup, ReconstructionViscousGradientsCrossTheSeamAsInteri
     solver->run();
     const Mesh & mesh = *solver->get_mesh();
     const auto & teno = dynamic_cast<const TENO &>(solver->get_face_reconstruction());
-    const auto values = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno.point_gradients.values);
+    const auto values = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno.face_point_gradients.values);
     uint32_t seam = 0, polynomial = 0;
     for (uint32_t f = 0; f < mesh.n_faces; f++) {
         if (mesh.h_cells_of_face(f, 1) < 0 || !mesh.h_rotated_row(mesh.h_face_shift(f))) continue;

@@ -474,6 +474,28 @@ bool writes_variable(const Input & input, const std::string & name) {
     return false;
 }
 
+bool Solver::samples_points() const {
+    if (contains_optional(input, "probes")) {
+        for (const auto & entry : find_value<std::vector<Input>>(input, "probes")) {
+            if (entry.contains("sampling") && entry.at("sampling").is_string() &&
+                entry.at("sampling").as_string() == "point") {
+                return true;
+            }
+        }
+    }
+    if (contains_optional(input, "write_data")) {
+        // Every entry that can write a high-order view and does not turn it off
+        for (const auto & entry : find_value<std::vector<Input>>(input, "write_data")) {
+            const bool off = entry.contains("high_order") && entry.at("high_order").is_boolean() &&
+                             !entry.at("high_order").as_boolean();
+            const std::string format =
+                entry.contains("format") && entry.at("format").is_string() ? entry.at("format").as_string() : "";
+            if (!off && format != "restart" && format != "xdmf") return true;
+        }
+    }
+    return false;
+}
+
 void Solver::init_mesh() {
     const std::string type = find_value_or<std::string>(input, "mesh", "type", "file");
     curved::Surfaces surfaces;
@@ -861,11 +883,11 @@ void Solver::allocate_point_gradients() {
     auto & teno = dynamic_cast<TENO &>(*face_reconstruction);
     const uint32_t n_species = is_mixture() ? mixture.n_species : 0;
     const uint32_t n_slots = FacePointGradients::n_slots(teno.n_face_quadrature_points(), n_species);
-    teno.point_gradients.values =
+    teno.face_point_gradients.values =
         Kokkos::View<rtype **[2][N_CONSERVATIVE]>("point_gradients", mesh->n_state_faces(), n_slots);
-    teno.point_gradients.n_species = n_species;
-    teno.point_gradients.R = physics.R;
-    teno.point_gradients.gamma = physics.gamma;
+    teno.face_point_gradients.n_species = n_species;
+    teno.face_point_gradients.R = physics.R;
+    teno.face_point_gradients.gamma = physics.gamma;
     teno.init_wall_fits();
 }
 
@@ -1855,8 +1877,9 @@ void Solver::init_numerics() {
         teno->partition_faces_exchanged = exchanges_partition_faces();
         teno->carried = std::exchange(carried_tables, std::nullopt);
         teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
-        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors
-        if (state_reader && !writes_stencils()) teno->sector_stencils = false;
+        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors,
+        // and point values of troubled cells select among them
+        if (state_reader && !writes_stencils() && !samples_points()) teno->sector_stencils = false;
     }
     face_reconstruction->init(face_reconstruction_table(input));
     describe_block_path();
@@ -2227,11 +2250,13 @@ void Solver::init_output(region::Regions & regions) {
     } else {
         run_log::close();
     }
+    high_order_output.init(mesh, face_reconstruction.get(), is_mixture(), lagrange_view);
     if (contains_optional(input, "write_data")) {
         for (const auto & output : find_value<std::vector<Input>>(input, "write_data")) {
             add_data_writers(output, regions);
         }
     }
+    high_order_output.setup();
     if (probes.any_gradients()) allocate_viscous_gradients();
     if (std::none_of(data_writers.begin(), data_writers.end(),
                      [](const auto & writer) { return writer->get_format() == DataFormat::RESTART; })) {
@@ -2340,7 +2365,8 @@ void Solver::read_write_data(region::Regions & regions, Probes & probe_reader) c
 void Solver::add_data_writers(const Input & output, region::Regions & regions) {
     auto add_writer = [&](const CellSubset * subset, const std::string & prefix) {
         data_writers.push_back(std::make_unique<DataWriter>());
-        data_writers.back()->init(output, data, mesh, restart_variables(), subset, prefix);
+        data_writers.back()->init(output, data, mesh, restart_variables(), subset, prefix,
+                                  subset ? nullptr : &lagrange_view);
         data_writers.back()->set_async(async_output, io_threads);
     };
     for (const WriterTarget & target : write_data_targets(output, regions)) {
@@ -3264,7 +3290,8 @@ void Solver::advance_once() {
     // The first step runs kernel by kernel, which also sets up what the
     // kernels allocate on first use
     if (use_device_steps && step > step_run_start) {
-        Kokkos::Timer step_timer;
+        const Kokkos::Timer step_timer;
+        const double capture_before = t_wall_capture;
         if (n_launched == n_taken) resume_device_steps();
         while (n_launched - n_taken < queue_depth) {
             post_requests();
@@ -3277,12 +3304,12 @@ void Solver::advance_once() {
         if (record.reasons != 0) {
             // The steps enqueued after this one do nothing
             drain_device_steps();
-            after_step(step_timer, &record);
+            after_step(step_timer, capture_before, &record);
             if (record.reasons & step_queue::PROBES) destroy_step_graph();
             return;
         }
         n_queued_steps++;
-        t_wall_stepping += step_timer.seconds();
+        t_wall_stepping += step_timer.seconds() - (t_wall_capture - capture_before);
         Kokkos::Timer output_timer;
         if (record.spectra) statistics.write_staged_spectra(step, t, (record.seq - 1) % step_records.extent(0));
         write_staged_monitors(record);
@@ -3304,11 +3331,11 @@ void Solver::advance_once() {
     }
     // Acted on by every rank after the next step, whose time-step reduction carries it
     if (t_wall_stop && timer.seconds() >= double(*t_wall_stop)) run_control::request(run_control::WALL_TIME);
-    Kokkos::Timer step_timer;
+    const Kokkos::Timer step_timer;
     calc_dt();
     take_step();
     note_step_health();
-    after_step(step_timer, nullptr);
+    after_step(step_timer, t_wall_capture, nullptr);
 }
 
 int Solver::finish_run() {
@@ -3352,7 +3379,7 @@ int Solver::finish_run() {
     });
 }
 
-void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * record) {
+void Solver::after_step(const Kokkos::Timer & step_timer, const double capture_before, const step_queue::Record * record) {
     act_on_requests();
     check_fields();
     // Steps on the device update p_max themselves
@@ -3364,7 +3391,7 @@ void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * r
         sample_statistics();
     }
     if (probes.averages_due(step, t)) sample_probe_averages();
-    t_wall_stepping += step_timer.seconds();
+    t_wall_stepping += step_timer.seconds() - (t_wall_capture - capture_before);
     Kokkos::Timer output_timer;
     write_forces();
     write_integrals();
@@ -3703,6 +3730,7 @@ void Solver::print_summary(const RunEnd & end) const {
                  .total = total,
                  .setup = t_wall_setup,
                  .stepping = t_wall_stepping,
+                 .capture = t_wall_capture,
                  .diagnostics = t_wall_checks,
                  .output = t_wall_output,
                  .reacting = reacting,
@@ -3787,6 +3815,7 @@ void Solver::write_end_record(const RunEnd & how) {
         .add("wall_stepping", t_wall_stepping)
         .add("wall_diagnostics", t_wall_checks)
         .add("wall_output", t_wall_output);
+    if (t_wall_capture > 0.0) end.add("wall_capture", t_wall_capture);
     if (reacting) end.add("wall_chemistry", t_wall_chemistry);
     if (step_controller.enabled()) end.add("rejected_steps", n_rejected);
     end.add_known("cells_per_second", steps > 0 && t_wall_stepping > 0.0
@@ -3831,11 +3860,15 @@ void Solver::write_data(bool force) {
     if (!any_due) {
         return;
     }
-    if (std::any_of(data_writers.begin(), data_writers.end(),
-                    [&](const auto & w) { return w->follows_solution() && (force || w->due(step, t)); })) {
+    const bool high_order = std::any_of(data_writers.begin(), data_writers.end(),
+                                        [&](const auto & w) { return w->high_order_due(step, t, force); });
+    if (high_order || std::any_of(data_writers.begin(), data_writers.end(), [&](const auto & w) {
+            return w->follows_solution() && (force || w->due(step, t));
+        })) {
         update_cell_W();
     }
     update_primitives();
+    if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics);
     copy_device_to_host();
     write_outputs(force);
     if (snapshots) {
@@ -3956,11 +3989,11 @@ void Solver::update_point_gradients() {
     face_reconstruction->calc_face_values(W_cells, face_solution);
     if (is_mixture()) {
         scalar_reconstruction.calc(cell_scalars, W_cells, face_solution, face_thermo);
-        scalar_reconstruction.point_gradients(cell_scalars, teno.point_gradients);
+        scalar_reconstruction.point_gradients(cell_scalars, teno.face_point_gradients);
     } else if (exchanges_partition_faces()) {
         comm::enqueue_wait(comm_space, Kokkos::DefaultExecutionSpace());
-        point_gradient_exchange.start(comm_space, teno.point_gradients.values);
-        point_gradient_exchange.finish(comm_space, teno.point_gradients.values);
+        point_gradient_exchange.start(comm_space, teno.face_point_gradients.values);
+        point_gradient_exchange.finish(comm_space, teno.face_point_gradients.values);
         comm::enqueue_wait(Kokkos::DefaultExecutionSpace(), comm_space);
     }
 }
@@ -3994,7 +4027,7 @@ ProbeFields Solver::probe_fields(ProbeFluxes & fluxes) {
             transport_gradients, cell_transport, cell_diffusion, {}, {}, axisymmetric, mesh->cell_covariance,
             {}, false, {}};
         if (polynomial_viscous) {
-            fluxes.mixture.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).point_gradients;
+            fluxes.mixture.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
             fluxes.mixture.quad_weights = face_reconstruction->quadrature_face.weights;
             fluxes.mixture.face_weights = flux_weights;
             if (axisymmetric) fluxes.mixture.planar_area = mesh->face_area;
