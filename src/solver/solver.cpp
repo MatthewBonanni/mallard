@@ -883,11 +883,11 @@ void Solver::allocate_point_gradients() {
     auto & teno = dynamic_cast<TENO &>(*face_reconstruction);
     const uint32_t n_species = is_mixture() ? mixture.n_species : 0;
     const uint32_t n_slots = FacePointGradients::n_slots(teno.n_face_quadrature_points(), n_species);
-    teno.point_gradients.values =
+    teno.face_point_gradients.values =
         Kokkos::View<rtype **[2][N_CONSERVATIVE]>("point_gradients", mesh->n_state_faces(), n_slots);
-    teno.point_gradients.n_species = n_species;
-    teno.point_gradients.R = physics.R;
-    teno.point_gradients.gamma = physics.gamma;
+    teno.face_point_gradients.n_species = n_species;
+    teno.face_point_gradients.R = physics.R;
+    teno.face_point_gradients.gamma = physics.gamma;
     teno.init_wall_fits();
 }
 
