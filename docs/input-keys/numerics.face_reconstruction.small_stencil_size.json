@@ -1,7 +1,7 @@
 {
- "default": "18",
+ "default": "10",
  "defaults_by_dim": {
-  "2": "10"
+  "3": "18"
  },
  "dims": [
   2,
