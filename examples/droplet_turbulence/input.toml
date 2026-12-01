@@ -1,0 +1,122 @@
+# Evaporating water droplets in decaying isotropic turbulence of hot air,
+# two-way coupled (3D build, CoolProp: -DMallard_ENABLE_COOLPROP=ON). A
+# periodic box of side 2 cm, 128^3 hexahedra (h = 156 um), air at 800 K and
+# 1 atm with a Passot-Pouquet field of u' = 2 m/s and integral length 4 mm
+# (Re_l = 95, eta = 131 um at eps = u'^3 / l, tau_eta = 0.2 ms). 216,000
+# droplets of water (a named liquid: CoolProp's saturated properties) of
+# 15 um at 300 K, on a lattice, at the gas velocity, one droplet per parcel:
+# a liquid mass loading of 0.108. Relaxation time 0.34 ms (St_eta = 1.7):
+# the droplets gather between the vortices as they heat and evaporate
+# (Abramzon-Sirignano), and the gas receives their vapor and gives their
+# heat. The closed box (constant volume) ends at the uniform state of
+# adiabatic evaporation, which energy and mass conservation fix exactly:
+# 451.1 K, 0.66 atm, Y_H2O = 0.0976. Non-reacting mixture of the h2o2
+# mechanism's N2, O2 and H2O.
+#
+# Run (from this directory):
+#   mallard -i input.toml
+#   python droplet_turbulence.py . droplets
+# droplet_turbulence.py compares the droplets' mean d^2, their number and the
+# gas temperature with an isolated droplet, the well-mixed box and the end
+# state, computed independently with Cantera and CoolProp.
+
+[run]
+t_stop = 0.012
+cfl = 0.8
+
+[mesh]
+type = "cartesian"
+Nx = 128
+Ny = 128
+Nz = 128
+Lx = 0.02
+Ly = 0.02
+Lz = 0.02
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[[periodic]]
+zones = ["back", "front"]
+
+[initialize]
+type = "constant"
+u = [0.0, 0.0, 0.0]
+p = 101325.0
+T = 800.0
+X = { O2 = 0.21, N2 = 0.79 }
+
+[initialize.turbulence]
+spectrum = "passot_pouquet"
+intensity = 2.0
+length_scale = 0.004
+
+[numerics]
+riemann_solver = "HLLC"
+convective_flux = "hybrid"
+time_integrator = "SSPRK3"
+check_nan = true
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+limiter = "none"
+
+[physics]
+type = "navier_stokes"
+gas = "mixture"
+mechanism = "../../mechanisms/h2o2.yaml"
+phase = "ohmech"
+transport = "mixture_averaged"
+
+[chemistry]
+enabled = false
+
+[particles]
+type = "droplet"
+diameter = 15.0e-6
+temperature = 300.0
+evaporation = "abramzon_sirignano"
+drag = "schiller_naumann"
+coupling = "two-way"
+weight = 1.0
+deposition_width = 3.0e-4
+
+[particles.liquid]
+species = "H2O"
+fluid = "water"
+
+[particles.lattice]
+lo = [0.0001666667, 0.0001666667, 0.0001666667]
+hi = [0.0198333333, 0.0198333333, 0.0198333333]
+n = [60, 60, 60]
+
+[[particles.probes]]
+name = "box"
+region = {type = "box", center = [0.01, 0.01, 0.01], size = [0.02, 0.02, 0.02]}
+fields = ["D_P", "D_P * D_P", "T_P"]
+interval = 20
+
+[integrals]
+interval = 20
+
+[output]
+check_interval = 500
+
+[[write_data]]
+prefix = "./solut/box"
+time_interval = 4.0e-3
+fields = ["T", "U", "Y_H2O", "VORTICITY", "Q_CRITERION", "PARTICLE_NUMBER_DENSITY", "PARTICLE_SOURCE_RHOY_H2O"]
+
+[[write_data]]
+prefix = "./restart/droplets"
+format = "restart"
+time_interval = 1.0e-3
+
+[[write_data]]
+prefix = "./movie/plane"
+region = {type = "cut_plane", point = [0.0, 0.0, 0.01015625], normal = [0.0, 0.0, 1.0]}
+time_interval = 1.0e-4
+fields = ["T", "Y_H2O", "VORTICITY_Z", "PARTICLE_NUMBER_DENSITY"]

@@ -1,0 +1,8 @@
+{
+ "dims": [
+  3
+ ],
+ "set_in": [
+  "examples/droplet_turbulence/input.toml"
+ ]
+}

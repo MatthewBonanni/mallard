@@ -1,9 +1,11 @@
 {
  "dimension": "temperature (K)",
  "dims": [
-  2
+  2,
+  3
  ],
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "examples/particle_vortex/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",

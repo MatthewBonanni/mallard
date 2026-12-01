@@ -1,8 +1,12 @@
 {
  "default": "5.000000000000001e-07",
+ "defaults_by_dim": {
+  "3": "1.5000000000000002e-07"
+ },
  "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/droplets.toml"
