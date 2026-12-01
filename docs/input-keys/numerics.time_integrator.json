@@ -21,6 +21,7 @@
   "examples/detonation_2d/input.toml",
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
+  "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
@@ -96,6 +97,7 @@
   "tools/dev/catalog_inputs/3d/mesh_file.toml",
   "tools/dev/catalog_inputs/3d/sector.toml",
   "tools/dev/catalog_inputs/3d/steady.toml",
+  "tutorials/cluster/input.toml",
   "tutorials/wedge/input.toml"
  ],
  "type": "string",
