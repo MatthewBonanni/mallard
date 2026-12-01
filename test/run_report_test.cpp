@@ -11,8 +11,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common.h"
@@ -144,6 +146,28 @@ TEST(RunReport, UnitsOfAColumnStartInOneColumn) {
     const std::vector<std::string> column = logging::align_decimals({"27.1 kB", "212 B", "0 B", "80.0 GB", "1.60 GB"});
     const std::vector<std::string> expected = {" 27.1  kB", "212    B ", "  0    B ", " 80.0  GB", "  1.60 GB"};
     EXPECT_EQ(column, expected);
+}
+
+TEST(RunReport, UnitsOfSetupPhaseTimesStartInOneColumn) {
+    if (!comm::is_root()) GTEST_SKIP() << "phase lines print on rank 0";
+    std::ostringstream out;
+    std::streambuf * const saved = std::cout.rdbuf(out.rdbuf());
+    for (const auto & [name, seconds] : std::vector<std::pair<const char *, double>>{
+             {"boundaries", 260.0e-6}, {"numerics", 827.0e-6}, {"output", 5.36e-3}, {"mesh", 12.3}, {"long", 125.0}}) {
+        logging::begin_phase(name);
+        logging::end_phase(seconds);
+    }
+    std::cout.rdbuf(saved);
+    std::vector<std::string> times;
+    std::istringstream lines(out.str());
+    // A phase another test left open is closed by the first begin_phase with a bare newline
+    const size_t at = 2 + logging::KEY_WIDTH + 10;
+    for (std::string l; std::getline(lines, l);) {
+        if (!l.empty()) times.push_back(l.substr(at));
+    }
+    const std::string one_us = logging::duration(1.0e-6), us = one_us.substr(one_us.find(' ') + 1);
+    const std::vector<std::string> expected = {"260    " + us, "827    " + us, "  5.36 ms", " 12.3  s", "   2m 05s"};
+    EXPECT_EQ(times, expected);
 }
 
 TEST(RunReport, ACountOfOneTakesTheSingular) {
