@@ -26,11 +26,13 @@
 
 #include "common_typedef.h"
 #include "input.h"
+#include "lagrange.h"
 #include "region_mesh.h"
 #include "state.h"
 
 class Mesh;
 struct Distribution;
+class HaloExchange;
 
 namespace continuity {
 
@@ -50,34 +52,53 @@ bool read_c0(const Input & entry, const std::string & key);
  *        rows come from their owners through a HaloExchange, and each group
  *        of slots (a point) is summed in the order given, by global cell id,
  *        and divided by its size. Bitwise the same on any number of ranks,
- *        partition and thread count. Construction and average are collective.
+ *        partition and thread count. Only the rows of the groups' cells and
+ *        those the neighbors' groups read are held and exchanged (on the
+ *        device stream with NCCL, else through MPI). Construction is
+ *        collective, average among the neighbors; with reserve, packing and
+ *        averaging allocate nothing and wait for nothing on the host, so a
+ *        CUDA graph can capture them.
  */
 class NodeProjection {
     public:
-        NodeProjection(const Mesh & mesh, uint32_t width, const std::vector<uint32_t> & group_offsets,
-                       const std::vector<uint32_t> & group_slots);
+        /**
+         * @param dist Distributed runs: the halo's (else null); nccl: its messages through NCCL.
+         * @param group_slots Per group, its slots (local cell * width + slot), in the order summed.
+         */
+        NodeProjection(const Mesh & mesh, const Distribution * dist, bool nccl, uint32_t width,
+                       const std::vector<uint32_t> & group_offsets, const std::vector<uint32_t> & group_slots);
 
         uint32_t n_groups() const { return groups; }
+        /** @brief The owned cells whose rows must be packed: those of the groups and those neighbors read. */
+        const std::vector<uint32_t> & packed_cells() const { return owned_rows; }
         /** @brief How many of n_columns to average at a time, alike on every rank. */
         uint32_t columns_per_pass(uint32_t n_columns) const;
+        /** @brief Holds room for n_columns values per slot from now on, and readies the halo for it (collective). */
+        void reserve(uint32_t n_columns);
 
-        /** @brief Makes room for n_columns values per slot. */
+        /** @brief Makes room for n_columns values per slot (reserved: within it). */
         void begin(uint32_t n_columns) const;
-        /** @brief Row r of values, from column first_column on, into slot slots(first + r). */
+        /**
+         * @brief Row r of values, from column first_column on, into slot slots(first + r) (local cell * width +
+         *        slot); slots of cells the projection does not hold are skipped.
+         */
         void pack(const Kokkos::View<const rtype **, Kokkos::LayoutRight> & values,
                   const Kokkos::View<const uint32_t *> & slots, uint32_t first, uint32_t first_column) const;
         /**
          * @brief out(g, first_column + j) = the average of column j over group g, the halo cells' values from
-         *        their owners through a HaloExchange of dist (nccl: on the device stream); frees the room of begin.
+         *        their owners; frees the room of begin unless reserved.
          */
-        void average(const Distribution * dist, bool nccl, const Kokkos::View<double **, Kokkos::LayoutRight> & out,
-                     uint32_t first_column) const;
+        void average(const Kokkos::View<double **, Kokkos::LayoutRight> & out, uint32_t first_column) const;
 
     private:
-        uint32_t n_owned = 0, n_cells = 0, width = 0, groups = 0, max_cells = 0;
-        Kokkos::View<uint32_t *> offsets, slots;
+        uint32_t width = 0, groups = 0, max_rows = 0, reserved = 0;
+        std::vector<uint32_t> owned_rows;
+        Kokkos::View<uint32_t *> offsets, slots;  // slots: row * width + slot
+        Kokkos::View<uint32_t *> row_of;          // per local cell, its row or UINT32_MAX
+        uint32_t n_rows = 0;
+        std::shared_ptr<HaloExchange> halo;
         mutable uint32_t n_columns = 0;
-        mutable State buffer;  // species (cell, column * width + slot), exchanged to the halo
+        mutable State buffer;  // species (row, column * width + slot), exchanged to the halo
 };
 
 namespace node_projection {
@@ -154,8 +175,11 @@ Cut clip(const Cut & cut, uint32_t m, const std::array<double, 3> & lo, const st
  *        and for q > 1 what edges() needs. Collective.
  */
 struct Layout {
-    Layout(const Mesh & mesh, uint32_t q);
+    /** @param dist, nccl As NodeProjection's. */
+    Layout(const Mesh & mesh, uint32_t q, const Distribution * dist, bool nccl);
     uint32_t q = 1;
+    const Distribution * dist = nullptr;
+    bool nccl = false;
     std::shared_ptr<NodeProjection> projection;
     std::vector<uint32_t> first, anchor_row;  // per owned cell, the group of each anchor (as Field)
     std::vector<uint32_t> sample_cells;       // per sample (owned cell, anchor), its cell, slot and point
@@ -194,6 +218,40 @@ double level(const Field & field, const double * row, const std::array<double, 3
  */
 void anchor_points(const Mesh & mesh, uint32_t c, std::vector<std::array<double, 3>> & x,
                    std::vector<std::pair<int, uint64_t>> & key);
+
+/**
+ * @brief A node of a cell's Lagrange cells on the cell's boundary, alike on
+ *        every cell sharing it: the mesh nodes of its nonzero linear weights
+ *        (global ids, or periodic classes) in increasing order, and those
+ *        weights times q^dim, integers. A pyramid's base is bilinear in its
+ *        four corners, as a hexahedron's face.
+ */
+struct LagrangeKey {
+    std::array<uint64_t, 4> node{UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
+    std::array<uint32_t, 4> w{};
+    auto operator<=>(const LagrangeKey &) const = default;
+};
+
+/**
+ * @brief A local cell as Lagrange cells of degree q and its slots: one per
+ *        distinct key on its boundary, in increasing order, then, with
+ *        interior, one per node inside it in the order of its pieces. Alike on
+ *        every rank that has the cell.
+ */
+struct LagrangeSlots {
+    std::vector<lagrange::Piece> pieces;
+    std::vector<int32_t> slot;                   // per node of its pieces in turn: its slot, or -1 inside the cell
+    std::vector<LagrangeKey> keys;               // per boundary slot
+    std::vector<std::array<uint32_t, 4>> local;  // per boundary slot: its key's local mesh nodes
+    uint32_t n_slots = 0;
+};
+LagrangeSlots lagrange_slots(const Mesh & mesh, const curved::Geometry * curves, uint32_t c, uint32_t q, bool interior);
+
+/** @brief key with the periodic classes of its nodes (local: their local nodes) for their global ids. */
+LagrangeKey class_key(const Mesh & mesh, const LagrangeKey & key, const std::array<uint32_t, 4> & local);
+
+/** @brief The most slots of lagrange_slots any local cell may have, over the ranks (collective when distributed). */
+uint32_t lagrange_width(const Mesh & mesh, uint32_t q, bool interior);
 
 } // namespace node_projection
 
