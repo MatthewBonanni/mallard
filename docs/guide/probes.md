@@ -154,6 +154,8 @@ fields the snapshots project: the state, its derived fields, and
 Fields with no value at a point (statistics, fluxes, and, for now, `Y_*`)
 are errors, as are boundary probes and regions that move or follow the
 solution. The sampling block of the file records `"continuity": "C0"`.
+On [curved cells](meshes.md#curved-boundaries) the nodes lie on the cells'
+exact shape, so the samples near a curved wall read the snapshots' values there.
 
 The projection runs on the device inside the step graph, its halo exchanged
 over NCCL where the run uses it, so the values are the same bit for bit on
