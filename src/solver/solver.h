@@ -1033,7 +1033,7 @@ class Solver {
         void init_viscous_gradients() const;
         /** @brief The functor's polynomial face gradients (viscous_gradients = "reconstruction"). */
         void set_polynomial_flux(ViscousFluxFunctor & functor) const;
-        /** @brief TENO::point_gradients for the state faces. */
+        /** @brief TENO::face_point_gradients for the state faces. */
         void allocate_point_gradients();
         void init_boundaries();
         std::vector<CheckUnassigned> zones_without_condition(const std::vector<int32_t> & face_bc) const;
