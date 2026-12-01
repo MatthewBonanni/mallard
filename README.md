@@ -91,7 +91,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 |---|---|
 | Container: `ghcr.io/matthewbonanni/mallard` (CPU) or `:cuda` (NVIDIA) | Trying Mallard; workstations; GPU nodes; Kubernetes |
 | Portable Linux binaries, CPU only (MPICH or Open MPI) | Linux CPU clusters without a container runtime |
-| [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): this repository's package, `spack repo add` then `spack install mallard` | Clusters: your compilers, MPI, and GPUs |
+| [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack repo add` this repository, then `spack install mallard` | Clusters: your compilers, MPI, and GPUs |
 | From source with CMake | Development |
 
 ```sh
