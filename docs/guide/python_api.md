@@ -733,6 +733,6 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.StatisticsPhase()` | `[statistics.phase]` | `bins`, `fields`, `interval`, `level`, `period`, `probe`, `t_reference`, `t_start`, `variable` |
 | `config.StatisticsSpectra()` | `[statistics.spectra]` | `average`, `directions`, `fields`, `file`, `interval`, `products`, `t_start` |
 | `config.Triggers(index)` | `[[triggers]]` | `do`, `for_`, `name`, `repeat`, `when` |
-| `config.WriteData(index)` | `[[write_data]]` | `chunk_cells`, `compression`, `fields`, `format`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
+| `config.WriteData(index)` | `[[write_data]]` | `chunk_cells`, `compression`, `fields`, `format`, `high_order`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
 
 <!-- END GENERATED reference -->
