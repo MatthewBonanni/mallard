@@ -350,9 +350,8 @@ void Solver::describe_partition_surface() {
     p.received_all = total[2];
 }
 
-bool Solver::halo_too_shallow() {
+bool Solver::halo_too_shallow(const TENO * teno) {
     if (!is_distributed()) return false;
-    auto * teno = dynamic_cast<TENO *>(face_reconstruction.get());
     // Every rank takes part in the reduction below, also those without image neighbors
     const bool images = comm::allreduce(int(boundary_data.image_neighbors.extent(0) > 0), comm::Op::MAX) > 0;
     if (teno == nullptr && !wall_model_on && !images) return false;
