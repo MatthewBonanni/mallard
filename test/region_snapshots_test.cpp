@@ -1050,7 +1050,7 @@ TEST(RegionSnapshotsTest, C0VolumesDoNotDependOnTheRankCount) {
                                             {"_000002"});
         const std::string dir = fresh_dir("c0_ranks_xdmf_" + sub);
         const auto with = [&](const std::string & name) {
-            return input + "[[write_data]]\nprefix = \"" + dir + "/" + name + "\"\nformat = \"hdf5\"\ninterval = 2\n" +
+            return input + "[[write_data]]\nprefix = \"" + dir + "/" + name + "\"\nformat = \"xdmf\"\ninterval = 2\n" +
                    "continuity = \"C0\"\nfields = [\"RHO\", \"U\", \"CFL\"]\n";
         };
         Solver distributed;
