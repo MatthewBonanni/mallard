@@ -1003,7 +1003,7 @@ void Solver::read_boundaries() {
         }
         // Optional filter selecting part of the zone by face centroid
         if (contains_optional(bound, "where")) {
-            e.where = std::make_shared<const Expression>(name + ".where", line_of(bound, "where"),
+            e.where = std::make_shared<const Expression>(where_name + ".where", line_of(bound, "where"),
                                                          find_value<std::string>(bound, "where"));
         }
         if (e.bc.type == BoundaryType::DIRICHLET) {
@@ -1019,7 +1019,7 @@ void Solver::read_boundaries() {
             const auto & u = bound.at("u").as_array();
             auto add_state = [&](const Input & v, const std::string & field, const Dimension & dimension) {
                 e.dirichlet.push_back(std::make_shared<const kexpr::Program>(compile_expression(
-                    name + field, line_of(v), quantity_or_expression(v, where_name + field, dimension),
+                    where_name + field, line_of(v), quantity_or_expression(v, where_name + field, dimension),
                     BoundaryValue::variables(bound), BoundaryValue::hint, boundary_variable::FIRST_LOCAL)));
             };
             add_state(bound.at("rho"), ".rho", dim::density);
@@ -3086,7 +3086,7 @@ std::vector<std::string> Solver::init_fields(const Input & input_in) {
             mixture_model->flamelet().variance() != flamelet::FlameletModel::Variance::NONE) {
             names.emplace_back("MIXTURE_FRACTION_VARIANCE");
         }
-        if (input.at("les").contains("combustion")) {
+        if (input.at("les").as_table().entries().contains("combustion")) {
             if (find_value<std::string>(input.at("les").at("combustion"), "model") == "pasr") {
                 names.emplace_back("PASR_KAPPA");
             } else {
