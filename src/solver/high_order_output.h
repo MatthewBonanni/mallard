@@ -39,8 +39,11 @@ class HighOrderOutput {
         void init(std::shared_ptr<Mesh> mesh, const FaceReconstruction * reconstruction, bool mixture,
                   LagrangeView & view);
 
-        /** @brief Once the writers requested their fields: the nodes, their geometry and the arrays of their values. */
-        void setup();
+        /**
+         * @brief Once the writers requested their fields: the nodes, their geometry and the arrays of their values;
+         *        the welded view's points, through the halo of dist (nccl: NCCL's; collective).
+         */
+        void setup(const Distribution * dist, bool nccl);
 
         /** @brief Whether any writer writes a view. */
         bool active() const { return built.has_value(); }
@@ -48,17 +51,17 @@ class HighOrderOutput {
         /**
          * @brief Enqueues the requested fields at every node from the polynomials of
          *        W_cells, current in the halo too; the view's values hold them after a fence.
-         *        With the welded view, averages them over the cells sharing each point, the
-         *        halo's through a HaloExchange of dist (collective; the values are then ready).
+         *        With the welded view, enqueues their averages over the cells sharing each point,
+         *        the halo's through its exchange (collective among neighbors; capturable).
          */
         void update(FaceReconstruction & reconstruction, Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells,
-                    const Euler & physics, const Distribution * dist, bool nccl);
+                    const Euler & physics);
 
         /**
-         * @brief Within update: the welded view's averages of the nodes' values (collective). Public because nvcc
+         * @brief Within update: the welded view's averages of the nodes' values (collective among neighbors). Public because nvcc
          *        rejects device lambdas in private member functions.
          */
-        void average(const Distribution * dist, bool nccl);
+        void average();
 
     private:
         /** @brief Lagrange cells of one shape, with the same nodes each, evaluated chunk by chunk. */
@@ -94,9 +97,13 @@ class HighOrderOutput {
             Kokkos::View<uint32_t *> sample_node, sample_slot;  // per owned cell's slot: a node of it, the slot
             std::vector<int64_t> point_group;                   // per point: its group, or -1 inside a cell
             std::vector<uint64_t> point_node;                   // per point: a node of it
+            Kokkos::View<int64_t *> d_point_group;
+            Kokkos::View<uint64_t *> d_point_node;
             Kokkos::View<uint32_t *> column_base, column_size;  // per column: its field's first, its components
             uint32_t n_columns = 0;
-            std::vector<rtype> values;                          // [field][point][component]
+            Kokkos::View<rtype **, Kokkos::LayoutRight> rows;      // per sample, its columns
+            Kokkos::View<double **, Kokkos::LayoutRight> averages;  // per group
+            Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace> values;  // [field][point][component]
             // The global ids of the points owned by other cells, fetched from those cells at the first update
             std::shared_ptr<NodeProjection> owners;
             Kokkos::View<uint32_t *> own_slot;
@@ -105,8 +112,8 @@ class HighOrderOutput {
         };
 
         void build(Built & b);
-        void weld(Built & b);
-        void fetch_ids(const Distribution * dist, bool nccl);
+        void weld(Built & b, const Distribution * dist, bool nccl);
+        void fetch_ids();
 
         std::shared_ptr<Mesh> mesh;
         LagrangeView * view = nullptr;
