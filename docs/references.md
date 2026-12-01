@@ -325,6 +325,8 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="barlow-2001"></a>R. S. Barlow, A. N. Karpetis, J. H. Frank and J.-Y. Chen, Scalar profiles and NO formation in laminar opposed-flow partially premixed methane/air flames, *Combust. Flame* 127, 2102–2118 (2001). [doi:10.1016/S0010-2180(01)00313-3](https://doi.org/10.1016/S0010-2180%2801%2900313-3)
 - <a id="grosshandler-1993"></a>W. L. Grosshandler, RADCAL: a narrow-band model for radiation calculations in a combustion environment, NIST Technical Note 1402 (1993). [doi:10.6028/NIST.TN.1402](https://doi.org/10.6028/NIST.TN.1402)
   Used in (these two): the optically thin radiation model of the TNF workshop, `[radiation]` (the Planck-mean absorption coefficients of H2O, CO2, CO and CH4 fitted to RADCAL; `src/chemistry/radiation.h`).
+- <a id="ffcm2-2023"></a>Y. Zhang, W. Dong, L. A. Vandewalle, R. Xu, G. P. Smith and H. Wang, *Foundational Fuel Chemistry Model Version 2.0 (FFCM-2)*, https://web.stanford.edu/group/haiwanglab/FFCM2/ (2023).
+  Used in: `mechanisms/ffcm2.yaml` and `mechanisms/ffcm2_9999K.yaml`, the recommended C0-C4 mechanism.
 - <a id="franzelli-2012"></a>B. Franzelli, E. Riber, L. Y. M. Gicquel and T. Poinsot, Large Eddy Simulation of combustion instabilities in a lean partially premixed swirled flame, *Combust. Flame* 159, 621–637 (2012). [doi:10.1016/j.combustflame.2011.08.004](https://doi.org/10.1016/j.combustflame.2011.08.004)
   Used in: `mechanisms/ch4_bfer.yaml`, the two-step mechanism 2S-CH4-BFER (lean branch) of `examples/flame_vortex_quenching`.
 
