@@ -37,6 +37,7 @@ class Series {
             uint64_t n = 0;
         };
         std::string group, name, unit;
+        bool log = false;  // plotted on a log axis
 
         void add(uint64_t step, double t, double value);
         /** @brief Drops the rows after the step (a rewound restart). */
