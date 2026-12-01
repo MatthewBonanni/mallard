@@ -44,7 +44,7 @@ The session never writes the input file: `case.update` takes the text of the edi
 - **Outside [mesh].** Any other edit that leaves what the mesh stage read unchanged sets the case up again on the mesh already built.
 - **The mesh.** An edit the mesh stage read builds the mesh again, reading the file again only if the file itself changed (its size or modification time).
 
-A stage counts as unchanged when every key it looked up holds the same value on the same line (an edit that moves lines sets up again the stages that read the keys below it), every table it read whole is the same, and every file it read has the same size and modification time. The case counts the work: `mesh_files_read` (files read), `meshes_built`, and `setups_run` (setups past the mesh). `case.check` and `case.keys` share one setup, and an unchanged case answers a repeated request from memory.
+A stage counts as unchanged when every key it looked up holds the same value on the same line (an edit that moves lines sets up again the stages that read the keys below it), every table it read whole is the same, and every file it read has the same size and modification time. The case counts the work: `mesh_files_read` (files read), `meshes_built`, and `setups_run` (setups past the mesh). `case.keys` needs no setup (it reads the input alone, without the mesh), and an unchanged case answers a repeated request from memory.
 
 While a request runs, the session sends `$/progress` notifications naming the request and the setup phase it starts. Warnings raised outside a result's diagnostics come as a `$/log` notification with a `diagnostics` list.
 

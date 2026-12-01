@@ -176,9 +176,7 @@ std::string case_keys(Context & context, const json::Value & params) {
     const std::string key = "case.keys " + json::dump(params);
     if (const std::optional<std::string> known = context.remembered(key)) return *known;
     KeyCase key_case{.input = context.path(), .complete = false, .diagnostics = {}};
-    CheckOptions options;
-    options.input_file = context.path();
-    const CheckResult result = check_case(context, options, "", false);
+    const CheckResult result = keys_case(context);
     key_case.complete = result.report.setup_done;
     key_case.diagnostics = result.report.diagnostics;
     if (result.catalog.empty()) {

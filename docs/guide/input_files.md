@@ -325,8 +325,8 @@ error E-KEY-UNUSED: input.toml: keys that are unknown or unused with these setti
 
 When another error stops the setup first, a run lists the keys with a
 suggestion under it as possible misspellings (`mallard reactor` checks its
-input the same way). `mallard check` then reports
-only the keys Mallard does not know: not in the key catalog
+input the same way). `mallard check`, `mallard list keys` and `mallard input
+resolve` then report only the keys Mallard does not know: not in the key catalog
 (`docs/input-keys/`, which `mallard list keys` lists), named like none of its
 keys, and not a species or data column of a table such as `Y` or `units`, so
 that the valid keys of the sections the setup did not reach are not reported.
@@ -535,9 +535,9 @@ The report opens and closes with the result, and the exit status is 1 if there i
 
 Each error and warning has a stable code that scripts can match. Errors (`E-`) make the exit status 1; warnings (`W-`) do not. A run reports the same codes, and those of its own warnings and errors ([Warnings and errors](running.md#warnings-and-errors)).
 
-The check goes on past an error where the next part of the setup does not need the part that failed: `[run]`, the mesh and `[physics]` are checked independently, and so is each `[[boundaries]]` and `[[write_data]]` entry, so a single check reports their errors together. Warnings printed during the setup (`W-FORMAT-VTU`, `W-KEY-IGNORED`) are part of the report.
+The check goes on past an error where the next part of the setup does not need the part that failed: `[run]`, `[physics]` and the `[mesh]` keys are read independently, and so is each `[[boundaries]]` and `[[write_data]]` entry, so a single check reports their errors together. These reads need no mesh; what needs it (a boundary's zone, a writer's region) is checked once they all succeed, again entry by entry. Warnings printed during the setup (`W-FORMAT-VTU`, `W-KEY-IGNORED`) are part of the report.
 
-An input still being written fails on what it does not have yet: a required key or table, or its mesh file. These errors are *missing pieces* (`"missing": true` in the JSON). `--partial` makes the exit status 0 when they are the only errors, for an editor that checks the input after each change; [`mallard list keys input.toml`](#the-key-catalog) lists the keys of such an input as far as its setup got.
+An input still being written fails on what it does not have yet: a required key or table, or its mesh file. These errors are *missing pieces* (`"missing": true` in the JSON). `--partial` makes the exit status 0 when they are the only errors, for an editor that checks the input after each change; [`mallard list keys input.toml`](#the-key-catalog) and `mallard input resolve` report the same missing pieces of the keys, without the mesh.
 
 | Code | What it means | What to do |
 |---|---|---|
@@ -586,7 +586,7 @@ An input still being written fails on what it does not have yet: a required key 
 | `unused_keys` | `[{key, line, suggestion}]` (`null` where unknown) |
 | `boundaries` | `[{zone, condition, faces, details, turbulence}]` |
 | `particle_injectors` | `[{name, site (point, zones, region), where, center, box, measure, direction (a vector, "inward_normal", or "gas" for particles at the gas velocity), speed, cone_angle (degrees), rate, count (`null` for rate and mass_flow injectors), mass (`null` unless given), mass_flow, start, end, weight, mean_diameter, sauter_diameter, parcels}]` ([Injectors](particles.md#injectors)); `parcels` over the run, `null` when it does not end; `speed`, `direction`, `cone_angle`, `rate`, `weight` and the diameters are `null` where they are expressions |
-| `unassigned` | `[{zone, faces}]`: the zones whose faces have no condition, as the `E-INPUT` error names them (the setup stops; `--view` then draws the mesh alone); if the setup stopped before the boundaries, once it read the mesh, the zones no entry names |
+| `unassigned` | `[{zone, faces}]`: the zones whose faces have no condition, as the `E-INPUT` error names them (the setup stops; `--view` then draws the mesh alone); if the setup stopped at an entry before it assigned the zones, the zones no entry names |
 | `periodic` | `[{zones, map, translation, angle, center, axis, faces, area, node_offset_max, node_offset_relative}]`, one per pair the mesh joined: `zones` (`null` for a generated mesh's sides joined without names), `map` (`translation` or `rotation`; `angle` in degrees about `axis` through `center`), the faces joined (one per face of each zone) and their `area` (2D: length), and the largest distance between a node and its partner's image, in m and over the mean face size (round-off for a periodic mesh). Given whenever the setup read the mesh, also if it stopped later |
 | `regions`, `case_view`, `case_view_images`, `initial_file` | `[{name, of_mesh, dimension, measure, per_radian, cells, exact, resolution}]`; the case view's ParaView file, and its images ([The case view](#the-case-view)); the file of `--initial` ([The initial state before a run](#the-initial-state-before-a-run)) |
 | `geometry_only`, `view` | Whether `--geometry-only` set up the geometry alone; with `--view`, the case view's files, every block's metadata and each boundary's frame (`mallard-case-view`, the [session](session.md)'s `case.view`), `null` without it ([Block metadata](#block-metadata)) |
@@ -754,14 +754,16 @@ each key's type, units, default (`unset: ...` for a key with none) and accepted 
 a `table`, an `array` of tables (`[[boundaries]]`) or `named` entries under
 names the input chooses (`[regions]`, `X`), the `form` of its JSON; `mallard list keys
 input.toml` shows the catalog of one case (what `--catalog` writes, with
-whether the input sets each key; an optional table the input does not set,
-as `[boundaries.turbulence]`, has the `type` and `form` of the general
-catalog), and a section keeps one table or key path.
-For an input still being written it lists the keys the setup read before it
-stopped, with exit status 0 when the only errors are
+whether the input sets each key, read without the mesh; an optional table the
+input does not set, as `[boundaries.turbulence]`, has the `type` and `form` of
+the general catalog), and a section keeps one table or key path.
+For an input still being written it lists the keys of the reads that
+completed, with exit status 0 when the only errors are
 [missing pieces](#diagnostics); its JSON then has `complete: false`, `missing`
 (the required keys not set) and `diagnostics` (as in
-[the report as JSON](#the-report-as-json)):
+[the report as JSON](#the-report-as-json)), which `mallard input resolve
+--format json` gives too. A mesh file not there yet is no error of either: the
+keys need no mesh, and `mallard check --partial` reports it:
 
 ```bash
 mallard list keys numerics                  # every [numerics] key there is
@@ -946,6 +948,19 @@ absence is a choice of its own (one of alternative keys such as `X` and `Y`, a
 full.toml` runs bitwise the same as `input.toml`, and resolves to `full.toml`
 again, so comparing two resolved inputs (`diff`) shows every setting in which
 two runs differ.
+
+The setup reads every key in its input phase, before the mesh, so `mallard
+input resolve` runs that phase alone: it takes a fraction of a second on any
+mesh and needs no mesh file (without one, `--dim 2` or `--dim 3` says which
+solver reads the input). What only the mesh can show, such as a boundary zone
+the mesh lacks or a probe outside the domain, is for `mallard check`. With
+`--format json` it writes the resolved input as a string with the numerics
+preset as the run block records it (`preset`) and the Preset row of `mallard
+check` (`preset_summary`), both `null` without a preset:
+
+```sh
+mallard input resolve input.toml --format json
+```
 
 Every output file's [run block](output.md#run-block) holds the same text,
 `input.resolved`, next to the input file's own text: the results of a run carry

@@ -128,12 +128,18 @@ class Context {
 };
 
 /**
- * @brief The work of mallard check and of case.check, case.keys and mallard list keys INPUT: sets the context's
- *        case up without running it, with the environment's diagnostics when environment. Collective; MPI and
- *        Kokkos started. Setup text goes to std::cout, setup warnings into the report.
+ * @brief The work of mallard check and of case.check: sets the context's case up without running it, with the
+ *        environment's diagnostics when environment. Collective; MPI and Kokkos started. Setup text goes to
+ *        std::cout, setup warnings into the report.
  */
 CheckResult check_case(Context & context, const CheckOptions & options, const std::string & restart = "",
                        bool environment = true);
+
+/**
+ * @brief The work of case.keys and mallard list keys INPUT: the input phase of the context's case's setup, which
+ *        reads every key without the mesh (Solver::read_keys), with its diagnostics and the catalog of its reads.
+ */
+CheckResult keys_case(Context & context);
 
 /** @brief A request's method: its name, the one-shot command that runs the same handler, and its result's schema. */
 struct Method {

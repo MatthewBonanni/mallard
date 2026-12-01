@@ -106,7 +106,8 @@ class SetupCache {
 
     private:
         friend class SetupStages;
-        enum Stage { MESH, PHYSICS, REST, N_STAGES };
+        // In the order they start: the mesh stage reads the mesh's keys in the input phase, and builds the mesh after it
+        enum Stage { PHYSICS, MESH, REST, N_STAGES };
 
         struct Kept {
             std::array<std::optional<StageRecord>, N_STAGES> records;
@@ -141,20 +142,25 @@ class SetupStages {
 
         /**
          * @brief Replays the kept setup of this solver, if the cache chose to reuse it: the stages' lookups and
-         *        warnings, and what the setup reset; up to the physics when run parameters failed, as the setup
-         *        stops there. Otherwise starts recording the mesh stage. @return whether it replayed
+         *        warnings, and what the setup reset; up to the mesh's keys when run parameters failed, as the setup
+         *        stops there. Otherwise starts recording the physics stage. @return whether it replayed
          */
         bool resume();
         /** @brief Sets the solver's mesh from the kept one, if its record is valid. @return whether it did */
         bool restore_mesh();
-        /** @brief Ends the recording of a stage, and starts the next. */
-        void end_mesh() { end(SetupCache::MESH); }
-        void end_physics() { end(SetupCache::PHYSICS); }
-        void end_rest() { end(SetupCache::REST); }
+        /**
+         * @brief Ends the recording of the open stage, and starts that of another: a stage may be recorded in parts
+         *        (the mesh's keys in the input phase, the mesh after it), whose records it joins.
+         */
+        void end_physics() { end(SetupCache::PHYSICS, SetupCache::MESH); }
+        void pause_mesh() { end(SetupCache::MESH, SetupCache::REST); }
+        void resume_mesh() { end(SetupCache::REST, SetupCache::MESH); }
+        void end_mesh() { end(SetupCache::MESH, SetupCache::REST); }
+        void end_rest() { end(SetupCache::REST, std::nullopt); }
 
     private:
         void begin(SetupCache::Stage stage);
-        void end(SetupCache::Stage stage);
+        void end(SetupCache::Stage stage, std::optional<SetupCache::Stage> next);
         /** @brief Merges the lookups set aside at the start of the stage back, the stage's after them. */
         StageRecord finish();
 
@@ -165,6 +171,7 @@ class SetupStages {
         std::string content;  // of the input at the start of the stage
         size_t files_before = 0, mesh_files_before = 0, errors_before = 0;
         bool restored = false;  // the mesh, from the cache
+        std::array<bool, SetupCache::N_STAGES> failed{};  // a part of the stage failed, or changed the input
         std::unique_ptr<logging::WarningCapture> warnings;
 };
 

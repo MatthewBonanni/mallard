@@ -245,13 +245,13 @@ SetupStages::~SetupStages() {
 bool SetupStages::resume() {
     if (!cache) return false;
     if (!cache->resuming) {
-        begin(SetupCache::MESH);
+        begin(SetupCache::PHYSICS);
         return false;
     }
     const SetupCache::Kept & k = cache->kept;
-    // With an error in [run], the setup stops after the physics
-    const size_t last = solver.setup_errors.empty() ? SetupCache::REST : SetupCache::PHYSICS;
-    for (size_t s = SetupCache::MESH; s <= last; s++) k.records[s]->replay(solver.input);
+    // With an error in [run], the setup stops after the mesh's keys
+    const size_t last = solver.setup_errors.empty() ? SetupCache::REST : SetupCache::MESH;
+    for (size_t s = SetupCache::PHYSICS; s <= last; s++) k.records[s]->replay(solver.input);
     solver.t = k.t;
     solver.step = k.step;
     solver.t_wall_setup = k.t_wall_setup;
@@ -322,15 +322,28 @@ StageRecord SetupStages::finish() {
     return record;
 }
 
-void SetupStages::end(const SetupCache::Stage stage) {
+void SetupStages::end(const SetupCache::Stage stage, const std::optional<SetupCache::Stage> next) {
     if (!cache || open != stage) return;
     const std::string before = content;
     StageRecord record = finish();
     // A stage that failed, or changed the input, is not kept
-    const bool keep = solver.setup_errors.size() == errors_before && fingerprint(solver.input, true) == before;
+    failed[stage] = failed[stage] || solver.setup_errors.size() != errors_before ||
+                    fingerprint(solver.input, true) != before;
     SetupCache::Kept & made = cache->made;
-    if (keep) made.records[stage] = std::move(record);
-    if (keep && stage == SetupCache::MESH) {
+    std::optional<StageRecord> & kept = made.records[stage];
+    if (failed[stage]) {
+        kept.reset();
+    } else if (kept) {
+        kept->tables.insert(kept->tables.end(), record.tables.begin(), record.tables.end());
+        kept->files.insert(kept->files.end(), record.files.begin(), record.files.end());
+        kept->warnings.insert(kept->warnings.end(), record.warnings.begin(), record.warnings.end());
+    } else {
+        kept = std::move(record);
+    }
+    // The mesh stage's last part builds the mesh
+    const bool built = stage == SetupCache::MESH && solver.mesh;
+    if (built) cache->n_setups++;
+    if (kept && built) {
         made.mesh = MeshStage{.mesh = solver.mesh,
                               .mesh_setup = solver.mesh_setup,
                               .n_cells_global = solver.n_cells_global,
@@ -340,13 +353,12 @@ void SetupStages::end(const SetupCache::Stage stage) {
                               .memory = memory::counted()};
         if (!restored) cache->n_meshes++;
     }
-    if (stage == SetupCache::PHYSICS) cache->n_setups++;
-    if (keep && stage == SetupCache::REST) {
+    if (kept && !next) {
         made.t = solver.t;
         made.step = solver.step;
         made.t_wall_setup = solver.t_wall_setup;
         made.setup_phases = solver.run_health.setup_phases;
         made.memory = memory::counted();
     }
-    if (stage != SetupCache::REST) begin(static_cast<SetupCache::Stage>(stage + 1));
+    if (next) begin(*next);
 }
