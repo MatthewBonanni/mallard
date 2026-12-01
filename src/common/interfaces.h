@@ -33,6 +33,7 @@ inline constexpr Schema PACK = {"mallard-pack", 1};                   // manifes
 inline constexpr Schema GAS_MODELS = {"mallard-gas-models", 1};       // mallard list models --format json
 inline constexpr Schema EXPRESSIONS = {"mallard-expressions", 1};     // mallard list expressions --format json
 inline constexpr Schema EXPRESSION_EVAL = {"mallard-expression-eval", 1}; // mallard expression eval --format json
+inline constexpr Schema TABLE_CHECK = {"mallard-table-check", 1};     // mallard table check --format json
 
 } // namespace interfaces
 
