@@ -1387,6 +1387,65 @@ TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
     EXPECT_EQ(as<double>(appended_array(v, "RHO")).size(), as<double>(appended_array(v, "Points")).size() / 3);
 }
 
+TEST(RegionSnapshotsTest, C0SurfacesOnCurvedMeshes) {
+    // On the annulus with curved walls, an isosurface and a shape across the inner wall are cut from the curved
+    // cells' straight versions: the level and the shape's distance exact at every vertex, no edge shared by more
+    // than two elements, the walls reached at their straight faces, and the same on any number of ranks
+    const std::string dir = fresh_dir("c0_curved_surfaces");
+    const std::array<double, 3> center{0.0, 1.0, 0.5};
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        const std::string sub = reconstruction == RECONSTRUCTION_MUSCL ? "muscl" : "teno";
+        const auto with = [&](const std::string & run) {
+            const std::string fields = "format = \"vtu\"\ninterval = 1\ncontinuity = \"C0\"\nfields = [\"RHO\", \"U\"]\n";
+            return annulus_case("[[write_data]]\nprefix = \"" + dir + "/" + run + "/f\"\n" + fields + FRONT +
+                                    "[[write_data]]\nprefix = \"" + dir + "/" + run + "/s\"\n" + fields +
+                                    "region = {type = \"sphere\", center = " + point(center[0], center[1], center[2]) +
+                                    ", radius = 0.45, filled = false}\n",
+                                "n_steps = 1\ndt = 1.0e-3\n", reconstruction);
+        };
+        Solver distributed;
+        distributed.init(parse_toml(with(sub + "_d")));
+        distributed.run();
+        Solver serial;
+        serial.set_distributed(false);
+        serial.init(parse_toml(with(serial_name(sub + "_s"))));
+        serial.run();
+        comm::barrier();
+        if (!comm::is_root()) continue;
+        // The chord of a wall's cell, 1/16 of the circle, lies within 1 - cos(pi / 16) of it
+        const double sag = 1.0 - std::cos(std::numbers::pi / 16.0);
+        for (const char * f : {"/f_000001.vtp", "/s_000001.vtp"}) {
+            const std::string file = sub + f;
+            const std::string text = read_all(dir + "/" + sub + "_s" + f);
+            EXPECT_EQ(without_run_metadata(read_all(dir + "/" + sub + "_d" + f)), without_run_metadata(text))
+                << file << " on " << comm::size() << " ranks";
+            EXPECT_NE(text.find("\"continuity\":\"C0\""), std::string::npos) << file;
+            EXPECT_EQ(unpaired_edges(text).second, 0u) << file;
+            const std::vector<double> x = as<double>(appended_array(text, "Points"));
+            const std::vector<double> rho = as<double>(appended_array(text, "RHO"));
+            ASSERT_GT(x.size(), 60u) << file;
+            ASSERT_EQ(rho.size() * 3, x.size()) << file;
+            double r_min = 3.0, r_max = 0.0;
+            for (size_t i = 0; i < rho.size(); i++) {
+                const double r = std::hypot(x[3 * i], x[3 * i + 1]);
+                r_min = std::min(r_min, r);
+                r_max = std::max(r_max, r);
+                if (f[1] == 'f') {
+                    EXPECT_NEAR(rho[i], 1.1, 1e-12) << file;
+                } else {
+                    double d = 0.0;
+                    for (size_t k = 0; k < N_DIM; k++) d += (x[3 * i + k] - center[k]) * (x[3 * i + k] - center[k]);
+                    EXPECT_NEAR(std::sqrt(d), 0.45, 1e-12) << file;
+                }
+            }
+            EXPECT_GE(r_min, 1.0 - sag - 1e-12) << file;
+            EXPECT_LT(r_min, 1.0 + 1e-12) << file << ": the surface stops short of the inner wall";
+            EXPECT_LE(r_max, 2.0 + 1e-12) << file;
+            if (f[1] == 'f') EXPECT_GT(r_max, 2.0 * (1.0 - sag) - 1e-12) << file << ": the surface stops short of the outer wall";
+        }
+    }
+}
+
 TEST(RegionSnapshotsTest, C0ProbesAndSnapshotsAreTheSameOnTheStepGraph) {
     // Steps queued on the device, each probe sampled and each snapshot projected inside the step graph (whose
     // capture records no fence, allocation or host copy), write what the host's steps write, bit for bit
