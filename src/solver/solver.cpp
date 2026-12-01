@@ -475,6 +475,28 @@ bool writes_variable(const Input & input, const std::string & name) {
     return false;
 }
 
+bool Solver::samples_points() const {
+    if (contains_optional(input, "probes")) {
+        for (const auto & entry : find_value<std::vector<Input>>(input, "probes")) {
+            if (entry.contains("sampling") && entry.at("sampling").is_string() &&
+                entry.at("sampling").as_string() == "point") {
+                return true;
+            }
+        }
+    }
+    if (contains_optional(input, "write_data")) {
+        // Every entry that can write a high-order view and does not turn it off
+        for (const auto & entry : find_value<std::vector<Input>>(input, "write_data")) {
+            const bool off = entry.contains("high_order") && entry.at("high_order").is_boolean() &&
+                             !entry.at("high_order").as_boolean();
+            const std::string format =
+                entry.contains("format") && entry.at("format").is_string() ? entry.at("format").as_string() : "";
+            if (!off && format != "restart" && format != "xdmf") return true;
+        }
+    }
+    return false;
+}
+
 void Solver::init_mesh() {
     const std::string type = find_value_or<std::string>(input, "mesh", "type", "file");
     curved::Surfaces surfaces;
@@ -1889,8 +1911,9 @@ void Solver::init_numerics() {
         teno->partition_faces_exchanged = exchanges_partition_faces();
         teno->carried = std::exchange(carried_tables, std::nullopt);
         teno->own_scratch = static_cast<bool>(state_reader);  // allocate_stage_scratch places it in runs that step
-        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors
-        if (state_reader && !writes_stencils()) teno->sector_stencils = false;
+        // Output of states read from files reconstructs no faces; the stencil fields and file show the sectors,
+        // and point values of troubled cells select among them
+        if (state_reader && !writes_stencils() && !samples_points()) teno->sector_stencils = false;
     }
     face_reconstruction->init(face_reconstruction_table(input));
     describe_block_path();
@@ -2268,11 +2291,13 @@ void Solver::init_output(region::Regions & regions) {
     } else {
         run_log::close();
     }
+    high_order_output.init(mesh, face_reconstruction.get(), is_mixture(), lagrange_view);
     if (contains_optional(input, "write_data")) {
         for (const auto & output : find_value<std::vector<Input>>(input, "write_data")) {
             add_data_writers(output, regions);
         }
     }
+    high_order_output.setup();
     if (probes.any_gradients()) allocate_viscous_gradients();
     if (std::none_of(data_writers.begin(), data_writers.end(),
                      [](const auto & writer) { return writer->get_format() == DataFormat::RESTART; })) {
@@ -2410,7 +2435,9 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions) {
     auto add_writer = [&](const CellSubset * subset, const std::string & prefix,
                           const region::Region * particle_region = nullptr) {
         data_writers.push_back(std::make_unique<DataWriter>());
-        data_writers.back()->init(output, data, mesh, restart_variables(), mesh_fields ? subset : nullptr, prefix);
+        const CellSubset * cells = mesh_fields ? subset : nullptr;
+        data_writers.back()->init(output, data, mesh, restart_variables(), cells, prefix,
+                                  cells ? nullptr : &lagrange_view);
         data_writers.back()->set_async(async_output, io_threads);
         writer_particles.push_back(-1);
         if (!with_particles) return;
@@ -3340,7 +3367,8 @@ void Solver::advance_once() {
     // The first step runs kernel by kernel, which also sets up what the
     // kernels allocate on first use
     if (use_device_steps && step > step_run_start) {
-        Kokkos::Timer step_timer;
+        const Kokkos::Timer step_timer;
+        const double capture_before = t_wall_capture;
         if (n_launched == n_taken) resume_device_steps();
         while (n_launched - n_taken < queue_depth) {
             post_requests();
@@ -3353,12 +3381,12 @@ void Solver::advance_once() {
         if (record.reasons != 0) {
             // The steps enqueued after this one do nothing
             drain_device_steps();
-            after_step(step_timer, &record);
+            after_step(step_timer, capture_before, &record);
             if (record.reasons & step_queue::PROBES) destroy_step_graph();
             return;
         }
         n_queued_steps++;
-        t_wall_stepping += step_timer.seconds();
+        t_wall_stepping += step_timer.seconds() - (t_wall_capture - capture_before);
         Kokkos::Timer output_timer;
         if (record.spectra) statistics.write_staged_spectra(step, t, (record.seq - 1) % step_records.extent(0));
         write_staged_monitors(record);
@@ -3380,11 +3408,11 @@ void Solver::advance_once() {
     }
     // Acted on by every rank after the next step, whose time-step reduction carries it
     if (t_wall_stop && timer.seconds() >= double(*t_wall_stop)) run_control::request(run_control::WALL_TIME);
-    Kokkos::Timer step_timer;
+    const Kokkos::Timer step_timer;
     calc_dt();
     take_step();
     note_step_health();
-    after_step(step_timer, nullptr);
+    after_step(step_timer, t_wall_capture, nullptr);
 }
 
 int Solver::finish_run() {
@@ -3427,7 +3455,7 @@ int Solver::finish_run() {
     });
 }
 
-void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * record) {
+void Solver::after_step(const Kokkos::Timer & step_timer, const double capture_before, const step_queue::Record * record) {
     act_on_requests();
     check_fields();
     // Steps on the device update p_max themselves
@@ -3439,7 +3467,7 @@ void Solver::after_step(Kokkos::Timer & step_timer, const step_queue::Record * r
         sample_statistics();
     }
     if (probes.averages_due(step, t)) sample_probe_averages();
-    t_wall_stepping += step_timer.seconds();
+    t_wall_stepping += step_timer.seconds() - (t_wall_capture - capture_before);
     Kokkos::Timer output_timer;
     write_forces();
     write_integrals();
@@ -3779,6 +3807,7 @@ void Solver::print_summary(const RunEnd & end) const {
                  .total = total,
                  .setup = t_wall_setup,
                  .stepping = t_wall_stepping,
+                 .capture = t_wall_capture,
                  .diagnostics = t_wall_checks,
                  .output = t_wall_output,
                  .reacting = reacting,
@@ -3864,6 +3893,7 @@ void Solver::write_end_record(const RunEnd & how) {
         .add("wall_stepping", t_wall_stepping)
         .add("wall_diagnostics", t_wall_checks)
         .add("wall_output", t_wall_output);
+    if (t_wall_capture > 0.0) end.add("wall_capture", t_wall_capture);
     if (reacting) end.add("wall_chemistry", t_wall_chemistry);
     if (step_controller.enabled()) end.add("rejected_steps", n_rejected);
     end.add_known("cells_per_second", steps > 0 && t_wall_stepping > 0.0
@@ -3908,11 +3938,15 @@ void Solver::write_data(bool force) {
     if (!any_due) {
         return;
     }
-    if (std::any_of(data_writers.begin(), data_writers.end(),
-                    [&](const auto & w) { return w->follows_solution() && (force || w->due(step, t)); })) {
+    const bool high_order = std::any_of(data_writers.begin(), data_writers.end(),
+                                        [&](const auto & w) { return w->high_order_due(step, t, force); });
+    if (high_order || std::any_of(data_writers.begin(), data_writers.end(), [&](const auto & w) {
+            return w->follows_solution() && (force || w->due(step, t));
+        })) {
         update_cell_W();
     }
     update_primitives();
+    if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics);
     copy_device_to_host();
     for (size_t k = 0; k < data_writers.size(); k++) {
         if (writer_particles[k] >= 0 && (force || data_writers[k]->due(step, t))) stage_particle_snapshot(k);

@@ -50,6 +50,7 @@ inline constexpr const char * TABLE_TRANSPORT = "W-TABLE-TRANSPORT";  // a flame
 inline constexpr const char * SIZING_FIXED = "W-SIZING-FIXED";  // the memory that does not scale with the cells
 inline constexpr const char * SIZING_PARTS = "W-SIZING-PARTS";  // no partition fits
 inline constexpr const char * TRIGGER_NEVER = "W-TRIGGER-NEVER";  // a trigger that cannot fire before the run ends
+inline constexpr const char * OUTPUT_SIZE = "W-OUTPUT-SIZE";  // a snapshot's high-order view above the size worth warning of
 inline constexpr const char * ENV_GPU_AWARE_MPI = "E-ENV-GPU-AWARE-MPI";  // built for it, the MPI library has none
 inline constexpr const char * ENV_HOST_STAGING = "W-ENV-HOST-STAGING";    // device halos go through host memory
 inline constexpr const char * ENV_PLACEMENT = "W-ENV-PLACEMENT";          // binding::check
@@ -122,6 +123,7 @@ inline constexpr auto ALL = std::to_array<Entry>({
     {WALL_MODEL_EXCHANGE, CHECK_PAGE}, {DNS_ETA, CHECK_PAGE}, {PARTICLE_SIZE, CHECK_PAGE},
     {PARTICLE_VOLUME_FRACTION, CHECK_PAGE}, {PARAVIEW_VERSION, CHECK_PAGE}, {TABLE_PRESSURE, CHECK_PAGE},
     {TABLE_TRANSPORT, CHECK_PAGE}, {SIZING_FIXED, CHECK_PAGE}, {SIZING_PARTS, CHECK_PAGE}, {TRIGGER_NEVER, CHECK_PAGE},
+    {OUTPUT_SIZE, CHECK_PAGE},
     {ENV_GPU_AWARE_MPI, CHECK_PAGE}, {ENV_HOST_STAGING, CHECK_PAGE}, {ENV_PLACEMENT, CHECK_PAGE},
     {ENV_THREAD_BINDING, CHECK_PAGE},
     {RUN, RUN_PAGE}, {DIVERGED, RUN_PAGE}, {HEALTH_MARGIN, RUN_PAGE},
