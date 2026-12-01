@@ -2102,6 +2102,20 @@ std::vector<std::string> boundary_zones(const Input & input, const Input & entry
     return zones;
 }
 
+/**
+ * @brief The carrier of a surface cut from one analytic filled region's distance alone: one piece of one
+ *        carrier of shapes, unclipped, unflipped, unrepeated and fixed; else nothing.
+ */
+std::optional<uint32_t> analytic_carrier(const region::Region & r) {
+    if (r.dimension() != N_DIM - 1 || r.moving() || r.pieces().size() != 1 || !r.copies().empty()) return std::nullopt;
+    const region::Piece & p = r.pieces()[0];
+    if (p.carriers.size() != 1 || !p.inside.empty() || !p.outside.empty() || p.flip || !p.zones.empty() || p.cells >= 0) {
+        return std::nullopt;
+    }
+    if (r.filled()[p.carriers[0]].kind != region::Filled::Kind::SHAPES) return std::nullopt;
+    return p.carriers[0];
+}
+
 struct CutPlane {
     probe::Vec3 x = {0.0, 0.0, 0.0}, n = {0.0, 0.0, 0.0};
     bool bounded = false;
@@ -2297,8 +2311,8 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     const auto c0_unsupported = [&](const std::string & what) {
         throw InputError(Diagnostic{.key = key + "." + continuity::KEY,
                                     .line = line_of(entry, continuity::KEY),
-                                    .message = "= \"" + continuity::C0 + "\" is written for isosurfaces and unbounded "
-                                               "cut planes of [[write_data]] so far, not " + what,
+                                    .message = "= \"" + continuity::C0 + "\" is written for isosurfaces, cut planes "
+                                               "and surfaces of shapes of [[write_data]] so far, not " + what,
                                     .fix = "Remove " + continuity::KEY,
                                     .docs = "docs/guide/output.md#continuous-surfaces"});
     };
@@ -2715,17 +2729,24 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     }
     if (c0) {
         const bool iso = elements && elements->solution();
-        if (!iso && !cut) c0_unsupported("this region");
+        const std::optional<uint32_t> carrier = elements && !iso ? analytic_carrier(*elements) : std::nullopt;
+        if (!iso && !cut && !carrier) c0_unsupported("this region");
         auto k = std::make_shared<Probe::Continuous>();
         std::vector<int32_t> codes;
         if (cut) {
             const auto [x, n, bounded, bounds] = read_cut_plane(*where, gkey);
-            if (bounded) c0_unsupported("a bounded cut plane");
             k->plane = true;
+            k->bounded = bounded;
             for (size_t d = 0; d < N_DIM; d++) {
                 k->x[d] = static_cast<double>(x[d]);
                 k->n[d] = static_cast<double>(n[d]);
+                k->lo[d] = std::min(bounds[0][d], bounds[1][d]);
+                k->hi[d] = std::max(bounds[0][d], bounds[1][d]);
             }
+            codes.push_back(CellSampler::RHO);
+        } else if (carrier) {
+            k->surface = std::make_shared<const region::Region>(elements->with_root(elements->root(), elements->copies()));
+            k->carrier = *carrier;
             codes.push_back(CellSampler::RHO);
         } else {
             const region::Condition & c = elements->conditions().at(0);
@@ -2752,9 +2773,10 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
             if (iso && !region::single_level(*mesh_in, *p.isosurface->region)) {
                 c0_unsupported("an isosurface clipped, flipped, or on a mesh with curved cells");
             }
+            if (carrier && mesh_in->curved_geometry) c0_unsupported("a mesh with curved cells");
             k->mesh = mesh_in;
             k->degree = std::max<uint32_t>(polynomial_degree, 1);
-            k->summary = iso ? p.isosurface->region->summary() : "cut plane";
+            k->summary = iso ? p.isosurface->region->summary() : carrier ? elements->summary() : "cut plane";
             k->codes = to_device(codes, "probe_c0_codes");
         }
         p.continuous = std::move(k);
@@ -4645,6 +4667,11 @@ void Probes::Probe::extract_continuous(const ProbeFields & fields) {
     field.x0 = k.x;
     field.n = k.n;
     field.value = k.value;
+    if (k.surface) {
+        field.analytic = [view = k.surface->host(k.surface->filled()[k.carrier])](const std::array<double, 3> & x) {
+            return view.distance(x.data());
+        };
+    }
     field.first = layout.first;
     field.anchor_row = layout.anchor_row;
     // The values of each cell's polynomial at its points, evaluated as point samples a chunk at a time, averaged
@@ -4680,7 +4707,8 @@ void Probes::Probe::extract_continuous(const ProbeFields & fields) {
         const node_projection::EdgeSamples edges = node_projection::edges(mesh, layout, field);
         project(*edges.projection, edges.cells, edges.slots, edges.points);
     }
-    const node_projection::Cut cut = node_projection::cut(mesh, field);
+    node_projection::Cut cut = node_projection::cut(mesh, field);
+    if (k.bounded) cut = node_projection::clip(cut, field.m, k.lo, k.hi);
     select_snapshot_elements(*this, mesh, cut.elements, N_DIM - 1, k.summary, static_cast<uint32_t>(codes.extent(0)),
                              &cut.vertex_values);
 }
