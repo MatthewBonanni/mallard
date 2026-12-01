@@ -14,6 +14,7 @@
 #include <Kokkos_Core.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -392,19 +393,14 @@ TEST(KexprTest, ControlFlowMatchesReferencesBitwise) {
     expect_matches_references(CONTROL_FLOW);
 }
 
-TEST(KexprTest, LiteralsConvertAsExprtk) {
-    // Integer and fraction digits accumulate on their own; the fraction is scaled by its digit count, then the exponent
-    EXPECT_TRUE(same(literal("0.1"), 1.0 / 10.0));
-    EXPECT_TRUE(same(literal("123.456"), 123.0 + 456.0 / 1000.0));
-    EXPECT_TRUE(same(literal("007.250"), 7.0 + 250.0 / 1000.0));
-    EXPECT_TRUE(same(literal("2.5e-3"), (2.0 + 5.0 / 10.0) / 1000.0));
-    EXPECT_TRUE(same(literal("1.e2"), 100.0));
-    EXPECT_TRUE(same(literal(".5E+0001"), 5.0));
-    EXPECT_TRUE(same(literal("1e-308"), 1.0 / 1e307 / 10.0));
-    EXPECT_TRUE(same(literal("9007199254740993"), 9007199254740992.0));
-    EXPECT_TRUE(same(literal("0.30000000000000004"), 30000000000000004.0 / 1e17));
-    // Not strtod's correctly rounded 0x1.f9add3746f65fp-4: the 19 fraction digits accumulate rounded
-    EXPECT_TRUE(same(literal("0.1234567890123456789"), 0x1.f9add3746f661p-4));
+TEST(KexprTest, LiteralsAreTheNearestDouble) {
+    for (const std::string text : {"0.1", "123.456", "007.250", "2.5e-3", "1.e2", ".5E+0001", "1e-308", "9007199254740993",
+                                   "0.30000000000000004", "0.1234567890123456789", "0.0070488828109092662",
+                                   "0.0039420693180756373", "0.0099051665346503708", "6.02214076e23"}) {
+        EXPECT_TRUE(same(literal(text), std::strtod(text.c_str(), nullptr))) << text;
+    }
+    // Accumulating the 19 fraction digits rounded gives 0x1.f9add3746f661p-4, not the nearest 0x1.f9add3746f65fp-4
+    EXPECT_TRUE(same(literal("0.1234567890123456789"), 0x1.f9add3746f65fp-4));
     for (const std::string text : {"1.2.3", "1e309", "1e-309", "1e01234", "1e12345", "5e-324"}) {
         try {
             const kexpr::Program program("test", text, VARIABLES);
