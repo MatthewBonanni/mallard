@@ -1168,11 +1168,11 @@ Options:
                             (docs/guide/output.md#high-order-view); the whole
                             mesh only. Default: off.
   --continuity discontinuous|C0
-                            Of a --snapshot of an isosurface or unbounded cut
-                            plane --region: C0 cuts it from the reconstruction
-                            averaged at the mesh nodes, watertight with point
-                            data at shared vertices, as [[write_data]]
-                            continuity does
+                            Of a --snapshot of an isosurface, cut plane or
+                            shape's surface --region: C0 cuts it from the
+                            reconstruction averaged at the mesh nodes,
+                            watertight with point data at shared vertices, as
+                            [[write_data]] continuity does
                             (docs/guide/output.md#continuous-surfaces). Default:
                             discontinuous.
   --steps LIST              Extract the snapshots of these steps, separated by
@@ -1270,10 +1270,11 @@ Options:
                             (docs/guide/output.md#high-order-view); the whole
                             mesh only. Default: off.
   --continuity discontinuous|C0
-                            Of an isosurface or unbounded cut plane --region: C0
-                            cuts it from the reconstruction averaged at the mesh
-                            nodes, watertight with point data at shared
-                            vertices, as [[write_data]] continuity does
+                            Of an isosurface, cut plane or shape's surface
+                            --region: C0 cuts it from the reconstruction
+                            averaged at the mesh nodes, watertight with point
+                            data at shared vertices, as [[write_data]]
+                            continuity does
                             (docs/guide/output.md#continuous-surfaces). Default:
                             discontinuous.
   --steps LIST              Derive the snapshots of these steps, separated by
