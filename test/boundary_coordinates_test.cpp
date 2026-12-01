@@ -394,7 +394,7 @@ TEST(BoundaryCoordinatesTest, CoordinatesThatCannotBeComputedAreInputErrors) {
                                        "wall_adiabatic\"\nwhere = \"(1 + x")));
         ADD_FAILURE() << "a wall's where that does not compile was accepted";
     } catch (const InputError & e) {
-        EXPECT_NE(std::string(e.what()).find("bottom.where: \"(1 + x\": expected ')'"), std::string::npos) << e.what();
+        EXPECT_NE(std::string(e.what()).find("boundaries[name = \"bottom\"].where: \"(1 + x\": expected ')'"), std::string::npos) << e.what();
     }
 #if N_DIM == 2
     expect_error(channel("type = \"inlet_state\"\n" + u_inlet() + "p = 1.0\nT = \"1 + v\"\n", run),
