@@ -813,7 +813,7 @@ TEST(RegionSnapshotsTest, C0SurfacesDoNotDependOnTheRankCount) {
                               ", normal = " + point(1.0, 0.4, 0.2) + "}\n";
     const auto with = [&](const std::string & sub) {
         const std::string fields = "format = \"vtu\"\ninterval = 2\ncontinuity = \"C0\"\nfields = [\"RHO\", \"P\", \"U\"]\n";
-        return c0_case(N_DIM == 3 ? "cartesian" : "cartesian_tri", 10,
+        return c0_case("cartesian_mixed", 10,
                        "[[write_data]]\nprefix = \"" + dir + "/" + sub + "/f\"\n" + fields + FRONT +
                            "[[write_data]]\nprefix = \"" + dir + "/" + sub + "/c\"\n" + fields + plane,
                        "n_steps = 4\ndt = 2.0e-2\n");

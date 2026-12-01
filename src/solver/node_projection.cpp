@@ -18,6 +18,7 @@
 #include <numeric>
 #include <utility>
 
+#include "comm.h"
 #include "distribution.h"
 #include "gated.h"
 #include "halo_exchange.h"
@@ -42,6 +43,8 @@ bool read_c0(const Input & entry, const std::string & key) {
 
 NodeProjection::NodeProjection(const Mesh & mesh) : n_owned(mesh.n_owned()), n_cells(mesh.n_cells) {
     for (uint32_t c = 0; c < n_cells; c++) width = std::max(width, mesh.h_n_nodes_of_cell(c));
+    // The halo exchange sends whole rows, so every rank lays them out alike
+    if (comm::size() > 1) width = comm::allreduce(width, comm::Op::MAX);
     std::vector<uint32_t> h_offsets = {0};
     for (uint32_t c = 0; c < n_owned; c++) {
         for (uint32_t k = 0; k < mesh.h_n_nodes_of_cell(c); k++) {
