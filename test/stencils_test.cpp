@@ -118,7 +118,7 @@ std::string block_beside_simplices() {
             for (uint32_t i = 0; i <= MX; i++) nodes << ++n_nodes << " " << i << " " << j << " " << k << "\n";
         }
     }
-    for (uint32_t k = 0; k < MZ; k++) {
+    for (uint32_t k = 0; int64_t(k) < int64_t(MZ); k++) {
         for (uint32_t j = 0; j < MY; j++) {
             for (uint32_t i = NB; i < MX; i++) nodes << ++n_nodes << " " << i + 0.5 << " " << j + 0.5 << " " << k + 0.5 << "\n";
         }
