@@ -1550,11 +1550,17 @@ TEST(TENO3DSetup, BlockShapesNameThePackedStencilsCellsAndMirrorFaces) {
                     w++;
                     return;
                 }
-                const auto shaped = packed.block_row(c, block.shape_at(k));
                 const auto row = packed.row(c);
-                for (uint32_t s = 0; s < sizes(c); s++) {
-                    w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
-                    m += row.face(s) >= 0;
+                auto compare = [&](const auto & shaped) {
+                    for (uint32_t s = 0; s < sizes(c); s++) {
+                        w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
+                        m += row.face(s) >= 0;
+                    }
+                };
+                if (k < block.n_plain) {
+                    compare(packed.block_row<rtype, false>(c, block.shape_at(k)));
+                } else {
+                    compare(packed.block_row<rtype, true>(c, block.shape_at(k)));
                 }
             },
             wrong, images);
