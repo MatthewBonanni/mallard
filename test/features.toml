@@ -36,6 +36,10 @@
 "Curved3DGeometry.QuadraticWallsConvergeAtFourthOrder" = ["curved"]
 "Curved3DSolver.GasAtRestStaysExactlyAtRest" = ["curved", "euler", "teno3", "hllc", "ssprk3"]
 
+[entropy_flux_test]
+"EntropyFlux.CellAverageRanochaFluxProducesNoEntropyOnAPeriodicMesh" = ["hybrid", "euler", "muscl", "hllc", "ssprk3", "periodic"]
+"EntropyFlux.RanochaFluxKeepsPressureAndVelocityUniformAcrossDensityWaves" = ["hybrid", "euler", "fo", "hllc", "ssprk3", "periodic"]
+
 [io_test]
 "IOTest.AsynchronousOutputWritesTheSameFiles" = [
     ["euler", "muscl", "hllc", "ssprk3", "restart", "async"],
@@ -159,6 +163,7 @@
     ["mpi", "mixture", "euler", "hybrid", "muscl", "hllc", "ssprk3"],
     ["mpi", "mixture", "euler", "hybrid", "double_flux", "muscl", "hllc", "ssprk3"],
 ]
+"MPITest.EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs" = ["mpi", "euler", "hybrid", "teno3", "hllc", "ssprk3"]
 "MPITest.AxisymmetricRunsMatchSerial" = [
     ["mpi", "axisymmetric", "navier_stokes", "teno4", "hllc", "ssprk3"],
     ["mpi", "axisymmetric", "navier_stokes", "muscl", "hllc", "ssprk3"],

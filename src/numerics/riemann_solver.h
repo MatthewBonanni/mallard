@@ -37,6 +37,12 @@ enum class RiemannSolverType {
  */
 enum class CentralFlux : uint8_t { RECONSTRUCTED, CELL_AVERAGES };
 
+/**
+ * @brief Two-point flux of the hybrid flux's central part: KEEP, or Ranocha's
+ *        entropy-conservative one (docs/theory/fluxes.md).
+ */
+enum class TwoPointFlux : uint8_t { KEEP, RANOCHA };
+
 static const std::unordered_map<std::string, RiemannSolverType> RIEMANN_SOLVER_TYPES = {
     {"Rusanov", RiemannSolverType::RUSANOV},
     {"HLL", RiemannSolverType::HLL},
@@ -608,64 +614,65 @@ struct KEEP {
 };
 
 /**
- * @brief Pressure-equilibrium-preserving KEEP (KEEP-PE; Shima, Kuya, Tamaki &
- *        Kawai, J. Comput. Phys. 427, 2021): KEEP's mass, momentum,
- *        kinetic-energy and pressure-work fluxes, with the internal energy
- *        flux mean(u).n mean(rho e) of the internal energy per unit volume in
- *        place of C mean(e). KEEP's product of means mean(rho) mean(e) is not
- *        constant across a density jump at uniform pressure, so a contact
- *        moving at uniform p and u generates pressure waves; mean(rho e) =
- *        p / (gamma - 1) is. Kinetic energy is preserved as by KEEP (it
- *        depends only on the mass and momentum fluxes).
+ * @brief 1 / ln_mean(x, y), ln_mean = (y - x) / ln(y / x), for x, y > 0; near
+ *        x = y from the series in f2 = ((y - x) / (y + x))^2 (Ismail & Roe,
+ *        J. Comput. Phys. 228, 2009, with the threshold and form of Ranocha et
+ *        al., ACM Trans. Math. Softw. 49, 2023), whose truncation stays below
+ *        round-off where ln(y / x) would lose digits.
  */
-struct KEEPPE {
-    KOKKOS_INLINE_FUNCTION
-    static void central(rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r, const rtype rhoe_l,
-                        const rtype rhoe_r) {
-        constexpr uint8_t E = N_DIM + 1;
-        rtype u[N_DIM];
-        FOR_I_DIM u[i] = 0.5_r * (W_l[1 + i] + W_r[1 + i]);
-        const rtype u_n = dot<N_DIM>(u, n);
-        const rtype C = 0.5_r * (W_l[0] + W_r[0]) * u_n;
-        const rtype p = 0.5_r * (W_l[E] + W_r[E]);
-        flux[0] = C;
-        FOR_I_DIM flux[1 + i] = C * u[i] + p * n[i];
-        flux[E] = 0.5_r * C * dot<N_DIM>(W_l + 1, W_r + 1) + 0.5_r * (rhoe_l + rhoe_r) * u_n +
-                  0.5_r * (W_l[E] * dot<N_DIM>(W_r + 1, n) + W_r[E] * dot<N_DIM>(W_l + 1, n));
+KOKKOS_INLINE_FUNCTION
+rtype inv_ln_mean(const rtype a, const rtype b) {
+    constexpr rtype f2_max = sizeof(rtype) == 8 ? 1e-4_r : 1e-2_r;
+    // Ordered, so that the mean is symmetric bit for bit
+    const rtype x = Kokkos::fmin(a, b), y = Kokkos::fmax(a, b);
+    const rtype f2 = fmadd(x, x - 2.0_r * y, y * y) / fmadd(x, x + 2.0_r * y, y * y);
+    if (f2 < f2_max) {
+        constexpr rtype c1 = 2.0_r / 3.0_r, c2 = 2.0_r / 5.0_r, c3 = 2.0_r / 7.0_r;
+        return fmadd(f2, fmadd(f2, fmadd(f2, c3, c2), c1), 2.0_r) / (x + y);
     }
+    return Kokkos::log(y / x) / (y - x);
+}
 
+/** @brief The logarithmic mean (y - x) / ln(y / x) of x, y > 0. */
+KOKKOS_INLINE_FUNCTION
+rtype ln_mean(const rtype x, const rtype y) { return 1.0_r / inv_ln_mean(x, y); }
+
+/**
+ * @brief Entropy-conservative, kinetic-energy- and pressure-equilibrium-
+ *        preserving two-point flux of Ranocha (ICOSAHOM 2018, Lect. Notes
+ *        Comput. Sci. Eng. 134, 2020): KEEP's form with the mass
+ *        flux C = ln_mean(rho) mean(u).n and the internal energy
+ *        1 / ((gamma - 1) ln_mean(rho / p)). With the cells' values on both
+ *        sides every face conserves the entropy -rho s / (gamma - 1),
+ *        s = ln(p rho^-gamma), exactly, and like KEEP changes the kinetic
+ *        energy only by the pressure work mean(p) (u_R - u_L).n.
+ */
+struct Ranocha {
     KOKKOS_INLINE_FUNCTION
     static void calc_flux(rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r, const rtype gamma) {
         constexpr uint8_t E = N_DIM + 1;
-        central(flux, n, W_l, W_r, W_l[E] / (gamma - 1.0_r), W_r[E] / (gamma - 1.0_r));
-    }
-
-    /**
-     * @brief One gas of frozen thermodynamics per side, rho e = p / (gamma - 1)
-     *        + rho e0 (double flux: a cell's own on both sides).
-     */
-    KOKKOS_INLINE_FUNCTION
-    static void calc_flux(rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r,
-                          const SideThermo & th_l, const SideThermo & th_r) {
-        constexpr uint8_t E = N_DIM + 1;
-        central(flux, n, W_l, W_r, W_l[E] / (th_l.gamma - 1.0_r) + W_l[0] * th_l.e0,
-                W_r[E] / (th_r.gamma - 1.0_r) + W_r[0] * th_r.e0);
-    }
-
-    /**
-     * @brief Conservative mixture flux without its composition part: rho e =
-     *        p / (gamma - 1) per side, with each side's cell gamma. The APEC
-     *        internal energy flux (Terashima, Ly & Ihme, J. Comput. Phys. 524,
-     *        2025) adds sum_k mean(eps_k) F_k over the species fluxes F_k
-     *        (MixturePressureEquilibriumFunctor).
-     */
-    KOKKOS_INLINE_FUNCTION
-    static void pressure_part(rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r,
-                              const rtype gamma_l, const rtype gamma_r) {
-        constexpr uint8_t E = N_DIM + 1;
-        central(flux, n, W_l, W_r, W_l[E] / (gamma_l - 1.0_r), W_r[E] / (gamma_r - 1.0_r));
+        rtype u[N_DIM];
+        FOR_I_DIM u[i] = 0.5_r * (W_l[1 + i] + W_r[1 + i]);
+        const rtype C = ln_mean(W_l[0], W_r[0]) * fma_dot<N_DIM>(u, n);
+        const rtype p = 0.5_r * (W_l[E] + W_r[E]);
+        const rtype e = inv_ln_mean(W_l[0] / W_l[E], W_r[0] / W_r[E]) / (gamma - 1.0_r);
+        flux[0] = C;
+        FOR_I_DIM flux[1 + i] = fmadd(C, u[i], p * n[i]);
+        const rtype pressure_work = fmadd(W_l[E], fma_dot<N_DIM>(W_r + 1, n), W_r[E] * fma_dot<N_DIM>(W_l + 1, n));
+        flux[E] = fmadd(C, fmadd(0.5_r, fma_dot<N_DIM>(W_l + 1, W_r + 1), e), 0.5_r * pressure_work);
     }
 };
+
+/** @brief The hybrid flux's central two-point flux of W_l and W_r. */
+KOKKOS_INLINE_FUNCTION
+void two_point_flux(const TwoPointFlux type, rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r,
+                    const rtype gamma) {
+    if (type == TwoPointFlux::RANOCHA) {
+        Ranocha::calc_flux(flux, n, W_l, W_r, gamma);
+    } else {
+        KEEP::calc_flux(flux, n, W_l, W_r, gamma);
+    }
+}
 
 } // namespace riemann
 
