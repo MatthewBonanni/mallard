@@ -2677,6 +2677,10 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         run_log::write(json::Object().add("type", "probe").add("probe", p.name).raw("sampling", p.sampling_json()), true);
     }
     on_root(distributed, [&] {
+        if (p.write_samples && p.format == Format::PLANES && !resume && output_files_enabled()) {
+            // A fresh run starts the directory afresh, as it does a CSV file: it holds one history
+            for (const std::string & f : inflow_plane::list(p.file)) std::filesystem::remove(f);
+        }
         if (p.write_samples && p.format == Format::CSV) {
             std::vector<std::pair<std::string, Dimension>> columns = {
                 {"step", dim::none}, {"t", dim::time}, {point_label, dim::none}};
@@ -2849,15 +2853,17 @@ void Probes::resume([[maybe_unused]] uint64_t step, rtype t) {
             if (!p.write_samples) continue;
             if (p.format == Format::PLANES) {
                 // Planes after the restart belong to the run it supersedes
+                const double t_end = static_cast<double>(t) + double(tol) * double(p.time_interval);
                 for (const std::string & f : inflow_plane::list(p.file)) {
-                    if (!(inflow_plane::read(f, true).time > static_cast<double>(t) + double(tol) * double(p.time_interval))) {
-                        continue;
-                    }
+                    if (!(inflow_plane::read(f, true).time > t_end)) continue;
                     const std::string to = run_log::rewound_path(f, provenance::run_id());
                     std::error_code error;
                     std::filesystem::create_directories(std::filesystem::path(to).parent_path(), error);
                     if (!error) std::filesystem::rename(f, to, error);
-                    if (error) throw std::runtime_error("Could not move " + f + ", which the rewind supersedes, to " + to + ": " + error.message());
+                    if (error) {
+                        throw std::runtime_error("Could not move " + f + ", which the rewind supersedes, to " + to +
+                                                 ": " + error.message());
+                    }
                 }
             }
             if (p.format == Format::VTP && std::filesystem::exists(p.file)) {

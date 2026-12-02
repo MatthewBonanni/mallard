@@ -42,8 +42,9 @@ restart. Two additions:
   values. A file per plane is written once and never changed (the
   [write-once outputs](output_objects.md#write-once-outputs)), any subset of
   planes is a directory listing, and a reader needs no HDF5 (an optional
-  dependency). A restarted precursor moves the planes after its restart
-  time to `.rewound/`, so that a directory holds one history.
+  dependency). A directory holds one history: a fresh precursor removes the
+  plane files already there, a restarted one moves those after its restart
+  time to `.rewound/`.
 
 Rejected: an HDF5 file of all planes, chunked by plane. It needs HDF5, it
 changes as it grows (no hash until the run ends), and the reader would load
@@ -123,7 +124,7 @@ jumps.
   third passes with and without a blend, and with the scales, match the
   formulas to round-off; across the loop the target is continuous.
 - **Ranks.** A precursor on 1 and on 3 ranks writes the same planes bit for
-  bit, landing on their times.
+  bit, landing on their times; a fresh run removes an earlier run's planes.
 - **Main run.** Fed by an undistributed precursor's planes on another mesh, a
   run of 20 steps that loops over the record matches the serial run bit for
   bit on 2 to 4 ranks, with and without step graphs.

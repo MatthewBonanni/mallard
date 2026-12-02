@@ -453,6 +453,13 @@ TEST(PrecursorInflowTest, PlaneFilesDoNotDependOnTheRanks) {
         s.init(parse_toml(precursor_input(shared, 0.05)));
         s.run();
     }
+    // A fresh run empties the directory of the planes of an earlier one
+    inflow_plane::Plane stale;
+    stale.grid = section_grid(2, 2);
+    stale.time = 7.0;
+    stale.fields = {"U_X"};
+    stale.values.assign(stale.grid.points(), 1.0);
+    inflow_plane::write(inflow_plane::file_name(own, 700), stale);
     run_serial(precursor_input(own, 0.05));
     comm::barrier();
     const std::vector<std::string> a = inflow_plane::list(shared), b = inflow_plane::list(own);

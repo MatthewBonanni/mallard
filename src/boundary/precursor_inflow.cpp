@@ -33,6 +33,13 @@ std::string point_string(const Point & x) {
     return s.str();
 }
 
+/** @brief The plane m before record time r (at most last) and the fraction of the way to the next. */
+KOKKOS_INLINE_FUNCTION rtype plane_before(const double r, const double dt, const int64_t last, int64_t & m) {
+    const double x = r / dt;
+    m = Kokkos::min(static_cast<int64_t>(Kokkos::floor(x)), last);
+    return static_cast<rtype>(x - double(m));
+}
+
 /** @brief Plane m and m + 1 at fraction a in time, bilinear in space, of component j at a face. */
 template <typename Planes>
 KOKKOS_INLINE_FUNCTION rtype plane_value(const Planes & P, const int64_t m, const rtype a, const uint32_t j,
@@ -305,15 +312,10 @@ void PrecursorInflow::fill(const Kokkos::View<rtype> & time, const Kokkos::View<
         const double r = Kokkos::fmax(static_cast<double>(time()), 0.0);
         const double k = Kokkos::floor(r / period);
         const double s = r - k * period;
-        auto at = [&](const double q, int64_t & m) {
-            const double x = q / dt;
-            m = Kokkos::min(static_cast<int64_t>(Kokkos::floor(x)), last);
-            return static_cast<rtype>(x - double(m));
-        };
         int64_t m0 = 0, m1 = 0;
-        const rtype a0 = at(s, m0);
+        const rtype a0 = plane_before(s, dt, last, m0);
         const bool blending = k > 0.0 && s < B;
-        const rtype a1 = blending ? at(s + period, m1) : 0.0_r;
+        const rtype a1 = blending ? plane_before(s + period, dt, last, m1) : 0.0_r;
         const rtype w = blending ? static_cast<rtype>(s / B) : 1.0_r;
         const rtype norm = blending ? 1.0_r / Kokkos::sqrt(w * w + (1.0_r - w) * (1.0_r - w)) : 1.0_r;
         int32_t c[N_T];

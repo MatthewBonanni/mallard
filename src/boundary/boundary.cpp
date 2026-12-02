@@ -190,7 +190,6 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
             continue;  // the mean velocity is the profile's
         }
         if (r == "u" && bc.type == BoundaryType::INLET_STATE && present("precursor")) continue;  // the planes'
-
         std::vector<std::string> alternatives;
         std::stringstream ss(r);
         std::string key;

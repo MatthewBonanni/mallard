@@ -161,9 +161,10 @@ A plane file is the line `mallard-inflow-plane 1`, a line of JSON (`dim`,
 little-endian 64-bit floats, point by point (`i_1 n_2 + i_2`), field by field
 within a point. Each is written under a temporary name and renamed when
 complete. The values are those of a `points` probe at the same points: the
-same on any number of ranks. A restarted precursor moves the planes after its
-restart time to `.rewound/` ([rewinds](output.md#complete-files)), so that a
-directory holds one history.
+same on any number of ranks. A directory holds one history: a fresh run
+removes the plane files already there (as it starts a CSV file afresh), and a
+restarted one moves those after its restart time to `.rewound/`
+([rewinds](output.md#complete-files)).
 
 ### Boundary data
 
