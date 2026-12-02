@@ -133,6 +133,10 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the condition on the momentum flux under which the central flux changes the kinetic energy only by the pressure work (tested in `test/les_test.cpp`).
 - <a id="tadmor-2003"></a>E. Tadmor, Entropy stability theory for difference approximations of nonlinear conservation laws and related time-dependent problems, *Acta Numer.* 12, 451–512 (2003). [doi:10.1017/S0962492902000156](https://doi.org/10.1017/S0962492902000156)
   Used in: the entropy-conservation condition of the two-point flux $[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}} = [\![\rho u_n]\!]$ (`[numerics.hybrid] two_point = "ranocha"`, tested in `test/entropy_flux_test.cpp`).
+- <a id="shima-2021"></a>N. Shima, Y. Kuya, Y. Tamaki and S. Kawai, Preventing spurious pressure oscillations in split convective form discretization for compressible flows, *J. Comput. Phys.* 427, 110060 (2021). [doi:10.1016/j.jcp.2020.110060](https://doi.org/10.1016/j.jcp.2020.110060)
+
+- <a id="terashima-2025"></a>H. Terashima, N. Ly and M. Ihme, Approximately pressure-equilibrium-preserving scheme for fully conservative simulations of compressible multi-species and real-fluid interfacial flows, *J. Comput. Phys.* 524, 113701 (2025). [doi:10.1016/j.jcp.2024.113701](https://doi.org/10.1016/j.jcp.2024.113701)
+
 - <a id="ranocha-2020-ec"></a>H. Ranocha, Entropy conserving and kinetic energy preserving numerical methods for the Euler equations using summation-by-parts operators, in *Spectral and High Order Methods for Partial Differential Equations ICOSAHOM 2018*, Lect. Notes Comput. Sci. Eng. 134, 525–535 (2020). [doi:10.1007/978-3-030-39647-3_42](https://doi.org/10.1007/978-3-030-39647-3_42)
   Used in: `[numerics.hybrid] two_point = "ranocha"` (`riemann::Ranocha`), an entropy-conservative, kinetic-energy- and pressure-equilibrium-preserving central flux.
 - <a id="ismail-roe-2009"></a>F. Ismail and P. L. Roe, Affordable, entropy-consistent Euler flux functions II: Entropy production at shocks, *J. Comput. Phys.* 228, 5410–5436 (2009). [doi:10.1016/j.jcp.2009.04.021](https://doi.org/10.1016/j.jcp.2009.04.021)

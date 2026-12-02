@@ -1973,18 +1973,24 @@ void Solver::read_numerics() {
     hybrid_threshold = find_real_or(hybrid_input, "sensor_threshold", dim::none, 0.65_r);
     hybrid_floor = find_real_or(hybrid_input, "upwind_floor", dim::none, 0.0_r);
     hybrid_dilatation_scale = find_real_or(hybrid_input, "dilatation_scale", dim::none, hybrid_dilatation_scale);
-    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {{"keep", TwoPointFlux::KEEP},
-                                                                         {"ranocha", TwoPointFlux::RANOCHA}};
+    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {
+        {"keep", TwoPointFlux::KEEP}, {"ranocha", TwoPointFlux::RANOCHA}, {"pep", TwoPointFlux::PEP}};
     const std::string two_point = find_value_or<std::string>(hybrid_input, "two_point", "keep");
     if (!two_point_fluxes.contains(two_point)) {
-        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "ranocha"});
+        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "pep", "ranocha"});
     }
     hybrid_two_point = two_point_fluxes.at(two_point);
     if (hybrid_two_point == TwoPointFlux::RANOCHA && is_mixture()) {
         throw InputError({.key = "numerics.hybrid.two_point",
                           .line = line_of(hybrid_input, "two_point"),
                           .message = "\"ranocha\" is for a single gas: its entropy is the perfect gas's",
-                          .fix = "Use two_point = \"keep\" with a gas mixture"});
+                          .fix = "Use two_point = \"pep\" or \"keep\" with a gas mixture"});
+    }
+    if (hybrid_two_point == TwoPointFlux::PEP && mixture.tabulated() && !double_flux) {
+        throw InputError({.key = "numerics.hybrid.two_point",
+                          .line = line_of(hybrid_input, "two_point"),
+                          .message = "\"pep\" needs each species' energy, which a flamelet gas does not carry",
+                          .fix = "Add double_flux = true in [numerics], or use two_point = \"keep\""});
     }
     static const std::map<std::string, CentralFlux> central_fluxes = {
         {"reconstructed", CentralFlux::RECONSTRUCTED}, {"cell_averages", CentralFlux::CELL_AVERAGES}};
@@ -2675,6 +2681,9 @@ void Solver::allocate_memory() {
         T_seed = Kokkos::View<rtype *>("T_seed", mesh->n_cells);
         h_T_seed = pinned_mirrors(T_seed);
         if (double_flux) frozen_thermo = Kokkos::View<rtype *[2]>("frozen_thermo", mesh->n_cells);
+        if (hybrid_flux && hybrid_two_point == TwoPointFlux::PEP && !double_flux) {
+            cell_epsilon = Kokkos::View<rtype **, Kokkos::LayoutRight>("cell_epsilon", mesh->n_cells, n_species);
+        }
         if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
             cell_molar_mass = Kokkos::View<rtype *>("cell_molar_mass", mesh->n_cells);
             teno->set_mixture(Kokkos::subview(cell_scalars, Kokkos::ALL(), n_species), cell_molar_mass);
@@ -3778,11 +3787,11 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
     if (!block_path_setting.empty()) numerical.emplace_back("Structured blocks", block_path_setting);
     numerical.emplace_back("Riemann solver", RIEMANN_SOLVER_NAMES.at(riemann_solver_type));
     if (hybrid_flux) {
-        numerical.emplace_back("Convective flux", std::string("hybrid: ") +
-                                                      (hybrid_two_point == TwoPointFlux::RANOCHA
-                                                           ? "entropy-conservative (Ranocha)"
-                                                           : "KEEP") +
-                                                      " central on the " +
+        const char * two_point = hybrid_two_point == TwoPointFlux::RANOCHA ? "entropy-conservative (Ranocha)"
+                                 : hybrid_two_point == TwoPointFlux::KEEP  ? "KEEP"
+                                 : cell_epsilon.extent(0) > 0              ? "pressure-equilibrium-preserving (APEC)"
+                                                                           : "pressure-equilibrium-preserving (KEEP-PE)";
+        numerical.emplace_back("Convective flux", std::string("hybrid: ") + two_point + " central on the " +
                                                       (hybrid_central == CentralFlux::CELL_AVERAGES
                                                            ? "cell values"
                                                            : "reconstructed states") +

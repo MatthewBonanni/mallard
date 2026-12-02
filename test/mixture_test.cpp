@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <iomanip>
+#include <limits>
 #include <iostream>
 #include <cmath>
 #include <filesystem>
@@ -958,6 +959,96 @@ TEST(MixtureTest, InertContactKeepsTemperatureAndPressureUniformWhereMassFractio
     // Without the chain rule: 0.33 K and 1e-4 in both precisions
     EXPECT_LT(err[0], tol(5e-3, 0.1)) << "max |T - 300 K|";
     EXPECT_LT(err[1], tol(1e-5, 3e-5)) << "max |p / 1e5 Pa - 1|";
+}
+
+namespace {
+
+struct ContactDeviation {
+    double p;       // max |p / p0 - 1|
+    double u;       // max |u / u0 - 1|
+    double energy;  // |E(t) / E(0) - 1| of the total energy
+};
+
+/**
+ * @brief A slab of H2 or He (x in [0.25, 0.75] of a periodic channel, tanh
+ *        edges 0.02 wide) in air, uniform p, u and T = 300 K, after a quarter
+ *        flow-through under the central part alone of the hybrid flux
+ *        (sensor_threshold = 1); NaN-safe. Uniform T keeps the cell averages
+ *        of the initial state in pressure equilibrium.
+ */
+ContactDeviation hybrid_contact(const std::string & gas, const std::string & hybrid, const std::string & reconstruction,
+                                uint32_t n, bool double_flux = false) {
+    const std::string slab = "(0.5 * (tanh((x - 0.25) / 0.02) - tanh((x - 0.75) / 0.02)))";
+    const std::string input =
+        "[run]\nt_stop = 2.5e-4\ncfl = 0.25\n" + mesh_block("cartesian", n, 1, 1.0, 1.0 / n, "x") +
+        "[initialize]\ntype = \"analytical\"\np = \"1.0e5\"\nT = \"300.0\"\nu = " + velocity("1000.0") + "\nX = { " + gas + " = \"" + slab + "\", O2 = \"0.21 * (1 - " + slab +
+        ")\", N2 = \"0.79 * (1 - " + slab + ")\" }\n" +
+        "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n" +
+        std::string(N_DIM == 3 ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
+                                 "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
+                               : "") +
+        "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n" +
+        (double_flux ? "double_flux = true\n" : "") + "[numerics.hybrid]\nsensor_threshold = 1.0\n" + hybrid +
+        "[numerics.face_reconstruction]\n" + reconstruction + "[output]\ncheck_interval = 1000000\n" +
+        mixture(gas == "HE" ? SOURCE_DIR + "/mechanisms/he_air.yaml"
+                : gas == "CO2" ? SOURCE_DIR + "/mechanisms/c3h8_2step.yaml"
+                               : H2O2);
+    Solver solver;
+    solver.init(parse_toml(input));
+    const double E0 = double(solver.integrate_conservatives()[N_DIM + 1]);
+    constexpr double INF = std::numeric_limits<double>::infinity();
+    try {
+        solver.run();
+    } catch (const std::exception &) {
+        return {INF, INF, INF};
+    }
+    ContactDeviation d{0.0, 0.0, std::abs(double(solver.integrate_conservatives()[N_DIM + 1]) / E0 - 1.0)};
+    solver.update_primitives();
+    solver.copy_device_to_host();
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+        const double dp = std::abs(double(solver.h_primitives(c, N_DIM)) / 1.0e5 - 1.0);
+        const double du = std::abs(double(solver.h_primitives(c, 0)) / 1000.0 - 1.0);
+        d.p = std::isfinite(dp) ? std::max(d.p, dp) : std::numeric_limits<double>::infinity();
+        d.u = std::isfinite(du) ? std::max(d.u, du) : std::numeric_limits<double>::infinity();
+    }
+    const std::array<double, 2> worst = comm::allreduce(std::array<double, 2>{d.p, d.u}, comm::Op::MAX);
+    d.p = std::isfinite(d.energy) ? worst[0] : std::numeric_limits<double>::infinity();
+    d.u = worst[1];
+    return d;
+}
+
+const std::string UNLIMITED_MUSCL = "type = \"MUSCL\"\nlimiter = \"none\"\n";
+const std::string PEP = "two_point = \"pep\"\n";
+
+} // namespace
+
+TEST(MixtureTest, PressureEquilibriumCentralFluxReducesContactPressureErrors) {
+    // KEEP's energy flux mean(rho) mean(e) is far from the change of rho e at
+    // uniform p across a contact between different gases; APEC's
+    // mean(p / (gamma - 1)) + sum_k mean(eps_k) F_k makes each cell's energy
+    // change by sum_k eps_k d(rho Y_k), up to the jump of eps_k across a face:
+    // smaller errors, converging faster, still conservative (KEEP diverges
+    // on the CO2 slab, whose e0 differs most from air's)
+    for (const std::string gas : {"H2", "HE", "CO2"}) {
+        const ContactDeviation keep = hybrid_contact(gas, "", UNLIMITED_MUSCL, 160);
+        const ContactDeviation pep = hybrid_contact(gas, PEP, UNLIMITED_MUSCL, 160);
+        const ContactDeviation coarse = hybrid_contact(gas, PEP, UNLIMITED_MUSCL, 80);
+        EXPECT_LT(pep.p, keep.p / 5.0) << gas;
+        EXPECT_LT(pep.u, keep.u / 5.0) << gas;
+        EXPECT_GT(coarse.p / pep.p, 2.0) << gas;
+        EXPECT_LT(pep.energy, tol(1e-13, 1e-5)) << gas;
+    }
+}
+
+TEST(MixtureTest, DoubleFluxWithPressureEquilibriumCentralFluxKeepsContactsUniform) {
+    // Each side of double flux is one gas, for which KEEP-PE's energy flux
+    // mean(p / (gamma - 1) + rho e0) keeps p and u exactly uniform; KEEP's does not
+    for (const std::string gas : {"H2", "HE"}) {
+        const ContactDeviation pep = hybrid_contact(gas, PEP, UNLIMITED_MUSCL, 80, true);
+        EXPECT_LT(pep.p, tol(1e-12, 1e-5)) << gas;
+        EXPECT_LT(pep.u, tol(1e-12, 1e-5)) << gas;
+        EXPECT_GT(hybrid_contact(gas, "", UNLIMITED_MUSCL, 80, true).p, 1e-3) << gas;
+    }
 }
 
 TEST(MixtureTest, DoubleFluxShockTubeStaysAccurateAndReportsItsEnergyError) {

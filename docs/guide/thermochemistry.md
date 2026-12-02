@@ -117,6 +117,13 @@ energy conservation (about 0.2% over a multicomponent shock tube). Use it for
 interfaces of very different gases (the `shock_bubble_3d` example), not for
 flames.
 
+With `convective_flux = "hybrid"`, `[numerics.hybrid] two_point = "pep"`
+makes the central part pressure-equilibrium preserving: conservative, it keeps
+the pressure 7-70 times closer to uniform than the default at such contacts
+(the `hydrogen_slab` example: 0.3% against 44%); with `double_flux` it keeps
+it uniform to round-off, which the default central part does not. It is
+not for flames either ([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux)).
+
 ## Finite-rate chemistry
 
 ```toml

@@ -831,6 +831,60 @@ viscous case here and in section 8. Runs with no viscous or model sink (Euler), 
 need $\varepsilon_\mathrm{num} \ge 0$ face by face (a budget read as the scheme's dissipation
 alone), set `central = "cell_averages"`.
 
+### 4.5 Pressure-equilibrium-preserving central flux (#293)
+
+KEEP's internal energy flux $C\lbrace e\rbrace$ is not constant across a density or
+composition jump at uniform pressure, so the central part makes pressure waves at every
+contact it carries. `[numerics.hybrid] two_point = "pep"` ([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux))
+replaces it by the flux of a face value of $\rho e$: KEEP-PE for one gas and for each side of
+double flux, APEC for conservative mixtures. It stays opt-in; the evidence, with the central
+part alone (`sensor_threshold = 1`) unless noted:
+
+- **One gas.** A density wave at uniform $p$ crossing 40 cells: KEEP perturbs $p$ by about
+  1e-3 with first-order states and 4e-8 with MUSCL's, KEEP-PE by round-off (as Ranocha's
+  flux). Kinetic energy is preserved as by KEEP (same mass and momentum fluxes).
+- **Double flux.** H2 and He slabs in air: KEEP-PE keeps $p$ and $u$ uniform to 1e-14, KEEP
+  leaves 5e-5 to 1e-2.
+- **Conservative mixtures.** APEC must take the cells' own $\gamma$ in its pressure part
+  (with the reconstructed face $\gamma$ it was only 1-2 times better than KEEP), and its
+  per-species $\varepsilon_k$ is what makes it work: the pressure part alone (no composition
+  term) diverges on every slab tested. Slabs at uniform 300 K (uniform temperature keeps the
+  initial cell averages in equilibrium; with a temperature jump the averaging itself
+  perturbs $p$ by 5e-4), max $|p/p_0 - 1|$ after a quarter flow-through, unlimited MUSCL:
+
+  | Slab in air | KEEP, 80 cells | KEEP, 160 | APEC, 80 | APEC, 160 |
+  |---|---|---|---|---|
+  | H2 | 1.4 | 0.059 | 0.0029 | 0.00084 |
+  | He | 0.10 | 0.049 | 0.016 | 0.0060 |
+  | CO2 | diverges | diverges | 0.0017 | 0.00042 |
+
+  APEC converges at order 1.4-2 against about 1 for KEEP, and with TENO5
+  and the sensor (the default scheme) the hydrogen slab ends 0.3% off in pressure against
+  KEEP's 44% (`examples/hydrogen_slab`). Its cost is one face kernel reading $2 N_s$ values
+  of $\varepsilon_k$ and the species slots, and $N_s$ words per cell.
+- **Reacting contact.** Fresh propane/air ($\phi = 0.65$, 288 K) against its burnt gas
+  (1766 K), 2-step chemistry, a periodic channel of 0.2 m at 17.3 m/s, tanh edges, the
+  default TENO5 with the sensor, 2 ms. Largest temperature (the burnt gas is at 1766 K;
+  mixed cells ignite at constant volume and compress, which raises any scheme above it):
+
+  | Edges, cells | KEEP | PEP | KEEP, double flux | PEP, double flux |
+  |---|---|---|---|---|
+  | 2 mm, 2 mm | 1898 K | 4899 K | 2613 K | 4351 K |
+  | 8 mm, 2 mm | 2016 K | 2781 K | 2283 K | 2691 K |
+  | 8 mm, 1 mm | 1849 K | 2460 K | | |
+  | 8 mm, 0.5 mm | 1796 K | 2245 K | | |
+
+  Without chemistry both stay within 16 K of 1766 K. The overshoot comes from KEEP-PE's
+  energy flux, not from APEC: double flux, which has no composition term, overshoots as much.
+  Holding $p$ moves a conservative scheme's energy error into the temperature, where KEEP
+  (entropy preserving) bounds it better, and the chemistry amplifies it. So `pep` is for
+  contacts between different gases without combustion (injection, mixing layers, shock-bubble
+  interactions); flames keep `keep`.
+
+Sharp (unresolved) contacts under the central part alone oscillate or diverge with every
+two-point flux; the sensor, which reacts to compressions, does not upwind them. Whether `pep`
+becomes the default for inert mixtures, or the `les` preset's (#774), is open.
+
 ## 5. Implementation: SGS fluxes in the solver
 
 - Input `[les]`: `model` (`sigma`, `wale`, `vreman`, `smagorinsky`),
