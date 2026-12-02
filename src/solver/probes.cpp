@@ -1175,7 +1175,8 @@ void Probes::select_snapshot_elements(Probe & p, const Mesh & mesh, const region
     constexpr size_t W = 9;  // global cell, center, direction, measure, vertex count
     probe::CellPoints set;
     std::vector<double> local, corners;
-    const size_t m = vertex_values && !e.vertices.empty() ? vertex_values->size() / e.vertices.size() : 0;
+    // From the columns, not the local vertices: a rank the surface misses sends none
+    const size_t m = vertex_values ? p.continuous->codes.extent(0) - 1 : 0;
     for (size_t k = 0; k < e.size(); k++) {
         probe::Point x;
         for (size_t d = 0; d < N_DIM; d++) x[d] = e.center[k][d];
