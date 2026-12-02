@@ -306,7 +306,11 @@ its own:
 - stencils are one-sided at curved walls and symmetry faces, and cells
   whose central stencil reaches such a wall fit degree
   `curved_wall_degree = 3`: one-sided fits of degree 4 and 5 grew in time
-  there, so orders 5 and 6 are fourth order at curved walls.
+  there, so orders 5 and 6 are fourth order at curved walls. With
+  `constrained_walls`, the wall cells' central polynomials are fitted
+  subject to zero normal momentum at the wall points (the boundary-constrained
+  least squares of Ollivier-Gooch & Van Altena 2002), and fits of full degree
+  stay bounded there ([design notes](../design/curved_boundaries.md#constrained-central-polynomials)).
 
 **Evidence.** Steady vortex between circular slip walls (quadrilaterals,
 $M = 0.5$, $n_r = 64$): with straight walls orders 3 to 6 do not converge

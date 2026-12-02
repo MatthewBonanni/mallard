@@ -335,6 +335,7 @@ and 1 more.
 | `single_precision_tables` | `false` | 3D, single gas: keep the matrices in single precision on the device: ~40% less memory, 3–8% faster, results change at round-off |
 | `troubled_capacity` | 0.125 (3D), 1 (2D) | Share of cells the troubled-cell passes handle at a time (memory) |
 | `curved_mirrors`, `curved_wall_degree` | `false`, 3 | Stencils at [curved walls](meshes.md#curved-boundaries) |
+| `constrained_walls` | `false` | Fit the polynomials of curved-wall cells subject to the wall condition; with `curved_wall_degree = 5`, orders 5 and 6 keep their order at curved walls ([below](#curved-walls)) |
 
 Pitfalls:
 
@@ -349,6 +350,45 @@ Pitfalls:
   A100-80GB; 12.2M hexahedra or tetrahedra of a general mesh).
 - The **troubled-cell share** is in every progress row; output `TENO_SIGMA` to
   see where stencils are being selected.
+
+#### Curved walls
+
+Stencils are one-sided at [curved walls](meshes.md#curved-boundaries) and
+symmetry faces, and one-sided fits of degree 4 and 5 grow in time there, so
+by default cells whose stencils reach such a wall fit degree 3
+(`curved_wall_degree = 3`): orders 5 and 6 are fourth order at the wall.
+`constrained_walls = true` fits the polynomials of the wall cells subject to
+the wall condition, zero normal momentum at the wall's quadrature points
+([theory](../theory/finite_volume.md#teno-e)). Those fits stay bounded at
+full degree, so the cap can go:
+
+```toml
+[numerics.face_reconstruction]
+type = "TENO"
+order = 5
+constrained_walls = true
+curved_wall_degree = 5   # the scheme's full degree at the walls
+```
+
+![L1 density error of the steady vortex between circular slip walls against the radial cells, TENO5 and TENO6: capped at degree 3 by default, capped and constrained, and constrained at the full degree, which converges at the design order with the smallest errors; the full degree without the constraint grows](../images/guide/constrained_walls_convergence-light.svg#gh-light-mode-only)
+![L1 density error of the steady vortex between circular slip walls against the radial cells, TENO5 and TENO6: capped at degree 3 by default, capped and constrained, and constrained at the full degree, which converges at the design order with the smallest errors; the full degree without the constraint grows](../images/guide/constrained_walls_convergence-dark.svg#gh-dark-mode-only)
+
+*The steady vortex between two circular slip walls (Mach 0.5 at the inner
+wall, quadrilaterals, t = 12): density error against the exact averages.
+From `tools/docs/constrained_walls.py`; numbers in the
+[design notes](../design/curved_boundaries.md#constrained-central-polynomials).*
+
+![Density error of TENO5 over a sector of the annulus at 16 radial cells: largest along both walls with the default cap, and an order of magnitude smaller there, constrained at the full degree](../images/guide/constrained_walls_error-light.svg#gh-light-mode-only)
+![Density error of TENO5 over a sector of the annulus at 16 radial cells: largest along both walls with the default cap, and an order of magnitude smaller there, constrained at the full degree](../images/guide/constrained_walls_error-dark.svg#gh-dark-mode-only)
+
+*TENO5 at 16 radial cells: where the error is, by default and constrained.*
+
+Pitfalls:
+
+- Only the momentum is constrained; walls moving with a velocity other than
+  zero are left unconstrained, and troubled cells that select sector stencils
+  do not satisfy the condition (their central polynomial does).
+- Off by default until wider evidence (3D runs, viscous walls) is in.
 
 ### Viscous gradients
 

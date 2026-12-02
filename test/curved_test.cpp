@@ -306,6 +306,50 @@ double curved_reconstruction_error(uint32_t n_r, const std::string & geometry, i
     return err;
 }
 
+/**
+ * @brief Max normal velocity of the reconstructed face states at the curved
+ *        walls' quadrature points, and max density error there, from exact
+ *        averages of Field (which crosses the walls) over the curved cells.
+ */
+std::pair<double, double> curved_wall_normal_velocity(uint32_t n_r, int order, const std::string & extra) {
+    auto mesh = annulus_mesh(n_r, 16 * n_r, "curved");
+    const Field field;
+    auto avg = exact_averages(*mesh, field, CIRCLES);
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    Euler euler = Euler::from_reference(GAMMA, 1.0, 1.0, 1.0);
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
+    auto h_W = Kokkos::create_mirror_view(W);
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        rtype U[N_CONSERVATIVE], Wc[N_CONSERVATIVE];
+        FOR_I_CONSERVATIVE U[i] = avg(c, i);
+        euler.compute_W_from_conservatives(Wc, U);
+        FOR_I_CONSERVATIVE h_W(c, i) = Wc[i];
+    }
+    Kokkos::deep_copy(W, h_W);
+    TENO teno;
+    teno.set_mesh(mesh);
+    teno.set_boundaries(bd);
+    teno.init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n" + extra));
+    const uint8_t n_quad = teno.n_face_quadrature_points();
+    Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, n_quad);
+    teno.calc_face_values(W, face_W);
+    auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+    auto h_points = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno.face_quad_points);
+    auto h_normals = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno.face_quad_normals);
+    double u_n = 0.0, rho = 0.0;
+    for (uint32_t f = 0; f < mesh->n_faces; f++) {
+        if (mesh->h_cells_of_face(f, 1) >= 0) continue;
+        for (uint8_t q = 0; q < n_quad; q++) {
+            double v = 0.0;
+            FOR_I_DIM v += double(h_face_W(f, q, 0, 1 + i)) * double(h_normals(f, q, i));
+            u_n = std::max(u_n, std::abs(v));
+            rho = std::max(rho, std::abs(double(h_face_W(f, q, 0, 0)) - field.value(0, double(h_points(f, q, 0)),
+                                                                                    double(h_points(f, q, 1)))));
+        }
+    }
+    return {u_n, rho};
+}
+
 }  // namespace
 
 TEST(CurvedGeometry, CellAreasAndCentroidsMatchTheExactRegions) {
@@ -748,6 +792,31 @@ TEST(CurvedSolver, RestartedRunMatchesUninterruptedRunExactly) {
     EXPECT_EQ(density(second), density(straight));
 }
 
+TEST(CurvedSolver, ConstrainedWallsHoldTheVortexAtDesignOrderWithoutTheDegreeCap) {
+    // TENO5 at its full degree next to the curved walls: free one-sided fits
+    // grow in time, which is why the degree is capped at 3 there by default;
+    // fitted subject to the wall condition they hold the steady vortex, at
+    // fifth order
+    SKIP_IN_SINGLE_PRECISION("the errors near single-precision round-off");
+    auto error = [&](const uint32_t n_r, const std::string & extra) {
+        const std::string file = write_temp("constrained_vortex_" + std::to_string(n_r) + ".msh", annulus_gmsh(n_r, 16 * n_r));
+        Solver solver;
+        solver.init(parse_toml(vortex_input(file, "curved", "type = \"TENO\"\norder = 5\n" + extra, "t_stop = 12.0\n")));
+        const std::vector<double> start = density(solver);
+        solver.run();
+        const std::vector<double> end = density(solver);
+        double sum = 0.0;
+        for (size_t c = 0; c < start.size(); c++) sum += std::abs(end[c] - start[c]);
+        return comm::allreduce(sum, comm::Op::SUM) / double(comm::allreduce(uint64_t(start.size()), comm::Op::SUM));
+    };
+    const std::string full = "curved_wall_degree = 4\n", constrained = full + "constrained_walls = true\n";
+    // Capped, the same pair converges at order 4.3
+    const double free6 = error(6, full), e6 = error(6, constrained), e12 = error(12, constrained);
+    EXPECT_FALSE(free6 < 1e-3) << free6;
+    verification::expect_order({"curved", "TENO5, constrained curved walls", "quadrilaterals",
+                                "mean density error of the steady vortex", {6, 12}, {e6, e12}, 5.0, 4.5});
+}
+
 TEST(CurvedTENO, CellsReachingCurvedWallsFitAtMostTheWallDegree) {
     // By default orders 5 and 6 fit degree 3 in cells whose stencils reach a
     // curved wall (one-sided fits of higher degree grow in time there): the
@@ -763,6 +832,24 @@ TEST(CurvedTENO, CellsReachingCurvedWallsFitAtMostTheWallDegree) {
     verification::expect_order({"curved", "TENO5, curved walls, wall degree 4", "quadrilaterals",
                                 "max wall-value error", {4, 8}, {f1, f2}, 5.0, 4.5});
     EXPECT_THROW(curved_reconstruction_error(4, "curved", 5, false, "curved_wall_degree = 1\n"), std::runtime_error);
+}
+
+TEST(CurvedTENO, ConstrainedWallsHaveNoNormalVelocityAtTheirPoints) {
+    // constrained_walls fits the central polynomials of the wall cells subject
+    // to zero normal momentum at their wall points: from averages of a field
+    // that crosses the walls, the face states there are tangential to round-off,
+    // where the free fits miss by their truncation error. The density, which no
+    // wall condition constrains, is the free fit's bit for bit. Every cell is
+    // smooth: troubled ones select stencils per characteristic variable
+    SKIP_IN_SINGLE_PRECISION("round-off");
+    for (const int order : {3, 5}) {
+        const std::string full = "curved_wall_degree = 5\ntroubled_threshold = 1e9\n";
+        const auto [u_free, rho_free] = curved_wall_normal_velocity(4, order, full);
+        const auto [u_constrained, rho_constrained] = curved_wall_normal_velocity(4, order, full + "constrained_walls = true\n");
+        EXPECT_GT(u_free, 1e-6) << "order " << order;
+        EXPECT_LT(u_constrained, 1e-11) << "order " << order;
+        EXPECT_EQ(rho_constrained, rho_free) << "order " << order;
+    }
 }
 
 TEST(CurvedTENO, CentralStencilsThatReachACurvedWallFitTheWallDegree) {

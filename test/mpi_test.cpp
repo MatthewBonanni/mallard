@@ -1641,6 +1641,26 @@ TEST(MPITest, CurvedWallsMatchSerial) {
     comm::barrier();
 }
 
+TEST(MPITest, ConstrainedCurvedWallsMatchSerial) {
+    // TENO5 central polynomials constrained at both curved walls at their full degree:
+    // each wall cell's constraint rows come in an order no partition changes
+    const std::string file = write_temp_shared("mallard_mpi_constrained_annulus.msh", annulus_gmsh(5, 60));
+    std::string input = box_input("cartesian", "type = \"TENO\"\norder = 5\ncurved_wall_degree = 4\nconstrained_walls = true\n",
+                                  EULER,
+                                  "[[boundaries]]\nname = \"inner\"\ntype = \"symmetry\"\n"
+                                  "[[boundaries]]\nname = \"outer\"\ntype = \"wall_adiabatic\"\n", 10);
+    const size_t a = input.find("type = \"cartesian\""), b = input.find("[initialize]");
+    input.replace(a, b - a, "type = \"file\"\nfilename = \"" + file + "\"\n"
+                  "[[mesh.curved]]\nzone = \"inner\"\ntype = \"circle\"\ncenter = [0.0, 0.0]\nradius = 1.0\n"
+                  "[[mesh.curved]]\nzone = \"outer\"\ntype = \"circle\"\ncenter = [0.0, 0.0]\nradius = 1.384\n");
+    expect_matches_serial_with_and_without_step_graphs(input, [](const Solver & s) {
+        const auto * teno = dynamic_cast<const TENO *>(&s.get_face_reconstruction());
+        ASSERT_NE(teno, nullptr);
+        EXPECT_EQ(teno->n_constrained_cells, 120u);
+    });
+    comm::barrier();
+}
+
 TEST(MPITest, AxisymmetricCurvedWallsMatchSerial) {
     // The meridian half-plane of a spherical shell, walls projected onto the
     // circles or P2 lines of the file: revolved curved cells and faces, the

@@ -277,6 +277,56 @@ struct BlockStencils {
     const int32_t * offsets_of(const uint32_t k) const { return offsets.data() + size_t(k) * stride; }
 };
 
+/** @brief Most wall points that constrain one cell's central polynomial (WallConstraints). */
+constexpr uint8_t MAX_WALL_ROWS = 2 * MAX_FACE_QUAD;
+
+/**
+ * @brief Central polynomials constrained at curved walls (`constrained_walls`):
+ *        the least-squares fit of a cell with one-sided wall faces, subject to
+ *        zero normal momentum (velocity, for mixtures) at their quadrature
+ *        points. With the unconstrained coefficients a and the cell mean U0,
+ *        row k (a wall point with unit normal n_k and basis psi_k) has the
+ *        residual w_k = n_k . (U0 + sum_l a_l psi_kl) over the momentum
+ *        components, and a_l(d) -= sum_k gain(k, l, d) w_k is the constrained
+ *        fit. Empty unless enabled.
+ */
+struct WallConstraints {
+    Kokkos::View<int32_t *> cell;         // (table row): the index t of its rows, or -1
+    Kokkos::View<uint32_t *> start;       // (t + 1): its rows, [start(t), start(t + 1))
+    Kokkos::View<rtype *[N_DIM]> normal;  // (k, d)
+    Kokkos::View<rtype **> psi;           // (k, l)
+    Kokkos::View<rtype **[N_DIM]> gain;   // (k, l, d)
+
+    KOKKOS_INLINE_FUNCTION
+    bool active() const { return cell.extent(0) > 0; }
+
+    /** @brief Constrains the coefficients a(l, var) (references) of table row `row`, whose mean is U0. */
+    template <uint8_t NK, typename A>
+    KOKKOS_INLINE_FUNCTION
+    void apply(const uint32_t row, const rtype * U0, A && a) const {
+        if (!active()) return;
+        const int32_t t = cell(row);
+        if (t < 0) return;
+        const uint32_t k0 = start(t);
+        const uint32_t n = start(t + 1) - k0;
+        rtype w[MAX_WALL_ROWS];
+        for (uint32_t k = 0; k < n; k++) {
+            rtype w_k = 0.0_r;
+            for (uint8_t d = 0; d < N_DIM; d++) {
+                rtype m = U0[1 + d];
+                for (uint8_t l = 0; l < NK; l++) m = fmadd(psi(k0 + k, l), a(l, 1 + d), m);
+                w_k = fmadd(normal(k0 + k, d), m, w_k);
+            }
+            w[k] = w_k;
+        }
+        for (uint32_t k = 0; k < n; k++) {
+            for (uint8_t l = 0; l < NK; l++) {
+                for (uint8_t d = 0; d < N_DIM; d++) a(l, 1 + d) = fmadd(-gain(k0 + k, l, d), w[k], a(l, 1 + d));
+            }
+        }
+    }
+};
+
 /** @brief (cell, k): central moments of each cell, mean of ((x - x_c) / h_c)^a ... (3D). */
 using Moments = Kokkos::View<double **, Kokkos::LayoutRight>;
 

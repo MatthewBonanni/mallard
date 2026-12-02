@@ -452,7 +452,8 @@ Pitfalls:
 - Not with `[physics] axisymmetric = true` yet.
 - At curved walls TENO-E uses one-sided stencils of limited degree
   (`curved_wall_degree`, default 3), so orders 5 and 6 are fourth order there;
-  see [Numerics](numerics.md#teno-e-options).
+  `constrained_walls = true` with `curved_wall_degree = 5` keeps their order
+  ([Numerics](numerics.md#curved-walls)).
 - Before 0.9.0 the key `type` was `shape`, and `"sphere"` and `"cylinder"`
   meant their surfaces. `shape` was removed in 0.10.0, and `mallard input
   upgrade` rewrites it (adding `filled = false` to spheres and cylinders) ([inputs from older releases](input_files.md#inputs-from-older-releases)).

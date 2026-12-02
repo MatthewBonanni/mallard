@@ -1,0 +1,1 @@
+- `tools/dev/curved_convergence.py` reads the solution snapshots again, not the high-order view files that curved runs now also write.

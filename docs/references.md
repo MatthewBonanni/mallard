@@ -14,6 +14,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the inverse-distance-weighted least-squares gradients of MUSCL and of the viscous terms (`src/numerics/gradient.h`).
 - <a id="barth-frederickson-1990"></a>T. J. Barth and P. O. Frederickson, Higher order solution of the Euler equations on unstructured grids using quadratic reconstruction, AIAA Paper 90-0013, 28th Aerospace Sciences Meeting (1990). [doi:10.2514/6.1990-13](https://doi.org/10.2514/6.1990-13)
   Used in: k-exact least-squares reconstruction (TENO-E polynomials; the quadratic fit of the viscous cell gradients).
+- <a id="ollivier-gooch-van-altena-2002"></a>C. Ollivier-Gooch and M. Van Altena, A high-order-accurate unstructured mesh finite-volume scheme for the advection–diffusion equation, *J. Comput. Phys.* 181, 729–752 (2002). [doi:10.1006/jcph.2002.7159](https://doi.org/10.1006/jcph.2002.7159)
+  Used in: boundary-constrained least squares at curved walls (`constrained_walls`): TENO-E central polynomials of wall cells fitted subject to zero normal momentum at the wall points ([theory](theory/finite_volume.md#teno-e)).
 - <a id="fu-hu-adams-2016"></a>L. Fu, X. Y. Hu and N. A. Adams, A family of high-order targeted ENO schemes for compressible-fluid simulations, *J. Comput. Phys.* 305, 333–359 (2016). [doi:10.1016/j.jcp.2015.10.037](https://doi.org/10.1016/j.jcp.2015.10.037)
   Used in: the TENO stencil selection with a sharp cutoff C<sub>T</sub>, on which TENO-E builds.
 - <a id="ji-liang-fu-2022"></a>F. Ji, T. Liang and L. Fu, A class of new high-order finite-volume TENO schemes for hyperbolic conservation laws with unstructured meshes, *J. Sci. Comput.* 92, 61 (2022). [doi:10.1007/s10915-022-01925-5](https://doi.org/10.1007/s10915-022-01925-5)

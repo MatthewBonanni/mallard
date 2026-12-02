@@ -1959,6 +1959,7 @@ void TENO::read(const Input & input) {
         throw std::runtime_error("TENO curved_wall_degree must be between 2 and " + std::to_string(teno::MAX_DEGREE) + ".");
     }
     curved_wall_degree = uint8_t(wall_degree);
+    constrained_walls = find_value_or<bool>(input, "constrained_walls", false);
     cache_file = find_optional<std::string>(input, "cache_file", "no stencil cache").value_or("");
     // Single-precision builds store their tables so anyway
     single_tables = find_value_or<bool>(input, "single_precision_tables", false) && sizeof(rtype) > sizeof(float);
@@ -2070,6 +2071,8 @@ void TENO::init(const Input & input) {
     allocate_scratch();
     largest_stencil = comm::allreduce(largest_stencil, comm::Op::MAX);
     find_block_stencils();
+    init_wall_constraints();
+    if (constrained_walls) n_constrained_cells = comm::allreduce(n_constrained_cells, comm::Op::SUM);
 }
 
 void TENO::release_planar_face_points() {
@@ -2121,6 +2124,10 @@ report::Summary TENO::summary() const {
     if (n_sector_unavailable > 0 && comm::size() == 1) {
         s.quantity("TENO sector stencils cut", count(static_cast<uint64_t>(n_sector_unavailable)), "stencils",
                    "by boundaries");
+    }
+    if (constrained_walls) {
+        s.quantity("TENO constrained wall cells", count(uint64_t(n_constrained_cells)),
+                   "cells", "central polynomials constrained at curved walls");
     }
     s.quantity("TENO troubled_threshold", logging::real(double(sigma_threshold)), "-", "switch");
     if (C_T) s.quantity("TENO C_T", logging::real(double(*C_T)), "-", "cutoff");
@@ -2381,6 +2388,42 @@ struct TENOFunctor {
     Kokkos::View<int32_t *> boundary_faces;
     // TENO::polynomials: when allocated, the smooth passes also write their cells' central coefficients there
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> polynomials{};
+    // TENO::wall_constraints: the cells whose central polynomials are constrained at curved walls
+    teno::WallConstraints walls{};
+
+    /** @brief Constrains the central coefficients a(l, var) (references) of table row `row` at its walls. */
+    template <typename A>
+    KOKKOS_INLINE_FUNCTION
+    void constrain(const uint32_t row, const rtype * U0, A && a) const {
+        walls.template apply<NK>(row, U0, a);
+    }
+
+    // WallSetupPass (TENO::init_wall_constraints): for each constrained table row wall_rows(t)
+    // of cell wall_cells(t), its pseudo-inverse into wall_pinv(t, l, s) and its rows' basis into walls.psi
+    struct WallSetupPass {};
+    Kokkos::View<uint32_t *> wall_rows{};
+    Kokkos::View<uint32_t *> wall_cells{};
+    Kokkos::View<uint32_t *[2]> wall_points{};  // (k): face, quadrature point
+    Kokkos::View<rtype ***> wall_pinv{};
+
+    KOKKOS_INLINE_FUNCTION
+    void operator()(WallSetupPass, const uint32_t t) const {
+        const uint32_t row = wall_rows(t), c = wall_cells(t);
+        const auto stencil = stencil_large.template row<TABLE>(row);
+        for (uint16_t s = 0; s < stencil_large_size(row); s++) {
+            for (uint8_t l = 0; l < NK; l++) wall_pinv(t, l, s) = stencil.template pinv<NK>(s, l);
+        }
+        // Wall faces are boundary faces of their cell 0 and never shifted
+        const rtype h = scale(row);
+        const uint32_t shape = cell_shape(row);
+        for (uint32_t k = walls.start(t); k < walls.start(t + 1); k++) {
+            const uint32_t f = wall_points(k, 0), q = wall_points(k, 1);
+            rtype xi[N_DIM], psi[NK];
+            FOR_I_DIM xi[i] = (face_quad_points(f, q, i) - cell_coords(c, i)) / h;
+            teno::monomials(DEG, xi, psi);
+            for (uint8_t l = 0; l < NK; l++) walls.psi(k, l) = psi[l] - basis_mean(shape, l);
+        }
+    }
 
     /** @brief Coefficients [l0, l1) of cell i_cell's central polynomial, a(l, var), into polynomials. */
     template <typename A>
@@ -2619,6 +2662,22 @@ struct TENOFunctor {
         rtype dU[N_CONSERVATIVE][N_DIM] = {};
         const rtype inv_h = 1.0_r / scale(i_cell);
         const auto stencil = stencil_large.template row<TABLE>(i_cell);
+        if (walls.active() && walls.cell(i_cell) >= 0) {
+            // The constraint couples every coefficient
+            rtype aK[NK][N_CONSERVATIVE] = {};
+            for (uint16_t s = 0; s < stencil_large_size(i_cell); s++) {
+                rtype U[N_CONSERVATIVE];
+                entry_conservatives(stencil.cell(s), stencil.face(s), U);
+                for (uint8_t l = 0; l < NK; l++) {
+                    const rtype P = stencil.template pinv<NK>(s, l);
+                    FOR_I_CONSERVATIVE aK[l][i] = fmadd(P, U[i] - U0[i], aK[l][i]);
+                }
+            }
+            constrain(i_cell, U0, [&](const uint8_t l, const uint8_t i) -> rtype & { return aK[l][i]; });
+            FOR_I_CONSERVATIVE for (uint8_t d = 0; d < N_DIM; d++) dU[i][d] = aK[d][i] * inv_h;
+            store_gradients(i_cell, dU);
+            return;
+        }
         for (uint16_t s = 0; s < stencil_large_size(i_cell); s++) {
             rtype U[N_CONSERVATIVE];
             entry_conservatives(stencil.cell(s), stencil.face(s), U);
@@ -2749,6 +2808,7 @@ struct TENOFunctor {
                 FOR_I_CONSERVATIVE aK[l][i] = fmadd(P, U[i] - U0[i], aK[l][i]);
             }
         }
+        constrain(i_row, U0, [&](const uint8_t l, const uint8_t i) -> rtype & { return aK[l][i]; });
         const rtype sigma = PRIM ? Kokkos::fmax(g_m2, m_m2) / ns : g_m2 / ns;
         if (sigma >= sigma_threshold) {
             if constexpr (!TROUBLED) {
@@ -2846,6 +2906,12 @@ struct TENOFunctor {
                 });
             }
             team.team_barrier();
+            if (walls.active()) {
+                Kokkos::single(Kokkos::PerTeam(team), [&]() {
+                    constrain(i_row, U0, [&](const uint8_t l, const uint8_t i) -> rtype & { return aK[l * N_CONSERVATIVE + i]; });
+                });
+                team.team_barrier();
+            }
             if (*sigma < sigma_threshold) {
                 Kokkos::parallel_for(Kokkos::TeamThreadRange(team, (b - a) * m), [&](const uint32_t q) {
                     point_value(a * m + q, i_row, U0,
@@ -3013,6 +3079,7 @@ struct TENOFunctor {
                 FOR_I_CONSERVATIVE aK[l][i] = fmadd(P, U[i] - U0[i], aK[l][i]);
             }
         }
+        constrain(i_cell, U0, [&](const uint8_t l, const uint8_t i) -> rtype & { return aK[l][i]; });
         const rtype sigma = PRIM ? Kokkos::fmax(g_m2, m_m2) / ns : g_m2 / ns;
         sigma_out(i_cell) = sigma;
         if (polynomials.extent(0)) {
@@ -3212,6 +3279,12 @@ struct TENOFunctor {
         }
     }
 
+    /** @brief Accessor (l, var) of the central coefficients of lane `lane` in team scratch aK_team. */
+    KOKKOS_INLINE_FUNCTION
+    static auto team_coefficients(rtype * aK_team, const uint32_t lane) {
+        return [=](const uint8_t l, const uint8_t i) -> rtype & { return aK_team[(l * N_CONSERVATIVE + i) * TEAM_CELLS + lane]; };
+    }
+
     /** @brief Thread part's chunk of the central coefficients in aK_team (lane), into coeffs(slot). */
     KOKKOS_INLINE_FUNCTION
     void store_coefficients(const uint8_t part, const uint32_t slot, const rtype * aK_team, const uint32_t lane) const {
@@ -3254,6 +3327,10 @@ struct TENOFunctor {
                                                     smooth_team, lane);
         });
         team.team_barrier();
+        if (walls.active()) {
+            if (active && part == 0) constrain(i_cell, U0, team_coefficients(aK, lane));
+            team.team_barrier();
+        }
         const int slot = smooth_team[lane];
         const bool smooth = slot < 0;
         if (active && polynomials.extent(0)) {
@@ -3675,6 +3752,7 @@ struct TENOFunctor {
                     FOR_I_CONSERVATIVE aK[l][i] = fmadd(P, U[i] - U0[i], aK[l][i]);
                 }
             }
+            constrain(i_cell, U0, [&](const uint8_t l, const uint8_t i) -> rtype & { return aK[l][i]; });
             for (uint8_t l = 0; l < NK; l++) {
                 FOR_I_CONSERVATIVE coeffs(idx, l, i) = aK[l][i];
             }
@@ -3691,15 +3769,20 @@ struct TENOFunctor {
         for (uint32_t base = static_cast<uint32_t>(team.league_rank()) * TEAM_CELLS; base < n;
              base += static_cast<uint32_t>(team.league_size()) * TEAM_CELLS) {
             const uint32_t idx = base + lane;
+            const uint32_t i_cell = idx < n ? troubled_cells(round_begin + idx) : 0;
+            rtype U0[N_CONSERVATIVE] = {};
             if (idx < n) {
-                const uint32_t i_cell = troubled_cells(round_begin + idx);
-                rtype U0[N_CONSERVATIVE];
                 conservatives(i_cell, U0);
                 with_chunk(part, [&](auto C) {
                     smooth_coefficients<decltype(C)::value>(i_cell, U0, aK, lane);
                 });
-                store_coefficients(part, idx, aK, lane);
             }
+            if (walls.active()) {
+                team.team_barrier();
+                if (idx < n && part == 0) constrain(i_cell, U0, team_coefficients(aK, lane));
+                team.team_barrier();
+            }
+            if (idx < n) store_coefficients(part, idx, aK, lane);
             team.team_barrier();
         }
     }
@@ -3737,6 +3820,7 @@ struct TENOFunctor {
                     FOR_I_CONSERVATIVE aK[l][i] = fmadd(P, U[i] - U0[i], aK[l][i]);
                 }
             }
+            constrain(i_cell, U0, [&](const uint8_t l, const uint8_t i) -> rtype & { return aK[l][i]; });
             const rtype h = scale(i_cell);
             const uint32_t row = cell_shape(i_cell);
             const rtype xc = cell_coords(i_cell, 0), yc = cell_coords(i_cell, 1);
@@ -4037,6 +4121,7 @@ void TENO::launch_reconstruction(const Kokkos::DefaultExecutionSpace & exec,
                     n_troubled,
                     solution, face_solution, cells, smooth_gradients, cell_gamma, cell_molar_mass, selection,
                     entry_rotations, boundary_faces};
+    functor.walls = wall_constraints;
     functor.polynomials = polynomials;
     using Dynamic = Kokkos::Schedule<Kokkos::Dynamic>;
     using Space = Kokkos::DefaultExecutionSpace;
@@ -4123,6 +4208,7 @@ void TENO::launch_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
                     si_matrix, moments, si_terms, troubled, troubled_coeffs, troubled_small_coeffs, troubled_cells,
                     n_troubled,
                     solution, {}, {}, gradients, cell_gamma, cell_molar_mass, selection, entry_rotations, boundary_faces};
+    functor.walls = wall_constraints;
     gated::parallel_for("teno_gradients", HeavyRange<typename Functor::GradientPass>(0, n_cells), functor);
 }
 
@@ -4141,6 +4227,7 @@ void TENO::launch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos:
                     si_matrix, moments, si_terms, troubled, troubled_coeffs, troubled_small_coeffs, troubled_cells,
                     n_troubled,
                     solution, {}, {}, {}, cell_gamma, cell_molar_mass, selection, entry_rotations, boundary_faces};
+    functor.walls = wall_constraints;
     functor.point_cells = cells;
     functor.n_direct_rows = n_direct_rows;
     functor.extra_cells = extra_cells_device;
@@ -4188,6 +4275,7 @@ void TENO::launch_source(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos:
                     si_matrix, moments, si_terms, troubled, troubled_coeffs, troubled_small_coeffs, troubled_cells,
                     n_troubled,
                     solution, {}, {}, {}, cell_gamma, cell_molar_mass, selection, entry_rotations, boundary_faces};
+    functor.walls = wall_constraints;
     functor.offsets_nodes_of_cell = offsets_nodes_of_cell;
     functor.nodes_of_cell = nodes_of_cell;
     functor.cell_rule = cell_rule;
@@ -4806,6 +4894,7 @@ void TENO::rebuild_cells(const std::vector<uint32_t> & cells) {
     largest_stencil = largest;
     cache_loaded = false;
     find_block_stencils();
+    init_wall_constraints();
 }
 
 namespace {
@@ -4870,6 +4959,244 @@ void TENO::find_block_stencils() {
     Kokkos::deep_copy(block_stencils.offsets, HostUnmanaged<const int32_t>(table.data(), table.size()));
     n_block_shapes = static_cast<uint32_t>(shapes.size());
 }
+
+template <uint8_t DEG, typename TABLE>
+void TENO::launch_wall_setup(const Kokkos::View<uint32_t *> & rows, const Kokkos::View<uint32_t *> & cells,
+                             const Kokkos::View<uint32_t *[2]> & points, const Kokkos::View<rtype ***> & pinv) {
+    using Functor = TENOFunctor<DEG, false, TABLE>;
+    Functor functor{sigma_threshold, sigma_upper, C_T.value_or(0.0_r), characteristic, bound_preserving, boundaries.gamma,
+                    mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
+                    face_nodes, node_coords,
+                    mesh->cell_coords, mesh->face_coords, mesh->face_normals, mesh->periodic_maps(), mesh->face_shift,
+                    quadrature_face.points, face_quad_points, face_quad_weights, face_rule, boundaries,
+                    scale, cell_shape, basis_mean, stencil_large_size, stencil_large, stencil_small_size, stencil_small,
+                    si_matrix, moments, si_terms, troubled, troubled_coeffs, troubled_small_coeffs, troubled_cells,
+                    n_troubled,
+                    {}, {}, {}, {}, cell_gamma, cell_molar_mass, selection, entry_rotations, boundary_faces};
+    functor.walls = wall_constraints;
+    functor.wall_rows = rows;
+    functor.wall_cells = cells;
+    functor.wall_points = points;
+    functor.wall_pinv = pinv;
+    gated::parallel_for("teno_wall_setup", Kokkos::RangePolicy<typename Functor::WallSetupPass>(0, rows.extent(0)),
+                         functor);
+}
+
+void TENO::init_wall_constraints() {
+    wall_constraints = teno::WallConstraints();
+    n_constrained_cells = 0;
+    if (!constrained_walls || !mesh->curved_geometry || curved_mirrors) return;
+    struct Point {
+        uint32_t face, q;
+        std::array<double, N_DIM> x, n;
+    };
+    const auto h_face_bc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.face_bc);
+    const auto h_bcs = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundaries.bcs);
+    const auto h_points = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_quad_points);
+    const auto h_normals = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_quad_normals);
+    const auto h_weights = face_quad_weights.host();
+    const uint8_t n_q = n_face_quadrature_points();
+    // Rows by table row, each's points in the order of their coordinates, which no partition changes
+    std::map<uint32_t, std::vector<Point>> walls;
+    for (uint32_t f = 0; f < uint32_t(h_points.extent(0)); f++) {
+        if (mesh->h_cells_of_face(f, 1) >= 0 || h_face_bc(f) < 0) continue;
+        const BoundaryCondition & bc = h_bcs(h_face_bc(f));
+        if (!teno_setup::one_sided_face(*mesh, bc, f, false)) continue;
+        // A moving wall's normal velocity is not a linear condition on the momentum
+        bool moving = false;
+        if (bc.is_wall()) FOR_I_DIM moving = moving || bc.data[1 + i] != 0.0_r;
+        if (moving) continue;
+        const int64_t row = row_of_cell(uint32_t(mesh->h_cells_of_face(f, 0)));
+        if (row < 0) continue;
+        for (uint8_t q = 0; q < n_q; q++) {
+            if (h_weights(f, q) == 0.0_r) continue;
+            Point p{f, q, {}, {}};
+            FOR_I_DIM {
+                p.x[i] = double(h_points(f, q, i));
+                p.n[i] = double(h_normals(f, q, i));
+            }
+            walls[uint32_t(row)].push_back(p);
+        }
+    }
+    const uint32_t n_walls = uint32_t(walls.size());
+    if (n_walls == 0) return;
+
+    std::vector<uint32_t> h_rows, h_cells, h_start{0};
+    std::vector<Point> points;
+    for (auto & [row, p] : walls) {
+        std::sort(p.begin(), p.end(), [](const Point & a, const Point & b) { return a.x < b.x; });
+        h_rows.push_back(row);
+        h_cells.push_back(cell_of_row(row));
+        points.insert(points.end(), p.begin(), p.end());
+        h_start.push_back(uint32_t(points.size()));
+    }
+    const auto h_sizes = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), stencil_large_size);
+    uint16_t ns_max = 0;
+    for (const uint32_t row : h_rows) ns_max = std::max(ns_max, h_sizes(row));
+    const uint8_t nk = n_dof_large;
+
+    // The pseudo-inverses and the rows' basis, from the device, a chunk of cells at a time
+    constexpr uint32_t CHUNK = 4096;
+    std::vector<double> psi_all(points.size() * nk);
+    std::vector<double> pinv_all;
+    std::vector<uint32_t> kept_start{0};
+    std::vector<uint32_t> kept_point;  // index into points
+    std::vector<double> gain_all;      // (kept row, l, d)
+    std::vector<int32_t> h_cell(n_rows(), -1);
+    std::vector<uint32_t> kept_rows;
+    for (uint32_t t0 = 0; t0 < n_walls; t0 += CHUNK) {
+        const uint32_t t1 = std::min(n_walls, t0 + CHUNK);
+        const uint32_t k0 = h_start[t0], k1 = h_start[t1];
+        Kokkos::View<uint32_t *> rows("teno_wall_rows", t1 - t0), cells("teno_wall_cells", t1 - t0);
+        Kokkos::View<uint32_t *[2]> pts("teno_wall_points", k1 - k0);
+        Kokkos::View<rtype ***> pinv("teno_wall_pinv", t1 - t0, nk, ns_max);
+        auto h_r = Kokkos::create_mirror_view(rows);
+        auto h_c = Kokkos::create_mirror_view(cells);
+        auto h_p = Kokkos::create_mirror_view(pts);
+        for (uint32_t t = t0; t < t1; t++) {
+            h_r(t - t0) = h_rows[t];
+            h_c(t - t0) = h_cells[t];
+        }
+        for (uint32_t k = k0; k < k1; k++) {
+            h_p(k - k0, 0) = points[k].face;
+            h_p(k - k0, 1) = points[k].q;
+        }
+        Kokkos::deep_copy(rows, h_r);
+        Kokkos::deep_copy(cells, h_c);
+        Kokkos::deep_copy(pts, h_p);
+        wall_constraints.start = Kokkos::View<uint32_t *>("teno_wall_start", t1 - t0 + 1);
+        auto h_s = Kokkos::create_mirror_view(wall_constraints.start);
+        for (uint32_t t = t0; t <= t1; t++) h_s(t - t0) = h_start[t] - k0;
+        Kokkos::deep_copy(wall_constraints.start, h_s);
+        wall_constraints.psi = Kokkos::View<rtype **>("teno_wall_psi", k1 - k0, nk);
+#if N_DIM == 3
+        if (single_tables) {
+            switch (degree) {
+                case 2: launch_wall_setup<2, float>(rows, cells, pts, pinv); break;
+                case 3: launch_wall_setup<3, float>(rows, cells, pts, pinv); break;
+                case 4: launch_wall_setup<4, float>(rows, cells, pts, pinv); break;
+                default: launch_wall_setup<5, float>(rows, cells, pts, pinv); break;
+            }
+        } else
+#endif
+        {
+            switch (degree) {
+                case 2: launch_wall_setup<2, rtype>(rows, cells, pts, pinv); break;
+                case 3: launch_wall_setup<3, rtype>(rows, cells, pts, pinv); break;
+                case 4: launch_wall_setup<4, rtype>(rows, cells, pts, pinv); break;
+                default: launch_wall_setup<5, rtype>(rows, cells, pts, pinv); break;
+            }
+        }
+        const auto h_psi = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), wall_constraints.psi);
+        const auto h_pinv = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), pinv);
+        for (uint32_t k = k0; k < k1; k++) {
+            for (uint8_t l = 0; l < nk; l++) psi_all[size_t(k) * nk + l] = double(h_psi(k - k0, l));
+        }
+        for (uint32_t t = t0; t < t1; t++) {
+            const uint16_t ns = h_sizes(h_rows[t]);
+            // X = P P^T = (A^T A)^-1, the inverse normal matrix of the fit
+            std::vector<double> X(size_t(nk) * nk, 0.0);
+            for (uint8_t a = 0; a < nk; a++) {
+                for (uint8_t b = 0; b <= a; b++) {
+                    double sum = 0.0;
+                    for (uint16_t s = 0; s < ns; s++) sum += double(h_pinv(t - t0, a, s)) * double(h_pinv(t - t0, b, s));
+                    X[a * nk + b] = X[b * nk + a] = sum;
+                }
+            }
+            // The rows in order, each kept if independent of those before (its pivot in the Cholesky
+            // factor of S = B X B^T), up to MAX_WALL_ROWS
+            std::vector<uint32_t> J;
+            std::vector<std::vector<double>> Z, L;
+            auto s_of = [&](const uint32_t a, const std::vector<double> & z_b, const uint32_t b) {
+                double nn = 0.0, pz = 0.0;
+                FOR_I_DIM nn += points[a].n[i] * points[b].n[i];
+                for (uint8_t l = 0; l < nk; l++) pz += psi_all[size_t(a) * nk + l] * z_b[l];
+                return nn * pz;
+            };
+            for (uint32_t k = h_start[t]; k < h_start[t + 1] && J.size() < teno::MAX_WALL_ROWS; k++) {
+                std::vector<double> z(nk, 0.0);
+                for (uint8_t a = 0; a < nk; a++) {
+                    for (uint8_t b = 0; b < nk; b++) z[a] += X[a * nk + b] * psi_all[size_t(k) * nk + b];
+                }
+                const double s_kk = s_of(k, z, k);
+                std::vector<double> y(J.size());
+                double pivot = s_kk;
+                for (size_t j = 0; j < J.size(); j++) {
+                    double v = s_of(k, Z[j], J[j]);
+                    for (size_t i = 0; i < j; i++) v -= L[j][i] * y[i];
+                    y[j] = v / L[j][j];
+                    pivot -= y[j] * y[j];
+                }
+                if (!(s_kk > 0.0) || !(pivot > 1.0e-11 * s_kk)) continue;
+                y.push_back(std::sqrt(pivot));
+                J.push_back(k);
+                Z.push_back(std::move(z));
+                L.push_back(std::move(y));
+            }
+            if (J.empty()) continue;
+            // S^-1 from its Cholesky factor, column by column
+            const size_t m = J.size();
+            std::vector<double> Sinv(m * m);
+            for (size_t c = 0; c < m; c++) {
+                std::vector<double> v(m, 0.0);
+                v[c] = 1.0;
+                for (size_t i = 0; i < m; i++) {
+                    for (size_t j = 0; j < i; j++) v[i] -= L[i][j] * v[j];
+                    v[i] /= L[i][i];
+                }
+                for (size_t i = m; i-- > 0;) {
+                    for (size_t j = i + 1; j < m; j++) v[i] -= L[j][i] * v[j];
+                    v[i] /= L[i][i];
+                }
+                for (size_t i = 0; i < m; i++) Sinv[i * m + c] = v[i];
+            }
+            h_cell[h_rows[t]] = int32_t(kept_rows.size());
+            kept_rows.push_back(h_rows[t]);
+            for (size_t k = 0; k < m; k++) {
+                kept_point.push_back(J[k]);
+                for (uint8_t l = 0; l < nk; l++) {
+                    FOR_I_DIM {
+                        double g = 0.0;
+                        for (size_t j = 0; j < m; j++) g += Z[j][l] * points[J[j]].n[i] * Sinv[j * m + k];
+                        gain_all.push_back(g);
+                    }
+                }
+            }
+            kept_start.push_back(uint32_t(kept_point.size()));
+        }
+    }
+
+    n_constrained_cells = uint32_t(kept_rows.size());
+    const size_t n_kept = kept_point.size();
+    teno::WallConstraints w;
+    w.cell = Kokkos::View<int32_t *>("teno_wall_cell", h_cell.size());
+    w.start = Kokkos::View<uint32_t *>("teno_wall_start", kept_start.size());
+    w.normal = Kokkos::View<rtype *[N_DIM]>("teno_wall_normal", n_kept);
+    w.psi = Kokkos::View<rtype **>("teno_wall_psi", n_kept, nk);
+    w.gain = Kokkos::View<rtype **[N_DIM]>("teno_wall_gain", n_kept, nk);
+    auto h_wcell = Kokkos::create_mirror_view(w.cell);
+    auto h_wstart = Kokkos::create_mirror_view(w.start);
+    auto h_wnormal = Kokkos::create_mirror_view(w.normal);
+    auto h_wpsi = Kokkos::create_mirror_view(w.psi);
+    auto h_wgain = Kokkos::create_mirror_view(w.gain);
+    for (size_t r = 0; r < h_cell.size(); r++) h_wcell(r) = h_cell[r];
+    for (size_t t = 0; t < kept_start.size(); t++) h_wstart(t) = kept_start[t];
+    for (size_t k = 0; k < n_kept; k++) {
+        const uint32_t p = kept_point[k];
+        FOR_I_DIM h_wnormal(k, i) = rtype(points[p].n[i]);
+        for (uint8_t l = 0; l < nk; l++) {
+            h_wpsi(k, l) = rtype(psi_all[size_t(p) * nk + l]);
+            FOR_I_DIM h_wgain(k, l, i) = rtype(gain_all[(k * nk + l) * N_DIM + i]);
+        }
+    }
+    Kokkos::deep_copy(w.cell, h_wcell);
+    Kokkos::deep_copy(w.start, h_wstart);
+    Kokkos::deep_copy(w.normal, h_wnormal);
+    Kokkos::deep_copy(w.psi, h_wpsi);
+    Kokkos::deep_copy(w.gain, h_wgain);
+    wall_constraints = w;
+}
+
 
 void TENO::find_gather_depth(const Input & input) {
     read(input);
