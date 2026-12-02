@@ -367,6 +367,8 @@ class FaceReconstruction {
         // 3D: reference coordinates of point q on planar faces, (s, t) on quadrilaterals and (a, b) on triangles,
         // from which planar_face_point places it
         Kokkos::View<rtype *[4]> face_rule;
+        // 3D: the points of face_rule on planar quadrilaterals and triangles, the rows after them padding
+        uint8_t n_rule_quadrilateral = 0, n_rule_triangle = 0;
         bool share_weights = true;  // false keeps a row of face_quad_weights per face (tests)
     protected:
         FaceReconstructionType type;
