@@ -95,11 +95,11 @@ def _rc(P):
     }
 
 
-def save(name, draw, out=OUT):
-    """Draw the figure once per theme and write both SVGs into out."""
+def save(name, draw, out=OUT, rc=None):
+    """Draw the figure once per theme and write both SVGs into out; rc overrides the style."""
     out.mkdir(parents=True, exist_ok=True)
     for P in THEMES:
-        with plt.rc_context(_rc(P)):
+        with plt.rc_context({**_rc(P), **(rc or {})}):
             fig = draw(P)
             path = out / f"{name}-{P['name']}.svg"
             fig.savefig(path, format="svg", bbox_inches="tight", pad_inches=0.04, metadata={"Date": None}, dpi=150)

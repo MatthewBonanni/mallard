@@ -12,14 +12,17 @@
 #include <gtest/gtest.h>
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <sstream>
 #include <string>
 
 #include "comm.h"
 #include "data_paths.h"
+#include "exact_riemann.h"
 #include "input.h"
 #include "riemann_solver.h"
 #include "solver.h"
@@ -259,3 +262,232 @@ TEST(EntropyFlux, TwoPointKeyNeedsAKnownValueAndASingleGas) {
     mixture.replace(mixture.find("ranocha"), 7, "keep");
     EXPECT_NO_THROW(make_solver(mixture));
 }
+
+namespace {
+
+/** @brief W_0 + eps * dW in a rtype array. */
+void perturbed(const double * W_0, const double * dW, const double eps, rtype * W) {
+    FOR_I_CONSERVATIVE W[i] = static_cast<rtype>(W_0[i] + eps * dW[i]);
+}
+
+void jump(const rtype * W_l, const rtype * W_r, rtype * dv) {
+    rtype v_l[N_CONSERVATIVE];
+    riemann::entropy_variables(W_l, static_cast<rtype>(GAMMA), v_l);
+    riemann::entropy_variables(W_r, static_cast<rtype>(GAMMA), dv);
+    FOR_I_CONSERVATIVE dv[i] -= v_l[i];
+}
+
+} // namespace
+
+TEST(EntropyStableDissipation, MatchesRoesDissipationForSmallJumps) {
+    // With the cells' jump as the faces', D is Roe's -|A| [U] / 2 to second
+    // order in the jump: R T R^T = dU/dv makes the scaled waves Roe's
+    const double n[3] = {0.8, 0.6 * (N_DIM == 3 ? 0.6 : 1.0), N_DIM == 3 ? 0.48 : 0.0};
+    rtype n_r[N_DIM];
+    FOR_I_DIM n_r[i] = static_cast<rtype>(n[i]);
+    // Subsonic (u_n about 0.3 a, clear of Roe's entropy fix), with shear
+    const double W_0[N_CONSERVATIVE] = {1.2, 0.4, -0.3,
+#if Mallard_DIM == 3
+                                        0.2,
+#endif
+                                        1.0};
+    const double dW[N_CONSERVATIVE] = {0.3, -0.5, 0.7,
+#if Mallard_DIM == 3
+                                       0.4,
+#endif
+                                       -0.6};
+    auto error = [&](const double eps) {
+        rtype W_l[N_CONSERVATIVE], W_r[N_CONSERVATIVE], dv[N_CONSERVATIVE], D[N_CONSERVATIVE];
+        perturbed(W_0, dW, -0.5 * eps, W_l);
+        perturbed(W_0, dW, 0.5 * eps, W_r);
+        jump(W_l, W_r, dv);
+        riemann::EntropyStableDissipation(W_l, W_r, static_cast<rtype>(GAMMA)).flux(dv, dv, n_r, D);
+        rtype roe[N_CONSERVATIVE], U[N_CONSERVATIVE], F_l[N_CONSERVATIVE], F_r[N_CONSERVATIVE];
+        riemann::Roe::calc_flux(roe, n_r, W_l, W_r, static_cast<rtype>(GAMMA));
+        riemann::physical_flux(W_l, n_r, static_cast<rtype>(GAMMA), U, F_l);
+        riemann::physical_flux(W_r, n_r, static_cast<rtype>(GAMMA), U, F_r);
+        double diff = 0.0, size = 0.0;
+        FOR_I_CONSERVATIVE {
+            const double roe_D = double(roe[i]) - 0.5 * (double(F_l[i]) + double(F_r[i]));
+            diff += std::pow(double(D[i]) - roe_D, 2);
+            size += roe_D * roe_D;
+        }
+        return std::sqrt(diff / size);
+    };
+    const double coarse = precision_tol<double>(1e-3, 3e-2), fine = coarse / 10.0;
+    EXPECT_LT(error(coarse), 0.05);
+    EXPECT_LT(error(fine), 0.2 * error(coarse));
+}
+
+TEST(EntropyStableDissipation, EveryFaceDissipatesEntropyWhateverTheReconstructedJump) {
+    // The reconstructed states' jump may have any sign: the waves whose sign
+    // differs from the cells' take the cells', so [v]_cells . D <= 0
+    uint64_t seed = 12345;
+    auto uniform = [&seed](const double lo, const double hi) {
+        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+        return lo + (hi - lo) * double(seed >> 11) / double(1ULL << 53);
+    };
+    rtype n_r[N_DIM];
+    FOR_I_DIM n_r[i] = static_cast<rtype>(1.0 / std::sqrt(double(N_DIM)));
+    double unfixed_worst = 0.0;
+    for (int sample = 0; sample < 2000; sample++) {
+        rtype W[4][N_CONSERVATIVE];
+        for (auto & w : W) {
+            w[0] = static_cast<rtype>(uniform(0.2, 2.0));
+            FOR_I_DIM w[1 + i] = static_cast<rtype>(uniform(-1.5, 1.5));
+            w[N_DIM + 1] = static_cast<rtype>(uniform(0.2, 2.0));
+        }
+        rtype dv_cells[N_CONSERVATIVE], dv_faces[N_CONSERVATIVE], D[N_CONSERVATIVE], D_unfixed[N_CONSERVATIVE];
+        jump(W[0], W[1], dv_cells);
+        jump(W[2], W[3], dv_faces);
+        const riemann::EntropyStableDissipation dissipation(W[0], W[1], static_cast<rtype>(GAMMA));
+        dissipation.flux(dv_cells, dv_faces, n_r, D);
+        double rate = 0.0, scale = 0.0;
+        FOR_I_CONSERVATIVE {
+            rate += double(dv_cells[i]) * double(D[i]);
+            scale += std::abs(double(dv_cells[i]) * double(D[i]));
+        }
+        EXPECT_LE(rate, precision_tol<double>(1e-13, 1e-5) * scale) << "sample " << sample;
+        // The faces' jump as the cells' (no sign check passes) is not entropy stable
+        dissipation.flux(dv_faces, dv_faces, n_r, D_unfixed);
+        double unfixed = 0.0;
+        FOR_I_CONSERVATIVE unfixed += double(dv_cells[i]) * double(D_unfixed[i]);
+        unfixed_worst = std::max(unfixed_worst, unfixed);
+    }
+    EXPECT_GT(unfixed_worst, 0.0);
+}
+
+TEST(EntropyStableDissipation, DissipatesEntropyOnAPeriodicMeshAndVanishesWithItsSensor) {
+    const uint32_t n = N_DIM == 2 ? 16 : 6;
+    const std::string teno = "type = \"TENO\"\norder = 3\n";
+    // Dissipation on every face, from TENO's states
+    auto everywhere = make_solver(euler_box(n, "convective_flux = \"hybrid\"\n[numerics.hybrid]\n"
+                                               "dissipation = \"entropy_stable\"\nupwind_floor = 1.0\n",
+                                            teno, VORTICAL));
+    everywhere->run();
+    const auto [rate, scale] = entropy_rate(*everywhere);
+    EXPECT_LT(rate, -1e-4 * scale);
+    // Nowhere: the entropy-conservative flux alone
+    auto nowhere = make_solver(euler_box(n, CENTRAL + "dissipation = \"entropy_stable\"\n", teno, VORTICAL));
+    nowhere->run();
+    const auto [ec_rate, ec_scale] = entropy_rate(*nowhere);
+    EXPECT_NEAR(ec_rate, 0.0, precision_tol<double>(1e-12, 1e-5) * ec_scale);
+}
+
+namespace {
+
+/** @brief W = [rho, u, p] of cell c of the solver's host state. */
+void cell_W(const Solver & solver, const int32_t c, rtype * W) {
+    const double rho = double(solver.h_conservatives(c, 0));
+    double u2 = 0.0;
+    W[0] = static_cast<rtype>(rho);
+    FOR_I_DIM {
+        const double u = double(solver.h_conservatives(c, 1 + i)) / rho;
+        W[1 + i] = static_cast<rtype>(u);
+        u2 += u * u;
+    }
+    W[N_DIM + 1] = static_cast<rtype>((GAMMA - 1.0) * (double(solver.h_conservatives(c, N_DIM + 1)) - 0.5 * rho * u2));
+}
+
+} // namespace
+
+TEST(EntropyStableDissipation, SolverRateIsTheSumOfTheFacesScaledByTheSensor) {
+    // First order: each face's term of the entropy rate is phi A [v] . D of
+    // the two cells (the entropy-conservative part adds none), with phi the
+    // upwind floor where the sensor never fires
+    const uint32_t n = N_DIM == 2 ? 12 : 5;
+    auto solver = make_solver(euler_box(n, CENTRAL + "dissipation = \"entropy_stable\"\nupwind_floor = 0.5\n",
+                                        "type = \"FO\"\n", VORTICAL));
+    const auto [rate, scale] = entropy_rate(*solver);
+    const auto m = solver->get_mesh();
+    double faces = 0.0;
+    for (uint32_t f = 0; f < m->n_faces; f++) {
+        const int32_t c0 = m->h_cells_of_face(f, 0), c1 = m->h_cells_of_face(f, 1);
+        if (static_cast<uint32_t>(c0) >= m->n_owned() || c1 < 0) continue;
+        rtype W_0[N_CONSERVATIVE], W_1[N_CONSERVATIVE], dv[N_CONSERVATIVE], D[N_CONSERVATIVE], normal[N_DIM];
+        cell_W(*solver, c0, W_0);
+        cell_W(*solver, c1, W_1);
+        jump(W_0, W_1, dv);
+        double norm = 0.0;
+        FOR_I_DIM norm += double(m->h_face_normals(f, i)) * double(m->h_face_normals(f, i));
+        FOR_I_DIM normal[i] = static_cast<rtype>(double(m->h_face_normals(f, i)) / std::sqrt(norm));
+        riemann::EntropyStableDissipation(W_0, W_1, static_cast<rtype>(GAMMA)).flux(dv, dv, normal, D);
+        FOR_I_CONSERVATIVE faces += 0.5 * double(m->h_face_area(f)) * double(dv[i]) * double(D[i]);
+    }
+    faces = comm::allreduce(faces, comm::Op::SUM);
+    EXPECT_LT(faces, 0.0);
+    EXPECT_NEAR(rate, faces, precision_tol<double>(1e-10, 1e-4) * scale);
+}
+
+TEST(EntropyStableDissipation, DissipatesTheReconstructedJumpNotTheCells) {
+    // In smooth flow TENO's jump is far below the cells', and so is the dissipation
+    const uint32_t n = N_DIM == 2 ? 16 : 6;
+    const std::string everywhere = CENTRAL + "dissipation = \"entropy_stable\"\nupwind_floor = 1.0\n";
+    auto teno = make_solver(euler_box(n, everywhere, "type = \"TENO\"\norder = 3\n", VORTICAL));
+    auto first_order = make_solver(euler_box(n, everywhere, "type = \"FO\"\n", VORTICAL));
+    const double teno_rate = entropy_rate(*teno).first, fo_rate = entropy_rate(*first_order).first;
+    EXPECT_LT(fo_rate, 0.0);
+    EXPECT_LT(teno_rate, 0.0);
+    EXPECT_LT(std::abs(teno_rate), 0.3 * std::abs(fo_rate));
+}
+
+TEST(EntropyStableDissipation, NeedsTheEntropyConservativeFluxOnTheCellValues) {
+    const std::string es = "convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\n";
+    const std::string fo = "type = \"FO\"\n";
+    EXPECT_NO_THROW(make_solver(euler_box(4, es, fo, VORTICAL)));
+    EXPECT_THROW(make_solver(euler_box(4, es + "two_point = \"keep\"\n", fo, VORTICAL)), InputError);
+    EXPECT_THROW(make_solver(euler_box(4, es + "central = \"reconstructed\"\n", fo, VORTICAL)), InputError);
+    EXPECT_THROW(make_solver(euler_box(4, "convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"tecno\"\n",
+                                       fo, VORTICAL)),
+                 InputError);
+}
+
+#if Mallard_DIM == 2
+
+namespace {
+
+/** @brief L1 density error of Sod's problem (TENO5, 200 cells) against the exact solution, and the largest density. */
+std::pair<double, double> sod(const std::string & numerics) {
+    std::string input = "[run]\nt_stop = 0.2\ncfl = 0.5\n[mesh]\ntype = \"cartesian_tri\"\nNx = 200\nNy = 2\nLx = 1.0\n"
+                        "Ly = 0.01\n[initialize]\ntype = \"analytical\"\nrho = \"x < 0.5 ? 1.0 : 0.125\"\n"
+                        "u = [\"0.0\", \"0.0\"]\np = \"x < 0.5 ? 1.0 : 0.1\"\n"
+                        "[[boundaries]]\nname = \"left\"\ntype = \"outlet_extrapolation\"\n"
+                        "[[boundaries]]\nname = \"right\"\ntype = \"outlet_extrapolation\"\n"
+                        "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n"
+                        "[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n"
+                        "[numerics]\nriemann_solver = \"HLLC\"\n" + numerics +
+                        "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 5\n"
+                        "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+                        "[output]\ncheck_interval = 1000000\n";
+    auto solver = make_solver(input);
+    solver->run();
+    solver->copy_device_to_host();
+    ExactRiemann exact(1.0, 0.0, 1.0, 0.125, 0.0, 0.1, 1.4);
+    const auto m = solver->get_mesh();
+    double err = 0.0, vol = 0.0, rho_max = 0.0;
+    for (uint32_t c = 0; c < m->n_owned(); c++) {
+        double rho, u, p;
+        exact.sample((double(m->h_cell_coords(c, 0)) - 0.5) / double(solver->get_time()), rho, u, p);
+        err += std::abs(double(solver->h_conservatives(c, 0)) - rho) * double(m->h_cell_volume(c));
+        vol += double(m->h_cell_volume(c));
+        rho_max = std::max(rho_max, double(solver->h_conservatives(c, 0)));
+    }
+    const auto sums = comm::allreduce(std::array<double, 2>{err, vol}, comm::Op::SUM);
+    return {sums[0] / sums[1], comm::allreduce(rho_max, comm::Op::MAX)};
+}
+
+} // namespace
+
+TEST(EntropyStableDissipation, CapturesSodsShockWithoutOscillations) {
+    const auto [riemann_error, riemann_max] = sod("convective_flux = \"hybrid\"\n");
+    const auto [es_error, es_max] = sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\n");
+    // Without dissipation the shock oscillates
+    const auto [ec_error, ec_max] = sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\n"
+                                        "sensor_threshold = 1.0\n");
+    // The central fluxes differ too: Ranocha's is a little less accurate at the contact than KEEP
+    EXPECT_LT(es_error, 1.4 * riemann_error);
+    EXPECT_LT(es_max, 1.01);
+    EXPECT_GT(ec_error, 1.5 * es_error);
+}
+
+#endif
