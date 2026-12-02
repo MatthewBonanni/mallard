@@ -118,16 +118,41 @@ def compute(mallard, runs, threads, jobs):
     DATA.write_text(json.dumps(dict(mach=MACH, t_stop=12.0, cases=cases, maps=maps)) + "\n")
 
 
-def colors():
+def colors(P):
+    """Viridis samples, lighter on the dark theme so that the darkest still reads on its background."""
     v = plt.get_cmap("viridis")
-    return {"capped": v(0.05), "capped_constrained": v(0.38), "constrained": v(0.62), "unconstrained": v(0.88)}
+    stops = (0.05, 0.38, 0.62, 0.88) if P["name"] == "light" else (0.3, 0.5, 0.7, 0.92)
+    return dict(zip(("capped", "capped_constrained", "constrained", "unconstrained"), map(v, stops)))
+
+
+def math_style():
+    """Computer Modern math, with every glyph drawn as a path: SVG text cannot name the CM fonts."""
+    plt.rcParams["mathtext.fontset"] = "cm"
+    plt.rcParams["svg.fonttype"] = "path"
+
+
+def spread(ax, labels, gap=15.0):
+    """Slope labels (x, y, text, color) to the right of their points, pushed apart vertically to gap points."""
+    fig = ax.figure
+    fig.canvas.draw()
+    to_points = 72.0 / fig.dpi
+    rows = sorted(((ax.transData.transform((x, y))[1] * to_points, x, y, text, color)
+                   for x, y, text, color in labels))
+    placed = []
+    for y_pt, *_ in rows:
+        placed.append(max(y_pt, placed[-1] + gap) if placed else y_pt)
+    shift = (sum(r[0] for r in rows) - sum(placed)) / len(rows)
+    for (y_pt, x, y, text, color), y_new in zip(rows, placed):
+        ax.annotate(text, (x, y), xytext=(6, y_new + shift - y_pt), textcoords="offset points", color=color,
+                    fontsize=12, va="center")
 
 
 def draw_convergence(P, d):
-    plt.rcParams["mathtext.fontset"] = "cm"
-    color = colors()
+    math_style()
+    color = colors(P)
     fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.3), sharey=True, gridspec_kw=dict(wspace=0.08))
     for ax, order in zip(axes, ORDERS):
+        labels = []
         for name in VARIANTS:
             rows = sorted((c for c in d["cases"] if c["variant"] == name and c["order"] == order),
                           key=lambda c: c["level"])
@@ -137,8 +162,7 @@ def draw_convergence(P, d):
             ax.loglog(n, e, style, color=color[name], label=LABELS[name])
             if name != "unconstrained":
                 rate = math.log(e[-2] / e[-1]) / math.log(n[-1] / n[-2])
-                ax.annotate(f"{rate:.1f}", (n[-1], e[-1]), xytext=(6, 0), textcoords="offset points",
-                            color=color[name], fontsize=12, va="center")
+                labels.append((n[-1], e[-1], f"{rate:.1f}", color[name]))
         ref = np.array([LEVELS[1], LEVELS[-1]], float)
         e0 = min(c["L1"] for c in d["cases"] if c["order"] == order and c["level"] == LEVELS[1]) * 0.25
         ax.loglog(ref, e0 * (ref / ref[0]) ** -order, ":", color=P["muted"], lw=1.2)
@@ -150,13 +174,14 @@ def draw_convergence(P, d):
         ax.set_xlim(6.5, 90)
         ax.set_xlabel(r"radial cells $n_r$")
         ax.set_title(f"TENO{order}", fontsize=13)
+        spread(ax, labels)
     axes[0].set_ylabel(r"$L_1$ density error at $t = 12$")
-    axes[0].legend(loc="lower left", fontsize=11)
+    axes[0].legend(loc="upper right", fontsize=11)
     return fig
 
 
 def draw_error(P, d):
-    plt.rcParams["mathtext.fontset"] = "cm"
+    math_style()
     maps = d["maps"]
     lo = max(1e-12, min(min(m["errors"]) for m in maps.values()))
     hi = max(max(m["errors"]) for m in maps.values())
@@ -166,7 +191,7 @@ def draw_error(P, d):
     for ax, name in zip(axes, ("capped", "constrained")):
         m = maps[name]
         pc = PolyCollection([np.array(p) for p in m["polygons"]], array=np.maximum(m["errors"], norm.vmin),
-                            cmap=P["cmap"], norm=norm, edgecolors="none")
+                            cmap=P["cmap"], norm=norm, edgecolors="face", linewidths=0.3)
         ax.add_collection(pc)
         ax.autoscale_view()
         figstyle.bare(ax)
@@ -174,7 +199,7 @@ def draw_error(P, d):
         ax.text(1.0, -0.03, "inner wall", color=P["muted"], fontsize=11, ha="center", va="top")
         ax.text(1.384, -0.03, "outer wall", color=P["muted"], fontsize=11, ha="center", va="top")
     cb = fig.colorbar(pc, ax=axes, fraction=0.035, pad=0.02)
-    cb.set_label(r"$|\bar\rho - \bar\rho_\mathrm{exact}|$ at $t = 12$")
+    cb.set_label(r"$|\bar{\rho} - \bar{\rho}_\mathrm{exact}|$ at $t = 12$")
     cb.outline.set_edgecolor(P["muted"])
     return fig
 

@@ -378,10 +378,12 @@ wall, quadrilaterals, t = 12): density error against the exact averages.
 From `tools/docs/constrained_walls.py`; numbers in the
 [design notes](../design/curved_boundaries.md#constrained-central-polynomials).*
 
-![Density error of TENO5 over a sector of the annulus at 16 radial cells: largest along both walls with the default cap, and an order of magnitude smaller there, constrained at the full degree](../images/guide/constrained_walls_error-light.svg#gh-light-mode-only)
-![Density error of TENO5 over a sector of the annulus at 16 radial cells: largest along both walls with the default cap, and an order of magnitude smaller there, constrained at the full degree](../images/guide/constrained_walls_error-dark.svg#gh-dark-mode-only)
+![Density error of TENO5 over a sector of the annulus at 16 radial cells: largest along both walls with the default cap; constrained at the full degree, 4 times smaller in the cells at the inner wall and 85 times smaller at the outer wall](../images/guide/constrained_walls_error-light.svg#gh-light-mode-only)
+![Density error of TENO5 over a sector of the annulus at 16 radial cells: largest along both walls with the default cap; constrained at the full degree, 4 times smaller in the cells at the inner wall and 85 times smaller at the outer wall](../images/guide/constrained_walls_error-dark.svg#gh-dark-mode-only)
 
-*TENO5 at 16 radial cells: where the error is, by default and constrained.*
+*TENO5 at 16 radial cells, by default and constrained at the full degree:
+the density error of the cells at the inner wall falls from 1.7e-6 to
+4.0e-7, and at the outer wall from 1.2e-6 to 1.4e-8.*
 
 Pitfalls:
 
