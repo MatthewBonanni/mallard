@@ -681,6 +681,36 @@ Alternatives considered:
   the budget would have to separate.
 - **Implicit LES** (no model, rely on TENO/Riemann dissipation): a non-goal.
 
+**Contacts and fronts (#296).** The compression sensor leaves contacts and
+thermal and flame fronts central. `contact_threshold` adds the indicator
+`psi = h |grad rho / rho - grad p / (gamma p)|`, the entropy gradient per cell,
+which is zero in acoustic waves (the LES's grid-scale noise) and of order the
+density ratio's logarithm over the front's width in cells at a front. It reuses
+the gradients the compression sensor already reads, so it costs no kernel and
+no halo exchange; TENO's troubled-cell measure, the alternative the issue
+named, exists only with TENO and fires on shocks too. `blending = "smooth"` makes each
+sensor's fraction Hennemann et al.'s logistic instead of a step. Measured with
+`contact_threshold = 0.02` (TENO-E 5 and MUSCL, HLLC, 2D build, double):
+
+| Case | Riemann | compression sensor | + contact, switch | + contact, smooth |
+|---|---|---|---|---|
+| Sod, 200 columns of triangles, TENO-E 5: `L1(rho)` | 1.67e-3 | 4.02e-3 | 2.31e-3 | 2.29e-3 |
+| Sod, the same, MUSCL | 2.05e-3 | 3.58e-3 | 2.85e-3 | 2.56e-3 |
+| Spot of density 0.25 advected one period, 48² triangles, TENO-E 5: `max |p - 1|` | 3e-15 | 2.4e-2 | 6.2e-5 | 4.9e-5 |
+| the same: `max rho - 1` | 8.3e-2 | 2.4e-1 | 5.7e-2 | 5.5e-2 |
+| the same: `L1(rho)` | 1.77e-2 | 2.95e-2 | 1.82e-2 | 1.81e-2 |
+| Shu-Osher, 200 cells, TENO-E 5: `L1(rho)` against 1600 cells | 5.6e-2 | 9.0e-2 | 6.4e-2 | 6.5e-2 |
+
+In one dimension the compression sensor already upwinds much of a contact
+(the pressure noise's compressions have no vorticity to discount them), and a
+1D contact of density ratio 2 advected one period overshoots by 0.9% with the
+contact sensor against 0.3% without; at ratio 7, 1.1% against 3.9%. What remains
+is the central flux's dispersion in the front's smeared tails, below the
+threshold; a lower threshold upwinds more of them. Larger thresholds (0.05,
+0.1) leave the steeper part of the tails central and overshoot more. Neither
+key changes the default, which stays the compression sensor alone with the
+switch.
+
 ### 4.4 Central flux for TENO (#689)
 
 Section 8.1 found TENO-E with the hybrid flux unstable ($\varepsilon_\mathrm{num} = -0.22$ at

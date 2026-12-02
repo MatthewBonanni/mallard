@@ -19,6 +19,7 @@ hardware they were measured on.
 | Case | What it shows | Cells | Run time |
 |---|---|---|---|
 | `sod` | Sod shock tube with TENO5 on a 200x4 strip | 800 | seconds on 12 CPU threads |
+| `sod` (`hybrid.toml`) | The same tube with the hybrid flux: central where the flow is smooth, the Riemann solver at the shock (compression sensor) and at the contact (`contact_threshold`, smooth blending); `UPWIND_FRACTION` shows where each applies | 800 | seconds on 12 CPU threads |
 | `shu_osher` | Mach 3 shock running into an entropy wave, the standard test for high-order schemes | 800 | seconds on 12 CPU threads |
 | `riemann_2d` | 2D Riemann problem, configuration 3, on 320,000 triangles with TENO5 | 320,000 triangles | ~20 minutes on 12 CPU threads |
 | `riemann_2d_quads` | The same problem on 160,000 quadrilaterals | 160,000 quads | ~9 minutes on 6 CPU threads |

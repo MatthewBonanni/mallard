@@ -70,6 +70,22 @@ rtype face_upwind_fraction(const Kokkos::View<rtype *> & upwind, const BoundaryD
 }
 
 /**
+ * @brief Smooth upwind fraction of an indicator E with threshold T: the
+ *        logistic 1 / (1 + exp(-s (E / T - 1))) of Hennemann et al. (J.
+ *        Comput. Phys. 426, 2021), s = ln((1 - a) / a) with a = 1e-4, so 1/2 at
+ *        E = T and 1e-4 at E = 0; below 1e-3 it is 0 (smooth regions stay
+ *        exactly central) and above 1 - 1e-3 it is 1.
+ */
+KOKKOS_INLINE_FUNCTION
+rtype smooth_upwind_fraction(const rtype indicator, const rtype threshold) {
+    if (!(threshold > 0.0_r)) return 1.0_r;
+    constexpr rtype sharpness = 9.21024036697585_r;
+    constexpr rtype snap = 1.0e-3_r;
+    const rtype alpha = 1.0_r / (1.0_r + Kokkos::exp(sharpness * (1.0_r - indicator / threshold)));
+    return alpha < snap ? 0.0_r : (alpha > 1.0_r - snap ? 1.0_r : alpha);
+}
+
+/**
  * @brief Upwind fraction of each cell for the hybrid convective flux: 1 where
  *        the Ducros sensor restricted to compressions (Ducros et al. 1999;
  *        Bhagatwala & Lele 2009), theta = (div u)^2 / ((div u)^2 + |omega|^2
@@ -77,8 +93,14 @@ rtype face_upwind_fraction(const Kokkos::View<rtype *> & upwind, const BoundaryD
  *        eps = (dilatation_scale c / h)^2, with the cell's sound speed c and
  *        size h = V^(1/N_DIM), a rate squared in any units: round-off
  *        compressions of uniform flow, where omega is round-off too, are
- *        not shocks.
- *        gradients(c, 1 + k, i) = d u_k / d x_i.
+ *        not shocks. With a contact threshold, also 1 where the contact
+ *        indicator psi = h |grad rho / rho - grad p / (gamma p)|, the
+ *        relative change across the cell of the density at constant
+ *        pressure (contacts, thermal and flame fronts; zero in acoustic
+ *        waves), exceeds it. With smooth blending each indicator gives
+ *        smooth_upwind_fraction instead of a switch.
+ *        gradients(c, 0, i) = d rho / d x_i, gradients(c, 1 + k, i) =
+ *        d u_k / d x_i, gradients(c, N_DIM + 1, i) = d p / d x_i.
  */
 struct UpwindSensorFunctor {
     Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients;
@@ -90,6 +112,8 @@ struct UpwindSensorFunctor {
     rtype threshold;
     rtype floor;
     rtype dilatation_scale;
+    rtype contact_threshold = 0.0_r;  // 0: no contact indicator
+    bool smooth = false;
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -117,8 +141,28 @@ struct UpwindSensorFunctor {
         }
         const rtype eps = dilatation_scale * dilatation_scale * g * W(c, N_DIM + 1) / (W(c, 0) * h2);
         const rtype div2 = div * div;
-        const bool shock = div < 0.0_r && div2 > threshold * (div2 + omega2 + eps);
-        upwind(c) = shock ? 1.0_r : floor;
+        rtype phi = floor;
+        if (smooth) {
+            // threshold 1 disables the shock indicator, as it does the switch
+            if (div < 0.0_r && threshold < 1.0_r) {
+                phi = Kokkos::fmax(phi, smooth_upwind_fraction(div2 / (div2 + omega2 + eps), threshold));
+            }
+        } else if (div < 0.0_r && div2 > threshold * (div2 + omega2 + eps)) {
+            phi = 1.0_r;
+        }
+        if (contact_threshold > 0.0_r) {
+            const rtype h = N_DIM == 2 ? Kokkos::sqrt(volume(c)) : Kokkos::cbrt(volume(c));
+            const rtype rho = W(c, 0), gp = g * W(c, N_DIM + 1);
+            rtype s2 = 0.0_r;
+            FOR_I_DIM {
+                const rtype d = gradients(c, 0, i) / rho - gradients(c, N_DIM + 1, i) / gp;
+                s2 += d * d;
+            }
+            const rtype psi = h * Kokkos::sqrt(s2);
+            phi = Kokkos::fmax(phi, smooth ? smooth_upwind_fraction(psi, contact_threshold)
+                                           : (psi > contact_threshold ? 1.0_r : 0.0_r));
+        }
+        upwind(c) = phi;
     }
 };
 

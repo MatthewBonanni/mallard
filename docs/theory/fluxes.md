@@ -244,6 +244,63 @@ noise central but makes Sod's problem less accurate; see the
 (for $\lvert\nabla\cdot\mathbf{u}\rvert \gg \epsilon_i^{1/2}$):
 shocks, not vortices or expansions. A larger threshold narrows the wedge.*
 
+<a id="contact-sensor-and-smooth-blending"></a>
+**Contact sensor and smooth blending.** The compression sensor leaves contacts
+and thermal and flame fronts central, where the central flux's dispersive
+errors make density overshoots and pressure waves. With
+`[numerics.hybrid] contact_threshold` = $\psi_0$, a cell is also upwind where
+
+$$
+\begin{equation}
+\psi_i = h_i \left\lvert \frac{\nabla\rho}{\rho} - \frac{\nabla p}{\gamma p} \right\rvert_i > \psi_0,
+\label{eq:hybrid-contact-sensor}
+\end{equation}
+$$
+
+with the cell's $\gamma$ (each cell's own for a gas mixture). $\psi_i = h_i\lvert\nabla s\rvert/\gamma$ for the entropy
+$s = \ln(p\rho^{-\gamma})$: the relative change of the density at constant pressure across the cell. It vanishes
+in acoustic waves, which are isentropic, and in uniform flow, and a front over which the density changes by a
+factor $r$ in $n$ cells has $\psi \approx \lvert\ln r\rvert / n$, so $\psi_0$ is the change per cell beyond
+which a front counts as unresolved. A weak shock's entropy jump is third order in its strength: shocks are left
+to the compression sensor.
+
+With `blending = "smooth"` each indicator $S$ with threshold $S_0$, $\theta$ for
+the compression sensor (with $\nabla\cdot\mathbf{u} < 0$; 0 otherwise) and $\psi$ for the contact sensor,
+gives the logistic blending function of
+[Hennemann et al. 2021](../references.md#hennemann-2021)
+
+$$
+\begin{equation}
+\alpha(S) = \frac{1}{1 + \exp\left(-\sigma\left(S/S_0 - 1\right)\right)}, \qquad \sigma = \ln\frac{1 - 10^{-4}}{10^{-4}},
+\label{eq:hybrid-smooth-blending}
+\end{equation}
+$$
+
+set to 0 below $10^{-3}$, so that smooth regions stay exactly central, and to 1 above $1 - 10^{-3}$, and the cell's
+upwind fraction is $\phi_i = \max(\phi_\mathrm{floor}, \alpha(\theta_i), \alpha(\psi_i))$. With the default
+`switch`, $\alpha$ is the step at $S_0$, which is eq. $\eqref{eq:hybrid-central-upwind-flux-2}$. The fraction then
+rises continuously from 0 at $S \approx S_0/4$ to 1 at $S \approx 1.75\,S_0$, instead of jumping as a cell's
+indicator crosses the threshold. Because $\phi_f \in [0, 1]$ on every face, the flux below stays a convex
+combination of the central and the upwind flux: if the central flux conserves entropy and the upwind flux
+dissipates it, every face dissipates it, whatever $\phi_f$.
+
+![Density, pressure deviation and upwind fraction of a density spot at uniform pressure advected once across a periodic box, with the compression sensor alone and with the contact sensor](../images/theory/hybrid_contact-light.svg#gh-light-mode-only)
+![Density, pressure deviation and upwind fraction of a density spot at uniform pressure advected once across a periodic box, with the compression sensor alone and with the contact sensor](../images/theory/hybrid_contact-dark.svg#gh-dark-mode-only)
+
+*A spot of a quarter of the ambient density at uniform pressure, $u = v = 1$, after one period on
+$64^2$ quadrilaterals (TENO-E 5, HLLC, `tools/docs/hybrid_contact.py`). The compression sensor alone fires
+only on the compressions of the pressure noise, in streaks, and leaves most of the contact central: the density
+overshoots by 13% and pressure waves of 1% fill the box. With `contact_threshold = 0.02` and smooth blending
+the contact is upwind in a ring: overshoot 1.6%, pressure uniform to $1.2\times10^{-5}$, and the density's
+$L_1$ error that of the Riemann solver everywhere (0.0220 against 0.0215; 0.0312 without the contact sensor).*
+
+![Density of Sod's problem near the contact and the shock, and the upwind fraction along the tube, with the compression sensor alone and with the contact sensor](../images/theory/hybrid_contact_sod-light.svg#gh-light-mode-only)
+![Density of Sod's problem near the contact and the shock, and the upwind fraction along the tube, with the compression sensor alone and with the contact sensor](../images/theory/hybrid_contact_sod-dark.svg#gh-dark-mode-only)
+
+*Sod's problem on 200 columns of triangles (TENO-E 5): the shock is upwind with both settings; the contact
+sensor also upwinds the contact, whose error is then the Riemann solver's, and the $L_1$ density error falls
+from 2.4 to 1.4 times the Riemann solver's (the rest is the central expansion's).*
+
 A face takes the larger
 fraction of its two cells, $\phi_f = \max(\phi_L, \phi_R)$; boundary faces
 take 1, except walls and symmetry planes, whose mirror states make the

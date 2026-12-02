@@ -4,6 +4,7 @@
   3
  ],
  "set_in": [
+  "examples/sod/hybrid.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ]
 }

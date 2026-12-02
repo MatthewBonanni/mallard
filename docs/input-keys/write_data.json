@@ -59,6 +59,7 @@
   "examples/shock_bubble_2d/input.toml",
   "examples/shock_bubble_3d/input.toml",
   "examples/shu_osher/input.toml",
+  "examples/sod/hybrid.toml",
   "examples/sod/input.toml",
   "examples/source_regions/input.toml",
   "examples/taylor_green_3d/coarse.toml",

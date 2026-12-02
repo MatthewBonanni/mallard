@@ -104,6 +104,7 @@ other fields.
 |  | `CFL` | `1` | local CFL number | every case | write_data |
 |  | `P_MAX` | `kg m-1 s-2` | largest pressure seen | every case | write_data |
 |  | `TENO_SIGMA` | `1` | TENO troubled-cell indicator | face_reconstruction type = "TENO" | write_data |
+|  | `UPWIND_FRACTION` | `1` | hybrid flux's upwind fraction | convective_flux = "hybrid" | write_data |
 |  | `REGION_FRACTION` | `1` | volume fraction of the region in the cell | a [[write_data]] region, which writes it | write_data |
 |  | `DIVERGED` | `1` | 1 in the cells that became invalid | a run that diverges, whose divergence report snapshot writes it | - |
 |  | `VORTICITY` | `s-1` | vorticity (vector) | every case | write_data, post derive |
@@ -282,7 +283,7 @@ and writes snapshots of the fields of the [derived](#derived-fields) and
 [mixture](#mixture-fields) tables above and `VORTICITY`, from the run's own code (reconstruction, gradients and kernels), so they equal
 what `[[write_data]]` would have written at those steps, bit for bit from
 restart files ([Command line](cli.md#mallard-post-derive)). What only the run
-itself records (`CFL`, `TENO_SIGMA`, `P_MAX`) it does not write; `mallard list
+itself records (`CFL`, `TENO_SIGMA`, `UPWIND_FRACTION`, `P_MAX`) it does not write; `mallard list
 fields` names the fields it writes:
 
 ```
