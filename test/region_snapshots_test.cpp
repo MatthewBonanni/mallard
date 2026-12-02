@@ -475,6 +475,12 @@ std::string appended_array(const std::string & text, const std::string & name) {
     return text.substr(at + sizeof(n), n);
 }
 
+/** @brief An appended array a snapshot writes in rtype (its points and fields), as doubles. */
+std::vector<double> reals(const std::string & text, const std::string & name) {
+    const std::vector<rtype> v = as<rtype>(appended_array(text, name));
+    return {v.begin(), v.end()};
+}
+
 /** @brief Rows [first, first + n) of a flat array of width values each. */
 template <typename T>
 std::vector<T> slice(const std::vector<T> & v, int64_t first, int64_t n, size_t width = 1) {
@@ -988,9 +994,9 @@ TEST(RegionSnapshotsTest, C0VolumesHaveOneValuePerNodeAtTheOrderOfTheReconstruct
         EXPECT_EQ(cell_data.find("Name=\"RHO\""), std::string::npos);
         EXPECT_NE(s.find("Name=\"CONTINUITY\""), std::string::npos);
         EXPECT_NE(s.find("\"continuity\":\"C0\""), std::string::npos);
-        const std::vector<double> x = as<double>(appended_array(s, "Points")), rho = as<double>(appended_array(s, "RHO"));
+        const std::vector<double> x = reals(s, "Points"), rho = reals(s, "RHO");
         ASSERT_EQ(rho.size() * 3, x.size()) << n;
-        EXPECT_EQ(as<double>(appended_array(s, "U")).size(), x.size()) << n;
+        EXPECT_EQ(reals(s, "U").size(), x.size()) << n;
         double worst = 0.0;
         std::map<std::array<double, 3>, double> at;
         for (size_t i = 0; i < rho.size(); i++) {
@@ -1001,7 +1007,7 @@ TEST(RegionSnapshotsTest, C0VolumesHaveOneValuePerNodeAtTheOrderOfTheReconstruct
         }
         errors.push_back(worst);
         const std::string b = read_all(prefix + "b_000000.vtu");
-        const std::vector<double> y = as<double>(appended_array(b, "Points")), rho_b = as<double>(appended_array(b, "RHO"));
+        const std::vector<double> y = reals(b, "Points"), rho_b = reals(b, "RHO");
         ASSERT_EQ(rho_b.size() * 3, y.size()) << n;
         ASSERT_GT(rho_b.size(), 20u) << n;
         ASSERT_LT(rho_b.size(), rho.size()) << n;
@@ -1027,7 +1033,7 @@ TEST(RegionSnapshotsTest, C0VolumesAreOfTheirOwnStep) {
                              "\"\ncontinuity = \"C0\"\nformat = \"vtu\"\ninterval = 2\nfields = [\"RHO\"]\n",
                          "n_steps = " + std::to_string(n_steps) + "\ndt = 1.0e-3\n"));
         rho.push_back(0.0);
-        for (const double v : as<double>(appended_array(read_all(prefix + "_000002.vtu"), "RHO"))) rho.back() += v * v;
+        for (const double v : reals(read_all(prefix + "_000002.vtu"), "RHO")) rho.back() += v * v;
         EXPECT_NE(rho.back(), 0.0);
     }
     EXPECT_EQ(rho[0], rho[1]);
