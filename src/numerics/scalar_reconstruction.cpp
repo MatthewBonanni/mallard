@@ -435,6 +435,15 @@ namespace {
 
 size_t aligned_bytes(const size_t n) { return memory::ScratchArena::aligned(n * sizeof(rtype)); }
 
+/** @brief The limiter's functor on the first *count (count null: all) of the listed cells. */
+template <class Functor>
+void limit_listed(const Functor & functor, const Kokkos::View<uint32_t *> & cells, const uint32_t * count) {
+    gated::parallel_for("species_point_limiter", static_cast<uint32_t>(cells.extent(0)), KOKKOS_LAMBDA(const uint32_t k) {
+        if (count && k >= *count) return;
+        functor(cells(k));
+    });
+}
+
 } // namespace
 
 size_t ScalarReconstruction::scratch_bytes() const {
@@ -589,10 +598,7 @@ void ScalarPointValues::prepare(ScalarView scalars, Kokkos::View<rtype *[N_CONSE
             mesh.offsets_faces_of_cell, mesh.faces_of_cell, mesh.cells_of_face, mesh.cell_coords, mesh.face_coords,
             mesh.face_normals, mesh.periodic_maps(), mesh.face_shift, mesh.cell_volume, r.boundaries, scalars, W,
             gradients, density_slope, limiter, r.limiter_type, r.venkat_K, r.n_species, r.thermo, r.independent};
-        gated::parallel_for("species_point_limiter", static_cast<uint32_t>(cells.extent(0)), KOKKOS_LAMBDA(const uint32_t k) {
-            if (count && k >= *count) return;
-            functor(cells(k));
-        });
+        limit_listed(functor, cells, count);
     });
 }
 
