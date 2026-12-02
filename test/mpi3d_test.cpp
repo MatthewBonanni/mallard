@@ -154,10 +154,14 @@ TEST(MPI3DTest, BlockPathAcrossPartitionCutsMatchesSerial) {
                                     w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
                                 }
                             };
-                            if (k >= block.n_direct) {
-                                compare(packed.block_row<rtype, true>(c, shape));
+                            if (k < block.n_plain) {
+                                compare(packed.block_row<rtype, false, false>(c, shape));
+                            } else if (k < block.n_direct) {
+                                compare(packed.block_row<rtype, false, true>(c, shape));
+                            } else if (k < block.n_mirrored) {
+                                compare(packed.block_row<rtype, true, true>(c, shape));
                             } else {
-                                compare(packed.block_row<rtype, false>(c, shape));
+                                compare(packed.block_row<rtype, true, false>(c, shape));
                             }
                         },
                         wrong, on_lattice);
