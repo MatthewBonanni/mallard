@@ -39,6 +39,10 @@
 [entropy_flux_test]
 "EntropyFlux.CellAverageRanochaFluxProducesNoEntropyOnAPeriodicMesh" = ["hybrid", "euler", "muscl", "hllc", "ssprk3", "periodic"]
 "EntropyFlux.RanochaFluxKeepsPressureAndVelocityUniformAcrossDensityWaves" = ["hybrid", "euler", "fo", "hllc", "ssprk3", "periodic"]
+"EntropyStableDissipation.DissipatesEntropyOnAPeriodicMeshAndVanishesWithItsSensor" = ["hybrid", "euler", "teno3", "hllc", "ssprk3", "periodic"]
+"EntropyStableDissipation.SolverRateIsTheSumOfTheFacesScaledByTheSensor" = ["hybrid", "euler", "fo", "hllc", "ssprk3", "periodic"]
+"EntropyStableDissipation.DissipatesTheReconstructedJumpNotTheCells" = [["hybrid", "euler", "teno3", "hllc", "ssprk3", "periodic"], ["hybrid", "euler", "fo", "hllc", "ssprk3", "periodic"]]
+"EntropyStableDissipation.CapturesSodsShockWithoutOscillations" = ["hybrid", "euler", "teno5", "hllc", "ssprk3"]
 
 [io_test]
 "IOTest.AsynchronousOutputWritesTheSameFiles" = [

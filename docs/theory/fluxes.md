@@ -340,6 +340,61 @@ below round-off, and from the logarithm above.
 approach each other, all of them in single precision; with the series it stays
 at round-off.*
 
+## Entropy-stable dissipation
+
+`[numerics.hybrid] dissipation = "entropy_stable"` keeps the
+entropy-conservative flux of eq. $\eqref{eq:entropy-conservative-central-flux-1}$
+on the cells' values and replaces the Riemann part of
+eq. $\eqref{eq:hybrid-central-upwind-flux-3}$ on interior faces by matrix
+dissipation in the entropy variables, scaled by the sensor
+([Fjordholm, Mishra & Tadmor 2012](../references.md#fjordholm-mishra-tadmor-2012)):
+
+$$
+\begin{equation}
+\hat{\mathbf{F}} = \hat{\mathbf{F}}_\mathrm{EC}(\mathbf{W}_L, \mathbf{W}_R) - \tfrac12\,\phi_f\,\mathbf{R}\lvert\boldsymbol{\Lambda}\rvert\mathbf{T}^{1/2}\,\mathbf{w}^{*},
+\qquad \mathbf{w} = \mathbf{T}^{1/2}\mathbf{R}^\mathsf{T}[\![\mathbf{v}]\!],
+\label{eq:entropy-stable-dissipation-1}
+\end{equation}
+$$
+
+with $\mathbf{W}_L, \mathbf{W}_R$ the two cells' values. $\mathbf{R}$ holds the
+Euler eigenvectors of the cells' mean state ($\lbrace\rho\rbrace_\ln$,
+$\lbrace\mathbf{u}\rbrace$, $\lbrace p\rbrace$), $\boldsymbol{\Lambda}$ the wave
+speeds $u_n - a, u_n, u_n + a$, and
+$\mathbf{T} = \mathrm{diag}\left(\frac{\rho}{2\gamma}, \frac{(\gamma - 1)\rho}{\gamma}, p, \frac{\rho}{2\gamma}\right)$
+(acoustic, entropy, shear and acoustic waves) the scaling of
+[Barth 1999](../references.md#barth-1999), for which
+$\mathbf{R}\mathbf{T}\mathbf{R}^\mathsf{T} = \partial\mathbf{U}/\partial\mathbf{v}$: with equal jumps
+the dissipation is Roe's, $-\tfrac12\lvert\mathbf{A}\rvert[\![\mathbf{U}]\!]$, to second order.
+$\mathbf{w}^{*}$ comes from the reconstructed states' jump $[\![\mathbf{v}]\!]^\mathrm{rec}$ at each face point:
+each wave strength $w^{\mathrm{rec}}_k$ is kept where it has the sign of the cells' $w_k$ and replaced by $w_k$
+elsewhere, and the shear waves' tangential vector likewise by its dot product with the cells'. Zeroing those
+strengths, the least that TeCNO's sign property needs, leaves the shocks undamped where TENO's states overshoot
+(Shu-Osher: a 2% density overshoot, L1 error 1.20 against 1.13).
+Then each face's term of eq. $\eqref{eq:entropy-conservative-central-flux-3}$ is
+
+$$
+\begin{equation}
+[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}} - [\![\psi]\!] = -\tfrac12\,\phi_f\sum_k \lvert\lambda_k\rvert\, w_k\, w^{*}_k \le 0,
+\label{eq:entropy-stable-dissipation-2}
+\end{equation}
+$$
+
+so the scheme is entropy stable whatever the reconstruction (MUSCL or TENO, of any order), and its
+dissipation scales with the reconstructed states' jump, high order where the flow is smooth. The sensor
+$\phi_f$ of eq. $\eqref{eq:hybrid-central-upwind-flux-2}$ sets where it acts: at shocks, and everywhere with
+`upwind_floor` > 0. Boundary faces other than walls and symmetry planes keep the Riemann solver, as with the
+default dissipation.
+
+![Density of the Shu-Osher problem on 200 cells with TENO5: the Riemann solver, the hybrid flux with Riemann and with entropy-stable dissipation, and TENO5 on 3,200 cells](../images/theory/entropy_stable_shu_osher-light.svg#gh-light-mode-only)
+![Density of the Shu-Osher problem on 200 cells with TENO5: the Riemann solver, the hybrid flux with Riemann and with entropy-stable dissipation, and TENO5 on 3,200 cells](../images/theory/entropy_stable_shu_osher-dark.svg#gh-dark-mode-only)
+
+*The Shu-Osher problem (`examples/shu_osher/entropy_stable.toml`, 200 cells, TENO5). L1 density errors
+against TENO5 on 3,200 cells: the Riemann solver 0.70, the hybrid flux with KEEP and Riemann dissipation 1.01,
+with entropy-stable dissipation 1.13. The entropy-stable flux trades some of the hybrid flux's resolution
+behind the shock for a dissipation that never produces entropy; Sod's shock tube shows no oscillations
+(L1 error 0.0066 against 0.0045).*
+
 ## Pressure-equilibrium-preserving central flux
 
 `[numerics.hybrid] two_point = "pep"` replaces KEEP's internal energy flux
