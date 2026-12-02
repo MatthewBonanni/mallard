@@ -140,7 +140,7 @@ budget = true      # the model's, the scheme's and molecular dissipation
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
 [`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
-and 1 more.
+and 2 more.
 
 Upwind Riemann solvers dissipate kinetic energy at the grid scale, the very
 scales the SGS model is meant to handle. `convective_flux = "hybrid"` uses the
