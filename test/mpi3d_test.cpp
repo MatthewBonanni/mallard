@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -178,7 +179,8 @@ TEST(MPI3DTest, SharedTENOTablesOnTetrahedraMatchSerial) {
 
 TEST(MPI3DTest, TENOStencilsPastTheCentralStencilCapMatchSerial) {
     // Order-6 prisms stretched 1.3 : 1 along their axis search past the central-stencil cap
-    // (#1232), on the host, in halos deepened for them, with the tables shared by default
+    // (#1232), on the host, in halos deepened for them, with the tables shared by default. The
+    // search alone does not see that, so the numerics are set up again on a deeper halo
     std::string input = blast_input("cartesian_prism", "type = \"TENO\"\norder = 6\n");
     const std::string box = "Nx = 12\nNy = 12\nNz = 12\nLx = 1.0\nLy = 1.0\nLz = 1.0\n";
     input.replace(input.find(box), box.size(), "Nx = 4\nNy = 4\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 1.3\n");
@@ -190,6 +192,10 @@ TEST(MPI3DTest, TENOStencilsPastTheCentralStencilCapMatchSerial) {
         uint64_t largest = 0;
         teno.for_each_stencil([&](uint32_t, const TENO::CellStencils & st) { largest = std::max<uint64_t>(largest, st.central); }, false);
         EXPECT_GT(double(comm::allreduce(largest, comm::Op::MAX)), std::ceil(3.5 * teno.n_dof_large) + 64.0);
+        if (comm::size() > 1) {
+            const auto & phases = solver.get_setup_phases();
+            EXPECT_TRUE(std::any_of(phases.begin(), phases.end(), [](const auto & p) { return p.first.starts_with("numerics again"); }));
+        }
     });
 }
 

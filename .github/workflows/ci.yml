@@ -255,8 +255,9 @@ jobs:
         run: sh tools/dev/ci_status.sh ${{ job.status }}
 
   # Every supported Linux compiler (GCC 15 and 16, Clang 22 and 23) on x86-64 and arm64,
-  # each running its suite: the default GCC 15 runs the OpenMP, MPI, single-precision, 3D
-  # and serial builds on x86-64, and each backend variant also runs once on
+  # each running its suite: the default GCC 15 runs the OpenMP, MPI, 2D single-precision, 3D
+  # and serial builds on x86-64 (Clang 22 the 3D single-precision one, for the warnings only
+  # Clang gives there), and each backend variant also runs once on
   # arm64 with one of the compilers. macOS runs the 2D and 3D suites with Apple Clang and
   # the 2D suite with Homebrew's GCC. The GCC 16 jobs build with CMake 4.2.3, the oldest
   # supported; the others with the runners' CMake. The x86-64 MPI builds check the bounds of
@@ -288,7 +289,7 @@ jobs:
             {"name": "serial", "flags": "-DKokkos_ENABLE_SERIAL=ON", "full": true},
             {"name": "serial-3d", "flags": "-DKokkos_ENABLE_SERIAL=ON -DMallard_DIM=3 -DMallard_ENABLE_HDF5=ON", "hdf5": true, "full": true},
             {"name": "float", "flags": "-DKokkos_ENABLE_OPENMP=ON -DMallard_USE_DOUBLE=OFF -DMallard_ENABLE_ZLIB=ON", "full": true, "concurrent": true, "gate": true},
-            {"name": "float-3d", "flags": "-DKokkos_ENABLE_OPENMP=ON -DMallard_USE_DOUBLE=OFF -DMallard_DIM=3 -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_CGNS=ON", "cgns": true, "full": true, "gate": true},
+            {"name": "float-3d", "flags": "-DKokkos_ENABLE_OPENMP=ON -DMallard_USE_DOUBLE=OFF -DMallard_DIM=3 -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_CGNS=ON -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22", "packages": "libomp-22-dev", "cgns": true, "full": true, "gate": true},
             {"name": "gcc-16", "flags": "-DKokkos_ENABLE_OPENMP=ON -DCMAKE_C_COMPILER=/usr/local/bin/gcc -DCMAKE_CXX_COMPILER=/usr/local/bin/g++", "container": "gcc:16.2.0", "cmake": "4.2.3", "gate": true},
             {"name": "clang-22", "flags": "-DKokkos_ENABLE_SERIAL=ON -DMallard_USE_DOUBLE=OFF -DMallard_ENABLE_HDF5=ON -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22", "hdf5": true},
             {"name": "clang-23", "flags": "-DKokkos_ENABLE_SERIAL=ON -DMallard_DIM=3 -DCMAKE_C_COMPILER=clang-23 -DCMAKE_CXX_COMPILER=clang++-23", "llvm": "23", "gate": true},
@@ -1102,7 +1103,7 @@ jobs:
 
   # spack install of this checkout on Red Hat's Universal Base Images 8 and 9, as a user of
   # a RHEL-based cluster (TOSS 4 and 5) would: Spack builds GCC 15 with the system's GCC,
-  # then Open MPI, HDF5 and Mallard's other dependencies with GCC 15, then Mallard, running
+  # then Open MPI, HDF5, KaMinPar, and Mallard's other dependencies with GCC 15, then Mallard, running
   # its 2D and 3D suites. The Spack installs are cached across runs, so a run with the cache
   # builds only Mallard. Spack runs as a user: the suites start runs under mpirun, which
   # refuses root.
@@ -1153,7 +1154,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /opt/spack-opt
-          key: spack-${{ matrix.name }}-${{ env.SPACK_VERSION }}-${{ env.SPACK_PACKAGES_VERSION }}-${{ hashFiles('spack/spack_repo/mallard/packages/mallard/package.py') }}
+          key: spack-${{ matrix.name }}-${{ env.SPACK_VERSION }}-${{ env.SPACK_PACKAGES_VERSION }}-${{ hashFiles('spack/spack_repo/mallard/packages/**') }}
           restore-keys: spack-${{ matrix.name }}-${{ env.SPACK_VERSION }}-${{ env.SPACK_PACKAGES_VERSION }}-
       - name: Hand the checkout and the installs to the user
         shell: bash -e {0}
@@ -1174,7 +1175,7 @@ jobs:
           spack install --fail-fast gcc@15
           cat > /opt/env/spack.yaml << EOF
           spack:
-            specs: ["mallard@main %gcc@15"]
+            specs: ["mallard@main +kaminpar %gcc@15"]
             view: false
             develop:
               mallard: {spec: mallard@=main, path: $GITHUB_WORKSPACE}
