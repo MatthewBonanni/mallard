@@ -482,6 +482,9 @@ std::vector<double> reals(const std::string & text, const std::string & name) {
     return {v.begin(), v.end()};
 }
 
+/** @brief A tolerance for values written in rtype: tol in double builds, rtype's round-off of magnitude 1 if larger. */
+double written(const double tol) { return std::max(tol, 16.0 * double(std::numeric_limits<rtype>::epsilon())); }
+
 /** @brief Rows [first, first + n) of a flat array of width values each. */
 template <typename T>
 std::vector<T> slice(const std::vector<T> & v, int64_t first, int64_t n, size_t width = 1) {
@@ -1245,13 +1248,15 @@ std::string points_list(const std::vector<std::array<double, 3>> & x) {
 } // namespace
 
 TEST(RegionSnapshotsTest, C0ProbesAreContinuousAcrossCells) {
-    // Pairs of points 1e-7 apart on either side of faces: a probe reading each cell's polynomial jumps between
+    // Pairs of points on either side of faces, 1e-7 from them: a probe reading each cell's polynomial jumps between
     // them, a C0 one does not
     if (comm::size() > 1) GTEST_SKIP() << "serial";
     const std::string dir = fresh_dir("c0_probes_continuous");
+    // 1e-7 from the faces, farther where rtype cannot tell the sides apart there
+    const double gap = written(1.0e-7);
     std::vector<std::array<double, 3>> x;
     for (const double face : {2.0 / 6.0, 3.0 / 6.0, 4.0 / 6.0}) {
-        for (const double side : {-1.0e-7, 1.0e-7}) x.push_back({face + side, 0.43, 0.61});
+        for (const double side : {-gap, gap}) x.push_back({face + side, 0.43, 0.61});
     }
     const std::vector<std::string> meshes =
         N_DIM == 3 ? std::vector<std::string>{"cartesian_tet", "cartesian_prism"} : std::vector<std::string>{"cartesian_tri"};
@@ -1277,8 +1282,8 @@ TEST(RegionSnapshotsTest, C0ProbesAreContinuousAcrossCells) {
             jump_q = std::max(jump_q, std::abs(c[r].at("Q_CRITERION") - c[r + 1].at("Q_CRITERION")));
         }
         EXPECT_GT(jump_d, 1.0e-5);
-        EXPECT_LT(jump_c, 1.0e-6);
-        EXPECT_LT(jump_q, 1.0e-4);
+        EXPECT_LT(jump_c, 10.0 * gap);
+        EXPECT_LT(jump_q, 1.0e3 * gap);
     }
     }
     std::string sampling = read_all(dir + "/c.csv");
@@ -1305,7 +1310,7 @@ TEST(RegionSnapshotsTest, C0ProbesReadTheC0Snapshots) {
                          "points = " + points_list(x) + "\ninterval = 1\nfields = [\"RHO\", \"P\"]\n",
                          "n_steps = 1\ndt = 1.0e-3\n", teno ? RECONSTRUCTION_TENO : RECONSTRUCTION_MUSCL));
         const std::string v = read_all(dir + (teno ? "/v_high_order_000001.vtu" : "/v_000001.vtu"));
-        const std::vector<double> points = as<double>(appended_array(v, "Points")), rho = as<double>(appended_array(v, "RHO"));
+        const std::vector<double> points = reals(v, "Points"), rho = reals(v, "RHO");
         const auto rows = probe_rows(dir + "/c.csv");
         ASSERT_GE(rows.size(), x.size());
         for (size_t i = 0; i < x.size(); i++) {
@@ -1313,11 +1318,11 @@ TEST(RegionSnapshotsTest, C0ProbesReadTheC0Snapshots) {
             size_t found = rho.size();
             for (size_t p = 0; p < rho.size(); p++) {
                 bool same = true;
-                for (size_t d = 0; d < N_DIM; d++) same = same && std::abs(points[3 * p + d] - x[i][d]) < 1e-12;
+                for (size_t d = 0; d < N_DIM; d++) same = same && std::abs(points[3 * p + d] - x[i][d]) < written(1e-12);
                 if (same) found = p;
             }
             ASSERT_LT(found, rho.size()) << i;
-            EXPECT_NEAR(row.at("RHO"), rho[found], 1e-12) << i;
+            EXPECT_NEAR(row.at("RHO"), rho[found], written(1e-12)) << i;
         }
     }
 }
