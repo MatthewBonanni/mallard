@@ -1107,7 +1107,9 @@ TEST(RegionSnapshotsTest, C0HighOrderViewsShareTheirPoints) {
     for (size_t i = 0; i < rho_c.size(); i++) {
         const auto match = mean.find(position(xc, i));
         ASSERT_NE(match, mean.end()) << i;
-        if (values) EXPECT_NEAR(rho_c[i], match->second.first / double(match->second.second), 1e-13) << i;
+        if (values) {
+            EXPECT_NEAR(rho_c[i], match->second.first / double(match->second.second), 1e-13) << i;
+        }
     }
     EXPECT_EQ(as<int64_t>(appended_array(c, "connectivity")).size(), rho_d.size());
 }
