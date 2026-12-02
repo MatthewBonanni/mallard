@@ -178,12 +178,12 @@ any number of ranks and after restarts.
 ![Parcels released at random in an annulus, colored by diameter, and parcels released at a rate in a disk and moving out of it, colored by the time they entered](../images/guide/particle_region_release-dark.svg#gh-dark-mode-only)
 
 *Two Mallard runs of solid particles (density 1000) into air at rest on a
-12 × 8 mesh (gray). Left: `mass = 1.25e-5` (12.5 mg per meter of depth) at
+12 × 8 mesh (gray) of 60 × 40 mm, cropped to the parcels. Left: `mass = 1.25e-5` (12.5 mg per meter of depth) at
 once in an annulus of radii 8 and 16 mm, `weight = 100`, diameters uniform by
 number in [20, 60] µm: 2984 parcels, uniform in area (49.2% inside the radius
 that halves the area). Their mass is 12.87 mg, 3.0% above `mass`, because the
 diameters drawn have a mean d³ 3.0% above the distribution's, about twice its
-standard deviation for 2984 parcels (1.4%). Right: `rate = 4e5` in a disk of
+standard deviation for 2984 parcels (1.4%). Right: `rate = 4e5` (parcels per second) in a disk of
 radius 6 mm with `velocity = [2.0, 0.0]` and 100 µm particles: after 10 ms the
 4000 parcels (rate × time) fill the disk, and those that entered first have
 left it downstream.*

@@ -487,6 +487,7 @@ def particle_injection_rate(P, args):
 REL_L, REL_N = (0.06, 0.04), (12, 8)
 ANNULUS, REL_D, REL_RHO, REL_W, REL_MASS = (0.03, 0.02, 0.016, 0.008), (20e-6, 60e-6), 1000.0, 100.0, 1.25e-5
 DISK, DISK_RATE, DISK_SPEED, DISK_T = (0.012, 0.02, 0.006), 4e5, 2.0, 10e-3
+REL_VIEW = ((4.0, 48.0), (2.0, 38.0))  # mm, cropped to the parcels of both runs
 
 
 def annulus_input():
@@ -548,8 +549,8 @@ def particle_region_release(P, args):
         for j in range(REL_N[1] + 1):
             ax.axhline(j * ly / REL_N[1] * 1e3, color=P["mesh"], lw=0.6, zorder=0)
         ax.set_aspect("equal")
-        ax.set_xlim(0, lx * 1e3)
-        ax.set_ylim(0, ly * 1e3)
+        ax.set_xlim(*REL_VIEW[0])
+        ax.set_ylim(*REL_VIEW[1])
         ax.set_xlabel("x (mm)")
     a.set_ylabel("y (mm)")
     xc, yc, r, ri = ANNULUS
@@ -558,7 +559,7 @@ def particle_region_release(P, args):
     sc = a.scatter(x[:, 0] * 1e3, x[:, 1] * 1e3, c=d * 1e6, s=3, cmap=P["cmap"], vmin=REL_D[0] * 1e6,
                    vmax=REL_D[1] * 1e6, linewidths=0)
     mass = np.sum(w * REL_RHO * np.pi / 6 * d ** 3)
-    a.set_title(f"mass = {REL_MASS * 1e6:g} mg at once in an annulus:\n{len(d)} parcels of {REL_W:g}, "
+    a.set_title(f"mass = {REL_MASS * 1e6:g} mg at once in an annulus:\n{len(d)} parcels of {REL_W:g} particles each, "
                 f"{mass * 1e6:.4g} mg", fontsize=12)
     cb = fig.colorbar(sc, cax=cax)
     cb.set_label("diameter (µm)", fontsize=11)
@@ -571,7 +572,7 @@ def particle_region_release(P, args):
                    vmax=t_end * 1e3, linewidths=0)
     b.annotate("", ((xc + 2.2 * r) * 1e3, yc * 1e3), ((xc + 1.1 * r) * 1e3, yc * 1e3),
                arrowprops=dict(arrowstyle="-|>", color=P["flame"], lw=1.4))
-    b.set_title(f"rate = {DISK_RATE:g} in a disk, velocity = [{DISK_SPEED:g}, 0]:\n"
+    b.set_title(f"rate = {DISK_RATE:g} parcels/s in a disk, velocity = [{DISK_SPEED:g}, 0] m/s:\n"
                 f"{len(t_in)} parcels at t = {t_end * 1e3:g} ms", fontsize=12)
     cb = fig.colorbar(sb, cax=cbx)
     cb.set_label("time entered (ms)", fontsize=11)
@@ -624,17 +625,16 @@ def particle_injection_expression(P, args):
     fig, (a, b) = plt.subplots(1, 2, figsize=(12.0, 4.4), gridspec_kw=dict(width_ratios=[1.4, 1.0]))
     tt = np.linspace(0, EXPR_T, 1201)
     a.plot(tt * 1e3, expr_mdot(tt) * 1e6, color=P["flame"], ls="--", label="the expression")
-    a.stairs(np.diff(mass) / np.diff(t) * 1e6, t * 1e3, color=P["blue"], lw=1.4,
+    a.stairs(np.diff(mass) / np.diff(t) * 1e6, t * 1e3, baseline=None, color=P["blue"], lw=1.4,
              label="parcels' mass injected per step / dt")
     a.set_xlabel("t (ms)")
     a.set_ylabel("mass flow (mg/s per m of depth)")
     a.set_xlim(0, EXPR_T * 1e3)
     a.set_ylim(0, None)
     a.legend(fontsize=10, loc="upper left")
-    a.set_title(r"mass_flow $= 10^{-6}\,\min(t/10\,\mathrm{ms},\,1)\,(1 + 0.5\,\sin(2\pi t/5\,\mathrm{ms}))$",
-                fontsize=12)
+    a.set_title(f'mass_flow = "{EXPR}"', fontsize=11)
     integral = np.concatenate([[0.0], np.cumsum(np.diff(tt) * 0.5 * (expr_mdot(tt[1:]) + expr_mdot(tt[:-1])))])
-    b.plot(tt * 1e3, integral * 1e9, color=P["flame"], ls="--", label=r"$\int$ mass_flow d$t$")
+    b.plot(tt * 1e3, integral * 1e9, color=P["flame"], ls="--", label="integral of mass_flow in time")
     b.step(t * 1e3, mass * 1e9, where="post", color=P["blue"], lw=1.4, label="mass of the parcels")
     b.set_xlabel("t (ms)")
     b.set_ylabel("mass (µg per m of depth)")
