@@ -160,7 +160,24 @@ are most amplified, and the correction acts along exactly those directions
 (the gains carry $(\mathbf{A}^T\mathbf{A})^{-1}$), pinning the normal
 momentum at the wall points.
 
-TABLE_PLACEHOLDER
+Steady vortex between circular slip walls (`tools/dev/curved_convergence.py`,
+Mach 0.5, quadrilaterals, HLLC, SSPRK3, CFL 0.4, t = 12, 2 CPU threads),
+density error against the exact averages:
+
+| Order | Walls | L1, n_r = 8 / 16 | L1 at n_r = 8, t = 60 |
+|---|---|---|---|
+| 5 | degree 3 (default) | 1.27e-5 / 2.78e-7 | 1.18e-3 |
+| 5 | degree 3, constrained | 2.94e-6 / - | 9.39e-6 |
+| 5 | full degree, constrained | 1.87e-6 / 4.78e-8 | 6.06e-6 |
+| 5 | full degree, free | 8.8e-2 / 2.4e-5 (grows) | - |
+| 6 | degree 3 (default) | 1.27e-5 / 1.60e-6 | - |
+| 6 | full degree, constrained | 1.05e-6 / 2.29e-8 | 3.45e-6 |
+| 6 | full degree, free | 6.3e-2 / 4.7e-2 (grows) | - |
+
+At Mach 0.8 with one wall `wall_adiabatic` (`CurvedSolver` test), TENO5
+from n_r = 6 to 12: L1 rate 4.26 capped, 5.81 constrained at full degree
+(errors 7.5 times smaller), and 3.3e-3 at n_r = 6 free at full degree.
+The figures of `tools/docs/constrained_walls.py` extend these to n_r = 64.
 
 Choices:
 
