@@ -18,7 +18,13 @@ From short Mallard runs (a 2D build, about 2 min in all on 2 CPU threads):
 - particle_injection_rate: the parcels of a rate of 0.7 parcels per step,
   with a start and an end within steps, against rate times time, with the
   fraction of a parcel carried over, and the mass of a mass_flow injector
-  against mass_flow times time.
+  against mass_flow times time;
+- particle_region_release: a total mass released at once at random in an
+  annulus, its parcels colored by diameter, and a rate released at random in a
+  disk, moving out of it, its parcels colored by the time they entered;
+- particle_injection_expression: the mass rate of a mass_flow given as an
+  expression of t, from the parcels in the run's restart files, against the
+  expression, and the mass injected against its integral.
 
 The parcels are read from restart files (tools/mallard/restart.py).
 """
@@ -477,10 +483,175 @@ def particle_injection_rate(P, args):
     return fig
 
 
+# Released in a region: a mass at once in an annulus, a rate over time in a disk
+REL_L, REL_N = (0.06, 0.04), (12, 8)
+ANNULUS, REL_D, REL_RHO, REL_W, REL_MASS = (0.03, 0.02, 0.016, 0.008), (20e-6, 60e-6), 1000.0, 100.0, 1.25e-5
+DISK, DISK_RATE, DISK_SPEED, DISK_T = (0.012, 0.02, 0.006), 4e5, 2.0, 10e-3
+
+
+def annulus_input():
+    xc, yc, r, ri = ANNULUS
+    return f"""[run]
+t_stop = 5e-6
+dt = 5e-6
+{box(*REL_N, *REL_L)}{GAS}[particles]
+type = "solid"
+density = {REL_RHO}
+weight = {REL_W}
+seed = 1
+[[particles.injectors]]
+name = "cloud"
+region = {{type = "annulus", center = [{xc}, {yc}], radius = {r}, inner_radius = {ri}}}
+mass = {REL_MASS}
+velocity = [0.0, 0.0]
+diameter = {{distribution = "uniform", basis = "number", min = {REL_D[0]}, max = {REL_D[1]}}}
+{restarts("end", "interval = 1")}"""
+
+
+def disk_input():
+    xc, yc, r = DISK
+    return f"""[run]
+t_stop = {DISK_T}
+cfl = 0.8
+{box(*REL_N, *REL_L)}{GAS}{PARTICLES}[[particles.injectors]]
+name = "puff"
+region = {{type = "disk", center = [{xc}, {yc}], radius = {r}}}
+rate = {DISK_RATE:g}
+velocity = [{DISK_SPEED}, 0.0]
+{restarts("step", "interval = 10")}"""
+
+
+@functools.cache
+def release_runs(binary):
+    x, d, w = parcels(run(binary, annulus_input())[-1])
+    entered = {}
+    for r in run(binary, disk_input(), "step"):
+        for i in np.asarray(r.arrays["PARTICLE_ID"], np.int64):
+            entered.setdefault(int(i), r.t)
+    ids = np.asarray(r.arrays["PARTICLE_ID"], np.int64)
+    y = parcels(r)[0]
+    return (x, d, w), (y, np.array([entered[int(i)] for i in ids]), r.t)
+
+
+def particle_region_release(P, args):
+    (x, d, w), (y, t_in, t_end) = release_runs(args.mallard)
+    fig = plt.figure(figsize=(13.0, 4.6))
+    a = fig.add_axes([0.04, 0.12, 0.38, 0.76])
+    cax = fig.add_axes([0.435, 0.22, 0.009, 0.56])
+    b = fig.add_axes([0.53, 0.12, 0.38, 0.76])
+    cbx = fig.add_axes([0.925, 0.22, 0.009, 0.56])
+    th = np.linspace(0, 2 * np.pi, 400)
+    lx, ly = REL_L
+    for ax in (a, b):
+        for i in range(REL_N[0] + 1):
+            ax.axvline(i * lx / REL_N[0] * 1e3, color=P["mesh"], lw=0.6, zorder=0)
+        for j in range(REL_N[1] + 1):
+            ax.axhline(j * ly / REL_N[1] * 1e3, color=P["mesh"], lw=0.6, zorder=0)
+        ax.set_aspect("equal")
+        ax.set_xlim(0, lx * 1e3)
+        ax.set_ylim(0, ly * 1e3)
+        ax.set_xlabel("x (mm)")
+    a.set_ylabel("y (mm)")
+    xc, yc, r, ri = ANNULUS
+    for rr in (r, ri):
+        a.plot((xc + rr * np.cos(th)) * 1e3, (yc + rr * np.sin(th)) * 1e3, color=P["line"], lw=1.2)
+    sc = a.scatter(x[:, 0] * 1e3, x[:, 1] * 1e3, c=d * 1e6, s=3, cmap=P["cmap"], vmin=REL_D[0] * 1e6,
+                   vmax=REL_D[1] * 1e6, linewidths=0)
+    mass = np.sum(w * REL_RHO * np.pi / 6 * d ** 3)
+    a.set_title(f"mass = {REL_MASS * 1e6:g} mg at once in an annulus:\n{len(d)} parcels of {REL_W:g}, "
+                f"{mass * 1e6:.4g} mg", fontsize=12)
+    cb = fig.colorbar(sc, cax=cax)
+    cb.set_label("diameter (µm)", fontsize=11)
+    cb.ax.tick_params(labelsize=10)
+    cb.outline.set_visible(False)
+    xc, yc, r = DISK
+    b.plot((xc + r * np.cos(th)) * 1e3, (yc + r * np.sin(th)) * 1e3, color=P["line"], lw=1.2)
+    order = np.argsort(-t_in)
+    sb = b.scatter(y[order, 0] * 1e3, y[order, 1] * 1e3, c=t_in[order] * 1e3, s=3, cmap=P["cmap"], vmin=0,
+                   vmax=t_end * 1e3, linewidths=0)
+    b.annotate("", ((xc + 2.2 * r) * 1e3, yc * 1e3), ((xc + 1.1 * r) * 1e3, yc * 1e3),
+               arrowprops=dict(arrowstyle="-|>", color=P["flame"], lw=1.4))
+    b.set_title(f"rate = {DISK_RATE:g} in a disk, velocity = [{DISK_SPEED:g}, 0]:\n"
+                f"{len(t_in)} parcels at t = {t_end * 1e3:g} ms", fontsize=12)
+    cb = fig.colorbar(sb, cax=cbx)
+    cb.set_label("time entered (ms)", fontsize=11)
+    cb.ax.tick_params(labelsize=10)
+    cb.outline.set_visible(False)
+    return fig
+
+
+# A mass_flow that varies in time: a ramp with a modulation, one diameter so every parcel has one mass
+EXPR_DT, EXPR_T, EXPR_D, EXPR_RHO = 2.5e-4, 30e-3, 20e-6, 1000.0
+EXPR = "1e-6 * min(t / 10e-3, 1) * (1 + 0.5 * sin(2 * pi * t / 5e-3))"
+
+
+def expr_mdot(t):
+    return 1e-6 * np.minimum(t / 10e-3, 1) * (1 + 0.5 * np.sin(2 * np.pi * t / 5e-3))
+
+
+def expression_input():
+    return f"""[run]
+t_stop = {EXPR_T}
+dt = {EXPR_DT}
+{box(4, 4, 0.8, 0.8)}{GAS}[particles]
+type = "solid"
+density = {EXPR_RHO}
+weight = 1.0
+seed = 1
+[[particles.injectors]]
+name = "ramp"
+point = [0.4, 0.4]
+mass_flow = "{EXPR}"
+velocity = [0.0, 0.0]
+diameter = {EXPR_D}
+{restarts("step", "interval = 1")}"""
+
+
+@functools.cache
+def expression_run(binary):
+    t, mass = [0.0], [0.0]
+    for r in run(binary, expression_input(), "step"):
+        if r.t == 0.0:
+            continue
+        _, d, w = parcels(r)
+        t.append(r.t)
+        mass.append(float(np.sum(w * EXPR_RHO * np.pi / 6 * d ** 3)))
+    return np.array(t), np.array(mass)
+
+
+def particle_injection_expression(P, args):
+    t, mass = expression_run(args.mallard)
+    fig, (a, b) = plt.subplots(1, 2, figsize=(12.0, 4.4), gridspec_kw=dict(width_ratios=[1.4, 1.0]))
+    tt = np.linspace(0, EXPR_T, 1201)
+    a.plot(tt * 1e3, expr_mdot(tt) * 1e6, color=P["flame"], ls="--", label="the expression")
+    a.stairs(np.diff(mass) / np.diff(t) * 1e6, t * 1e3, color=P["blue"], lw=1.4,
+             label="parcels' mass injected per step / dt")
+    a.set_xlabel("t (ms)")
+    a.set_ylabel("mass flow (mg/s per m of depth)")
+    a.set_xlim(0, EXPR_T * 1e3)
+    a.set_ylim(0, None)
+    a.legend(fontsize=10, loc="upper left")
+    a.set_title(r"mass_flow $= 10^{-6}\,\min(t/10\,\mathrm{ms},\,1)\,(1 + 0.5\,\sin(2\pi t/5\,\mathrm{ms}))$",
+                fontsize=12)
+    integral = np.concatenate([[0.0], np.cumsum(np.diff(tt) * 0.5 * (expr_mdot(tt[1:]) + expr_mdot(tt[:-1])))])
+    b.plot(tt * 1e3, integral * 1e9, color=P["flame"], ls="--", label=r"$\int$ mass_flow d$t$")
+    b.step(t * 1e3, mass * 1e9, where="post", color=P["blue"], lw=1.4, label="mass of the parcels")
+    b.set_xlabel("t (ms)")
+    b.set_ylabel("mass (µg per m of depth)")
+    b.set_xlim(0, EXPR_T * 1e3)
+    b.set_ylim(0, None)
+    b.legend(fontsize=10, loc="upper left")
+    b.set_title(f"dt = {EXPR_DT * 1e3:g} ms, d = {EXPR_D * 1e6:g} µm, weight = 1", fontsize=12)
+    fig.tight_layout(w_pad=2.0)
+    return fig
+
+
 GUIDE_RUNS = {
     "particle_injection": particle_injection,
+    "particle_injection_expression": particle_injection_expression,
     "particle_injection_rate": particle_injection_rate,
     "particle_injection_sites": particle_injection_sites,
+    "particle_region_release": particle_region_release,
     "particle_size_distributions": particle_size_distributions,
 }
 
