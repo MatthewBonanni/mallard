@@ -271,7 +271,9 @@ the truncation error. The 2 × $N_r$ nearest cells of a jittered hexahedral or
 prism mesh span only about three cell layers per direction, so odd degrees
 (3 and 5) see the extra layer they need only through such offsets:
 Lebesgue constants of 20 to 150 and $O(1)$ errors at order 4. Why the 3D
-bound is 4 rather than 10: [3D stability](#3d-stability).
+bound is 4 rather than 10: [3D stability](#3d-stability). What the constant
+bounds, how the bounds were chosen and what they change against fixed
+stencil sizes: [Lebesgue-bound design notes](../design/lebesgue_stencils.md).
 
 **Pyramids at odd degrees.** At orders 4 and 6 ($r = 3$, 5), a pyramid
 starts from
