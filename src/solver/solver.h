@@ -1031,6 +1031,10 @@ class Solver {
         void init_numerics();
         /** @brief [numerics] viscous_gradients, checked against the reconstruction (teno: null unless TENO). */
         void read_viscous_gradients(const TENO * teno);
+        /** @brief [numerics] positivity_limiter, and the checks of an explicit request (needs the run's cfl). */
+        void read_positivity_limiter(const TENO * teno);
+        /** @brief Why the time step cannot give the positivity limiter's guarantee, or empty if it can. */
+        std::string positivity_unmet() const;
         /** @brief viscous_gradients = "reconstruction" checked against the mesh. */
         void init_viscous_gradients() const;
         /** @brief The functor's polynomial face gradients (viscous_gradients = "reconstruction"). */
@@ -1552,7 +1556,9 @@ class Solver {
         rtype hybrid_dilatation_scale = static_cast<rtype>(DEFAULT_DILATATION_SCALE);
         CentralFlux hybrid_central = CentralFlux::RECONSTRUCTED;  // [numerics.hybrid] central
         Kokkos::View<rtype *> cell_upwind;  // hybrid flux: upwind fraction of each cell, else empty
-        bool positivity_limiter = false;         // bound-preserving TENO, planar single gas: limit_flux_positivity
+        bool positivity_limiter = false;         // [numerics] positivity_limiter: limit_flux_positivity
+        bool positivity_requested = false;       // positivity_limiter = true in the input, not by bound_preserving
+        static constexpr rtype POSITIVITY_CFL = 0.5_r;  // kappa_i <= 1 at the step's start (PositivityGeometry)
         Kokkos::View<rtype *> positivity_kappa;  // (cell): dt sum_f A_f alpha_f / V
         std::unique_ptr<TimeIntegrator> time_integrator;
         StepController step_controller;  // [numerics.error_control], else not enabled

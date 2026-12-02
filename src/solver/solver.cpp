@@ -1994,7 +1994,47 @@ void Solver::read_numerics() {
                           .message = "must be finite and at least 0",
                           .fix = "The default is 1e-5; 0 drops epsilon"});
     }
+    read_positivity_limiter(teno);
     read_error_control();
+}
+
+void Solver::read_positivity_limiter(const TENO * teno) {
+    const std::optional<bool> requested =
+        find_optional<bool>(input, "numerics", "positivity_limiter", "on with TENO's bound_preserving, else off");
+    positivity_requested = requested.value_or(false);
+    positivity_limiter = requested.value_or(teno && teno->bound_preserving && !axisymmetric && !is_mixture());
+    if (!positivity_requested) return;
+    const auto error = [&](const std::string & message, const std::string & fix) {
+        return InputError({.key = "numerics.positivity_limiter",
+                           .line = line_of(input.at("numerics"), "positivity_limiter"),
+                           .message = message,
+                           .fix = fix,
+                           .docs = "docs/guide/numerics.md#positivity-limiter"});
+    };
+    if (is_mixture()) {
+        throw error("is not available for gas mixtures yet (#1672)",
+                    "Remove positivity_limiter, or use gas = \"perfect\" in [physics]");
+    }
+    if (axisymmetric) {
+        throw error("is not available in axisymmetric runs yet (#1673)",
+                    "Remove positivity_limiter, or set axisymmetric = false in [physics]");
+    }
+    const std::string unmet = positivity_unmet();
+    if (!unmet.empty()) {
+        throw error("cannot keep density and pressure positive: " + unmet,
+                    "Use time_integrator = \"SSPRK3\" in [numerics] and cfl = 0.5 (or less) in [run]");
+    }
+}
+
+std::string Solver::positivity_unmet() const {
+    const TimeIntegratorType type = time_integrator->get_type();
+    if (type != TimeIntegratorType::FE && type != TimeIntegratorType::SSPRK3 && type != TimeIntegratorType::SSPRK54) {
+        return TIME_INTEGRATOR_NAMES.at(type) + " is not strong stability preserving (FE, SSPRK3, SSPRK54), so its "
+               "stages are not convex combinations of forward-Euler steps";
+    }
+    if (!use_cfl) return "the limit is cfl = 0.5, which a fixed run.dt does not promise";
+    if (cfl > POSITIVITY_CFL) return "the limit is cfl = 0.5, and run.cfl is " + logging::real(static_cast<double>(cfl));
+    return "";
 }
 
 void Solver::init_numerics() {
@@ -2012,8 +2052,6 @@ void Solver::init_numerics() {
     flux_weights = face_reconstruction->face_quad_weights;
     flux_normals = face_reconstruction->face_quad_normals;
     if (axisymmetric) init_axisymmetric_weights();
-    const auto * teno = dynamic_cast<const TENO *>(face_reconstruction.get());
-    positivity_limiter = teno && teno->bound_preserving && !axisymmetric && !is_mixture();
     if (is_mixture() && !state_reader) {
         scalar_reconstruction.own_scratch = false;
         scalar_reconstruction.init(mesh, boundary_data, mixture, *face_reconstruction);
