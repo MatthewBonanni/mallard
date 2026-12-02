@@ -61,6 +61,12 @@ class HighOrderOutput {
         void update(FaceReconstruction & reconstruction, Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells,
                     const Euler & physics, const ScalarPointValues * species_points = nullptr, ScalarView scalars = {});
 
+        /**
+         * @brief Within update: the welded view's averages of the nodes' values (collective among neighbors).
+         *        Public because nvcc rejects device lambdas in private member functions.
+         */
+        void average();
+
     private:
         /** @brief Lagrange cells of one shape, with the same nodes each, evaluated chunk by chunk. */
         struct Group {
@@ -115,7 +121,6 @@ class HighOrderOutput {
         void build(Built & b);
         void weld(Built & b, const Distribution * dist, bool nccl);
         void fetch_ids();
-        void average();
 
         std::shared_ptr<Mesh> mesh;
         std::vector<std::string> species_names;  // mixtures

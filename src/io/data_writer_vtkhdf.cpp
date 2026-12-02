@@ -180,6 +180,7 @@ void DataWriter::build_vtkhdf_cells() {
     std::vector<uint64_t> ids(n_out), offsets{0}, records;
     std::vector<bool> used(mesh->n_nodes, false);
     std::vector<uint32_t> corners;
+    vtkhdf.extra_corners.assign(n_out, {});
     for (uint32_t j = 0; j < n_out; j++) {
         const uint32_t i = subset ? subset_cells[j] : j;
         ids[j] = subset ? subset_ids[j] : mesh->h_global_cell(i);
@@ -195,6 +196,12 @@ void DataWriter::build_vtkhdf_cells() {
         records.push_back(n);
         for (uint32_t node : corners) records.push_back(global_node(node));
         records.push_back(extra.size());
+        if (curved) {
+            for (const std::vector<uint8_t> & amid : lagrange::quadratic_corners(n)) {
+                vtkhdf.extra_corners[j].push_back(static_cast<uint32_t>(amid.size()));
+                for (const uint8_t k : amid) vtkhdf.extra_corners[j].push_back(corners[k]);
+            }
+        }
         for (const Vec3 & x : extra) {
             for (double v : x) records.push_back(std::bit_cast<uint64_t>(v));
         }
@@ -252,6 +259,24 @@ void DataWriter::build_vtkhdf_cells() {
     m.points = m.point_order.gather<rtype>(coords, 3);
     m.first_point = m.point_order.first();
     m.built = true;
+}
+
+void DataWriter::append_quadratic_nodes(const Field & field, const std::vector<rtype> & local,
+                                        std::vector<rtype> & out) const {
+    const uint32_t n_comp = field.n_vtk_components();
+    std::vector<uint64_t> offsets{0}, bits;
+    for (const std::vector<uint32_t> & cell : vtkhdf.extra_corners) {
+        for (size_t i = 0; i < cell.size(); i += 1 + cell[i]) {
+            for (uint32_t k = 0; k < n_comp; k++) {
+                double sum = 0.0;
+                for (uint32_t j = 1; j <= cell[i]; j++) sum += double(local[size_t(cell[i + j]) * n_comp + k]);
+                bits.push_back(std::bit_cast<uint64_t>(sum / double(cell[i])));
+            }
+        }
+        offsets.push_back(bits.size());
+    }
+    const auto [block_offsets, block] = vtkhdf.order.gather_csr(offsets, bits);
+    for (const uint64_t b : block) out.push_back(static_cast<rtype>(std::bit_cast<double>(b)));
 }
 
 namespace {
@@ -485,6 +510,7 @@ void DataWriter::write_vtkhdf(const std::string & filename, const Block & snapsh
         const Field & field = node_fields[f];
         const uint32_t n_comp = node_components(field);
         local = nodes ? at_nodes(field, values[fields.size() + f], m.nodes) : values[fields.size() + f];
+        if (nodes && mesh->curved_geometry) append_quadratic_nodes(field, values[fields.size() + f], local);
         if (relative_error > 0.0) compression::round_to_relative_error(local, relative_error);
         std::vector<rtype> block;
         if (nodes || welded) {
