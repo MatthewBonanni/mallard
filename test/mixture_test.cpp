@@ -976,13 +976,14 @@ struct ContactDeviation {
  *        (sensor_threshold = 1); NaN-safe. Uniform T keeps the cell averages
  *        of the initial state in pressure equilibrium.
  */
-ContactDeviation hybrid_contact(const std::string & gas, const std::string & hybrid, const std::string & reconstruction,
-                                uint32_t n, bool double_flux = false) {
+std::string contact_input(const std::string & gas, const std::string & hybrid, const std::string & reconstruction,
+                          uint32_t n, bool double_flux) {
     const std::string slab = "(0.5 * (tanh((x - 0.25) / 0.02) - tanh((x - 0.75) / 0.02)))";
-    const std::string input =
+    return
         "[run]\nt_stop = 2.5e-4\ncfl = 0.25\n" + mesh_block("cartesian", n, 1, 1.0, 1.0 / n, "x") +
-        "[initialize]\ntype = \"analytical\"\np = \"1.0e5\"\nT = \"300.0\"\nu = " + velocity("1000.0") + "\nX = { " + gas + " = \"" + slab + "\", O2 = \"0.21 * (1 - " + slab +
-        ")\", N2 = \"0.79 * (1 - " + slab + ")\" }\n" +
+        "[initialize]\ntype = \"analytical\"\np = \"1.0e5\"\nT = \"300.0\"\nu = " + velocity("1000.0") +
+        "\nX = { " + gas + " = \"" + slab + "\", O2 = \"0.21 * (1 - " + slab + ")\", N2 = \"0.79 * (1 - " + slab +
+        ")\" }\n" +
         "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n" +
         std::string(N_DIM == 3 ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
                                  "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
@@ -993,6 +994,11 @@ ContactDeviation hybrid_contact(const std::string & gas, const std::string & hyb
         mixture(gas == "HE" ? SOURCE_DIR + "/mechanisms/he_air.yaml"
                 : gas == "CO2" ? SOURCE_DIR + "/mechanisms/c3h8_2step.yaml"
                                : H2O2);
+}
+
+ContactDeviation hybrid_contact(const std::string & gas, const std::string & hybrid, const std::string & reconstruction,
+                                uint32_t n, bool double_flux = false) {
+    const std::string input = contact_input(gas, hybrid, reconstruction, n, double_flux);
     Solver solver;
     solver.init(parse_toml(input));
     const double E0 = double(solver.integrate_conservatives()[N_DIM + 1]);
@@ -1038,6 +1044,14 @@ TEST(MixtureTest, PressureEquilibriumCentralFluxReducesContactPressureErrors) {
         EXPECT_GT(coarse.p / pep.p, 2.0) << gas;
         EXPECT_LT(pep.energy, tol(1e-13, 1e-5)) << gas;
     }
+}
+
+TEST(MixtureTest, PressureEquilibriumCentralFluxIsRejectedWithChemistry) {
+    // At flame fronts it overshoots the temperature by thousands of K (docs/design/les.md, section 4.5)
+    const std::string inert = contact_input("H2", PEP, UNLIMITED_MUSCL, 8, false);
+    EXPECT_NO_THROW(Solver().init(parse_toml(inert)));
+    EXPECT_THROW(Solver().init(parse_toml(inert + "[chemistry]\n")), InputError);
+    EXPECT_THROW(Solver().init(parse_toml(contact_input("H2", PEP, UNLIMITED_MUSCL, 8, true) + "[chemistry]\n")), InputError);
 }
 
 TEST(MixtureTest, DoubleFluxWithPressureEquilibriumCentralFluxKeepsContactsUniform) {

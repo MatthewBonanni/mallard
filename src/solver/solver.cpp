@@ -1995,11 +1995,14 @@ void Solver::read_numerics() {
                           .message = "\"ranocha\" is for a single gas: its entropy is the perfect gas's",
                           .fix = "Use two_point = \"pep\" or \"keep\" with a gas mixture"});
     }
-    if (hybrid_two_point == TwoPointFlux::PEP && mixture.tabulated() && !double_flux) {
+    if (hybrid_two_point == TwoPointFlux::PEP && (reacting || mixture.tabulated())) {
+        // docs/design/les.md, section 4.5: flame fronts expand hot gas into dense fresh gas, where the
+        // pressure-equilibrium-preserving flux undershoots density and overshoots temperature by thousands of K
         throw InputError({.key = "numerics.hybrid.two_point",
                           .line = line_of(hybrid_input, "two_point"),
-                          .message = "\"pep\" needs each species' energy, which a flamelet gas does not carry",
-                          .fix = "Add double_flux = true in [numerics], or use two_point = \"keep\""});
+                          .message = "\"pep\" is for contacts without combustion: at flame fronts it overshoots the "
+                                     "temperature (4900 K against a 1766 K burnt gas on 2 mm cells)",
+                          .fix = "Use two_point = \"keep\" with [chemistry] or a flamelet gas"});
     }
     static const std::map<std::string, CentralFlux> central_fluxes = {
         {"reconstructed", CentralFlux::RECONSTRUCTED}, {"cell_averages", CentralFlux::CELL_AVERAGES}};

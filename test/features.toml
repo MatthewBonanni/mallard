@@ -172,7 +172,7 @@
 ]
 "MPITest.EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs" = ["mpi", "euler", "hybrid", "teno3", "hllc", "ssprk3"]
 "MPITest.PressureEquilibriumHybridFluxMatchesSerialWithAndWithoutStepGraphs" = [
-    ["mpi", "mixture", "euler", "hybrid", "muscl", "hllc", "ssprk3", "chemistry"],
+    ["mpi", "mixture", "euler", "hybrid", "muscl", "hllc", "ssprk3"],
     ["mpi", "mixture", "euler", "hybrid", "double_flux", "muscl", "hllc", "ssprk3"],
 ]
 "MPITest.AxisymmetricRunsMatchSerial" = [

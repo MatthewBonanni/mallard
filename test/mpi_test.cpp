@@ -801,7 +801,7 @@ TEST(MPITest, EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs
 TEST(MPITest, PressureEquilibriumHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
     // APEC's energy kernel reads the halo cells' eps_k and the faces' species slots
     const std::string pep = "convective_flux = \"hybrid\"\n[numerics.hybrid]\ntwo_point = \"pep\"\n";
-    expect_matches_serial_with_and_without_step_graphs(mixture_input(pep, "type = \"MUSCL\"\n", "[chemistry]\n", "euler"));
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(pep, "type = \"MUSCL\"\n", "", "euler"));
     expect_matches_serial(mixture_input("double_flux = true\n" + pep, "type = \"MUSCL\"\n", "", "euler"));
 }
 

@@ -876,12 +876,47 @@ mixed cells ignite at constant volume and compress, which raises any scheme abov
 | 8 mm, 1 mm | 1849 K | 2460 K | | |
 | 8 mm, 0.5 mm | 1796 K | 2245 K | | |
 
-Without chemistry both stay within 16 K of 1766 K. The overshoot comes from KEEP-PE's
-energy flux, not from APEC: double flux, which has no composition term, overshoots as much.
-Holding $p$ moves a conservative scheme's energy error into the temperature, where KEEP
-(entropy preserving) bounds it better, and the chemistry amplifies it. So `pep` is for
-contacts between different gases without combustion (injection, mixing layers, shock-bubble
-interactions); flames keep `keep`.
+(Measured at commit 38cac441c8, before `pep` with chemistry became an input error.) Without
+chemistry both stay within 16 K of 1766 K.
+
+**Cause: not a bug, the flux's response to expansion at a density jump.** The case was taken
+apart to rule out an inconsistency:
+
+- Total energy and mass stay conserved to round-off with chemistry on, `keep` and `pep` alike
+  (largest $|E/E_0 - 1|$ over the 2 ms: 8.9e-16 and 4.4e-16); the fuel burnt differs by 0.3%,
+  so the heat released is the same and only its distribution differs.
+- APEC's composition term carries each species' formation energy with that species' own flux
+  ($\varepsilon_k$ includes it, and $\sum_k Y_k\varepsilon_k = e_0$), and $\gamma$ and
+  $\varepsilon_k$ are recomputed from each stage's state, after the chemistry; double flux,
+  which has neither and resets the energy by design, overshoots as much.
+- The hottest cell sits at the flame front with a burnt composition, uniform pressure and a
+  density 10% below its neighbors': a density undershoot, read as temperature at fixed $p$.
+- Without chemistry, a hot slab given 1.3 times the pressure of its surroundings, so that it
+  expands into them, overshoots to 2087 K with `pep` against 1769 K with `keep` (the mixture
+  at Volvo conditions, 2 mm cells). The same holds for a perfect gas, with nothing of the
+  mixture or chemistry code involved: a slab 6 times lighter at 1.3 times the pressure
+  reaches 1.55 times its initial temperature with KEEP-PE and 1.17 with Ranocha's flux, both
+  pressure-equilibrium preserving, on 100 cells (tanh edges one cell wide), against none with
+  KEEP; on 400 cells none of them overshoots (figure).
+
+An expanding light cell next to dense gas loses mass at the central rate
+$\lbrace\rho\rbrace u_n$, several times its own $\rho u_n$, but internal energy at
+KEEP-PE's $\lbrace\rho e\rbrace u_n \approx \rho e\, u_n$, so the mass that stays behind
+heats; KEEP's $C\lbrace e\rbrace$ removes energy with the mass. On a resolved jump the effect
+vanishes, but a flame front stays a few cells thick in the Euler equations, keeps expanding hot
+gas into fresh gas, and feeds the hot cells to the chemistry: the overshoot converges slowly
+(table) and a small upwind floor does not cure it (`upwind_floor = 0.05`: 3975 K, 0.2: 2935 K,
+against `keep`'s 1915 K and 1942 K). `two_point = "pep"` is therefore an input error with
+`[chemistry]` and with flamelet gases; it is for contacts between different gases without
+combustion (injection, mixing layers, shock-bubble interactions).
+
+![The largest temperature against time of a hot light slab of a perfect gas expanding into dense gas, with KEEP, KEEP-PE and Ranocha's flux on 100 and 400 cells](../images/theory/pressure_equilibrium_expansion-light.svg#gh-light-mode-only)
+![The largest temperature against time of a hot light slab of a perfect gas expanding into dense gas, with KEEP, KEEP-PE and Ranocha's flux on 100 and 400 cells](../images/theory/pressure_equilibrium_expansion-dark.svg#gh-dark-mode-only)
+
+*A perfect-gas slab 6 times lighter than its surroundings at 1.3 times their pressure, in a
+periodic channel of 0.2 (`tools/docs/pressure_equilibrium.py`): once the expansion waves have
+crossed it, the pressure-equilibrium-preserving fluxes overshoot the temperature on 100 cells,
+KEEP does not, and none does on 400.*
 
 Sharp (unresolved) contacts under the central part alone oscillate or diverge with every
 two-point flux; the sensor, which reacts to compressions, does not upwind them. Whether `pep`

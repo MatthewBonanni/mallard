@@ -463,8 +463,7 @@ the jump of $\varepsilon_k$, so the pressure errors are much smaller than
 KEEP's and converge faster, but not zero: no fully conservative flux keeps a
 thermally perfect mixture exactly in pressure equilibrium while keeping the
 bounded species fluxes of eq. $\eqref{eq:species-fluxes}$. Total energy is
-conserved to round-off. Mixtures of flamelet tables carry no per-species
-energies, so they take `pep` only with double flux.
+conserved to round-off.
 
 ![The largest pressure and velocity errors against time of hydrogen and helium slabs advected through air, for KEEP and the pressure-equilibrium-preserving flux, conservative and with double flux](../images/theory/pressure_equilibrium-light.svg#gh-light-mode-only)
 ![The largest pressure and velocity errors against time of hydrogen and helium slabs advected through air, for KEEP and the pressure-equilibrium-preserving flux, conservative and with double flux](../images/theory/pressure_equilibrium-dark.svg#gh-dark-mode-only)
@@ -487,11 +486,14 @@ the end of the run above, against the mesh:
 
 With TENO5 and the shock sensor (the defaults), the hydrogen slab ends 44% off
 in pressure with KEEP and 0.3% with APEC (`examples/hydrogen_slab`).
-Pressure equilibrium moves the errors of a conservative scheme into the
-temperature, and nothing bounds those: on a reacting contact (fresh and burnt
-propane/air, 2-step chemistry) the cells' temperature overshoots the burnt gas's
-more with `pep` than with `keep`, with double flux as without, so `pep` is not
-recommended for flames ([LES design notes](../design/les.md#45-pressure-equilibrium-preserving-central-flux-293)).
+Where hot, light gas expands into dense gas across an under-resolved jump, a
+cell loses mass at the central rate $\lbrace\rho\rbrace u_n$ but internal
+energy at $\lbrace\rho e\rbrace u_n$, and overshoots in temperature (Ranocha's
+flux does too, less; KEEP does not). Flame fronts do that all the time: on a
+fresh/burnt propane-air contact with chemistry, `pep` reached 4900 K against a
+1766 K burnt gas, conserving energy to round-off. So `pep` is an input error
+with `[chemistry]` and with flamelet gases
+([LES design notes](../design/les.md#45-pressure-equilibrium-preserving-central-flux-293)).
 
 ## Gas mixtures
 

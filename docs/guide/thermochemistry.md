@@ -122,7 +122,8 @@ makes the central part pressure-equilibrium preserving: conservative, it keeps
 the pressure 7-70 times closer to uniform than the default at such contacts
 (the `hydrogen_slab` example: 0.3% against 44%); with `double_flux` it keeps
 it uniform to round-off, which the default central part does not. It is
-not for flames either ([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux)).
+an input error with `[chemistry]`: it overshoots the temperature at flame fronts
+([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux)).
 
 ## Finite-rate chemistry
 
