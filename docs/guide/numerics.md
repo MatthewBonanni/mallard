@@ -368,6 +368,10 @@ order under TENO. With `viscous_gradients = "reconstruction"`, each face
 between two cells TENO finds smooth takes the gradients of the two cells'
 TENO polynomials at its quadrature points instead. That is order `order - 1`
 for the face gradients: 3 for TENO4, 4 for TENO5, 5 for TENO6.
+Their mean is damped by the jump of the two polynomials' values over the
+distance of the cell centers, by a fixed 4/3: without it the viscous operator
+has growing modes, and no other value is as accurate on every cell type
+([theory](../theory/fluxes.md#polynomial-face-gradients)).
 
 Walls and symmetry planes take polynomial gradients too:
 
