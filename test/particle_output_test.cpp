@@ -398,7 +398,12 @@ TEST(ParticleSnapshotsTest, TheRunLogRecordsEachParticleFile) {
     std::vector<std::string> particle_files, mesh_files;
     for (const json::Value & r : output_records(log)) {
         const std::string path = r["path"].string;
-        (r["kind"].string == "particles" ? particle_files : mesh_files).push_back(path);
+        // The high-order view's files are another writer's, which this run also records
+        if (r["kind"].string == "particles") {
+            particle_files.push_back(path);
+        } else if (r["writer"].string == prefix) {
+            mesh_files.push_back(path);
+        }
         ASSERT_EQ(r["files"].array.size(), 1u) << path;
         EXPECT_EQ(r["files"].array[0]["path"].string, path);
         EXPECT_EQ(r["files"].array[0]["bytes"].number, static_cast<double>(std::filesystem::file_size(path)));
@@ -407,7 +412,9 @@ TEST(ParticleSnapshotsTest, TheRunLogRecordsEachParticleFile) {
     const std::vector<std::string> expected = {prefix + "_particles_000000.vtkhdf", prefix + "_particles_000005.vtkhdf",
                                                prefix + "_particles_000010.vtkhdf"};
     EXPECT_EQ(particle_files, expected);
-    EXPECT_EQ(mesh_files.size(), 3u);
+    const std::vector<std::string> expected_mesh = {prefix + "_000000.vtkhdf", prefix + "_000005.vtkhdf",
+                                                    prefix + "_000010.vtkhdf"};
+    EXPECT_EQ(mesh_files, expected_mesh);
     // The series index lists the particle files, and the run's last snapshot is the mesh's
     std::ifstream in(prefix + "_particles.vtkhdf.series");
     const json::Value index = json::parse(std::string(std::istreambuf_iterator<char>(in), {}));
