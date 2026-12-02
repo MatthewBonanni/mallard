@@ -281,6 +281,8 @@ void FaceReconstruction::init_face_quadrature_3d(uint8_t degree) {
     }
     const uint32_t n_gp2 = static_cast<uint32_t>(n_gp * n_gp), n_tri = static_cast<uint32_t>(tri.h_weights.extent(0));
     face_rule = Kokkos::View<rtype *[4]>("face_quad_rule", std::max(n_gp2, n_tri));
+    n_rule_quadrilateral = static_cast<uint8_t>(n_gp2);
+    n_rule_triangle = static_cast<uint8_t>(n_tri);
     auto h_rule = Kokkos::create_mirror_view(face_rule);
     // Padding points repeat the face's last point
     for (uint32_t q = 0; q < h_rule.extent(0); q++) {
