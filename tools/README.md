@@ -12,7 +12,7 @@ Mallard comes with one command, `mallard`, and a set of Python scripts that cove
 | [Meshes](#meshes): Gmsh meshes from the command line | `mesh/make_cylinder_mesh.py`, `mesh/make_annulus_mesh.py`, `mesh/plot_mesh_quality.py` |
 | [Initial states](#initial-states-and-references): restart files to start runs from | `setup/isotropic_turbulence_restart.py`, `setup/channel_init.py`, `setup/profiles.py`, `setup/tile_restart.py`, `setup/interpolate_restart.py`, `setup/flame_restart.py`, `setup/znd_restart.py` |
 | [References](#initial-states-and-references): exact and Cantera solutions | `setup/flame_reference.py`, `setup/detonation_reference.py`, `setup/sedov.py`, `setup/cantera_mechanisms.py` |
-| [Post-processing](#post-processing): readers, plots, movies, averages | `mallard/` (the [Python package](../docs/guide/python.md)), `post/plot_vtu.py`, `post/compare_png.py`, `post/animate.py`, `post/animate_cartesian.py`, `post/animate_grid.py`, `post/insitu_statistics.py`, `post/plot_channel.py` |
+| [Post-processing](#post-processing): readers, plots, movies, averages | `mallard/` (the [Python package](../docs/guide/python.md)), `post/plot_vtu.py`, `post/compare_png.py`, `post/animate.py`, `post/animate_cartesian.py`, `post/animate_grid.py`, `post/animate_plane.py`, `post/insitu_statistics.py`, `post/plot_channel.py` |
 | [Performance](#performance): benchmarks and baselines, work-precision study | `perf/perf_suite.py`, `perf/work_precision.py` |
 | [Case scripts](#case-scripts): set-up and analysis of one example each | in the example's directory: `examples/<case>/plot_<case>.py`, ... |
 | [Developer tools](#developer-tools): figures of these pages, CI, test reference data | `docs/`, `dev/` |
@@ -369,6 +369,15 @@ python tools/post/animate_grid.py tools/post/hero_grid.json hero [--workers 4]
 Several cases side by side, synchronized in normalized time t / t_end, from a JSON configuration of rows of panels: fields, wall profiles against reference data, detonation soot foils, pre-rendered frame sequences (e.g. 3D views) and time series traced over a reference curve. `hero_grid.json` makes the animation at the top of Mallard's README (its `_inputs` lists where each input comes from).
 
 ![Double Mach reflection, 2D Riemann problem, detonation, Taylor-Green vortex and sphere wake in one animation](../docs/images/hero.gif)
+
+### `animate_plane.py`: movies of a cut plane of a 3D run
+
+```sh
+python tools/post/animate_plane.py movie/midspan midspan --field "VORTICITY_Z:RdBu_r:-8000:8000:vorticity [1/s]" \
+    [--field ...] [--columns 1] [--axes x,y] [--scale 1000 --units mm] [--crop=X0,X1,Y0,Y1] [--t-scale 1000 --t-unit ms]
+```
+
+An MP4 of a `cut_plane` region series (`PREFIX_<step>.vtkhdf`, `.vtp` or `.vtu`), a panel per `--field` (name, optionally `NAME*FACTOR` to scale it, colormap, limits and label), `--columns` per row, each cut cell drawn flat in its own value: nothing is interpolated. Writes `OUTPUT_poster.png` (the last frame, or the one nearest `--poster-time`) and keeps the PNG frames in `OUTPUT_frames/`.
 
 ### `insitu_statistics.py`: spectra, correlations and phase averages
 
