@@ -581,6 +581,11 @@ class DataWriter {
         /** @brief The values of a node field at the given local nodes, from the local nodes' (C0). */
         std::vector<rtype> at_nodes(const Field & field, const std::vector<rtype> & local,
                                     const std::vector<uint32_t> & at) const;
+        /**
+         * @brief vtkhdf, C0 on curved cells: appends to out the values of the quadratic nodes of the written cells
+         *        in file order, each its cell's multilinear interpolation of the local nodes' values (collective).
+         */
+        void append_quadratic_nodes(const Field & field, const std::vector<rtype> & local, std::vector<rtype> & out) const;
 
         std::string prefix;
         uint64_t interval = 0;
@@ -678,6 +683,8 @@ class DataWriter {
             GlobalOrder order;                               // of the cells
             std::vector<uint32_t> repeat;                    // high-order view: Lagrange cells of each block cell
             std::vector<uint32_t> nodes;                     // C0: the local nodes of point_order's points
+            // C0: per written cell, its quadratic nodes' corners (local nodes), each list after its length
+            std::vector<std::vector<uint32_t>> extra_corners;
             GlobalOrder point_order;
         } vtkhdf;
         // vtkhdf with series = true (the default): a file per snapshot, the mesh in <prefix>_mesh.vtkhdf unless
