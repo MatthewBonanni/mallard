@@ -5,5 +5,9 @@
   3
  ],
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "values": [
+  "least_squares",
+  "reconstruction"
+ ]
 }
