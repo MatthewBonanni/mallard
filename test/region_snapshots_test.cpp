@@ -1542,7 +1542,7 @@ const std::vector<std::string> H2O2_SPECIES = {"H2", "H", "O", "O2", "OH", "H2O"
 double worst_sum(const std::string & text) {
     std::vector<double> sum;
     for (const std::string & s : H2O2_SPECIES) {
-        const std::vector<double> y = as<double>(appended_array(text, "Y_" + s));
+        const std::vector<double> y = reals(text, "Y_" + s);
         sum.resize(y.size(), 0.0);
         for (size_t i = 0; i < y.size(); i++) sum[i] += y[i];
     }
@@ -1581,13 +1581,13 @@ TEST(RegionSnapshotsTest, C0MassFractionsAreTheSpeciesReconstructionAtTheNodes) 
                               "n_steps = 1\ndt = 1.0e-6\n", reconstruction));
         const std::string c = read_all(dir + "/c_000001.vtu");
         EXPECT_NE(point_data(c).find("Name=\"Y_H2\""), std::string::npos);
-        EXPECT_LT(worst_sum(c), 1.0e-12);
-        const std::vector<double> points = as<double>(appended_array(c, "Points"));
-        const std::vector<double> o2 = as<double>(appended_array(c, "Y_O2")), h2 = as<double>(appended_array(c, "Y_H2"));
+        EXPECT_LT(worst_sum(c), written(1.0e-12));
+        const std::vector<double> points = reals(c, "Points");
+        const std::vector<double> o2 = reals(c, "Y_O2"), h2 = reals(c, "Y_H2");
         if (teno) {
             // At the initial state: the profile moves with the flow
             const std::string c0 = read_all(dir + "/c_000000.vtu");
-            const std::vector<double> o2_0 = as<double>(appended_array(c0, "Y_O2"));
+            const std::vector<double> o2_0 = reals(c0, "Y_O2");
             ASSERT_EQ(o2_0.size(), o2.size());
             double worst = 0.0;
             size_t at = 0;
@@ -1603,7 +1603,7 @@ TEST(RegionSnapshotsTest, C0MassFractionsAreTheSpeciesReconstructionAtTheNodes) 
             EXPECT_LT(worst, 1.0e-6) << point(points[3 * at], points[3 * at + 1], points[3 * at + 2]);
             const std::string welded = read_all(dir + "/c_high_order_000001.vtu");
             EXPECT_NE(point_data(welded).find("Name=\"Y_H2\""), std::string::npos);
-            EXPECT_LT(worst_sum(welded), 1.0e-12);
+            EXPECT_LT(worst_sum(welded), written(1.0e-12));
             const std::string plain = read_all(dir + "/d_high_order_000001.vtu");
             EXPECT_EQ(point_data(plain).find("Name=\"Y_H2\""), std::string::npos);
             EXPECT_NE(plain.find("Name=\"Y_H2\""), std::string::npos);
@@ -1616,24 +1616,26 @@ TEST(RegionSnapshotsTest, C0MassFractionsAreTheSpeciesReconstructionAtTheNodes) 
             size_t found = o2.size();
             for (size_t p = 0; p < o2.size(); p++) {
                 bool same = true;
-                for (size_t d = 0; d < N_DIM; d++) same = same && std::abs(points[3 * p + d] - x[i][d]) < 1e-12;
+                for (size_t d = 0; d < N_DIM; d++) same = same && std::abs(points[3 * p + d] - x[i][d]) < written(1e-12);
                 if (same) found = p;
             }
             ASSERT_LT(found, o2.size()) << i;
-            EXPECT_NEAR(row.at("Y_O2"), o2[found], 1e-13) << i;
-            EXPECT_NEAR(row.at("Y_H2"), h2[found], 1e-13) << i;
+            EXPECT_NEAR(row.at("Y_O2"), o2[found], written(1e-13)) << i;
+            EXPECT_NEAR(row.at("Y_H2"), h2[found], written(1e-13)) << i;
         }
     }
 }
 
 TEST(RegionSnapshotsTest, C0MassFractionsAreContinuousAcrossCells) {
-    // Pairs of points 1e-7 apart on either side of faces about H2's jump: plain point probes read the cell values,
+    // Pairs of points on either side of faces, 1e-7 from them about H2's jump: plain point probes read the cell values,
     // which jump there, C0 ones do not
     if (comm::size() > 1) GTEST_SKIP() << "serial";
     const std::string dir = fresh_dir("c0_species_continuous");
+    // 1e-7 from the faces, farther where rtype cannot tell the sides apart there
+    const double gap = written(1.0e-7);
     std::vector<std::array<double, 3>> x;
     for (const double face : {4.0 / 6.0, 5.0 / 6.0}) {
-        for (const double side : {-1.0e-7, 1.0e-7}) x.push_back({face + side, 0.43, 0.61});
+        for (const double side : {-gap, gap}) x.push_back({face + side, 0.43, 0.61});
     }
     for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
         SCOPED_TRACE(reconstruction);
@@ -1653,7 +1655,7 @@ TEST(RegionSnapshotsTest, C0MassFractionsAreContinuousAcrossCells) {
             }
         }
         EXPECT_GT(jump_d, 1.0e-3);
-        EXPECT_LT(jump_c, 1.0e-6);
+        EXPECT_LT(jump_c, 10.0 * gap);
     }
 }
 
