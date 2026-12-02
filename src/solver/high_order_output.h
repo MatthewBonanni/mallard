@@ -58,8 +58,8 @@ class HighOrderOutput {
                     const Euler & physics);
 
         /**
-         * @brief Within update: the welded view's averages of the nodes' values (collective among neighbors). Public because nvcc
-         *        rejects device lambdas in private member functions.
+         * @brief Within update: the welded view's averages of the nodes' values (collective among neighbors).
+         *        Public because nvcc rejects device lambdas in private member functions.
          */
         void average();
 
