@@ -3,7 +3,7 @@ the mean and RMS velocity profiles and the spectra of the inflow, at the inlet a
 downstream, against the precursor's.
 
     python tools/docs/precursor_inflow.py --precursor examples/precursor_channel/planes \\
-        --main examples/precursor_channel/inlet_planes [--start-time 100] [--t-start 10]
+        --main examples/precursor_channel/inlet_planes [--start-time 40] [--t-start 5]
     python tools/docs/precursor_inflow.py            # redraw from precursor_inflow.json
 
 The runs write plane files (`[[probes]]` with type = "plane", format = "planes"):
@@ -72,7 +72,7 @@ def statistics(times, axes, u):
            "rms": [fold(rms[:, c]).tolist() for c in range(3)]}
     # Spanwise spectra at y/h = Y_SPECTRA from both walls; the last z point repeats the first (periodic)
     jy = [int(np.argmin(np.abs(y - Y_SPECTRA))), int(np.argmin(np.abs(y - (2.0 - Y_SPECTRA))))]
-    uz = fluct[:, jy, :-1, 0]
+    uz = fluct[..., 0][:, jy, :-1]
     nz = uz.shape[-1]
     Lz = z[-1] - z[0]
     E = (np.abs(np.fft.rfft(uz, axis=-1)) ** 2).mean(axis=(0, 1)) / nz ** 2
@@ -107,34 +107,32 @@ def compute(args):
 
 
 def station_colors(P, n):
+    """Viridis, from its dark end on the light theme and from its light end on the dark one."""
     import matplotlib.pyplot as plt
     cmap = plt.get_cmap(P["cmap"])
-    return [cmap(0.15 + 0.7 * i / max(n - 1, 1)) for i in range(n)]
+    lo, hi = (0.1, 0.75) if P["name"] == "light" else (0.4, 0.95)
+    return [cmap(lo + (hi - lo) * i / max(n - 1, 1)) for i in range(n)]
 
 
 def profiles(data):
     def draw(P):
         import matplotlib.pyplot as plt
         with plt.rc_context({"mathtext.fontset": "cm"}):
-            fig, (a, b) = plt.subplots(1, 2, figsize=(10.0, 4.0))
+            fig, axes = plt.subplots(1, 4, figsize=(12.0, 3.8), sharey=True)
             pre = data["precursor"]
             stations = list(data["stations"].items())
             colors = station_colors(P, len(stations))
-            a.plot(pre["U"], pre["y"], color=P["fg"], lw=2.6, label="precursor")
-            for (x, s), c in zip(stations, colors):
-                a.plot(s["U"], s["y"], color=c, lw=1.6, ls="--", marker="o", ms=3.5, label=f"$x = {x}\\,h$")
-            a.set_xlabel(r"$\overline{u}\,/\,U_b$")
-            a.set_ylabel(r"$y\,/\,h$")
-            a.set_ylim(0, 1)
-            a.legend(loc="upper left")
-            for comp, name in enumerate(["u", "v", "w"]):
-                b.plot(pre["rms"][comp], pre["y"], color=P["fg"], lw=2.6)
+            curves = [("U", None, r"$\overline{u}\,/\,U_b$")] + [
+                ("rms", c, f"${n}'_\\mathrm{{rms}}\\,/\\,U_b$") for c, n in enumerate("uvw")]
+            for ax, (key, comp, label) in zip(axes, curves):
+                value = (lambda s: s[key]) if comp is None else (lambda s, c=comp: s[key][c])
+                ax.plot(value(pre), pre["y"], color=P["fg"], lw=2.6, label="precursor")
                 for (x, s), c in zip(stations, colors):
-                    b.plot(s["rms"][comp], s["y"], color=c, lw=1.6, ls="--", marker="o", ms=3.5)
-                b.annotate(f"${name}'_\\mathrm{{rms}}$", (pre["rms"][comp][len(pre["y"]) // 2], pre["y"][len(pre["y"]) // 2]),
-                           xytext=(6, 0), textcoords="offset points", color=P["fg"], fontsize=13)
-            b.set_xlabel(r"$u'_\mathrm{rms}\,/\,U_b$")
-            b.set_ylim(0, 1)
+                    ax.plot(value(s), s["y"], color=c, lw=1.5, ls="--", marker="o", ms=3, label=f"$x = {x}\\,h$")
+                ax.set_xlabel(label)
+            axes[0].set_ylabel(r"$y\,/\,h$")
+            axes[0].set_ylim(0, 1)
+            axes[0].legend(loc="upper left", fontsize=11)
             fig.tight_layout()
         return fig
     figstyle.save("precursor_inflow_profiles", draw)
@@ -160,6 +158,9 @@ def spectra(data):
             a.set_title(f"spanwise, $y = {Y_SPECTRA}\\,h$", fontsize=13)
             b.set_title(f"in time, $y = {Y_SPECTRA}\\,h$", fontsize=13)
             a.legend(loc="lower left")
+            from matplotlib.ticker import NullFormatter
+            for ax in (a, b):
+                ax.xaxis.set_minor_formatter(NullFormatter())
             fig.tight_layout()
         return fig
     figstyle.save("precursor_inflow_spectra", draw)
@@ -175,8 +176,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--precursor", help="the precursor's plane directory")
     ap.add_argument("--main", help="the main run's plane directories (x<position>/)")
-    ap.add_argument("--start-time", type=float, default=100.0, help="the precursor's first plane read")
-    ap.add_argument("--t-start", type=float, default=10.0, help="the main run's first plane read")
+    ap.add_argument("--start-time", type=float, default=40.0, help="the precursor's first plane read")
+    ap.add_argument("--t-start", type=float, default=5.0, help="the main run's first plane read")
     args = ap.parse_args()
     if args.precursor:
         compute(args)

@@ -10,18 +10,18 @@
 #
 # The plane probe samples the velocity (point values of the reconstruction)
 # on a 33 x 49 grid across the whole section at x = pi h every 0.05 h/U_b,
-# one file each in planes/; the planes of the spin-up (t < 100) are written
-# too, and the inlet skips them (start_time). The restart at t = 100 starts
+# one file each in planes/; the planes of the spin-up (t < 40) are written
+# too, and the inlet skips them (start_time). The restart at t = 40 starts
 # input.toml (tools/setup/tile_restart.py repeats it along x).
 #
 # Run:
 #   python ../channel_wmles/wmles_channel.py init precursor.toml init.restart
 #   ../../build3d/src/mallard -i precursor.toml
 #
-# Cost: 9,000 steps of 0.017 h/U_b; 40 minutes on 2 CPU threads.
+# Cost: 11,200 steps of about 0.0065 h/U_b; 59 minutes on 2 CPU threads.
 
 [run]
-t_stop = 150.0
+t_stop = 70.0
 cfl = 0.9
 
 [mesh]
@@ -99,4 +99,4 @@ time_interval = 0.05
 [[write_data]]
 prefix = "./restart/precursor"
 format = "restart"
-time_interval = 100.0
+time_interval = 40.0

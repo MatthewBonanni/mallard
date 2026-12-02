@@ -6,7 +6,7 @@
 # Physics as in the precursor (Re_tau = 2000, bulk Mach 0.2, Griffin-Fu-Moin
 # wall model, 8 cells per half-height), on a box 4 pi h x 2h x pi h, periodic
 # in z only: 96 x 16 x 24 hexahedra. The inlet is an inlet_state with nscbc
-# whose target velocity comes from the planes of t >= 100; the outlet relaxes
+# whose target velocity comes from the planes of t >= 40; the outlet relaxes
 # to the pressure (beta = 0) behind a sponge over x > 10.5h.
 #
 # Four plane probes record the velocity at x = 0.25h, 3h, 6h and 9h on the
@@ -16,12 +16,12 @@
 # Run (after precursor.toml):
 #   python ../../tools/setup/tile_restart.py restart/precursor_<step>.restart 48 2 tiled.restart
 #   ../../build3d/src/mallard -i input.toml
-#   python ../../tools/docs/precursor_inflow.py --precursor planes --main inlet_planes --t-start 10
+#   python ../../tools/docs/precursor_inflow.py --precursor planes --main inlet_planes --start-time 40 --t-start 5
 #
-# Cost: COST
+# Cost: 4,000 steps of about 0.0065 h/U_b; 32 minutes on 2 CPU threads.
 
 [run]
-t_stop = 40.0
+t_stop = 25.0
 cfl = 0.9
 
 [mesh]
@@ -49,7 +49,7 @@ nscbc = { L = 12.566370614359172 }
 
 [boundaries.precursor]
 planes = "planes"
-start_time = 100.0
+start_time = 40.0
 
 [[boundaries]]
 name = "right"

@@ -141,11 +141,52 @@ jumps.
 - Wall-modeled LES at `Re_tau = 2000` (the physics of
   `examples/channel_wmles/lm2000.toml`), 8 cells per half-height, bulk Mach 0.2.
 - Precursor: periodic `2 pi h x 2h x pi h`, 48 × 16 × 24 hexahedra, a plane of
-  33 × 49 points at `x = pi h` every `0.05 h/U_b` over `t = 100-150`.
+  33 × 49 points at `x = pi h` every `0.05 h/U_b`; the record is `t = 40-70`
+  (601 planes, 23 MB on each device), after a spin-up from `wmles_channel.py init`.
 - Main run: `4 pi h x 2h x pi h`, periodic in z, 96 × 16 × 24 hexahedra,
-  started from the precursor at `t = 100` repeated twice along x; the inlet
-  replays the record from `t = 100`, the outlet relaxes to the pressure
+  started from the precursor at `t = 40` repeated twice along x
+  (`tools/setup/tile_restart.py`); the inlet replays the record from `t = 40`, the outlet relaxes to the pressure
   (`beta = 0`) behind a sponge over `x > 10.5h`. Plane probes at
-  `x = 0.25h, 3h, 6h, 9h` over `t = 10-50`.
+  `x = 0.25h, 3h, 6h, 9h` over `t = 5-25` (the run ends at 25, inside the
+  record: no loop).
+- Statistics from the planes (`tools/docs/precursor_inflow.py`): time and
+  spanwise means, both walls folded; spectra of `u'` at `y = 0.25h`.
 
-RESULTS
+![Mean and RMS velocity profiles at four stations of the main run against the precursor's plane](../images/guide/precursor_inflow_profiles-light.svg#gh-light-mode-only)
+![Mean and RMS velocity profiles at four stations of the main run against the precursor's plane](../images/guide/precursor_inflow_profiles-dark.svg#gh-dark-mode-only)
+
+![Spanwise and frequency spectra of u' at y = 0.25h at four stations of the main run against the precursor's plane](../images/guide/precursor_inflow_spectra-light.svg#gh-light-mode-only)
+![Spanwise and frequency spectra of u' at y = 0.25h at four stations of the main run against the precursor's plane](../images/guide/precursor_inflow_spectra-dark.svg#gh-dark-mode-only)
+
+Against the precursor's plane:
+
+| `x / h` | 0.25 | 3 | 6 | 9 |
+|---|---|---|---|---|
+| mean velocity, largest difference / `U_c` | 1.3% | 1.2% | 0.9% | 0.9% |
+| peak `u_rms` | 0.82 | 0.93 | 0.97 | 1.00 |
+| peak `v_rms` | 1.05 | 0.99 | 0.98 | 0.99 |
+| peak `w_rms` | 0.86 | 0.92 | 0.96 | 0.98 |
+| `u'` energy at `y = 0.25h` (spanwise spectrum) | 0.59 | 0.93 | 1.01 | 1.05 |
+| `u'` energy at `y = 0.25h` (frequency spectrum) | 0.59 | 0.89 | 1.05 | 1.04 |
+
+- **Mean.** The mean profile is the precursor's to 1.3% everywhere; the
+  bulk velocity is 0.7% higher (1.007), within the compressible inlet's
+  adjustment to its own pressure.
+- **Inlet.** In the second cell the fluctuations of `u` and `w` are 14-18%
+  low and `v` 5% high; the spectra show the loss at all scales but the
+  largest, most at the highest wavenumbers. The first cells average the
+  injected field over a cell (8 per half-height, as the plane's grid is twice
+  as fine), and the characteristic inlet passes the normal velocity through
+  its relaxed incoming wave.
+- **Recovery.** Within 7% by `3h`, 5% by `6h` and 2% by `9h`, spectra
+  included: the eddies are the precursor's, and need only to fill in what
+  the inlet's cells filtered. With synthetic turbulence the same quantities
+  take about `17h` ([synthetic_inflow.md](synthetic_inflow.md#spatially-developing-channel-at-re_tau--180-dns)),
+  on a DNS where the cascade must also form.
+- **Statistical uncertainty.** The main run averages over 20 `h/U_b`, the
+  precursor over 30: the differences of 1-5% downstream are of the size of
+  their sampling noise (`v_rms` near the center scatters by 3% between
+  stations).
+- **Cost.** The inlet's kernel and the plane probes are not visible in the
+  step time (480 ms per step on 2 CPU threads for 36,864 cells under a
+  shared machine's load).

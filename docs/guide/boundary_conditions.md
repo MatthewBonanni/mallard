@@ -1444,7 +1444,7 @@ nscbc = { L = 12.566 }
 
 [boundaries.precursor]
 planes = "../precursor/planes"
-start_time = 100.0      # skip the precursor's spin-up
+start_time = 40.0       # skip the precursor's spin-up
 ```
 
 *Used in:*
