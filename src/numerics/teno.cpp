@@ -2974,11 +2974,16 @@ struct TENOFunctor {
         if (k == teno::BlockStencils::NONE) {
             smooth(i_cell, stencil_large.template row<TABLE>(i_cell));
         } else {
+            // Shape ranges (BlockStencils): plain, with images, lattice with images, lattice plain
             const teno::BlockShape shape = block.shape_at(i_cell, k);
-            if (k < block.n_direct) {
-                smooth(i_cell, stencil_large.template block_row<TABLE, false>(i_cell, shape));
+            if (k < block.n_plain) {
+                smooth(i_cell, stencil_large.template block_row<TABLE, false, false>(i_cell, shape));
+            } else if (k < block.n_direct) {
+                smooth(i_cell, stencil_large.template block_row<TABLE, false, true>(i_cell, shape));
+            } else if (k < block.n_mirrored) {
+                smooth(i_cell, stencil_large.template block_row<TABLE, true, true>(i_cell, shape));
             } else {
-                smooth(i_cell, stencil_large.template block_row<TABLE, true>(i_cell, shape));
+                smooth(i_cell, stencil_large.template block_row<TABLE, true, false>(i_cell, shape));
             }
         }
     }

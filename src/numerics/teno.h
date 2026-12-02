@@ -215,9 +215,11 @@ struct PackedStencils {
      * @brief RowT of a cell that reads its central stencil by a block shape:
      *        the same entries and pseudo-inverse entries, without reading the
      *        cell's slots. LATTICE: the shape counts from the cell's lattice
-     *        position (BlockShape::lattice), else from the cell.
+     *        position (BlockShape::lattice), else from the cell. MIRRORED: the
+     *        shape holds mirror images (shapes [n_plain, n_mirrored) of
+     *        BlockStencils), else no slot has a mirror face.
      */
-    template <typename T, bool LATTICE>
+    template <typename T, bool LATTICE, bool MIRRORED>
     struct BlockRowT {
         const T * pinv_;
         BlockShape shape_;
@@ -231,7 +233,10 @@ struct PackedStencils {
         }
 
         KOKKOS_INLINE_FUNCTION
-        int32_t face(const uint32_t s) const { return shape_.face(s); }
+        int32_t face(const uint32_t s) const {
+            if constexpr (MIRRORED) return shape_.face(s);
+            return -1;
+        }
 
         template <uint8_t WIDTH>
         KOKKOS_INLINE_FUNCTION
@@ -288,10 +293,10 @@ struct PackedStencils {
     }
 
     /** @brief The row of cell c, which reads its stencil by the block shape (BlockRowT). */
-    template <typename T = rtype, bool LATTICE = false>
+    template <typename T = rtype, bool LATTICE = false, bool MIRRORED = false>
     KOKKOS_INLINE_FUNCTION
-    BlockRowT<T, LATTICE> block_row(const uint32_t c, const BlockShape & shape) const {
-        return BlockRowT<T, LATTICE>{pinv_of<T>(c), shape, shift};
+    BlockRowT<T, LATTICE, MIRRORED> block_row(const uint32_t c, const BlockShape & shape) const {
+        return BlockRowT<T, LATTICE, MIRRORED>{pinv_of<T>(c), shape, shift};
     }
 };
 
