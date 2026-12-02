@@ -262,14 +262,10 @@ Reference parse_reference(const std::string & text, uint32_t axes, const std::st
         }
     }
     Reference r;
-    r.rho = static_cast<double>(find_real(table, "rho", dim::density));
-    r.size = static_cast<double>(find_real(table, size_key, axes == 3 ? dim::length.times(dim::length) : dim::length));
-    std::vector<double> u;
-    if (table.at("u").is_array()) {
-        for (const rtype c : find_real_vector(table, "u", dim::velocity)) u.push_back(static_cast<double>(c));
-    } else {
-        u = {static_cast<double>(find_real(table, "u", dim::velocity))};
-    }
+    r.rho = find_double(table, "rho", dim::density);
+    r.size = find_double(table, size_key, axes == 3 ? dim::length.times(dim::length) : dim::length);
+    const std::vector<double> u = table.at("u").is_array() ? find_double_vector(table, "u", dim::velocity)
+                                                           : std::vector<double>{find_double(table, "u", dim::velocity)};
     if (u.size() > axes) {
         throw OptionError({.key = key + ".u",
                            .message = "has " + std::to_string(u.size()) + " components, the forces " +
@@ -283,9 +279,7 @@ Reference parse_reference(const std::string & text, uint32_t axes, const std::st
     }
     r.drag = unit_vector(u, key + ".u", axes);
     if (table.contains("lift")) {
-        std::vector<double> lift;
-        for (const rtype c : find_real_vector(table, "lift", dim::none)) lift.push_back(static_cast<double>(c));
-        r.lift = unit_vector(lift, key + ".lift", axes);
+        r.lift = unit_vector(find_double_vector(table, "lift", dim::none), key + ".lift", axes);
         r.lift_given = true;
     } else if (axes == 2) {
         r.lift = {-r.drag[1], r.drag[0]};
