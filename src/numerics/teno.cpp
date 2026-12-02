@@ -2973,8 +2973,10 @@ struct TENOFunctor {
         const uint32_t k = block.shape_of(i_cell);
         if (k == teno::BlockStencils::NONE) {
             smooth(i_cell, stencil_large.template row<TABLE>(i_cell));
+        } else if (k < block.n_plain) {
+            smooth(i_cell, stencil_large.template block_row<TABLE, false>(i_cell, block.shape_at(k)));
         } else {
-            smooth(i_cell, stencil_large.template block_row<TABLE>(i_cell, block.shape_at(k)));
+            smooth(i_cell, stencil_large.template block_row<TABLE, true>(i_cell, block.shape_at(k)));
         }
     }
 
