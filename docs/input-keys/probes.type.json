@@ -3,7 +3,10 @@
   2,
   3
  ],
- "set_in": [],
+ "set_in": [
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml"
+ ],
  "type": "string",
  "unset": "point or line, from point or start and end",
  "values": [
@@ -11,6 +14,7 @@
   "circle",
   "curve",
   "line",
+  "plane",
   "point",
   "points",
   "polyline"

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <functional>
 #include <ostream>
 #include <set>
 #include <stdexcept>
@@ -23,6 +24,8 @@
 #include <vector>
 
 #include "data_paths.h"
+#include "inflow_plane.h"
+#include "scratch.h"
 #include "input.h"
 
 #include "test_fixtures.h"
@@ -82,6 +85,30 @@ inline void erase_unreferenced_regions(Input & input) {
     }
     std::erase_if(regions, [&](const auto & r) { return !named.count(r.first); });
     if (regions.empty()) table.erase(it);
+}
+
+/**
+ * @brief A record of two planes of fluid at rest over the section x = 0 of a cartesian mesh, from the precursor
+ *        table's start_time, in this rank's scratch directory: what a precursor inflow reads in place of the
+ *        planes its precursor writes.
+ */
+inline std::string rest_planes(const Input & mesh, const Input & precursor, const std::string & example) {
+    const double t0 = precursor.contains("start_time") ? as_double(precursor.at("start_time"), "start_time", dim::time) : 0.0;
+    const std::filesystem::path dir = rank_scratch_dir() / ("planes_" + std::to_string(std::hash<std::string>{}(example)));
+    std::filesystem::remove_all(dir);
+    inflow_plane::Plane p;
+    p.grid.dim = N_DIM;
+    p.grid.n = {2, N_DIM == 3 ? 2u : 1u};
+    p.grid.hi = {as_double(mesh.at("Ly"), "mesh.Ly", dim::length),
+                 N_DIM == 3 ? as_double(mesh.at("Lz"), "mesh.Lz", dim::length) : 0.0};
+    p.fields = {"U_X", "U_Y"};
+    if constexpr (N_DIM == 3) p.fields.push_back("U_Z");
+    p.values.assign(p.grid.points() * N_DIM, 0.0);
+    for (uint64_t k = 0; k < 2; k++) {
+        p.time = t0 + double(k);
+        inflow_plane::write(inflow_plane::file_name(dir.string(), k), p);
+    }
+    return dir.string();
 }
 
 /** @brief The replacement mesh's zones that took the example's boundary `name`; an error if none. */
@@ -213,6 +240,10 @@ inline Input example_under_preset(const ExampleCase & c, uint64_t n_steps, int64
             for (auto & d : b.as_table().at("data").as_array()) {
                 d.as_table()["file"] = (dir / d.at("file").as_string()).string();
             }
+        }
+        if (b.contains("precursor")) {
+            auto & precursor = b.as_table().at("precursor");
+            precursor.as_table()["planes"] = rest_planes(input.at("mesh"), precursor, c.file);
         }
         if (b.contains("turbulence") && b.at("turbulence").contains("profile")) {
             auto & turbulence = b.as_table().at("turbulence").as_table();

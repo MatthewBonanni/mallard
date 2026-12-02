@@ -1,0 +1,155 @@
+# Spatially developing channel fed by a precursor (3D build): the periodic
+# wall-modeled LES of precursor.toml writes planes of its velocity, which the
+# inlet here replays, interpolated in space and time. Design and results:
+# docs/design/precursor_inflow.md.
+#
+# Physics as in the precursor (Re_tau = 2000, bulk Mach 0.2, Griffin-Fu-Moin
+# wall model, 8 cells per half-height), on a box 4 pi h x 2h x pi h, periodic
+# in z only: 96 x 16 x 24 hexahedra. The inlet is an inlet_state with nscbc
+# whose target velocity comes from the planes of t >= 100; the outlet relaxes
+# to the pressure (beta = 0) behind a sponge over x > 10.5h.
+#
+# Four plane probes record the velocity at x = 0.25h, 3h, 6h and 9h on the
+# precursor's grid, so that plot_precursor_channel.py compares their mean and
+# RMS profiles and spectra with the precursor's planes.
+#
+# Run (after precursor.toml):
+#   python ../../tools/setup/tile_restart.py restart/precursor_<step>.restart 48 2 tiled.restart
+#   ../../build3d/src/mallard -i input.toml
+#   python plot_precursor_channel.py planes inlet_planes --t-start 10
+#
+# Cost: 3,000 steps of 0.017 h/U_b; 50 minutes on 2 CPU threads.
+
+[run]
+t_stop = 50.0
+cfl = 0.9
+
+[mesh]
+type = "cartesian"
+Nx = 96
+Ny = 16
+Nz = 24
+Lx = 12.566370614359172
+Ly = 2.0
+Lz = 3.141592653589793
+
+[[periodic]]
+zones = ["back", "front"]
+
+[initialize]
+type = "restart"
+file = "tiled.restart"
+
+[[boundaries]]
+name = "left"
+type = "inlet_state"
+p = 17.857142857142858
+T = 1.0
+nscbc = { L = 12.566370614359172 }
+
+[boundaries.precursor]
+planes = "planes"
+start_time = 100.0
+
+[[boundaries]]
+name = "right"
+type = "outlet_pressure"
+p = 17.857142857142858
+nscbc = { L = 12.566370614359172, beta = 0.0 }
+
+[[boundaries]]
+name = "bottom"
+type = "wall_isothermal"
+T = 1.0
+wall_model = { model = "gfm", exchange_distance = 0.3, edge_distance = 1.0 }
+
+[[boundaries]]
+name = "top"
+type = "wall_isothermal"
+T = 1.0
+wall_model = { model = "gfm", exchange_distance = 0.3, edge_distance = 1.0 }
+
+[numerics]
+riemann_solver = "HLLC"
+convective_flux = "hybrid"
+time_integrator = "SSPRK3"
+check_nan = true
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+limiter = "none"
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 17.857142857142858
+T_ref = 1.0
+rho_ref = 1.0
+mu = 2.3e-5
+Pr = 0.72
+
+[les]
+model = "sigma"
+
+[output]
+check_interval = 2000
+
+[[probes]]
+name = "x0.25"
+type = "plane"
+start = [0.25, 0.0, 0.0]
+end = [0.25, 2.0, 3.141592653589793]
+n_points = [33, 49]
+fields = ["U"]
+sampling = "point"
+format = "planes"
+file = "inlet_planes/x0.25"
+time_interval = 0.05
+
+[[probes]]
+name = "x3"
+type = "plane"
+start = [3.0, 0.0, 0.0]
+end = [3.0, 2.0, 3.141592653589793]
+n_points = [33, 49]
+fields = ["U"]
+sampling = "point"
+format = "planes"
+file = "inlet_planes/x3"
+time_interval = 0.05
+
+[[probes]]
+name = "x6"
+type = "plane"
+start = [6.0, 0.0, 0.0]
+end = [6.0, 2.0, 3.141592653589793]
+n_points = [33, 49]
+fields = ["U"]
+sampling = "point"
+format = "planes"
+file = "inlet_planes/x6"
+time_interval = 0.05
+
+[[probes]]
+name = "x9"
+type = "plane"
+start = [9.0, 0.0, 0.0]
+end = [9.0, 2.0, 3.141592653589793]
+n_points = [33, 49]
+fields = ["U"]
+sampling = "point"
+format = "planes"
+file = "inlet_planes/x9"
+time_interval = 0.05
+
+[[sponges]]
+strength = "x > 10.5 ? 20.0 * ((x - 10.5) / 2.066)^2 : 0"
+u = ["8 / 7 * (1 - abs(y - 1))^(1 / 7)", 0.0, 0.0]
+p = 17.857142857142858
+T = 1.0
+
+[[write_data]]
+prefix = "./restart/channel"
+format = "restart"
+time_interval = 50.0

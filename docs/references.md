@@ -226,7 +226,7 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="keating-2004"></a>A. Keating, U. Piomelli, E. Balaras and H.-J. Kaltenbach, A priori and a posteriori tests of inflow conditions for large-eddy simulation, *Phys. Fluids* 16(12), 4696–4712 (2004). [doi:10.1063/1.1811672](https://doi.org/10.1063/1.1811672)
   Used in: the development length of synthetic inflow in a channel, against which the channel validation compares.
 - <a id="wu-2017"></a>X. Wu, Inflow turbulence generation methods, *Annu. Rev. Fluid Mech.* 49, 23–49 (2017). [doi:10.1146/annurev-fluid-010816-060322](https://doi.org/10.1146/annurev-fluid-010816-060322)
-  Used in: the comparison of inflow methods in [synthetic_inflow.md](design/synthetic_inflow.md).
+  Used in: the comparison of inflow methods in [synthetic_inflow.md](design/synthetic_inflow.md); precursor simulations, in [precursor inflow](theory/les.md#precursor-inflow) and [precursor_inflow.md](design/precursor_inflow.md).
 - <a id="comte-bellot-corrsin-1966"></a>G. Comte-Bellot and S. Corrsin, The use of a contraction to improve the isotropy of grid-generated turbulence, *J. Fluid Mech.* 25(4), 657–682 (1966). [doi:10.1017/S0022112066000338](https://doi.org/10.1017/S0022112066000338)
   Used in: the decay exponent of grid turbulence, against which the duct validation compares.
 - <a id="batchelor-townsend-1948"></a>G. K. Batchelor and A. A. Townsend, Decay of turbulence in the final period, *Proc. R. Soc. Lond. A* 194(1039), 527–543 (1948). [doi:10.1098/rspa.1948.0095](https://doi.org/10.1098/rspa.1948.0095)
