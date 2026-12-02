@@ -78,6 +78,12 @@ std::vector<std::string> condition_variables(const std::vector<std::string> & sp
     v.push_back("MACH");
     v.push_back("H");
     for (const std::string & s : names) v.push_back("X_" + s);
+    std::vector<std::string> of_species;
+    for (const std::string & s : names) {
+        of_species.push_back("Y_" + s);
+        of_species.push_back("X_" + s);
+    }
+    record_case_variables(of_species);
     for (const std::string & g : CONDITION_GRADIENT_FIELDS) v.push_back(g);
     return v;
 }

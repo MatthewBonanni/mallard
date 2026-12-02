@@ -179,6 +179,20 @@ or size distribution ([Injectors](#injectors)), and start at the gas velocity
 seeds do. Random places are the same on
 any number of ranks and after restarts.
 
+![Parcels released at random in an annulus, colored by diameter, and parcels released at a rate in a disk and moving out of it, colored by the time they entered](../images/guide/particle_region_release-light.svg#gh-light-mode-only)
+![Parcels released at random in an annulus, colored by diameter, and parcels released at a rate in a disk and moving out of it, colored by the time they entered](../images/guide/particle_region_release-dark.svg#gh-dark-mode-only)
+
+*Two Mallard runs of solid particles (density 1000) into air at rest on a
+12 × 8 mesh (gray) of 60 × 40 mm, cropped to the parcels. Left: `mass = 1.25e-5` (12.5 mg per meter of depth) at
+once in an annulus of radii 8 and 16 mm, `weight = 100`, diameters uniform by
+number in [20, 60] µm: 2984 parcels, uniform in area (49.2% inside the radius
+that halves the area). Their mass is 12.87 mg, 3.0% above `mass`, because the
+diameters drawn have a mean d³ 3.0% above the distribution's, about twice its
+standard deviation for 2984 parcels (1.4%). Right: `rate = 4e5` (parcels per second) in a disk of
+radius 6 mm with `velocity = [2.0, 0.0]` and 100 µm particles: after 10 ms the
+4000 parcels (rate × time) fill the disk, and those that entered first have
+left it downstream.*
+
 Ids follow the seeds: the `points` first, in order, then the lattice with `x`
 varying fastest, then the injected particles in the order they entered (those
 released at the start included). A seed point outside the mesh is an error,
@@ -922,6 +936,19 @@ How the expressions are evaluated:
   at its next check, naming the injector, the key and the point.
 - Numbers, or strings with units (`"30 m/s"`), are constants and give the
   same particles, bit for bit, as without expressions.
+
+![The mass rate a mass_flow expression of t injects in each step against the expression's curve, and the mass injected against its integral](../images/guide/particle_injection_expression-light.svg#gh-light-mode-only)
+![The mass rate a mass_flow expression of t injects in each step against the expression's curve, and the mass injected against its integral](../images/guide/particle_injection_expression-dark.svg#gh-dark-mode-only)
+
+*A point injector with `mass_flow = "1e-6 * min(t / 10e-3, 1) * (1 + 0.5 *
+sin(2 * pi * t / 5e-3))"` in a Mallard run of fixed `dt = 2.5e-4` (120
+steps), 20 µm particles of density 1000 and `weight = 1`, so that every parcel
+has the same mass. Left: the mass of the parcels each step injected over `dt`
+(read from a restart file per step) follows the expression through the ramp
+and the oscillation, up to 89 parcels per step. Right: after 30 ms the run
+holds 5873 parcels (24.60 µg per meter of depth) against 5873.3 for the
+integral of `mass_flow` over the mass of a parcel; at every step the count is
+below the integral by the fraction of a parcel carried over, less than one.*
 
 ![Where injectors put particles: along the inward normal of a boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-light.svg#gh-light-mode-only)
 ![Where injectors put particles: along the inward normal of a boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-dark.svg#gh-dark-mode-only)
