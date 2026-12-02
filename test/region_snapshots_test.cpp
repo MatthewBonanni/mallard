@@ -1367,7 +1367,7 @@ TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
                                "continuity = \"C0\"\nfields = [\"RHO\", \"P\"]\n";
     run_case(annulus_case(writer, "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_TENO));
     const auto points_of = [&] {
-        return as<double>(appended_array(read_all(dir + "/v_high_order_000001.vtu"), "Points"));
+        return reals(read_all(dir + "/v_high_order_000001.vtu"), "Points");
     };
     const std::vector<double> points = points_of();
     std::set<std::array<double, 3>> distinct;
@@ -1377,7 +1377,7 @@ TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
         const std::array<double, 3> y = {points[3 * p], points[3 * p + 1], points[3 * p + 2]};
         distinct.insert(y);
         const double r = std::hypot(y[0], y[1]);
-        if (std::abs(r - 1.0) < 1e-12 || std::abs(r - 2.0) < 1e-12) on_wall++;
+        if (std::abs(r - 1.0) < written(1e-12) || std::abs(r - 2.0) < written(2e-12)) on_wall++;
         if (r > 1.0 + 1e-9 && r < 1.2 && x.size() < 8 && p % 5 == 0) x.push_back(y);
     }
     EXPECT_EQ(distinct.size(), points.size() / 3);
@@ -1388,7 +1388,7 @@ TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
                                    "type = \"points\"\npoints = " + points_list(x) + "\ninterval = 1\nfields = [\"RHO\"]\n",
                           "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_TENO));
     const std::vector<double> again = points_of(),
-                              rho = as<double>(appended_array(read_all(dir + "/v_high_order_000001.vtu"), "RHO"));
+                              rho = reals(read_all(dir + "/v_high_order_000001.vtu"), "RHO");
     EXPECT_EQ(again, points);
     const auto rows = probe_rows(dir + "/c.csv");
     ASSERT_GE(rows.size(), x.size());
@@ -1398,12 +1398,12 @@ TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
             if (points[3 * p] == x[i][0] && points[3 * p + 1] == x[i][1] && points[3 * p + 2] == x[i][2]) found = p;
         }
         ASSERT_LT(found, rho.size()) << i;
-        EXPECT_NEAR(rows[rows.size() - x.size() + i].at("RHO"), rho[found], 1e-12) << i;
+        EXPECT_NEAR(rows[rows.size() - x.size() + i].at("RHO"), rho[found], written(1e-12)) << i;
     }
     run_case(annulus_case(writer, "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_MUSCL));
     const std::string v = read_all(dir + "/v_000001.vtu");
     EXPECT_NE(v.find("\"continuity\":\"C0\""), std::string::npos);
-    EXPECT_EQ(as<double>(appended_array(v, "RHO")).size(), as<double>(appended_array(v, "Points")).size() / 3);
+    EXPECT_EQ(reals(v, "RHO").size(), reals(v, "Points").size() / 3);
 }
 
 TEST(RegionSnapshotsTest, C0ProbesAndSnapshotsAreTheSameOnTheStepGraph) {
