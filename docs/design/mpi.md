@@ -1,12 +1,12 @@
-# Design: distributed memory (MPI)
+# Distributed memory (MPI)
 
-Status: accepted design (reviewed in #32), implemented through milestone 5 (see Milestones). Tracks issue #2.
+Status: implemented (milestones 1 to 6, reviewed in #32, issue #2); milestone 7, dynamic load balancing, was measured and not adopted.
 
 ## Goals
 
 - Run on one GPU per MPI rank, from one node (8 GPUs) to thousands of GPUs.
 - **No rank ever holds the global mesh.** Reading, partitioning, setup and output are all distributed, so the mesh size is limited only by aggregate memory.
-- Results independent of the rank count up to round-off (bitwise identical stencils and reconstructions; only the summation order of fluxes into a cell may differ).
+- Results bitwise identical on any rank count: stencils, reconstructions, the order in which each cell sums its face fluxes, and the global sums that feed the solution.
 - A single-rank build without MPI keeps working and stays the default for development and CI.
 - Everything here is dimension-agnostic: it works on cells, faces as node lists and the cell graph, so 3D inherits it.
 
@@ -36,13 +36,13 @@ Setup-time communication (partitioning, migration, I/O) always uses MPI.
 ### 2. Mesh input
 
 - **Format:** an HDF5 mesh file with global arrays, global ids being row indices: node coordinates, cell connectivity (CSR of node ids; the cell type follows from the node count), boundary faces (CSR) with zone ids, and zone names (layout in `docs/input.md`). Each rank reads a contiguous block of cells, of nodes and of boundary faces, with collective parallel HDF5 I/O (independent reads when HDF5 is not parallel). Node coordinates a rank needs but did not read are fetched later from the rank that read them (section 5).
-- **Converter:** `mallard-mesh-convert` turns Gmsh (2.2/4.1) files into this format, or writes a generated mesh described by an input file in parallel. A Gmsh file is read whole, since it is converted once per mesh; later the converter can stream meshes that don't fit in memory.
+- **Converter:** `mallard mesh convert` turns Gmsh (2.2/4.1), CGNS, Fluent and OpenFOAM files into this format, or writes a generated mesh described by an input file, in parallel: the ranks read the file together as a run does (below).
 - Generated meshes (`cartesian`, `wedge`, ...) are produced directly in blocks per rank, numbered as the serial generators number them.
-- A Gmsh file is read whole by every rank, which keeps only its block; meshes too large for that are converted first. Every source then goes through the same distributed path (`DistributedMesh`); only single-rank runs build the mesh directly.
+- A mesh file of any format is read by the ranks together: each parses a near-equal share of the file (Gmsh nodes and elements, CGNS nodes and elements by partial reads, Fluent and OpenFOAM nodes and faces, the faces sent to the ranks of their cells to rebuild them) and sends the ranks the parts of their blocks, so no rank holds the whole mesh and the blocks do not depend on the number of ranks. Every source then goes through the same distributed path (`DistributedMesh`); only single-rank runs build the mesh directly.
 
 ### 3. Distributed dual graph
 
-Two cells are adjacent if they share a face. Each rank hashes every face of its cells (sorted global node ids) to an owner rank. One `alltoallv` brings the copies of each face together and pairs them; the boundary faces of the mesh file go to the same ranks by the same hash. A second sends each pair back as a graph edge, and each unpaired face back as a boundary face with its zone (the first boundary face in global order that matches it, else `unassigned`). Faces shared by more than two cells, and boundary faces that are interior or not cell faces, are errors on every rank. The result is a distributed CSR graph in ParMETIS layout (`vtxdist`, `xadj`, `adjncy`). Cost is O(faces / ranks) per rank and two all-to-alls.
+Two cells are adjacent if they share a face. Each rank hashes every face of its cells (sorted global node ids) to an owner rank. One `alltoallv` brings the copies of each face together and pairs them; the boundary faces of the mesh file go to the same ranks by the same hash. A second sends each pair back as a graph edge, and each unpaired face back as a boundary face with its zone (the first boundary face in global order that matches it, else `unassigned`). The faces go in four rounds, split by another part of the same hash, so that the messages a rank sends and receives at once (5 words per face, about 240 B per hexahedron in all) stay a quarter of that next to its block. Faces shared by more than two cells, and boundary faces that are interior or not cell faces, are errors on every rank. The result is a distributed CSR graph in ParMETIS layout (`vtxdist`, `xadj`, `adjncy`). Cost is O(faces / ranks) per rank and two all-to-alls.
 
 ### 4. Partitioning
 
@@ -60,37 +60,49 @@ Vertex weights model cost: a base weight per cell plus a term for the TENO stenc
 
 ### 5. Migration
 
-One `alltoallv` sends each cell to its owner: its global id, owner, node ids and boundary faces (local face index and zone). A second builds a **node directory**: the rank that read each node records the cells using it and their owners. Every node shared by several owners then sends each of them the cells there it does not own, which is halo layer 1. The coordinates of the nodes a rank needs are fetched from the ranks that read them once its halo is complete. The cells' blocks stay on the ranks that read them until setup ends, and serve the halo search.
+One `alltoallv` sends each cell to its owner: its global id, owner, node ids and boundary faces (local face index and zone). A second builds a **node directory**: the rank that read each node records the cells using it and their owners, in four rounds of increasing nodes of every rank's block, each filling the directory of its nodes, so that the messages stay small next to the block. Every node shared by several owners then sends each of them the cells there it does not own, which is halo layer 1. The coordinates of the nodes a rank needs are fetched from the ranks that read them once its halo is complete. The cells' blocks stay on the ranks that read them through the halo search, and are freed before the `Mesh` is built.
 
 ### 6. Halo
 
 - **Local numbering:**
-  - Cells: `[owned interior | owned near partition boundary | halo layer 1 | ... | halo layer k]`. Owned cells are in Hilbert order within each group. (Implemented so far: owned cells, then each halo layer, each in global id order.)
-  - Faces: faces between owned cells, then faces between an owned and a halo cell, then faces between halo cells that reconstruction needs.
-  - Every cell and node keeps its global id.
+    - Cells: `[owned, interior | owned, near the partition | halo layer 1 | ... | halo layer k]`, each group along the Hilbert curve of its cells' vertex averages (`[mesh] cell_order = "hilbert"`) or in global order (`"input"`); the default `"auto"` takes whichever reads fewer cache lines over the reconstruction's stencil (`performance.md`, "Cell numbering"). Owned cells near the partition are those within the reconstruction's vertex layers (one; TENO of order p: (p - 1) / 2) of a halo cell, periodic images counting as one vertex. With `"auto"`, structured blocks are found among the interior cells and numbered first, so cells near the partition stay on the unstructured path. Serial runs number their cells the same way, the mesh's order becoming the global ids.
+    - Faces: in the order the local cells reach them, then grouped as `[faces of owned cells without a halo cell | faces between an owned and a halo cell | faces of halo cells only]`; each face keeps the orientation of the global numbering (cell 0 is the cell with the lower global id). So the faces whose fluxes are used, and those that wait for the partition faces' far sides, are contiguous ranges, as are the cells reconstructed before and after the halo arrives; kernels over them run on ranges rather than index lists.
+    - Nothing that results depend on follows the local numbering: faces, neighbor lists and stencils are ordered by global ids, and so are the sums that mix cells (characteristic boundaries' transverse fits, the mass-flow force, by fixed-point sums), the image-cell search and the rows of periodic translations. Restart, HDF5 and VTU files are written in global order. Measurements: `performance.md`, "Cell numbering".
+    - Every cell and node keeps its global id.
 - **Depth k:** the number of vertex-neighbor layers any reconstruction needs:
 
-  | Reconstruction | k |
-  |---|---|
-  | FO | 1 |
-  | MUSCL | 2 |
-  | TENO | stencil radius + 1 |
+    | Reconstruction | k |
+    |---|---|
+    | FO | 1 |
+    | MUSCL | 2 |
+    | TENO | stencil radius + 1 |
 
-  TENO's central-stencil gather grows layer by layer until it has enough rows. So the halo is built with a default depth, stencils are computed, and if any stencil reaches the halo frontier the halo is deepened on every rank and the setup after the mesh repeats. This keeps stencils *identical* to the serial ones, which is what makes results rank-count independent.
-- **Construction:** a distributed breadth-first search over vertex neighbors. Layer 1 comes from the node directory (section 5); for each further layer, a rank asks the directory for the cells around the nodes of its previous layer that it has not asked about, then fetches the new cells from the ranks whose blocks hold them. Deepening the halo continues the search from the existing layers rather than starting over.
-- **Exchange plan:** for each neighbor rank, the list of local owned cells to send and of halo cells to receive, sorted by global id on both sides.
+    TENO's central-stencil gather grows layer by layer until it has enough rows. So the halo is built with a default depth, and the stencil searches alone (`TENO::find_gather_depth`: their vertex-neighbor layers, without fits or tables) find how deep each reaches; if any reaches the halo frontier, the halo is deepened on every rank, the local mesh and boundaries are rebuilt, and the searches run again. The tables are then set up on that halo, usually once. A 3D cell with no full-rank central stencil up to the cap searches on past it (#1238), which only its fits tell: if the setup's searches reach deeper than the searches alone, the halo is deepened again, until the depth stops changing. Each deepening keeps the tables already set up (renumbered onto the new local mesh as for trimming, below) and sets up anew only the stencils whose search reached the outermost layer of the old halo, the only ones a deeper halo can change; those cells, and the cells already known to search past the cap, skip the searches up to it. Main set the tables up on the default halo and again in full on every deeper one; on 2-3 ranks (`--kokkos-num-threads=2`, median of 3 on a loaded machine) this takes setup from 1.1 to 0.39 s on a 20³ hex box at order 5, 8.7 to 4.1 s on a 48³ one, 3.2 to 1.3 s on 10³ tets and 6.3 to 2.6 s on 18³ tets, with 30-140 MB less peak memory per rank. Prisms stretched past the cap (order 6, 1.3 : 1, 10³) set up once on the searched halo and then anew for 709 of their 2,000 stencils: 15.9 to 10.6 s, with 30 MB more peak memory per rank. This keeps stencils *identical* to the serial ones, which is what makes results rank-count independent.
+
+- **Construction:** a distributed breadth-first search over vertex neighbors. Layer 1 comes from the node directory (section 5); for each further layer, a rank asks the directory for the cells around the nodes of its previous layer that it has not asked about, then fetches the new cells from the ranks whose blocks hold them. Once a rank has found its halo it frees the node directory and the search's visited sets, once it has its local connectivity and coordinates the cells it received, before building its `Mesh`, then frees the block too, so that the build's peak holds only the mesh. Deepening the halo later reads the mesh again, keeps the partition, and repeats the search from layer 1, which visits the same cells in the same order: for a few seconds per million cells of setup, no rank holds its block (about 100 B per hexahedron) through the mesh build and the numerics setup.
+- **Exchange plan:** for each neighbor rank, the list of local owned cells to send and of halo cells to receive, both in the receiver's local order.
+- **Trimming (TENO):** after the setup, the exchange keeps only the halo cells that the kept stencils, the base layers, the image neighbors and the wall model read (`Solver::trim_halo`). The local mesh is then rebuilt with the owned and received cells only, in their order (`restrict_local_mesh`; the cells the wall model's point searches walked through stay too, so that they find the same cells), the boundaries and numerics are set up again on it, and TENO takes its tables over from the deep mesh's by renumbering the cells and faces their entries name, in place on the device, instead of searching its stencils again, which the trimmed halo could no longer do. Cells of layers up to the base depth keep their indices, so the tables' rows and every owned face keep theirs. The cache file holds the deep mesh's tables, written before the rebuild.
+
+![The owned cells of the middle one of three ranks on a box of triangles and its halo layers, for MUSCL and for fifth-order TENO](../images/guide/halo-light.svg#gh-light-mode-only)
+![The owned cells of the middle one of three ranks on a box of triangles and its halo layers, for MUSCL and for fifth-order TENO](../images/guide/halo-dark.svg#gh-dark-mode-only)
+
+*Rank 1 of 3 with its halo layers, from Mallard runs: `tools/docs/runs.py` repeats the
+breadth-first search above on the owned cells of every rank and checks its counts against
+the run's report.*
 
 ### 7. Time stepping
 
 Per right-hand-side evaluation:
 
 1. Post nonblocking receives and sends of the conservative state of halo cells, packed into contiguous device buffers. Sends use device pointers with GPU-aware MPI, or a host staging copy otherwise.
-2. **Overlap:** reconstruct the owned cells whose stencils and face neighbors are all owned (`FaceReconstruction::cells_independent_of_halo`, exact from the stencils rather than a distance bound) while messages are in flight, on a second execution space instance.
+2. **Overlap:** reconstruct the interior owned cells whose stencils and face neighbors are all owned (`FaceReconstruction::cells_independent_of_halo`, exact from the stencils rather than a distance bound) while messages are in flight, on a second execution space instance. When the numbering's distance bound holds, as it does for TENO5 on hexahedra, these are the interior range `[0, n_interior)`; otherwise they are listed.
 3. Wait, unpack, then reconstruct the near-boundary owned cells and halo layer 1 on the default instance, where they fill the device as the first instance drains. Then come the steps that need every cell: TENO's troubled-cell passes and the fluxes of the faces of owned cells (faces between two halo cells are skipped).
 
 Implemented for TENO, the reconstruction that needs deep halos; FO and MUSCL exchange first and then reconstruct. The first stage of a step reuses the halo that the time-step computation has just filled, so an SSPRK3 step exchanges three times, not four.
 
-Halo layer 1 is reconstructed redundantly so that a single exchange per stage suffices. The alternative, exchanging reconstructed face states at partition faces, would save that layer's work (a surface-to-volume fraction of the TENO cost) but adds a second, dependent message round per stage; at thousands of ranks the extra latency costs more than the redundant work. The choice is contained in the exchange plan and can be revisited with measurements.
+**Owner-computes partition faces (TENO, #305).** Each rank reconstructs only its owned cells. The halo side of a partition face is reconstructed by the rank that owns that cell, which sends it (all quadrature points, 5 states) after its reconstruction: a second, dependent message round per stage (`FaceExchange`). Each rank asks the owners for the face sides its fluxes read but does not reconstruct (the halo side of partition faces, and the side of a transmissive face's image face that belongs to a halo cell), naming each by the cell's global id and the face's index among the cell's faces, which every rank count numbers alike. Across a rotational periodic seam the owner sends the side already turned into the face's frame, that of its cell 0, which is the same on every rank since faces take their orientation from the global ids of their cells. The face messages travel while the fluxes of the other faces and the viscous gradients are computed; the partition faces' fluxes follow. Measured (3D TENO5, 64³ per A100, 16 GPUs): the first halo layer was 6% of the cells and its redundant reconstruction 2.3–2.9 ms of a 51.7 ms step, while the face messages are hidden behind the other faces' fluxes. Results are unchanged bit for bit, since the owner computes the same stencil at the same points. The halo exchange then carries only the cells that owned cells' stencils read. TENO's tables (stencils, pseudo-inverses, smoothness data) and its troubled-cell scratch then cover only the owned cells and the few halo cells whose polynomials transmissive boundaries read (image cells of faces without an image face), not all of halo layer 1, and the halo is only as deep as those cells' stencil searches need (#1040). FO and MUSCL keep the redundant layer-1 reconstruction, which is cheaper than a second message round for them.
+
+**Time step and priorities.** The first stage's reconstruction does not depend on dt, so it starts before the time-step exchange, the cells that read the halo included: the exchange, their reconstruction, the reduction for dt and its allreduce then happen under the interior cells' reconstruction. Packing, unpacking, the dt reduction and allreduce, and the reconstruction of the cells that read the halo run on a high-priority stream (`comm::high_priority_space`): the device schedules them as soon as their inputs arrive, interleaved with the interior cells, instead of after them as a tail of a partially filled device (which had cost 0.3–0.75 ms per stage). At equal priority the device starts a kernel's blocks only once the kernels launched before it have started all of theirs, so anything the halo-dependent cells wait for has to be on that stream too. The step's CUDA graph is instantiated with `cudaGraphInstantiateFlagUseNodePriority`: otherwise every node runs at the priority of the stream the graph is launched into, and the captured priorities are lost.
 
 Faces between an owned and a halo cell are computed by both ranks. Each keeps only its owned side's contribution, since residuals of halo cells are never used. This costs a few redundant face fluxes but needs no reverse exchange.
 
@@ -99,6 +111,7 @@ Global reductions become `allreduce` calls: time step (min), NaN check, conserva
 ### 8. Boundary conditions and precomputation
 
 These are found during per-rank precomputation on owned plus halo cells, and with a sufficient halo they always resolve to local cells:
+
 - transmissive image faces;
 - TENO mirror images;
 - Dirichlet face states;
@@ -106,7 +119,7 @@ These are found during per-rank precomputation on owned plus halo cells, and wit
 
 ### 9. Output and restart
 
-- **Solution output:** per-rank VTU pieces plus a `.pvtu` index and the `.pvd` series to start. At scale, HDF5 with an XDMF index (one shared file per snapshot, collective writes).
+- **Solution output:** VTKHDF by default, one shared file of every snapshot written with collective I/O at global offsets (rank-count independent); VTU (per-rank pieces plus a `.pvtu` index and the `.pvd` series) without parallel HDF5.
 - **Restart:** HDF5, written by global cell id, so a run can restart on a **different rank count**. This is essential for hero runs, which rarely get the same allocation twice.
 
 ### 10. Dynamic load balancing
@@ -168,47 +181,48 @@ gathers the periodic zones.
 ## Testing
 
 - **Correctness:** run the solver test suite on 1, 2, 3 and 4 ranks (oversubscribed CPUs, Serial backend) in CI with OpenMPI.
-  - Stencils, mirror images and halos must match the serial ones exactly by global id.
-  - Solutions must match the single-rank result to round-off.
+    - Stencils, mirror images and halos must match the serial ones exactly by global id.
+    - Solutions must match the single-rank result to round-off.
 - **Unit tests:** dual-graph construction, migration and halo construction on small meshes with known answers, including cells whose stencil reaches across several ranks.
 - **Restart:** write on 3 ranks, read on 2, and get bit-identical state.
 - **Scaling:**
-  - Strong and weak scaling on one 8-GPU node, on the 2D Riemann problem and the double Mach reflection.
-  - Then across nodes once inter-pod MPI is available on the cluster.
+    - Strong and weak scaling on one 8-GPU node, on the 2D Riemann problem and the double Mach reflection.
+    - Then across nodes once inter-pod MPI is available on the cluster.
 
 ## Milestones
 
 1. **Comm layer and build:** `Mallard_ENABLE_MPI`, one-rank stub, CI with `mpirun`.
 2. **Correct multi-rank runs at small scale:** global Gmsh read on every rank, Hilbert partition, halo, exchange, reductions. Rank-count-independence tests for FO, MUSCL, TENO and viscous fluxes.
 3. **Output and restart:** `.pvtu` output; HDF5 restart independent of the partition.
-4. **Scalable setup:** HDF5 mesh format and converter, distributed read, distributed dual graph, dKaMinPar, migration. Done: with generated meshes or HDF5 mesh files no rank holds the global mesh in a distributed run (Gmsh files are still read whole by every rank), and restart files are read by global id, each rank reading only its cells. Setup only (one FO step), CPU, peak memory per rank: 4.1M hexahedra took 6.0 GiB on every rank count before (each rank built the global mesh) and now 3.1 / 1.7 / 0.9 / 0.5 GiB on 2 / 4 / 8 / 16 ranks (setup 40 s -> 19 / 11 / 6.4 / 4.5 s); 16M quadrilaterals 8.7-11 GiB per rank before, now 6.5 / 3.3 / 1.7 / 0.9 GiB; 64M quadrilaterals set up on 16 ranks in 3.3 GiB each.
+4. **Scalable setup:** HDF5 mesh format and converter, distributed read, distributed dual graph, dKaMinPar, migration. Done: with generated meshes or HDF5 mesh files no rank holds the global mesh in a distributed run (mesh files of other formats too, read by the ranks together), and restart files are read by global id, each rank reading only its cells. Setup only (one FO step), CPU, peak memory per rank: 4.1M hexahedra took 6.0 GiB on every rank count before (each rank built the global mesh) and now 3.1 / 1.7 / 0.9 / 0.5 GiB on 2 / 4 / 8 / 16 ranks (setup 40 s -> 19 / 11 / 6.4 / 4.5 s); 16M quadrilaterals 8.7-11 GiB per rank before, now 6.5 / 3.3 / 1.7 / 0.9 GiB; 64M quadrilaterals set up on 16 ranks in 3.3 GiB each.
 5. **Performance:** communication/computation overlap, GPU-aware MPI, the NCCL backend, single-node 8-GPU scaling study, then launch-overhead work (CUDA graphs, which the stream-ordered NCCL exchange allows) where it matters at small per-rank sizes. Done except NCCL and CUDA graphs, deferred (section 1).
-   - **Profile.** Profiled at 8 GPUs on 1M cells. The TENO troubled-cell pass ran one heavy thread per cell, and a rank holds fewer troubled cells than one wave of threads. The pass therefore took one thread's latency (0.6-0.9 ms per stage) on ranks crossed by shocks, and about nothing on the others. The exchanges cost about 0.1 ms per stage each.
-   - **Fixes.**
-     - The troubled passes are split per (cell, sector), per (cell, face, characteristic variable), per (cell, face) and per cell, with the same arithmetic.
-     - The exchange is overlapped with the interior reconstruction (section 7).
-     - Flux and RHS work is limited to owned cells.
-     - The first-stage exchange is reused from the time-step computation.
-     - Results stay bitwise identical.
-   - **Scaling.** 2D Riemann problem (configuration 3), TENO5 on quadrilaterals, HLLC, SSPRK3, double precision, A100-80GB GPUs. Times are seconds per 50 steps, with GPU-aware MPI and the Hilbert partition. Up to 8 GPUs share one node over NVLink. The 16-GPU runs use 4 GPUs on each of 4 nodes, over HDR InfiniBand with GPUDirect RDMA.
+    - **Profile.** Profiled at 8 GPUs on 1M cells. The TENO troubled-cell pass ran one heavy thread per cell, and a rank holds fewer troubled cells than one wave of threads. The pass therefore took one thread's latency (0.6-0.9 ms per stage) on ranks crossed by shocks, and about nothing on the others. The exchanges cost about 0.1 ms per stage each.
+    - **Fixes.**
+        - The troubled passes are split per (cell, sector), per (cell, face, characteristic variable), per (cell, face) and per cell, with the same arithmetic.
+        - The exchange is overlapped with the interior reconstruction (section 7).
+        - Flux and RHS work is limited to owned cells.
+        - The first-stage exchange is reused from the time-step computation.
+        - Results stay bitwise identical.
+    - **Scaling.** 2D Riemann problem (configuration 3), TENO5 on quadrilaterals, HLLC, SSPRK3, double precision, A100-80GB GPUs. Times are seconds per 50 steps, with GPU-aware MPI and the Hilbert partition. Up to 8 GPUs share one node over NVLink. The 16-GPU runs use 4 GPUs on each of 4 nodes, over HDR InfiniBand with GPUDirect RDMA.
 
-     | cells | 1 GPU | 2 | 4 | 8 | 16 | efficiency at 8 / 16 |
-     |---|---|---|---|---|---|---|
-     | 1M | 0.938 | 0.553 | 0.311 | 0.190 | 0.152 | 62% / 38% |
-     | 4M | 3.50 | 1.93 | 1.00 | 0.534 | 0.316 | 82% / 69% |
-     | 16M | | | | 1.93 | 1.01 | 95% from 8 to 16 |
-     | 1M per GPU (weak) | 0.938 | 0.999 | 1.000 | 1.005 | 1.013 | 93% / 93% |
+        | cells | 1 GPU | 2 | 4 | 8 | 16 | efficiency at 8 / 16 |
+        |---|---|---|---|---|---|---|
+        | 1M | 0.938 | 0.553 | 0.311 | 0.190 | 0.152 | 62% / 38% |
+        | 4M | 3.50 | 1.93 | 1.00 | 0.534 | 0.316 | 82% / 69% |
+        | 16M | | | | 1.93 | 1.01 | 95% from 8 to 16 |
+        | 1M per GPU (weak) | 0.938 | 0.999 | 1.000 | 1.005 | 1.013 | 93% / 93% |
 
-     - Before this milestone, 1M cells on 8 GPUs took 0.287 s (1.038 s on 1 GPU).
-     - The 8 GPUs give the same times on one node as on 2 nodes x 4.
-     - Host-staged MPI is 15-25% slower; the overlap recovers about 10% of it.
-     - dKaMinPar partitions give the same times within a few percent, and 0.141 s on 1M cells at 16 GPUs.
-     - What remains at small per-GPU sizes is the cost of troubled cells concentrated on the ranks crossed by shocks, and of the smooth TENO pass's last partial wave of threads. Dynamic load balancing (section 10) was measured against the first and does not pay off.
-6. **Multi-node:** runs across nodes; HDF5/XDMF solution output. Runs across nodes work, with GPUDirect RDMA (milestone 5 table). HDF5/XDMF output is still to do.
+        - Before this milestone, 1M cells on 8 GPUs took 0.287 s (1.038 s on 1 GPU).
+        - The 8 GPUs give the same times on one node as on 2 nodes x 4.
+        - Host-staged MPI is 15-25% slower; the overlap recovers about 10% of it.
+        - dKaMinPar partitions give the same times within a few percent, and 0.141 s on 1M cells at 16 GPUs.
+        - What remains at small per-GPU sizes is the cost of troubled cells concentrated on the ranks crossed by shocks, and of the smooth TENO pass's last partial wave of threads. Dynamic load balancing (section 10) was measured against the first and does not pay off.
+
+6. **Multi-node:** runs across nodes, with GPUDirect RDMA (milestone 5 table); every rank writes its cells into one shared VTKHDF file per snapshot (parallel HDF5).
 7. **Dynamic load balancing** (section 10): prototyped (weighted partitioners, runtime migration with TENO data carried over, measured cost model and trigger, bitwise tests) and measured on 8 and 16 A100s; not adopted, since a rebalance costs more than the imbalance it removes before the shocks move on. The prototype stays in draft PRs.
 
 ## Decisions from review
 
-1. One halo exchange per stage with a redundant halo-layer-1 reconstruction (section 7).
+1. One halo exchange per stage with a redundant halo-layer-1 reconstruction (section 7); replaced for TENO by owner-computes partition faces with a second, overlapped exchange of face states (#305).
 2. Optional NCCL backend for the halo exchange and reductions (section 1).
 3. Dynamic load balancing deferred, with the setup structured to allow it (section 10); prototyped and measured in milestone 7, and not adopted.

@@ -1,11 +1,11 @@
-# Design: characteristic boundary conditions and sponge layers
+# Characteristic boundary conditions and sponge layers
 
-Status: implemented (`nscbc_outlet`, `nscbc_inlet`, `[[sponges]]`).
+Status: implemented (`outlet_pressure` with `nscbc`, `inlet_state` with `nscbc`, `[[sponges]]`).
 
 Flame, jet and wake simulations need open boundaries that let acoustic waves,
 vortices and flames leave without reflecting. They must also hold a mean
-pressure or inflow state. `p_out` and `upt` impose their state exactly and
-reflect almost all of an acoustic wave. `extrapolation` holds nothing, and
+pressure or inflow state. `outlet_pressure` and `inlet_state` impose their state exactly and
+reflect almost all of an acoustic wave. `outlet_extrapolation` holds nothing, and
 (see below) still reflects. The Navier-Stokes characteristic boundary
 conditions (NSCBC) of
 [Poinsot & Lele (1992)](../references.md#poinsot-lele-1992) let outgoing
@@ -43,7 +43,9 @@ K = sigma c (1 - M^2) / L
 
 Here `p_b` and `u_b` are first refreshed from the current outgoing wave.
 `K dt` is capped at 1. The face's `w-` goes into the exterior state at every
-stage of the step.
+stage of the step. Under `[numerics.error_control]` a rejected step restores
+`p_b` and `u_b` with the solution, and its retry advances them with its own
+`dt`, on the host and in queued steps alike.
 
 The face keeps `p_b` and `u_b` rather than `w-` itself: pressure and
 velocity are continuous at contacts, `w-` is not. A hot front leaving
@@ -82,9 +84,9 @@ obeyed `dw-/dt = -L`. Two problems:
 - **Steady offsets.** That cell's `w-` is frozen except for `L`. Any steady
   source in the cell is balanced by `K (p - p_t)`, and the outlet settles
   away from its target by `source / K`:
-  - viscous stress in a Poiseuille flow: 20% of the flow rate
-  - heat release of a flame at the outlet: the flame stayed anchored there,
-    or the domain kept pressurizing
+    - viscous stress in a Poiseuille flow: 20% of the flow rate
+    - heat release of a flame at the outlet: the flame stayed anchored there,
+      or the domain kept pressurizing
 - **Instability.** Taking the incoming wave from the face's own state
   instead differences the incoming wave downwind, and blows up.
 
@@ -101,7 +103,7 @@ Exterior state on a subsonic face:
 | Outgoing acoustic | `W_l` |
 | Incoming acoustic | the face's `p_b`, `u_b`, combined with the local `Z` |
 | Entropy, tangential velocity and composition at outflow | `W_l`, with an isentropic density change |
-| Incoming convective waves (backflow at outlets) | the transmissive state `W_e` of `extrapolation` (the reconstructed state on the interior image face), not a copy of the boundary cell |
+| Incoming convective waves (backflow at outlets) | the transmissive state `W_e` of `outlet_extrapolation` (the reconstructed state on the interior image face), not a copy of the boundary cell |
 
 Special cases:
 
@@ -125,7 +127,7 @@ the boundary cell's inner face. With exact upwinding, such a jump in an
 outgoing wave does nothing. But the default low-Mach correction scales the
 velocity jump by `z = max(M, 0.1)`, which mixes it into the incoming wave.
 
-A normal acoustic pulse leaving through `extrapolation` (400 cells over the
+A normal acoustic pulse leaving through `outlet_extrapolation` (400 cells over the
 domain, the pulse 20 cells wide, default low-Mach correction) reflects by
 these fractions:
 
@@ -143,7 +145,7 @@ TENO-E keeps its mirror cells across characteristic faces. Its one-sided
 stencils without them are unstable in single precision, and with the face's
 own incoming wave the mirrors cost little:
 
-| Reconstruction | `extrapolation` | `nscbc_outlet`, `sigma = 0` |
+| Reconstruction | `outlet_extrapolation` | `outlet_pressure` with `nscbc`, `sigma = 0` |
 |---|---|---|
 | MUSCL | 15% | 0.2% (1% with the ghost) |
 | TENO5 | 34% | 1% |
@@ -151,7 +153,7 @@ own incoming wave the mirrors cost little:
 (the pulse reflected on quadrilaterals, 200 cells over the domain, pulse 10
 cells wide)
 
-Everything else treats the face like `extrapolation`:
+Everything else treats the face like `outlet_extrapolation`:
 
 - the image-face values and gradients of the viscous fluxes, or zero normal
   derivatives where no image exists (the outflow viscous conditions of
@@ -179,7 +181,8 @@ and sets off a transverse slosh between walls.
 [Lodato, Domingo & Vervisch (2008)](../references.md#lodato-2008) cancel them
 in the incoming wave except for a fraction `beta`, equal to the Mach number.
 [Granet et al. (2010)](../references.md#granet-2010) show this matters most
-at low Mach number. The default is the local `beta = M`; `beta = 0` drops
+at low Mach number. The default is the local `beta = M` at outlets and
+`beta = 0` at inlets ([below](#transverse-terms-at-inlets)); `beta = 0` drops
 the terms.
 
 The tangential derivatives are a least-squares fit in the plane of the face,
@@ -231,9 +234,10 @@ leaving through an outlet found three such modes:
   `beta = 0`: they only relax their pressure toward `p_t`, like an inflow at
   held pressure.
 
-**Test case.** A 3D box `[0, 2] x [0, 1]^2`:
+**Test case.** A 3D box `[0, 2] x [0, 1]^2` (measured while inlets still
+took `beta = M`):
 
-- `nscbc_inlet` at `u = 0.2` (`c = 1`), and `nscbc_outlet` with `L = 12`
+- `inlet_state` with `nscbc` at `u = 0.2` (`c = 1`), and `outlet_pressure` with `nscbc = { L = 12 }`
 - symmetry planes on the sides, or no-slip walls with cells clustered toward
   them
 - `mu = 2e-4`, MUSCL without a limiter
@@ -290,7 +294,7 @@ diverged:
   dropping edge faces: bounded, but the mean pressure of the symmetry boxes
   rose by 6 to 53% of `p_t`.
 
-## Inlet (`nscbc_inlet`)
+## Inlet (`inlet_state` with `nscbc`)
 
 The target is `u_t`, `T_t` and, for mixtures, the composition.
 
@@ -300,22 +304,91 @@ The target is `u_t`, `T_t` and, for mixtures, the composition.
   (`lambda = u_n`), so the relaxation `dphi/dt = -K_phi (phi - phi_t)` is a
   blend of the transmissive state toward the target:
 
-  ```
-  phi_g = phi_e + min(1, h K_phi / |u_n|) (phi_t - phi_e),   K_phi = sigma_phi c / L
-  ```
+    ```
+    phi_g = phi_e + min(1, h K_phi / |u_n|) (phi_t - phi_e),   K_phi = sigma_phi c / L
+    ```
 
-  for `phi` = `T` or `u_t`, with `h` twice the distance from the boundary
-  cell's centroid to the face.
+    for `phi` = `T` or `u_t`, with `h` twice the distance from the boundary
+    cell's centroid to the face.
 
-  Without `sigma_T` or `sigma_t`, `T` and `u_t` are imposed exactly. This
-  does not reflect acoustic waves: in linear theory, the reflected acoustic
-  wave depends only on the incoming acoustic condition.
+    Without `sigma_T` or `sigma_t`, `T` and `u_t` are imposed exactly. This
+    does not reflect acoustic waves: in linear theory, the reflected acoustic
+    wave depends only on the incoming acoustic condition.
+
 - **Ghost density**: `p_g / (R_t T_g)`, with `R_t` the gas constant of the
   target composition.
-- **Composition**: imposed exactly, as for `upt`. It is a convective wave
+- **Composition**: imposed exactly, as for `inlet_state`. It is a convective wave
   and does not reflect acoustics. A relaxed composition would need the ghost
   thermodynamics `[gamma, e0]` of a blended composition at every evaluation.
   The flow block uses the target's `[gamma, e0]` on inflow faces.
+
+### Transverse terms at inlets
+
+Inlets leave the transverse terms out of their incoming wave (`beta = 0`).
+A nonzero `beta` remains available but holds the velocity off its target.
+
+The face keeps only its incoming wave; the outgoing one comes from the
+interior at every step. So whatever `-beta T-` adds to `w-` stays, and only
+the relaxation takes it back. A steady face settles where they balance:
+
+```
+K Z (u_b - u_n,t) = beta T-        (inlets)
+K (p_b - p_t)     = -beta T-       (outlets)
+```
+
+At an outlet this offset is the point of the transverse terms: the pressure
+leaves `p_t` to follow the structures crossing the boundary
+([Yoo & Im 2007](../references.md#yoo-im-2007),
+[Lodato et al. 2008](../references.md#lodato-2008)). At an inlet the same
+offset moves the normal velocity, which the inlet is there to hold.
+Characteristic inflows keep the transverse terms out of the velocity:
+
+- The subsonic inflow SI-1 of
+  [Poinsot & Lele](../references.md#poinsot-lele-1992) prescribes the time
+  derivative of the inlet velocity. The incoming wave is whatever holds it.
+- [Marchal et al. (2026)](../references.md#marchal-2026), eqs. 44-46, cancel
+  every transverse term in the velocity equations, so that the velocity
+  relaxes toward its target alone.
+
+The face's one state is its incoming wave, so a transverse term cannot move
+the pressure without moving the velocity. The interior still answers
+transverse divergence with pressure, through the outgoing wave.
+
+The offset is not small where the target varies along the inlet. Two
+streams meeting at a step in velocity (#1179) start a mixing layer at the
+step. Its displacement flow has `dv/dy = -du/dx`, of order `du / h` in the
+first cells, so `T- = rho c^2 dv/dy` grows as the mesh is refined, while `K`
+is weak by design.
+
+**Test case** (`NSCBCTest.SteppedInletHoldsItsTarget`). Two `inlet_state`
+halves on the left of `[0, 2] x [0, 1]`:
+
+- `u = 0.1` below `y = 0.5`, `u = 0.2` and a temperature 3.83 times higher
+  above, `c = 1` in the cold stream
+- `nscbc = { L = 2 }` on the inlet and on characteristic outlets elsewhere
+- `mu = 1e-3`, MUSCL, started from the step everywhere, run to t = 20
+
+The table gives the largest `|u - u_t|` in the cells next to the inlet, as a
+fraction of the step, and the largest Mach number (the inflow's is 0.10):
+
+| Cells | Fixed `inlet_state` | `beta = M` (before) | `beta = 0` (now) |
+|---|---|---|---|
+| `40 x 20` | 0.09, 0.118 | 0.49, 0.129 | 0.13, 0.119 |
+| `80 x 40` | 0.13, 0.246 | 0.74, 0.299 | 0.17, 0.239 |
+| `160 x 80` | 0.19, 0.115 | 3.47, 0.302 | 0.22, 0.112 |
+
+With `beta = M` the error grows under refinement, and on the finest mesh the
+inlet runs away: velocities three times the step. With `beta = 0` the inlet
+stays within 0.03 of the step of the fixed inlet; the rest is the viscous
+layer itself in the cells next to the step. The Mach number of 0.24 to 0.25
+on `80 x 40` is the layer rolling up downstream, with either inlet.
+
+The same holds in the case of #1179, the V11 mixing layer: its run with
+`beta = 0` on the inlet was as quiet as with a fixed `inlet_state`.
+
+Turbulent inlets had `beta = 0` before for another reason: the target's own
+incoming wave already carries the target's transverse terms
+([synthetic_inflow.md](synthetic_inflow.md)).
 
 ## Multicomponent and reacting flows
 
@@ -346,6 +419,8 @@ variables, and the matching term to each species partial density
 
 - `strength` (1/s) is an expression in `x`, `y`, `z`, zero outside the
   layer. A ramp such as `A ((x - x0)/d)^2` keeps its own reflections small.
+  With `region`, the strength is that expression times the cell's volume
+  fraction of the region, whose smooth `edge` gives the ramp.
 - The reference state is `u`, `p`, `T` (plus `X` or `Y`), each a number or
   an expression.
 - Strength and reference are evaluated once at cell centroids.
@@ -354,31 +429,31 @@ variables, and the matching term to each species partial density
   when a sponge is present.
 
 A sponge works with any boundary condition. The usual setup is a sponge in
-front of an `nscbc_outlet` or `farfield`.
+front of an `outlet_pressure` with `nscbc` or `farfield`.
 
 ## Validation (`test/nscbc_test.cpp`, `test/boundary3d_test.cpp`, MPI tests)
 
 - **Acoustic pulse at normal incidence**, default low-Mach correction:
-  - `sigma = 0` reflects under 0.25% with MUSCL (quadrilaterals, triangles
-    and jittered mixed meshes) and 1% with TENO5 (quadrilaterals), against
-    0.6 to 34% for `extrapolation`.
-  - `sigma = 20` reflects as `dw-/dt = -K p'` predicts, within 3%.
-  - `p_out` reflects 97 to 99%.
+    - `sigma = 0` reflects under 0.25% with MUSCL (quadrilaterals, triangles
+      and jittered mixed meshes) and 1% with TENO5 (quadrilaterals), against
+      0.6 to 34% for `outlet_extrapolation`.
+    - `sigma = 20` reflects as `dw-/dt = -K p'` predicts, within 3%.
+    - `outlet_pressure` reflects 97 to 99%.
 - **Vortex** (M = 0.25, swirl 0.05) leaving through an outlet between walls,
   against a domain three times longer. RMS pressure error at t = 3:
-  - default: 0.05 times the vortex's pressure deficit, on quadrilaterals,
-    triangles and jittered meshes
-  - `beta = 1` (Poinsot & Lele's original condition): 1.0 times (1.2 to 1.3
-    before the edges dropped their transverse terms)
+    - default: 0.05 times the vortex's pressure deficit, on quadrilaterals,
+      triangles and jittered meshes
+    - `beta = 1` (Poinsot & Lele's original condition): 1.0 times (1.2 to 1.3
+      before the edges dropped their transverse terms)
 - **Poiseuille flow** driven by a body force through an outlet: the profile
   stays within 1.2% and the pressure within 3.5% of the force balance, on
   quadrilaterals, triangles and jittered meshes.
 - **Gas mixtures**:
-  - an acoustic pulse in air leaves (under 2% reflected, against over 90%
-    for `p_out`)
-  - a hot H2/N2 front leaves without disturbing the pressure by more than 5%
-    of its dynamic pressure
-  - the flame example above
+    - an acoustic pulse in air leaves (under 2% reflected, against over 90%
+      for `outlet_pressure`)
+    - a hot H2/N2 front leaves without disturbing the pressure by more than 5%
+      of its dynamic pressure
+    - the flame example above
 - **3D**: a plane pulse leaves a box of hexahedra or tetrahedra (under 3%).
 - **Eddies reversing the flow at the outlet** (the box of "Stability",
   `24 x 12 x 12` cells, symmetry sides, `A = 0.8`): bounded to t = 12. Before

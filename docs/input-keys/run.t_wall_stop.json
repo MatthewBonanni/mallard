@@ -1,0 +1,10 @@
+{
+ "dimension": "time (s)",
+ "dims": [
+  2,
+  3
+ ],
+ "set_in": [],
+ "type": "number",
+ "unset": "no wall-clock limit"
+}

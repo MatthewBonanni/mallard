@@ -19,6 +19,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "cell_order.h"
 #include "distribution.h"
 #include "mesh_block.h"
 #include "periodic.h"
@@ -42,8 +43,9 @@ class Mesh;
  *           cell to its owner.
  *        3. build_local_mesh() adds halo layers by a distributed breadth-first
  *           search over vertex neighbors and builds the rank's Mesh and
- *           Distribution. Asking for more layers later grows the existing
- *           ones.
+ *           Distribution. It frees the cells and the node directory before
+ *           building the Mesh, so that the peak holds only the block besides
+ *           it; a later call sends the cells to their owners again.
  *
  *        All memory is O(cells / ranks) per rank, plus the halo.
  */
@@ -82,19 +84,25 @@ class DistributedMesh {
         void distribute(const std::vector<int> & owner);
 
         /**
-         * @brief This rank's mesh: its owned cells in global order, then
-         *        halo_layers layers of vertex neighbors, each in global order.
-         *        Faces on the global boundary keep their zones; faces towards
-         *        cells not on this rank go to PARTITION_ZONE. Fills dist,
-         *        including the exchange plan (collective; after distribute()).
+         * @brief This rank's mesh: its owned cells, then halo_layers layers
+         *        of vertex neighbors, each numbered by cell_order. Faces on the
+         *        global boundary keep their zones; faces towards cells not on
+         *        this rank go to PARTITION_ZONE. Fills dist, including the
+         *        exchange plan (collective; after distribute()). On an rvalue,
+         *        the last use of the setup, it also frees the block before
+         *        building the Mesh.
          */
-        std::shared_ptr<Mesh> build_local_mesh(int halo_layers, Distribution & dist);
+        std::shared_ptr<Mesh> build_local_mesh(int halo_layers, Distribution & dist,
+                                               const CellNumbering & cell_order = {}) &;
+        std::shared_ptr<Mesh> build_local_mesh(int halo_layers, Distribution & dist,
+                                               const CellNumbering & cell_order = {}) &&;
 
     private:
         /** @brief The cells this rank holds: owned cells, then halo layers. */
         struct Cells {
             std::vector<uint64_t> gid;
             std::vector<int> owner;
+            std::vector<uint32_t> zone;  // with cell zones
             std::vector<uint8_t> layer;
             std::vector<uint64_t> node_offsets{0}, nodes;            // global node ids
             std::vector<uint32_t> boundary_offsets{0};
@@ -119,10 +127,17 @@ class DistributedMesh {
 
         size_t rank_of_cell(uint64_t g) const;
         size_t rank_of_node(uint64_t g) const;
+        /** @brief Send every block cell to its owner, build the node directory and find halo layer 1 (collective). */
+        void send_to_owners();
+        void release_cells();
+        /** @brief Free the halo search's state (node directory, visited cells and nodes), keeping the cells. */
+        void release_search();
         void append_record(std::vector<uint64_t> & out, uint32_t i) const;
         void read_records(const std::vector<uint64_t> & in, uint8_t layer);
         std::vector<std::array<double, N_DIM>> fetch_nodes(const std::vector<uint64_t> & sorted_ids) const;
         void grow_layer();
+        std::shared_ptr<Mesh> local_mesh(int halo_layers, Distribution & dist, const CellNumbering & cell_order,
+                                         bool last);
 
         MeshBlock block;
         std::vector<uint64_t> cell_dist, node_dist;
@@ -136,13 +151,28 @@ class DistributedMesh {
         // After distribute()
         std::vector<int> owner;                         // per block cell
         std::vector<uint64_t> directory_offsets{0};     // per block node: cells using it (by node key)
-        std::vector<std::pair<uint64_t, int>> directory;  // (cell, owner)
+        std::vector<uint64_t> directory_cells;
+        std::vector<int> directory_owners;
         Cells cells;
         std::unordered_map<uint64_t, uint32_t> halo_index;  // halo cell -> index in cells
         std::vector<uint64_t> owned_nodes;                   // keys of the owned cells' nodes, sorted
         std::unordered_set<uint64_t> searched_nodes;         // halo nodes whose cells are all here
-        std::vector<std::pair<uint64_t, int>> next_layer;    // layer 1, found by distribute()
+        std::vector<std::pair<uint64_t, int>> next_layer;    // layer 1, found by send_to_owners()
         int layers = 0;
+        bool sent = false;                                   // cells, directory and layers are built
 };
+
+/**
+ * @brief The local mesh of the cells marked in keep, which hold every owned
+ *        cell, in their present order and with their nodes and boundary zones;
+ *        faces towards the dropped cells go to PARTITION_ZONE. Kept cells keep
+ *        their faces in their local order and orientation, except faces that
+ *        lose a cell. Restricts dist to the kept cells, which must hold every
+ *        received one, and gives the new index of each cell and face of mesh
+ *        (-1: dropped). Curved geometry, axisymmetry and the device copy are
+ *        the caller's.
+ */
+std::shared_ptr<Mesh> restrict_local_mesh(const Mesh & mesh, Distribution & dist, const std::vector<uint8_t> & keep,
+                                          std::vector<int32_t> & new_cell, std::vector<int32_t> & new_face);
 
 #endif // DISTRIBUTED_MESH_H

@@ -1,0 +1,30 @@
+{
+ "dims": [
+  2,
+  3
+ ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "rho",
+   "u_x",
+   "u_y",
+   "p",
+   "T",
+   "mean_rho",
+   "mean_rhou_x",
+   "mean_rhou_y",
+   "mean_rhoE",
+   "mean_ke",
+   "copy"
+  ]
+ },
+ "set_in": [
+  "examples/heated_duct/closed.toml",
+  "examples/heated_duct/closed_upt.toml",
+  "examples/heated_duct/input.toml"
+ ]
+}

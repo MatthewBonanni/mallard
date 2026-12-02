@@ -1,7 +1,7 @@
 /**
  * @file teno_setup.h
  * @author Matthew Bonanni (mbonanni001@gmail.com)
- * @brief TENO-E table setup in 3D, per cell on the device (internal to the TENO implementation).
+ * @brief TENO-E table setup, per cell on the device (internal to the TENO implementation).
  * @version 0.1
  * @date 2026-10-09
  *
@@ -13,6 +13,7 @@
 #define TENO_SETUP_H
 
 #include <array>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -21,6 +22,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "boundary.h"
+#include "face_weights.h"
 #include "mesh.h"
 #include "teno.h"
 
@@ -44,6 +46,92 @@ constexpr double MAX_LEBESGUE_3D = 4.0;
 // smallest stencil within this factor of the best one found; the best alone is
 // often the largest stencil, and markedly less accurate
 constexpr double LEBESGUE_SLACK = 1.25;
+// On the pyramid lattice, the linearized scheme of the odd degrees grows with
+// every stencil within the Lebesgue bound below about 2.5 times the monomials
+// of degree r + 1, a threshold found by von Neumann analysis (#236)
+constexpr double PYRAMID_ODD_FACTOR = 2.5;
+// A cell with no full-rank central stencil up to the 3D cap searches on to this
+// factor times it. Physical distance takes the r + 1 cell layers that degree r
+// needs along the coarsest axis only from about the square of the spacing ratio
+// times as many cells, and keeps up to the ranking metric's cut-off: order-6
+// prisms stretched 1.2 to 1.6 : 1 along their axis need 1.2 to 1.85 times the cap
+constexpr double WIDE_FACTOR = 2.0;
+
+/** @brief The most entries a central stencil of nk monomials can have: the search's cap, in 3D times WIDE_FACTOR. */
+inline uint16_t widest_large(const uint8_t nk) {
+    const auto cap = static_cast<uint16_t>(std::ceil(3.5 * nk));
+    return N_DIM == 3 ? static_cast<uint16_t>(WIDE_FACTOR * (cap + 64)) : cap;
+}
+
+/** @brief Central stencil size to start from on a pyramid, at degree r, given the size ns elsewhere. */
+inline uint16_t pyramid_start(const uint8_t r, const uint16_t ns) {
+    if (r % 2 == 0) return ns;
+    const auto n = static_cast<uint16_t>(std::ceil(PYRAMID_ODD_FACTOR * teno::n_dof(static_cast<uint8_t>(r + 1))));
+    return n > ns ? n : ns;
+}
+
+/**
+ * @brief Coordinate axes along which a cell's neighbors all lie level with
+ *        it: bit d for axis d. A mesh one cell thick across an axis (a
+ *        strip, slab or pencil) has no neighbors across it, mirror images
+ *        aside, so no stencil there resolves a polynomial's variation along
+ *        that axis. Give each neighbor's offset (in cell sizes) to add().
+ */
+struct FlatAxes {
+    static constexpr uint8_t ALL = static_cast<uint8_t>((1u << N_DIM) - 1u);
+    uint8_t flat = ALL;
+    KOKKOS_INLINE_FUNCTION void add(const double * offset) {
+        for (int d = 0; d < N_DIM; d++) {
+            if (Kokkos::fabs(offset[d]) > GEOMETRY_TOL) flat = static_cast<uint8_t>(flat & ~(1u << d));
+        }
+    }
+    /** @return 0 when every axis is spanned, or no neighbor was added. */
+    KOKKOS_INLINE_FUNCTION uint8_t axes() const { return flat == ALL ? uint8_t(0) : flat; }
+};
+
+/** @brief The monomials a least-squares fit takes, in increasing order. */
+struct FitColumns {
+    int n = 0;
+    uint8_t col[teno::MAX_NK] = {};
+};
+
+/** @brief Monomials l < n_max of no flat axis (FlatAxes): the basis of the polynomials that the stencils resolve. */
+KOKKOS_INLINE_FUNCTION FitColumns fit_columns(const uint8_t flat, const int n_max) {
+    FitColumns fit;
+    for (int l = 0; l < n_max; l++) {
+        uint8_t e[3] = {0, 0, 0};
+        if constexpr (N_DIM == 2) {
+            teno::exponents(static_cast<uint8_t>(l), e[0], e[1]);
+        } else {
+            teno::exponents(static_cast<uint8_t>(l), e[0], e[1], e[2]);
+        }
+        bool kept = true;
+        for (int d = 0; d < N_DIM; d++) kept = kept && !(((flat >> d) & 1u) != 0 && e[d] > 0);
+        if (kept) fit.col[fit.n++] = static_cast<uint8_t>(l);
+    }
+    return fit;
+}
+
+/**
+ * @brief Spread a least-squares solution X (m rows of fit.n columns) over
+ *        rows of n columns, the fit's columns at their monomials and zero in
+ *        the others, in place.
+ */
+template <typename L>
+KOKKOS_INLINE_FUNCTION void widen(const L & X, const int m, const FitColumns & fit, const int n) {
+    if (fit.n == n) return;
+    for (int s = m - 1; s >= 0; s--) {
+        int k = fit.n - 1;
+        for (int l = n - 1; l >= 0; l--) {
+            if (k >= 0 && fit.col[k] == l) {
+                X[s * n + l] = X[s * fit.n + k];
+                k--;
+            } else {
+                X[s * n + l] = 0.0;
+            }
+        }
+    }
+}
 
 /** @brief Element k of one cell's array in a batch: interleaved across cells on GPUs. */
 template <typename T>
@@ -138,16 +226,40 @@ inline bool one_sided_face(const Mesh & mesh, const BoundaryCondition & bc, cons
            (bc.is_wall() || bc.type == BoundaryType::SYMMETRY);
 }
 
+/** @brief A cell's size h, which scales its tables: the cube root of its volume (2D: square root of its area). */
+inline double cell_scale(const Mesh & mesh, const uint32_t c) {
+    return N_DIM == 3 ? std::cbrt(double(mesh.h_cell_volume(c))) : std::sqrt(double(mesh.h_cell_volume(c)));
+}
+
+#if N_DIM == 2
+/**
+ * @brief (face): whether it is a boundary face with other boundary faces of the
+ *        domain in the strip behind it, which can drop its mirror images past
+ *        the far side of a thin body: the fit then depends on more than the
+ *        cells and faces around it.
+ */
+std::vector<uint8_t> boundary_behind(const Mesh & mesh, const BoundaryData & boundaries);
+#endif
+
 /** @brief Whether batches interleave their cells (GPUs). */
 bool batch_interleaved();
 
 /** @brief The device copy of a batch on the host. */
 TableBatch device_copy(const TableBatchT<Kokkos::HostSpace> & h);
 
-/** @brief Why a cell's device setup must be redone on the host. */
-enum Status : uint8_t { OK = 0, OUT_OF_SCRATCH = 1 };
+/** @brief Makes out a batch with rows for width central stencil entries, keeping its first n slots. */
+void widen(TableBatch & out, uint16_t width, uint32_t n);
 
-/** @brief Options and sizes of the 3D setup. */
+/**
+ * @brief Why a cell's setup stopped: OUT_OF_SCRATCH is redone on the host with
+ *        more room; WIDE (no full-rank central stencil up to the cap) on the
+ *        host with rows for central stencils past it (WIDE_FACTOR), from there;
+ *        TOO_MANY_PLANES (its search meets more distinct mirror planes than an
+ *        entry can index) is not.
+ */
+enum Status : uint8_t { OK = 0, OUT_OF_SCRATCH = 1, TOO_MANY_PLANES = 2, WIDE = 3 };
+
+/** @brief Options and sizes of the setup. */
 struct Options {
     uint8_t degree = 4;
     uint8_t nk = 0;
@@ -160,6 +272,13 @@ struct Options {
     bool curved_mirrors = false;  // mirror images across curved wall and symmetry faces (their planes) too
     uint8_t curved_wall_degree = 3;  // largest central degree of stencils reaching a curved wall without mirrors
     uint16_t wall_ns = 0;            // central stencil size to start from at that degree
+    double stencil_factor = 2.0;     // central stencil size per fitted monomial
+    std::vector<double> face_points;  // 2D: the face quadrature's points on [-1, 1]
+    bool sector_stencils = true;      // false: the central stencils alone, without sectors or smoothness matrices
+    bool defer_moments = false;       // 3D: no cell moments until compute_moments() or compute_all_moments()
+    // 3D: cells known to have no full-rank central stencil up to the cap (SetupHandle::wide_cells of a setup
+    // of the same stencils), which go to the host's widened search without trying the sizes up to it
+    const std::vector<uint32_t> * wide_cells = nullptr;
 };
 
 /** @brief Timings of the last setup, in seconds. */
@@ -170,21 +289,22 @@ struct Timings {
     uint64_t n_host_cells = 0;
 };
 
+class Setup2D;
 class Setup3D;
 
 /**
- * @brief The 3D TENO-E precomputation of a mesh: the geometry it needs (cell
- *        moments, bounding boxes and ranking metrics), computed once, and the
- *        tables of any batch of cells. Every cell's tables are a function of
+ * @brief The TENO-E precomputation of a mesh: the geometry it needs (ranking
+ *        metrics, and in 3D cell moments and bounding boxes), computed once,
+ *        and the tables of any batch of cells. Every cell's tables are a function of
  *        the mesh alone, computed with the same sequence of floating-point
  *        operations on the device and on the host, so they do not depend on
  *        the batch, the thread count or where they ran.
  */
-class Setup3DHandle {
+class SetupHandle {
     public:
-        Setup3DHandle(const Mesh & mesh, const BoundaryData & boundaries, Kokkos::View<rtype ***> face_quad_points,
-                      Kokkos::View<rtype **> face_quad_weights, const Options & options);
-        ~Setup3DHandle();
+        SetupHandle(const Mesh & mesh, const BoundaryData & boundaries, Kokkos::View<rtype ***> face_quad_points,
+                      FaceWeights<> face_quad_weights, const Options & options);
+        ~SetupHandle();
 
         /**
          * @brief Tables of cells[0..n) into slots 0..n of out (out.slots >= n);
@@ -192,23 +312,41 @@ class Setup3DHandle {
          */
         void compute(const Kokkos::View<uint32_t *> & cells, uint32_t n, TableBatch & out);
 
-        /** @brief Cells per batch that fit the device. */
+        /** @brief Cells per batch: what fits the device, for the cells to set up. */
         uint32_t batch_cells() const;
 
         uint16_t max_large() const;
         uint16_t max_small() const;
         const Timings & timings() const;
 
+        /** @brief The cells set up so far with no full-rank central stencil up to the cap (3D; none in 2D). */
+        const std::vector<uint32_t> & wide_cells() const;
+
         /**
-         * @brief The central moments of cells [0, n_rows), from which the
-         *        troubled passes form the smoothness matrices: the setup's own
-         *        array if it has n_rows rows.
+         * @brief The central moments of cells [0, n_direct) followed by those of
+         *        the cells extra, from which the troubled passes form the
+         *        smoothness matrices: the setup's own array if that is all of
+         *        them (3D; empty in 2D).
          */
-        teno::Moments moments(uint32_t n_rows) const;
+        teno::Moments moments(uint32_t n_direct, const Kokkos::View<uint32_t *> & extra) const;
+
+        /**
+         * @brief With defer_moments, the moments of the given cells, or of
+         *        every cell: a cell's tables read the moments of the cells its
+         *        search visits (3D; nothing in 2D).
+         */
+        void compute_moments(const std::vector<uint32_t> & cells);
+        void compute_all_moments();
 
     private:
-        std::unique_ptr<Setup3D> impl;
+        std::unique_ptr<std::conditional_t<N_DIM == 2, Setup2D, Setup3D>> impl;
 };
+
+/**
+ * @brief The vertex-neighbor layers the stencil search of each of cells visits (TableBatch::gather_depth),
+ *        from the search alone, on the host: no stencils or tables. Reads options.nk, nss and sector_stencils.
+ */
+std::vector<uint8_t> search_depths(const Mesh & mesh, const Options & options, const std::vector<uint32_t> & cells);
 
 /** @brief The terms of every smoothness-matrix entry of the given degree, in the order the setup sums them. */
 teno::SmoothnessTerms smoothness_terms(uint8_t degree);
@@ -220,7 +358,8 @@ uint16_t n_moments(uint8_t degree);
  * @brief Metric (3 x 3, row-major) in which the stencil candidates of cell i
  *        are ranked by distance: the identity unless the spacing of its vertex
  *        neighbors (completed across its boundary faces by mirror images) is
- *        markedly anisotropic.
+ *        markedly anisotropic. Callers on several threads build the mesh's
+ *        vertex neighbors first.
  */
 std::array<double, 9> ranking_metric(const Mesh & mesh, const Kokkos::View<int32_t *>::host_mirror_type & face_bc,
                                      const Kokkos::View<BoundaryCondition *>::host_mirror_type & bcs, uint32_t i);

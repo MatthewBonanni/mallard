@@ -14,15 +14,17 @@
 #define SYNTHETIC_INFLOW_H
 
 #include <array>
+#include <climits>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include <Kokkos_Core.hpp>
-#include <toml.hpp>
+#include "input.h"
 
 #include "common.h"
+#include "boundary_fields.h"
 #include "expression.h"
 
 class Mesh;
@@ -30,53 +32,51 @@ class Mesh;
 /** @brief Independent components of a symmetric tensor: 2D [xx, yy, xy], 3D [xx, yy, zz, xy, xz, yz]. */
 constexpr uint8_t N_STRESS = N_DIM * (N_DIM + 1) / 2;
 
-/** @brief Point in space. */
-using Point = std::array<double, N_DIM>;
-
 /**
- * @brief Mean velocity and Reynolds stress of an `nscbc_inlet` at given points:
- *        `u` (numbers or expressions in x, y, z), and with a
+ * @brief Mean velocity and Reynolds stress of an `inlet_state` with `nscbc` at
+ *        given points: `u` (components or a speed along `direction`, numbers or
+ *        expressions of the boundary's variables), and with a
  *        `[boundaries.turbulence]` table its `reynolds_stress` (numbers or
- *        expressions), or both from its `profile`, a CSV file of plane
- *        averages (tools/plane_average.py: a coordinate column, `MEAN_U_*` and
- *        `COV_U_*_U_*`) interpolated linearly along that coordinate.
+ *        expressions), or both from its `profile`: the columns `MEAN_U_*` and
+ *        `COV_U_*_U_*` of a data entry (mallard post average --homogeneous
+ *        writes them), read at the faces like any [[boundaries.data]].
  */
 class InletProfile {
     public:
-        InletProfile(const toml::value & boundary, const std::string & where);
+        InletProfile(const Input & boundary, const std::string & where);
 
         /** @brief Whether the boundary has a [boundaries.turbulence] table. */
-        static bool turbulent(const toml::value & boundary) { return boundary.contains("turbulence"); }
+        static bool turbulent(const Input & boundary) { return boundary.contains("turbulence"); }
 
         /** @brief Whether the mean velocity is the same everywhere. */
         bool uniform() const { return uniform_; }
 
-        std::array<double, N_DIM> velocity(const Point & x) const;
+        /** @brief The mean velocity at x on a face of unit inward normal n_in (the direction of a speed without one). */
+        std::array<double, N_DIM> velocity(const FacePoint & x, const Point & n_in) const;
 
         /** @brief Reynolds stress in N_STRESS order (zero without turbulence). */
-        std::array<double, N_STRESS> stress_at(const Point & x) const;
+        std::array<double, N_STRESS> stress_at(const FacePoint & x) const;
+
+        /**
+         * @brief The columns of a profile's header that turbulence.profile
+         *        reads: MEAN_U_<X>, and COV_U_<r>_U_<c> of the diagonal and of the
+         *        off-diagonal entries present (in either order); empty for an
+         *        empty header.
+         */
+        static std::vector<std::string> profile_columns(const std::vector<std::string> & header);
 
     private:
-        /** @brief A number, or an expression in x, y, z. */
-        struct Field {
-            double value = 0.0;
-            std::shared_ptr<Expression> expression;
-            double at(const Point & x) const;
-        };
         bool uniform_ = true;
-        std::vector<Field> u;       // per component
-        std::vector<Field> stress;  // per N_STRESS component, empty without turbulence
-        // Profile table: coordinate axis, sorted coordinates, and N_DIM mean + N_STRESS stress columns
-        int axis = -1;
-        std::vector<double> coordinate;
-        std::vector<std::vector<double>> columns;
+        std::vector<BoundaryValue> u;       // per component, or the speed alone
+        bool speed = false, directed = false;
+        DirectionKey direction;
+        std::vector<BoundaryValue> stress;  // per N_STRESS component, empty without turbulence
 
-        void read_table(const toml::value & turbulence, const std::string & where);
-        double table(size_t column, double s) const;
+        void read_profile(const Input & boundary, const std::string & where, const std::vector<std::string> & variables);
 };
 
 /**
- * @brief Synthetic turbulence for one `nscbc_inlet`: the digital filter of
+ * @brief Synthetic turbulence for one `inlet_state` with `nscbc`: the digital filter of
  *        Klein, Sadiki & Janicka (2003), with the inlet's Reynolds stress
  *        imposed by the Cholesky factor of Lund, Wu & Squires (1998)
  *        (docs/design/synthetic_inflow.md).
@@ -96,19 +96,38 @@ class InletProfile {
  */
 class SyntheticInflow {
     public:
+        /** @brief The [boundaries.turbulence] table of an entry, read and checked without the mesh. */
+        struct Settings {
+            std::string where;  // the table's path, for messages
+            uint64_t seed = 1;
+            bool zero_net_flux = true;
+            double points_per_length = 6.0;
+            double L[N_DIM][N_DIM];               // integral length scales: (velocity component, direction)
+            double convection_velocity = 0.0;     // 0: the area-averaged mean inflow speed
+            bool timed_mean = false;              // the mean velocity depends on t
+        };
+        static Settings read(const Input & boundary, const std::string & where);
+
         /**
-         * @param boundary The [[boundaries]] entry (with its turbulence table).
-         * @param where Its name for messages.
+         * @param settings The entry's turbulence table (read).
+         * @param profile Its mean velocity and Reynolds stress.
          * @param stream Random stream of the inlet (its index among the boundaries).
          * @param mesh Mesh.
          * @param faces The inlet's faces on this rank.
+         * @param points Their points for the inlet's expressions (centers and local coordinates).
          * @param char_index Index of each face into BoundaryData::char_*.
          */
-        SyntheticInflow(const toml::value & boundary, const std::string & where, uint64_t stream, const Mesh & mesh,
-                        const std::vector<uint32_t> & faces, const std::vector<int32_t> & char_index);
+        SyntheticInflow(const Settings & settings, const InletProfile & profile, uint64_t stream, const Mesh & mesh,
+                        const std::vector<uint32_t> & faces, const std::vector<FacePoint> & points,
+                        const std::vector<int32_t> & char_index);
 
-        /** @brief Write the target velocity (mean plus fluctuation) of the inlet's faces at time t into target(k). */
+        /**
+         * @brief Write the target velocity (mean plus fluctuation) of the inlet's faces at time t into target(k).
+         *        A mean of t is the one already in target, written there by TimedInletTargets at t.
+         */
         void fill(double t, const Kokkos::View<rtype *[N_DIM]> & target);
+        /** @brief The same at the time on the device (kernels only, capturable in a step graph). */
+        void fill(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *[N_DIM]> & target);
 
         /** @brief One-line description for the run log. */
         std::string summary() const { return summary_; }
@@ -119,15 +138,16 @@ class SyntheticInflow {
         double convection_velocity() const { return U_c; }
 
         // Public because nvcc rejects device lambdas in non-public member functions
-        uint32_t plane(int64_t m);
-        void random_plane(int64_t m, uint32_t slot);
-        void time_filter(int64_t m, uint32_t slot);
-        void net_flux(uint32_t slot);
+        void plan(const Kokkos::View<rtype> & time);
+        void random_planes();
+        void time_filter();
+        void net_flux();
 
     private:
         static constexpr int N_T = N_DIM - 1;  // transverse directions
         static constexpr uint32_t N_CACHE = 4;  // filtered planes kept
         static constexpr uint32_t CHUNK = 256;  // points per partial sum of the net flux
+        static constexpr int64_t NO_PLANE = INT64_MIN;
 
         std::string summary_;
         uint64_t seed = 1;
@@ -145,6 +165,7 @@ class SyntheticInflow {
         double dt_plane = 0.0;      // time between planes
         double U_c = 0.0;           // convection velocity of Taylor's hypothesis
         bool zero_net_flux = true;
+        bool timed_mean = false;    // the mean depends on t: superposed on the target, not face_mean
         double area = 0.0;          // of the whole inlet
         // Filters: (component, direction: transverse ones, then time), half widths and kernels
         int32_t half_width[N_DIM][N_DIM] = {};
@@ -161,17 +182,19 @@ class SyntheticInflow {
         Kokkos::View<rtype *[N_DIM]> face_mean;
         Kokkos::View<rtype *[N_STRESS]> face_cholesky;  // lower triangle, row by row
 
-        // Planes
-        Kokkos::View<rtype **> random_work;      // (component, padded point)
-        Kokkos::View<rtype **> filter_work;      // (component, point after the first direction)
+        // Planes, and which of them are cached, on the device
+        int64_t n_filtered = 0;                  // slots of planes filtered in space: 2 n_time + 3
+        Kokkos::View<rtype ***> filter_work;     // (slot, component, point after the first direction)
         Kokkos::View<rtype ***> filtered;        // (slot, component, point): filtered in space, slot = plane mod
-        std::vector<int64_t> filtered_index;     // plane of each slot
         Kokkos::View<rtype ***> planes;          // (cache slot, component, point): filtered in space and time
-        std::vector<int64_t> plane_index;
-        std::vector<uint64_t> plane_used;
-        uint64_t use_count = 0;
+        // [plane of each cache slot, its last use, use count, plane of each filtered slot]
+        Kokkos::View<int64_t *> cache;
+        // [plane to filter in space per slot, planes m and m + 1 to filter in time, their cache slots]
+        Kokkos::View<int64_t *> jobs;
+        Kokkos::View<double> time_fraction;      // (t - t_m) / dt_plane
+        Kokkos::View<rtype> host_time;
         Kokkos::View<rtype **> flux_weight;      // (component, point): weight of the net normal flux
-        Kokkos::View<rtype **> chunk_sums;       // (chunk, component)
+        Kokkos::View<rtype ***> chunk_sums;      // (plane m or m + 1, chunk, component)
         Kokkos::View<rtype **> plane_flux;       // (cache slot, component): sum of flux_weight * plane
 };
 

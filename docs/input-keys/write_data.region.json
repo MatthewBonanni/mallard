@@ -1,0 +1,11 @@
+{
+ "dims": [
+  2,
+  3
+ ],
+ "set_in": [
+  "examples/detonation_3d/input.toml",
+  "examples/detonation_3d/input_2d.toml",
+  "examples/sedov_3d/input.toml"
+ ]
+}

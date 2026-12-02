@@ -53,6 +53,10 @@ struct MixtureTransportFunctor {
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
+        if (gas.tabulated()) {
+            flamelet(c);
+            return;
+        }
         const ScalarMassFractions y{&scalars(c, 0)};
         const double rho = static_cast<double>(W(c, 0)), p = static_cast<double>(W(c, N_DIM + 1));
         const double R = gas.thermo.gas_constant(y);
@@ -77,23 +81,67 @@ struct MixtureTransportFunctor {
             values(c, N_DIM + 1 + k) = static_cast<rtype>(y(k) / gas.transport.W(k) * W_mean);
         }
     }
+
+    /**
+     * @brief A flamelet gas: mu, kappa and cp from the table at the cell's Z,
+     *        subgrid variance and C. With unity Lewis number the heat and
+     *        enthalpy diffusion fluxes sum to -(kappa / cp) grad h, so the
+     *        conducted variable is h = e + p / rho in place of T, with LAMBDA =
+     *        kappa / cp, and every scalar diffuses with rho D = kappa / cp along
+     *        the gradient of its own value.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void flamelet(const uint32_t c) const {
+        const ScalarMassFractions y{&scalars(c, 0)};
+        const double rho = static_cast<double>(W(c, 0)), p = static_cast<double>(W(c, N_DIM + 1));
+        const flamelet::Point<3> point =
+            gas.flamelet.locate(y(flamelet::Gas<>::Z), gas.flamelet.cell_variance(c), y(flamelet::Gas<>::C));
+        const flamelet::Thermo th = gas.flamelet.thermo(point);
+        const flamelet::Transport tr = gas.flamelet.transport(point);
+        const double T = p / (rho * th.R);
+        const double rho_D = tr.kappa / tr.cp;
+        const double nu = Kokkos::fmax(Kokkos::fmax(4.0 / 3.0 * tr.mu / rho, tr.kappa / (rho * th.cv(T))), rho_D / rho);
+        for (uint32_t k = 0; k < gas.n_species; k++) diffusion(c, k) = rho_D;
+        coefficients(c, MU) = static_cast<rtype>(tr.mu);
+        coefficients(c, LAMBDA) = static_cast<rtype>(rho_D);
+        coefficients(c, NU_EFF) = static_cast<rtype>(nu);
+        FOR_I_DIM values(c, i) = W(c, 1 + i);
+        values(c, N_DIM) = static_cast<rtype>(th.energy(T) + p / rho);
+        for (uint32_t k = 0; k < gas.n_species; k++) values(c, N_DIM + 1 + k) = static_cast<rtype>(y(k));
+    }
 };
 
 /**
  * @brief Gradients of [u, T, X_1 .. X_Ns] with the weights and stencil of
  *        the viscous gradient (LSQVertexGradientFunctor). Boundary ghosts
  *        take the velocity of the ghost state W (no-slip at viscous walls),
- *        and the prescribed T and X at UPT boundaries, the cell's own
- *        elsewhere (adiabatic walls, symmetry, zero-gradient outflow).
+ *        and the prescribed T and X at inlet_state boundaries, the cell's own
+ *        elsewhere (adiabatic walls, symmetry, zero-gradient outflow). At the
+ *        mirror image of the centroid across isothermal walls the ghost
+ *        temperature is 2 T_w - T, across heat-flux walls T + 2 d q / lambda
+ *        (d the distance from the centroid to the wall, q into the fluid).
+ *        ROTATIONS = false for meshes without rotational pairs (see with_rotations).
  */
+template <bool ROTATIONS>
 struct MixtureGradientFunctor {
     LSQVertexGradientFunctor stencil;
     Kokkos::View<rtype **, Kokkos::LayoutRight> values;
     Kokkos::View<rtype ***, Kokkos::LayoutRight> gradients;  // (cell, variable, dimension)
-    Kokkos::View<rtype **, Kokkos::LayoutRight> bc_values;    // (condition, [T, X_1 .. X_Ns]) of UPT
+    Kokkos::View<rtype **, Kokkos::LayoutRight> bc_values;    // (condition, [T, X_1 .. X_Ns]) of inlet_state
     uint32_t n_species;
+    Kokkos::View<rtype *[3]> coefficients;  // (cell, [mu, lambda, -]), for heat-flux walls
+    flamelet::Gas<> flamelet{};             // a flamelet gas, whose conducted variable is h: walls convert T_w
 
     static constexpr uint32_t CHUNK = 16;  // variables per pass over the stencil
+
+    /** @brief The conducted variable of cell c at temperature T: T, or a flamelet gas's h(T) at c's Z, Zvar and C. */
+    KOKKOS_INLINE_FUNCTION
+    double conducted(const uint32_t c, const double T) const {
+        if (!flamelet.active()) return T;
+        const double Z = static_cast<double>(values(c, N_DIM + 1 + flamelet::Gas<>::Z));
+        const double C = static_cast<double>(values(c, N_DIM + 1 + flamelet::Gas<>::C));
+        return flamelet.thermo(flamelet.locate(Z, flamelet.cell_variance(c), C)).enthalpy(T);
+    }
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -105,25 +153,37 @@ struct MixtureGradientFunctor {
             for (uint32_t v = 0; v < CHUNK; v++) {
                 if (v < n) q_c[v] = values(c, v0 + v);
             }
+            // Across periodic rotations the neighbors' velocities (the first chunk's first variables) turn
+            const bool rotated = ROTATIONS && v0 == 0 && f.periodic.rotated();
             for (uint32_t k = stencil.offsets_cells_of_cell(c); k < stencil.offsets_cells_of_cell(c + 1); k++) {
                 const uint32_t j = stencil.cells_of_cell(k);
                 rtype w[N_DIM];
                 FOR_I_DIM w[i] = stencil.weights.cells(k, i);
+                rtype u_j[N_DIM] = {};
+                if (rotated) {
+                    FOR_I_DIM u_j[i] = values(j, i);
+                    f.periodic.rotate(stencil.cells_of_cell_shift(k), u_j);
+                }
                 for (uint32_t v = 0; v < CHUNK; v++) {
                     if (v >= n) continue;
-                    const rtype dq = values(j, v0 + v) - q_c[v];
+                    const rtype dq = (rotated && v < N_DIM ? u_j[v] : values(j, v0 + v)) - q_c[v];
                     FOR_I_DIM g[v][i] += w[i] * dq;
                 }
             }
+            stencil.for_each_image(c, [&](const uint32_t j, const uint32_t k) {
+                for (uint32_t v = 0; v < CHUNK; v++) {
+                    if (v >= n) continue;
+                    const rtype dq = values(j, v0 + v) - q_c[v];
+                    FOR_I_DIM g[v][i] += stencil.weights.images(k, i) * dq;
+                }
+            });
             for (uint32_t v = 0; v < CHUNK; v++) {
                 if (v < n) FOR_I_DIM gradients(c, v0 + v, i) = g[v][i];
             }
         }
         rtype W_i[N_CONSERVATIVE];
         FOR_I_CONSERVATIVE W_i[i] = f.W(c, i);
-        for (uint32_t k = f.offsets_faces_of_cell(c); k < f.offsets_faces_of_cell(c + 1); k++) {
-            const uint32_t i_face = f.faces_of_cell(k);
-            if (f.cells_of_face(i_face, 1) >= 0) continue;
+        stencil.for_each_ghost(c, [&](const uint32_t i_face, const uint32_t k) {
             rtype dx[N_DIM], W_g[N_CONSERVATIVE];
             f.neighbor(c, i_face, W_i, dx, W_g);
             for (uint8_t v = 0; v < N_DIM; v++) {
@@ -131,12 +191,28 @@ struct MixtureGradientFunctor {
                 FOR_I_DIM gradients(c, v, i) += stencil.weights.faces(k, i) * dq;
             }
             const int32_t i_bc = f.boundaries.face_bc(i_face);
-            if (f.boundaries.bcs(i_bc).type != BoundaryType::UPT) continue;
+            const BoundaryCondition & bc = f.boundaries.bcs(i_bc);
+            if (bc.type == BoundaryType::WALL_ISOTHERMAL || bc.type == BoundaryType::WALL_HEAT_FLUX) {
+                rtype dT;
+                if (bc.type == BoundaryType::WALL_ISOTHERMAL) {
+                    dT = 2.0_r * (static_cast<rtype>(conducted(c, static_cast<double>(bc.data[0]))) - values(c, N_DIM));
+                } else {
+                    rtype n_vec[N_DIM], n[N_DIM];
+                    FOR_I_DIM n_vec[i] = f.face_normals(i_face, i);
+                    unit<N_DIM>(n_vec, n);
+                    rtype d = 0.0_r;
+                    FOR_I_DIM d += (f.face_coords(i_face, i) - f.cell_coords(c, i)) * n[i];
+                    dT = 2.0_r * d * bc.data[N_DIM + 1] / coefficients(c, LAMBDA);
+                }
+                FOR_I_DIM gradients(c, N_DIM, i) += stencil.weights.faces(k, i) * dT;
+                return;
+            }
+            if (bc.type != BoundaryType::INLET_STATE || bc.is_characteristic()) return;
             for (uint32_t v = N_DIM; v < n_vars; v++) {
                 const rtype dq = bc_values(i_bc, v - N_DIM) - values(c, v);
                 FOR_I_DIM gradients(c, v, i) += stencil.weights.faces(k, i) * dq;
             }
-        }
+        });
     }
 };
 
@@ -155,19 +231,27 @@ struct MixtureGradientFunctor {
  * needs no diffusion term; with thermal diffusion, j_k also has the Soret
  * flux -D^T_k grad T / T (the D^T_k sum to zero, as Cantera's), with the
  * face's T, gradient and averaged D^T_k. The energy flux carries
- * sum_k h_k j_k. Walls and
- * symmetry planes carry no heat or species flux (adiabatic, non-catalytic);
+ * sum_k h_k j_k. Walls are non-catalytic and
+ * symmetry planes carry no heat or species flux. Adiabatic walls carry no
+ * heat flux, heat-flux walls the prescribed one; isothermal walls conduct
+ * lambda dT/dn with the one-sided difference between the cell and the wall
+ * temperature (as the wall velocity) and lambda the cell's times
+ * (1 + lambda(T_w) / lambda(T)) / 2 at the cell's composition, the mean of
+ * the two ends as at interior faces. With no species flux through the wall,
+ * the enthalpy and Soret fluxes vanish there;
  * transmissive faces take their image face's values, gradients and
  * coefficients; outflow faces and transmissive faces without an image have
- * zero normal derivatives; UPT faces take the cell's values and gradients.
+ * zero normal derivatives; inlet_state faces take the cell's values and gradients.
+ * ROTATIONS = false for meshes without rotational pairs (see with_rotations).
  */
+template <bool ROTATIONS>
 struct MixtureViscousFluxFunctor {
     Kokkos::View<rtype *[N_DIM]> normals;
     Kokkos::View<rtype *> face_area;
     Kokkos::View<rtype *[N_DIM]> face_coords;
     Kokkos::View<rtype *[N_DIM]> cell_coords;
     Kokkos::View<int32_t *[2]> cells_of_face;
-    Kokkos::View<rtype *[N_DIM]> shifts;
+    PeriodicMaps periodic;
     Kokkos::View<uint8_t *> face_shift;
     BoundaryData boundaries;
     Mixture gas;
@@ -180,8 +264,9 @@ struct MixtureViscousFluxFunctor {
     Kokkos::View<rtype ***, Kokkos::LayoutRight> slots;
     bool axisymmetric = false;            // face_area is then the revolved area
     Kokkos::View<rtype *[3]> covariance;  // axisymmetric: Mesh::cell_covariance
-    Kokkos::View<rtype *[3]> sgs;         // LES: (cell, [mu_t, lambda_t, mu_t / (Sc_t W)]), else empty
+    Kokkos::View<rtype *[3]> sgs;         // LES: (cell, [mu_t, lambda_t, mu_t / (Sc_t W)]; flamelet: mu_t / Sc_t), else empty
     bool sgs_only = false;                // LES budget: the SGS fluxes alone
+    Kokkos::View<rtype *> face_energy_1;  // double flux: side 1's energy flux (MixtureDoubleFluxFunctor), else empty
 
     static constexpr uint8_t NQ = N_DIM + 1;  // [u, T]
 
@@ -190,6 +275,8 @@ struct MixtureViscousFluxFunctor {
     /** @brief Geometry of an interior face: unit normal, centroid offset and its normal component. */
     struct Geometry {
         int32_t c0, c1;
+        uint8_t s;      // shift row of the face
+        bool rotated;   // the row turns vectors
         rtype n[N_DIM], d[N_DIM], d_n;
         rtype t;     // axisymmetric: fraction along d of the face center's projection (see ViscousFluxFunctor)
         rtype dvar;  // axisymmetric: ViscousFluxFunctor::variance_jump
@@ -204,7 +291,12 @@ struct MixtureViscousFluxFunctor {
         FOR_I_DIM n_vec[i] = normals(f, i);
         unit<N_DIM>(n_vec, g.n);
         const uint8_t s = face_shift(f);
-        FOR_I_DIM g.d[i] = (cell_coords(g.c1, i) + shifts(s, i)) - cell_coords(g.c0, i);
+        g.s = s;
+        g.rotated = ROTATIONS && periodic.rotated();
+        rtype x1[N_DIM];
+        FOR_I_DIM x1[i] = cell_coords(g.c1, i);
+        periodic.forward<ROTATIONS>(s, x1, g.d);
+        FOR_I_DIM g.d[i] = g.d[i] - cell_coords(g.c0, i);
         g.d_n = dot<N_DIM>(g.d, g.n);
         g.t = 0.5_r;
         g.dvar = 0.0_r;
@@ -215,23 +307,44 @@ struct MixtureViscousFluxFunctor {
         return g;
     }
 
+    /**
+     * @brief Variable v of cell 1 and its gradient g1, in cell 0's frame:
+     *        across a periodic rotation the velocity (v < N_DIM) and every
+     *        gradient turn.
+     */
+    KOKKOS_INLINE_FUNCTION
+    rtype cell_1(const Geometry & G, const uint32_t v, rtype * g1) const {
+        FOR_I_DIM g1[i] = gradients(G.c1, v, i);
+        if (!ROTATIONS || !G.rotated) return values(G.c1, v);
+        rtype q1 = values(G.c1, v);
+        if (v < N_DIM) {
+            q1 = 0.0_r;
+            FOR_I_DIM g1[i] = 0.0_r;
+            for (uint8_t b = 0; b < N_DIM; b++) {
+                const rtype Q = periodic.rotations(G.s, v, b);
+                q1 += Q * values(G.c1, b);
+                FOR_I_DIM g1[i] += Q * gradients(G.c1, b, i);
+            }
+        }
+        periodic.rotate(G.s, g1);
+        return q1;
+    }
+
     /** @brief Value and gradient of variable v on an interior face. */
     KOKKOS_INLINE_FUNCTION
     rtype interior(const Geometry & G, const uint32_t v, rtype * g) const {
-        const rtype q0 = values(G.c0, v), q1 = values(G.c1, v);
-        FOR_I_DIM g[i] = 0.5_r * (gradients(G.c0, v, i) + gradients(G.c1, v, i));
+        rtype g1[N_DIM];
+        const rtype q0 = values(G.c0, v), q1 = cell_1(G, v, g1);
+        FOR_I_DIM g[i] = 0.5_r * (gradients(G.c0, v, i) + g1[i]);
         rtype dq = q1 - q0;
         if (axisymmetric) {
-            rtype g0[N_DIM], g1[N_DIM];
-            FOR_I_DIM {
-                g0[i] = gradients(G.c0, v, i);
-                g1[i] = gradients(G.c1, v, i);
-            }
+            rtype g0[N_DIM];
+            FOR_I_DIM g0[i] = gradients(G.c0, v, i);
             dq -= mean_offset(g0, g1, G.d, G.dvar);
         }
         const rtype correction = (dq - dot<N_DIM>(g, G.d)) / G.d_n;
         if (axisymmetric) {
-            FOR_I_DIM g[i] = gradients(G.c0, v, i) + G.t * (gradients(G.c1, v, i) - gradients(G.c0, v, i));
+            FOR_I_DIM g[i] = gradients(G.c0, v, i) + G.t * (g1[i] - gradients(G.c0, v, i));
             FOR_I_DIM g[i] += correction * G.n[i];
             return q0 + G.t * (q1 - q0);
         }
@@ -239,8 +352,38 @@ struct MixtureViscousFluxFunctor {
         return 0.5_r * (q0 + q1);
     }
 
+    /** @brief Adds face i_face's fluxes, times its area, to face_flux, the species slots and face_energy_1. */
+    struct Slots {
+        Kokkos::View<rtype *[N_CONSERVATIVE]> face_flux;
+        Kokkos::View<rtype ***, Kokkos::LayoutRight> slots;
+        Kokkos::View<rtype *> face_energy_1;
+        uint32_t i_face;
+
+        KOKKOS_INLINE_FUNCTION void momentum(const uint8_t i, const rtype A, const rtype tau_n) const {
+            face_flux(i_face, 1 + i) += A * tau_n;
+        }
+        KOKKOS_INLINE_FUNCTION void species(const uint32_t k, const rtype A, const double j) const {
+            slots(i_face, 0, k) += static_cast<rtype>(static_cast<double>(A) * j);
+        }
+        KOKKOS_INLINE_FUNCTION void energy(const rtype A, const rtype e) const {
+            face_flux(i_face, N_DIM + 1) += A * e;
+            if (face_energy_1.extent(0) > 0) face_energy_1(i_face) += A * e;
+        }
+    };
+
     KOKKOS_INLINE_FUNCTION
-    void operator()(const uint32_t i_face) const {
+    void operator()(const uint32_t i_face) const { flux(i_face, Slots{face_flux, slots, face_energy_1, i_face}); }
+
+    /**
+     * @brief The fluxes of face i_face per unit area, handed to out (see
+     *        Slots) with its area A: the traction tau . n (momentum, per
+     *        component), the species fluxes j_k . n out of cell 0 (species,
+     *        only where species diffuse), and the energy flux u . tau . n +
+     *        q - sum_k h_k j_k . n into cell 0 (energy).
+     */
+    template <typename Out>
+    KOKKOS_INLINE_FUNCTION
+    void flux(const uint32_t i_face, const Out & out) const {
         const int32_t c0 = cells_of_face(i_face, 0);
         rtype n[N_DIM], n_vec[N_DIM];
         FOR_I_DIM n_vec[i] = normals(i_face, i);
@@ -261,7 +404,7 @@ struct MixtureViscousFluxFunctor {
                 mode = Mode::NONE;
             } else if (boundaries.face_image_face(i_face) >= 0) {
                 f_src = static_cast<uint32_t>(boundaries.face_image_face(i_face));
-            } else if (bc->type == BoundaryType::UPT) {
+            } else if (bc->type == BoundaryType::INLET_STATE && !bc->is_characteristic()) {
                 mode = Mode::CELL;
             } else {
                 mode = Mode::ZERO_NORMAL;
@@ -273,6 +416,8 @@ struct MixtureViscousFluxFunctor {
             G = geometry(f_src);
         } else {
             G.c0 = G.c1 = c0;
+            G.s = 0;
+            G.rotated = false;
         }
 
         // Velocity and temperature with their gradients
@@ -289,11 +434,18 @@ struct MixtureViscousFluxFunctor {
                 FOR_I_DIM g_f[v][i] -= g_n * n[i];
             }
         }
+        bool isothermal = false;
         if (wall) {
             rtype dn = 0.0;
             FOR_I_DIM dn += (face_coords(i_face, i) - cell_coords(c0, i)) * n[i];
-            for (uint8_t k = 0; k < N_DIM; k++) {
-                q_f[k] = bc->data[1 + k];
+            isothermal = bc->type == BoundaryType::WALL_ISOTHERMAL;
+            if (isothermal) {
+                const ScalarMassFractions y{&scalars(c0, 0)};
+                q_f[N_DIM] = static_cast<rtype>(
+                    gas.conducted(static_cast<double>(bc->data[0]), y, gas.flamelet.cell_variance(static_cast<uint32_t>(c0))));
+            }
+            for (uint8_t k = 0; k < (isothermal ? NQ : N_DIM); k++) {
+                if (k < N_DIM) q_f[k] = bc->data[1 + k];
                 const rtype correction = (q_f[k] - values(c0, k)) / dn - dot<N_DIM>(g_f[k], n);
                 FOR_I_DIM g_f[k][i] += correction * n[i];
             }
@@ -318,8 +470,19 @@ struct MixtureViscousFluxFunctor {
             FOR_I_DIM q_f[i] -= u_n * n[i];
         }
         const rtype A = face_area(i_face);
-        FOR_I_DIM face_flux(i_face, 1 + i) += A * tau_n[i];
+        FOR_I_DIM out.momentum(i, A, tau_n[i]);
         rtype energy = dot<N_DIM>(q_f, tau_n);
+        if (isothermal) {
+            // A flamelet table's kappa / cp depends on Z and C alone, not on T
+            const ScalarMassFractions y{&scalars(c0, 0)};
+            const double ratio = gas.tabulated() ? 1.0
+                                                 : gas.transport.conductivity(static_cast<double>(q_f[N_DIM]), y) /
+                                                       gas.transport.conductivity(static_cast<double>(values(c0, N_DIM)), y);
+            const rtype lambda = coefficients(c0, LAMBDA) * static_cast<rtype>(0.5 * (1.0 + ratio));
+            energy += molecular * lambda * dot<N_DIM>(g_f[N_DIM], n);
+        } else if (wall && bc->type == BoundaryType::WALL_HEAT_FLUX) {
+            energy += molecular * bc->data[N_DIM + 1];
+        }
 
         if (mode != Mode::NONE) {
             const rtype lambda = les ? molecular * coefficient(LAMBDA) + sgs_coefficient(1) : coefficient(LAMBDA);
@@ -337,10 +500,12 @@ struct MixtureViscousFluxFunctor {
                 }
                 return static_cast<double>(dot<N_DIM>(g, n));
             };
+            // A flamelet gas's scalars diffuse along their own gradients, with mu_t / Sc_t
             const double rho_D_t = static_cast<double>(sgs_coefficient(2));
             auto c_k = [&](const uint32_t k) {
                 const double c = two_cells ? 0.5 * (diffusion(G.c0, k) + diffusion(G.c1, k)) : diffusion(c0, k);
-                return les ? static_cast<double>(molecular) * c + rho_D_t * gas.transport.W(k) : c;
+                if (!les) return c;
+                return static_cast<double>(molecular) * c + (gas.tabulated() ? rho_D_t : rho_D_t * gas.transport.W(k));
             };
             auto Y_k = [&](const uint32_t k) {
                 return two_cells ? 0.5 * (static_cast<double>(scalars(G.c0, k)) + static_cast<double>(scalars(G.c1, k)))
@@ -359,7 +524,9 @@ struct MixtureViscousFluxFunctor {
                 correction += c * dX;
                 sum_Y += Y_k(k);
             }
-            correction /= sum_Y;
+            // A flamelet gas's scalars are not mass fractions: no correction velocity, and h is conducted
+            const bool tabulated = gas.tabulated();
+            correction = tabulated ? 0.0 : correction / sum_Y;
             const auto p = chemistry::ThermoTable<>::powers(static_cast<double>(q_f[N_DIM]));
             const double RT = chemistry::GAS_CONSTANT * p.T;
             // Soret: -D^T_k (dT/dn) / T, molecular
@@ -374,12 +541,12 @@ struct MixtureViscousFluxFunctor {
                 const double c = k < KEPT ? kept_c[k] : c_k(k), dX = k < KEPT ? kept_dX[k] : dX_dn(k);
                 double j = -c * dX + Y_k(k) * correction;
                 if (soret) j -= DT_k(k) * dlnT_dn;
-                enthalpy += gas.thermo.h_RT(k, p) * RT * gas.thermo.inv_W(k) * j;
-                slots(i_face, 0, k) += static_cast<rtype>(static_cast<double>(A) * j);
+                if (!tabulated) enthalpy += gas.thermo.h_RT(k, p) * RT * gas.thermo.inv_W(k) * j;
+                out.species(k, A, j);
             }
             energy -= static_cast<rtype>(enthalpy);
         }
-        face_flux(i_face, N_DIM + 1) += A * energy;
+        out.energy(A, energy);
     }
 };
 

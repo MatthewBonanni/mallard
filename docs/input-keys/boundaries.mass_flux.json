@@ -1,0 +1,23 @@
+{
+ "dimension": "mass flux (kg m^-2 s^-1)",
+ "dims": [
+  2
+ ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "n",
+   "n_m",
+   "u",
+   "u_m"
+  ]
+ },
+ "set_in": [
+  "examples/heated_duct/input.toml",
+  "examples/pulsed_jet/input.toml"
+ ],
+ "type": "number"
+}

@@ -30,14 +30,14 @@
  */
 KOKKOS_INLINE_FUNCTION
 void low_mach_correction(rtype * W_l, rtype * W_r, const rtype gamma_l, const rtype gamma_r, const rtype M_cut) {
-    const rtype M_l2 = dot<N_DIM>(W_l + 1, W_l + 1) * W_l[0] / (gamma_l * W_l[N_DIM + 1]);
-    const rtype M_r2 = dot<N_DIM>(W_r + 1, W_r + 1) * W_r[0] / (gamma_r * W_r[N_DIM + 1]);
+    const rtype M_l2 = fma_dot<N_DIM>(W_l + 1, W_l + 1) * W_l[0] / (gamma_l * W_l[N_DIM + 1]);
+    const rtype M_r2 = fma_dot<N_DIM>(W_r + 1, W_r + 1) * W_r[0] / (gamma_r * W_r[N_DIM + 1]);
     const rtype z = Kokkos::fmin(1.0_r, Kokkos::fmax(M_cut, Kokkos::sqrt(Kokkos::fmax(M_l2, M_r2))));
     FOR_I_DIM {
         const rtype mean = 0.5_r * (W_l[1 + i] + W_r[1 + i]);
         const rtype half_jump = 0.5_r * (W_l[1 + i] - W_r[1 + i]);
-        W_l[1 + i] = mean + z * half_jump;
-        W_r[1 + i] = mean - z * half_jump;
+        W_l[1 + i] = fmadd(z, half_jump, mean);
+        W_r[1 + i] = fmadd(-z, half_jump, mean);
     }
 }
 
@@ -54,18 +54,17 @@ struct MixtureFluxFunctor {
     Kokkos::View<rtype *> face_area;
     Kokkos::View<int32_t *[2]> cells_of_face;
     Kokkos::View<rtype *> quad_weights;
-    Kokkos::View<rtype **> face_weights;  // (face, q): 3D, zero on padding points; 2D axisymmetric, Gauss weight times r; else empty
+    FaceWeights<> face_weights;  // (face, q): 3D, zero on padding points; 2D axisymmetric, Gauss weight times r; else empty
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_solution;
     Kokkos::View<rtype **[2][2]> face_thermo;
     BoundaryData boundaries;
-    Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells;
     Kokkos::View<rtype **, Kokkos::LayoutStride> cell_thermo;  // (cell, [gamma, e0])
     Kokkos::View<rtype *[N_CONSERVATIVE]> face_flux;
     Kokkos::View<rtype **> face_mdot;  // (face, q)
     rtype low_mach_cutoff;
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
-    bool pressure_equilibrium = false;     // hybrid flux: APEC (with MixturePressureEquilibriumFunctor) in place of KEEP
+    CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W and [gamma, e0]
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -83,6 +82,15 @@ struct MixtureFluxFunctor {
         const bool hybrid = upwind.extent(0) > 0;
         const rtype phi =
             hybrid ? face_upwind_fraction(upwind, boundaries, cells_of_face(i_face, 0), c1, i_face) : 1.0_r;
+        const bool cell_central = hybrid && c1 >= 0 && central_states.on();
+        rtype W_0[N_CONSERVATIVE], W_1[N_CONSERVATIVE], th_0[2] = {}, th_1[2] = {};
+        if (cell_central) {
+            central_states.load(i_face, cells_of_face(i_face, 0), c1, W_0, W_1);
+            for (uint8_t k = 0; k < 2; k++) {
+                th_0[k] = cell_thermo(cells_of_face(i_face, 0), k);
+                th_1[k] = cell_thermo(c1, k);
+            }
+        }
 
         rtype flux[N_CONSERVATIVE] = {};
         for (uint8_t i_quad = 0; i_quad < n_quad; i_quad++) {
@@ -108,20 +116,21 @@ struct MixtureFluxFunctor {
                 th_r[0] = face_thermo(i_face, i_quad, 1, 0);
                 th_r[1] = face_thermo(i_face, i_quad, 1, 1);
             } else {
-                boundaries.exterior_mixture(i_face, i_quad, n_quad, W_l, th_l, n_point, W_cells, face_solution,
+                boundaries.exterior_mixture(i_face, i_quad, n_quad, W_l, th_l, n_point, face_solution,
                                             face_thermo, cell_thermo, W_r, th_r);
+                if (boundaries.bcs(boundaries.face_bc(i_face)).flux_of_ghost()) {
+                    FOR_I_CONSERVATIVE W_l[i] = W_r[i];
+                    th_l[0] = th_r[0];
+                    th_l[1] = th_r[1];
+                }
             }
             const riemann::SideThermo side_l{th_l[0], th_l[1]}, side_r{th_r[0], th_r[1]};
             rtype central[N_CONSERVATIVE] = {};
-            if (hybrid) {
-                if (pressure_equilibrium) {
-                    // The cells' own gamma: APEC's face value is built from cell states
-                    const rtype gamma_0 = cell_thermo(cells_of_face(i_face, 0), 0);
-                    const rtype gamma_1 = c1 >= 0 ? cell_thermo(c1, 0) : th_r[0];
-                    riemann::KEEPPE::pressure_part(central, n_point, W_l, W_r, gamma_0, gamma_1);
-                } else {
-                    riemann::KEEP::calc_flux(central, n_point, W_l, W_r, side_l, side_r);
-                }
+            if (cell_central) {
+                riemann::KEEP::calc_flux(central, n_point, W_0, W_1, riemann::SideThermo{th_0[0], th_0[1]},
+                                         riemann::SideThermo{th_1[0], th_1[1]});
+            } else if (hybrid) {
+                riemann::KEEP::calc_flux(central, n_point, W_l, W_r, side_l, side_r);
             }
             if (phi > 0.0_r) {
                 if (low_mach_cutoff < 1.0_r &&
@@ -129,12 +138,12 @@ struct MixtureFluxFunctor {
                     low_mach_correction(W_l, W_r, th_l[0], th_r[0], low_mach_cutoff);
                 }
                 T_riemann_solver::calc_flux(flux_q, n_point, W_l, W_r, side_l, side_r);
-                if (hybrid) FOR_I_CONSERVATIVE flux_q[i] = central[i] + phi * (flux_q[i] - central[i]);
+                if (hybrid) FOR_I_CONSERVATIVE flux_q[i] = fmadd(phi, flux_q[i] - central[i], central[i]);
             } else {
                 FOR_I_CONSERVATIVE flux_q[i] = central[i];
             }
             face_mdot(i_face, i_quad) = flux_q[0];
-            FOR_I_CONSERVATIVE flux[i] += w_q * flux_q[i];
+            FOR_I_CONSERVATIVE flux[i] = fmadd(w_q, flux_q[i], flux[i]);
         }
 
         // Weights sum to 2 (Gauss-Legendre on [-1, 1] in 2D)
@@ -161,10 +170,9 @@ struct MixtureDoubleFluxFunctor {
     Kokkos::View<rtype *> face_area;
     Kokkos::View<int32_t *[2]> cells_of_face;
     Kokkos::View<rtype *> quad_weights;
-    Kokkos::View<rtype **> face_weights;
+    FaceWeights<> face_weights;
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_solution;
     BoundaryData boundaries;
-    Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells;
     Kokkos::View<rtype *[2]> frozen;  // (cell, [gamma, e0])
     Kokkos::View<rtype **[2][2]> face_thermo;
     Kokkos::View<rtype **, Kokkos::LayoutStride> cell_thermo;
@@ -174,7 +182,7 @@ struct MixtureDoubleFluxFunctor {
     rtype low_mach_cutoff;
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
-    bool pressure_equilibrium = false;     // hybrid flux: KEEP-PE in place of KEEP
+    CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -195,6 +203,9 @@ struct MixtureDoubleFluxFunctor {
         unit<N_DIM>(n_vec, n_unit);
         const bool hybrid = upwind.extent(0) > 0;
         const rtype phi = hybrid ? face_upwind_fraction(upwind, boundaries, c0, c1, i_face) : 1.0_r;
+        const bool cell_central = hybrid && c1 >= 0 && central_states.on();
+        rtype W_0[N_CONSERVATIVE], W_1[N_CONSERVATIVE];
+        if (cell_central) central_states.load(i_face, c0, c1, W_0, W_1);
 
         rtype flux[N_CONSERVATIVE] = {};
         rtype energy_1 = 0.0_r;
@@ -218,19 +229,15 @@ struct MixtureDoubleFluxFunctor {
             } else {
                 const rtype th_i[2] = {th_0.gamma, th_0.e0};
                 rtype th_g[2];
-                boundaries.exterior_mixture(i_face, i_quad, n_quad, W_l, th_i, n_point, W_cells, face_solution,
+                boundaries.exterior_mixture(i_face, i_quad, n_quad, W_l, th_i, n_point, face_solution,
                                             face_thermo, cell_thermo, W_r, th_g);
+                if (boundaries.bcs(boundaries.face_bc(i_face)).flux_of_ghost()) FOR_I_CONSERVATIVE W_l[i] = W_r[i];
             }
             // Each side's central flux with its own frozen thermodynamics on both sides
             rtype K_0[N_CONSERVATIVE] = {}, K_1[N_CONSERVATIVE] = {};
             if (hybrid) {
-                if (pressure_equilibrium) {
-                    riemann::KEEPPE::calc_flux(K_0, n_point, W_l, W_r, th_0, th_0);
-                    riemann::KEEPPE::calc_flux(K_1, n_point, W_l, W_r, th_1, th_1);
-                } else {
-                    riemann::KEEP::calc_flux(K_0, n_point, W_l, W_r, th_0, th_0);
-                    riemann::KEEP::calc_flux(K_1, n_point, W_l, W_r, th_1, th_1);
-                }
+                riemann::KEEP::calc_flux(K_0, n_point, cell_central ? W_0 : W_l, cell_central ? W_1 : W_r, th_0, th_0);
+                riemann::KEEP::calc_flux(K_1, n_point, cell_central ? W_0 : W_l, cell_central ? W_1 : W_r, th_1, th_1);
             }
             if (low_mach_cutoff < 1.0_r) {
                 if (c1 >= 0) {
@@ -248,59 +255,21 @@ struct MixtureDoubleFluxFunctor {
             }
             if (hybrid) {
                 FOR_I_CONSERVATIVE {
-                    F_0[i] = K_0[i] + phi * (F_0[i] - K_0[i]);
-                    F_1[i] = K_1[i] + phi * (F_1[i] - K_1[i]);
+                    F_0[i] = fmadd(phi, F_0[i] - K_0[i], K_0[i]);
+                    F_1[i] = fmadd(phi, F_1[i] - K_1[i], K_1[i]);
                 }
             }
             const rtype mdot = 0.5_r * (F_0[0] + F_1[0]);
             face_mdot(i_face, i_quad) = mdot;
-            flux[0] += w_q * mdot;
-            FOR_I_DIM flux[1 + i] += w_q * 0.5_r * (F_0[1 + i] + F_1[1 + i]);
-            flux[E] += w_q * F_0[E];
-            energy_1 += w_q * F_1[E];
+            flux[0] = fmadd(w_q, mdot, flux[0]);
+            FOR_I_DIM flux[1 + i] = fmadd(w_q * 0.5_r, F_0[1 + i] + F_1[1 + i], flux[1 + i]);
+            flux[E] = fmadd(w_q, F_0[E], flux[E]);
+            energy_1 = fmadd(w_q, F_1[E], energy_1);
         }
 
         const rtype scale = 0.5_r * face_area(i_face);
         FOR_I_CONSERVATIVE face_flux(i_face, i) = -scale * flux[i];
         face_energy_1(i_face) = -scale * energy_1;
-    }
-};
-
-/**
- * @brief Composition part of the APEC internal energy flux of the hybrid
- *        flux's central part (Terashima, Ly & Ihme, J. Comput. Phys. 524,
- *        2025), added to the energy of each interior face after the species
- *        slots: (1 - phi) sum_k mean(eps_k) F_k, with F_k the face's species
- *        mass fluxes and eps_k = (d rho e / d rho Y_k) at constant p and the
- *        other partial densities, each cell's (MixtureCellFunctor). With
- *        KEEPPE::pressure_part this is the internal energy flux mean(u).n
- *        rho e_f of APEC's face value rho e_f = sum_side (rho e + sum_k eps_k
- *        (rho Y_k,f - rho Y_k)) / 2, written with the Larrouturou species
- *        fluxes, because sum_k Y_k eps_k = e0: a cell's internal energy then
- *        changes by sum_k eps_k d(rho Y_k) (pressure equilibrium) up to the
- *        face residual of the trapezoidal rule, second order in the jump
- *        of eps across the face (zero when both cells' eps agree).
- */
-struct MixturePressureEquilibriumFunctor {
-    Kokkos::View<int32_t *[2]> cells_of_face;
-    Kokkos::View<rtype *> upwind;
-    BoundaryData boundaries;
-    Kokkos::View<rtype **, Kokkos::LayoutRight> eps;  // (cell, k)
-    Kokkos::View<rtype ***, Kokkos::LayoutRight> slots;
-    Kokkos::View<rtype *[N_CONSERVATIVE]> face_flux;
-    uint32_t n_species;
-
-    KOKKOS_INLINE_FUNCTION
-    void operator()(const uint32_t f) const {
-        const int32_t c0 = cells_of_face(f, 0), c1 = cells_of_face(f, 1);
-        if (c1 < 0) return;  // walls and symmetry planes carry no mass; other boundaries are upwind
-        const rtype central = 1.0_r - face_upwind_fraction(upwind, boundaries, c0, c1, f);
-        if (central == 0.0_r) return;
-        rtype sum = 0.0_r;
-        for (uint32_t k = 0; k < n_species; k++) {
-            sum += (eps(c0, k) + eps(c1, k)) * (slots(f, 0, k) - slots(f, 1, k));
-        }
-        face_flux(f, N_DIM + 1) -= 0.5_r * central * sum;
     }
 };
 
@@ -315,6 +284,8 @@ struct DoubleFluxSumFunctor {
     Kokkos::View<rtype *[N_CONSERVATIVE]> face_flux;
     Kokkos::View<rtype *> face_energy_1;
     Kokkos::View<rtype *[N_CONSERVATIVE]> rhs;
+    PeriodicMaps periodic;
+    Kokkos::View<uint8_t *> face_shift;
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_cell) const {
@@ -325,7 +296,10 @@ struct DoubleFluxSumFunctor {
             if (cells_of_face(i_face, 0) == static_cast<int32_t>(i_cell)) {
                 FOR_I_CONSERVATIVE sum[i] += face_flux(i_face, i);
             } else {
-                for (uint8_t i = 0; i < E; i++) sum[i] -= face_flux(i_face, i);
+                rtype F[N_CONSERVATIVE];
+                for (uint8_t i = 0; i < E; i++) F[i] = face_flux(i_face, i);
+                if (periodic.rotated()) periodic.rotate_state(face_shift(i_face), F, true);
+                for (uint8_t i = 0; i < E; i++) sum[i] -= F[i];
                 sum[E] -= face_energy_1(i_face);
             }
         }
@@ -355,7 +329,7 @@ struct SpeciesSlotFunctor {
     Kokkos::View<int32_t *[2]> cells_of_face;
     Kokkos::View<rtype *> face_area;
     Kokkos::View<rtype *> quad_weights;   // 2D
-    Kokkos::View<rtype **> face_weights;  // (face, q): 3D; 2D axisymmetric (see MixtureFluxFunctor); else empty
+    FaceWeights<> face_weights;  // (face, q): 3D; 2D axisymmetric (see MixtureFluxFunctor); else empty
     Kokkos::View<rtype **> face_mdot;
     Eval values;
     BoundaryData boundaries;
@@ -379,10 +353,9 @@ struct SpeciesSlotFunctor {
     void exterior_Y(const uint32_t f, const uint32_t k, const rtype * interior, rtype * out) const {
         const uint8_t nq = n_quad();
         const int32_t i_bc = boundaries.face_bc(f);
-        const BoundaryType type = boundaries.bcs(i_bc).type;
         const int32_t image_face = boundaries.face_image_face(f);
         const int32_t image = boundaries.face_image(f);
-        if (type == BoundaryType::NSCBC_INLET) {
+        if (boundaries.bcs(i_bc).prescribes_composition()) {
             for (uint8_t q = 0; q < nq; q++) out[q] = boundaries.bc_Y(i_bc, k);
             return;
         }
@@ -405,8 +378,6 @@ struct SpeciesSlotFunctor {
         for (uint8_t q = 0; q < nq; q++) {
             if (image >= 0) {
                 out[q] = values.scalars(image, k);
-            } else if (type == BoundaryType::UPT) {
-                out[q] = boundaries.bc_Y(i_bc, k);
             } else {
                 out[q] = interior[q];
             }

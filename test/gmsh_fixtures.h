@@ -28,11 +28,19 @@
 #include "comm.h"
 #include "curved.h"
 #include "mesh.h"
+#include "scratch.h"
 
-/** @brief Write content to a file in the temp directory; returns its path. */
+/**
+ * @brief Write content to a file in the test's scratch_dir(); returns its path.
+ *        Ranks that write the same file never expose a partial one to each other;
+ *        every rank must write the same content under a name.
+ */
 inline std::string write_temp(const std::string & name, const std::string & content) {
-    const auto path = std::filesystem::temp_directory_path() / name;
-    std::ofstream(path) << content;
+    const auto path = scratch_dir() / name;
+    auto part = path;
+    part += ".part" + std::to_string(comm::rank());
+    std::ofstream(part) << content;
+    std::filesystem::rename(part, path);
     return path.string();
 }
 
@@ -40,19 +48,22 @@ inline std::string write_temp(const std::string & name, const std::string & cont
 inline std::string write_temp_shared(const std::string & name, const std::string & content) {
     if (comm::rank() == 0) write_temp(name, content);
     comm::barrier();
-    return (std::filesystem::temp_directory_path() / name).string();
+    return (scratch_dir() / name).string();
 }
 
 /**
  * @brief Gmsh 2.2 file of the unit square: columns alternate between quads and
- *        pairs of triangles, and interior nodes are randomly displaced.
+ *        pairs of triangles, and interior nodes are randomly displaced. With
+ *        cell_zones, the cells of the left and right halves of the columns
+ *        are the physical groups "left_half" and "right_half".
  */
-inline std::string jittered_mixed_mesh(uint32_t n) {
+inline std::string jittered_mixed_mesh(uint32_t n, bool cell_zones = false) {
     std::mt19937 rng(42);
     std::uniform_real_distribution<double> jitter(-0.2, 0.2);
     std::ostringstream s;
-    s << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n4\n"
-      << "1 1 \"bottom\"\n1 2 \"right\"\n1 3 \"top\"\n1 4 \"left\"\n$EndPhysicalNames\n";
+    s << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n" << (cell_zones ? 6 : 4) << "\n"
+      << "1 1 \"bottom\"\n1 2 \"right\"\n1 3 \"top\"\n1 4 \"left\"\n"
+      << (cell_zones ? "2 5 \"left_half\"\n2 6 \"right_half\"\n" : "") << "$EndPhysicalNames\n";
     auto id = [&](uint32_t i, uint32_t j) { return j * (n + 1) + i + 1; };
     s << "$Nodes\n" << (n + 1) * (n + 1) << "\n";
     for (uint32_t j = 0; j <= n; j++) {
@@ -74,11 +85,12 @@ inline std::string jittered_mixed_mesh(uint32_t n) {
         for (uint32_t i = 0; i < n; i++) {
             const auto a = std::to_string(id(i, j)), b = std::to_string(id(i + 1, j));
             const auto c = std::to_string(id(i + 1, j + 1)), d = std::to_string(id(i, j + 1));
+            const std::string tags = !cell_zones ? "2 0 1 " : 2 * i < n ? "2 5 1 " : "2 6 1 ";
             if (i % 2 == 0) {
-                elements.push_back("3 2 0 1 " + a + " " + b + " " + c + " " + d);
+                elements.push_back("3 " + tags + a + " " + b + " " + c + " " + d);
             } else {
-                elements.push_back("2 2 0 1 " + a + " " + b + " " + c);
-                elements.push_back("2 2 0 1 " + a + " " + c + " " + d);
+                elements.push_back("2 " + tags + a + " " + b + " " + c);
+                elements.push_back("2 " + tags + a + " " + c + " " + d);
             }
         }
     }
@@ -108,8 +120,10 @@ inline std::string annulus_gmsh(uint32_t n_r, uint32_t n_t, int order = 1, bool 
         for (uint32_t i = 0; i < n_t; i++) {
             const bool interior = j > 0 && j < n_r;
             const double dr = (r_out - r_in) / n_r;
-            id[j * n_t + i] = add(r_in + dr * (j + (interior ? jitter(rng) : 0.0)),
-                                  2.0 * pi * (i + (interior ? jitter(rng) : 0.0)) / n_t);
+            // Drawn in sequence: the order of evaluation of a call's arguments differs between compilers
+            const double jitter_r = interior ? jitter(rng) : 0.0;
+            const double jitter_t = interior ? jitter(rng) : 0.0;
+            id[j * n_t + i] = add(r_in + dr * (j + jitter_r), 2.0 * pi * (i + jitter_t) / n_t);
         }
     }
     auto c = [&](uint32_t i, uint32_t j) { return id[j * n_t + (i % n_t)]; };
@@ -136,6 +150,70 @@ inline std::string annulus_gmsh(uint32_t n_r, uint32_t n_t, int order = 1, bool 
     std::ostringstream s;
     s.precision(17);
     s << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n2\n1 1 \"inner\"\n1 2 \"outer\"\n$EndPhysicalNames\n";
+    s << "$Nodes\n" << nodes.size() << "\n";
+    for (size_t k = 0; k < nodes.size(); k++) s << k + 1 << " " << nodes[k][0] << " " << nodes[k][1] << " 0\n";
+    s << "$EndNodes\n$Elements\n" << elements.size() << "\n";
+    for (size_t k = 0; k < elements.size(); k++) s << k + 1 << " " << elements[k] << "\n";
+    s << "$EndElements\n";
+    return s.str();
+}
+
+/**
+ * @brief Gmsh 2.2 file of the upper half of the annulus r_in <= r <= r_out
+ *        (y >= 0; revolved about the x axis, a spherical shell), zones
+ *        "inner", "outer" and "axis": n_r rings of n_t quadrilaterals, or
+ *        pairs of triangles, with interior nodes jittered by a fixed pattern.
+ *        With order 2 or 3 the arcs are high-order lines (line3, line4).
+ */
+inline std::string half_annulus_gmsh(uint32_t n_r, uint32_t n_t, double r_in, double r_out, int order = 1,
+                                     bool triangles = false) {
+    const double pi = 3.14159265358979323846;
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<double> jitter(-0.15, 0.15);
+    std::vector<std::array<double, 2>> nodes;
+    auto add = [&](double r, double t) {
+        nodes.push_back({r * std::cos(t), t == pi ? 0.0 : r * std::sin(t)});
+        return std::to_string(nodes.size());
+    };
+    std::vector<std::string> id((n_r + 1) * (n_t + 1));
+    for (uint32_t j = 0; j <= n_r; j++) {
+        for (uint32_t i = 0; i <= n_t; i++) {
+            const bool interior = j > 0 && j < n_r && i > 0 && i < n_t;
+            const double jitter_r = interior ? jitter(rng) : 0.0;
+            const double jitter_t = interior ? jitter(rng) : 0.0;
+            const double t = i == n_t ? pi : pi * (i + jitter_t) / n_t;
+            id[j * (n_t + 1) + i] = add(r_in + (r_out - r_in) * (j + jitter_r) / n_r, t);
+        }
+    }
+    auto c = [&](uint32_t i, uint32_t j) { return id[j * (n_t + 1) + i]; };
+    std::vector<std::string> elements;
+    for (uint32_t i = 0; i < n_t; i++) {
+        for (const auto & [j, tag, r] : {std::tuple{0u, "1", r_in}, std::tuple{n_r, "2", r_out}}) {
+            std::string e = std::string(order == 1 ? "1" : order == 2 ? "8" : "26") + " 2 " + tag + " " + tag + " " +
+                            c(i, j) + " " + c(i + 1, j);
+            for (int k = 1; k < order; k++) e += " " + add(r, pi * (i + double(k) / order) / n_t);
+            elements.push_back(e);
+        }
+    }
+    for (uint32_t j = 0; j < n_r; j++) {
+        elements.push_back("1 2 3 3 " + c(0, j) + " " + c(0, j + 1));
+        elements.push_back("1 2 3 3 " + c(n_t, j) + " " + c(n_t, j + 1));
+    }
+    for (uint32_t j = 0; j < n_r; j++) {
+        for (uint32_t i = 0; i < n_t; i++) {
+            const std::string q[4] = {c(i, j), c(i + 1, j), c(i + 1, j + 1), c(i, j + 1)};
+            if (!triangles) {
+                elements.push_back("3 2 0 1 " + q[0] + " " + q[1] + " " + q[2] + " " + q[3]);
+            } else {
+                elements.push_back("2 2 0 1 " + q[0] + " " + q[1] + " " + q[2]);
+                elements.push_back("2 2 0 1 " + q[0] + " " + q[2] + " " + q[3]);
+            }
+        }
+    }
+    std::ostringstream s;
+    s.precision(17);
+    s << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n3\n1 1 \"inner\"\n1 2 \"outer\"\n1 3 \"axis\"\n"
+         "$EndPhysicalNames\n";
     s << "$Nodes\n" << nodes.size() << "\n";
     for (size_t k = 0; k < nodes.size(); k++) s << k + 1 << " " << nodes[k][0] << " " << nodes[k][1] << " 0\n";
     s << "$EndNodes\n$Elements\n" << elements.size() << "\n";
@@ -186,6 +264,46 @@ inline std::string jittered_periodic_mesh_2d(uint32_t n, double amplitude = 0.15
             } else {
                 elements.push_back("2 2 0 1 " + a + " " + b + " " + c);
                 elements.push_back("2 2 0 1 " + a + " " + c + " " + d);
+            }
+        }
+    }
+    s << "$EndNodes\n$Elements\n" << elements.size() << "\n";
+    for (size_t k = 0; k < elements.size(); k++) s << k + 1 << " " << elements[k] << "\n";
+    s << "$EndElements\n";
+    return s.str();
+}
+
+/**
+ * @brief Gmsh 2.2 file of the unit square with zones left/right (x) and
+ *        bottom/top (y): n x n squares, each split into four triangles at its
+ *        center.
+ */
+inline std::string crossed_squares_mesh_2d(uint32_t n) {
+    auto id = [&](uint32_t i, uint32_t j) { return std::to_string(j * (n + 1) + i + 1); };
+    auto center = [&](uint32_t i, uint32_t j) { return std::to_string((n + 1) * (n + 1) + j * n + i + 1); };
+    std::ostringstream s;
+    s.precision(17);
+    s << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n4\n"
+      << "1 1 \"bottom\"\n1 2 \"right\"\n1 3 \"top\"\n1 4 \"left\"\n$EndPhysicalNames\n"
+      << "$Nodes\n" << (n + 1) * (n + 1) + n * n << "\n";
+    for (uint32_t j = 0; j <= n; j++) {
+        for (uint32_t i = 0; i <= n; i++) s << id(i, j) << " " << double(i) / n << " " << double(j) / n << " 0\n";
+    }
+    for (uint32_t j = 0; j < n; j++) {
+        for (uint32_t i = 0; i < n; i++) s << center(i, j) << " " << (i + 0.5) / n << " " << (j + 0.5) / n << " 0\n";
+    }
+    std::vector<std::string> elements;
+    for (uint32_t i = 0; i < n; i++) {
+        elements.push_back("1 2 1 1 " + id(i, 0) + " " + id(i + 1, 0));
+        elements.push_back("1 2 3 3 " + id(i + 1, n) + " " + id(i, n));
+        elements.push_back("1 2 4 4 " + id(0, i + 1) + " " + id(0, i));
+        elements.push_back("1 2 2 2 " + id(n, i) + " " + id(n, i + 1));
+    }
+    for (uint32_t j = 0; j < n; j++) {
+        for (uint32_t i = 0; i < n; i++) {
+            const std::string corner[4] = {id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)};
+            for (size_t a = 0; a < 4; a++) {
+                elements.push_back("2 2 0 1 " + corner[a] + " " + corner[(a + 1) % 4] + " " + center(i, j));
             }
         }
     }
@@ -268,6 +386,80 @@ inline std::string jittered_periodic_mesh_3d(uint32_t n, double amplitude = 0.15
                                            " " + v[1][b] + " " + v[1][c]);
                     }
                 }
+            }
+        }
+    }
+    s << "$EndNodes\n$Elements\n" << elements.size() << "\n";
+    for (size_t k = 0; k < elements.size(); k++) s << k + 1 << " " << elements[k] << "\n";
+    s << "$EndElements\n";
+    return s.str();
+}
+
+/**
+ * @brief Gmsh 2.2 file of the unit cube with zones left/right (x),
+ *        bottom/top (y) and back/front (z): n^3 cubes of six tetrahedra each
+ *        (Kuhn's split along the cube diagonal), with every node randomly
+ *        displaced along the axes it is not held on a boundary plane by.
+ */
+inline std::string jittered_tetrahedral_mesh(uint32_t n, double amplitude = 0.15) {
+    std::mt19937 rng(2);
+    std::uniform_real_distribution<double> jitter(-amplitude, amplitude);
+    auto id = [&](uint32_t i, uint32_t j, uint32_t k) { return std::to_string((k * (n + 1) + j) * (n + 1) + i + 1); };
+    std::ostringstream s;
+    s << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n6\n"
+      << "2 1 \"left\"\n2 2 \"right\"\n2 3 \"bottom\"\n2 4 \"top\"\n2 5 \"back\"\n2 6 \"front\"\n"
+      << "$EndPhysicalNames\n$Nodes\n" << (n + 1) * (n + 1) * (n + 1) << "\n";
+    s.precision(17);
+    for (uint32_t k = 0; k <= n; k++) {
+        for (uint32_t j = 0; j <= n; j++) {
+            for (uint32_t i = 0; i <= n; i++) {
+                const uint32_t idx[3] = {i, j, k};
+                s << id(i, j, k);
+                for (size_t a = 0; a < 3; a++) {
+                    const double d = jitter(rng);
+                    s << " " << (idx[a] + (idx[a] % n ? d : 0.0)) / n;
+                }
+                s << "\n";
+            }
+        }
+    }
+    std::vector<std::string> elements;
+    // Each cube face is split along the diagonal from its lowest corner, as the tetrahedra split it
+    for (uint32_t p = 0; p < n; p++) {
+        for (uint32_t q = 0; q < n; q++) {
+            for (const uint32_t e : {0u, n}) {
+                const std::array<std::array<std::string, 4>, 3> faces = {{
+                    {id(e, p, q), id(e, p + 1, q), id(e, p + 1, q + 1), id(e, p, q + 1)},
+                    {id(p, e, q), id(p + 1, e, q), id(p + 1, e, q + 1), id(p, e, q + 1)},
+                    {id(p, q, e), id(p + 1, q, e), id(p + 1, q + 1, e), id(p, q + 1, e)},
+                }};
+                for (int a = 0; a < 3; a++) {
+                    const std::string tag = std::to_string(2 * a + (e ? 2 : 1));
+                    const auto & v = faces[size_t(a)];
+                    elements.push_back("2 2 " + tag + " " + tag + " " + v[0] + " " + v[1] + " " + v[2]);
+                    elements.push_back("2 2 " + tag + " " + tag + " " + v[0] + " " + v[2] + " " + v[3]);
+                }
+            }
+        }
+    }
+    for (uint32_t k = 0; k < n; k++) {
+        for (uint32_t j = 0; j < n; j++) {
+            for (uint32_t i = 0; i < n; i++) {
+                // One tetrahedron per path from the lowest corner to the highest
+                // along the three axes, ordered for a positive volume
+                std::array<size_t, 3> axes = {0, 1, 2};
+                do {
+                    const int inversions = (axes[0] > axes[1]) + (axes[0] > axes[2]) + (axes[1] > axes[2]);
+                    uint32_t c[3] = {i, j, k};
+                    std::array<std::string, 4> v;
+                    v[0] = id(c[0], c[1], c[2]);
+                    for (size_t l = 0; l < 3; l++) {
+                        c[axes[l]]++;
+                        v[l + 1] = id(c[0], c[1], c[2]);
+                    }
+                    if (inversions % 2) std::swap(v[1], v[2]);
+                    elements.push_back("4 2 0 1 " + v[0] + " " + v[1] + " " + v[2] + " " + v[3]);
+                } while (std::next_permutation(axes.begin(), axes.end()));
             }
         }
     }
@@ -389,6 +581,28 @@ inline Shell shell(int n, int n_r, bool prisms, bool quadratic = false) {
             }
         }
     }
+    return s;
+}
+
+/**
+ * @brief The straight-sided prism shell with each prism split into three
+ *        tetrahedra (diagonals from each quadrilateral's lowest node, so the
+ *        splits of neighboring prisms match): faceted spheres of tetrahedra.
+ */
+inline Shell tetrahedral_shell(int n, int n_r) {
+    Shell s = shell(n, n_r, true);
+    std::vector<std::vector<uint32_t>> tets;
+    for (const auto & p : s.cells) {
+        // Bottom corners in increasing order with their tops; a prism's bottom
+        // node ids order its tops the same way
+        std::array<size_t, 3> k = {0, 1, 2};
+        std::sort(k.begin(), k.end(), [&](size_t a, size_t b) { return p[a] < p[b]; });
+        const uint32_t a = p[k[0]], b = p[k[1]], c = p[k[2]], a1 = p[k[0] + 3], b1 = p[k[1] + 3], c1 = p[k[2] + 3];
+        tets.push_back({a, b, c, c1});
+        tets.push_back({a, b, b1, c1});
+        tets.push_back({a, a1, b1, c1});
+    }
+    s.cells = tets;
     return s;
 }
 

@@ -26,12 +26,16 @@
 #include <tuple>
 #include <vector>
 
+#include "data_paths.h"
+#include "output_reader.h"
 #include "solver.h"
 #include "test_fixtures.h"
+#include "scratch.h"
+#include "verification.h"
 
 namespace {
 
-const std::string SOURCE_DIR = MALLARD_SOURCE_DIR;
+const std::string SOURCE_DIR = source_dir();
 const std::string PERFECT_AIR = SOURCE_DIR + "/test/data/chemistry/perfect_air.yaml";
 const std::string H2O2 = SOURCE_DIR + "/mechanisms/h2o2.yaml";
 
@@ -46,7 +50,7 @@ std::string mesh_block(const std::string & type, uint32_t nx, uint32_t n, double
     std::ostringstream s;
     s << "[mesh]\ntype = \"" << type << "\"\nNx = " << nx << "\nNy = " << n << "\nLx = " << Lx << "\nLy = " << L << "\n";
     if (N_DIM == 3) s << "Nz = " << n << "\nLz = " << L << "\n";
-    if (!periodic.empty()) s << "periodic = " << periodic << "\n";
+    s << periodic_sides(periodic);
     return s.str();
 }
 
@@ -129,11 +133,13 @@ TEST_P(MixtureEquivalence, ConstantCpSingleSpeciesReproducesPerfectGas) {
         "T = \"x < 0.5 ? 400.0 : 300.0\"\nu = " + velocity("x > 0.5 ? 50.0 : 0.0", "y > 0.6 ? -30.0 : 0.0") + "\n";
     const std::string scheme = numerics(c.reconstruction, c.riemann);
     const std::string bcs = boundaries(
-        "type = \"upt\"\nu = " + std::string(N_DIM == 2 ? "[20.0, 0.0]" : "[20.0, 0.0, 0.0]") +
+        "type = \"inlet_state\"\nu = " + std::string(N_DIM == 2 ? "[20.0, 0.0]" : "[20.0, 0.0, 0.0]") +
             "\np = 1.0e5\nT = 400.0\nY = { AIR = 1.0 }\n",
-        "type = \"p_out\"\np = 3.0e4\n", "type = \"wall_adiabatic\"\n", "type = \"symmetry\"\n");
+        "type = \"outlet_pressure\"\np = 3.0e4\n", "type = \"wall_adiabatic\"\n", "type = \"symmetry\"\n");
     Solver perfect;
-    perfect.init(parse_toml(common + scheme + bcs + perfect_air()));
+    std::string perfect_bcs = bcs;  // a perfect gas takes no composition
+    perfect_bcs.erase(perfect_bcs.find("Y = { AIR = 1.0 }\n"), 18);
+    perfect.init(parse_toml(common + scheme + perfect_bcs + perfect_air()));
     perfect.run();
     perfect.copy_device_to_host();
     Solver mixed;
@@ -294,6 +300,7 @@ TEST(MixtureTest, IdenticalSpeciesAdvectWithoutDisturbingTheFlow) {
         "\nY = { AIR2 = \"(x - 0.5)^2 + (y - 0.5)^2 < 0.06 ? 1.0 : 0.0\" }\nbalance = \"AIR\"\n" +
         numerics("type = \"MUSCL\"\n", "HLLC") + mixture(PERFECT_AIR, "two-airs");
     Solver solver;
+    solver.set_distributed(false);
     solver.init(parse_toml(input));
     const std::vector<rtype> before = solver.integrate_species();
     auto centroid = [&](Solver & s) {
@@ -332,6 +339,36 @@ TEST(MixtureTest, IdenticalSpeciesAdvectWithoutDisturbingTheFlow) {
     }
 }
 
+TEST(MixtureTest, TimeDependentUptCompositionIsAdvected) {
+    // The composition of the inlet as an expression of t: with two
+    // species of identical thermodynamics the flow stays uniform, and each
+    // cell carries the composition that entered at t - x / u
+    const uint32_t nx = 80, n = N_DIM == 2 ? 2 : 1;
+    const double u = 50.0, t_stop = 0.015;
+    const std::string velocity_vec = N_DIM == 2 ? "[50.0, 0.0]" : "[50.0, 0.0, 0.0]";
+    const std::string input =
+        "[run]\nt_stop = 0.015\ncfl = 0.4\n" + mesh_block("cartesian", nx, n, 1.0, 0.05) +
+        "[initialize]\ntype = \"constant\"\np = 1.0e5\nT = 300.0\nu = " + velocity_vec + "\nY = { AIR = 0.5, AIR2 = 0.5 }\n" +
+        numerics("type = \"MUSCL\"\n", "HLLC") + mixture(PERFECT_AIR, "two-airs") +
+        boundaries("type = \"inlet_state\"\nu = " + velocity_vec + "\np = 1.0e5\nT = 300.0\n"
+                   "Y = { AIR2 = \"0.5 + 0.4 * sin(2 * pi * 100 * t)\" }\nbalance = \"AIR\"\n",
+                   "type = \"outlet_pressure\"\np = 1.0e5\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n");
+    Solver solver;
+    solver.init(parse_toml(input));
+    solver.run();
+    solver.copy_device_to_host();
+    double worst = 0.0;
+    for (uint32_t c = 0; c < solver.get_mesh()->n_cells; c++) {
+        const double x = double(solver.get_mesh()->h_cell_coords(c, 0));
+        if (x > 0.6) continue;
+        const double exact = 0.5 + 0.4 * std::sin(2.0 * M_PI * 100.0 * (t_stop - x / u));
+        worst = std::max(worst, std::abs(double(solver.h_species(c, 1) / solver.h_conservatives(c, 0)) - exact));
+        EXPECT_NEAR(double(solver.h_primitives(c, N_DIM)), 1.0e5, tol(1e-6, 1e-2));
+    }
+    RecordProperty("worst", std::to_string(worst));
+    EXPECT_LT(worst, 0.015);
+}
+
 TEST(MixtureTest, UptCompositionExpressionsGiveAStratifiedInflow) {
     // An inlet whose composition varies along it (an expression and a balance
     // species): with two species of identical thermodynamics the flow stays
@@ -343,9 +380,9 @@ TEST(MixtureTest, UptCompositionExpressionsGiveAStratifiedInflow) {
         "[initialize]\ntype = \"constant\"\np = 1.0e5\nT = 300.0\nu = " +
         (N_DIM == 2 ? "[50.0, 0.0]" : "[50.0, 0.0, 0.0]") + "\nY = { AIR = 1.0 }\n" +
         numerics("type = \"MUSCL\"\n", "HLLC") + mixture(PERFECT_AIR, "two-airs") +
-        boundaries("type = \"upt\"\nu = " + std::string(N_DIM == 2 ? "[50.0, 0.0]" : "[50.0, 0.0, 0.0]") +
+        boundaries("type = \"inlet_state\"\nu = " + std::string(N_DIM == 2 ? "[50.0, 0.0]" : "[50.0, 0.0, 0.0]") +
                        "\np = 1.0e5\nT = 300.0\nY = { AIR2 = \"0.8 * y^2\" }\nbalance = \"AIR\"\n",
-                   "type = \"p_out\"\np = 1.0e5\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n");
+                   "type = \"outlet_pressure\"\np = 1.0e5\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n");
     Solver solver;
     solver.init(parse_toml(input));
     solver.run();
@@ -389,7 +426,7 @@ std::vector<std::vector<double>> read_reference(const std::string & file, std::v
 /**
  * @brief L1 errors (relative to the reference maximum) of rho, u, p, T and
  *        Y_N2 against the exact solution of the multicomponent shock tube
- *        (tools/mixture_riemann.py), and the extreme mass fractions.
+ *        (tools/dev/mixture_riemann.py), and the extreme mass fractions.
  */
 std::vector<double> shock_tube_errors(uint32_t n, const std::string & reconstruction, const std::string & riemann,
                                       double & Y_min, double & Y_max) {
@@ -400,10 +437,11 @@ std::vector<double> shock_tube_errors(uint32_t n, const std::string & reconstruc
         "[initialize]\ntype = \"analytical\"\np = \"x < 0.5 ? 1.0e5 : 1.0e4\"\nT = \"x < 0.5 ? 1000.0 : 300.0\"\n"
         "u = " + velocity("0.0") + "\n"
         "X = { H2 = \"x < 0.5 ? 2 : 0\", O2 = \"x < 0.5 ? 1 : 0\", AR = \"x < 0.5 ? 7 : 0\", N2 = \"x < 0.5 ? 0 : 1\" }\n" +
-        boundaries("type = \"extrapolation\"\n", "type = \"extrapolation\"\n", "type = \"symmetry\"\n",
+        boundaries("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
                    "type = \"symmetry\"\n") +
         numerics(reconstruction, riemann) + mixture(H2O2);
     Solver solver;
+    solver.set_distributed(false);
     solver.init(parse_toml(input));
     solver.run();
     solver.update_primitives();
@@ -504,10 +542,12 @@ std::array<double, 2> advection_errors(const std::string & mesh, uint32_t n, con
                mixture(H2O2);
     };
     Solver solver;
+    solver.set_distributed(false);
     solver.init(parse_toml(input(n, 0.0, 0.0)));
     solver.run();
     solver.copy_device_to_host();
     Solver exact;
+    exact.set_distributed(false);
     exact.init(parse_toml(input(1, u * t_end, v * t_end)));
     const auto & names = solver.get_species_names();
     const size_t k = static_cast<size_t>(std::find(names.begin(), names.end(), "H2") - names.begin());
@@ -539,8 +579,14 @@ TEST_P(MixtureAdvectionOrder, SmoothCompositionWaveConvergesAtDesignOrder) {
     const OrderCase & c = GetParam();
     const std::array<double, 2> coarse = advection_errors(c.mesh, c.n, c.reconstruction);
     const std::array<double, 2> fine = advection_errors(c.mesh, 2 * c.n, c.reconstruction);
-    EXPECT_GT(std::log2(coarse[0] / fine[0]), c.order) << "rho: " << coarse[0] << " -> " << fine[0];
-    EXPECT_GT(std::log2(coarse[1] / fine[1]), c.order) << "rho Y_H2: " << coarse[1] << " -> " << fine[1];
+    const size_t teno = c.reconstruction.find("order = ");
+    const std::string method = teno == std::string::npos ? "MUSCL" : "TENO" + c.reconstruction.substr(teno + 8, 1);
+    const double design = teno == std::string::npos ? 2.0 : std::stod(c.reconstruction.substr(teno + 8, 1));
+    const char * names[2] = {"L1 density error", "L1 H2 partial density error"};
+    for (size_t j = 0; j < 2; j++) {
+        verification::expect_order({"mixtures", method, verification::cells_of(c.mesh), names[j],
+                                    {double(c.n), double(2 * c.n)}, {coarse[j], fine[j]}, design, c.order});
+    }
 }
 
 // TENO5 in 2D only: on the coarse 3D meshes a test can afford, its large stencils
@@ -607,7 +653,7 @@ TEST(MixtureTest, HydrogenAirContactPressureErrorDecreasesUnderRefinement) {
 TEST(MixtureTest, InvalidMixtureInputsAreRejected) {
     const std::string base = "[run]\nn_steps = 1\ncfl = 0.25\n" + mesh_block("cartesian", 4, 4, 1.0, 1.0) +
                              numerics("type = \"FO\"\n", "HLLC");
-    const std::string bcs = boundaries("type = \"extrapolation\"\n", "type = \"extrapolation\"\n",
+    const std::string bcs = boundaries("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n",
                                        "type = \"symmetry\"\n", "type = \"symmetry\"\n");
     const std::string init = "[initialize]\ntype = \"constant\"\np = 1.0e5\nT = 300.0\nu = " +
                              std::string(N_DIM == 2 ? "[0.0, 0.0]" : "[0.0, 0.0, 0.0]") + "\n";
@@ -627,10 +673,10 @@ TEST(MixtureTest, InvalidMixtureInputsAreRejected) {
                      boundaries("type = \"farfield\"\nu = " +
                                     std::string(N_DIM == 2 ? "[0.0, 0.0]" : "[0.0, 0.0, 0.0]") +
                                     "\np = 1.0e5\nT = 300.0\nX = { H2 = 1.0 }\n",
-                                "type = \"extrapolation\"\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n") +
+                                "type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n") +
                      mixture(H2O2),
                  "farfield");
-    expect_error(base + init + "X = { H2 = 1.0 }\n" + bcs + mixture(H2O2) + "[chemistry]\nintegrator = \"bdf\"\n",
+    expect_error(base + init + "X = { H2 = 1.0 }\n" + bcs + mixture(H2O2) + "[chemistry]\nintegrator = \"rkc\"\n",
                  "chemistry.integrator");
     expect_error(base + init + "X = { N2 = 1.0 }\n" + bcs + mixture(PERFECT_AIR) + "[chemistry]\n", "no reactions");
     expect_error(base + init + "X = { H2 = 1.0 }\n" + bcs + mixture(H2O2) + "[chemistry]\ncoupling = \"sdc\"\n",
@@ -642,6 +688,10 @@ TEST(MixtureTest, InvalidMixtureInputsAreRejected) {
                      numerics("type = \"FO\"\n", "HLLC", true) + init + "X = { H2 = 1.0 }\n" + bcs + mixture(H2O2) +
                      "[chemistry]\ncoupling = \"simpler\"\n",
                  "double_flux");
+    expect_error("[run]\nn_steps = 1\ncfl = 0.25\n" + mesh_block("cartesian", 4, 4, 1.0, 1.0) +
+                     "[numerics]\nconvective_flux = \"hybrid\"\n[numerics.face_reconstruction]\ntype = \"FO\"\n" + init +
+                     "X = { H2 = 1.0 }\n" + bcs + mixture(H2O2) + "[chemistry]\ncoupling = \"simpler\"\n",
+                 "hybrid\" is not available with chemistry.coupling");
     expect_error(base + init + "[chemistry]\n" + bcs + perfect_air(), "[chemistry] needs");
 }
 
@@ -651,16 +701,16 @@ TEST(MixtureTest, RestartedRunMatchesUninterruptedRunExactly) {
     // double flux, whose frozen thermodynamics come from the seed); with
     // chemistry so is each cell's last sub-step, which seeds the integrator
     // (with Strang or SIMPLER splitting)
+    int run = 0;
     for (const auto & [double_flux, reacting, viscous, coupling] :
          {std::tuple{false, false, false, "strang"}, {true, false, false, "strang"}, {false, true, false, "strang"},
           {false, true, true, "strang"}, {false, true, true, "simpler"}}) {
-        const std::string dir = (std::filesystem::temp_directory_path() / "mallard_mixture_restart").string();
-        std::filesystem::remove_all(dir);
+        const std::string dir = (scratch_dir() / ("mallard_mixture_restart_" + std::to_string(run++))).string();
         auto input = [&](const std::string & init, uint32_t n_steps, const std::string & prefix) {
             return "[run]\nn_steps = " + std::to_string(n_steps) + "\ncfl = 0.25\n" +
                    mesh_block(N_DIM == 2 ? "cartesian_tri" : "cartesian_tet", N_DIM == 2 ? 24 : 8, 4, 1.0, 0.2) +
                    "[initialize]\n" + init +
-                   boundaries("type = \"extrapolation\"\n", "type = \"extrapolation\"\n", "type = \"symmetry\"\n",
+                   boundaries("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
                               "type = \"wall_adiabatic\"\n") +
                    numerics("type = \"MUSCL\"\n", "HLLC", double_flux) +
                    mixture(H2O2, "", viscous ? "navier_stokes" : "euler") +
@@ -688,21 +738,113 @@ TEST(MixtureTest, RestartedRunMatchesUninterruptedRunExactly) {
                 ASSERT_EQ(second.h_species(c, k), straight.h_species(c, k)) << "cell " << c;
             }
         }
-        std::filesystem::remove_all(dir);
     }
+}
+
+TEST(MixtureTest, FusedHalfStepsRunTheSameWhateverTheOutputAndRestarts) {
+    // Output reads the state with the pending chemistry half step applied, and restart files hold the state before
+    // it with its time: neither moves the run, so a run with output at every step, one without, and one restarted
+    // at a step where the others wrote nothing end bitwise the same, and output mid-run is what a run ending there
+    // leaves. Unfused half steps give the same results within the chemistry's tolerances.
+    const std::string dir = (scratch_dir() / "mallard_fused_half_steps").string();
+    std::filesystem::remove_all(dir);
+    auto input = [&](const std::string & init, uint32_t n_steps, const std::string & output, bool fuse = true,
+                     const std::string & stepping = "cfl = 0.25\n") {
+        std::string numerics_block = numerics("type = \"MUSCL\"\n", "HLLC");
+        if (output.find("check_interval") != std::string::npos) {
+            numerics_block = numerics_block.substr(0, numerics_block.find("[output]"));
+        }
+        return "[run]\nn_steps = " + std::to_string(n_steps) + "\n" + stepping +
+               mesh_block(N_DIM == 2 ? "cartesian_tri" : "cartesian_tet", N_DIM == 2 ? 24 : 8, 4, 1.0, 0.2) +
+               "[initialize]\n" + init +
+               boundaries("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n",
+                          "type = \"symmetry\"\n", "type = \"wall_adiabatic\"\n") +
+               numerics_block + mixture(H2O2, "", "navier_stokes") +
+               (fuse ? "[chemistry]\n" : "[chemistry]\nfuse_half_steps = false\n") + output;
+    };
+    auto writer = [&](const std::string & prefix, const std::string & format, uint32_t interval) {
+        return "[[write_data]]\nprefix = \"" + dir + "/" + prefix + "\"\nformat = \"" + format +
+               "\"\ninterval = " + std::to_string(interval) + "\n" +
+               (format == "vtu" ? "fields = [\"RHO\", \"T\", \"RHOY_OH\"]\n" : "");
+    };
+    const std::string tube =
+        "type = \"analytical\"\np = \"x < 0.5 ? 1.0e5 : 1.0e4\"\nT = \"x < 0.5 ? 1200.0 : 300.0\"\nu = " +
+        velocity("0.0") + "\nX = { H2 = \"x < 0.5 ? 2 : 0\", O2 = \"x < 0.5 ? 1 : 0\", N2 = \"x < 0.5 ? 0 : 1\" }\n";
+    Solver quiet, busy, ending, first, restarted, fused, unfused;
+    quiet.init(parse_toml(input(tube, 30, "")));
+    quiet.run();
+    busy.init(parse_toml(input(tube, 30,
+                               "[output]\ncheck_interval = 1\n" + writer("busy", "vtu", 1) +
+                                   writer("busy", "restart", 4) + "[statistics]\ninterval = 3\nfields = [\"T\"]\n")));
+    busy.run();
+    ending.init(parse_toml(input(tube, 28, writer("ending", "vtu", 28))));
+    ending.run();
+    first.init(parse_toml(input(tube, 13, writer("first", "restart", 13))));
+    first.run();
+    const RestartData written = read_restart(dir + "/first_000013.restart");
+    ASSERT_NE(written.attribute("CHEMISTRY_PENDING"), nullptr);
+    EXPECT_GT(*written.attribute("CHEMISTRY_PENDING"), 0.0);
+    restarted.init(parse_toml(input("type = \"restart\"\nfile = \"" + dir + "/first_000013.restart\"\n", 30, "")));
+    restarted.run();
+    // At one dt: with the cfl, each takes its dt from another state
+    fused.init(parse_toml(input(tube, 30, "", true, "dt = 5.0e-6\n")));
+    fused.run();
+    unfused.init(parse_toml(input(tube, 30, "", false, "dt = 5.0e-6\n")));
+    unfused.run();
+    for (Solver * s : {&quiet, &busy, &restarted, &fused, &unfused}) s->copy_device_to_host();
+    for (const Solver * s : {&busy, &restarted}) {
+        for (uint32_t c = 0; c < quiet.get_mesh()->n_cells; c++) {
+            FOR_I_CONSERVATIVE ASSERT_EQ(s->h_conservatives(c, i), quiet.h_conservatives(c, i)) << "cell " << c;
+            for (uint32_t k = 0; k < quiet.get_species_names().size(); k++) {
+                ASSERT_EQ(s->h_species(c, k), quiet.h_species(c, k)) << "cell " << c;
+            }
+        }
+    }
+    // This rank's own cells: its piece of a distributed run
+    auto own_cells = [&](const std::string & prefix) {
+        std::ostringstream path;
+        path << dir << "/" << prefix << "_000028";
+        if (comm::size() > 1) path << "_p" << std::setw(4) << std::setfill('0') << comm::rank();
+        return output::open(path.str() + ".vtu");
+    };
+    const output::Contents mid = own_cells("busy");
+    const output::Contents end = own_cells("ending");
+    for (const char * field : {"RHO", "T", "RHOY_OH"}) {
+        EXPECT_EQ(output::read(mid, field, 0), output::read(end, field, 0)) << field;
+    }
+    // The run ends on the state its last output shows
+    const std::vector<std::string> & names = ending.get_species_names();
+    const uint32_t oh = static_cast<uint32_t>(std::find(names.begin(), names.end(), "OH") - names.begin());
+    const std::vector<double> rhoY_OH = output::read(end, "RHOY_OH", 0);
+    ending.copy_device_to_host();
+    // A piece holds its rank's owned cells in the order of their global ids
+    std::vector<uint32_t> by_id = ending.get_mesh()->cells_by_global_id();
+    std::erase_if(by_id, [&](uint32_t c) { return c >= ending.get_mesh()->n_owned(); });
+    ASSERT_EQ(rhoY_OH.size(), by_id.size());
+    for (size_t k = 0; k < by_id.size(); k++) ASSERT_EQ(double(ending.h_species(by_id[k], oh)), rhoY_OH[k]);
+    // The chemistry moves only the species at constant volume and energy
+    EXPECT_LT(max_relative_difference(unfused, fused), tol(1e-5, 1e-3));
+    double rho = 0.0, species = 0.0;
+    for (uint32_t c = 0; c < fused.get_mesh()->n_cells; c++) {
+        rho = std::max(rho, std::abs(double(fused.h_conservatives(c, 0))));
+        for (uint32_t k = 0; k < fused.get_species_names().size(); k++) {
+            species = std::max(species, std::abs(double(unfused.h_species(c, k) - fused.h_species(c, k))));
+        }
+    }
+    EXPECT_LT(species, tol(1e-5, 1e-3) * rho);
 }
 
 TEST(MixtureTest, BudgetWithDoubleFluxLeavesTheSolutionUnchanged) {
     // The budget's extra right-hand side freezes the thermodynamics as a step does, and must not move the
     // temperature seeds the next step's freeze starts from
-    const std::string file = (std::filesystem::temp_directory_path() / "mallard_df_budget.csv").string();
+    const std::string file = (scratch_dir() / "mallard_df_budget.csv").string();
     auto input = [&](bool budget) {
         return "[run]\nn_steps = 12\ncfl = 0.25\n" +
                mesh_block(N_DIM == 2 ? "cartesian_tri" : "cartesian_tet", N_DIM == 2 ? 24 : 8, 4, 1.0, 0.2) +
                "[initialize]\ntype = \"analytical\"\np = \"x < 0.5 ? 1.0e5 : 1.0e4\"\nT = \"x < 0.5 ? 1000.0 : 300.0\"\n"
                "u = " + velocity("0.0", "10.0 * sin(6.283 * x)") +
                "\nX = { H2 = \"x < 0.5 ? 2 : 0\", O2 = \"x < 0.5 ? 1 : 0\", N2 = \"x < 0.5 ? 0 : 1\" }\n" +
-               boundaries("type = \"extrapolation\"\n", "type = \"extrapolation\"\n", "type = \"symmetry\"\n",
+               boundaries("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
                           "type = \"wall_adiabatic\"\n") +
                numerics("type = \"MUSCL\"\n", "HLLC", true) + mixture(H2O2, "", "navier_stokes") +
                (budget ? "[integrals]\ninterval = 1\nbudget = true\nfile = \"" + file + "\"\n" : "");
@@ -714,13 +856,13 @@ TEST(MixtureTest, BudgetWithDoubleFluxLeavesTheSolutionUnchanged) {
     budgeted.run();
     plain.copy_device_to_host();
     budgeted.copy_device_to_host();
+    comm::barrier();  // Rank 0 writes the file
     std::ifstream rows(file);
     std::string line;
     int n_rows = 0;
     while (std::getline(rows, line)) n_rows++;
-    std::filesystem::remove(file);
     EXPECT_GT(n_rows, 12);
-    for (uint32_t c = 0; c < plain.get_mesh()->n_cells; c++) {
+    for (uint32_t c = 0; c < plain.get_mesh()->n_owned(); c++) {
         FOR_I_CONSERVATIVE ASSERT_EQ(budgeted.h_conservatives(c, i), plain.h_conservatives(c, i)) << "cell " << c;
         for (uint32_t k = 0; k < plain.get_species_names().size(); k++) {
             ASSERT_EQ(budgeted.h_species(c, k), plain.h_species(c, k)) << "cell " << c;
@@ -734,8 +876,8 @@ namespace {
  * @brief A cold H2 slab crossing a periodic channel of hot air at uniform
  *        pressure and velocity (V4): the largest relative deviations of p
  *        and u after a quarter of a flow-through. The slab's edges lie on
- *        faces, so no cell starts mixed; air at 1200 K keeps clear of the
- *        1000 K breakpoint of the NASA-7 fits, where e(T) jumps.
+ *        faces, so no cell starts mixed. Mixed cells cross the 1000 K bound
+ *        of the NASA-7 fits, where the fits blend so that e(T) has no jump.
  */
 std::array<double, 2> contact_errors(const std::string & reconstruction, bool double_flux,
                                      const std::string & riemann = "HLLC") {
@@ -759,11 +901,11 @@ std::array<double, 2> contact_errors(const std::string & reconstruction, bool do
     solver.update_primitives();
     solver.copy_device_to_host();
     std::array<double, 2> err = {0.0, 0.0};
-    for (uint32_t c = 0; c < solver.get_mesh()->n_cells; c++) {
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
         err[0] = std::max(err[0], std::abs(double(solver.h_primitives(c, N_DIM)) / 1.0e5 - 1.0));
         err[1] = std::max(err[1], std::abs(double(solver.h_primitives(c, 0)) / 1000.0 - 1.0));
     }
-    return err;
+    return comm::allreduce(err, comm::Op::MAX);
 }
 
 } // namespace
@@ -784,80 +926,38 @@ TEST(MixtureTest, DoubleFluxKeepsPressureAndVelocityUniformAtContacts) {
     EXPECT_GT(contact_errors("type = \"MUSCL\"\n", false)[0], 1e-3);
 }
 
-namespace {
-
-struct ContactDeviation {
-    double p;       // max |p / p0 - 1|
-    double u;       // max |u / u0 - 1|
-    double energy;  // |E(t) / E(0) - 1| of the total energy
-};
-
-/**
- * @brief A 300 K slab of H2 or He in air at T_air (x in [0.25, 0.75] of a
- *        periodic channel, edges tanh profiles of the given width, sharp for
- *        0), uniform p and u, a quarter flow-through under the hybrid flux with
- *        the Riemann solver switched off (central everywhere). NaN-safe.
- */
-ContactDeviation hybrid_contact(const std::string & gas, const std::string & central, bool double_flux,
-                                const std::string & reconstruction, uint32_t n, double width, double T_air = 1200.0,
-                                double cfl = 0.25) {
-    const bool helium = gas == "HE";
-    std::ostringstream s;
-    s << std::setprecision(17);
-    if (width > 0.0) {
-        s << "(0.5 * (tanh((x - 0.25) / " << width << ") - tanh((x - 0.75) / " << width << ")))";
-    } else {
-        s << "(abs(x - 0.5) < 0.25 ? 1 : 0)";
-    }
-    const std::string slab = s.str();
-    const std::string input =
-        "[run]\nt_stop = 2.5e-4\ncfl = " + std::to_string(cfl) + "\n" + mesh_block("cartesian", n, 1, 1.0, 1.0 / n, "[\"x\"]") +
-        "[initialize]\ntype = \"analytical\"\np = \"1.0e5\"\nT = \"" + std::to_string(T_air) + " + (300.0 - " +
-        std::to_string(T_air) + ") * " + slab + "\"\nu = " + velocity("1000.0") + "\n"
-        "X = { " + gas + " = \"" + slab + "\", O2 = \"0.21 * (1 - " + slab + ")\", N2 = \"0.79 * (1 - " + slab +
-        ")\" }\n"
-        "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n" +
-        std::string(N_DIM == 3 ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
-                                 "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
-                               : "") +
-        "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n" +
-        (double_flux ? "double_flux = true\n" : "") + "[numerics.hybrid]\nsensor_threshold = 1.0\ncentral = \"" +
-        central + "\"\n[numerics.face_reconstruction]\n" + reconstruction +
-        "[output]\ncheck_interval = 1000000\n" + mixture(helium ? SOURCE_DIR + "/mechanisms/he_air.yaml" : H2O2);
+TEST(MixtureTest, InertContactKeepsTemperatureAndPressureUniformWhereMassFractionsAreBounded) {
+    // CO against N2 across a sharp contact, in O2 (the most abundant species)
+    // with inert CO2, at uniform p and T, MUSCL without a limiter: the slope
+    // of CO (or N2) is cut at the contact to keep it non-negative, and O2,
+    // not its complement, takes it. The face gamma, e0 and density must
+    // follow that composition at the cell's p and T, since the cut species
+    // (28 g/mol) and O2 (32 g/mol) differ in formation energy and molar mass
+    std::ostringstream input;
+    input << "[run]\nt_stop = 2.5e-3\ncfl = 0.25\n" << mesh_block("cartesian", 40, 1, 1.0, 1.0 / 40, "[\"x\"]")
+          << "[initialize]\ntype = \"analytical\"\np = \"1.0e5\"\nT = \"300.0\"\nu = " << velocity("100.0")
+          << "\nX = { CO = \"abs(x - 0.5) < 0.25 ? 0.3 : 0\", N2 = \"abs(x - 0.5) < 0.25 ? 0 : 0.3\", "
+             "CO2 = \"0.1\" }\nbalance = \"O2\"\n"
+          << "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n"
+          << (N_DIM == 3 ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
+                           "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
+                         : "")
+          << numerics("type = \"MUSCL\"\nlimiter = \"none\"\n", "HLLC")
+          << mixture(SOURCE_DIR + "/mechanisms/ch4_bfer.yaml");
     Solver solver;
-    solver.init(parse_toml(input));
-    const double E0 = double(solver.integrate_conservatives()[N_DIM + 1]);
+    solver.init(parse_toml(input.str()));
     solver.run();
-    ContactDeviation d{0.0, 0.0, std::abs(double(solver.integrate_conservatives()[N_DIM + 1]) / E0 - 1.0)};
     solver.update_primitives();
     solver.copy_device_to_host();
-    for (uint32_t c = 0; c < solver.get_mesh()->n_cells; c++) {
-        const double dp = std::abs(double(solver.h_primitives(c, N_DIM)) / 1.0e5 - 1.0);
-        const double du = std::abs(double(solver.h_primitives(c, 0)) / 1000.0 - 1.0);
-        d.p = std::isfinite(dp) ? std::max(d.p, dp) : INFINITY;
-        d.u = std::isfinite(du) ? std::max(d.u, du) : INFINITY;
+    std::array<double, 2> err = {0.0, 0.0};
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+        err[0] = std::max(err[0], std::abs(double(solver.h_primitives(c, N_DIM + 1)) - 300.0));
+        err[1] = std::max(err[1], std::abs(double(solver.h_primitives(c, N_DIM)) / 1.0e5 - 1.0));
     }
-    if (!std::isfinite(d.energy)) d.p = INFINITY;
-    return d;
-}
-
-} // namespace
-
-// WIP (#293): measurements, not yet a test with thresholds
-TEST(MixtureTest, DISABLED_PressureEquilibriumCentralFluxDiagnostics) {
-    for (const std::string gas : {"H2", "HE"}) {
-        for (double T_air : {300.0, 1200.0}) {
-            for (const std::string central : {"KEEP", "PEP"}) {
-                for (double cfl : {0.25}) {
-                    for (uint32_t n : {80u, 160u}) {
-                        const ContactDeviation d = hybrid_contact(gas, central, false, "type = \"MUSCL\"\nlimiter = \"none\"\n", n, 0.02, T_air, cfl);
-                        std::cout << "DIAG " << gas << " Tair=" << T_air << " " << central << " cfl=" << cfl
-                                  << " n=" << n << ": p " << d.p << " u " << d.u << " E " << d.energy << std::endl;
-                    }
-                }
-            }
-        }
-    }
+    err = comm::allreduce(err, comm::Op::MAX);
+    // Without the chain rule: 0.33 K and 1e-4 in both precisions
+    EXPECT_LT(err[0], tol(5e-3, 0.1)) << "max |T - 300 K|";
+    EXPECT_LT(err[1], tol(1e-5, 3e-5)) << "max |p / 1e5 Pa - 1|";
 }
 
 TEST(MixtureTest, DoubleFluxShockTubeStaysAccurateAndReportsItsEnergyError) {
@@ -873,10 +973,11 @@ TEST(MixtureTest, DoubleFluxShockTubeStaysAccurateAndReportsItsEnergyError) {
             "u = " + velocity("0.0") + "\n"
             "X = { H2 = \"x < 0.5 ? 2 : 0\", O2 = \"x < 0.5 ? 1 : 0\", AR = \"x < 0.5 ? 7 : 0\", "
             "N2 = \"x < 0.5 ? 0 : 1\" }\n" +
-            boundaries("type = \"extrapolation\"\n", "type = \"extrapolation\"\n", "type = \"symmetry\"\n",
+            boundaries("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
                        "type = \"symmetry\"\n") +
             numerics("type = \"MUSCL\"\n", "HLLC", double_flux) + mixture(H2O2);
         Solver solver;
+        solver.set_distributed(false);
         solver.init(parse_toml(input));
         const double E0 = double(solver.integrate_conservatives()[N_DIM + 1]);
         solver.run();
@@ -922,9 +1023,9 @@ namespace {
       << "p = \"x < 0.5 ? " << p1 << " : " << p2 << "\"\n"
       << "T = \"x < 0.5 ? " << T1 << " : " << T2 << " / (1 + (abs(y - 0.5) < 0.026 and abs(x - 0.51) < 0.02 ? 1e-3 : 0))\"\n"
       << "u = " << velocity("x < 0.5 ? " + std::to_string(u1) + " : " + std::to_string(u2)) << "\n"
-      << boundaries("type = \"upt\"\nu = [" + std::to_string(u1) + ", 0.0]\np = " + std::to_string(p1) +
+      << boundaries("type = \"inlet_state\"\nu = [" + std::to_string(u1) + ", 0.0]\np = " + std::to_string(p1) +
                         "\nT = " + std::to_string(T1) + "\nY = { AIR = 1.0 }\n",
-                    "type = \"p_out\"\np = " + std::to_string(p2) + "\n", "type = \"symmetry\"\n",
+                    "type = \"outlet_pressure\"\np = " + std::to_string(p2) + "\n", "type = \"symmetry\"\n",
                     "type = \"symmetry\"\n")
       << numerics("type = \"FO\"\n", riemann) << mixture(PERFECT_AIR, "air");
     Solver solver;
@@ -1008,6 +1109,114 @@ TEST(ReactingTest, UniformMixtureIgnitesLikeTheConstantVolumeReactor) {
     }
 }
 
+TEST(ReactingTest, ExplicitStepsKeepTheIgnitionWithinTheChemistrysTolerance) {
+    // The same reactor through ignition with explicit_step: the calls that
+    // take the explicit step move T at 2 tau, still 50 K short of
+    // equilibrium, by less than 1e-5 (RODAS alone is 5e-5 from Cantera's).
+    // A team per cell (lanes = 32) takes the same explicit steps to round-off
+    const auto mech = chemistry::read_mechanism(H2O2);
+    const auto thermo = chemistry::make_thermo_table<Kokkos::HostSpace>(mech);
+    const double tau = 4.42e-5;  // the ignition delay (h2o2_ignition.csv): 100 steps to 2 tau
+    const std::string options[] = {"", "explicit_step = true\n", "explicit_step = true\nlanes = 32\n"};
+    std::vector<double> T[3];
+    for (int e = 0; e < 3; e++) {
+        Solver solver;
+        solver.init(parse_toml(reacting_box(100, tau / 50.0) + options[e]));
+        solver.run();
+        solver.copy_device_to_host();
+        T[e] = cell_temperatures(solver, thermo);
+    }
+    for (size_t c = 0; c < T[0].size(); c++) {
+        EXPECT_NE(T[1][c], T[0][c]);
+        EXPECT_NEAR(T[1][c], T[0][c], 1e-5 * T[0][c]);
+        EXPECT_NEAR(T[2][c], T[1][c], 1e-10 * T[1][c]);
+    }
+}
+
+TEST(ReactingTest, CellsWhoseExplicitStepFailedStopTryingIt) {
+    // Burnt gas is too stiff for an explicit step: with explicit_step, every call leaves RODAS's state and
+    // proposal bitwise as without it, and CHEM_H negated, which skips the next attempts until the cell's
+    // sub-steps fall short of a call; also after a first call, which has no sub-step to negate
+    const double tau = 4.42e-5, dt = tau / 50.0;
+    const std::string dir = (scratch_dir() / "mallard_explicit_failures").string();
+    std::filesystem::remove_all(dir);
+    const auto writer = [&](const std::string & prefix, uint32_t interval) {
+        return "[[write_data]]\nprefix = \"" + dir + "/" + prefix + "\"\nformat = \"restart\"\ninterval = " +
+               std::to_string(interval) + "\n";
+    };
+    Solver burnt;
+    burnt.init(parse_toml(reacting_box(200, dt) + writer("burnt", 200)));
+    burnt.run();
+    burnt.copy_device_to_host();
+    const auto initialized = [&](uint32_t n_steps, const std::string & init_table) {
+        std::string box = reacting_box(n_steps, dt);
+        const size_t init = box.find("[initialize]\n") + 13;
+        box.replace(init, box.find("\n[", init) + 1 - init, init_table);
+        return box;
+    };
+    // The burnt state without a last sub-step
+    const auto thermo = chemistry::make_thermo_table<Kokkos::HostSpace>(chemistry::read_mechanism(H2O2));
+    const double rho = double(burnt.h_conservatives(0, 0));
+    std::ostringstream fresh;
+    fresh << std::setprecision(17) << "type = \"analytical\"\nrho = \"" << rho << "\"\nT = \""
+          << cell_temperatures(burnt, thermo)[0] << "\"\nu = " << (N_DIM == 2 ? "[\"0\", \"0\"]" : "[\"0\", \"0\", \"0\"]")
+          << "\nY = {";
+    for (size_t k = 0; k < burnt.get_species_names().size(); k++) {
+        fresh << (k ? ", " : " ") << burnt.get_species_names()[k] << " = " << double(burnt.h_species(0, k)) / rho;
+    }
+    fresh << " }\n";
+    const auto chem_h = [&](const std::string & file) { return *read_restart(dir + "/" + file).find("CHEM_H"); };
+    const std::string restart = "type = \"restart\"\nfile = \"" + dir + "/burnt_000200.restart\"\n";
+    for (const auto & [box, last] : {std::pair<std::string, uint32_t>{initialized(205, restart), 205},
+                                     {initialized(1, fresh.str()), 1}}) {
+        const std::string step = std::string(6 - std::to_string(last).size(), '0') + std::to_string(last);
+        Solver runs[2];
+        for (int e = 0; e < 2; e++) {
+            runs[e].init(parse_toml(box + (e ? "explicit_step = true\n" : "") + writer(e ? "on" : "off", last)));
+            runs[e].run();
+            runs[e].copy_device_to_host();
+        }
+        SCOPED_TRACE(box);
+        EXPECT_EQ(runs[1].chemistry_explicit_steps(), 0.0);
+        EXPECT_EQ(runs[1].chemistry_explicit_marked(),
+                  comm::allreduce(double(runs[1].get_mesh()->n_owned()), comm::Op::SUM));
+        for (uint32_t c = 0; c < runs[0].get_mesh()->n_cells; c++) {
+            FOR_I_CONSERVATIVE ASSERT_EQ(runs[1].h_conservatives(c, i), runs[0].h_conservatives(c, i));
+            for (uint32_t k = 0; k < runs[0].get_species_names().size(); k++) {
+                ASSERT_EQ(runs[1].h_species(c, k), runs[0].h_species(c, k));
+            }
+        }
+        const std::vector<rtype> h_off = chem_h("off_" + step + ".restart");
+        const std::vector<rtype> h_on = chem_h("on_" + step + ".restart");
+        ASSERT_EQ(h_on.size(), h_off.size());
+        // In single precision the first call's mark, -h_initial rounded, seeds RODAS slightly differently
+        const bool exact = last > 1 || std::is_same_v<rtype, double>;
+        for (size_t c = 0; c < h_off.size(); c++) {
+            EXPECT_GT(h_off[c], rtype(0));
+            if (exact) {
+                EXPECT_EQ(h_on[c], -h_off[c]);
+            } else {
+                EXPECT_NEAR(-double(h_on[c]), double(h_off[c]), 1e-5 * double(h_off[c]));
+            }
+        }
+    }
+    // Explicit steps fail during the induction; the ignition's sub-steps, shorter than a call, clear the mark
+    Solver igniting;
+    igniting.init(parse_toml(reacting_box(40, dt) + "explicit_step = true\n" + writer("igniting", 2)));
+    igniting.run();
+    std::vector<int> stage(burnt.get_mesh()->n_cells, 0);
+    for (uint32_t step = 2; step <= 40; step += 2) {
+        const std::string file = "igniting_" + std::string(6 - std::to_string(step).size(), '0') +
+                                 std::to_string(step) + ".restart";
+        const std::vector<rtype> h = chem_h(file);
+        for (size_t c = 0; c < stage.size(); c++) {
+            if (stage[c] == 0 && h[c] < rtype(0)) stage[c] = 1;
+            if (stage[c] == 1 && h[c] > rtype(0) && h[c] < rtype(dt)) stage[c] = 2;
+        }
+    }
+    for (int s : stage) EXPECT_EQ(s, 2);
+}
+
 namespace {
 
 /**
@@ -1060,8 +1269,7 @@ TEST(ReactingTest, SimplerSplittingKeepsASteadyStateThatStrangSplittingMoves) {
     // chemistry and the sponge's relaxation cancel. SIMPLER keeps it at another
     // time step; Strang splitting has a steady state of its own at each step
     SKIP_IN_SINGLE_PRECISION("the steady state holds to the round-off of the state");
-    const std::string dir = (std::filesystem::temp_directory_path() / "mallard_simpler_steady").string();
-    std::filesystem::remove_all(dir);
+    const std::string dir = (scratch_dir() / "mallard_simpler_steady").string();
     const double dt = 5e-4;
     Solver steady;
     steady.init(parse_toml(stirred_reactor(uniform_state("2400.0", "{ H2O = 2.0, N2 = 3.76 }"), 400, dt, "simpler",
@@ -1075,7 +1283,7 @@ TEST(ReactingTest, SimplerSplittingKeepsASteadyStateThatStrangSplittingMoves) {
     const auto kinetics = chemistry::make_kinetics_table<Kokkos::HostSpace>(mech);
     const uint32_t ns = mech.n_species();
     Solver fresh;
-    fresh.init(parse_toml(stirred_reactor(uniform_state("1000.0", "{ H2 = 2.0, O2 = 1.0, N2 = 3.76 }"), 0, dt,
+    fresh.init(parse_toml(stirred_reactor(uniform_state("1000.0", "{ H2 = 2.0, O2 = 1.0, N2 = 3.76 }"), 1, dt,
                                           "simpler", dir + "/fresh")));
     fresh.copy_device_to_host();
     const double rho = double(steady.h_conservatives(0, 0));
@@ -1110,7 +1318,6 @@ TEST(ReactingTest, SimplerSplittingKeepsASteadyStateThatStrangSplittingMoves) {
               << "; residual " << residual / chemistry_rate << "\n";
     EXPECT_LT(simpler_drift, 1e-12);
     EXPECT_GT(strang_drift, 1e-4);
-    std::filesystem::remove_all(dir);
 }
 
 namespace {

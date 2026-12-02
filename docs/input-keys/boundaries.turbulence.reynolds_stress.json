@@ -1,0 +1,25 @@
+{
+ "dims": [
+  3
+ ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "n",
+   "n_m",
+   "u",
+   "u_m",
+   "v",
+   "v_m",
+   "r",
+   "r_m",
+   "theta"
+  ]
+ },
+ "set_in": [
+  "examples/turbulent_inflow_duct/input.toml"
+ ]
+}

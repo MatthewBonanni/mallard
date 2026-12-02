@@ -14,8 +14,11 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <random>
+#include <set>
 #include <unordered_map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "comm.h"
@@ -30,11 +33,14 @@
 
 namespace {
 
+// The serial meshes keep the global numbering, which the references index by
 std::vector<std::string> mesh_inputs() {
     if constexpr (N_DIM == 2) {
-        return {"type = \"cartesian_tri\"\nNx = 9\nNy = 7\n", "type = \"wedge\"\nNx = 11\nNy = 6\n"};
+        return {"type = \"cartesian_tri\"\nNx = 9\nNy = 7\ncell_order = \"input\"\n",
+                "type = \"wedge\"\nNx = 11\nNy = 6\ncell_order = \"input\"\n"};
     }
-    return {"type = \"cartesian_mixed\"\nNx = 6\nNy = 3\nNz = 3\n", "type = \"cartesian_tet\"\nNx = 3\nNy = 3\nNz = 2\n"};
+    return {"type = \"cartesian_mixed\"\nNx = 6\nNy = 3\nNz = 3\ncell_order = \"input\"\n",
+            "type = \"cartesian_tet\"\nNx = 3\nNy = 3\nNz = 2\ncell_order = \"input\"\n"};
 }
 
 /**
@@ -66,6 +72,17 @@ std::shared_ptr<Mesh> build_local_mesh_from_global(Mesh & global, const std::vec
         dist.layer.push_back(0);
     }
     dist.n_owned = static_cast<uint32_t>(dist.global_cell.size());
+    // Owned cells with a vertex neighbor on another rank last (one vertex layer, as build_local_mesh's default)
+    auto near = [&](uint64_t c) {
+        for (uint32_t k = 0; k < global.h_n_nodes_of_cell(uint32_t(c)); k++) {
+            for (uint32_t nb : cells_of_node[global.h_node_of_cell(uint32_t(c), k)]) {
+                if (owner[nb] != me) return true;
+            }
+        }
+        return false;
+    };
+    std::stable_partition(dist.global_cell.begin(), dist.global_cell.end(), [&](uint64_t c) { return !near(c); });
+    for (uint32_t i = 0; i < dist.n_owned; i++) local_of[dist.global_cell[i]] = static_cast<int32_t>(i);
     size_t layer_begin = 0;
     for (int l = 1; l <= halo_layers; l++) {
         const size_t layer_end = dist.global_cell.size();
@@ -151,8 +168,8 @@ std::shared_ptr<Mesh> build_local_mesh_from_global(Mesh & global, const std::vec
     // Global ids first: they order the faces and neighbor lists like the serial mesh's
     local->h_global_cell_id = dist.global_cell;
     local->n_global_cells = n_global;
-    local->init_from_connectivity(nodes, cells, boundary_faces);
     local->n_owned_cells = dist.n_owned;
+    local->init_from_connectivity(nodes, cells, boundary_faces);
     local->n_reconstructed_cells =
         static_cast<uint32_t>(std::count_if(dist.layer.begin(), dist.layer.end(), [](uint8_t l) { return l <= 1; }));
     local->n_complete_cells =
@@ -211,14 +228,15 @@ void expect_same(Mesh & mesh, const Distribution & dist, Mesh & ref, const Distr
 
 /**
  * @brief The distributed setup (face matching by hashing, migration, halo
- *        layers by distributed search, and regrowing them) must build exactly
+ *        layers by distributed search, regrowing them, and the last build that
+ *        frees the block) must build exactly
  *        the local meshes and exchange plans that the global-mesh setup builds
  *        for the same owners, so solutions stay rank-count independent.
  */
 TEST(DistributedMeshTest, LocalMeshesMatchTheSetupFromTheGlobalMesh) {
     for (const std::string & mesh_input : mesh_inputs()) {
         SCOPED_TRACE(mesh_input);
-        const toml::value input = parse_toml("[mesh]\n" + mesh_input);
+        const Input input = parse_toml("[mesh]\n" + mesh_input);
         Mesh global;
         global.init(input);
         DistributedMesh distributed(read_mesh_block(input));
@@ -249,6 +267,146 @@ TEST(DistributedMeshTest, LocalMeshesMatchTheSetupFromTheGlobalMesh) {
             auto ref = build_local_mesh_from_global(global, std::vector<int>(all_owners.begin(), all_owners.end()), layers, ref_dist);
             expect_same(*mesh, dist, *ref, ref_dist);
         }
+        // Built for the last time, freeing the block before the Mesh
+        Distribution dist, ref_dist;
+        auto mesh = std::move(distributed).build_local_mesh(2, dist);
+        auto ref = build_local_mesh_from_global(global, std::vector<int>(all_owners.begin(), all_owners.end()), 2, ref_dist);
+        expect_same(*mesh, dist, *ref, ref_dist);
+    }
+}
+
+/** @brief Auto's footprint is the reconstruction's: one vertex layer, (order - 1) / 2 for TENO. */
+TEST(DistributedMeshTest, AutoCellOrderReadsTheReconstructionsLayers) {
+    const auto numbering = [](const std::string & numerics) {
+        return cell_numbering_of_input(parse_toml("[mesh]\ntype = \"cartesian\"\n" + numerics));
+    };
+    EXPECT_EQ(numbering("").order, CellOrder::AUTO);
+    EXPECT_EQ(numbering("").layers, 1u);
+    EXPECT_EQ(numbering("[numerics.face_reconstruction]\ntype = \"MUSCL\"\n").layers, 1u);
+    EXPECT_EQ(numbering("[numerics.face_reconstruction]\ntype = \"TENO\"\n").layers, 2u);
+    EXPECT_EQ(numbering("[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 7\n").layers, 3u);
+}
+
+/** @brief Auto renumbers a shuffled box along the curve and keeps one already numbered along it. */
+TEST(DistributedMeshTest, AutoCellOrderRenumbersOnlyWhenItSavesCacheLines) {
+    // A box of m^N_DIM cells, numbered x first
+    const uint32_t m = N_DIM == 2 ? 64 : 16, k = N_DIM == 2 ? 1 : m + 1;
+    std::vector<std::array<rtype, N_DIM>> nodes;
+    for (uint32_t z = 0; z < k; z++) {
+        for (uint32_t y = 0; y <= m; y++) {
+            for (uint32_t x = 0; x <= m; x++) {
+                std::array<rtype, N_DIM> p{};
+                p[0] = rtype(x);
+                p[1] = rtype(y);
+                if constexpr (N_DIM == 3) p[2] = rtype(z);
+                nodes.push_back(p);
+            }
+        }
+    }
+    const auto node = [&](uint32_t x, uint32_t y, uint32_t z) { return (z * (m + 1) + y) * (m + 1) + x; };
+    std::vector<std::vector<uint32_t>> cells;
+    for (uint32_t z = 0; z < std::max(1u, k - 1); z++) {
+        for (uint32_t y = 0; y < m; y++) {
+            for (uint32_t x = 0; x < m; x++) {
+                std::vector<uint32_t> c = {node(x, y, z), node(x + 1, y, z), node(x + 1, y + 1, z), node(x, y + 1, z)};
+                if constexpr (N_DIM == 3) {
+                    for (uint32_t i = 0; i < 4; i++) c.push_back(c[i] + (m + 1) * (m + 1));
+                }
+                cells.push_back(c);
+            }
+        }
+    }
+    std::mt19937 rng(7);
+    std::shuffle(cells.begin(), cells.end(), rng);
+    const uint32_t n = static_cast<uint32_t>(cells.size());
+    CellNodes shuffled_cells;
+    for (const auto & c : cells) shuffled_cells.add(c);
+    const LocalityOrder shuffled = locality_order({CellOrder::AUTO, 1}, nodes, shuffled_cells, {n});
+    EXPECT_EQ(shuffled.choice.order, CellOrder::HILBERT);
+    EXPECT_LT(shuffled.choice.hilbert_lines, 0.5 * shuffled.choice.input_lines);
+    EXPECT_EQ(shuffled.order, locality_order({CellOrder::HILBERT}, nodes, shuffled_cells, {n}).order);
+
+    CellNodes along;
+    for (uint32_t c = 0; c < n; c++) along.add(cells[shuffled.order[c]]);
+    const LocalityOrder kept = locality_order({CellOrder::AUTO, 1}, nodes, along, {n});
+    EXPECT_EQ(kept.choice.order, CellOrder::INPUT);
+    for (uint32_t c = 0; c < n; c++) ASSERT_EQ(kept.order[c], c);
+}
+
+/**
+ * @brief Numbering a rank's cells by locality permutes the owned cells and
+ *        each halo layer among themselves and renumbers the faces, but every
+ *        cell, face orientation and geometry by global id stays bitwise the
+ *        same, and so do the cells exchanged with each neighbor. Auto with
+ *        structured blocks puts each block's owned cells first.
+ */
+TEST(DistributedMeshTest, CellOrdersPermuteEachLayerAndKeepTheMeshByGlobalId) {
+    for (const std::string & mesh_input : mesh_inputs()) {
+        SCOPED_TRACE(mesh_input);
+        DistributedMesh distributed(read_mesh_block(parse_toml("[mesh]\n" + mesh_input)));
+        distributed.distribute(partition_hilbert(distributed, comm::size()));
+        Distribution ref_dist;
+        const auto ref = distributed.build_local_mesh(3, ref_dist, {CellOrder::INPUT});
+        std::unordered_map<uint64_t, uint32_t> ref_cell;
+        for (uint32_t c = 0; c < ref->n_cells; c++) ref_cell[ref->h_global_cell(c)] = c;
+        // A face by the global ids of its cells (-1 outside) and its node coordinates
+        auto face = [](const Mesh & m, uint32_t f) {
+            std::vector<double> key;
+            for (int s = 0; s < 2; s++) {
+                const int32_t c = m.h_cells_of_face(f, s);
+                key.push_back(c < 0 ? -1.0 : double(m.h_global_cell(uint32_t(c))));
+            }
+            for (uint32_t j = 0; j < m.h_n_nodes_of_face(f); j++) {
+                FOR_I_DIM key.push_back(double(m.h_node_coords(m.h_node_of_face(f, j), i)));
+            }
+            FOR_I_DIM key.push_back(double(m.h_face_normals(f, i)));
+            key.push_back(double(m.h_face_area(f)));
+            return key;
+        };
+        std::set<std::vector<double>> ref_faces;
+        for (uint32_t f = 0; f < ref->n_faces; f++) ref_faces.insert(face(*ref, f));
+
+        for (const CellNumbering numbering : {CellNumbering{CellOrder::HILBERT}, CellNumbering{CellOrder::AUTO, 1, true}}) {
+            Distribution dist;
+            const auto mesh = distributed.build_local_mesh(3, dist, numbering);
+            ASSERT_EQ(mesh->n_cells, ref->n_cells);
+            EXPECT_EQ(mesh->n_owned(), ref->n_owned());
+            EXPECT_EQ(mesh->n_reconstructed(), ref->n_reconstructed());
+            EXPECT_EQ(mesh->n_complete(), ref->n_complete());
+            EXPECT_EQ(dist.layer, ref_dist.layer);
+            EXPECT_EQ(dist.neighbors, ref_dist.neighbors);
+            uint32_t moved = 0;
+            for (uint32_t c = 0; c < mesh->n_cells; c++) {
+                const uint32_t r = ref_cell.at(mesh->h_global_cell(c));
+                moved += r != c;
+                ASSERT_EQ(dist.layer[c], ref_dist.layer[r]);
+                EXPECT_EQ(mesh->h_cell_volume(c), ref->h_cell_volume(r));
+                FOR_I_DIM EXPECT_EQ(mesh->h_cell_coords(c, i), ref->h_cell_coords(r, i));
+            }
+            if (comm::size() == 1 && numbering.order == CellOrder::HILBERT) {
+                EXPECT_GT(moved, 0u);
+            }
+            for (const StructuredBlock & block : mesh->structured_blocks) {
+                uint32_t size = 1;
+                for (uint32_t e : block.n) size *= e;
+                EXPECT_LE(block.first + size, mesh->n_owned());
+            }
+            // The same cells go to and come from each neighbor (in the receiver's order)
+            auto global = [](const Mesh & m, const std::vector<uint32_t> & cells) {
+                std::vector<uint64_t> g;
+                for (uint32_t c : cells) g.push_back(m.h_global_cell(c));
+                std::sort(g.begin(), g.end());
+                return g;
+            };
+            for (size_t k = 0; k < dist.send_cells.size(); k++) {
+                EXPECT_EQ(global(*mesh, dist.send_cells[k]), global(*ref, ref_dist.send_cells[k]));
+                EXPECT_EQ(global(*mesh, dist.recv_cells[k]), global(*ref, ref_dist.recv_cells[k]));
+            }
+            ASSERT_EQ(mesh->n_faces, ref->n_faces);
+            std::set<std::vector<double>> faces;
+            for (uint32_t f = 0; f < mesh->n_faces; f++) faces.insert(face(*mesh, f));
+            EXPECT_EQ(faces, ref_faces);
+        }
     }
 }
 
@@ -257,7 +415,7 @@ TEST(DistributedMeshTest, LocalMeshesMatchTheSetupFromTheGlobalMesh) {
  *        cells along the curve on one rank, and so equal pieces in curve order.
  */
 TEST(DistributedMeshTest, HilbertPartitionSplitsTheGlobalCurveOrderEvenly) {
-    const toml::value input = parse_toml("[mesh]\n" + mesh_inputs()[0]);
+    const Input input = parse_toml("[mesh]\n" + mesh_inputs()[0]);
     DistributedMesh distributed(read_mesh_block(input));
     const std::vector<int> owner = partition_hilbert(distributed, comm::size());
 
@@ -295,13 +453,113 @@ TEST(DistributedMeshTest, HilbertPartitionSplitsTheGlobalCurveOrderEvenly) {
     }
 }
 
+TEST(DistributedMeshTest, OwnedCellsAndFacesNearThePartitionComeLast) {
+    // Every numbering puts the owned cells within `layers` vertex layers of a
+    // halo cell (across periodic seams too) after the others, and orders the
+    // faces as: no halo cell, an owned and a halo cell, halo cells only
+    const std::string input = N_DIM == 2
+        ? "[mesh]\ntype = \"cartesian\"\nNx = 24\nNy = 16\ncell_order = \"input\"\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+        : "[mesh]\ntype = \"cartesian\"\nNx = 16\nNy = 8\nNz = 8\ncell_order = \"input\"\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    const Input parsed = parse_toml(input);
+    Mesh global;
+    global.init(parsed);
+    DistributedMesh distributed(read_mesh_block(parsed), Mesh::periodic_pairs(parsed));
+    const std::vector<int> block_owner = partition_hilbert(distributed, comm::size());
+    std::vector<uint64_t> pairs;
+    for (uint32_t c = 0; c < block_owner.size(); c++) {
+        pairs.insert(pairs.end(), {distributed.first_cell() + c, uint64_t(block_owner[c])});
+    }
+    pairs = comm::allgatherv(pairs);
+    std::vector<int> owner(global.n_cells);
+    for (size_t i = 0; i < pairs.size(); i += 2) owner[pairs[i]] = static_cast<int>(pairs[i + 1]);
+    distributed.distribute(block_owner);
+
+    constexpr uint32_t layers = 2;
+    // Vertex steps from each cell to the nearest cell of another rank, up to layers + 1
+    std::vector<uint32_t> distance(global.n_cells, layers + 1);
+    std::vector<uint32_t> front;
+    for (uint32_t c = 0; c < global.n_cells; c++) {
+        if (owner[c] != comm::rank()) {
+            distance[c] = 0;
+            front.push_back(c);
+        }
+    }
+    for (uint32_t l = 1; l <= layers; l++) {
+        std::vector<uint32_t> next;
+        for (uint32_t c : front) {
+            for (uint32_t k = global.vertex_neighbors().h_offsets(c); k < global.vertex_neighbors().h_offsets(c + 1); k++) {
+                const uint32_t nb = global.vertex_neighbors().h_cells(k);
+                if (distance[nb] > l) {
+                    distance[nb] = l;
+                    next.push_back(nb);
+                }
+            }
+        }
+        front = next;
+    }
+    for (const CellNumbering numbering : {CellNumbering{CellOrder::INPUT, layers}, CellNumbering{CellOrder::HILBERT, layers},
+                                          CellNumbering{CellOrder::AUTO, layers, true}}) {
+        Distribution dist;
+        const auto mesh = distributed.build_local_mesh(4, dist, numbering);
+        if (comm::size() > 1) {
+            EXPECT_LT(mesh->n_interior(), mesh->n_owned());
+        }
+        for (uint32_t c = 0; c < mesh->n_owned(); c++) {
+            EXPECT_EQ(distance[mesh->h_global_cell(c)] > layers, c < mesh->n_interior()) << "cell " << c;
+        }
+        for (const StructuredBlock & block : mesh->structured_blocks) {
+            uint32_t size = 1;
+            for (uint32_t e : block.n) size *= e;
+            EXPECT_LE(block.first + size, mesh->n_interior());
+        }
+        auto halo = [&](int32_t c) { return c >= static_cast<int32_t>(mesh->n_owned()); };
+        int last = 0;
+        for (uint32_t f = 0; f < mesh->n_faces; f++) {
+            const int32_t c0 = mesh->h_cells_of_face(f, 0), c1 = mesh->h_cells_of_face(f, 1);
+            const int group = halo(c0) && (c1 < 0 || halo(c1)) ? 2 : (halo(c0) || halo(c1)) ? 1 : 0;
+            EXPECT_GE(group, last) << "face " << f;
+            last = group;
+        }
+    }
+}
+
+TEST(DistributedMeshTest, StructuredBlocksContinueAcrossPeriodicSeamsWithinARank) {
+    // Bands along x shifted by a quarter of the box: the first rank's band
+    // straddles the x seam. Every rank's interior cells form one box, so the
+    // blocks hold them all, across the seams of the bands and the full y and z rings
+    constexpr uint32_t NX = 36;
+    const std::string input = std::string("[mesh]\ntype = \"cartesian\"\nNx = 36\nNy = 5\n") + (N_DIM == 3 ? "Nz = 5\n" : "") +
+                              "Lx = 36.0\nLy = 5.0\n" + (N_DIM == 3 ? "Lz = 5.0\n" : "") +
+                              "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n" +
+                              (N_DIM == 3 ? "[[periodic]]\nzones = [\"back\", \"front\"]\n" : "");
+    const Input parsed = parse_toml(input);
+    DistributedMesh distributed(read_mesh_block(parsed), Mesh::periodic_pairs(parsed));
+    std::vector<int> owner;
+    for (const auto & x : distributed.block_cell_centers()) {
+        const uint32_t shifted = (static_cast<uint32_t>(x[0]) + NX / 4) % NX;
+        owner.push_back(static_cast<int>(shifted * static_cast<uint32_t>(comm::size()) / NX));
+    }
+    distributed.distribute(owner);
+    Distribution dist;
+    const auto mesh = distributed.build_local_mesh(3, dist, CellNumbering{CellOrder::AUTO, 2, true});
+    uint32_t in_blocks = 0;
+    for (const StructuredBlock & block : mesh->structured_blocks) {
+        uint32_t size = 1;
+        for (uint32_t e : block.n) size *= e;
+        in_blocks += size;
+    }
+    EXPECT_EQ(mesh->structured_blocks.size(), 1u);
+    EXPECT_EQ(in_blocks, mesh->n_interior());
+    EXPECT_EQ(mesh->n_interior(), (comm::size() == 1 ? NX : NX / uint32_t(comm::size()) - 4) * (N_DIM == 3 ? 25u : 5u));
+}
+
 TEST(DistributedMeshTest, PeriodicHaloLayersFollowVertexNeighborsAcrossSeams) {
     // Each halo layer holds exactly the cells one vertex-neighbor step further,
     // including neighbors across the seams of a fully periodic box
     const std::string input = N_DIM == 2
-        ? "[mesh]\ntype = \"cartesian_tri\"\nNx = 9\nNy = 7\nperiodic = [\"x\", \"y\"]\n"
-        : "[mesh]\ntype = \"cartesian_tet\"\nNx = 4\nNy = 3\nNz = 3\nperiodic = [\"x\", \"y\", \"z\"]\n";
-    const toml::value parsed = parse_toml(input);
+        ? "[mesh]\ntype = \"cartesian_tri\"\nNx = 9\nNy = 7\ncell_order = \"input\"\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+        : "[mesh]\ntype = \"cartesian_tet\"\nNx = 4\nNy = 3\nNz = 3\ncell_order = \"input\"\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    const Input parsed = parse_toml(input);
     Mesh global;
     global.init(parsed);
     DistributedMesh distributed(read_mesh_block(parsed), Mesh::periodic_pairs(parsed));
@@ -329,8 +587,8 @@ TEST(DistributedMeshTest, PeriodicHaloLayersFollowVertexNeighborsAcrossSeams) {
     for (int l = 1; l <= layers; l++) {
         std::vector<uint32_t> next;
         for (uint32_t c : front) {
-            for (uint32_t k = global.h_offsets_cells_of_cell(c); k < global.h_offsets_cells_of_cell(c + 1); k++) {
-                const uint32_t nb = global.h_cells_of_cell(k);
+            for (uint32_t k = global.vertex_neighbors().h_offsets(c); k < global.vertex_neighbors().h_offsets(c + 1); k++) {
+                const uint32_t nb = global.vertex_neighbors().h_cells(k);
                 if (expected[nb] < 0) {
                     expected[nb] = l;
                     next.push_back(nb);
@@ -363,13 +621,13 @@ std::string periodic_pairs_input(int n_dirs) {
 std::vector<std::string> periodic_inputs() {
     if constexpr (N_DIM == 2) {
         const std::string file = write_temp_shared("mallard_distributed_periodic.msh", jittered_periodic_mesh_2d(7));
-        return {"[mesh]\ntype = \"cartesian\"\nNx = 9\nNy = 7\nperiodic = [\"x\", \"y\"]\n",
-                "[mesh]\ntype = \"cartesian_tri\"\nNx = 6\nNy = 5\nperiodic = [\"x\"]\n",
+        return {"[mesh]\ntype = \"cartesian\"\nNx = 9\nNy = 7\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n",
+                "[mesh]\ntype = \"cartesian_tri\"\nNx = 6\nNy = 5\n[[periodic]]\nzones = [\"left\", \"right\"]\n",
                 "[mesh]\ntype = \"file\"\nfilename = \"" + file + "\"\n" + periodic_pairs_input(2)};
     }
     const std::string file = write_temp_shared("mallard_distributed_periodic.msh", jittered_periodic_mesh_3d(4));
-    return {"[mesh]\ntype = \"cartesian_tet\"\nNx = 4\nNy = 3\nNz = 3\nperiodic = [\"x\", \"y\", \"z\"]\n",
-            "[mesh]\ntype = \"cartesian_mixed\"\nNx = 6\nNy = 3\nNz = 4\nperiodic = [\"x\", \"z\"]\n",
+    return {"[mesh]\ntype = \"cartesian_tet\"\nNx = 4\nNy = 3\nNz = 3\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n",
+            "[mesh]\ntype = \"cartesian_mixed\"\nNx = 6\nNy = 3\nNz = 4\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n",
             "[mesh]\ntype = \"file\"\nfilename = \"" + file + "\"\n" + periodic_pairs_input(3)};
 }
 
@@ -420,7 +678,7 @@ std::pair<PeriodicNodes, std::vector<bool>> serial_classes(const MeshBlock & blo
 TEST(DistributedMeshTest, PeriodicClassesMatchTheSerialMatcherWithoutGatheringTheZones) {
     for (const std::string & input : periodic_inputs()) {
         SCOPED_TRACE(input);
-        const toml::value parsed = parse_toml(input);
+        const Input parsed = parse_toml(input);
         const MeshBlock block = read_mesh_block(parsed);
         const auto pairs = Mesh::periodic_pairs(parsed);
         const auto [expected, on_zone] = serial_classes(block, pairs);
@@ -456,7 +714,7 @@ TEST(DistributedMeshTest, PeriodicZonesThatDoNotMatchAreRejectedOnEveryRank) {
     std::string pairs = periodic_pairs_input(N_DIM);
     const std::string unit = "translation = [1.0";
     pairs.replace(pairs.find(unit), unit.size(), "translation = [0.9");
-    const toml::value parsed = parse_toml("[mesh]\ntype = \"file\"\nfilename = \"" + file + "\"\n" + pairs);
+    const Input parsed = parse_toml("[mesh]\ntype = \"file\"\nfilename = \"" + file + "\"\n" + pairs);
     uint32_t reported = 0;
     try {
         DistributedMesh distributed(read_mesh_block(parsed), Mesh::periodic_pairs(parsed));

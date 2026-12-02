@@ -38,6 +38,62 @@ constexpr uint8_t MAX_FACES = (N_DIM == 2) ? 4 : 6;
 constexpr uint8_t MAX_FACE_QUAD = (N_DIM == 2) ? 4 : 9;
 
 /**
+ * @brief Relative widening of the neighbor range in bound-preserving scaling:
+ *        a smooth extremum overshoots its neighbors' averages, and where a
+ *        quantity barely varies (the pressure of a low-Mach flame) that
+ *        overshoot is far below the quantity but not below its range.
+ */
+constexpr rtype BOUND_SLACK = 1.0e-3_r;
+
+/**
+ * @brief Stencil entries reached across a periodic rotation. The face field
+ *        of a stencil slot holds the mirror face (or -1) of an entry whose
+ *        cell and mirror face do not turn. Otherwise it holds
+ *        -2 - ((b + 1) ROTATION_SPAN + (rel + REL_BIAS) TURN_SPAN + turns + TURN_BIAS),
+ *        with b the mirror face's boundary ordinal (TENO::boundary_faces, -1
+ *        if none), turns the turns about the axis of the cell (or of the
+ *        mirror face) that bring it into the reconstructed cell's frame, and
+ *        rel those of the cell relative to its mirror face: its state turns
+ *        by rel into the face's frame, takes the ghost there, then by turns.
+ */
+constexpr int32_t TURN_SPAN = 64;
+constexpr int32_t TURN_BIAS = 32;
+constexpr int32_t REL_SPAN = 5;
+constexpr int32_t REL_BIAS = 2;
+constexpr int32_t ROTATION_SPAN = TURN_SPAN * REL_SPAN;
+constexpr int64_t MAX_ROTATED_BOUNDARY_FACES = (int64_t(1) << 31) / ROTATION_SPAN - 2;
+
+/** @brief Face field of an entry with mirror face `face` (or -1; boundary ordinal `boundary`). */
+KOKKOS_INLINE_FUNCTION
+int32_t entry_code(const int32_t face, const int32_t boundary, const int turns, const int rel) {
+    if (turns == 0 && rel == 0) return face;
+    if (turns <= -TURN_BIAS || turns >= TURN_BIAS || rel < -REL_BIAS || rel > REL_BIAS) {
+        Kokkos::abort("TENO: a stencil turns too often about the periodic rotation's axis.");
+    }
+    return -2 - ((boundary + 1) * ROTATION_SPAN + (rel + REL_BIAS) * TURN_SPAN + (turns + TURN_BIAS));
+}
+
+/**
+ * @brief The mirror face (or -1) of a face field, the row of
+ *        TENO::entry_rotations that turns the entry into the reconstructed
+ *        cell's frame (-1: none) and the row that turns the cell into its
+ *        mirror face's (-1: none).
+ */
+template <typename Faces>
+KOKKOS_INLINE_FUNCTION
+int32_t entry_face(const int32_t code, const Faces & boundary_faces, int32_t & row, int32_t & rel_row) {
+    row = -1;
+    rel_row = -1;
+    if (code >= -1) return code;
+    const int32_t x = -2 - code;
+    row = x % TURN_SPAN;
+    const int32_t rel = (x / TURN_SPAN) % REL_SPAN - REL_BIAS;
+    if (rel != 0) rel_row = rel + TURN_BIAS;
+    const int32_t b = x / ROTATION_SPAN - 1;
+    return b < 0 ? -1 : boundary_faces(b);
+}
+
+/**
  * @brief Index of entry (l, m), l <= m, of a symmetric n x n matrix stored as
  *        its upper triangle, row by row.
  */
@@ -56,21 +112,33 @@ constexpr uint8_t SLICE_SHIFT =
 
 /**
  * @brief Per-cell stencils of different sizes, stored without padding to the
- *        largest one in the mesh. Slot s of a cell's stencil holds the stencil
- *        cell, its mirror boundary face (or -1) and `width` pseudo-inverse
- *        entries. Consecutive cells form slices of 2^shift cells; a slice is
- *        padded to its largest stencil and interleaves its cells' slots.
- *        With single, pinv holds the pseudo-inverse entries as floats, two to
- *        an element, at the same indices.
+ *        largest one in the mesh. Slot s of a cell's stencil holds an entry
+ *        and `width` pseudo-inverse entries. An entry e >= 0 is the stencil
+ *        cell e, without a mirror face; e < 0 is the image -1 - e, whose cell
+ *        and mirror boundary face (TENO's face field) images holds at
+ *        2 (-1 - e) and 2 (-1 - e) + 1: images are rare, so the face field
+ *        is stored only for them. Consecutive cells form slices of 2^shift
+ *        cells; a slice is padded to its largest stencil and interleaves its
+ *        cells' slots. The pseudo-inverse entries are packed the same way,
+ *        in blocks of 2^shift tables, and a cell finds its own through
+ *        pinv_index: (first slot of its block) << shift | its lane. Without
+ *        shared tables, a cell's block is its slice and its lane its own;
+ *        with them (always, outside tests), the cells of a stencil shape point
+ *        to one table. With single, pinv holds the pseudo-inverse entries as
+ *        floats, two to an element, at the same indices.
  */
 struct PackedStencils {
     Kokkos::View<uint64_t *> slice_start;  // (slice): first slot of the slice
+    Kokkos::View<uint64_t *> pinv_index;   // (cell): where its pseudo-inverse entries are
     Kokkos::View<int32_t *> cells;
-    Kokkos::View<int32_t *> faces;
+    Kokkos::View<int32_t *> images;        // (2 image + {0: cell, 1: face field})
     Kokkos::View<rtype *> pinv;
     uint8_t shift = SLICE_SHIFT;
     uint8_t width = 0;
     bool single = false;
+    bool shared = false;  // cells share pseudo-inverses (host-side flag)
+    // shared, host: (2 shape + {0: its pinv_index, 1: global id of the cell whose table it is}), by pinv_index
+    Kokkos::View<uint64_t *, Kokkos::HostSpace> shape_owner;
 
     /** @brief Elements of pinv that hold n entries. */
     KOKKOS_INLINE_FUNCTION
@@ -78,19 +146,29 @@ struct PackedStencils {
         return single ? (n * sizeof(float) + sizeof(rtype) - 1) / sizeof(rtype) : n;
     }
 
+    /** @brief The entry of image k. */
+    KOKKOS_INLINE_FUNCTION
+    static int32_t image_entry(const uint64_t k) { return -1 - static_cast<int32_t>(k); }
+
     /** @brief One cell's stencil, resolved once per cell, for pseudo-inverse entries of type T. */
     template <typename T>
     struct RowT {
         const T * pinv_;
         const int32_t * cells_;
-        const int32_t * faces_;
+        const int32_t * images_;
         uint8_t shift;
 
         KOKKOS_INLINE_FUNCTION
-        int32_t cell(const uint32_t s) const { return cells_[s << shift]; }
+        int32_t cell(const uint32_t s) const {
+            const int32_t e = cells_[s << shift];
+            return e >= 0 ? e : images_[2 * (-1 - e)];
+        }
 
         KOKKOS_INLINE_FUNCTION
-        int32_t face(const uint32_t s) const { return faces_[s << shift]; }
+        int32_t face(const uint32_t s) const {
+            const int32_t e = cells_[s << shift];
+            return e >= 0 ? -1 : images_[2 * (-1 - e) + 1];
+        }
 
         /** @brief Entry l of slot s, for pseudo-inverses of WIDTH entries per slot. */
         template <uint8_t WIDTH>
@@ -99,6 +177,50 @@ struct PackedStencils {
     };
     using Row = RowT<rtype>;
 
+    /**
+     * @brief RowT of a cell whose slot s holds the cell plus offsets[s], none
+     *        an image: the same entries and pseudo-inverse entries, without
+     *        reading the cell's slots.
+     */
+    template <typename T>
+    struct BlockRowT {
+        const T * pinv_;
+        const int32_t * offsets_;
+        int32_t cell_;
+        uint8_t shift;
+
+        KOKKOS_INLINE_FUNCTION
+        int32_t cell(const uint32_t s) const { return cell_ + offsets_[s]; }
+
+        KOKKOS_INLINE_FUNCTION
+        int32_t face(const uint32_t) const { return -1; }
+
+        template <uint8_t WIDTH>
+        KOKKOS_INLINE_FUNCTION
+        rtype pinv(const uint32_t s, const uint32_t l) const { return rtype(pinv_[(s * WIDTH + l) << shift]); }
+    };
+
+    /**
+     * @brief BlockRowT if offsets_ is set, else RowT: for threads of one team
+     *        whose cells take either.
+     */
+    template <typename T>
+    struct MixedRowT {
+        RowT<T> packed;
+        const int32_t * offsets_;
+        int32_t cell_;
+
+        KOKKOS_INLINE_FUNCTION
+        int32_t cell(const uint32_t s) const { return offsets_ ? cell_ + offsets_[s] : packed.cell(s); }
+
+        KOKKOS_INLINE_FUNCTION
+        int32_t face(const uint32_t s) const { return offsets_ ? -1 : packed.face(s); }
+
+        template <uint8_t WIDTH>
+        KOKKOS_INLINE_FUNCTION
+        rtype pinv(const uint32_t s, const uint32_t l) const { return packed.template pinv<WIDTH>(s, l); }
+    };
+
     // The arrays are single allocations whose base pointers reach the kernels
     // as parameters: pointers loaded from device memory (e.g. a table of
     // separately allocated chunks) compile to generic loads, which made the
@@ -106,12 +228,53 @@ struct PackedStencils {
     // T: float if single, else rtype
     template <typename T = rtype>
     KOKKOS_INLINE_FUNCTION
+    const T * pinv_of(const uint32_t c) const {
+        const uint64_t own = pinv_index(c);
+        const uint32_t mask = (1u << shift) - 1;
+        return reinterpret_cast<const T *>(pinv.data()) + (((own >> shift) * width) << shift) + (own & mask);
+    }
+
+    template <typename T = rtype>
+    KOKKOS_INLINE_FUNCTION
     RowT<T> row(const uint32_t c) const {
         const uint64_t start = slice_start(c >> shift);
         const uint32_t lane = c & ((1u << shift) - 1);
-        return RowT<T>{reinterpret_cast<const T *>(pinv.data()) + ((start * width) << shift) + lane,
-                       cells.data() + (start << shift) + lane, faces.data() + (start << shift) + lane, shift};
+        return RowT<T>{pinv_of<T>(c), cells.data() + (start << shift) + lane, images.data(), shift};
     }
+
+    /** @brief block_row(c, offsets) if offsets, else row(c). */
+    template <typename T = rtype>
+    KOKKOS_INLINE_FUNCTION
+    MixedRowT<T> mixed_row(const uint32_t c, const int32_t * offsets) const {
+        if (offsets) return MixedRowT<T>{RowT<T>{pinv_of<T>(c), nullptr, nullptr, shift}, offsets, static_cast<int32_t>(c)};
+        return MixedRowT<T>{row<T>(c), nullptr, static_cast<int32_t>(c)};
+    }
+
+    /** @brief The row of cell c, whose slot s holds cell c + offsets[s]. */
+    template <typename T = rtype>
+    KOKKOS_INLINE_FUNCTION
+    BlockRowT<T> block_row(const uint32_t c, const int32_t * offsets) const {
+        return BlockRowT<T>{pinv_of<T>(c), offsets, static_cast<int32_t>(c), shift};
+    }
+};
+
+/**
+ * @brief Central stencils of the cells of structured blocks by index
+ *        arithmetic (see docs/design/structured_blocks.md): a cell of a
+ *        block shape has no image in its central stencil, and its slot s
+ *        holds the cell plus the shape's offset s.
+ */
+struct BlockStencils {
+    static constexpr uint32_t NONE = ~0u;
+    Kokkos::View<uint32_t *> shape;   // (reconstructed cell): its block shape, or NONE; empty if no cell has one
+    Kokkos::View<int32_t *> offsets;  // (shape stride + s)
+    uint32_t stride = 0;
+
+    KOKKOS_INLINE_FUNCTION
+    uint32_t shape_of(const uint32_t c) const { return shape.extent(0) ? shape(c) : NONE; }
+
+    KOKKOS_INLINE_FUNCTION
+    const int32_t * offsets_of(const uint32_t k) const { return offsets.data() + size_t(k) * stride; }
 };
 
 /** @brief (cell, k): central moments of each cell, mean of ((x - x_c) / h_c)^a ... (3D). */
@@ -120,8 +283,9 @@ using Moments = Kokkos::View<double **, Kokkos::LayoutRight>;
 /**
  * @brief The terms of the smoothness-indicator matrix (3D): entry e
  *        (upper_index(l, m)) is sum_t weight(t) moments(cell, moment(t)) over
- *        t in [start(e), start(e + 1)), with products of D^beta factors (whole
- *        numbers below 2^16) as weights; term(t) holds weight(t) << 16 | moment(t).
+ *        t in [start(e), start(e + 1)), with products of D^beta factors and
+ *        multinomial coefficients (whole numbers below 2^16) as weights;
+ *        term(t) holds weight(t) << 16 | moment(t).
  */
 struct SmoothnessTerms {
     Kokkos::View<uint32_t *> start;
@@ -223,11 +387,16 @@ T ipow(const T x, const uint8_t n) {
  */
 template <typename T> KOKKOS_INLINE_FUNCTION
 void monomials(const uint8_t r, const T xi, const T eta, T * phi) {
-    const uint8_t nk = n_dof(r);
-    for (uint8_t l = 0; l < nk; l++) {
-        uint8_t a, b;
-        exponents(l, a, b);
-        phi[l] = ipow(xi, a) * ipow(eta, b);
+    // Powers by repeated multiplication, as ipow forms them
+    T px[MAX_DEGREE + 1], py[MAX_DEGREE + 1];
+    px[0] = py[0] = T(1);
+    for (uint8_t k = 1; k <= r; k++) {
+        px[k] = px[k - 1] * xi;
+        py[k] = py[k - 1] * eta;
+    }
+    uint8_t l = 0;
+    for (uint8_t d = 1; d <= r; d++) {
+        for (uint8_t b = 0; b <= d; b++) phi[l++] = px[d - b] * py[b];
     }
 }
 
@@ -251,13 +420,40 @@ void monomial_gradients(const uint8_t r, const T xi, const T eta, T * d_xi, T * 
  */
 template <typename T> KOKKOS_INLINE_FUNCTION
 void monomials(const uint8_t r, const T xi, const T eta, const T zeta, T * phi) {
+    // Powers by repeated multiplication, as ipow forms them
+    T px[MAX_DEGREE + 1], py[MAX_DEGREE + 1], pz[MAX_DEGREE + 1];
+    px[0] = py[0] = pz[0] = T(1);
+    for (uint8_t k = 1; k <= r; k++) {
+        px[k] = px[k - 1] * xi;
+        py[k] = py[k - 1] * eta;
+        pz[k] = pz[k - 1] * zeta;
+    }
     uint8_t l = 0;
     for (uint8_t d = 1; d <= r; d++) {
         for (int i = d; i >= 0; i--) {
-            for (int j = d - i; j >= 0; j--) {
-                phi[l++] = ipow(xi, static_cast<uint8_t>(i)) * ipow(eta, static_cast<uint8_t>(j)) *
-                           ipow(zeta, static_cast<uint8_t>(d - i - j));
-            }
+            for (int j = d - i; j >= 0; j--) phi[l++] = px[i] * py[j] * pz[d - i - j];
+        }
+    }
+}
+
+/**
+ * @brief Derivatives of all monomials of degree 1..r at a point x (N_DIM
+ *        coordinates, already scaled): d[l * N_DIM + k] = d phi_l / d x_k.
+ */
+template <typename T> KOKKOS_INLINE_FUNCTION
+void monomial_derivatives(const uint8_t r, const T * x, T * d) {
+    const uint8_t nk = n_dof(r);
+    for (uint8_t l = 0; l < nk; l++) {
+        uint8_t e[3] = {0, 0, 0};
+        if constexpr (N_DIM == 2) {
+            exponents(l, e[0], e[1]);
+        } else {
+            exponents(l, e[0], e[1], e[2]);
+        }
+        for (uint8_t k = 0; k < N_DIM; k++) {
+            T v = T(e[k]);
+            for (uint8_t j = 0; j < N_DIM && e[k] > 0; j++) v *= ipow(x[j], static_cast<uint8_t>(j == k ? e[j] - 1 : e[j]));
+            d[l * N_DIM + k] = v;
         }
     }
 }

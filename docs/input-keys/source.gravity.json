@@ -1,0 +1,11 @@
+{
+ "dimension": "acceleration (m s^-2)",
+ "dims": [
+  2,
+  3
+ ],
+ "set_in": [
+  "examples/poiseuille_pipe/input.toml"
+ ],
+ "type": "array"
+}

@@ -1,0 +1,12 @@
+{
+ "default": "10",
+ "defaults_by_dim": {
+  "3": "18"
+ },
+ "dims": [
+  2,
+  3
+ ],
+ "set_in": [],
+ "type": "integer"
+}

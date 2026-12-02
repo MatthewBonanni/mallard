@@ -18,6 +18,8 @@
 
 #include <Kokkos_Macros.hpp>
 
+#include "lock_arrays.h"
+
 #ifndef Mallard_DIM
 #define Mallard_DIM 2
 #endif
@@ -40,8 +42,8 @@
 #endif
 
 /** @brief rtype literal, e.g. 0.5_r, so constants do not promote float expressions to double. */
-KOKKOS_INLINE_FUNCTION constexpr rtype operator""_r(long double x) { return static_cast<rtype>(x); }
-KOKKOS_INLINE_FUNCTION constexpr rtype operator""_r(unsigned long long x) { return static_cast<rtype>(x); }
+KOKKOS_INLINE_FUNCTION consteval rtype operator""_r(long double x) { return static_cast<rtype>(x); }
+KOKKOS_INLINE_FUNCTION consteval rtype operator""_r(unsigned long long x) { return static_cast<rtype>(x); }
 
 /**
  * @brief A tolerance that depends on rtype's precision: double_tol in double
@@ -94,5 +96,11 @@ const std::array<std::string, N_PRIMITIVE> PRIMITIVE_NAMES = {
     "H"
 };
 #endif
+
+/** @brief Free a container's memory now (assigning {} to a std::vector only empties it). */
+template <typename T>
+void release(T & container) {
+    T().swap(container);
+}
 
 #endif // COMMON_TYPEDEF_H

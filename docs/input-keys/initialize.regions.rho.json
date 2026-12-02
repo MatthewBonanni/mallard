@@ -1,0 +1,16 @@
+{
+ "dims": [
+  2,
+  3
+ ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z"
+  ]
+ },
+ "set_in": [
+  "examples/shock_bubble_2d/input.toml"
+ ]
+}

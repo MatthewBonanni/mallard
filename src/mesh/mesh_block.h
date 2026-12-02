@@ -2,7 +2,8 @@
  * @file mesh_block.h
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief A rank's contiguous block of a mesh, by global id, and the sources
- *        that produce one: HDF5 mesh files, Gmsh files and generated meshes.
+ *        that produce one: HDF5 mesh files, other mesh files and generated
+ *        meshes.
  * @version 0.4
  * @date 2026-10-02
  *
@@ -18,7 +19,7 @@
 #include <string>
 #include <vector>
 
-#include <toml.hpp>
+#include "input.h"
 
 #include "common_typedef.h"
 #include "mesh.h"
@@ -42,6 +43,8 @@ struct MeshBlock {
     std::vector<uint64_t> face_nodes;
     std::vector<uint32_t> face_zone;        // index into zone_names
     std::vector<std::string> zone_names;    // every zone, on every rank
+    std::vector<uint32_t> cell_zone;          // per cell, index into cell_zone_names; empty without cell zones
+    std::vector<std::string> cell_zone_names; // every rank
     // High-order boundary faces: CSR per boundary face (empty if none at all)
     // into the coordinates of all its nodes, corners first in Gmsh order;
     // linear faces have none
@@ -75,7 +78,7 @@ struct MeshBlock {
 rtype stretched_coordinate(uint32_t i, uint32_t n, rtype L, rtype beta);
 
 /** @brief [mesh] stretching: the tanh factor of each direction, 0 (uniform) if not given. */
-Stretching mesh_stretching(const toml::value & input);
+Stretching mesh_stretching(const Input & input);
 
 /**
  * @brief Part r of p of a generated 2D mesh (cartesian, cartesian_tri or
@@ -96,7 +99,49 @@ MeshBlock cartesian_3d_block(uint32_t nx, uint32_t ny, uint32_t nz, rtype Lx, rt
                              uint64_t first_node, uint64_t end_node, const Stretching & stretching = {});
 
 /** @brief Total cell and node counts of a generated 3D box. */
+/**
+ * @brief An annulus r_in <= r <= r_out, or its sector 0 <= theta <= angle
+ *        (radians, angle < 2 pi), of n_theta x n_r quadrilaterals, extruded in
+ *        3D over 0 <= z <= Lz into n_theta x n_r x n_z hexahedra: rank r of p
+ *        holds its share of cells and nodes. Zones: inner, outer, start
+ *        (theta = 0) and end (theta = angle) of a sector, and in 3D back
+ *        (z = 0) and front (z = Lz).
+ */
+MeshBlock annulus_block(uint32_t n_theta, uint32_t n_r, uint32_t n_z, double r_in, double r_out, double angle,
+                        double Lz, int r, int p);
+
+/**
+ * @brief The [mesh] table, read and checked without the mesh file: its type and
+ *        the keys of that type. Mesh::init and read_mesh_block make the mesh it describes.
+ */
+struct MeshInput {
+    MeshType type = MeshType::FROM_FILE;
+    std::string filename;                 // a mesh file's, which is not opened
+    std::array<uint32_t, 3> n{};          // cells per direction; an annulus: theta, r, z
+    std::array<rtype, 3> length{};        // a box's sides; an annulus: Lz third
+    double angle = 0.0, r_inner = 0.0, r_outer = 0.0;  // an annulus' sweep (radians) and radii
+    Stretching stretching{};
+    MeshTransform transform;
+};
+
+/** @brief The [mesh] table of the input (see MeshInput). */
+MeshInput read_mesh_input(const Input & input);
+
+/** @brief annulus_block of the [mesh] table (type = "annulus"), for rank r of p. */
+MeshBlock annulus_block(const MeshInput & mesh, int r, int p);
+
 std::array<uint64_t, 2> cartesian_3d_size(uint32_t nx, uint32_t ny, uint32_t nz, MeshType kind);
+
+/**
+ * @brief [mesh.transform] of a mesh file: x -> R (S x) + t for scale S
+ *        (`scale`, a number or one per axis), rotation R (`rotate`: degrees
+ *        counterclockwise in 2D; {axis, angle} in 3D) and translation t
+ *        (`translate`). The identity if absent; an error for generated meshes.
+ */
+MeshTransform mesh_transform(const Input & input);
+
+/** @brief Map a block's node coordinates (and high-order face nodes) by transform. */
+void transform_block(MeshBlock & block, const MeshTransform & transform);
 
 /** @brief Node (x, y) of the supersonic wedge mesh, moved from the box node (x, y). */
 std::array<rtype, 2> wedge_node(rtype x, rtype y, rtype Ly);
@@ -106,15 +151,35 @@ inline uint64_t block_begin(uint64_t n, int r, int p) { return n * uint64_t(r) /
 
 /**
  * @brief This rank's block of the mesh described by the [mesh] table
- *        (collective): an HDF5 mesh file (.h5), a Gmsh file, or a generated
- *        mesh. Generated meshes number cells and nodes exactly as Mesh::init.
- *        A Gmsh file is read whole by every rank, so large meshes should be
- *        converted to HDF5 first.
+ *        (collective): an HDF5 mesh file (.h5), another mesh file (see
+ *        read_file_block), or a generated mesh. Generated meshes number cells
+ *        and nodes exactly as Mesh::init.
  */
-MeshBlock read_mesh_block(const toml::value & input);
+MeshBlock read_mesh_block(const Input & input);
 
-/** @brief This rank's block of a Gmsh file (every rank reads the whole file). */
-MeshBlock read_gmsh_block(const std::string & filename);
+/**
+ * @brief Volume and centroid of each of the block's cells, as Mesh computes
+ *        them, without building faces (collective: nodes of other ranks'
+ *        blocks are fetched). Straight-sided cells; see cell_geometry.
+ */
+std::vector<CellGeometry> block_cell_geometry(const MeshBlock & block, bool axisymmetric = false);
+
+/**
+ * @brief This rank's block of a mesh file other than HDF5, read by the ranks
+ *        together (collective; see mesh_file.h) by its extension: Gmsh or
+ *        Fluent (.msh, told apart by their first character), Fluent case
+ *        (.cas), CGNS (.cgns), or a directory: OpenFOAM.
+ */
+MeshBlock read_file_block(const std::string & filename);
+
+/**
+ * @brief mesh.filename (default mesh.msh), or an error naming the key, its line
+ *        and the directory relative paths start from if no such file exists.
+ */
+std::string mesh_filename(const Input & input);
+
+/** @brief The error of a generated mesh.type that this dimension's solver does not make. */
+InputError mesh_type_dimension_error(const Input & input, const std::string & type);
 
 /** @brief Whether a mesh file name denotes an HDF5 mesh file (.h5 or .hdf5). */
 bool is_hdf5_mesh(const std::string & filename);
@@ -124,6 +189,9 @@ bool have_hdf5();
 
 /** @brief Whether several ranks can write one HDF5 mesh file together. */
 bool have_parallel_hdf5();
+
+/** @brief The dimension (2 or 3) of an HDF5 mesh file, read by this rank alone. */
+int mesh_h5_dimension(const std::string & filename);
 
 /**
  * @brief Read this rank's block of an HDF5 mesh file (collective): cells,

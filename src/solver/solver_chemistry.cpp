@@ -14,10 +14,12 @@
  */
 
 #include "solver.h"
+#include "gated.h"
 
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <stdexcept>
 
 #include <Kokkos_Core.hpp>
 
@@ -38,31 +40,28 @@ struct MaxCostFunctor {
 void Solver::init_chemistry() {
     reacting = false;
     if (!input.contains("chemistry")) return;
-    const toml::value & table = input.at("chemistry");
-    if (!toml::find_or<bool>(table, "enabled", true)) return;
-    const std::string integrator = toml::find_or<std::string>(table, "integrator", "rosenbrock");
-    if (integrator != "rosenbrock") {
-        throw InputError("chemistry.integrator = \"" + integrator + "\" is not one of: rosenbrock.");
-    }
-    const std::string coupling = toml::find_or<std::string>(table, "coupling", "strang");
+    const Input & table = input.at("chemistry");
+    if (!find_value_or<bool>(table, "enabled", true)) return;
+    const std::string coupling = find_value_or<std::string>(table, "coupling", "strang");
     if (coupling != "strang" && coupling != "simpler") {
         throw InputError("chemistry.coupling = \"" + coupling + "\" is not one of: strang, simpler.");
     }
     simpler = coupling == "simpler";
-    chemistry_load_balance = toml::find_or<bool>(table, "load_balance", false);
+    chemistry_load_balance = find_value_or<bool>(table, "load_balance", false);
     const chemistry::Mechanism & mech = mixture_model->mechanism();
     if (mech.reactions.empty()) {
         throw InputError("[chemistry]: the mechanism " + mech.file + " has no reactions.");
     }
     chemistry_options = reactor_options(input);
-    T_frozen = find_double_or(table, "T_frozen", 0.0);
-    fuse_chemistry = toml::find_or<bool>(table, "fuse_half_steps", false);
+    T_frozen = find_double_or(table, "T_frozen", dim::temperature, 0.0);
+    chemistry_explicit_step = find_value_or<bool>(table, "explicit_step", false);
+    fuse_chemistry = find_value_or<bool>(table, "fuse_half_steps", !simpler);
     if (simpler && fuse_chemistry) {
         throw InputError("chemistry.fuse_half_steps applies to Strang splitting; coupling = \"simpler\" makes one "
                          "chemistry call per step already.");
     }
     if (table.contains("lanes")) {
-        const toml::value & v = table.at("lanes");
+        const Input & v = table.at("lanes");
         if (!v.is_integer() || v.as_integer() < 0 || v.as_integer() > 1024 ||
             (v.as_integer() & (v.as_integer() - 1)) != 0) {
             throw InputError(toml::format_error("chemistry.lanes must be 0 (automatic) or a power of 2", v, "here"));
@@ -75,54 +74,145 @@ void Solver::init_chemistry() {
 
 void Solver::allocate_chemistry() {
     chem_h = Kokkos::View<rtype *>("chem_h", mesh->n_cells);
-    h_chem_h = Kokkos::create_mirror_view(chem_h);
+    h_chem_h = pinned_mirrors(chem_h);
     chem_cost = Kokkos::View<rtype *>("chem_cost", mesh->n_cells);
-    h_chem_cost = Kokkos::create_mirror_view(chem_cost);
+    h_chem_cost = pinned_mirrors(chem_cost);
     hrr = Kokkos::View<rtype *>("hrr", mesh->n_cells);
-    h_hrr = Kokkos::create_mirror_view(hrr);
+    chem_failures = Kokkos::View<int64_t *>("chem_failures", 1);
+    chem_dt = Kokkos::View<double>("chem_dt");
+    chem_io = Kokkos::View<double *, Kokkos::SharedHostPinnedSpace>("chem_io", 2);
+    h_hrr = pinned_mirrors(hrr);
     production = Kokkos::View<rtype **, Kokkos::LayoutRight>("production", mesh->n_cells, mixture.n_species);
-    h_production = Kokkos::create_mirror_view(production);
+    h_production = pinned_mirrors(production);
 
     CellChemistryOptions options;
     options.reactor = chemistry_options;
     options.T_frozen = T_frozen;
     options.lanes = chemistry_lanes;
+    options.explicit_step = chemistry_explicit_step;
     options.forced = simpler;
     if (simpler) transport_rate = State("transport_rate", mesh->n_cells, mixture.n_species);
     cell_chemistry.init(mixture, mixture_model->mechanism(), kinetics, options, mesh->n_cells);
     // Balance when the slowest rank's chemistry work exceeds the mean by 5%
-    if (chemistry_load_balance && is_distributed()) cell_chemistry.balance_across_ranks(0.05);
+    if (chemistry_load_balance && is_distributed()) cell_chemistry.balance_across_ranks(0.05, halo.uses_nccl());
 }
 
-void Solver::advance_chemistry(const double dt_chem) {
+void Solver::set_chemistry_dt(const double dt_chem) {
+    const Kokkos::View<double> d = chem_dt;
+    gated::parallel_for("chemistry_dt", 1, KOKKOS_LAMBDA(const int) { d() = dt_chem; });
+}
+
+void Solver::run_chemistry(const ChemistryForcing * forcing, const bool audited) {
+    const bool audit = audited && run_health.clip_site != HealthState::NONE;
+    const Kokkos::View<double *> clipped =
+        audit ? run_health.repairs.recorder(run_health.clip_site).change : Kokkos::View<double *>();
+    // SIMPLER's chemistry moves every cell, so the ledger has no element balance of it
+    const bool ledger = audit && !forcing;
+    if (ledger) run_health.ledger.chemistry_begin(species, clipped);
+    mark_chemistry_time(true);
+    cell_chemistry.advance(conservatives, species, T_seed, chem_h, chem_cost, mesh->n_owned(), chem_dt,
+                           tfles_on || pasr_on ? chem_time_scale : Kokkos::View<rtype *>(), forcing);
+    mark_chemistry_time(false);
+    if (ledger) run_health.ledger.chemistry_end(species, clipped);
+    if (audit) {
+        run_health.repairs.touch(run_health.clip_site, run_health.clip_flags);
+        gated::fill(run_health.clip_flags, uint8_t(0));
+    }
+}
+
+void Solver::advance_chemistry(const double dt_chem, const bool audited) {
     const double start = timer.seconds();
-    const CellChemistry::Statistics stats =
-        cell_chemistry.advance(conservatives, species, T_seed, chem_h, chem_cost, mesh->n_owned(), dt_chem,
-                               tfles_on || pasr_on ? chem_time_scale : Kokkos::View<rtype *>());
-    check_chemistry(stats, start);
+    set_chemistry_dt(dt_chem);
+    run_chemistry(nullptr, audited);
+    check_chemistry();
     t_wall_chemistry += timer.seconds() - start;
 }
 
-void Solver::check_chemistry(const CellChemistry::Statistics & stats, const double start) {
-    chem_active_cells = stats.active;
-    Kokkos::fence();
-    const double local = timer.seconds() - start;
-    const auto sums = comm::allreduce(std::array<double, 4>{static_cast<double>(stats.failures), local,
-                                                            static_cast<double>(stats.active),
-                                                            static_cast<double>(stats.sent)},
-                                      comm::Op::SUM);
-    const uint64_t failures = static_cast<uint64_t>(sums[0]);
-    if (comm::size() > 1) {
-        t_chemistry_slowest += comm::allreduce(local, comm::Op::MAX);
-        t_chemistry_mean += sums[1] / comm::size();
-        chem_cells_integrated += sums[2];
-        chem_cells_sent += sums[3];
-    }
-    if (failures > 0) {
-        throw std::runtime_error("the chemistry integrator failed in " + std::to_string(failures) +
-                                 " cells at step " + std::to_string(step) + " (more than chemistry.max_steps "
-                                 "sub-steps or a vanishing sub-step); try a smaller time step or larger max_steps.");
-    }
+void Solver::allocate_unflushed() {
+    if (unflushed.flow.is_allocated()) return;
+    unflushed = State("unflushed", mesh->n_cells, static_cast<uint32_t>(species.extent(1)));
+    unflushed_T_seed = Kokkos::View<rtype *>("unflushed_T_seed", T_seed.extent(0));
+    unflushed_chem_h = Kokkos::View<rtype *>("unflushed_chem_h", chem_h.extent(0));
+    unflushed_chem_cost = Kokkos::View<rtype *>("unflushed_chem_cost", chem_cost.extent(0));
+    h_unflushed = pinned_mirrors(unflushed.flow);
+    h_unflushed_species = pinned_mirrors(unflushed.species);
+    h_unflushed_T_seed = pinned_mirrors(unflushed_T_seed);
+    h_unflushed_chem_h = pinned_mirrors(unflushed_chem_h);
+    cell_chemistry.allocate_kept();
+}
+
+void Solver::keep_unflushed() {
+    const Kokkos::DefaultExecutionSpace exec;
+    deep_copy(exec, unflushed, state());
+    gated::copy(exec, unflushed_T_seed, T_seed);
+    gated::copy(exec, unflushed_chem_h, chem_h);
+    gated::copy(exec, unflushed_chem_cost, chem_cost);
+    cell_chemistry.keep();
+}
+
+void Solver::restore_unflushed() {
+    const Kokkos::DefaultExecutionSpace exec;
+    deep_copy(exec, state(), unflushed);
+    gated::copy(exec, T_seed, unflushed_T_seed);
+    gated::copy(exec, chem_h, unflushed_chem_h);
+    gated::copy(exec, chem_cost, unflushed_chem_cost);
+    cell_chemistry.restore();
+    halo_current = false;
+}
+
+void Solver::flush_chemistry() {
+    if (!reacting || chemistry_flushed || chemistry_pending <= 0.0) return;
+    allocate_unflushed();
+    keep_unflushed();
+    // The repair audit counts the pending half step once, in the call it is fused into
+    advance_chemistry(chemistry_pending, false);
+    chemistry_flushed = true;
+    halo_current = false;
+}
+
+void Solver::unflush_chemistry() {
+    if (!chemistry_flushed) return;
+    restore_unflushed();
+    chemistry_flushed = false;
+}
+
+void Solver::swap_unflushed() {
+    if (!mirrors_unflushed) return;
+    const auto swap = [](const auto & a, const auto & b) {
+        if (a.span() != b.span()) throw std::logic_error("swap_unflushed: mirrors of different sizes");
+        std::swap_ranges(a.data(), a.data() + a.span(), b.data());
+    };
+    swap(h_conservatives, h_unflushed);
+    swap(h_species, h_unflushed_species);
+    swap(h_T_seed, h_unflushed_T_seed);
+    swap(h_chem_h, h_unflushed_chem_h);
+}
+
+void Solver::reduce_chemistry_failures() {
+    const Kokkos::View<uint64_t *> tally = cell_chemistry.tallies();
+    const Kokkos::View<int64_t *> f = chem_failures;
+    gated::parallel_for("chemistry_failures_total", 1, KOKKOS_LAMBDA(const int) {
+        f(0) = static_cast<int64_t>(tally(CellChemistry::FAILURES));
+    });
+    if (is_distributed()) comm::allreduce_device(chem_failures, comm::Op::SUM, halo.uses_nccl());
+    const Kokkos::View<double *, Kokkos::SharedHostPinnedSpace> io = chem_io;
+    gated::parallel_for("chemistry_failures_out", 1, KOKKOS_LAMBDA(const int) { io(1) = static_cast<double>(f(0)); });
+}
+
+void Solver::check_chemistry() {
+    reduce_chemistry_failures();
+    Kokkos::fence("check_chemistry");
+    check_chemistry_failures();
+}
+
+void Solver::check_chemistry_failures() {
+    const uint64_t total = static_cast<uint64_t>(chem_io(1));
+    if (total <= chem_failures_seen) return;
+    const uint64_t failures = total - chem_failures_seen;
+    chem_failures_seen = total;
+    throw std::runtime_error("the chemistry integrator failed in " + std::to_string(failures) +
+                             " cells at step " + std::to_string(step) + " (more than chemistry.max_steps "
+                             "sub-steps or a vanishing sub-step); try a smaller time step or larger max_steps.");
 }
 
 void Solver::update_heat_release_rate() {
@@ -131,10 +221,17 @@ void Solver::update_heat_release_rate() {
     // The modeled rates of the thickened flame or the partially stirred reactor
     Kokkos::View<rtype *> q = hrr, scale = chem_time_scale;
     Kokkos::View<rtype **, Kokkos::LayoutRight> w = production;
-    Kokkos::parallel_for("tfles_rates", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+    gated::parallel_for("tfles_rates", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
         q(c) *= scale(c);
         for (uint32_t k = 0; k < w.extent(1); k++) w(c, k) *= scale(c);
     });
+}
+
+RHSFunction Solver::simpler_transport_rhs() {
+    return [this](State solution, State rhs, rtype t_stage, rtype c) {
+        calc_rhs(solution, rhs, t_stage, c);
+        subtract_transport_rate(rhs);
+    };
 }
 
 void Solver::take_simpler_step() {
@@ -145,34 +242,46 @@ void Solver::take_simpler_step() {
     calc_rhs(state(), transport_rate, t);
     const double start = timer.seconds();
     const ChemistryForcing forcing{transport_rate, rhs_vec[0]};
-    const CellChemistry::Statistics stats =
-        cell_chemistry.advance(conservatives, species, T_seed, chem_h, chem_cost, mesh->n_owned(),
-                               static_cast<double>(dt), tfles_on || pasr_on ? chem_time_scale : Kokkos::View<rtype *>(),
-                               &forcing);
-    check_chemistry(stats, start);
+    set_chemistry_dt(static_cast<double>(dt));
+    run_chemistry(&forcing);
+    check_chemistry();
     t_wall_chemistry += timer.seconds() - start;
     halo_current = false;
-    const RHSFunction corrected = [this](State solution, State rhs, rtype t_stage) {
-        calc_rhs(solution, rhs, t_stage);
-        subtract_transport_rate(rhs);
-    };
     const rtype half_dt = 0.5_r * dt;
-    time_integrator->take_step(t + half_dt, half_dt, solution_vec, rhs_vec, corrected);
+    time_integrator->take_step(t + half_dt, half_dt, solution_vec, rhs_vec, simpler_transport_rhs());
 }
 
 void Solver::subtract_transport_rate(const State & rhs) {
     const StateView F = transport_rate.flow, dU = rhs.flow;
     const SpeciesView F_Y = transport_rate.species, dY = rhs.species;
     const uint32_t ns = transport_rate.n_species();
-    Kokkos::parallel_for("simpler_correction", mesh->n_owned(), KOKKOS_LAMBDA(const uint32_t c) {
+    gated::parallel_for("simpler_correction", mesh->n_owned(), KOKKOS_LAMBDA(const uint32_t c) {
         FOR_I_CONSERVATIVE dU(c, i) -= F(c, i);
         for (uint32_t k = 0; k < ns; k++) dY(c, k) -= F_Y(c, k);
     });
 }
 
-std::pair<uint64_t, double> Solver::chemistry_statistics() {
-    rtype max_cost = 0.0_r;
-    Kokkos::parallel_reduce("chemistry_cost", mesh->n_owned(), MaxCostFunctor{chem_cost}, Kokkos::Max<rtype>(max_cost));
-    return {comm::allreduce(chem_active_cells, comm::Op::SUM),
-            static_cast<double>(comm::allreduce(max_cost, comm::Op::MAX))};
+void Solver::chemistry_reductions(step_queue::Chemistry * out) {
+    using Memory = Kokkos::DefaultExecutionSpace::memory_space;
+    gated::parallel_reduce("chemistry_cost", mesh->n_owned(), MaxCostFunctor{chem_cost},
+                            Kokkos::Max<rtype, Memory>(Kokkos::View<rtype, Memory>(&out->max_cost)));
+    const Kokkos::View<uint64_t *> tally = cell_chemistry.tallies();
+    const Kokkos::View<uint64_t[2]> substeps = cell_chemistry.substeps();
+    const bool counted = substeps.is_allocated();
+    gated::parallel_for("chemistry_counts", 1, KOKKOS_LAMBDA(const int) {
+        out->last_active = tally(CellChemistry::LAST_ACTIVE);
+        for (int i = 0; i < 2; i++) out->substeps[i] = counted ? substeps(i) : 0;
+    });
+}
+
+double Solver::chemistry_explicit_marked() const {
+    const comm::SelfScope scope = communication_scope();
+    uint64_t marked = 0;
+    if (reacting) {
+        const Kokkos::View<rtype *> h = chem_h;
+        gated::parallel_reduce(
+            "chemistry_explicit_marked", mesh->n_owned(),
+            KOKKOS_LAMBDA(const uint32_t c, uint64_t & m) { if (h(c) < 0.0_r) m++; }, marked);
+    }
+    return comm::allreduce(double(marked), comm::Op::SUM);
 }

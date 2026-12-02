@@ -1,0 +1,12 @@
+{
+ "default": "1.0",
+ "defaults_by_dim": {
+  "3": "0.125"
+ },
+ "dims": [
+  2,
+  3
+ ],
+ "set_in": [],
+ "type": "number"
+}

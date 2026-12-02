@@ -1,0 +1,23 @@
+{
+ "dimension": "heat flux (kg s^-3)",
+ "dims": [
+  2
+ ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "n",
+   "n_m",
+   "u",
+   "u_m"
+  ]
+ },
+ "required": true,
+ "set_in": [
+  "examples/heated_wall/input.toml"
+ ],
+ "type": "number"
+}
