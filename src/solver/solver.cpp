@@ -1999,8 +1999,8 @@ void Solver::read_numerics() {
 }
 
 void Solver::read_positivity_limiter(const TENO * teno) {
-    const std::optional<bool> requested =
-        find_optional<bool>(input, "numerics", "positivity_limiter", "on with TENO's bound_preserving, else off");
+    const std::optional<bool> requested = find_optional<bool>(
+        input, "numerics", "positivity_limiter", "on with TENO's bound_preserving in planar single-gas runs, else off");
     positivity_requested = requested.value_or(false);
     positivity_limiter = requested.value_or(teno && teno->bound_preserving && !axisymmetric && !is_mixture());
     if (!positivity_requested) return;
@@ -2016,7 +2016,7 @@ void Solver::read_positivity_limiter(const TENO * teno) {
                     "Remove positivity_limiter, or use gas = \"perfect\" in [physics]");
     }
     if (axisymmetric) {
-        throw error("is not available in axisymmetric runs yet (#1673)",
+        throw error("is not available for axisymmetric runs yet (#1673)",
                     "Remove positivity_limiter, or set axisymmetric = false in [physics]");
     }
     const std::string unmet = positivity_unmet();
