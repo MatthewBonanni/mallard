@@ -251,15 +251,15 @@ TEST(MUSCL3D, TableGradientsMatchTheLeastSquaresSolveOnAStretchedBoxWithBoundary
     auto h_state = Kokkos::create_mirror_view(bd.face_state);
     for (uint32_t f = 0; f < mesh->n_faces; f++) {
         if (h_index(f) < 0) continue;
-        FOR_I_CONSERVATIVE h_state(h_index(f), i) = static_cast<rtype>(
-            field(i, mesh->h_face_coords(f, 0), mesh->h_face_coords(f, 1), mesh->h_face_coords(f, 2)));
+        FOR_I_CONSERVATIVE h_state(h_index(f), i) = static_cast<rtype>(field(
+            i, double(mesh->h_face_coords(f, 0)), double(mesh->h_face_coords(f, 1)), double(mesh->h_face_coords(f, 2))));
     }
     Kokkos::deep_copy(bd.face_state, h_state);
     Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
     auto h_W = Kokkos::create_mirror_view(W);
     for (uint32_t c = 0; c < mesh->n_cells; c++) {
-        FOR_I_CONSERVATIVE h_W(c, i) = static_cast<rtype>(
-            field(i, mesh->h_cell_coords(c, 0), mesh->h_cell_coords(c, 1), mesh->h_cell_coords(c, 2)));
+        FOR_I_CONSERVATIVE h_W(c, i) = static_cast<rtype>(field(
+            i, double(mesh->h_cell_coords(c, 0)), double(mesh->h_cell_coords(c, 1)), double(mesh->h_cell_coords(c, 2))));
     }
     Kokkos::deep_copy(W, h_W);
 

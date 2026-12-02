@@ -52,6 +52,7 @@ set(MALLARD_TEST_SOURCES
     numerics_preset_test.cpp
     tfles_test.cpp
     check_test.cpp
+    gas_models_test.cpp
     stencils_test.cpp
     run_report_test.cpp
     run_page_test.cpp
@@ -154,12 +155,13 @@ FetchContent_Declare(
   GIT_REPOSITORY https://github.com/google/googletest.git
   GIT_TAG v1.18.0
   SYSTEM
+  FIND_PACKAGE_ARGS 1.18 NAMES GTest CONFIG
 )
 # Test-only: `cmake --install` leaves GoogleTest out
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
-target_link_libraries(mallard-test PRIVATE gtest)
+target_link_libraries(mallard-test PRIVATE GTest::gtest)
 
 target_link_libraries(mallard-test PRIVATE MallardCommands MallardApi)
 # Malformed CGNS files written by the tests

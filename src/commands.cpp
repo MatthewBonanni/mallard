@@ -475,6 +475,12 @@ constexpr Option PACK_OPTIONS[] = {
      "missing or added, and the input, mesh and files read against the SHA-256 the run recorded."},
 };
 
+constexpr Option TABLE_CHECK_OPTIONS[] = {
+    {"--format", "", "text|json",
+     "text: the verdict, then the table's tags, provenance, axes and fields; json: the same as one JSON object "
+     "(schema mallard-table-check), for scripts and table generators' conformance tests. Default: text."},
+};
+
 constexpr Option RESOLVE_OPTIONS[] = {
     {"--restart", "", "FILE", "The input of the run as started from this restart file."},
     {"--format", "", "toml|json", "toml (default), or JSON: the resolved input as text, the numerics preset as run "
@@ -598,8 +604,10 @@ std::string capabilities_json() {
                                  .raw("run_control", control)
                                  .raw("convergence", entry(interfaces::CONVERGENCE))
                                  .raw("pack", entry(interfaces::PACK))
+                                 .raw("gas_models", entry(interfaces::GAS_MODELS))
                                  .raw("expressions", entry(interfaces::EXPRESSIONS))
                                  .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
+                                 .raw("table_check", entry(interfaces::TABLE_CHECK))
                                  .str();
     return json::Object()
         .add("schema", interfaces::CAPABILITIES.name)
@@ -956,6 +964,27 @@ constexpr Command COMMANDS[] = {
         .run = list_keys_main,
     },
     {
+        .name = "list models",
+        .group = "Inspect",
+        .summary = "The gas models a case chooses between, and the keys that select each",
+        .synopsis = "mallard list models [INPUT] [--format text|json]",
+        .description =
+            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry and flamelet table (FPV), each "
+            "with the keys it sets (and their values), the keys it requires and the keys and tables it does not "
+            "read, which switching a case to it removes. With an input file, reads its keys (not its mesh or "
+            "mechanism) and marks the model it chooses. --format json gives the same as one object (schema "
+            "mallard-gas-models, version 1), for front ends that offer the choice.",
+        .options = LIST_OPTIONS,
+        .arguments = OPTIONAL_INPUT,
+        .examples = "$ mallard list models\n"
+                    "$ mallard list models flame.toml --format json",
+        .exit_status = "0  listed\n"
+                       "1  the input cannot be read (the error is printed)\n"
+                       "2  usage error",
+        .dim = Case::input_file,
+        .run = list_models_main,
+    },
+    {
         .name = "list expressions",
         .group = "Inspect",
         .summary = "The functions and constants of expressions, with their arguments",
@@ -1051,6 +1080,35 @@ constexpr Command COMMANDS[] = {
                        "meshes without --remap)",
         .dim = Case::output,
         .run = diff_main,
+    },
+    {
+        .name = "table check",
+        .group = "Inspect",
+        .summary = "Check a flamelet table as a run reads it, and summarize it",
+        .synopsis = "mallard table check FILE [--format text|json]",
+        .description =
+            "Reads a table of tabulated chemistry (gas = \"flamelet\") with the reader a run uses, and so refuses it "
+            "for the reasons a run would, with the same message: the format (docs/design/table_format.md, version "
+            "1), and the contract of its model and thermodynamics tags (the axes, fields, units and value ranges "
+            "they need). A table it accepts, a run reads. Without a case, it cannot check what depends on one: the "
+            "run's pressure against the table's (W-TABLE-PRESSURE).\n"
+            "\n"
+            "Then it summarizes what it read: the model, thermodynamics and transport tags, the pressure, the "
+            "precision (float64, float32, or mixed when the fields differ), the species block, the provenance "
+            "(generator, creation time, mechanism and its SHA-256, dependencies), each axis with its nodes and "
+            "transform, and each field Mallard reads with its units, axes and precision. A table whose flamelets "
+            "are not of unity Lewis number gets the warning a run gives (W-TABLE-TRANSPORT). With --format json the "
+            "report is one JSON object, also for a refused table (valid false and the reason as error), so that a "
+            "table generator can test its writer against this Mallard. Needs a build with HDF5.",
+        .options = TABLE_CHECK_OPTIONS,
+        .arguments = FILE_ARGUMENTS,
+        .examples = "$ mallard table check h2_fpv.h5\n"
+                    "$ mallard table check h2_fpv.h5 --format json | jq .valid",
+        .exit_status = "0  a run reads the table\n"
+                       "1  the table is refused, cannot be read, or the build has no HDF5\n"
+                       "2  usage error",
+        .dim = Case::none,
+        .run = table_check_main,
     },
     {
         .name = "mesh convert",
@@ -1428,6 +1486,7 @@ constexpr Family FAMILIES[] = {
     {"list", "Catalogs: the fields, species, input keys, expression functions and case templates there are."},
     {"mesh", "Commands on meshes."},
     {"post", "Commands on a run's output: probes, integrals, snapshots, derived fields and averages of it, the speeds of a premixed flame in it, and the grid convergence of several runs."},
+    {"table", "Commands on tables of tabulated chemistry (flamelet tables)."},
 };
 
 constexpr std::string_view GROUPS[] = {"Run", "Set up", "Inspect", "Mesh", "Post", "Share", "Maintain"};
