@@ -143,10 +143,6 @@ FIGURES = {"entropy_production": entropy_production, "log_mean": log_mean,
 RC = {"mathtext.fontset": "cm", "svg.fonttype": "path"}
 
 
-# Computer Modern's fonts encode glyphs off their Unicode points, so the math is drawn as paths
-RC = {"mathtext.fontset": "cm", "svg.fonttype": "path"}
-
-
 def figures(names=None):
     for name, draw in FIGURES.items():
         if not names or name in names:
