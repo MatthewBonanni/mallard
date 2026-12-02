@@ -5356,13 +5356,16 @@ void TENO::init_wall_fits() {
                              s_q * (double(m.h_node_coords(b, i)) - double(m.h_node_coords(a, i)));
             return true;
         } else {
-            if (h_quad_weights(f, q) == 0.0_r) return false;
             if (h_quad_points.extent(0) > 0) {
+                if (h_quad_weights(f, q) == 0.0_r) return false;
                 FOR_I_DIM x[i] = double(h_quad_points(f, q, i));
             } else {
-                // Planar faces: the points the device places from the nodes (planar_face_point)
+                // Planar faces: the points the device places from the nodes (planar_face_point). The walls of
+                // halo cells past the first layer are no state faces, which face_quad_weights holds alone
+                const PlanarFace face = planar_face(h_face_nodes, h_node_coords, f);
+                if (q >= (face.triangle ? n_rule_triangle : n_rule_quadrilateral)) return false;
                 rtype x_q[N_DIM];
-                planar_face_point(planar_face(h_face_nodes, h_node_coords, f), h_face_rule, q, x_q);
+                planar_face_point(face, h_face_rule, q, x_q);
                 FOR_I_DIM x[i] = double(x_q[i]);
             }
             return true;
