@@ -477,6 +477,15 @@ std::string appended_array(const std::string & text, const std::string & name) {
     return text.substr(at + sizeof(n), n);
 }
 
+/** @brief An appended array a snapshot writes in rtype (its points and fields), as doubles. */
+std::vector<double> reals(const std::string & text, const std::string & name) {
+    const std::vector<rtype> v = as<rtype>(appended_array(text, name));
+    return {v.begin(), v.end()};
+}
+
+/** @brief A tolerance for values written in rtype: tol in double builds, rtype's round-off of magnitude 1 if larger. */
+double written(const double tol) { return std::max(tol, 16.0 * double(std::numeric_limits<rtype>::epsilon())); }
+
 /** @brief Rows [first, first + n) of a flat array of width values each. */
 template <typename T>
 std::vector<T> slice(const std::vector<T> & v, int64_t first, int64_t n, size_t width = 1) {
@@ -1016,9 +1025,9 @@ TEST(RegionSnapshotsTest, C0VolumesHaveOneValuePerNodeAtTheOrderOfTheReconstruct
         EXPECT_EQ(cell_data.find("Name=\"RHO\""), std::string::npos);
         EXPECT_NE(s.find("Name=\"CONTINUITY\""), std::string::npos);
         EXPECT_NE(s.find("\"continuity\":\"C0\""), std::string::npos);
-        const std::vector<double> x = as<double>(appended_array(s, "Points")), rho = as<double>(appended_array(s, "RHO"));
+        const std::vector<double> x = reals(s, "Points"), rho = reals(s, "RHO");
         ASSERT_EQ(rho.size() * 3, x.size()) << n;
-        EXPECT_EQ(as<double>(appended_array(s, "U")).size(), x.size()) << n;
+        EXPECT_EQ(reals(s, "U").size(), x.size()) << n;
         double worst = 0.0;
         std::map<std::array<double, 3>, double> at;
         for (size_t i = 0; i < rho.size(); i++) {
@@ -1029,7 +1038,7 @@ TEST(RegionSnapshotsTest, C0VolumesHaveOneValuePerNodeAtTheOrderOfTheReconstruct
         }
         errors.push_back(worst);
         const std::string b = read_all(prefix + "b_000000.vtu");
-        const std::vector<double> y = as<double>(appended_array(b, "Points")), rho_b = as<double>(appended_array(b, "RHO"));
+        const std::vector<double> y = reals(b, "Points"), rho_b = reals(b, "RHO");
         ASSERT_EQ(rho_b.size() * 3, y.size()) << n;
         ASSERT_GT(rho_b.size(), 20u) << n;
         ASSERT_LT(rho_b.size(), rho.size()) << n;
@@ -1055,7 +1064,7 @@ TEST(RegionSnapshotsTest, C0VolumesAreOfTheirOwnStep) {
                              "\"\ncontinuity = \"C0\"\nformat = \"vtu\"\ninterval = 2\nfields = [\"RHO\"]\n",
                          "n_steps = " + std::to_string(n_steps) + "\ndt = 1.0e-3\n"));
         rho.push_back(0.0);
-        for (const double v : as<double>(appended_array(read_all(prefix + "_000002.vtu"), "RHO"))) rho.back() += v * v;
+        for (const double v : reals(read_all(prefix + "_000002.vtu"), "RHO")) rho.back() += v * v;
         EXPECT_NE(rho.back(), 0.0);
     }
     EXPECT_EQ(rho[0], rho[1]);
@@ -1075,24 +1084,31 @@ TEST(RegionSnapshotsTest, C0HighOrderViewsShareTheirPoints) {
     EXPECT_NE(c.find("Name=\"CONTINUITY\""), std::string::npos);
     using Position = std::array<int64_t, 3>;
     const auto position = [](const std::vector<double> & x, const size_t i) {
-        return Position{std::llround(x[3 * i] * 1e9), std::llround(x[3 * i + 1] * 1e9), std::llround(x[3 * i + 2] * 1e9)};
+        // The nodes lie at multiples of 1/24, far from the bins' edges
+        return Position{std::llround(x[3 * i] * 1e5), std::llround(x[3 * i + 1] * 1e5), std::llround(x[3 * i + 2] * 1e5)};
     };
-    const std::vector<double> xd = as<double>(appended_array(d, "Points")), rho_d = as<double>(appended_array(d, "RHO"));
+    const std::vector<double> xd = reals(d, "Points"), rho_d = reals(d, "RHO");
     // Per cell: a pyramid's two tetrahedra give its value twice
-    std::map<Position, std::map<int64_t, double>> cells;
-    for (size_t i = 0; i < rho_d.size(); i++) cells[position(xd, i)][std::llround(rho_d[i] * 1e11)] = rho_d[i];
+    std::map<Position, std::vector<double>> cells;
+    for (size_t i = 0; i < rho_d.size(); i++) cells[position(xd, i)].push_back(rho_d[i]);
     std::map<Position, std::pair<double, size_t>> mean;
-    for (const auto & [x, values] : cells) {
-        for (const auto & [key, v] : values) mean[x].first += v;
-        mean[x].second = values.size();
+    for (auto & [x, values] : cells) {
+        std::sort(values.begin(), values.end());
+        for (size_t k = 0; k < values.size(); k++) {
+            if (k > 0 && values[k] - values[k - 1] <= 1e-11) continue;
+            mean[x].first += values[k];
+            mean[x].second++;
+        }
     }
-    const std::vector<double> xc = as<double>(appended_array(c, "Points")), rho_c = as<double>(appended_array(c, "RHO"));
+    const std::vector<double> xc = reals(c, "Points"), rho_c = reals(c, "RHO");
     ASSERT_EQ(rho_c.size(), mean.size());
     ASSERT_LT(rho_c.size(), rho_d.size());
+    // Single precision cannot tell a pyramid's two values (alike to round-off) from neighbors' (1e-6 apart)
+    const bool values = sizeof(rtype) == sizeof(double);
     for (size_t i = 0; i < rho_c.size(); i++) {
         const auto match = mean.find(position(xc, i));
         ASSERT_NE(match, mean.end()) << i;
-        EXPECT_NEAR(rho_c[i], match->second.first / double(match->second.second), 1e-13) << i;
+        if (values) EXPECT_NEAR(rho_c[i], match->second.first / double(match->second.second), 1e-13) << i;
     }
     EXPECT_EQ(as<int64_t>(appended_array(c, "connectivity")).size(), rho_d.size());
 }
@@ -1262,13 +1278,15 @@ std::string points_list(const std::vector<std::array<double, 3>> & x) {
 } // namespace
 
 TEST(RegionSnapshotsTest, C0ProbesAreContinuousAcrossCells) {
-    // Pairs of points 1e-7 apart on either side of faces: a probe reading each cell's polynomial jumps between
+    // Pairs of points on either side of faces, 1e-7 from them: a probe reading each cell's polynomial jumps between
     // them, a C0 one does not
     if (comm::size() > 1) GTEST_SKIP() << "serial";
     const std::string dir = fresh_dir("c0_probes_continuous");
+    // 1e-7 from the faces, farther where rtype cannot tell the sides apart there
+    const double gap = written(1.0e-7);
     std::vector<std::array<double, 3>> x;
     for (const double face : {2.0 / 6.0, 3.0 / 6.0, 4.0 / 6.0}) {
-        for (const double side : {-1.0e-7, 1.0e-7}) x.push_back({face + side, 0.43, 0.61});
+        for (const double side : {-gap, gap}) x.push_back({face + side, 0.43, 0.61});
     }
     const std::vector<std::string> meshes =
         N_DIM == 3 ? std::vector<std::string>{"cartesian_tet", "cartesian_prism"} : std::vector<std::string>{"cartesian_tri"};
@@ -1294,8 +1312,8 @@ TEST(RegionSnapshotsTest, C0ProbesAreContinuousAcrossCells) {
             jump_q = std::max(jump_q, std::abs(c[r].at("Q_CRITERION") - c[r + 1].at("Q_CRITERION")));
         }
         EXPECT_GT(jump_d, 1.0e-5);
-        EXPECT_LT(jump_c, 1.0e-6);
-        EXPECT_LT(jump_q, 1.0e-4);
+        EXPECT_LT(jump_c, 10.0 * gap);
+        EXPECT_LT(jump_q, 1.0e3 * gap);
     }
     }
     std::string sampling = read_all(dir + "/c.csv");
@@ -1322,7 +1340,7 @@ TEST(RegionSnapshotsTest, C0ProbesReadTheC0Snapshots) {
                          "points = " + points_list(x) + "\ninterval = 1\nfields = [\"RHO\", \"P\"]\n",
                          "n_steps = 1\ndt = 1.0e-3\n", teno ? RECONSTRUCTION_TENO : RECONSTRUCTION_MUSCL));
         const std::string v = read_all(dir + (teno ? "/v_high_order_000001.vtu" : "/v_000001.vtu"));
-        const std::vector<double> points = as<double>(appended_array(v, "Points")), rho = as<double>(appended_array(v, "RHO"));
+        const std::vector<double> points = reals(v, "Points"), rho = reals(v, "RHO");
         const auto rows = probe_rows(dir + "/c.csv");
         ASSERT_GE(rows.size(), x.size());
         for (size_t i = 0; i < x.size(); i++) {
@@ -1330,11 +1348,11 @@ TEST(RegionSnapshotsTest, C0ProbesReadTheC0Snapshots) {
             size_t found = rho.size();
             for (size_t p = 0; p < rho.size(); p++) {
                 bool same = true;
-                for (size_t d = 0; d < N_DIM; d++) same = same && std::abs(points[3 * p + d] - x[i][d]) < 1e-12;
+                for (size_t d = 0; d < N_DIM; d++) same = same && std::abs(points[3 * p + d] - x[i][d]) < written(1e-12);
                 if (same) found = p;
             }
             ASSERT_LT(found, rho.size()) << i;
-            EXPECT_NEAR(row.at("RHO"), rho[found], 1e-12) << i;
+            EXPECT_NEAR(row.at("RHO"), rho[found], written(1e-12)) << i;
         }
     }
 }
@@ -1348,7 +1366,7 @@ TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
                                "continuity = \"C0\"\nfields = [\"RHO\", \"P\"]\n";
     run_case(annulus_case(writer, "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_TENO));
     const auto points_of = [&] {
-        return as<double>(appended_array(read_all(dir + "/v_high_order_000001.vtu"), "Points"));
+        return reals(read_all(dir + "/v_high_order_000001.vtu"), "Points");
     };
     const std::vector<double> points = points_of();
     std::set<std::array<double, 3>> distinct;
@@ -1358,7 +1376,7 @@ TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
         const std::array<double, 3> y = {points[3 * p], points[3 * p + 1], points[3 * p + 2]};
         distinct.insert(y);
         const double r = std::hypot(y[0], y[1]);
-        if (std::abs(r - 1.0) < 1e-12 || std::abs(r - 2.0) < 1e-12) on_wall++;
+        if (std::abs(r - 1.0) < written(1e-12) || std::abs(r - 2.0) < written(2e-12)) on_wall++;
         if (r > 1.0 + 1e-9 && r < 1.2 && x.size() < 8 && p % 5 == 0) x.push_back(y);
     }
     EXPECT_EQ(distinct.size(), points.size() / 3);
@@ -1369,7 +1387,7 @@ TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
                                    "type = \"points\"\npoints = " + points_list(x) + "\ninterval = 1\nfields = [\"RHO\"]\n",
                           "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_TENO));
     const std::vector<double> again = points_of(),
-                              rho = as<double>(appended_array(read_all(dir + "/v_high_order_000001.vtu"), "RHO"));
+                              rho = reals(read_all(dir + "/v_high_order_000001.vtu"), "RHO");
     EXPECT_EQ(again, points);
     const auto rows = probe_rows(dir + "/c.csv");
     ASSERT_GE(rows.size(), x.size());
@@ -1379,12 +1397,12 @@ TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
             if (points[3 * p] == x[i][0] && points[3 * p + 1] == x[i][1] && points[3 * p + 2] == x[i][2]) found = p;
         }
         ASSERT_LT(found, rho.size()) << i;
-        EXPECT_NEAR(rows[rows.size() - x.size() + i].at("RHO"), rho[found], 1e-12) << i;
+        EXPECT_NEAR(rows[rows.size() - x.size() + i].at("RHO"), rho[found], written(1e-12)) << i;
     }
     run_case(annulus_case(writer, "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_MUSCL));
     const std::string v = read_all(dir + "/v_000001.vtu");
     EXPECT_NE(v.find("\"continuity\":\"C0\""), std::string::npos);
-    EXPECT_EQ(as<double>(appended_array(v, "RHO")).size(), as<double>(appended_array(v, "Points")).size() / 3);
+    EXPECT_EQ(reals(v, "RHO").size(), reals(v, "Points").size() / 3);
 }
 
 TEST(RegionSnapshotsTest, C0SurfacesOnCurvedMeshes) {
@@ -1580,7 +1598,7 @@ const std::vector<std::string> H2O2_SPECIES = {"H2", "H", "O", "O2", "OH", "H2O"
 double worst_sum(const std::string & text) {
     std::vector<double> sum;
     for (const std::string & s : H2O2_SPECIES) {
-        const std::vector<double> y = as<double>(appended_array(text, "Y_" + s));
+        const std::vector<double> y = reals(text, "Y_" + s);
         sum.resize(y.size(), 0.0);
         for (size_t i = 0; i < y.size(); i++) sum[i] += y[i];
     }
@@ -1619,13 +1637,13 @@ TEST(RegionSnapshotsTest, C0MassFractionsAreTheSpeciesReconstructionAtTheNodes) 
                               "n_steps = 1\ndt = 1.0e-6\n", reconstruction));
         const std::string c = read_all(dir + "/c_000001.vtu");
         EXPECT_NE(point_data(c).find("Name=\"Y_H2\""), std::string::npos);
-        EXPECT_LT(worst_sum(c), 1.0e-12);
-        const std::vector<double> points = as<double>(appended_array(c, "Points"));
-        const std::vector<double> o2 = as<double>(appended_array(c, "Y_O2")), h2 = as<double>(appended_array(c, "Y_H2"));
+        EXPECT_LT(worst_sum(c), written(1.0e-12));
+        const std::vector<double> points = reals(c, "Points");
+        const std::vector<double> o2 = reals(c, "Y_O2"), h2 = reals(c, "Y_H2");
         if (teno) {
             // At the initial state: the profile moves with the flow
             const std::string c0 = read_all(dir + "/c_000000.vtu");
-            const std::vector<double> o2_0 = as<double>(appended_array(c0, "Y_O2"));
+            const std::vector<double> o2_0 = reals(c0, "Y_O2");
             ASSERT_EQ(o2_0.size(), o2.size());
             double worst = 0.0;
             size_t at = 0;
@@ -1641,7 +1659,7 @@ TEST(RegionSnapshotsTest, C0MassFractionsAreTheSpeciesReconstructionAtTheNodes) 
             EXPECT_LT(worst, 1.0e-6) << point(points[3 * at], points[3 * at + 1], points[3 * at + 2]);
             const std::string welded = read_all(dir + "/c_high_order_000001.vtu");
             EXPECT_NE(point_data(welded).find("Name=\"Y_H2\""), std::string::npos);
-            EXPECT_LT(worst_sum(welded), 1.0e-12);
+            EXPECT_LT(worst_sum(welded), written(1.0e-12));
             const std::string plain = read_all(dir + "/d_high_order_000001.vtu");
             EXPECT_EQ(point_data(plain).find("Name=\"Y_H2\""), std::string::npos);
             EXPECT_NE(plain.find("Name=\"Y_H2\""), std::string::npos);
@@ -1654,24 +1672,26 @@ TEST(RegionSnapshotsTest, C0MassFractionsAreTheSpeciesReconstructionAtTheNodes) 
             size_t found = o2.size();
             for (size_t p = 0; p < o2.size(); p++) {
                 bool same = true;
-                for (size_t d = 0; d < N_DIM; d++) same = same && std::abs(points[3 * p + d] - x[i][d]) < 1e-12;
+                for (size_t d = 0; d < N_DIM; d++) same = same && std::abs(points[3 * p + d] - x[i][d]) < written(1e-12);
                 if (same) found = p;
             }
             ASSERT_LT(found, o2.size()) << i;
-            EXPECT_NEAR(row.at("Y_O2"), o2[found], 1e-13) << i;
-            EXPECT_NEAR(row.at("Y_H2"), h2[found], 1e-13) << i;
+            EXPECT_NEAR(row.at("Y_O2"), o2[found], written(1e-13)) << i;
+            EXPECT_NEAR(row.at("Y_H2"), h2[found], written(1e-13)) << i;
         }
     }
 }
 
 TEST(RegionSnapshotsTest, C0MassFractionsAreContinuousAcrossCells) {
-    // Pairs of points 1e-7 apart on either side of faces about H2's jump: plain point probes read the cell values,
+    // Pairs of points on either side of faces, 1e-7 from them about H2's jump: plain point probes read the cell values,
     // which jump there, C0 ones do not
     if (comm::size() > 1) GTEST_SKIP() << "serial";
     const std::string dir = fresh_dir("c0_species_continuous");
+    // 1e-7 from the faces, farther where rtype cannot tell the sides apart there
+    const double gap = written(1.0e-7);
     std::vector<std::array<double, 3>> x;
     for (const double face : {4.0 / 6.0, 5.0 / 6.0}) {
-        for (const double side : {-1.0e-7, 1.0e-7}) x.push_back({face + side, 0.43, 0.61});
+        for (const double side : {-gap, gap}) x.push_back({face + side, 0.43, 0.61});
     }
     for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
         SCOPED_TRACE(reconstruction);
@@ -1691,7 +1711,7 @@ TEST(RegionSnapshotsTest, C0MassFractionsAreContinuousAcrossCells) {
             }
         }
         EXPECT_GT(jump_d, 1.0e-3);
-        EXPECT_LT(jump_c, 1.0e-6);
+        EXPECT_LT(jump_c, 10.0 * gap);
     }
 }
 
