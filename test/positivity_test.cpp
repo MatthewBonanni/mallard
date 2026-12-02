@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -23,6 +24,7 @@
 #include "data_paths.h"
 #include "diagnostic_code.h"
 #include "exact_riemann.h"
+#include "scratch.h"
 #include "solver.h"
 #include "test_fixtures.h"
 #include "test_utils.h"
@@ -72,7 +74,17 @@ std::string smooth_wave(const std::string & recon, const std::string & extra) {
     return s.str();
 }
 
+/** @brief Each rank runs the whole case, so a divergence's restart and report go to the rank's own directory. */
+struct InRankDirectory {
+    std::filesystem::path previous = std::filesystem::current_path();
+    InRankDirectory() { std::filesystem::current_path(rank_scratch_dir()); }
+    ~InRankDirectory() { std::filesystem::current_path(previous); }
+    InRankDirectory(const InRankDirectory &) = delete;
+    InRankDirectory & operator=(const InRankDirectory &) = delete;
+};
+
 std::unique_ptr<Solver> run(const std::string & input) {
+    const InRankDirectory in_rank_directory;
     auto solver = std::make_unique<Solver>();
     solver->set_distributed(false);
     solver->init(parse_toml(input));
