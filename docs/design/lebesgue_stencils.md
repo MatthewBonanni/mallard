@@ -228,7 +228,8 @@ stencils.
 
 | Test | Fails if |
 |---|---|
-| `Orders/LebesgueBound.ChosenCentralStencilsAreWithinTheBoundOnAMixedMeshWithWalls` (2D and 3D, orders 3 to 6) | a chosen stencil's constant, recomputed from the stored tables, exceeds the bound (the bound raised, the criterion bypassed, the constant computed wrongly or at other points, or a table stored other than the one scored), or the recomputed weights do not reproduce the kernel's face values |
+| `Orders/LebesgueBound.ChosenCentralStencilsAreWithinTheBoundOnAMixedMeshWithWalls` (orders 3 to 6; 3D: $6^3$ mixed tilings, 2D: the wall-layer transition) | a chosen stencil's constant, recomputed from the stored tables, exceeds the bound (the bound raised, the criterion bypassed, the constant computed wrongly or at other points, or a table stored other than the one scored), or the recomputed weights do not reproduce the kernel's face values |
+| `LebesgueBoundSolver.PerturbationAtRestStaysBoundedWhereFixedStencilsGrow` (2D and 3D) | a perturbation at rest grows at order 4 on the wall-layer transition (2D) or the walled prisms (3D), as it does with fixed stencils and, in 3D, with the bound of 10 |
 | `TENO3DJittered.OrderFourBeatsOrderThreeOnJitteredHexahedraAndPrisms` | full-rank stencils of large constant come back (#109) |
 | `EvenOrders/TENO3DSideWalls.*` | the 3D bound goes back to 10 (#126) |
 | `DISABLED_Verification/LebesgueStudy.*`, `DISABLED_Verification/LebesgueStability.*` | nothing: they record the studies above for `tools/docs/lebesgue.py` |

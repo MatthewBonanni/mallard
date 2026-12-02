@@ -721,7 +721,10 @@ degrees (below) against the central stencil size:
 Making only the near-degenerate cells first order removes these modes, and
 in the walled boxes the energy is produced at their wall faces. Bounds of 5
 to 7 do not remove them. Order 6 on tetrahedra and pyramids reaches only
-$\Lambda = 4.3$ to 5, hence the slack of 1.25 above. That leaves one slower
+$\Lambda = 4.3$ to 5 (up to 6.3 in small boxes with walls; every chosen
+constant by cell type and order:
+[design notes](../design/lebesgue_stencils.md#validation)), hence the slack
+of 1.25 above. That leaves one slower
 mode, at order 6 on 25:1 Kuhn tetrahedra with side walls ($+0.022$; $+10^{-7}$
 with the best stencil).
 
