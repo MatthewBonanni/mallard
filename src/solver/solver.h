@@ -1556,10 +1556,10 @@ class Solver {
         rtype hybrid_dilatation_scale = static_cast<rtype>(DEFAULT_DILATATION_SCALE);
         CentralFlux hybrid_central = CentralFlux::RECONSTRUCTED;  // [numerics.hybrid] central
         Kokkos::View<rtype *> cell_upwind;  // hybrid flux: upwind fraction of each cell, else empty
-        bool positivity_limiter = false;         // [numerics] positivity_limiter: limit_flux_positivity
-        bool positivity_requested = false;       // positivity_limiter = true in the input, not by bound_preserving
-        static constexpr rtype POSITIVITY_CFL = 0.5_r;  // kappa_i <= 1 at the step's start (PositivityGeometry)
+        bool positivity_limiter = false;         // bound-preserving TENO, planar single gas: limit_flux_positivity
         Kokkos::View<rtype *> positivity_kappa;  // (cell): dt sum_f A_f alpha_f / V
+        bool positivity_requested = false;  // [numerics] positivity_limiter = true; unset, bound_preserving decides
+        static constexpr rtype POSITIVITY_CFL = 0.5_r;  // kappa_i <= 1 at the step's start (PositivityGeometry)
         std::unique_ptr<TimeIntegrator> time_integrator;
         StepController step_controller;  // [numerics.error_control], else not enabled
         uint64_t n_rejected = 0;         // steps rejected by step_controller in this run
