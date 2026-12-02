@@ -13,9 +13,10 @@ t = 12), whose density error at t = 12 is the scheme's.
   sector of the annulus, capped and unconstrained, and constrained at the full
   degree.
 
-    python tools/docs/constrained_walls.py [--compute --mallard build/src/mallard [--runs DIR] [--threads 2]]
+    python tools/docs/constrained_walls.py [--compute --mallard build/src/mallard [--runs DIR] [--threads 2] [--jobs 1]]
 
---compute runs the cases (about 3 h on 2 threads) and writes
+--compute runs the cases (a few hours on 2 threads; with --runs, cases already
+there are kept) and writes
 constrained_walls.json next to this script; without it the figures read that
 file, so drawing them needs NumPy and Matplotlib only.
 """
@@ -25,6 +26,7 @@ import math
 import os
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -79,26 +81,40 @@ def cell_errors(case_dir):
     return polygons, errors
 
 
-def compute(mallard, runs, threads):
+def compute(mallard, runs, threads, jobs):
+    """Runs every case, jobs at a time, finest first; a case whose result.json is in runs is not run again."""
     sys.path.insert(0, str(ROOT / "tools" / "dev"))
     import curved_convergence as cc
 
+    tasks = [(name, extra, order, level) for name, (extra, every_level) in VARIANTS.items() for order in ORDERS
+             for level in (LEVELS if every_level else LEVELS[:2])]
+
+    def run(task):
+        name, extra, order, level = task
+        case_dir = Path(runs) / f"{name}_o{order}_n{level}"
+        result = case_dir / "result.json"
+        if result.exists():
+            return json.loads(result.read_text())
+        args = argparse.Namespace(mallard=str(Path(mallard).resolve()), triangles=False, jitter=0.0, t_stop=12.0,
+                                  cfl=0.4, mach=MACH, threads=threads, launcher="", extra=extra.replace("\n", "\\n"))
+        r = cc.run_case(str(case_dir), args, order, level, "curved")
+        if r["failed"]:
+            raise RuntimeError(f"{case_dir} failed: see its log.txt")
+        print(f"{name} order {order} n_r = {level}: L1 {r['L1']:.3e}, Linf {r['Linf']:.3e}", flush=True)
+        result.write_text(json.dumps(r) + "\n")
+        return r
+
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        ordered = sorted(tasks, key=lambda t: -t[3])
+        results = dict(zip(ordered, pool.map(run, ordered)))
     cases, maps = [], {}
-    for name, (extra, every_level) in VARIANTS.items():
-        for order in ORDERS:
-            for level in LEVELS if every_level else LEVELS[:2]:
-                args = argparse.Namespace(mallard=str(Path(mallard).resolve()), triangles=False, jitter=0.0,
-                                          t_stop=12.0, cfl=0.4, mach=MACH, threads=threads, launcher="",
-                                          extra=extra.replace("\n", "\\n"))
-                case_dir = Path(runs) / f"{name}_o{order}_n{level}"
-                r = cc.run_case(str(case_dir), args, order, level, "curved")
-                if r["failed"]:
-                    raise RuntimeError(f"{case_dir} failed: see its log.txt")
-                cases.append(dict(variant=name, order=order, level=level, L1=r["L1"], Linf=r["Linf"]))
-                print(f"{name} order {order} n_r = {level}: L1 {r['L1']:.3e}, Linf {r['Linf']:.3e}", flush=True)
-                if order == 5 and level == MAP_LEVEL and name in ("capped", "constrained"):
-                    polygons, errors = cell_errors(case_dir)
-                    maps[name] = dict(polygons=polygons, errors=errors)
+    for task in tasks:
+        name, _, order, level = task
+        r = results[task]
+        cases.append(dict(variant=name, order=order, level=level, L1=r["L1"], Linf=r["Linf"]))
+        if order == 5 and level == MAP_LEVEL and name in ("capped", "constrained"):
+            polygons, errors = cell_errors(Path(runs) / f"{name}_o{order}_n{level}")
+            maps[name] = dict(polygons=polygons, errors=errors)
     DATA.write_text(json.dumps(dict(mach=MACH, t_stop=12.0, cases=cases, maps=maps)) + "\n")
 
 
@@ -175,15 +191,16 @@ def main():
     ap.add_argument("--mallard")
     ap.add_argument("--runs")
     ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--jobs", type=int, default=1, help="cases run at a time")
     args = ap.parse_args()
     if args.compute:
         if not args.mallard:
             ap.error("--compute needs --mallard")
         if args.runs:
-            compute(args.mallard, args.runs, args.threads)
+            compute(args.mallard, args.runs, args.threads, args.jobs)
         else:
             with tempfile.TemporaryDirectory() as runs:
-                compute(args.mallard, runs, args.threads)
+                compute(args.mallard, runs, args.threads, args.jobs)
     figures()
 
 
