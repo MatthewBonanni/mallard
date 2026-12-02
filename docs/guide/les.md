@@ -137,6 +137,7 @@ budget = true      # the model's, the scheme's and molecular dissipation
 *Used in:*
 [`shu_osher`](https://matthewbonanni.github.io/mallard/docs/examples/#shu-osher),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
+[`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
 [`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
