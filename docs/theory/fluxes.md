@@ -262,7 +262,9 @@ $s = \ln(p\rho^{-\gamma})$: the relative change of the density at constant press
 in acoustic waves, which are isentropic, and in uniform flow, and a front over which the density changes by a
 factor $r$ in $n$ cells has $\psi \approx \lvert\ln r\rvert / n$, so $\psi_0$ is the change per cell beyond
 which a front counts as unresolved. A weak shock's entropy jump is third order in its strength: shocks are left
-to the compression sensor.
+to the compression sensor. The indicator is off in the cells the thickened flame model thickens ($F > 1$), whose
+flame spans $n_\mathrm{res}$ cells by construction: there $\psi \approx \ln(\rho_u/\rho_b)/n_\mathrm{res}$ would
+upwind the whole flame and slow it.
 
 With `blending = "smooth"` each indicator $S$ with threshold $S_0$, $\theta$ for
 the compression sensor (with $\nabla\cdot\mathbf{u} < 0$; 0 otherwise) and $\psi$ for the contact sensor,

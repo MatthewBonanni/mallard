@@ -711,6 +711,67 @@ threshold; a lower threshold upwinds more of them. Larger thresholds (0.05,
 key changes the default, which stays the compression sensor alone with the
 switch.
 
+**Flames and LES.** Measured on CPU at reduced resolution (2D and 3D builds,
+double; MUSCL, HLLC, the hybrid flux; thresholds 0.01, 0.02 and 0.05,
+switch unless marked; "Riemann" is `convective_flux = "riemann"` with the
+same reconstruction):
+
+| Case | Riemann | compression sensor | + contact 0.01 | 0.02 | 0.05 | 0.02, smooth |
+|---|---|---|---|---|---|---|
+| H2/air laminar flame, φ = 1 (`h2o2.yaml`), 10 cells per thermal thickness: `S_c / S_L - 1` (Cantera) | -0.33% | +6.6% | -0.35% | -0.35% | +0.86% | -0.33% |
+| the same: largest pressure deviation | 28 Pa | 94 Pa | | 28 Pa | 29 Pa | |
+| the same, 20 cells per thickness (strips of aspect ratio 10): `S_c / S_L - 1` | +0.40% | +1.8% | +0.40% | +0.40% | +0.44% | +0.40% |
+| CH4/air laminar flame, φ = 1 (`gri30.yaml`), 5 cells per thickness, half a flame time: `S_c / S_L - 1` | +1.7% | +6.2% | +1.8% | +2.1% | +3.0% | |
+| the same: largest pressure deviation | 1.4 Pa | 19 Pa | | 1.4 Pa | 2.7 Pa | |
+| Flame-vortex interaction (`examples/flame_vortex`, r / δ = 4, u' / S_L = 30, 4 cells per thickness): peak heat release / planar | 1.748 | 1.834 | | 1.730 | 1.768 | |
+| Thickened flame (TFLES, F = 4, 5 cells across), planar H2/air, MUSCL without limiter: `S_d / S_L - 1` | -11.4% | -6.3% | -11.2% | -11.3% | -11.7% | -11.3% |
+| the same with the TFLES exclusion below | | | -7.1% | -6.3% | -6.3% | |
+| Flame in decaying turbulence, TFLES + Sigma (`examples/flame_turbulence/les.toml` to 0.25 ms): mean `S_T / S_L`, 0.1-0.25 ms | | 0.959 | | 0.933 (with the exclusion: 0.959) | 0.933 | |
+| the same: faces upwind / `eps_num / eps_sgs` | | 15% / 0.04 | | 28% / 0.28 (with the exclusion: 15% / 0.02) | 24% / 0.25 | |
+| Comte-Bellot & Corrsin, 32³, Sigma, `les` preset: spectrum error at stations 2 / 3 | 0.083 / 0.077 | 0.153 / 0.151 | identical | identical | identical | 0.153 / 0.150 |
+| the same: faces upwind / `eps_num / eps_sgs` | - / 1.76 | 0.21% / -0.03 | identical | identical | identical | 0.27% / -0.03 |
+| Compressible decaying turbulence (Johnsen et al. 2010, Mt0 = 0.6), 64³, Sigma, `les` preset: faces upwind | 100% | 0.91% | 22% | 2.4% | 0.91% | 3.9% |
+| the same: `eps_num / eps_sgs` | 1.30 | 0.073 | 0.39 | 0.11 | 0.073 | 0.15 |
+| the same: enstrophy at t / tau = 2 (reference 26.6) | 16.3 | 24.0 | 21.0 | 23.6 | 24.0 | 23.2 |
+| the same: dilatation variance at t / tau = 2 (reference 0.758) | 0.266 | 0.647 | 0.485 | 0.623 | 0.646 | 0.587 |
+
+- Resolved flames: the compression sensor alone leaves the flame central,
+  which makes it 2-7% fast and fills the domain with pressure noise
+  (3-14 times the Riemann solver's). The contact sensor fires on the steep
+  part of the flame (preheat zone to reaction zone, 60-80% of the heat
+  release at 0.02) and brings the flame speed, thickness and noise back to
+  the Riemann solver's, and the flame-vortex interaction's peak heat release
+  with it (within 1%). 0.05 leaves more of the flame central.
+- Thickened flames: TFLES spans the flame over `n_res` cells by
+  construction, so `psi` there is about `ln(rho_u / rho_b) / n_res`, 0.45 for
+  H2/air: every threshold upwinds the whole thickened flame. The central flux
+  makes no noise there (25 Pa against 28 Pa upwind), and upwinding it slows
+  the planar flame by 5% of `S_L` and the turbulent flame by 2.6%, with seven
+  times the numerical dissipation. Hence **the contact indicator is off where
+  the thickened flame model thickens (`F > 1`)**: thickened flames keep the
+  compression sensor's fluxes, and contacts elsewhere in a reacting LES keep
+  the contact sensor (at 0.01 the flame's edges, where `F = 1`, still fire:
+  -7.1%).
+- Turbulence: in nearly incompressible turbulence (CBC, Mt = 0.1) the
+  entropy is uniform and no switch threshold fires (bit-identical results).
+  In compressible turbulence the entropy modes do: at 0.01 a fifth of the
+  faces are upwind, the numerical dissipation is 40% of the model's and the
+  enstrophy and dilatation fall 12% and 25%; 0.02 costs 2% and 4%; 0.05
+  changes nothing. Smooth blending upwinds more than the switch at the same
+  threshold (its logistic starts at a quarter of it).
+- Not run: the channel and the Volvo cold flow (isothermal walls at Mach
+  0.2, and air at 288 K at Mach 0.05): their entropy varies by `O(M^2)` and
+  CBC already shows no firing at Mt = 0.1; anisotropic cells change `psi`
+  through `h = V^(1/d)` (the strips of aspect ratio 10 have `h` 3.2 times the
+  cell width along the flame, which is why 0.05 there upwinds as much as 0.02
+  on square cells).
+
+So `contact_threshold = 0.02` is safe as an opt-in for flames (it improves
+resolved ones and, with the exclusion, leaves thickened ones alone) and for
+LES; 0.01 over-dissipates compressible turbulence, and 0.05 is the
+conservative choice for compressible turbulence that leaves more of a
+resolved flame central.
+
 ### 4.4 Central flux for TENO (#689)
 
 Section 8.1 found TENO-E with the hybrid flux unstable ($\varepsilon_\mathrm{num} = -0.22$ at
