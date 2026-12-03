@@ -97,8 +97,11 @@ rtype smooth_upwind_fraction(const rtype indicator, const rtype threshold) {
  *        indicator psi = h |grad rho / rho - grad p / (gamma p)|, the
  *        relative change across the cell of the density at constant
  *        pressure (contacts, thermal and flame fronts; zero in acoustic
- *        waves), exceeds it. With smooth blending each indicator gives
- *        smooth_upwind_fraction instead of a switch.
+ *        waves), exceeds it, except where the thickened flame model thickens
+ *        the flame (F > 1): it spans n_res cells by construction, and
+ *        upwinding it slows it (docs/design/les.md, section 4.3). With
+ *        smooth blending each indicator gives smooth_upwind_fraction
+ *        instead of a switch.
  *        gradients(c, 0, i) = d rho / d x_i, gradients(c, 1 + k, i) =
  *        d u_k / d x_i, gradients(c, N_DIM + 1, i) = d p / d x_i.
  */
@@ -114,6 +117,7 @@ struct UpwindSensorFunctor {
     rtype dilatation_scale;
     rtype contact_threshold = 0.0_r;  // 0: no contact indicator
     bool smooth = false;
+    Kokkos::View<rtype *[3]> thickening = {};  // TFLES (F, E, Omega) of each cell, else empty
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -150,7 +154,7 @@ struct UpwindSensorFunctor {
         } else if (div < 0.0_r && div2 > threshold * (div2 + omega2 + eps)) {
             phi = 1.0_r;
         }
-        if (contact_threshold > 0.0_r) {
+        if (contact_threshold > 0.0_r && !(thickening.extent(0) > 0 && thickening(c, 0) > 1.0_r)) {
             const rtype h = N_DIM == 2 ? Kokkos::sqrt(volume(c)) : Kokkos::cbrt(volume(c));
             const rtype rho = W(c, 0), gp = g * W(c, N_DIM + 1);
             rtype s2 = 0.0_r;

@@ -434,7 +434,8 @@ void Solver::update_upwind_sensor() {
     gated::parallel_for("upwind_sensor", n_gradient_cells(),
                         UpwindSensorFunctor{viscous_gradients, W_cells, mesh->cell_volume, physics.get_gamma(),
                                             cell_gamma, cell_upwind, hybrid_threshold, hybrid_floor,
-                                            hybrid_dilatation_scale, hybrid_contact_threshold, hybrid_smooth});
+                                            hybrid_dilatation_scale, hybrid_contact_threshold, hybrid_smooth,
+                                            tfles_fields});
 }
 
 void Solver::add_geometric_source(StateView rhs, Kokkos::View<rtype *, Kokkos::LayoutStride> mu) {

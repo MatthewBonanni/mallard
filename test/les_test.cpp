@@ -968,7 +968,7 @@ namespace {
  *        dilatation div (1/s) and the given sensor settings.
  */
 double upwind_fraction(const double drho, const double dp, const double div, const double contact_threshold,
-                       const bool smooth, const double threshold = 0.65) {
+                       const bool smooth, const double threshold = 0.65, const double thickening = 0.0) {
     const double h = 1e-3, p = 1e5, rho = 1.2;
     Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients("gradients", 1);
     Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", 1);
@@ -985,9 +985,14 @@ double upwind_fraction(const double drho, const double dp, const double div, con
     Kokkos::deep_copy(gradients, h_gradients);
     Kokkos::deep_copy(W, h_W);
     Kokkos::deep_copy(volume, h_volume);
+    Kokkos::View<rtype *[3]> tfles;
+    if (thickening > 0.0) {
+        tfles = Kokkos::View<rtype *[3]>("tfles", 1);
+        Kokkos::deep_copy(Kokkos::subview(tfles, 0, 0), static_cast<rtype>(thickening));
+    }
     Kokkos::parallel_for(1, UpwindSensorFunctor{gradients, W, volume, 1.4_r, {}, upwind, static_cast<rtype>(threshold),
                                                 0.0_r, static_cast<rtype>(DEFAULT_DILATATION_SCALE),
-                                                static_cast<rtype>(contact_threshold), smooth});
+                                                static_cast<rtype>(contact_threshold), smooth, tfles});
     auto h_upwind = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), upwind);
     return double(h_upwind(0));
 }
@@ -1005,6 +1010,18 @@ TEST(HybridFlux, ContactSensorSeesDensityChangesAtConstantPressureOnly) {
         EXPECT_EQ(upwind_fraction(0.2, 0.28, 0.0, 0.05, smooth), 0.0) << smooth;
         // A resolved front, 1% across the cell
         EXPECT_EQ(upwind_fraction(0.01, 0.0, 0.0, 0.05, smooth), 0.0) << smooth;
+    }
+}
+
+TEST(HybridFlux, ContactSensorLeavesThickenedFlamesCentral) {
+    for (const bool smooth : {false, true}) {
+        // Where the thickened flame model thickens (F > 1) the front spans n_res cells by construction
+        EXPECT_EQ(upwind_fraction(0.2, 0.0, 0.0, 0.05, smooth, 0.65, 4.0), 0.0) << smooth;
+        EXPECT_EQ(upwind_fraction(0.2, 0.0, 0.0, 0.05, smooth, 0.65, 1.0 + 1e-6), 0.0) << smooth;
+        // Unthickened cells of a TFLES run (F = 1) keep the contact indicator
+        EXPECT_EQ(upwind_fraction(0.2, 0.0, 0.0, 0.05, smooth, 0.65, 1.0), 1.0) << smooth;
+        // and thickened ones the compression sensor
+        EXPECT_GT(upwind_fraction(0.0, 0.0, -1e5, 0.05, smooth, 0.65, 4.0), 0.99) << smooth;
     }
 }
 
