@@ -1614,6 +1614,7 @@ region::CellFields Solver::cell_fields() const {
 
 void Solver::read_sources(region::Regions & regions) {
     sources::SourceTerms::read(input, species_names, regions);
+    read_frame();
     if (!input.contains("source")) return;
     const Input & source = input.at("source");
     if (contains_optional(source, "gravity")) {
@@ -1652,6 +1653,65 @@ void Solver::read_sources(region::Regions & regions) {
     }
 }
 
+void Solver::read_frame() {
+    frame = RotatingFrame();
+    if (!contains_optional(input, "frame")) return;
+    const Input & table = input.at("frame");
+    const std::string docs = "docs/guide/sources.md#rotating-frame";
+#if N_DIM == 2
+    frame.omega[2] = find_real(input, "frame", "angular_velocity", dim::rate);
+#else
+    const std::vector<rtype> w = find_real_vector(input, "frame", "angular_velocity", dim::rate);
+    if (w.size() != 3) {
+        throw InputError({.key = "frame.angular_velocity",
+                          .line = line_of(table, "angular_velocity"),
+                          .message = "has " + logging::count(w.size(), "component") + ", but needs 3: the angular "
+                                     "velocity vector",
+                          .fix = "Write angular_velocity = [wx, wy, wz] in rad/s, right-handed about the axis",
+                          .docs = docs});
+    }
+    for (uint8_t i = 0; i < 3; i++) frame.omega[i] = w[i];
+#endif
+    if (contains_optional(table, "origin")) {
+        const std::vector<rtype> x = find_real_vector(input, "frame", "origin", dim::length);
+        if (x.size() != N_DIM) {
+            throw InputError({.key = "frame.origin",
+                              .line = line_of(table, "origin"),
+                              .message = "has " + logging::count(x.size(), "component") + ", but this build is " +
+                                         std::to_string(N_DIM) + "D",
+                              .fix = N_DIM == 3 ? "Write origin = [x, y, z], a point of the axis"
+                                                : "Write origin = [x, y], the center of rotation",
+                              .docs = docs});
+        }
+        FOR_I_DIM frame.origin[i] = x[i];
+    }
+    bool finite = true;
+    for (const rtype c : frame.omega) finite = finite && std::isfinite(c);
+    for (const rtype c : frame.origin) finite = finite && std::isfinite(c);
+    if (!finite) {
+        throw InputError({.key = "frame.angular_velocity",
+                          .line = line_of(table, "angular_velocity"),
+                          .message = "and origin must be finite",
+                          .docs = docs});
+    }
+    if (axisymmetric) {
+        throw InputError({.key = "frame.angular_velocity",
+                          .line = line_of(table, "angular_velocity"),
+                          .message = "is not available in axisymmetric runs, which have no swirl",
+                          .fix = "Remove [frame], or run the case in 3D (a sector with rotational periodicity)",
+                          .docs = docs});
+    }
+    if (input.contains("particles")) {
+        throw InputError({.key = "frame.angular_velocity",
+                          .line = line_of(table, "angular_velocity"),
+                          .message = "is not yet available with [particles]: the particles would move without the "
+                                     "frame's Coriolis and centrifugal forces",
+                          .fix = "Remove [frame] or [particles]",
+                          .docs = docs});
+    }
+    frame.on = true;
+}
+
 void Solver::init_sources(region::Regions & regions) {
     auto terms = std::make_unique<sources::SourceTerms>(input, mesh, species_names, cell_fields(), regions,
                                                          is_distributed() && halo.uses_nccl());
@@ -1665,6 +1725,17 @@ void Solver::init_sources(region::Regions & regions) {
         face_reconstruction->set_boundaries(boundary_data);
         FOR_I_DIM source_summary.quantity(std::string("gravity ") + "xyz"[i], logging::real(double(gravity[i])),
                                           units::column("m/s^2"), "");
+    }
+    if (frame.on) {
+        boundary_data.frame = frame;
+        face_reconstruction->set_boundaries(boundary_data);
+        source_summary.setting("Rotating frame", "Coriolis and centrifugal forces on the velocity relative to it");
+        for (uint8_t i = static_cast<uint8_t>(N_DIM == 2 ? 2 : 0); i < 3; i++) {
+            source_summary.quantity(std::string("angular velocity ") + "xyz"[i], logging::real(double(frame.omega[i])),
+                                    units::column("rad/s"), "");
+        }
+        FOR_I_DIM source_summary.quantity(std::string("frame origin ") + "xyz"[i],
+                                          logging::real(double(frame.origin[i])), units::column("m"), "");
     }
     if (hold_mass_flow) {
         const uint64_t n_global = is_distributed() ? n_cells_global : mesh->n_owned();

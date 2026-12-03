@@ -2442,9 +2442,12 @@ struct TENOFunctor {
         unit<N_DIM>(n_vec, n);
         rtype W_c[N_CONSERVATIVE];
         FOR_I_CONSERVATIVE W_c[i] = W_e[i];
-        rtype d = 0.0;
-        FOR_I_DIM d += (face_coords(f, i) - cell_coords(c, i)) * n[i];
-        boundaries.ghost_W_at(static_cast<uint32_t>(f), W_c, n, 2.0_r * Kokkos::fabs(d), W_e);
+        rtype d = 0.0, x[N_DIM];
+        FOR_I_DIM {
+            x[i] = cell_coords(c, i);
+            d += (face_coords(f, i) - x[i]) * n[i];
+        }
+        boundaries.ghost_W_at(static_cast<uint32_t>(f), x, W_c, n, 2.0_r * Kokkos::fabs(d), W_e);
         const BoundaryCondition & bc = boundaries.bcs(boundaries.face_bc(f));
         if (bc.type == BoundaryType::FARFIELD) {
             // The characteristic state holds at the face; outside lies the free stream
