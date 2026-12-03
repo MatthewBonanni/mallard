@@ -11,8 +11,9 @@ whose turbulence decays:
 
     python tools/docs/flame_synthetic_inflow.py [--compute --mallard build2d/src/mallard] [names...]
 
---compute runs both side by side on 104 x 52 quadrilaterals of delta_L / 4,
-turning the example's 3D input into a 2D one,
+--compute runs both side by side on 256 x 128 quadrilaterals of delta_L / 10 (the
+example's cells in x and y), turning the example's 3D input into a 2D one, and
+resumes from the runs' latest restart files if --runs holds some,
 with line probes across the channel every 0.25 mm and restart files every 0.01 ms,
 measures them with `mallard post flame` and writes flame_synthetic_inflow.json
 next to this script (about an hour on 2 threads each, on a busy machine;
@@ -38,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples" / "flame_turbulence" / "synthetic_inflow.toml"
 DATA = Path(__file__).resolve().parent / "flame_synthetic_inflow.json"
 S_L = 2.332                 # Cantera, as in the example
-NX, NY = 104, 52            # 81 um, delta_L / 4
+NX, NY = 256, 128           # the example's cells in x and y: 33 um, delta_L / 10
 STATIONS = [0.25e-3 * k for k in range(1, 11)]  # line probes across the channel [m]
 SHOWN = (0.5e-3, 1.5e-3, 2.5e-3)                # the example's planes
 RESTART_INTERVAL = 1.0e-5
@@ -81,10 +82,10 @@ def reduced_input(case):
 
 
 def v_rms(path):
+    """Times and the rms of the transverse velocity along a line: v has no mean, so this is v' with the
+    line's mean, the part the channel's widest eddies carry."""
     rows = list(csv.DictReader(line for line in path.open() if not line.startswith("#")))
-    t = np.array([float(r["t"]) for r in rows])
-    v = np.array([float(r["RMS_U_Y"]) ** 2 - float(r["MEAN_U_Y"]) ** 2 for r in rows])
-    return t, np.sqrt(np.maximum(v, 0.0))
+    return np.array([float(r["t"]) for r in rows]), np.array([float(r["RMS_U_Y"]) for r in rows])
 
 
 def compute(mallard, runs=None, measure_only=False):
@@ -95,8 +96,9 @@ def compute(mallard, runs=None, measure_only=False):
         work = root / case
         work.mkdir(parents=True, exist_ok=True)
         (work / "input.toml").write_text(reduced_input(case))
-        logs.append(open(work / "run.log", "w"))
-        procs[case] = subprocess.Popen([mallard, "-i", "input.toml", "--kokkos-num-threads=2"], cwd=work,
+        resume = ["--restart", "latest"] if any((work / "restart").glob("inflow_*.restart")) else []
+        logs.append(open(work / "run.log", "a"))
+        procs[case] = subprocess.Popen([mallard, "-i", "input.toml", "--kokkos-num-threads=2", *resume], cwd=work,
                                        stdout=logs[-1], stderr=subprocess.STDOUT)
     for case, run in procs.items():
         if run.wait():
@@ -174,8 +176,8 @@ def turbulence_figure(P, d):
     bx.set_xlim(0, 2.6)
     bx.legend(loc="upper left", bbox_to_anchor=(0.0, 0.84))
     bx.set_title(f"Mean over t = {T_AVERAGE * 1e3:g}-1 ms", loc="left", fontsize=13)
-    fig.text(0.0, -0.06, f"Reduced resolution: 2D, {d['cells'][0]} x {d['cells'][1]} cells of delta_L / 4 "
-             f"(the example: 3D, delta_L / 10). Left: running means over {SMOOTH * 5} us.",
+    fig.text(0.0, -0.06, f"2D at the example's resolution: {d['cells'][0]} x {d['cells'][1]} cells of delta_L / 10. "
+             f"Left: running means over {SMOOTH * 5} us.",
              color=P["muted"], fontsize=11)
     return fig
 
@@ -201,8 +203,8 @@ def speed_figure(P, d):
     bx.set_ylabel(r"$S_c / S_L$")
     bx.set_title("Consumption speed", loc="left", fontsize=13)
     bx.set_ylim(0, None)
-    fig.text(0.0, -0.06, f"Reduced resolution: 2D, {d['cells'][0]} x {d['cells'][1]} cells of delta_L / 4 "
-             "(the example: 3D, delta_L / 10). mallard post flame on restart files every 10 us.",
+    fig.text(0.0, -0.06, f"2D at the example's resolution: {d['cells'][0]} x {d['cells'][1]} cells of delta_L / 10. "
+             "mallard post flame on restart files every 10 us.",
              color=P["muted"], fontsize=11)
     return fig
 
