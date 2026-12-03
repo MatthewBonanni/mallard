@@ -305,7 +305,9 @@ can amplify the cell averages, is at most 10 in 2D and 4 in 3D. If no size
 reaches the bound, 2D takes the stencil with the smallest $\Lambda$, and 3D
 the smallest stencil within 1.25 times the smallest $\Lambda$ found. The
 lower 3D bound removes growing modes of the linearized scheme on
-near-degenerate stencils ([TENO-E details](../numerics/teno_e.md#3d-stability)).
+near-degenerate stencils ([TENO-E details](../numerics/teno_e.md#3d-stability);
+why the constant bounds the reconstruction error:
+[design notes](../design/lebesgue_stencils.md)).
 Cells whose central stencil reaches a curved wall fit at most degree
 `curved_wall_degree` (3).
 

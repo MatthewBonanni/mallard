@@ -33,6 +33,7 @@ import high_order_cost
 import high_order_view
 import hybrid_contact
 import inlets
+import lebesgue
 import les_models
 import limiters
 import liquid_library
@@ -80,6 +81,7 @@ def main():
     high_order_cost.figures()
     hybrid_contact.figures()
     inlets.figures()
+    lebesgue.figures()
     les_models.figures()
     limiters.figures()
     liquid_library.figures()
