@@ -20,6 +20,7 @@
   "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_outflow/input.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/forced_inlet/input.toml",
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/heated_duct/closed.toml",

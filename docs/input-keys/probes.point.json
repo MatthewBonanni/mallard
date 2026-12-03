@@ -4,6 +4,7 @@
   3
  ],
  "set_in": [
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/pulsed_jet/input.toml"
  ]
 }

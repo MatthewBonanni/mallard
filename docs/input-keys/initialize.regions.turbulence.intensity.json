@@ -1,10 +1,12 @@
 {
  "dimension": "velocity (m s^-1)",
  "dims": [
-  2
+  2,
+  3
  ],
  "required": true,
  "set_in": [
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/turbulent_hot_spot_2d/input.toml"
  ],
  "type": "number"

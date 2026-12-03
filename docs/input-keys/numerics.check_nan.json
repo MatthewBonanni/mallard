@@ -18,6 +18,7 @@
   "examples/explosion_3d/input.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/isotropic_turbulence/input.toml",
   "examples/noh_axisymmetric/input.toml",
   "examples/riemann_2d/input.toml",

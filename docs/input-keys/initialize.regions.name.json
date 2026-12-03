@@ -9,6 +9,7 @@
   3
  ],
  "set_in": [
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/shock_bubble_2d/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml"
  ],
