@@ -1,0 +1,14 @@
+{
+ "default": "\"switch\"",
+ "dims": [
+  2
+ ],
+ "set_in": [
+  "examples/sod/hybrid.toml"
+ ],
+ "type": "string",
+ "values": [
+  "smooth",
+  "switch"
+ ]
+}

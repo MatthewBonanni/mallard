@@ -243,6 +243,7 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"sedov_axisymmetric/input.toml", "second_order", 2, "", {}, ""},
     {"shock_bubble_2d/input.toml", "second_order", 2, "", {}, ""},
     {"shu_osher/input.toml", "high_order", 2, "", {}, ""},
+    {"sod/hybrid.toml", "les", 2, "", {}, ""},
     {"sod/input.toml", "high_order", 2, "", {}, ""},
     {"tracer_vortex/input.toml", "high_order", 2, "", {}, ""},
     {"particle_cloud/input.toml", "high_order", 2, "", {}, ""},
