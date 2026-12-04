@@ -2384,6 +2384,7 @@ void Solver::init_output(region::Regions & regions) {
         run_log::close();
     }
     high_order_output.init(mesh, face_reconstruction.get(), is_mixture(), lagrange_view);
+    probes.init_nodes(node_values, *mesh, species_names);
     if (contains_optional(input, "write_data")) {
         for (const auto & output : find_value<std::vector<Input>>(input, "write_data")) {
             add_data_writers(output, regions);
@@ -2499,7 +2500,7 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions) {
     auto add_writer = [&](const CellSubset * subset, const std::string & prefix) {
         data_writers.push_back(std::make_unique<DataWriter>());
         data_writers.back()->init(output, data, mesh, restart_variables(), subset, prefix,
-                                  subset ? nullptr : &lagrange_view);
+                                  subset ? nullptr : &lagrange_view, &node_values);
         data_writers.back()->set_async(async_output, io_threads);
     };
     for (const WriterTarget & target : write_data_targets(output, regions)) {
@@ -3991,13 +3992,19 @@ void Solver::write_data(bool force) {
     }
     const bool high_order = std::any_of(data_writers.begin(), data_writers.end(),
                                         [&](const auto & w) { return w->high_order_due(step, t, force); });
-    if (high_order || std::any_of(data_writers.begin(), data_writers.end(), [&](const auto & w) {
+    const bool nodes = std::any_of(data_writers.begin(), data_writers.end(),
+                                   [&](const auto & w) { return w->nodes_due(step, t, force); });
+    if (high_order || nodes || std::any_of(data_writers.begin(), data_writers.end(), [&](const auto & w) {
             return w->follows_solution() && (force || w->due(step, t));
         })) {
         update_cell_W();
     }
     update_primitives();
     if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics);
+    if (nodes) {
+        ProbeFluxes fluxes;
+        probes.update_nodes(probe_fields(fluxes));
+    }
     copy_device_to_host();
     write_outputs(force);
     if (snapshots) {
