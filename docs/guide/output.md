@@ -738,8 +738,8 @@ periodicity rotates, where each side keeps its own).
 The values are the same on any number of ranks, threads and partitions: each
 point sums its cells in the order of their global ids, the halo's values
 from their owners. For now the projection writes isosurfaces, cut planes,
-surfaces of single shapes and volumes (below) of `[[write_data]]`, on meshes
-without curved cells; boundary zones and probes come next. `mallard post
+surfaces of single shapes, volumes and boundary zones (below) of
+`[[write_data]]`, on meshes without curved cells; probes come next. `mallard post
 extract` and `mallard post derive` take `--continuity C0` to write surfaces
 from saved restarts and snapshots.
 
@@ -773,6 +773,18 @@ fields `Center="Node"`. The values are the same on any number of ranks. The
 node values are of degree one between the nodes even with TENO: the
 high-order view (`high_order = true`) is not written with `"C0"` so far.
 Restart files hold cell averages, so `"C0"` is an error there.
+
+#### Continuous boundary zones
+
+A snapshot of a boundary zone (`region = "wall"`) holds one value per face by
+default: the boundary condition's state there. With `continuity = "C0"` each
+node of the zone takes the average of the states of the zone's faces sharing
+it, so a no-slip wall has zero velocity at every node and the values are
+continuous along the zone. The faces share their nodes (in 2D, the zone is a
+polyline through them), the fields of the reconstruction are point data with a
+`NORMAL` per node, the faces' area-weighted normals summed and normalized, and
+`AREA` stays cell data. Nodes on the zone's border average only the zone's
+faces. The values are the same on any number of ranks.
 
 ## Mesh and stencil fields
 

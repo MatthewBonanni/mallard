@@ -861,7 +861,8 @@ TEST(RegionSnapshotsTest, C0SurfacesDoNotDependOnTheRankCount) {
                                "[[write_data]]\nprefix = \"" + dir + "/" + run + "/s\"\n" + fields +
                                "region = {type = \"sphere\", center = " + point(0.45, 0.5, 0.5) +
                                ", radius = 0.3, filled = false}\n[[write_data]]\nprefix = \"" + dir + "/" + run +
-                               "/b\"\n" + fields + bounded,
+                               "/b\"\n" + fields + bounded + "[[write_data]]\nprefix = \"" + dir + "/" + run + "/z\"\n" +
+                               fields + "region = \"bottom\"\n",
                            "n_steps = 4\ndt = 2.0e-2\n", reconstruction);
         };
         Solver distributed;
@@ -873,7 +874,8 @@ TEST(RegionSnapshotsTest, C0SurfacesDoNotDependOnTheRankCount) {
         serial.run();
         comm::barrier();
         if (!comm::is_root()) continue;
-        for (const char * file : {"/f_000000.vtp", "/f_000004.vtp", "/c_000004.vtp", "/s_000004.vtp", "/b_000004.vtp"}) {
+        for (const char * file :
+             {"/f_000000.vtp", "/f_000004.vtp", "/c_000004.vtp", "/s_000004.vtp", "/b_000004.vtp", "/z_000004.vtp"}) {
             const std::string s = read_all(dir + "/" + sub + "_s" + file);
             EXPECT_GT(s.size(), 500u) << sub << file;
             EXPECT_EQ(without_run_metadata(read_all(dir + "/" + sub + "_d" + file)), without_run_metadata(s))
@@ -1056,6 +1058,67 @@ TEST(RegionSnapshotsTest, C0VolumesKeysThatDoNotFitAreErrors) {
     EXPECT_NE(message("format = \"vtu\"\nfields = [\"CFL\"]\n").find("no field with values at the nodes"),
               std::string::npos);
     EXPECT_EQ(message("format = \"vtu\"\nfields = [\"RHO\", \"CFL\"]\n"), "");
+}
+
+TEST(RegionSnapshotsTest, C0BoundaryZonesAverageTheirFacesBoundaryStatesAtTheNodes) {
+    // A no-slip wall's nodes have zero velocity; each node's RHO is the mean of the faces' sharing it, which the
+    // default writes one per face (3D: polygons; 2D: at the faces' centers along the wall)
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_zones");
+    std::string input = c0_case("cartesian", 6,
+                                "[[write_data]]\nprefix = \"" + dir + "/c\"\nformat = \"vtu\"\ninterval = 1\n"
+                                "continuity = \"C0\"\nregion = \"bottom\"\nfields = [\"RHO\", \"U\"]\n"
+                                "[[write_data]]\nprefix = \"" + dir + "/d\"\nformat = \"vtu\"\ninterval = 1\n"
+                                "region = \"bottom\"\nfields = [\"RHO\", \"U\"]\n",
+                                "n_steps = 1\ndt = 1.0e-4\n");
+    const std::string outlet = "name = \"bottom\"\ntype = \"outlet_extrapolation\"";
+    input.replace(input.find(outlet), outlet.size(), "name = \"bottom\"\ntype = \"wall_adiabatic\"");
+    const std::string euler = "type = \"euler\"";
+    input.replace(input.find(euler), euler.size(), "type = \"navier_stokes\"\nmu = 0.01\nPr = 0.72");
+    run_case(input);
+    const std::string c = read_all(dir + "/c_000001.vtp");
+    EXPECT_NE(c.find("Name=\"CONTINUITY\""), std::string::npos);
+    const std::vector<double> x = as<double>(appended_array(c, "Points")), rho = as<double>(appended_array(c, "RHO"));
+    ASSERT_EQ(rho.size() * 3, x.size());
+    ASSERT_EQ(rho.size(), N_DIM == 3 ? 7u * 5u : 7u);
+    for (const char * u : {"U_X", "U_Y"}) {
+        for (const double v : as<double>(appended_array(c, u))) EXPECT_EQ(v, 0.0) << u;
+    }
+    const std::string d = read_all(dir + "/d_000001.vtp");
+    const std::vector<double> rho_d = as<double>(appended_array(d, "RHO"));
+    std::map<std::array<double, 3>, std::pair<double, int>> sums;
+    if (N_DIM == 3) {
+        const std::vector<double> y = as<double>(appended_array(d, "Points"));
+        const std::vector<int64_t> ids = as<int64_t>(appended_array(d, "connectivity")),
+                                   offsets = as<int64_t>(appended_array(d, "offsets"));
+        ASSERT_EQ(offsets.size(), rho_d.size());
+        for (size_t f = 0, first = 0; f < offsets.size(); first = size_t(offsets[f++])) {
+            for (size_t k = first; k < size_t(offsets[f]); k++) {
+                const size_t v = size_t(ids[k]);
+                auto & [sum, n] = sums[{y[3 * v], y[3 * v + 1], y[3 * v + 2]}];
+                sum += rho_d[f];
+                n++;
+            }
+        }
+    } else {
+        // The faces' centers, one per face along the wall: their ends are 1/12 to either side
+        const std::vector<double> y = as<double>(appended_array(d, "Points"));
+        ASSERT_EQ(y.size(), 3 * rho_d.size());
+        for (size_t f = 0; f < rho_d.size(); f++) {
+            for (const double side : {-1.0 / 12.0, 1.0 / 12.0}) {
+                auto & [sum, n] = sums[{std::round((y[3 * f] + side) * 12.0) / 12.0, 0.0, 0.0}];
+                sum += rho_d[f];
+                n++;
+            }
+        }
+    }
+    for (size_t i = 0; i < rho.size(); i++) {
+        const std::array<double, 3> key = N_DIM == 3 ? std::array<double, 3>{x[3 * i], x[3 * i + 1], x[3 * i + 2]}
+                                                     : std::array<double, 3>{std::round(x[3 * i] * 12.0) / 12.0, 0.0, 0.0};
+        const auto match = sums.find(key);
+        ASSERT_NE(match, sums.end()) << i;
+        EXPECT_NEAR(rho[i], match->second.first / match->second.second, 1e-14) << i;
+    }
 }
 
 #ifdef Mallard_HAS_HDF5
