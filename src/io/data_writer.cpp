@@ -229,14 +229,6 @@ DataWriter::Settings DataWriter::read(const Input & input) {
                                     .fix = "Remove " + continuity::KEY,
                                     .docs = "docs/guide/output.md#continuous-volumes"});
     }
-    if (out.c0 && out.high_order.value_or(false)) {
-        throw InputError(Diagnostic{.key = "write_data.high_order",
-                                    .line = line_of(input, "high_order"),
-                                    .message = "= true with " + continuity::KEY + " = \"" + continuity::C0 +
-                                               "\": the high-order view is written per cell so far",
-                                    .fix = "Remove high_order, or " + continuity::KEY,
-                                    .docs = "docs/guide/output.md#continuous-volumes"});
-    }
     return out;
 }
 
@@ -439,8 +431,8 @@ void DataWriter::init(const Input & input,
                           .docs = "docs/guide/output.md#high-order-view"});
     }
     const bool teno = view_in && view_in->order > 0;
-    const bool node_field = teno && !nodes &&
-                            std::ranges::any_of(fields, [&](const Field & f) { return view_in->can_write(f.name); });
+    const auto writable = [&](const Field & f) { return view_in->can_write(f.name); };
+    const bool node_field = teno && (std::ranges::any_of(fields, writable) || std::ranges::any_of(node_fields, writable));
     if (whole_mesh && settings.high_order.value_or(node_field)) {
         if (!teno) {
             throw InputError({.key = "write_data.high_order",
@@ -474,7 +466,11 @@ void DataWriter::init_view(const DataWriter & main, LagrangeView & view_in) {
     one_file = main.one_file;
     compression = main.compression;
     relative_error = main.relative_error;
-    for (const Field & field : main.fields) {
+    welded = main.nodes != nullptr;
+    if (welded) view_in.welded.wanted = true;
+    std::vector<Field> all = main.fields;
+    all.insert(all.end(), main.node_fields.begin(), main.node_fields.end());
+    for (const Field & field : all) {
         if (!view_in.can_write(field.name)) {
             fields.push_back(field);
             continue;
@@ -503,8 +499,8 @@ DataWriter::Values DataWriter::capture_view(const bool expand) const {
         }
     }
     for (const Field & field : node_fields) {
-        const rtype * v = view->values(field.name);
-        values.emplace_back(v, v + view->n_nodes() * LagrangeView::components(field.name));
+        const rtype * v = welded ? view->welded.values(field.name) : view->values(field.name);
+        values.emplace_back(v, v + view_points() * LagrangeView::components(field.name));
     }
     return values;
 }
@@ -571,7 +567,7 @@ double DataWriter::snapshot_bytes() const {
     uint64_t ids = 0;
     for (uint32_t k = 0; k < n_out; k++) ids += mesh->h_n_nodes_of_cell(subset ? subset_cells[k] : k);
     const bool distributed = mesh->n_global_cells > 0;
-    std::array<uint64_t, 3> counts = {n_out, view ? view->n_nodes() : ids, view ? view->n_entries() : n_out};
+    std::array<uint64_t, 3> counts = {n_out, view ? view_points() : ids, view ? view->n_entries() : n_out};
     if (distributed && comm::size() > 1) counts = comm::allreduce(counts, comm::Op::SUM);
     const double cells = double(counts[2]);
     const double points = view ? double(counts[1]) : double(distributed ? mesh->n_global_nodes : mesh->n_nodes);
@@ -997,7 +993,7 @@ DataWriter::Block DataWriter::snapshot_of(uint64_t step, rtype t, bool force) co
     Block block = snapshot_block::make(step, double(t), snapshot_block::current_reason(force), FORMAT_NAMES.at(format),
                                        version, std::move(list));
     if (view) block.reconstruction = {view->method, view->reconstruction_order, {"cell_average"}};
-    if (nodes) block.continuity = continuity::C0;
+    if (nodes || welded) block.continuity = continuity::C0;
     return block;
 }
 
@@ -2026,11 +2022,13 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
     std::vector<std::vector<char>> mesh_arrays;
     std::vector<std::vector<char>> & arrays = zlib ? vtu_mesh : mesh_arrays;
     if (arrays.empty() && view) {
-        // The high-order view: every cell's nodes its own, in the cells' order
+        // The high-order view: every cell's nodes its own, in the cells' order; welded, the points they share
         std::vector<int64_t> connectivity(view->n_nodes()), offsets(view->first_node.begin() + 1, view->first_node.end());
         std::iota(connectivity.begin(), connectivity.end(), int64_t(0));
-        vtu_points = view->n_nodes();
-        arrays = {as_bytes(view->points), as_bytes(connectivity), as_bytes(offsets), as_bytes(view->types)};
+        if (welded) std::ranges::copy(view->welded.point_of, connectivity.begin());
+        vtu_points = view_points();
+        arrays = {as_bytes(welded ? view->welded.points : view->points), as_bytes(connectivity), as_bytes(offsets),
+                  as_bytes(view->types)};
         if (zlib) {
             for (auto & array : arrays) array = vtu_zlib_array(array.data(), array.size(), io_threads);
         }

@@ -4000,7 +4000,7 @@ void Solver::write_data(bool force) {
         update_cell_W();
     }
     update_primitives();
-    if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics);
+    if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics, &distribution, halo.uses_nccl());
     if (nodes) {
         ProbeFluxes fluxes;
         probes.update_nodes(probe_fields(fluxes));

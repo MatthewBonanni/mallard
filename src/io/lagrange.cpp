@@ -483,11 +483,11 @@ std::vector<Piece> pieces(const Mesh & mesh, const curved::Geometry * curves, ui
     }
     if (N_DIM == 3 && n == 5) {
         // Two tetrahedra on the base's diagonal 0-2, positive as the pyramid
-        return {Piece{Shape::TETRAHEDRON, {x[0], x[1], x[2], x[4]}, false},
-                Piece{Shape::TETRAHEDRON, {x[0], x[2], x[3], x[4]}, false}};
+        return {Piece{Shape::TETRAHEDRON, {x[0], x[1], x[2], x[4]}, false, {corners[0], corners[1], corners[2], corners[4]}},
+                Piece{Shape::TETRAHEDRON, {x[0], x[2], x[3], x[4]}, false, {corners[0], corners[2], corners[3], corners[4]}}};
     }
     const Shape shape = shape_of(N_DIM, n);
-    if (!curves || !curves->cell_is_curved(c)) return {Piece{shape, x, false}};
+    if (!curves || !curves->cell_is_curved(c)) return {Piece{shape, x, false, corners}};
     // Curved: the quadratic cell of quadratic_nodes at the Lagrange nodes, those on curved faces on the faces
     std::vector<Point> geometry = x;
     for (const Point & p : quadratic_nodes(mesh, *curves, c, corners)) geometry.push_back(p);
@@ -500,7 +500,7 @@ std::vector<Piece> pieces(const Mesh & mesh, const curved::Geometry * curves, ui
         }
     }
     onto_curved_faces(mesh, *curves, c, shape, order, corners, nodes);
-    return {Piece{shape, nodes, true}};
+    return {Piece{shape, nodes, true, corners}};
 }
 
 } // namespace lagrange

@@ -437,7 +437,8 @@ advanced) to 2 or 3 to draw each cell's polynomial instead of its corners.
 The solution files are unchanged, byte for byte, and restart files stay cell
 averages: nothing reads the view back. Its nodes are not shared between
 cells, so the jumps between neighbors' polynomials, the scheme's own
-discontinuities, stay visible. Troubled cells take the polynomial the
+discontinuities, stay visible; with `continuity = "C0"` they are
+([continuous volumes](#continuous-volumes)). Troubled cells take the polynomial the
 stencil selection chooses for the whole cell ([below](#troubled-cells)), as
 [probes](probes.md) with `sampling = "point"` do; nodes whose values leave
 the admissible states, and troubled cells whose polynomial does at a face
@@ -769,10 +770,18 @@ average includes the cells outside the region.
 
 `vtkhdf`, `vtu`, and `xdmf` write it, compressed and rounded as
 any snapshot; the files are labeled like the surfaces', and xdmf marks the
-fields `Center="Node"`. The values are the same on any number of ranks. The
-node values are of degree one between the nodes even with TENO: the
-high-order view (`high_order = true`) is not written with `"C0"` so far.
+fields `Center="Node"`. The values are the same on any number of ranks.
 Restart files hold cell averages, so `"C0"` is an error there.
+
+With TENO the node values are still linear between the nodes; the
+[high-order view](#high-order-view), on by default, is written continuous
+too. Its Lagrange cells share the nodes they have in common, one point each
+(on a pyramid's base, split into two tetrahedra, the nodes of the
+neighboring hexahedron's face), and each point holds the average of the
+polynomials of the cells sharing it there; nodes inside a cell keep its own
+polynomial. The view is then continuous at the reconstruction's degree, and
+labeled `continuity = "C0"` like the snapshot, with the same values on any
+number of ranks.
 
 #### Continuous boundary zones
 
