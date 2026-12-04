@@ -2036,10 +2036,6 @@ void Solver::init_viscous_gradients() const {
         throw viscous_gradients_unavailable(input, "is not available on curved meshes yet",
                                             "Use a mesh with straight faces");
     }
-    if (mesh->is_rotational()) {
-        throw viscous_gradients_unavailable(input, "is not available with rotational periodicity yet",
-                                            "Use translational periodicity");
-    }
 }
 
 void Solver::describe_block_path() {
