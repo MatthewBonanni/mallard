@@ -18,6 +18,7 @@
 #include <memory>
 #include <span>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -110,6 +111,8 @@ struct Field {
     uint32_t q = 1, m = 0;
     bool plane = false;                // level n . (x - x0), else the field minus value
     std::array<double, 3> x0{}, n{};
+    // Else a given level of x (a region's signed distance), cut where it is zero on each edge
+    std::function<double(const std::array<double, 3> &)> analytic;
     double value = 0.0;
     std::vector<double> rows;
     std::span<const uint32_t> first;   // per owned cell, its anchors in anchor_row (q = 1: its nodes)
@@ -134,6 +137,14 @@ struct Cut {
     std::vector<double> vertex_values;  // m per vertex of the elements
 };
 Cut cut(const Mesh & mesh, const Field & field);
+
+/**
+ * @brief The part of cut in the box [lo, hi]: elements clipped by each of its
+ *        planes, a crossing of an element edge computed from the edge's ends
+ *        in the order of their coordinates (so neighbors share it), values
+ *        linear along the edge, and clipped polygons split into triangles.
+ */
+Cut clip(const Cut & cut, uint32_t m, const std::array<double, 3> & lo, const std::array<double, 3> & hi);
 
 /**
  * @brief The points a field of degree q is projected at, on the local cells:

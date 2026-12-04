@@ -223,8 +223,8 @@ DataWriter::Settings DataWriter::read(const Input & input) {
     if (continuity::read_c0(input, "write_data")) {
         throw InputError(Diagnostic{.key = "write_data." + continuity::KEY,
                                     .line = line_of(input, continuity::KEY),
-                                    .message = "= \"" + continuity::C0 + "\" is written for isosurfaces and unbounded "
-                                               "cut planes so far, not the whole mesh or volume regions",
+                                    .message = "= \"" + continuity::C0 + "\" is written for isosurfaces, cut planes and "
+                                               "surfaces of shapes so far, not the whole mesh or volume regions",
                                     .fix = "Remove " + continuity::KEY + ", or give the entry such a region",
                                     .docs = "docs/guide/output.md#continuous-surfaces"});
     }
