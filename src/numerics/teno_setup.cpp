@@ -5699,6 +5699,12 @@ std::array<double, 9> ranking_metric(const Mesh & mesh, const Kokkos::View<int32
     return spacing_metric(spread);
 }
 
+bool least_squares_inverse(std::vector<double> A, const int m, const int n, const double max_condition,
+                           std::vector<double> & X) {
+    if (m < n || n > teno::MAX_NK) return false;
+    X.assign(size_t(m) * size_t(std::max(m, n)), 0.0);
+    return pseudo_inverse(Lane<double>{A.data(), 1}, Lane<double>{X.data(), 1}, m, n, max_condition);
+}
 
 std::vector<uint8_t> search_depths(const Mesh & mesh, const Options & options, const std::vector<uint32_t> & cells) {
     const VertexNeighbors & neighbors = mesh.vertex_neighbors();
