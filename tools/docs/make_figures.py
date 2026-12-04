@@ -33,6 +33,7 @@ import gui_mockups
 import high_order_cost
 import high_order_view
 import inlets
+import lebesgue
 import les_models
 import limiters
 import liquid_library
@@ -80,6 +81,7 @@ def main():
     gui_mockups.figures()
     high_order_cost.figures()
     inlets.figures()
+    lebesgue.figures()
     les_models.figures()
     limiters.figures()
     liquid_library.figures()
