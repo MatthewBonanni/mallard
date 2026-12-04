@@ -55,6 +55,7 @@ set(MALLARD_TEST_SOURCES
     check_test.cpp
     gas_models_test.cpp
     stencils_test.cpp
+    lebesgue_test.cpp
     run_report_test.cpp
     run_page_test.cpp
     error_messages_test.cpp
