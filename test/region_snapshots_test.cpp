@@ -759,6 +759,32 @@ std::string c0_case(const std::string & mesh, const int n, const std::string & w
     return s.str();
 }
 
+/** @brief c0_case on the annulus 1 < r < 2 (3D: extruded over two layers), its walls curved onto their circles. */
+std::string annulus_case(const std::string & writers, const std::string & run,
+                         const std::string & reconstruction = RECONSTRUCTION_MUSCL) {
+    std::string s = c0_case("cartesian", 6, writers, run, reconstruction);
+    const size_t mesh = s.find("[mesh]"), init = s.find("[initialize]");
+    std::string curved;
+    for (const auto & [zone, r] : {std::pair{"inner", "1.0"}, {"outer", "2.0"}}) {
+        curved += std::string("[[mesh.curved]]\nzone = \"") + zone + "\"\n" +
+                  (N_DIM == 3 ? std::string("type = \"cylinder\"\nfilled = false\ncenter = [0.0, 0.0, 0.0]\naxis = [0.0, 0.0, 1.0]\n")
+                              : std::string("type = \"circle\"\ncenter = [0.0, 0.0]\n")) +
+                  "radius = " + r + "\n";
+    }
+    s.replace(mesh, init - mesh, std::string("[mesh]\ntype = \"annulus\"\nNtheta = 16\nNr = 4\n") +
+                                     (N_DIM == 3 ? "Nz = 2\nLz = 1.0\n" : "") + curved);
+    for (const auto & [from, to] : {std::pair{"left", "inner"}, {"right", "outer"}}) {
+        s.replace(s.find("\"" + std::string(from) + "\""), std::strlen(from) + 2, "\"" + std::string(to) + "\"");
+    }
+    const size_t bottom = s.find("[[boundaries]]\nname = \"bottom\"");
+    s.erase(bottom, s.find("[numerics]") - bottom);
+    if (N_DIM == 3) {
+        s.insert(bottom, "[[boundaries]]\nname = \"back\"\ntype = \"outlet_extrapolation\"\n"
+                         "[[boundaries]]\nname = \"front\"\ntype = \"outlet_extrapolation\"\n");
+    }
+    return s;
+}
+
 const std::string FRONT = "region = {type = \"isosurface\", field = \"RHO\", value = 1.1}\n";
 
 } // namespace
@@ -1187,6 +1213,9 @@ TEST(RegionSnapshotsTest, C0VolumesDoNotDependOnTheRankCount) {
         expect_vtkhdf_output_matches_serial(input, writer + box,
                                             (scratch_dir() / ("region_snapshots_c0_ranks_box_" + sub)).string(),
                                             {"_000002"});
+        // On curved walls, the welded points from their owner cells
+        expect_vtkhdf_output_matches_serial(annulus_case("", "n_steps = 2\ndt = 2.0e-2\n", reconstruction), writer,
+                                            (scratch_dir() / ("region_snapshots_c0_ranks_annulus_" + sub)).string(), stems);
         const std::string dir = fresh_dir("c0_ranks_xdmf_" + sub);
         const auto with = [&](const std::string & name) {
             return input + "[[write_data]]\nprefix = \"" + dir + "/" + name + "\"\nformat = \"xdmf\"\ninterval = 2\n" +
@@ -1329,6 +1358,54 @@ TEST(RegionSnapshotsTest, C0ProbesReadTheC0Snapshots) {
     }
 }
 
+TEST(RegionSnapshotsTest, C0OnCurvedMeshes) {
+    // On the annulus with curved walls: the welded high-order view has one point per position, those of the walls
+    // on their circles, and C0 probes at its points read its values; MUSCL writes the volume's node values
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_curved");
+    const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/v\"\nformat = \"vtu\"\ninterval = 1\n"
+                               "continuity = \"C0\"\nfields = [\"RHO\", \"P\"]\n";
+    run_case(annulus_case(writer, "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_TENO));
+    const auto points_of = [&] {
+        return reals(read_all(dir + "/v_high_order_000001.vtu"), "Points");
+    };
+    const std::vector<double> points = points_of();
+    std::set<std::array<double, 3>> distinct;
+    size_t on_wall = 0;
+    std::vector<std::array<double, 3>> x;
+    for (size_t p = 0; 3 * p < points.size(); p++) {
+        const std::array<double, 3> y = {points[3 * p], points[3 * p + 1], points[3 * p + 2]};
+        distinct.insert(y);
+        const double r = std::hypot(y[0], y[1]);
+        if (std::abs(r - 1.0) < written(1e-12) || std::abs(r - 2.0) < written(2e-12)) on_wall++;
+        if (r > 1.0 + 1e-9 && r < 1.2 && x.size() < 8 && p % 5 == 0) x.push_back(y);
+    }
+    EXPECT_EQ(distinct.size(), points.size() / 3);
+    // q = 3: three points on each wall edge, of 16 edges per circle (3D: on 5 levels of the two layers)
+    EXPECT_GE(on_wall, size_t(2 * 16 * 3 * (N_DIM == 3 ? 5 : 1)));
+    ASSERT_GE(x.size(), 4u);
+    run_case(annulus_case(writer + "[[probes]]\nname = \"c\"\nfile = \"" + dir + "/c.csv\"\ncontinuity = \"C0\"\n"
+                                   "type = \"points\"\npoints = " + points_list(x) + "\ninterval = 1\nfields = [\"RHO\"]\n",
+                          "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_TENO));
+    const std::vector<double> again = points_of(),
+                              rho = reals(read_all(dir + "/v_high_order_000001.vtu"), "RHO");
+    EXPECT_EQ(again, points);
+    const auto rows = probe_rows(dir + "/c.csv");
+    ASSERT_GE(rows.size(), x.size());
+    for (size_t i = 0; i < x.size(); i++) {
+        size_t found = rho.size();
+        for (size_t p = 0; p < rho.size(); p++) {
+            if (points[3 * p] == x[i][0] && points[3 * p + 1] == x[i][1] && points[3 * p + 2] == x[i][2]) found = p;
+        }
+        ASSERT_LT(found, rho.size()) << i;
+        EXPECT_NEAR(rows[rows.size() - x.size() + i].at("RHO"), rho[found], written(1e-12)) << i;
+    }
+    run_case(annulus_case(writer, "n_steps = 1\ndt = 1.0e-3\n", RECONSTRUCTION_MUSCL));
+    const std::string v = read_all(dir + "/v_000001.vtu");
+    EXPECT_NE(v.find("\"continuity\":\"C0\""), std::string::npos);
+    EXPECT_EQ(reals(v, "RHO").size(), reals(v, "Points").size() / 3);
+}
+
 TEST(RegionSnapshotsTest, C0ProbesAndSnapshotsAreTheSameOnTheStepGraph) {
     // Steps queued on the device, each probe sampled and each snapshot projected inside the step graph (whose
     // capture records no fence, allocation or host copy), write what the host's steps write, bit for bit
@@ -1379,15 +1456,20 @@ TEST(RegionSnapshotsTest, C0ProbesAndSnapshotsAreTheSameOnTheStepGraph) {
 }
 
 TEST(RegionSnapshotsTest, C0ProbesDoNotDependOnTheRankCount) {
+    // On a mixed mesh, and on the curved annulus (each cell's polynomials at its own nodes on the exact walls)
     const std::string dir = fresh_dir("c0_probes_ranks");
+    for (const bool annulus : {false, true}) {
     for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
         const auto input = [&](const std::string & sub) {
-            return c0_case(N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", 6,
-                           "[[probes]]\nname = \"line\"\nfile = \"" + dir + "/" + sub + ".csv\"\ncontinuity = \"C0\"\n"
-                           "type = \"line\"\nstart = " + point(0.05, 0.3, 0.4) + "\nend = " + point(0.95, 0.7, 0.6) +
-                           "\nn_points = 23\ninterval = 2\nfields = [\"RHO\", \"U\", \"P\", \"Q_CRITERION\"]\n"
-                           "reductions_file = \"" + dir + "/" + sub + "_reductions.csv\"\nreductions = [\"mean\", \"max\"]\n",
-                           "n_steps = 4\ndt = 1.0e-3\n", reconstruction);
+            const std::string probe =
+                "[[probes]]\nname = \"line\"\nfile = \"" + dir + "/" + sub + ".csv\"\ncontinuity = \"C0\"\n"
+                "type = \"line\"\nstart = " + (annulus ? point(1.0, 0.05, 0.4) : point(0.05, 0.3, 0.4)) +
+                "\nend = " + (annulus ? point(0.0, 1.95, 0.6) : point(0.95, 0.7, 0.6)) +
+                "\nn_points = 23\ninterval = 2\nfields = [\"RHO\", \"U\", \"P\", \"Q_CRITERION\"]\n"
+                "reductions_file = \"" + dir + "/" + sub + "_reductions.csv\"\nreductions = [\"mean\", \"max\"]\n";
+            return annulus ? annulus_case(probe, "n_steps = 4\ndt = 1.0e-3\n", reconstruction)
+                           : c0_case(N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", 6, probe, "n_steps = 4\ndt = 1.0e-3\n",
+                                     reconstruction);
         };
         {
             Solver distributed;
@@ -1405,8 +1487,10 @@ TEST(RegionSnapshotsTest, C0ProbesDoNotDependOnTheRankCount) {
         for (const std::string f : {".csv", "_reductions.csv"}) {
             const std::string serial = without_run_metadata(read_all(dir + "/s" + f));
             EXPECT_GT(serial.size(), 500u) << f;
-            EXPECT_EQ(without_run_metadata(read_all(dir + "/d" + f)), serial) << reconstruction << f << " on " << comm::size() << " ranks";
+            EXPECT_EQ(without_run_metadata(read_all(dir + "/d" + f)), serial)
+                << reconstruction << f << (annulus ? " annulus" : "") << " on " << comm::size() << " ranks";
         }
+    }
     }
 }
 
@@ -1429,29 +1513,4 @@ TEST(RegionSnapshotsTest, C0ProbesKeysThatDoNotFitAreErrors) {
     EXPECT_NE(message(at + "fields = [\"RHO\"]\nsampling = \"cell\"\n").find("reads cell averages"), std::string::npos);
     EXPECT_NE(message(at + "fields = [\"MEAN_P\"]\n").find("no value at a point"), std::string::npos);
     EXPECT_NE(message("boundary = \"bottom\"\nfields = [\"P\"]\n").find("not boundary probes"), std::string::npos);
-    std::string curved = c0_case("cartesian", 6, "[[probes]]\nname = \"p\"\ninterval = 1\ncontinuity = \"C0\"\n"
-                                                     "type = \"point\"\npoint = " + point(1.5, 0.1, 0.4) +
-                                                     "\nfields = [\"RHO\"]\n", "n_steps = 1\ndt = 1.0e-6\n");
-    const size_t mesh = curved.find("[mesh]"), init = curved.find("[initialize]");
-    curved.replace(mesh, init - mesh, std::string("[mesh]\ntype = \"annulus\"\nNtheta = 16\nNr = 4\n") +
-                                          (N_DIM == 3 ? "Nz = 2\nLz = 1.0\n[[mesh.curved]]\nzone = \"inner\"\ntype = \"cylinder\"\n"
-                                                        "filled = false\ncenter = [0.0, 0.0, 0.0]\naxis = [0.0, 0.0, 1.0]\n"
-                                                        "radius = 1.0\n"
-                                                      : "[[mesh.curved]]\nzone = \"inner\"\ntype = \"circle\"\n"
-                                                        "center = [0.0, 0.0]\nradius = 1.0\n"));
-    for (const auto & [from, to] : {std::pair{"left", "inner"}, {"right", "outer"}}) {
-        curved.replace(curved.find("\"" + std::string(from) + "\""), std::strlen(from) + 2, "\"" + std::string(to) + "\"");
-    }
-    const size_t bottom = curved.find("[[boundaries]]\nname = \"bottom\"");
-    curved.erase(bottom, curved.find("[numerics]") - bottom);
-    if (N_DIM == 3) curved.insert(bottom, "[[boundaries]]\nname = \"back\"\ntype = \"outlet_extrapolation\"\n"
-                                          "[[boundaries]]\nname = \"front\"\ntype = \"outlet_extrapolation\"\n");
-    std::string error;
-    try {
-        Solver solver;
-        solver.init(parse_toml(curved));
-    } catch (const InputError & e) {
-        error = e.what();
-    }
-    EXPECT_NE(error.find("without curved cells"), std::string::npos) << error;
 }

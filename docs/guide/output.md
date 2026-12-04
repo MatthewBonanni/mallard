@@ -740,8 +740,10 @@ The values are the same on any number of ranks, threads and partitions: each
 point sums its cells in the order of their global ids, the halo's values
 from their owners. For now the projection writes isosurfaces, cut planes,
 surfaces of single shapes, volumes and boundary zones (below) of
-`[[write_data]]` and the samples of [probes](probes.md#continuous-values),
-on meshes without curved cells. `mallard post
+`[[write_data]]` and the samples of [probes](probes.md#continuous-values).
+On meshes with [curved boundaries](meshes.md#curved-boundaries), volumes,
+boundary zones, cut planes, and probes are written too, isosurfaces and
+shapes not yet. `mallard post
 extract` and `mallard post derive` take `--continuity C0` to write surfaces
 from saved restarts and snapshots.
 
@@ -784,7 +786,9 @@ neighboring hexahedron's face), and each point holds the average of the
 polynomials of the cells sharing it there; nodes inside a cell keep its own
 polynomial. The view is then continuous at the reconstruction's degree, and
 labeled `continuity = "C0"` like the snapshot, with the same values on any
-number of ranks.
+number of ranks. On curved cells the nodes lie on the cells' exact shape, the
+walls' on their surfaces; a point shared by several cells is placed where the
+lowest-numbered of them puts it, the same on any number of ranks.
 
 #### Continuous boundary zones
 

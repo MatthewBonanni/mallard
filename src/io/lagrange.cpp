@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 
@@ -413,6 +414,18 @@ std::vector<Point> quadratic_nodes(const Mesh & mesh, const curved::Geometry & g
     if (q.body) {
         for (const Point & corner : x) accumulate(corner, solid ? 0.125 : -0.25);
         out.push_back(body);
+    }
+    return out;
+}
+
+std::vector<std::vector<uint8_t>> quadratic_corners(const uint32_t n_corners) {
+    const Quadratic & q = quadratic(n_corners);
+    std::vector<std::vector<uint8_t>> out;
+    for (const auto & e : q.edges) out.emplace_back(e.begin(), e.end());
+    for (const auto & f : q.faces) out.emplace_back(f.begin(), f.end());
+    if (q.body) {
+        out.emplace_back(n_corners);
+        std::iota(out.back().begin(), out.back().end(), uint8_t(0));
     }
     return out;
 }
