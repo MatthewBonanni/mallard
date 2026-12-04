@@ -411,7 +411,7 @@ class DataWriter {
         bool nodes_due(uint64_t step, rtype t, bool force) const {
             return nodes && (force || due(step, t)) && step != step_last;
         }
-        /** @brief Whether its snapshots need the host at their step (the C0 projection), not staged by the step graph. */
+        /** @brief Whether its snapshots write the C0 projection, which the step graph fills when they are due. */
         bool projects() const { return nodes != nullptr; }
         /** @brief Whether a write at (step, t) also writes the high-order view, whose values must then be current. */
         bool high_order_due(uint64_t step, rtype t, bool force) const {

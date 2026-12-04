@@ -311,7 +311,12 @@ class Probes {
          *        the writers requested theirs, update_nodes fills its values.
          */
         void init_nodes(NodeValues & nodes, const Mesh & mesh, const std::vector<std::string> & species_names);
-        /** @brief The requested fields at the mesh nodes: the C0 projection of fields (collective). */
+        /** @brief Once the writers requested their fields: readies update_nodes (collective). */
+        void setup_nodes();
+        /**
+         * @brief Enqueues the requested fields at the mesh nodes, the C0 projection of fields (collective among
+         *        neighbors; capturable); the values hold them after a fence.
+         */
         void update_nodes(const ProbeFields & fields);
         /** @brief Earliest output time of the time-based probes (infinity if none); with unstaged, of those the step
          *         graph does not evaluate. */
@@ -437,6 +442,14 @@ class Probes {
 
         /** @brief How point values are evaluated (before init): the face reconstruction's, or linear least squares. */
         void set_reconstruction(const FaceReconstruction * r);
+        /** @brief The halo C0 projections exchange through, in distributed runs (before init); nccl: with NCCL. */
+        void set_distribution(const Distribution * d, bool nccl) {
+            distribution_c0 = d;
+            nccl_c0 = nccl;
+        }
+        /** @brief The C0 projection of codes on the device (continuity = "C0"), and of a set of samples. */
+        struct Projection;
+        struct C0Samples;
         /** @brief The cell fields that regions defined by the solution read (before init). */
         void set_cell_fields(const region::CellFields & f) { cell_fields = f; }
         /** @brief Wall seconds spent placing regions defined by the solution, so far, and whether any probe has one. */
@@ -475,6 +488,7 @@ class Probes {
             Kokkos::View<uint8_t *> inside_exact, exact;
             Kokkos::View<rtype *> radius;
             Kokkos::View<rtype **, Kokkos::LayoutRight> values;  // (local sample, variable)
+            std::shared_ptr<C0Samples> c0;  // continuity = "C0": the values are the C0 projection's at the samples
             // Staged probes: values of each record slot, (slot, local sample * variables)
             Kokkos::View<rtype **, Kokkos::LayoutRight, Kokkos::SharedHostPinnedSpace> staging;
 
@@ -560,6 +574,7 @@ class Probes {
             std::vector<std::string> variables;  // written
             std::vector<std::string> value_kinds; // snapshot_block::value of each written variable
             snapshot_block::Reconstruction reconstruction;  // of the point values
+            std::string continuity;                          // "C0": the samples read the C0 projection
             std::vector<Location> locations;     // rank 0: of each located sample (node), in sample order
             std::string clipped;                 // JSON of the samples dropped outside the mesh, or empty
             std::string measures;                // filled regions: JSON of their own measures and in the domain
@@ -881,6 +896,10 @@ class Probes {
         std::vector<std::unique_ptr<Probe>> probes;
         snapshot_block::Reconstruction reconstruction{"linear_least_squares", 2, {"cell_average"}};
         uint32_t polynomial_degree = 0;  // of the reconstruction's polynomials (TENO), 0 without
+        const Distribution * distribution_c0 = nullptr;
+        bool nccl_c0 = false;
+        /** @brief continuity = "C0" of a probe: its samples read the C0 projection of degree q (collective). */
+        void attach_c0(Samples & s, const Mesh & mesh, const std::vector<int32_t> & codes, bool gradients) const;
         std::vector<std::string> statistics_variables;
         uint64_t average_interval = 1;
         rtype average_start = 0.0;

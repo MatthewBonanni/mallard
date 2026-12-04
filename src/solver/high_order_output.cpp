@@ -47,17 +47,7 @@ uint8_t code_of(const std::string & name) {
 
 constexpr uint64_t CHUNK_NODES = uint64_t(1) << 18;
 
-/**
- * @brief A node on the boundary of a Lagrange cell, the same on every cell
- *        sharing it: the mesh nodes of its nonzero linear weights (global ids,
- *        or periodic classes), in increasing order, and those weights times
- *        order^dim, integers.
- */
-struct Key {
-    std::array<uint64_t, 4> node{UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
-    std::array<uint32_t, 4> w{};
-    auto operator<=>(const Key &) const = default;
-};
+using Key = node_projection::LagrangeKey;
 
 /** @brief A local cell's slot: the key of its point, its cell and that cell's global id. */
 struct Slot {
@@ -86,110 +76,40 @@ void HighOrderOutput::init(std::shared_ptr<Mesh> mesh_in, const FaceReconstructi
     view->fields = field_names(mixture);
 }
 
-void HighOrderOutput::setup() {
+void HighOrderOutput::setup(const Distribution * dist, const bool nccl) {
     built.reset();
     welded.reset();
     if (!view || view->requested.empty()) return;
     Built b;
     b.view = view;
     build(b);
-    if (view->welded.wanted) weld(b);
+    if (view->welded.wanted) weld(b, dist, nccl);
     built = std::move(b);
+    if (welded && welded->owners) fetch_ids();
 }
 
-void HighOrderOutput::weld(Built & b) {
+void HighOrderOutput::weld(Built & b, const Distribution * dist, const bool nccl) {
     LagrangeView & v = *b.view;
     LagrangeView::Welded & out = v.welded;
     const Mesh & m = *mesh;
     const uint32_t q = v.order, n_owned = m.n_owned(), n_cells = m.n_cells;
     const bool distributed = m.n_global_cells > 0;
     const bool classes = !m.h_node_key.empty() && !m.is_rotational();
-    const auto global_node = [&](uint32_t n) { return m.h_global_node_id.empty() ? uint64_t(n) : m.h_global_node_id[n]; };
     double scale = 1.0;
     for (uint32_t d = 0; d < N_DIM; d++) scale *= double(q);
-
     // Each node of the Lagrange cells of a local cell: inside it (-1), or on its boundary, its key
-    std::map<lagrange::Shape, std::vector<uint32_t>> weights;  // [node][vertex] times scale
     std::vector<Slot> slots;
     std::vector<uint64_t> cell_first(size_t(n_cells) + 1, 0);
     std::vector<std::vector<int32_t>> node_slot(n_owned);  // owned cells: per node of its Lagrange cells
-    std::vector<Slot> cell;
     uint32_t width = 0;
     for (uint32_t c = 0; c < n_cells; c++) {
-        cell.clear();
-        std::vector<int64_t> at;  // per node: its entry in cell, or -1
-        const std::vector<lagrange::Piece> pieces = lagrange::pieces(m, nullptr, c, q);
-        const bool pyramid = N_DIM == 3 && m.h_n_nodes_of_cell(c) == 5;
-        for (size_t pi = 0; pi < pieces.size(); pi++) {
-            const lagrange::Piece & piece = pieces[pi];
-            auto [it, fresh] = weights.try_emplace(piece.shape);
-            const uint32_t nv = static_cast<uint32_t>(piece.nodes.size());
-            if (fresh) {
-                const std::vector<double> linear = lagrange::basis(piece.shape, 1, lagrange::reference_nodes(piece.shape, q));
-                for (const double x : linear) it->second.push_back(static_cast<uint32_t>(std::llround(x * scale)));
-            }
-            const std::vector<uint32_t> & w = it->second;
-            for (size_t l = 0; l < w.size() / nv; l++) {
-                std::vector<std::pair<uint64_t, std::pair<uint32_t, uint32_t>>> terms;  // global node, (weight, local)
-                const auto add = [&](const uint32_t node, const uint32_t weight) {
-                    if (weight == 0) return;
-                    const auto same = std::ranges::find_if(terms, [&](const auto & t) { return t.second.second == node; });
-                    if (same != terms.end()) {
-                        same->second.first += weight;
-                    } else {
-                        terms.push_back({global_node(node), {weight, node}});
-                    }
-                };
-                // A pyramid's base, split along its diagonal 0-2: bilinear in its four corners, as a hexahedron's
-                // face, so that the nodes of both are one
-                const bool base = pyramid && w[l * nv + 3] == 0;
-                if (base) {
-                    const uint32_t w1 = w[l * nv + 1] / (q * q), w2 = w[l * nv + 2] / (q * q);
-                    const uint32_t i = pi == 0 ? w1 + w2 : w1, j = pi == 0 ? w2 : w1 + w2;
-                    const std::array<uint32_t, 4> corner = {pieces[0].nodes[0], pieces[0].nodes[1], pieces[0].nodes[2],
-                                                            pieces[1].nodes[2]};
-                    add(corner[0], (q - i) * (q - j) * q);
-                    add(corner[1], i * (q - j) * q);
-                    add(corner[2], i * j * q);
-                    add(corner[3], (q - i) * j * q);
-                } else {
-                    for (uint32_t k = 0; k < nv; k++) add(piece.nodes[k], w[l * nv + k]);
-                }
-                if (!base && terms.size() == nv) {
-                    at.push_back(-1);
-                    continue;
-                }
-                if (terms.size() > 4) throw std::logic_error("HighOrderOutput: a boundary node of more than four vertices");
-                std::sort(terms.begin(), terms.end());
-                Slot s{{}, m.h_global_cell(c), c, 0, {}};
-                for (size_t i = 0; i < terms.size(); i++) {
-                    s.key.node[i] = terms[i].first;
-                    s.key.w[i] = terms[i].second.first;
-                    s.local[i] = terms[i].second.second;
-                }
-                at.push_back(static_cast<int64_t>(cell.size()));
-                cell.push_back(s);
-            }
-        }
-        // The cell's slots: its distinct keys in order, alike on every rank that has the cell
-        std::vector<uint32_t> sorted(cell.size()), slot_of_entry(cell.size());
-        std::iota(sorted.begin(), sorted.end(), 0u);
-        std::sort(sorted.begin(), sorted.end(), [&](uint32_t i, uint32_t j) { return cell[i].key < cell[j].key; });
-        uint32_t n_slots = 0;
-        for (size_t i = 0; i < sorted.size(); i++) {
-            if (i == 0 || cell[sorted[i]].key != cell[sorted[i - 1]].key) {
-                slots.push_back(cell[sorted[i]]);
-                slots.back().slot = n_slots++;
-            }
-            slot_of_entry[sorted[i]] = n_slots - 1;
-        }
-        width = std::max(width, n_slots);
-        cell_first[c + 1] = cell_first[c] + n_slots;
-        if (c < n_owned) {
-            for (const int64_t e : at) node_slot[c].push_back(e < 0 ? -1 : static_cast<int32_t>(slot_of_entry[size_t(e)]));
-        }
+        node_projection::LagrangeSlots cs = node_projection::lagrange_slots(m, nullptr, c, q, false);
+        for (uint32_t i = 0; i < cs.n_slots; i++) slots.push_back(Slot{cs.keys[i], m.h_global_cell(c), c, i, cs.local[i]});
+        width = std::max(width, cs.n_slots);
+        cell_first[c + 1] = cell_first[c] + cs.n_slots;
+        if (c < n_owned) node_slot[c] = std::move(cs.slot);
     }
-    width = comm::size() > 1 ? comm::allreduce(width, comm::Op::MAX) : width;
+    width = distributed ? comm::allreduce(width, comm::Op::MAX) : width;
     if (uint64_t(n_cells) * width > UINT32_MAX) throw std::logic_error("HighOrderOutput: too many welded slots on a rank");
     const auto slot_of = [&](const Slot & s) { return s.cell * width + s.slot; };
 
@@ -211,24 +131,8 @@ void HighOrderOutput::weld(Built & b) {
         owner[order[i]] = order[r];
     }
     // The groups averaged: the slots of the same key, or periodic class
-    const auto class_key = [&](const Slot & s) {
-        Key k;
-        std::vector<std::pair<uint64_t, uint32_t>> terms;
-        for (size_t i = 0; i < 4 && s.key.node[i] != UINT64_MAX; i++) {
-            const uint64_t c = m.h_node_key[s.local[i]];
-            const auto same = std::ranges::find_if(terms, [&](const auto & t) { return t.first == c; });
-            if (same != terms.end()) {
-                same->second += s.key.w[i];
-            } else {
-                terms.push_back({c, s.key.w[i]});
-            }
-        }
-        std::sort(terms.begin(), terms.end());
-        for (size_t i = 0; i < terms.size(); i++) k.node[i] = terms[i].first, k.w[i] = terms[i].second;
-        return k;
-    };
     if (classes) {
-        for (size_t i = 0; i < slots.size(); i++) key[i] = class_key(slots[i]);
+        for (size_t i = 0; i < slots.size(); i++) key[i] = node_projection::class_key(m, slots[i].key, slots[i].local);
         by(key);
     }
     std::vector<int64_t> group(slots.size(), -1);
@@ -248,7 +152,7 @@ void HighOrderOutput::weld(Built & b) {
     }
 
     Weld wd;
-    wd.projection = std::make_shared<NodeProjection>(m, width, offsets, members);
+    wd.projection = std::make_shared<NodeProjection>(m, dist, nccl, width, offsets, members);
     out.point_of.assign(v.n_nodes(), 0);
     out.points.clear();
     std::vector<int64_t> point_of_run(slots.size(), -1);
@@ -367,7 +271,7 @@ void HighOrderOutput::weld(Built & b) {
             for (uint32_t j = 0; j < ID_COLUMNS; j++) own_ids.push_back(static_cast<rtype>((id >> (16 * j)) & 0xffff));
         }
     }
-    wd.owners = std::make_shared<NodeProjection>(m, width, fetch_offsets, fetch_slots);
+    wd.owners = std::make_shared<NodeProjection>(m, dist, nccl, width, fetch_offsets, fetch_slots);
     wd.own_slot = Kokkos::View<uint32_t *>("high_order_own_slot", own_slot.size());
     Kokkos::deep_copy(wd.own_slot, Kokkos::View<const uint32_t *, Kokkos::HostSpace>(own_slot.data(), own_slot.size()));
     wd.own_ids = Kokkos::View<rtype **, Kokkos::LayoutRight>("high_order_own_ids", own_slot.size(), ID_COLUMNS);
@@ -401,22 +305,30 @@ void HighOrderOutput::weld(Built & b) {
     wd.n_columns = static_cast<uint32_t>(base.size());
     wd.column_base = upload(base, "high_order_column_base");
     wd.column_size = upload(size, "high_order_column_size");
-    wd.values.assign(size_t(wd.n_columns) * wd.point_node.size(), rtype(0));
-    out.values = [this, n = wd.point_node.size(), h_columns, names = v.requested](const std::string & name) {
+    const size_t n_points = wd.point_node.size();
+    wd.values = Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace>("high_order_welded_values", size_t(wd.n_columns) * n_points);
+    wd.d_point_group = Kokkos::View<int64_t *>("high_order_point_group", n_points);
+    Kokkos::deep_copy(wd.d_point_group, Kokkos::View<const int64_t *, Kokkos::HostSpace>(wd.point_group.data(), n_points));
+    wd.d_point_node = Kokkos::View<uint64_t *>("high_order_point_node", n_points);
+    Kokkos::deep_copy(wd.d_point_node, Kokkos::View<const uint64_t *, Kokkos::HostSpace>(wd.point_node.data(), n_points));
+    wd.rows = Kokkos::View<rtype **, Kokkos::LayoutRight>("high_order_weld_rows", wd.sample_node.extent(0), wd.n_columns);
+    wd.averages = Kokkos::View<double **, Kokkos::LayoutRight>("high_order_weld_averages", wd.projection->n_groups(), wd.n_columns);
+    wd.projection->reserve(wd.projection->columns_per_pass(wd.n_columns));
+    out.values = [values = wd.values, n = n_points, h_columns, names = v.requested](const std::string & name) {
         const size_t f = static_cast<size_t>(std::find(names.begin(), names.end(), name) - names.begin());
-        return static_cast<const rtype *>(welded->values.data() + uint64_t(h_columns.at(f)) * n);
+        return static_cast<const rtype *>(values.data() + uint64_t(h_columns.at(f)) * n);
     };
     welded = std::move(wd);
 }
 
-void HighOrderOutput::fetch_ids(const Distribution * dist, const bool nccl) {
+void HighOrderOutput::fetch_ids() {
     Weld & wd = *welded;
     LagrangeView::Welded & out = view->welded;
     const NodeProjection & owners = *wd.owners;
     Kokkos::View<double **, Kokkos::LayoutRight> ids("high_order_fetched_ids", owners.n_groups(), ID_COLUMNS);
     owners.begin(ID_COLUMNS);
     owners.pack(wd.own_ids, wd.own_slot, 0, 0);
-    owners.average(dist, nccl, ids, 0);
+    owners.average(ids, 0);
     const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), ids);
     for (size_t pt = 0; pt < wd.fetched.size(); pt++) {
         if (wd.fetched[pt] < 0) continue;
@@ -429,7 +341,7 @@ void HighOrderOutput::fetch_ids(const Distribution * dist, const bool nccl) {
     wd.own_ids = {};
 }
 
-void HighOrderOutput::average(const Distribution * dist, const bool nccl) {
+void HighOrderOutput::average() {
     Weld & wd = *welded;
     const Built & b = *built;
     const NodeProjection & projection = *wd.projection;
@@ -437,29 +349,29 @@ void HighOrderOutput::average(const Distribution * dist, const bool nccl) {
     const uint64_t n = b.n_nodes;
     const Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace> values = b.values;
     const Kokkos::View<uint32_t *> node = wd.sample_node, base = wd.column_base, size = wd.column_size;
-    Kokkos::View<rtype **, Kokkos::LayoutRight> rows("high_order_weld_rows", node.extent(0), n_cols);
+    const Kokkos::View<rtype **, Kokkos::LayoutRight> rows = wd.rows;
     gated::parallel_for("high_order_weld_rows", static_cast<uint32_t>(node.extent(0)), KOKKOS_LAMBDA(const uint32_t s) {
         for (uint32_t j = 0; j < n_cols; j++) rows(s, j) = values(uint64_t(base(j)) * n + uint64_t(node(s)) * size(j) + (j - base(j)));
     });
-    Kokkos::View<double **, Kokkos::LayoutRight> averages("high_order_weld_averages", projection.n_groups(), n_cols);
+    const Kokkos::View<double **, Kokkos::LayoutRight> averages = wd.averages;
     const uint32_t block = projection.columns_per_pass(n_cols);
     for (uint32_t j0 = 0; j0 < n_cols; j0 += block) {
         projection.begin(std::min(block, n_cols - j0));
         projection.pack(rows, wd.sample_slot, 0, j0);
-        projection.average(dist, nccl, averages, j0);
+        projection.average(averages, j0);
     }
-    const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), averages);
-    const auto h_base = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), base);
-    const auto h_size = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), size);
-    const size_t n_points = wd.point_node.size();
-    for (uint32_t j = 0; j < n_cols; j++) {
-        const uint64_t at = uint64_t(h_base(j)) * n_points, d = j - h_base(j), k = h_size(j);
-        for (size_t p = 0; p < n_points; p++) {
-            wd.values[at + p * k + d] = wd.point_group[p] < 0
-                                            ? values(uint64_t(h_base(j)) * n + wd.point_node[p] * k + d)
-                                            : static_cast<rtype>(h(size_t(wd.point_group[p]), j));
+    const Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace> out = wd.values;
+    const Kokkos::View<int64_t *> group = wd.d_point_group;
+    const Kokkos::View<uint64_t *> point_node = wd.d_point_node;
+    const uint64_t n_points = point_node.extent(0);
+    gated::parallel_for("high_order_weld_values", static_cast<uint32_t>(n_points), KOKKOS_LAMBDA(const uint32_t p) {
+        for (uint32_t j = 0; j < n_cols; j++) {
+            const uint64_t d = j - base(j), k = size(j);
+            out(uint64_t(base(j)) * n_points + p * k + d) =
+                group(p) < 0 ? values(uint64_t(base(j)) * n + point_node(p) * k + d)
+                             : static_cast<rtype>(averages(static_cast<size_t>(group(p)), j));
         }
-    }
+    });
 }
 
 void HighOrderOutput::build(Built & b) {
@@ -576,7 +488,7 @@ void HighOrderOutput::build(Built & b) {
 }
 
 void HighOrderOutput::update(FaceReconstruction & reconstruction, Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells,
-                             const Euler & physics, const Distribution * dist, const bool nccl) {
+                             const Euler & physics) {
     const Kokkos::View<rtype *[N_DIM]> centroids = mesh->cell_coords;
     const Euler phys = physics;
     if (built) {
@@ -654,8 +566,5 @@ void HighOrderOutput::update(FaceReconstruction & reconstruction, Kokkos::View<r
             }
         }
     }
-    if (welded) {
-        if (welded->owners) fetch_ids(dist, nccl);
-        average(dist, nccl);
-    }
+    if (welded) average();
 }

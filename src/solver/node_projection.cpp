@@ -44,47 +44,91 @@ bool read_c0(const Input & entry, const std::string & key) {
 
 } // namespace continuity
 
-NodeProjection::NodeProjection(const Mesh & mesh, const uint32_t width_in, const std::vector<uint32_t> & group_offsets,
-                               const std::vector<uint32_t> & group_slots)
-    : n_owned(mesh.n_owned()), n_cells(mesh.n_cells), width(width_in), groups(static_cast<uint32_t>(group_offsets.size()) - 1) {
+NodeProjection::NodeProjection(const Mesh & mesh, const Distribution * dist, const bool nccl, const uint32_t width_in,
+                               const std::vector<uint32_t> & group_offsets, const std::vector<uint32_t> & group_slots)
+    : width(width_in), groups(static_cast<uint32_t>(group_offsets.size()) - 1) {
+    const uint32_t n_owned = mesh.n_owned(), n_cells = mesh.n_cells;
+    const bool distributed = dist && mesh.n_global_cells > 0;
+    std::vector<uint8_t> used(n_cells, 0);
+    for (const uint32_t s : group_slots) used[s / width] = 1;
+    Distribution plan;
+    if (distributed) {
+        plan = *dist;
+        trim_halo_exchange(plan, used);
+        for (const auto & cells : plan.send_cells) {
+            for (const uint32_t c : cells) used[c] = 1;
+        }
+    }
+    std::vector<uint32_t> row(n_cells, UINT32_MAX);
+    for (uint32_t c = 0; c < n_cells; c++) {
+        if (!used[c]) continue;
+        row[c] = n_rows++;
+        if (c < n_owned) owned_rows.push_back(c);
+    }
+    if (distributed) {
+        for (auto * lists : {&plan.send_cells, &plan.recv_cells}) {
+            for (auto & cells : *lists) {
+                for (uint32_t & c : cells) c = row[c];
+            }
+        }
+        plan.global_cell.assign(n_rows, 0);
+        plan.layer.clear();
+        plan.n_owned = static_cast<uint32_t>(owned_rows.size());
+        halo = std::make_shared<HaloExchange>(plan, nccl);
+    }
+    std::vector<uint32_t> h_slots(group_slots.size());
+    for (size_t i = 0; i < group_slots.size(); i++) h_slots[i] = row[group_slots[i] / width] * width + group_slots[i] % width;
     const auto to_device = [](const std::vector<uint32_t> & v, const char * label) {
         Kokkos::View<uint32_t *> d(label, v.size());
         Kokkos::deep_copy(d, Kokkos::View<const uint32_t *, Kokkos::HostSpace>(v.data(), v.size()));
         return d;
     };
     offsets = to_device(group_offsets, "node_projection_offsets");
-    slots = to_device(group_slots, "node_projection_slots");
-    max_cells = comm::size() > 1 ? comm::allreduce(n_cells, comm::Op::MAX) : n_cells;
+    slots = to_device(h_slots, "node_projection_slots");
+    row_of = to_device(row, "node_projection_rows");
+    max_rows = distributed ? comm::allreduce(n_rows, comm::Op::MAX) : n_rows;
 }
 
 uint32_t NodeProjection::columns_per_pass(const uint32_t columns) const {
     constexpr uint64_t BUDGET = uint64_t(1) << 27;
-    const uint64_t row = std::max<uint64_t>(uint64_t(max_cells) * width, 1);
+    const uint64_t row = std::max<uint64_t>(uint64_t(max_rows) * width, 1);
     return static_cast<uint32_t>(std::clamp<uint64_t>(BUDGET / row, 1, std::max(columns, 1u)));
+}
+
+void NodeProjection::reserve(const uint32_t columns) {
+    reserved = 0;
+    begin(columns);
+    reserved = columns;
+    if (halo) {
+        halo->exchange(buffer);
+        Kokkos::fence("node_projection_reserve");
+    }
 }
 
 void NodeProjection::begin(const uint32_t columns) const {
     n_columns = columns;
-    buffer = State("node_projection", n_cells, width * columns);
+    if (reserved > 0) {
+        if (columns > reserved) throw std::logic_error("NodeProjection: more columns than reserved");
+        return;
+    }
+    buffer = State("node_projection", n_rows, width * columns);
 }
 
 void NodeProjection::pack(const Kokkos::View<const rtype **, Kokkos::LayoutRight> & values,
                           const Kokkos::View<const uint32_t *> & sample_slots, const uint32_t first,
                           const uint32_t first_column) const {
     const SpeciesView packed = buffer.species;
+    const auto rows = row_of;
     const uint32_t w = width, m = n_columns;
     gated::parallel_for("node_projection_pack", static_cast<uint32_t>(values.extent(0)), KOKKOS_LAMBDA(const uint32_t r) {
-        const uint32_t s = sample_slots(first + r);
-        for (uint32_t j = 0; j < m; j++) packed(s / w, j * w + s % w) = values(r, first_column + j);
+        const uint32_t s = sample_slots(first + r), row = rows(s / w);
+        if (row == UINT32_MAX) return;
+        for (uint32_t j = 0; j < m; j++) packed(row, j * w + s % w) = values(r, first_column + j);
     });
 }
 
-void NodeProjection::average(const Distribution * dist, const bool nccl,
-                             const Kokkos::View<double **, Kokkos::LayoutRight> & out, const uint32_t first_column) const {
-    if (dist && n_cells > n_owned) {
-        HaloExchange halo(*dist, nccl);
-        halo.exchange(buffer);
-    }
+void NodeProjection::average(const Kokkos::View<double **, Kokkos::LayoutRight> & out, const uint32_t first_column) const {
+    if (halo) halo->exchange(buffer);
     const SpeciesView packed = buffer.species;
     const auto first = offsets;
     const auto slot = slots;
@@ -99,7 +143,7 @@ void NodeProjection::average(const Distribution * dist, const bool nccl,
             out(g, first_column + j) = count > 0 ? sum / static_cast<double>(count) : 0.0;
         }
     });
-    buffer = State();
+    if (reserved == 0) buffer = State();
 }
 
 namespace node_projection {
@@ -215,7 +259,8 @@ double level(const Field & field, const double * row, const Vec & x) {
     return l;
 }
 
-Layout::Layout(const Mesh & mesh, const uint32_t q_in) : q(q_in) {
+Layout::Layout(const Mesh & mesh, const uint32_t q_in, const Distribution * dist_in, const bool nccl_in)
+    : q(q_in), dist(dist_in), nccl(nccl_in) {
     const uint32_t n_owned = mesh.n_owned(), n_cells = mesh.n_cells;
     const bool classes = !mesh.h_node_key.empty() && !mesh.is_rotational();
     node_class.resize(mesh.n_nodes);
@@ -305,7 +350,7 @@ Layout::Layout(const Mesh & mesh, const uint32_t q_in) : q(q_in) {
         }
         first.push_back(static_cast<uint32_t>(anchor_row.size()));
     }
-    projection = std::make_shared<NodeProjection>(mesh, w, offsets, slots);
+    projection = std::make_shared<NodeProjection>(mesh, dist, nccl, w, offsets, slots);
     sample_slots = to_device(h_slots, "node_projection_sample_slots");
 }
 
@@ -416,7 +461,7 @@ EdgeSamples edges(const Mesh & mesh, const Layout & layout, Field & field) {
         }
         field.edge_first.push_back(static_cast<uint32_t>(field.edge_row.size()));
     }
-    out.projection = std::make_shared<NodeProjection>(mesh, w, offsets, slots);
+    out.projection = std::make_shared<NodeProjection>(mesh, layout.dist, layout.nccl, w, offsets, slots);
     out.slots = to_device(h_slots, "node_projection_edge_slots");
     return out;
 }
@@ -759,6 +804,134 @@ Cut clip(const Cut & in, const uint32_t m, const Vec & lo, const Vec & hi) {
         }
     }
     return out;
+}
+
+namespace {
+
+/** @brief Per node of the Lagrange cell of this shape and degree, its linear weights of the vertices times q^dim. */
+const std::vector<uint32_t> & scaled_weights(const lagrange::Shape shape, const uint32_t q) {
+    static std::map<std::pair<lagrange::Shape, uint32_t>, std::vector<uint32_t>> cache;
+    auto [it, fresh] = cache.try_emplace({shape, q});
+    if (fresh) {
+        double scale = 1.0;
+        for (uint32_t d = 0; d < N_DIM; d++) scale *= double(q);
+        for (const double x : lagrange::basis(shape, 1, lagrange::reference_nodes(shape, q))) {
+            it->second.push_back(static_cast<uint32_t>(std::llround(x * scale)));
+        }
+    }
+    return it->second;
+}
+
+} // namespace
+
+LagrangeSlots lagrange_slots(const Mesh & mesh, const curved::Geometry * curves, const uint32_t c, const uint32_t q,
+                             const bool interior) {
+    LagrangeSlots out;
+    out.pieces = lagrange::pieces(mesh, curves, c, q);
+    const auto global_node = [&](const uint32_t n) {
+        return mesh.h_global_node_id.empty() ? uint64_t(n) : mesh.h_global_node_id[n];
+    };
+    const bool pyramid = N_DIM == 3 && mesh.h_n_nodes_of_cell(c) == 5;
+    std::vector<LagrangeKey> keys;
+    std::vector<std::array<uint32_t, 4>> locals;
+    std::vector<int64_t> at;  // per node: its entry in keys, or -1 inside
+    for (size_t pi = 0; pi < out.pieces.size(); pi++) {
+        const lagrange::Piece & piece = out.pieces[pi];
+        const std::vector<uint32_t> & w = scaled_weights(piece.shape, q);
+        const uint32_t nv = static_cast<uint32_t>(piece.nodes.size());
+        for (size_t l = 0; l < w.size() / nv; l++) {
+            std::vector<std::pair<uint64_t, std::pair<uint32_t, uint32_t>>> terms;  // global node, (weight, local)
+            const auto add = [&](const uint32_t node, const uint32_t weight) {
+                if (weight == 0) return;
+                const auto same = std::ranges::find_if(terms, [&](const auto & t) { return t.second.second == node; });
+                if (same != terms.end()) {
+                    same->second.first += weight;
+                } else {
+                    terms.push_back({global_node(node), {weight, node}});
+                }
+            };
+            // A pyramid's base, split along its diagonal 0-2: bilinear in its four corners, as a hexahedron's face,
+            // so that the nodes of both are one
+            const bool base = pyramid && w[l * nv + 3] == 0;
+            if (base) {
+                const uint32_t w1 = w[l * nv + 1] / (q * q), w2 = w[l * nv + 2] / (q * q);
+                const uint32_t i = pi == 0 ? w1 + w2 : w1, j = pi == 0 ? w2 : w1 + w2;
+                const std::array<uint32_t, 4> corner = {out.pieces[0].nodes[0], out.pieces[0].nodes[1],
+                                                        out.pieces[0].nodes[2], out.pieces[1].nodes[2]};
+                add(corner[0], (q - i) * (q - j) * q);
+                add(corner[1], i * (q - j) * q);
+                add(corner[2], i * j * q);
+                add(corner[3], (q - i) * j * q);
+            } else {
+                for (uint32_t k = 0; k < nv; k++) add(piece.nodes[k], w[l * nv + k]);
+            }
+            if (!base && terms.size() == nv) {
+                at.push_back(-1);
+                continue;
+            }
+            if (terms.size() > 4) throw std::logic_error("lagrange_slots: a boundary node of more than four vertices");
+            std::sort(terms.begin(), terms.end());
+            LagrangeKey k;
+            std::array<uint32_t, 4> local{};
+            for (size_t i = 0; i < terms.size(); i++) {
+                k.node[i] = terms[i].first;
+                k.w[i] = terms[i].second.first;
+                local[i] = terms[i].second.second;
+            }
+            at.push_back(static_cast<int64_t>(keys.size()));
+            keys.push_back(k);
+            locals.push_back(local);
+        }
+    }
+    std::vector<uint32_t> sorted(keys.size()), slot_of_entry(keys.size());
+    std::iota(sorted.begin(), sorted.end(), 0u);
+    std::sort(sorted.begin(), sorted.end(), [&](uint32_t i, uint32_t j) { return keys[i] < keys[j]; });
+    for (size_t i = 0; i < sorted.size(); i++) {
+        if (i == 0 || keys[sorted[i]] != keys[sorted[i - 1]]) {
+            out.keys.push_back(keys[sorted[i]]);
+            out.local.push_back(locals[sorted[i]]);
+        }
+        slot_of_entry[sorted[i]] = static_cast<uint32_t>(out.keys.size()) - 1;
+    }
+    out.n_slots = static_cast<uint32_t>(out.keys.size());
+    for (const int64_t e : at) {
+        if (e >= 0) {
+            out.slot.push_back(static_cast<int32_t>(slot_of_entry[size_t(e)]));
+        } else {
+            out.slot.push_back(interior ? static_cast<int32_t>(out.n_slots++) : -1);
+        }
+    }
+    return out;
+}
+
+LagrangeKey class_key(const Mesh & mesh, const LagrangeKey & key, const std::array<uint32_t, 4> & local) {
+    LagrangeKey k;
+    std::vector<std::pair<uint64_t, uint32_t>> terms;
+    for (size_t i = 0; i < 4 && key.node[i] != UINT64_MAX; i++) {
+        const uint64_t c = mesh.h_node_key[local[i]];
+        const auto same = std::ranges::find_if(terms, [&](const auto & t) { return t.first == c; });
+        if (same != terms.end()) {
+            same->second += key.w[i];
+        } else {
+            terms.push_back({c, key.w[i]});
+        }
+    }
+    std::sort(terms.begin(), terms.end());
+    for (size_t i = 0; i < terms.size(); i++) k.node[i] = terms[i].first, k.w[i] = terms[i].second;
+    return k;
+}
+
+uint32_t lagrange_width(const Mesh & mesh, const uint32_t q, const bool interior) {
+    uint32_t width = 0;
+    for (uint32_t c = 0; c < mesh.n_cells; c++) {
+        const uint32_t n = mesh.h_n_nodes_of_cell(c);
+        const bool pyramid = N_DIM == 3 && n == 5;
+        const lagrange::Shape shape = pyramid ? lagrange::Shape::TETRAHEDRON : lagrange::shape_of(N_DIM, n);
+        uint32_t nodes = lagrange::n_nodes(shape, q) * (pyramid ? 2 : 1);
+        if (!interior && q < 2) nodes = std::min(nodes, n);
+        width = std::max(width, nodes);
+    }
+    return mesh.n_global_cells > 0 ? comm::allreduce(width, comm::Op::MAX) : width;
 }
 
 } // namespace node_projection

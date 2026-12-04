@@ -2370,6 +2370,7 @@ void Solver::init_output(region::Regions & regions) {
         }
     }
     probes.set_reconstruction(face_reconstruction.get());
+    probes.set_distribution(&distribution, halo.uses_nccl());
     probes.set_cell_fields(cell_fields());
     probes.init(input, *mesh, regions, species_names,
                 find_value_or<std::string>(input, "initialize", "type", "") == "restart", is_viscous(), data,
@@ -2390,7 +2391,8 @@ void Solver::init_output(region::Regions & regions) {
             add_data_writers(output, regions);
         }
     }
-    high_order_output.setup();
+    high_order_output.setup(&distribution, halo.uses_nccl());
+    probes.setup_nodes();
     if (probes.any_gradients()) allocate_viscous_gradients();
     if (std::none_of(data_writers.begin(), data_writers.end(),
                      [](const auto & writer) { return writer->get_format() == DataFormat::RESTART; })) {
@@ -4000,7 +4002,7 @@ void Solver::write_data(bool force) {
         update_cell_W();
     }
     update_primitives();
-    if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics, &distribution, halo.uses_nccl());
+    if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics);
     if (nodes) {
         ProbeFluxes fluxes;
         probes.update_nodes(probe_fields(fluxes));

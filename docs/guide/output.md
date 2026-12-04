@@ -740,7 +740,8 @@ The values are the same on any number of ranks, threads and partitions: each
 point sums its cells in the order of their global ids, the halo's values
 from their owners. For now the projection writes isosurfaces, cut planes,
 surfaces of single shapes, volumes and boundary zones (below) of
-`[[write_data]]`, on meshes without curved cells; probes come next. `mallard post
+`[[write_data]]` and the samples of [probes](probes.md#continuous-values),
+on meshes without curved cells. `mallard post
 extract` and `mallard post derive` take `--continuity C0` to write surfaces
 from saved restarts and snapshots.
 
@@ -771,7 +772,9 @@ average includes the cells outside the region.
 `vtkhdf`, `vtu`, and `xdmf` write it, compressed and rounded as
 any snapshot; the files are labeled like the surfaces', and xdmf marks the
 fields `Center="Node"`. The values are the same on any number of ranks.
-Restart files hold cell averages, so `"C0"` is an error there.
+Restart files hold cell averages, so `"C0"` is an error there. The
+projection runs on the device, inside the step graph with queued steps,
+and the snapshot is staged like any other, the same bit for bit.
 
 With TENO the node values are still linear between the nodes; the
 [high-order view](#high-order-view), on by default, is written continuous
