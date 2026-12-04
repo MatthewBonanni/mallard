@@ -2028,7 +2028,6 @@ void Solver::read_viscous_gradients(const TENO * teno) {
                           "least-squares ones",
                           "Set order = 4 or more in [numerics.face_reconstruction]");
     }
-    if (LES::in_input(input)) throw unavailable("is not available with LES yet", "Remove [les]");
 }
 
 void Solver::init_viscous_gradients() const {
