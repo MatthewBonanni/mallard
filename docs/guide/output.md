@@ -674,6 +674,62 @@ measured on a 64 x 64 mesh, 2D cut and wall files are 0.8 times their size
 with one value per element; on a 24^3 mesh, a wall's files are 2.3 times and
 an oblique cut's 4.4 times. Surfaces stay small beside the whole mesh.
 
+#### Continuous surfaces
+
+```toml
+[[write_data]]
+prefix = "movie/q"
+format = "vtu"
+region = {type = "isosurface", field = "Q_CRITERION", value = 1.7e6}
+time_interval = 1.0e-2
+fields = ["U"]
+continuity = "C0"   # default "discontinuous"
+```
+
+By default each element of an isosurface or cut plane comes from its own
+cell: the cut of the cell's linear level, and the values of the cell's
+reconstruction. Neighboring cells disagree where their elements meet, so the
+surface has seams and cracks, which flat shading makes plain.
+`continuity = "C0"` writes it smoothed instead, from the **C0 projection** of
+the reconstruction:
+
+- at each mesh node, every cell sharing it evaluates its reconstruction
+  polynomial there (with MUSCL the linear reconstruction, not the cell
+  average; in troubled TENO cells the polynomial the stencil selection
+  chooses, as point probes do), and the node takes their average;
+- the field is the linear interpolant of the node values on each cell's
+  simplices (faces of more than three nodes split about their node average,
+  cells about theirs). It is continuous, C0, across faces but not
+  differentiable there;
+- an isosurface is cut from this field of its `field`, a cut plane from its
+  plane, and the surface is watertight: neighboring triangles (segments in
+  2D) share their vertices. The fields of the reconstruction (the state, its
+  derived fields, `VORTICITY`, `Q_CRITERION`, ...) are point data at the
+  vertices, interpolated from the nodes; a `NORMAL` per vertex is the sum of
+  its triangles' area vectors, normalized, along the gradient of the
+  projected field. Cell fields (statistics, `HRR`, `TENO_SIGMA`, `CFL`, ...)
+  stay cell data of each element's cell, as do the mass fractions `Y_<s>`
+  for now.
+
+The file says it is smoothed: its snapshot block has `"continuity": "C0"`,
+VTK files a `CONTINUITY` string in their field data, and `vtkhdf` files a
+`continuity` attribute. The isosurface of the averaged field is not the
+isosurface of the cells' own reconstructions: the average lowers peaks a cell
+wide, so small structures can shrink or vanish. It is a view, not a
+measurement; `"discontinuous"`, the default, is unchanged.
+
+![The same isocurve of a MUSCL run on a coarse triangle mesh, written per cell, with gaps and overlaps between cells, and smoothed by the C0 projection, a closed curve, against the exact isocurve](../images/guide/continuous-surfaces-light.svg#gh-light-mode-only)
+![The same isocurve of a MUSCL run on a coarse triangle mesh, written per cell, with gaps and overlaps between cells, and smoothed by the C0 projection, a closed curve, against the exact isocurve](../images/guide/continuous-surfaces-dark.svg#gh-dark-mode-only)
+
+The values at the nodes are the same on any number of ranks, threads and
+partitions: each node sums its cells in the order of their global ids, the
+halo's values from their owners. The surface converges to the exact one at
+second order. For now the projection is of degree 1 for every
+reconstruction, on isosurfaces and cut planes without `bounds` of
+`[[write_data]]`; nodes on periodic boundaries average the cells on their
+own side only. `mallard post extract` and `mallard post derive` take
+`--continuity C0` to write it from saved restarts and snapshots.
+
 ### Particle snapshots
 
 With [`[particles]`](particles.md), `particle_fields` adds the particles to a
@@ -856,7 +912,7 @@ check_interval = 100   # a progress row every 100 steps
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 63 more.
+and 64 more.
 
 Rank 0 prints a header (version, build, device), the setup time of each
 stage, then the Mesh, Physics (with the case's units, `physics.units`),
