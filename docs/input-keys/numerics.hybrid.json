@@ -4,6 +4,7 @@
   3
  ],
  "set_in": [
+  "examples/hydrogen_slab/input.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ]
 }

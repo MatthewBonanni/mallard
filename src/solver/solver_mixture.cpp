@@ -37,7 +37,10 @@ void set_primitives(const Kokkos::View<rtype *[N_PRIMITIVE]> & P, const uint32_t
     P(c, N_DIM + 2) = W[N_DIM + 1] / W[0] * gamma / (gamma - 1.0_r) + e0;
 }
 
-/** @brief W, the scalars [Y, gamma, e0] and (optionally) the temperature seed of each cell. */
+/**
+ * @brief W, the scalars [Y, gamma, e0], (optionally) the temperature seed and,
+ *        for the APEC central flux, eps_k = e_k(T) - R_k T / (gamma - 1) of each cell.
+ */
 struct MixtureCellFunctor {
     Mixture gas;
     StateView U;
@@ -49,6 +52,7 @@ struct MixtureCellFunctor {
     Kokkos::View<rtype *[2]> frozen;   // double flux within a step: [gamma, e0] in place of the EOS
     bool update_seed;
     Kokkos::View<rtype *[N_PRIMITIVE]> primitives;  // also set from the same state, unless empty (never with frozen)
+    Kokkos::View<rtype **, Kokkos::LayoutRight> eps;  // (cell, k), unless empty (never with double flux)
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -83,6 +87,14 @@ struct MixtureCellFunctor {
         scalars(c, gas.n_species) = gamma;
         scalars(c, gas.n_species + 1) = e0;
         if (update_seed && frozen.extent(0) == 0) T_seed(c) = T;
+        if (eps.extent(0) > 0) {
+            const double T_c = static_cast<double>(T), cp_R = static_cast<double>(gamma / (gamma - 1.0_r));
+            const chemistry::ThermoTable<>::Powers powers = gas.thermo.powers(T_c);
+            for (uint32_t k = 0; k < gas.n_species; k++) {
+                const double RT_k = chemistry::GAS_CONSTANT * gas.thermo.inv_W(k) * T_c;
+                eps(c, k) = static_cast<rtype>(RT_k * (gas.thermo.h_RT(k, powers) - cp_R));
+            }
+        }
     }
 };
 
@@ -477,7 +489,7 @@ void Solver::update_cell_states(const State & solution, const bool update_seed) 
     update_flamelet_variance(solution);
     MixtureCellFunctor functor{mixture, solution.flow, solution.species, T_seed, W_cells, cell_scalars,
                                cell_molar_mass, cells_frozen ? frozen_thermo : Kokkos::View<rtype *[2]>(),
-                               update_seed, {}};
+                               update_seed, {}, cell_epsilon};
     gated::parallel_for("mixture_cells", mesh->n_cells, functor);
 }
 
@@ -489,7 +501,7 @@ void Solver::update_cell_states_and_primitives() {
     }
     update_flamelet_variance(state());
     MixtureCellFunctor functor{mixture, conservatives, species, T_seed, W_cells, cell_scalars, cell_molar_mass,
-                               Kokkos::View<rtype *[2]>(), false, primitives};
+                               Kokkos::View<rtype *[2]>(), false, primitives, {}};
     gated::parallel_for("mixture_cells", mesh->n_cells, functor);
 }
 
@@ -555,6 +567,11 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
     const uint32_t n_species = mixture.n_species;
     scalar_reconstruction.species_slots(cell_scalars, face_mdot, face_reconstruction->quadrature_face.weights,
                                         flux_weights, species_slots);
+    if (cell_epsilon.extent(0) > 0) {
+        parallel_for_set("apec_energy", rhs_faces,
+                         ApecEnergyFunctor{mesh->cells_of_face, cell_upwind, boundary_data, cell_epsilon,
+                                           species_slots, face_flux, n_species});
+    }
     if (budget_pass) {
         budget_rates_of_fluxes(0);
     }

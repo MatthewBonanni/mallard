@@ -649,19 +649,28 @@ void Solver::read_numerics() {
     }
     hybrid_dissipation = dissipations.at(dissipation);
     const bool entropy_stable = hybrid_dissipation == HybridDissipation::ENTROPY_STABLE;
-    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {{"keep", TwoPointFlux::KEEP},
-                                                                         {"ranocha", TwoPointFlux::RANOCHA}};
+    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {
+        {"keep", TwoPointFlux::KEEP}, {"ranocha", TwoPointFlux::RANOCHA}, {"pep", TwoPointFlux::PEP}};
     const std::string two_point =
         find_value_or<std::string>(hybrid_input, "two_point", entropy_stable ? "ranocha" : "keep");
     if (!two_point_fluxes.contains(two_point)) {
-        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "ranocha"});
+        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "pep", "ranocha"});
     }
     hybrid_two_point = two_point_fluxes.at(two_point);
     if (hybrid_two_point == TwoPointFlux::RANOCHA && is_mixture()) {
         throw InputError({.key = "numerics.hybrid.two_point",
                           .line = line_of(hybrid_input, "two_point"),
                           .message = "\"ranocha\" is for a single gas: its entropy is the perfect gas's",
-                          .fix = "Use two_point = \"keep\" with a gas mixture"});
+                          .fix = "Use two_point = \"pep\" or \"keep\" with a gas mixture"});
+    }
+    if (hybrid_two_point == TwoPointFlux::PEP && (reacting || mixture.tabulated())) {
+        // docs/design/les.md, section 4.5: flame fronts expand hot gas into dense fresh gas, where the
+        // pressure-equilibrium-preserving flux undershoots density and overshoots temperature by thousands of K
+        throw InputError({.key = "numerics.hybrid.two_point",
+                          .line = line_of(hybrid_input, "two_point"),
+                          .message = "\"pep\" is for contacts without combustion: at flame fronts it overshoots the "
+                                     "temperature (4900 K against a 1766 K burnt gas on 2 mm cells)",
+                          .fix = "Use two_point = \"keep\" with [chemistry] or a flamelet gas"});
     }
     static const std::map<std::string, CentralFlux> central_fluxes = {
         {"reconstructed", CentralFlux::RECONSTRUCTED}, {"cell_averages", CentralFlux::CELL_AVERAGES}};

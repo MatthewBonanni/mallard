@@ -291,11 +291,11 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
     if (!block_path_setting.empty()) numerical.emplace_back("Structured blocks", block_path_setting);
     numerical.emplace_back("Riemann solver", RIEMANN_SOLVER_NAMES.at(riemann_solver_type));
     if (hybrid_flux) {
-        numerical.emplace_back("Convective flux", std::string("hybrid: ") +
-                                                      (hybrid_two_point == TwoPointFlux::RANOCHA
-                                                           ? "entropy-conservative (Ranocha)"
-                                                           : "KEEP") +
-                                                      " central on the " +
+        const char * two_point = hybrid_two_point == TwoPointFlux::RANOCHA ? "entropy-conservative (Ranocha)"
+                                 : hybrid_two_point == TwoPointFlux::KEEP  ? "KEEP"
+                                 : cell_epsilon.extent(0) > 0              ? "pressure-equilibrium-preserving (APEC)"
+                                                                           : "pressure-equilibrium-preserving (KEEP-PE)";
+        numerical.emplace_back("Convective flux", std::string("hybrid: ") + two_point + " central on the " +
                                                       (hybrid_central == CentralFlux::CELL_AVERAGES
                                                            ? "cell values"
                                                            : "reconstructed states") +
