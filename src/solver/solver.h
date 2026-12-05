@@ -980,6 +980,8 @@ class Solver {
         void set_ledger_mutation(const LedgerMutation & m) { run_health.mutation = m; }
         /** @brief The run health of the latest report (empty without [output] health). */
         const health::Report & get_health() const { return run_health.last; }
+        /** @brief The phases of the setup and their wall times, in order. */
+        const std::vector<std::pair<std::string, double>> & get_setup_phases() const { return run_health.setup_phases; }
         /** @brief Collects the health report now, as a progress row does (collective). */
         void report_health();
 
@@ -1060,6 +1062,10 @@ class Solver {
         void init_numerics();
         /** @brief [numerics] viscous_gradients, checked against the reconstruction (teno: null unless TENO). */
         void read_viscous_gradients(const TENO * teno);
+        /** @brief [numerics] positivity_limiter, and the checks of an explicit request (needs the run's cfl). */
+        void read_positivity_limiter(const TENO * teno);
+        /** @brief Why the time step cannot give the positivity limiter's guarantee, or empty if it can. */
+        std::string positivity_unmet() const;
         /** @brief viscous_gradients = "reconstruction" checked against the mesh. */
         void init_viscous_gradients() const;
         /** @brief The functor's polynomial face gradients (viscous_gradients = "reconstruction"). */
@@ -1398,13 +1404,22 @@ class Solver {
         HaloExchange halo;
 
         int base_halo_layers() const;
-        bool halo_too_shallow();
+        /** @brief A TENO with only the gather_depth of the stencil searches on this mesh (null without TENO, or serial). */
+        std::unique_ptr<TENO> stencil_reach();
+        /** @brief Whether the halo misses layers that teno's stencil searches (if any), image neighbors or the wall model need; deepens halo_layers to them. */
+        bool halo_too_shallow(const TENO * teno);
+        /** @brief Mesh, boundaries and options of a TENO before its init(), as this run sets it up. */
+        void configure_teno(TENO & teno) const;
         void trim_halo();
         /**
          * @brief Rebuild the local mesh with the owned and received cells only, and set the boundaries and
          *        numerics up on it again, carrying the TENO tables over.
          */
         void drop_unread_halo();
+        /** @brief Global ids of the cells whose TENO stencil searches visited the outermost halo layer. */
+        std::vector<uint64_t> cut_off_stencils() const;
+        /** @brief Rebuilds the mesh on the deeper halo_layers, keeping the TENO tables but those of refit_ids. */
+        void deepen_halo_keeping_tables(const std::vector<uint64_t> & refit_ids);
         /**
          * @brief Curved meshes, in drop_unread_halo: the kept cells take the geometry exchange_halo_geometry gave
          *        them, as the trim reorients the faces of the halo's new edge, which curved cell rules sum over.
@@ -1578,6 +1593,8 @@ class Solver {
         Kokkos::View<rtype *> cell_upwind;  // hybrid flux: upwind fraction of each cell, else empty
         bool positivity_limiter = false;         // bound-preserving TENO, planar single gas: limit_flux_positivity
         Kokkos::View<rtype *> positivity_kappa;  // (cell): dt sum_f A_f alpha_f / V
+        bool positivity_requested = false;  // [numerics] positivity_limiter = true; unset, bound_preserving decides
+        static constexpr rtype POSITIVITY_CFL = 0.5_r;  // kappa_i <= 1 at the step's start (PositivityGeometry)
         std::unique_ptr<TimeIntegrator> time_integrator;
         StepController step_controller;  // [numerics.error_control], else not enabled
         uint64_t n_rejected = 0;         // steps rejected by step_controller in this run

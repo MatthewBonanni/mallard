@@ -50,7 +50,7 @@ fields = ["P", "T"]
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 57 more.
+and 58 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -174,6 +174,9 @@ other fields.
 |  | `STENCIL_WALL` | `1` | 1 where a stencil reaches a wall | every case | write_data |
 |  | `STENCIL_SEAM` | `1` | 1 where a stencil reaches across a periodic seam | every case | write_data |
 |  | `STENCIL_PARTITION` | `1` | 1 where a stencil reaches cells of another rank | every case | write_data |
+|  | `STRUCTURED_BLOCK` | `1` | structured block (its lowest global cell id), -1 outside the blocks | every case | write_data |
+|  | `BLOCK_PATH` | `1` | 1 where the reconstruction reads the cell's stencil by index (block path) | every case | write_data |
+|  | `TENO_TABLE_GROUP` | `1` | global id of the cell whose shared TENO table the cell reads | face_reconstruction type = "TENO" | write_data |
 |  | `STENCIL_<id>` | `1` | membership in the stencils of cell id | mallard check --mesh-fields with --cells or --region | - |
 <!-- END GENERATED fields -->
 
@@ -611,8 +614,15 @@ fields = ["U", "P", "Q_CRITERION", "TAU_W"]
 # high_order = false   # one value per element
 ```
 
-![A cut line and a wall of a TENO order 5 run on a coarse mesh: one value per element, flat across each, and Lagrange curves of degree 4 that follow the field inside each element](../images/guide/surface-high-order-light.svg#gh-light-mode-only)
-![A cut line and a wall of a TENO order 5 run on a coarse mesh: one value per element, flat across each, and Lagrange curves of degree 4 that follow the field inside each element](../images/guide/surface-high-order-dark.svg#gh-dark-mode-only)
+![The high-order view of a TENO order 5 run on a coarse mesh, and a cut line and a wall of it: one value per element, flat across each, and Lagrange curves of degree 4 that follow the field inside each element](../images/guide/surface-high-order-light.svg#gh-light-mode-only)
+![The high-order view of a TENO order 5 run on a coarse mesh, and a cut line and a wall of it: one value per element, flat across each, and Lagrange curves of degree 4 that follow the field inside each element](../images/guide/surface-high-order-dark.svg#gh-dark-mode-only)
+
+On the left, the [high-order view](#high-order-view) of the same run, each
+cell's own polynomial. The mesh is deliberately coarse: it under-resolves the
+bump, so 23 of its 36 cells are troubled, which a mesh that resolves the bump
+avoids. Where the stencil selection rejects the central polynomial, as in the
+left column's second cell, the view shows the mean of the sector polynomials
+that pass, flatter than its neighbors, and the contours break at its faces.
 
 At the nodes:
 
@@ -710,6 +720,9 @@ fields = ["RHO", "P", "NON_ORTHOGONALITY", "STENCIL_CONDITION"]
 | `STENCIL_DEGREE` | `1` | Degree of the central reconstruction polynomial: the scheme's, lower where `curved_wall_degree` reduces it; 1 with MUSCL, 0 first order |
 | `STENCIL_CONDITION` | `1` | 2-norm condition number of the central least-squares fit (TENO) or of the gradient fit (MUSCL): how much the fit amplifies rounding and noise in the cell values. 0 at first order, which fits nothing |
 | `STENCIL_WALL`, `STENCIL_SEAM`, `STENCIL_PARTITION` | `1` | 1 where a stencil reaches a wall, a periodic image, or a cell of another rank |
+| `STRUCTURED_BLOCK` | `1` | The cell's [structured block](performance.md#structured-fast-path), named by the lowest global id of its cells; -1 outside the blocks |
+| `BLOCK_PATH` | `1` | 1 where the reconstruction's block kernel reads the cell's stencil by index (the [block path](performance.md#block-path)) |
+| `TENO_TABLE_GROUP` | `1` | TENO: the global id of the cell whose shared central table the cell reads (its own where none is shared); -1 with other reconstructions |
 
 ![Non-orthogonality, the condition number of the central fit, and the central stencil of one triangle next to a symmetry boundary (with its five mirror images, hatched) on a mesh of quadrilaterals and triangles, from mallard check --mesh-fields](../images/guide/mesh_fields-light.svg#gh-light-mode-only)
 ![Non-orthogonality, the condition number of the central fit, and the central stencil of one triangle next to a symmetry boundary (with its five mirror images, hatched) on a mesh of quadrilaterals and triangles, from mallard check --mesh-fields](../images/guide/mesh_fields-dark.svg#gh-dark-mode-only)
@@ -774,7 +787,7 @@ check_interval = 100   # a progress row every 100 steps
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 62 more.
+and 63 more.
 
 Rank 0 prints a header (version, build, device), the setup time of each
 stage, then the Mesh, Physics (with the case's units, `physics.units`),
