@@ -58,6 +58,8 @@ class Extraction;
 struct Elements;
 }
 struct ProbeFluxes;
+struct Distribution;
+class NodeProjection;
 
 /**
  * @brief The fields probes read. Point values need W of every local cell
@@ -84,6 +86,8 @@ struct ProbeFields {
     Kokkos::View<rtype *[3]> transport;                      // viscous mixtures: (cell, [mu, lambda, ...]), else empty
     WallModelFunctor wall_model = {};                        // wall-modeled runs, else empty
     const ProbeFluxes * fluxes = nullptr;                    // viscous runs (probe_fluxes.h)
+    const Distribution * distribution = nullptr;             // distributed runs: the halo's, for C0 projections
+    bool nccl = false;                                       // whose halo exchanges go through NCCL
 };
 
 /** @brief Reference state of C_f and C_p: dynamic pressure, pressure and flow direction. */
@@ -94,6 +98,13 @@ struct ProbeReference {
 };
 
 namespace probe {
+
+/** @brief An array a probe file writes beside its variables: its name, components and values. */
+struct GeometryArray {
+    std::string name;
+    int components;
+    std::vector<double> values;
+};
 
 /**
  * @brief The reference state {rho, u = [...], p} of the table ref (at key, for
@@ -685,6 +696,29 @@ class Probes {
             void order_covered(uint32_t n, const uint32_t * cells, const double * weights);
             /** @brief The isosurface where the solution puts it at time t, and its samples (collective). */
             void extract(double t);
+            /**
+             * @brief continuity = "C0": an isosurface or cut plane of a snapshot, cut from the C0 projection of the
+             *        reconstruction; its point fields at the welded vertices, its cell fields per element.
+             */
+            struct Continuous {
+                std::shared_ptr<NodeProjection> projection;
+                Kokkos::View<int32_t *> codes;          // the isosurface's field (a plane: unused), then point_variables'
+                std::vector<uint32_t> point_variables;  // the variables written as point data
+                std::vector<uint8_t> is_point;          // per variable
+                bool gradients = false;                 // a code reads the gradients at the nodes
+                bool plane = false;
+                std::array<double, 3> x{}, n{};         // a cut plane's point and normal
+                double value = 0.0;                     // an isosurface's level
+                const Mesh * mesh = nullptr;
+                std::string summary;
+                // Rank 0: per welded vertex, the point variables' values and the unit normals
+                std::vector<double> point_values, point_normals;
+            };
+            std::shared_ptr<Continuous> continuous;
+            /** @brief Cuts the C0 surface of the current solution and selects its samples (collective). */
+            void extract_continuous(const ProbeFields & fields);
+            /** @brief Rank 0: the C0 surface's point data, its point variables then NORMAL. */
+            std::vector<probe::GeometryArray> continuous_point_arrays() const;
             /** @brief As extract, from the levels and values the step graph staged in record slot `slot` (collective). */
             void extracted(uint64_t slot);
             /** @brief Copies the crossed cells and their levels into record slot (*seq - 1) % n_records. */
@@ -771,7 +805,11 @@ class Probes {
         /** @brief A snapshot's samples of a region of lower dimension: one at each element's center. */
         static void select_snapshot_elements(Probe & p, const Mesh & mesh, const region::Region & r, uint32_t n_variables);
         static void select_snapshot_elements(Probe & p, const Mesh & mesh, const region::Elements & e, int dimension,
-                                             const std::string & summary, uint32_t n_variables);
+                                             const std::string & summary, uint32_t n_variables,
+                                             const std::vector<double> * vertex_values = nullptr);
+        /** @brief Rank 0: welds a C0 surface's gathered vertices (corners: rows of width, x then values). */
+        static void weld(Probe & p, const std::vector<double> & corners, const std::vector<size_t> & first,
+                         const std::vector<uint64_t> & order, size_t width);
         /**
          * @brief A snapshot's elements, one sample each, as Lagrange cells of degree p.lagrange_degree: triangles
          *        and quadrilaterals (other polygons as triangles from their first vertex), curves in 2D, sampled at

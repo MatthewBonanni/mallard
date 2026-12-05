@@ -381,7 +381,10 @@ Plan prepare(Input & input, const cli::Args & args, const std::string & dir) {
         plan.files.push_back(plan.snapshot_prefix + (format == "vtkhdf" ? ".vtkhdf.series" : ".pvd"));
         plan.files.push_back(plan.snapshot_prefix + ".vtkhdf");
         high_order_option(entry, args, format, plan);
+        if (args.has("--continuity")) entry["continuity"] = Input(args.value_or("--continuity", ""));
         top["write_data"] = Input(Input::array_type{Input(entry)});
+    } else if (args.has("--continuity")) {
+        throw UsageError("--continuity applies to --snapshot");
     }
     return plan;
 }
@@ -476,6 +479,7 @@ Plan prepare_derive(Input & input, const cli::Args & args, const std::string & d
     plan.files.push_back(plan.snapshot_prefix + (format == "vtkhdf" ? ".vtkhdf.series" : ".pvd"));
     plan.files.push_back(plan.snapshot_prefix + ".vtkhdf");
     high_order_option(entry, args, format, plan);
+    if (args.has("--continuity")) entry["continuity"] = Input(args.value_or("--continuity", ""));
     top["write_data"] = Input(Input::array_type{Input(entry)});
     return plan;
 }
