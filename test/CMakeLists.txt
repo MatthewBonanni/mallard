@@ -82,6 +82,7 @@ set(MALLARD_TEST_SOURCES
     gated_test.cpp
     statistical_convergence_test.cpp
     particle_output_test.cpp
+    particle_crossings_test.cpp
     particles_coupling_test.cpp
     particles_evaporation_test.cpp
     particles_injection_test.cpp
