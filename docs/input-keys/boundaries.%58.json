@@ -7,6 +7,7 @@
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
   "examples/flame_outflow/input.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/flame_vortex/input.toml",
   "examples/flame_vortex_quenching/input.toml",
   "examples/premixed_flame/ch4/input.toml",

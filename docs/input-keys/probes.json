@@ -6,6 +6,7 @@
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/hot_gas_regions/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/pulsed_jet/input.toml",

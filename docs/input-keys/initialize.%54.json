@@ -16,6 +16,7 @@
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
   "examples/flame_outflow/input.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/forced_inlet/input.toml",
   "examples/heated_duct/closed.toml",
   "examples/heated_duct/closed_upt.toml",

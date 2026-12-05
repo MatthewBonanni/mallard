@@ -32,6 +32,7 @@
   "examples/flame_turbulence/hit.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/flame_vortex/input.toml",
   "examples/flame_vortex_quenching/input.toml",
   "examples/forced_inlet/input.toml",

@@ -27,6 +27,7 @@ import chemistry
 import continuous_surfaces
 import domains
 import effective_resolution
+import flame_synthetic_inflow
 import flamelet
 import geometry
 import gui_mockups
@@ -76,6 +77,7 @@ def main():
     chemistry.figures()
     domains.figures()
     effective_resolution.figures()
+    flame_synthetic_inflow.figures()
     flamelet.figures()
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()

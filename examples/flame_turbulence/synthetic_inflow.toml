@@ -1,0 +1,173 @@
+# Premixed H2/air flame (phi = 1, 300 K, 1 atm) in turbulence that does not
+# decay in time (3D build): the flame of input.toml, held in the domain by a
+# fresh-gas inflow that carries synthetic turbulence of the same u' and
+# integral length, so that the flame meets statistically steady turbulence
+# for as long as the run lasts. Guide: docs/guide/thermochemistry.md,
+# "Flames in steady turbulence".
+#
+# Flame: mechanisms/h2o2.yaml, mixture-averaged transport, S_L = 2.332 m/s,
+# delta_L = 0.330 mm. Box: the DNS's cross-section and cells (h = delta_L / 10
+# = 33.0 um, 4.23 x 4.23 mm, periodic in y and z) over 256 cells in x
+# (8.45 mm). The fresh gas enters on the left through an inlet_state with
+# nscbc, the burnt gas leaves through an outlet_pressure with nscbc on the
+# right. The flame starts as a tanh front 2.64 mm (8 delta_L, 3.3 l_t) from
+# the inlet and forms within about 0.03 ms.
+#
+# Turbulence: [boundaries.turbulence] adds digital-filter turbulence to the
+# inflow, isotropic, u' = 4.87 m/s (2.1 S_L, R_ii = 23.7 m^2/s^2) and integral
+# length 0.8 mm (2.4 delta_L), the values of input.toml at the time its flame
+# meets them. The fresh gas starts with Passot-Pouquet turbulence of the same
+# u' and l_t ([[initialize.regions]]), so the flame is wrinkled from the start
+# instead of after the inflow's transit time (0.5 ms). The turbulence decays
+# on its way from the inlet to the flame, as all turbulence without forcing
+# does, but it is replenished: at any distance from the inlet u' is steady
+# in time. Remove [boundaries.turbulence] for the same flame in decaying
+# turbulence. Vary u' with reynolds_stress (both tables) and the length scale
+# with length_scale, independently.
+#
+# Mean inflow: fixed at 5.0 m/s = 2.1 S_L. Mallard's inlet cannot follow the
+# flame (u may depend on t, not on the solution), so the flame drifts at
+# S_T - u_in, and the inflow is chosen so that any likely S_T keeps it in the
+# box for the run: over 1 ms, the 2.6 mm of fresh gas ahead of the flame and
+# the 5.8 mm of burnt gas behind it hold it for S_T between 0 and 7.6 m/s
+# (3.3 S_L), against 1.1-1.2 S_L in decaying turbulence (input.toml) and more
+# in steady turbulence. The burnt side is the longer one because a flame that
+# drifts upstream meets stronger turbulence and speeds up further. The
+# restart files' flame position and consumption speed (mallard post flame,
+# X_F and S_C) measure the drift; set u_in near the measured S_C to hold the
+# flame in a longer run.
+#
+# Numerics: the default preset (high_order: TENO-E 5, HLLC, SSPRK3, CFL 1),
+# fused Strang chemistry.
+#
+# Run (from this directory):
+#   mpirun -n 4 ../../build3d/src/mallard -i synthetic_inflow.toml --kokkos-map-device-id-by=mpi_rank
+#   ../../build3d/src/mallard post flame restart/inflow_*.restart --reference-speed 2.332
+#
+# Validation in 2D at this input's resolution (256 x 128 cells of delta_L / 10,
+# against the same run without [boundaries.turbulence]; figures in the guide):
+#   python ../../tools/docs/flame_synthetic_inflow.py --compute --mallard ../../build2d/src/mallard
+# Over 0.5-1 ms the transverse fluctuation across the channel holds at
+# 1.1-1.25 S_L from 0.25 to 1.25 mm from the inlet, a little over half the
+# inlet's 2.1 S_L (the digital filter's fluctuations are not solenoidal, and at
+# u' ~ u_in the eddies turn over on their way; see the guide), where without
+# the inflow's turbulence it falls to 0.02 S_L or less; S_C stays at 2 S_L or
+# more after 0.3 ms, against 1.2 S_L without. The 2D flame, much faster than a
+# 3D one, came to 0.9 mm from the inlet. The 3D run has not been made.
+
+[run]
+t_stop = 1.0e-3
+
+[mesh]
+type = "cartesian"
+Nx = 256
+Ny = 128
+Nz = 128
+Lx = 0.008451577905790990
+Ly = 0.004225788952895495
+Lz = 0.004225788952895495
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[[periodic]]
+zones = ["back", "front"]
+
+# The tanh front at x = 2.64 mm: fresh gas at 5.0 m/s, the burnt gas 6.8 times
+# faster (the density ratio)
+[initialize]
+type = "analytical"
+p = "101325.0"
+T = "300.0 + 2090.0 * 0.5 * (1 + tanh((x - 2.641e-3) / 1.0e-4))"
+u = ["5.0 * (1 + 5.8 * 0.5 * (1 + tanh((x - 2.641e-3) / 1.0e-4)))", "0.0", "0.0"]
+X = { H2 = "0.29586 * (1 - 0.5 * (1 + tanh((x - 2.641e-3) / 1.0e-4)))", O2 = "0.14793 * (1 - 0.5 * (1 + tanh((x - 2.641e-3) / 1.0e-4)))", H2O = "0.34722 * 0.5 * (1 + tanh((x - 2.641e-3) / 1.0e-4))" }
+balance = "N2"
+
+# Turbulence in the fresh gas, up to 1.5 delta_L from the front, fading out
+# over l_t
+[[initialize.regions]]
+name = "fresh gas"
+region = {type = "box", center = [0.0, 0.0021128944764477475, 0.0021128944764477475], size = [4.292e-3, 1.0, 1.0], edge = 8.0e-4}
+turbulence = {spectrum = "passot_pouquet", intensity = 4.87, length_scale = 8.0e-4}
+
+[[boundaries]]
+name = "left"
+type = "inlet_state"
+u = [5.0, 0.0, 0.0]
+p = 101325.0
+T = 300.0
+X = { H2 = 0.29586, O2 = 0.14793, N2 = 0.55621 }
+nscbc = { L = 0.008451577905790990 }
+
+[boundaries.turbulence]
+reynolds_stress = [23.7169, 23.7169, 23.7169, 0.0, 0.0, 0.0]   # u' = 4.87 m/s
+length_scale = 8.0e-4
+
+[[boundaries]]
+name = "right"
+type = "outlet_pressure"
+p = 101325.0
+nscbc = { L = 0.008451577905790990 }
+
+[numerics]
+check_nan = true
+
+[physics]
+type = "navier_stokes"
+gas = "mixture"
+mechanism = "../../mechanisms/h2o2.yaml"
+phase = "ohmech"
+transport = "mixture_averaged"
+
+[chemistry]
+rtol = 1.0e-6
+atol = 1.0e-10
+fuse_half_steps = true
+
+[output]
+check_interval = 500
+
+[output.mixture]
+progress = {T_unburnt = 300.0, T_burnt = 2390.0}
+
+# u' across the box at 0.5, 1.5 and 2.5 mm from the inlet: the planes' mean
+# and rms of each velocity component, u'^2 = rms^2 - mean^2
+[[probes]]
+name = "u_rms_x05"
+type = "cut_plane"
+point = [5.0e-4, 0.0, 0.0]
+normal = [1.0, 0.0, 0.0]
+fields = ["U"]
+reductions = ["mean", "rms"]
+samples = false
+time_interval = 5.0e-6
+
+[[probes]]
+name = "u_rms_x15"
+type = "cut_plane"
+point = [1.5e-3, 0.0, 0.0]
+normal = [1.0, 0.0, 0.0]
+fields = ["U"]
+reductions = ["mean", "rms"]
+samples = false
+time_interval = 5.0e-6
+
+[[probes]]
+name = "u_rms_x25"
+type = "cut_plane"
+point = [2.5e-3, 0.0, 0.0]
+normal = [1.0, 0.0, 0.0]
+fields = ["U"]
+reductions = ["mean", "rms"]
+samples = false
+time_interval = 5.0e-6
+
+[[write_data]]
+prefix = "./solut/inflow"
+time_interval = 5.0e-5
+fields = ["T", "HRR", "Q_CRITERION", "Y_H2", "OMEGA_H2", "U"]
+
+[[write_data]]
+prefix = "./restart/inflow"
+format = "restart"
+time_interval = 2.5e-5
