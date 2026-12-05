@@ -746,9 +746,11 @@ each key's type, units, default (`unset: ...` for a key with none) and accepted 
 a `table`, an `array` of tables (`[[boundaries]]`) or `named` entries under
 names the input chooses (`[regions]`, `X`), the `form` of its JSON; `mallard list keys
 input.toml` shows the catalog of one case (what `--catalog` writes, with
-whether the input sets each key, read without the mesh), and a section keeps one
-table or key path. For an input still being written it lists the keys of the
-reads that completed, with exit status 0 when the only errors are
+whether the input sets each key, read without the mesh; an optional table the
+input does not set, as `[boundaries.turbulence]`, has the `type` and `form` of
+the general catalog), and a section keeps one table or key path.
+For an input still being written it lists the keys of the reads that
+completed, with exit status 0 when the only errors are
 [missing pieces](#diagnostics); its JSON then has `complete: false`, `missing`
 (the required keys not set) and `diagnostics` (as in
 [the report as JSON](#the-report-as-json)), which `mallard input resolve
