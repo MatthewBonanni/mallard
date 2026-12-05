@@ -676,7 +676,8 @@ The [statistics] means' averaging, as the output files' attributes give it.
 Typed configs: a class per table of the input, generated from the key catalog by
 `tools/dev/input_config.py`, with a keyword per key, documented in its docstring as
 [the input reference](../input.md) documents the key. `mallard.Case.set(table)` writes its keys;
-`mallard.config.Inline(dict)` passes a table as one inline value.
+`mallard.config.Inline(dict)` passes a table as one inline value, and `mallard.config.Expression(text)`
+an expression to a key that takes one.
 
 | Class | Table | Keywords |
 |---|---|---|
