@@ -267,6 +267,13 @@
 "RestartTest.ErrorControlledRunRestartsExactly" = ["euler", "muscl", "hllc", "rdpk3sp35", "error_control", "restart"]
 "RestartTest.ReactingRestartedRunMatchesUninterruptedRunExactly" = ["mixture", "euler", "chemistry", "muscl", "hllc", "ssprk3", "restart"]
 
+[rotating_frame_test]
+"RotatingFrame.GasAtRestInTheFrameStaysAtRestToRoundOff" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3"]
+"RotatingFrame.SecondOrderSchemeConvergesToRest" = ["rotating_frame", "euler", "muscl", "hllc", "ssprk3"]
+"RotatingFrame.SolidBodyRotationSeenFromAnotherFrameIsSteady" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3", "curved"]
+"RotatingFrame.MatchesSerialWithAndWithoutStepGraphs" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3", "curved", "mpi"]
+"RotatingFrame.CouetteFlowInTheFrameOfTheInnerCylinder" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
+
 [rotational_periodic_test]
 "RotationalSector.MatchesTheFullAnnulus" = [
     ["euler", "muscl", "hllc", "ssprk3", "periodic", "rotational"],

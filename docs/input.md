@@ -33,7 +33,7 @@ Syntax and the unit table: [Units](guide/input_files.md#units).
 | Dimension | Keys |
 |---|---|
 | Time (s) | `run.dt`, `t_stop`, `t_wall_stop`; `write_data.time_interval`; `statistics.t_start`, `statistics.spectra.t_start`, `statistics.phase.t_start`, `period`, `t_reference`; `statistics.conditional.t_start`; `probes.time_interval`, `probes.spectra.t_start`, `length`, `time_interval`; `reactor.end_time`, `output_interval`; `benchmark.dt` |
-| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
+| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `frame.origin`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
 | Angle (plain numbers in degrees) | `mesh.transform.rotate` (2D), `rotate.angle` (3D); `probes.rotate` (2D), `rotate.angle` (3D), `angles`; region `rotate` (2D), `rotate.angle` (3D); `mesh.angle` (annulus); `periodic.angle` |
 | Temperature (K) | `T` of `initialize`, `boundaries`, `sponges`, `reactor`; `boundaries.T0`; `physics.T_ref`, `T_mu_ref`; `les.combustion.T_unburnt`, `T_burnt`; `output.mixture.progress.T_unburnt`, `T_burnt`; `chemistry.T_frozen`; `radiation.T_ambient`; `particles.temperature`, `liquid.boiling_temperature`, `critical_temperature` |
 | Temperature difference (K; no `degC`, `degF`) | `physics.sutherland_S` |
@@ -42,7 +42,7 @@ Syntax and the unit table: [Units](guide/input_files.md#units).
 | Velocity (m/s) | `u` of `initialize`, `boundaries`, `sponges`, `probes.reference`, `output.reference`; `probes.spectra.strouhal.velocity`; `initialize.turbulence.intensity`; `turbulence.convection_velocity`; `les.combustion.s_L`; `particles.velocity` |
 | Velocity squared (m^2/s^2; J/kg) | `turbulence.reynolds_stress`; `particles.liquid.latent_heat` |
 | Acceleration (m/s^2) | `source.gravity`; `particles.gravity` |
-| Rate (1/s) | `sponges.strength` |
+| Rate (1/s) | `sponges.strength`; `frame.angular_velocity` (rad/s) |
 | Wavenumber (1/m) | `initialize.turbulence.k_max` |
 | Dynamic viscosity (Pa s) | `physics.mu`; `particles.liquid.viscosity` |
 | Specific heat (J/(kg K)) | `particles.specific_heat`, `liquid.specific_heat` |
@@ -1748,6 +1748,27 @@ Optional source terms, added per unit volume.
 | `mass_flow` | `[m_x, m_y]` (`[m_x, m_y, m_z]` in 3D): hold the volume average of `rho u` along this vector at its magnitude with a uniform body force `f` per unit volume along it (constant mass flow, e.g. a periodic channel). At every Runge-Kutta stage `f` cancels the rate of change of that average from all other terms (one global sum, exact, so the same on any number of ranks) and closes any remaining gap within the time step, so a flow started at the target stays there to rounding. The energy gains the force's work `f . u`. |
 
 The scheme is not exactly well balanced: hydrostatic states carry small spurious velocities (about 1e-4 of the sound speed on a 32x32 mesh) that vanish at second order under refinement. Wall and symmetry ghost states continue the hydrostatic pressure gradient.
+
+## `[frame]`
+
+Optional: solve in a frame rotating at a constant angular velocity. Velocities
+everywhere in the input (initial state, walls, inflows) and in the output are
+relative to the frame; walls without `u` turn with it. The momentum gains the
+Coriolis and centrifugal forces `-2 rho Omega x u + rho a_c`,
+`a_c = -Omega x (Omega x r)`, and the energy their work `rho u . a_c`; wall and
+symmetry ghost states continue the centrifugal pressure gradient. Not available
+with `[particles]` or `axisymmetric`. Guide: [rotating frame](guide/sources.md#rotating-frame).
+
+| Key | Description |
+|---|---|
+| `angular_velocity` | Angular velocity (rad/s): in 2D a number, about the z axis (counterclockwise for positive values); in 3D `[w_x, w_y, w_z]`, right-handed about its direction. Required |
+| `origin` | A point of the rotation axis, `[x, y]` (`[x, y, z]` in 3D); default the origin |
+
+```toml
+[frame]
+angular_velocity = [0.0, 0.0, 314.159]  # 3000 rpm about z
+origin = [0.0, 0.0, 0.0]
+```
 
 ## `[[sources]]`
 

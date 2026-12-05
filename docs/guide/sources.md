@@ -1,7 +1,7 @@
 # Sources and sponges
 
 Source terms add to the right-hand side per unit volume: gravity, body forces
-that hold a mass flow, expressions of position, time and the solution
+that hold a mass flow, the forces of a rotating frame, expressions of position, time and the solution
 (restricted to regions of space, or given as exact totals over them), and
 sponge layers that damp the solution toward a reference state.
 
@@ -58,6 +58,77 @@ carries spurious velocities of about 1e-4 of the sound speed on a 32 x 32
 mesh, which vanish at second order under refinement; wall and symmetry ghost
 states continue the hydrostatic pressure gradient. The `poiseuille_pipe`
 example drives a pipe flow with `gravity` as a body force.
+
+## Rotating frame
+
+```toml
+[frame]
+angular_velocity = 100.0        # rad/s; 2D: about z, counterclockwise. 3D: a vector, [0.0, 0.0, 100.0]
+origin = [0.0, 0.0]             # a point of the axis
+```
+
+*Used in:*
+[`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating).
+
+Solves the flow in a frame that rotates at a constant angular velocity, as
+seen by a rotor, an impeller or a swirler sector: the mesh is at rest in the
+frame, and the velocity, momentum and total energy are relative to it. The
+equations gain the Coriolis force `-2 rho Omega x u` and the centrifugal
+force `rho a_c`, `a_c = -Omega x (Omega x r)`, whose work `rho u . a_c`
+enters the energy ([theory](../theory/governing_equations.md#rotating-frame)).
+Pressure, density, temperature and composition are the same in every frame.
+With rotational periodicity about the frame's axis
+([meshes](meshes.md#periodic-boundaries)), a sector of a rotor or swirler
+runs without mesh motion.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `angular_velocity` | required | Angular velocity in rad/s: in 2D a number, the rotation about the z axis (counterclockwise for positive values); in 3D the vector `[wx, wy, wz]`, right-handed about its direction |
+| `origin` | the origin | A point of the axis (2D: the center of rotation) |
+
+Everything the input says about velocities is relative to the frame:
+
+- **Initial state:** `[initialize]` gives the relative velocity. Gas at rest
+  in the laboratory turns backward in the frame, `u = -Omega x r`.
+- **Walls:** a wall without `u` is at rest in the frame (it turns with it).
+  A wall at rest in the laboratory moves at `u = -Omega x r` relative to the
+  frame; in 2D, with the origin at `(0, 0)`, `u = ["Omega * y", "-Omega * x"]`.
+  Walls and symmetry planes continue the centrifugal pressure gradient in
+  their ghost states, as they do the hydrostatic one under gravity.
+- **Inflow and outflow:** the velocity of `inlet_state`, `farfield` and
+  `dirichlet` conditions is relative, and the stagnation state of
+  `inlet_stagnation` is the relative one, `p0 = p + rho |u|^2 / 2` at low
+  Mach numbers. The pressure of `outlet_pressure` is static and the same in
+  every frame; an outlet spanning several radii sees the centrifugal pressure
+  rise across it, so give its pressure as an expression of position (for a
+  uniform density, `p = "p0 + 0.5 * rho0 * Omega^2 * (x^2 + y^2)"`).
+- **Output:** `U`, `MACH`, `P0` and the other velocity fields are relative.
+  The absolute velocity is `U + Omega x r`.
+
+In steady inviscid adiabatic flow the rothalpy
+`h + |u|^2 / 2 - |Omega x r|^2 / 2` is constant along the relative
+streamlines, the quantity a rotor conserves in place of the total enthalpy.
+
+The circular Couette flow of the `taylor_couette_rotating` example, solved in
+the frame of the inner cylinder and in the laboratory frame, reaches the
+exact profile `u_theta = A r + B / r` in both:
+
+![Circular Couette flow between a turning inner and a resting outer cylinder: the azimuthal velocity in the laboratory frame from a run in the frame of the inner cylinder and from one in the laboratory frame against the exact profile, and both errors](../images/guide/rotating_frame_couette-light.svg#gh-light-mode-only)
+![Circular Couette flow between a turning inner and a resting outer cylinder: the azimuthal velocity in the laboratory frame from a run in the frame of the inner cylinder and from one in the laboratory frame against the exact profile, and both errors](../images/guide/rotating_frame_couette-dark.svg#gh-dark-mode-only)
+
+Pitfalls:
+
+- The sources are explicit. The Coriolis force rotates the velocity by
+  `2 |Omega| dt` per step; Mallard does not limit the time step for it, so
+  check that `2 |Omega| dt` stays well below 1 (it does whenever the
+  frame's speed `|Omega x r|` is below the sound speed and the acoustic CFL
+  limits the step).
+- Gas of uniform density at rest in the frame stays at rest to round-off with
+  TENO on quadrilaterals and hexahedra between walls and symmetry planes; on
+  other cells, with MUSCL, and where the density varies over a cell, the
+  equilibrium holds to the truncation error.
+- Not available with `[particles]` or in axisymmetric runs. With rotational
+  periodicity, the periodic rotation must be about the frame's axis.
 
 ## `[[sources]]`
 
@@ -231,6 +302,6 @@ fifth of the channel in front of its `outlet_pressure` with `nscbc`.
 ## See also
 
 - [Geometry](geometry.md): regions, their transforms and volume fractions
-- [Input reference: `[source]`](../input.md#source), [`[[sources]]`](../input.md#sources), [regions](../input.md#regions), [`[[sponges]]`](../input.md#sponges)
+- [Input reference: `[source]`](../input.md#source), [`[frame]`](../input.md#frame), [`[[sources]]`](../input.md#sources), [regions](../input.md#regions), [`[[sponges]]`](../input.md#sponges)
 - [Boundary conditions](boundary_conditions.md#nscbc-characteristic-boundaries)
 - Design notes: [characteristic boundaries and sponges](../design/nscbc.md)

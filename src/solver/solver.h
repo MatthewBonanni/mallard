@@ -400,7 +400,7 @@ class Solver {
         void update_derived_fields();
 
         // Public because nvcc rejects device lambdas in non-public member functions
-        /** @brief Gravity and the source terms, added to the volume-integrated rhs. */
+        /** @brief Gravity, the rotating frame's forces and the source terms, added to the volume-integrated rhs. */
         void add_sources(const State & solution, const State & rhs, rtype t_stage, rtype c);
         /** @brief Add the two-way coupled particles' sources of the stage to rhs, and to the conservation ledger. */
         void couple_particles(const State & solution, const State & rhs);
@@ -1136,8 +1136,10 @@ class Solver {
                                                    BoundaryCondition & bc, MassFlowProfile & timed) const;
         /** @brief The mdot and profile of an inlet_mass_flow entry. */
         static MassFlowInput read_mass_flow(const Input & bound, const BoundaryCondition & bc, const std::string & where);
-        /** @brief Reads [[sources]] and [source] (gravity, mass_flow), without the mesh. */
+        /** @brief Reads [[sources]], [source] (gravity, mass_flow) and [frame], without the mesh. */
         void read_sources(region::Regions & regions);
+        /** @brief Reads [frame], the rotating reference frame. */
+        void read_frame();
         void init_sources(region::Regions & regions);
         /** @brief Reads and checks [[sponges]] without the mesh; init_sponges reads them again. */
         void read_sponges(region::Regions & regions) const;
@@ -1726,6 +1728,7 @@ class Solver {
         // Source terms
         bool has_gravity = false;
         rtype gravity[N_DIM] = {};
+        RotatingFrame frame;  // [frame]: the equations of the velocity relative to it
         std::unique_ptr<sources::SourceTerms> source_terms;
         Kokkos::View<rtype> stage_time;  // device: the time of the stage being evaluated
         bool recording_step = false;     // inside the capture of a step graph
