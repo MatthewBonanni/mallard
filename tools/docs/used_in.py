@@ -124,6 +124,7 @@ RULES = {
     ("sources.md", "## `[source]`"): (lambda t: "source" in t, None),
     ("sources.md", "### Constant mass flow"): (lambda t: "mass_flow" in t.get("source", {}), None),
     ("sources.md", "### Gravity"): (lambda t: "gravity" in t.get("source", {}), None),
+    ("sources.md", "## Rotating frame"): (lambda t: "frame" in t, None),
     ("sources.md", "## Sponge layers"): (lambda t: "sponges" in t, None),
     ("thermochemistry.md", "## Gas mixtures"): (lambda t: t.get("physics", {}).get("gas") == "mixture", None),
     ("thermochemistry.md", "### Contacts between different gases"):

@@ -16,6 +16,7 @@ set(MALLARD_TEST_SOURCES
     region_surface_test.cpp
     initial_state_test.cpp
     source_terms_test.cpp
+    rotating_frame_test.cpp
     case_template_test.cpp
     front_end_test.cpp
     cli_test.cpp
