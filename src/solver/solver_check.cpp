@@ -142,6 +142,7 @@ CheckReport Solver::check(const Input & input_in, const CheckOptions & options) 
     check_cost(r, options, tracker);
     check_sizing(r, options);
     check_settings(r);
+    check_outputs(r);
     check_particles(r);
     // Regions defined by the solution are placed on the initial one
     update_cell_W();
@@ -768,11 +769,33 @@ void Solver::check_cost(CheckReport & r, const CheckOptions & options, memory::T
     r.flow_through_time = length / speed;
 }
 
+void Solver::check_outputs(CheckReport & r) const {
+    for (const auto & writer : data_writers) {
+        CheckOutput o{writer->get_prefix(), FORMAT_NAMES.at(writer->get_format()), writer->snapshot_bytes(), 0.0};
+        if (const DataWriter * view = writer->high_order_writer()) o.high_order_bytes = view->snapshot_bytes();
+        if (o.high_order_bytes > OUTPUT_SIZE_WARNING) {
+            r.warning(diagnostic_code::OUTPUT_SIZE,
+                      "[[write_data]] " + o.prefix + " writes a high-order view of " + bytes(o.high_order_bytes) +
+                          " per snapshot (the cell values: " + bytes(o.bytes) +
+                          "): write it less often, or set high_order = false to write the cell values alone");
+        }
+        r.outputs.push_back(std::move(o));
+    }
+}
+
 void Solver::check_settings(CheckReport & r) const {
     if (r.cfl > r.cfl_limit) {
         r.warning(diagnostic_code::CFL_LIMIT, logging::format("CFL %.3g at the initial state is above %.3g, the stability "
                                                          "limit of %s for smooth flow: lower run.cfl (or run.dt)",
                                                          r.cfl, r.cfl_limit, r.integrator.c_str()));
+    }
+    if (positivity_limiter) {
+        const std::string unmet = positivity_unmet();
+        if (!unmet.empty()) {
+            r.warning(diagnostic_code::POSITIVITY_CFL,
+                      "bound_preserving limits the convective fluxes, but cannot keep density and pressure positive: " +
+                          unmet + ". Use SSPRK3 and cfl = 0.5 (or less)");
+        }
     }
     const double t0 = static_cast<double>(t);
     const double t_end = t_stop ? static_cast<double>(*t_stop) : std::numeric_limits<double>::infinity();

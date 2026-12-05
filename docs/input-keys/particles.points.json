@@ -4,11 +4,13 @@
   2
  ],
  "for_types": [
+  "droplet",
   "solid",
   "tracer"
  ],
  "required": true,
  "required_for": [
+  "droplet",
   "solid",
   "tracer"
  ],

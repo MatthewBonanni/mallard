@@ -151,8 +151,6 @@ NumberCell number_cell(std::string_view s) {
     return rest.empty() || rest == "%" || word ? NumberCell{point, i} : NumberCell{NONE, NONE};
 }
 
-size_t decimal_point(std::string_view s) { return number_cell(s).point; }
-
 void close_phase() {
     if (phase_open) {
         out("\n", false);
@@ -290,11 +288,13 @@ void end_phase(double seconds) {
     if (!comm::is_root()) return;
     // Something printed since begin_phase moved the time onto its own line
     if (!phase_open) out("  " + std::string(PHASE_WIDTH, ' '), false);
-    // The decimal points of the durations share a column; "2m 05s" ends where "1.23 ms" does
-    const std::string text = duration(seconds);
-    const size_t point = decimal_point(text), width = columns(text);
-    const size_t pad = point == std::string_view::npos ? (width < 10 ? 10 - width : 0) : (point < 4 ? 4 - point : 0);
-    out(std::string(pad, ' ') + text + "\n", true);
+    // Lines print one at a time, so each time is aligned against the widest duration() instead of the whole column;
+    // "2m 05s" ends where "1.23 ms" does
+    const std::vector<std::string> column = align_decimals({duration(seconds), "000.00 ms"});
+    const size_t width = columns(column[0]), widest = columns(column[1]);
+    std::string text = std::string(width < widest ? widest - width : 0, ' ') + column[0];
+    while (!text.empty() && text.back() == ' ') text.pop_back();
+    out(text + "\n", true);
     phase_open = false;
 }
 

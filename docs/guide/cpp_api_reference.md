@@ -1012,6 +1012,6 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Sponges(i)` | `[[sponges]]`, element `i` | `T`, `X`, `Y`, `balance`, `p`, `region`, `strength`, `u` |
 | `config::Statistics()` | `[statistics]` | `batch`, `conditional`, `confidence`, `convergence`, `fields`, `interval`, `phase`, `products`, `reset`, `spectra`, `t_start` |
 | `config::Triggers(i)` | `[[triggers]]`, element `i` | `do_`, `for_`, `name`, `repeat`, `when` |
-| `config::WriteData(i)` | `[[write_data]]`, element `i` | `chunk_cells`, `compression`, `fields`, `format`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
+| `config::WriteData(i)` | `[[write_data]]`, element `i` | `chunk_cells`, `compression`, `fields`, `format`, `high_order`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
 
 <!-- END GENERATED reference -->

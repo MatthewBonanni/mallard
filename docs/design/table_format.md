@@ -380,6 +380,10 @@ reason, unless:
     species block is present on its axes, with exactly the listed units, and
     its values meet the listed checks.
 
+`mallard table check FILE` makes these checks without a case and reports
+the result, also as JSON for a generator's conformance tests
+([Tabulated chemistry](../guide/flamelet.md#checking-a-table-mallard-table-check)).
+
 At run time (stage 2), Mallard also warns when the table's `pressure` differs
 from the run's reference pressure by more than 10% (`W-TABLE-PRESSURE`), and
 when its `transport` is not `"unity-lewis"` (`W-TABLE-TRANSPORT`).

@@ -14,6 +14,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -34,9 +35,14 @@
 #include "comm.h"
 #include "common_typedef.h"
 #include "data_paths.h"
+#include "expression.h"
 #include "interfaces.h"
 #include "json.h"
 #include "output_reader.h"
+
+#ifdef Mallard_HAS_HDF5
+#include "hdf5_util.h"
+#endif
 
 extern char ** environ;
 
@@ -1196,6 +1202,9 @@ TEST(CliTest, VersionJsonGivesTheBuildAndTheSchemaOfEveryInterface) {
     const Result keys = run({"list", "keys", "--format", "json"}, true);
     ASSERT_EQ(keys.status, 0) << keys.err;
     expect_listed("key_catalog", json::parse(keys.out));
+    const Result functions = run({"list", "expressions", "--format", "json"}, true);
+    ASSERT_EQ(functions.status, 0) << functions.err;
+    expect_listed("expressions", json::parse(functions.out));
     ASSERT_EQ(small_run().status, 0);
     std::ifstream log("mallard.jsonl");
     std::string first;
@@ -1259,6 +1268,65 @@ TEST(CliTest, ListKeysGivesTheCatalogOrOneCasesKeys) {
     EXPECT_EQ(keys.keys(), json::parse(read_file("keys.json")).keys());
     EXPECT_TRUE(keys["physics.gamma"]["set"].boolean);
     EXPECT_FALSE(keys["run.cfl"]["set"].boolean);
+    // Keys that take expressions say of which variables, array components (u) included
+    const std::vector<std::string> xyz = {"x", "y", "z"};
+    for (const char * key : {"initialize.rho", "initialize.u", "initialize.p"}) {
+        ASSERT_TRUE(keys[key].has("expression")) << key;
+        std::vector<std::string> variables;
+        for (const json::Value & v : keys[key]["expression"]["variables"].array) variables.push_back(v.string);
+        EXPECT_EQ(variables, xyz) << key;
+    }
+    EXPECT_FALSE(keys["physics.gamma"].has("expression"));
+}
+
+TEST(CliTest, ExpressionEvalIsTheSolversEvaluatorBitForBit) {
+    SKIP_UNDER_MPI();
+    const std::string text = "1 + 0.1*sin(2*pi*x)*exp(-y) + x^3 / (1 + x*y)";
+    const Result r = run({"expression", "eval", "--key", "initialize.rho", "--expr", text, "--grid", "x=0:1:5",
+                          "--grid", "y=0:0.5:3", "--format", "json", "--kokkos-num-threads=1"},
+                         true);
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value v = json::parse(r.out);
+    EXPECT_EQ(v["schema"].string, interfaces::EXPRESSION_EVAL.name);
+    ASSERT_EQ(v["shape"].array.size(), 2u);
+    const auto & xs = v["grid"]["x"].array;
+    const auto & ys = v["grid"]["y"].array;
+    const auto & values = v["values"].array;
+    ASSERT_EQ(xs.size() * ys.size(), values.size());
+    // The values setup gets at those points (the solver's evaluate_at, on its device), bit for bit
+    Kokkos::View<rtype *[N_DIM]> coords("coords", values.size());
+    const auto h = Kokkos::create_mirror_view(coords);
+    std::vector<uint32_t> rows(values.size());
+    for (size_t i = 0; i < xs.size(); i++) {
+        for (size_t j = 0; j < ys.size(); j++) {
+            const size_t k = i * ys.size() + j;
+            rows[k] = static_cast<uint32_t>(k);
+            for (int d = 0; d < N_DIM; d++) h(k, d) = 0;
+            h(k, 0) = static_cast<rtype>(xs[i].number);
+            h(k, 1) = static_cast<rtype>(ys[j].number);
+            ASSERT_EQ(double(h(k, 0)), xs[i].number);
+            ASSERT_EQ(double(h(k, 1)), ys[j].number);
+        }
+    }
+    Kokkos::deep_copy(coords, h);
+    const Expression expression("initialize.rho", 0, text, {"x", "y", "z"});
+    const std::vector<double> expected = evaluate_at({&expression}, coords, rows);
+    for (size_t k = 0; k < values.size(); k++) {
+        EXPECT_EQ(std::memcmp(&values[k].number, &expected[k], sizeof(double)), 0)
+            << k << ": " << values[k].number << " vs " << expected[k];
+    }
+
+    // The parser's error, naming the key, instead of values
+    const Result bad = run({"expression", "eval", "--key", "initialize.rho", "--expr", "1 + w", "--format", "json"}, true);
+    EXPECT_EQ(bad.status, 1);
+    const json::Value e = json::parse(bad.out);
+    EXPECT_TRUE(e["values"].is_null());
+    EXPECT_EQ(e["error"]["key"].string, "initialize.rho");
+    EXPECT_TRUE(contains(e["error"]["message"].string, "unknown symbol 'w'")) << bad.out;
+    const Result none = run({"expression", "eval", "--key", "physics.gamma", "--expr", "1.4"}, true);
+    EXPECT_EQ(none.status, 1);
+    EXPECT_TRUE(contains(none.err, "does not take an expression")) << none.err;
+    EXPECT_EQ(run({"expression", "eval", "--key", "initialize.rho", "--expr", "x", "--grid", "w=0:1:2"}, true).status, 2);
 }
 
 TEST(CliTest, InputResolveNeedsNoMesh) {
@@ -1769,4 +1837,87 @@ TEST(CliTest, CompletionOffersPostDeriveOnlyTheFieldsItWrites) {
     for (std::string w; in >> w;) fish_words.push_back(w.substr(1, w.size() - 2));
     std::sort(fish_words.begin(), fish_words.end());
     EXPECT_EQ(fish_words, derived);
+}
+
+// mallard table check accepts the fixture tables and reports what the reader read, in the JSON a table
+// generator's conformance tests read; refuses a damaged table with the reader's reason and status 1; and
+// warns of a table a run warns of. Catches a summary of other fields than the table's (precision, axes,
+// provenance), a refusal that exits 0 or loses its reason, and a dropped transport warning.
+TEST(CliTest, TableCheckReadsTablesAsARunDoes) {
+    SKIP_UNDER_MPI();
+    const std::string fixture = source_dir() + "/test/data/flamelet/fixture_fpv.h5";
+    const Result r = run({"table", "check", fixture, "--format", "json"});
+    const json::Value v = json::parse(r.out);
+    EXPECT_EQ(v["schema"].string, interfaces::TABLE_CHECK.name);
+    EXPECT_EQ(v["version"].number, interfaces::TABLE_CHECK.version);
+#ifndef Mallard_HAS_HDF5
+    EXPECT_EQ(r.status, 1);
+    EXPECT_FALSE(v["valid"].boolean);
+    EXPECT_TRUE(contains(v["error"].string, "this build has no HDF5")) << r.out;
+#else
+    ASSERT_EQ(r.status, 0) << r.err;
+    EXPECT_TRUE(v["valid"].boolean);
+    EXPECT_TRUE(v["error"].is_null());
+    EXPECT_TRUE(v["warnings"].array.empty());
+    const json::Value & t = v["table"];
+    EXPECT_EQ(t["model"].string, "fpv");
+    EXPECT_EQ(t["thermodynamics"].string, "saghafian2015");
+    EXPECT_EQ(t["transport"].string, "unity-lewis");
+    EXPECT_EQ(t["pressure"].number, 101325.0);
+    EXPECT_EQ(t["precision"].string, "float64");
+    ASSERT_EQ(t["axes"].array.size(), 3u);
+    const json::Value & sz = t["axes"].array[1];
+    EXPECT_EQ(sz["name"].string, "SZ");
+    EXPECT_EQ(sz["nodes"].number, 3);
+    EXPECT_EQ(sz["of"].string, "Z");
+    EXPECT_TRUE(t["axes"].array[0]["of"].is_null());
+    bool bounds = false;
+    for (const json::Value & f : t["fields"].array) {
+        if (f["name"].string != "C_MAX") continue;
+        bounds = true;
+        EXPECT_EQ(f["axes"].array.size(), 2u);
+        EXPECT_EQ(f["precision"].string, "float64");
+    }
+    EXPECT_TRUE(bounds) << r.out;
+    const json::Value & p = t["provenance"];
+    EXPECT_EQ(p["generator"]["name"].string, "mallard-test-fixture");
+    EXPECT_EQ(p["generator"]["version"].string, "3");
+    EXPECT_EQ(p["created"].string, "2026-11-29T00:00:00Z");
+    EXPECT_EQ(p["mechanism"]["sha256"].string, "0efc6c52862741a29e0c29b65d979c7d8cb409db5282bca83b9c5437b3d8c8d4");
+    EXPECT_EQ(p["dependencies"]["h5py"].string, "3.16.0");
+
+    const Result f32 = run({"table", "check", source_dir() + "/test/data/flamelet/fixture_fpv_f32.h5", "--format", "json"});
+    ASSERT_EQ(f32.status, 0) << f32.err;
+    EXPECT_EQ(json::parse(f32.out)["table"]["precision"].string, "float32");
+
+    const Result text = run({"table", "check", fixture});
+    EXPECT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(has_row(text.out, {"SZ", "3", "0", "1", "1", "ZVAR", "normalized-variance of Z"})) << text.out;
+
+    fs::copy_file(fixture, "table_check_damaged.h5", fs::copy_options::overwrite_existing);
+    fs::resize_file("table_check_damaged.h5", fs::file_size(fixture) - 8);
+    const Result damaged = run({"table", "check", "table_check_damaged.h5", "--format", "json"});
+    EXPECT_EQ(damaged.status, 1);
+    const json::Value refused = json::parse(damaged.out);
+    EXPECT_FALSE(refused["valid"].boolean);
+    EXPECT_TRUE(refused["table"].is_null());
+    EXPECT_TRUE(contains(refused["error"].string, "table_check_damaged.h5: it is not an HDF5 file, or it is damaged"))
+        << damaged.out;
+    EXPECT_EQ(damaged.err.rfind("error E-TABLE: mallard table check: ", 0), 0u) << damaged.err;
+
+    fs::copy_file(fixture, "table_check_transport.h5", fs::copy_options::overwrite_existing);
+    {
+        const std::lock_guard<std::mutex> lock(h5::mutex());
+        const h5::Handle h5(H5Fopen("table_check_transport.h5", H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, "opening");
+        const h5::Handle model_data(H5Gopen2(h5, "model_data", H5P_DEFAULT), H5Gclose, "model_data");
+        h5::check(H5Adelete(model_data, "transport"), "transport");
+        h5::write_string_scalar_attribute(model_data, "transport", "mixture-averaged");
+    }
+    const Result other = run({"table", "check", "table_check_transport.h5", "--format", "json"});
+    EXPECT_EQ(other.status, 0) << other.err;
+    const json::Value warned = json::parse(other.out);
+    ASSERT_EQ(warned["warnings"].array.size(), 1u) << other.out;
+    EXPECT_EQ(warned["warnings"].array[0]["code"].string, "W-TABLE-TRANSPORT");
+    EXPECT_EQ(warned["table"]["transport"].string, "mixture-averaged");
+#endif
 }
