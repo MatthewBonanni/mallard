@@ -1077,6 +1077,8 @@ class Solver {
         /** @brief The largest part of the whole mesh on n ranks, as the run's partitioner would make it (serial). */
         PartSize check_part(const DistributedMesh & whole, int n_ranks, int ranks_per_node = 0) const;
         void check_settings(CheckReport & report) const;
+        /** @brief What a start from a restart file does with each key the case changes (restart_changes.h). */
+        void check_restart(CheckReport & report, const Input & case_input, const std::string & resolved) const;
         /** @brief Each [[write_data]] entry's projected size per snapshot, with its high-order view's (collective). */
         void check_outputs(CheckReport & report) const;
         /** @brief W-PARTICLE-SIZE and W-PARTICLE-VOLUME-FRACTION where the point-particle model is invalid. */
@@ -1471,6 +1473,7 @@ class Solver {
 
         Input input;
         bool check_only = false;  // within check()
+        bool restart_reached = false;  // check(): the setup got to the restart file, so restart_variables() holds
         bool geometry_only = false;  // within check(): set up what the case view draws, no numerics or initial state
         std::function<RestartData(const Mesh &)> state_reader;  // post-processing: the state of output files
         std::function<void(const Mesh &, std::vector<Data> &)> output_data;  // post-processing: fields of its own

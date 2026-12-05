@@ -112,6 +112,7 @@ add_library(MallardCore STATIC
     solver/solver_mesh_fields.cpp
     solver/check_report.cpp
     solver/cost_model.cpp
+    solver/restart_changes.cpp
     solver/run_report.cpp
     solver/solver_resolution.cpp
     solver/solver_chemistry.cpp
