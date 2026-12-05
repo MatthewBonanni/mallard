@@ -51,6 +51,37 @@ A few things hold for every command:
 | Run control | `mallard ctl`, control files ([Running](running.md)) | `mallard-run-control` |
 | Grid convergence | `mallard post convergence --format json` | `mallard-convergence` |
 | Pack manifest | `manifest.json` of `mallard pack` | `mallard-pack` |
+| Gas models | `mallard list models [INPUT] --format json` ([Gas models](thermochemistry.md#gas-models); JSON Schema [`docs/schemas/gas-models.schema.json`](../schemas/gas-models.schema.json)) | `mallard-gas-models` |
+| Table check | `mallard table check FILE --format json` ([Tabulated chemistry](flamelet.md#checking-a-table-mallard-table-check)) | `mallard-table-check` |
+| Expression functions | `mallard list expressions --format json` | `mallard-expressions` |
+| Expression values | `mallard expression eval --format json` | `mallard-expression-eval` |
+
+## Expressions from other programs
+
+An editor that offers expressions (the GUI's expression builder, a script) takes
+everything from Mallard rather than keeping a copy:
+
+- **Which keys take one:** each such key of `mallard list keys --format json` (the
+  catalog, or one case's keys with an input) has
+  `"expression": {"variables": ["x", "y", "z", "t"]}`, or the subset it reads (`["t"]`
+  for a region's motion); an array of expressions (`initialize.u`) is marked the same
+  way. A case's own keys (`mallard list keys INPUT`) add `case_variables`, those
+  of its species and data (`Y_O2`, `inflow_u`); the catalog lists the variables
+  every case has, per build under `expression_by_dim` where 2D and 3D differ.
+- **The language:** `mallard list expressions --format json` gives every function with
+  `min_args`, `max_args` (`null`: any number) and a one-line description, and every
+  constant with its value (`null` for `inf`), from the parser's own tables.
+- **Previews:** `mallard expression eval --key KEY --expr TEXT --grid x=0:1:101`
+  compiles the text as setup compiles the key's and evaluates it on the grid with the
+  solver's own evaluator, on its device, so the values are the bits a run gets there;
+  with `--format json` it returns the grid, its `shape` and the `values` (first
+  `--grid` slowest), or the parser's `error` (`key`, `message`, `docs`) with exit
+  status 1:
+
+```sh
+$ mallard expression eval --key initialize.rho --expr "1 + 0.1*x" --grid x=0:1:3 --format json
+{"schema":"mallard-expression-eval","version":1,"key":"initialize.rho","expression":"1 + 0.1*x","variables":["x","y","z"],"grid":{"x":[0,0.5,1]},"shape":[3],"values":[1,1.05,1.1],"error":null}
+```
 
 ## Shell completion
 
@@ -137,9 +168,17 @@ Commands:
     mallard list species      The species of a case
     mallard list keys         The input keys there are, or exactly those of one
                               case: type, units, default, values
+    mallard list models       The gas models a case chooses between, and the
+                              keys that select each
+    mallard list expressions  The functions and constants of expressions, with
+                              their arguments
     mallard list templates    The case templates of mallard new
+    mallard expression eval   Evaluate an expression for a key on a grid of its
+                              variables, as the solver does
     mallard diff              Compare two solutions field by field: norms of the
                               difference, where it is largest, bitwise
+    mallard table check       Check a flamelet table as a run reads it, and
+                              summarize it
   Mesh
     mallard mesh convert      Write a mesh file, or the mesh of an input file,
                               as a Mallard HDF5 mesh
@@ -492,9 +531,10 @@ Options:
                             VOLUME_RATIO), the stencils as built for the run
                             (STENCIL_SIZE, STENCIL_SECTORS, STENCIL_DEGREE,
                             STENCIL_CONDITION, STENCIL_WALL, STENCIL_SEAM,
-                            STENCIL_PARTITION) and the resolution estimates
-                            (Y_PLUS, DELTA_OVER_ETA, CELLS_PER_DELTA_L).
-                            Default: none.
+                            STENCIL_PARTITION), the structured fast path
+                            (STRUCTURED_BLOCK, BLOCK_PATH, TENO_TABLE_GROUP) and
+                            the resolution estimates (Y_PLUS, DELTA_OVER_ETA,
+                            CELLS_PER_DELTA_L). Default: none.
   --stencils all            With --mesh-fields: also write every cell's
                             stencils, member by member with their roles, to
                             PREFIX_stencils.h5 (HDF5 builds); about 0.6 KB per
@@ -664,7 +704,8 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 ```text
 Usage: mallard list <command> [options]
 
-Catalogs: the fields, species, input keys and case templates there are.
+Catalogs: the fields, species, input keys, expression functions and case
+templates there are.
 
 Commands:
   mallard list fields         The output fields there are, or exactly those of
@@ -672,6 +713,10 @@ Commands:
   mallard list species        The species of a case
   mallard list keys           The input keys there are, or exactly those of one
                               case: type, units, default, values
+  mallard list models         The gas models a case chooses between, and the
+                              keys that select each
+  mallard list expressions    The functions and constants of expressions, with
+                              their arguments
   mallard list templates      The case templates of mallard new
 
 mallard list <command> --help shows the page of a command.
@@ -801,6 +846,67 @@ Exit status:
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-list-keys
 ```
 
+### mallard list models
+
+```text
+Usage: mallard list models [INPUT] [--format text|json]
+
+Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry and
+flamelet table (FPV), each with the keys it sets (and their values), the keys it
+requires and the keys and tables it does not read, which switching a case to it
+removes. With an input file, reads its keys (not its mesh or mechanism) and
+marks the model it chooses. --format json gives the same as one object (schema
+mallard-gas-models, version 1), for front ends that offer the choice.
+
+Options:
+  --format text|json  text: one table per group (of fields) or table (of keys),
+                      with units; json: the same as one JSON object, for
+                      scripts. Default: text.
+  --kokkos-*          Kokkos options, e.g. --kokkos-num-threads=8 (threads per
+                      rank) or --kokkos-device-id=1 (the GPU; by default each
+                      rank gets its own).
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard list models
+  $ mallard list models flame.toml --format json
+
+Exit status:
+  0  listed
+  1  the input cannot be read (the error is printed)
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-list-models
+```
+
+### mallard list expressions
+
+```text
+Usage: mallard list expressions [--format text|json]
+
+Lists every function expressions may call, with how many arguments it takes and
+what it computes, and every named constant with its value, from the parser's own
+tables. Operators, conditionals, local variables and loops are in
+docs/guide/expressions.md; mallard list keys --format json marks the keys that
+take expressions with their variables.
+
+Options:
+  --format text|json  text: a table of the functions and one of the constants;
+                      json: the same as one JSON object, for scripts. Default:
+                      text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard list expressions
+  $ mallard list expressions --format json
+
+Exit status:
+  0  listed
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-list-expressions
+```
+
 ### mallard list templates
 
 ```text
@@ -820,6 +926,77 @@ Exit status:
   0  listed
 
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-list-templates
+```
+
+### mallard expression
+
+```text
+Usage: mallard expression <command> [options]
+
+Commands on expressions: evaluate one as the solver does.
+
+Commands:
+  mallard expression eval     Evaluate an expression for a key on a grid of its
+                              variables, as the solver does
+
+mallard expression <command> --help shows the page of a command.
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-expression
+```
+
+### mallard expression eval
+
+```text
+Usage: mallard expression eval --expr TEXT --key KEY [--grid NAME=START:STOP:N...] [--format text|json]
+       mallard expression eval --expr TEXT --variables LIST [--grid NAME=START:STOP:N...] [options]
+
+Compiles the expression as setup compiles the key's (the same parser, variables
+and errors) and evaluates it on the grid by the solver's own evaluator, on its
+device: the values are the bits a run gets at those points. The key's variables
+are those mallard list keys --format json gives it under expression; --variables
+gives others.
+
+Each --grid sets a variable's values; the expression is evaluated on every
+combination of them, the first --grid varying slowest, with the variables no
+--grid names at 0. Values are in the solver's units (SI, or the case's
+nondimensional units). With --format json the result holds the variables, the
+grid, its shape and the values in that order (null where a value is not finite),
+or the parser's error instead of the values. For previews of expressions as they
+are typed.
+
+Options:
+  --expr TEXT               The expression. Required.
+  --key KEY                 The input key it is for (initialize.rho,
+                            boundaries.u): the key catalog gives its variables,
+                            and errors name it.
+  --variables LIST          The variables, separated by commas (x,y,t), instead
+                            of the key catalog's: for a key whose variables a
+                            case adds (species, data columns).
+  --grid NAME=START:STOP:N  N evenly spaced values of a variable from START to
+                            STOP, both included, or NAME=VALUE for one; repeat
+                            it for each variable. The values are on every
+                            combination, the first --grid varying slowest;
+                            variables without one are 0. Default: none, one
+                            point.
+  --format text|json        text: a table of the grid's points and the values;
+                            json: one JSON object with the values or the error,
+                            for scripts. Default: text.
+  --kokkos-*                Kokkos options, e.g. --kokkos-num-threads=8 (threads
+                            per rank) or --kokkos-device-id=1 (the GPU; by
+                            default each rank gets its own).
+  -h, --help                Show this page.
+
+Examples:
+  $ mallard expression eval --key initialize.rho --expr "1 + 0.1*x" --grid x=0:1:101
+  $ mallard expression eval --key initialize.p --expr "1 + 0.1*sin(2*pi*x)*exp(-y)" --grid x=0:1:5 --grid y=0:1:3 --format json
+  $ mallard expression eval --variables t --expr "t < 1 ? t : 1" --grid t=0:2:5
+
+Exit status:
+  0  evaluated
+  1  the expression does not compile or its loops do not end, or the key takes no expression
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-expression-eval
 ```
 
 ### mallard diff
@@ -897,6 +1074,63 @@ Exit status:
   3  a file cannot be read, or the files cannot be compared (no field in common, different meshes without --remap)
 
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-diff
+```
+
+### mallard table
+
+```text
+Usage: mallard table <command> [options]
+
+Commands on tables of tabulated chemistry (flamelet tables).
+
+Commands:
+  mallard table check         Check a flamelet table as a run reads it, and
+                              summarize it
+
+mallard table <command> --help shows the page of a command.
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-table
+```
+
+### mallard table check
+
+```text
+Usage: mallard table check FILE [--format text|json]
+
+Reads a table of tabulated chemistry (gas = "flamelet") with the reader a run
+uses, and so refuses it for the reasons a run would, with the same message: the
+format (docs/design/table_format.md, version 1), and the contract of its model
+and thermodynamics tags (the axes, fields, units and value ranges they need). A
+table it accepts, a run reads. Without a case, it cannot check what depends on
+one: the run's pressure against the table's (W-TABLE-PRESSURE).
+
+Then it summarizes what it read: the model, thermodynamics and transport tags,
+the pressure, the precision (float64, float32, or mixed when the fields differ),
+the species block, the provenance (generator, creation time, mechanism and its
+SHA-256, dependencies), each axis with its nodes and transform, and each field
+Mallard reads with its units, axes and precision. A table whose flamelets are
+not of unity Lewis number gets the warning a run gives (W-TABLE-TRANSPORT). With
+--format json the report is one JSON object, also for a refused table (valid
+false and the reason as error), so that a table generator can test its writer
+against this Mallard. Needs a build with HDF5.
+
+Options:
+  --format text|json  text: the verdict, then the table's tags, provenance, axes
+                      and fields; json: the same as one JSON object (schema
+                      mallard-table-check), for scripts and table generators'
+                      conformance tests. Default: text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard table check h2_fpv.h5
+  $ mallard table check h2_fpv.h5 --format json | jq .valid
+
+Exit status:
+  0  a run reads the table
+  1  the table is refused, cannot be read, or the build has no HDF5
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-table-check
 ```
 
 ### mallard mesh
@@ -1033,6 +1267,11 @@ Options:
                          given) at each step extracted, as [[write_data]] writes
                          it: OUTPUT/NAME.vtkhdf, or .vtu files with a .pvd
                          index. Default: none.
+  --high-order on|off    With a TENO input, also write NAME_high_order: the
+                         reconstruction's polynomials at the nodes of VTK
+                         Lagrange cells, as [[write_data]] high_order does
+                         (docs/guide/output.md#high-order-view); the whole mesh
+                         only. Default: off.
   --steps LIST           Extract the snapshots of these steps, separated by
                          commas (--steps 100,200). Default: every snapshot.
   --times T|T1:T2        Extract the snapshot nearest to simulated time T, or
@@ -1121,6 +1360,11 @@ Options:
                          HDF5.
   --name NAME            The name of the snapshots: NAME.vtkhdf. Default:
                          derived.
+  --high-order on|off    With a TENO input, also write NAME_high_order: the
+                         reconstruction's polynomials at the nodes of VTK
+                         Lagrange cells, as [[write_data]] high_order does
+                         (docs/guide/output.md#high-order-view); the whole mesh
+                         only. Default: off.
   --steps LIST           Derive the snapshots of these steps, separated by
                          commas (--steps 100,200). Default: every snapshot.
   --times T|T1:T2        Derive the snapshot nearest to simulated time T, or

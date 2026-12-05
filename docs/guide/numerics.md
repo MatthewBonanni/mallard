@@ -215,7 +215,7 @@ t_stop = 0.2       # and/or n_steps, t_wall_stop
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 60 more.
+and 61 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -268,7 +268,7 @@ order = 5          # TENO: 3 to 6
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 60 more.
+and 61 more.
 
 !!! note "Defaults"
     Without a [preset](#presets) or this table Mallard runs the `high_order`
@@ -323,7 +323,7 @@ and 1 more.
 | Key | Default | Meaning |
 |---|---|---|
 | `order` | 5 | 3 to 6 |
-| `bound_preserving` | `false` | Keep density and pressure in the neighbors' range in troubled cells, and (planar single gas) positive in every cell at `cfl` up to 0.5: for very strong shocks, blasts and near vacuum (Noh, Sedov, Mach 8 flows) |
+| `bound_preserving` | `false` | Keep density and pressure in the neighbors' range in troubled cells, and turn the [positivity limiter](#positivity-limiter) on: for very strong shocks, blasts and near vacuum (Noh, Sedov, Mach 8 flows) |
 | `stencil_factor` | 2 | Large-stencil size over the number of coefficients; 1.5 is markedly less dissipative for fine smooth waves, less robust at shocks |
 | `troubled_threshold`, `troubled_upper` | 1e-3, 1e-2 | Troubled-cell indicator: where stencil selection starts, and where its cutoff is most dissipative |
 | `C_T` | adaptive | Fixed TENO cutoff instead of the adaptive one (1e-10 to 1e-6) |
@@ -345,7 +345,8 @@ Pitfalls:
 - **Memory.** 3D TENO5 needs about 40 KB per unstructured cell on the device
   (an A100-80GB holds about 2.1M); `single_precision_tables` stretches that to
   about 3.4M. Cells of one stencil shape share their tables, so a uniform box
-  of hexahedra needs about 7 KB per cell (about 11.6M on an A100-80GB).
+  of hexahedra needs about 5.7 KB per cell at the setup's peak (about 13.7M on an
+  A100-80GB; 12.2M hexahedra or tetrahedra of a general mesh).
 - The **troubled-cell share** is in every progress row; output `TENO_SIGMA` to
   see where stencils are being selected.
 
@@ -445,7 +446,7 @@ riemann_solver = "HLLC"   # default
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 60 more.
+and 61 more.
 
 | `riemann_solver` | Use |
 |---|---|
@@ -476,6 +477,7 @@ time_integrator = "RK4"
 | `low_mach_cutoff` | 0.1 | Low-Mach correction: the upwind dissipation scales with the flow speed down to this Mach number; 1 disables it |
 | `convective_flux` | `"riemann"` | `hybrid`: central kinetic-energy-preserving flux with the Riemann solver at shocks ([LES](les.md#low-dissipation-flux-and-the-budget)) |
 | `double_flux` | `false` | Gas mixtures: no pressure oscillations at contacts between different gases ([Thermochemistry](thermochemistry.md#contacts-between-different-gases)) |
+| `positivity_limiter` | `bound_preserving` | Keep density and pressure positive in every cell ([below](#positivity-limiter)) |
 | `check_nan` | `false` | Stop as soon as the solution is not finite |
 
 The low-Mach correction matters below about Mach 0.3: without it, upwind
@@ -516,6 +518,62 @@ its steps follow the time error, not the stability limit, so a loose
 tolerance can still take steps above the `cfl` you would choose by hand (the
 controller rejects them once the error grows). Measured limits and costs:
 [time integrators](../numerics/overview.md#time-integrators).
+
+## Positivity limiter
+
+```toml
+[run]
+cfl = 0.5   # at most 0.5
+
+[numerics]
+positivity_limiter = true
+time_integrator = "SSPRK3"   # or SSPRK54, FE
+```
+
+Admissible face states do not make the update admissible: a flux can draw
+more mass or internal energy from a cell than the cell holds. That happens
+in near vacuum, at the strong rarefactions of fast jets and blasts, and
+with Roe's flux, which is not positivity preserving even at first order.
+With `positivity_limiter = true`, every face flux is blended toward the
+local Lax-Friedrichs flux of the cell averages, just enough to keep density
+and pressure positive in both cells after a forward-Euler step
+([Hu, Adams & Shu 2013](../references.md#hu-adams-shu-2013);
+[theory](../theory/finite_volume.md#reconstruction)). SSP Runge-Kutta
+stages are convex combinations of such steps, so density and pressure stay
+positive in every stage. A face flux that is not finite is replaced by the
+Lax-Friedrichs one.
+
+- **Any scheme.** It works with every reconstruction (`FO`, `MUSCL`, `TENO`
+  of any order), every Riemann solver, the low-Mach correction and the
+  hybrid flux (it limits the blended flux), on any mesh, with periodicity,
+  MPI and step graphs.
+- **No accuracy loss on smooth flow.** Faces that need no limiting keep
+  their flux bit for bit: on smooth flows the results are identical with
+  and without it, so the scheme keeps its order of accuracy.
+- **Its time step.** The guarantee holds for `cfl` at most 0.5 (Mallard's
+  convention; the first-order bound) with `FE`, `SSPRK3` or `SSPRK54`, at
+  the start of each step. An explicit `positivity_limiter = true` with a
+  larger `cfl`, a fixed `dt` or another integrator is an input error. TENO's
+  `bound_preserving = true` turns the limiter on by default, and there the
+  check warns instead (`W-POSITIVITY-CFL`), so existing inputs run
+  unchanged.
+- **Default.** Off, except with TENO's `bound_preserving = true` in planar
+  single-gas runs. Runs that leave it unset give the same results as
+  before. Set `positivity_limiter = false` to keep TENO's bounds on its face
+  values without the flux limiter.
+- **Not yet.** Gas mixtures
+  ([#1672](https://github.com/MatthewBonanni/mallard/issues/1672)) and
+  axisymmetric runs ([#1673](https://github.com/MatthewBonanni/mallard/issues/1673)),
+  where `true` is an input error.
+
+On Einfeldt's double rarefaction (`u = -+3.1`, a near vacuum with
+`rho = 1.5e-4` and `p = 1.8e-6` at its center; 100 cells, `cfl = 0.5`),
+Roe's flux diverges within 25 steps with `FO`, `MUSCL` and TENO5. With the
+limiter, all three stay positive, with L1 density errors of 0.024, 0.0061
+and 0.0071 against HLLC's 0.025, 0.0087 and 0.0076. The limiter costs one
+pass over the cells and one over the faces per stage, about two
+Lax-Friedrichs fluxes per face. On 80,000 triangles (2 CPU threads) that is
+26% of a `MUSCL` step and 4% of a TENO5 step.
 
 ## See also
 

@@ -305,7 +305,9 @@ can amplify the cell averages, is at most 10 in 2D and 4 in 3D. If no size
 reaches the bound, 2D takes the stencil with the smallest $\Lambda$, and 3D
 the smallest stencil within 1.25 times the smallest $\Lambda$ found. The
 lower 3D bound removes growing modes of the linearized scheme on
-near-degenerate stencils ([TENO-E details](../numerics/teno_e.md#3d-stability)).
+near-degenerate stencils ([TENO-E details](../numerics/teno_e.md#3d-stability);
+why the constant bounds the reconstruction error:
+[design notes](../design/lebesgue_stencils.md)).
 Cells whose central stencil reaches a curved wall fit at most degree
 `curved_wall_degree` (3).
 
@@ -375,8 +377,11 @@ Admissible face values do not make the update admissible: a troubled cell's
 faces take different stencils, so its face values are not those of one
 polynomial with the cell's average, and their fluxes can draw more internal
 energy from the cell than it holds (in flows where the internal energy is a
-small part of the total, Mach 10 and above). With `bound_preserving = true`
-in planar single-gas runs, the convective fluxes are then limited
+small part of the total, Mach 10 and above), and Roe's flux is not
+positivity preserving even between first-order states. With
+`[numerics] positivity_limiter = true` (on by default with
+`bound_preserving = true`), in planar single-gas runs and for any
+reconstruction and Riemann solver, the convective fluxes are then limited
 ([Hu, Adams & Shu 2013](../references.md#hu-adams-shu-2013)). With the
 closure $\sum_f A_f\mathbf{n}_f = 0$, the forward-Euler update of cell $i$
 with face rates $\mathbf{R}_f$ (the flux into the cell, integrated over the
@@ -401,7 +406,8 @@ $\mathbf{R}_f = \mathbf{R}_f^{LF} + \theta_f(\mathbf{R}_f^{HO} - \mathbf{R}_f^{L
 with the largest $\theta_f \in [0, 1]$ that keeps the partial states of both
 its cells above $10^{-10}$ of their Lax-Friedrichs density and pressure:
 linear in $\theta_f$ for the density, and a bound for the pressure, which is
-concave in $\theta_f$. Faces that need no limiting keep their flux exactly,
+concave in $\theta_f$; a high-order flux that is not finite takes
+$\theta_f = 0$. Faces that need no limiting keep their flux exactly,
 and the scheme stays conservative. SSP Runge-Kutta stages are convex
 combinations of such steps.
 

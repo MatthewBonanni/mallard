@@ -37,6 +37,7 @@ inline constexpr const char * QUALITY_SKEWNESS = "W-QUALITY-SKEWNESS";
 inline constexpr const char * QUALITY_ASPECT_RATIO = "W-QUALITY-ASPECT-RATIO";
 inline constexpr const char * QUALITY_VOLUME_RATIO = "W-QUALITY-VOLUME-RATIO";
 inline constexpr const char * CFL_LIMIT = "W-CFL-LIMIT";
+inline constexpr const char * POSITIVITY_CFL = "W-POSITIVITY-CFL";  // bound_preserving's flux limiter without its time step
 inline constexpr const char * TFLES_THICKENING = "W-TFLES-THICKENING";
 inline constexpr const char * WALL_Y_PLUS = "W-WALL-Y-PLUS";
 inline constexpr const char * WALL_SPACING = "W-WALL-SPACING";
@@ -49,6 +50,7 @@ inline constexpr const char * TABLE_TRANSPORT = "W-TABLE-TRANSPORT";  // a flame
 inline constexpr const char * SIZING_FIXED = "W-SIZING-FIXED";  // the memory that does not scale with the cells
 inline constexpr const char * SIZING_PARTS = "W-SIZING-PARTS";  // no partition fits
 inline constexpr const char * TRIGGER_NEVER = "W-TRIGGER-NEVER";  // a trigger that cannot fire before the run ends
+inline constexpr const char * OUTPUT_SIZE = "W-OUTPUT-SIZE";  // a snapshot's high-order view above the size worth warning of
 inline constexpr const char * ENV_GPU_AWARE_MPI = "E-ENV-GPU-AWARE-MPI";  // built for it, the MPI library has none
 inline constexpr const char * ENV_HOST_STAGING = "W-ENV-HOST-STAGING";    // device halos go through host memory
 inline constexpr const char * ENV_PLACEMENT = "W-ENV-PLACEMENT";          // binding::check
@@ -97,6 +99,7 @@ inline constexpr const char * INPUT_UPGRADE = "E-INPUT-UPGRADE";
 inline constexpr const char * EXTRACT = "E-EXTRACT";
 inline constexpr const char * CONVERGENCE = "E-CONVERGENCE";
 inline constexpr const char * PACK = "E-PACK";
+inline constexpr const char * TABLE = "E-TABLE";  // mallard table check refused the table, or cannot read it
 inline constexpr const char * OPTION_DEPRECATED = "W-OPTION-DEPRECATED";
 
 /** @brief A code and the page that explains it, at the anchor of its lowercase name. */
@@ -117,11 +120,12 @@ inline constexpr auto ALL = std::to_array<Entry>({
     {REGION_OUTSIDE, CHECK_PAGE}, {REGION_PARTLY_OUTSIDE, CHECK_PAGE}, {REGION_SCALE, CHECK_PAGE},
     {PROBE_OUTSIDE, CHECK_PAGE}, {QUALITY_NON_ORTHOGONALITY, CHECK_PAGE}, {QUALITY_SKEWNESS, CHECK_PAGE},
     {QUALITY_ASPECT_RATIO, CHECK_PAGE}, {QUALITY_VOLUME_RATIO, CHECK_PAGE}, {CFL_LIMIT, CHECK_PAGE},
+    {POSITIVITY_CFL, CHECK_PAGE},
     {TFLES_THICKENING, CHECK_PAGE}, {WALL_Y_PLUS, CHECK_PAGE}, {WALL_SPACING, CHECK_PAGE},
     {WALL_MODEL_EXCHANGE, CHECK_PAGE}, {DNS_ETA, CHECK_PAGE}, {PARTICLE_SIZE, CHECK_PAGE},
     {PARTICLE_VOLUME_FRACTION, CHECK_PAGE}, {TABLE_PRESSURE, CHECK_PAGE}, {TABLE_TRANSPORT, CHECK_PAGE},
     {SIZING_FIXED, CHECK_PAGE},
-    {SIZING_PARTS, CHECK_PAGE}, {TRIGGER_NEVER, CHECK_PAGE},
+    {SIZING_PARTS, CHECK_PAGE}, {TRIGGER_NEVER, CHECK_PAGE}, {OUTPUT_SIZE, CHECK_PAGE},
     {ENV_GPU_AWARE_MPI, CHECK_PAGE}, {ENV_HOST_STAGING, CHECK_PAGE}, {ENV_PLACEMENT, CHECK_PAGE},
     {ENV_THREAD_BINDING, CHECK_PAGE},
     {RUN, RUN_PAGE}, {DIVERGED, RUN_PAGE}, {HEALTH_MARGIN, RUN_PAGE},
@@ -134,7 +138,7 @@ inline constexpr auto ALL = std::to_array<Entry>({
     {PACK_RERUN, RUN_PAGE}, {CONVERGENCE_NONFINITE, RUN_PAGE},
     {USAGE, RUN_PAGE}, {DIMENSION, RUN_PAGE}, {EXECUTABLE, RUN_PAGE}, {ONE_RANK, RUN_PAGE}, {INFO, RUN_PAGE},
     {LIST, RUN_PAGE}, {DIFF, RUN_PAGE}, {MESH_CONVERT, RUN_PAGE}, {INPUT_UPGRADE, RUN_PAGE}, {EXTRACT, RUN_PAGE},
-    {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
+    {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {TABLE, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
 });
 
 /** @brief The warning of each mesh-quality metric, in MeshQuality's order. */
