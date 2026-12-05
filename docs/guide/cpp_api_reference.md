@@ -998,7 +998,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Integrals()` | `[integrals]` | `budget`, `file`, `interval` |
 | `config::Les()` | `[les]` | `C`, `Pr_t`, `Sc_t`, `combustion`, `dynamic`, `filter_width`, `gradients`, `model` |
 | `config::Mesh()` | `[mesh]` | `Lx`, `Ly`, `Lz`, `Nr`, `Ntheta`, `Nx`, `Ny`, `Nz`, `angle`, `cell_order`, `curved`, `curved_geometry`, `filename`, `r_inner`, `r_outer`, `stretching`, `transform`, `type` |
-| `config::Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
+| `config::Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `positivity_limiter`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
 | `config::Output()` | `[output]` | `async`, `check_interval`, `divergence_report`, `hash_mesh`, `health`, `heartbeat_interval`, `io_threads`, `mixture`, `reference`, `report`, `run_log`, `stall_steps`, `steady_residual`, `write_stencils` |
 | `config::Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
 | `config::Particles()` | `[particles]` | `capacity`, `coupling`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `file`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `type`, `velocity`, `walls`, `weight` |
