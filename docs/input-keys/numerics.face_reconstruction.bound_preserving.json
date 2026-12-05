@@ -1,6 +1,6 @@
 {
  "default": "false",
- "description": "(`TENO`) Scale troubled-cell polynomials to keep density and pressure within the neighbors' range, and (planar single gas) limit the convective fluxes so that every stage keeps density and pressure positive at `cfl` up to 0.5, default false",
+ "description": "(`TENO`) Scale troubled-cell polynomials to keep density and pressure within the neighbors' range, and (planar single gas) turn `[numerics] positivity_limiter` on by default, default false",
  "dims": [
   2,
   3
