@@ -1,0 +1,1 @@
+- TENO setup with shared tables no longer keeps a device copy of every stencil shape's pseudo-inverse while packing, which raised the setup's peak device memory by up to 8% on meshes with a stencil shape per cell (e.g. jittered tetrahedra): cells are compared with the shapes of earlier batches from the host's copy of their tables. Tables and results are bitwise unchanged (#1155).
