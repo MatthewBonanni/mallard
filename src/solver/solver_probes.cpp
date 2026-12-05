@@ -119,6 +119,8 @@ ProbeFields Solver::probe_fields(ProbeFluxes & fluxes) {
                                              viscous_gradients, boundary_data,      wall_model::Gas{physics}};
     }
     fields.fluxes = &fluxes;
+    fields.distribution = &distribution;
+    fields.nccl = halo.uses_nccl();
     if (is_viscous() && is_mixture()) {
         fluxes.mixture = MixtureViscousFluxFunctor<true>{
             mesh->face_normals, mesh->face_measure, mesh->face_coords, mesh->cell_coords, mesh->cells_of_face,

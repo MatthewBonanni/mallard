@@ -111,108 +111,111 @@ void Solver::read_boundaries() {
         const Input & bound = input_boundaries[i_bc];
         BoundaryEntry & e = boundary_entries.emplace_back();
         const std::string entry = "boundaries[" + std::to_string(i_bc) + "]";
-        if (!bound.contains("name")) {
-            throw missing_key(bound, entry + ".name",
-                              "Add name = \"...\": the mesh zone this condition applies to");
-        }
-        const std::string name = find_value<std::string>(bound, "name");
-        const std::string where_name = "boundaries[name = \"" + name + "\"]";
-        e.name = name;
-        e.where_name = where_name;
-        if (!bound.contains("type")) {
-            std::vector<std::string> types;
-            for (const auto & entry_type : BOUNDARY_TYPES) types.push_back(entry_type.first);
-            std::sort(types.begin(), types.end());
-            Diagnostic d = missing_key(bound, where_name + ".type").diagnostic;
-            d.valid = types;
-            d.fix = "Add type = \"...\"";
-            d.docs = "docs/guide/boundary_conditions.md#available-boundary-conditions";
-            throw InputError(d);
-        }
-        e.profiles = std::make_shared<const BoundaryProfiles>(bound, where_name);
-        e.bc = BoundaryCondition::from_input(bound, physics);
-        if (bound.contains("wall_model")) {
-            e.wall_model = WallModelSpec::from_input(bound.at("wall_model"), e.bc, where_name + ".wall_model");
-            e.bc.modeled = true;
-        }
-        // Optional filter selecting part of the zone by face centroid
-        if (contains_optional(bound, "where")) {
-            e.where = std::make_shared<const Expression>(where_name + ".where", line_of(bound, "where"),
-                                                         find_value<std::string>(bound, "where"));
-        }
-        if (e.bc.type == BoundaryType::DIRICHLET) {
-            for (const char * key : {"rho", "u", "p"}) {
-                if (!bound.contains(key)) throw missing_key(bound, where_name + "." + key);
+        independently(entry, [&] {
+            if (!bound.contains("name")) {
+                throw missing_key(bound, entry + ".name",
+                                  "Add name = \"...\": the mesh zone this condition applies to");
             }
-            if (!bound.at("u").is_array() || bound.at("u").as_array().size() != N_DIM) {
-                throw InputError({.key = where_name + ".u",
-                                  .line = line_of(bound, "u"),
-                                  .message = "must be an array of " + std::to_string(N_DIM) + " components",
-                                  .fix = N_DIM == 3 ? "Write u = [ux, uy, uz]" : "Write u = [ux, uy]"});
+            const std::string name = find_value<std::string>(bound, "name");
+            const std::string where_name = "boundaries[name = \"" + name + "\"]";
+            e.name = name;
+            e.where_name = where_name;
+            if (!bound.contains("type")) {
+                std::vector<std::string> types;
+                for (const auto & entry_type : BOUNDARY_TYPES) types.push_back(entry_type.first);
+                std::sort(types.begin(), types.end());
+                Diagnostic d = missing_key(bound, where_name + ".type").diagnostic;
+                d.valid = types;
+                d.fix = "Add type = \"...\"";
+                d.docs = "docs/guide/boundary_conditions.md#available-boundary-conditions";
+                throw InputError(d);
             }
-            const auto & u = bound.at("u").as_array();
-            auto add_state = [&](const Input & v, const std::string & field, const Dimension & dimension) {
-                e.dirichlet.push_back(std::make_shared<const kexpr::Program>(compile_expression(
-                    where_name + field, line_of(v), quantity_or_expression(v, where_name + field, dimension),
-                    BoundaryValue::variables(bound), BoundaryValue::hint, boundary_variable::FIRST_LOCAL)));
+            e.profiles = std::make_shared<const BoundaryProfiles>(bound, where_name);
+            e.bc = BoundaryCondition::from_input(bound, physics);
+            if (bound.contains("wall_model")) {
+                e.wall_model = WallModelSpec::from_input(bound.at("wall_model"), e.bc, where_name + ".wall_model");
+                e.bc.modeled = true;
+            }
+            // Optional filter selecting part of the zone by face centroid
+            if (contains_optional(bound, "where")) {
+                e.where = std::make_shared<const Expression>(where_name + ".where", line_of(bound, "where"),
+                                                             find_value<std::string>(bound, "where"));
+            }
+            if (e.bc.type == BoundaryType::DIRICHLET) {
+                for (const char * key : {"rho", "u", "p"}) {
+                    if (!bound.contains(key)) throw missing_key(bound, where_name + "." + key);
+                }
+                if (!bound.at("u").is_array() || bound.at("u").as_array().size() != N_DIM) {
+                    throw InputError({.key = where_name + ".u",
+                                      .line = line_of(bound, "u"),
+                                      .message = "must be an array of " + std::to_string(N_DIM) + " components",
+                                      .fix = N_DIM == 3 ? "Write u = [ux, uy, uz]" : "Write u = [ux, uy]"});
+                }
+                const auto & u = bound.at("u").as_array();
+                auto add_state = [&](const Input & v, const std::string & field, const Dimension & dimension) {
+                    e.dirichlet.push_back(std::make_shared<const kexpr::Program>(compile_expression(
+                        where_name + field, line_of(v), quantity_or_expression(v, where_name + field, dimension),
+                        BoundaryValue::variables(bound), BoundaryValue::hint, boundary_variable::FIRST_LOCAL)));
+                };
+                add_state(bound.at("rho"), ".rho", dim::density);
+                FOR_I_DIM add_state(u[i], ".u[" + std::to_string(i) + "]", dim::velocity);
+                add_state(bound.at("p"), ".p", dim::pressure);
+            }
+            e.fields = std::make_shared<BoundaryFields>(bound, e.bc, where_name);
+            e.coordinates = local_coordinates_used(bound);
+            for (const uint16_t i : e.profiles->coordinates_used()) {
+                if (std::find(e.coordinates.begin(), e.coordinates.end(), i) == e.coordinates.end()) {
+                    e.coordinates.push_back(i);
+                }
+            }
+            std::sort(e.coordinates.begin(), e.coordinates.end());
+            bool reads_n = false, reads_patch = false;
+            for (const uint16_t i : e.coordinates) {
+                const bool wall = i == boundary_variable::N || i == boundary_variable::N_M;
+                reads_n = reads_n || wall;
+                reads_patch = reads_patch || !wall;
+            }
+            auto unused_key = [&](const std::string & key, const std::string & what) {
+                return InputError({.key = where_name + "." + key, .line = line_of(bound, key),
+                                   .message = "no expression of the entry reads " + what + ", so " + key +
+                                              " has no effect",
+                                   .fix = "Remove " + key + ", or write a value in the local coordinates",
+                                   .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
             };
-            add_state(bound.at("rho"), ".rho", dim::density);
-            FOR_I_DIM add_state(u[i], ".u[" + std::to_string(i) + "]", dim::velocity);
-            add_state(bound.at("p"), ".p", dim::pressure);
-        }
-        e.fields = std::make_shared<BoundaryFields>(bound, e.bc, where_name);
-        e.coordinates = local_coordinates_used(bound);
-        for (const uint16_t i : e.profiles->coordinates_used()) {
-            if (std::find(e.coordinates.begin(), e.coordinates.end(), i) == e.coordinates.end()) {
-                e.coordinates.push_back(i);
+            if (bound.contains("walls")) {
+                if (!reads_n) throw unused_key("walls", "the wall distance n");
+                e.walls = find_value<std::vector<std::string>>(bound, "walls");
+                if (e.walls.empty()) {
+                    throw InputError({.key = where_name + ".walls", .line = line_of(bound, "walls"),
+                                      .message = "the list of zones is empty",
+                                      .fix = "Name the zones n measures the distance from, or remove walls to "
+                                             "measure from every wall entry",
+                                      .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
+                }
             }
-        }
-        std::sort(e.coordinates.begin(), e.coordinates.end());
-        bool reads_n = false, reads_patch = false;
-        for (const uint16_t i : e.coordinates) {
-            const bool wall = i == boundary_variable::N || i == boundary_variable::N_M;
-            reads_n = reads_n || wall;
-            reads_patch = reads_patch || !wall;
-        }
-        auto unused_key = [&](const std::string & key, const std::string & what) {
-            return InputError({.key = where_name + "." + key, .line = line_of(bound, key),
-                               .message = "no expression of the entry reads " + what + ", so " + key +
-                                          " has no effect",
-                               .fix = "Remove " + key + ", or write a value in the local coordinates",
-                               .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
-        };
-        if (bound.contains("walls")) {
-            if (!reads_n) throw unused_key("walls", "the wall distance n");
-            e.walls = find_value<std::vector<std::string>>(bound, "walls");
-            if (e.walls.empty()) {
-                throw InputError({.key = where_name + ".walls", .line = line_of(bound, "walls"),
-                                  .message = "the list of zones is empty",
-                                  .fix = "Name the zones n measures the distance from, or remove walls to "
-                                         "measure from every wall entry",
-                                  .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
+            for (const char * key : {"corners", "origin", "toward"}) {
+                if (!bound.contains(key)) continue;
+                if (N_DIM == 2 && std::string(key) != "origin") {
+                    throw InputError({.key = where_name + "." + key, .line = line_of(bound, key),
+                                      .message = std::string(key) == "corners"
+                                                     ? "a 2D boundary is a curve, which has two ends and no corners"
+                                                     : "a 2D boundary is a curve: origin alone says which end u "
+                                                       "starts from",
+                                      .fix = "Remove " + std::string(key) +
+                                             ": u runs along the boundary from 0 to 1, from the end nearest to "
+                                             "origin = [x, y] if that is given",
+                                      .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
+                }
+                if (!reads_patch) throw unused_key(key, "u or v");
             }
-        }
-        for (const char * key : {"corners", "origin", "toward"}) {
-            if (!bound.contains(key)) continue;
-            if (N_DIM == 2 && std::string(key) != "origin") {
-                throw InputError({.key = where_name + "." + key, .line = line_of(bound, key),
-                                  .message = std::string(key) == "corners"
-                                                 ? "a 2D boundary is a curve, which has two ends and no corners"
-                                                 : "a 2D boundary is a curve: origin alone says which end u "
-                                                   "starts from",
-                                  .fix = "Remove " + std::string(key) + ": u runs along the boundary from 0 to 1, from "
-                                         "the end nearest to origin = [x, y] if that is given",
-                                  .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
+            read_patch_points(bound, where_name);  // read again with the faces, in local_coordinates
+            e.mass_flow = read_mass_flow(bound, e.bc, where_name);
+            if (is_mixture()) read_mixture_boundary(bound, e);
+            if (e.bc.type == BoundaryType::INLET_STATE && e.bc.is_characteristic()) {
+                e.inlet = std::make_shared<const InletProfile>(bound, where_name);
+                if (InletProfile::turbulent(bound)) e.turbulence = SyntheticInflow::read(bound, where_name);
             }
-            if (!reads_patch) throw unused_key(key, "u or v");
-        }
-        read_patch_points(bound, where_name);  // read again with the faces, in local_coordinates
-        e.mass_flow = read_mass_flow(bound, e.bc, where_name);
-        if (is_mixture()) read_mixture_boundary(bound, e);
-        if (e.bc.type == BoundaryType::INLET_STATE && e.bc.is_characteristic()) {
-            e.inlet = std::make_shared<const InletProfile>(bound, where_name);
-            if (InletProfile::turbulent(bound)) e.turbulence = SyntheticInflow::read(bound, where_name);
-        }
+        });
     }
 }
 
@@ -271,28 +274,32 @@ void Solver::init_boundaries() {
         const BoundaryEntry & e = boundary_entries[i_bc];
         const std::string & name = e.name;
         const std::string & where_name = e.where_name;
-        const auto & periodic = mesh->periodic_zones;
-        if (std::find(periodic.begin(), periodic.end(), name) != periodic.end()) {
-            throw InputError({.key = where_name,
-                              .line = line_of(bound),
-                              .message = "zone \"" + name + "\" is periodic, so it takes no condition",
-                              .fix = "Remove this [[boundaries]] entry, or the periodic pairing of the zone",
-                              .docs = "docs/guide/meshes.md#periodic-boundaries"});
-        }
-        FaceZone * zone = mesh->get_face_zone(name);
-        if (zone != nullptr && zone->get_type() != FaceZoneType::BOUNDARY) zone = nullptr;
-        // A rank's part of the mesh may not touch every zone
-        if (comm::allreduce(uint32_t(zone != nullptr), comm::Op::SUM) == 0) {
-            const std::vector<std::string> names = boundary_zone_names(*mesh, is_distributed());
-            throw InputError({.key = where_name + ".name",
-                              .line = line_of(bound, "name"),
-                              .message = "the mesh has no boundary zone \"" + name + "\"",
-                              .valid = names,
-                              .suggestion = suggest_value(name, names),
-                              .fix = "Use a zone of the mesh: the physical names of a mesh file, or left, right, "
-                                     "bottom, top (back, front in 3D) for generated meshes",
-                              .docs = "docs/guide/boundary_conditions.md"});
-        }
+        FaceZone * zone = nullptr;
+        const bool found = independently("boundaries[" + std::to_string(i_bc) + "]", [&] {
+            const auto & periodic = mesh->periodic_zones;
+            if (std::find(periodic.begin(), periodic.end(), name) != periodic.end()) {
+                throw InputError({.key = where_name,
+                                  .line = line_of(bound),
+                                  .message = "zone \"" + name + "\" is periodic, so it takes no condition",
+                                  .fix = "Remove this [[boundaries]] entry, or the periodic pairing of the zone",
+                                  .docs = "docs/guide/meshes.md#periodic-boundaries"});
+            }
+            zone = mesh->get_face_zone(name);
+            if (zone != nullptr && zone->get_type() != FaceZoneType::BOUNDARY) zone = nullptr;
+            // A rank's part of the mesh may not touch every zone
+            if (comm::allreduce(uint32_t(zone != nullptr), comm::Op::SUM) == 0) {
+                const std::vector<std::string> names = boundary_zone_names(*mesh, is_distributed());
+                throw InputError({.key = where_name + ".name",
+                                  .line = line_of(bound, "name"),
+                                  .message = "the mesh has no boundary zone \"" + name + "\"",
+                                  .valid = names,
+                                  .suggestion = suggest_value(name, names),
+                                  .fix = "Use a zone of the mesh: the physical names of a mesh file, or left, right, "
+                                         "bottom, top (back, front in 3D) for generated meshes",
+                                  .docs = "docs/guide/boundary_conditions.md"});
+            }
+        });
+        if (!found) continue;
         const BoundaryProfiles & profiles = *e.profiles;
         bcs.push_back(e.bc);
         wall_model_specs.push_back(e.wall_model);
@@ -480,6 +487,7 @@ void Solver::init_boundaries() {
         if (!data_summary.empty()) detail(data_summary);
         boundary_summary.push_back({name, BOUNDARY_NAMES.at(bcs.back().type), n_owned_selected, details, ""});
     }
+    stop_if_failed();
     on_every_rank([&] {
         for (size_t k = 0; k < profiled_faces.size(); k++) {
             const auto [i_bc, i_face] = profiled_faces[k];
