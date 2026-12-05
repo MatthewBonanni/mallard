@@ -821,7 +821,7 @@ class LesCombustion : public Table {
         LesCombustion & fuel(const LesCombustionFuel & t) { put("fuel", t); return *this; }
         /** @brief fuel as a value (a region's name, an inline table). */
         LesCombustion & fuel(const Value & v) { put("fuel", v); return *this; }
-        /** @brief `tfles` (required). Required.
+        /** @brief `tfles` (required). One of pasr, tfles; required.
          */
         LesCombustion & model(std::string_view v) { put("model", v); return *this; }
         /** @brief Cells across the thickened flame, default 5.
@@ -912,8 +912,7 @@ class NumericsFaceReconstruction : public Table {
          */
         NumericsFaceReconstruction & C_T(double v) { put("C_T", v); return *this; }
         /** @brief (`TENO`) Scale troubled-cell polynomials to keep density and pressure within the neighbors' range, and
-         *        (planar single gas) limit the convective fluxes so that every stage keeps density and pressure positive
-         *        at `cfl` up to 0.5, default false.
+         *        (planar single gas) turn `[numerics] positivity_limiter` on by default, default false.
          */
         NumericsFaceReconstruction & bound_preserving(bool v) { put("bound_preserving", v); return *this; }
         /** @brief (`TENO`) Save the precomputed stencils and matrices here, and reuse them on later runs of the same mesh,
@@ -1816,7 +1815,7 @@ class Les : public Table {
          *        A_f A_f^T / |A_f|`; 1.2 for an aspect ratio of 5, 1.4 for 10; 1 on cubes and regular cells); `volume`
          *        (the 2D default): `Delta = V^(1/d)`. For the eddy viscosity and the flamelet gas's subgrid variance only
          *        (`[les.combustion]` keeps `V^(1/3)`). Channel at `Re_tau = 395` and 590: `Re_tau` within 0.7% and 1.6% of
-         *        MKM with `scotti`, 2.6% and 4.1% with `volume`.
+         *        MKM with `scotti`, 2.6% and 4.1% with `volume`. One of scotti, volume.
          */
         Les & filter_width(std::string_view v) { put("filter_width", v); return *this; }
         /** @brief The models' velocity gradients: `least_squares` (the least-squares gradients on the face neighbors, as
@@ -1825,7 +1824,7 @@ class Les : public Table {
          *        reconstruction computes with it; troubled cells keep the least-squares gradients. Decaying isotropic
          *        turbulence with TENO5 and HLLC at $32^3$: spectral error 0.091 / 0.094 against 0.112 / 0.113 with
          *        `least_squares` at $32^3$, but 0.120 / 0.156 against 0.117 / 0.140 at $64^3$: experimental, for
-         *        under-resolved meshes. See the LES guide. Default `least_squares`.
+         *        under-resolved meshes. See the LES guide. Default `least_squares`. One of least_squares, reconstruction.
          */
         Les & gradients(std::string_view v) { put("gradients", v); return *this; }
         /** @brief `sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below. One of sigma,
@@ -1962,6 +1961,15 @@ class Numerics : public Table {
          *        the flow speed rather than the sound speed. Default 0.1; 1 disables it. See `numerics/overview.md`.
          */
         Numerics & low_mach_cutoff(double v) { put("low_mach_cutoff", v); return *this; }
+        /** @brief Limit the convective face fluxes so that every forward-Euler stage keeps each cell's density and pressure
+         *        positive (Hu, Adams & Shu 2013): each face's flux is blended toward the local Lax-Friedrichs flux of the
+         *        cell averages just enough, and faces that need no limiting keep their flux bit for bit. Any
+         *        reconstruction, Riemann solver and `convective_flux`. Explicit `true` needs `time_integrator` = `FE`,
+         *        `SSPRK3` or `SSPRK54` and `[run] cfl` at most 0.5 (an input error otherwise); planar single-gas runs only
+         *        for now (mixtures: #1672; axisymmetric: #1673). See Numerics: positivity limiter. Left out, it is on with
+         *        TENO's `bound_preserving` in planar single-gas runs, and off otherwise.
+         */
+        Numerics & positivity_limiter(bool v) { put("positivity_limiter", v); return *this; }
         /** @brief `high_order` (TENO-E 5), `second_order` (MUSCL), `first_order`, `les` (second order) or `reacting`
          *        (second order): a validated combination of `face_reconstruction` (`type` and its `order` or `limiter`),
          *        `riemann_solver`, `convective_flux`, `time_integrator` and `[run] cfl`, each used only where the input
@@ -2770,8 +2778,9 @@ class WriteData : public Table {
          *        the `[statistics]` averages `MEAN_<A>`, `COV_<A>_<B>` and `PHASE_<bin>_<A>`, and the mesh and stencil
          *        fields `NON_ORTHOGONALITY`, `SKEWNESS`, `ASPECT_RATIO`, `VOLUME_RATIO` and `STENCIL_SIZE`,
          *        `STENCIL_SECTORS`, `STENCIL_DEGREE`, `STENCIL_CONDITION`, `STENCIL_WALL`, `STENCIL_SEAM`,
-         *        `STENCIL_PARTITION`. A trailing `*` selects every field with that prefix, e.g. `Y_*`; `mallard list
-         *        fields input.toml` lists those of a case. Required.
+         *        `STENCIL_PARTITION`, and the structured fast path's `STRUCTURED_BLOCK` (-1 outside the blocks),
+         *        `BLOCK_PATH` and (TENO) `TENO_TABLE_GROUP` (-1 with other reconstructions). A trailing `*` selects every
+         *        field with that prefix, e.g. `Y_*`; `mallard list fields input.toml` lists those of a case. Required.
          */
         WriteData & fields(const Value & v) { put("fields", v); return *this; }
         /** @brief Which to choose: output. `vtkhdf` (default: VTK's HDF5 format, see below; ParaView 5.12+, PyVista, the

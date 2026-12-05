@@ -667,7 +667,7 @@ class LesCombustion(Table):
         'subgrid_velocity': ('subgrid_velocity', 'value', None),
     }
 
-    def __init__(self, *, C_u: float | None = None, T_burnt: float | str | tuple | None = None, T_unburnt: float | str | tuple | None = None, beta: float | None = None, delta_L: float | str | tuple | None = None, efficiency: str | None = None, efficiency_max: object = None, flame_table: str | None = None, fuel: LesCombustionFuel | dict | Inline | str | None = None, model: str | None = None, n_res: float | None = None, oxidizer: LesCombustionOxidizer | dict | Inline | str | None = None, s_L: float | str | tuple | None = None, sensor: str | None = None, sensor_species: str | None = None, subgrid_velocity: str | None = None):
+    def __init__(self, *, C_u: float | None = None, T_burnt: float | str | tuple | None = None, T_unburnt: float | str | tuple | None = None, beta: float | None = None, delta_L: float | str | tuple | None = None, efficiency: str | None = None, efficiency_max: object = None, flame_table: str | None = None, fuel: LesCombustionFuel | dict | Inline | str | None = None, model: Literal['pasr', 'tfles'] | str | None = None, n_res: float | None = None, oxidizer: LesCombustionOxidizer | dict | Inline | str | None = None, s_L: float | str | tuple | None = None, sensor: str | None = None, sensor_species: str | None = None, subgrid_velocity: str | None = None):
         r"""
         C_u: `charlette` only: constant of `subgrid_velocity = "eddy_viscosity"`, default 28 (a priori from a
             DNS at `Delta = 0.8 delta_L`; 22-39 over `Delta = 0.4-1.6 delta_L`).
@@ -692,7 +692,7 @@ class LesCombustion(Table):
         fuel: `reaction` only, required: the streams of the mixture fraction, as in
             [`[output.mixture]`](#outputmixture): a composition or the name of a `[[boundaries]]` entry of uniform
             composition; those the table was built with. 2D.
-        model: `tfles` (required). Required.
+        model: `tfles` (required). One of pasr, tfles; required.
         n_res: Cells across the thickened flame, default 5.
         oxidizer: `reaction` only, required: the streams of the mixture fraction, as in
             [`[output.mixture]`](#outputmixture): a composition or the name of a `[[boundaries]]` entry of uniform
@@ -786,8 +786,8 @@ class NumericsFaceReconstruction(Table):
         r"""
         C_T: (`TENO`) Fixed TENO cutoff, positive; adaptive (1e-10 to 1e-6) if omitted.
         bound_preserving: (`TENO`) Scale troubled-cell polynomials to keep density and pressure within the
-            neighbors' range, and (planar single gas) limit the convective fluxes so that every stage keeps density
-            and pressure positive at `cfl` up to 0.5, default false.
+            neighbors' range, and (planar single gas) turn `[numerics] positivity_limiter` on by default, default
+            false.
         cache_file: (`TENO`) Save the precomputed stencils and matrices here, and reuse them on later runs of
             the same mesh, boundary assignment and TENO options; anything else is detected and recomputed.
             Distributed runs write one file per rank, `<cache_file>.r<rank>-of-<ranks>`, for that rank count and
@@ -1523,7 +1523,7 @@ class Les(Table):
         'model': ('model', 'value', None),
     }
 
-    def __init__(self, *, C: float | None = None, Pr_t: float | None = None, Sc_t: float | None = None, combustion: LesCombustion | dict | Inline | str | None = None, dynamic: bool | None = None, filter_width: str | None = None, gradients: str | None = None, model: Literal['sigma', 'smagorinsky', 'vreman', 'wale'] | str | None = None):
+    def __init__(self, *, C: float | None = None, Pr_t: float | None = None, Sc_t: float | None = None, combustion: LesCombustion | dict | Inline | str | None = None, dynamic: bool | None = None, filter_width: Literal['scotti', 'volume'] | str | None = None, gradients: Literal['least_squares', 'reconstruction'] | str | None = None, model: Literal['sigma', 'smagorinsky', 'vreman', 'wale'] | str | None = None):
         r"""
         C: Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky).
         Pr_t: Turbulent Prandtl number, default 0.9.
@@ -1543,14 +1543,14 @@ class Les(Table):
             tensor `1/2 sum_f A_f A_f^T / |A_f|`; 1.2 for an aspect ratio of 5, 1.4 for 10; 1 on cubes and regular
             cells); `volume` (the 2D default): `Delta = V^(1/d)`. For the eddy viscosity and the flamelet gas's
             subgrid variance only (`[les.combustion]` keeps `V^(1/3)`). Channel at `Re_tau = 395` and 590: `Re_tau`
-            within 0.7% and 1.6% of MKM with `scotti`, 2.6% and 4.1% with `volume`.
+            within 0.7% and 1.6% of MKM with `scotti`, 2.6% and 4.1% with `volume`. One of scotti, volume.
         gradients: The models' velocity gradients: `least_squares` (the least-squares gradients on the face
             neighbors, as the viscous fluxes'), or `reconstruction` (`TENO` only): in the cells TENO finds smooth
             (`TENO_SIGMA` below `troubled_threshold`), the gradient at the centroid of the central polynomial, which
             the reconstruction computes with it; troubled cells keep the least-squares gradients. Decaying isotropic
             turbulence with TENO5 and HLLC at $32^3$: spectral error 0.091 / 0.094 against 0.112 / 0.113 with
             `least_squares` at $32^3$, but 0.120 / 0.156 against 0.117 / 0.140 at $64^3$: experimental, for
-            under-resolved meshes. See the LES guide. Default `least_squares`.
+            under-resolved meshes. See the LES guide. Default `least_squares`. One of least_squares, reconstruction.
         model: `sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below. One of
             sigma, smagorinsky, vreman, wale.
         """
@@ -1628,13 +1628,14 @@ class Numerics(Table):
         'face_reconstruction': ('face_reconstruction', 'table', 'NumericsFaceReconstruction'),
         'hybrid': ('hybrid', 'table', 'NumericsHybrid'),
         'low_mach_cutoff': ('low_mach_cutoff', 'value', None),
+        'positivity_limiter': ('positivity_limiter', 'value', None),
         'preset': ('preset', 'value', None),
         'riemann_solver': ('riemann_solver', 'value', None),
         'time_integrator': ('time_integrator', 'value', None),
         'viscous_gradients': ('viscous_gradients', 'value', None),
     }
 
-    def __init__(self, *, check_nan: bool | None = None, convective_flux: Literal['hybrid', 'riemann'] | str | None = None, double_flux: bool | None = None, error_control: NumericsErrorControl | dict | Inline | str | None = None, face_reconstruction: NumericsFaceReconstruction | dict | Inline | str | None = None, hybrid: NumericsHybrid | dict | Inline | str | None = None, low_mach_cutoff: float | None = None, preset: object = None, riemann_solver: Literal['HLL', 'HLLC', 'RHLL', 'Roe', 'Rusanov'] | str | None = None, time_integrator: Literal['CK45', 'FE', 'RDPK3Sp35', 'RK4', 'SSPRK3', 'SSPRK54'] | str | None = None, viscous_gradients: Literal['least_squares', 'reconstruction'] | str | None = None):
+    def __init__(self, *, check_nan: bool | None = None, convective_flux: Literal['hybrid', 'riemann'] | str | None = None, double_flux: bool | None = None, error_control: NumericsErrorControl | dict | Inline | str | None = None, face_reconstruction: NumericsFaceReconstruction | dict | Inline | str | None = None, hybrid: NumericsHybrid | dict | Inline | str | None = None, low_mach_cutoff: float | None = None, positivity_limiter: bool | None = None, preset: object = None, riemann_solver: Literal['HLL', 'HLLC', 'RHLL', 'Roe', 'Rusanov'] | str | None = None, time_integrator: Literal['CK45', 'FE', 'RDPK3Sp35', 'RK4', 'SSPRK3', 'SSPRK54'] | str | None = None, viscous_gradients: Literal['least_squares', 'reconstruction'] | str | None = None):
         r"""
         check_nan: Check every conservative and partial density for non-finite values right after each step, so
             a diverging step writes no output (one more reduction per step). Without it the run still stops at the
@@ -1661,6 +1662,13 @@ class Numerics(Table):
             is scaled by `z = min(1, max(M_L, M_R, low_mach_cutoff))` before the Riemann solver, so that upwind
             dissipation scales with the flow speed rather than the sound speed. Default 0.1; 1 disables it. See
             `numerics/overview.md`.
+        positivity_limiter: Limit the convective face fluxes so that every forward-Euler stage keeps each cell's
+            density and pressure positive (Hu, Adams & Shu 2013): each face's flux is blended toward the local
+            Lax-Friedrichs flux of the cell averages just enough, and faces that need no limiting keep their flux
+            bit for bit. Any reconstruction, Riemann solver and `convective_flux`. Explicit `true` needs
+            `time_integrator` = `FE`, `SSPRK3` or `SSPRK54` and `[run] cfl` at most 0.5 (an input error otherwise);
+            planar single-gas runs only for now (mixtures: #1672; axisymmetric: #1673). See Numerics: positivity
+            limiter. Left out, it is on with TENO's `bound_preserving` in planar single-gas runs, and off otherwise.
         preset: `high_order` (TENO-E 5), `second_order` (MUSCL), `first_order`, `les` (second order) or
             `reacting` (second order): a validated combination of `face_reconstruction` (`type` and its `order` or
             `limiter`), `riemann_solver`, `convective_flux`, `time_integrator` and `[run] cfl`, each used only where
@@ -1685,7 +1693,7 @@ class Numerics(Table):
             of their values over the distance of the cell centers by 4/3 (Nishikawa 2010), so order `order - 1`;
             other faces keep `least_squares`. See Numerics: viscous gradients. One of least_squares, reconstruction.
         """
-        super().__init__('numerics', {'check_nan': check_nan, 'convective_flux': convective_flux, 'double_flux': double_flux, 'error_control': error_control, 'face_reconstruction': face_reconstruction, 'hybrid': hybrid, 'low_mach_cutoff': low_mach_cutoff, 'preset': preset, 'riemann_solver': riemann_solver, 'time_integrator': time_integrator, 'viscous_gradients': viscous_gradients})
+        super().__init__('numerics', {'check_nan': check_nan, 'convective_flux': convective_flux, 'double_flux': double_flux, 'error_control': error_control, 'face_reconstruction': face_reconstruction, 'hybrid': hybrid, 'low_mach_cutoff': low_mach_cutoff, 'positivity_limiter': positivity_limiter, 'preset': preset, 'riemann_solver': riemann_solver, 'time_integrator': time_integrator, 'viscous_gradients': viscous_gradients})
 
 class Output(Table):
     """[output]: the keys of this table the case sets."""
@@ -2357,8 +2365,9 @@ class WriteData(Table):
             the `[statistics]` averages `MEAN_<A>`, `COV_<A>_<B>` and `PHASE_<bin>_<A>`, and the mesh and stencil
             fields `NON_ORTHOGONALITY`, `SKEWNESS`, `ASPECT_RATIO`, `VOLUME_RATIO` and `STENCIL_SIZE`,
             `STENCIL_SECTORS`, `STENCIL_DEGREE`, `STENCIL_CONDITION`, `STENCIL_WALL`, `STENCIL_SEAM`,
-            `STENCIL_PARTITION`. A trailing `*` selects every field with that prefix, e.g. `Y_*`; `mallard list
-            fields input.toml` lists those of a case. Required.
+            `STENCIL_PARTITION`, and the structured fast path's `STRUCTURED_BLOCK` (-1 outside the blocks),
+            `BLOCK_PATH` and (TENO) `TENO_TABLE_GROUP` (-1 with other reconstructions). A trailing `*` selects every
+            field with that prefix, e.g. `Y_*`; `mallard list fields input.toml` lists those of a case. Required.
         format: Which to choose: output. `vtkhdf` (default: VTK's HDF5 format, see below; ParaView 5.12+,
             PyVista, the Python package, h5py), `vtu` (with a `.pvd` series next to it; any VTK XML reader, e.g.
             Tecplot, and builds without HDF5), `xdmf` (XDMF indexes over HDF5 files, see below; VisIt, meshio,
