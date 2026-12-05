@@ -12,7 +12,9 @@ in the repository are skipped) and
 merges what setup recorded into docs/input-keys/, one file per key path: its type,
 physical dimension (and the unit of a plain number, when not SI), default (as TOML
 text), that it is required, or what leaving it out means ("unset": a key with no
-default, whose absence turns its feature off or lets the run choose), the accepted values, the builds (2D, 3D) whose setup
+default, whose absence turns its feature off or lets the run choose), the accepted values, the
+variables of the expressions it takes (without those of one case's species or data; per build
+in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup
 read it, the inputs that set it, and what setup records besides (path, references,
 for_types, required_for, alternatives, models: docs/guide/input_files.md#the-key-catalog;
 for_types and required_for only if every input read the key under a type). A key's file is its path, percent-encoded
@@ -128,6 +130,12 @@ def merge(merged, keys, dim, source, untyped):
                 groups = json.dumps(a["keys"])
                 required[groups] = required.get(groups, True) and a["required"]
             m["alternatives"] = [{"keys": json.loads(g), "required": r} for g, r in sorted(required.items())]
+        if "expression" in entry:
+            # Within a build, the variables every case gives the key; case_variables (species, data) are left out
+            names = entry["expression"]["variables"]
+            by_dim = m.setdefault("expression_by_dim", {})
+            have = by_dim.get(str(dim))
+            by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
 
 
 def finish(merged, untyped):
@@ -138,6 +146,14 @@ def finish(merged, untyped):
     for m in merged.values():
         m["dims"].sort()
         m["set_in"].sort()
+        by_dim = m.pop("expression_by_dim", None)
+        if by_dim:
+            union = []
+            for names in sorted(by_dim.values(), key=len, reverse=True):
+                union += [v for v in names if v not in union]
+            m["expression"] = {"variables": union}
+            if len({tuple(v) for v in by_dim.values()}) > 1:
+                m["expression_by_dim"] = by_dim
 
 
 def require_hdf5(mallard):

@@ -165,6 +165,15 @@ TEST(TENOTest, StripsOneCellThickConvergeAtDesignOrder) {
     }
 }
 
+TEST(TENOTest, LargeStencilFactorsFindFullRankStencilsOnQuadsAtDesignOrder) {
+    // From 3 N_r to 3.5 N_r entries every size splits a lattice shell (#1683)
+    for (int order : {3, 4}) {
+        const double coarse = reconstruction_error("cartesian", 16, order, "stencil_factor = 3\n", 0.25);
+        const double fine = reconstruction_error("cartesian", 32, order, "stencil_factor = 3\n", 0.25);
+        EXPECT_GT(std::log2(coarse / fine), order - 0.2) << "order " << order;
+    }
+}
+
 TEST(TENOTest, EigenvectorsAreInverse) {
     const rtype W[N_CONSERVATIVE] = {1.3_r, 0.4_r, -0.7_r, 2.1_r};
     const rtype n[N_DIM] = {0.6_r, -0.8_r};
@@ -1024,6 +1033,35 @@ TEST(TENOTest, TablesDoNotDependOnTheBatchOrOnWhetherTheDeviceOrTheHostSetsThemU
             << label << ", batches of 64 cells";
         EXPECT_TRUE(tables_with(mesh, bd, c.order, [](TENO & t) { t.setup_on_host = true; }) == reference)
             << label << ", host setup";
+    }
+}
+
+TEST(TENOTest, TheSearchAloneFindsTheGatherDepthOfTheFullSetup) {
+    // Triangles with walls, and a periodic square whose searches meet its cells again in other periods;
+    // at order 3 the sector stencils' search goes deeper than the central one's
+    auto square = std::make_shared<Mesh>();
+    square->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 5\nNy = 5\nLx = 1.0\nLy = 1.0\n"
+                            "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"));
+    square->copy_host_to_device();
+    for (const auto & mesh : {make_mesh("cartesian_tri", 12, 10), square}) {
+        BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+        for (const int order : {3, 6}) {
+            for (const bool sectors : {true, false}) {
+                TENO full;
+                full.set_mesh(mesh);
+                full.set_boundaries(bd);
+                full.sector_stencils = sectors;
+                const Input input = parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n");
+                full.init(input);
+                TENO search;
+                search.set_mesh(mesh);
+                search.set_boundaries(bd);
+                search.sector_stencils = sectors;
+                search.find_gather_depth(input);
+                EXPECT_EQ(search.gather_depth, full.gather_depth)
+                    << mesh->n_cells << " cells, order " << order << (sectors ? "" : ", central stencils alone");
+            }
+        }
     }
 }
 
