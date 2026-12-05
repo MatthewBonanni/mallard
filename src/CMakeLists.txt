@@ -145,6 +145,7 @@ add_library(MallardCore STATIC
     solver/statistics.cpp
     solver/favre_average.cpp
     solver/high_order_output.cpp
+    solver/node_projection.cpp
     common/homogeneous_average.cpp
     io/archive.cpp
     io/compression.cpp

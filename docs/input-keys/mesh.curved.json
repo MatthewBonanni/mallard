@@ -3,5 +3,10 @@
   2,
   3
  ],
- "set_in": []
+ "required": true,
+ "set_in": [
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml"
+ ],
+ "type": "array"
 }

@@ -1413,60 +1413,70 @@ fields, and every reduction of the last snapshot with its units. Under mpirun -n
 N the probes are evaluated on N ranks.
 
 Options:
-  -i FILE                The input file of the case: its mesh, physics,
-                         numerics, [regions] and [[probes]]. Default: the input
-                         in the run block of FILE (Mallard 0.10 and later record
-                         it resolved), whose mesh file, mechanism and TENO
-                         cache_file resolve from the run's directory.
-  --probe NAMES          The [[probes]] of the input to extract, by name,
-                         separated by commas (--probe wake,box). Default: every
-                         one, unless --region or --snapshot is given.
-  --region REGION        Extract a region as a [[probes]] entry of --fields with
-                         this region: the name of a region of the input's
-                         [regions] or of the mesh (domain, a boundary or cell
-                         zone), or an inline TOML table, a region ('{type =
-                         "rectangle", center = [0.5, 0.5], size = [0.4, 0.2]}')
-                         or a probe type ('{type = "line", start = [0, 0], end =
-                         [1, 0], n_points = 50}'). Default: none.
-  --name NAME            The name of the --region probe and of --snapshot:
-                         probe_NAME.csv, probe_NAME_reductions.csv, NAME.vtkhdf.
-                         Default: extract.
-  --fields LIST          The fields of --region and --snapshot, separated by
-                         commas, as [[probes]] and [[write_data]] take them
-                         (RHO,U,P,T,MASS_FLUX). Default: RHO,U,P,T.
-  --reductions LIST      The reductions of --region, separated by commas:
-                         integral, mean, favre, rms, min, max. Default:
-                         integral, mean, min and max of a region; none of a
-                         probe type.
-  --sampling cell|point  Whether --region samples cell averages or the
-                         reconstruction's point values. Default: cell.
-  --snapshot vtkhdf|vtu  Also write a snapshot of --fields (of --region, if
-                         given) at each step extracted, as [[write_data]] writes
-                         it: OUTPUT/NAME.vtkhdf, or .vtu files with a .pvd
-                         index. Default: none.
-  --high-order on|off    With a TENO input, also write NAME_high_order: the
-                         reconstruction's polynomials at the nodes of VTK
-                         Lagrange cells, as [[write_data]] high_order does
-                         (docs/guide/output.md#high-order-view); the whole mesh
-                         only. Default: off.
-  --steps LIST           Extract the snapshots of these steps, separated by
-                         commas (--steps 100,200). Default: every snapshot.
-  --times T|T1:T2        Extract the snapshot nearest to simulated time T, or
-                         every one with T1 <= t <= T2, in seconds. Default:
-                         every snapshot.
-  --every N              Extract every Nth of the snapshots selected, starting
-                         with the first. Default: 1.
-  --latest               Extract only the last snapshot selected.
-  -o, --output DIR       The directory the files go to, under the names the
-                         input gives them (a probe's file and reductions_file).
-                         Default: extract.
-  --format text|json     text: sections and tables, with the units of every
-                         quantity; json: the same as one JSON object, for
-                         scripts. Default: text.
-  --kokkos-*             Kokkos options, e.g. --kokkos-num-threads=8 (threads
-                         per rank) or --kokkos-device-id=1 (the GPU; by default
-                         each rank gets its own).
-  -h, --help             Show this page.
+  -i FILE                   The input file of the case: its mesh, physics,
+                            numerics, [regions] and [[probes]]. Default: the
+                            input in the run block of FILE (Mallard 0.10 and
+                            later record it resolved), whose mesh file,
+                            mechanism and TENO cache_file resolve from the run's
+                            directory.
+  --probe NAMES             The [[probes]] of the input to extract, by name,
+                            separated by commas (--probe wake,box). Default:
+                            every one, unless --region or --snapshot is given.
+  --region REGION           Extract a region as a [[probes]] entry of --fields
+                            with this region: the name of a region of the
+                            input's [regions] or of the mesh (domain, a boundary
+                            or cell zone), or an inline TOML table, a region
+                            ('{type = "rectangle", center = [0.5, 0.5], size =
+                            [0.4, 0.2]}') or a probe type ('{type = "line",
+                            start = [0, 0], end = [1, 0], n_points = 50}').
+                            Default: none.
+  --name NAME               The name of the --region probe and of --snapshot:
+                            probe_NAME.csv, probe_NAME_reductions.csv,
+                            NAME.vtkhdf. Default: extract.
+  --fields LIST             The fields of --region and --snapshot, separated by
+                            commas, as [[probes]] and [[write_data]] take them
+                            (RHO,U,P,T,MASS_FLUX). Default: RHO,U,P,T.
+  --reductions LIST         The reductions of --region, separated by commas:
+                            integral, mean, favre, rms, min, max. Default:
+                            integral, mean, min and max of a region; none of a
+                            probe type.
+  --sampling cell|point     Whether --region samples cell averages or the
+                            reconstruction's point values. Default: cell.
+  --snapshot vtkhdf|vtu     Also write a snapshot of --fields (of --region, if
+                            given) at each step extracted, as [[write_data]]
+                            writes it: OUTPUT/NAME.vtkhdf, or .vtu files with a
+                            .pvd index. Default: none.
+  --high-order on|off       With a TENO input, also write NAME_high_order: the
+                            reconstruction's polynomials at the nodes of VTK
+                            Lagrange cells, as [[write_data]] high_order does
+                            (docs/guide/output.md#high-order-view); the whole
+                            mesh only. Default: off.
+  --continuity discontinuous|C0
+                            Of a --snapshot of an isosurface or unbounded cut
+                            plane --region: C0 cuts it from the reconstruction
+                            averaged at the mesh nodes, watertight with point
+                            data at shared vertices, as [[write_data]]
+                            continuity does
+                            (docs/guide/output.md#continuous-surfaces). Default:
+                            discontinuous.
+  --steps LIST              Extract the snapshots of these steps, separated by
+                            commas (--steps 100,200). Default: every snapshot.
+  --times T|T1:T2           Extract the snapshot nearest to simulated time T, or
+                            every one with T1 <= t <= T2, in seconds. Default:
+                            every snapshot.
+  --every N                 Extract every Nth of the snapshots selected,
+                            starting with the first. Default: 1.
+  --latest                  Extract only the last snapshot selected.
+  -o, --output DIR          The directory the files go to, under the names the
+                            input gives them (a probe's file and
+                            reductions_file). Default: extract.
+  --format text|json        text: sections and tables, with the units of every
+                            quantity; json: the same as one JSON object, for
+                            scripts. Default: text.
+  --kokkos-*                Kokkos options, e.g. --kokkos-num-threads=8 (threads
+                            per rank) or --kokkos-device-id=1 (the GPU; by
+                            default each rank gets its own).
+  -h, --help                Show this page.
 
 Examples:
   $ mallard post extract solut/flow.vtkhdf      # every [[probes]] of the run
@@ -1510,53 +1520,61 @@ files are never overwritten. Under mpirun -n N the fields are computed on N
 ranks.
 
 Options:
-  --fields LIST          The fields to write, separated by commas
-                         (MACH,P0,Q_CRITERION): those mallard list fields says
-                         mallard post derive writes. Required.
-  -i FILE                The input file of the case: its mesh, physics, numerics
-                         and [output] reference and mixture. Default: the input
-                         in the run block of FILE (Mallard 0.10 and later record
-                         it resolved), whose mesh file, mechanism and TENO
-                         cache_file resolve from the run's directory.
-  --reference TABLE      The [output] reference of CP, as an inline TOML table
-                         ('{rho = 1.2, u = [30, 0], p = 101325}'), in place of
-                         the input's. Default: the input's.
-  --mixture TABLE        The [output.mixture] table of the mixture fields,
-                         inline ('{fuel = "fuel_inlet", oxidizer = {X = {O2 = 1,
-                         N2 = 3.76}}}'), in place of the input's. Default: the
-                         input's.
-  --with-state           Also write RHO, U, P and T in each snapshot, so that it
-                         stands alone.
-  --region REGION        Write the fields on a region only: a name of the
-                         input's [regions] or of the mesh, or an inline TOML
-                         table, as [[write_data]] region takes it. Default: the
-                         whole mesh.
-  --snapshot vtkhdf|vtu  The format of the snapshots: OUTPUT/NAME.vtkhdf, the
-                         series of a file per snapshot, or .vtu files with a
-                         .pvd index. Default: vtkhdf, or vtu in builds without
-                         HDF5.
-  --name NAME            The name of the snapshots: NAME.vtkhdf. Default:
-                         derived.
-  --high-order on|off    With a TENO input, also write NAME_high_order: the
-                         reconstruction's polynomials at the nodes of VTK
-                         Lagrange cells, as [[write_data]] high_order does
-                         (docs/guide/output.md#high-order-view); the whole mesh
-                         only. Default: off.
-  --steps LIST           Derive the snapshots of these steps, separated by
-                         commas (--steps 100,200). Default: every snapshot.
-  --times T|T1:T2        Derive the snapshot nearest to simulated time T, or
-                         every one with T1 <= t <= T2, in seconds. Default:
-                         every snapshot.
-  --every N              Derive every Nth of the snapshots selected, starting
-                         with the first. Default: 1.
-  --latest               Derive only the last snapshot selected.
-  -o, --output DIR       The directory the snapshots go to. Default: derived.
-  --format text|json     text: sections and tables; json: the same as one JSON
-                         object, for scripts. Default: text.
-  --kokkos-*             Kokkos options, e.g. --kokkos-num-threads=8 (threads
-                         per rank) or --kokkos-device-id=1 (the GPU; by default
-                         each rank gets its own).
-  -h, --help             Show this page.
+  --fields LIST             The fields to write, separated by commas
+                            (MACH,P0,Q_CRITERION): those mallard list fields
+                            says mallard post derive writes. Required.
+  -i FILE                   The input file of the case: its mesh, physics,
+                            numerics and [output] reference and mixture.
+                            Default: the input in the run block of FILE (Mallard
+                            0.10 and later record it resolved), whose mesh file,
+                            mechanism and TENO cache_file resolve from the run's
+                            directory.
+  --reference TABLE         The [output] reference of CP, as an inline TOML
+                            table ('{rho = 1.2, u = [30, 0], p = 101325}'), in
+                            place of the input's. Default: the input's.
+  --mixture TABLE           The [output.mixture] table of the mixture fields,
+                            inline ('{fuel = "fuel_inlet", oxidizer = {X = {O2 =
+                            1, N2 = 3.76}}}'), in place of the input's. Default:
+                            the input's.
+  --with-state              Also write RHO, U, P and T in each snapshot, so that
+                            it stands alone.
+  --region REGION           Write the fields on a region only: a name of the
+                            input's [regions] or of the mesh, or an inline TOML
+                            table, as [[write_data]] region takes it. Default:
+                            the whole mesh.
+  --snapshot vtkhdf|vtu     The format of the snapshots: OUTPUT/NAME.vtkhdf, the
+                            series of a file per snapshot, or .vtu files with a
+                            .pvd index. Default: vtkhdf, or vtu in builds
+                            without HDF5.
+  --name NAME               The name of the snapshots: NAME.vtkhdf. Default:
+                            derived.
+  --high-order on|off       With a TENO input, also write NAME_high_order: the
+                            reconstruction's polynomials at the nodes of VTK
+                            Lagrange cells, as [[write_data]] high_order does
+                            (docs/guide/output.md#high-order-view); the whole
+                            mesh only. Default: off.
+  --continuity discontinuous|C0
+                            Of an isosurface or unbounded cut plane --region: C0
+                            cuts it from the reconstruction averaged at the mesh
+                            nodes, watertight with point data at shared
+                            vertices, as [[write_data]] continuity does
+                            (docs/guide/output.md#continuous-surfaces). Default:
+                            discontinuous.
+  --steps LIST              Derive the snapshots of these steps, separated by
+                            commas (--steps 100,200). Default: every snapshot.
+  --times T|T1:T2           Derive the snapshot nearest to simulated time T, or
+                            every one with T1 <= t <= T2, in seconds. Default:
+                            every snapshot.
+  --every N                 Derive every Nth of the snapshots selected, starting
+                            with the first. Default: 1.
+  --latest                  Derive only the last snapshot selected.
+  -o, --output DIR          The directory the snapshots go to. Default: derived.
+  --format text|json        text: sections and tables; json: the same as one
+                            JSON object, for scripts. Default: text.
+  --kokkos-*                Kokkos options, e.g. --kokkos-num-threads=8 (threads
+                            per rank) or --kokkos-device-id=1 (the GPU; by
+                            default each rank gets its own).
+  -h, --help                Show this page.
 
 Examples:
   $ mallard post derive solut/flow.vtkhdf --fields MACH,P0,Q_CRITERION
