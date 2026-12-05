@@ -304,6 +304,10 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "With a TENO input, also write NAME_high_order: the reconstruction's polynomials at the nodes of VTK "
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
      "only. Default: off."},
+    {"--continuity", "", "discontinuous|C0",
+     "Of a --snapshot of an isosurface or unbounded cut plane --region: C0 cuts it from the reconstruction "
+     "averaged at the mesh nodes, watertight with point data at shared vertices, as [[write_data]] continuity "
+     "does (docs/guide/output.md#continuous-surfaces). Default: discontinuous."},
     {"--steps", "", "LIST",
      "Extract the snapshots of these steps, separated by commas (--steps 100,200). Default: every snapshot."},
     {"--times", "", "T|T1:T2",
@@ -346,6 +350,10 @@ constexpr Option DERIVE_OPTIONS[] = {
      "With a TENO input, also write NAME_high_order: the reconstruction's polynomials at the nodes of VTK "
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
      "only. Default: off."},
+    {"--continuity", "", "discontinuous|C0",
+     "Of an isosurface or unbounded cut plane --region: C0 cuts it from the reconstruction averaged at the mesh "
+     "nodes, watertight with point data at shared vertices, as [[write_data]] continuity does "
+     "(docs/guide/output.md#continuous-surfaces). Default: discontinuous."},
     {"--steps", "", "LIST",
      "Derive the snapshots of these steps, separated by commas (--steps 100,200). Default: every snapshot."},
     {"--times", "", "T|T1:T2",
