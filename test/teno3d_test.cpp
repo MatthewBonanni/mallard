@@ -1574,10 +1574,15 @@ TEST(TENO3DSetup, BlockShapesNameThePackedStencilsCellsAndMirrorFaces) {
                         m += row.face(s) >= 0;
                     }
                 };
+                const teno::BlockShape shape = block.shape_at(c, k);
                 if (k < block.n_plain) {
-                    compare(packed.block_row<rtype, false>(c, block.shape_at(k)));
+                    compare(packed.block_row<rtype, false, false>(c, shape));
+                } else if (k < block.n_direct) {
+                    compare(packed.block_row<rtype, false, true>(c, shape));
+                } else if (k < block.n_mirrored) {
+                    compare(packed.block_row<rtype, true, true>(c, shape));
                 } else {
-                    compare(packed.block_row<rtype, true>(c, block.shape_at(k)));
+                    compare(packed.block_row<rtype, true, false>(c, shape));
                 }
             },
             wrong, images);
