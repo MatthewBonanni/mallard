@@ -78,7 +78,9 @@ control-volume partitions of the spectral volume method (Wang 2002;
 Chen 2005), and eigenvalue analysis has been used to modify reconstructions
 until the discrete operator is stable (Zangeneh & Ollivier-Gooch 2019). We
 did not find the Lebesgue constant used to choose the size of a
-reconstruction stencil cell by cell. The bounds themselves are empirical.
+reconstruction stencil cell by cell. The bounds themselves are empirical
+([design notes](../design/lebesgue_stencils.md): the theory, how the bounds
+were chosen, and a comparison with fixed stencil sizes).
 
 **Evidence.** The largest real part of the eigenvalues of the linearized
 operator (acoustics at rest, HLLC), with the bound of 10 and of 4:
