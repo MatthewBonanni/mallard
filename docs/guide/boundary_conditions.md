@@ -721,9 +721,9 @@ T = 300.0                   # [K]; or an expression: "300 + 200 * x"
 [`channel_inlet`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet),
 [`channel_inlet_data`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet-data),
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
-[`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
-[`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180)
-and 2 more.
+[`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating),
+[`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180)
+and 3 more.
 
 **Imposes** the wall temperature `T` (required) and the wall velocity as
 `wall_adiabatic`: a single gas through the ghost density and the viscous

@@ -370,7 +370,8 @@ filled = false
 ```
 
 *Used in:*
-[`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid).
+[`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
+[`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating).
 
 Boundary faces can follow the true geometry instead of straight edges or flat
 facets. Curved faces get quadrature points on the curve with their own normals,

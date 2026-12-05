@@ -1070,7 +1070,7 @@ void MUSCL::find_tables() {
     Kokkos::deep_copy(tables.row, h_row);
     n_table_cells = m;
 
-    // The block cells' neighbors as the cell plus their shape's offsets, one per face slot
+    // The block cells' neighbors as the cell plus their shape's offsets, one per face slot (BOUNDARY across a boundary)
     const uint32_t n_blocks = structured_block_cells(mesh->structured_blocks);
     if (!block_path || n_blocks == 0) return;
     std::vector<uint32_t> shape(mesh->n_cells, teno::BlockStencils::NONE);
@@ -1080,14 +1080,11 @@ void MUSCL::find_tables() {
     for (const uint32_t c : cells) {
         if (c >= n_blocks) break;
         offsets.clear();
-        bool interior = true;
-        for (uint32_t k = k_of(c); k < k_of(c + 1) && interior; k++) {
+        for (uint32_t k = k_of(c); k < k_of(c + 1); k++) {
             const uint32_t f = mesh->h_faces_of_cell(k);
-            const int32_t c0 = mesh->h_cells_of_face(f, 0);
-            interior = mesh->h_cells_of_face(f, 1) >= 0;
-            offsets.push_back((c0 == int32_t(c) ? mesh->h_cells_of_face(f, 1) : c0) - int32_t(c));
+            const int32_t c0 = mesh->h_cells_of_face(f, 0), c1 = mesh->h_cells_of_face(f, 1);
+            offsets.push_back(c1 < 0 ? MUSCLTables::BOUNDARY : (c0 == int32_t(c) ? c1 : c0) - int32_t(c));
         }
-        if (!interior) continue;
         const auto [it, fresh] = index.try_emplace(offsets, uint32_t(shapes.size()));
         if (fresh) shapes.push_back(offsets);
         shape[c] = it->second;

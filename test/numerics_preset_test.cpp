@@ -246,6 +246,8 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"shu_osher/entropy_stable.toml", "high_order", 2, "", {}, ""},
     {"shu_osher/input.toml", "high_order", 2, "", {}, ""},
     {"sod/input.toml", "high_order", 2, "", {}, ""},
+    {"taylor_couette_rotating/inertial.toml", "high_order", 2, "", {}, ""},
+    {"taylor_couette_rotating/input.toml", "high_order", 2, "", {}, ""},
     {"tracer_vortex/input.toml", "high_order", 2, "", {}, ""},
     {"particle_cloud/input.toml", "high_order", 2, "", {}, ""},
     {"particle_vortex/input.toml", "high_order", 2, "", {}, ""},
