@@ -1,0 +1,43 @@
+# For the key catalog only (tools/dev/input_catalog.py): a sector of an annulus
+# in a frame rotating about its axis, the 3D angular velocity a vector.
+
+[run]
+n_steps = 1
+
+[mesh]
+type = "annulus"
+angle = 90.0
+Ntheta = 8
+Nr = 4
+Nz = 4
+
+[[periodic]]
+zones = ["start", "end"]
+
+[[periodic]]
+zones = ["back", "front"]
+
+[frame]
+angular_velocity = [0.0, 0.0, 0.1]
+origin = [0.0, 0.0, 0.0]
+
+[initialize]
+p = 1.0
+T = 1.0
+u = [0.0, 0.0, 0.0]
+
+[[boundaries]]
+name = "inner"
+type = "wall_adiabatic"
+
+[[boundaries]]
+name = "outer"
+type = "wall_adiabatic"
+
+[physics]
+type = "euler"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0

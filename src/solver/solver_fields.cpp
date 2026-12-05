@@ -406,13 +406,6 @@ std::vector<std::string> Solver::init_fields(const Input & input_in) {
     return names;
 }
 
-void Solver::read_keys(const Input & input_in) {
-    input = input_in;
-    deprecated_keys = input_upgrade::apply(input);
-    preset = numerics_preset::apply(input);
-    read_input();
-}
-
 std::vector<std::string> Solver::restart_variables() const {
     std::vector<std::string> names(CONSERVATIVE_NAMES.begin(), CONSERVATIVE_NAMES.end());
     for (const auto & name : species_names) names.push_back("RHOY_" + name);
