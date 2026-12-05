@@ -94,8 +94,27 @@ front (columns are uppercase, like field names):
 | `[[probes]]` reductions | `<probe>_<REDUCTION>_<variable>`, e.g. `combustor_MAX_T`, `inlet_INTEGRAL_MASS_FLUX` |
 | `[[probes]]` of one point | `<probe>_<variable>`, e.g. `outlet_T` |
 | [`[statistics.convergence]`](statistics.md#convergence-statisticsconvergence) | `convergence_<column>`, e.g. `convergence_STATIONARY`, `convergence_CONVERGED`, `convergence_integrals_KINETIC_ENERGY_CI` |
+| [Residuals](output.md#run-health-events) of the progress rows (`health.residuals`) | `residuals_RHO`, `residuals_MOMENTUM`, `residuals_ENERGY` |
 
 Characters other than letters, digits and `_` in these names become `_`.
+
+**Residuals.** The residuals are computed at progress rows (every
+`[output] check_interval` steps), on the host, and a condition reads those of
+the last row from the step after it, so a trigger such as `when =
+"residuals_RHO < 1e-8 and residuals_MOMENTUM < 1e-8 and residuals_ENERGY <
+1e-8"` stops a steady run one step after the row that meets it. Before the
+first row with residuals they are unknown, and a condition reading them is
+false. On GPUs the steps queued ahead of the host stop at each row while a
+trigger reads them. They need `[output] health` and `[run] keep_last_good`
+(both on by default); a condition that reads them in a run with either off is
+an input error.
+
+```toml
+[[triggers]]
+name = "steady"
+when = "residuals_RHO < 1e-8 and residuals_MOMENTUM < 1e-8 and residuals_ENERGY < 1e-8"
+do = "stop"
+```
 
 **Reductions over a region.** `<reduction>(<field>, "<region>")` reduces a
 field over a region at every step without a `[[probes]]` entry:
