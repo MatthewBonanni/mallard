@@ -165,6 +165,15 @@ TEST(TENOTest, StripsOneCellThickConvergeAtDesignOrder) {
     }
 }
 
+TEST(TENOTest, LargeStencilFactorsFindFullRankStencilsOnQuadsAtDesignOrder) {
+    // From 3 N_r to 3.5 N_r entries every size splits a lattice shell (#1683)
+    for (int order : {3, 4}) {
+        const double coarse = reconstruction_error("cartesian", 16, order, "stencil_factor = 3\n", 0.25);
+        const double fine = reconstruction_error("cartesian", 32, order, "stencil_factor = 3\n", 0.25);
+        EXPECT_GT(std::log2(coarse / fine), order - 0.2) << "order " << order;
+    }
+}
+
 TEST(TENOTest, EigenvectorsAreInverse) {
     const rtype W[N_CONSERVATIVE] = {1.3_r, 0.4_r, -0.7_r, 2.1_r};
     const rtype n[N_DIM] = {0.6_r, -0.8_r};
