@@ -285,14 +285,34 @@ class FaceReconstruction {
          *        offset offsets(i) from its centroid, with m =
          *        offsets.extent(0) / cells.extent(0) points per cell, for cells
          *        the scheme deems smooth and where the value is admissible;
-         *        out(i) of other points is left as it is. by_cell: equal
-         *        cells come in runs, whose polynomials may then be fitted once.
+         *        out(i) of other points is left as it is.
+         * @param select_troubled Output (probes, snapshots): troubled cells too, from the
+         *        polynomial the scheme's stencil selection would choose for the
+         *        whole cell, except where that falls back to the cell mean.
+         * @param by_cell Equal cells come in runs, whose polynomials may then be
+         *        fitted once.
          * @return Whether the scheme has polynomials of higher order than
          *         least squares on face neighbors (nothing written otherwise).
          */
         virtual bool point_values(Kokkos::View<rtype *[N_CONSERVATIVE]> /*solution*/,
                                   Kokkos::View<uint32_t *> /*cells*/, Kokkos::View<rtype *[N_DIM]> /*offsets*/,
-                                  Kokkos::View<rtype *[N_CONSERVATIVE]> /*out*/, bool /*by_cell*/) {
+                                  Kokkos::View<rtype *[N_CONSERVATIVE]> /*out*/, bool /*select_troubled*/,
+                                  bool /*by_cell*/) {
+            return false;
+        }
+
+        /**
+         * @brief As point_values for output (select_troubled), with the gradients
+         *        of W at the points from the derivatives of the same polynomials:
+         *        where point_values writes out(i), also gradients(i) and exact(i) = 1; other
+         *        points are left as they are.
+         * @return Whether the scheme has such polynomials (nothing written otherwise).
+         */
+        virtual bool point_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> /*solution*/,
+                                     Kokkos::View<uint32_t *> /*cells*/, Kokkos::View<rtype *[N_DIM]> /*offsets*/,
+                                     Kokkos::View<rtype *[N_CONSERVATIVE]> /*out*/,
+                                     Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> /*gradients*/,
+                                     Kokkos::View<uint8_t *> /*exact*/, bool /*by_cell*/) {
             return false;
         }
 
@@ -552,7 +572,11 @@ class TENO : public FaceReconstruction {
                                  uint32_t n_cells) override;
         bool point_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
                           Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
-                          bool by_cell) override;
+                          bool select_troubled, bool by_cell) override;
+        bool point_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                             Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
+                             Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients,
+                             Kokkos::View<uint8_t *> exact, bool by_cell) override;
 
         uint8_t degree = 4;
         uint8_t n_dof_large = 0;
@@ -655,6 +679,8 @@ class TENO : public FaceReconstruction {
         // Vertex-neighbor layers each table row's stencil search visited (host);
         // a distributed run needs this many complete layers around the row's cell
         std::vector<uint8_t> gather_depth;
+        // 3D: the cells with no full-rank central stencil up to the cap, sorted (teno_setup::Options::wide_cells)
+        std::vector<uint32_t> wide_cells;
         // Axisymmetric runs: rule on the reference triangle (q, [xi, eta, w]) of the geometric source,
         // and the curved cells' own rules (q, [x, y, w]), cell c's from curved_rule_start(c)
         Kokkos::View<rtype *[3]> cell_rule;
@@ -744,13 +770,21 @@ class TENO : public FaceReconstruction {
         std::vector<uint32_t> cells_within_reach(const std::vector<uint32_t> & changed) const;
 
         /**
-         * @brief Tables set up on a mesh that held more cells, whose cells and faces this one numbers
-         *        new_cell and new_face (-1: not here). Set before init(), which then takes them over instead
-         *        of setting them up (Solver::drop_unread_halo); its cells with tables must be those of `from`.
+         * @brief Read the options, choose the rows and fill gather_depth from the stencil searches alone,
+         *        without setting up any table: the halo depth a distributed run needs, found before its setup.
+         */
+        void find_gather_depth(const Input & input);
+
+        /**
+         * @brief Tables set up on another mesh of the same cells with tables, whose cells and faces this one
+         *        numbers new_cell and new_face (-1: not here). Set before init(), which then takes them over
+         *        instead of setting them up: on fewer halo cells (Solver::drop_unread_halo), or on more, with
+         *        refit the cells whose stencils it sets up anew (Solver::setup_from_input; collective).
          */
         struct Carried {
             std::unique_ptr<TENO> from;
             std::vector<int32_t> new_cell, new_face;
+            std::optional<std::vector<uint32_t>> refit;
         };
         std::optional<Carried> carried;
 
@@ -782,7 +816,8 @@ class TENO : public FaceReconstruction {
         template <uint8_t DEG, bool PRIM, typename TABLE>
         void launch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
                            Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
-                           bool by_cell);
+                           Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, Kokkos::View<uint8_t *> exact,
+                           bool select_troubled, bool by_cell);
         template <uint8_t DEG, bool PRIM, typename TABLE>
         void launch_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
                               Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, uint32_t n_cells);

@@ -57,9 +57,19 @@ constexpr double PYRAMID_ODD_FACTOR = 2.5;
 // prisms stretched 1.2 to 1.6 : 1 along their axis need 1.2 to 1.85 times the cap
 constexpr double WIDE_FACTOR = 2.0;
 
+// The search tries central stencils of up to this many times nk entries past
+// where it starts, from stencil_factor times nk but never below 2 (the default):
+// a narrower window can hold only sizes that split a lattice shell (#1683)
+constexpr double SEARCH_WINDOW = 1.5;
+
+/** @brief Central stencil size up to which the search tries, before the 3D search's extra 64 entries. */
+inline uint16_t central_cap(const uint8_t nk, const double stencil_factor) {
+    return static_cast<uint16_t>(std::ceil(((stencil_factor > 2.0 ? stencil_factor : 2.0) + SEARCH_WINDOW) * nk));
+}
+
 /** @brief The most entries a central stencil of nk monomials can have: the search's cap, in 3D times WIDE_FACTOR. */
-inline uint16_t widest_large(const uint8_t nk) {
-    const auto cap = static_cast<uint16_t>(std::ceil(3.5 * nk));
+inline uint16_t widest_large(const uint8_t nk, const double stencil_factor) {
+    const uint16_t cap = central_cap(nk, stencil_factor);
     return N_DIM == 3 ? static_cast<uint16_t>(WIDE_FACTOR * (cap + 64)) : cap;
 }
 
@@ -252,11 +262,12 @@ void widen(TableBatch & out, uint16_t width, uint32_t n);
 
 /**
  * @brief Why a cell's setup stopped: OUT_OF_SCRATCH is redone on the host with
- *        more room, or with rows for central stencils past the cap
- *        (WIDE_FACTOR); TOO_MANY_PLANES (its search meets more distinct mirror
- *        planes than an entry can index) is not.
+ *        more room; WIDE (no full-rank central stencil up to the cap) on the
+ *        host with rows for central stencils past it (WIDE_FACTOR), from there;
+ *        TOO_MANY_PLANES (its search meets more distinct mirror planes than an
+ *        entry can index) is not.
  */
-enum Status : uint8_t { OK = 0, OUT_OF_SCRATCH = 1, TOO_MANY_PLANES = 2 };
+enum Status : uint8_t { OK = 0, OUT_OF_SCRATCH = 1, TOO_MANY_PLANES = 2, WIDE = 3 };
 
 /** @brief Options and sizes of the setup. */
 struct Options {
@@ -275,6 +286,9 @@ struct Options {
     std::vector<double> face_points;  // 2D: the face quadrature's points on [-1, 1]
     bool sector_stencils = true;      // false: the central stencils alone, without sectors or smoothness matrices
     bool defer_moments = false;       // 3D: no cell moments until compute_moments() or compute_all_moments()
+    // 3D: cells known to have no full-rank central stencil up to the cap (SetupHandle::wide_cells of a setup
+    // of the same stencils), which go to the host's widened search without trying the sizes up to it
+    const std::vector<uint32_t> * wide_cells = nullptr;
 };
 
 /** @brief Timings of the last setup, in seconds. */
@@ -315,6 +329,9 @@ class SetupHandle {
         uint16_t max_small() const;
         const Timings & timings() const;
 
+        /** @brief The cells set up so far with no full-rank central stencil up to the cap (3D; none in 2D). */
+        const std::vector<uint32_t> & wide_cells() const;
+
         /**
          * @brief The central moments of cells [0, n_direct) followed by those of
          *        the cells extra, from which the troubled passes form the
@@ -334,6 +351,12 @@ class SetupHandle {
     private:
         std::unique_ptr<std::conditional_t<N_DIM == 2, Setup2D, Setup3D>> impl;
 };
+
+/**
+ * @brief The vertex-neighbor layers the stencil search of each of cells visits (TableBatch::gather_depth),
+ *        from the search alone, on the host: no stencils or tables. Reads options.nk, nss and sector_stencils.
+ */
+std::vector<uint8_t> search_depths(const Mesh & mesh, const Options & options, const std::vector<uint32_t> & cells);
 
 /** @brief The terms of every smoothness-matrix entry of the given degree, in the order the setup sums them. */
 teno::SmoothnessTerms smoothness_terms(uint8_t degree);
