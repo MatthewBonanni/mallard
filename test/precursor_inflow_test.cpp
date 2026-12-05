@@ -469,7 +469,7 @@ TEST(PrecursorInflowTest, PlaneFilesDoNotDependOnTheRanks) {
     for (size_t k = 0; k < a.size(); k++) {
         const inflow_plane::Plane p = inflow_plane::read(a[k]), q = inflow_plane::read(b[k]);
         EXPECT_EQ(p.time, q.time);
-        EXPECT_NEAR(p.time, 0.01 * double(k), 1e-12) << "planes land on their times";
+        EXPECT_NEAR(p.time, 0.01 * double(k), precision_tol(1e-12, 1e-8)) << "planes land on their times, in rtype";
         ASSERT_EQ(p.values.size(), q.values.size());
         for (size_t i = 0; i < p.values.size(); i++) {
             EXPECT_EQ(p.values[i], q.values[i]) << a[k] << " value " << i << " on " << comm::size() << " ranks";
