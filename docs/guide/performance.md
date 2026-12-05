@@ -14,6 +14,84 @@ At these rates the A100 advances the million-cell TENO-E 5 case by one time step
 
 Fifth-order TENO-E costs 4.7 times as much per step as third order on the CPU and 2.7 times on the A100; its central stencil has 28 neighbors of each cell, against 10 for third order.
 
+## Structured fast path {#structured-fast-path}
+
+Mallard is an unstructured solver with an automatic structured fast path. Where a mesh is structured, it finds the blocks, numbers their cells along the blocks' axes, lets the cells of each stencil shape share one set of TENO tables, and has TENO and MUSCL read the stencils of block cells by index arithmetic; walls, transitions and irregular cells keep the unstructured path. There is no input key, and results stay bitwise independent of the cell numbering, partition and rank count.
+
+**When it engages.** With the default `[mesh] cell_order = "auto"`, each rank finds the structured blocks among its owned cells from their nodes alone: boxes of quadrilaterals or hexahedra that meet face to face, at least 2n + 1 cells long along each axis when the reconstruction reads n vertex layers (two for TENO5). Detection uses the connectivity only, not the cells' shape, so it covers uniform, stretched, graded and warped blocks alike: generated `cartesian` boxes and the hexahedral bulk of mesh files, whatever their numbering or the cells' node order. Every block cell gets the block numbering and, where its stencil lies in the block, index-based stencil reads. TENO shares its tables wherever cells have the same stencil shape: lattices, and uniformly stretched or extruded directions, where a stretched channel has one shape per plane of cells.
+
+**Memory and speed.** TENO tables per hexahedron of a uniform periodic box and the most cells per A100-80GB (`mallard check --memory a100-80 --steps 1` on an A100, 16³ cells, Euler). In 0.11.0 the setup's peak sets the limit: 5.70 kB per cell at TENO5.
+
+| Order | 0.10.0: tables | cells per GPU | 0.11.0: tables | cells per GPU |
+|---|---:|---:|---:|---:|
+| TENO3 | 10.3 kB | 5.64M | 630 B | 22.5M |
+| TENO4 | 18.1 kB | 3.58M | 845 B | 20.7M |
+| TENO5 | 32.0 kB | 2.08M | 1.05 kB | 13.7M |
+| TENO6 | 65.1 kB | 1.10M | 1.50 kB | 12.3M |
+
+The smooth pass also reads fewer distinct rows: on one A100, the 96³ Taylor-Green vortex of `teno5_3d` runs at 8.20M cells per second against 8.08M with a row per cell at order 5, and 3.83M against 3.60M at order 6. The TENO block kernel ([#1034](https://github.com/MatthewBonanni/mallard/pull/1034)) then reads each block cell's central stencil as the cell plus its block shape's offsets, bitwise as the unstructured path does: on the same A100, the 96³ TENO5 Taylor-Green vortex runs 2.3% faster with symmetry walls (88% of the cells on the block path) and 4.4% faster when periodic (100%). The fast path is mostly a memory saving; its speedup is a few percent. Details: [design notes](../design/performance.md#14-teno-table-memory-431) and [structured blocks](../design/structured_blocks.md).
+
+**Checking it.** The log's Mesh section reports the blocks in its cell order, e.g. `structured blocks first (1 block, 100.0% of the cells)`, and its Numerics section the share of cells on TENO's block path, e.g. `Structured blocks  88.0% of the cells on the block path, 1 block shape`. `mallard check --memory` gives the tables per cell.
+
+**Limits.** Triangles, tetrahedra, prisms, pyramids and hexahedra that do not form a box stay on the unstructured path, as do blocks shorter than 2n + 1 cells and, with several ranks, cells near the partition. Block cells whose TENO stencil holds a mirror image (next to straight walls and symmetry planes) stay off the block path. A block continues across a periodic boundary where a rank owns the cells on both sides, but not across an O-grid's seam; a periodic box that is one block on its rank keeps the cells along its seams on the block path, their offsets wrapping. `cell_order = "hilbert"` or `"input"` numbers no blocks. MUSCL shares its table rows only on lattices (8 or more cells per row), and takes the block path only for cells with a neighbor across every face. Detection adds about 1 s per million cells to the mesh setup.
+
+### Cell numbering {#cell-numbering}
+
+Each rank (and a serial run) can number its cells along a Hilbert curve through their centroids, its owned cells and each layer of halo cells separately, so that memory locality does not depend on how a mesh file numbers its cells. The default, `[mesh] cell_order = "auto"`, counts the cache lines that blocks of consecutive cells read over the cells the reconstruction reads around each (one vertex layer; two for TENO5), in the input order and along the curve, and takes the curve when it reads a tenth fewer. It then numbers the cells of each structured block first, along its axes, blocks meeting across periodic boundaries too ([structured fast path](#structured-fast-path); a generated `cartesian` box is one block in its own numbering). The Mesh section of the log says which order it took, both counts, and the blocks' share of the cells. `hilbert` or `input` force either. Results and output files are bitwise the same with either numbering.
+
+![Structured blocks of a 2D mesh periodic in x: a block of 12 x 8 quadrilaterals that continues across the periodic boundary, numbered first along x; a block of 4 x 8 numbered along y; the triangles and a short column of quadrilaterals numbered after them](../images/guide/structured_blocks-light.svg#gh-light-mode-only)
+![Structured blocks of a 2D mesh periodic in x: a block of 12 x 8 quadrilaterals that continues across the periodic boundary, numbered first along x; a block of 4 x 8 numbered along y; the triangles and a short column of quadrilaterals numbered after them](../images/guide/structured_blocks-dark.svg#gh-dark-mode-only)
+
+The blocks of a mesh of quadrilaterals and triangles, periodic in x, with MUSCL (one vertex layer, so blocks are at least 3 cells long). The quadrilaterals on either side of the periodic boundary make one block of 12 × 8 cells, numbered from cell 0 along x and across the boundary; a block numbered column by column in the mesh file keeps i along y. The triangles and the column of two quadrilaterals beside the second block, too short to be a block, come after the blocks. A block's i axis is the one along which its lowest cell has its nearest neighbor in the mesh file's numbering.
+
+The performance set on one A100, cells per second, best of six runs over two interleaved rounds, before 0.10.0 and with `auto`:
+
+| Case | before | `auto` | order taken | cache lines per cell, input / curve |
+|---|---:|---:|---|---|
+| `sphere_3d`: 180k Gmsh tetrahedra and prisms, MUSCL | 19.1M | 24.4M (+28%) | Hilbert | 5.72 / 0.514 |
+| `teno5_3d`: 96³ hexahedra, TENO5 | 5.56M | 5.97M (+7%) | Hilbert | 0.771 / 0.525 |
+| `probes_3d`: TENO5 with probes | 3.81M | 4.01M (+5%) | Hilbert | 0.771 / 0.525 |
+| `teno5_2d`: 1024² quadrilaterals, TENO5 | 51.7M | 53.5M (+3%) | Hilbert | 0.332 / 0.139 |
+| `muscl_2d`: 1024² quadrilaterals, MUSCL | 271M | 278M (+3%) | Hilbert | 0.199 / 0.139 |
+| `air_3d`: 96 × 48 × 48 hexahedra, MUSCL, LES | 52.3M | 52.5M | input | 0.263 / 0.379 |
+| `flame_3d`: `air_3d` with premixed propane–air | 6.45M | 6.44M | input | 0.263 / 0.379 |
+
+The count and the curve add to setup: 0.7 s for `muscl_2d`, 2-3 s for `teno5_3d` (two layers). Forcing either order, milliseconds per step on one A100 (four in parentheses):
+
+| Case | x-first (generated) | Hilbert | random file numbering, before 0.10.0 |
+|---|---:|---:|---:|
+| 2D TENO5, 1M quadrilaterals | 19.9 (6.39) | 19.3 (6.19) | 52.8 (10.7) |
+| 2D MUSCL, 1M quadrilaterals | 3.61 (1.44) | 3.57 (1.39) | 20.7 (2.90) |
+| 3D TENO5, 96³ hexahedra | 150 (40.9) | 143 (39.6) | 294 (72.2) |
+| 3D MUSCL, 1M tetrahedra | 33.0 (10.4) | 36.8 (11.3) | 198 (32.3) |
+
+On generated boxes, already numbered x first, the curve is within a few percent either way: faster where the reconstruction reads several layers (TENO) or in 2D, and up to 11% slower for one-layer reconstructions in 3D, where `auto` keeps the x-first order of `air_3d` and `flame_3d`. Details: [design notes](../design/performance.md#cell-numbering).
+
+### Block path {#block-path}
+
+The cells of the structured blocks ([cell numbering](#cell-numbering)) can take the block path: the reconstruction reads a cell's stencil as the cell's index plus offsets its block shape shares with the cells around it, instead of reading the stencil's members one by one. A block cell whose central stencil holds a mirror image (near a wall or a symmetry boundary) keeps the unstructured path. TENO also shares its central least-squares tables: the cells of one stencil shape read the table of the shape's cell with the lowest global id, whatever the partition. The log gives the totals: the blocks and their share of the cells in the Mesh section's cell order, the share on the block path under Structured blocks, and TENO shared tables, the pseudo-inverse entries stored, as a percentage of one table per cell.
+
+Three output fields show which cells these are, for `[[write_data]]` and `mallard check --mesh-fields` ([mesh and stencil fields](output.md#mesh-and-stencil-fields)):
+
+| Field | Meaning |
+|---|---|
+| `STRUCTURED_BLOCK` | The cell's structured block, named by the lowest global id of its cells; -1 outside the blocks |
+| `BLOCK_PATH` | 1 where the reconstruction reads the cell's stencil by index |
+| `TENO_TABLE_GROUP` | TENO: the global id of the cell whose shared central table the cell reads; -1 with other reconstructions |
+
+`TENO_TABLE_GROUP` does not depend on the partition. The blocks and the block path do: each rank finds its blocks among its owned cells beyond the reconstruction's reach of its partition faces, so a block cut by a partition reads as two, and its cells along the cut read -1.
+
+```toml
+[[write_data]]
+prefix = "solut/fast_path"
+fields = ["STRUCTURED_BLOCK", "BLOCK_PATH", "TENO_TABLE_GROUP"]
+```
+
+![The structured fast path of a 2D mesh of quadrilateral patches and triangles, from STRUCTURED_BLOCK, BLOCK_PATH and TENO_TABLE_GROUP: two blocks, with their cells near the walls off the block path, and the cells that read each shared TENO table](../images/guide/structured_fast_path-light.svg#gh-light-mode-only)
+![The structured fast path of a 2D mesh of quadrilateral patches and triangles, from STRUCTURED_BLOCK, BLOCK_PATH and TENO_TABLE_GROUP: two blocks, with their cells near the walls off the block path, and the cells that read each shared TENO table](../images/guide/structured_fast_path-dark.svg#gh-dark-mode-only)
+
+`mallard check --mesh-fields` of fifth-order TENO on a mesh of 636 cells with symmetry boundaries all around: a patch of 10 × 14 quadrilaterals at the left, one of 12 × 7 at the lower right, a strip of 12 × 3 above it, and triangles elsewhere. Top: `STRUCTURED_BLOCK` and `BLOCK_PATH`. The two large patches are blocks (named by their lowest cells, 0 and 30), 35.2% of the cells; the strip, three cells tall where fifth order needs five, stays unstructured. Hatched block cells hold mirror images in their central stencils, within two vertex layers of a wall, and keep the unstructured path, which leaves 15.7% of the cells on the block path. Bottom: `TENO_TABLE_GROUP`. Cells of one color read one central table, that of the circled cell (the lowest global id of the shape); the seven largest tables are colored. The interiors of both blocks, and the wall cells whose mirrored stencils have the same shape, read one table; the triangles in the middle read four, one per orientation. The check's log agrees: cell order with `structured blocks first (2 blocks, 35.2% of the cells)`, `Structured blocks: 15.7% of the cells on the block path, 64 block shapes` and `TENO shared tables 20.5%`, 129 tables for 636 cells.
+
 ## Choosing a scheme for an accuracy target {#accuracy-target}
 
 What a given error costs with each scheme, measured on the isentropic vortex
@@ -78,38 +156,6 @@ On tetrahedra the least-squares fits are latency-bound under the bitwise constra
 |---|---:|---:|
 | TENO5 | 2.01 kB | 1.80 kB |
 | TENO3 | 1.52 kB | 1.44 kB |
-
-## Cell numbering {#cell-numbering}
-
-Each rank (and a serial run) can number its cells along a Hilbert curve through their centroids, its owned cells and each layer of halo cells separately, so that memory locality does not depend on how a mesh file numbers its cells. The default, `[mesh] cell_order = "auto"`, counts the cache lines that blocks of consecutive cells read over the cells the reconstruction reads around each (one vertex layer; two for TENO5), in the input order and along the curve, and takes the curve when it reads a tenth fewer. It then numbers the cells of each structured block first: a box of quadrilaterals or hexahedra, whose cells meet face to face (across periodic boundaries too), at least 2n + 1 cells long along each axis when the reconstruction reads n vertex layers, numbered along its axes (a generated `cartesian` box is one block in its own numbering). The Mesh section of the log says which order it took, both counts, and the blocks' share of the cells. `hilbert` or `input` force either. Results and output files are bitwise the same with either numbering.
-
-![Structured blocks of a 2D mesh periodic in x: a block of 12 x 8 quadrilaterals that continues across the periodic boundary, numbered first along x; a block of 4 x 8 numbered along y; the triangles and a short column of quadrilaterals numbered after them](../images/guide/structured_blocks-light.svg#gh-light-mode-only)
-![Structured blocks of a 2D mesh periodic in x: a block of 12 x 8 quadrilaterals that continues across the periodic boundary, numbered first along x; a block of 4 x 8 numbered along y; the triangles and a short column of quadrilaterals numbered after them](../images/guide/structured_blocks-dark.svg#gh-dark-mode-only)
-
-The blocks of a mesh of quadrilaterals and triangles, periodic in x, with MUSCL (one vertex layer, so blocks are at least 3 cells long). The quadrilaterals on either side of the periodic boundary make one block of 12 × 8 cells, numbered from cell 0 along x and across the boundary; a block numbered column by column in the mesh file keeps i along y. The triangles and the column of two quadrilaterals beside the second block, too short to be a block, come after the blocks. A block's i axis is the one along which its lowest cell has its nearest neighbor in the mesh file's numbering.
-
-The performance set on one A100, cells per second, best of six runs over two interleaved rounds, before 0.10.0 and with `auto`:
-
-| Case | before | `auto` | order taken | cache lines per cell, input / curve |
-|---|---:|---:|---|---|
-| `sphere_3d`: 180k Gmsh tetrahedra and prisms, MUSCL | 19.1M | 24.4M (+28%) | Hilbert | 5.72 / 0.514 |
-| `teno5_3d`: 96³ hexahedra, TENO5 | 5.56M | 5.97M (+7%) | Hilbert | 0.771 / 0.525 |
-| `probes_3d`: TENO5 with probes | 3.81M | 4.01M (+5%) | Hilbert | 0.771 / 0.525 |
-| `teno5_2d`: 1024² quadrilaterals, TENO5 | 51.7M | 53.5M (+3%) | Hilbert | 0.332 / 0.139 |
-| `muscl_2d`: 1024² quadrilaterals, MUSCL | 271M | 278M (+3%) | Hilbert | 0.199 / 0.139 |
-| `air_3d`: 96 × 48 × 48 hexahedra, MUSCL, LES | 52.3M | 52.5M | input | 0.263 / 0.379 |
-| `flame_3d`: `air_3d` with premixed propane–air | 6.45M | 6.44M | input | 0.263 / 0.379 |
-
-The count and the curve add to setup: 0.7 s for `muscl_2d`, 2-3 s for `teno5_3d` (two layers). Forcing either order, milliseconds per step on one A100 (four in parentheses):
-
-| Case | x-first (generated) | Hilbert | random file numbering, before 0.10.0 |
-|---|---:|---:|---:|
-| 2D TENO5, 1M quadrilaterals | 19.9 (6.39) | 19.3 (6.19) | 52.8 (10.7) |
-| 2D MUSCL, 1M quadrilaterals | 3.61 (1.44) | 3.57 (1.39) | 20.7 (2.90) |
-| 3D TENO5, 96³ hexahedra | 150 (40.9) | 143 (39.6) | 294 (72.2) |
-| 3D MUSCL, 1M tetrahedra | 33.0 (10.4) | 36.8 (11.3) | 198 (32.3) |
-
-On generated boxes, already numbered x first, the curve is within a few percent either way: faster where the reconstruction reads several layers (TENO) or in 2D, and up to 11% slower for one-layer reconstructions in 3D, where `auto` keeps the x-first order of `air_3d` and `flame_3d`. Details: [design notes](../design/performance.md#cell-numbering).
 
 ## Chemistry {#chemistry}
 

@@ -136,12 +136,8 @@ FlameletModel FlameletModel::from_input(const Input & input) {
                               .docs = "docs/guide/flamelet.md"});
         }
     }();
-    if (table.transport() != "unity-lewis") {
-        logging::warning(diagnostic_code::TABLE_TRANSPORT,
-                         file + ": its flamelets were computed with \"" + table.transport() +
-                             "\" transport, while the flamelet gas diffuses Z, C and enthalpy at unity Lewis number. "
-                             "Generate the table with unity-lewis transport, unless differential diffusion in the "
-                             "flamelets is what is studied");
+    if (const std::string warning = transport_warning(table, file); !warning.empty()) {
+        logging::warning(diagnostic_code::TABLE_TRANSPORT, warning);
     }
     FlameletModel model(table, type == "navier_stokes");
     model.m_file = file;

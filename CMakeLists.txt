@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.2)
-project(Mallard VERSION 0.10.0 LANGUAGES CXX)
+project(Mallard VERSION 0.11.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 
 set(mallard_compiler_minimums GNU 15 Clang 22 AppleClang 21)
@@ -144,7 +144,8 @@ if(${PROJECT_NAME}_ENABLE_MPI)
             GIT_REPOSITORY https://github.com/KaHIP/KaMinPar.git
             GIT_TAG v3.7.3
             EXCLUDE_FROM_ALL
-            SYSTEM)
+            SYSTEM
+            FIND_PACKAGE_ARGS 3.7.3 CONFIG)
         set(KAMINPAR_BUILD_DISTRIBUTED ON CACHE BOOL "" FORCE)
         set(KAMINPAR_BUILD_APPS OFF CACHE BOOL "" FORCE)
         set(KAMINPAR_BUILD_IO OFF CACHE BOOL "" FORCE)
@@ -154,6 +155,12 @@ if(${PROJECT_NAME}_ENABLE_MPI)
         set(KAMINPAR_64BIT_NODE_IDS ON CACHE BOOL "" FORCE)
         set(KAMINPAR_64BIT_EDGE_IDS ON CACHE BOOL "" FORCE)
         FetchContent_MakeAvailable(KaMinPar)
+        get_target_property(kaminpar_definitions KaMinPar::KaMinParCommon INTERFACE_COMPILE_DEFINITIONS)
+        if(NOT TARGET KaMinPar::dKaMinPar OR NOT "KAMINPAR_64BIT_NODE_IDS" IN_LIST kaminpar_definitions
+           OR NOT "KAMINPAR_64BIT_EDGE_IDS" IN_LIST kaminpar_definitions)
+            message(FATAL_ERROR "The KaMinPar in ${KaMinPar_DIR} needs dKaMinPar and 64-bit IDs: build it with "
+                                "-DKAMINPAR_BUILD_DISTRIBUTED=ON -DKAMINPAR_64BIT_NODE_IDS=ON -DKAMINPAR_64BIT_EDGE_IDS=ON")
+        endif()
     endif()
 endif()
 

@@ -3,5 +3,12 @@
   2,
   3
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z"
+  ]
+ },
  "set_in": []
 }

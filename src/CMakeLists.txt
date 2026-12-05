@@ -75,6 +75,7 @@ add_library(MallardCore STATIC
     numerics/step_control.cpp
     numerics/stencils.cpp
     physics/flamelet.cpp
+    physics/gas_models.cpp
     physics/mixture.cpp
     physics/les.cpp
     physics/pasr.cpp
@@ -95,6 +96,18 @@ add_library(MallardCore STATIC
     solver/probe_spectra.cpp
     solver/probes.cpp
     solver/solver.cpp
+    solver/solver_boundaries.cpp
+    solver/solver_fields.cpp
+    solver/solver_forces.cpp
+    solver/solver_memory.cpp
+    solver/solver_mesh.cpp
+    solver/solver_output.cpp
+    solver/solver_probes.cpp
+    solver/solver_report.cpp
+    solver/solver_run.cpp
+    solver/solver_sources.cpp
+    solver/solver_statistics.cpp
+    solver/solver_time_step.cpp
     solver/solver_check.cpp
     solver/solver_mesh_fields.cpp
     solver/check_report.cpp
@@ -128,6 +141,7 @@ add_library(MallardCore STATIC
     solver/spectra.cpp
     solver/statistics.cpp
     solver/favre_average.cpp
+    solver/high_order_output.cpp
     common/homogeneous_average.cpp
     io/archive.cpp
     io/compression.cpp
@@ -137,6 +151,7 @@ add_library(MallardCore STATIC
     io/data_writer.cpp
     io/data_writer_hdf5.cpp
     io/data_writer_vtkhdf.cpp
+    io/lagrange.cpp
     io/vtkhdf_series.cpp
     parallel/binding.cpp
     parallel/comm.cpp
@@ -417,7 +432,7 @@ if(Mallard_ENABLE_CGNS)
 endif()
 
 # The commands of the mallard executable (cli.h), which the test suite also runs
-add_library(MallardCommands STATIC check_environment.cpp cli.cpp commands.cpp completion.cpp front_end.cpp install_verify.cpp run_main.cpp reactor_main.cpp mesh_convert.cpp info_main.cpp list_main.cpp diff_main.cpp extract_main.cpp convergence_main.cpp pack_main.cpp)
+add_library(MallardCommands STATIC check_environment.cpp cli.cpp commands.cpp completion.cpp front_end.cpp install_verify.cpp run_main.cpp reactor_main.cpp mesh_convert.cpp info_main.cpp list_main.cpp expression_main.cpp diff_main.cpp extract_main.cpp convergence_main.cpp pack_main.cpp table_main.cpp)
 target_link_libraries(MallardCommands PUBLIC MallardCore)
 mallard_target_warnings(MallardCommands)
 

@@ -144,8 +144,8 @@ matplotlib's `tripcolor(points[:, 0], points[:, 1], triangles, facecolors=values
 
 The snapshots of a series, as `(File, index)` pairs in time order (then step): of a series index or
 snapshot file, or of every series index and snapshot file in a directory (not its subdirectories) whose
-name matches `pattern`, as `run_files` lists them, but files still being written. `file.read(field, index)`
-reads one.
+name matches `pattern`, as `run_files` lists them, but files still being written and high-order views
+(`PREFIX_high_order...`, unless `pattern` names them). `file.read(field, index)` reads one.
 
 ### `mallard.run_files(directory)`
 
@@ -743,6 +743,6 @@ an expression to a key that takes one.
 | `config.StatisticsPhase()` | `[statistics.phase]` | `bins`, `fields`, `interval`, `level`, `period`, `probe`, `t_reference`, `t_start`, `variable` |
 | `config.StatisticsSpectra()` | `[statistics.spectra]` | `average`, `directions`, `fields`, `file`, `interval`, `products`, `t_start` |
 | `config.Triggers(index)` | `[[triggers]]` | `do`, `for_`, `name`, `repeat`, `when` |
-| `config.WriteData(index)` | `[[write_data]]` | `chunk_cells`, `compression`, `fields`, `format`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
+| `config.WriteData(index)` | `[[write_data]]` | `chunk_cells`, `compression`, `fields`, `format`, `high_order`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
 
 <!-- END GENERATED reference -->
