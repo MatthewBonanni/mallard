@@ -111,6 +111,7 @@ add_library(MallardCore STATIC
     solver/solver_statistics.cpp
     solver/solver_time_step.cpp
     solver/solver_check.cpp
+    solver/setup_cache.cpp
     solver/solver_mesh_fields.cpp
     solver/check_report.cpp
     solver/cost_model.cpp

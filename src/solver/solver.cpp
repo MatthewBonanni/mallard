@@ -16,6 +16,7 @@
 
 #include "diagnostic_code.h"
 #include "input.h"
+#include "setup_cache.h"
 
 #include <cmath>
 #include <cstddef>
@@ -43,22 +44,6 @@
 #include "run_log.h"
 #include "snapshot_block.h"
 #include "gradient.h"
-
-namespace {
-
-/** @brief A copy of an input whose reads (e.g. formatting it) do not count as reads of the original. */
-Input unrecorded(Input value) {
-    if (value.is_table()) {
-        auto & table = value.as_table();
-        table.forget_lookups();
-        for (auto & entry : table.entries()) entry.second = unrecorded(entry.second);
-    } else if (value.is_array()) {
-        for (auto & element : value.as_array()) element = unrecorded(element);
-    }
-    return value;
-}
-
-} // namespace
 
 int Solver::init(const std::string & input_file_name, const std::string & restart_file) {
     std::ifstream in(input_file_name, std::ios::binary);
@@ -302,13 +287,25 @@ void Solver::setup_from_input() {
     t_wall_setup = 0.0;
     run_health.setup_phases.clear();
 
-    mesh_read = false;
-
     logging::section("Setup");
-    timed_phase("input", [&] { read_input(); });
+    SetupStages stages(setup_cache, *this);
+    const bool was_read = mesh_read;
+    mesh_read = false;
+    bool resumed = false;
+    timed_phase("input", [&] { resumed = read_input(&stages); });
+    if (resumed) {
+        // A resumed setup keeps mesh_read from when it ran
+        mesh_read = was_read;
+        stop_if_failed();
+        return;
+    }
     timed_phase("mesh", [&] {
-        init_mesh();
-        record_mesh_provenance();
+        stages.resume_mesh();
+        if (!stages.restore_mesh()) {
+            init_mesh();
+            record_mesh_provenance();
+        }
+        stages.end_mesh();
     });
     mesh_read = true;
     timed_phase("boundaries", [&] { init_boundaries(); });
@@ -365,10 +362,13 @@ void Solver::setup_from_input() {
     if (!geometry_only) {
         timed_phase("initial solution", [&] { init_solution(); });
         init_health();
+        // A geometry-only setup is no setup for SetupCache to keep
+        stages.end_rest();
     }
     setup_check_json.clear();
     if (run_log_on && !check_only) timed_phase("mesh quality and resolution", [&] { setup_check_json = setup_check(); });
-    mesh->release_setup_data();
+    // A kept mesh keeps its setup data for the setups that take it
+    if (!setup_cache) mesh->release_setup_data();
     if (!check_only) used_regions.reset();
     // glibc keeps what the setup freed in its arenas; hand it back to the system
 #ifdef __GLIBC__
@@ -378,10 +378,13 @@ void Solver::setup_from_input() {
     logging::end_phase(t_wall_setup);
 }
 
-void Solver::read_input() {
+bool Solver::read_input(SetupStages * stages) {
     independently("", [&] { init_run_parameters(); });
+    if (stages && stages->resume()) return true;
     independently("", [&] { init_physics(); });
+    if (stages) stages->end_physics();
     independently("", [&] { read_mesh_keys(); });
+    if (stages) stages->pause_mesh();
     stop_if_failed();
     read_boundaries();
     stop_if_failed();
@@ -407,6 +410,7 @@ void Solver::read_input() {
     read_initialize();
     read_particles(regions);
     stop_if_failed();
+    return false;
 }
 
 void Solver::read_mesh_keys() {
@@ -432,7 +436,7 @@ void Solver::read_mesh_keys() {
     axisymmetric = find_value_or<bool>(input, "physics", "axisymmetric", false);
 }
 
-void Solver::record_mesh_provenance() const {
+void Solver::record_mesh_provenance() {
     const std::string type = find_value_or<std::string>(input, "mesh", "type", "file");
     std::string file, hash;
     if (type == "file") {
@@ -442,6 +446,7 @@ void Solver::record_mesh_provenance() const {
             hash = provenance::sha256_file(file);
         }
     }
+    mesh_provenance = {type, file, hash};
     provenance::set_mesh(type, file, hash);
 }
 
