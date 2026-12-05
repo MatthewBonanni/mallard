@@ -4,6 +4,13 @@
   2,
   3
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z"
+  ]
+ },
  "for_types": [
   "analytical",
   "constant"

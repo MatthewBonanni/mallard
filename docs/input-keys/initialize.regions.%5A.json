@@ -3,6 +3,13 @@
   2,
   3
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z"
+  ]
+ },
  "set_in": [
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",

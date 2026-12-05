@@ -592,9 +592,11 @@ Table Table::read(const std::string & file) {
         }
         const Handle provenance = r.group(h5, "provenance", "/provenance");
         const Handle generator = r.group(provenance, "generator", "/provenance/generator");
-        t.m_generator = r.text(generator, "name", "/provenance/generator") + " " +
-                        r.text(generator, "version", "/provenance/generator");
-        r.text(provenance, "created", "/provenance");
+        Provenance & p = t.m_provenance;
+        p.generator = r.text(generator, "name", "/provenance/generator");
+        p.generator_version = r.text(generator, "version", "/provenance/generator");
+        t.m_generator = p.generator + " " + p.generator_version;
+        p.created = r.text(provenance, "created", "/provenance");
         const Handle input = r.dataset(provenance, "input", "/provenance/input");
         if (r.strings(input, false, "dataset /provenance/input").size() != 1) r.missing("dataset /provenance/input");
         const Handle mechanism = r.group(provenance, "mechanism", "/provenance/mechanism");
@@ -602,9 +604,13 @@ Table Table::read(const std::string & file) {
         if (!is_sha256(sha)) {
             fail(file, "its attribute \"sha256\" on /provenance/mechanism is not 64 lowercase hexadecimal digits");
         }
-        t.m_mechanism = r.text(mechanism, "name", "/provenance/mechanism") + " sha256:" + sha;
+        p.mechanism = r.text(mechanism, "name", "/provenance/mechanism");
+        p.mechanism_sha256 = sha;
+        t.m_mechanism = p.mechanism + " sha256:" + sha;
         const Handle dependencies = r.group(provenance, "dependencies", "/provenance/dependencies");
-        for (const auto & name : Reader::attribute_names(dependencies)) r.text(dependencies, name, "/provenance/dependencies");
+        for (const auto & name : Reader::attribute_names(dependencies)) {
+            p.dependencies.emplace_back(name, r.text(dependencies, name, "/provenance/dependencies"));
+        }
 
         // The fields Mallard reads: the contract's, the optional ones, the species block and the bounds of the axes
         std::unordered_set<std::string> wanted;
@@ -711,6 +717,13 @@ std::vector<uint32_t> Table::record_axes(const std::vector<std::string> & names,
                           " axes, where this lookup reads " + std::to_string(d));
     }
     return field_axes(m_where, first->name, first->axes, m_axes);
+}
+
+std::string transport_warning(const Table & table, const std::string & file) {
+    if (table.transport() == "unity-lewis") return "";
+    return file + ": its flamelets were computed with \"" + table.transport() +
+           "\" transport, while the flamelet gas diffuses Z, C and enthalpy at unity Lewis number. Generate the table "
+           "with unity-lewis transport, unless differential diffusion in the flamelets is what is studied";
 }
 
 void Table::require_fpv() const {
