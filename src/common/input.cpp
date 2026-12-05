@@ -290,6 +290,16 @@ std::map<std::string, std::vector<std::string>> & recorded_options() {
     return options;
 }
 
+std::map<std::string, std::vector<std::string>> & recorded_expressions() {
+    static std::map<std::string, std::vector<std::string>> expressions;
+    return expressions;
+}
+
+std::set<std::string> & recorded_case_variables() {
+    static std::set<std::string> names;
+    return names;
+}
+
 std::map<std::string, Dimension> & recorded_dimensions() {
     static std::map<std::string, Dimension> dimensions;
     return dimensions;
@@ -387,6 +397,8 @@ Input in_plain_units(const Input & v, const Dimension & dimension) {
 struct Resolver {
     std::map<std::string, std::vector<std::string>> options;
     std::map<std::string, Dimension> dimensions;
+    std::map<std::string, std::vector<std::string>> expressions;
+    std::set<std::string> case_variables;
     std::vector<KeyRecord> keys;
 
     Input value(const Input & v, const std::string & path, const Dimension & dimension) {
@@ -418,6 +430,11 @@ struct Resolver {
             const auto d = dimensions.find(catalog);
             if (d != dimensions.end() && record.use.dimension.same_as(dim::none)) record.use.dimension = d->second;
             if (const auto o = options.find(catalog); o != options.end()) record.values = o->second;
+            if (const auto e = expressions.find(catalog); e != expressions.end()) {
+                for (const std::string & name : e->second) {
+                    (case_variables.count(name) ? record.case_variables : record.expression).push_back(name);
+                }
+            }
             std::optional<Input> resolved;
             if (const auto entry = entries.find(key); entry != entries.end()) {
                 record.set = true;
@@ -448,6 +465,19 @@ void record_options(const std::string & key, std::vector<std::string> names) {
     recorded_options()[catalog_path(key)] = std::move(names);
 }
 
+void record_expression(const std::string & key, const std::vector<std::string> & variables) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    std::vector<std::string> & recorded = recorded_expressions()[catalog_path(key)];
+    for (const std::string & v : variables) {
+        if (!v.empty() && std::find(recorded.begin(), recorded.end(), v) == recorded.end()) recorded.push_back(v);
+    }
+}
+
+void record_case_variables(const std::vector<std::string> & names) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_case_variables().insert(names.begin(), names.end());
+}
+
 const KeyRecord * ResolvedInput::find(const std::string & path) const {
     for (const auto & key : keys) {
         if (key.path == path) return &key;
@@ -461,6 +491,8 @@ ResolvedInput resolve_input(const Input & input) {
         std::lock_guard<std::mutex> lock(options_mutex());
         r.options = recorded_options();
         r.dimensions = recorded_dimensions();
+        r.expressions = recorded_expressions();
+        r.case_variables = recorded_case_variables();
     }
     ResolvedInput resolved;
     write_table(r.table(input, ""), "", resolved.toml);
@@ -473,6 +505,7 @@ std::string key_catalog(const ResolvedInput & resolved) {
     struct Entry {
         KeyUse use;
         std::vector<std::string> values;
+        std::vector<std::string> expression, case_variables;
         bool set = false;
     };
     std::map<std::string, Entry> keys;
@@ -481,6 +514,10 @@ std::string key_catalog(const ResolvedInput & resolved) {
         Entry & entry = keys[catalog_path(record.path)];
         if (!record.use.type.empty()) entry.use = record.use;
         if (!record.values.empty()) entry.values = record.values;
+        if (!record.expression.empty() || !record.case_variables.empty()) {
+            entry.expression = record.expression;
+            entry.case_variables = record.case_variables;
+        }
         entry.set = entry.set || record.set;
     }
     std::string out = "{\n";
@@ -506,6 +543,16 @@ std::string key_catalog(const ResolvedInput & resolved) {
             out += ", \"values\": [";
             for (size_t i = 0; i < entry.values.size(); i++) out += (i ? ", " : "") + json_string(entry.values[i]);
             out += "]";
+        }
+        if (!entry.expression.empty() || !entry.case_variables.empty()) {
+            const auto list = [](const std::vector<std::string> & names) {
+                std::string text = "[";
+                for (size_t i = 0; i < names.size(); i++) text += (i ? ", " : "") + json_string(names[i]);
+                return text + "]";
+            };
+            out += ", \"expression\": {\"variables\": " + list(entry.expression);
+            if (!entry.case_variables.empty()) out += ", \"case_variables\": " + list(entry.case_variables);
+            out += "}";
         }
         out += "}";
     }

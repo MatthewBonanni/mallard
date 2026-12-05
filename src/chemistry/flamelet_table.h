@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <Kokkos_Core.hpp>
@@ -300,6 +301,19 @@ class Table {
         /** @brief "<name> sha256:<hash>" of the mechanism the table was generated with, for the run log. */
         const std::string & mechanism() const { return m_mechanism; }
 
+        /** @brief The table's /provenance: its generator, creation time, mechanism and dependencies. */
+        struct Provenance {
+            std::string generator;
+            std::string generator_version;
+            std::string created;
+            std::string mechanism;
+            std::string mechanism_sha256;
+            std::vector<std::pair<std::string, std::string>> dependencies;  // library and version, in name order
+        };
+
+        /** @brief The provenance read from the file; empty for a table built from parts. */
+        const Provenance & provenance() const { return m_provenance; }
+
         /** @brief The named field, or null. */
         const Field * field(const std::string & name) const;
 
@@ -406,8 +420,15 @@ class Table {
         std::string m_transport;
         std::string m_generator;
         std::string m_mechanism;
+        Provenance m_provenance;
         double m_pressure = 0.0;
 };
+
+/**
+ * @brief The warning W-TABLE-TRANSPORT of a table whose flamelets were not computed at unity Lewis number,
+ *        as the flamelet gas diffuses; empty for one that was.
+ */
+std::string transport_warning(const Table & table, const std::string & file);
 
 } // namespace flamelet
 

@@ -3,9 +3,17 @@
   2,
   3
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z"
+  ]
+ },
  "set_in": [
   "examples/average_outlet/input.toml",
   "examples/average_outlet/local.toml",
+  "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/noh_axisymmetric/input.toml",
@@ -25,6 +33,9 @@
   "examples/viscous_shock_tube/input.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
   "tools/dev/catalog_inputs/2d/high_order_view.toml",
-  "tools/dev/catalog_inputs/2d/regions.toml"
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/2d/steady.toml",
+  "tools/dev/catalog_inputs/3d/steady.toml",
+  "tutorials/cluster/input.toml"
  ]
 }
