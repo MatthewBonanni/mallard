@@ -16,6 +16,7 @@
 
 #include "diagnostic_code.h"
 #include "input.h"
+#include "setup_cache.h"
 
 #include <cmath>
 #include <cstddef>
@@ -43,22 +44,6 @@
 #include "run_log.h"
 #include "snapshot_block.h"
 #include "gradient.h"
-
-namespace {
-
-/** @brief A copy of an input whose reads (e.g. formatting it) do not count as reads of the original. */
-Input unrecorded(Input value) {
-    if (value.is_table()) {
-        auto & table = value.as_table();
-        table.forget_lookups();
-        for (auto & entry : table.entries()) entry.second = unrecorded(entry.second);
-    } else if (value.is_array()) {
-        for (auto & element : value.as_array()) element = unrecorded(element);
-    }
-    return value;
-}
-
-} // namespace
 
 int Solver::init(const std::string & input_file_name, const std::string & restart_file) {
     std::ifstream in(input_file_name, std::ios::binary);

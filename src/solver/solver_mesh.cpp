@@ -17,7 +17,6 @@
 
 #include "diagnostic_code.h"
 #include "input.h"
-#include "setup_cache.h"
 
 #include <algorithm>
 #include <unordered_set>
