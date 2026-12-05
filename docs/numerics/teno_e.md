@@ -232,13 +232,17 @@ sizes that split a tie, up to
 
 $$
 \begin{equation}
-n_\mathrm{max} = \lceil 3.5 N_r\rceil \ \text{(2D)}, \qquad
-n_\mathrm{max} = \lceil 3.5 N_r\rceil + 64 \ \text{(3D)},
+n_\mathrm{max} = \lceil (\max(f, 2) + 1.5) N_r\rceil \ \text{(2D)}, \qquad
+n_\mathrm{max} = \lceil (\max(f, 2) + 1.5) N_r\rceil + 64 \ \text{(3D)},
 \label{eq:nmax}
 \end{equation}
 $$
 
-since the equidistant shells of 3D lattices are large. Each full-rank size
+($\lceil 3.5 N_r\rceil$ and $\lceil 3.5 N_r\rceil + 64$ for $f \le 2$),
+since the equidistant shells of 3D lattices are large. The window above
+$n_0$ keeps its width $1.5 N_r$ for larger $f$ (`SEARCH_WINDOW`): with a
+cap fixed at $3.5 N_r$, every size from $3N_r$ up to it splits a shell of
+the square lattice at orders 3 and 4, and no stencil was found (#1683). Each full-rank size
 is scored by the Lebesgue constant of its reconstruction at the cell's own
 face quadrature points $\boldsymbol{\xi}_q$ (`lebesgue_constant`):
 
@@ -271,7 +275,9 @@ the truncation error. The 2 × $N_r$ nearest cells of a jittered hexahedral or
 prism mesh span only about three cell layers per direction, so odd degrees
 (3 and 5) see the extra layer they need only through such offsets:
 Lebesgue constants of 20 to 150 and $O(1)$ errors at order 4. Why the 3D
-bound is 4 rather than 10: [3D stability](#3d-stability).
+bound is 4 rather than 10: [3D stability](#3d-stability). What the constant
+bounds, how the bounds were chosen and what they change against fixed
+stencil sizes: [Lebesgue-bound design notes](../design/lebesgue_stencils.md).
 
 **Pyramids at odd degrees.** At orders 4 and 6 ($r = 3$, 5), a pyramid
 starts from
@@ -553,7 +559,7 @@ inadmissible cell still falls back to first order.
 Admissible face values do not make the cell update admissible, since a
 troubled cell's face values come from different stencils and do not average
 to the cell's mean. In planar single-gas runs `bound_preserving = true` also
-limits the convective fluxes so that every forward-Euler stage keeps each
+turns on `[numerics] positivity_limiter`, which limits the convective fluxes so that every forward-Euler stage keeps each
 cell's density and pressure positive at $\mathrm{CFL} \le 0.5$
 ([Hu, Adams & Shu 2013](../references.md#hu-adams-shu-2013); details in the
 [theory manual](../theory/finite_volume.md#reconstruction)).
@@ -719,7 +725,10 @@ degrees (below) against the central stencil size:
 Making only the near-degenerate cells first order removes these modes, and
 in the walled boxes the energy is produced at their wall faces. Bounds of 5
 to 7 do not remove them. Order 6 on tetrahedra and pyramids reaches only
-$\Lambda = 4.3$ to 5, hence the slack of 1.25 above. That leaves one slower
+$\Lambda = 4.3$ to 5 (up to 6.3 in small boxes with walls; every chosen
+constant by cell type and order:
+[design notes](../design/lebesgue_stencils.md#validation)), hence the slack
+of 1.25 above. That leaves one slower
 mode, at order 6 on 25:1 Kuhn tetrahedra with side walls ($+0.022$; $+10^{-7}$
 with the best stencil).
 
