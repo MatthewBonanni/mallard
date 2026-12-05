@@ -314,7 +314,9 @@ TEST(EntropyStableDissipation, MatchesRoesDissipationForSmallJumps) {
         }
         return std::sqrt(diff / size);
     };
-    const double coarse = precision_tol<double>(1e-3, 3e-2), fine = coarse / 10.0;
+    // The relative error falls as eps^2 (0.5 eps^2) over rounding of about 10 u / eps (u the unit roundoff):
+    // single precision's finer jump stays above (200 u)^(1/3), where the rounding is under a tenth of the error
+    const double coarse = precision_tol<double>(1e-3, 1e-1), fine = coarse / precision_tol<double>(10.0, 3.0);
     EXPECT_LT(error(coarse), 0.05);
     EXPECT_LT(error(fine), 0.2 * error(coarse));
 }
