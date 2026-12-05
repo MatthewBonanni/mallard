@@ -824,7 +824,9 @@ Who follows the solution, and when:
   its writes. The run-health timing row `regions` is the time the host takes.
 - `[[write_data]]`: at each write, a `where` region's cells (those of positive
   fraction, with `REGION_FRACTION`) and an isosurface's elements, so each
-  [snapshot](output.md#snapshots-of-regions) is a mesh of its own.
+  [snapshot](output.md#snapshots-of-regions) is a mesh of its own; with
+  `continuity = "C0"`, cut from the reconstruction averaged at the mesh nodes
+  instead, watertight ([Continuous surfaces](output.md#continuous-surfaces)).
 - `mallard post extract`: the same regions on the state of each restart file
   or snapshot it reads, in its probes and `--snapshot`
   ([Probes of existing output](probes.md#probes-of-existing-output)), e.g.
