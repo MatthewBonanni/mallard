@@ -221,6 +221,7 @@ struct ConvectiveFluxFunctor {
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell (UpwindSensorFunctor), else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
     CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W
+    TwoPointFlux two_point = TwoPointFlux::KEEP;  // hybrid flux: the central part's two-point flux
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -272,7 +273,8 @@ struct ConvectiveFluxFunctor {
             }
             rtype central[N_CONSERVATIVE] = {};
             if (hybrid) {
-                riemann::KEEP::calc_flux(central, n_point, cell_central ? W_0 : W_l, cell_central ? W_1 : W_r, gamma);
+                riemann::two_point_flux(two_point, central, n_point, cell_central ? W_0 : W_l,
+                                        cell_central ? W_1 : W_r, gamma);
             }
             if (phi > 0.0_r) {
                 if (low_mach_cutoff < 1.0_r &&

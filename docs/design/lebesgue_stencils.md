@@ -106,7 +106,7 @@ stencils that make the 3D schemes grow have large $\Lambda$, so lowering
 the bound removed every growing mode of the stability battery. But the bound
 is neither necessary nor sufficient: thin cells ranked by physical
 distance had small $\Lambda$ and grew
-([ranking metric](../numerics/teno_e.md#ranking-metric)), the odd degrees on
+([ranking metric](../numerics/teno_e.md#candidates)), the odd degrees on
 pyramid lattices grow with stencils well within the bound unless they start
 from $2.5N_{r+1}$ entries, and the stable and unstable stencils of those
 lattices have overlapping constants

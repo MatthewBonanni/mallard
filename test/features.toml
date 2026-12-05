@@ -36,6 +36,10 @@
 "Curved3DGeometry.QuadraticWallsConvergeAtFourthOrder" = ["curved"]
 "Curved3DSolver.GasAtRestStaysExactlyAtRest" = ["curved", "euler", "teno3", "hllc", "ssprk3"]
 
+[entropy_flux_test]
+"EntropyFlux.CellAverageRanochaFluxProducesNoEntropyOnAPeriodicMesh" = ["hybrid", "euler", "muscl", "hllc", "ssprk3", "periodic"]
+"EntropyFlux.RanochaFluxKeepsPressureAndVelocityUniformAcrossDensityWaves" = ["hybrid", "euler", "fo", "hllc", "ssprk3", "periodic"]
+
 [io_test]
 "IOTest.AsynchronousOutputWritesTheSameFiles" = [
     ["euler", "muscl", "hllc", "ssprk3", "restart", "async"],
@@ -161,6 +165,7 @@
     ["mpi", "mixture", "euler", "hybrid", "muscl", "hllc", "ssprk3"],
     ["mpi", "mixture", "euler", "hybrid", "double_flux", "muscl", "hllc", "ssprk3"],
 ]
+"MPITest.EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs" = ["mpi", "euler", "hybrid", "teno3", "hllc", "ssprk3"]
 "MPITest.AxisymmetricRunsMatchSerial" = [
     ["mpi", "axisymmetric", "navier_stokes", "teno4", "hllc", "ssprk3"],
     ["mpi", "axisymmetric", "navier_stokes", "muscl", "hllc", "ssprk3"],
@@ -263,6 +268,13 @@
 "RestartTest.RestartedRunMatchesUninterruptedRunExactly" = ["euler", "muscl", "hllc", "ssprk3", "restart"]
 "RestartTest.ErrorControlledRunRestartsExactly" = ["euler", "muscl", "hllc", "rdpk3sp35", "error_control", "restart"]
 "RestartTest.ReactingRestartedRunMatchesUninterruptedRunExactly" = ["mixture", "euler", "chemistry", "muscl", "hllc", "ssprk3", "restart"]
+
+[rotating_frame_test]
+"RotatingFrame.GasAtRestInTheFrameStaysAtRestToRoundOff" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3"]
+"RotatingFrame.SecondOrderSchemeConvergesToRest" = ["rotating_frame", "euler", "muscl", "hllc", "ssprk3"]
+"RotatingFrame.SolidBodyRotationSeenFromAnotherFrameIsSteady" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3", "curved"]
+"RotatingFrame.MatchesSerialWithAndWithoutStepGraphs" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3", "curved", "mpi"]
+"RotatingFrame.CouetteFlowInTheFrameOfTheInnerCylinder" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
 
 [rotational_periodic_test]
 "RotationalSector.MatchesTheFullAnnulus" = [

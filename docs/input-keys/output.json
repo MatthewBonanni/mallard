@@ -67,6 +67,8 @@
   "examples/sod/hybrid.toml",
   "examples/sod/input.toml",
   "examples/source_regions/input.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
   "examples/taylor_green_3d/remap.toml",

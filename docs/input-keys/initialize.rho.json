@@ -30,6 +30,8 @@
   "examples/shu_osher/input.toml",
   "examples/sod/hybrid.toml",
   "examples/sod/input.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
   "examples/tracer_vortex/input.toml",
   "examples/viscous_shock_tube/input.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
