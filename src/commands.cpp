@@ -83,8 +83,9 @@ constexpr Option CHECK_OPTIONS[] = {
      "Write the mesh and stencil fields of every cell to PREFIX_000000.vtkhdf (PREFIX_000000.vtu in builds "
      "without HDF5), the default snapshot format: the mesh quality (NON_ORTHOGONALITY, SKEWNESS, ASPECT_RATIO, "
      "VOLUME_RATIO), the stencils as built for the run (STENCIL_SIZE, STENCIL_SECTORS, STENCIL_DEGREE, "
-     "STENCIL_CONDITION, STENCIL_WALL, STENCIL_SEAM, STENCIL_PARTITION) and the resolution estimates (Y_PLUS, "
-     "DELTA_OVER_ETA, CELLS_PER_DELTA_L). Default: none."},
+     "STENCIL_CONDITION, STENCIL_WALL, STENCIL_SEAM, STENCIL_PARTITION), the structured fast path "
+     "(STRUCTURED_BLOCK, BLOCK_PATH, TENO_TABLE_GROUP) and the resolution estimates (Y_PLUS, DELTA_OVER_ETA, "
+     "CELLS_PER_DELTA_L). Default: none."},
     {"--stencils", "", "all",
      "With --mesh-fields: also write every cell's stencils, member by member with their roles, to "
      "PREFIX_stencils.h5 (HDF5 builds); about 0.6 KB per cell in 3D with TENO order 5. Default: none."},
@@ -128,6 +129,30 @@ constexpr Option LIST_OPTIONS[] = {
     {"--format", "", "text|json",
      "text: one table per group (of fields) or table (of keys), with units; json: the same as one JSON "
      "object, for scripts. Default: text."},
+    KOKKOS,
+};
+
+constexpr Option EXPRESSIONS_OPTIONS[] = {
+    {"--format", "", "text|json",
+     "text: a table of the functions and one of the constants; json: the same as one JSON object, for scripts. "
+     "Default: text."},
+};
+
+constexpr Option EVAL_OPTIONS[] = {
+    {"--expr", "", "TEXT", "The expression. Required."},
+    {"--key", "", "KEY",
+     "The input key it is for (initialize.rho, boundaries.u): the key catalog gives its variables, and errors name "
+     "it."},
+    {"--variables", "", "LIST",
+     "The variables, separated by commas (x,y,t), instead of the key catalog's: for a key whose variables a case "
+     "adds (species, data columns)."},
+    {"--grid", "", "NAME=START:STOP:N",
+     "N evenly spaced values of a variable from START to STOP, both included, or NAME=VALUE for one; repeat it for "
+     "each variable. The values are on every combination, the first --grid varying slowest; variables without one "
+     "are 0. Default: none, one point."},
+    {"--format", "", "text|json",
+     "text: a table of the grid's points and the values; json: one JSON object with the values or the error, for "
+     "scripts. Default: text."},
     KOKKOS,
 };
 
@@ -450,6 +475,12 @@ constexpr Option PACK_OPTIONS[] = {
      "missing or added, and the input, mesh and files read against the SHA-256 the run recorded."},
 };
 
+constexpr Option TABLE_CHECK_OPTIONS[] = {
+    {"--format", "", "text|json",
+     "text: the verdict, then the table's tags, provenance, axes and fields; json: the same as one JSON object "
+     "(schema mallard-table-check), for scripts and table generators' conformance tests. Default: text."},
+};
+
 constexpr Option RESOLVE_OPTIONS[] = {
     {"--restart", "", "FILE", "The input of the run as started from this restart file."},
     {"--format", "", "toml|json", "toml (default), or JSON: the resolved input as text, the numerics preset as run "
@@ -573,6 +604,10 @@ std::string capabilities_json() {
                                  .raw("run_control", control)
                                  .raw("convergence", entry(interfaces::CONVERGENCE))
                                  .raw("pack", entry(interfaces::PACK))
+                                 .raw("gas_models", entry(interfaces::GAS_MODELS))
+                                 .raw("expressions", entry(interfaces::EXPRESSIONS))
+                                 .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
+                                 .raw("table_check", entry(interfaces::TABLE_CHECK))
                                  .str();
     return json::Object()
         .add("schema", interfaces::CAPABILITIES.name)
@@ -929,6 +964,45 @@ constexpr Command COMMANDS[] = {
         .run = list_keys_main,
     },
     {
+        .name = "list models",
+        .group = "Inspect",
+        .summary = "The gas models a case chooses between, and the keys that select each",
+        .synopsis = "mallard list models [INPUT] [--format text|json]",
+        .description =
+            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry and flamelet table (FPV), each "
+            "with the keys it sets (and their values), the keys it requires and the keys and tables it does not "
+            "read, which switching a case to it removes. With an input file, reads its keys (not its mesh or "
+            "mechanism) and marks the model it chooses. --format json gives the same as one object (schema "
+            "mallard-gas-models, version 1), for front ends that offer the choice.",
+        .options = LIST_OPTIONS,
+        .arguments = OPTIONAL_INPUT,
+        .examples = "$ mallard list models\n"
+                    "$ mallard list models flame.toml --format json",
+        .exit_status = "0  listed\n"
+                       "1  the input cannot be read (the error is printed)\n"
+                       "2  usage error",
+        .dim = Case::input_file,
+        .run = list_models_main,
+    },
+    {
+        .name = "list expressions",
+        .group = "Inspect",
+        .summary = "The functions and constants of expressions, with their arguments",
+        .synopsis = "mallard list expressions [--format text|json]",
+        .description =
+            "Lists every function expressions may call, with how many arguments it takes and what it computes, and "
+            "every named constant with its value, from the parser's own tables. Operators, conditionals, local "
+            "variables and loops are in docs/guide/expressions.md; mallard list keys --format json marks the keys "
+            "that take expressions with their variables.",
+        .options = EXPRESSIONS_OPTIONS,
+        .arguments = {},
+        .examples = "$ mallard list expressions\n"
+                    "$ mallard list expressions --format json",
+        .exit_status = "0  listed\n"
+                       "2  usage error",
+        .run = list_expressions_main,
+    },
+    {
         .name = "list templates",
         .group = "Inspect",
         .summary = "The case templates of mallard new",
@@ -940,6 +1014,34 @@ constexpr Command COMMANDS[] = {
                     "$ mallard new cylinder",
         .exit_status = "0  listed",
         .run = list_templates_main,
+    },
+    {
+        .name = "expression eval",
+        .group = "Inspect",
+        .summary = "Evaluate an expression for a key on a grid of its variables, as the solver does",
+        .synopsis = "mallard expression eval --expr TEXT --key KEY [--grid NAME=START:STOP:N...] [--format text|json]\n"
+                    "mallard expression eval --expr TEXT --variables LIST [--grid NAME=START:STOP:N...] [options]",
+        .description =
+            "Compiles the expression as setup compiles the key's (the same parser, variables and errors) and "
+            "evaluates it on the grid by the solver's own evaluator, on its device: the values are the bits a run "
+            "gets at those points. The key's variables are those mallard list keys --format json gives it under "
+            "expression; --variables gives others.\n"
+            "\n"
+            "Each --grid sets a variable's values; the expression is evaluated on every combination of them, the "
+            "first --grid varying slowest, with the variables no --grid names at 0. Values are in the solver's "
+            "units (SI, or the case's nondimensional units). With --format json the result holds the variables, the "
+            "grid, its shape and the values in that order (null where a value is not finite), or the parser's "
+            "error instead of the values. For previews of expressions as they are typed.",
+        .options = EVAL_OPTIONS,
+        .arguments = {},
+        .examples = "$ mallard expression eval --key initialize.rho --expr \"1 + 0.1*x\" --grid x=0:1:101\n"
+                    "$ mallard expression eval --key initialize.p --expr \"1 + 0.1*sin(2*pi*x)*exp(-y)\" "
+                    "--grid x=0:1:5 --grid y=0:1:3 --format json\n"
+                    "$ mallard expression eval --variables t --expr \"t < 1 ? t : 1\" --grid t=0:2:5",
+        .exit_status = "0  evaluated\n"
+                       "1  the expression does not compile or its loops do not end, or the key takes no expression\n"
+                       "2  usage error",
+        .run = expression_eval_main,
     },
     {
         .name = "diff",
@@ -978,6 +1080,35 @@ constexpr Command COMMANDS[] = {
                        "meshes without --remap)",
         .dim = Case::output,
         .run = diff_main,
+    },
+    {
+        .name = "table check",
+        .group = "Inspect",
+        .summary = "Check a flamelet table as a run reads it, and summarize it",
+        .synopsis = "mallard table check FILE [--format text|json]",
+        .description =
+            "Reads a table of tabulated chemistry (gas = \"flamelet\") with the reader a run uses, and so refuses it "
+            "for the reasons a run would, with the same message: the format (docs/design/table_format.md, version "
+            "1), and the contract of its model and thermodynamics tags (the axes, fields, units and value ranges "
+            "they need). A table it accepts, a run reads. Without a case, it cannot check what depends on one: the "
+            "run's pressure against the table's (W-TABLE-PRESSURE).\n"
+            "\n"
+            "Then it summarizes what it read: the model, thermodynamics and transport tags, the pressure, the "
+            "precision (float64, float32, or mixed when the fields differ), the species block, the provenance "
+            "(generator, creation time, mechanism and its SHA-256, dependencies), each axis with its nodes and "
+            "transform, and each field Mallard reads with its units, axes and precision. A table whose flamelets "
+            "are not of unity Lewis number gets the warning a run gives (W-TABLE-TRANSPORT). With --format json the "
+            "report is one JSON object, also for a refused table (valid false and the reason as error), so that a "
+            "table generator can test its writer against this Mallard. Needs a build with HDF5.",
+        .options = TABLE_CHECK_OPTIONS,
+        .arguments = FILE_ARGUMENTS,
+        .examples = "$ mallard table check h2_fpv.h5\n"
+                    "$ mallard table check h2_fpv.h5 --format json | jq .valid",
+        .exit_status = "0  a run reads the table\n"
+                       "1  the table is refused, cannot be read, or the build has no HDF5\n"
+                       "2  usage error",
+        .dim = Case::none,
+        .run = table_check_main,
     },
     {
         .name = "mesh convert",
@@ -1349,11 +1480,13 @@ constexpr Command COMMANDS[] = {
 };
 
 constexpr Family FAMILIES[] = {
+    {"expression", "Commands on expressions: evaluate one as the solver does."},
     {"input", "Commands on input files."},
     {"install", "Commands on this install of Mallard."},
-    {"list", "Catalogs: the fields, species, input keys and case templates there are."},
+    {"list", "Catalogs: the fields, species, input keys, expression functions and case templates there are."},
     {"mesh", "Commands on meshes."},
     {"post", "Commands on a run's output: probes, integrals, snapshots, derived fields and averages of it, the speeds of a premixed flame in it, and the grid convergence of several runs."},
+    {"table", "Commands on tables of tabulated chemistry (flamelet tables)."},
 };
 
 constexpr std::string_view GROUPS[] = {"Run", "Set up", "Inspect", "Mesh", "Post", "Share", "Maintain"};

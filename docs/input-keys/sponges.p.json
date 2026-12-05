@@ -3,6 +3,14 @@
   2,
   3
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t"
+  ]
+ },
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/pulsed_jet/input.toml",

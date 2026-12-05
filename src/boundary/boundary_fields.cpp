@@ -130,6 +130,7 @@ BoundaryValue::BoundaryValue(const Input & v, const std::string & name, const Di
         program = std::make_shared<kexpr::Program>(compile_expression(name, line_of(v), v.as_string(), variables,
                                                                       BoundaryValue::hint, boundary_variable::FIRST_LOCAL));
     } else {
+        record_expression(name, variables);
         program = constant(as_double(v, name, dimension), name);
     }
 }
@@ -147,6 +148,7 @@ double BoundaryValue::at(const FacePoint & x, const double t) const {
 
 DirectionKey::DirectionKey(const Input & entry, const std::string & where_) : where(where_) {
     if (!is_expression(entry)) {
+        record_expression(where + ".direction", BoundaryValue::variables(entry));
         const std::vector<rtype> d = find_real_vector(entry, "direction", dim::none);
         double norm = 0.0;
         for (const rtype c : d) norm += double(c) * double(c);
