@@ -1,0 +1,100 @@
+# Taylor-Green vortex of input.toml (Re = 1600, M = 0.1, t = 0-20) on a box
+# of hexahedra, pyramids and prisms (3D build): cartesian_mixed with 81^3
+# blocks, one cell type per third of x (1.59M cells, as many as 117^3
+# hexahedra), fourth-order TENO-E (cubic polynomials; the odd degrees are
+# stable on pyramids since #1163), against the 512^3 spectral DNS and the
+# same scheme on 117^3 hexahedra (Nx = 117 with type = "cartesian": the
+# structured fast path). The cut planes and the Q = 1 isosurface are written
+# from the reconstruction polynomials, as Lagrange cells.
+#
+# Run on one A100 (38 minutes; the hexahedra 15), then, with the hexahedra run in ../hex4:
+#   python animate_tgv_mixed.py . ../hex4 tgv_mixed
+# The isosurfaces are large (1.5 GB each at t = 9-20): render them where the
+# run is, with --iso-only DIR, and the movie from DIR with --iso-dir DIR.
+
+[run]
+t_stop = 20.0
+cfl = 1.0
+
+[mesh]
+type = "cartesian_mixed"
+Nx = 81
+Ny = 81
+Nz = 81
+Lx = 6.283185307179586
+Ly = 6.283185307179586
+Lz = 6.283185307179586
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[[periodic]]
+zones = ["back", "front"]
+
+[initialize]
+type = "analytical"
+u = ["sin(x) * cos(y) * cos(z)", "-cos(x) * sin(y) * cos(z)", "0.0"]
+p = "71.42857142857143 + (cos(2 * x) + cos(2 * y)) * (cos(2 * z) + 2) / 16"
+T = "1.0"
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+check_nan = true
+
+[numerics.face_reconstruction]
+type = "TENO"
+order = 4
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 71.42857142857143
+T_ref = 1.0
+rho_ref = 1.0
+mu = 0.000625
+Pr = 0.71
+
+[output]
+check_interval = 500
+
+[integrals]
+interval = 5
+file = "integrals.csv"
+
+[[write_data]]
+prefix = "./restart/tgv"
+format = "restart"
+interval = 2000
+
+# Cut planes through each third of the box (from the polynomials, as
+# Lagrange cells): x = pi/3 (hexahedra) and x = 5 pi/3 (prisms) mirror each
+# other in the exact flow, x = pi is the middle of the pyramids
+[[write_data]]
+prefix = "./movie/plane_hex"
+region = {type = "cut_plane", point = [1.0471975511965976, 0.0, 0.0], normal = [1.0, 0.0, 0.0]}
+time_interval = 1.0
+fields = ["VORTICITY", "Q_CRITERION"]
+
+[[write_data]]
+prefix = "./movie/plane_pyramid"
+region = {type = "cut_plane", point = [3.141592653589793, 0.0, 0.0], normal = [1.0, 0.0, 0.0]}
+time_interval = 1.0
+fields = ["VORTICITY", "Q_CRITERION"]
+
+[[write_data]]
+prefix = "./movie/plane_prism"
+region = {type = "cut_plane", point = [5.235987755982989, 0.0, 0.0], normal = [1.0, 0.0, 0.0]}
+time_interval = 1.0
+fields = ["VORTICITY", "Q_CRITERION"]
+
+[[write_data]]
+prefix = "./movie/q"
+format = "vtu"
+region = {type = "isosurface", field = "Q_CRITERION", value = 1.0}
+time_interval = 1.0
+fields = ["VORTICITY"]
