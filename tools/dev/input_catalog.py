@@ -12,8 +12,10 @@ in the repository are skipped) and
 merges what setup recorded into docs/input-keys/, one file per key path: its type,
 physical dimension (and the unit of a plain number, when not SI), default (as TOML
 text), that it is required, or what leaving it out means ("unset": a key with no
-default, whose absence turns its feature off or lets the run choose), the accepted values, the builds (2D, 3D) whose setup
-read it, and the inputs that set it. A key's file is its path, percent-encoded
+default, whose absence turns its feature off or lets the run choose), the accepted
+values, the variables of the expressions it takes (without those of one case's
+species or data; per build in expression_by_dim when the builds differ), the builds
+(2D, 3D) whose setup read it, and the inputs that set it. A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
 them, and exits 1 if they differ. After a build, python tools/dev/input_config.py
@@ -127,9 +129,23 @@ def build(args):
                         m[field] = entry[field]
                 if "values" in entry:
                     m["values"] = sorted(set(m.get("values", [])) | set(entry["values"]))
+                if "expression" in entry:
+                    # Within a build, the variables every case gives the key; case_variables (species, data) are left out
+                    names = entry["expression"]["variables"]
+                    by_dim = m.setdefault("expression_by_dim", {})
+                    have = by_dim.get(str(dim))
+                    by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
     for m in merged.values():
         m["dims"].sort()
         m["set_in"].sort()
+        by_dim = m.pop("expression_by_dim", None)
+        if by_dim:
+            union = []
+            for names in sorted(by_dim.values(), key=len, reverse=True):
+                union += [v for v in names if v not in union]
+            m["expression"] = {"variables": union}
+            if len({tuple(v) for v in by_dim.values()}) > 1:
+                m["expression_by_dim"] = by_dim
     files = {file_name(key): json.dumps(entry, indent=1, sort_keys=True) + "\n" for key, entry in merged.items()}
     present = {f.name: f.read_text() for f in CATALOG.glob("*.json")}
     where = CATALOG.relative_to(ROOT)

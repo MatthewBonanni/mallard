@@ -264,6 +264,11 @@ comparisons 25-100 ms and the host's matching 0.1-0.25 s; the rest of the packin
 as without sharing. Packing times vary by up to 3 s from run to run with the host's load (one box run at
 order 5 took 3.2 s; the table gives the repeat).
 
+The comparisons with shapes of earlier batches read those shapes' tables from the host's store, copied to
+the device for the batch that names them: a device copy of every shape's table, kept while packing, held a
+second copy of every pseudo-inverse on meshes with a stencil shape per cell, which raised the setup's peak
+device memory by up to 8% on 750,000 jittered tetrahedra (#1155).
+
 ### 5. Reacting mixtures (#257)
 
 The reacting Volvo LES cost about 24 times air per cell and step. The performance set's `flame_3d`
