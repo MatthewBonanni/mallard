@@ -1,1 +1,0 @@
-- Gradients and TENO stencils at an `inlet_state` with `nscbc` see each face's current target velocity (its synthetic turbulence, or its `u` of `t`) instead of the inlet's mean, which damped the injected fluctuations in the cells next to the inlet.
