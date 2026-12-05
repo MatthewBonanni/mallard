@@ -125,6 +125,7 @@ struct Block {
     double average_end = std::numeric_limits<double>::quiet_NaN();    ///< s
     int64_t samples = -1;
     Reconstruction reconstruction;    ///< of the point values among the fields
+    std::string continuity;           ///< "C0": point values averaged at shared nodes; empty: each cell's own
     std::vector<Field> fields;
 
     /** @brief The block as one line of JSON. */
