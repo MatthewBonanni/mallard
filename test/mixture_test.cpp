@@ -1056,11 +1056,13 @@ TEST(MixtureTest, PressureEquilibriumCentralFluxIsRejectedWithChemistry) {
 
 TEST(MixtureTest, DoubleFluxWithPressureEquilibriumCentralFluxKeepsContactsUniform) {
     // Each side of double flux is one gas, for which KEEP-PE's energy flux
-    // mean(p / (gamma - 1) + rho e0) keeps p and u exactly uniform; KEEP's does not
+    // mean(p / (gamma - 1) + rho e0) keeps p and u exactly uniform; KEEP's does not. What is left is
+    // rounding, under an epsilon a stage over the run's 323 steps of SSPRK3 (measured: 80 in single precision)
+    const double rounding = 1.0e3 * double(std::numeric_limits<rtype>::epsilon());
     for (const std::string gas : {"H2", "HE"}) {
         const ContactDeviation pep = hybrid_contact(gas, PEP, UNLIMITED_MUSCL, 80, true);
-        EXPECT_LT(pep.p, tol(1e-12, 1e-5)) << gas;
-        EXPECT_LT(pep.u, tol(1e-12, 1e-5)) << gas;
+        EXPECT_LT(pep.p, rounding) << gas;
+        EXPECT_LT(pep.u, rounding) << gas;
         EXPECT_GT(hybrid_contact(gas, "", UNLIMITED_MUSCL, 80, true).p, 1e-3) << gas;
     }
 }
