@@ -181,6 +181,12 @@ void Solver::read_boundaries() {
                                .fix = "Remove " + key + ", or write a value in the local coordinates",
                                .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
         };
+        record_when("boundaries.walls", "an expression of the entry reads n or n_m");
+        record_when("boundaries.origin", "an expression of the entry reads u or v");
+        if (N_DIM == 3) {
+            record_when("boundaries.corners", "3D, and an expression of the entry reads u or v");
+            record_when("boundaries.toward", "3D, and an expression of the entry reads u or v");
+        }
         if (bound.contains("walls")) {
             if (!reads_n) throw unused_key("walls", "the wall distance n");
             e.walls = find_value<std::vector<std::string>>(bound, "walls");
@@ -193,7 +199,11 @@ void Solver::read_boundaries() {
             }
         }
         for (const char * key : {"corners", "origin", "toward"}) {
-            if (!bound.contains(key)) continue;
+            // In 2D only origin applies: corners and toward are looked up without recording them
+            if (N_DIM == 2 && std::string(key) != "origin" ? !bound.as_table().entries().contains(key)
+                                                           : !bound.contains(key)) {
+                continue;
+            }
             if (N_DIM == 2 && std::string(key) != "origin") {
                 throw InputError({.key = where_name + "." + key, .line = line_of(bound, key),
                                   .message = std::string(key) == "corners"

@@ -1,0 +1,12 @@
+{
+ "description": "Boundary zone to curve",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#curved-boundaries-meshcurved",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml"
+ ],
+ "type": "string"
+}

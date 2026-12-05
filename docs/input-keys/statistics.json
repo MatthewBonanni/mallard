@@ -1,8 +1,10 @@
 {
+ "description": "Running time averages, kept per cell on the device. Every `interval` steps once `t > t_start`, the sample at time `t` enters with weight `t - t_prev` (the time since the previous sample, or since `t_start` for the first), so the averages approximate time integrals over `(t_start, t]` also when the time step varies. Each cell's averages are its own (no communication), so they are bitwise the same on any number of ranks, and sampling reads the state without changing it.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statistics",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_les/input.toml",

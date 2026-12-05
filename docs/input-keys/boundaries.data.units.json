@@ -1,7 +1,9 @@
 {
+ "description": "Units of columns, e.g. `{y = \"mm\"}` (default: the file's metadata, else SI)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
  "set_in": [
   "tools/dev/catalog_inputs/2d/boundary_data.toml"
  ]

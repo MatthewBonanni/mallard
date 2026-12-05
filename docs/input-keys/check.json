@@ -1,8 +1,10 @@
 {
+ "description": "What the [resolution report](docs/guide/input_files.md#resolution) of `mallard check` (and of the check every run records at its setup) is made of. Every key is optional.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#check",
  "set_in": [
   "tools/dev/catalog_inputs/2d/check.toml"
  ]

@@ -1,8 +1,10 @@
 {
+ "description": "States layered over the base state of any `type` inside regions, by priority: see [Initialization: regions](docs/guide/initialization.md#regions).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeregions",
  "set_in": [
   "examples/shock_bubble_2d/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml",

@@ -215,6 +215,45 @@ TEST(CheckKeys, KeysWithNoDefaultSayWhatLeavingThemOutMeans) {
     EXPECT_FALSE(catalog["run.t_stop"].has("default"));
 }
 
+namespace {
+
+/** @brief The key catalog of the input phase of box() with every boundary of this type, with these keys. */
+json::Value boundary_catalog(const std::string & type_and_keys) {
+    std::string input = box();
+    const std::string symmetry = "type = \"symmetry\"";
+    for (size_t at = input.find(symmetry); at != std::string::npos; at = input.find(symmetry, at + 1)) {
+        input.replace(at, symmetry.size(), type_and_keys);
+    }
+    Solver solver;
+    solver.read_keys(parse_input_string(input));
+    return json::parse(key_catalog(resolve_input(solver.resolved_input())));
+}
+
+} // namespace
+
+TEST(CheckKeys, ABoundaryListsTheKeysOfItsTypeAndDimensionOnly) {
+    const json::Value farfield = boundary_catalog(std::string("type = \"farfield\"\np = 1.0\nT = 1.0\nu = ") +
+                                                  (N_DIM == 3 ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]"));
+    for (const char * key : {"boundaries.direction", "boundaries.wall_model", "boundaries.q", "boundaries.mdot"}) {
+        EXPECT_FALSE(farfield.has(key)) << key;
+    }
+    for (const char * key : {"boundaries.u", "boundaries.p", "boundaries.T", "boundaries.walls", "boundaries.origin"}) {
+        EXPECT_TRUE(farfield.has(key)) << key;
+    }
+    EXPECT_EQ(farfield.has("boundaries.corners"), N_DIM == 3);
+    EXPECT_EQ(farfield.has("boundaries.toward"), N_DIM == 3);
+
+    const json::Value wall = boundary_catalog("type = \"wall_isothermal\"\nT = 1.0");
+    for (const char * key : {"boundaries.direction", "boundaries.wall_model", "boundaries.u", "boundaries.T"}) {
+        EXPECT_TRUE(wall.has(key)) << key;
+    }
+    EXPECT_FALSE(wall.has("boundaries.p"));
+    EXPECT_EQ(wall.has("boundaries.corners"), N_DIM == 3);
+    EXPECT_EQ(wall["boundaries.wall_model"]["when"].string,
+              "type = \"wall_adiabatic\", \"wall_isothermal\" or \"wall_heat_flux\"");
+    EXPECT_NE(wall["boundaries.walls"]["when"].string.find("reads n"), std::string::npos);
+}
+
 TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
     std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[les]\nmodel = \"vreman\"\n");
     input.replace(input.find("type = \"euler\""), 14, "type = \"navier_stokes\"\nmu = 1e-3");

@@ -1,0 +1,10 @@
+{
+ "default": "false",
+ "description": "(surfaces and curves) `true` reverses the side they face (below)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": [],
+ "type": "bool"
+}

@@ -1,9 +1,11 @@
 {
  "default": "\"integrals.csv\"",
+ "description": "Output file, default `integrals.csv`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#integrals",
  "set_in": [
   "examples/isotropic_turbulence/input.toml",
   "examples/taylor_green_3d/coarse.toml",

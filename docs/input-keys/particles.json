@@ -1,8 +1,10 @@
 {
+ "description": "Lagrangian particles: massless tracers, solid spheres or evaporating droplets ([Particles](docs/guide/particles.md); equations in the theory manual's [Lagrangian particles](docs/theory/particles.md)). Restart files carry them and their quantities: a run restarted from a file with particles continues them and does not seed; a file without particles (or a `remap` start) seeds them from these keys.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "set_in": [
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",

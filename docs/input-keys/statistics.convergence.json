@@ -1,8 +1,10 @@
 {
+ "description": "The end of the initial transient and confidence intervals of monitored values ([guide](docs/guide/statistics.md#convergence-statisticsconvergence)): each listed value gets a sample each time its monitor writes it. MSER-5 on each signal finds where its transient ends, again each time its series has grown by 5%; the run is stationary once an end in the first half of the series has been accepted for every signal, from the latest of the latest accepted ends (`T_STATIONARY`, which can move later as the series grow). From then on, the samples after `T_STATIONARY` and after the start of the `[statistics]` averages give the mean and the variance (of `(x - mean)^2`) with confidence intervals by non-overlapping batch means and Student's t, the integrated autocorrelation time `tau` (samples, Sokal's window `M >= 5 tau`) and `N_EFF = samples / tau`. Converged: stationary, every half width within `tolerance` of the mean (and `variance_tolerance` of the variance) and every batch at least `10 tau` long. Triggers read the values as `convergence_STATIONARY`, `convergence_T_STATIONARY`, `convergence_CONVERGED` and `convergence_<signal>_{MEAN, CI, VARIANCE, VARIANCE_CI, TAU, N_EFF, SAMPLES}` (NaN before the run is stationary); restart files carry the histories (reset with `statistics.reset`). Runs on the host, on every rank, only when a signal has a new sample.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsconvergence",
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"

@@ -1,9 +1,11 @@
 {
+ "description": "A length of the domain (required)",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#characteristic-boundaries-nscbc",
  "required": true,
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",

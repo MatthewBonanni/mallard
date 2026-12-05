@@ -1,8 +1,10 @@
 {
  "default": "1",
+ "description": "Steps between rows, default 1",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesprobes",
  "set_in": [
   "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",

@@ -1,8 +1,10 @@
 {
+ "description": "Error-based time steps ([Ranocha et al. 2022](docs/references.md#ranocha-2022)), with `time_integrator = \"RDPK3Sp35\"`. The first step takes `[run] cfl` or `dt`; later steps are sized by a PID controller on the embedded error estimate, and a step whose error is too large is rejected and retried with a smaller one. The CFL number is then an output (`CFL` variable, progress `dt`), not an input. Not available with `[chemistry]` or `double_flux`.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericserror_control",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ]
