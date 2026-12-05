@@ -270,11 +270,19 @@ void record_alternatives(const std::string & table, std::vector<std::vector<std:
  */
 std::string catalog_path(const std::string & path);
 
+/** @brief Record that a key takes an expression of these variables, by its path (indices are dropped). */
+void record_expression(const std::string & key, const std::vector<std::string> & variables);
+
+/** @brief Record variables of expressions that the case defines (of its species, of its data), not every case has. */
+void record_case_variables(const std::vector<std::string> & names);
+
 /** @brief A key setup looked up, as the accessors recorded it, and the value the run used. */
 struct KeyRecord {
     std::string path;                 // "boundaries[0].p"
     KeyUse use;                       // empty type if only looked up (contains, a table, a value read directly)
     std::vector<std::string> values;  // accepted values, if a closed set
+    std::vector<std::string> expression;      // the variables of an expression it takes, if it takes one
+    std::vector<std::string> case_variables;  // those of them the case defines (record_case_variables)
     bool set = false;                 // in the input, or written into it by the program (a preset, --restart)
     bool by_name = true;              // looked up by its name, not only read by iterating its table
     std::string value;                // as TOML: the input's (in the key's plain units) or the default; empty

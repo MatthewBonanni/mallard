@@ -3,6 +3,14 @@
   2,
   3
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t"
+  ]
+ },
  "for_types": [
   "dirichlet",
   "inlet_mass_flow",

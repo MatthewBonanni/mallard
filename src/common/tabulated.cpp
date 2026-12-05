@@ -507,6 +507,7 @@ Entry read_entry(const Input & e, const std::string & where, const std::string &
         fields.push_back(column(size_t(i)));
         entry.variables.push_back(name + "_" + identifier(csv.names[size_t(i)]));
     }
+    record_case_variables(entry.variables);
     if (points) {
         if (e.contains("interpolation")) {
             throw invalid(e, where + ".interpolation", "interpolation", "is for tables (type = \"table\")",
@@ -552,6 +553,7 @@ std::vector<std::string> entry_variables(const Input & e) {
     } catch (const std::exception &) {
         return {};
     }
+    record_case_variables(variables);
     return variables;
 }
 
