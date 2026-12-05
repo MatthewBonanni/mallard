@@ -8,26 +8,249 @@ application. The run is the same run: the same setup, the same output files,
 run log and restart files, and the same results bit for bit as `mallard -i` on
 the same input.
 
+<!-- example: examples/api/first_run.cpp#all -->
 ```cpp
 #include <iostream>
 #include <mallard/mallard.h>
 
 int main(int argc, char ** argv) {
-    mallard::Session session(argc, argv);  // MPI and Kokkos, for the whole program
-    mallard::Solver solver(mallard::Case::from_toml_file("input.toml"));
-    solver.setup();
-    while (solver.advance_to(solver.time() + 0.01)) {
-        if (auto p = solver.monitor("wake_MEAN_P")) std::cout << solver.time() << " " << p->value << "\n";
-    }
-    return solver.finish();
+    mallard::Session session(argc, argv);  // MPI and Kokkos; takes --kokkos-num-threads=N out of argv
+    mallard::Solver solver(mallard::Case::from_toml_file(argc > 1 ? argv[1] : "input.toml"));
+    const int status = solver.run();  // setup, every step to the case's stop condition, the final output
+    std::cout << solver.step_count() << " steps to t = " << solver.time() << " s\n";
+    return status;
 }
 ```
 
-Every class, function and member: [C++ API reference](cpp_api_reference.md).
-The [example](../../examples/cpp_api) builds a program like this against an
-installed Mallard. The design and the plans for the next steps (Python
-bindings, typed configuration objects, plugins) are in
-[The C++ library API](../design/cpp_api.md).
+The [tutorial](#tutorial) goes from an install to a case built, run and read in
+code, on one process and on several. Every class, function and member:
+[C++ API reference](cpp_api_reference.md). Every program of this page is in
+[`examples/api`](../../examples/api), which each build of Mallard compiles and
+CI runs. The design: [The C++ library API](../design/cpp_api.md).
+
+## Tutorial
+
+One program, [`examples/api/tutorial.cpp`](../../examples/api/tutorial.cpp),
+builds the [Sod shock tube](https://matthewbonanni.github.io/mallard/docs/examples/#sod) in code, checks it, runs it
+with callbacks and reads its fields, then runs again on two processes. It
+takes about a second. The [Python tutorial](python.md#tutorial-a-case-from-python)
+is the same program in Python, and gives the same results.
+
+### Installing Mallard
+
+Build and install Mallard with MPI ([from source](../installation.md#from-source)
+has the details and the options), here into `~/mallard`:
+
+```sh
+git clone --recursive https://github.com/MatthewBonanni/mallard.git
+cmake -S mallard -B mallard/build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+      -DKokkos_ENABLE_THREADS=ON -DMallard_ENABLE_MPI=ON
+cmake --build mallard/build -j
+cmake --install mallard/build --prefix ~/mallard
+```
+
+### A first run
+
+In a new directory, copy [`first_run.cpp`](../../examples/api/first_run.cpp)
+and [`tutorial.cpp`](../../examples/api/tutorial.cpp) from `examples/api`, and
+write a `CMakeLists.txt` that finds the installed package
+([Building against Mallard](#building-against-mallard)):
+
+```cmake
+cmake_minimum_required(VERSION 3.21)
+project(tutorial LANGUAGES CXX)
+find_package(Mallard REQUIRED COMPONENTS 2d)
+add_executable(first_run first_run.cpp)
+add_executable(tutorial tutorial.cpp)
+target_link_libraries(first_run PRIVATE Mallard::mallard2d)
+target_link_libraries(tutorial PRIVATE Mallard::mallard2d)
+```
+
+`first_run.cpp`, the program at the top of this page, runs an input file as
+`mallard -i` does. Build both programs and run the first on the Sod case:
+
+```sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH=~/mallard && cmake --build build
+~/mallard/bin/mallard new sod sod && cd sod
+../build/first_run input.toml --kokkos-num-threads=2
+```
+
+It prints the setup, the progress table and the summary of `mallard -i`, then
+`... steps to t = 0.2 s`, and writes `solut/` and the run log `mallard.jsonl`,
+the same files bit for bit as `mallard -i input.toml`.
+
+### A case in code
+
+`tutorial.cpp` writes the case itself. It starts with the headers and a helper
+that reads an element of a field in either precision:
+
+<!-- example: examples/api/tutorial.cpp#includes -->
+```cpp
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include <mallard/config.h>
+#include <mallard/mallard.h>
+
+namespace config = mallard::config;
+using config::Expression;
+using mallard::Quantity;
+
+/** @brief Element (i, j) of a field in host memory, whatever the build's precision. */
+double at(const mallard::Field & f, int64_t i, int64_t j = 0) {
+    const int64_t k = i * f.strides[0] + (f.shape.size() > 1 ? j * f.strides[1] : 0);
+    if (f.type == mallard::ScalarType::float32) return static_cast<double>(static_cast<const float *>(f.data)[k]);
+    return static_cast<const double *>(f.data)[k];
+}
+```
+
+A `Session` starts MPI and Kokkos for the whole program; `session.rank()`
+lets the program print once, from rank 0:
+
+<!-- example: examples/api/tutorial.cpp#session -->
+```cpp
+mallard::Session session(argc, argv);  // MPI and Kokkos; takes --kokkos-num-threads=N out of argv
+const bool root = session.rank() == 0;  // print once, from rank 0
+```
+
+The case starts empty and gets each table from a
+[typed config](#typed-configs): a setter per key, typed by the key (a
+`Quantity` for a key with a unit, `config::Expression` for one that takes an
+[expression](expressions.md) of `x`, `y`, `t`). The probe `tube` integrates the
+density and takes the largest pressure over the domain at every step, as the
+monitors `tube_INTEGRAL_RHO` and `tube_MAX_P`:
+
+<!-- example: examples/api/tutorial.cpp#case -->
+```cpp
+mallard::Case shock_tube() {
+    mallard::Case c = mallard::Case::from_toml("")
+                          .set(config::Run().t_stop(Quantity(0.4, "ms")).cfl(0.8))
+                          .set(config::Mesh().type("cartesian").Nx(64).Ny(4).Lx(Quantity(1.0, "m")).Ly(Quantity(62.5, "mm")))
+                          .set(config::Physics().type("euler").gamma(1.4).p_ref(Quantity(1.0, "atm"))
+                                   .T_ref(Quantity(288.15, "K")).rho_ref(1.225))
+                          .set(config::Initialize().type("analytical").u({0.0, 0.0})
+                                   .rho(Expression("x < 0.5 ? 1.0 : 0.125")).p(Expression("x < 0.5 ? 1e5 : 1e4")));
+    const std::vector<std::string> zones = {"left", "right", "bottom", "top"};
+    for (std::size_t i = 0; i < zones.size(); i++) c = c.set(config::Boundaries(i).name(zones[i]).type("symmetry"));
+    return c.set(config::Probes(0).name("tube").region("domain").fields({"RHO", "P"}).reductions({"integral", "max"})
+                     .interval(1).reductions_file("tube.csv"))
+        .set(config::WriteData(0).prefix("solut/tube").format("vtu").fields({"RHO", "U_X", "P"})
+                 .time_interval(Quantity(0.2, "ms")));
+}
+```
+
+`case.toml()` is the TOML this writes, which the run records: `mallard -i` on
+it reruns the run.
+
+### Checking it
+
+`check()` sets the case up without running it ([Checking a case](#checking-a-case)):
+its errors, the time step and the cost, without writing a file.
+
+<!-- example: examples/api/tutorial.cpp#check -->
+```cpp
+mallard::CheckOptions options;
+options.log = [](const mallard::LogMessage &) {};  // the report only, without the setup's console output
+const mallard::CheckReport report = c.check(options);
+for (const mallard::CheckDiagnostic & d : report.diagnostics) {
+    if (root) std::cout << d.code << ": " << d.message << "\n";
+}
+if (!report.ok) return 1;
+if (root) std::cout << "dt " << report.time_step->dt << " s, " << report.cost->cells << " cells\n";
+```
+
+### Running it with callbacks
+
+`on_step` runs after every step, here to keep the largest pressure;
+`on_output` after each file written. `step()` returns `false` at `t_stop`:
+
+<!-- example: examples/api/tutorial.cpp#run -->
+```cpp
+mallard::Solver solver(c);
+solver.setup();
+const double mass0 = solver.monitor("tube_INTEGRAL_RHO")->value;
+double peak = 0.0;
+solver.on_step([&peak](mallard::Solver & s) { peak = std::max(peak, s.monitor("tube_MAX_P")->value); });
+solver.on_output([](const mallard::Output & o) {  // on rank 0, which writes the files
+    std::cout << "wrote " << o.path << " at t = " << o.time << " s\n";
+});
+while (solver.step()) {
+}
+```
+
+### Reading fields
+
+At the end of the run, `field()` gives each field on this rank's cells, in host
+memory here; monitors hold the values over every rank:
+
+<!-- example: examples/api/tutorial.cpp#fields -->
+```cpp
+const mallard::Field rho = solver.field("RHO", mallard::Memory::host);  // this rank's cells
+const mallard::Field centroid = solver.field("CENTROID", mallard::Memory::host);
+const mallard::Field volume = solver.field("VOLUME", mallard::Memory::host);  // cell areas in 2D, m^2
+double x_min = at(centroid, 0, 0), x_max = x_min, local_mass = 0.0;
+for (int64_t i = 0; i < rho.shape[0]; i++) {
+    x_min = std::min(x_min, at(centroid, i, 0));
+    x_max = std::max(x_max, at(centroid, i, 0));
+    local_mass += at(rho, i) * at(volume, i);
+}
+const double mass = solver.monitor("tube_INTEGRAL_RHO")->value;  // a monitor: over every rank's cells
+if (root) {
+    std::cout << solver.step_count() << " steps to t = " << solver.time() << " s; largest pressure " << peak
+              << " Pa\n"
+              << "mass " << mass << " kg/m, changed by " << std::abs(mass - mass0) / mass0 << "\n"
+              << "rank 0 of " << session.size() << " ranks holds " << rho.shape[0] << " cells, from x = "
+              << x_min << " to " << x_max << " m, and " << 100.0 * local_mass / mass << "% of the mass\n";
+}
+```
+
+`finish()` writes the final output and the summary, and returns the exit status
+`mallard -i` would:
+
+<!-- example: examples/api/tutorial.cpp#finish -->
+```cpp
+return solver.finish();
+```
+
+```sh
+cd .. && mkdir run && cd run && ../build/tutorial --kokkos-num-threads=2
+```
+
+prints, between the solver's own output,
+
+```text
+dt 1.67038e-05 s, 256 cells
+wrote solut/tube_000000.vtu at t = 0 s
+35 steps to t = 0.0004 s; largest pressure 100319 Pa
+mass 0.0351562 kg/m, changed by 0
+rank 0 of 1 ranks holds 256 cells, from x = 0.0078125 to 0.992188 m, and 100% of the mass
+wrote solut/tube_000001.vtu at t = 0.0002 s
+wrote solut/tube_000002.vtu at t = 0.0004 s
+```
+
+and writes `solut/tube.pvd` for ParaView. The mass is conserved to round-off.
+
+### On several processes
+
+The same program runs under MPI, unchanged: every rank runs the same calls,
+holds its share of the cells, and only rank 0 prints.
+
+```sh
+mpirun -n 2 ../build/tutorial --kokkos-num-threads=1
+```
+
+```text
+35 steps to t = 0.0004 s; largest pressure 100319 Pa
+mass 0.0351562 kg/m, changed by 0
+rank 0 of 2 ranks holds 128 cells, from x = 0.0078125 to 0.492188 m, and 80.0944% of the mass
+```
+
+The steps and monitors are those of one process; rank 0 holds the dense left
+half of the tube. [MPI](#mpi) has the rest: what runs on which rank, and a
+program that runs Mallard on some of its processes only.
 
 ## Building against Mallard
 
@@ -93,12 +316,12 @@ are checked when the run is set up, as a file's are: a misspelled key is an
 error. `case.save(path)` writes the text to a file and returns the case of that
 file, for runs that should build from the input on disk.
 
+<!-- example: examples/api/guide.cpp#sweep -->
 ```cpp
-const mallard::Case base = mallard::Case::from_toml_file("input.toml");
-for (const double cfl : {0.3, 0.5, 0.7}) {
-    const std::string dir = "cfl_" + std::to_string(cfl);
+for (const std::string cfl : {"0.3", "0.5", "0.7"}) {
+    const std::string dir = "cfl_" + cfl;
     std::filesystem::create_directories(dir);
-    const mallard::Case c = base.set("run.cfl", cfl)
+    const mallard::Case c = base.set("run.cfl", std::stod(cfl))
                                 .set("write_data[0].prefix", dir + "/flow")
                                 .set("output.run_log", dir + "/mallard.jsonl");
     mallard::Solver solver(c.save(dir + "/input.toml"));
@@ -120,14 +343,12 @@ and documented as [the input reference](../input.md) documents the key.
 `case.set(key, value)`: a typed config writes TOML, which setup then reads and
 checks as a file's, so the run still builds from the TOML and records it.
 
+<!-- example: examples/api/guide.cpp#typed -->
 ```cpp
-#include <mallard/config.h>
-namespace config = mallard::config;
-
-const mallard::Case c = mallard::Case::from_toml_file("input.toml")
-    .set(config::Run().cfl(0.5).t_stop(mallard::Quantity(2.0, "ms")))
+const mallard::Case c = mallard::Case::from_toml(input)
+    .set(config::Run().cfl(0.5).t_stop(mallard::Quantity(0.2, "ms")))
     .set(config::Numerics().face_reconstruction(config::NumericsFaceReconstruction().type("TENO").order(5)))
-    .set(config::Probes(1).name("wake").fields({"P"}).point({0.5, 0.1}).file("wake.csv"));
+    .set(config::Probes(1).name("wall").fields({"P"}).point({0.95, 0.03}).file("wall.csv"));
 ```
 
 - **Classes.** A table's class is its path in CamelCase: `[run]` is
@@ -187,12 +408,13 @@ console output. It needs a `Session`, and is collective under MPI.
 accepted `values`. This is what an editor of the input shows beside each key:
 what setup read for this case, exactly.
 
+<!-- example: examples/api/guide.cpp#check -->
 ```cpp
 const mallard::CheckReport r = c.check();
 for (const mallard::CheckUnusedKey & k : r.unused_keys) std::cerr << k.key << ": did you mean " << k.suggestion << "\n";
-if (r.ok) std::cout << "dt " << r.time_step->dt << " s, " << r.cost->wall_per_time << " wall s per s\n";
+if (r.ok && root) std::cout << "dt " << r.time_step->dt << " s, " << r.cost->wall_per_time << " wall s per s\n";
 for (const mallard::InputKey & k : r.keys) {
-    if (!k.set && !k.type.empty()) std::cout << k.path << " = " << k.value << " " << k.unit << " (default)\n";
+    if (root && !k.set && !k.type.empty()) std::cout << k.path << " = " << k.value << " " << k.unit << " (default)\n";
 }
 ```
 
@@ -230,11 +452,14 @@ the run says where it departed from its input. Time and step count are not
 part of the state, and the output written at setup (the start's snapshot) holds
 the initial state of the input.
 
+<!-- example: examples/api/guide.cpp#state -->
 ```cpp
-solver.setup();
+solver.setup();  // the initial state, set by the input
 mallard::Field rho = solver.writable_field("RHO", mallard::Memory::host);
-auto * values = static_cast<double *>(rho.data);
-for (int64_t i = 0; i < rho.shape[0]; i++) values[i * rho.strides[0]] *= 1.01;
+if (rho.type == mallard::ScalarType::float64) {  // a double-precision build
+    auto * values = static_cast<double *>(rho.data);
+    for (int64_t i = 0; i < rho.shape[0]; i++) values[i * rho.strides[0]] *= 1.01;
+}
 solver.commit_state();
 ```
 
@@ -255,9 +480,10 @@ per-stage callback, steps run kernel by kernel on the host side, so register
 one only for the steps that need it. Neither changes the results: a run with
 callbacks that only read takes the steps of `mallard -i` bit for bit.
 
+<!-- example: examples/api/guide.cpp#callbacks -->
 ```cpp
-solver.on_step([](mallard::Solver & s) {
-    if (auto p = s.monitor("wake_MEAN_P"); p && p->value > 2e5) std::cout << "high pressure at " << s.time() << "\n";
+solver.on_step([root](mallard::Solver & s) {
+    if (auto p = s.monitor("tube_MAX_P"); p && p->value > 1.2e5 && root) std::cout << "high pressure at " << s.time() << "\n";
 });
 ```
 
@@ -276,8 +502,11 @@ they keep the GPU's step queue and CUDA graphs; they get their record only and
 may not call the solver. Progress rows come every `[output] check_interval`
 steps and at the start and end of the run.
 
+<!-- example: examples/api/guide.cpp#progress -->
 ```cpp
-solver.on_progress([](const mallard::Progress & p) { std::cout << p.step << " " << p.fraction << "\n"; });
+solver.on_progress([root](const mallard::Progress & p) {
+    if (root) std::cout << p.step << " " << p.fraction << "\n";
+});
 solver.on_output([](const mallard::Output & o) { std::cout << "wrote " << o.path << "\n"; });
 ```
 
@@ -290,6 +519,7 @@ line, and each warning and error with its diagnostic code, as a
 does nothing silences the solver; an empty one (the default) prints again. The
 run log and output files are the same either way.
 
+<!-- example: examples/api/guide.cpp#log -->
 ```cpp
 std::ofstream log("solver.log");
 solver.set_log([&](const mallard::LogMessage & m) { log << m.text << "\n"; });
@@ -310,9 +540,11 @@ prints, with the fix, and `code()` its [diagnostic code](running.md#warnings-and
 (`E-INPUT`, `E-KEY-UNUSED`, `E-DIVERGED`, ...). An input is checked as its file
 would be, so a misspelled or unused key is an error, with suggestions.
 
+<!-- example: examples/api/guide.cpp#errors -->
 ```cpp
 try {
-    solver.setup();
+    mallard::Solver misspelled(c.set("run.cfll", 0.5));
+    misspelled.setup();
 } catch (const mallard::Error & e) {
     std::cerr << "error " << e.code() << ": " << e.what() << "\n";
 }

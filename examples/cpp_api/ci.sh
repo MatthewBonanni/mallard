@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds run_case against an installed Mallard (find_package(Mallard)), runs examples/sod with it and
-# with the installed mallard, and checks that both write the same values bit for bit (mallard diff) and the
-# same meshes (mallard info).
+# Builds run_case and the programs of examples/api against an installed Mallard (find_package(Mallard)), runs
+# examples/sod with run_case and with the installed mallard, and checks that both write the same values bit for bit
+# (mallard diff) and the same meshes (mallard info).
 #
 #   examples/cpp_api/ci.sh PREFIX WORKDIR
 set -eu
@@ -11,6 +11,9 @@ work=$(cd "$2" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 cmake -S "$here" -B "$work/build" -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$work/build"
+# The programs of the API guides build against the install as the tutorial says
+cmake -S "$here/../api" -B "$work/build-api" -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$work/build-api"
 for run in api executable; do
     rm -rf "${work:?}/$run"
     mkdir -p "$work/$run"
