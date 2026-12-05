@@ -86,6 +86,8 @@ struct Condition {
     std::string key;
     std::string text;
     std::size_t line = 0;
+    std::string field;  // an isosurface's field and value (level: field - value)
+    double value = 0.0;
 };
 
 /** @brief The fields of conditions that read the velocity gradient, last among condition_variables. */
