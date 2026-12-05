@@ -1460,7 +1460,9 @@ TEST(RegionSnapshotsTest, C0SurfacesOnCurvedMeshes) {
             }
             EXPECT_GE(r_min, 1.0 - sag - 1e-12) << file;
             EXPECT_LE(r_max, 2.0 + 1e-12) << file;
-            if (f[1] == 's') EXPECT_LT(r_min, 1.0 + 1e-12) << file << ": the shape stops short of the inner wall";
+            if (f[1] == 's') {
+                EXPECT_LT(r_min, 1.0 + 1e-12) << file << ": the shape stops short of the inner wall";
+            }
         }
     }
 }
