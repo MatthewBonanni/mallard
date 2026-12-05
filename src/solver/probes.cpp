@@ -2311,8 +2311,8 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     const auto c0_unsupported = [&](const std::string & what) {
         throw InputError(Diagnostic{.key = key + "." + continuity::KEY,
                                     .line = line_of(entry, continuity::KEY),
-                                    .message = "= \"" + continuity::C0 + "\" is written for isosurfaces, cut planes "
-                                               "and surfaces of shapes of [[write_data]] so far, not " + what,
+                                    .message = "= \"" + continuity::C0 + "\" is written for isosurfaces, cut planes, "
+                                               "surfaces of shapes and boundary zones of [[write_data]] so far, not " + what,
                                     .fix = "Remove " + continuity::KEY,
                                     .docs = "docs/guide/output.md#continuous-surfaces"});
     };
@@ -2730,7 +2730,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     if (c0) {
         const bool iso = elements && elements->solution();
         const std::optional<uint32_t> carrier = elements && !iso ? analytic_carrier(*elements) : std::nullopt;
-        if (!iso && !cut && !carrier) c0_unsupported("this region");
+        if (!iso && !cut && !carrier && !boundary) c0_unsupported("this region");
         auto k = std::make_shared<Probe::Continuous>();
         std::vector<int32_t> codes;
         if (cut) {
@@ -2748,6 +2748,8 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
             k->surface = std::make_shared<const region::Region>(elements->with_root(elements->root(), elements->copies()));
             k->carrier = *carrier;
             codes.push_back(CellSampler::RHO);
+        } else if (boundary) {
+            k->zone = true;
         } else {
             const region::Condition & c = elements->conditions().at(0);
             const int32_t point = code::point_code(c.field);
@@ -2769,7 +2771,10 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         k->gradients = std::any_of(codes.begin(), codes.end(), [](int32_t c) {
             return c >= code::POINT_DERIVED && c < code::POINT_DERIVED + code::MACH;
         });
-        if (mesh_in) {
+        p.continuous = k;
+        if (mesh_in && k->zone) {
+            if (comm::is_root() || !distributed) p.weld_zone();
+        } else if (mesh_in) {
             if (iso && !region::single_level(*mesh_in, *p.isosurface->region)) {
                 c0_unsupported("an isosurface clipped, flipped, or on a mesh with curved cells");
             }
@@ -2779,7 +2784,6 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
             k->summary = iso ? p.isosurface->region->summary() : carrier ? elements->summary() : "cut plane";
             k->codes = to_device(codes, "probe_c0_codes");
         }
-        p.continuous = std::move(k);
     }
     if (p.average) {
         for (auto & v : p.variables) v = "MEAN_" + v;
@@ -3680,7 +3684,7 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
         } else {
             Kokkos::Timer timer;
             if (p.motion) slot < 0 ? p.move(double(t)) : p.moved(static_cast<uint64_t>(slot));
-            if (p.continuous) {
+            if (p.continuous && !p.continuous->zone) {
                 p.extract_continuous(*fields);
             } else if (p.isosurface) {
                 slot < 0 ? p.extract(double(t)) : p.extracted(static_cast<uint64_t>(slot));
@@ -3714,6 +3718,7 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
             }
         }
         if (!comm::is_root()) return;
+        if (p.continuous && p.continuous->zone) p.average_zone(nodes);
         if (p.write_samples) {
             if (p.format == Format::CSV) {
                 std::ostream & out = *p.out;
@@ -4534,6 +4539,56 @@ void Probes::Probe::write_vtkhdf([[maybe_unused]] const snapshot_block::Block & 
     }
     vtkhdf_steps = k + 1;
 #endif
+}
+
+void Probes::Probe::weld_zone() {
+    probe::Geometry & g = geometry;
+    Continuous & k = *continuous;
+    if (!g.segments.empty()) {
+        std::map<uint64_t, uint32_t> index;
+        g.vertices.clear();
+        g.polygon_offsets = {0};
+        g.polygon_vertices.clear();
+        for (size_t i = 0; i < g.segments.size(); i++) {
+            const auto [it, added] = index.try_emplace(g.segment_nodes[i], static_cast<uint32_t>(g.vertices.size()));
+            if (added) g.vertices.push_back(g.segments[i]);
+            g.polygon_vertices.push_back(it->second);
+            if (i % 2 == 1) g.polygon_offsets.push_back(g.polygon_vertices.size());
+        }
+    }
+    // Each vertex's normal: the sum of its faces' area vectors, normalized
+    k.point_normals.assign(3 * g.vertices.size(), 0.0);
+    for (size_t s = 0; s + 1 < g.polygon_offsets.size(); s++) {
+        for (uint64_t v = g.polygon_offsets[s]; v < g.polygon_offsets[s + 1]; v++) {
+            for (size_t d = 0; d < N_DIM; d++) k.point_normals[3 * g.polygon_vertices[v] + d] += g.normals[s][d] * g.node_weights[s];
+        }
+    }
+    for (size_t v = 0; v < g.vertices.size(); v++) {
+        double * n = &k.point_normals[3 * v];
+        const double norm = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (norm > 0.0) {
+            for (size_t d = 0; d < 3; d++) n[d] /= norm;
+        }
+    }
+    g.normals.clear();
+}
+
+void Probes::Probe::average_zone(const std::vector<double> & values) {
+    const probe::Geometry & g = geometry;
+    Continuous & k = *continuous;
+    const size_t m = k.point_variables.size(), n_cols = n_evaluated();
+    std::vector<uint32_t> count(g.vertices.size(), 0);
+    k.point_values.assign(g.vertices.size() * m, 0.0);
+    for (size_t s = 0; s + 1 < g.polygon_offsets.size(); s++) {
+        for (uint64_t i = g.polygon_offsets[s]; i < g.polygon_offsets[s + 1]; i++) {
+            const uint32_t v = g.polygon_vertices[i];
+            count[v]++;
+            for (size_t j = 0; j < m; j++) k.point_values[v * m + j] += values[s * n_cols + k.point_variables[j]];
+        }
+    }
+    for (size_t v = 0; v < count.size(); v++) {
+        for (size_t j = 0; j < m && count[v] > 0; j++) k.point_values[v * m + j] /= static_cast<double>(count[v]);
+    }
 }
 
 std::vector<probe::GeometryArray> Probes::Probe::continuous_point_arrays() const {
