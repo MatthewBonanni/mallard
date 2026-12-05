@@ -271,7 +271,9 @@ the truncation error. The 2 × $N_r$ nearest cells of a jittered hexahedral or
 prism mesh span only about three cell layers per direction, so odd degrees
 (3 and 5) see the extra layer they need only through such offsets:
 Lebesgue constants of 20 to 150 and $O(1)$ errors at order 4. Why the 3D
-bound is 4 rather than 10: [3D stability](#3d-stability).
+bound is 4 rather than 10: [3D stability](#3d-stability). What the constant
+bounds, how the bounds were chosen and what they change against fixed
+stencil sizes: [Lebesgue-bound design notes](../design/lebesgue_stencils.md).
 
 **Pyramids at odd degrees.** At orders 4 and 6 ($r = 3$, 5), a pyramid
 starts from
@@ -719,7 +721,10 @@ degrees (below) against the central stencil size:
 Making only the near-degenerate cells first order removes these modes, and
 in the walled boxes the energy is produced at their wall faces. Bounds of 5
 to 7 do not remove them. Order 6 on tetrahedra and pyramids reaches only
-$\Lambda = 4.3$ to 5, hence the slack of 1.25 above. That leaves one slower
+$\Lambda = 4.3$ to 5 (up to 6.3 in small boxes with walls; every chosen
+constant by cell type and order:
+[design notes](../design/lebesgue_stencils.md#validation)), hence the slack
+of 1.25 above. That leaves one slower
 mode, at order 6 on 25:1 Kuhn tetrahedra with side walls ($+0.022$; $+10^{-7}$
 with the best stencil).
 
