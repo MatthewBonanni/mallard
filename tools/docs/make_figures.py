@@ -45,6 +45,7 @@ import post_flame
 import probes
 import python
 import regions
+import rotating_frame
 import run_report
 import runs
 import scaling
@@ -88,6 +89,7 @@ def main():
     particle_injection.figures(args.mallard)
     particles.figures(args.mallard)
     post_flame.figures()
+    rotating_frame.figures()
     scaling.figures()
     schematics.figures()
     structured_blocks.figures(args.mallard)
