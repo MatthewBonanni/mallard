@@ -12,11 +12,11 @@
 #ifndef SOLVER_INTERNAL_H
 #define SOLVER_INTERNAL_H
 
+#include "solver.h"
+
 #include <exception>
 #include <string>
 #include <vector>
-
-#include "solver.h"
 
 class Mesh;
 
