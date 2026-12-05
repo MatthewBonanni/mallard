@@ -235,7 +235,6 @@ int Solver::finish_run() {
         probes.finish(step, t);
         copy_device_to_host();
         write_data(true);
-        if (particles) particles->write(step, static_cast<double>(t));
         const snapshot_block::Reason reason(snapshot_block::reason::STOP);
         const std::string restart_file =
             control_stop.empty() && trigger_stop.empty() ? std::string() : write_restarts();
