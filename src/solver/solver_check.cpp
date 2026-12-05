@@ -1089,6 +1089,14 @@ void Solver::check_settings(CheckReport & r) const {
                                                          "limit of %s for smooth flow: lower run.cfl (or run.dt)",
                                                          r.cfl, r.cfl_limit, r.integrator.c_str()));
     }
+    if (positivity_limiter) {
+        const std::string unmet = positivity_unmet();
+        if (!unmet.empty()) {
+            r.warning(diagnostic_code::POSITIVITY_CFL,
+                      "bound_preserving limits the convective fluxes, but cannot keep density and pressure positive: " +
+                          unmet + ". Use SSPRK3 and cfl = 0.5 (or less)");
+        }
+    }
     const double t0 = static_cast<double>(t);
     const double t_end = t_stop ? static_cast<double>(*t_stop) : std::numeric_limits<double>::infinity();
     for (size_t i = 0; i < triggers.size(); i++) {
