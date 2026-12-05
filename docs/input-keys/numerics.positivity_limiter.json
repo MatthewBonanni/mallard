@@ -1,0 +1,9 @@
+{
+ "dims": [
+  2,
+  3
+ ],
+ "set_in": [],
+ "type": "bool",
+ "unset": "on with TENO's bound_preserving in planar single-gas runs, else off"
+}
