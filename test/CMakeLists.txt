@@ -55,6 +55,7 @@ set(MALLARD_TEST_SOURCES
     gas_models_test.cpp
     restart_changes_test.cpp
     stencils_test.cpp
+    lebesgue_test.cpp
     run_report_test.cpp
     run_page_test.cpp
     error_messages_test.cpp
@@ -115,6 +116,7 @@ if(Mallard_DIM EQUAL 2)
     mpi_test.cpp
     periodic_test.cpp
     preset_validation_test.cpp
+    positivity_test.cpp
     )
 else()
     list(APPEND MALLARD_TEST_SOURCES
