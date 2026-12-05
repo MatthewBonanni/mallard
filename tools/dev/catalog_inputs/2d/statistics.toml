@@ -50,6 +50,7 @@ sensor_threshold = 0.65
 upwind_floor = 0.05
 dilatation_scale = 1.0e-5
 central = "cell_averages"
+two_point = "ranocha"
 
 [numerics.error_control]
 tolerance = 1.0e-4
