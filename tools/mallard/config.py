@@ -323,7 +323,7 @@ class ParticlesInjectorsDiameter(Table):
         'spread': ('spread', 'value', None),
     }
 
-    def __init__(self, *, basis: Literal['mass', 'number'] | str | None = None, diameters: list | None = None, distribution: Literal['log_normal', 'nukiyama_tanasawa', 'rosin_rammler', 'table', 'uniform'] | str | None = None, exponent: object = None, max: float | str | tuple | None = None, median: float | str | tuple | None = None, min: float | str | tuple | None = None, pdf: list | None = None, sigma: object = None, size: float | str | tuple | None = None, spread: object = None):
+    def __init__(self, *, basis: Literal['mass', 'number'] | str | None = None, diameters: list | None = None, distribution: Literal['log_normal', 'nukiyama_tanasawa', 'rosin_rammler', 'table', 'uniform'] | str | None = None, exponent: object = None, max: float | str | tuple | Expression | None = None, median: float | str | tuple | Expression | None = None, min: float | str | tuple | Expression | None = None, pdf: list | None = None, sigma: object = None, size: float | str | tuple | Expression | None = None, spread: object = None):
         r"""
         basis: One of mass, number; required; 2D.
         diameters: Length (m), a number in SI units or a quantity with its unit; required; 2D.
@@ -433,7 +433,7 @@ class BoundariesTurbulence(Table):
         'zero_net_flux': ('zero_net_flux', 'value', None),
     }
 
-    def __init__(self, *, convection_velocity: object = None, length_scale: object = None, points_per_length: float | None = None, profile: str | None = None, reynolds_stress: object = None, seed: object = None, zero_net_flux: bool | None = None):
+    def __init__(self, *, convection_velocity: object = None, length_scale: object = None, points_per_length: float | None = None, profile: str | Expression | None = None, reynolds_stress: object = None, seed: object = None, zero_net_flux: bool | None = None):
         r"""
         convection_velocity: `U_c` of Taylor's hypothesis (default the area-averaged mean inflow speed); with a
             `u` of `t`, that of `t = 0`, so set it when the mean starts at rest or varies widely. 3D.
@@ -582,7 +582,7 @@ class InitializeRegions(Table):
         'u': ('u', 'value', None),
     }
 
-    def __init__(self, *, C: str | None = None, T: object = None, X: object = None, Y: object = None, Z: object = None, balance: object = None, cells: Literal['center', 'volume_fraction'] | str | None = None, name: str | None = None, p: object = None, priority: int | None = None, region: Region | dict | Inline | str | None = None, rho: object = None, turbulence: InitializeRegionsTurbulence | dict | Inline | str | None = None, u: object = None):
+    def __init__(self, *, C: str | Expression | None = None, T: object = None, X: object = None, Y: object = None, Z: object = None, balance: object = None, cells: Literal['center', 'volume_fraction'] | str | None = None, name: str | None = None, p: object = None, priority: int | None = None, region: Region | dict | Inline | str | None = None, rho: object = None, turbulence: InitializeRegionsTurbulence | dict | Inline | str | None = None, u: object = None):
         r"""
         C: Required.
         T: Values inside: numbers, quantities with units, or expressions. At most two of `rho`, `p`, `T`; one
@@ -926,7 +926,7 @@ class ParticlesInjectors(Table):
         'weight': ('weight', 'quantity', None),
     }
 
-    def __init__(self, *, cone_angle: float | str | tuple | None = None, count: int | None = None, diameter: ParticlesInjectorsDiameter | dict | Inline | str | None = None, direction: list | None = None, end: float | str | tuple | None = None, mass: float | str | tuple | None = None, mass_flow: float | str | tuple | None = None, name: str | None = None, point: list | None = None, rate: float | str | tuple | None = None, region: Region | dict | Inline | str | None = None, speed: float | str | tuple | None = None, start: float | str | tuple | None = None, temperature: float | str | tuple | None = None, velocity: list | None = None, weight: float | str | tuple | None = None):
+    def __init__(self, *, cone_angle: float | str | tuple | Expression | None = None, count: int | None = None, diameter: ParticlesInjectorsDiameter | dict | Inline | str | Expression | None = None, direction: list | None = None, end: float | str | tuple | None = None, mass: float | str | tuple | None = None, mass_flow: float | str | tuple | Expression | None = None, name: str | None = None, point: list | None = None, rate: float | str | tuple | Expression | None = None, region: Region | dict | Inline | str | None = None, speed: float | str | tuple | Expression | None = None, start: float | str | tuple | None = None, temperature: float | str | tuple | Expression | None = None, velocity: list | None = None, weight: float | str | tuple | Expression | None = None):
         r"""
         cone_angle: Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill
             (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0. Angle (rad), a number in deg
@@ -1265,7 +1265,7 @@ class Boundaries(Table):
         'where': ('where', 'value', None),
     }
 
-    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, mass_flux: float | str | tuple | None = None, mdot: float | str | tuple | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | None = None, profile: object = None, q: float | str | tuple | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | None = None):
+    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | Expression | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, mass_flux: float | str | tuple | Expression | None = None, mdot: float | str | tuple | Expression | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | Expression | None = None, profile: object = None, q: float | str | tuple | Expression | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | Expression | None = None):
         r"""
         C: Default 0.0.
         T: Temperature (K), a number in SI units or a quantity with its unit; required.
@@ -1436,7 +1436,7 @@ class Initialize(Table):
         'u': ('u', 'quantity', None),
     }
 
-    def __init__(self, *, C: float | None = None, T: float | str | tuple | None = None, X: dict | None = None, Y: object = None, Z: float | None = None, balance: str | None = None, data: list[InitializeData] | None = None, degree: int | None = None, file: str | None = None, limiter: str | None = None, mesh: InitializeMesh | dict | Inline | str | None = None, n_subdivisions: int | None = None, p: float | str | tuple | None = None, periodic: object = None, regions: list[InitializeRegions] | None = None, rho: object = None, turbulence: InitializeTurbulence | dict | Inline | str | None = None, type: Literal['analytical', 'constant', 'remap', 'restart'] | str | None = None, u: list | None = None):
+    def __init__(self, *, C: float | None = None, T: float | str | tuple | Expression | None = None, X: dict | None = None, Y: object = None, Z: float | None = None, balance: str | None = None, data: list[InitializeData] | None = None, degree: int | None = None, file: str | None = None, limiter: str | None = None, mesh: InitializeMesh | dict | Inline | str | None = None, n_subdivisions: int | None = None, p: float | str | tuple | Expression | None = None, periodic: object = None, regions: list[InitializeRegions] | None = None, rho: object = None, turbulence: InitializeTurbulence | dict | Inline | str | None = None, type: Literal['analytical', 'constant', 'remap', 'restart'] | str | None = None, u: list | None = None):
         r"""
         C: (`flamelet`) Mixture fraction in [0, 1] and progress variable within the table's range at `Z`, both
             default 0; numbers (`constant`) or expressions (`analytical`); `C = "burnt"` takes the table's burnt
