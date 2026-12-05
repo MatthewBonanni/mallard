@@ -186,7 +186,8 @@ constant. Supersonic outflow takes $\mathbf{W}^L$, supersonic inflow the
 target. The low-Mach correction applies at characteristic faces, and
 MUSCL boundary cells there reconstruct without the zero-gradient ghosts
 ([Finite-volume discretization and reconstruction](finite_volume.md#muscl)). An inlet's target velocity is per
-face and may carry synthetic turbulence ([Large-eddy simulation](les.md#synthetic-inflow-turbulence)).
+face and may carry synthetic turbulence ([Large-eddy simulation](les.md#synthetic-inflow-turbulence))
+or a precursor's planes ([Precursor inflow](les.md#precursor-inflow)).
 
 ![Waves at characteristic boundaries](../images/theory/characteristics-light.svg#gh-light-mode-only)
 ![Waves at characteristic boundaries](../images/theory/characteristics-dark.svg#gh-dark-mode-only)

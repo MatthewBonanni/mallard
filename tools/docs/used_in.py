@@ -58,6 +58,8 @@ RULES = {
         (lambda t: any("nscbc" in b for b in boundaries(t)), None),
     ("boundary_conditions.md", "### Synthetic turbulence (`turbulence`)"):
         (lambda t: any("turbulence" in b for b in boundaries(t)), None),
+    ("boundary_conditions.md", "### Precursor inflow (`precursor`)"):
+        (lambda t: any("precursor" in b for b in boundaries(t)), None),
     ("initialization.md", "## Uniform state"): (lambda t: t.get("initialize", {}).get("type") == "constant", None),
     ("initialization.md", "## Expressions"): (lambda t: t.get("initialize", {}).get("type") == "analytical", None),
     ("initialization.md", "## Regions"): (lambda t: "regions" in t.get("initialize", {}), None),
@@ -112,6 +114,8 @@ RULES = {
     ("particles.md", "## Per-particle quantities"): (lambda t: "quantities" in t.get("particles", {}), None),
     ("particles.md", "## Particle probes"): (lambda t: "probes" in t.get("particles", {}), None),
     ("probes.md", "## Probes: `[[probes]]`"): (lambda t: "probes" in t, None),
+    ("probes.md", "### Planes for precursor inflows"):
+        (lambda t: any(p.get("type") == "plane" for p in t.get("probes", [])), None),
     ("probes.md", "### Region probes"): (lambda t: any("region" in p for p in t.get("probes", [])), None),
     ("physics.md", "## Euler and Navier–Stokes"): (lambda t: "type" in t.get("physics", {}), None),
     ("physics.md", "### Viscosity laws"): (lambda t: "viscosity_model" in t.get("physics", {}), None),

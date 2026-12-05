@@ -42,6 +42,7 @@ import particle_evaporation
 import particle_injection
 import particles
 import post_flame
+import precursor_inflow
 import probes
 import python
 import regions
@@ -88,6 +89,7 @@ def main():
     particle_injection.figures(args.mallard)
     particles.figures(args.mallard)
     post_flame.figures()
+    precursor_inflow.figures()
     scaling.figures()
     schematics.figures()
     structured_blocks.figures(args.mallard)

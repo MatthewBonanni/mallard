@@ -212,6 +212,7 @@ void Solver::read_boundaries() {
         if (e.bc.type == BoundaryType::INLET_STATE && e.bc.is_characteristic()) {
             e.inlet = std::make_shared<const InletProfile>(bound, where_name);
             if (InletProfile::turbulent(bound)) e.turbulence = SyntheticInflow::read(bound, where_name);
+            if (bound.contains("precursor")) e.precursor = PrecursorInflow::read(bound, where_name);
         }
     }
 }
