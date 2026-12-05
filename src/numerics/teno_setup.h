@@ -57,9 +57,19 @@ constexpr double PYRAMID_ODD_FACTOR = 2.5;
 // prisms stretched 1.2 to 1.6 : 1 along their axis need 1.2 to 1.85 times the cap
 constexpr double WIDE_FACTOR = 2.0;
 
+// The search tries central stencils of up to this many times nk entries past
+// where it starts, from stencil_factor times nk but never below 2 (the default):
+// a narrower window can hold only sizes that split a lattice shell (#1683)
+constexpr double SEARCH_WINDOW = 1.5;
+
+/** @brief Central stencil size up to which the search tries, before the 3D search's extra 64 entries. */
+inline uint16_t central_cap(const uint8_t nk, const double stencil_factor) {
+    return static_cast<uint16_t>(std::ceil(((stencil_factor > 2.0 ? stencil_factor : 2.0) + SEARCH_WINDOW) * nk));
+}
+
 /** @brief The most entries a central stencil of nk monomials can have: the search's cap, in 3D times WIDE_FACTOR. */
-inline uint16_t widest_large(const uint8_t nk) {
-    const auto cap = static_cast<uint16_t>(std::ceil(3.5 * nk));
+inline uint16_t widest_large(const uint8_t nk, const double stencil_factor) {
+    const uint16_t cap = central_cap(nk, stencil_factor);
     return N_DIM == 3 ? static_cast<uint16_t>(WIDE_FACTOR * (cap + 64)) : cap;
 }
 
