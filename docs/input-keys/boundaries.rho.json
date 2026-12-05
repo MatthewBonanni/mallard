@@ -14,6 +14,9 @@
    "u_m"
   ]
  },
+ "for_types": [
+  "dirichlet"
+ ],
  "set_in": [
   "examples/double_mach/input.toml",
   "examples/noh_axisymmetric/input.toml",

@@ -207,6 +207,7 @@ std::vector<std::string> Convergence::read(const Input & input) {
                           .fix = "Add tolerance as well",
                           .docs = DOCS});
     }
+    record_path("statistics.convergence.file", {.output = true, .extensions = {".csv"}});
     file = find_value_or<std::string>(table, "file", "convergence.csv");
     return listed;
 }

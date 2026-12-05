@@ -419,6 +419,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
     }
     is_droplet = type == "droplet";
     is_solid = type == "solid" || is_droplet;
+    record_path("particles.file", {.extensions = {".csv"}});
     file = find_optional<std::string>(table, "file", "no particle file").value_or("");
     R = gas ? static_cast<double>(gas->R) : 0.0;
     Start start;
@@ -1223,6 +1224,7 @@ std::vector<Particles::Wall> Particles::wall_entries(const Input & table) const 
         Wall wall;
         wall.where = "particles.walls[" + std::to_string(k) + "]";
         wall.line = line_of(e, "zones");
+        record_reference("particles.walls.zones", "zones");
         wall.zones = find_value<std::vector<std::string>>(e, "zones");
         const std::string interaction = find_value_or<std::string>(e, "interaction", "rebound");
         if (interaction != "rebound" && interaction != "stick") {
