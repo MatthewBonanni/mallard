@@ -14,6 +14,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -447,11 +448,12 @@ static const std::unordered_map<LimiterType, std::string> LIMITER_NAMES = {
  *        of the lowest global id, agreed over the ranks, so that a cell's
  *        row does not depend on the partition. Boundary faces' states still
  *        come from LSQGradientFunctor::neighbor. The cells of structured
- *        blocks whose faces all have a neighbor take their neighbors as the
- *        cell plus their block shape's offsets (one per face slot).
+ *        blocks take their neighbors as the cell plus their block shape's
+ *        offsets (one per face slot, BOUNDARY across a boundary face).
  */
 struct MUSCLTables {
     static constexpr uint32_t NONE = ~0u;
+    static constexpr int32_t BOUNDARY = std::numeric_limits<int32_t>::min();
     Kokkos::View<uint32_t *[2]> row;  // (cell): its weights row and offsets row, or NONE; empty if no cell has one
     Kokkos::View<rtype *> weights;    // ((row stride + slot) N_DIM + d)
     Kokkos::View<rtype *> offsets;    // ((row stride + slot) N_DIM + d)
@@ -474,7 +476,7 @@ struct MUSCLTables {
     /** @brief The neighbor of cell c across its face slot k, by offsets o or by its face; -1 across a boundary. */
     KOKKOS_INLINE_FUNCTION
     int32_t neighbor(const uint32_t c, const uint32_t k, const int32_t * o) const {
-        if (o) return int32_t(c) + o[k];
+        if (o) return o[k] == BOUNDARY ? -1 : int32_t(c) + o[k];
         const uint32_t f = faces_of_cell(offsets_faces_of_cell(c) + k);
         const int32_t c0 = cells_of_face(f, 0);
         return c0 == int32_t(c) ? cells_of_face(f, 1) : c0;

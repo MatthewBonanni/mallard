@@ -193,9 +193,11 @@ void Solver::init_output(region::Regions & regions) {
     }
     high_order_output.init(mesh, face_reconstruction.get(), is_mixture(), lagrange_view);
     if (contains_optional(input, "write_data")) {
-        for (const auto & output : find_value<std::vector<Input>>(input, "write_data")) {
-            add_data_writers(output, regions);
+        const auto outputs = find_value<std::vector<Input>>(input, "write_data");
+        for (size_t i = 0; i < outputs.size(); i++) {
+            independently("write_data[" + std::to_string(i) + "]", [&] { add_data_writers(outputs[i], regions); });
         }
+        stop_if_failed();
     }
     high_order_output.setup();
     if (probes.any_gradients()) allocate_viscous_gradients();
@@ -290,16 +292,21 @@ Probes::Snapshot Solver::snapshot_of(const WriterTarget & target) {
             target.vtkhdf ? Probes::Format::VTKHDF : Probes::Format::VTP};
 }
 
-void Solver::read_write_data(region::Regions & regions, Probes & probe_reader) const {
+void Solver::read_write_data(region::Regions & regions, Probes & probe_reader) {
     if (!contains_optional(input, "write_data")) return;
-    for (const auto & output : find_value<std::vector<Input>>(input, "write_data")) {
-        for (const WriterTarget & target : write_data_targets(output, regions)) {
-            if (target.kind == probe::RegionValue::Kind::WHOLE_MESH || target.kind == probe::RegionValue::Kind::VOLUME) {
-                DataWriter::read(output);
-            } else {
-                probe_reader.read_snapshot(input, regions, species_names, is_viscous(), output, snapshot_of(target));
+    const auto outputs = find_value<std::vector<Input>>(input, "write_data");
+    for (size_t i = 0; i < outputs.size(); i++) {
+        independently("write_data[" + std::to_string(i) + "]", [&] {
+            for (const WriterTarget & target : write_data_targets(outputs[i], regions)) {
+                if (target.kind == probe::RegionValue::Kind::WHOLE_MESH ||
+                    target.kind == probe::RegionValue::Kind::VOLUME) {
+                    DataWriter::read(outputs[i]);
+                } else {
+                    probe_reader.read_snapshot(input, regions, species_names, is_viscous(), outputs[i],
+                                               snapshot_of(target));
+                }
             }
-        }
+        });
     }
 }
 

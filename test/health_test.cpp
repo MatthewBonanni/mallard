@@ -126,6 +126,27 @@ std::string gravity_box() {
     return s.str();
 }
 
+/** @brief A closed box in a rotating frame, with gas moving through it so that both forces act. */
+std::string rotating_box() {
+    std::ostringstream s;
+    s << "[run]\nn_steps = 20\ncfl = 0.4\n" << mesh(8, 8, 1.0, 1.0, "")
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.3 * x\"\np = \"1.0\"\nu = "
+      << (N_DIM == 2 ? "[\"0.2 * y\", \"-0.1\"]" : "[\"0.2 * y\", \"-0.1\", \"0.1 * x\"]") << "\n"
+      << "[[boundaries]]\nname = \"left\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"right\"\ntype = \"symmetry\"\n"
+      << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"
+      << (N_DIM == 3 ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
+                       "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
+                     : "")
+      << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[output]\ncheck_interval = 10\nrun_log = \"\"\n"
+      << "[frame]\nangular_velocity = " << (N_DIM == 2 ? "2.0" : "[0.5, -1.0, 2.0]") << "\n"
+      << "origin = " << (N_DIM == 2 ? "[0.3, 0.6]" : "[0.3, 0.6, 0.4]") << "\n";
+    return s.str();
+}
+
 /** @brief A periodic channel between no-slip walls whose bulk momentum the mass flow forcing holds. */
 std::string forced_channel() {
     std::ostringstream s;
@@ -201,7 +222,7 @@ TEST(HealthLedger, OpenChannelClosesAgainstItsBoundaryTransfers) {
 }
 
 TEST(HealthLedger, SourcesAreReevaluated) {
-    for (const std::string & input : {gravity_box(), forced_channel()}) {
+    for (const std::string & input : {gravity_box(), forced_channel(), rotating_box()}) {
         const auto solver_ptr = run(input);
         const Solver & solver = *solver_ptr;
         expect_closed(solver, 1e-12);

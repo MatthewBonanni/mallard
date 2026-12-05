@@ -67,6 +67,87 @@ std::vector<CheckPeriodic> periodic_summary(const Mesh & mesh);
 
 } // namespace
 
+void Solver::report_setup_error(CheckReport & r, const SetupError & e, const std::string & input_file) const {
+    std::string text, code = diagnostic_code::SETUP;
+    Diagnostic about;
+    try {
+        std::rethrow_exception(e.error);
+    } catch (const InputError & error) {
+        text = error_text(error);
+        code = diagnostic_code::INPUT;
+        about = error.diagnostic;
+    } catch (const std::exception & error) {
+        text = error_text(error);
+    }
+    if (about.key.empty()) about.key = key_in_text(text);
+    // A key read from its element of an array of tables ("T", "write_data.format") is completed with the element
+    if (!e.element.empty() && !about.key.empty()) {
+        const std::string array = e.element.substr(0, e.element.find('['));
+        const std::string first = about.key.substr(0, about.key.find_first_of(".["));
+        if (first == array && about.key[array.size()] == '.') {
+            about.key = e.element + about.key.substr(array.size());
+        } else if (first != array && !input.as_table().entries().count(first)) {
+            about.key = e.element + "." + about.key;
+        }
+    }
+    const std::string message = (code == diagnostic_code::INPUT && !input_file.empty() ? input_file + ": " : "") + text;
+    r.error(code, message, about);
+}
+
+void Solver::locate_diagnostics(CheckReport & r, const std::string & input_file) const {
+    for (CheckDiagnostic & d : r.diagnostics) {
+        Diagnostic about{.key = d.key, .line = d.line};
+        const bool from_text = about.key.empty();
+        if (from_text) {
+            const std::string prefix = input_file + ": ";
+            const bool named = !input_file.empty() && d.message.rfind(prefix, 0) == 0;
+            about.key = key_in_text(named ? d.message.substr(prefix.size()) : d.message);
+        }
+        if (about.key.empty() || (!locate(input, about) && from_text)) continue;
+        d.key = about.key;
+        d.line = about.line;
+        d.column = about.column;
+    }
+}
+
+void Solver::report_setup(CheckReport & r, const std::exception_ptr & stopped, const std::string & input_file,
+                          const bool keys_read) {
+    r.setup_done = !stopped && setup_errors.empty();
+    if (stopped) setup_errors.push_back({stopped, ""});
+    for (const SetupError & e : setup_errors) report_setup_error(r, e, input_file);
+    setup_errors.clear();
+    for (const Diagnostic & key : keys_read ? unused_keys(input) : std::vector<Diagnostic>{}) {
+        if (!r.setup_done && key.suggestion.empty()) continue;
+        r.unused.push_back(key);
+        r.error(diagnostic_code::KEY_UNUSED, describe(key), key);
+    }
+    for (const auto & finding : deprecated_keys) r.warning(diagnostic_code::KEY_DEPRECATED, input_upgrade::advice(finding));
+}
+
+CheckReport Solver::read_keys(const Input & input_in, const std::string & input_file) {
+    CheckReport r;
+    r.input_file = input_file;
+    struct Restore {
+        bool * collect;
+        ~Restore() { *collect = false; }
+    } restore{&collect_errors};
+    collect_errors = true;
+    setup_errors.clear();
+    std::exception_ptr stopped;
+    input = input_in;
+    try {
+        deprecated_keys = input_upgrade::apply(input);
+        preset = numerics_preset::apply(input);
+        read_input();
+    } catch (const SetupStopped &) {
+    } catch (const std::exception &) {
+        stopped = std::current_exception();
+    }
+    report_setup(r, stopped, input_file, true);
+    locate_diagnostics(r, input_file);
+    return r;
+}
+
 CheckReport Solver::check(const Input & input_in, const CheckOptions & options) {
     const comm::SelfScope scope = communication_scope();
     CheckReport r;
@@ -75,34 +156,36 @@ CheckReport Solver::check(const Input & input_in, const CheckOptions & options) 
     struct Restore {
         bool files = output_files_enabled();
         bool * check;
+        bool * collect;
         bool * geometry;
         ~Restore() {
             set_output_files_enabled(files);
             *check = false;
+            *collect = false;
             *geometry = false;
         }
-    } restore{output_files_enabled(), &check_only, &geometry_only};
+    } restore{output_files_enabled(), &check_only, &collect_errors, &geometry_only};
     set_output_files_enabled(false);
     check_only = true;
     restart_reached = false;
+    collect_errors = true;
     geometry_only = options.geometry_only;
 
     memory::Tracker tracker;
-    try {
-        init(input_in);
-        r.setup_done = true;
-    } catch (const InputError & e) {
-        r.error(diagnostic_code::INPUT, (options.input_file.empty() ? "" : options.input_file + ": ") + error_text(e));
-    } catch (const std::exception & e) {
-        r.error(diagnostic_code::SETUP, error_text(e));
+    setup_errors.clear();
+    std::exception_ptr stopped;
+    {
+        logging::WarningCapture setup_warnings;
+        try {
+            init(input_in);
+        } catch (const SetupStopped &) {
+        } catch (const std::exception &) {
+            stopped = std::current_exception();
+        }
+        for (const auto & [code, message] : setup_warnings.warnings) r.warning(code, message);
     }
     // A geometry-only setup leaves the keys of the numerics and the initial state unread
-    for (const Diagnostic & key : options.geometry_only ? std::vector<Diagnostic>{} : unused_keys(input)) {
-        if (!r.setup_done && key.suggestion.empty()) continue;
-        r.unused.push_back(key);
-        r.error(diagnostic_code::KEY_UNUSED, describe(key));
-    }
-    for (const auto & finding : deprecated_keys) r.warning(diagnostic_code::KEY_DEPRECATED, input_upgrade::advice(finding));
+    report_setup(r, stopped, options.input_file, !options.geometry_only);
     const ResolvedInput resolved = resolve_input(input);
     if (r.setup_done) r.resolved = resolved.toml;
     if (!options.catalog_file.empty() && comm::is_root()) {
@@ -125,7 +208,10 @@ CheckReport Solver::check(const Input & input_in, const CheckOptions & options) 
             // A mesh read only in part draws nothing; the setup's error says why
         }
     }
-    if (!r.setup_done || !mesh) return r;
+    if (!r.setup_done || !mesh) {
+        locate_diagnostics(r, options.input_file);
+        return r;
+    }
 
     if (!options.geometry_only) check_memory(r, options, tracker);
     r.boundaries = boundary_summary;
@@ -133,6 +219,7 @@ CheckReport Solver::check(const Input & input_in, const CheckOptions & options) 
     r.t = static_cast<double>(t);
     if (options.geometry_only) {
         check_regions(r, options);
+        locate_diagnostics(r, options.input_file);
         return r;
     }
     check_time_step(r);
@@ -147,6 +234,7 @@ CheckReport Solver::check(const Input & input_in, const CheckOptions & options) 
     update_cell_W();
     check_regions(r, options);
     check_initial(r, options);
+    locate_diagnostics(r, options.input_file);
     return r;
 }
 
