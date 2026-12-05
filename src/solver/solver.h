@@ -409,7 +409,7 @@ class Solver {
          *        per entry in dir and the summary (mallard-boundary-values). Collective.
          */
         std::string boundary_values(const std::string & dir) const;
-        /** @brief Gravity and the source terms, added to the volume-integrated rhs. */
+        /** @brief Gravity, the rotating frame's forces and the source terms, added to the volume-integrated rhs. */
         void add_sources(const State & solution, const State & rhs, rtype t_stage, rtype c);
         /** @brief Add the two-way coupled particles' sources of the stage to rhs, and to the conservation ledger. */
         void couple_particles(const State & solution, const State & rhs);
@@ -1149,8 +1149,10 @@ class Solver {
                                                    BoundaryCondition & bc, MassFlowProfile & timed) const;
         /** @brief The mdot and profile of an inlet_mass_flow entry. */
         static MassFlowInput read_mass_flow(const Input & bound, const BoundaryCondition & bc, const std::string & where);
-        /** @brief Reads [[sources]] and [source] (gravity, mass_flow), without the mesh. */
+        /** @brief Reads [[sources]], [source] (gravity, mass_flow) and [frame], without the mesh. */
         void read_sources(region::Regions & regions);
+        /** @brief Reads [frame], the rotating reference frame. */
+        void read_frame();
         void init_sources(region::Regions & regions);
         /** @brief Reads and checks [[sponges]] without the mesh; init_sponges reads them again. */
         void read_sponges(region::Regions & regions) const;
@@ -1599,6 +1601,7 @@ class Solver {
         rtype hybrid_floor = 0.0;
         rtype hybrid_dilatation_scale = static_cast<rtype>(DEFAULT_DILATATION_SCALE);
         CentralFlux hybrid_central = CentralFlux::RECONSTRUCTED;  // [numerics.hybrid] central
+        TwoPointFlux hybrid_two_point = TwoPointFlux::KEEP;       // [numerics.hybrid] two_point
         Kokkos::View<rtype *> cell_upwind;  // hybrid flux: upwind fraction of each cell, else empty
         bool positivity_limiter = false;         // bound-preserving TENO, planar single gas: limit_flux_positivity
         Kokkos::View<rtype *> positivity_kappa;  // (cell): dt sum_f A_f alpha_f / V
@@ -1769,6 +1772,7 @@ class Solver {
         // Source terms
         bool has_gravity = false;
         rtype gravity[N_DIM] = {};
+        RotatingFrame frame;  // [frame]: the equations of the velocity relative to it
         std::unique_ptr<sources::SourceTerms> source_terms;
         Kokkos::View<rtype> stage_time;  // device: the time of the stage being evaluated
         bool recording_step = false;     // inside the capture of a step graph
