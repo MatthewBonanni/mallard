@@ -302,12 +302,15 @@ void Solver::setup_from_input() {
     t_wall_setup = 0.0;
     run_health.setup_phases.clear();
 
+    mesh_read = false;
+
     logging::section("Setup");
     timed_phase("input", [&] { read_input(); });
     timed_phase("mesh", [&] {
         init_mesh();
         record_mesh_provenance();
     });
+    mesh_read = true;
     timed_phase("boundaries", [&] { init_boundaries(); });
     // The halo holds every layer the stencil searches visit before the numerics are set up on it
     while (!geometry_only && halo_too_shallow(stencil_reach().get())) {
