@@ -706,7 +706,7 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.Mesh()` | `[mesh]` | `Lx`, `Ly`, `Lz`, `Nr`, `Ntheta`, `Nx`, `Ny`, `Nz`, `angle`, `cell_order`, `curved`, `curved_geometry`, `filename`, `r_inner`, `r_outer`, `stretching`, `transform`, `type` |
 | `config.MeshTransform()` | `[mesh.transform]` | `rotate`, `scale`, `translate` |
 | `config.MeshTransformRotate()` | `[mesh.transform.rotate]` | `angle`, `axis` |
-| `config.Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
+| `config.Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `positivity_limiter`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
 | `config.NumericsErrorControl()` | `[numerics.error_control]` | `abs_tolerance`, `beta`, `rel_tolerance`, `tolerance` |
 | `config.NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
 | `config.NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `sensor_threshold`, `upwind_floor` |
