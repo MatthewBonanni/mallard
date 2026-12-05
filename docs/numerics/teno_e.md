@@ -232,13 +232,17 @@ sizes that split a tie, up to
 
 $$
 \begin{equation}
-n_\mathrm{max} = \lceil 3.5 N_r\rceil \ \text{(2D)}, \qquad
-n_\mathrm{max} = \lceil 3.5 N_r\rceil + 64 \ \text{(3D)},
+n_\mathrm{max} = \lceil (\max(f, 2) + 1.5) N_r\rceil \ \text{(2D)}, \qquad
+n_\mathrm{max} = \lceil (\max(f, 2) + 1.5) N_r\rceil + 64 \ \text{(3D)},
 \label{eq:nmax}
 \end{equation}
 $$
 
-since the equidistant shells of 3D lattices are large. Each full-rank size
+($\lceil 3.5 N_r\rceil$ and $\lceil 3.5 N_r\rceil + 64$ for $f \le 2$),
+since the equidistant shells of 3D lattices are large. The window above
+$n_0$ keeps its width $1.5 N_r$ for larger $f$ (`SEARCH_WINDOW`): with a
+cap fixed at $3.5 N_r$, every size from $3N_r$ up to it splits a shell of
+the square lattice at orders 3 and 4, and no stencil was found (#1683). Each full-rank size
 is scored by the Lebesgue constant of its reconstruction at the cell's own
 face quadrature points $\boldsymbol{\xi}_q$ (`lebesgue_constant`):
 

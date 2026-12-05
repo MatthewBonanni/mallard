@@ -1523,7 +1523,7 @@ class TableBuilder {
             if (GrowingBuffer::supported() && !scheme.share_tables) {
                 // The most entries a central stencil and sectors (twice small_stencil_size) can
                 // hold; the reservation is address space only
-                large.stream(n_cells, teno_setup::widest_large(nk), "teno_stencil_large");
+                large.stream(n_cells, teno_setup::widest_large(nk, double(scheme.stencil_factor)), "teno_stencil_large");
                 small.stream(n_cells, teno::MAX_FACES * 2 * size_t(scheme.n_stencil_small), "teno_stencil_small");
             }
         }
