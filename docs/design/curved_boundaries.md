@@ -138,9 +138,68 @@ operations, so the geometry does not depend on the partition.
   `ns` candidates has a one-sided wall face) fit degree
   `curved_wall_degree = 3` from that degree's stencil size: stable, with the
   error drifting linearly in time as at orders 3 and 4. Orders 5 and 6 are
-  then fourth order at the walls and of their order elsewhere. Design order
-  at the walls needs a boundary-constrained reconstruction (the wall
-  condition imposed at the wall's quadrature points), left for later.
+  then fourth order at the walls and of their order elsewhere, unless the
+  wall cells are constrained (below).
+
+### Constrained central polynomials
+
+`constrained_walls = true` (#297) fits the central polynomial of each cell
+with a one-sided curved wall or symmetry face subject to the wall condition
+at that face's quadrature points, the boundary-constrained least squares of
+Ollivier-Gooch & Van Altena (J. Comput. Phys. 181, 2002). The condition that
+is linear in the reconstructed variables is zero normal momentum (velocity,
+for mixtures), so the momentum components are fitted together; the free
+coefficients are corrected by the residuals of the condition times gains set
+up once (theory: [TENO-E](../theory/finite_volume.md#teno-e)). The correction
+is a few multiply-adds per wall point in the wall cells only, on every path
+that forms the central coefficients; the tables and the cache are unchanged.
+
+The likely reason it stabilizes (measured below, not proven): a one-sided
+fit is least determined toward the wall it cannot see past, where its values
+are most amplified, and the correction acts along exactly those directions
+(the gains carry $(\mathbf{A}^T\mathbf{A})^{-1}$), pinning the normal
+momentum at the wall points.
+
+Steady vortex between circular slip walls (`tools/dev/curved_convergence.py`,
+Mach 0.5, quadrilaterals, HLLC, SSPRK3, CFL 0.4, t = 12, CPU), density error
+against the exact averages (`tools/docs/constrained_walls.py`, whose figures
+are in the [guide](../guide/numerics.md#curved-walls)):
+
+| Order | Walls | L1, n_r = 8 / 16 / 32 / 64 | L1 rate (last) | Linf, n_r = 64 | Linf rate |
+|---|---|---|---|---|---|
+| 5 | degree 3 (default) | 1.3e-5 / 2.8e-7 / 9.5e-9 / 3.2e-10 | 4.90 | 7.4e-9 | 3.95 |
+| 5 | degree 3, constrained | 2.9e-6 / 1.4e-7 / 4.7e-9 / 1.5e-10 | 4.95 | 2.6e-9 | 3.92 |
+| 5 | full degree, constrained | 1.9e-6 / 4.8e-8 / 8.6e-10 / 1.8e-11 | 5.60 | 4.3e-10 | 4.98 |
+| 5 | full degree, free | 8.8e-2 / 2.4e-5 (grows) | - | - | - |
+| 6 | degree 3 (default) | 1.3e-5 / 1.6e-6 / 1.2e-8 / 3.8e-10 | 4.92 | 7.3e-9 | 3.65 |
+| 6 | degree 3, constrained | 2.9e-6 / 1.4e-7 / 4.8e-9 / 1.4e-10 | 5.04 | 2.6e-9 | 3.94 |
+| 6 | full degree, constrained | 1.1e-6 / 2.3e-8 / 2.1e-10 / 1.8e-12 | 6.85 | 6.1e-11 | 5.89 |
+| 6 | full degree, free | 6.3e-2 / 4.7e-2 (grows) | - | - | - |
+
+Constrained at the full degree, both orders converge at their order at the
+walls too (Linf), with L1 errors at n_r = 64 18 (TENO5) and 210 (TENO6) times
+the default's smaller. The constraint alone, at degree 3, roughly halves the error.
+Longer, at n_r = 8 and t = 60, TENO5's L1 error is 1.2e-3 by default
+(drifting), 9.4e-6 capped and constrained, and 6.1e-6 constrained at the full
+degree (TENO6: 3.5e-6). At Mach 0.8 with one wall `wall_adiabatic` (the
+`CurvedSolver` test), TENO5 from n_r = 6 to 12 converges at L1 rate 4.26
+capped and 5.81 constrained at the full degree.
+
+Choices:
+
+- **Only the wall cells.** Cells whose stencils reach a wall cell, but have no
+  wall face of their own, keep free fits: constraining the cells at the wall
+  is enough for stability above.
+- **Normal momentum only.** It is the one wall condition linear in the
+  conservative variables at every wall, slip or no-slip, viscous or not. The
+  no-slip condition `m = 0` of viscous walls, and the wall temperature of
+  isothermal ones, are not imposed; walls moving with a velocity other than
+  zero are left unconstrained (their normal momentum is not linear in the
+  state).
+- **The central polynomial only.** Troubled cells select sector stencils per
+  characteristic variable, which the condition does not reach.
+- **Off by default**, with `curved_wall_degree = 3`, until 3D and viscous
+  cases have been run with it.
 
 ## Validation
 
@@ -259,7 +318,9 @@ the sphere's facets are mirror planes of their own, beyond that limit.
 
 ## Limitations
 
-- Orders 5 and 6 are fourth order at curved walls (degree cap, above).
+- Orders 5 and 6 are fourth order at curved walls by default (degree cap,
+  above); `constrained_walls = true` with `curved_wall_degree = 5` keeps their
+  order.
 - A face that spans a crease of a region's surface (a box's edge, where the
   members of a union meet) is curved onto one side of it; zones should meet
   at creases.

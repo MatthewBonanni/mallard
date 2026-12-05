@@ -300,6 +300,23 @@ that degree; in 3D below that cell's position at the full degree, and only if
 no size there fits, at the wall degree, so the full degree is kept where it
 can be. No other stencil changes.
 
+**Constrained walls.** With `constrained_walls = true`, the central
+polynomial of each cell with such a face is fitted subject to zero normal
+momentum (velocity, for mixtures) at that face's quadrature points
+([theory](../theory/finite_volume.md#teno-e)): after the free coefficients,
+each smooth pass, troubled central pass, point pass, gradient pass and
+axisymmetric source pass corrects the momentum coefficients by the residuals
+of the wall condition times gains set up once from $\mathbf{P}\mathbf{P}^T$
+(`teno::WallConstraints`, `TENO::init_wall_constraints`, after the tables are
+set up, read from the cache or rebuilt; the cache holds the tables alone).
+A cell's wall points are taken in the order of their coordinates, so the
+gains do not depend on the partition, and points whose constraint depends on
+earlier ones (pivot below $10^{-11}$ of the diagonal) or past
+`teno::MAX_WALL_ROWS` (8 in 2D, 18 in 3D) are left out. The constrained fits
+of degree 4 and 5 stay bounded, so `curved_wall_degree = 5` lifts the cap
+([design notes](../design/curved_boundaries.md#constrained-central-polynomials)).
+Walls moving with a velocity other than zero are left unconstrained.
+
 **Meshes one cell thick.** A cell whose central-stencil candidates (mirror
 images aside) all lie level with it along a coordinate axis, as on a 2D strip
 or a 3D slab or pencil one cell thick, has no data across that axis: its

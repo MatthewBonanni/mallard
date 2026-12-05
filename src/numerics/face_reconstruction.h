@@ -594,6 +594,13 @@ class TENO : public FaceReconstruction {
         // Largest degree of the central polynomials of cells whose stencils reach a
         // curved wall without mirror images: one-sided fits of higher degree grow there
         uint8_t curved_wall_degree = 3;
+        // Central polynomials of the cells with one-sided curved wall or symmetry faces are fitted
+        // subject to zero normal momentum at those faces' quadrature points (teno::WallConstraints)
+        bool constrained_walls = false;
+        teno::WallConstraints wall_constraints;
+        uint32_t n_constrained_cells = 0;  // table rows with wall constraints: after init(), of every rank
+        /** @brief Sets up wall_constraints from the tables (after they are set up, loaded or rebuilt). */
+        void init_wall_constraints();
         rtype max_condition = 1.0e8;
         uint8_t slice_shift = teno::SLICE_SHIFT;  // log2 of the cells per slice of the packed stencils
         // Pseudo-inverses stored in single precision (opt-in: halves the
@@ -818,6 +825,9 @@ class TENO : public FaceReconstruction {
                            Kokkos::View<rtype *[N_DIM]> offsets, Kokkos::View<rtype *[N_CONSERVATIVE]> out,
                            Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, Kokkos::View<uint8_t *> exact,
                            bool select_troubled, bool by_cell);
+        template <uint8_t DEG, typename TABLE>
+        void launch_wall_setup(const Kokkos::View<uint32_t *> & rows, const Kokkos::View<uint32_t *> & cells,
+                               const Kokkos::View<uint32_t *[2]> & points, const Kokkos::View<rtype ***> & pinv);
         template <uint8_t DEG, bool PRIM, typename TABLE>
         void launch_gradients(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
                               Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, uint32_t n_cells);

@@ -150,7 +150,8 @@ def run_case(case_dir, args, order, level, geometry):
         rc = subprocess.run(run, cwd=case_dir, stdout=log, stderr=subprocess.STDOUT).returncode
     if rc != 0:
         return {"order": order, "level": level, "geometry": geometry, "failed": True}
-    files = sorted(f for f in os.listdir(os.path.join(case_dir, "solut")) if f.endswith(".vtu") and "_" in f)
+    files = sorted(f for f in os.listdir(os.path.join(case_dir, "solut"))
+                   if f.endswith(".vtu") and "_" in f and "high_order" not in f)
     first = read_vtu_cells(os.path.join(case_dir, "solut", files[0]))
     last = read_vtu_cells(os.path.join(case_dir, "solut", files[-1]))
     prev = read_vtu_cells(os.path.join(case_dir, "solut", files[-2]))

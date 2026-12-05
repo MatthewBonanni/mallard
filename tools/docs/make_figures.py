@@ -24,6 +24,7 @@ import boundary_data
 import case_view
 import check_resolution
 import chemistry
+import constrained_walls
 import domains
 import effective_resolution
 import flamelet
@@ -72,6 +73,7 @@ def main():
     boundary_data.figures()
     check_resolution.figures()
     chemistry.figures()
+    constrained_walls.figures()
     domains.figures()
     effective_resolution.figures()
     flamelet.figures()

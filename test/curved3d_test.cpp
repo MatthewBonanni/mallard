@@ -275,13 +275,20 @@ double polynomial(size_t k, const curved::Vec3 & x, int degree) {
  *        high degree) of a polynomial of the reconstruction's degree, seen by
  *        the scheme on the given geometry.
  */
+/** @brief Errors of the reconstructed states at the walls' quadrature points. */
+struct WallErrors {
+    double max = 0.0;     // of the density
+    double mean = 0.0;    // of the density, by area
+    double normal = 0.0;  // max normal velocity
+};
+
 /**
- * @brief Max and mean (by area) errors of reconstructed wall densities at the
- *        faces' quadrature points, for exact averages over the curved cells
- *        (their cell rules at high degree) of the conservatives field(k, x),
- *        seen by the scheme on the given geometry.
+ * @brief Errors of reconstructed wall states at the faces' quadrature points,
+ *        for exact averages over the curved cells (their cell rules at high
+ *        degree) of the conservatives field(k, x), seen by the scheme on the
+ *        given geometry.
  */
-std::pair<double, double> shell_wall_errors(int n, const std::string & geometry, int order, bool prisms,
+WallErrors shell_wall_errors(int n, const std::string & geometry, int order, bool prisms,
                         const std::function<double(size_t, const curved::Vec3 &)> & field, const std::string & extra,
                         const Walls & walls) {
     auto truth = shell_mesh(n, n / 2, prisms, "curved", walls);
@@ -322,7 +329,9 @@ std::pair<double, double> shell_wall_errors(int n, const std::string & geometry,
     auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
     const auto h_points = teno->host_face_points();
     auto h_weights = teno->face_quad_weights.host();
-    double err = 0.0, sum = 0.0, area = 0.0;
+    Kokkos::View<rtype ***>::host_mirror_type h_normals;
+    if (mesh->curved_geometry) h_normals = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->face_quad_normals);
+    double err = 0.0, sum = 0.0, area = 0.0, normal = 0.0;
     for (uint32_t f = 0; f < mesh->n_faces; f++) {
         if (mesh->h_cells_of_face(f, 1) >= 0) continue;
         for (uint8_t q = 0; q < n_quad; q++) {
@@ -333,9 +342,13 @@ std::pair<double, double> shell_wall_errors(int n, const std::string & geometry,
             err = std::max(err, e);
             sum += a * e;
             area += a;
+            if (!mesh->curved_geometry) continue;
+            double u_n = 0.0;
+            FOR_I_DIM u_n += double(h_face_W(f, q, 0, 1 + i)) * double(h_normals(f, q, i));
+            normal = std::max(normal, std::abs(u_n));
         }
     }
-    return {err, sum / area};
+    return {err, sum / area, normal};
 }
 
 /**
@@ -347,7 +360,7 @@ double shell_polynomial_error(int n, const std::string & geometry, int order, bo
     if (degree < 0) degree = order - 1;
     return shell_wall_errors(n, geometry, order, prisms, [degree](size_t k, const curved::Vec3 & x) {
         return polynomial(k, x, degree);
-    }, extra, walls).first;
+    }, extra, walls).max;
 }
 
 /** @brief A smooth state: conservatives c_k + a_k sin(x + b_k) cos(1.5 y + d_k) cos(z - b_k). */
@@ -432,6 +445,30 @@ TEST(Curved3DTENO, CellsReachingCurvedWallsFitAtMostTheWallDegree) {
     EXPECT_LT(shell_polynomial_error(4, "curved", 5, true, 4, "curved_wall_degree = 4\n"), 1e-11);
 }
 
+TEST(Curved3DTENO, ConstrainedWallsHaveNoNormalVelocityAtTheirPoints) {
+    // constrained_walls: from averages of a state that crosses the walls, the
+    // face states at the wall points of hexahedra and prisms are tangential
+    // on spheres and ellipsoids, where the free fits miss by their truncation
+    // error; the density is the free fit's bit for bit. Tangential to the
+    // round-off of the fit's values: about 1e-7 at order 5, whose wall points
+    // are nearly dependent constraints, against 0.2 for the free fit
+    SKIP_IN_SINGLE_PRECISION("round-off");
+    for (const Walls * walls : {&SPHERES, &ELLIPSOIDS}) {
+        for (const bool prisms : {false, true}) {
+            for (const int order : {3, 5}) {
+                const std::string full = "curved_wall_degree = 5\ntroubled_threshold = 1e9\n";
+                const WallErrors free = shell_wall_errors(4, "curved", order, prisms, smooth, full, *walls);
+                const WallErrors constrained =
+                    shell_wall_errors(4, "curved", order, prisms, smooth, full + "constrained_walls = true\n", *walls);
+                const std::string what = walls->name + (prisms ? ", prisms" : ", hexahedra") + ", order " + std::to_string(order);
+                EXPECT_GT(free.normal, 1e-6) << what;
+                EXPECT_LT(constrained.normal, 1e-5 * free.normal) << what;
+                EXPECT_EQ(constrained.max, free.max) << what;
+            }
+        }
+    }
+}
+
 TEST(Curved3DTENO, WallValuesConvergeAtDesignOrderOnSpheresAndEllipsoids) {
     // From exact averages of a smooth state over the curved cells, wall values
     // converge at the design order on spherical walls (projected in closed
@@ -441,8 +478,8 @@ TEST(Curved3DTENO, WallValuesConvergeAtDesignOrderOnSpheresAndEllipsoids) {
     SKIP_IN_SINGLE_PRECISION("errors reach single-precision round-off");
     for (const Walls * walls : {&SPHERES, &ELLIPSOIDS}) {
         for (int order : {3, 4}) {
-            const double e1 = shell_wall_errors(4, "curved", order, true, smooth, "", *walls).second;
-            const double e2 = shell_wall_errors(8, "curved", order, true, smooth, "", *walls).second;
+            const double e1 = shell_wall_errors(4, "curved", order, true, smooth, "", *walls).mean;
+            const double e2 = shell_wall_errors(8, "curved", order, true, smooth, "", *walls).mean;
             verification::expect_order({"curved", "TENO" + std::to_string(order) + ", curved walls (" + walls->name + ")",
                                         "prisms", "mean wall-value error", {4, 8}, {e1, e2}, double(order), order - 0.5});
         }

@@ -311,6 +311,44 @@ why the constant bounds the reconstruction error:
 Cells whose central stencil reaches a curved wall fit at most degree
 `curved_wall_degree` (3).
 
+**Constrained walls.** With `constrained_walls = true`, the central
+polynomials of the cells with a curved wall or symmetry face (without mirror
+images) satisfy the wall condition: the least-squares fit of eq.
+$\eqref{eq:teno-e-2}$ is constrained, as in the boundary-constrained
+reconstruction of
+[Ollivier-Gooch & Van Altena 2002](../references.md#ollivier-gooch-van-altena-2002),
+by zero normal momentum $\mathbf{m}\cdot\mathbf{n}_k = 0$ at the face's
+quadrature points $\boldsymbol{\xi}_k$ (velocity, for gas mixtures). The
+momentum components share one stencil, so their coefficients $\mathbf{a}_d$
+($d = 1,\dots,D$) minimize $\sum_d\lVert\mathbf{A}\mathbf{a}_d - \mathbf{b}_d\rVert^2$
+subject to $\sum_d n_{k,d}\left(\overline{m}_{i,d} + \boldsymbol{\psi}_k\cdot\mathbf{a}_d\right) = 0$,
+with $\boldsymbol{\psi}_k = \boldsymbol{\psi}(\boldsymbol{\xi}_k)$. With the
+free coefficients $\mathbf{a}_d$ of eq. $\eqref{eq:teno-e-2}$ and
+$\mathbf{X} = (\mathbf{A}^T\mathbf{A})^{-1} = \mathbf{P}\mathbf{P}^T$, the
+constrained ones are
+
+$$
+\begin{equation}
+\mathbf{a}_d \leftarrow \mathbf{a}_d - \sum_k \mathbf{g}_{k,d}\,w_k, \qquad
+w_k = \sum_{e} n_{k,e}\left(\overline{m}_{i,e} + \boldsymbol{\psi}_k\cdot\mathbf{a}_e\right), \qquad
+\mathbf{g}_{k,d} = \sum_j \mathbf{X}\boldsymbol{\psi}_j\,n_{j,d}\left(\mathbf{S}^{-1}\right)_{jk}, \qquad
+S_{jk} = (\mathbf{n}_j\cdot\mathbf{n}_k)\,\boldsymbol{\psi}_j^T\mathbf{X}\boldsymbol{\psi}_k,
+\label{eq:teno-e-wall}
+\end{equation}
+$$
+
+the residuals $w_k$ of the wall condition corrected along the directions in
+which the fit is least determined. The exact solution satisfies the
+condition, so the correction is of the truncation error's order and the fit
+stays $r$-exact; the gains $\mathbf{g}_{k,d}$ are set up once (rows that
+are linearly dependent on earlier ones are dropped), and every step
+evaluates eq. $\eqref{eq:teno-e-wall}$ after the free coefficients. The
+other variables, the troubled cells' sector polynomials and every other
+cell are unchanged. Without the constraint, one-sided fits of degree 4 and 5
+at curved walls grow in time; with it they stay bounded, so
+`curved_wall_degree` can be raised to the scheme's degree
+([design notes](../design/curved_boundaries.md#teno-at-curved-walls)).
+
 **Smooth and troubled cells.** Each cell's troubled-cell measure is the
 variance of the relative density jumps over its central stencil (mixtures:
 the larger of that and the variance of the relative molar-mass jumps):
