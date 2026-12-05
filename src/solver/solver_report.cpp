@@ -299,8 +299,10 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
                                                       (hybrid_central == CentralFlux::CELL_AVERAGES
                                                            ? "cell values"
                                                            : "reconstructed states") +
-                                                      ", the Riemann solver where the compression sensor exceeds "
-                                                      "its threshold");
+                                                      (hybrid_dissipation == HybridDissipation::ENTROPY_STABLE
+                                                           ? ", entropy-stable dissipation"
+                                                           : ", the Riemann solver") +
+                                                      " where the compression sensor exceeds its threshold");
     }
     numerical.emplace_back("Time integrator", TIME_INTEGRATOR_NAMES.at(time_integrator->get_type()));
     if (step_controller.enabled()) numerics.add(step_controller.summary());
