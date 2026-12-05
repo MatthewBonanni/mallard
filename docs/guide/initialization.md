@@ -45,7 +45,7 @@ p = """\
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 26 more.
+and 27 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -106,7 +106,8 @@ X = { H2 = 1.0 }
 *Used in:*
 [`shock_bubble_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#shock-bubble-2d),
 [`turbulent_hot_spot_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#turbulent-hot-spot-2d),
-[`mallard_logo`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard-logo).
+[`mallard_logo`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard-logo),
+[`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence).
 
 Each `[[initialize.regions]]` entry sets some of `u`, `rho`, `p`, `T` and the
 composition inside a region, and leaves the rest to the state below it. The

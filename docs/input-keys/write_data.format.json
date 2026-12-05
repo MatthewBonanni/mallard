@@ -23,6 +23,7 @@
   "examples/flame_turbulence/hit.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/forced_inlet/input.toml",
   "examples/heated_wall/input.toml",
   "examples/hot_gas_regions/input.toml",

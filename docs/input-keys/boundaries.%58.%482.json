@@ -1,12 +1,14 @@
 {
  "dims": [
-  2
+  2,
+  3
  ],
  "required": true,
  "set_in": [
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
   "examples/flame_outflow/input.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/flame_vortex/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/reactive_shock_tube/input.toml"
