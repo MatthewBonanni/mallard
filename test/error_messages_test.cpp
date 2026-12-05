@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "check.h"
+#include "comm.h"
 #include "data_paths.h"
 #include "gmsh_fixtures.h"
 #include "input.h"
@@ -468,13 +469,14 @@ TEST(ErrorMessages, ExpressionsThatDoNotCompileNameTheKeyLineAndGuide) {
         replaced(box(), "name = \"left\"\ntype = \"symmetry\"\n",
                  std::string("name = \"left\"\ntype = \"dirichlet\"\nrho = \"(1 + y\"\np = 1.0\nu = [1.0, 0.0") +
                      (N_DIM == 3 ? ", 0.0" : "") + "]\n");
-    expect_parts(run_error(dirichlet), {line_prefix(dirichlet, "rho = \"") + "left.rho: \"(1 + y\": expected ')'"});
+    expect_parts(run_error(dirichlet), {line_prefix(dirichlet, "rho = \"") + "boundaries[name = \"left\"].rho: \"(1 + y\": expected ')'"});
 }
 
 TEST(ErrorMessages, DataFileErrorsLinkTheDocsOfTheKeyThatReadsThem) {
     const std::filesystem::path previous = std::filesystem::current_path();
     std::filesystem::current_path(scratch_dir());
-    std::ofstream("inflow.csv") << "r,T\n0,2\n1\n";
+    if (comm::is_root()) std::ofstream("inflow.csv") << "r,T\n0,2\n1\n";
+    comm::barrier();
     const std::string error = run_error(box() + "[[initialize.data]]\nname = \"flame\"\nfile = \"inflow.csv\"\n");
     std::filesystem::current_path(previous);
     EXPECT_EQ(error, "inflow.csv:3: 1 value for 2 columns. See docs/guide/initialization.md#tabulated-data-and-point-clouds.");
