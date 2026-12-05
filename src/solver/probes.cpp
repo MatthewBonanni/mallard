@@ -988,7 +988,11 @@ std::shared_ptr<Probes::Projection> build_projection(
     p.unique = to_device(h_unique, "c0_projection_unique");
     p.slots = to_device(h_slots, "c0_projection_slots");
     p.offsets = Kokkos::View<rtype *[N_DIM]>("c0_projection_offsets", n);
-    Kokkos::deep_copy(p.offsets, Kokkos::View<const rtype *[N_DIM], Kokkos::LayoutRight, Kokkos::HostSpace>(h_offsets.data(), n));
+    const auto h_offsets_view = Kokkos::create_mirror_view(p.offsets);
+    for (size_t i = 0; i < n; i++) {
+        for (size_t d = 0; d < N_DIM; d++) h_offsets_view(i, d) = h_offsets[i * N_DIM + d];
+    }
+    Kokkos::deep_copy(p.offsets, h_offsets_view);
     if (mesh.axisymmetric) p.radius = to_device(h_radius, "c0_projection_radius");
     p.count = Kokkos::View<uint32_t>("c0_projection_count");
     p.unique_count = Kokkos::View<uint32_t>("c0_projection_unique_count");
