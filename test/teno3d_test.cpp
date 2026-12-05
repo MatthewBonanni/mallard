@@ -1539,6 +1539,41 @@ TEST(TENO3DSetup, CellsAlongPeriodicSeamsTakeTheBlockPathAndGiveTheUnstructuredP
     }
 }
 
+namespace {
+
+// Each cell's BlockShape slots against its packed stencil, with the mirror faces it reads (a free function: CUDA's
+// extended lambdas cannot be in a test's TestBody)
+std::pair<uint64_t, uint64_t> block_shape_mismatches(const teno::BlockStencils & block,
+                                                     const teno::PackedStencils & packed,
+                                                     const Kokkos::View<uint16_t *> & sizes, const uint32_t n_cells) {
+    uint64_t wrong = 0, images = 0;
+    Kokkos::parallel_reduce(
+        "block_shapes", n_cells,
+        KOKKOS_LAMBDA(const uint32_t c, uint64_t & w, uint64_t & m) {
+            const uint32_t k = block.shape_of(c);
+            if (k == teno::BlockStencils::NONE) {
+                w++;
+                return;
+            }
+            const auto row = packed.row(c);
+            auto compare = [&](const auto & shaped) {
+                for (uint32_t s = 0; s < sizes(c); s++) {
+                    w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
+                    m += row.face(s) >= 0;
+                }
+            };
+            if (k < block.n_plain) {
+                compare(packed.block_row<rtype, false>(c, block.shape_at(k)));
+            } else {
+                compare(packed.block_row<rtype, true>(c, block.shape_at(k)));
+            }
+        },
+        wrong, images);
+    return {wrong, images};
+}
+
+}  // namespace
+
 TEST(TENO3DSetup, BlockShapesNameThePackedStencilsCellsAndMirrorFaces) {
     // Walls of every kind of BlockShape slot: the mirror images of a corner's cells, across two walls and a
     // stretched wall layer, against the packed stencils slot by slot; a face's mirror image would also pass
@@ -1555,32 +1590,8 @@ TEST(TENO3DSetup, BlockShapesNameThePackedStencilsCellsAndMirrorFaces) {
         teno.init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
         EXPECT_EQ(teno.n_block_cells, uint64_t(mesh->n_cells)) << "order " << order;
         EXPECT_LT(teno.block_stencils.n_plain, teno.n_block_shapes) << "order " << order;
-        const teno::BlockStencils block = teno.block_stencils;
-        const teno::PackedStencils packed = teno.stencil_large;
-        const auto sizes = teno.stencil_large_size;
-        uint64_t wrong = 0, images = 0;
-        Kokkos::parallel_reduce(
-            "block_shapes", mesh->n_cells,
-            KOKKOS_LAMBDA(const uint32_t c, uint64_t & w, uint64_t & m) {
-                const uint32_t k = block.shape_of(c);
-                if (k == teno::BlockStencils::NONE) {
-                    w++;
-                    return;
-                }
-                const auto row = packed.row(c);
-                auto compare = [&](const auto & shaped) {
-                    for (uint32_t s = 0; s < sizes(c); s++) {
-                        w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
-                        m += row.face(s) >= 0;
-                    }
-                };
-                if (k < block.n_plain) {
-                    compare(packed.block_row<rtype, false>(c, block.shape_at(k)));
-                } else {
-                    compare(packed.block_row<rtype, true>(c, block.shape_at(k)));
-                }
-            },
-            wrong, images);
+        const auto [wrong, images] =
+            block_shape_mismatches(teno.block_stencils, teno.stencil_large, teno.stencil_large_size, mesh->n_cells);
         EXPECT_EQ(wrong, 0u) << "order " << order;
         EXPECT_GT(images, 0u) << "order " << order;
     }
