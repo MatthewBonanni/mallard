@@ -202,6 +202,12 @@ inline Input example_under_preset(const ExampleCase & c, uint64_t n_steps, int64
     if (!input.contains("boundaries")) table["boundaries"] = Input::array_type{};
     auto & physics = input.at("physics").as_table();
     if (physics.count("mechanism")) physics["mechanism"] = (dir / physics.at("mechanism").as_string()).string();
+    // Flamelet examples generate their tables (chemtab): run them on the fixture table, without the outputs of
+    // the example's table's fields
+    if (physics.count("table")) {
+        physics["table"] = source_dir() + "/test/data/flamelet/fixture_fpv.h5";
+        table.erase("write_data");
+    }
     for (auto & b : input.at("boundaries").as_array()) {
         if (b.contains("data")) {
             for (auto & d : b.as_table().at("data").as_array()) {
