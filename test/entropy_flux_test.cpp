@@ -127,7 +127,7 @@ TEST(EntropyFlux, RanochaFluxSatisfiesTadmorsConditionAndIsConsistent) {
         FOR_I_DIM nr[i] = static_cast<rtype>(n_unit[i]);
         ranocha(F, nr, W, W);
         riemann::physical_flux(W, nr, static_cast<rtype>(GAMMA), U, F_exact);
-        FOR_I_CONSERVATIVE EXPECT_NEAR(F[i], F_exact[i], precision_tol<double>(1e-14, 1e-6) * (std::abs(F_exact[i]) + 1.0));
+        FOR_I_CONSERVATIVE EXPECT_NEAR(F[i], F_exact[i], precision_tol<double>(1e-14, 1e-6) * (std::abs(double(F_exact[i])) + 1.0));
     }
     // KEEP is not entropy conservative
     EXPECT_GT(worst_keep, 1e-3);
