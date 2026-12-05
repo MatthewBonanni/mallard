@@ -350,7 +350,7 @@ solver.finish()
   `resolved`, `keys`, and the whole report as `text` and `json`
   ([C++](cpp_api.md#checking-a-case)); `check(ranks=8, memory="a100-80")`
   takes `mallard check`'s options, `log=` a sink for the setup's output.
-  `keys` is the resolved input key by key: each `mallard.InputKey` has its
+  `keys` is the resolved input key by key: each [`InputKey`](python_api.md#inputkey) has its
   `path`, `catalog_path`, `value` (TOML text, in plain units), `set`, and its
   record in the key catalog, `type`, `dimension`, `unit`, `required`,
   `default` and `values`: `{k.path: k for k in case.check().keys}`.
