@@ -115,6 +115,7 @@ if(Mallard_DIM EQUAL 2)
     mpi_test.cpp
     periodic_test.cpp
     preset_validation_test.cpp
+    positivity_test.cpp
     )
 else()
     list(APPEND MALLARD_TEST_SOURCES
