@@ -18,6 +18,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #include "data_paths.h"
 #include "gmsh_fixtures.h"
@@ -108,6 +109,44 @@ TEST(MPI3DTest, TENOTablesCoverOnlyTheOwnedCells) {
     }
 }
 
+namespace {
+
+// Each owned cell's block row against its packed stencil, and how many read the lattice (a free function: CUDA's
+// extended lambdas cannot be in a test's TestBody)
+std::pair<uint64_t, uint64_t> block_row_mismatches(const TENO & teno, const uint32_t n_owned) {
+    const teno::BlockStencils block = teno.block_stencils;
+    const teno::PackedStencils packed = teno.stencil_large;
+    const auto sizes = teno.stencil_large_size;
+    uint64_t wrong = 0, on_lattice = 0;
+    Kokkos::parallel_reduce(
+        "block_rows", n_owned,
+        KOKKOS_LAMBDA(const uint32_t c, uint64_t & w, uint64_t & l) {
+            const uint32_t k = block.shape_of(c);
+            if (k == teno::BlockStencils::NONE) return;
+            l += k >= block.n_direct;
+            const auto row = packed.row(c);
+            const teno::BlockShape shape = block.shape_at(c, k);
+            auto compare = [&](const auto & shaped) {
+                for (uint32_t s = 0; s < sizes(c); s++) {
+                    w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
+                }
+            };
+            if (k < block.n_plain) {
+                compare(packed.block_row<rtype, false, false>(c, shape));
+            } else if (k < block.n_direct) {
+                compare(packed.block_row<rtype, false, true>(c, shape));
+            } else if (k < block.n_mirrored) {
+                compare(packed.block_row<rtype, true, true>(c, shape));
+            } else {
+                compare(packed.block_row<rtype, true, false>(c, shape));
+            }
+        },
+        wrong, on_lattice);
+    return {wrong, on_lattice};
+}
+
+}  // namespace
+
 TEST(MPI3DTest, BlockPathAcrossPartitionCutsMatchesSerial) {
     // Every owned cell takes the block path: the cells along a partition cut, its edges and corners read their
     // stencils by offsets from their lattice positions, through the halo across the cut, near walls with their
@@ -137,34 +176,7 @@ TEST(MPI3DTest, BlockPathAcrossPartitionCutsMatchesSerial) {
                     }
                     if (!teno) return;
                     // Every block row names the packed stencil's cells and mirror faces
-                    const teno::BlockStencils block = teno->block_stencils;
-                    const teno::PackedStencils packed = teno->stencil_large;
-                    const auto sizes = teno->stencil_large_size;
-                    uint64_t wrong = 0, on_lattice = 0;
-                    Kokkos::parallel_reduce(
-                        "block_rows", solver.get_mesh()->n_owned(),
-                        KOKKOS_LAMBDA(const uint32_t c, uint64_t & w, uint64_t & l) {
-                            const uint32_t k = block.shape_of(c);
-                            if (k == teno::BlockStencils::NONE) return;
-                            l += k >= block.n_direct;
-                            const auto row = packed.row(c);
-                            const teno::BlockShape shape = block.shape_at(c, k);
-                            auto compare = [&](const auto & shaped) {
-                                for (uint32_t s = 0; s < sizes(c); s++) {
-                                    w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
-                                }
-                            };
-                            if (k < block.n_plain) {
-                                compare(packed.block_row<rtype, false, false>(c, shape));
-                            } else if (k < block.n_direct) {
-                                compare(packed.block_row<rtype, false, true>(c, shape));
-                            } else if (k < block.n_mirrored) {
-                                compare(packed.block_row<rtype, true, true>(c, shape));
-                            } else {
-                                compare(packed.block_row<rtype, true, false>(c, shape));
-                            }
-                        },
-                        wrong, on_lattice);
+                    const auto [wrong, on_lattice] = block_row_mismatches(*teno, solver.get_mesh()->n_owned());
                     EXPECT_EQ(wrong, 0u);
                     if (comm::size() > 1) {
                         EXPECT_GT(on_lattice, 0u);
