@@ -650,11 +650,26 @@ void Solver::read_numerics() {
     hybrid_threshold = find_real_or(hybrid_input, "sensor_threshold", dim::none, 0.65_r);
     hybrid_floor = find_real_or(hybrid_input, "upwind_floor", dim::none, 0.0_r);
     hybrid_dilatation_scale = find_real_or(hybrid_input, "dilatation_scale", dim::none, hybrid_dilatation_scale);
+    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {{"keep", TwoPointFlux::KEEP},
+                                                                         {"ranocha", TwoPointFlux::RANOCHA}};
+    const std::string two_point = find_value_or<std::string>(hybrid_input, "two_point", "keep");
+    if (!two_point_fluxes.contains(two_point)) {
+        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "ranocha"});
+    }
+    hybrid_two_point = two_point_fluxes.at(two_point);
+    if (hybrid_two_point == TwoPointFlux::RANOCHA && is_mixture()) {
+        throw InputError({.key = "numerics.hybrid.two_point",
+                          .line = line_of(hybrid_input, "two_point"),
+                          .message = "\"ranocha\" is for a single gas: its entropy is the perfect gas's",
+                          .fix = "Use two_point = \"keep\" with a gas mixture"});
+    }
     static const std::map<std::string, CentralFlux> central_fluxes = {
         {"reconstructed", CentralFlux::RECONSTRUCTED}, {"cell_averages", CentralFlux::CELL_AVERAGES}};
-    // TENO's states make KEEP add kinetic energy (docs/design/les.md, section 4.4)
+    // TENO's states make KEEP add kinetic energy (docs/design/les.md, section 4.4); the
+    // entropy-conservative flux conserves entropy on the cells' values only
+    const bool cell_default = teno || hybrid_two_point == TwoPointFlux::RANOCHA;
     const std::string central =
-        find_value_or<std::string>(hybrid_input, "central", teno ? "cell_averages" : "reconstructed");
+        find_value_or<std::string>(hybrid_input, "central", cell_default ? "cell_averages" : "reconstructed");
     if (!central_fluxes.contains(central)) {
         throw not_accepted(hybrid_input, "numerics.hybrid.central", central, {"cell_averages", "reconstructed"});
     }
