@@ -1,0 +1,293 @@
+/**
+ * @file rotating_frame_test.cpp
+ * @brief Tests of the rotating reference frame: exact equilibria of the
+ *        Coriolis and centrifugal forces and the pressure gradient.
+ * @version 0.1
+ * @date 2026-12-02
+ *
+ * @copyright Copyright (c) 2026 Matthew Bonanni
+ *
+ */
+
+#include <gtest/gtest.h>
+#include <Kokkos_Core.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "mpi_compare.h"
+#include "solver.h"
+#include "test_fixtures.h"
+#include "test_utils.h"
+
+namespace {
+
+std::string number(const double v) {
+    std::ostringstream s;
+    s << std::setprecision(17) << v;
+    return s.str();
+}
+
+/** @brief A frame of angular velocity w (2D: about z, w[2]) about the axis through x0. */
+struct Frame {
+    double w[3];
+    double x0[3];
+
+    std::string toml() const {
+        std::ostringstream s;
+        s << "[frame]\n";
+        if (N_DIM == 2) {
+            s << "angular_velocity = " << number(w[2]) << "\norigin = [" << number(x0[0]) << ", " << number(x0[1]) << "]\n";
+        } else {
+            s << "angular_velocity = [" << number(w[0]) << ", " << number(w[1]) << ", " << number(w[2]) << "]\n"
+              << "origin = [" << number(x0[0]) << ", " << number(x0[1]) << ", " << number(x0[2]) << "]\n";
+        }
+        return s.str();
+    }
+
+    /** @brief The centrifugal potential |w x r|^2 / 2 as an expression of x, y, z. */
+    std::string potential() const {
+        const std::string r[3] = {"(x - " + number(x0[0]) + ")", "(y - " + number(x0[1]) + ")",
+                                  N_DIM == 3 ? "(z - " + number(x0[2]) + ")" : "0"};
+        const double w2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+        std::ostringstream s;
+        s << "0.5 * (" << number(w2) << " * (" << r[0] << "^2 + " << r[1] << "^2 + " << r[2] << "^2) - ("
+          << number(w[0]) << " * " << r[0] << " + " << number(w[1]) << " * " << r[1] << " + " << number(w[2])
+          << " * " << r[2] << ")^2)";
+        return s.str();
+    }
+};
+
+std::string zero_velocity() { return N_DIM == 2 ? "[\"0.0\", \"0.0\"]" : "[\"0.0\", \"0.0\", \"0.0\"]"; }
+
+/**
+ * @brief Gas of uniform density at rest in the frame, in a box with slip walls and symmetry planes, with the
+ *        pressure p = 1 + rho |w x r|^2 / 2 that balances the centrifugal force: a steady state of the equations.
+ */
+std::string box_at_rest(const Frame & frame, const uint32_t n, const std::string & recon) {
+    std::ostringstream s;
+    s << "[run]\nn_steps = 30\ncfl = 0.4\n"
+      << "[mesh]\ntype = \"cartesian\"\nNx = " << n << "\nNy = " << n << "\nLx = 1.0\nLy = 1.0\n";
+    if (N_DIM == 3) s << "Nz = " << n << "\nLz = 1.0\n";
+    s << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\nu = " << zero_velocity() << "\n"
+      << "p = \"1.0 + " << frame.potential() << "\"\n"
+      << "[[boundaries]]\nname = \"left\"\ntype = \"symmetry\"\n"
+      << "[[boundaries]]\nname = \"right\"\ntype = \"wall_adiabatic\"\n"
+      << "[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n";
+    if (N_DIM == 3) {
+        s << "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
+          << "[[boundaries]]\nname = \"front\"\ntype = \"wall_adiabatic\"\n";
+    }
+    s << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\n" << recon
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[output]\ncheck_interval = 1000000\n"
+      << frame.toml();
+    return s.str();
+}
+
+/** @brief The largest relative speed |rho u| / rho of the owned cells, over all ranks. */
+double largest_speed(Solver & solver) {
+    solver.copy_device_to_host();
+    double v = 0.0;
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+        double m2 = 0.0;
+        FOR_I_DIM m2 += std::pow(double(solver.h_conservatives(c, 1 + i)), 2);
+        v = std::max(v, std::sqrt(m2) / double(solver.h_conservatives(c, 0)));
+    }
+    return comm::allreduce(v, comm::Op::MAX);
+}
+
+double run_box(const Frame & frame, const uint32_t n, const std::string & recon) {
+    Solver solver;
+    solver.init(parse_toml(box_at_rest(frame, n, recon)));
+    solver.run();
+    return largest_speed(solver);
+}
+
+const std::string TENO5 = "type = \"TENO\"\norder = 5\n";
+
+/** @brief A frame whose axis is oblique to the box in 3D, about a point off its center. */
+Frame oblique_frame(const double scale = 1.0) {
+    return N_DIM == 2 ? Frame{{0.0, 0.0, 1.5 * scale}, {0.37, 0.58, 0.0}}
+                      : Frame{{0.6 * scale, -0.8 * scale, 1.2 * scale}, {0.37, 0.58, 0.44}};
+}
+
+/**
+ * @brief Inviscid gas in solid-body rotation at angular velocity Omega (inertial) between the curved walls of
+ *        the annulus 1 <= r <= 2, seen from a frame rotating at w about the z axis: the relative velocity
+ *        (Omega - w) z x r and the pressure p = 1 + rho Omega^2 r^2 / 2 are steady, the centrifugal and Coriolis
+ *        forces together balancing the pressure gradient less the relative centripetal acceleration.
+ */
+std::string annulus(const double Omega, const double w, const uint32_t n_theta, const uint32_t n_r,
+                    const std::string & run) {
+    const double wr = Omega - w;
+    std::ostringstream s;
+    s << "[run]\n" << run
+      << "[mesh]\ntype = \"annulus\"\nr_inner = 1.0\nr_outer = 2.0\nNtheta = " << n_theta << "\nNr = " << n_r << "\n";
+    if (N_DIM == 3) s << "Nz = 3\nLz = 0.3\n[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    s << "[[mesh.curved]]\nzone = \"inner\"\n";
+    if (N_DIM == 2) {
+        s << "type = \"circle\"\ncenter = [0.0, 0.0]\nradius = 1.0\n";
+    } else {
+        s << "type = \"cylinder\"\nfilled = false\ncenter = [0.0, 0.0, 0.15]\nradius = 1.0\naxis = [0.0, 0.0, 1.0]\n";
+    }
+    s << "[[mesh.curved]]\nzone = \"outer\"\n";
+    if (N_DIM == 2) {
+        s << "type = \"circle\"\ncenter = [0.0, 0.0]\nradius = 2.0\n";
+    } else {
+        s << "type = \"cylinder\"\nfilled = false\ncenter = [0.0, 0.0, 0.15]\nradius = 2.0\naxis = [0.0, 0.0, 1.0]\n";
+    }
+    s << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\n"
+      << "u = [\"" << number(-wr) << " * y\", \"" << number(wr) << " * x\"" << (N_DIM == 3 ? ", \"0.0\"" : "") << "]\n"
+      << "p = \"10.0 + 0.5 * " << number(Omega * Omega) << " * (x^2 + y^2)\"\n"
+      << "[[boundaries]]\nname = \"inner\"\ntype = \"wall_adiabatic\"\n"
+      << "[[boundaries]]\nname = \"outer\"\ntype = \"wall_adiabatic\"\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\n" << TENO5
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[output]\ncheck_interval = 1000000\n"
+      << "[frame]\nangular_velocity = " << (N_DIM == 2 ? number(w) : "[0.0, 0.0, " + number(w) + "]") << "\n";
+    return s.str();
+}
+
+/** @brief The largest error of the relative velocity of an annulus run against (Omega - w) z x r. */
+double annulus_velocity_error(const double Omega, const double w, const uint32_t n_theta, const uint32_t n_r) {
+    Solver solver;
+    solver.init(parse_toml(annulus(Omega, w, n_theta, n_r, "t_stop = 0.5\ncfl = 0.4\n")));
+    solver.run();
+    solver.copy_device_to_host();
+    const Mesh & mesh = *solver.get_mesh();
+    const double wr = Omega - w;
+    double e = 0.0;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        const double x = double(mesh.h_cell_coords(c, 0)), y = double(mesh.h_cell_coords(c, 1));
+        const double rho = double(solver.h_conservatives(c, 0));
+        const double du = double(solver.h_conservatives(c, 1)) / rho + wr * y;
+        const double dv = double(solver.h_conservatives(c, 2)) / rho - wr * x;
+        e = std::max(e, std::hypot(du, dv));
+    }
+    return comm::allreduce(e, comm::Op::MAX);
+}
+
+
+/**
+ * @brief Circular Couette flow between the inner cylinder r = 1, turning at Omega = 0.1, and the outer one r = 2,
+ *        at rest, in a quarter of the annulus with rotational periodicity, started from the exact azimuthal
+ *        velocity u_theta = A r + B / r and its radial pressure balance; in the frame of the inner cylinder
+ *        (relative velocities, the outer wall moving at -Omega z x r) or in the laboratory frame.
+ */
+std::string couette(const bool rotating) {
+    const double W = 0.1, A = -W / 3.0, B = 4.0 * W / 3.0;
+    const std::string a = number(A), b = number(B), w = rotating ? number(W) : "0.0";
+    const std::string s_theta = "(" + a + " + " + b + " / (x^2 + y^2))";
+    std::ostringstream s;
+    s << "[run]\nt_stop = 2.0\ncfl = 0.8\n"
+      << "[mesh]\ntype = \"annulus\"\nangle = 90.0\nNtheta = 12\nNr = 12\nr_inner = 1.0\nr_outer = 2.0\n";
+    if (N_DIM == 3) s << "Nz = 3\nLz = 0.3\n";
+    s << "[[periodic]]\nzones = [\"start\", \"end\"]\n";
+    if (N_DIM == 3) s << "[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    for (const char * zone : {"inner", "outer"}) {
+        const char * r = zone[0] == 'i' ? "1.0" : "2.0";
+        s << "[[mesh.curved]]\nzone = \"" << zone << "\"\n";
+        if (N_DIM == 2) {
+            s << "type = \"circle\"\ncenter = [0.0, 0.0]\nradius = " << r << "\n";
+        } else {
+            s << "type = \"cylinder\"\nfilled = false\ncenter = [0.0, 0.0, 0.15]\nradius = " << r
+              << "\naxis = [0.0, 0.0, 1.0]\n";
+        }
+    }
+    s << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\n"
+      << "u = [\"-(" << s_theta << " - " << w << ") * y\", \"(" << s_theta << " - " << w << ") * x\""
+      << (N_DIM == 3 ? ", \"0.0\"" : "") << "]\n"
+      << "p = \"1.0 + 0.5 * " << number(A * A) << " * (x^2 + y^2) + " << number(A * B) << " * log(x^2 + y^2) - 0.5 * "
+      << number(B * B) << " / (x^2 + y^2)\"\n"
+      << "[[boundaries]]\nname = \"inner\"\ntype = \"wall_isothermal\"\nT = 1.0\n";
+    if (!rotating) s << "u = [\"-0.1 * y\", \"0.1 * x\"" << (N_DIM == 3 ? ", \"0.0\"" : "") << "]\n";
+    s << "[[boundaries]]\nname = \"outer\"\ntype = \"wall_isothermal\"\nT = 1.0\n";
+    if (rotating) s << "u = [\"0.1 * y\", \"-0.1 * x\"" << (N_DIM == 3 ? ", \"0.0\"" : "") << "]\n";
+    s << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\n" << TENO5
+      << "[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\nmu = 0.05\n"
+      << "[output]\ncheck_interval = 1000000\n";
+    if (rotating) s << "[frame]\nangular_velocity = " << (N_DIM == 2 ? w : "[0.0, 0.0, " + w + "]") << "\n";
+    return s.str();
+}
+
+/** @brief The absolute azimuthal velocity of each owned cell of a couette() run, by global cell id. */
+std::vector<double> couette_u_theta(const bool rotating) {
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(couette(rotating)));
+    solver.run();
+    solver.copy_device_to_host();
+    const Mesh & mesh = *solver.get_mesh();
+    const double w = rotating ? 0.1 : 0.0;
+    std::vector<double> out(mesh.n_owned());
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        const double x = double(mesh.h_cell_coords(c, 0)), y = double(mesh.h_cell_coords(c, 1));
+        const double rho = double(solver.h_conservatives(c, 0));
+        const double ux = double(solver.h_conservatives(c, 1)) / rho - w * y;
+        const double uy = double(solver.h_conservatives(c, 2)) / rho + w * x;
+        out[mesh.h_global_cell(c)] = (-y * ux + x * uy) / std::hypot(x, y);
+    }
+    return out;
+}
+
+} // namespace
+
+TEST(RotatingFrame, GasAtRestInTheFrameStaysAtRestToRoundOff) {
+    // The pressure is quadratic, which TENO5 reconstructs exactly; the face fluxes then sum to the cell integral of
+    // grad p, and the centrifugal force rho a(x_c) V is exact for a linear a and a uniform density. The wall and
+    // symmetry ghosts continue the pressure across the face. A wrong sign or a missing term moves the gas at
+    // about dt |w|^2 L per step
+    const uint32_t n = N_DIM == 2 ? 12 : 6;
+    EXPECT_LT(run_box(oblique_frame(), n, TENO5), roundoff(2e-12));
+    // The same state in an inertial frame is far from rest, so the test sees the forces
+    std::string inertial = box_at_rest(oblique_frame(), n, TENO5);
+    inertial.resize(inertial.find("[frame]"));
+    Solver solver;
+    solver.init(parse_toml(inertial));
+    solver.run();
+    EXPECT_GT(largest_speed(solver), 1e-3);
+}
+
+TEST(RotatingFrame, SecondOrderSchemeConvergesToRest) {
+    // MUSCL does not reconstruct the quadratic pressure: the spurious velocity is truncation error, second order
+    const std::string muscl = "type = \"MUSCL\"\n";
+    const double v1 = run_box(oblique_frame(), N_DIM == 2 ? 16 : 6, muscl);
+    const double v2 = run_box(oblique_frame(), N_DIM == 2 ? 32 : 12, muscl);
+    EXPECT_LT(v1, 1e-3);
+    EXPECT_LT(v2, 0.5 * v1);
+}
+
+TEST(RotatingFrame, SolidBodyRotationSeenFromAnotherFrameIsSteady) {
+    // Rotation at Omega = 1 seen from w = -0.5: relative rotation at 1.5, the Coriolis force 2 w (Omega - w) r
+    // and the centrifugal force w^2 r against the pressure gradient. A Coriolis force of the wrong sign leaves
+    // 4 w (Omega - w) r = 3 r unbalanced, and a missing one 1.5 r: errors of order 1 by t = 0.5
+    const double e1 = annulus_velocity_error(1.0, -0.5, 32, 4);
+    const double e2 = annulus_velocity_error(1.0, -0.5, 64, 8);
+    EXPECT_LT(e1, std::max(1e-7, roundoff(1e-12)));
+    EXPECT_LT(e2, std::max(0.1 * e1, roundoff(1e-12)));
+}
+
+TEST(RotatingFrame, MatchesSerialWithAndWithoutStepGraphs) {
+    expect_matches_serial_with_and_without_step_graphs(annulus(1.0, -0.5, 32, 4, "n_steps = 5\ncfl = 0.4\n"));
+}
+
+TEST(RotatingFrame, CouetteFlowInTheFrameOfTheInnerCylinder) {
+    // The same viscous flow in two frames: walls that turn with the frame need no velocity, walls at rest in the
+    // laboratory move at -Omega z x r, and the sector's periodic rotation turns the relative velocity. Both runs
+    // stay at the exact profile to the truncation error and agree with each other to it; walls of the wrong frame
+    // or a missing Coriolis force leave errors of order Omega R = 0.1
+    const std::vector<double> rot = couette_u_theta(true), lab = couette_u_theta(false);
+    ASSERT_EQ(rot.size(), lab.size());
+    double diff = 0.0;
+    for (size_t c = 0; c < rot.size(); c++) diff = std::max(diff, std::abs(rot[c] - lab[c]));
+    EXPECT_LT(diff, 1e-3);
+}

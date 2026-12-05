@@ -24,8 +24,10 @@ import boundary_data
 import case_view
 import check_resolution
 import chemistry
+import continuous_surfaces
 import domains
 import effective_resolution
+import entropy_flux
 import flamelet
 import geometry
 import gui_mockups
@@ -45,6 +47,7 @@ import post_flame
 import probes
 import python
 import regions
+import rotating_frame
 import run_report
 import runs
 import scaling
@@ -74,6 +77,7 @@ def main():
     chemistry.figures()
     domains.figures()
     effective_resolution.figures()
+    entropy_flux.figures()
     flamelet.figures()
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()
@@ -88,6 +92,7 @@ def main():
     particle_injection.figures(args.mallard)
     particles.figures(args.mallard)
     post_flame.figures()
+    rotating_frame.figures()
     scaling.figures()
     schematics.figures()
     structured_blocks.figures(args.mallard)
@@ -100,6 +105,7 @@ def main():
     work_precision.figures()
     if args.mallard:
         case_view.figures(args.mallard, args.mallard3d)
+        continuous_surfaces.figures(args.mallard)
         high_order_view.figures(args.mallard)
         mesh_fields.figures(args.mallard, args.mallard3d)
         sys.argv = [sys.argv[0], "--mallard", args.mallard] + (["--mallard3d", args.mallard3d] if args.mallard3d else [])
