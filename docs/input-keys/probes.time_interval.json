@@ -1,9 +1,13 @@
 {
+ "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
  "set_in": [
-  "examples/flame_turbulence/synthetic_inflow.toml"
- ]
+  "examples/flame_turbulence/synthetic_inflow.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml"
+ ],
+ "type": "number"
 }

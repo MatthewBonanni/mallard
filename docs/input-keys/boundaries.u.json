@@ -66,6 +66,8 @@
   "examples/reactive_shock_tube/input.toml",
   "examples/shock_bubble_3d/input.toml",
   "examples/shu_osher/input.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
   "examples/triple_flame/input.toml",
   "examples/triple_flame/tfles/input.toml",
   "examples/triple_flame/thick/input.toml",

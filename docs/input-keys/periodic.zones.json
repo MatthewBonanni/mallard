@@ -32,6 +32,8 @@
   "examples/rotational_sector/annulus_3d.toml",
   "examples/rotational_sector/sector.toml",
   "examples/rotational_sector/sector_3d.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
   "examples/taylor_green_3d/remap.toml",
@@ -48,6 +50,7 @@
   "tools/dev/catalog_inputs/2d/sector.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml",
   "tools/dev/catalog_inputs/2d/steady.toml",
+  "tools/dev/catalog_inputs/3d/rotating_frame.toml",
   "tools/dev/catalog_inputs/3d/sector.toml",
   "tools/dev/catalog_inputs/3d/steady.toml"
  ],
