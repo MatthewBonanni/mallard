@@ -676,7 +676,10 @@ void Solver::device_step_body() {
                 device_if(&output_due.data()[n_writers + 1], [&] { update_cell_W(); });
             }
             update_primitives();
-            if (high_order_output.active()) high_order_output.update(*face_reconstruction, W_cells, physics);
+            if (high_order_output.active()) {
+                high_order_output.update(*face_reconstruction, W_cells, physics,
+                                         species_points.active() ? &species_points : nullptr, cell_scalars);
+            }
             if (projects) {
                 device_if(&output_due.data()[n_writers + 2], [&] {
                     ProbeFluxes fluxes;

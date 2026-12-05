@@ -149,11 +149,16 @@ continuity = "C0"
 ```
 
 `C0` implies `sampling = "point"` (`"cell"` is an error) and allows the
-fields the snapshots project: the state, its derived fields, and
-`VORTICITY`, `Q_CRITERION` and the other fields of the velocity gradient.
-Fields with no value at a point (statistics, fluxes, and, for now, `Y_*`)
-are errors, as are boundary probes and regions that move or follow the
-solution. The sampling block of the file records `"continuity": "C0"`.
+fields the snapshots project: the state, its derived fields, `VORTICITY`,
+`Q_CRITERION` and the other fields of the velocity gradient, and the mass
+fractions `Y_*`, from the species' reconstruction as the
+[C0 snapshots](output.md#continuous-volumes) take it (exact where the step
+uses one polynomial per cell, approximate in TENO's troubled cells whose
+faces chose different stencils; they sum to one but can leave [0, 1]
+slightly). Without `continuity`, `sampling = "point"` reads the cell's
+mass fractions, as before. Fields with no value at a point (statistics,
+fluxes, `RHOY_*`) are errors, as are boundary probes and regions that move
+or follow the solution. The sampling block of the file records `"continuity": "C0"`.
 On [curved cells](meshes.md#curved-boundaries) the nodes lie on the cells'
 exact shape, so the samples near a curved wall read the snapshots' values there.
 
