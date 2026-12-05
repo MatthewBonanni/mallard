@@ -323,7 +323,7 @@ class ParticlesInjectorsDiameter(Table):
         'spread': ('spread', 'value', None),
     }
 
-    def __init__(self, *, basis: Literal['mass', 'number'] | str | None = None, diameters: list | None = None, distribution: Literal['log_normal', 'nukiyama_tanasawa', 'rosin_rammler', 'table', 'uniform'] | str | None = None, exponent: object = None, max: float | str | tuple | None = None, median: float | str | tuple | None = None, min: float | str | tuple | None = None, pdf: list | None = None, sigma: object = None, size: float | str | tuple | None = None, spread: object = None):
+    def __init__(self, *, basis: Literal['mass', 'number'] | str | None = None, diameters: list | None = None, distribution: Literal['log_normal', 'nukiyama_tanasawa', 'rosin_rammler', 'table', 'uniform'] | str | None = None, exponent: object = None, max: float | str | tuple | Expression | None = None, median: float | str | tuple | Expression | None = None, min: float | str | tuple | Expression | None = None, pdf: list | None = None, sigma: object = None, size: float | str | tuple | Expression | None = None, spread: object = None):
         r"""
         basis: One of mass, number; required; 2D.
         diameters: Length (m), a number in SI units or a quantity with its unit; required; 2D.
@@ -433,7 +433,7 @@ class BoundariesTurbulence(Table):
         'zero_net_flux': ('zero_net_flux', 'value', None),
     }
 
-    def __init__(self, *, convection_velocity: object = None, length_scale: object = None, points_per_length: float | None = None, profile: str | None = None, reynolds_stress: object = None, seed: object = None, zero_net_flux: bool | None = None):
+    def __init__(self, *, convection_velocity: object = None, length_scale: object = None, points_per_length: float | None = None, profile: str | Expression | None = None, reynolds_stress: object = None, seed: object = None, zero_net_flux: bool | None = None):
         r"""
         convection_velocity: `U_c` of Taylor's hypothesis (default the area-averaged mean inflow speed); with a
             `u` of `t`, that of `t = 0`, so set it when the mean starts at rest or varies widely. 3D.
@@ -582,7 +582,7 @@ class InitializeRegions(Table):
         'u': ('u', 'value', None),
     }
 
-    def __init__(self, *, C: str | None = None, T: object = None, X: object = None, Y: object = None, Z: object = None, balance: object = None, cells: Literal['center', 'volume_fraction'] | str | None = None, name: str | None = None, p: object = None, priority: int | None = None, region: Region | dict | Inline | str | None = None, rho: object = None, turbulence: InitializeRegionsTurbulence | dict | Inline | str | None = None, u: object = None):
+    def __init__(self, *, C: str | Expression | None = None, T: object = None, X: object = None, Y: object = None, Z: object = None, balance: object = None, cells: Literal['center', 'volume_fraction'] | str | None = None, name: str | None = None, p: object = None, priority: int | None = None, region: Region | dict | Inline | str | None = None, rho: object = None, turbulence: InitializeRegionsTurbulence | dict | Inline | str | None = None, u: object = None):
         r"""
         C: Required.
         T: Values inside: numbers, quantities with units, or expressions. At most two of `rho`, `p`, `T`; one
@@ -786,8 +786,8 @@ class NumericsFaceReconstruction(Table):
         r"""
         C_T: (`TENO`) Fixed TENO cutoff, positive; adaptive (1e-10 to 1e-6) if omitted.
         bound_preserving: (`TENO`) Scale troubled-cell polynomials to keep density and pressure within the
-            neighbors' range, and (planar single gas) limit the convective fluxes so that every stage keeps density
-            and pressure positive at `cfl` up to 0.5, default false.
+            neighbors' range, and (planar single gas) turn `[numerics] positivity_limiter` on by default, default
+            false.
         cache_file: (`TENO`) Save the precomputed stencils and matrices here, and reuse them on later runs of
             the same mesh, boundary assignment and TENO options; anything else is detected and recomputed.
             Distributed runs write one file per rank, `<cache_file>.r<rank>-of-<ranks>`, for that rank count and
@@ -926,7 +926,7 @@ class ParticlesInjectors(Table):
         'weight': ('weight', 'quantity', None),
     }
 
-    def __init__(self, *, cone_angle: float | str | tuple | None = None, count: int | None = None, diameter: ParticlesInjectorsDiameter | dict | Inline | str | None = None, direction: list | None = None, end: float | str | tuple | None = None, mass: float | str | tuple | None = None, mass_flow: float | str | tuple | None = None, name: str | None = None, point: list | None = None, rate: float | str | tuple | None = None, region: Region | dict | Inline | str | None = None, speed: float | str | tuple | None = None, start: float | str | tuple | None = None, temperature: float | str | tuple | None = None, velocity: list | None = None, weight: float | str | tuple | None = None):
+    def __init__(self, *, cone_angle: float | str | tuple | Expression | None = None, count: int | None = None, diameter: ParticlesInjectorsDiameter | dict | Inline | str | Expression | None = None, direction: list | None = None, end: float | str | tuple | None = None, mass: float | str | tuple | None = None, mass_flow: float | str | tuple | Expression | None = None, name: str | None = None, point: list | None = None, rate: float | str | tuple | Expression | None = None, region: Region | dict | Inline | str | None = None, speed: float | str | tuple | Expression | None = None, start: float | str | tuple | None = None, temperature: float | str | tuple | Expression | None = None, velocity: list | None = None, weight: float | str | tuple | Expression | None = None):
         r"""
         cone_angle: Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill
             (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0. Angle (rad), a number in deg
@@ -1265,7 +1265,7 @@ class Boundaries(Table):
         'where': ('where', 'value', None),
     }
 
-    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, mass_flux: float | str | tuple | None = None, mdot: float | str | tuple | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | None = None, profile: object = None, q: float | str | tuple | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | None = None):
+    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | Expression | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, mass_flux: float | str | tuple | Expression | None = None, mdot: float | str | tuple | Expression | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | Expression | None = None, profile: object = None, q: float | str | tuple | Expression | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | Expression | None = None):
         r"""
         C: Default 0.0.
         T: Temperature (K), a number in SI units or a quantity with its unit; required.
@@ -1436,7 +1436,7 @@ class Initialize(Table):
         'u': ('u', 'quantity', None),
     }
 
-    def __init__(self, *, C: float | None = None, T: float | str | tuple | None = None, X: dict | None = None, Y: object = None, Z: float | None = None, balance: str | None = None, data: list[InitializeData] | None = None, degree: int | None = None, file: str | None = None, limiter: str | None = None, mesh: InitializeMesh | dict | Inline | str | None = None, n_subdivisions: int | None = None, p: float | str | tuple | None = None, periodic: object = None, regions: list[InitializeRegions] | None = None, rho: object = None, turbulence: InitializeTurbulence | dict | Inline | str | None = None, type: Literal['analytical', 'constant', 'remap', 'restart'] | str | None = None, u: list | None = None):
+    def __init__(self, *, C: float | None = None, T: float | str | tuple | Expression | None = None, X: dict | None = None, Y: object = None, Z: float | None = None, balance: str | None = None, data: list[InitializeData] | None = None, degree: int | None = None, file: str | None = None, limiter: str | None = None, mesh: InitializeMesh | dict | Inline | str | None = None, n_subdivisions: int | None = None, p: float | str | tuple | Expression | None = None, periodic: object = None, regions: list[InitializeRegions] | None = None, rho: object = None, turbulence: InitializeTurbulence | dict | Inline | str | None = None, type: Literal['analytical', 'constant', 'remap', 'restart'] | str | None = None, u: list | None = None):
         r"""
         C: (`flamelet`) Mixture fraction in [0, 1] and progress variable within the table's range at `Z`, both
             default 0; numbers (`constant`) or expressions (`analytical`); `C = "burnt"` takes the table's burnt
@@ -1524,7 +1524,7 @@ class Les(Table):
         'model': ('model', 'value', None),
     }
 
-    def __init__(self, *, C: float | None = None, Pr_t: float | None = None, Sc_t: float | None = None, combustion: LesCombustion | dict | Inline | str | None = None, dynamic: bool | None = None, filter_width: Literal['scotti', 'volume'] | str | None = None, gradients: str | None = None, model: Literal['sigma', 'smagorinsky', 'vreman', 'wale'] | str | None = None):
+    def __init__(self, *, C: float | None = None, Pr_t: float | None = None, Sc_t: float | None = None, combustion: LesCombustion | dict | Inline | str | None = None, dynamic: bool | None = None, filter_width: Literal['scotti', 'volume'] | str | None = None, gradients: Literal['least_squares', 'reconstruction'] | str | None = None, model: Literal['sigma', 'smagorinsky', 'vreman', 'wale'] | str | None = None):
         r"""
         C: Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky).
         Pr_t: Turbulent Prandtl number, default 0.9.
@@ -1551,7 +1551,7 @@ class Les(Table):
             the reconstruction computes with it; troubled cells keep the least-squares gradients. Decaying isotropic
             turbulence with TENO5 and HLLC at $32^3$: spectral error 0.091 / 0.094 against 0.112 / 0.113 with
             `least_squares` at $32^3$, but 0.120 / 0.156 against 0.117 / 0.140 at $64^3$: experimental, for
-            under-resolved meshes. See the LES guide. Default `least_squares`.
+            under-resolved meshes. See the LES guide. Default `least_squares`. One of least_squares, reconstruction.
         model: `sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below. One of
             sigma, smagorinsky, vreman, wale.
         """
@@ -1629,13 +1629,14 @@ class Numerics(Table):
         'face_reconstruction': ('face_reconstruction', 'table', 'NumericsFaceReconstruction'),
         'hybrid': ('hybrid', 'table', 'NumericsHybrid'),
         'low_mach_cutoff': ('low_mach_cutoff', 'value', None),
+        'positivity_limiter': ('positivity_limiter', 'value', None),
         'preset': ('preset', 'value', None),
         'riemann_solver': ('riemann_solver', 'value', None),
         'time_integrator': ('time_integrator', 'value', None),
         'viscous_gradients': ('viscous_gradients', 'value', None),
     }
 
-    def __init__(self, *, check_nan: bool | None = None, convective_flux: Literal['hybrid', 'riemann'] | str | None = None, double_flux: bool | None = None, error_control: NumericsErrorControl | dict | Inline | str | None = None, face_reconstruction: NumericsFaceReconstruction | dict | Inline | str | None = None, hybrid: NumericsHybrid | dict | Inline | str | None = None, low_mach_cutoff: float | None = None, preset: object = None, riemann_solver: Literal['HLL', 'HLLC', 'RHLL', 'Roe', 'Rusanov'] | str | None = None, time_integrator: Literal['CK45', 'FE', 'RDPK3Sp35', 'RK4', 'SSPRK3', 'SSPRK54'] | str | None = None, viscous_gradients: Literal['least_squares', 'reconstruction'] | str | None = None):
+    def __init__(self, *, check_nan: bool | None = None, convective_flux: Literal['hybrid', 'riemann'] | str | None = None, double_flux: bool | None = None, error_control: NumericsErrorControl | dict | Inline | str | None = None, face_reconstruction: NumericsFaceReconstruction | dict | Inline | str | None = None, hybrid: NumericsHybrid | dict | Inline | str | None = None, low_mach_cutoff: float | None = None, positivity_limiter: bool | None = None, preset: object = None, riemann_solver: Literal['HLL', 'HLLC', 'RHLL', 'Roe', 'Rusanov'] | str | None = None, time_integrator: Literal['CK45', 'FE', 'RDPK3Sp35', 'RK4', 'SSPRK3', 'SSPRK54'] | str | None = None, viscous_gradients: Literal['least_squares', 'reconstruction'] | str | None = None):
         r"""
         check_nan: Check every conservative and partial density for non-finite values right after each step, so
             a diverging step writes no output (one more reduction per step). Without it the run still stops at the
@@ -1662,6 +1663,13 @@ class Numerics(Table):
             is scaled by `z = min(1, max(M_L, M_R, low_mach_cutoff))` before the Riemann solver, so that upwind
             dissipation scales with the flow speed rather than the sound speed. Default 0.1; 1 disables it. See
             `numerics/overview.md`.
+        positivity_limiter: Limit the convective face fluxes so that every forward-Euler stage keeps each cell's
+            density and pressure positive (Hu, Adams & Shu 2013): each face's flux is blended toward the local
+            Lax-Friedrichs flux of the cell averages just enough, and faces that need no limiting keep their flux
+            bit for bit. Any reconstruction, Riemann solver and `convective_flux`. Explicit `true` needs
+            `time_integrator` = `FE`, `SSPRK3` or `SSPRK54` and `[run] cfl` at most 0.5 (an input error otherwise);
+            planar single-gas runs only for now (mixtures: #1672; axisymmetric: #1673). See Numerics: positivity
+            limiter. Left out, it is on with TENO's `bound_preserving` in planar single-gas runs, and off otherwise.
         preset: `high_order` (TENO-E 5), `second_order` (MUSCL), `first_order`, `les` (second order) or
             `reacting` (second order): a validated combination of `face_reconstruction` (`type` and its `order` or
             `limiter`), `riemann_solver`, `convective_flux`, `time_integrator` and `[run] cfl`, each used only where
@@ -1686,7 +1694,7 @@ class Numerics(Table):
             of their values over the distance of the cell centers by 4/3 (Nishikawa 2010), so order `order - 1`;
             other faces keep `least_squares`. See Numerics: viscous gradients. One of least_squares, reconstruction.
         """
-        super().__init__('numerics', {'check_nan': check_nan, 'convective_flux': convective_flux, 'double_flux': double_flux, 'error_control': error_control, 'face_reconstruction': face_reconstruction, 'hybrid': hybrid, 'low_mach_cutoff': low_mach_cutoff, 'preset': preset, 'riemann_solver': riemann_solver, 'time_integrator': time_integrator, 'viscous_gradients': viscous_gradients})
+        super().__init__('numerics', {'check_nan': check_nan, 'convective_flux': convective_flux, 'double_flux': double_flux, 'error_control': error_control, 'face_reconstruction': face_reconstruction, 'hybrid': hybrid, 'low_mach_cutoff': low_mach_cutoff, 'positivity_limiter': positivity_limiter, 'preset': preset, 'riemann_solver': riemann_solver, 'time_integrator': time_integrator, 'viscous_gradients': viscous_gradients})
 
 class Output(Table):
     """[output]: the keys of this table the case sets."""
@@ -2358,8 +2366,9 @@ class WriteData(Table):
             the `[statistics]` averages `MEAN_<A>`, `COV_<A>_<B>` and `PHASE_<bin>_<A>`, and the mesh and stencil
             fields `NON_ORTHOGONALITY`, `SKEWNESS`, `ASPECT_RATIO`, `VOLUME_RATIO` and `STENCIL_SIZE`,
             `STENCIL_SECTORS`, `STENCIL_DEGREE`, `STENCIL_CONDITION`, `STENCIL_WALL`, `STENCIL_SEAM`,
-            `STENCIL_PARTITION`. A trailing `*` selects every field with that prefix, e.g. `Y_*`; `mallard list
-            fields input.toml` lists those of a case. Required.
+            `STENCIL_PARTITION`, and the structured fast path's `STRUCTURED_BLOCK` (-1 outside the blocks),
+            `BLOCK_PATH` and (TENO) `TENO_TABLE_GROUP` (-1 with other reconstructions). A trailing `*` selects every
+            field with that prefix, e.g. `Y_*`; `mallard list fields input.toml` lists those of a case. Required.
         format: Which to choose: output. `vtkhdf` (default: VTK's HDF5 format, see below; ParaView 5.12+,
             PyVista, the Python package, h5py), `vtu` (with a `.pvd` series next to it; any VTK XML reader, e.g.
             Tecplot, and builds without HDF5), `xdmf` (XDMF indexes over HDF5 files, see below; VisIt, meshio,
