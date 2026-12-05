@@ -28,8 +28,8 @@ if LAUNCHED == 3:
 def group():
     world = MPI.COMM_WORLD
     comm = world.Split(color=int(world.Get_rank() == 2), key=world.Get_rank())
-    mallard.Session(["--kokkos-num-threads=1"], dim=DIM, comm=comm)
-    return world, comm
+    session = mallard.Session(["--kokkos-num-threads=1"], dim=DIM, comm=comm)
+    return world, comm, session
 
 
 def without_launcher():
@@ -44,8 +44,14 @@ def run_executable(d, ranks):
     subprocess.run(command, cwd=d, check=True, capture_output=True, env=without_launcher())
 
 
+def test_the_session_has_the_rank_and_size_of_its_communicator(group):
+    world, comm, session = group
+    # Rank 2 alone is rank 0 of 1, not the world's 2 of 3
+    assert (session.rank(), session.size()) == (comm.Get_rank(), comm.Get_size())
+
+
 def test_solvers_run_on_their_communicator_as_the_executable_on_as_many_ranks(group, tmp_path_factory, monkeypatch):
-    world, comm = group
+    world, comm, _ = group
     root = world.bcast(str(tmp_path_factory.mktemp("mpi")) if world.Get_rank() == 0 else None)
     exe, py = (os.path.join(root, f"{kind}{comm.Get_size()}") for kind in ("executable", "python"))
     if comm.Get_rank() == 0:
