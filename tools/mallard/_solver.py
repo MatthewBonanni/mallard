@@ -318,6 +318,7 @@ class Solver:
         self._callbacks = {kind: {} for kind in _HOOKS}
         self._next_id = 1
         self._hooked = {kind: False for kind in _HOOKS}
+        self._log = None
         _solvers.add(self)
 
     def close(self):
@@ -423,7 +424,18 @@ class Solver:
         message.text), without color, and nothing is printed: lambda message: None silences the solver."""
         if sink is not None and not callable(sink):
             raise TypeError("a log sink must be callable, or None")
-        self._core.set_log(sink)
+        self._log = sink
+        if sink is None:
+            self._core.set_log(None)
+            return
+        # Through a weak reference, as callbacks: a sink that holds the solver leaves no cycle through the extension
+        me = weakref.ref(self)
+
+        def log(message):
+            s = me()
+            if s is not None and s._log is not None:
+                s._log(message)
+        self._core.set_log(log)
 
     def _register(self, kind, f):
         if not callable(f):
