@@ -16,7 +16,7 @@ example's cells in x and y), turning the example's 3D input into a 2D one, and
 resumes from the runs' latest restart files if --runs holds some,
 with line probes across the channel every 0.25 mm and restart files every 0.01 ms,
 measures them with `mallard post flame` and writes flame_synthetic_inflow.json
-next to this script (about an hour on 2 threads each, on a busy machine;
+next to this script (about 15 hours on 2 threads each;
 --measure-only measures runs already in --runs); without it the figures
 read that file, so drawing them needs NumPy and Matplotlib only.
 """

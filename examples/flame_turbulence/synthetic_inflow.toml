@@ -44,14 +44,16 @@
 #   mpirun -n 4 ../../build3d/src/mallard -i synthetic_inflow.toml --kokkos-map-device-id-by=mpi_rank
 #   ../../build3d/src/mallard post flame restart/inflow_*.restart --reference-speed 2.332
 #
-# Validation at reduced resolution (2D, 104 x 52 cells of delta_L / 4,
+# Validation in 2D at this input's resolution (256 x 128 cells of delta_L / 10,
 # against the same run without [boundaries.turbulence]; figures in the guide):
 #   python ../../tools/docs/flame_synthetic_inflow.py --compute --mallard ../../build2d/src/mallard
 # Over 0.5-1 ms the transverse fluctuation across the channel holds at
-# 1.0 S_L from 0.25 to 1.25 mm from the inlet (half the inlet's 2.1 S_L
-# survives the first 0.25 mm on that mesh), where without the inflow's
-# turbulence it falls to 0.03 S_L or less by 1 ms; after 0.3 ms S_C stays at
-# 2 S_L or more, against 1.3 S_L without. The full-resolution run of this input has not been made.
+# 1.1-1.25 S_L from 0.25 to 1.25 mm from the inlet, a little over half the
+# inlet's 2.1 S_L (the digital filter's fluctuations are not solenoidal, and at
+# u' ~ u_in the eddies turn over on their way; see the guide), where without
+# the inflow's turbulence it falls to 0.02 S_L or less; S_C stays at 2 S_L or
+# more after 0.3 ms, against 1.2 S_L without. The 2D flame, much faster than a
+# 3D one, came to 0.9 mm from the inlet. The 3D run has not been made.
 
 [run]
 t_stop = 1.0e-3

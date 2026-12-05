@@ -389,14 +389,19 @@ the flame in decaying turbulence.
 (R<sub>ii</sub> = u′²; anisotropic or sheared turbulence by the other entries)
 and `length_scale` the integral length (one number, one per direction, or one
 list per component); neither changes the geometry or the other. Change the
-initial region's `intensity` and `length_scale` with them. Between the inlet and the flame the
-turbulence decays as any unforced turbulence does, by eddy turnovers during
-its transit, and the digital filter's fluctuations, which are not
-solenoidal, lose part of their energy within about one l<sub>t</sub> of the
-inlet: u′ at the flame is below the inlet's, but steady in time. To hold a
-given u′ at the flame, raise the inlet's by the measured ratio or move the
-flame closer to the inlet (at least a few l<sub>t</sub>), and keep the box a
-few l<sub>t</sub> wide, as the generator's largest eddies need room.
+initial region's `intensity` and `length_scale` with them. Less than the
+inlet's u′ reaches the flame, for two reasons. The digital filter's
+fluctuations are not solenoidal, and the flow keeps only their solenoidal
+part: for isotropic turbulence half their energy in 2D, two thirds in 3D. On
+this inlet without a flame, at u′ = 0.1 u<sub>in</sub>, 0.66-0.70 of the
+inlet's v′ is left 0.5-1 mm in (the 2D projection keeps 0.71), the same with
+TENO-E 5 and MUSCL and with 10 and 20 cells per l<sub>t</sub>. And at
+u′ ≈ u<sub>in</sub>, as here, the eddies turn over (l<sub>t</sub> / u′ = 0.16 ms)
+within their transit from the inlet, and decay on the way as any unforced
+turbulence does. What arrives is steady in time. To hold a given u′ at the
+flame, raise `reynolds_stress` by the measured ratio, or move the flame closer
+to the inlet (at least a few l<sub>t</sub>), and keep the box a few
+l<sub>t</sub> wide, as the generator's largest eddies need room.
 
 **The mean inflow.** The flame stays put if the fresh gas enters at the
 turbulent flame speed S<sub>T</sub>, which is not known beforehand and
@@ -412,38 +417,40 @@ stronger turbulence and speeds up further. `mallard post flame` on the restart
 files measures both (`X_F`, `S_C`); for a longer run, set u<sub>in</sub> near
 the measured S<sub>C</sub>.
 
-**At reduced resolution.** The same input in 2D on 104 × 52 cells of
-δ<sub>L</sub> / 4, against the same run without the inflow's turbulence
-(`python tools/docs/flame_synthetic_inflow.py --compute`, about an hour on
+**In 2D at the example's resolution.** The same input in 2D on 256 × 128
+cells of δ<sub>L</sub> / 10, the example's cells in x and y (24 per
+l<sub>t</sub>), against the same run without the inflow's turbulence
+(`python tools/docs/flame_synthetic_inflow.py --compute`, about 15 hours on
 2 CPU threads each):
 
 ![The transverse velocity fluctuation across the channel at 0.5, 1.5 and 2.5 mm from the inlet against time, with and without the synthetic inflow, and its mean over 0.5 to 1 ms against the distance from the inlet: with the inflow it stays near S_L at every station, without it it dies out from the inlet on](../images/guide/flame_inflow_turbulence-light.svg#gh-light-mode-only)
 ![The transverse velocity fluctuation across the channel at 0.5, 1.5 and 2.5 mm from the inlet against time, with and without the synthetic inflow, and its mean over 0.5 to 1 ms against the distance from the inlet: with the inflow it stays near S_L at every station, without it it dies out from the inlet on](../images/guide/flame_inflow_turbulence-dark.svg#gh-dark-mode-only)
 
-![The flame position and consumption speed of mallard post flame against time, with and without the synthetic inflow: without it S_c falls back to 1.3 S_L and the flame recedes; with it S_c stays between 2 and 8 S_L and the flame moves upstream, to 1 mm from the inlet](../images/guide/flame_inflow_speed-light.svg#gh-light-mode-only)
-![The flame position and consumption speed of mallard post flame against time, with and without the synthetic inflow: without it S_c falls back to 1.3 S_L and the flame recedes; with it S_c stays between 2 and 8 S_L and the flame moves upstream, to 1 mm from the inlet](../images/guide/flame_inflow_speed-dark.svg#gh-dark-mode-only)
+![The flame position and consumption speed of mallard post flame against time, with and without the synthetic inflow: without it S_c falls back to 1.2 S_L and the flame recedes; with it S_c stays between 2 and 12 S_L and the flame moves upstream, to 0.9 mm from the inlet](../images/guide/flame_inflow_speed-light.svg#gh-light-mode-only)
+![The flame position and consumption speed of mallard post flame against time, with and without the synthetic inflow: without it S_c falls back to 1.2 S_L and the flame recedes; with it S_c stays between 2 and 12 S_L and the flame moves upstream, to 0.9 mm from the inlet](../images/guide/flame_inflow_speed-dark.svg#gh-dark-mode-only)
 
-*Reduced resolution (2D, δ<sub>L</sub> / 4; the example is 3D at δ<sub>L</sub> / 10).
-Transverse fluctuation v′ of line probes across the channel, the rms about
-the line's mean; x<sub>f</sub> and S<sub>c</sub> of `mallard post flame` on
-restart files every 10 µs.*
+*2D at the example's resolution (δ<sub>L</sub> / 10; the example is 3D).
+v′: the rms of the transverse velocity along line probes across the channel;
+x<sub>f</sub> and S<sub>c</sub> of `mallard post flame` on restart files every
+10 µs.*
 
 Without the inflow's turbulence the fresh gas entering is laminar: by 0.5 ms
 v′ has fallen below 0.1 S<sub>L</sub> within 1 mm of the inlet, and by 1 ms
-below 0.3 S<sub>L</sub> everywhere ahead of the flame, whose consumption speed
-falls back to 1.3 S<sub>L</sub>. With it, v′ over 0.5-1 ms is 1.0 S<sub>L</sub> from
-0.25 to 1.25 mm, steady in time, rising to 1.5 S<sub>L</sub> at 2.5 mm, where
-the flame's own motion adds to it; after 0.3 ms S<sub>c</sub> stays at about
-2 S<sub>L</sub> or above. On this mesh (10 cells per l<sub>t</sub>) half of the inlet's
-2.1 S<sub>L</sub> reaches the first probe, 0.25 mm in: check the inflow's
-u′ near the inlet at the resolution you run, and raise `reynolds_stress` to
-make up for the loss. 2D turbulence wrinkles a flame far more than 3D
-turbulence of the same u′ (its large eddies do not break up): S<sub>c</sub>
-peaks at 8 S<sub>L</sub>, well above the inflow, and the flame moved upstream
-to 1 mm from the inlet before falling back, which the 3D example's margin
-allows for. The jumps in x<sub>f</sub> are those of the profile averaged
-across the channel, when pockets of burnt or fresh gas give it more than one
-crossing of the mid temperature.
+below 0.2 S<sub>L</sub> everywhere ahead of the flame, whose consumption speed
+falls back to 1.2 S<sub>L</sub>. With it, v′ over 0.5-1 ms is
+1.1-1.25 S<sub>L</sub> from 0.25 to 1.25 mm, steady in time, a little over
+half the inlet's 2.1 S<sub>L</sub> (1.1-1.15 on a mesh 2.5 times coarser: the
+loss is the projection and the eddies' evolution above, not the resolution),
+rising to 1.7 S<sub>L</sub> at 2.5 mm, where the flame's own motion adds to it; after
+0.3 ms S<sub>c</sub> stays at 2 S<sub>L</sub> or above (mean 4.2 over
+0.5-1 ms). 2D turbulence wrinkles a flame far more than 3D turbulence of the
+same u′ (its large eddies do not break up): S<sub>c</sub> peaks at
+12 S<sub>L</sub>, far above the inflow, and the flame moved upstream to
+0.9 mm from the inlet before falling back. A 2D flame in this turbulence
+needs a faster inflow or a longer fresh side; the 3D example's 2.6 mm hold
+S<sub>T</sub> up to 3.3 S<sub>L</sub>. The jumps in x<sub>f</sub> are those of the
+profile averaged across the channel, when pockets of burnt or fresh gas give
+it more than one crossing of the mid temperature.
 
 ## Examples
 
