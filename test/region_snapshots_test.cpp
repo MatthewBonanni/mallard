@@ -475,6 +475,12 @@ std::string appended_array(const std::string & text, const std::string & name) {
     return text.substr(at + sizeof(n), n);
 }
 
+/** @brief An appended array a snapshot writes in rtype (its points and fields), as doubles. */
+std::vector<double> reals(const std::string & text, const std::string & name) {
+    const std::vector<rtype> v = as<rtype>(appended_array(text, name));
+    return {v.begin(), v.end()};
+}
+
 /** @brief Rows [first, first + n) of a flat array of width values each. */
 template <typename T>
 std::vector<T> slice(const std::vector<T> & v, int64_t first, int64_t n, size_t width = 1) {
@@ -960,3 +966,135 @@ TEST(RegionSnapshotsTest, C0ProjectionAveragesAcrossPeriodicBoundaries) {
         }
     }
 }
+
+TEST(RegionSnapshotsTest, C0VolumesHaveOneValuePerNodeAtTheOrderOfTheReconstruction) {
+    // The whole mesh's and a box's RHO and U at the nodes, P a cell field still: the nodes' RHO falls by far more
+    // than 4 per halving of RECONSTRUCTION_TENO's cells (the cell averages at the nodes would by 2) away from the
+    // extrapolated x boundaries, and the box's nodes carry the whole mesh's values, averaged over cells it leaves out
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_volume");
+    const std::string box = std::string("region = {type = \"") + (N_DIM == 3 ? "box" : "rectangle") + "\", center = " +
+                            point(0.5, 0.4, 0.5) + ", size = " + point(0.3, 0.4, 0.5) + "}\n";
+    std::vector<double> errors;
+    for (const int n : {16, 32}) {
+        const std::string prefix = dir + "/n" + std::to_string(n);
+        const std::string fields = "continuity = \"C0\"\nformat = \"vtu\"\ninterval = 1\nfields = [\"RHO\", \"U\", \"CFL\"]\n";
+        run_case(c0_case("cartesian", n,
+                         "[[write_data]]\nprefix = \"" + prefix + "\"\n" + fields + "[[write_data]]\nprefix = \"" + prefix +
+                             "b\"\n" + fields + box,
+                         "n_steps = 1\ndt = 1.0e-6\n", RECONSTRUCTION_TENO));
+        const std::string s = read_all(prefix + "_000000.vtu");
+        const std::string point_data = s.substr(s.find("<PointData>"), s.find("</PointData>") - s.find("<PointData>"));
+        const std::string cell_data = s.substr(s.find("<CellData>"), s.find("</CellData>") - s.find("<CellData>"));
+        EXPECT_NE(point_data.find("Name=\"RHO\""), std::string::npos);
+        EXPECT_NE(point_data.find("Name=\"U\" NumberOfComponents=\"3\""), std::string::npos);
+        EXPECT_NE(cell_data.find("Name=\"CFL\""), std::string::npos);
+        EXPECT_EQ(cell_data.find("Name=\"RHO\""), std::string::npos);
+        EXPECT_NE(s.find("Name=\"CONTINUITY\""), std::string::npos);
+        EXPECT_NE(s.find("\"continuity\":\"C0\""), std::string::npos);
+        const std::vector<double> x = reals(s, "Points"), rho = reals(s, "RHO");
+        ASSERT_EQ(rho.size() * 3, x.size()) << n;
+        EXPECT_EQ(reals(s, "U").size(), x.size()) << n;
+        double worst = 0.0;
+        std::map<std::array<double, 3>, double> at;
+        for (size_t i = 0; i < rho.size(); i++) {
+            at[{x[3 * i], x[3 * i + 1], x[3 * i + 2]}] = rho[i];
+            if (x[3 * i] < 0.2 || x[3 * i] > 0.8) continue;
+            const double exact = 1.0 + 0.2 * std::sin(2.0 * std::numbers::pi * x[3 * i]) * std::cos(std::numbers::pi * x[3 * i + 1]);
+            worst = std::max(worst, std::abs(rho[i] - exact));
+        }
+        errors.push_back(worst);
+        const std::string b = read_all(prefix + "b_000000.vtu");
+        const std::vector<double> y = reals(b, "Points"), rho_b = reals(b, "RHO");
+        ASSERT_EQ(rho_b.size() * 3, y.size()) << n;
+        ASSERT_GT(rho_b.size(), 20u) << n;
+        ASSERT_LT(rho_b.size(), rho.size()) << n;
+        for (size_t i = 0; i < rho_b.size(); i++) {
+            const auto match = at.find({y[3 * i], y[3 * i + 1], y[3 * i + 2]});
+            ASSERT_NE(match, at.end()) << n;
+            EXPECT_EQ(match->second, rho_b[i]) << n;
+        }
+    }
+    EXPECT_GT(errors[0] / errors[1], 8.0) << errors[0] << " " << errors[1];
+}
+
+TEST(RegionSnapshotsTest, C0VolumesAreOfTheirOwnStep) {
+    // A snapshot inside a run, which the step queue runs past, has the node values of its step: those of the same
+    // step written at the end of a run
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_volume_step");
+    std::vector<double> rho;
+    for (const int n_steps : {4, 2}) {
+        const std::string prefix = dir + "/s" + std::to_string(n_steps);
+        run_case(c0_case("cartesian", 8,
+                         "[[write_data]]\nprefix = \"" + prefix +
+                             "\"\ncontinuity = \"C0\"\nformat = \"vtu\"\ninterval = 2\nfields = [\"RHO\"]\n",
+                         "n_steps = " + std::to_string(n_steps) + "\ndt = 1.0e-3\n"));
+        rho.push_back(0.0);
+        for (const double v : reals(read_all(prefix + "_000002.vtu"), "RHO")) rho.back() += v * v;
+        EXPECT_NE(rho.back(), 0.0);
+    }
+    EXPECT_EQ(rho[0], rho[1]);
+}
+
+TEST(RegionSnapshotsTest, C0VolumesKeysThatDoNotFitAreErrors) {
+    const std::string dir = fresh_dir("c0_volume_errors");
+    auto message = [&](const std::string & keys) {
+        Solver solver;
+        try {
+            solver.init(parse_toml(c0_case("cartesian", 8, "[[write_data]]\nprefix = \"" + dir + "/e\"\ninterval = 1\n" +
+                                                               "continuity = \"C0\"\n" + keys,
+                                           "n_steps = 1\ndt = 1.0e-6\n", RECONSTRUCTION_TENO)));
+        } catch (const InputError & e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    EXPECT_NE(message("format = \"restart\"\n").find("restart files hold the cell averages"), std::string::npos);
+    EXPECT_NE(message("format = \"vtu\"\nhigh_order = true\nfields = [\"RHO\"]\n").find("written per cell so far"),
+              std::string::npos);
+    EXPECT_NE(message("format = \"vtu\"\nfields = [\"CFL\"]\n").find("no field with values at the nodes"),
+              std::string::npos);
+    EXPECT_EQ(message("format = \"vtu\"\nfields = [\"RHO\", \"CFL\"]\n"), "");
+}
+
+#ifdef Mallard_HAS_HDF5
+TEST(RegionSnapshotsTest, C0VolumesDoNotDependOnTheRankCount) {
+    if (comm::size() > 1 && !have_parallel_hdf5()) GTEST_SKIP() << "needs parallel HDF5";
+    const std::string mesh = N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri";
+    const std::string box = std::string("region = {type = \"") + (N_DIM == 3 ? "box" : "rectangle") + "\", center = " +
+                            point(0.5, 0.4, 0.5) + ", size = " + point(0.3, 0.4, 0.5) + "}\n";
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        const std::string sub = reconstruction == RECONSTRUCTION_MUSCL ? "muscl" : "teno";
+        const std::string input = c0_case(mesh, 10, "", "n_steps = 2\ndt = 2.0e-2\n", reconstruction);
+        const std::string writer = "interval = 2\nseries = false\ncontinuity = \"C0\"\nfields = [\"RHO\", \"U\", \"CFL\"]\n";
+        expect_vtkhdf_output_matches_serial(input, writer, (scratch_dir() / ("region_snapshots_c0_ranks_" + sub)).string(),
+                                            {"_000002"});
+        expect_vtkhdf_output_matches_serial(input, writer + box,
+                                            (scratch_dir() / ("region_snapshots_c0_ranks_box_" + sub)).string(),
+                                            {"_000002"});
+        const std::string dir = fresh_dir("c0_ranks_xdmf_" + sub);
+        const auto with = [&](const std::string & name) {
+            return input + "[[write_data]]\nprefix = \"" + dir + "/" + name + "\"\nformat = \"xdmf\"\ninterval = 2\n" +
+                   "continuity = \"C0\"\nfields = [\"RHO\", \"U\", \"CFL\"]\n";
+        };
+        Solver distributed;
+        distributed.init(parse_toml(with("d")));
+        distributed.run();
+        Solver serial;
+        serial.set_distributed(false);
+        serial.init(parse_toml(with(serial_name("s"))));
+        serial.run();
+        comm::barrier();
+        if (!comm::is_root()) continue;
+        const auto a = h5_all_datasets(dir + "/d_000002.h5"), b = h5_all_datasets(dir + "/s_000002.h5");
+        EXPECT_TRUE(b.count("fields/RHO") && b.count("fields/U") && b.count("fields/CFL")) << sub;
+        for (const auto & [name, bytes] : b) {
+            EXPECT_TRUE(a.count(name) && a.at(name) == bytes) << sub << " " << name << " on " << comm::size() << " ranks";
+        }
+        const std::string xmf = read_all(dir + "/d_000002.xmf");
+        EXPECT_NE(xmf.find("Name=\"RHO\" AttributeType=\"Scalar\" Center=\"Node\""), std::string::npos) << xmf;
+        EXPECT_NE(xmf.find("Name=\"CFL\" AttributeType=\"Scalar\" Center=\"Cell\""), std::string::npos) << xmf;
+    }
+}
+#endif

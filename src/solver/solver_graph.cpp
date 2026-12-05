@@ -996,7 +996,8 @@ void Solver::write_staged_outputs(const step_queue::Record & record) {
 }
 
 bool Solver::outputs_stageable() const {
-    return !data_writers.empty() && !output_data;
+    return !data_writers.empty() && !output_data &&
+           std::none_of(data_writers.begin(), data_writers.end(), [](const auto & w) { return w->projects(); });
 }
 
 Kokkos::View<rtype> Solver::output_time() {
