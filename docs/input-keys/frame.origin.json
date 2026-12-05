@@ -1,0 +1,12 @@
+{
+ "dimension": "length (m)",
+ "dims": [
+  2,
+  3
+ ],
+ "set_in": [
+  "examples/taylor_couette_rotating/input.toml",
+  "tools/dev/catalog_inputs/3d/rotating_frame.toml"
+ ],
+ "type": "array"
+}

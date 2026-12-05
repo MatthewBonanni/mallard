@@ -715,6 +715,8 @@ class Parser {
                 c.key = where + ".field";
                 c.line = line_of(t, "field");
                 c.text = field + " = " + logging::real(value);
+                c.field = field;
+                c.value = value;
                 std::ostringstream exact;
                 exact << std::setprecision(17) << value;
                 c.level = "(" + field + ") - (" + exact.str() + ")";
