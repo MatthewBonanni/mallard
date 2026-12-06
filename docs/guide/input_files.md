@@ -730,8 +730,7 @@ optional.
 tutorial, and of the inputs of `tools/dev/catalog_inputs/` for the keys none of
 them sets, in 2D and 3D, into [`docs/input-keys/`](../input-keys/), one file per
 key named by its path (percent-encoded outside lowercase letters, digits, `_`, `.`
-and `-`), which the website's input builder reads; CI checks that it is up to
-date, and `tools/dev/input_catalog.py docs`
+and `-`); CI checks that it is up to date, and `tools/dev/input_catalog.py docs`
 that every key this reference documents is in it and that the defaults it states
 match it.
 
