@@ -1,0 +1,1 @@
+- `continuity = "C0"` surfaces on several ranks lost their point data and shared vertices when the surface missed rank 0's cells.
