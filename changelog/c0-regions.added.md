@@ -1,0 +1,1 @@
+- `continuity = "C0"` also writes cut planes with `bounds`, clipped to their box, and the surfaces of shapes (a `sphere`, `box`, ... region with `filled = false`), whose vertices lie on the shape's exact surface.
