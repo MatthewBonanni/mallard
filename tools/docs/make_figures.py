@@ -47,6 +47,7 @@ import particle_injection
 import particle_output
 import particles
 import post_flame
+import pressure_equilibrium
 import probes
 import python
 import regions
@@ -97,6 +98,7 @@ def main():
     particle_output.figures(args.mallard)
     particles.figures(args.mallard)
     post_flame.figures()
+    pressure_equilibrium.figures()
     rotating_frame.figures()
     scaling.figures()
     schematics.figures()

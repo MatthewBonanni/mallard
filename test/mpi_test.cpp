@@ -836,6 +836,13 @@ TEST(MPITest, EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs
         input + "[numerics.hybrid]\ndissipation = \"entropy_stable\"\nupwind_floor = 0.1\n");
 }
 
+TEST(MPITest, PressureEquilibriumHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
+    // APEC's energy kernel reads the halo cells' eps_k and the faces' species slots
+    const std::string pep = "convective_flux = \"hybrid\"\n[numerics.hybrid]\ntwo_point = \"pep\"\n";
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(pep, "type = \"MUSCL\"\n", "", "euler"));
+    expect_matches_serial(mixture_input("double_flux = true\n" + pep, "type = \"MUSCL\"\n", "", "euler"));
+}
+
 TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGraphs) {
     // The transverse terms read the cells of neighboring boundary faces, which
     // may be halo cells; the incoming waves advance over the device's dt, and
