@@ -139,4 +139,13 @@ std::vector<double> evaluate_at(const std::vector<const Expression *> & expressi
                                 const Kokkos::View<rtype *[N_DIM]> & coords, const std::vector<uint32_t> & rows,
                                 double t = 0.0);
 
+/**
+ * @brief Values of a program at points, evaluated on the device as the solver
+ *        evaluates expressions (kexpr::ProgramTable): variable i of point k is
+ *        points[k * n_variables + i]. Throws std::runtime_error if an
+ *        evaluation stopped at kexpr::MAX_ITERATIONS.
+ */
+std::vector<double> evaluate_points(const kexpr::Program & program, const std::vector<double> & points,
+                                    size_t n_variables);
+
 #endif // EXPRESSION_H

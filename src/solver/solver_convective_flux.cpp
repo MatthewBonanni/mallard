@@ -106,7 +106,8 @@ struct PositivityKappaFunctor {
  *        cell averages by the largest theta in [0, 1] that keeps the partial
  *        states of both cells admissible (density and pressure above a
  *        relative floor), along which the density is linear and the pressure
- *        concave. Faces that need no limiting keep their flux bit for bit.
+ *        concave; a face flux that is not finite takes theta = 0. Faces that
+ *        need no limiting keep their flux bit for bit.
  */
 struct PositivityFluxFunctor {
     PositivityGeometry g;
@@ -159,9 +160,11 @@ struct PositivityFluxFunctor {
         riemann::physical_flux(W_0, n, g.gamma, U_l, F_l);
         riemann::physical_flux(W_1, n, g.gamma, U_r, F_r);
         rtype R_low[N_CONSERVATIVE], R_high[N_CONSERVATIVE];
+        bool finite = true;
         FOR_I_CONSERVATIVE {
             R_low[i] = -0.5_r * A * (F_l[i] + F_r[i] - alpha * (U_r[i] - U_l[i]));
             R_high[i] = face_flux(f, i);
+            finite = finite && Kokkos::isfinite(R_high[i]);
         }
         const int32_t c0 = g.cells_of_face(f, 0), c1 = g.cells_of_face(f, 1);
         rtype U_c[N_CONSERVATIVE];
@@ -179,8 +182,8 @@ struct PositivityFluxFunctor {
             theta = Kokkos::fmin(theta, side_theta(U_c, W_1, n_in, A, kappa(c1) / (A * alpha), R_high, R_low));
             FOR_I_CONSERVATIVE R_low[i] = -R_low[i];
         }
-        if (theta >= 1.0_r) return;
-        theta = Kokkos::fmax(theta, 0.0_r);
+        if (theta >= 1.0_r && finite) return;
+        theta = finite ? Kokkos::fmax(theta, 0.0_r) : 0.0_r;
         FOR_I_CONSERVATIVE face_flux(f, i) = R_low[i] + theta * (face_flux(f, i) - R_low[i]);
     }
 };
@@ -294,7 +297,8 @@ ConvectiveFluxFunctor<T_riemann_solver> Solver::flux_functor() const {
                                                     low_mach_cutoff,
                                                     cell_upwind,
                                                     flux_normals,
-                                                    central_states()};
+                                                    central_states(),
+                                                    hybrid_two_point};
 }
 
 template <typename T_riemann_solver>

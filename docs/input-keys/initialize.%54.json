@@ -4,6 +4,13 @@
   2,
   3
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z"
+  ]
+ },
  "required": true,
  "set_in": [
   "examples/channel_inlet/input.toml",
@@ -37,6 +44,7 @@
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",
+  "tools/dev/catalog_inputs/2d/named_liquid.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml",
   "tools/dev/catalog_inputs/2d/profile_files.toml",
@@ -47,6 +55,7 @@
   "tools/dev/catalog_inputs/3d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/3d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/3d/mesh_file.toml",
+  "tools/dev/catalog_inputs/3d/rotating_frame.toml",
   "tools/dev/catalog_inputs/3d/sector.toml",
   "tutorials/wedge/input.toml"
  ],

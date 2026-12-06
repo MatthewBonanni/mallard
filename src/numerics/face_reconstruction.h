@@ -14,6 +14,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -447,11 +448,12 @@ static const std::unordered_map<LimiterType, std::string> LIMITER_NAMES = {
  *        of the lowest global id, agreed over the ranks, so that a cell's
  *        row does not depend on the partition. Boundary faces' states still
  *        come from LSQGradientFunctor::neighbor. The cells of structured
- *        blocks whose faces all have a neighbor take their neighbors as the
- *        cell plus their block shape's offsets (one per face slot).
+ *        blocks take their neighbors as the cell plus their block shape's
+ *        offsets (one per face slot, BOUNDARY across a boundary face).
  */
 struct MUSCLTables {
     static constexpr uint32_t NONE = ~0u;
+    static constexpr int32_t BOUNDARY = std::numeric_limits<int32_t>::min();
     Kokkos::View<uint32_t *[2]> row;  // (cell): its weights row and offsets row, or NONE; empty if no cell has one
     Kokkos::View<rtype *> weights;    // ((row stride + slot) N_DIM + d)
     Kokkos::View<rtype *> offsets;    // ((row stride + slot) N_DIM + d)
@@ -474,7 +476,7 @@ struct MUSCLTables {
     /** @brief The neighbor of cell c across its face slot k, by offsets o or by its face; -1 across a boundary. */
     KOKKOS_INLINE_FUNCTION
     int32_t neighbor(const uint32_t c, const uint32_t k, const int32_t * o) const {
-        if (o) return int32_t(c) + o[k];
+        if (o) return o[k] == BOUNDARY ? -1 : int32_t(c) + o[k];
         const uint32_t f = faces_of_cell(offsets_faces_of_cell(c) + k);
         const int32_t c0 = cells_of_face(f, 0);
         return c0 == int32_t(c) ? cells_of_face(f, 1) : c0;
@@ -679,6 +681,8 @@ class TENO : public FaceReconstruction {
         // Vertex-neighbor layers each table row's stencil search visited (host);
         // a distributed run needs this many complete layers around the row's cell
         std::vector<uint8_t> gather_depth;
+        // 3D: the cells with no full-rank central stencil up to the cap, sorted (teno_setup::Options::wide_cells)
+        std::vector<uint32_t> wide_cells;
         // Axisymmetric runs: rule on the reference triangle (q, [xi, eta, w]) of the geometric source,
         // and the curved cells' own rules (q, [x, y, w]), cell c's from curved_rule_start(c)
         Kokkos::View<rtype *[3]> cell_rule;
@@ -768,13 +772,21 @@ class TENO : public FaceReconstruction {
         std::vector<uint32_t> cells_within_reach(const std::vector<uint32_t> & changed) const;
 
         /**
-         * @brief Tables set up on a mesh that held more cells, whose cells and faces this one numbers
-         *        new_cell and new_face (-1: not here). Set before init(), which then takes them over instead
-         *        of setting them up (Solver::drop_unread_halo); its cells with tables must be those of `from`.
+         * @brief Read the options, choose the rows and fill gather_depth from the stencil searches alone,
+         *        without setting up any table: the halo depth a distributed run needs, found before its setup.
+         */
+        void find_gather_depth(const Input & input);
+
+        /**
+         * @brief Tables set up on another mesh of the same cells with tables, whose cells and faces this one
+         *        numbers new_cell and new_face (-1: not here). Set before init(), which then takes them over
+         *        instead of setting them up: on fewer halo cells (Solver::drop_unread_halo), or on more, with
+         *        refit the cells whose stencils it sets up anew (Solver::setup_from_input; collective).
          */
         struct Carried {
             std::unique_ptr<TENO> from;
             std::vector<int32_t> new_cell, new_face;
+            std::optional<std::vector<uint32_t>> refit;
         };
         std::optional<Carried> carried;
 

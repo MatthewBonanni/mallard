@@ -605,8 +605,8 @@ INSTANTIATE_TEST_SUITE_P(Reconstruction, MeshTypes,
                          ::testing::Values("cartesian", "cartesian_tri", "wedge"));
 
 TEST(MUSCL2D, FusedAndBlockPathsGiveTheSeparateKernelsFaceValuesAndLimitersBitwise) {
-    // A blast in a box with walls, and in one periodic in x: every cell has a row, and the walls' cells read
-    // their faces
+    // A blast in a box with walls, and in one periodic in x: every cell has a row and takes the block path,
+    // the walls' cells with their boundary faces
     for (const bool periodic : {false, true}) {
         Input input = parse_toml(std::string("[mesh]\ntype = \"cartesian\"\nNx = 12\nNy = 10\n") +
                                  (periodic ? "[[periodic]]\nzones = [\"left\", \"right\"]\n" : ""));
@@ -633,7 +633,7 @@ TEST(MUSCL2D, FusedAndBlockPathsGiveTheSeparateKernelsFaceValuesAndLimitersBitwi
             muscl->block_path = block_path;
             muscl->init(parse_toml("type = \"MUSCL\"\n"));
             EXPECT_EQ(muscl->n_table_cells, uint64_t(mesh->n_cells)) << "periodic " << periodic;
-            EXPECT_EQ(muscl->n_block_cells, block_path ? uint64_t(periodic ? 12 * 8 : 10 * 8) : 0u) << "periodic " << periodic;
+            EXPECT_EQ(muscl->n_block_cells, block_path ? uint64_t(mesh->n_cells) : 0u) << "periodic " << periodic;
             Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, 1);
             if (fused) {
                 muscl->calc_cell_face_values(Kokkos::DefaultExecutionSpace(), W, face_W, IndexSet{{}, 0, mesh->n_cells});

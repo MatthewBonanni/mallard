@@ -605,7 +605,9 @@ class PackedRows {
         /**
          * @brief For each match, whether the table of row cell (slot
          *        slot(cell) of a batch, in order(cell, s)) is equal on the grid
-         *        to that of row held or, if held < 0, of the shape in the pool.
+         *        to that of row held or, if held < 0, of the shape, whose
+         *        table the store holds: only the tables of the shapes the
+         *        matches name are copied to the device, a batch's at most.
          */
         std::vector<uint8_t> share_compare(const std::vector<teno::TableStore<>::Match> & matches,
                                            const Kokkos::View<uint16_t *> & sizes, const Kokkos::View<uint32_t *> & slot,
@@ -613,16 +615,28 @@ class PackedRows {
                                            const Kokkos::View<uint16_t **, Kokkos::LayoutLeft> & order,
                                            const teno_setup::SlotArray<rtype> & batch_pinv) const {
             const uint32_t w = width;
-            const auto pool_values = pool;
             const size_t m = matches.size();
             std::vector<uint8_t> out(m, 0);
             if (m == 0) return out;
             Kokkos::View<int64_t **, Kokkos::HostSpace> h_pairs("teno_share_pairs", m, 2);
+            std::unordered_map<uint32_t, uint64_t> at;  // shape: its table in h_tables
+            std::vector<rtype> h_tables;
             for (size_t i = 0; i < m; i++) {
                 h_pairs(i, 0) = matches[i].cell;
-                h_pairs(i, 1) = matches[i].held >= 0 ? -1 - matches[i].held : int64_t(pool_at[matches[i].shape]);
+                if (matches[i].held >= 0) {
+                    h_pairs(i, 1) = -1 - matches[i].held;
+                    continue;
+                }
+                const auto [it, added] = at.try_emplace(matches[i].shape, h_tables.size());
+                if (added) {
+                    const std::vector<rtype> & v = store.values(matches[i].shape);
+                    h_tables.insert(h_tables.end(), v.begin(), v.end());
+                }
+                h_pairs(i, 1) = int64_t(it->second);
             }
             auto pairs = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), h_pairs);
+            Kokkos::View<rtype *> tables(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_share_tables"), h_tables.size());
+            Kokkos::deep_copy(tables, HostUnmanaged<const rtype>(h_tables.data(), h_tables.size()));
             Kokkos::View<uint8_t *> equal("teno_share_equal", m);
             gated::parallel_for("teno_share_compare", Kokkos::RangePolicy<>(0, m), KOKKOS_LAMBDA(const size_t i) {
                 const uint32_t r = static_cast<uint32_t>(pairs(i, 0));
@@ -635,7 +649,7 @@ class PackedRows {
                 for (uint32_t s = 0; s < sizes(slot(r)) && eq; s++) {
                     for (uint32_t l = 0; l < w && eq; l++) {
                         const rtype x = a[order(r, s) * w + l];
-                        const rtype y = ref < 0 ? b[order(h, s) * w + l] : pool_values(uint64_t(ref) + s * w + l);
+                        const rtype y = ref < 0 ? b[order(h, s) * w + l] : tables(uint64_t(ref) + s * w + l);
                         eq = teno::on_grid(x, e) == teno::on_grid(y, e);
                     }
                 }
@@ -739,18 +753,15 @@ class PackedRows {
             auto compare = [&](const std::vector<teno::TableStore<>::Match> & matches) {
                 return share_compare(matches, sizes, slot, exponent, order, batch_pinv);
             };
-            const size_t first_new = store.size();
             std::vector<std::pair<uint32_t, uint32_t>> taken;
             const std::vector<uint32_t> shapes = store.add(n_rows, canonical.data(), ids.data(), compare, taken);
             for (uint32_t t = 0; t < n; t++) cell_shape.push_back(shapes[h_row[t]]);
-            // The tables the shapes take, in canonical order; new shapes (the last of taken) also join the pool
+            // The tables the shapes take, in canonical order
             const size_t n_taken = taken.size();
             Kokkos::View<uint64_t **, Kokkos::HostSpace> h_take("teno_share_take", n_taken + 1, 2);
-            size_t first_pooled = n_taken;
             for (size_t i = 0; i < n_taken; i++) {
                 h_take(i, 0) = taken[i].second;
                 h_take(i + 1, 1) = h_take(i, 1) + uint64_t(h_sizes(h_slot[taken[i].second])) * w;
-                if (taken[i].first >= first_new && first_pooled == n_taken) first_pooled = i;
             }
             auto take = Kokkos::create_mirror_view_and_copy(Kokkos::DefaultExecutionSpace::memory_space(), h_take);
             Kokkos::View<rtype *> rows(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_share_rows"), h_take(n_taken, 1));
@@ -765,21 +776,6 @@ class PackedRows {
             std::vector<rtype> h_rows(rows.extent(0));
             Kokkos::deep_copy(HostUnmanaged<rtype>(h_rows.data(), h_rows.size()), rows);
             for (size_t i = 0; i < n_taken; i++) store.set_values(taken[i].first, h_rows.data() + h_take(i, 1));
-            pool_at.resize(store.size(), 0);
-            const size_t n_pooled = h_take(n_taken, 1) - h_take(first_pooled, 1);
-            if (n_pooled > 0) {
-                if (pool_used + n_pooled > pool.extent(0)) {
-                    Kokkos::View<rtype *> grown(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_share_pool"),
-                                                std::max(2 * pool.extent(0), pool_used + n_pooled));
-                    const std::pair<size_t, size_t> used(0, pool_used);
-                    Kokkos::deep_copy(Kokkos::subview(grown, used), Kokkos::subview(pool, used));
-                    pool = grown;
-                }
-                Kokkos::deep_copy(Kokkos::subview(pool, std::make_pair(pool_used, pool_used + n_pooled)),
-                                  Kokkos::subview(rows, std::make_pair(size_t(h_take(first_pooled, 1)), size_t(h_take(n_taken, 1)))));
-                for (size_t i = first_pooled; i < n_taken; i++) pool_at[taken[i].first] = pool_used + h_take(i, 1) - h_take(first_pooled, 1);
-                pool_used += n_pooled;
-            }
             return order;
         }
 
@@ -930,8 +926,6 @@ class PackedRows {
          *        its cells.
          */
         void finish_shared(teno::PackedStencils & out, const std::string & label) {
-            pool = Kokkos::View<rtype *>();
-            pool_at = std::vector<uint64_t>();
             store.agree();
             const uint32_t lanes = 1u << shift;
             const size_t n_shapes = store.size();
@@ -980,9 +974,6 @@ class PackedRows {
         std::vector<uint64_t> slice_start = {0};  // (slice + 1)
         uint32_t n_added = 0;
         teno::TableStore<> store;                 // shared: a table per stencil shape
-        Kokkos::View<rtype *> pool;               // shared, while adding: a table of each shape (canonical order)
-        size_t pool_used = 0;
-        std::vector<uint64_t> pool_at;            // (shape): its table in the pool
         std::vector<uint32_t> cell_shape;         // shared: (cell)
         std::vector<int32_t> images;              // (2 image + {cell, face field})
         std::vector<Chunk> chunks;
@@ -1532,7 +1523,7 @@ class TableBuilder {
             if (GrowingBuffer::supported() && !scheme.share_tables) {
                 // The most entries a central stencil and sectors (twice small_stencil_size) can
                 // hold; the reservation is address space only
-                large.stream(n_cells, teno_setup::widest_large(nk), "teno_stencil_large");
+                large.stream(n_cells, teno_setup::widest_large(nk, double(scheme.stencil_factor)), "teno_stencil_large");
                 small.stream(n_cells, teno::MAX_FACES * 2 * size_t(scheme.n_stencil_small), "teno_stencil_small");
             }
         }
@@ -2186,6 +2177,7 @@ void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
     const bool keyed_setup = subset == nullptr && share_tables && teno::ShapeKeys::supported(*mesh);
     options.defer_moments = keyed_setup;
     for (size_t q = 0; q < quadrature_face.h_points.extent(0); q++) options.face_points.push_back(double(quadrature_face.h_points(q, 0)));
+    if (!wide_cells.empty()) options.wide_cells = &wide_cells;
     auto handle = std::make_unique<teno_setup::SetupHandle>(*mesh, boundaries, face_quad_points, face_quad_weights, options);
     teno_setup::SetupHandle & setup = *handle;
 
@@ -2270,6 +2262,9 @@ void TENO::compute_stencils_and_matrices(const std::vector<uint32_t> * subset) {
     out = teno_setup::TableBatch();
     cells = Kokkos::View<uint32_t *>();
     batch_rows = Kokkos::View<uint32_t *>();
+    for (const uint32_t c : handle->wide_cells()) wide_cells.push_back(c);
+    std::sort(wide_cells.begin(), wide_cells.end());
+    wide_cells.erase(std::unique(wide_cells.begin(), wide_cells.end()), wide_cells.end());
     handle.reset();
     const double t_shapes = keyed ? keyed->seconds : -1.0;
     keyed.reset();
@@ -2438,9 +2433,12 @@ struct TENOFunctor {
         unit<N_DIM>(n_vec, n);
         rtype W_c[N_CONSERVATIVE];
         FOR_I_CONSERVATIVE W_c[i] = W_e[i];
-        rtype d = 0.0;
-        FOR_I_DIM d += (face_coords(f, i) - cell_coords(c, i)) * n[i];
-        boundaries.ghost_W_at(static_cast<uint32_t>(f), W_c, n, 2.0_r * Kokkos::fabs(d), W_e);
+        rtype d = 0.0, x[N_DIM];
+        FOR_I_DIM {
+            x[i] = cell_coords(c, i);
+            d += (face_coords(f, i) - x[i]) * n[i];
+        }
+        boundaries.ghost_W_at(static_cast<uint32_t>(f), x, W_c, n, 2.0_r * Kokkos::fabs(d), W_e);
         const BoundaryCondition & bc = boundaries.bcs(boundaries.face_bc(f));
         if (bc.type == BoundaryType::FARFIELD) {
             // The characteristic state holds at the face; outside lies the free stream
@@ -2969,8 +2967,10 @@ struct TENOFunctor {
         const uint32_t k = block.shape_of(i_cell);
         if (k == teno::BlockStencils::NONE) {
             smooth(i_cell, stencil_large.template row<TABLE>(i_cell));
+        } else if (k < block.n_plain) {
+            smooth(i_cell, stencil_large.template block_row<TABLE, false>(i_cell, block.shape_at(k)));
         } else {
-            smooth(i_cell, stencil_large.template block_row<TABLE>(i_cell, block.offsets_of(k)));
+            smooth(i_cell, stencil_large.template block_row<TABLE, true>(i_cell, block.shape_at(k)));
         }
     }
 
@@ -3241,7 +3241,7 @@ struct TENOFunctor {
         }
         team.team_barrier();
         const auto stencil =
-            stencil_large.template mixed_row<TABLE>(i_cell, k == teno::BlockStencils::NONE ? nullptr : block.offsets_of(k));
+            stencil_large.template mixed_row<TABLE>(i_cell, block.shape_at(k));
         rtype * U_team = static_cast<rtype *>(team.team_scratch(0).get_shmem(sizeof(rtype) * STAGE * N_CONSERVATIVE * TEAM_CELLS));
         int * ns_team = static_cast<int *>(team.team_scratch(0).get_shmem(sizeof(int) * TEAM_CELLS));
         if (active) conservatives(i_cell, U0);
@@ -4834,37 +4834,95 @@ void TENO::find_block_stencils() {
                       Kokkos::subview(p.cells, std::make_pair(size_t(0), slots.size())));
     std::vector<uint16_t> sizes(n);
     Kokkos::deep_copy(HostUnmanaged<uint16_t>(sizes.data(), n), Kokkos::subview(stencil_large_size, std::make_pair(0u, n)));
+    auto images = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), p.images);
+    // A shape is its offsets, then a pair per slot: where its image's mirror face is (BlockShape::mirrors)
     std::vector<uint32_t> shape(n_rec, teno::BlockStencils::NONE);
     std::vector<std::vector<int32_t>> shapes;
+    std::vector<uint8_t> mirrored;
     std::unordered_map<std::vector<int32_t>, uint32_t, OffsetsHash> index;
-    std::vector<int32_t> offsets;
+    std::vector<int32_t> key;
     for (uint32_t c = 0; c < n; c++) {
         const uint64_t first = (start[c >> sh] << sh) + (c & ((1u << sh) - 1));
-        offsets.resize(sizes[c]);
-        bool image = false;
-        for (uint32_t s = 0; s < sizes[c] && !image; s++) {
-            const int32_t e = slots[first + (uint64_t(s) << sh)];
-            image = e < 0;
-            offsets[s] = e - static_cast<int32_t>(c);
+        const uint32_t ns = sizes[c];
+        key.assign(3 * size_t(ns), teno::BlockShape::NO_MIRROR);
+        bool readable = true, mirror = false;
+        for (uint32_t s = 0; s < ns && readable; s++) {
+            int32_t e = slots[first + (uint64_t(s) << sh)];
+            if (e < 0) {
+                const size_t image = size_t(-1 - e);
+                e = images(2 * image);
+                const int32_t f = images(2 * image + 1);
+                // Images across a periodic rotation keep the packed stencil
+                readable = f >= -1;
+                if (f >= 0) {
+                    const int32_t w = mesh->h_cells_of_face(uint32_t(f), 0);
+                    uint32_t k = mesh->h_offsets_faces_of_cell(uint32_t(w));
+                    while (mesh->h_faces_of_cell(k) != uint32_t(f)) k++;
+                    key[ns + 2 * s] = w - static_cast<int32_t>(c);
+                    key[ns + 2 * s + 1] = static_cast<int32_t>(k - mesh->h_offsets_faces_of_cell(uint32_t(w)));
+                    mirror = true;
+                }
+            }
+            key[s] = e - static_cast<int32_t>(c);
         }
-        if (image) continue;
-        const auto [it, fresh] = index.try_emplace(offsets, uint32_t(shapes.size()));
-        if (fresh) shapes.push_back(offsets);
+        if (!readable) continue;
+        const auto [it, fresh] = index.try_emplace(key, uint32_t(shapes.size()));
+        if (fresh) {
+            shapes.push_back(key);
+            mirrored.push_back(mirror);
+        }
         shape[c] = it->second;
         n_block_cells++;
     }
     if (shapes.empty()) return;
+    // Shapes without images first
+    std::vector<uint32_t> order(shapes.size()), new_shape(shapes.size());
+    std::iota(order.begin(), order.end(), 0u);
+    std::stable_partition(order.begin(), order.end(), [&](const uint32_t k) { return !mirrored[k]; });
+    for (uint32_t k = 0; k < order.size(); k++) new_shape[order[k]] = k;
+    for (uint32_t & k : shape) {
+        if (k != teno::BlockStencils::NONE) k = new_shape[k];
+    }
+    const uint32_t n_plain = static_cast<uint32_t>(std::count(mirrored.begin(), mirrored.end(), uint8_t(0)));
     size_t stride = 0;
-    for (const auto & o : shapes) stride = std::max(stride, o.size());
+    for (const auto & o : shapes) stride = std::max(stride, o.size() / 3);
     std::vector<int32_t> table(shapes.size() * stride, 0);
-    for (size_t k = 0; k < shapes.size(); k++) std::copy(shapes[k].begin(), shapes[k].end(), table.begin() + std::ptrdiff_t(k * stride));
+    std::vector<int32_t> mirrors((shapes.size() - n_plain) * stride * 2, teno::BlockShape::NO_MIRROR);
+    for (size_t i = 0; i < order.size(); i++) {
+        const std::vector<int32_t> & o = shapes[order[i]];
+        const size_t ns = o.size() / 3;
+        std::copy(o.begin(), o.begin() + std::ptrdiff_t(ns), table.begin() + std::ptrdiff_t(i * stride));
+        if (i >= n_plain) {
+            std::copy(o.begin() + std::ptrdiff_t(ns), o.end(), mirrors.begin() + std::ptrdiff_t((i - n_plain) * stride * 2));
+        }
+    }
     block_stencils.stride = static_cast<uint32_t>(stride);
+    block_stencils.n_plain = n_plain;
     block_stencils.shape = Kokkos::View<uint32_t *>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_block_shape"), n_rec);
     Kokkos::deep_copy(block_stencils.shape, HostUnmanaged<const uint32_t>(shape.data(), shape.size()));
     block_stencils.offsets = Kokkos::View<int32_t *>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_block_offsets"),
                                                      table.size());
     Kokkos::deep_copy(block_stencils.offsets, HostUnmanaged<const int32_t>(table.data(), table.size()));
+    if (!mirrors.empty()) {
+        block_stencils.mirrors = Kokkos::View<int32_t *>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "teno_block_mirrors"),
+                                                         mirrors.size());
+        Kokkos::deep_copy(block_stencils.mirrors, HostUnmanaged<const int32_t>(mirrors.data(), mirrors.size()));
+        block_stencils.offsets_faces_of_cell = mesh->offsets_faces_of_cell;
+        block_stencils.faces_of_cell = mesh->faces_of_cell;
+    }
     n_block_shapes = static_cast<uint32_t>(shapes.size());
+}
+
+void TENO::find_gather_depth(const Input & input) {
+    read(input);
+    choose_rows();
+    std::vector<uint32_t> cells(n_rows());
+    for (uint32_t r = 0; r < n_rows(); r++) cells[r] = cell_of_row(r);
+    teno_setup::Options options;
+    options.nk = n_dof_large;
+    options.nss = n_stencil_small;
+    options.sector_stencils = sector_stencils;
+    gather_depth = teno_setup::search_depths(*mesh, options, cells);
 }
 
 std::vector<uint32_t> TENO::cells_within_reach(const std::vector<uint32_t> & changed) const {
@@ -5287,12 +5345,16 @@ bool TENO::carry_tables() {
     stencil_large = from.stencil_large;
     stencil_small = from.stencil_small;
     gather_depth = std::move(from.gather_depth);
+    for (const uint32_t c : from.wide_cells) wide_cells.push_back(uint32_t(cell(int32_t(c))));
+    std::sort(wide_cells.begin(), wide_cells.end());
     table_memory = std::move(from.table_memory);
     largest_stencil = from.largest_stencil;
     n_sector_unavailable = from.n_sector_unavailable;
     setup_status = from.setup_status;
     setup_producer = from.setup_producer;
     cache_status = from.cache_status;
+    const std::optional<std::vector<uint32_t>> refit = std::move(carried->refit);
     carried.reset();
+    if (refit) rebuild_cells(*refit);
     return true;
 }

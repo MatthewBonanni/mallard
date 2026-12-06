@@ -23,7 +23,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
-#include <unordered_map>
+#include <utility>
 
 namespace kexpr {
 
@@ -68,37 +68,96 @@ bool is_exprtk_only(const std::string & name) {
     return std::find(words.begin(), words.end(), lower(name)) != words.end();
 }
 
-bool is_constant_name(const std::string & name) {
-    static const std::vector<std::string> words = {"pi", "epsilon", "inf", "true", "false"};
-    return std::find(words.begin(), words.end(), lower(name)) != words.end();
+struct Constant {
+    double value;
+    const char * description;
+};
+
+const std::vector<std::pair<std::string, Constant>> & constants() {
+    static const std::vector<std::pair<std::string, Constant>> table = {
+        {"pi", {3.14159265358979323846264338327950288419716939937510, "The ratio of a circle's circumference to its diameter"}},
+        {"epsilon", {0.000000000100, "1e-10, exprtk's tolerance"}},
+        {"inf", {std::numeric_limits<double>::infinity(), "Positive infinity"}},
+        {"true", {1.0, "1"}},
+        {"false", {0.0, "0"}},
+    };
+    return table;
+}
+
+const Constant * find_constant(const std::string & name) {
+    const std::string l = lower(name);
+    for (const auto & [n, c] : constants()) {
+        if (n == l) return &c;
+    }
+    return nullptr;
 }
 
 struct Function {
     Op op;
     int min_args, max_args;  // max_args < 0: variadic
+    const char * description;
 };
 
-const std::unordered_map<std::string, Function> & functions() {
-    static const std::unordered_map<std::string, Function> table = {
-        {"abs", {Op::ABS, 1, 1}}, {"acos", {Op::ACOS, 1, 1}}, {"acosh", {Op::ACOSH, 1, 1}},
-        {"asin", {Op::ASIN, 1, 1}}, {"asinh", {Op::ASINH, 1, 1}}, {"atan", {Op::ATAN, 1, 1}},
-        {"atanh", {Op::ATANH, 1, 1}}, {"ceil", {Op::CEIL, 1, 1}}, {"cos", {Op::COS, 1, 1}},
-        {"cosh", {Op::COSH, 1, 1}}, {"cot", {Op::COT, 1, 1}}, {"csc", {Op::CSC, 1, 1}},
-        {"sec", {Op::SEC, 1, 1}}, {"erf", {Op::ERF, 1, 1}}, {"erfc", {Op::ERFC, 1, 1}},
-        {"exp", {Op::EXP, 1, 1}}, {"expm1", {Op::EXPM1, 1, 1}}, {"floor", {Op::FLOOR, 1, 1}},
-        {"frac", {Op::FRAC, 1, 1}}, {"log", {Op::LOG, 1, 1}}, {"log10", {Op::LOG10, 1, 1}},
-        {"log1p", {Op::LOG1P, 1, 1}}, {"log2", {Op::LOG2, 1, 1}}, {"ncdf", {Op::NCDF, 1, 1}},
-        {"round", {Op::ROUND, 1, 1}}, {"sgn", {Op::SGN, 1, 1}}, {"sin", {Op::SIN, 1, 1}},
-        {"sinc", {Op::SINC, 1, 1}}, {"sinh", {Op::SINH, 1, 1}}, {"sqrt", {Op::SQRT, 1, 1}},
-        {"tan", {Op::TAN, 1, 1}}, {"tanh", {Op::TANH, 1, 1}}, {"trunc", {Op::TRUNC, 1, 1}},
-        {"deg2rad", {Op::DEG2RAD, 1, 1}}, {"rad2deg", {Op::RAD2DEG, 1, 1}}, {"not", {Op::NOT, 1, 1}},
-        {"atan2", {Op::ATAN2, 2, 2}}, {"hypot", {Op::HYPOT, 2, 2}}, {"logn", {Op::LOGN, 2, 2}},
-        {"root", {Op::ROOT, 2, 2}}, {"roundn", {Op::ROUNDN, 2, 2}}, {"pow", {Op::POW, 2, 2}},
-        {"clamp", {Op::CLAMP, 3, 3}}, {"inrange", {Op::INRANGE, 3, 3}},
-        {"min", {Op::MIN, 1, -1}}, {"max", {Op::MAX, 1, -1}}, {"sum", {Op::ADD, 1, -1}},
-        {"mul", {Op::MUL, 1, -1}}, {"avg", {Op::DIV, 1, -1}},
+const std::vector<std::pair<std::string, Function>> & function_table() {
+    static const std::vector<std::pair<std::string, Function>> table = {
+        {"abs", {Op::ABS, 1, 1, "Absolute value"}},
+        {"acos", {Op::ACOS, 1, 1, "Inverse cosine, in radians"}},
+        {"acosh", {Op::ACOSH, 1, 1, "Inverse hyperbolic cosine"}},
+        {"asin", {Op::ASIN, 1, 1, "Inverse sine, in radians"}},
+        {"asinh", {Op::ASINH, 1, 1, "Inverse hyperbolic sine"}},
+        {"atan", {Op::ATAN, 1, 1, "Inverse tangent, in radians"}},
+        {"atanh", {Op::ATANH, 1, 1, "Inverse hyperbolic tangent"}},
+        {"ceil", {Op::CEIL, 1, 1, "Smallest integer not less than x"}},
+        {"cos", {Op::COS, 1, 1, "Cosine of an angle in radians"}},
+        {"cosh", {Op::COSH, 1, 1, "Hyperbolic cosine"}},
+        {"cot", {Op::COT, 1, 1, "Cotangent, 1 / tan(x)"}},
+        {"csc", {Op::CSC, 1, 1, "Cosecant, 1 / sin(x)"}},
+        {"sec", {Op::SEC, 1, 1, "Secant, 1 / cos(x)"}},
+        {"erf", {Op::ERF, 1, 1, "Error function"}},
+        {"erfc", {Op::ERFC, 1, 1, "Complementary error function, 1 - erf(x)"}},
+        {"exp", {Op::EXP, 1, 1, "e to the power x"}},
+        {"expm1", {Op::EXPM1, 1, 1, "exp(x) - 1, accurate near x = 0"}},
+        {"floor", {Op::FLOOR, 1, 1, "Largest integer not greater than x"}},
+        {"frac", {Op::FRAC, 1, 1, "Fractional part, x - trunc(x)"}},
+        {"log", {Op::LOG, 1, 1, "Natural logarithm"}},
+        {"log10", {Op::LOG10, 1, 1, "Base-10 logarithm"}},
+        {"log1p", {Op::LOG1P, 1, 1, "log(1 + x), accurate near x = 0"}},
+        {"log2", {Op::LOG2, 1, 1, "Base-2 logarithm"}},
+        {"ncdf", {Op::NCDF, 1, 1, "Standard normal cumulative distribution function"}},
+        {"round", {Op::ROUND, 1, 1, "Nearest integer, halves away from zero"}},
+        {"sgn", {Op::SGN, 1, 1, "Sign: -1, 0 or 1"}},
+        {"sin", {Op::SIN, 1, 1, "Sine of an angle in radians"}},
+        {"sinc", {Op::SINC, 1, 1, "sin(x) / x, 1 at x = 0"}},
+        {"sinh", {Op::SINH, 1, 1, "Hyperbolic sine"}},
+        {"sqrt", {Op::SQRT, 1, 1, "Square root"}},
+        {"tan", {Op::TAN, 1, 1, "Tangent of an angle in radians"}},
+        {"tanh", {Op::TANH, 1, 1, "Hyperbolic tangent"}},
+        {"trunc", {Op::TRUNC, 1, 1, "Integer part, rounded toward zero"}},
+        {"deg2rad", {Op::DEG2RAD, 1, 1, "Degrees to radians"}},
+        {"rad2deg", {Op::RAD2DEG, 1, 1, "Radians to degrees"}},
+        {"not", {Op::NOT, 1, 1, "Logical not: 1 if x is 0, else 0"}},
+        {"atan2", {Op::ATAN2, 2, 2, "atan2(y, x): the angle of the point (x, y), in radians"}},
+        {"hypot", {Op::HYPOT, 2, 2, "hypot(x, y): sqrt(x^2 + y^2)"}},
+        {"logn", {Op::LOGN, 2, 2, "logn(x, n): base-n logarithm of x"}},
+        {"root", {Op::ROOT, 2, 2, "root(x, n): the n-th root of x (negative x for odd n)"}},
+        {"roundn", {Op::ROUNDN, 2, 2, "roundn(x, n): x rounded to n decimal places"}},
+        {"pow", {Op::POW, 2, 2, "pow(x, y): x to the power y"}},
+        {"clamp", {Op::CLAMP, 3, 3, "clamp(lo, x, hi): x limited to [lo, hi]"}},
+        {"inrange", {Op::INRANGE, 3, 3, "inrange(lo, x, hi): 1 if lo <= x <= hi, else 0"}},
+        {"min", {Op::MIN, 1, -1, "Smallest of the arguments"}},
+        {"max", {Op::MAX, 1, -1, "Largest of the arguments"}},
+        {"sum", {Op::ADD, 1, -1, "Sum of the arguments"}},
+        {"mul", {Op::MUL, 1, -1, "Product of the arguments"}},
+        {"avg", {Op::DIV, 1, -1, "Mean of the arguments"}},
     };
     return table;
+}
+
+const Function * find_function(const std::string & lowered) {
+    for (const auto & [n, f] : function_table()) {
+        if (n == lowered) return &f;
+    }
+    return nullptr;
 }
 
 /** @brief What a node computes: an operation on its arguments, or a statement. */
@@ -326,7 +385,7 @@ class Parser {
         }
 
         bool is_function(const Token & t) const {
-            return t.type == Tok::NAME && functions().count(lower(t.text)) > 0;
+            return t.type == Tok::NAME && find_function(lower(t.text)) != nullptr;
         }
 
         bool is_variable(const Token & t) const {
@@ -494,8 +553,7 @@ class Parser {
 
         uint16_t declare(const Token & t) {
             const std::string l = lower(t.text);
-            if (is_keyword(t.text) || is_keyword_operator(t.text) || is_constant_name(t.text) ||
-                functions().count(l) > 0) {
+            if (is_keyword(t.text) || is_keyword_operator(t.text) || find_constant(l) || find_function(l)) {
                 fail("'" + t.text + "' is a reserved word and cannot name a variable", t.pos);
             }
             for (size_t i = 0; i < std::min(first_shadowable, variables.size()); i++) {
@@ -795,13 +853,9 @@ class Parser {
                 return n;
             }
             const std::string l = lower(t.text);
-            if (l == "pi") return constant(3.14159265358979323846264338327950288419716939937510);
-            if (l == "epsilon") return constant(0.000000000100);
-            if (l == "inf") return constant(std::numeric_limits<double>::infinity());
-            if (l == "true") return constant(1.0);
-            if (l == "false") return constant(0.0);
-            const auto f = functions().find(l);
-            if (f == functions().end()) {
+            if (const Constant * c = find_constant(l)) return constant(c->value);
+            const Function * f = find_function(l);
+            if (!f) {
                 if (is_exprtk_only(t.text)) {
                     fail("'" + t.text + "' is exprtk's, not kexpr's: kexpr has no vector, string or bitwise "
                          "functions (see docs/guide/expressions.md)", t.pos);
@@ -828,7 +882,7 @@ class Parser {
                 }
             }
             expect_closer(open, " after the arguments of " + t.text);
-            const Function & fn = f->second;
+            const Function & fn = *f;
             const int n = static_cast<int>(args.size());
             if (n < fn.min_args || (fn.max_args >= 0 && n > fn.max_args)) {
                 fail("wrong number of arguments of " + t.text, t.pos);
@@ -1016,6 +1070,18 @@ double Program::operator()(const double * vars) const {
     const double v = evaluate(m_code.data(), static_cast<uint32_t>(m_code.size()), ArrayVariables{vars}, runaway);
     if (runaway) throw std::invalid_argument(runaway_error());
     return v;
+}
+
+std::vector<Builtin> builtin_functions() {
+    std::vector<Builtin> out;
+    for (const auto & [name, f] : function_table()) out.push_back({name, f.min_args, f.max_args, 0.0, f.description});
+    return out;
+}
+
+std::vector<Builtin> builtin_constants() {
+    std::vector<Builtin> out;
+    for (const auto & [name, c] : constants()) out.push_back({name, 0, 0, c.value, c.description});
+    return out;
 }
 
 } // namespace kexpr

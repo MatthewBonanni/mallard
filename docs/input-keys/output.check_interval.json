@@ -22,6 +22,8 @@
   "examples/detonation_1d/input.toml",
   "examples/detonation_2d/input.toml",
   "examples/detonation_3d/input.toml",
+  "examples/detonation_3d/input_2d.toml",
+  "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
@@ -65,6 +67,8 @@
   "examples/shu_osher/input.toml",
   "examples/sod/input.toml",
   "examples/source_regions/input.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
   "examples/taylor_green_3d/remap.toml",
@@ -79,6 +83,7 @@
   "examples/vortex_ring_3d/coarse.toml",
   "examples/vortex_ring_3d/input.toml",
   "examples/wedge/input.toml",
+  "tutorials/cluster/input.toml",
   "tutorials/wedge/input.toml"
  ],
  "type": "integer"
