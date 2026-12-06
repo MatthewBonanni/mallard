@@ -792,6 +792,7 @@ void Solver::init_numerics() {
     }
     face_reconstruction->init(face_reconstruction_table(input));
     describe_block_path();
+    init_central_faces();
     flux_weights = face_reconstruction->face_quad_weights;
     flux_normals = face_reconstruction->face_quad_normals;
     if (axisymmetric) init_axisymmetric_weights();
