@@ -53,46 +53,50 @@ analysis.
    so not in `docs/input.md`'s catalog). Shape:
 
     ```toml
-    base = "input.toml"            # or: template = "cylinder", [template] params
+    base = "input.toml"            # or: template = "cylinder" (mallard new)
     [[axis]]                       # a named parameter and its values
     name = "Re"
     values = [50, 100, 150, 200]   # or: range = [50, 200], n = 4, spacing = "log"
     set = {"physics.mu" = "0.2 / Re"}  # solver keys as expressions of the axes
                                    # (default: the axis name is the key)
     [[axis]]
-    kind = "mesh"                  # refinement: generated meshes by their size keys,
-    factor = [1.0, 0.5, 0.25]      # file meshes by a Gmsh size factor
-    [design]                       # optional: sample instead of the full product
+    name = "h"
+    kind = "mesh"                  # refinement: generated meshes by Nx, Ny, Nz;
+    values = [1.0, 0.7, 0.5]       # mesh files by a command (gmsh -setnumber refine {1 / h})
+    [design]                       # optional: sample the range axes instead
     type = "sobol"                 # "product" (default), "latin-hypercube", "sobol"
     n = 32
-    seed = 1
     [run]
     launcher = "local"             # "local", "slurm", "pbs", "kubernetes"
     concurrency = 2
-    retries = 1                    # a retry restarts from the point's latest restart
-    [continuation]                 # optional
-    from = "nearest"               # nearest completed point by the scaled axis distance
+    retries = 1                    # a retry restarts from the point's newest restart
+    [continuation]                 # optional: from the nearest finished point
     [[qoi]]
     name = "Cd"
-    monitor = "cylinder.CD"        # a run-log column
-    reduce = "mean"                # mean (with CI from [statistics.convergence]), last,
-    window = [50.0, "end"]         # min, max, rms, frequency (dominant, for St)
+    file = "forces_cylinder.csv"   # a CSV a run writes
+    value = "(F_X_PRESSURE + F_X_VISCOUS) / 0.02"
+    reduce = "mean"                # last, min, max, rms, std, amplitude, frequency
+    window = ["stationary", "end"] # MSER-5's end of the transient
     ```
 
 4. **Refinement analysis reuses `mallard post convergence`.** A mesh or
    time-step axis groups its points by the other axes and runs the existing
    command on each group, so observed order, Richardson extrapolation and GCI
-   have one implementation. Parameter axes get summary statistics and
-   finite-difference or regression sensitivities in Python.
-5. **Continuation picks a source, the solver does the rest.** A point waiting
-   on a neighbor starts after it; same mesh uses `--restart`, different mesh
-   writes `[initialize] type = "remap"`. This orders points into a dependency
-   graph, which bounds concurrency; `from = "none"` (default) keeps every point
-   independent.
-6. **One results table.** `results.csv` (or `.parquet`): one row per point, its
-   axis values, each QoI with its CI where there is one, status, wall time, and
-   provenance (point directory, input hash, Mallard version and git hash from
-   the run record).
+   have one implementation. A QoI is an expression, a window and a reduction,
+   which the command's table columns cannot express, so the command gains
+   `--values NAME.json`: quantities computed elsewhere, one object per run, with
+   the runs still giving cell counts, inputs and design order. Summary statistics
+   and sensitivities over parameter axes are a follow-up.
+5. **Continuation picks a source, the solver does the rest.** The sources are a
+   nearest-neighbor tree over the axes scaled to their ranges, so a point waits
+   only for its source. A continued point always starts at t = 0 from its
+   source's last restart, remapped (`[initialize] type = "remap"`, exact on the
+   same mesh): never `--restart`, whose continued time would shift every QoI's
+   window. Without `[continuation]` every point is independent.
+6. **One results table.** `NAME.results.csv` for `NAME.toml` (or `.parquet`):
+   one row per point, its axis values, each QoI with the 95% batch-means interval
+   of a mean, status, and provenance (input hash, run ID, Mallard version and git
+   hash from the run record, end time, wall time, directory).
 
 ## The front end (pending)
 
@@ -118,8 +122,8 @@ docs and completion are made. A Python driver fits it in one of three ways:
 A native stack, each layer tested against a mock solver (a script standing in
 for `mallard` that writes a run log from its input) so tests need no build:
 
-1. `campaign.toml` reader, axes and designs, point directories; `mallard
-   campaign plan` (what would run).
+1. `campaign.toml` reader, axes and designs, point directories; `plan`
+   (what would run).
 2. Local launcher: `run`, `status`, retries, resume.
 3. QoIs and the results table.
 4. Refinement axes and `post convergence` per group.
@@ -127,3 +131,4 @@ for `mallard` that writes a run log from its input) so tests need no build:
 6. Slurm, PBS and Kubernetes launchers from the `tools/jobs/` templates.
 7. Guide page, tutorial (cylinder Reynolds sweep with St and Cd, mesh study
    with GCI, figures from real output) and a tiny example campaign in CI.
+8. The front end, if option A: the `mallard campaign` row.
