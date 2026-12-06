@@ -1,0 +1,1 @@
+- API cookbook (`docs/guide/api_cookbook.md`, #1598): parameter sweeps, coupling through callbacks, setting the state from external data, notebooks and batch runs for a dataset, each a program of `examples/api/` that CI runs; the C++ guide's Compatibility section says what may change before 1.0 and how changes are announced.
