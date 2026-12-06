@@ -2224,11 +2224,6 @@ class Particles : public Table {
          *        of abramzon_sirignano, d2_law; 2D.
          */
         Particles & evaporation(std::string_view v) { put("evaporation", v); return *this; }
-        /** @brief CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`, `V_Z` of
-         *        solid particles, their temperature `T_P` with heat transfer or as droplets, a droplet's diameter `D_P`
-         *        and mass `M_P`, then the quantities, by id), default none. 2D.
-         */
-        Particles & file(std::string_view v) { put("file", v); return *this; }
         /** @brief Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy),
          *        `"added_mass"`, `"saffman_lift"`, default none. One of added_mass, pressure_gradient, saffman_lift; 2D.
          */
@@ -2875,8 +2870,8 @@ class WriteData : public Table {
          *        (continuous boundary zones), a no-slip wall's velocity zero there. With TENO, the high-order view welded:
          *        the cells' coincident nodes one point, the average of their polynomials there. On meshes with curved
          *        cells, the nodes of curved cells lie on their exact shape, a welded point where its lowest-numbered cell
-         *        places it; isosurfaces and shapes there are an error. `"C0"` is an error on other regions and in restart
-         *        files. Default: `"discontinuous"`. One of discontinuous, C0.
+         *        places it; isosurfaces, cut planes, and shapes are cut from the curved cells' straight versions. `"C0"`
+         *        is an error on other regions and in restart files. Default: `"discontinuous"`. One of discontinuous, C0.
          */
         WriteData & continuity(std::string_view v) { put("continuity", v); return *this; }
         /** @brief (`vtkhdf`, `vtu`, `xdmf`) Any of `RHO`, `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, `U_X`, `U_Y`, (3D)
@@ -2930,6 +2925,19 @@ class WriteData : public Table {
          *        is shortened to land on each output time.
          */
         WriteData & interval(std::int64_t v) { put("interval", v); return *this; }
+        /** @brief (`vtkhdf`, with `[particles]`) The particles at each snapshot, with their positions and `ID`: variables
+         *        of particle expressions (`RHO`, `U`, `P`, `T` of the gas at each particle; `V`, `T_P`, `D_P`), `M_P` of
+         *        droplets, and names of `[[particles.quantities]]`; vectors by name (`U`, `V`), with 3 components. Default
+         *        none. With `region`, the particles in it, a volume of primitives that does not move. An entry needs
+         *        `fields` or `particle_fields`, or both. Required.
+         */
+        WriteData & particle_fields(const Value & v) { put("particle_fields", v); return *this; }
+        /** @brief (with `fields` and `particle_fields`) `combined` (default): the series file `PREFIX.vtkhdf` indexes the
+         *        mesh and the particles as two blocks, a VTKHDF `PartitionedDataSetCollection` that ParaView 6.0+ reads;
+         *        `separate`: the mesh's series `PREFIX.vtkhdf` and the particles' `PREFIX_particles.vtkhdf`, for ParaView
+         *        5.12+; with `series = false` always separate. One of combined, separate.
+         */
+        WriteData & particles(std::string_view v) { put("particles", v); return *this; }
         /** @brief Output path prefix; directories are created as needed. Required.
          */
         WriteData & prefix(std::string_view v) { put("prefix", v); return *this; }
