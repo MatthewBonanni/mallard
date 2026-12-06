@@ -13,17 +13,21 @@
 #include <Kokkos_Core.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
+#include "curved.h"
 #include "mpi_compare.h"
 #include "solver.h"
 #include "test_fixtures.h"
 #include "test_utils.h"
+#include "verification.h"
 
 namespace {
 
@@ -460,3 +464,132 @@ TEST(RotatingFrame, ParticleInACentrifuge) {
     EXPECT_NEAR(r.v[0], dz.real(), 5e-3);
     EXPECT_NEAR(r.v[1], dz.imag(), 5e-3);
 }
+
+namespace {
+
+constexpr double SOURCE_W[3] = {N_DIM == 3 ? 0.6 : 0.0, N_DIM == 3 ? -0.8 : 0.0, 1.3};
+constexpr double SOURCE_X0[3] = {0.3, 0.2, 0.4};
+
+double source_rho(const double * x) {
+    return 1.0 + 0.2 * std::sin(2.0 * M_PI * x[0]) * std::cos(2.0 * M_PI * x[1]) *
+                     (N_DIM == 3 ? std::cos(2.0 * M_PI * x[2]) : 1.0);
+}
+
+void source_u(const double * x, double * u) {
+    u[0] = 0.3 + 0.1 * std::cos(2.0 * M_PI * x[1]);
+    u[1] = 0.2 * std::sin(2.0 * M_PI * x[0]);
+    u[2] = 0.1 * std::sin(2.0 * M_PI * x[1]);
+}
+
+/** @brief A smooth state of varying density and momentum in a periodic box, in the [frame] of SOURCE_W, or none. */
+std::string source_box(const std::string & mesh, const uint32_t n, const std::string & recon, const bool frame) {
+    std::ostringstream s;
+    s << "[run]\nn_steps = 1\ncfl = 0.4\n[mesh]\ntype = \"" << mesh << "\"\nNx = " << n << "\nNy = " << n
+      << "\nLx = 1.0\nLy = 1.0\n";
+    if (N_DIM == 3) s << "Nz = " << n << "\nLz = 1.0\n";
+    s << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n";
+    if (N_DIM == 3) s << "[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    s << "[initialize]\ntype = \"analytical\"\nn_subdivisions = " << (N_DIM == 2 ? 6 : 2) << "\n"
+      << "rho = \"1 + 0.2 * sin(2 * pi * x) * cos(2 * pi * y)" << (N_DIM == 3 ? " * cos(2 * pi * z)" : "") << "\"\n"
+      << "u = [\"0.3 + 0.1 * cos(2 * pi * y)\", \"0.2 * sin(2 * pi * x)\""
+      << (N_DIM == 3 ? ", \"0.1 * sin(2 * pi * y)\"" : "") << "]\np = \"1 + 0.1 * cos(2 * pi * x)\"\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\n" << recon
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[output]\ncheck_interval = 1000000\n";
+    if (frame) {
+        s << "[frame]\nangular_velocity = "
+          << (N_DIM == 2 ? number(SOURCE_W[2])
+                         : "[" + number(SOURCE_W[0]) + ", " + number(SOURCE_W[1]) + ", " + number(SOURCE_W[2]) + "]")
+          << "\norigin = [" << number(SOURCE_X0[0]) << ", " << number(SOURCE_X0[1])
+          << (N_DIM == 3 ? ", " + number(SOURCE_X0[2]) : "") << "]\n";
+    }
+    return s.str();
+}
+
+/** @brief The right-hand side of every owned cell of a solver's state (per unit volume, as calc_rhs leaves it). */
+std::vector<std::array<double, N_CONSERVATIVE>> rhs_of(Solver & solver) {
+    const Mesh & mesh = *solver.get_mesh();
+    State rhs("rhs", mesh.n_cells, 0);
+    solver.calc_rhs(solver.state(), rhs, 0.0_r);
+    auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), rhs.flow);
+    std::vector<std::array<double, N_CONSERVATIVE>> out(mesh.n_owned());
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) FOR_I_CONSERVATIVE out[c][i] = double(h(c, i));
+    return out;
+}
+
+/**
+ * @brief The mean error over the cells of the frame's momentum and energy sources of a source_box against their
+ *        exact cell averages, int (rho a_c - 2 Omega x rho u) dV / V and int rho u . a_c dV / V.
+ */
+double frame_source_error(const std::string & mesh_type, const uint32_t n, const std::string & recon) {
+    std::vector<std::array<double, N_CONSERVATIVE>> without;
+    {
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(source_box(mesh_type, n, recon, false)));
+        without = rhs_of(solver);
+    }
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(source_box(mesh_type, n, recon, true)));
+    const auto with = rhs_of(solver);
+    const Mesh & mesh = *solver.get_mesh();
+    const curved::Geometry geometry(mesh, curved::Surfaces{});
+    double sum = 0.0;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        std::vector<curved::Vec3> x;
+        std::vector<double> w;
+        geometry.cell_rule(c, 10, x, w);
+        double V = 0.0, exact[N_DIM + 1] = {};
+        for (size_t q = 0; q < w.size(); q++) {
+            double r[3] = {}, u[3];
+            FOR_I_DIM r[i] = x[q][i] - SOURCE_X0[i];
+            source_u(x[q].data(), u);
+            const double rho = source_rho(x[q].data()), m[3] = {rho * u[0], rho * u[1], N_DIM == 3 ? rho * u[2] : 0.0};
+            const double w2 = SOURCE_W[0] * SOURCE_W[0] + SOURCE_W[1] * SOURCE_W[1] + SOURCE_W[2] * SOURCE_W[2];
+            const double wr = SOURCE_W[0] * r[0] + SOURCE_W[1] * r[1] + SOURCE_W[2] * r[2];
+            const double wm[3] = {SOURCE_W[1] * m[2] - SOURCE_W[2] * m[1], SOURCE_W[2] * m[0] - SOURCE_W[0] * m[2],
+                                  SOURCE_W[0] * m[1] - SOURCE_W[1] * m[0]};
+            FOR_I_DIM {
+                const double a = w2 * r[i] - wr * SOURCE_W[i];
+                exact[i] += w[q] * (rho * a - 2.0 * wm[i]);
+                exact[N_DIM] += w[q] * m[i] * a;
+            }
+            V += w[q];
+        }
+        for (uint8_t i = 0; i <= N_DIM; i++) sum += std::abs(with[c][1 + i] - without[c][1 + i] - exact[i] / V);
+    }
+    return sum / (mesh.n_owned() * (N_DIM + 1));
+}
+
+} // namespace
+
+using FrameSourceParam = std::tuple<std::string, std::string>;
+class FrameSourceOrder : public ::testing::TestWithParam<FrameSourceParam> {};
+
+TEST_P(FrameSourceOrder, CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder) {
+    // The centroid rule rho a_c(x_c) misses K int (rho - avg rho)(x - x_c) dV / V = O(h^2) of the centrifugal force
+    // and its work where density and momentum vary (K the gradient of a_c); TENO of order p integrates its
+    // polynomials, whose error O(h^p) times x - x_c leaves O(h^(p+1)). MUSCL keeps the centroid rule
+    const auto [mesh, scheme] = GetParam();
+    const bool teno = scheme != "MUSCL";
+    const int p = teno ? scheme.back() - '0' : 1;
+    // No cell troubled: the smooth state is resolved, and troubled cells fall back to the centroid rule
+    const std::string recon = teno ? "type = \"TENO\"\norder = " + std::string(1, scheme.back()) +
+                                         "\ntroubled_threshold = 1.0\ntroubled_upper = 10.0\n"
+                                   : "type = \"MUSCL\"\n";
+    const std::vector<double> n = N_DIM == 2 ? std::vector<double>{16, 32, 64} : std::vector<double>{8, 12, 16};
+    std::vector<double> errors;
+    for (const double k : n) errors.push_back(frame_source_error(mesh, uint32_t(k), recon));
+    verification::expect_order({"rotating_frame", scheme, verification::cells_of(mesh),
+                                "mean error of the frame's sources, varying density", n, errors, p + 1.0,
+                                p + 1.0 - 0.5});
+}
+
+INSTANTIATE_TEST_SUITE_P(RotatingFrame, FrameSourceOrder,
+                         ::testing::Combine(::testing::Values("cartesian", N_DIM == 2 ? "cartesian_tri" : "cartesian_tet"),
+                                            ::testing::Values("MUSCL", "TENO3", "TENO5")));
+INSTANTIATE_TEST_SUITE_P(DISABLED_Verification, FrameSourceOrder,
+                         ::testing::Combine(::testing::Values("cartesian", N_DIM == 2 ? "cartesian_tri" : "cartesian_tet"),
+                                            ::testing::Values("TENO4")));

@@ -281,6 +281,7 @@
 "RotatingFrame.AbsoluteVelocityOfTimeIsConvertedOnTheDevice" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
 "RotatingFrame.ParticleInGasAtRestInTheLaboratoryMovesStraightThere" = ["rotating_frame", "particles", "navier_stokes", "teno5", "hllc", "ssprk3", "curved"]
 "RotatingFrame.ParticleInACentrifuge" = ["rotating_frame", "particles", "navier_stokes", "teno5", "hllc", "ssprk3", "curved"]
+"FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder" = [["rotating_frame", "euler", "muscl", "hllc", "periodic"], ["rotating_frame", "euler", "teno3", "hllc", "periodic"], ["rotating_frame", "euler", "teno4", "hllc", "periodic"], ["rotating_frame", "euler", "teno5", "hllc", "periodic"]]
 
 [rotational_periodic_test]
 "RotationalSector.MatchesTheFullAnnulus" = [

@@ -18,6 +18,8 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <tuple>
+#include <vector>
 
 #include <Kokkos_Core.hpp>
 
@@ -27,6 +29,9 @@
 #include "region_input.h"
 #include "region_motion.h"
 #include "provenance.h"
+#include "curved.h"
+#include "face_reconstruction.h"
+#include "teno.h"
 
 region::CellFields Solver::cell_fields() const {
     region::CellFields fields;
@@ -207,6 +212,58 @@ void Solver::check_periodic_axis() const {
     }
 }
 
+void Solver::init_frame_moments() {
+    auto * teno = dynamic_cast<TENO *>(face_reconstruction.get());
+    // Gas mixtures reconstruct the primitive variables, whose moments are not those of rho and rho u
+    if (teno == nullptr || is_mixture()) return;
+    if (teno->polynomials.extent(0) == 0) allocate_polynomials(mesh->n_reconstructed());
+    const uint32_t n = mesh->n_owned(), nk = static_cast<uint32_t>(teno->polynomials.extent(1));
+    const uint8_t degree = teno->degree;
+    std::optional<curved::Geometry> flat;
+    const curved::Geometry & geometry =
+        mesh->curved_geometry ? *mesh->curved_geometry : flat.emplace(*mesh, curved::Surfaces{});
+    frame_moments.geometry = Kokkos::View<rtype ***>("frame_moments_geometry", n, nk, N_DIM);
+    frame_moments.h = Kokkos::View<rtype *>("frame_moments_h", n);
+    frame_moments.coefficients = teno->polynomials;
+    auto h_geometry = Kokkos::create_mirror_view(frame_moments.geometry);
+    auto h_h = Kokkos::create_mirror_view(frame_moments.h);
+    gated::parallel_for("frame_moments_geometry", Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, n),
+                         [&](const size_t k) {
+        const uint32_t c = static_cast<uint32_t>(k);
+        std::vector<curved::Vec3> x;
+        std::vector<double> w;
+        geometry.cell_rule(c, degree + 1, x, w);
+        // Summed in an order of the points alone, not of the cell's faces, which partitions number apart
+        std::vector<uint32_t> order(w.size());
+        for (uint32_t q = 0; q < order.size(); q++) order[q] = q;
+        std::sort(order.begin(), order.end(), [&](const uint32_t a, const uint32_t b) {
+            return std::tie(x[a][0], x[a][1], x[a][2], w[a]) < std::tie(x[b][0], x[b][1], x[b][2], w[b]);
+        });
+        double V = 0.0;
+        for (const uint32_t q : order) V += w[q];
+        const double h = std::pow(V, 1.0 / N_DIM);
+        std::vector<double> mean(nk, 0.0), first(size_t(nk) * N_DIM, 0.0), phi(nk);
+        double centroid[N_DIM] = {};
+        for (const uint32_t q : order) {
+            double xi[N_DIM];
+            FOR_I_DIM xi[i] = (x[q][i] - double(mesh->h_cell_coords(c, i))) / h;
+            teno::monomials(degree, xi, phi.data());
+            const double wq = w[q] / V;
+            FOR_I_DIM centroid[i] += wq * xi[i];
+            for (uint32_t l = 0; l < nk; l++) {
+                mean[l] += wq * phi[l];
+                FOR_I_DIM first[l * N_DIM + i] += wq * phi[l] * xi[i];
+            }
+        }
+        for (uint32_t l = 0; l < nk; l++) {
+            FOR_I_DIM h_geometry(c, l, i) = static_cast<rtype>(first[l * N_DIM + i] - mean[l] * centroid[i]);
+        }
+        h_h(c) = static_cast<rtype>(h);
+    });
+    Kokkos::deep_copy(frame_moments.geometry, h_geometry);
+    Kokkos::deep_copy(frame_moments.h, h_h);
+}
+
 void Solver::init_sources(region::Regions & regions) {
     auto terms = std::make_unique<sources::SourceTerms>(input, mesh, species_names, cell_fields(), regions,
                                                          is_distributed() && halo.uses_nccl());
@@ -231,6 +288,7 @@ void Solver::init_sources(region::Regions & regions) {
         }
         FOR_I_DIM source_summary.quantity(std::string("frame origin ") + "xyz"[i],
                                           logging::real(double(frame.origin[i])), units::column("m"), "");
+        if (!geometry_only) init_frame_moments();
     }
     if (hold_mass_flow) {
         const uint64_t n_global = is_distributed() ? n_cells_global : mesh->n_owned();

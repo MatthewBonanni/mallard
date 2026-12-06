@@ -208,6 +208,7 @@ VERIFICATION_ANCHORS = {
     "remap": "remapping",
     "mixtures": "gas-mixtures",
     "particles": "lagrangian-particles",
+    "rotating_frame": "rotating-frame",
 }
 METHOD_TOKENS = {"FO": "fo", "MUSCL": "muscl", "TENO3": "teno3", "TENO4": "teno4", "TENO5": "teno5",
                  "TENO6": "teno6", "FE": "fe", "SSPRK3": "ssprk3", "RK4": "rk4", "SSPRK54": "ssprk54",
