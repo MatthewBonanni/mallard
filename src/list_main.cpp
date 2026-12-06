@@ -436,7 +436,8 @@ int list_models_main(const cli::Args & args) {
     logging::table({"model", "", "sets", "requires", "removes"}, rows);
     std::cout << (current.empty() ? std::string(input_file.empty() ? "" : "\nIts keys match no model.\n")
                                   : "\n* the model " + input_file + " chooses.\n")
-              << "To switch a case, set the model's keys, give those it requires and remove those it does not read.\n";
+              << "To switch a case, remove the keys the model does not read, then set its keys and give those it "
+                 "requires.\n";
     return 0;
 }
 
