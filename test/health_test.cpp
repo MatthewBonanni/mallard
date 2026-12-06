@@ -221,6 +221,30 @@ TEST(HealthLedger, OpenChannelClosesAgainstItsBoundaryTransfers) {
     EXPECT_GT(std::fabs(balance(solver, "energy").boundary), 1e-3 * balance(solver, "energy").total);
 }
 
+TEST(HealthLedger, MixtureThroughCharacteristicBoundariesLeavesItsMassUnchecked) {
+    // Hot air flows in through an nscbc inlet and the cold H2/air out through an extrapolation outlet: both
+    // are transmissive faces, through which the ledger does not evaluate a mixture's transfers, so the mass
+    // must not be held to a balance (it changes by the difference of the inflow and outflow densities)
+    std::ostringstream s;
+    s << "[run]\nn_steps = 20\ncfl = 0.4\n" << mesh(16, 8, 0.02, 0.01, N_DIM == 3 ? "[\"z\"]" : "")
+      << "[initialize]\ntype = \"analytical\"\np = \"101325.0\"\nT = \"300.0\"\nu = "
+      << (N_DIM == 2 ? "[\"20.0\", \"0.0\"]" : "[\"20.0\", \"0.0\", \"0.0\"]") << "\nX = { H2 = 0.5, O2 = 1.0, N2 = 3.76 }\n"
+      << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << (N_DIM == 2 ? "[20.0, 0.0]" : "[20.0, 0.0, 0.0]")
+      << "\np = 101325.0\nT = 900.0\nX = { O2 = 1.0, N2 = 3.76 }\nnscbc = { L = 0.02 }\n"
+      << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_extrapolation\"\n"
+      << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+      << "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" << H2O2 << "\"\n"
+      << "[output]\ncheck_interval = 10\nrun_log = \"\"\n";
+    const auto solver_ptr = run(s.str());
+    for (const char * name : {"mass", "element_H", "element_O", "element_N"}) {
+        const health::Balance b = balance(*solver_ptr, name);
+        EXPECT_FALSE(b.checked) << name << " residual " << b.residual();
+        EXPECT_NE(b.note.find("boundary transfers"), std::string::npos) << name << ": " << b.note;
+    }
+}
+
 TEST(HealthLedger, SourcesAreReevaluated) {
     for (const std::string & input : {gravity_box(), forced_channel(), rotating_box()}) {
         const auto solver_ptr = run(input);
