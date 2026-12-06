@@ -951,10 +951,11 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::InitializeRegions()` | its parent's setter | `C`, `T`, `X`, `Y`, `Z`, `balance`, `cells`, `name`, `p`, `priority`, `region`, `rho`, `turbulence`, `u` |
 | `config::InitializeTurbulence()` | `[initialize.turbulence]` | `file`, `intensity`, `k_max`, `kolmogorov_scale`, `length_scale`, `modes_per_shell`, `period`, `seed`, `spectrum` |
 | `config::LesCombustion()` | `[les.combustion]` | `C_u`, `T_burnt`, `T_unburnt`, `beta`, `delta_L`, `efficiency`, `efficiency_max`, `flame_table`, `fuel`, `model`, `n_res`, `oxidizer`, `s_L`, `sensor`, `sensor_species`, `subgrid_velocity` |
+| `config::MeshCurved()` | its parent's setter | `center`, `edge`, `filled`, `flip`, `inner_radius`, `length`, `pivot`, `radius`, `repeat`, `resolution`, `rotate`, `scale`, `translate`, `type`, `zone` |
 | `config::MeshTransform()` | `[mesh.transform]` | `rotate`, `scale`, `translate` |
 | `config::NumericsErrorControl()` | `[numerics.error_control]` | `abs_tolerance`, `beta`, `rel_tolerance`, `tolerance` |
 | `config::NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
-| `config::NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `sensor_threshold`, `upwind_floor` |
+| `config::NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `sensor_threshold`, `two_point`, `upwind_floor` |
 | `config::OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
 | `config::ParticlesInjectors()` | its parent's setter | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `temperature`, `velocity`, `weight` |
 | `config::ParticlesLattice()` | `[particles.lattice]` | `hi`, `lo`, `n` |
@@ -970,6 +971,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Check()` | `[check]` | `regions`, `statistics` |
 | `config::Chemistry()` | `[chemistry]` | `C_reg`, `T_frozen`, `atol`, `coupling`, `enabled`, `explicit_step`, `fuse_half_steps`, `integrator`, `lanes`, `load_balance`, `max_steps`, `rtol`, `sparse` |
 | `config::Forces(i)` | `[[forces]]`, element `i` | `file`, `interval`, `zone` |
+| `config::Frame()` | `[frame]` | `angular_velocity`, `origin` |
 | `config::Initialize()` | `[initialize]` | `C`, `T`, `X`, `Y`, `Z`, `balance`, `data`, `degree`, `file`, `limiter`, `mesh`, `n_subdivisions`, `p`, `periodic`, `regions`, `rho`, `turbulence`, `type`, `u` |
 | `config::Integrals()` | `[integrals]` | `budget`, `file`, `interval` |
 | `config::Les()` | `[les]` | `C`, `Pr_t`, `Sc_t`, `combustion`, `dynamic`, `filter_width`, `gradients`, `model` |
@@ -988,6 +990,6 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Sponges(i)` | `[[sponges]]`, element `i` | `T`, `X`, `Y`, `balance`, `p`, `region`, `strength`, `u` |
 | `config::Statistics()` | `[statistics]` | `batch`, `conditional`, `confidence`, `convergence`, `fields`, `interval`, `phase`, `products`, `reset`, `spectra`, `t_start` |
 | `config::Triggers(i)` | `[[triggers]]`, element `i` | `do_`, `for_`, `name`, `repeat`, `when` |
-| `config::WriteData(i)` | `[[write_data]]`, element `i` | `chunk_cells`, `compression`, `fields`, `format`, `high_order`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
+| `config::WriteData(i)` | `[[write_data]]`, element `i` | `chunk_cells`, `compression`, `continuity`, `fields`, `format`, `high_order`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
 
 <!-- END GENERATED reference -->
