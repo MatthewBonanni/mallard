@@ -44,6 +44,9 @@ def _run_options(p):
     p.add_argument("--retry", action="store_true",
                    help="run again the points that failed every attempt in an earlier run of the campaign")
     p.add_argument("--concurrency", type=int, metavar="N", help="points at a time (default: [run] concurrency)")
+    p.add_argument("--no-wait", action="store_true",
+                   help="return once the points that can start have started (submitted, with a scheduler); "
+                        "status follows them, and run again starts the rest")
 
 
 def _status_rows(c, pts):
@@ -62,10 +65,11 @@ def _run(args):
     c = spec.load(args.campaign)
     with runner.Lock(c.points_dir):
         pts = points.select(points.materialize(c, force=args.force), args.only)
-        statuses = runner.run(c, pts, retry=args.retry, concurrency=args.concurrency)
+        statuses = runner.run(c, pts, retry=args.retry, concurrency=args.concurrency, wait=not args.no_wait)
     rows, text = _status_rows(c, pts)
     data = {"schema": "mallard-campaign-status", "version": 1, "campaign": c.path, "points": rows}
-    return (0 if all(s == runner.DONE for s in statuses.values()) else 1), text, data
+    ok = (runner.DONE, runner.RUNNING, runner.PENDING) if args.no_wait else (runner.DONE,)
+    return (0 if all(s in ok for s in statuses.values()) else 1), text, data
 
 
 def _status(args):
