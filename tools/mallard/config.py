@@ -1867,7 +1867,6 @@ class Particles(Table):
         'diameter': ('diameter', 'quantity', None),
         'drag': ('drag', 'value', None),
         'evaporation': ('evaporation', 'value', None),
-        'file': ('file', 'value', None),
         'forces': ('forces', 'value', None),
         'gravity': ('gravity', 'quantity', None),
         'injectors': ('injectors', 'array', 'ParticlesInjectors'),
@@ -1886,7 +1885,7 @@ class Particles(Table):
         'weight': ('weight', 'quantity', None),
     }
 
-    def __init__(self, *, capacity: int | None = None, coupling: Literal['one-way', 'two-way'] | str | None = None, density: float | str | tuple | None = None, deposition_width: float | str | tuple | None = None, diameter: float | str | tuple | None = None, drag: Literal['schiller_naumann', 'singh', 'stokes'] | str | None = None, evaporation: Literal['abramzon_sirignano', 'd2_law'] | str | None = None, file: str | None = None, forces: list | None = None, gravity: list | None = None, injectors: list[ParticlesInjectors] | None = None, lattice: ParticlesLattice | dict | Inline | str | None = None, liquid: ParticlesLiquid | dict | Inline | str | None = None, minimum_diameter: float | str | tuple | None = None, points: list | None = None, probes: list[ParticlesProbes] | None = None, quantities: list[ParticlesQuantities] | None = None, seed: int | None = None, specific_heat: float | str | tuple | None = None, temperature: float | str | tuple | None = None, type: Literal['droplet', 'solid', 'tracer'] | str | None = None, velocity: list | None = None, walls: list[ParticlesWalls] | None = None, weight: float | str | tuple | None = None):
+    def __init__(self, *, capacity: int | None = None, coupling: Literal['one-way', 'two-way'] | str | None = None, density: float | str | tuple | None = None, deposition_width: float | str | tuple | None = None, diameter: float | str | tuple | None = None, drag: Literal['schiller_naumann', 'singh', 'stokes'] | str | None = None, evaporation: Literal['abramzon_sirignano', 'd2_law'] | str | None = None, forces: list | None = None, gravity: list | None = None, injectors: list[ParticlesInjectors] | None = None, lattice: ParticlesLattice | dict | Inline | str | None = None, liquid: ParticlesLiquid | dict | Inline | str | None = None, minimum_diameter: float | str | tuple | None = None, points: list | None = None, probes: list[ParticlesProbes] | None = None, quantities: list[ParticlesQuantities] | None = None, seed: int | None = None, specific_heat: float | str | tuple | None = None, temperature: float | str | tuple | None = None, type: Literal['droplet', 'solid', 'tracer'] | str | None = None, velocity: list | None = None, walls: list[ParticlesWalls] | None = None, weight: float | str | tuple | None = None):
         r"""
         capacity: Particles each rank can hold, default the number seeded (or restored from the restart file)
             plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`). 2D.
@@ -1905,9 +1904,6 @@ class Particles(Table):
             `"schiller_naumann"`. One of schiller_naumann, singh, stokes; 2D.
         evaporation: Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default
             `"abramzon_sirignano"`. One of abramzon_sirignano, d2_law; 2D.
-        file: CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`,
-            `V_Z` of solid particles, their temperature `T_P` with heat transfer or as droplets, a droplet's
-            diameter `D_P` and mass `M_P`, then the quantities, by id), default none. 2D.
         forces: Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the
             buoyancy), `"added_mass"`, `"saffman_lift"`, default none. One of added_mass, pressure_gradient,
             saffman_lift; 2D.
@@ -1938,7 +1934,7 @@ class Particles(Table):
         weight: Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1. M^-1, a
             number in SI units or a quantity with its unit; 2D.
         """
-        super().__init__('particles', {'capacity': capacity, 'coupling': coupling, 'density': density, 'deposition_width': deposition_width, 'diameter': diameter, 'drag': drag, 'evaporation': evaporation, 'file': file, 'forces': forces, 'gravity': gravity, 'injectors': injectors, 'lattice': lattice, 'liquid': liquid, 'minimum_diameter': minimum_diameter, 'points': points, 'probes': probes, 'quantities': quantities, 'seed': seed, 'specific_heat': specific_heat, 'temperature': temperature, 'type': type, 'velocity': velocity, 'walls': walls, 'weight': weight})
+        super().__init__('particles', {'capacity': capacity, 'coupling': coupling, 'density': density, 'deposition_width': deposition_width, 'diameter': diameter, 'drag': drag, 'evaporation': evaporation, 'forces': forces, 'gravity': gravity, 'injectors': injectors, 'lattice': lattice, 'liquid': liquid, 'minimum_diameter': minimum_diameter, 'points': points, 'probes': probes, 'quantities': quantities, 'seed': seed, 'specific_heat': specific_heat, 'temperature': temperature, 'type': type, 'velocity': velocity, 'walls': walls, 'weight': weight})
 
 class Periodic(Table):
     """[[periodic]]: the keys of this array of tables the case sets in its element index (its length appends one)."""
@@ -2413,6 +2409,8 @@ class WriteData(Table):
         'format': ('format', 'value', None),
         'high_order': ('high_order', 'value', None),
         'interval': ('interval', 'value', None),
+        'particle_fields': ('particle_fields', 'value', None),
+        'particles': ('particles', 'value', None),
         'prefix': ('prefix', 'value', None),
         'region': ('region', 'table', 'Region'),
         'regions': ('regions', 'array', 'Region'),
@@ -2421,7 +2419,7 @@ class WriteData(Table):
         'time_interval': ('time_interval', 'quantity', None),
     }
 
-    def __init__(self, index, *, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, continuity: Literal['discontinuous', 'C0'] | str | None = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, high_order: bool | None = None, interval: int | None = None, prefix: str | None = None, region: Region | dict | Inline | str | None = None, regions: list | None = None, relative_error: object = None, series: object = None, time_interval: float | str | tuple | None = None):
+    def __init__(self, index, *, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, continuity: Literal['discontinuous', 'C0'] | str | None = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, high_order: bool | None = None, interval: int | None = None, particle_fields: list | None = None, particles: Literal['combined', 'separate'] | str | None = None, prefix: str | None = None, region: Region | dict | Inline | str | None = None, regions: list | None = None, relative_error: object = None, series: object = None, time_interval: float | str | tuple | None = None):
         r"""
         chunk_cells: (`restart`, with `compression = "zlib"`) Cells per compressed chunk (default 65536); a rank
             reading some cells decompresses only the chunks that hold them.
@@ -2447,8 +2445,9 @@ class WriteData(Table):
             (continuous boundary zones), a no-slip wall's velocity zero there. With TENO, the high-order view
             welded: the cells' coincident nodes one point, the average of their polynomials there. On meshes with
             curved cells, the nodes of curved cells lie on their exact shape, a welded point where its
-            lowest-numbered cell places it; isosurfaces and shapes there are an error. `"C0"` is an error on other
-            regions and in restart files. Default: `"discontinuous"`. One of discontinuous, C0.
+            lowest-numbered cell places it; isosurfaces, cut planes, and shapes are cut from the curved cells'
+            straight versions. `"C0"` is an error on other regions and in restart files. Default: `"discontinuous"`.
+            One of discontinuous, C0.
         fields: (`vtkhdf`, `vtu`, `xdmf`) Any of `RHO`, `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, `U_X`, `U_Y`,
             (3D) `U_Z`, `P`, `T`, `H`, `CFL`, `MACH` (with each cell's frozen gamma for mixtures), the vectors
             `RHOU` and `U` (written with 3 components, zero z in 2D), `VORTICITY` (3D: the vector of `VORTICITY_X`,
@@ -2492,6 +2491,15 @@ class WriteData(Table):
             of the state, and those regions of a TENO run), off elsewhere.
         interval: Write every this many steps / this much simulation time (exactly one). With `time_interval`
             the time step is shortened to land on each output time.
+        particle_fields: (`vtkhdf`, with `[particles]`) The particles at each snapshot, with their positions and
+            `ID`: variables of particle expressions (`RHO`, `U`, `P`, `T` of the gas at each particle; `V`, `T_P`,
+            `D_P`), `M_P` of droplets, and names of `[[particles.quantities]]`; vectors by name (`U`, `V`), with 3
+            components. Default none. With `region`, the particles in it, a volume of primitives that does not move.
+            An entry needs `fields` or `particle_fields`, or both. Required.
+        particles: (with `fields` and `particle_fields`) `combined` (default): the series file `PREFIX.vtkhdf`
+            indexes the mesh and the particles as two blocks, a VTKHDF `PartitionedDataSetCollection` that ParaView
+            6.0+ reads; `separate`: the mesh's series `PREFIX.vtkhdf` and the particles' `PREFIX_particles.vtkhdf`,
+            for ParaView 5.12+; with `series = false` always separate. One of combined, separate.
         prefix: Output path prefix; directories are created as needed. Required.
         region: (`vtkhdf`, `vtu`) Default none, the whole mesh. A region, inline or by name, whose snapshot to
             write instead: a filled region (an area in 2D) writes the cells it covers, with only their nodes, and
@@ -2518,7 +2526,7 @@ class WriteData(Table):
             `time_interval` the time step is shortened to land on each output time. Time (s), a number in SI units
             or a quantity with its unit.
         """
-        super().__init__(f"write_data[{index}]", {'chunk_cells': chunk_cells, 'compression': compression, 'continuity': continuity, 'fields': fields, 'format': format, 'high_order': high_order, 'interval': interval, 'prefix': prefix, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'time_interval': time_interval})
+        super().__init__(f"write_data[{index}]", {'chunk_cells': chunk_cells, 'compression': compression, 'continuity': continuity, 'fields': fields, 'format': format, 'high_order': high_order, 'interval': interval, 'particle_fields': particle_fields, 'particles': particles, 'prefix': prefix, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'time_interval': time_interval})
 
 
 __all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Frame', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshCurved', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'Radiation', 'Region', 'RegionRepeat', 'RegionRepeatRotate', 'RegionRotate', 'Regions', 'Run', 'Source', 'Sources', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
