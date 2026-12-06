@@ -280,6 +280,13 @@ CellType Mesh::h_cell_type(uint32_t i_cell) const {
     }
 }
 
+uint32_t Mesh::structured_lattice(std::vector<int32_t> & position) const {
+    CellNodes cells;
+    cells.offsets.assign(h_offsets_nodes_of_cell.data(), h_offsets_nodes_of_cell.data() + n_cells + 1);
+    cells.nodes.assign(h_nodes_of_cell.data(), h_nodes_of_cell.data() + cells.offsets.back());
+    return ::structured_lattice(cells, n_cells, position, h_node_key);
+}
+
 uint32_t Mesh::h_n_nodes_of_cell(uint32_t i_cell) const {
     return h_offsets_nodes_of_cell(i_cell + 1) - h_offsets_nodes_of_cell(i_cell);
 }
