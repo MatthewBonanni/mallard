@@ -11,6 +11,7 @@
  */
 
 #include "solver.h"
+#include "solver_internal.h"
 #include "gated.h"
 
 #include "diagnostic_code.h"
@@ -128,6 +129,10 @@ void Solver::timed_phase(const std::string & name, F && f) {
     run_health.setup_phases.emplace_back(name, seconds);
     t_wall_setup += seconds;
     logging::end_phase(seconds);
+}
+
+void Solver::stop_if_failed() const {
+    if (!setup_errors.empty()) throw SetupStopped();
 }
 
 int Solver::init(const Input & input_in) {
@@ -365,10 +370,12 @@ void Solver::setup_from_input() {
 }
 
 void Solver::read_input() {
-    init_run_parameters();
-    init_physics();
-    read_mesh_keys();
+    independently("", [&] { init_run_parameters(); });
+    independently("", [&] { init_physics(); });
+    independently("", [&] { read_mesh_keys(); });
+    stop_if_failed();
     read_boundaries();
+    stop_if_failed();
     read_numerics();
     read_les();
     std::vector<std::string> zones;
@@ -390,6 +397,7 @@ void Solver::read_input() {
     read_write_data(regions, probe_reader);
     read_initialize();
     read_particles(regions);
+    stop_if_failed();
 }
 
 void Solver::read_mesh_keys() {
@@ -475,7 +483,8 @@ void Solver::init_physics() {
         throw InputError({.key = "physics",
                           .message = "the [physics] table is missing; every input needs one",
                           .fix = "Add [physics] with type = \"euler\" (inviscid) or \"navier_stokes\" (viscous) "
-                                 "and the gas properties, e.g. gamma = 1.4"});
+                                 "and the gas properties, e.g. gamma = 1.4",
+                          .missing = true});
     }
     const std::string gas = find_value_or<std::string>(input, "physics", "gas", "perfect");
     record_options("physics.gas", {"perfect", "mixture", "flamelet"});
@@ -641,11 +650,26 @@ void Solver::read_numerics() {
     hybrid_threshold = find_real_or(hybrid_input, "sensor_threshold", dim::none, 0.65_r);
     hybrid_floor = find_real_or(hybrid_input, "upwind_floor", dim::none, 0.0_r);
     hybrid_dilatation_scale = find_real_or(hybrid_input, "dilatation_scale", dim::none, hybrid_dilatation_scale);
+    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {{"keep", TwoPointFlux::KEEP},
+                                                                         {"ranocha", TwoPointFlux::RANOCHA}};
+    const std::string two_point = find_value_or<std::string>(hybrid_input, "two_point", "keep");
+    if (!two_point_fluxes.contains(two_point)) {
+        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "ranocha"});
+    }
+    hybrid_two_point = two_point_fluxes.at(two_point);
+    if (hybrid_two_point == TwoPointFlux::RANOCHA && is_mixture()) {
+        throw InputError({.key = "numerics.hybrid.two_point",
+                          .line = line_of(hybrid_input, "two_point"),
+                          .message = "\"ranocha\" is for a single gas: its entropy is the perfect gas's",
+                          .fix = "Use two_point = \"keep\" with a gas mixture"});
+    }
     static const std::map<std::string, CentralFlux> central_fluxes = {
         {"reconstructed", CentralFlux::RECONSTRUCTED}, {"cell_averages", CentralFlux::CELL_AVERAGES}};
-    // TENO's states make KEEP add kinetic energy (docs/design/les.md, section 4.4)
+    // TENO's states make KEEP add kinetic energy (docs/design/les.md, section 4.4); the
+    // entropy-conservative flux conserves entropy on the cells' values only
+    const bool cell_default = teno || hybrid_two_point == TwoPointFlux::RANOCHA;
     const std::string central =
-        find_value_or<std::string>(hybrid_input, "central", teno ? "cell_averages" : "reconstructed");
+        find_value_or<std::string>(hybrid_input, "central", cell_default ? "cell_averages" : "reconstructed");
     if (!central_fluxes.contains(central)) {
         throw not_accepted(hybrid_input, "numerics.hybrid.central", central, {"cell_averages", "reconstructed"});
     }
@@ -801,7 +825,8 @@ void Solver::init_run_parameters() {
     if (!input.contains("run")) {
         throw InputError({.key = "run",
                           .message = "the [run] table is missing; it sets the time step and when the run stops",
-                          .fix = "Add [run] with cfl = 0.5 (or a fixed dt) and t_stop or n_steps"});
+                          .fix = "Add [run] with cfl = 0.5 (or a fixed dt) and t_stop or n_steps",
+                          .missing = true});
     }
     const Input & run = input.at("run");
     record_alternatives("run", {{"dt"}, {"cfl"}}, true);
@@ -811,13 +836,15 @@ void Solver::init_run_parameters() {
                           .message = run.contains("dt") ? "sets both dt and cfl; specify exactly one"
                                                         : "specify exactly one of dt and cfl",
                           .fix = "Use cfl (e.g. cfl = 0.5) for a time step that adapts to the flow, or dt for a "
-                                 "fixed one"});
+                                 "fixed one",
+                          .missing = !run.contains("dt")});
     }
     if (!run.contains("n_steps") && !run.contains("t_stop") && !run.contains("t_wall_stop")) {
         throw InputError({.key = "run",
                           .line = line_of(run),
                           .message = "nothing stops the run: specify at least one of n_steps, t_stop and t_wall_stop",
-                          .fix = "Add t_stop (simulated time), n_steps or t_wall_stop (wall-clock time)"});
+                          .fix = "Add t_stop (simulated time), n_steps or t_wall_stop (wall-clock time)",
+                          .missing = true});
     }
     use_cfl = contains_optional(run, "cfl");
     if (use_cfl) {
