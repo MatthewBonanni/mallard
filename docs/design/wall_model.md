@@ -458,20 +458,21 @@ Decisions:
   channel $F = -\tau_w/\delta$. With the velocity scale of $\mu_t$ taken
   from the local stress, $\mathrm{d}u^+/\mathrm{d}y^+ \approx
   \sqrt{1 - y/\delta}/(\kappa y^+)$ in the log layer, so $U^+(h)$ drops by
-  about $h/(2\kappa\delta)$, half the first estimate of this note. Measured a
-  priori with the model itself (the $U(h)$ that gives the equilibrium model
+  about $h/(2\kappa\delta)$ (an earlier estimate of 7% assumed the wall's
+  velocity scale throughout). Measured a priori with the model itself (the $U(h)$ that gives the equilibrium model
   $u_\tau = 1$, then $F = -\tau_w/\delta$ to a fixed point):
 
-  | Re$_\tau$ | $h/\delta$ = 0.05 | 0.1 | 0.2 | 0.3 |
-  |---|---|---|---|---|
-  | 550 | +1.0% | +1.5% | +2.6% | +3.8% |
-  | 2000 | +0.6% | +1.2% | +2.3% | +3.4% |
-  | 5200 | +0.6% | +1.1% | +2.1% | +3.0% |
+    | Re$_\tau$ | $h/\delta$ = 0.05 | 0.1 | 0.2 | 0.3 |
+    |---|---|---|---|---|
+    | 550 | +1.0% | +1.5% | +2.6% | +3.8% |
+    | 2000 | +0.6% | +1.2% | +2.3% | +3.4% |
+    | 5200 | +0.6% | +1.1% | +2.1% | +3.0% |
 
-  The a-posteriori channel runs (the examples at $h = 0.3$ with
-  `non_equilibrium`) are queued with the resolution study. Wang & Moin's
-  dynamic $\kappa$ removes the error at the price of averaged resolved
-  stresses (state): #1726.
+    The a-posteriori channel runs (the examples at $h = 0.3$ with
+    `non_equilibrium`) are queued with the resolution study. Wang & Moin's
+    dynamic $\kappa$ removes the error at the price of averaged resolved
+    stresses (state): #1726.
+
 - **Deferred**: GFM under pressure gradient (Griffin et al.'s extension,
   #1727) and boundary-layer edge detection (Griffin, Fu & Moin 2021a, #1728); the separating case runs the non-equilibrium ODE model, which
   needs no edge.

@@ -220,7 +220,7 @@ $\mathbf{g}$ gravity and $\mathbf{f}$ the `mass_flow` force per unit volume
 that stage's wall flux; restart files carry it). The gradients are the
 least-squares gradients of the exchange cell. The convective term stays with
 the pressure gradient: the pressure gradient alone over-predicts the layer's
-response, the two nearly cancelling in the inner layer of mild pressure
+response, the two nearly canceling in the inner layer of mild pressure
 gradients ([Park & Moin 2014](../references.md#park-moin-2014)). The stress
 is then $(\mu + \mu_t)\,\mathrm{d}u/\mathrm{d}y = \tau_w + F y$, so
 
