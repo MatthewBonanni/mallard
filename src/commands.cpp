@@ -503,6 +503,10 @@ constexpr Option CONVERGENCE_OPTIONS[] = {
     {"--sizes", "", "LIST",
      "A representative cell size of each run, in the order given, separated by commas: for refinements that are "
      "not uniform, or time-step studies. Default: (1 / cells)^(1/dim) from each run's cell count."},
+    {"--values", "", "NAME.json",
+     "Quantities computed elsewhere instead of the runs' tables: a JSON array with one object of names and "
+     "numbers per run, in the order given ([{\"Cd\": 1.36}, ...]), such as a campaign's QoIs. The runs still "
+     "give the cell counts, inputs and design order."},
     {"--field", "", "NAME",
      "Instead of quantities, the L1, L2 and Linf errors of this field of each run's last snapshot (NAME[k] for "
      "a component of a vector) against --exact, or without it against the finest run's, remapped "

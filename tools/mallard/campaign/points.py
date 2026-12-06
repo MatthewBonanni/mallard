@@ -122,7 +122,7 @@ def plan(campaign):
     rows = spec.combinations(campaign)
     out = []
     for i, (name, row) in enumerate(zip(names(campaign, rows), rows)):
-        sets = spec.settings(campaign, row)
+        sets = spec.settings(campaign, row, base)
         data = copy.deepcopy(base)
         for key, value in sets.items():
             try:
@@ -136,6 +136,7 @@ def plan(campaign):
 
 
 PLAN_HOOKS = []  # functions (campaign, points) adjusting the planned points, registered by the modules that use them
+WRITE_HOOKS = []  # functions (campaign, point) run once a point's directory is written
 
 
 def input_text(point):
@@ -180,6 +181,8 @@ def write(campaign, points, files, force=False):
             if os.path.lexists(link):
                 os.remove(link)
             os.symlink(os.path.relpath(target, os.path.dirname(link)), link)
+        for hook in WRITE_HOOKS:
+            hook(campaign, p)
     if changed and not force:
         raise spec.CampaignError(
             f"the campaign changed the input of point{'s' if len(changed) > 1 else ''} that already ran: "
