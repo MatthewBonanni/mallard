@@ -1,6 +1,6 @@
 {
  "default": "true",
- "description": "`false` keeps the mixture non-reacting (default `true`)",
+ "description": "`false` keeps the mixture non-reacting (default `true`); with `gas = \"flamelet\"`, the only key of `[chemistry]`, `false` drops the table's source of `C` ([inert flamelet runs](docs/guide/flamelet.md#inert-runs))",
  "dims": [
   2,
   3
