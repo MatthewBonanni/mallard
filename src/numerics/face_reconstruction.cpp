@@ -16,6 +16,7 @@
 #include "launch_bounds.h"
 
 #include <algorithm>
+#include <numeric>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -548,7 +549,7 @@ void muscl_table_pass(const LSQGradientFunctor & m, const MUSCLTables & tables, 
                       rtype (*g)[N_DIM], rtype * W_min, rtype * W_max) {
     const uint32_t k0 = m.offsets_faces_of_cell(c);
     const uint32_t n = m.offsets_faces_of_cell(c + 1) - k0;
-    const int32_t * o = tables.block_offsets(c);
+    const teno::BlockShape o = tables.block.shape_at(c, tables.block.shape_of(c));
     const rtype * w = tables.weights_of(c);
     FOR_I_CONSERVATIVE {
         W_min[i] = W_i[i];
@@ -1070,37 +1071,79 @@ void MUSCL::find_tables() {
     Kokkos::deep_copy(tables.row, h_row);
     n_table_cells = m;
 
-    // The block cells' neighbors as the cell plus their shape's offsets, one per face slot (BOUNDARY across a boundary)
+    // The neighbors by offsets, one per face slot (BOUNDARY across a boundary): from the block cells
+    // themselves, and from the other cells' lattice positions (teno::BlockStencils)
+    if (!block_path) return;
     const uint32_t n_blocks = structured_block_cells(mesh->structured_blocks);
-    if (!block_path || n_blocks == 0) return;
+    std::vector<int32_t> position;
+    const uint32_t n_positions = mesh->structured_lattice(position);
     std::vector<uint32_t> shape(mesh->n_cells, teno::BlockStencils::NONE);
     std::vector<std::vector<int32_t>> shapes;
-    std::unordered_map<std::vector<int32_t>, uint32_t, OffsetsHash> index;
+    std::vector<uint8_t> on_lattice_shape;
+    std::unordered_map<std::vector<int32_t>, uint32_t, OffsetsHash> index[2];
     std::vector<int32_t> offsets;
-    for (const uint32_t c : cells) {
-        if (c >= n_blocks) break;
+    const std::vector<uint32_t> block_of = teno::cells_block(mesh->structured_blocks, n_blocks);
+    bool leaves = false;
+    // The cell's offsets from itself or from its lattice position; false if a neighbor has none
+    auto keyed = [&](const uint32_t c, const bool on_lattice) {
+        auto at = [&](const int32_t e) {
+            if (!on_lattice) leaves = leaves || uint32_t(e) >= n_blocks || block_of[uint32_t(e)] != block_of[c];
+            return on_lattice ? position[size_t(e)] : e;
+        };
+        const int32_t base = at(int32_t(c));
+        if (base < 0) return false;
         offsets.clear();
+        leaves = false;
         for (uint32_t k = k_of(c); k < k_of(c + 1); k++) {
             const uint32_t f = mesh->h_faces_of_cell(k);
             const int32_t c0 = mesh->h_cells_of_face(f, 0), c1 = mesh->h_cells_of_face(f, 1);
-            offsets.push_back(c1 < 0 ? MUSCLTables::BOUNDARY : (c0 == int32_t(c) ? c1 : c0) - int32_t(c));
+            if (c1 < 0) {
+                offsets.push_back(MUSCLTables::BOUNDARY);
+                continue;
+            }
+            const int32_t j = at(c0 == int32_t(c) ? c1 : c0);
+            if (j < 0) return false;
+            offsets.push_back(j - base);
         }
-        const auto [it, fresh] = index.try_emplace(offsets, uint32_t(shapes.size()));
-        if (fresh) shapes.push_back(offsets);
+        return true;
+    };
+    for (const uint32_t c : cells) {
+        // A block cell with a neighbor past its block reads through the lattice (teno::find_block_stencils)
+        bool on_lattice = c >= n_blocks;
+        if (!on_lattice && (!keyed(c, false) || leaves)) on_lattice = true;
+        if (on_lattice && !keyed(c, true)) {
+            on_lattice = false;
+            if (c >= n_blocks || !keyed(c, false)) continue;
+        }
+        const auto [it, fresh] = index[on_lattice].try_emplace(offsets, uint32_t(shapes.size()));
+        if (fresh) {
+            shapes.push_back(offsets);
+            on_lattice_shape.push_back(on_lattice);
+        }
         shape[c] = it->second;
-        n_block_cells++;
+        n_block_cells += c < mesh->n_owned();
     }
     if (shapes.empty()) return;
+    std::vector<uint32_t> order(shapes.size()), new_shape(shapes.size());
+    std::iota(order.begin(), order.end(), 0u);
+    std::stable_partition(order.begin(), order.end(), [&](const uint32_t k) { return !on_lattice_shape[k]; });
+    for (uint32_t k = 0; k < order.size(); k++) new_shape[order[k]] = k;
+    for (uint32_t & k : shape) {
+        if (k != teno::BlockStencils::NONE) k = new_shape[k];
+    }
     size_t width = 0;
     for (const auto & o : shapes) width = std::max(width, o.size());
     std::vector<int32_t> table(shapes.size() * width, 0);
     for (size_t k = 0; k < shapes.size(); k++) {
-        std::copy(shapes[k].begin(), shapes[k].end(), table.begin() + std::ptrdiff_t(k * width));
+        std::copy(shapes[order[k]].begin(), shapes[order[k]].end(), table.begin() + std::ptrdiff_t(k * width));
     }
     tables.block.stride = static_cast<uint32_t>(width);
+    tables.block.n_plain = tables.block.n_mirrored = static_cast<uint32_t>(shapes.size());
+    tables.block.n_direct = static_cast<uint32_t>(std::count(on_lattice_shape.begin(), on_lattice_shape.end(), uint8_t(0)));
     tables.block.shape = Kokkos::View<uint32_t *>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "muscl_block_shape"), mesh->n_cells);
     Kokkos::deep_copy(tables.block.shape, Kokkos::View<const uint32_t *, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(shape.data(), shape.size()));
     tables.block.offsets = Kokkos::View<int32_t *>(Kokkos::view_alloc(Kokkos::WithoutInitializing, "muscl_block_offsets"), table.size());
     Kokkos::deep_copy(tables.block.offsets, Kokkos::View<const int32_t *, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(table.data(), table.size()));
+    if (tables.block.n_direct < shapes.size()) teno::upload_lattice(tables.block, position, n_positions, mesh->n_cells, "muscl");
     n_block_shapes = static_cast<uint32_t>(shapes.size());
 }
