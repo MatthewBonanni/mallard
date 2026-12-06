@@ -51,32 +51,32 @@ analysis.
    are listed with defaults on the guide page (they are not solver input keys,
    so not in `docs/input.md`'s catalog). Shape:
 
-   ```toml
-   base = "input.toml"            # or: template = "cylinder", [template] params
-   [[axis]]                       # a named parameter and its values
-   name = "Re"
-   values = [50, 100, 150, 200]   # or: range = [50, 200], n = 4, spacing = "log"
-   set = {"physics.mu" = "0.2 / Re"}  # solver keys as expressions of the axes
-                                  # (default: the axis name is the key)
-   [[axis]]
-   kind = "mesh"                  # refinement: generated meshes by their size keys,
-   factor = [1.0, 0.5, 0.25]      # file meshes by a Gmsh size factor
-   [design]                       # optional: sample instead of the full product
-   type = "sobol"                 # "product" (default), "latin-hypercube", "sobol"
-   n = 32
-   seed = 1
-   [run]
-   launcher = "local"             # "local", "slurm", "pbs", "kubernetes"
-   concurrency = 2
-   retries = 1                    # a retry restarts from the point's latest restart
-   [continuation]                 # optional
-   from = "nearest"               # nearest completed point by the scaled axis distance
-   [[qoi]]
-   name = "Cd"
-   monitor = "cylinder.CD"        # a run-log column
-   reduce = "mean"                # mean (with CI from [statistics.convergence]), last,
-   window = [50.0, "end"]         # min, max, rms, frequency (dominant, for St)
-   ```
+    ```toml
+    base = "input.toml"            # or: template = "cylinder", [template] params
+    [[axis]]                       # a named parameter and its values
+    name = "Re"
+    values = [50, 100, 150, 200]   # or: range = [50, 200], n = 4, spacing = "log"
+    set = {"physics.mu" = "0.2 / Re"}  # solver keys as expressions of the axes
+                                   # (default: the axis name is the key)
+    [[axis]]
+    kind = "mesh"                  # refinement: generated meshes by their size keys,
+    factor = [1.0, 0.5, 0.25]      # file meshes by a Gmsh size factor
+    [design]                       # optional: sample instead of the full product
+    type = "sobol"                 # "product" (default), "latin-hypercube", "sobol"
+    n = 32
+    seed = 1
+    [run]
+    launcher = "local"             # "local", "slurm", "pbs", "kubernetes"
+    concurrency = 2
+    retries = 1                    # a retry restarts from the point's latest restart
+    [continuation]                 # optional
+    from = "nearest"               # nearest completed point by the scaled axis distance
+    [[qoi]]
+    name = "Cd"
+    monitor = "cylinder.CD"        # a run-log column
+    reduce = "mean"                # mean (with CI from [statistics.convergence]), last,
+    window = [50.0, "end"]         # min, max, rms, frequency (dominant, for St)
+    ```
 
 4. **Refinement analysis reuses `mallard post convergence`.** A mesh or
    time-step axis groups its points by the other axes and runs the existing
@@ -84,7 +84,7 @@ analysis.
    have one implementation. Parameter axes get summary statistics and
    finite-difference or regression sensitivities in Python.
 5. **Continuation picks a source, the solver does the rest.** A point waiting
-   on a neighbour starts after it; same mesh uses `--restart`, different mesh
+   on a neighbor starts after it; same mesh uses `--restart`, different mesh
    writes `[initialize] type = "remap"`. This orders points into a dependency
    graph, which bounds concurrency; `from = "none"` (default) keeps every point
    independent.
