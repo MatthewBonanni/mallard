@@ -88,7 +88,7 @@ def test_a_product_sets_every_key_from_the_axes(tmp_path, mock):
     assert d["boundaries"][1]["u"] == [pytest.approx(0.2), 0.0]
     assert d["boundaries"][0] == {"name": "wall", "type": "wall_adiabatic"}
     assert d["run"]["label"] == "Re 100"
-    assert d["U"] == pytest.approx(0.2)  # an axis with an empty set is the key of its name
+    assert "U" not in d  # an empty set sets no key
     assert os.readlink(os.path.join(pts[0].directory, "box.msh")) == os.path.join("..", "..", "box.msh")
     record = json.load(open(os.path.join(pts[0].directory, "point.json")))
     assert record["values"] == {"Re": 50, "U": pytest.approx(0.1)}
