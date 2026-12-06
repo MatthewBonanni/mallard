@@ -298,7 +298,8 @@ ConvectiveFluxFunctor<T_riemann_solver> Solver::flux_functor() const {
                                                     cell_upwind,
                                                     flux_normals,
                                                     central_states(),
-                                                    hybrid_two_point};
+                                                    hybrid_two_point,
+                                                    hybrid_dissipation};
 }
 
 template <typename T_riemann_solver>
