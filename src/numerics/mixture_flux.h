@@ -64,7 +64,7 @@ struct MixtureFluxFunctor {
     rtype low_mach_cutoff;
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
-    CentralStates central_states;  // hybrid flux: the cells' W and [gamma, e0] where the central part takes them
+    CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W and [gamma, e0]
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -182,7 +182,7 @@ struct MixtureDoubleFluxFunctor {
     rtype low_mach_cutoff;
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
-    CentralStates central_states;  // hybrid flux: the cells' W where the central part takes them
+    CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
