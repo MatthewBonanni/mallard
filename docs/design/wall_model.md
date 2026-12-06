@@ -365,8 +365,8 @@ Isothermal supersonic channels ($Re_\tau^* \approx 590$), against Trettel & Lars
 
 `examples/channel_wmles` (`lm2000.toml`: 62,208 cells, 5184 wall faces)
 spends most of its step in the wall model. On two CPU threads (Apple M-series,
-Threads backend) a step takes 799 ms with GFM walls against 290 ms with the
-same walls unmodeled; on an A100 the step ran at 12 M cells/s against 58 M
+Threads backend) a step takes 541 ms with GFM walls and 302 ms with ODE walls
+against 98 ms with the same walls unmodeled; on an A100 the step ran at 12 M cells/s against 58 M
 for the 262,144-cell wall-resolved `channel_les` (section 10). Per face and
 stage, GFM marches its 64-node profile once per shooting evaluation, each
 node with three corrections (a viscosity, a square root and two
@@ -404,7 +404,12 @@ exponentials): 6.5 evaluations on average before, about 1200 node updates,
   bitwise the same, 1.6 times faster for the ODE model, whose iterations
   evaluate every point at $y^* > 646$ again.
 
-Result: CPU_RESULT GPU_RESULT
+Result, on the same two threads (medians of four interleaved runs of 40
+steps on a shared host): GFM walls 541 → 377 ms per step (1.4 times; the
+model's share 443 → 279 ms, 1.6 times), ODE walls 302 → 170 ms (1.8 times;
+the model's share 204 → 72 ms, 2.8 times). After 20 steps from the same
+restart, the ODE run is bitwise that of before and the GFM run within
+$2\times 10^{-15}$ relative.
 
 ## 12. Non-equilibrium layer (stage 3, proposed)
 
