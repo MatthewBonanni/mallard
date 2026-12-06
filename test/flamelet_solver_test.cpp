@@ -523,10 +523,9 @@ TEST(FlameletSolverTest, InvalidFlameletInputsAreRejected) {
         std::string text = base;
         return text.insert(text.find("[numerics]"), keys);
     };
-    const std::vector<std::pair<std::string, std::string>> cases = {
+    std::vector<std::pair<std::string, std::string>> cases = {
         {base + "[chemistry]\nintegrator = \"bdf\"\n", "chemistry.integrator"},
         {base + "[chemistry]\nenabled = false\nrtol = 1e-6\n", "chemistry.rtol"},
-        {viscous + les + "[chemistry]\nenabled = false\n" + tfles, "[les.combustion] needs"},
         {base + "[radiation]\n", "radiation"},
         {base + les + "[les.combustion]\nmodel = \"pasr\"\n", "les.combustion.model"},
         {with("variance = \"algebraic\"\n") + les + tfles, "physics.variance"},
@@ -542,6 +541,10 @@ TEST(FlameletSolverTest, InvalidFlameletInputsAreRejected) {
         {with("variance = \"transported\"\nC_chi = 0.0\n") + les, "physics.C_chi"},
         {with("C_Z = -0.1\n") + les, "physics.C_Z"},
     };
+#ifdef Mallard_HAS_HDF5
+    // Refused once the table is read and found inert, which a build without HDF5 never reaches
+    cases.emplace_back(viscous + les + "[chemistry]\nenabled = false\n" + tfles, "[les.combustion] needs");
+#endif
     for (const auto & [text, key] : cases) {
         Solver solver;
         solver.set_distributed(false);
