@@ -7,7 +7,7 @@ name = "mallard-python"
 description = "Mallard's output as numpy arrays and its commands as functions, through the solver's own reader"
 license = "Apache-2.0"
 requires-python = ">=3.10"
-dependencies = ["numpy"]
+dependencies = ["numpy", "tomli; python_version < \"3.11\""]
 dynamic = ["version"]
 
 [project.urls]
@@ -18,7 +18,7 @@ Documentation = "https://github.com/MatthewBonanni/mallard/blob/main/docs/guide/
 dev = ["pytest"]
 
 [tool.setuptools]
-packages = ["mallard"]
+packages = ["mallard", "mallard.campaign"]
 
 [tool.setuptools.dynamic]
 version = { attr = "mallard._version.__version__" }
