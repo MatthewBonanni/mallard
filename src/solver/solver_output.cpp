@@ -489,7 +489,7 @@ void Solver::write_data(bool force) {
         // Regions of lower dimension: point values, written as probes write them
         update_cell_W();
         if (is_mixture() && probes.snapshots_need_transport()) update_transport();
-        if (probes.all_gradients_due(step, t, wall_model_on, true, force)) update_probe_gradients();
+        if (probes.all_gradients_due(step, t, wall_model_on || polynomial_viscous, true, force)) update_probe_gradients();
         ProbeFluxes fluxes;
         probes.write(step, t, probe_fields(fluxes), true, force);
     }
