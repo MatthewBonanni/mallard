@@ -3,8 +3,8 @@
 
     python plot_campaign.py WORK_DIR [--out DIR]
 
-WORK_DIR holds re_sweep.toml and mesh_study.toml after `python -m mallard.campaign results re_sweep.toml` and
-`python -m mallard.campaign convergence mesh_study.toml`: re_sweep.results.csv and mesh_study.convergence/all.json.
+WORK_DIR holds re_sweep.toml and mesh_study.toml after `mallard campaign results re_sweep.toml` and
+`mallard campaign convergence mesh_study.toml`: re_sweep.results.csv and mesh_study.convergence/all.json.
 Writes campaign_re_sweep (St and C_D against Re, with Williamson's fit of St) and campaign_mesh_study (St and C_D
 against h^p, the line to the extrapolated value and the GCI band of the finest mesh), and prints the numbers.
 """
