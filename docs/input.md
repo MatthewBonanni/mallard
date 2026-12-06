@@ -839,6 +839,50 @@ reynolds_stress = [0.01, 0.01, 0.01, 0.0, 0.0, 0.0]
 length_scale = 0.25
 ```
 
+## `[[solids]]`
+
+Conjugate heat transfer: cell zones of the mesh file that are solid. Heat conducts through them, `rho c dT/dt = div(k grad T)`, implicitly in time, and the flow meets them at the faces between the two, which become the boundary zone `solid_interface`: an isothermal wall to the flow at the temperature that makes the two sides' heat fluxes agree, updated every stage, while the heat the flow carries through those faces drives one solid step per flow step. Navier-Stokes single gases, planar 2D and 3D; not yet with gas mixtures, axisymmetric runs, `[[periodic]]` or `[numerics.error_control]`. See [Conjugate heat transfer](guide/conjugate_heat_transfer.md) and the [design](design/conjugate_heat_transfer.md).
+
+| Key | Description |
+|---|---|
+| `zone` | A cell zone of the mesh file (Gmsh physical group of cells, Fluent cell zone, CGNS family, OpenFOAM `cellZone`); every zone not listed is flow, of which there must be some |
+| `material` | The `name` of a `[[materials]]` entry |
+| `initial_temperature` | Temperature of the zone's cells at the start (K), unless a restart file holds the solids' |
+
+A `[[boundaries]]` entry named `solid_interface` is optional: it must then be `type = "wall_isothermal"`, whose `T` only starts the first stage, and can set the wall's other options (such as `u`).
+
+### `[[materials]]`
+
+| Key | Description |
+|---|---|
+| `name` | Name the `[[solids]]` refer to it by |
+| `density` | Density (kg/m^3) |
+| `specific_heat` | Specific heat (J/(kg K)) |
+| `conductivity` | Thermal conductivity (W/(m K)) |
+
+### `[[solid_boundaries]]`
+
+The condition of each boundary zone of the solids other than `solid_interface`: their faces on the mesh file's boundary zones. A zone that bounds both flow and solid cells takes a `[[boundaries]]` entry for the flow's faces and a `[[solid_boundaries]]` entry for the solids'.
+
+| Key | Description |
+|---|---|
+| `name` | The boundary zone |
+| `type` | `fixed_temperature`, `heat_flux`, `convective` or `adiabatic` |
+| `temperature` | (`fixed_temperature`) Temperature of the faces (K) |
+| `heat_flux` | (`heat_flux`) Heat flux into the solid (W/m^2) |
+| `heat_transfer_coefficient`, `ambient_temperature` | (`convective`) `h` (W/(m^2 K)) and `T_inf` (K) of the heat flux `h (T_inf - T_wall)` into the solid |
+
+### `[solid]`
+
+The solids' time stepping: BDF2 with variable steps (backward Euler for the first), solved by conjugate gradients on the compact two-point operator with the non-orthogonal part deferred to the previous steps.
+
+| Key | Description |
+|---|---|
+| `time_order` | 1 (backward Euler) or 2 (BDF2). Default 2 |
+| `tolerance` | Conjugate gradients stop when the residual is this fraction of the right-hand side's norm. Default 1e-10 |
+| `max_iterations` | ... or after this many iterations. Default 2000 |
+| `iterations` | Instead, exactly this many iterations each step, without reading the residual on the host, so that device steps and CUDA graphs can capture the step (undistributed runs). Default 0 (stop on `tolerance`) |
+
 ## `[[sponges]]`
 
 Optional sponge layers, each adding `-strength (U - U_ref)` to the conservative variables (and species partial densities) per unit volume, with `U_ref` the conservatives of a reference state. Several sponges add up. The explicit source caps the time step at `1 / max strength`.

@@ -1,0 +1,11 @@
+{
+ "dimension": "kg s^-3 K^-1",
+ "dims": [
+  2
+ ],
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "number"
+}

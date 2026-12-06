@@ -439,5 +439,8 @@ RestartArrays Solver::restart_arrays() const {
     if (particles) {
         for (auto && a : particles->restart_arrays()) arrays.push_back(std::move(a));
     }
+    if (conjugate) {
+        for (auto && a : conjugate->restart_arrays()) arrays.push_back(std::move(a));
+    }
     return arrays;
 }

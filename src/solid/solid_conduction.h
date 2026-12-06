@@ -111,6 +111,21 @@ class SolidConduction {
         const SolidSolveStats & stats() const { return last; }
         const SolidSettings & get_settings() const { return settings; }
 
+        /**
+         * @brief Of each boundary face of an owned cell: the temperature at the
+         *        foot of the face's normal through its centroid (the cell's,
+         *        moved along the face by its gradient) and the conductance k / d
+         *        of the cell to the face (W/(m^2 K)), into out (face row, 2).
+         */
+        void face_values(const Kokkos::View<uint32_t *> & faces, const Kokkos::View<rtype *[2]> & out) const;
+
+        /**
+         * @brief The gradient of the temperature (local cell), which the next
+         *        step's face temperatures lag on, and setting it (restarts).
+         */
+        const Kokkos::View<rtype *[N_DIM]> & temperature_gradient() const { return gradient; }
+        void set_temperature_gradient(const Kokkos::View<rtype *[N_DIM]> & g);
+
         /** @brief Heat stored in the owned cells, sum rho c V T (J; per radian when axisymmetric), exactly summed. */
         double heat_content() const;
 

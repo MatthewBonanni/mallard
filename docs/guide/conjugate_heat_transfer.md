@@ -1,0 +1,100 @@
+# Conjugate heat transfer
+
+Solid parts of the domain conduct heat, and the flow exchanges heat with them
+through the faces where the two meet. The solids are cell zones of the mesh
+file: list them in `[[solids]]`, give each a material, and give the solids'
+outer faces their conditions in `[[solid_boundaries]]`.
+
+```toml
+# A gas over a steel plate heated from below
+[mesh]
+type = "file"
+filename = "plate.msh"          # cell zones "gas" and "plate"
+
+[[materials]]
+name = "steel"
+density = 7850.0                # kg/m^3
+specific_heat = 470.0           # J/(kg K)
+conductivity = 45.0             # W/(m K)
+
+[[solids]]
+zone = "plate"
+material = "steel"
+initial_temperature = 300.0
+
+[[solid_boundaries]]
+name = "bottom"                 # the plate's faces of the mesh's bottom zone
+type = "heat_flux"
+heat_flux = 5.0e4               # W/m^2 into the plate
+
+[[solid_boundaries]]
+name = "sides"
+type = "adiabatic"
+```
+
+Every key: [input reference](../input.md#solids).
+
+## The interface
+
+The faces between flow cells and solid cells form the boundary zone
+`solid_interface`, which the mesh file does not need to name. To the flow it
+is an isothermal no-slip wall whose temperature, face by face, is the one at
+which the flow's heat flux into the wall equals the solid's conduction away
+from it:
+
+```
+T_w = (k_f / d_f T_f + k_s / d_s T_s) / (k_f / d_f + k_s / d_s)
+```
+
+with `T_f` the flow cell's temperature, `k_f` the gas's conductivity at the
+wall, `d_f` the cell's distance to the face, and `T_s`, `k_s / d_s` the
+solid's temperature at the face and its conductance. The flow updates `T_w`
+every stage; the solid's side is that of the last solid step.
+
+The heat the flow's fluxes carry into the interface over a step, weighted by
+the time integrator's stages exactly as they enter the flow's own update, is
+the solid's heat input for its next step, so the energy that leaves the flow
+is the energy the solids receive. With `time_order = 1` the solids' heat
+content changes by exactly that heat (and the heat of their other boundaries);
+BDF2 conserves it to the accuracy of the scheme.
+
+A `[[boundaries]]` entry for `solid_interface` is optional; when given it must
+have `type = "wall_isothermal"`, and its `T` serves only until the first stage.
+
+Zones of the mesh file that bound both flow and solid cells, like the `bottom`
+of a domain whose lower part is solid, take both a `[[boundaries]]` entry (for
+the flow's faces) and a `[[solid_boundaries]]` entry (for the solids').
+
+## Time stepping
+
+The solids take one implicit step for each flow step, at the flow's time step,
+which conduction in a solid never limits: backward Euler for the first step and
+BDF2 afterwards (`[solid] time_order = 1` keeps backward Euler). Each step
+solves its linear system by conjugate gradients to `[solid] tolerance`. With
+`[solid] iterations = N` each step runs exactly `N` iterations instead, which
+reads nothing back on the host, so device steps and CUDA graphs can capture
+the solid's step in undistributed runs; choose `N` large enough to reach the
+tolerance.
+
+The coupling lags by one step: the flow sees the solid's temperature of the
+step's start. That error is first order in the time step and, at the flow's
+explicit time steps, smaller than the spatial error: in a gas beside a solid
+wall halfway to steady state on 8 cells across, the heat that went into the
+solid changes by 0.05% with a time step four times smaller, and by 0.4% with a
+mesh twice as fine.
+
+## Parallel runs
+
+The solids are partitioned on their own, so that their cells are spread over
+every rank whatever the share of the domain they fill; the interface values
+cross between the two partitions once per step (the solids' values) and once
+per step back (the heat flows). Distributed runs give the serial run's results
+bit for bit.
+
+## Limitations
+
+Conjugate heat transfer needs a viscous single gas (`type = "navier_stokes"`)
+in planar 2D or 3D. Gas mixtures, axisymmetric runs, `[[periodic]]` zones and
+`[numerics.error_control]` are not available with solids yet. The solids'
+temperatures are kept in restart files; snapshots of them come with
+`[[write_data]]` in a later release.
