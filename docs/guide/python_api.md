@@ -707,7 +707,7 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
 | `config.OutputMixtureProgress()` | `[output.mixture.progress]` | `T_burnt`, `T_unburnt`, `species` |
 | `config.Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
-| `config.Particles()` | `[particles]` | `capacity`, `coupling`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `file`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `type`, `velocity`, `walls`, `weight` |
+| `config.Particles()` | `[particles]` | `capacity`, `coupling`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `type`, `velocity`, `walls`, `weight` |
 | `config.ParticlesInjectors()` | `[[particles.injectors]]` | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `temperature`, `velocity`, `weight` |
 | `config.ParticlesInjectorsDiameter()` | `[particles.injectors.diameter]` | `basis`, `diameters`, `distribution`, `exponent`, `max`, `median`, `min`, `pdf`, `sigma`, `size`, `spread` |
 | `config.ParticlesLattice()` | `[particles.lattice]` | `hi`, `lo`, `n` |
@@ -735,6 +735,6 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.StatisticsPhase()` | `[statistics.phase]` | `bins`, `fields`, `interval`, `level`, `period`, `probe`, `t_reference`, `t_start`, `variable` |
 | `config.StatisticsSpectra()` | `[statistics.spectra]` | `average`, `directions`, `fields`, `file`, `interval`, `products`, `t_start` |
 | `config.Triggers(index)` | `[[triggers]]` | `do`, `for_`, `name`, `repeat`, `when` |
-| `config.WriteData(index)` | `[[write_data]]` | `chunk_cells`, `compression`, `continuity`, `fields`, `format`, `high_order`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
+| `config.WriteData(index)` | `[[write_data]]` | `chunk_cells`, `compression`, `continuity`, `fields`, `format`, `high_order`, `interval`, `particle_fields`, `particles`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
 
 <!-- END GENERATED reference -->
