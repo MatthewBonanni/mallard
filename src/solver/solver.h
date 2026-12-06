@@ -682,6 +682,8 @@ class Solver {
          *        to the radial momentum of owned cells.
          */
         void add_geometric_source(StateView rhs, Kokkos::View<rtype *, Kokkos::LayoutStride> mu);
+        /** @brief Hybrid flux: the upwind fraction of every cell from the gradients of W_cells. */
+        void update_upwind_sensor();
         void update_primitives_mixture();
         void init_temperature_seed();
         rtype calc_dt_cfl1_mixture(const Kokkos::View<rtype> & on_device);
@@ -1063,10 +1065,8 @@ class Solver {
         void init_viscous_gradients() const;
         /** @brief The functor's polynomial face gradients (viscous_gradients = "reconstruction"). */
         void set_polynomial_flux(ViscousFluxFunctor & functor) const;
-        /** @brief TENO::polynomials for cells [0, n_cells). */
-        void allocate_polynomials(uint32_t n_cells);
-        /** @brief The polynomials and their exchange for the halo sides of `faces` (the plan of `needed`). */
-        void init_polynomial_exchange(const FacePlan & faces, const std::vector<RemoteFaceSide> & needed);
+        /** @brief TENO::face_point_gradients for the state faces. */
+        void allocate_point_gradients();
         void init_boundaries();
         std::vector<CheckUnassigned> zones_without_condition(const std::vector<int32_t> & face_bc) const;
         std::vector<CheckUnassigned> unassigned_zones;  // set by init_boundaries, for the check
@@ -1283,6 +1283,10 @@ class Solver {
         ProbeFields probe_fields(ProbeFluxes & fluxes);
         /** @brief Viscous gradients of every cell, and the wall model on them, for probes that read them. */
         void update_probe_gradients();
+        /** @brief TENO's face point gradients of the current state, for the polynomial fluxes of probes. */
+        void update_point_gradients();
+        /** @brief The single-gas viscous flux functor of outputs (probes, forces) on the current point data. */
+        ViscousFluxFunctor output_viscous_flux() const;
 
     private:
         /**
@@ -1447,8 +1451,6 @@ class Solver {
         void init_les();
         /** @brief Exchange points of the modeled walls (after the boundary data). */
         void init_wall_model(const std::vector<int32_t> & face_bc, const std::vector<BoundaryCondition> & bcs);
-        /** @brief Hybrid flux: the upwind fraction of every cell from the gradients of W_cells. */
-        void update_upwind_sensor();
         /** @brief W of the owned cells, and the reconstruction of the cells independent of the halo on overlap_space. */
         void start_reconstruction(StateView solution);
         /**
@@ -1509,8 +1511,8 @@ class Solver {
         // With exchanges_partition_faces(): the faces of owned cells whose fluxes read no face state of
         // another rank, and those that do (partition faces, transmissive faces with a remote image)
         FaceExchange face_exchange;
-        // viscous_gradients = "reconstruction": the polynomials of halo cells next to those faces, from their owners
-        FaceExchange polynomial_exchange;
+        // viscous_gradients = "reconstruction": the halo sides' polynomial gradients at those faces' points
+        FaceExchange point_gradient_exchange;
         IndexSet local_faces, partition_faces;
         Kokkos::DefaultExecutionSpace overlap_space;  // runs the early cells while the halo is exchanged
         bool halo_current = false;                     // halo of conservatives filled since its last update
@@ -1644,6 +1646,8 @@ class Solver {
         TwoPointFlux hybrid_two_point = TwoPointFlux::KEEP;       // [numerics.hybrid] two_point
         HybridDissipation hybrid_dissipation = HybridDissipation::RIEMANN;  // [numerics.hybrid] dissipation
         Kokkos::View<rtype *> cell_upwind;  // hybrid flux: upwind fraction of each cell, else empty
+        Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> sensor_gradients;  // hybrid flux with TENO: (owned cell)
+        State sensor_halo;  // its cell_upwind's halo exchange, with a distributed mesh
         bool positivity_limiter = false;         // bound-preserving TENO, planar single gas: limit_flux_positivity
         Kokkos::View<rtype *> positivity_kappa;  // (cell): dt sum_f A_f alpha_f / V
         bool positivity_requested = false;  // [numerics] positivity_limiter = true; unset, bound_preserving decides
