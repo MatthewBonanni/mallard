@@ -6,7 +6,7 @@ A run reads [run] t_stop and dt (default 0.01), [physics] mu (default 0.002), [m
     Fx_pressure = 1 + 2 / Nx^2 + 50 mu + 0.1 sin(2 pi 0.2 t),  Fx_viscous = 0.5 mu / 0.002
 and mallard.jsonl (start, progress, output and end records). A [[write_data]] entry of format "restart" writes
 PREFIX_<step>.restart (JSON: t, step, mu, Nx) at its interval and at the end. [mock], which only the mock reads,
-sets its behaviour: fail_attempts (the first N runs in a directory fail), sleep (seconds per run) and
+sets its behavior: fail_attempts (the first N runs in a directory fail), sleep (seconds per run) and
 diverge_above_mu (a run with a larger mu diverges).
 """
 import json
