@@ -2206,8 +2206,10 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         if (other->name == p.name && other->snapshot == p.snapshot) throw InputError(key + ": name is used twice.");
     }
 
-    record_alternatives(snapshot ? "write_data" : "probes", {{"interval"}, {"time_interval"}}, snapshot != nullptr);
-    if (!snapshot) record_alternatives("probes", {{"region"}, {"type"}, {"boundary", "boundary_type"}}, false);
+    if (!snapshot) {
+        record_alternatives("probes", {{"interval"}, {"time_interval"}}, false);
+        record_alternatives("probes", {{"region"}, {"type"}, {"boundary", "boundary_type"}}, false);
+    }
     const bool steps = entry.contains("interval"), times = contains_optional(entry, "time_interval");
     if (steps && times) throw InputError(key + ": give interval or time_interval, not both.");
     if (snapshot && !steps && !times) throw InputError(key + ": give interval or time_interval.");
