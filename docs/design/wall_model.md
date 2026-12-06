@@ -1,8 +1,9 @@
 # Wall-modeled large-eddy simulation
 
 Status: stages 1 and 2 implemented (#256); stage 3 (#426) in progress:
-the models' cost (section 11) implemented, the non-equilibrium layer, gas
-mixtures and the separating and resolution checks planned (sections 12-14).
+the models' cost (section 11), the non-equilibrium layer (section 12) and gas
+mixtures (section 13) implemented, the separating and resolution checks
+planned (section 14).
 Recommendations are marked **Decision**; the alternatives considered are
 listed with each.
 
@@ -411,7 +412,7 @@ the model's share 204 → 72 ms, 2.8 times). After 20 steps from the same
 restart, the ODE run is bitwise that of before and the GFM run within
 $2\times 10^{-15}$ relative.
 
-## 12. Non-equilibrium layer (stage 3, proposed)
+## 12. Non-equilibrium layer (stage 3)
 
 Thin-layer momentum along the tangent $\mathbf{t}$ of the exchange velocity, with
 the non-equilibrium terms of the LES at the exchange point held constant
@@ -421,12 +422,12 @@ dynamic $\kappa$):
 $$
 \begin{equation}
 \frac{\mathrm{d}}{\mathrm{d}y}\left[(\mu + \mu_t)\frac{\mathrm{d}u}{\mathrm{d}y}\right] = F, \qquad
-F = \mathbf{t}\cdot\left[\nabla p + \rho\,(\mathbf{u}\cdot\nabla)\mathbf{u} - \rho\,\mathbf{f}\right]_{\mathbf{x}_e}
+F = \mathbf{t}\cdot\left[\nabla p + \rho\,(\mathbf{u}\cdot\nabla)\mathbf{u} - \rho\,\mathbf{g} - \mathbf{f}\right]_{\mathbf{x}_e}
 \label{eq:noneq-momentum}
 \end{equation}
 $$
 
-($\mathbf{f}$ the body forces, e.g. `[source] mass_flow`), so that
+($\mathbf{g}$ gravity, $\mathbf{f}$ the `[source] mass_flow` force per unit volume), so that
 $(\mu + \mu_t)\,\mathrm{d}u/\mathrm{d}y = \tau_w + F y$: one more quadrature in the ODE
 model, $\tau_w = (U - F \int y / c\, \mathrm{d}y) / \int 1/c\, \mathrm{d}y$, and $\tau_w$ may
 change sign (reversed flow under the exchange point). The mixing length
@@ -434,22 +435,54 @@ takes its velocity scale from the local total stress,
 $\mu_t = \kappa \rho y \sqrt{|\tau_w + F y| / \rho}\, D$, so that it does not
 vanish at separation; $F = 0$ gives the equilibrium model bitwise. The
 energy equation keeps its equilibrium form with the new velocity profile.
-Inputs: the LSQ gradients at the exchange point (already reconstructed),
-no state, so restarts stay exact and the cost is that of the ODE model.
+Inputs: the LSQ gradients at the exchange point (already reconstructed);
+the cost is that of the ODE model.
 
-Open choices, to settle before implementing: (a) whether to include the
-convective term (Park & Moin 2014 show that pressure gradient without
-convection over-predicts the non-equilibrium response, while the two nearly
-cancel in the inner layer of mild pressure gradients); (b) consistency: in
-a channel $F = -\tau_w/\delta$, and with the unmodified mixing length $U^+(h)$
-drops by about $(h/\delta)/\kappa$ (0.7 at $h = 0.3\delta$), raising $C_f$ by about 7%, which Wang & Moin's
-dynamic $\kappa$ removes at the price of averaged resolved stresses (state);
-(c) GFM under pressure gradient (Griffin et al.'s extension) and edge
-detection (Griffin, Fu & Moin 2021a), deferred: the separating case runs
-the ODE model, which needs no edge. Test that fails without it: laminar
-Poiseuille and Couette-Poiseuille flow, whose exact wall stress
-$\tau_w = \mu U/h - F h/2$ the equilibrium model misses by $F h/2$, at the
-model level and in a body-force-driven laminar channel.
+Decisions:
+
+- **Opt-in**: `model = "non_equilibrium"`; `equilibrium` ignores $F$ and
+  stays bitwise what it was (over 1260 inputs of the host sweep, with the
+  build's `-ffp-contract=off`), and so does `non_equilibrium` with $F = 0$.
+- **Convection included** with the pressure gradient (Park & Moin 2014:
+  pressure gradient alone over-predicts the non-equilibrium response, the two
+  nearly cancel in the inner layer of mild pressure gradients).
+- **Body forces**: $\mathbf{f}$ is gravity ($\rho\mathbf{g}$) and the
+  `mass_flow` force per unit volume, which in a periodic channel stands in for
+  the mean pressure gradient. The mass flow force of a stage cancels that
+  stage's other terms, the wall flux among them, so the model takes the
+  previous stage's; restart files carry it (`MASS_FLOW_FORCE`), and restarts
+  stay bitwise exact. Not with gas mixtures (their stage computes no
+  primitive gradients) or a rotating frame yet, and `[[sources]]` expressions
+  are left out (#1729).
+- **No dynamic $\kappa$ (consistency error kept and documented)**: in a
+  channel $F = -\tau_w/\delta$. With the velocity scale of $\mu_t$ taken
+  from the local stress, $\mathrm{d}u^+/\mathrm{d}y^+ \approx
+  \sqrt{1 - y/\delta}/(\kappa y^+)$ in the log layer, so $U^+(h)$ drops by
+  about $h/(2\kappa\delta)$, half the first estimate of this note. Measured a
+  priori with the model itself (the $U(h)$ that gives the equilibrium model
+  $u_\tau = 1$, then $F = -\tau_w/\delta$ to a fixed point):
+
+  | Re$_\tau$ | $h/\delta$ = 0.05 | 0.1 | 0.2 | 0.3 |
+  |---|---|---|---|---|
+  | 550 | +1.0% | +1.5% | +2.6% | +3.8% |
+  | 2000 | +0.6% | +1.2% | +2.3% | +3.4% |
+  | 5200 | +0.6% | +1.1% | +2.1% | +3.0% |
+
+  The a-posteriori channel runs (the examples at $h = 0.3$ with
+  `non_equilibrium`) are queued with the resolution study. Wang & Moin's
+  dynamic $\kappa$ removes the error at the price of averaged resolved
+  stresses (state): #1726.
+- **Deferred**: GFM under pressure gradient (Griffin et al.'s extension,
+  #1727) and boundary-layer edge detection (Griffin, Fu & Moin 2021a, #1728); the separating case runs the non-equilibrium ODE model, which
+  needs no edge.
+
+Tests: laminar Couette-Poiseuille flow, whose exact wall stress
+$\tau_w = \mu U/h - F h/2$ the equilibrium model misses by $F h/2$
+(reversed stress included), at the model level; laminar channels driven by
+`mass_flow` and by gravity between modeled walls, which hold the Poiseuille
+profile (the equilibrium model lowers the stress to 0.73 of it at a held mass
+flow, and lets the gravity-driven flow speed up by 37%); $F = 0$ bitwise the
+equilibrium model; a restart with the mass flow force bitwise exact.
 
 ## 13. Gas mixtures (stage 3)
 

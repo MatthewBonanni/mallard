@@ -112,6 +112,9 @@ struct WallModelFunctor {
     Kokkos::View<rtype **, Kokkos::LayoutRight> values;        // mixtures: (cell, [u, T, ...])
     Kokkos::View<rtype ***, Kokkos::LayoutRight> mixture_gradients;  // mixtures: (cell, variable, dim)
     Kokkos::View<double **, Kokkos::LayoutRight> work;         // mixtures: (row, species)
+    Kokkos::Array<double, N_DIM> gravity = {};                 // non-equilibrium walls: body force per unit mass
+    Kokkos::View<double *> mass_flow;                          // non-equilibrium walls: [2] the mass flow force, else empty
+    Kokkos::Array<double, N_DIM> mass_flow_direction = {};
 
     KOKKOS_INLINE_FUNCTION bool is_mixture() const { return mixture.n_species > 0; }
 
@@ -204,6 +207,36 @@ struct WallModelFunctor {
         return g;
     }
 
+    /**
+     * @brief The non-equilibrium terms along the flow direction t at the
+     *        exchange point of row k (single gas): t . [grad p + rho (u . grad) u
+     *        - rho g - f], with u relative to the wall and f the mass flow force
+     *        (of the last stage) per unit volume.
+     */
+    KOKKOS_INLINE_FUNCTION
+    double forcing(const uint32_t k, const BoundaryCondition & bc, const double * u_t, const double U) const {
+        if (!(U > 0.0)) return 0.0;
+        const int32_t c = wm.cells(k, 0);
+        double q[N_DIM + 1];
+        for (uint8_t i = 0; i <= N_DIM; i++) {
+            q[i] = static_cast<double>(W(c, i));
+            for (uint8_t d = 0; d < N_DIM; d++) q[i] += static_cast<double>(gradients(c, i, d) * wm.offsets(k, 0, d));
+        }
+        const double rho = q[0] > 0.0 ? q[0] : static_cast<double>(W(c, 0));
+        double u[N_DIM];
+        FOR_I_DIM u[i] = q[1 + i] - static_cast<double>(bc.data[1 + i]);
+        const double f = mass_flow.extent(0) > 0 ? mass_flow(2) : 0.0;
+        double F = 0.0;
+        FOR_I_DIM {
+            double convection = 0.0;
+            for (uint8_t d = 0; d < N_DIM; d++) convection += u[d] * static_cast<double>(gradients(c, 1 + i, d));
+            const double term = static_cast<double>(gradients(c, N_DIM + 1, i)) + rho * (convection - gravity[i]) -
+                                f * mass_flow_direction[i];
+            F += term * u_t[i] / U;
+        }
+        return F;
+    }
+
     KOKKOS_INLINE_FUNCTION
     static double norm(const double * v) {
         double s = 0.0;
@@ -237,6 +270,7 @@ struct WallModelFunctor {
             in.thermal = WallThermal::HEAT_FLUX;
             in.q = bc.type == BoundaryType::WALL_HEAT_FLUX ? static_cast<double>(bc.data[N_DIM + 1]) : 0.0;
         }
+        if (P.type == WallModelType::NON_EQUILIBRIUM) in.F = forcing(k, bc, u_t, in.U);
         wall_model::Output out;
         if (is_mixture()) {
             // An adiabatic wall sits near the recovery temperature of the exchange point

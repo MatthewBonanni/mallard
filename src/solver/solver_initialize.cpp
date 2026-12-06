@@ -246,6 +246,9 @@ void Solver::apply_restart(const RestartData & restart, const std::string & file
     // Fused half steps: the state is that before the chemistry's pending half step
     const double * pending = restart.attribute("CHEMISTRY_PENDING");
     chemistry_pending = pending ? *pending : 0.0;
+    if (const double * force = restart.attribute("MASS_FLOW_FORCE"); force && wall_model_forcing && hold_mass_flow) {
+        Kokkos::deep_copy(Kokkos::subview(mass_flow_totals, 2), *force);
+    }
     chemistry_flushed = false;
     if (resume_output) {
         triggers.restore(restart.attributes);
