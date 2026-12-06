@@ -1,0 +1,1 @@
+- Rotating `[frame]` with TENO: the centrifugal force and its work over each cell come from the cell's reconstruction polynomial, to the scheme's order plus one where the density and momentum vary over the cell, instead of the second-order centroid rule (MUSCL, gas mixtures and troubled cells keep it) (#1690).
