@@ -38,6 +38,13 @@ int resolve_main(const cli::Args & args);
 /** @brief `mallard reactor -i input.toml`: a 0D reactor or chemistry benchmark. */
 int reactor_main(const cli::Args & args);
 
+/** @brief `mallard campaign plan|run|status|results|convergence campaign.toml`: `python -m mallard.campaign`. */
+int campaign_plan_main(const cli::Args & args);
+int campaign_run_main(const cli::Args & args);
+int campaign_status_main(const cli::Args & args);
+int campaign_results_main(const cli::Args & args);
+int campaign_convergence_main(const cli::Args & args);
+
 /** @brief `mallard info FILE|RUN_DIR`: what a file or a run directory holds. */
 int info_main(const cli::Args & args);
 

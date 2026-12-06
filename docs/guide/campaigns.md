@@ -3,7 +3,7 @@
 A campaign runs one case at many points of a parameter space: a sweep over a
 Reynolds number, a sampled design over several parameters, a mesh or time-step
 refinement study, or a mix of them. One file declares it: the base case, the axes,
-the quantities to keep. `python -m mallard.campaign` then writes a case directory
+the quantities to keep. `mallard campaign` then writes a case directory
 per point, runs the points (on this machine or as Slurm, PBS or Kubernetes jobs),
 picks up where it stopped when run again, and reduces every run to one table.
 The solver is the same `mallard -i input.toml` as for a single case.
@@ -25,9 +25,9 @@ window = ["stationary", "end"]
 ```
 
 ```bash
-python -m mallard.campaign run campaign.toml       # run every point, two at a time with concurrency = 2
-python -m mallard.campaign status campaign.toml    # what each point is doing
-python -m mallard.campaign results campaign.toml   # campaign.results.csv: a row per point
+mallard campaign run campaign.toml       # run every point, two at a time with concurrency = 2
+mallard campaign status campaign.toml    # what each point is doing
+mallard campaign results campaign.toml   # campaign.results.csv: a row per point
 ```
 
 The [campaigns tutorial](../tutorials/campaigns.md) runs the cylinder at five
@@ -44,8 +44,10 @@ Reynolds numbers and on three meshes, end to end.
 | `convergence` | Observed order, extrapolated value and GCI of each QoI over the refinement axis, per group of the other axes (`--axis NAME`, `--order P`) |
 
 Every command takes the campaign file and `--format json` (one JSON object,
-for scripts). The package runs as `python -m mallard.campaign` from any
-Python with the [Python package](python.md) installed; it needs only numpy.
+for scripts). `mallard campaign` runs the driver of the
+[Python package](python.md) the install has, `python -m mallard.campaign`, with
+`python3` or the interpreter `MALLARD_PYTHON` names; it needs only numpy. Either
+form takes the same commands and options.
 
 ## The campaign file
 
