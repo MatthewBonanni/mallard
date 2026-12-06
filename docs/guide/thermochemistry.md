@@ -5,6 +5,23 @@ thermally perfect thermodynamics, mixture-averaged (or simpler) transport,
 finite-rate chemistry and optically thin radiation. All of it is in double
 precision in every build, on CPUs and GPUs.
 
+## Gas models
+
+A case chooses one of four gas models with the keys below; `mallard list models` lists them (with
+`--format json`, schema `mallard-gas-models`, for front ends that offer the choice), and
+`mallard list models input.toml` marks the one a case chooses.
+
+| Model | Sets | Requires | Removes |
+|---|---|---|---|
+| `perfect`: perfect gas | `physics.gas = "perfect"` | | `physics.mechanism`, `physics.table`, `[chemistry]`, `[radiation]` |
+| `frozen`: frozen mixture | `physics.gas = "mixture"` | `physics.mechanism` | `physics.table`, `physics.units`, `[chemistry]` |
+| `finite_rate`: finite-rate chemistry | `physics.gas = "mixture"`, `chemistry.enabled = true` | `physics.mechanism` | `physics.table`, `physics.units` |
+| `flamelet`: flamelet table (FPV) | `physics.gas = "flamelet"` | `physics.table` | `physics.mechanism`, `physics.units`, `[chemistry]`, `[radiation]` |
+
+A mixture with `chemistry.enabled = false` is frozen too. Switching a case's model this way leaves the rest of its
+input as it is: keys only the old model reads (a perfect gas's `gamma`, a mixture's compositions) are then unused,
+and `mallard check` lists them.
+
 ## Gas mixtures
 
 ```toml
@@ -24,12 +41,12 @@ X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }   # mole fractions, normalized
 ```
 
 *Used in:*
+[`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
 [`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
-[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube),
-[`detonation_1d`](https://matthewbonanni.github.io/mallard/docs/examples/#detonation-1d)
-and 12 more.
+[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube)
+and 13 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -111,12 +128,12 @@ atol = 1.0e-10
 ```
 
 *Used in:*
+[`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
 [`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
-[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube),
-[`detonation_1d`](https://matthewbonanni.github.io/mallard/docs/examples/#detonation-1d)
-and 11 more.
+[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube)
+and 12 more.
 
 A mixture whose mechanism has reactions reacts when the input has a
 `[chemistry]` table.

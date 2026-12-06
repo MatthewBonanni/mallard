@@ -799,6 +799,15 @@ TEST(MPITest, HybridConvectiveFluxMatchesSerial) {
     expect_matches_serial(mixture_input(hybrid + "double_flux = true\n" + cells, "type = \"MUSCL\"\n", "", "euler"));
 }
 
+TEST(MPITest, EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
+    // The central flux reads the halo cells' W, the sensor their gradients
+    std::string input = box_input("cartesian_tri", "type = \"TENO\"\norder = 3\n", EULER,
+                                  bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
+                                      "type = \"wall_adiabatic\"\n", "type = \"outlet_extrapolation\"\n"), 20);
+    input.replace(input.find("[numerics]\n"), 11, "[numerics]\nconvective_flux = \"hybrid\"\n");
+    expect_matches_serial_with_and_without_step_graphs(input + "[numerics.hybrid]\ntwo_point = \"ranocha\"\n");
+}
+
 TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGraphs) {
     // The transverse terms read the cells of neighboring boundary faces, which
     // may be halo cells; the incoming waves advance over the device's dt, and
