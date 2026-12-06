@@ -380,11 +380,11 @@ def test_convergence_studies_each_group_coarse_to_fine(tmp_path, mock, capsys):
     study = g["mu-0.001"]
     assert study["points"] == ["mu-0.001_h-1", "mu-0.001_h-0.5", "mu-0.001_h-0.25"]
     assert study["sizes"] == [1, 0.5, 0.25]
-    report = json.load(open(tmp_path / "convergence" / "mu-0.001.json"))
+    report = json.load(open(tmp_path / "campaign.convergence" / "mu-0.001.json"))
     assert "--sizes" not in report["argv"]  # a mesh study's sizes are the runs' cell counts
     fx = [1 + 2 / (64 / h) ** 2 + 0.05 + 0.1 * math.sin(2 * math.pi * 0.2 * 0.25) for h in (1, 0.5, 0.25)]
     assert study["quantities"][0]["values"] == pytest.approx(fx)
-    assert json.load(open(tmp_path / "convergence" / "mu-0.001.values.json")) == [{"Fx": v} for v in
+    assert json.load(open(tmp_path / "campaign.convergence" / "mu-0.001.values.json")) == [{"Fx": v} for v in
                                                                                     study["quantities"][0]["values"]]
 
 
@@ -395,7 +395,7 @@ def test_a_time_study_gives_its_sizes(tmp_path, mock, capsys):
     assert cli("run", path) == 0
     capsys.readouterr()
     assert cli("convergence", path) == 0
-    argv = json.load(open(tmp_path / "convergence" / "all.json"))["argv"]
+    argv = json.load(open(tmp_path / "campaign.convergence" / "all.json"))["argv"]
     assert argv[argv.index("--sizes") + 1] == "1.0,0.5"
 
 
