@@ -1806,12 +1806,14 @@ Runge-Kutta) are separate.
 
 `examples/volvo_bluff_body/reacting.toml`: propane-air at `phi = 0.65`, 288
 K, `U_b = 17.3` m/s; `mechanisms/c3h8_2step.yaml`, the two-step mechanism of
-Westbrook & Dryer (1981) with its fuel step tuned to GRI-Mech 3.0's laminar
-flame (`s_L` 0.209 m/s as GRI, `T_b` 1766 K against 1792, thermal thickness
-0.471 mm against 0.552; Mallard's 1D flame on it: `s_L` -1.5%, `T_max` 1767
-K, thickness 0.473 mm). TFLES with the eddy-viscosity efficiency.
+Westbrook & Dryer (1981) with its fuel step tuned to FFCM-2's laminar flame
+(`s_L` 0.167 m/s as FFCM-2, `T_b` 1772 K against 1796, thermal thickness
+0.587 mm against 0.644). GRI-Mech 3.0, which is not validated for propane,
+gives 0.213 m/s for this flame, 27% above FFCM-2. TFLES with the
+eddy-viscosity efficiency.
 
-What a first attempt on a 2 mm mesh (0.66M cells, `F = 21`) showed before
+What a first attempt on a 2 mm mesh (0.66M cells, `F = 21` with the
+mechanism's earlier, GRI-Mech-tuned flame) showed before
 it was stopped:
 
 - **Cost**: 85 ms per step on four A100s, 8M cells/s, about 24 times the
@@ -1825,8 +1827,8 @@ it was stopped:
   mm edge, 1890 K from an 8 mm one); double flux diverged within 700-2800
   steps.
 
-**Thickening must stay at `F <= 5`**, i.e. `Delta <= delta_L = 0.47` mm
-wherever the flame is, with `n_res = 5`. Estimated cost (0.20 s simulated:
+**Thickening must stay at `F <= 5`**, i.e. `Delta <= delta_L` wherever the
+flame is, with `n_res = 5`. Estimated cost, with the earlier `delta_L` = 0.471 mm (0.20 s simulated:
 0.06 s to establish the flame, 0.14 s of statistics; acoustic time step
 proportional to the smallest cell; 2M cells/s per A100):
 
