@@ -431,7 +431,7 @@ DistributedMesh::DistributedMesh(MeshBlock b, const std::vector<Mesh::PeriodicPa
     check_all(error);
     zones = block.zone_names;
     const uint32_t unassigned = static_cast<uint32_t>(zones.size());
-    zones.push_back("unassigned");
+    zones.push_back(block.split ? SOLID_INTERFACE_ZONE : "unassigned");
     if (!periodic.empty()) match_periodic(periodic);
     std::vector<bool> periodic_zone(zones.size(), false);
     for (const std::string & zone : periodic_classes.zones) {
@@ -520,7 +520,9 @@ DistributedMesh::DistributedMesh(MeshBlock b, const std::vector<Mesh::PeriodicPa
             while (i + n_cells < j && records[i + n_cells][KEY] < ZONE) n_cells++;
             const bool zoned = i + n_cells < j;
             const uint64_t zone = zoned ? records[i + n_cells][KEY] & ~ZONE : unassigned;
-            if (n_cells == 0) {
+            if (n_cells == 0 && block.split) {
+                // A boundary face of the other side of a split mesh
+            } else if (n_cells == 0) {
                 error = "Mesh: boundary face of " + zones[zone] + " is not a cell face.";
             } else if (n_cells > 2) {
                 error = "Mesh: a face is shared by more than two cells.";

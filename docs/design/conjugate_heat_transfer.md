@@ -1,8 +1,8 @@
 # Conjugate heat transfer
 
-Status: design (#437). Nothing is implemented yet. Recommendations are marked
-**Decision**, and the alternatives considered are listed with each. Items
-marked **Open** need the maintainer's choice before implementation starts.
+Status: in progress (#437). Stage 1 (solid conduction) is implemented; stages
+2 and 3 follow. Decisions are marked **Decision**, and the alternatives
+considered are kept with each, so a decision can still be revisited.
 
 Conjugate heat transfer (CHT) solves heat conduction in solid regions and
 couples it to the flow at the walls they share. Typical cases are turbine
@@ -48,15 +48,15 @@ the fluid over a step is exactly the energy the solid receives.
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Where solid cells live | **Open**: A (split locally after partitioning the whole mesh) or B (separate solid mesh, partitioned on its own). B is recommended. |
+| 1 | Where solid cells live | B: a separate solid mesh, split from the case mesh before partitioning and partitioned on its own |
 | 2 | Fluid side of the interface | An isothermal wall with its own temperature on each face, set each stage by a flux-continuity kernel |
-| 3 | Time coupling | **Open**: (a) once per fluid step, or (b) once per stage. (a) is recommended. |
-| 4 | Solid time integrator | Implicit: backward Euler, or BDF2 (the default) |
-| 5 | Linear solver | **Open**: PCG on a compact operator with deferred correction (recommended), or matrix-free GMRES on the full operator |
+| 3 | Time coupling | (a): one implicit solid step per fluid step, fed the stage-weighted heat flow the fluid computed |
+| 4 | Solid time integrator | Implicit: BDF2 (the default, variable step) or backward Euler |
+| 5 | Linear solver | Jacobi-preconditioned CG on the compact two-point operator, non-orthogonal parts deferred; a residual tolerance outside the step graph, or a fixed iteration count inside it |
 | 6 | Quasi-steady solids | `heat_capacity_scale`, a documented accelerated mode that keeps the steady state exact |
-| 7 | Input | A `[[solids]]` table per zone, `[[materials]]`, external solid boundaries in `[[boundaries]]` |
+| 7 | Input | `[[materials]]`, a `[[solids]]` entry per cell zone, `[[solid_boundaries]]` for the solids' outer faces |
 
-## 1. Where solid cells live (decision 1, open)
+## 1. Where solid cells live (decision 1)
 
 Interior faces between two zones are plain interior faces today, with no face
 zone. Both options below find the interface as the faces whose two cells have
@@ -101,7 +101,7 @@ own cells.
   host MPI it is one more uncaptured exchange, like the halo. The parallel
   reader (`read_parallel`) must split chunks by zone.
 
-**Recommendation: B.** The interface exchange is small. Load balance and an
+**Decision: B.** The interface exchange is small. Load balance and an
 untouched fluid path matter more. A can be reached from B later by
 co-locating the partitions, while B cannot easily be reached from A.
 
@@ -114,26 +114,32 @@ continuity of the two-point flux:
 
 $$T_w = \frac{(k_f/d_f)\,T_f + (k_s/d_s)\,T_s}{k_f/d_f + k_s/d_s},$$
 
-Here $T_f$ and $T_s$ are reconstructed at the face (cell value plus the LSQ
-gradient times the offset), and $d$ is the normal distance from the
-reconstruction point. Everything downstream already handles isothermal walls:
+Here $T_f$ is the fluid cell's temperature at the stage, with the molecular
+conductivity $k_f$ at that temperature and $d_f$ the normal distance from the
+cell's centroid to the face. $T_s$ is the solid cell's temperature moved
+along the face by its gradient to the foot of the face's normal, and
+$k_s/d_s$ its conductance. The solid's two numbers per face are fixed over a
+fluid step and sent once per step; the kernel runs after the halo exchange,
+on the faces of owned and halo cells alike, so every rank sets the same $T_w$
+on a face and the run stays bitwise independent of the rank count. Everything downstream already handles isothermal walls:
 the viscous flux, mixtures (#351), wall models (#256/#426), forces, probes,
-and the boundary-data probes (#318). They need no changes. The heat flux that
-the fluid actually computes on that face, $q_f$ (with its gradient
-correction, or the wall model's $q_w$), is what the solid receives. The
+and the boundary-data probes (#318). They need no changes. The heat flow that
+the fluid actually computes on that face, the energy component of its face
+flux (with its gradient correction, or the wall model's $q_w$), is what the
+solid receives. The
 coupling is therefore conservative by construction, whatever the fluid's
 reconstruction. Continuity of the two-point part makes this a Robin-type
 coupling, and avoids the instability of Dirichlet-Neumann partitioning when
 $k_f/d_f \gtrsim k_s/d_s$.
 
-## 3. Time coupling (decision 3, open)
+## 3. Time coupling (decision 3)
 
 The fluid is explicit with step $\Delta t$ and stage weights $b_i$, which
 `ConservationLedger::stage_weights` already extracts. In each stage, the
 interface kernel uses the fluid's stage state and the solid temperature from
 the start of the step, and records $q_{f,i}$ on each face.
 
-**(a) Once per fluid step (recommended).** After the fluid step, the solid
+**(a) Once per fluid step (decision).** After the fluid step, the solid
 takes one implicit step of $\Delta t$ with Neumann data
 $\bar q = \sum_i b_i q_{f,i}$ on its interface faces. The energy is then
 exactly what the fluid lost, so the coupling is conservative to round-off,
@@ -170,20 +176,26 @@ second order in time when coupling (a) is replaced by (b). Restarts store the
 previous level, which makes a restarted run reproduce an uninterrupted one
 bitwise.
 
-## 5. Linear solver (decision 5, open)
+## 5. Linear solver (decision 5)
 
 The operator is $M/\Delta t + K(T)$, with $K$ the FV diffusion operator. A
 temperature-dependent $k$ is lagged, with an optional Picard iteration.
 
-**PCG on a compact operator (recommended).** Assemble the two-point
-(orthogonal) part of $K$, which is symmetric positive definite, in CSR on the
-device. Treat the non-orthogonal and curved-face corrections, which use the
-LSQ gradient, explicitly from the latest iterate (deferred correction). This
-keeps second order on skewed meshes at steady state, and in time with one
-correction sweep. Use a Jacobi preconditioner, or Chebyshev-Jacobi for large
-solids. Each solve has fixed work per iteration: a halo exchange on the solid
-plan and two reductions, using the existing deterministic sums so results
-stay bitwise across rank counts.
+**PCG on a compact operator (decision).** The two-point (orthogonal) part of
+$K$ is symmetric positive definite: its coefficient on face $f$ is
+$k_f A_f/d_n$, with $k_f$ the distance-weighted harmonic mean of the two
+cells' conductivities, so a wall of two materials is exact. It is applied
+matrix-free over the faces of each cell. The non-orthogonal part,
+$k_f A_f\,\bar g\cdot(\mathbf n - \mathbf d/d_n)$, is the same split the
+fluid's viscous flux makes; it is deferred, evaluated from the LSQ gradient
+of the temperature extrapolated to $t^{n+1}$, which keeps second order in
+space and time with one solve per step. Across a material interface the
+gradient takes the interface temperature from flux continuity instead of the
+neighbor cell, so it stays one-sided where the gradient jumps. The
+preconditioner is Jacobi. Each iteration does one halo exchange on the solid
+plan and two reductions with the existing exact sums (`ExactSums`), so the
+result is bitwise independent of the rank count, and its scalars stay on the
+device.
 
 **Matrix-free GMRES on the full operator.** This reuses the high-order
 gradient machinery exactly, and needs no deferred correction. It is not
@@ -192,11 +204,10 @@ Krylov basis, and its preconditioning is harder.
 
 **Graph capture** (either solver): a fixed iteration count is capturable
 everywhere. A tolerance with a convergence check needs a CUDA conditional
-while-node (CUDA only) or a host sync per solve. **Proposal:** a tolerance
-by default, run outside the captured fluid step. With coupling (a) the solid
-step happens once per fluid step after the captured graph, so it costs one
-host check per step. `solid.iterations = N` turns on a fixed-count captured
-mode.
+while-node (CUDA only) or a host read per iteration. **Decision:** a
+tolerance by default, with the steps on the host (no step queue or graph);
+`[solid] iterations = N` runs exactly N iterations, which read nothing on the
+host, so the solid step joins the device steps and the step graph.
 
 ## 6. Quasi-steady solids (decision 6)
 
@@ -220,14 +231,15 @@ material = "steel"
 initial_temperature = 300.0    # or an expression
 # heat_source = { value = "...", where = "region" }   # W/m^3
 
-[[boundaries]]                 # external solid faces; interfaces need no entry
+[[solid_boundaries]]           # the solids' outer faces; interfaces need no entry
 name = "liner_outer"
 type = "convective"            # fixed_temperature, heat_flux, convective (h, T_inf), adiabatic
 heat_transfer_coefficient = 50.0
 ambient_temperature = 300.0
 ```
 
-All keys are read through `Input`, added to docs/input.md and the key catalog,
+The solids' outer faces have their own list, so the fluid's `[[boundaries]]`
+and its types are unchanged. All keys are read through `Input`, added to docs/input.md and the key catalog,
 and cell zones that are not listed in `[[solids]]` stay fluid. Outputs:
 `temperature` on solid cells (a separate VTKHDF block), the interface heat
 flux and wall temperature as boundary fields, probes in solids, and ledger

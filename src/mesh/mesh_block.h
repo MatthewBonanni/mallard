@@ -24,6 +24,9 @@
 #include "common_typedef.h"
 #include "mesh.h"
 
+/** @brief The boundary zone of the faces between a fluid cell and a solid cell, on both sides. */
+inline const std::string SOLID_INTERFACE_ZONE = "solid_interface";
+
 /**
  * @brief Contiguous ranges of a mesh's cells and nodes and a set of its
  *        boundary faces. Global ids are positions in the whole mesh: cell
@@ -50,6 +53,9 @@ struct MeshBlock {
     // linear faces have none
     std::vector<uint64_t> face_high_order_offsets;
     std::vector<std::array<double, N_DIM>> face_high_order_nodes;
+    // One side of split_block: meshes built from it drop the boundary faces of
+    // no cell, and put the faces of no zone in SOLID_INTERFACE_ZONE
+    bool split = false;
 
     uint64_t n_cells() const { return cell_offsets.size() - 1; }
     uint64_t n_nodes() const { return node_coords.size(); }

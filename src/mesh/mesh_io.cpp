@@ -71,7 +71,8 @@ void Mesh::init_from_connectivity(const std::vector<std::array<rtype, N_DIM>> & 
 
 void Mesh::init_from_connectivity(std::vector<std::array<rtype, N_DIM>> nodes, CellNodes cells,
                                   const std::vector<BoundaryFace> & boundary_faces,
-                                  const std::string & unlisted_zone, PeriodicNodes classes) {
+                                  const std::string & unlisted_zone, PeriodicNodes classes,
+                                  const bool drop_unmatched) {
     n_nodes = static_cast<uint32_t>(nodes.size());
     n_cells = cells.size();
     view_entries::set_cells(n_cells);
@@ -289,6 +290,7 @@ void Mesh::init_from_connectivity(std::vector<std::array<rtype, N_DIM>> nodes, C
     std::vector<bool> zoned(n_faces, false);
     for (size_t b = 0; b < boundary_faces.size(); b++) {
         const auto & bf = boundary_faces[b];
+        if (boundary_half[b] == NO_NODE && drop_unmatched) continue;
         if (boundary_half[b] == NO_NODE) {
             throw std::runtime_error("Mesh: a face of zone " + bf.zone + " at " + centroid_text(nodes, bf.nodes) +
                                      " is not a face of any cell. Mesh the boundary together with the domain, so "
@@ -492,7 +494,8 @@ void Mesh::init_from_block(MeshBlock block, const std::vector<PeriodicPair> & pe
         boundary_faces[f].zone = block.zone_names[block.face_zone[f]];
     }
     PeriodicNodes classes = periodic.empty() ? PeriodicNodes() : match_periodic_nodes(nodes, boundary_faces, periodic);
-    init_from_connectivity(std::move(nodes), std::move(cells), boundary_faces, "unassigned", std::move(classes));
+    init_from_connectivity(std::move(nodes), std::move(cells), boundary_faces,
+                           block.split ? SOLID_INTERFACE_ZONE : "unassigned", std::move(classes), block.split);
     cell_zone_names = block.cell_zone_names;
     h_cell_zone.resize(block.cell_zone.size());
     for (uint32_t c = 0; c < h_cell_zone.size(); c++) h_cell_zone[c] = block.cell_zone[h_global_cell(c)];
