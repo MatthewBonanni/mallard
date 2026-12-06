@@ -1913,7 +1913,10 @@ class Les : public Table {
          *        reconstruction computes with it; troubled cells keep the least-squares gradients. Decaying isotropic
          *        turbulence with TENO5 and HLLC at $32^3$: spectral error 0.091 / 0.094 against 0.112 / 0.113 with
          *        `least_squares` at $32^3$, but 0.120 / 0.156 against 0.117 / 0.140 at $64^3$: experimental, for
-         *        under-resolved meshes. See the LES guide. Default `least_squares`. One of least_squares, reconstruction.
+         *        under-resolved meshes. With `[numerics] viscous_gradients = "reconstruction"` the models always take
+         *        `reconstruction` (wall fits in wall cells, also for the dynamic procedure and the thickened flame's
+         *        vorticity), and `least_squares` is an error. See the LES guide. Default `least_squares`, `reconstruction`
+         *        with `viscous_gradients = "reconstruction"`. One of least_squares, reconstruction.
          */
         Les & gradients(std::string_view v) { put("gradients", v); return *this; }
         /** @brief `sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below. One of sigma,
@@ -2017,12 +2020,13 @@ class Numerics : public Table {
          *        central flux adds no dissipation, so the SGS model does the work (see `[integrals] budget`). `phi` is the
          *        larger of the face's two cells': 1 where the Ducros sensor restricted to compressions, `(div u)^2 / ((div
          *        u)^2 + |omega|^2 + eps)` with `div u < 0` and `eps = (dilatation_scale c / h)^2`, exceeds
-         *        `sensor_threshold`, else `upwind_floor`. Boundary faces other than walls and symmetry planes use the
-         *        Riemann solver. With `central = "reconstructed"`, the other faces of their cells take the central part on
-         *        the cells' values, since the one-sided gradients there make MUSCL's states add energy (design). Species
-         *        stay upwinded with the blended mass flux. Contacts and expansions are central: on Sod's problem the
-         *        density error is about 1.8 times the Riemann solver's, with a 0.1% overshoot at the contact. One of
-         *        hybrid, riemann.
+         *        `sensor_threshold`, else `upwind_floor`; with TENO, `div u` and `omega` come from the central polynomials
+         *        in the cells it finds smooth (least squares in troubled cells). Boundary faces other than walls and
+         *        symmetry planes use the Riemann solver. With `central = "reconstructed"`, the other faces of their cells
+         *        take the central part on the cells' values, since the one-sided gradients there make MUSCL's states add
+         *        energy (design). Species stay upwinded with the blended mass flux. Contacts and expansions are central:
+         *        on Sod's problem the density error is about 1.8 times the Riemann solver's, with a 0.1% overshoot at the
+         *        contact. One of hybrid, riemann.
          */
         Numerics & convective_flux(std::string_view v) { put("convective_flux", v); return *this; }
         /** @brief (gas mixtures) `true` for the double-flux scheme: each cell's energy is updated with its own `cp / cv`
@@ -2084,11 +2088,17 @@ class Numerics : public Table {
         Numerics & time_integrator(std::string_view v) { put("time_integrator", v); return *this; }
         /** @brief (`navier_stokes`) Face gradients of the viscous stress and heat flux: `least_squares` (default; the mean
          *        of the two cells' least-squares gradients, second order) or `reconstruction` (`TENO` of order 4 or more,
-         *        single gas, planar, no LES, hybrid flux, curved faces or rotational periodicity; the viscous time-step
-         *        limit is 2.05 times as strict): on faces between cells TENO finds smooth, the gradients of the two cells'
-         *        central polynomials at each face quadrature point, averaged, plus the jump of their values over the
-         *        distance of the cell centers by 4/3 (Nishikawa 2010), so order `order - 1`; other faces keep
-         *        `least_squares`. See Numerics: viscous gradients. One of least_squares, reconstruction.
+         *        no flamelet gases or curved faces; the viscous time-step limit is 2.05 times as strict): on faces between
+         *        cells TENO finds smooth, the gradients of the two cells' central polynomials at each face quadrature
+         *        point, averaged, plus the jump of their values over the distance of the cell centers by 4/3 (Nishikawa
+         *        2010), so order `order - 1`; cells whose stencils mirror cells across a wall take one-sided fits with the
+         *        wall's velocity and isothermal temperature instead, which also give the wall faces' gradients; symmetry
+         *        faces take the cell's polynomial; gas mixtures also take the temperature and mole fraction gradients of
+         *        the species diffusion fluxes from the polynomials of `W` and the mass fractions (walls of mixtures keep
+         *        `least_squares`); other faces keep `least_squares`; derived fields, statistics and resolution diagnostics
+         *        take the same polynomials' gradients at the cell centroids (wall fits in wall cells, species polynomials
+         *        for mixtures), and so do the LES models (`les.gradients`). See Numerics: viscous gradients. One of
+         *        least_squares, reconstruction.
          */
         Numerics & viscous_gradients(std::string_view v) { put("viscous_gradients", v); return *this; }
 };

@@ -233,6 +233,15 @@ TEST(MPITest, MixtureWallsMatchSerial) {
     }
 }
 
+TEST(MPITest, MixtureReconstructionGradientsMatchSerial) {
+    // Halo layer 1 reconstructs its own species polynomials and point gradients
+    const std::string input =
+        mixture_input("viscous_gradients = \"reconstruction\"\n", "type = \"TENO\"\norder = 5\n", "", "navier_stokes");
+    expect_matches_serial(input);
+    // And the LES models, from the same polynomials
+    expect_matches_serial(input + "[les]\nmodel = \"wale\"\n");
+}
+
 TEST(MPITest, MUSCLMatchesSerial) {
     // Also MUSCL's rows: the outermost halo layer has none, since its missing faces would look like boundary
     // faces and give it rows, equal on the grid to its owners' but not bitwise, that its owners' cells could share
@@ -261,6 +270,30 @@ TEST(MPITest, TENOOnQuadsMatchesSerial) {
     expect_matches_serial(box_input("cartesian", "type = \"TENO\"\norder = 5\n", EULER,
                                     bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
                                         "type = \"symmetry\"\n", "type = \"outlet_extrapolation\"\n"), 20));
+}
+
+TEST(MPITest, ReconstructionGradientsAtWallsAndSymmetryPlanesMatchSerial) {
+    // Wall fits read cells of the stencil that may be halo cells, and walls and symmetry planes take the
+    // polynomial gradients of their cells
+    for (const std::string mesh : {"cartesian", "cartesian_tri"}) {
+        std::string input = box_input(mesh, "type = \"TENO\"\norder = 5\n", NS,
+                                      bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
+                                          "type = \"wall_adiabatic\"\nu = [0.2, 0.0]\n",
+                                          "type = \"wall_isothermal\"\nT = 1.2\n"), 10);
+        input.insert(input.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+        expect_matches_serial(input);
+    }
+}
+
+TEST(MPITest, AxisymmetricReconstructionGradientsMatchSerial) {
+    // r-weighted face points and the hoop stress at the face points, with wall fits on the top wall
+    for (const std::string mesh : {"cartesian", "cartesian_tri"}) {
+        std::string input = box_input(mesh, "type = \"TENO\"\norder = 5\n", NS + "axisymmetric = true\n",
+                                      bcs("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n",
+                                          "type = \"wall_isothermal\"\nT = 1.2\n", "type = \"symmetry\"\n"), 10);
+        input.insert(input.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+        expect_matches_serial(input);
+    }
 }
 
 TEST(MPITest, TENOOnTrianglesMatchesSerial) {
@@ -605,6 +638,11 @@ TEST(MPITest, LargeEddySimulationMatchesSerialWithAndWithoutStepGraphs) {
     teno.replace(teno.find(muscl), muscl.size(), "type = \"TENO\"\norder = 3\n");
     expect_matches_serial_with_and_without_step_graphs(teno + "[les]\nmodel = \"vreman\"\ndynamic = true\n"
                                                               "gradients = \"reconstruction\"\n");
+    // Viscous gradients of the reconstruction: the models' too, with the walls' fits
+    std::string polynomial = input;
+    polynomial.replace(polynomial.find(muscl), muscl.size(), "type = \"TENO\"\norder = 5\n");
+    polynomial.insert(polynomial.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+    expect_matches_serial_with_and_without_step_graphs(polynomial + "[les]\nmodel = \"wale\"\ndynamic = true\n");
 }
 
 TEST(MPITest, StepReductionsKernelByKernelMatchSerial) {
