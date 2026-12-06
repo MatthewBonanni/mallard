@@ -18,17 +18,23 @@ def _clean(v):
     return v
 
 
-def main(argv=None):
+def parsers():
+    """The driver's parser and each command's; mallard campaign's rows in src/commands.cpp take the same options."""
     parser = argparse.ArgumentParser(prog="python -m mallard.campaign",
                                      description="Plan, run and analyze a simulation campaign "
                                                  "(docs/guide/campaigns.md).")
     sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    commands = {}
     for name, (summary, add, _) in cli.COMMANDS.items():
-        p = sub.add_parser(name, help=summary, description=summary)
+        p = commands[name] = sub.add_parser(name, help=summary, description=summary)
         p.add_argument("campaign", metavar="campaign.toml", help="the campaign file")
         p.add_argument("--format", choices=["text", "json"], default="text", help="text (default) or json")
         add(p)
-    args = parser.parse_args(argv)
+    return parser, commands
+
+
+def main(argv=None):
+    args = parsers()[0].parse_args(argv)
     from .spec import CampaignError
     try:
         result = cli.COMMANDS[args.command][2](args)

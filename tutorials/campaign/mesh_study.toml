@@ -3,8 +3,8 @@
 # (docs/tutorials/campaigns.md). In a copy of tutorials/cylinder/input.toml
 # and cylinder.geo:
 #
-#   python -m mallard.campaign run mesh_study.toml
-#   python -m mallard.campaign convergence mesh_study.toml
+#   mallard campaign run mesh_study.toml
+#   mallard campaign convergence mesh_study.toml
 
 base = "input.toml"
 links = ["cylinder.geo"]
