@@ -301,6 +301,7 @@ BoundaryFields::BoundaryFields(const Input & input, const BoundaryCondition & bc
     }
     if (contains_optional(input, "frame")) {
         const std::string f = find_value<std::string>(input, "frame");
+        record_options(where + ".frame", {"absolute", "relative"});
         if (f != "relative" && f != "absolute") {
             throw InputError({.key = where + ".frame",
                               .line = line_of(input, "frame"),
