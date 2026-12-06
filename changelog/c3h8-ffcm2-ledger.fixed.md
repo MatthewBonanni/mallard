@@ -1,0 +1,1 @@
+- Run health: the mass and element balances of a gas mixture with `nscbc` or `outlet_extrapolation` boundaries are no longer held to the ledger, which does not evaluate a mixture's transfers through them; they were reported as unexplained changes (`W-HEALTH-LEDGER`) as soon as the inflow and the outflow differed.
