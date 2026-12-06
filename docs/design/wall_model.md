@@ -459,9 +459,9 @@ the mixture viscosity at the wall and at the exchange temperatures (two
 mixture-averaged evaluations per face and stage, exact at both ends).
 Walls stay non-catalytic ($\mathbf{j}_k\cdot\mathbf{n} = 0$, #295), so the
 modeled energy flux is $\mathbf{u}_w\cdot\mathbf{F} + q_w$ with no enthalpy
-diffusion. Test: a mixture of one species reproduces the single gas, and a
-two-species mixture of equal molar masses the single gas with its mixed
-properties.
+diffusion. Test: air (O$_2$, N$_2$) at 300 K and $h^+$ of hundreds carries
+the stress and takes the momentum of the perfect gas with its $R$ and $\mu$
+(within $2\times 10^{-5}$), 60 times the resolved wall's.
 
 ## 14. Separation and resolution (stage 3)
 
