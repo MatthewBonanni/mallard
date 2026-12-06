@@ -101,6 +101,10 @@ other fields.
 |  | `ENSTROPHY` | `s-2` | enstrophy | every case | write_data, post derive |
 |  | `STRAIN_RATE` | `s-1` | strain-rate magnitude | every case | write_data, post derive |
 |  | `CP` | `1` | pressure coefficient | [output] reference = {rho, u, p} | write_data, probes, post derive |
+|  | `U_ABS_X` | `m s-1` | x component of the absolute velocity u + Omega x r | a rotating [frame] | write_data, post derive |
+|  | `U_ABS_Y` | `m s-1` | y component of the absolute velocity u + Omega x r | a rotating [frame] | write_data, post derive |
+|  | `U_ABS_Z` | `m s-1` | z component of the absolute velocity u + Omega x r | a rotating [frame] in a 3D build | write_data, post derive |
+|  | `ROTHALPY` | `m2 s-2` | rothalpy h + \|u\|^2 / 2 - \|Omega x r\|^2 / 2 | a rotating [frame] | write_data, post derive |
 |  | `CFL` | `1` | local CFL number | every case | write_data |
 |  | `P_MAX` | `kg m-1 s-2` | largest pressure seen | every case | write_data |
 |  | `TENO_SIGMA` | `1` | TENO troubled-cell indicator | face_reconstruction type = "TENO" | write_data |
