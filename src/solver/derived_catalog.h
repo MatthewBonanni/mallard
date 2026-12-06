@@ -111,7 +111,7 @@ inline constexpr Definition FIELDS[N_FIELDS] = {
      detail::FRAME},
     {"U_ABS_Z", dim::velocity, "z component of the absolute velocity u + Omega x r", detail::DERIVED,
      need::FRAME | need::THREE_D, "a rotating [frame] in a 3D build"},
-    {"ROTHALPY", dim::velocity_squared, "rothalpy h + |u|^2 / 2 - |Omega x r|^2 / 2", detail::DERIVED, need::FRAME,
+    {"ROTHALPY", dim::velocity_squared, "rothalpy h + u^2 / 2 - (Omega x r)^2 / 2", detail::DERIVED, need::FRAME,
      detail::FRAME},
 };
 
