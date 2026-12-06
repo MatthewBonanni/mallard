@@ -224,8 +224,13 @@ def run(campaign, pts, retry=False, concurrency=None, report=None):
         _, _, end = read_log(p.directory)
         restart = _restart_of(end) if record.get("attempts") else None
         if restart is None:
-            for hook in LAUNCH_HOOKS:
-                hook(campaign, p)
+            try:
+                for hook in LAUNCH_HOOKS:
+                    hook(campaign, p)
+            except spec.CampaignError as e:
+                statuses[p.name] = FAILED
+                report(f"failed   {p.name}: {e}")
+                return
         info, handle = launcher.start(p, restart)
         record.update(state=RUNNING, attempts=record.get("attempts", 0) + 1, started=time.time(), **info)
         record.pop("returncode", None)
