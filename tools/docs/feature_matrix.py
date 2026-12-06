@@ -185,6 +185,8 @@ OTHER_GUARDS = [
     ("src/particles/particles.cpp", "are not available for droplets yet"),
     ("src/solver/solver.cpp", "is not available yet with chemistry.coupling"),
     ("src/solver/solver.cpp", "is not available for flamelet gases yet"),
+    ("src/solver/solver.cpp", "is not available for gas mixtures yet"),
+    ("src/solver/solver.cpp", "is not available for axisymmetric runs yet"),
     ("src/solver/solver.cpp", "is not available on curved meshes yet"),
     ("src/solver/solver.cpp", "is not available with rotational periodicity yet"),
     ("src/solver/solver_mixture.cpp", "with Z varying in time is not supported"),
