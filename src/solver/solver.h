@@ -1169,6 +1169,8 @@ class Solver {
         void read_sources(region::Regions & regions);
         /** @brief Reads [frame], the rotating reference frame. */
         void read_frame();
+        /** @brief Throws if a rotational periodic pair turns about another axis than [frame]'s. */
+        void check_periodic_axis() const;
         void init_sources(region::Regions & regions);
         /** @brief Reads and checks [[sponges]] without the mesh; init_sponges reads them again. */
         void read_sponges(region::Regions & regions) const;
