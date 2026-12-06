@@ -347,7 +347,7 @@ computed once, at start-up; the stencils and $\mathbf{P}$ are unchanged.
 Density, energy and species are not constrained, and the momentum of a flow
 that satisfies eq. $\eqref{eq:wall-constraints}$ is fitted as accurately as
 before: the constrained fits keep the full degree and the design order at
-curved walls. Cells whose central stencil reaches a curved wall that the
+curved walls ([validation](../design/curved_boundaries.md#steady-vortex-between-circular-walls)). Cells whose central stencil reaches a curved wall that the
 constraints do not cover (moving walls, or `curved_wall_constraints = false`),
 or two curved walls facing each other (a gap a stencil spans, one-sided at
 both walls), fit at most degree `curved_wall_degree` (3), without

@@ -315,8 +315,9 @@ its own:
 
 **Evidence.** Steady vortex between circular slip walls (quadrilaterals,
 $M = 0.5$, $n_r = 64$): with straight walls orders 3 to 6 do not converge
-(orders 4 to 6 keep L1 density errors of 2e-2 to 8e-2); with curved walls the last L1 rates are
-3.03, 4.89, 4.90 and 4.92, at errors of 4.2e-8 to 3.2e-10. Supersonic
+(orders 4 to 6 keep L1 density errors of 2e-2 to 8e-2); with curved walls and the wall
+constraints the last L1 rates are 2.85, 4.81, 5.60 and 6.85 (Linf 2.85, 3.86, 4.98 and 5.89, against
+3.95 and 3.65 for orders 5 and 6 capped at degree 3), at L1 errors of 3.7e-8 to 1.8e-12. Supersonic
 ($M = 2.25$): L1 rates 3.64 to 5.57 against no convergence with straight
 walls. The TENO wall values reach the design order on circles and ellipses
 where straight-sided cells give first order

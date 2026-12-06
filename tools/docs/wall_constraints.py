@@ -115,7 +115,7 @@ def draw(P, d):
     bx.set_xlabel(r"$t$")
     bx.set_ylabel("largest density drift")
     bx.set_title(rf"full degree at the walls, $n_r = {s['level']}$, $M = {s['mach']}$", fontsize=13)
-    bx.legend(loc="center right", fontsize=10.5)
+    bx.legend(loc="upper left", fontsize=10.5)
     return fig
 
 

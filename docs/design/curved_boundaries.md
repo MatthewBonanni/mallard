@@ -170,29 +170,47 @@ the annulus `1 <= r <= 1.384` (`M` at the inner wall), an exact steady Euler
 solution, with slip walls (`symmetry`) on both circles and no other boundary.
 Quadrilateral O-grids of `n_r x 16 n_r` cells (triangles: each split in two),
 HLLC, SSPRK3, CFL 0.4, from the exact cell averages to `t = 12`. Density
-error against the exact averages at `t = 12`, A100.
+error against the exact averages at `t = 12`: with the wall constraints (the
+default) on 2 CPU threads, and with the degree cap instead
+(`curved_wall_constraints = false`, bitwise the results before the
+constraints) and with straight walls on an A100.
 
 Subsonic (`M = 0.5`), quadrilaterals:
 
 | Order | Walls | L1, n_r = 8 / 16 / 32 / 64 | L1 rate (last) | Linf, n_r = 64 | Linf rate |
 |---|---|---|---|---|---|
 | 3 | straight | 1.8e-2 / 9.0e-3 / 4.4e-3 / 2.5e-5 | erratic | 5.9e-4 | - |
-| 3 | curved | 3.9e-5 / 3.5e-6 / 3.4e-7 / 4.2e-8 | 3.03 | 3.6e-7 | 2.86 |
+| 3 | curved, cap | 3.9e-5 / 3.5e-6 / 3.4e-7 / 4.2e-8 | 3.03 | 3.6e-7 | 2.86 |
+| 3 | curved | 1.1e-5 / 1.8e-6 / 2.7e-7 / 3.7e-8 | 2.85 | 1.2e-7 | 2.85 |
 | 4 | straight | 1.0e-1 / 6.9e-2 / 7.9e-2 / 7.8e-2 | 0.0 | 6.2e-1 | - |
-| 4 | curved | 1.3e-5 / 1.1e-6 / 1.0e-8 / 3.5e-10 | 4.89 | 8.2e-9 | 3.99 |
+| 4 | curved, cap | 1.3e-5 / 1.1e-6 / 1.0e-8 / 3.5e-10 | 4.89 | 8.2e-9 | 3.99 |
+| 4 | curved | 2.9e-6 / 1.7e-7 / 6.0e-9 / 2.1e-10 | 4.81 | 3.6e-9 | 3.86 |
 | 5 | straight | 6.6e-2 / 7.2e-2 / 6.7e-2 / 4.8e-2 | 0.5 | 5.2e-1 | - |
-| 5 | curved | 1.3e-5 / 2.8e-7 / 9.5e-9 / 3.2e-10 | 4.90 | 7.4e-9 | 3.95 |
+| 5 | curved, cap | 1.3e-5 / 2.8e-7 / 9.5e-9 / 3.2e-10 | 4.90 | 7.4e-9 | 3.95 |
+| 5 | curved | 1.9e-6 / 4.8e-8 / 8.6e-10 / 1.8e-11 | 5.60 | 4.3e-10 | 4.98 |
 | 6 | straight | 1.1e-1 / 7.3e-2 / 4.3e-2 / 2.0e-2 | 1.1 | 3.8e-1 | - |
-| 6 | curved | 1.3e-5 / 1.6e-6 / 1.2e-8 / 3.8e-10 | 4.92 | 7.3e-9 | 3.65 |
+| 6 | curved, cap | 1.3e-5 / 1.6e-6 / 1.2e-8 / 3.8e-10 | 4.92 | 7.3e-9 | 3.65 |
+| 6 | curved | 1.1e-6 / 2.3e-8 / 2.1e-10 / 1.8e-12 | 6.85 | 6.1e-11 | 5.89 |
 
-Triangles, curved walls (straight walls do not converge, L1 2e-2 to 6e-2 at
-`n_r = 64`): L1 rates 3.45, 4.38, 4.91, 4.91 for orders 3-6 (Linf 2.95,
-3.94, 3.94, 3.96), L1 at `n_r = 64` 9.4e-9, 1.8e-10, 1.0e-10, 9.9e-11.
+Orders 5 and 6 now converge at their order at the walls (Linf), with Linf
+errors at `n_r = 64` 17 and 120 times lower than with the cap; orders 3
+and 4, never capped, gain from the walls' condition too. With full-degree
+fits at the walls and no constraints (`curved_wall_degree = 5` and
+`curved_wall_constraints = false`) the error grows exponentially; the
+constraints keep it flat:
+
+![TENO-E wall constraints in the vortex between circular walls](../images/theory/curved_wall_constraints-light.svg#gh-light-mode-only)
+![TENO-E wall constraints in the vortex between circular walls](../images/theory/curved_wall_constraints-dark.svg#gh-dark-mode-only)
+
+With the cap (`curved_wall_constraints = false`), triangles, curved walls
+(straight walls do not converge, L1 2e-2 to 6e-2 at `n_r = 64`): L1 rates
+3.45, 4.38, 4.91, 4.91 for orders 3-6 (Linf 2.95, 3.94, 3.94, 3.96), L1 at
+`n_r = 64` 9.4e-9, 1.8e-10, 1.0e-10, 9.9e-11.
 
 Supersonic (`M = 2.25`, quadrilaterals): straight walls shed waves at every
-node and do not converge (L1 0.05 to 0.26). Curved: L1 rates 3.64, 4.86, 5.00,
-5.57 for orders 3-6 (Linf 2.80, 3.99, 4.07, 4.18), L1 at `n_r = 64` 7.7e-6,
-1.5e-7, 1.0e-7, 1.0e-7.
+node and do not converge (L1 0.05 to 0.26). Curved, with the cap: L1 rates
+3.64, 4.86, 5.00, 5.57 for orders 3-6 (Linf 2.80, 3.99, 4.07, 4.18), L1 at
+`n_r = 64` 7.7e-6, 1.5e-7, 1.0e-7, 1.0e-7.
 
 The same circles projected by closest-point iterations (`--geometry
 curved_general`: the inner wall an `implicit` circle, the outer one an
