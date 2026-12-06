@@ -1114,6 +1114,13 @@ class NumericsHybrid : public Table {
          *        problem is 25% less accurate at 0.01. 0 drops `eps`. Design. 2D.
          */
         NumericsHybrid & dilatation_scale(double v) { put("dilatation_scale", v); return *this; }
+        /** @brief The dissipation where the sensor fires (and with `upwind_floor`): `riemann` (default), the Riemann solver
+         *        on the reconstructed states; or `entropy_stable`, matrix dissipation in the entropy variables added to
+         *        the entropy-conservative flux on the cells' values, which makes every interior face dissipate entropy
+         *        whatever the reconstruction. `entropy_stable` sets the defaults `two_point = "ranocha"` and `central =
+         *        "cell_averages"` and needs them. Single gas only. Theory. 2D.
+         */
+        NumericsHybrid & dissipation(std::string_view v) { put("dissipation", v); return *this; }
         /** @brief Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1 disables the Riemann
          *        solver). 2D.
          */
