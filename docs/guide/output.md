@@ -744,9 +744,10 @@ point sums its cells in the order of their global ids, the halo's values
 from their owners. For now the projection writes isosurfaces, cut planes,
 surfaces of single shapes, volumes and boundary zones (below) of
 `[[write_data]]` and the samples of [probes](probes.md#continuous-values).
-On meshes with [curved boundaries](meshes.md#curved-boundaries), volumes,
-boundary zones, cut planes, and probes are written too, isosurfaces and
-shapes not yet. `mallard post
+On meshes with [curved boundaries](meshes.md#curved-boundaries) all of them
+are written; isosurfaces, cut planes, and shapes are cut from the curved cells'
+straight versions, so near a curved wall they end at its straight faces.
+`mallard post
 extract` and `mallard post derive` take `--continuity C0` to write surfaces
 from saved restarts and snapshots.
 
