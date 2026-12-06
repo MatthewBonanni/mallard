@@ -664,9 +664,18 @@ void Solver::read_numerics() {
     hybrid_threshold = find_real_or(hybrid_input, "sensor_threshold", dim::none, 0.65_r);
     hybrid_floor = find_real_or(hybrid_input, "upwind_floor", dim::none, 0.0_r);
     hybrid_dilatation_scale = find_real_or(hybrid_input, "dilatation_scale", dim::none, hybrid_dilatation_scale);
+    static const std::map<std::string, HybridDissipation> dissipations = {
+        {"riemann", HybridDissipation::RIEMANN}, {"entropy_stable", HybridDissipation::ENTROPY_STABLE}};
+    const std::string dissipation = find_value_or<std::string>(hybrid_input, "dissipation", "riemann");
+    if (!dissipations.contains(dissipation)) {
+        throw not_accepted(hybrid_input, "numerics.hybrid.dissipation", dissipation, {"entropy_stable", "riemann"});
+    }
+    hybrid_dissipation = dissipations.at(dissipation);
+    const bool entropy_stable = hybrid_dissipation == HybridDissipation::ENTROPY_STABLE;
     static const std::map<std::string, TwoPointFlux> two_point_fluxes = {{"keep", TwoPointFlux::KEEP},
                                                                          {"ranocha", TwoPointFlux::RANOCHA}};
-    const std::string two_point = find_value_or<std::string>(hybrid_input, "two_point", "keep");
+    const std::string two_point =
+        find_value_or<std::string>(hybrid_input, "two_point", entropy_stable ? "ranocha" : "keep");
     if (!two_point_fluxes.contains(two_point)) {
         throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "ranocha"});
     }
@@ -688,6 +697,14 @@ void Solver::read_numerics() {
         throw not_accepted(hybrid_input, "numerics.hybrid.central", central, {"cell_averages", "reconstructed"});
     }
     hybrid_central = central_fluxes.at(central);
+    if (entropy_stable && (hybrid_two_point != TwoPointFlux::RANOCHA || hybrid_central != CentralFlux::CELL_AVERAGES)) {
+        throw InputError({.key = "numerics.hybrid.dissipation",
+                          .line = line_of(hybrid_input, "dissipation"),
+                          .message = "\"entropy_stable\" dissipates entropy on top of the entropy-conservative flux on "
+                                     "the cells' values, and needs both",
+                          .fix = "Remove two_point and central from [numerics.hybrid]: their defaults with "
+                                 "\"entropy_stable\" are \"ranocha\" and \"cell_averages\""});
+    }
     if (!(hybrid_threshold >= 0.0_r && hybrid_threshold <= 1.0_r) || !(hybrid_floor >= 0.0_r && hybrid_floor <= 1.0_r)) {
         throw InputError({.key = "numerics.hybrid",
                           .line = line_of(hybrid_input),
