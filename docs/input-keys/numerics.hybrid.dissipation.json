@@ -1,0 +1,10 @@
+{
+ "default": "\"riemann\"",
+ "dims": [
+  2
+ ],
+ "set_in": [
+  "examples/shu_osher/entropy_stable.toml"
+ ],
+ "type": "string"
+}
