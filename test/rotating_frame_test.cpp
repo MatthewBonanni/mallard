@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -379,4 +380,83 @@ TEST(RotatingFrame, AbsoluteVelocityNeedsAFrameAndAWord) {
     const std::string typo = replaced(short_couette(), "name = \"inner\"\ntype = \"wall_isothermal\"\nT = 1.0\n",
                                       "name = \"inner\"\ntype = \"wall_isothermal\"\nT = 1.0\nframe = \"lab\"\n");
     EXPECT_NE(setup_error(typo).find(".frame"), std::string::npos) << setup_error(typo);
+}
+
+namespace {
+
+/**
+ * @brief A solid particle of Stokes relaxation time tau at x0 with the relative velocity v0, in the gas of
+ *        annulus(Omega, w) run for n_steps of dt; walls at rest in the laboratory with lab_walls.
+ */
+std::string particle_in_annulus(const double Omega, const double w, const double tau, const double x0[2],
+                                const double v0[2], const uint32_t n_steps, const double dt, const bool lab_walls,
+                                const std::string & keys) {
+    const double density = 1000.0, mu = 0.01, d = std::sqrt(18.0 * mu * tau / density);
+    std::string s = annulus(Omega, w, 32, 4, "n_steps = " + std::to_string(n_steps) + "\ndt = " + number(dt) + "\n");
+    s = replaced(s, "type = \"euler\"", "type = \"navier_stokes\"\nmu = " + number(mu));
+    for (const char * zone : {"inner", "outer"}) {
+        const std::string wall = std::string("name = \"") + zone + "\"\ntype = \"wall_adiabatic\"\n";
+        if (lab_walls) s = replaced(s, wall, wall + "frame = \"absolute\"\n");
+    }
+    s += "[particles]\ntype = \"solid\"\ndrag = \"stokes\"\ndensity = " + number(density) + "\ndiameter = " +
+         number(d) + "\npoints = [[" + number(x0[0]) + ", " + number(x0[1]) + (N_DIM == 3 ? ", 0.15" : "") +
+         "]]\nvelocity = [" + number(v0[0]) + ", " + number(v0[1]) + (N_DIM == 3 ? ", 0.0" : "") + "]\n" + keys;
+    return s;
+}
+
+/** @brief The particle of a particle_in_annulus run: position and velocity. */
+particles::Record run_particle(const std::string & text) {
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(text));
+    solver.run();
+    const std::vector<particles::Record> records = solver.get_particles()->gather();
+    EXPECT_EQ(records.size(), 1u);
+    return records.empty() ? particles::Record{} : records[0];
+}
+
+} // namespace
+
+TEST(RotatingFrame, ParticleInGasAtRestInTheLaboratoryMovesStraightThere) {
+    // Gas at rest in the laboratory, at uniform pressure: there the particle slows on a straight line,
+    // x = x0 + V0 tau (1 - e^{-t/tau}), and in the frame that path turns by -w t. The pressure-gradient force
+    // keeps the buoyancy exact (the gas is not at rest in the frame). Without the Coriolis and centrifugal forces
+    // on the particle it leaves the path by about w^2 r t^2 / 2 = 0.19 at t = 0.5. The tolerance is the gas's own
+    // truncation error on the coarse annulus, which the particle samples (it falls by 3 when the mesh is refined twice)
+    const double w = 1.0, tau = 0.1, t = 0.5, x0[2] = {1.5, 0.0}, V0[2] = {0.0, 0.2};
+    const double v0[2] = {V0[0] + w * x0[1], V0[1] - w * x0[0]};
+    const particles::Record r = run_particle(
+        particle_in_annulus(0.0, w, tau, x0, v0, 200, t / 200, true, "forces = [\"pressure_gradient\"]\n"));
+    const double s = tau * (1.0 - std::exp(-t / tau)), decay = std::exp(-t / tau);
+    const double lab[2] = {x0[0] + V0[0] * s, x0[1] + V0[1] * s}, v_lab[2] = {V0[0] * decay, V0[1] * decay};
+    const double c = std::cos(w * t), sn = std::sin(w * t);
+    const double x[2] = {c * lab[0] + sn * lab[1], -sn * lab[0] + c * lab[1]};
+    // v = R(-wt) v_lab - w z x x
+    const double v[2] = {c * v_lab[0] + sn * v_lab[1] + w * x[1], -sn * v_lab[0] + c * v_lab[1] - w * x[0]};
+    for (size_t i = 0; i < 2; i++) {
+        EXPECT_NEAR(r.x[i], x[i], 5e-3) << "direction " << i;
+        EXPECT_NEAR(r.v[i], v[i], 5e-3) << "direction " << i;
+    }
+}
+
+TEST(RotatingFrame, ParticleInACentrifuge) {
+    // Gas at rest in the frame, its pressure balancing the centrifugal force: a particle released at rest drifts
+    // out under the centrifugal force less its buoyancy, k z with k = (1 - rho / rho_p) w^2, and Stokes drag,
+    // deflected by the Coriolis force. With z = x + i y: z'' = k z - z' / tau - 2 i w z', so
+    // z = (lambda_1 e^{lambda_2 t} - lambda_2 e^{lambda_1 t}) z0 / (lambda_1 - lambda_2) for the roots of
+    // lambda^2 + (1 / tau + 2 i w) lambda - k. A Coriolis force of the wrong sign deflects the other way, one
+    // missing not at all, by 0.2 at t = 1; the tolerance is the gas's truncation error, as above
+    using C = std::complex<double>;
+    const double w = 1.0, tau = 0.5, t = 1.0, x0[2] = {1.5, 0.0}, v0[2] = {0.0, 0.0};
+    const particles::Record r = run_particle(particle_in_annulus(w, w, tau, x0, v0, 400, t / 400, false, ""));
+    const double k = (1.0 - 1.0 / 1000.0) * w * w;
+    const C b(1.0 / tau, 2.0 * w), root = std::sqrt(b * b + 4.0 * k);
+    const C l1 = 0.5 * (-b + root), l2 = 0.5 * (-b - root), z0(x0[0], x0[1]);
+    const C z = (l1 * std::exp(l2 * t) - l2 * std::exp(l1 * t)) * z0 / (l1 - l2);
+    const C dz = l1 * l2 * (std::exp(l2 * t) - std::exp(l1 * t)) * z0 / (l1 - l2);
+    ASSERT_GT(std::abs(z - z0), 0.1);
+    EXPECT_NEAR(r.x[0], z.real(), 5e-3);
+    EXPECT_NEAR(r.x[1], z.imag(), 5e-3);
+    EXPECT_NEAR(r.v[0], dz.real(), 5e-3);
+    EXPECT_NEAR(r.v[1], dz.imag(), 5e-3);
 }
