@@ -44,6 +44,7 @@ import particle_evaporation
 import particle_injection
 import particles
 import post_flame
+import post_signal
 import probes
 import python
 import regions
@@ -92,6 +93,7 @@ def main():
     particle_injection.figures(args.mallard)
     particles.figures(args.mallard)
     post_flame.figures()
+    post_signal.figures()
     rotating_frame.figures()
     scaling.figures()
     schematics.figures()
