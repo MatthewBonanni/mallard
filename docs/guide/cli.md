@@ -988,12 +988,13 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 ```text
 Usage: mallard list models [INPUT] [--format text|json]
 
-Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry and
-flamelet table (FPV), each with the keys it sets (and their values), the keys it
-requires and the keys and tables it does not read, which switching a case to it
-removes. With an input file, reads its keys (not its mesh or mechanism) and
-marks the model it chooses. --format json gives the same as one object (schema
-mallard-gas-models, version 1), for front ends that offer the choice.
+Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry,
+flamelet table (FPV) and frozen flamelet table, each with the keys it sets (and
+their values), the keys it requires and the keys and tables it does not read,
+which switching a case to it removes before setting its keys. With an input
+file, reads its keys (not its mesh or mechanism) and marks the model it chooses.
+--format json gives the same as one object (schema mallard-gas-models, version
+1), for front ends that offer the choice.
 
 Options:
   --format text|json  text: one table per group (of fields) or table (of keys),
