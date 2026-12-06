@@ -59,7 +59,9 @@ struct Elements;
 }
 struct ProbeFluxes;
 struct Distribution;
-class NodeProjection;
+namespace node_projection {
+struct Layout;
+}
 
 /**
  * @brief The fields probes read. Point values need W of every local cell
@@ -701,7 +703,8 @@ class Probes {
              *        reconstruction; its point fields at the welded vertices, its cell fields per element.
              */
             struct Continuous {
-                std::shared_ptr<NodeProjection> projection;
+                std::shared_ptr<node_projection::Layout> layout;
+                uint32_t degree = 1;                    // of the projected field: the reconstruction's polynomials'
                 Kokkos::View<int32_t *> codes;          // the isosurface's field (a plane: unused), then point_variables'
                 std::vector<uint32_t> point_variables;  // the variables written as point data
                 std::vector<uint8_t> is_point;          // per variable

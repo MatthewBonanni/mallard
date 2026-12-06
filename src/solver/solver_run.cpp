@@ -23,6 +23,7 @@
 #include "device_comm.h"
 #include "log.h"
 #include "provenance.h"
+#include "run_endpoint.h"
 #include "snapshot_block.h"
 
 Solver::Solver() {
@@ -132,6 +133,13 @@ void Solver::start_run() {
             print_progress();
             unflush_chemistry();
             publish_status();
+            // Running once its status is published: a client that finds the run answers to status with its step
+            if (control_enabled && comm::is_root()) {
+                run_endpoint::write(provenance::run_id(), comm::size(),
+                                    {.state = "running", .outcome = "", .socket = publishing,
+                                     .control_file_interval = control_file_interval.value_or(0),
+                                     .run_log = endpoint_run_log});
+            }
             // Strang splitting with the half steps of consecutive steps fused into one chemistry call
             defer_chemistry = reacting && fuse_chemistry;
             use_device_steps = device_steps_unsupported().empty();
@@ -290,12 +298,16 @@ int Solver::finish_run() {
         if (checkpoint_writer) checkpoint_writer->finish();
         t_wall_output += output_timer.seconds();
         print_summary(stop);
-        write_end_record(stop);
         for (auto & command : stop_replies) {
-            run_control::reply(command, "stopped at step " + std::to_string(step) + ", t = " +
-                                            logging::real(double(t)) + "; restart: " + restart_file);
+            run_control::finish(command, {.ok = true,
+                                          .message = "stopped at step " + std::to_string(step) + ", t = " +
+                                                     logging::real(double(t)) + "; restart: " + restart_file,
+                                          .step = step,
+                                          .t = double(t),
+                                          .result = run_control::restart_result(restart_file)});
         }
         stop_replies.clear();
+        write_end_record(stop);
         run_hold.reset();
         return control_stop.empty() ? 0 : EXIT_STOPPED;
     });
