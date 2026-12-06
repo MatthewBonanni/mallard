@@ -20,6 +20,7 @@
 #include "face_reconstruction.h"
 #include "mesh.h"
 #include "physics.h"
+#include "scalar_reconstruction.h"
 
 class NodeProjection;
 struct Distribution;
@@ -37,7 +38,7 @@ class HighOrderOutput {
          *        degree 0 for reconstructions without.
          */
         void init(std::shared_ptr<Mesh> mesh, const FaceReconstruction * reconstruction, bool mixture,
-                  LagrangeView & view);
+                  const std::vector<std::string> & species_names, LagrangeView & view);
 
         /**
          * @brief Once the writers requested their fields: the nodes, their geometry and the arrays of their values;
@@ -47,15 +48,18 @@ class HighOrderOutput {
 
         /** @brief Whether any writer writes a view. */
         bool active() const { return built.has_value(); }
+        /** @brief Whether the welded view writes mass fractions, which update then reads from ScalarPointValues. */
+        bool species() const { return built && built->species; }
 
         /**
          * @brief Enqueues the requested fields at every node from the polynomials of
          *        W_cells, current in the halo too; the view's values hold them after a fence.
          *        With the welded view, enqueues their averages over the cells sharing each point,
          *        the halo's through its exchange (collective among neighbors; capturable).
+         * @param species_points With species(): the mass fractions at the nodes, of the cell scalars.
          */
         void update(FaceReconstruction & reconstruction, Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells,
-                    const Euler & physics);
+                    const Euler & physics, const ScalarPointValues * species_points = nullptr, ScalarView scalars = {});
 
         /**
          * @brief Within update: the welded view's averages of the nodes' values (collective among neighbors).
@@ -77,6 +81,7 @@ class HighOrderOutput {
             Kokkos::View<rtype **> basis;          // [node][vertex], but exact
             Kokkos::View<rtype *[N_DIM]> offsets;  // chunk work: nodes from the centroid
             Kokkos::View<rtype *[N_CONSERVATIVE]> W;
+            Kokkos::View<rtype **, Kokkos::LayoutRight> Y;  // chunk work: the mass fractions, with species
         };
         /** @brief The view the writers write, and its device data. */
         struct Built {
@@ -84,7 +89,9 @@ class HighOrderOutput {
             uint64_t n_nodes = 0;
             std::vector<Group> groups;
             Kokkos::View<rtype *[N_DIM]> geometry;  // the vertices and given nodes
-            Kokkos::View<uint8_t *> codes;          // per requested field
+            Kokkos::View<uint16_t *> codes;         // per requested field
+            bool species = false;                   // a requested field is a mass fraction
+            Kokkos::View<uint32_t *> owned;         // with species: the owned cells
             Kokkos::View<uint32_t *> columns;       // per requested field: its first column
             Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace> values;  // [field][node][component]
         };
@@ -116,6 +123,7 @@ class HighOrderOutput {
         void fetch_ids();
 
         std::shared_ptr<Mesh> mesh;
+        std::vector<std::string> species_names;  // mixtures
         LagrangeView * view = nullptr;
         std::optional<Built> built;
         std::optional<Weld> welded;

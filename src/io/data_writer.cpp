@@ -423,7 +423,7 @@ void DataWriter::init(const Input & input,
                           .docs = "docs/guide/output.md#high-order-view"});
     }
     const bool teno = view_in && view_in->order > 0;
-    const auto writable = [&](const Field & f) { return view_in->can_write(f.name); };
+    const auto writable = [&](const Field & f) { return view_in->can_write(f.name, nodes != nullptr); };
     const bool node_field = teno && (std::ranges::any_of(fields, writable) || std::ranges::any_of(node_fields, writable));
     if (whole_mesh && settings.high_order.value_or(node_field)) {
         if (!teno) {
@@ -463,7 +463,7 @@ void DataWriter::init_view(const DataWriter & main, LagrangeView & view_in) {
     std::vector<Field> all = main.fields;
     all.insert(all.end(), main.node_fields.begin(), main.node_fields.end());
     for (const Field & field : all) {
-        if (!view_in.can_write(field.name)) {
+        if (!view_in.can_write(field.name, welded)) {
             fields.push_back(field);
             continue;
         }
