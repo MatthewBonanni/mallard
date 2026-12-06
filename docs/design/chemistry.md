@@ -2498,10 +2498,11 @@ example's README has the table and the profiles.
 
 Flame-wall interaction (`tools/dev/flame_wall.py`): head-on quenching of the
 stoichiometric H2/air flame (h2o2.yaml, mixture-averaged transport, 300 K,
-1 atm; Cantera: `S_L` = 2.332 m/s, `T_b` = 2379 K, thermal thickness
-`delta_T` = 329 um, `delta_L = lambda_u / (rho_u cp_u S_L)` = 19.9 um)
-against an isothermal wall at 300 K. A 1D strip of 4 um cells, started from
-Cantera's flame 0.4 mm from the wall with the fresh gas at rest and the
+1 atm; Cantera on a converged grid: `S_L` = 2.331 m/s, `T_b` = 2384 K,
+thermal thickness `delta_T` = 328 um, `delta_L = lambda_u / (rho_u cp_u S_L)`
+= 19.9 um; the runs below started from its solution at refine criteria 0.02,
+2.332 m/s, 2379 K and 329 um) against an isothermal wall at 300 K. A 1D
+strip of 4 um cells, started from Cantera's flame 0.4 mm from the wall with the fresh gas at rest and the
 burnt gas leaving through a pressure outlet; MUSCL, HLLC, SSPRK3, CFL 1.
 The wall heat flux is the solver's (the boundary cell's conduction to the
 wall), the flame position the wall distance of the largest H2 consumption

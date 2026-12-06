@@ -243,16 +243,16 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
         comm::enqueue_wait(comm_space, Kokkos::DefaultExecutionSpace());
         if (local_faces.size() > 0) launch_convective_flux(local_faces);
         face_exchange.start(comm_space, face_solution);
-        Kokkos::View<rtype **[2][N_CONSERVATIVE]> polynomials;
+        Kokkos::View<rtype **[2][N_CONSERVATIVE]> point_gradients;
         if (polynomial_viscous) {
-            polynomials = dynamic_cast<const TENO &>(*face_reconstruction).polynomials;
-            polynomial_exchange.start(comm_space, polynomials);
+            point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients.values;
+            point_gradient_exchange.start(comm_space, point_gradients);
         }
         if (viscous_gradients_due) {
             gated::parallel_for("viscous_gradients", HeavyRange<>(0, n_gradient_cells()), viscous_gradient());
         }
         face_exchange.finish(comm_space, face_solution);
-        if (polynomial_viscous) polynomial_exchange.finish(comm_space, polynomials);
+        if (polynomial_viscous) point_gradient_exchange.finish(comm_space, point_gradients);
         comm::enqueue_wait(Kokkos::DefaultExecutionSpace(), comm_space);
         if (partition_faces.size() > 0) launch_convective_flux(partition_faces);
     } else {
@@ -331,13 +331,12 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
 
 void Solver::set_polynomial_flux(ViscousFluxFunctor & functor) const {
     const auto & teno = dynamic_cast<const TENO &>(*face_reconstruction);
-    functor.polynomials = CellPolynomials{teno.polynomials, mesh->cell_coords, teno.degree};
-    functor.points = FacePoints{teno.quadrature_face.points, teno.face_nodes, teno.node_coords, mesh->face_coords,
-                                teno.face_quad_points, teno.face_rule};
-    functor.face_solution = face_solution;
+    functor.point_gradients = teno.face_point_gradients;
+    functor.fitted_walls = teno.fitted_walls;
     functor.quad_weights = teno.quadrature_face.weights;
     functor.face_weights = flux_weights;
     functor.quad_normals = teno.face_quad_normals;
+    if (axisymmetric) functor.planar_area = mesh->face_area;
 }
 
 void Solver::start_reconstruction(StateView solution) {
@@ -457,10 +456,39 @@ void Solver::update_upwind_sensor() {
     gated::parallel_for("upwind_gradients", HeavyRange<>(0, n_gradient_cells()), viscous_gradient());
     Kokkos::View<rtype *, Kokkos::LayoutStride> cell_gamma;
     if (is_mixture()) cell_gamma = Kokkos::subview(cell_scalars, Kokkos::ALL(), species_names.size());
-    gated::parallel_for("upwind_sensor", n_gradient_cells(),
-                        UpwindSensorFunctor{viscous_gradients, W_cells, mesh->cell_volume, physics.get_gamma(),
-                                            cell_gamma, cell_upwind, hybrid_threshold, hybrid_floor,
-                                            hybrid_dilatation_scale});
+    UpwindSensorFunctor sensor{viscous_gradients, W_cells,     mesh->cell_volume, physics.get_gamma(),
+                               cell_gamma,        cell_upwind, hybrid_threshold,  hybrid_floor,
+                               hybrid_dilatation_scale};
+    if (!sensor_gradients.is_allocated()) {
+        gated::parallel_for("upwind_sensor", n_gradient_cells(), sensor);
+        return;
+    }
+    // TENO: the central polynomials' gradients where it finds the cell smooth, least squares elsewhere
+    const uint32_t n_owned = mesh->n_owned(), n = n_gradient_cells();
+    const auto & teno = dynamic_cast<const TENO &>(*face_reconstruction);
+    face_reconstruction->cell_gradients(W_cells, sensor_gradients, n_owned);
+    const Kokkos::View<rtype *> sigma = teno.troubled;
+    const rtype threshold = teno.sigma_threshold;
+    const Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> P = sensor_gradients, G = viscous_gradients;
+    gated::parallel_for("upwind_troubled_gradients", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        if (sigma(c) < threshold) return;
+        FOR_I_CONSERVATIVE for (uint8_t d = 0; d < N_DIM; d++) P(c, i, d) = G(c, i, d);
+    });
+    UpwindSensorFunctor smooth = sensor;
+    smooth.gradients = sensor_gradients;
+    gated::parallel_for("upwind_sensor", n_owned, smooth);
+    if (n <= n_owned) return;
+    if (!halo.active()) {
+        gated::parallel_for("upwind_sensor_rest", Kokkos::RangePolicy<>(n_owned, n), sensor);
+        return;
+    }
+    // The faces' upwind fractions read the halo cells' as their owners have them
+    const StateView packed = sensor_halo.flow;
+    const Kokkos::View<rtype *> upwind = cell_upwind;
+    gated::parallel_for("upwind_sensor_pack", n_owned, KOKKOS_LAMBDA(const uint32_t c) { packed(c, 0) = upwind(c); });
+    halo.exchange(sensor_halo);
+    gated::parallel_for("upwind_sensor_unpack", Kokkos::RangePolicy<>(n_owned, n),
+                        KOKKOS_LAMBDA(const uint32_t c) { upwind(c) = packed(c, 0); });
 }
 
 void Solver::add_geometric_source(StateView rhs, Kokkos::View<rtype *, Kokkos::LayoutStride> mu) {
