@@ -5,7 +5,7 @@ cylinder changes with the Reynolds number, or how much of a drag coefficient is 
 asks both of the [cylinder tutorial](cylinder.md)'s case with two campaign files: a sweep over five
 Reynolds numbers, compared with Williamson's measured Strouhal curve, and a study on three meshes that
 gives the observed order, the extrapolated value and the grid convergence index (GCI) of the Strouhal
-number and the drag. The sweep takes about 35 minutes and the mesh study about @STUDY_TIME@ on two CPU
+number and the drag. The sweep takes about 35 minutes and the mesh study about 50 minutes on two CPU
 threads of a laptop, two points at a time.
 
 You will use: a campaign file (`[[axis]]`, `set`, `[[qoi]]`, `[run]`), `python -m mallard.campaign plan`, `run`,
@@ -199,7 +199,7 @@ with the same `Cd` and `St` quantities. `kind = "mesh"` makes `h` a refinement a
 size, 1 the tutorial's mesh. A generated mesh (`[mesh] type = "cartesian"`) is refined by the campaign
 itself, which divides `Nx`, `Ny` and `Nz` by `h`; a Gmsh mesh is made by `command`, run in each point's
 directory before its first run, with `{1 / h}` replaced by the point's value. `cylinder.geo` divides every
-cell size by `refine`, so the three meshes have @CELLS@ cells.
+cell size by `refine`, so the three meshes have 6,708, 13,014 and 26,286 cells.
 
 ```bash
 python -m mallard.campaign run mesh_study.toml
@@ -212,13 +212,28 @@ campaign computed for each point, so the observed order, the Richardson extrapol
 same as for runs studied by hand ([From run to figure](post_processing.md#6-how-large-is-the-discretization-error-mallard-post-convergence)):
 
 ```text
-@CONVERGENCE@
+all: 3 points, h = 1.4, 1, 0.7
+qoi  finest   extrapolated  order  GCI       behavior   status
+Cd   1.36839  1.36848       4.62   0.00808%  monotonic  warning
+St   0.16595  0.166073      2.89   0.0924%   monotonic  ok
+  Cd: converging monotonically, order 4.62 (design 3), extrapolated 1.3684807; fine-grid value 1.3683922 +/- 0.00808% (GCI, Fs = 1.25); order 4.62 is more than 1 from the design order 3
+  St: converging monotonically, order 2.89 (design 3), extrapolated 0.16607277; fine-grid value 0.16595015 +/- 0.0924% (GCI, Fs = 1.25)
 ```
 
 ![St and the mean drag against (h / h1)^p for the three meshes, the line to the extrapolated value and the GCI of the finest mesh](../images/tutorials/campaign_mesh_study-light.svg#gh-light-mode-only)
 ![St and the mean drag against (h / h1)^p for the three meshes, the line to the extrapolated value and the GCI of the finest mesh](../images/tutorials/campaign_mesh_study-dark.svg#gh-dark-mode-only)
 
-@STUDY_DISCUSSION@
+The Strouhal number converges at an observed order of 2.89, close to the scheme's 3, to 0.1661; on the
+tutorial's mesh (h = 1) it is 0.1657, 0.2% below the extrapolated value, and the GCI of the finest mesh
+is 0.09%. The mesh is not what limits the comparison with Williamson's curve above.
+
+The drag tells a second story. It also converges monotonically, but its changes, 0.0016 and then 0.0004,
+are smaller than the uncertainty of each mean: `Cd_ci` of the sweep's Re = 100 point is 0.0029. The
+observed order of 4.62, which `convergence` flags as more than 1 from the design order, is fitted to
+differences of the size of the statistical noise, and its GCI of 0.008% is not an error estimate. What the
+study does show is that the mesh error of the mean drag is 0.15% on the coarsest mesh and 0.03% on the
+tutorial's, under its sampling uncertainty: a longer window, not a finer mesh, would sharpen it. The point at h = 1 is the
+sweep's Re = 100 point made again (the same mesh and input), and its drag, 1.3680, matches.
 
 ## 6. Going further
 

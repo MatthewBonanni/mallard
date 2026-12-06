@@ -20,7 +20,7 @@ the commands stay working.
 | 8 | [Measuring a flow](measuring.md) | Named regions, region probes, fluxes through cut planes, wall probes, a control-volume balance, phase averages, a probe's spectrum | 10 minutes, laptop | The wall force and the conservation laws |
 | 9 | [From run to figure](post_processing.md) | What a run wrote (the run report, `mallard info`), probes, fields and averages after the run (`mallard post extract`, `post derive`, `post average`), a grid convergence study (`mallard post convergence`), figures with the Python package | 16 minutes, laptop | Steady wake at Re = 40: reference computations and experiment |
 | 10 | [Laminar airfoil](airfoil.md) | A structured Gmsh C-grid, steady state by time marching, wall forces, Cp and Cf, separation | 15 minutes, one GPU | High-Order CFD Workshop case C1.3 |
-| 11 | [Campaigns](campaigns.md) | A campaign file, a Reynolds sweep run two points at a time and resumed, quantities of interest with confidence intervals in one table, a mesh study with the GCI | @TIME@, laptop | Williamson's Strouhal curve |
+| 11 | [Campaigns](campaigns.md) | A campaign file, a Reynolds sweep run two points at a time and resumed, quantities of interest with confidence intervals in one table, a mesh study with the GCI | 1.5 hours, laptop | Williamson's Strouhal curve |
 
 Tutorials 1 to 5, 7 to 9 and 11 run on a laptop CPU; 8, 9 and 11 follow on from 3. For more cases, the
 [examples](https://matthewbonanni.github.io/mallard/docs/examples/) are a catalog of ready-to-run inputs,
