@@ -78,14 +78,14 @@ def _status(args):
 def _results_options(p):
     _select_options(p)
     p.add_argument("--output", metavar="FILE",
-                   help="the table: .csv, or .parquet with pyarrow (default: results.csv next to the campaign file)")
+                   help="the table: .csv, or .parquet with pyarrow (default: NAME.results.csv next to the campaign file NAME.toml)")
 
 
 def _results(args):
     c = spec.load(args.campaign)
     pts = points.select(points.plan(c), args.only)
     rows = qoi.results(c, pts)
-    out = args.output or os.path.join(c.root, "results.csv")
+    out = args.output or os.path.splitext(c.path)[0] + ".results.csv"
     qoi.write(rows, out)
     shown = ["point"] + [a.name for a in c.axes] + ["status"] + [k for q in c.qois
                                                                 for k in (q.name, q.name + "_ci") if k in rows[0]]
