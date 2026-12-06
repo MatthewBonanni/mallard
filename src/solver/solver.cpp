@@ -39,6 +39,7 @@
 #include "region_input.h"
 #include "region_motion.h"
 #include "provenance.h"
+#include "run_endpoint.h"
 #include "run_log.h"
 #include "snapshot_block.h"
 #include "gradient.h"
@@ -62,6 +63,11 @@ Input unrecorded(Input value) {
 int Solver::init(const std::string & input_file_name, const std::string & restart_file) {
     std::ifstream in(input_file_name, std::ios::binary);
     provenance::start_run();
+    // Before the setup, so that a run stuck in it is found too; signals end it at once until it runs
+    if (control_enabled && comm::is_root()) {
+        run_endpoint::write(provenance::run_id(), comm::size(), {.state = "setup", .outcome = "", .socket = false,
+                                                                  .control_file_interval = 0, .run_log = ""});
+    }
     provenance::set_input(input_file_name, std::string(std::istreambuf_iterator<char>(in), {}));
     input_from_file = true;
     Input parsed = parse_input(input_file_name);
