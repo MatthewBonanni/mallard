@@ -2416,11 +2416,12 @@ class WriteData(Table):
             zlib.
         continuity: (`vtkhdf`, `vtu`, an `isosurface` or unbounded `cut_plane` region) `"discontinuous"`
             (default): each element from its own cell's reconstruction, as written so far. `"C0"`: the C0
-            projection: the reconstruction's values averaged at the mesh nodes over the cells sharing them, the
+            projection: the reconstruction's polynomials averaged over the cells sharing each mesh node (and, with
+            TENO, points inside the crossed edges, for the polynomials' degree), across periodic boundaries too, the
             surface cut from that continuous field, watertight with shared vertices, the fields of the
             reconstruction as point data there, a `NORMAL` per vertex, cell fields as cell data, and the file
-            labeled `continuity = "C0"`. Degree 1 for now; `"C0"` is an error on other regions, the whole mesh, and
-            with `high_order = true`. Default: `"discontinuous"`. One of discontinuous, C0.
+            labeled `continuity = "C0"`. `"C0"` is an error on other regions, the whole mesh, and with `high_order =
+            true`. Default: `"discontinuous"`. One of discontinuous, C0.
         fields: (`vtkhdf`, `vtu`, `xdmf`) Any of `RHO`, `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, `U_X`, `U_Y`,
             (3D) `U_Z`, `P`, `T`, `H`, `CFL`, `MACH` (with each cell's frozen gamma for mixtures), the vectors
             `RHOU` and `U` (written with 3 components, zero z in 2D), `VORTICITY` (3D: the vector of `VORTICITY_X`,
