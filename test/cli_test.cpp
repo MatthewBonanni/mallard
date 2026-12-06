@@ -973,6 +973,29 @@ TEST(CliTest, OutputGuideTableIsTheFieldCatalog) {
     }
 }
 
+// An inert flamelet case is marked as the frozen flamelet model, whose keys a front end applies to switch to it.
+// Catches the listing or the marking falling back to the reacting flamelet.
+TEST(CliTest, ListModelsMarksAnInertFlameletCase) {
+    SKIP_UNDER_MPI();
+    std::ofstream("inert_flamelet_models.toml") << "[physics]\ngas = \"flamelet\"\ntable = \"t.h5\"\n"
+                                                   "[chemistry]\nenabled = false\n";
+    const Result text = run({"list", "models", "inert_flamelet_models.toml"}, true);
+    EXPECT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(contains(text.out, "frozen_flamelet *")) << text.out;
+    const Result listed = run({"list", "models", "inert_flamelet_models.toml", "--format", "json"}, true);
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value v = json::parse(listed.out);
+    EXPECT_EQ(v["current"].string, "frozen_flamelet");
+    const json::Value * frozen = nullptr;
+    for (const json::Value & m : v["models"].array) {
+        if (m["name"].string == "frozen_flamelet") frozen = &m;
+    }
+    ASSERT_NE(frozen, nullptr) << listed.out;
+    EXPECT_EQ((*frozen)["sets"]["physics.gas"].string, "\"flamelet\"");
+    EXPECT_EQ((*frozen)["sets"]["chemistry.enabled"].string, "false");
+    EXPECT_EQ((*frozen)["requires"].array.size(), 1u);
+}
+
 TEST(CliTest, ListSpeciesGivesTheMechanismsSpecies) {
     SKIP_UNDER_MPI();
     if (Mallard_DIM != 2) GTEST_SKIP() << "the mixture fixture is a 2D case";
