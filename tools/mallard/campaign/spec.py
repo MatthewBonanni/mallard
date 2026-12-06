@@ -84,7 +84,7 @@ class Axis:
     range: tuple = None
     n: int = None
     spacing: str = "linear"
-    set: dict = field(default_factory=dict)
+    set: dict = None  # None: the axis's name is the solver key it sets
 
     @property
     def sampled(self):
@@ -294,10 +294,11 @@ def _resolve(value, variables, where):
 
 
 def settings(campaign, values):
-    """The solver keys of a point and their values, in order: each axis's `set`, or the axis's own name."""
+    """The solver keys of a point and their values, in order: each axis's `set` (`{}` sets none, for an axis other
+    axes' or the QoIs' expressions read), or without one the key the axis is named after."""
     out = {}
     for a in campaign.axes:
-        if not a.set:
+        if a.set is None:
             out[a.name] = values[a.name]
             continue
         for key, v in a.set.items():
