@@ -178,6 +178,7 @@ void Solver::init_output(region::Regions & regions) {
         }
     }
     probes.set_reconstruction(face_reconstruction.get());
+    probes.set_distribution(&distribution, halo.uses_nccl());
     probes.set_cell_fields(cell_fields());
     probes.init(input, *mesh, regions, species_names,
                 find_value_or<std::string>(input, "initialize", "type", "") == "restart", is_viscous(), data,
@@ -188,10 +189,12 @@ void Solver::init_output(region::Regions & regions) {
         const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart" &&
                             std::filesystem::exists(run_log_file);
         run_log::open(run_log_file, resume, report_file);
+        endpoint_run_log = run_log_file;
     } else {
         run_log::close();
     }
-    high_order_output.init(mesh, face_reconstruction.get(), is_mixture(), lagrange_view);
+    high_order_output.init(mesh, face_reconstruction.get(), is_mixture(), species_names, lagrange_view);
+    probes.init_nodes(node_values, *mesh, species_names);
     if (contains_optional(input, "write_data")) {
         const auto outputs = find_value<std::vector<Input>>(input, "write_data");
         for (size_t i = 0; i < outputs.size(); i++) {
@@ -199,7 +202,11 @@ void Solver::init_output(region::Regions & regions) {
         }
         stop_if_failed();
     }
-    high_order_output.setup();
+    high_order_output.setup(&distribution, halo.uses_nccl());
+    probes.setup_nodes();
+    if (is_mixture() && (high_order_output.species() || probes.point_species())) {
+        species_points.init(scalar_reconstruction);
+    }
     if (probes.any_gradients()) allocate_viscous_gradients();
     if (std::none_of(data_writers.begin(), data_writers.end(),
                      [](const auto & writer) { return writer->get_format() == DataFormat::RESTART; })) {
@@ -344,7 +351,7 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions) {
         data_writers.push_back(std::make_unique<DataWriter>());
         const CellSubset * cells = mesh_fields ? subset : nullptr;
         data_writers.back()->init(output, data, mesh, restart_variables(), cells, prefix,
-                                  cells ? nullptr : &lagrange_view);
+                                  cells ? nullptr : &lagrange_view, &node_values);
         data_writers.back()->set_async(async_output, io_threads);
         writer_particles.push_back(-1);
         if (!with_particles) return;
@@ -448,13 +455,22 @@ void Solver::write_data(bool force) {
     }
     const bool high_order = std::any_of(data_writers.begin(), data_writers.end(),
                                         [&](const auto & w) { return w->high_order_due(step, t, force); });
-    if (high_order || std::any_of(data_writers.begin(), data_writers.end(), [&](const auto & w) {
+    const bool nodes = std::any_of(data_writers.begin(), data_writers.end(),
+                                   [&](const auto & w) { return w->nodes_due(step, t, force); });
+    if (high_order || nodes || std::any_of(data_writers.begin(), data_writers.end(), [&](const auto & w) {
             return w->follows_solution() && (force || w->due(step, t));
         })) {
         update_cell_W();
     }
     update_primitives();
-    if (high_order) high_order_output.update(*face_reconstruction, W_cells, physics);
+    if (high_order) {
+        high_order_output.update(*face_reconstruction, W_cells, physics,
+                                 species_points.active() ? &species_points : nullptr, cell_scalars);
+    }
+    if (nodes) {
+        ProbeFluxes fluxes;
+        probes.update_nodes(probe_fields(fluxes));
+    }
     copy_device_to_host();
     for (size_t k = 0; k < data_writers.size(); k++) {
         if (writer_particles[k] >= 0 && (force || data_writers[k]->due(step, t))) stage_particle_snapshot(k);

@@ -27,6 +27,7 @@
 #include "device_comm.h"
 #include "log.h"
 #include "provenance.h"
+#include "run_endpoint.h"
 #include "run_log.h"
 #include "snapshot_block.h"
 #include "run_report.h"
@@ -299,8 +300,10 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
                                                       (hybrid_central == CentralFlux::CELL_AVERAGES
                                                            ? "cell values"
                                                            : "reconstructed states") +
-                                                      ", the Riemann solver where the compression sensor exceeds "
-                                                      "its threshold");
+                                                      (hybrid_dissipation == HybridDissipation::ENTROPY_STABLE
+                                                           ? ", entropy-stable dissipation"
+                                                           : ", the Riemann solver") +
+                                                      " where the compression sensor exceeds its threshold");
     }
     numerical.emplace_back("Time integrator", TIME_INTEGRATOR_NAMES.at(time_integrator->get_type()));
     if (step_controller.enabled()) numerics.add(step_controller.summary());
@@ -452,6 +455,7 @@ void Solver::print_summary(const RunEnd & end) const {
 
 void Solver::write_end_record(const RunEnd & how) {
     end_recorded = true;
+    if (comm::is_root()) run_endpoint::end(how.outcome);
     const double total = timer.seconds();
     const uint64_t steps = step - step_run_start;
     std::optional<DataWriter::Recorded> snapshot, restart;

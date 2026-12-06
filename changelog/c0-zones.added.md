@@ -1,0 +1,1 @@
+- `continuity = "C0"` also writes snapshots of boundary zones: each node of the zone takes the average of the boundary states of the zone's faces sharing it, so a no-slip wall shows zero velocity at its nodes and the zone is one connected surface (a polyline in 2D) with point data.
