@@ -124,6 +124,13 @@ Everything the input says about velocities is relative to the frame:
   every frame; an outlet spanning several radii sees the centrifugal pressure
   rise across it, so give its pressure as an expression of position (for a
   uniform density, `p = "p0 + 0.5 * rho0 * Omega^2 * (x^2 + y^2)"`).
+- **Particles:** positions and velocities are relative to the frame too
+  (`velocity` of `[particles]` and of injectors). Solid particles and
+  droplets feel the Coriolis acceleration `-2 Omega x v` (with their added
+  mass) and the centrifugal one, which acts on them as gravity does,
+  buoyancy and added mass included; with two-way coupling the gas receives
+  neither, as it does not receive gravity. Tracers follow the relative gas
+  velocity.
 - **Output:** `U`, `MACH`, `P0` and the other velocity fields are relative.
   The derived fields `U_ABS_X`, `U_ABS_Y` (and `U_ABS_Z` in 3D) are the
   absolute velocity `U + Omega x r`, and `ROTHALPY` the rothalpy below
@@ -153,7 +160,7 @@ Pitfalls:
   TENO on quadrilaterals and hexahedra between walls and symmetry planes; on
   other cells, with MUSCL, and where the density varies over a cell, the
   equilibrium holds to the truncation error.
-- Not available with `[particles]` or in axisymmetric runs. With rotational
+- Not available in axisymmetric runs. With rotational
   periodicity, the periodic rotation must be about the frame's axis: the
   setup checks that every rotational `[[periodic]]` pair turns about it
   (parallel axes, and the frame's origin on the pair's axis).

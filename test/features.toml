@@ -279,6 +279,8 @@
 "RotatingFrame.CouetteFlowInTheFrameOfTheInnerCylinder" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
 "RotatingFrame.WallAtRestInTheLaboratoryNeedsNoExpression" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
 "RotatingFrame.AbsoluteVelocityOfTimeIsConvertedOnTheDevice" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
+"RotatingFrame.ParticleInGasAtRestInTheLaboratoryMovesStraightThere" = ["rotating_frame", "particles", "navier_stokes", "teno5", "hllc", "ssprk3", "curved"]
+"RotatingFrame.ParticleInACentrifuge" = ["rotating_frame", "particles", "navier_stokes", "teno5", "hllc", "ssprk3", "curved"]
 
 [rotational_periodic_test]
 "RotationalSector.MatchesTheFullAnnulus" = [
