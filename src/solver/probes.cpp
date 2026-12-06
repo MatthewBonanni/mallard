@@ -2762,6 +2762,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                 c0_unsupported("an isosurface clipped, flipped, or on a mesh with curved cells");
             }
             k->mesh = mesh_in;
+            k->degree = std::max<uint32_t>(polynomial_degree, 1);
             k->summary = iso ? p.isosurface->region->summary() : "cut plane";
             k->codes = to_device(codes, "probe_c0_codes");
         }
@@ -4643,45 +4644,52 @@ void Probes::Probe::order_covered(const uint32_t n, const uint32_t * cells, cons
 void Probes::Probe::extract_continuous(const ProbeFields & fields) {
     Continuous & k = *continuous;
     const Mesh & mesh = *k.mesh;
-    if (!k.projection) k.projection = std::make_shared<NodeProjection>(mesh);
-    const NodeProjection & projection = *k.projection;
+    if (!k.layout) k.layout = std::make_shared<node_projection::Layout>(mesh, k.degree);
+    const node_projection::Layout & layout = *k.layout;
     const uint32_t n_cols = static_cast<uint32_t>(k.codes.extent(0));
-    const std::vector<uint32_t> & cells = projection.sample_cells();
-    const std::vector<uint32_t> & sample_nodes = projection.sample_nodes();
-    // The values of each cell's polynomial at its nodes, evaluated as point samples a chunk at a time
-    constexpr size_t CHUNK = size_t(1) << 22;
-    projection.begin(n_cols);
-    for (size_t first = 0; first < cells.size(); first += CHUNK) {
-        const size_t end = std::min(cells.size(), first + CHUNK);
-        probe::CellPoints set;
-        for (size_t s = first; s < end; s++) {
-            probe::Point x{};
-            for (size_t d = 0; d < N_DIM; d++) x[d] = static_cast<double>(mesh.h_node_coords(sample_nodes[s], d));
-            set.cells.push_back(cells[s]);
-            set.points.push_back(x);
+    node_projection::Field field;
+    field.q = layout.q;
+    field.m = n_cols - 1;
+    field.plane = k.plane;
+    field.x0 = k.x;
+    field.n = k.n;
+    field.value = k.value;
+    field.first = layout.first;
+    field.anchor_row = layout.anchor_row;
+    // The values of each cell's polynomial at its points, evaluated as point samples a chunk at a time, averaged
+    // over the cells sharing each point into rows of field
+    const auto project = [&](const NodeProjection & projection, const std::vector<uint32_t> & cells,
+                             const Kokkos::View<uint32_t *> & slots, const std::vector<std::array<double, 3>> & points) {
+        constexpr size_t CHUNK = size_t(1) << 22;
+        Kokkos::View<double **, Kokkos::LayoutRight> averages("probe_c0_values", projection.n_groups(), n_cols);
+        const uint32_t block = projection.columns_per_pass(n_cols);
+        for (uint32_t j0 = 0; j0 < n_cols; j0 += block) {
+            projection.begin(std::min(block, n_cols - j0));
+            for (size_t first = 0; first < cells.size(); first += CHUNK) {
+                probe::CellPoints set;
+                for (size_t s = first; s < std::min(cells.size(), first + CHUNK); s++) {
+                    probe::Point x{};
+                    for (size_t d = 0; d < N_DIM; d++) x[d] = points[s][d];
+                    set.cells.push_back(cells[s]);
+                    set.points.push_back(x);
+                }
+                Samples samples;
+                samples.polynomial_gradients = k.gradients;
+                samples.in_cells(mesh, set, {}, n_cols);
+                samples.evaluate(Sampling::POINT, k.codes, fields, reference, false, false);
+                projection.pack(samples.values, slots, static_cast<uint32_t>(first), j0);
+            }
+            projection.average(fields.distribution, fields.nccl, averages, j0);
         }
-        Samples samples;
-        samples.polynomial_gradients = k.gradients;
-        samples.in_cells(mesh, set, {}, n_cols);
-        samples.evaluate(Sampling::POINT, k.codes, fields, reference, false, false);
-        projection.pack(samples.values, static_cast<uint32_t>(first));
+        const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), averages);
+        field.rows.insert(field.rows.end(), h.data(), h.data() + h.size());
+    };
+    project(*layout.projection, layout.sample_cells, layout.sample_slots, layout.sample_points);
+    if (field.q > 1) {
+        const node_projection::EdgeSamples edges = node_projection::edges(mesh, layout, field);
+        project(*edges.projection, edges.cells, edges.slots, edges.points);
     }
-    Kokkos::View<double **, Kokkos::LayoutRight> node_values("probe_c0_node_values", mesh.n_nodes, n_cols);
-    projection.average(fields.distribution, fields.nccl, node_values);
-    const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), node_values);
-    const uint32_t m = n_cols - 1;
-    std::vector<double> levels(mesh.n_nodes), values(size_t(mesh.n_nodes) * m);
-    for (uint32_t n = 0; n < mesh.n_nodes; n++) {
-        if (k.plane) {
-            double level = 0.0;
-            for (size_t d = 0; d < N_DIM; d++) level += k.n[d] * (static_cast<double>(mesh.h_node_coords(n, d)) - k.x[d]);
-            levels[n] = level;
-        } else {
-            levels[n] = h(n, 0) - k.value;
-        }
-        for (uint32_t j = 0; j < m; j++) values[size_t(n) * m + j] = h(n, 1 + j);
-    }
-    const node_projection::Cut cut = node_projection::cut(mesh, levels, values, m);
+    const node_projection::Cut cut = node_projection::cut(mesh, field);
     select_snapshot_elements(*this, mesh, cut.elements, N_DIM - 1, k.summary, static_cast<uint32_t>(codes.extent(0)),
                              &cut.vertex_values);
 }
