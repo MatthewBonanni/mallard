@@ -91,12 +91,34 @@ Everything the input says about velocities is relative to the frame:
 - **Initial state:** `[initialize]` gives the relative velocity. Gas at rest
   in the laboratory turns backward in the frame, `u = -Omega x r`.
 - **Walls:** a wall without `u` is at rest in the frame (it turns with it).
-  A wall at rest in the laboratory moves at `u = -Omega x r` relative to the
-  frame; in 2D, with the origin at `(0, 0)`, `u = ["Omega * y", "-Omega * x"]`.
+  A wall at rest in the laboratory, such as a casing around a rotor, takes
+  `frame = "absolute"` and no `u`: it moves at `u = -Omega x r` relative to
+  the frame, which Mallard computes at each face.
   Walls and symmetry planes continue the centrifugal pressure gradient in
   their ghost states, as they do the hydrostatic one under gravity.
-- **Inflow and outflow:** the velocity of `inlet_state`, `farfield` and
-  `dirichlet` conditions is relative, and the stagnation state of
+- **Laboratory velocities:** `frame = "absolute"` on a wall, an
+  `inlet_state` (without `nscbc`) or a `farfield` gives its `u` in the
+  laboratory frame, numbers or expressions alike; each face takes
+  `u - Omega x r`. An axial inflow into a rotor, `u = [0, 0, 20]` in the
+  laboratory, enters the frame with the swirl `-Omega x r`:
+
+  ```toml
+  [[boundaries]]
+  name = "casing"
+  type = "wall_adiabatic"
+  frame = "absolute"            # at rest in the laboratory
+
+  [[boundaries]]
+  name = "inflow"
+  type = "inlet_state"
+  u = [0.0, 0.0, 20.0]          # laboratory velocity
+  p = 101325.0
+  T = 300.0
+  frame = "absolute"
+  ```
+
+- **Inflow and outflow:** without `frame`, the velocity of `inlet_state`,
+  `farfield` and `dirichlet` conditions is relative, and the stagnation state of
   `inlet_stagnation` is the relative one, `p0 = p + rho |u|^2 / 2` at low
   Mach numbers. The pressure of `outlet_pressure` is static and the same in
   every frame; an outlet spanning several radii sees the centrifugal pressure

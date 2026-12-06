@@ -254,6 +254,16 @@ class BoundaryFields {
         /** @brief The key of slot s in messages. */
         std::string slot_key(int s) const;
 
+        /**
+         * @brief Whether the velocity is given in the laboratory frame (frame = "absolute"): the condition
+         *        then takes u - omega x r of the rotating frame at each face.
+         */
+        bool is_absolute() const { return absolute; }
+
+        /** @brief The rotating frame of an absolute velocity. */
+        void set_frame(const RotatingFrame & f) { frame = f; }
+        const RotatingFrame & get_frame() const { return frame; }
+
     private:
         BoundaryType type;
         std::string where;
@@ -264,6 +274,8 @@ class BoundaryFields {
         BoundaryValue p, T, flux;
         bool has_p = false, has_T = false, has_flux = false;
         std::string vector_key, p_key, T_key, flux_key;
+        bool absolute = false;
+        RotatingFrame frame;
 
         std::vector<const BoundaryValue *> values() const;
 };
@@ -376,7 +388,8 @@ class TimedBoundaryFields {
         Kokkos::View<double *[boundary_variable::COUNT]> face_x;
         // The speed's direction, or the inward normal (of a mass flux vector, or of a direction of t)
         Kokkos::View<double *[N_DIM]> face_direction;
-        Kokkos::View<uint8_t *[2]> set_type;            // type, Vector
+        Kokkos::View<uint8_t *[3]> set_type;            // type, Vector, absolute velocity
+        RotatingFrame frame;                            // of absolute velocities
         Kokkos::View<int32_t *[BoundaryFields::N_SLOTS]> set_slot;  // program, -1 if none
         Kokkos::View<int32_t *[4]> set_composition;                 // first, count, balance, mole
         Kokkos::View<int32_t *[N_DIM]> set_direction;               // programs of a direction of t, -1 if none

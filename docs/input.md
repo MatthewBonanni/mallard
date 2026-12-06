@@ -682,7 +682,12 @@ A vector (`u` of `inlet_state`, walls and `farfield`; `mass_flux`) is either
 `N_DIM` components (each a number or an expression), or one number or
 expression, a magnitude along `direction` (normalized; default the inward
 normal of each face). A vector together with `direction` is an error; a wall
-speed needs its `direction`, and `farfield` takes a vector only. `direction`
+speed needs its `direction`, and `farfield` takes a vector only. With
+[`[frame]`](#frame), `frame = "absolute"` on a wall, `inlet_state` (without
+`nscbc`) or `farfield` gives its `u` in the laboratory frame, converted at
+each face to the relative `u - Omega x r`; a wall with `frame = "absolute"`
+and no `u` is at rest in the laboratory. The default, `"relative"`, gives
+`u` relative to the frame. `direction`
 (also the flow direction of `inlet_stagnation` and `inlet_mass_flow`) is
 `N_DIM` numbers or expressions of `x`, `y`, `z`, `t`, normalized at each
 face; at inlets it must point into the domain at every face and time.
@@ -1756,7 +1761,8 @@ The scheme is not exactly well balanced: hydrostatic states carry small spurious
 
 Optional: solve in a frame rotating at a constant angular velocity. Velocities
 everywhere in the input (initial state, walls, inflows) and in the output are
-relative to the frame; walls without `u` turn with it. The momentum gains the
+relative to the frame (boundary velocities may be given in the laboratory
+frame with [`frame = "absolute"`](#values)); walls without `u` turn with it. The momentum gains the
 Coriolis and centrifugal forces `-2 rho Omega x u + rho a_c`,
 `a_c = -Omega x (Omega x r)`, and the energy their work `rho u . a_c`; wall and
 symmetry ghost states continue the centrifugal pressure gradient. Not available

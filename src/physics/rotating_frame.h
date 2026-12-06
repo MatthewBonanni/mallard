@@ -33,6 +33,16 @@ struct RotatingFrame {
         FOR_I_DIM a[i] = w2 * r[i] - wr * omega[i];
     }
 
+    /** @brief The velocity omega x r of the frame at the point x, in double (boundary values are double). */
+    KOKKOS_INLINE_FUNCTION
+    void velocity(const double * x, double * v) const {
+        double r[3] = {}, w[3];
+        FOR_I_DIM r[i] = x[i] - static_cast<double>(origin[i]);
+        for (int i = 0; i < 3; i++) w[i] = static_cast<double>(omega[i]);
+        const double c[3] = {w[1] * r[2] - w[2] * r[1], w[2] * r[0] - w[0] * r[2], w[0] * r[1] - w[1] * r[0]};
+        FOR_I_DIM v[i] = c[i];
+    }
+
     /** @brief The Coriolis force per unit volume -2 omega x m on the momentum m = rho u. */
     KOKKOS_INLINE_FUNCTION
     void coriolis(const rtype * m, rtype * f) const {
