@@ -102,20 +102,20 @@ Everything the input says about velocities is relative to the frame:
   `u - Omega x r`. An axial inflow into a rotor, `u = [0, 0, 20]` in the
   laboratory, enters the frame with the swirl `-Omega x r`:
 
-  ```toml
-  [[boundaries]]
-  name = "casing"
-  type = "wall_adiabatic"
-  frame = "absolute"            # at rest in the laboratory
+    ```toml
+    [[boundaries]]
+    name = "casing"
+    type = "wall_adiabatic"
+    frame = "absolute"            # at rest in the laboratory
 
-  [[boundaries]]
-  name = "inflow"
-  type = "inlet_state"
-  u = [0.0, 0.0, 20.0]          # laboratory velocity
-  p = 101325.0
-  T = 300.0
-  frame = "absolute"
-  ```
+    [[boundaries]]
+    name = "inflow"
+    type = "inlet_state"
+    u = [0.0, 0.0, 20.0]          # laboratory velocity
+    p = 101325.0
+    T = 300.0
+    frame = "absolute"
+    ```
 
 - **Inflow and outflow:** without `frame`, the velocity of `inlet_state`,
   `farfield` and `dirichlet` conditions is relative, and the stagnation state of
