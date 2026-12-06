@@ -130,17 +130,36 @@ operations, so the geometry does not depend on the partition.
   there (`curved_mirrors = false`). Curved far fields and inflows keep their
   mirror images: one-sided far fields made the order-5 cylinder's drag noisy
   (high-frequency rms 2.5e-3 against 6e-5).
-- **Degree cap near curved walls.** One-sided central fits of degree 4 and 5
-  grow in time at curved walls: in the vortex, the density error of orders 5
-  and 6 grows exponentially from `t ~ 2` to `6` at every resolution, with
-  Lebesgue bounds of 4 or 2, wall-normal-stretched (deeper) stencils, or degree
-  4 alike. Cells whose central stencil reaches a curved wall (one of its first
-  `ns` candidates has a one-sided wall face) fit degree
-  `curved_wall_degree = 3` from that degree's stencil size: stable, with the
-  error drifting linearly in time as at orders 3 and 4. Orders 5 and 6 are
-  then fourth order at the walls and of their order elsewhere. Design order
-  at the walls needs a boundary-constrained reconstruction (the wall
-  condition imposed at the wall's quadrature points), left for later.
+- **Wall constraints instead of a degree cap.** Unconstrained one-sided
+  central fits of degree 4 and 5 grow in time at curved walls: in the vortex,
+  the density error of orders 5 and 6 grows exponentially from `t ~ 2` to `6`
+  at every resolution, with Lebesgue bounds of 4 or 2, wall-normal-stretched
+  (deeper) stencils, or degree 4 alike. Capping the cells whose central
+  stencil reaches a curved wall at degree 3 is stable, but leaves orders 5
+  and 6 fourth order at the walls. The central fits of the cells on curved
+  symmetry faces and walls at rest instead impose no flow through the wall
+  at its quadrature points, as constraints of the least-squares fit
+  ([Ollivier-Gooch & Van Altena 2002](../references.md#ollivier-gooch-van-altena-2002);
+  [theory](../theory/finite_volume.md#teno-e)): the fits of the full degree
+  are then stable, and orders 5 and 6 reach their order at the walls
+  (`curved_wall_constraints`, default true). The correction is a
+  precomputed gain per wall point and coefficient applied to the
+  unconstrained coefficients, so stencils, pseudo-inverses and the cache
+  layout are unchanged; with the constraints off, results are bitwise those
+  of the cap. Moving curved walls (a nonzero wall velocity, which the
+  constraint would have to carry) keep the cap, `curved_wall_degree = 3`.
+- **Stencils spanning a gap keep the cap.** The constraints act on the cells
+  at the wall; a stencil that reaches two walls facing each other (cells
+  whose outward wall normals point apart) is one-sided at both, and its
+  fits there are unconstrained. In the 3D vortex between coaxial cylinders
+  (hexahedra, `M = 0.8`, to `t = 6`) with 4 cells across the gap, every
+  order-6 stencil spans it, and fitting them at full degree grew (drift
+  8.8e-2, against 2.2e-3 capped). Such stencils fit `curved_wall_degree`,
+  and their wall cells take no constraints: on that mesh orders 5 and 6
+  are bitwise those of the cap. With 8 cells across, 24 of 4096 order-6
+  stencils span the gap, and the drift is 6.7e-5 (2.6e-4 capped, 1.2e-5
+  with the spanning stencils constrained only at their own wall). In 2D no
+  stencil of orders 5 and 6 spans the vortex's gap from 6 cells across.
 
 ## Validation
 
@@ -259,7 +278,8 @@ the sphere's facets are mirror planes of their own, beyond that limit.
 
 ## Limitations
 
-- Orders 5 and 6 are fourth order at curved walls (degree cap, above).
+- Orders 5 and 6 are fourth order at moving curved walls, and in cells whose
+  stencils span a gap between curved walls (above).
 - A face that spans a crease of a region's surface (a box's edge, where the
   members of a union meet) is curved onto one side of it; zones should meet
   at creases.
