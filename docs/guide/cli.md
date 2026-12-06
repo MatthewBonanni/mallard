@@ -429,7 +429,9 @@ with the value it takes, whether the input sets it, a numerics preset fills it
 or it is the default. It runs the setup's input phase alone, which reads every
 key and decides from them without the mesh, so it takes the same time on any
 mesh and needs no mesh file (with none, --dim states the dimension); mallard
-check finds the errors only the mesh shows. Renamed keys are under their new
+check finds the errors only the mesh shows. The errors of reads that do not
+depend on each other ([run], [physics], [mesh], each [[boundaries]] and
+[[write_data]] entry) are reported together. Renamed keys are under their new
 names, quantities with units are plain numbers in the units the key documents,
 keys are sorted and comments dropped. Keys the setup does not read are left out,
 and so are tables the input leaves out, whose presence can turn a feature on.
@@ -441,8 +443,10 @@ carry the full input that made them.
 Options:
   --restart FILE      The input of the run as started from this restart file.
   --format toml|json  toml (default), or JSON: the resolved input as text, the
-                      numerics preset as run blocks record it, and the Preset
-                      row of mallard check.
+                      numerics preset as run blocks record it, the Preset row of
+                      mallard check, and complete, missing and diagnostics as
+                      mallard list keys gives them (also of an input with
+                      errors).
   --kokkos-*          Kokkos options, e.g. --kokkos-num-threads=8 (threads per
                       rank) or --kokkos-device-id=1 (the GPU; by default each
                       rank gets its own).
@@ -480,6 +484,12 @@ the docs that explain it. It lists every region the case uses and the mesh's own
 (domain, boundary zones, cell zones) with its dimension, measure and cells, and
 whether a surface or curve is exact or extracted; a region that covers no cell
 is an error. Under mpirun -n N it checks the run on N ranks.
+
+Errors in parts of the setup that do not depend on each other ([run], the mesh,
+[physics], each [[boundaries]] and [[write_data]] entry) are reported together;
+warnings of the setup are part of the report. With --format json every
+diagnostic names its key (boundaries[1].T), line and column where known, and
+whether it is a missing piece.
 
 Without an input, checks the environment only; with one, the report ends with
 the same Environment section: the build (dimension, precision, the solvers
@@ -562,6 +572,11 @@ Options:
                             to PREFIX_000000.vtkhdf (PREFIX_000000.vtu in builds
                             without HDF5), the default snapshot format: RHO, U,
                             P, T and, for mixtures, Y_*. Default: none.
+  --partial                 The input is still being written: exit with 0 when
+                            the only errors are missing pieces (a required key
+                            or table, or a mesh file, not there yet), which the
+                            JSON marks "missing": true. Default: every error
+                            fails.
   --view DIR                Write the case view, without running the case:
                             DIR/case.vtkhdf for ParaView (builds without HDF5:
                             DIR/case.vtm), one block each for the mesh, every
@@ -605,7 +620,7 @@ Examples:
   $ mallard check input.toml --view view --geometry-only   # the same view, set up in a fraction of the time
 
 Exit status:
-  0  no errors (there may be warnings)
+  0  no errors (there may be warnings); with --partial, none but missing pieces
   1  errors: in the input, the mesh, the setup or the environment
   2  usage error
 
@@ -806,9 +821,12 @@ physical dimension), default (or required, or for a key with no default what
 leaving it out means: unset: no wall-clock limit) and accepted values; (2D) or
 (3D) marks a key only that dimension reads.
 
-With an input file, sets the case up as mallard check does (reading its mesh,
-writing nothing) and lists the keys its setup reads, the same columns and
-whether the input sets each: what mallard check --catalog writes, as tables.
+With an input file, runs the setup's input phase, which reads every key without
+the mesh (as mallard input resolve does), and lists the keys it reads, the same
+columns and whether the input sets each: what mallard check --catalog writes, as
+tables. An input still being written (a required key or table not there yet)
+lists the keys of the reads that completed, the required ones not set and the
+errors; --format json adds complete, missing and diagnostics.
 
 SECTION keeps the keys of one table (numerics, [numerics], write_data) or of one
 key path (numerics.face_reconstruction). An argument that ends in .toml or names
@@ -830,7 +848,7 @@ Examples:
   $ mallard list keys input.toml --format json
 
 Exit status:
-  0  listed
+  0  listed, also of an input whose only errors are missing pieces
   1  the case cannot be set up (the errors are printed), or the catalog is not found
   2  usage error, or a section with no key
 

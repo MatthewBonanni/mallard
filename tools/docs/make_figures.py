@@ -27,6 +27,7 @@ import chemistry
 import continuous_surfaces
 import domains
 import effective_resolution
+import entropy_flux
 import flamelet
 import geometry
 import gui_mockups
@@ -46,6 +47,7 @@ import post_flame
 import probes
 import python
 import regions
+import rotating_frame
 import run_report
 import runs
 import scaling
@@ -75,6 +77,7 @@ def main():
     chemistry.figures()
     domains.figures()
     effective_resolution.figures()
+    entropy_flux.figures()
     flamelet.figures()
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()
@@ -89,6 +92,7 @@ def main():
     particle_injection.figures(args.mallard)
     particles.figures(args.mallard)
     post_flame.figures()
+    rotating_frame.figures()
     scaling.figures()
     schematics.figures()
     structured_blocks.figures(args.mallard)
