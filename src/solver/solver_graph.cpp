@@ -667,7 +667,8 @@ void Solver::device_step_body() {
         recording_step = true;
         t_characteristic = t_inflow = -std::numeric_limits<rtype>::infinity();
         const bool solution = std::any_of(data_writers.begin(), data_writers.end(),
-                                          [](const auto & w) { return w->follows_solution(); });
+                                          [](const auto & w) { return w->follows_solution() || w->projects(); });
+        const bool projects = std::any_of(data_writers.begin(), data_writers.end(), [](const auto & w) { return w->projects(); });
         device_if(&output_due.data()[n_writers], [&] {
             if (high_order_output.active()) {
                 update_cell_W();
@@ -675,7 +676,16 @@ void Solver::device_step_body() {
                 device_if(&output_due.data()[n_writers + 1], [&] { update_cell_W(); });
             }
             update_primitives();
-            if (high_order_output.active()) high_order_output.update(*face_reconstruction, W_cells, physics);
+            if (high_order_output.active()) {
+                high_order_output.update(*face_reconstruction, W_cells, physics,
+                                         species_points.active() ? &species_points : nullptr, cell_scalars);
+            }
+            if (projects) {
+                device_if(&output_due.data()[n_writers + 2], [&] {
+                    ProbeFluxes fluxes;
+                    probes.update_nodes(probe_fields(fluxes));
+                });
+            }
             output_arrays_to_host();
             if (triggers_on_device()) copy_to_pinned(pinned_mirrors, h_trigger_states, trigger_states);
         });
@@ -891,7 +901,7 @@ void Solver::decide_outputs() {
         step_queue::Loop & L = loop();
         step_queue::Record & record = records((L.seq - 1) % n_records);
         record.outputs = 0;
-        for (uint32_t k = 0; k < n_writers + 2; k++) due(k) = 0;
+        for (uint32_t k = 0; k < n_writers + 3; k++) due(k) = 0;
         if (!L.active || !L.advanced) return;
         bool any = false;
         for (uint32_t k = 0; k < n_writers && !any; k++) any = clocks(k).due(L.step, s(T));
@@ -905,18 +915,20 @@ void Solver::decide_outputs() {
             for (uint32_t k = 0; k < n_probe_flags; k++) probes_due(k) = 0;
             return;
         }
-        uint32_t solution = 0;
+        uint32_t solution = 0, nodes = 0;
         for (uint32_t k = 0; k < n_writers; k++) {
             due(k) = clocks(k).due(L.step, s(T));
             staged(k) = due(k);
             if (!due(k)) continue;
             clocks(k).written(s(T));
-            solution |= follows(k);
+            solution |= follows(k) != 0;
+            nodes |= follows(k) >> 1;
         }
         L.outputs_staged++;
         record.outputs = 1;
         due(n_writers) = 1;
         due(n_writers + 1) = solution;
+        due(n_writers + 2) = nodes;
     });
 }
 
@@ -1328,11 +1340,13 @@ void Solver::begin_device_steps() {
     requests_posted(OUTPUTS - 1) = static_cast<rtype>(n_staged_outputs);
     if (staged_outputs) {
         output_clocks = Kokkos::View<OutputClock *>("step_output_clocks", data_writers.size());
-        output_due = Kokkos::View<uint32_t *>("step_output_due", data_writers.size() + 2);
+        output_due = Kokkos::View<uint32_t *>("step_output_due", data_writers.size() + 3);
         output_staged = Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace>("step_output_staged", data_writers.size());
         output_follows = Kokkos::View<uint32_t *>("step_output_follows", data_writers.size());
         const auto follows = Kokkos::create_mirror_view(output_follows);
-        for (size_t k = 0; k < data_writers.size(); k++) follows(k) = data_writers[k]->follows_solution();
+        for (size_t k = 0; k < data_writers.size(); k++) {
+            follows(k) = (data_writers[k]->follows_solution() ? 1u : 0u) | (data_writers[k]->projects() ? 2u : 0u);
+        }
         Kokkos::deep_copy(output_follows, follows);
         for (const auto & writer : data_writers) staged_time_outputs = staged_time_outputs || writer->output_clock().interval == 0;
         allocate_restart_mirrors();
