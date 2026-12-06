@@ -1,0 +1,12 @@
+{
+ "dimension": "length (m)",
+ "dims": [
+  2
+ ],
+ "required": true,
+ "set_in": [
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml"
+ ],
+ "type": "array"
+}
