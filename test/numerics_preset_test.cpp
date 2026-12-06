@@ -242,6 +242,7 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"rotational_sector/sector.toml", "high_order", 2, "", {}, ""},
     {"sedov_axisymmetric/input.toml", "second_order", 2, "", {}, ""},
     {"shock_bubble_2d/input.toml", "second_order", 2, "", {}, ""},
+    {"shu_osher/entropy_stable.toml", "high_order", 2, "", {}, ""},
     {"shu_osher/input.toml", "high_order", 2, "", {}, ""},
     {"sod/input.toml", "high_order", 2, "", {}, ""},
     {"taylor_couette_rotating/inertial.toml", "high_order", 2, "", {}, ""},
