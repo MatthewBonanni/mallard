@@ -82,6 +82,7 @@ FEATURES = [
     Feature("wall_model", "Wall model", "Physics", lambda t: any("wall_model" in b for b in t.get("boundaries", []))),
     Feature("axisymmetric", "Axisymmetric", "Physics", lambda t: physics(t).get("axisymmetric", False)),
     Feature("particles", "Lagrangian particles", "Physics", lambda t: "particles" in t),
+    Feature("rotating_frame", "Rotating frame", "Physics", lambda t: "frame" in t),
     Feature("fo", "FO", "Reconstruction", lambda t: recon(t).get("type", "FO") == "FO"),
     Feature("muscl", "MUSCL", "Reconstruction", lambda t: recon(t).get("type") == "MUSCL"),
     Feature("teno3", "TENO3", "Reconstruction", teno(3)),
@@ -142,7 +143,7 @@ TABLES = [
 
 # Input guards that reject a pair of features: (file, part of the message, feature, feature)
 GUARDS = [
-    ("src/solver/solver.cpp", "rotational periodicity is not supported in axisymmetric runs",
+    ("src/solver/solver_mesh.cpp", "rotational periodicity is not supported in axisymmetric runs",
      "axisymmetric", "rotational"),
     ("src/solver/solver.cpp", "its thermodynamics are frozen over a step", "double_flux", "simpler"),
     ("src/solver/solver.cpp", '"hybrid" is not available with chemistry.coupling', "hybrid", "simpler"),
@@ -151,6 +152,9 @@ GUARDS = [
     ("src/solver/solver_wall_model.cpp", "axisymmetric runs are not supported", "wall_model", "axisymmetric"),
     ("src/solver/solver_step_control.cpp", "is not available with [chemistry]", "error_control", "chemistry"),
     ("src/solver/solver_step_control.cpp", "is not available with numerics.double_flux", "error_control", "double_flux"),
+    ("src/solver/solver_sources.cpp", "is not available in axisymmetric runs, which have no swirl", "rotating_frame",
+     "axisymmetric"),
+    ("src/solver/solver_sources.cpp", "is not yet available with [particles]", "rotating_frame", "particles"),
 ]
 # Input guards that make a feature need another: (file, part of the message, feature, needed feature).
 # The feature is rejected with the other choices of the needed one, and with whatever the needed one is.

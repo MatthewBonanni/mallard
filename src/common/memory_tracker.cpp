@@ -90,6 +90,7 @@ constexpr Rule RULES[] = {
     {"kinetics_", true, C::CHEMISTRY}, {"lu_", true, C::CHEMISTRY}, {"chem_work", true, C::WORK}, {"chem_", true, C::CHEMISTRY},
     {"chemistry_", true, C::CHEMISTRY}, {"thermo_", true, C::CHEMISTRY}, {"transport_", true, C::CHEMISTRY},
     {"production", false, C::CHEMISTRY}, {"hrr", false, C::CHEMISTRY}, {"radiation_", true, C::CHEMISTRY},
+    {"flamelet_", true, C::CHEMISTRY}, {"table_fields", false, C::CHEMISTRY}, {"liquid_tables", false, C::CHEMISTRY},
     // Statistics, probes and run health
     {"probe_", true, C::DIAGNOSTICS}, {"statistics_", true, C::DIAGNOSTICS}, {"spectra_", true, C::DIAGNOSTICS},
     {"ledger_", true, C::DIAGNOSTICS}, {"phase_", true, C::DIAGNOSTICS}, {"force_faces", false, C::DIAGNOSTICS},
