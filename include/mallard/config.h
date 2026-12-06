@@ -861,6 +861,60 @@ class LesCombustion : public Table {
         LesCombustion & subgrid_velocity(std::string_view v) { put("subgrid_velocity", v); return *this; }
 };
 
+/** @brief [[mesh.curved]]: the keys of this array of tables its parent's setter takes.
+ */
+class MeshCurved : public Table {
+    public:
+        MeshCurved() : Table("") {}
+        /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
+         */
+        MeshCurved & center(const std::vector<Quantity> & v) { put("center", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & edge(const Value & v) { put("edge", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & filled(const Value & v) { put("filled", v); return *this; }
+        /** @brief Default false; 2D.
+         */
+        MeshCurved & flip(bool v) { put("flip", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & inner_radius(const Value & v) { put("inner_radius", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & length(const Value & v) { put("length", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & pivot(const Value & v) { put("pivot", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & radius(const Value & v) { put("radius", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & repeat(const Value & v) { put("repeat", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & resolution(const Value & v) { put("resolution", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & rotate(const Value & v) { put("rotate", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & scale(const Value & v) { put("scale", v); return *this; }
+        /** @brief 2D.
+         */
+        MeshCurved & translate(const Value & v) { put("translate", v); return *this; }
+        /** @brief One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+         *        half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+         *        union, where; required; 2D.
+         */
+        MeshCurved & type(std::string_view v) { put("type", v); return *this; }
+        /** @brief Required; 2D.
+         */
+        MeshCurved & zone(std::string_view v) { put("zone", v); return *this; }
+};
+
 /** @brief [mesh.transform]: the keys of this table the case sets.
  */
 class MeshTransform : public Table {
@@ -1007,10 +1061,11 @@ class NumericsHybrid : public Table {
          *        energy by exactly the pressure work on interior faces (second order where the sensor is off; the
          *        reconstructed states still feed the Riemann part); or `reconstructed`, KEEP on the reconstructed face
          *        states, which conserves kinetic energy only to the reconstruction's accuracy and can add it. Default
-         *        `cell_averages` with TENO (with TENO's states the central flux adds kinetic energy), `reconstructed` with
-         *        MUSCL and first order (the `les` preset's; with no viscosity or SGS model to remove energy, MUSCL's
-         *        states add it too, so Euler runs set `cell_averages`). With a gas mixture, `cell_averages` takes each
-         *        cell's `gamma` and `e0` (with `double_flux`, the cell's frozen ones). Design. 2D.
+         *        `cell_averages` with TENO or `two_point = "ranocha"` (with TENO's states the central flux adds kinetic
+         *        energy), `reconstructed` with MUSCL and first order (the `les` preset's; with no viscosity or SGS model
+         *        to remove energy, MUSCL's states add it too, so Euler runs set `cell_averages`). With a gas mixture,
+         *        `cell_averages` takes each cell's `gamma` and `e0` (with `double_flux`, the cell's frozen ones). Design.
+         *        2D.
          */
         NumericsHybrid & central(std::string_view v) { put("central", v); return *this; }
         /** @brief `kappa` in the sensor's `eps = (kappa c / h)^2`, with each cell's sound speed `c` and size `h = V^(1/d)`,
@@ -1025,6 +1080,13 @@ class NumericsHybrid : public Table {
          *        solver). 2D.
          */
         NumericsHybrid & sensor_threshold(double v) { put("sensor_threshold", v); return *this; }
+        /** @brief The central part's two-point flux: `keep` (default), the kinetic-energy- and entropy-preserving flux of
+         *        Kuya, Totani & Kawai; or `ranocha`, Ranocha's entropy-conservative flux, which with `central =
+         *        "cell_averages"` (its default) changes the entropy `-rho s / (gamma - 1)` by round-off only on interior
+         *        faces, keeps pressure and velocity uniform across contacts, and changes the kinetic energy only by the
+         *        pressure work, like `keep`. Single gas only. Theory. 2D.
+         */
+        NumericsHybrid & two_point(std::string_view v) { put("two_point", v); return *this; }
         /** @brief Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale noise on very
          *        irregular meshes, at the cost of numerical dissipation the budget then reports. 2D.
          */
@@ -1663,6 +1725,22 @@ class Forces : public Table {
         Forces & zone(std::string_view v) { put("zone", v); return *this; }
 };
 
+/** @brief [frame]: the keys of this table the case sets.
+ */
+class Frame : public Table {
+    public:
+        Frame() : Table("frame") {}
+        /** @brief Angular velocity (rad/s): in 2D a number, about the z axis (counterclockwise for positive values); in 3D
+         *        `[w_x, w_y, w_z]`, right-handed about its direction. Required. Rate (s^-1), a number in SI units or a
+         *        quantity with its unit; required.
+         */
+        Frame & angular_velocity(const Value & v) { put("angular_velocity", v); return *this; }
+        /** @brief A point of the rotation axis, `[x, y]` (`[x, y, z]` in 3D); default the origin. Length (m), a number in
+         *        SI units or a quantity with its unit.
+         */
+        Frame & origin(const std::vector<Quantity> & v) { put("origin", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+};
+
 /** @brief [initialize]: the keys of this table the case sets.
  */
 class Initialize : public Table {
@@ -1878,9 +1956,9 @@ class Mesh : public Table {
          *        restart and output files do not depend on it. One of auto, hilbert, input.
          */
         Mesh & cell_order(std::string_view v) { put("cell_order", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief Required.
          */
-        Mesh & curved(const Value & v) { put("curved", v); return *this; }
+        Mesh & curved(const std::vector<MeshCurved> & items) { for (std::size_t i = 0; i < items.size(); i++) put("curved" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief Default true.
          */
         Mesh & curved_geometry(bool v) { put("curved_geometry", v); return *this; }
@@ -2441,9 +2519,10 @@ class Probes : public Table {
          */
         Probes & start(const Value & v) { put("start", v); return *this; }
         /** @brief Every this many steps (default 1) / this much simulation time; with `time_interval` the time step is
-         *        shortened to land on each output time, as for `[[write_data]]`.
+         *        shortened to land on each output time, as for `[[write_data]]`. Time (s), a number in SI units or a
+         *        quantity with its unit.
          */
-        Probes & time_interval(const Value & v) { put("time_interval", v); return *this; }
+        Probes & time_interval(Quantity v) { put("time_interval", v); return *this; }
         /** @brief Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated (2D: `rotate
          *        = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`),
          *        both about `pivot` (default the origin), then translated.
@@ -2765,6 +2844,15 @@ class WriteData : public Table {
          *        regions of lower dimension are written uncompressed. One of none, zlib.
          */
         WriteData & compression(std::string_view v) { put("compression", v); return *this; }
+        /** @brief (`vtkhdf`, `vtu`, an `isosurface` or unbounded `cut_plane` region) `"discontinuous"` (default): each
+         *        element from its own cell's reconstruction, as written so far. `"C0"`: the C0 projection: the
+         *        reconstruction's values averaged at the mesh nodes over the cells sharing them, the surface cut from that
+         *        continuous field, watertight with shared vertices, the fields of the reconstruction as point data there,
+         *        a `NORMAL` per vertex, cell fields as cell data, and the file labeled `continuity = "C0"`. Degree 1 for
+         *        now; `"C0"` is an error on other regions, the whole mesh, and with `high_order = true`. Default:
+         *        `"discontinuous"`. One of discontinuous, C0.
+         */
+        WriteData & continuity(std::string_view v) { put("continuity", v); return *this; }
         /** @brief 3D.
          */
         WriteData & end(const Value & v) { put("end", v); return *this; }

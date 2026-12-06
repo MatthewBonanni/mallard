@@ -719,6 +719,48 @@ class LesCombustion(Table):
         """
         super().__init__('les.combustion', {'C_u': C_u, 'T_burnt': T_burnt, 'T_unburnt': T_unburnt, 'beta': beta, 'delta_L': delta_L, 'efficiency': efficiency, 'efficiency_max': efficiency_max, 'flame_table': flame_table, 'fuel': fuel, 'model': model, 'n_res': n_res, 'oxidizer': oxidizer, 's_L': s_L, 'sensor': sensor, 'sensor_species': sensor_species, 'subgrid_velocity': subgrid_velocity})
 
+class MeshCurved(Table):
+    """[[mesh.curved]]: the keys of this array of tables its parent's keyword takes."""
+    _keys = {
+        'center': ('center', 'quantity', None),
+        'edge': ('edge', 'value', None),
+        'filled': ('filled', 'value', None),
+        'flip': ('flip', 'value', None),
+        'inner_radius': ('inner_radius', 'value', None),
+        'length': ('length', 'value', None),
+        'pivot': ('pivot', 'value', None),
+        'radius': ('radius', 'value', None),
+        'repeat': ('repeat', 'value', None),
+        'resolution': ('resolution', 'value', None),
+        'rotate': ('rotate', 'value', None),
+        'scale': ('scale', 'value', None),
+        'translate': ('translate', 'value', None),
+        'type': ('type', 'value', None),
+        'zone': ('zone', 'value', None),
+    }
+
+    def __init__(self, *, center: list | None = None, edge: object = None, filled: object = None, flip: bool | None = None, inner_radius: object = None, length: object = None, pivot: object = None, radius: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, zone: str | None = None):
+        r"""
+        center: Length (m), a number in SI units or a quantity with its unit; required; 2D.
+        edge: 2D.
+        filled: 2D.
+        flip: Default false; 2D.
+        inner_radius: 2D.
+        length: 2D.
+        pivot: 2D.
+        radius: 2D.
+        repeat: 2D.
+        resolution: 2D.
+        rotate: 2D.
+        scale: 2D.
+        translate: 2D.
+        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+            union, where; required; 2D.
+        zone: Required; 2D.
+        """
+        super().__init__("", {'center': center, 'edge': edge, 'filled': filled, 'flip': flip, 'inner_radius': inner_radius, 'length': length, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type, 'zone': zone})
+
 class MeshTransform(Table):
     """[mesh.transform]: the keys of this table the case sets."""
     _keys = {
@@ -849,19 +891,21 @@ class NumericsHybrid(Table):
         'central': ('central', 'value', None),
         'dilatation_scale': ('dilatation_scale', 'value', None),
         'sensor_threshold': ('sensor_threshold', 'value', None),
+        'two_point': ('two_point', 'value', None),
         'upwind_floor': ('upwind_floor', 'value', None),
     }
 
-    def __init__(self, *, central: str | None = None, dilatation_scale: float | None = None, sensor_threshold: float | None = None, upwind_floor: float | None = None):
+    def __init__(self, *, central: str | None = None, dilatation_scale: float | None = None, sensor_threshold: float | None = None, two_point: str | None = None, upwind_floor: float | None = None):
         r"""
         central: The central flux's states: `cell_averages`, KEEP on the two cells' values, which changes the
             kinetic energy by exactly the pressure work on interior faces (second order where the sensor is off; the
             reconstructed states still feed the Riemann part); or `reconstructed`, KEEP on the reconstructed face
             states, which conserves kinetic energy only to the reconstruction's accuracy and can add it. Default
-            `cell_averages` with TENO (with TENO's states the central flux adds kinetic energy), `reconstructed`
-            with MUSCL and first order (the `les` preset's; with no viscosity or SGS model to remove energy, MUSCL's
-            states add it too, so Euler runs set `cell_averages`). With a gas mixture, `cell_averages` takes each
-            cell's `gamma` and `e0` (with `double_flux`, the cell's frozen ones). Design. 2D.
+            `cell_averages` with TENO or `two_point = "ranocha"` (with TENO's states the central flux adds kinetic
+            energy), `reconstructed` with MUSCL and first order (the `les` preset's; with no viscosity or SGS model
+            to remove energy, MUSCL's states add it too, so Euler runs set `cell_averages`). With a gas mixture,
+            `cell_averages` takes each cell's `gamma` and `e0` (with `double_flux`, the cell's frozen ones). Design.
+            2D.
         dilatation_scale: `kappa` in the sensor's `eps = (kappa c / h)^2`, with each cell's sound speed `c` and
             size `h = V^(1/d)`, default 1e-5: a compression without vorticity is a shock only above `|div u| = kappa
             sqrt(sensor_threshold / (1 - sensor_threshold)) c / h`, so round-off compressions of uniform flow are
@@ -870,10 +914,15 @@ class NumericsHybrid(Table):
             problem is 25% less accurate at 0.01. 0 drops `eps`. Design. 2D.
         sensor_threshold: Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1
             disables the Riemann solver). 2D.
+        two_point: The central part's two-point flux: `keep` (default), the kinetic-energy- and
+            entropy-preserving flux of Kuya, Totani & Kawai; or `ranocha`, Ranocha's entropy-conservative flux,
+            which with `central = "cell_averages"` (its default) changes the entropy `-rho s / (gamma - 1)` by
+            round-off only on interior faces, keeps pressure and velocity uniform across contacts, and changes the
+            kinetic energy only by the pressure work, like `keep`. Single gas only. Theory. 2D.
         upwind_floor: Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale
             noise on very irregular meshes, at the cost of numerical dissipation the budget then reports. 2D.
         """
-        super().__init__('numerics.hybrid', {'central': central, 'dilatation_scale': dilatation_scale, 'sensor_threshold': sensor_threshold, 'upwind_floor': upwind_floor})
+        super().__init__('numerics.hybrid', {'central': central, 'dilatation_scale': dilatation_scale, 'sensor_threshold': sensor_threshold, 'two_point': two_point, 'upwind_floor': upwind_floor})
 
 class OutputMixture(Table):
     """[output.mixture]: the keys of this table the case sets."""
@@ -1411,6 +1460,23 @@ class Forces(Table):
         """
         super().__init__(f"forces[{index}]", {'file': file, 'interval': interval, 'zone': zone})
 
+class Frame(Table):
+    """[frame]: the keys of this table the case sets."""
+    _keys = {
+        'angular_velocity': ('angular_velocity', 'quantity', None),
+        'origin': ('origin', 'quantity', None),
+    }
+
+    def __init__(self, *, angular_velocity: float | str | tuple | None = None, origin: list | None = None):
+        r"""
+        angular_velocity: Angular velocity (rad/s): in 2D a number, about the z axis (counterclockwise for
+            positive values); in 3D `[w_x, w_y, w_z]`, right-handed about its direction. Required. Rate (s^-1), a
+            number in SI units or a quantity with its unit; required.
+        origin: A point of the rotation axis, `[x, y]` (`[x, y, z]` in 3D); default the origin. Length (m), a
+            number in SI units or a quantity with its unit.
+        """
+        super().__init__('frame', {'angular_velocity': angular_velocity, 'origin': origin})
+
 class Initialize(Table):
     """[initialize]: the keys of this table the case sets."""
     _keys = {
@@ -1569,7 +1635,7 @@ class Mesh(Table):
         'Nz': ('Nz', 'value', None),
         'angle': ('angle', 'quantity', None),
         'cell_order': ('cell_order', 'value', None),
-        'curved': ('curved', 'value', None),
+        'curved': ('curved', 'array', 'MeshCurved'),
         'curved_geometry': ('curved_geometry', 'value', None),
         'filename': ('filename', 'value', None),
         'r_inner': ('r_inner', 'quantity', None),
@@ -1579,7 +1645,7 @@ class Mesh(Table):
         'type': ('type', 'value', None),
     }
 
-    def __init__(self, *, Lx: float | str | tuple | None = None, Ly: float | str | tuple | None = None, Lz: float | str | tuple | None = None, Nr: int | None = None, Ntheta: int | None = None, Nx: int | None = None, Ny: int | None = None, Nz: int | None = None, angle: float | str | tuple | None = None, cell_order: Literal['auto', 'hilbert', 'input'] | str | None = None, curved: object = None, curved_geometry: bool | None = None, filename: str | None = None, r_inner: float | str | tuple | None = None, r_outer: float | str | tuple | None = None, stretching: list | None = None, transform: MeshTransform | dict | Inline | str | None = None, type: Literal['annulus', 'cartesian', 'cartesian_mixed', 'cartesian_prism', 'cartesian_pyramid', 'cartesian_tet', 'cartesian_tri', 'file', 'wedge'] | str | None = None):
+    def __init__(self, *, Lx: float | str | tuple | None = None, Ly: float | str | tuple | None = None, Lz: float | str | tuple | None = None, Nr: int | None = None, Ntheta: int | None = None, Nx: int | None = None, Ny: int | None = None, Nz: int | None = None, angle: float | str | tuple | None = None, cell_order: Literal['auto', 'hilbert', 'input'] | str | None = None, curved: list[MeshCurved] | None = None, curved_geometry: bool | None = None, filename: str | None = None, r_inner: float | str | tuple | None = None, r_outer: float | str | tuple | None = None, stretching: list | None = None, transform: MeshTransform | dict | Inline | str | None = None, type: Literal['annulus', 'cartesian', 'cartesian_mixed', 'cartesian_prism', 'cartesian_pyramid', 'cartesian_tet', 'cartesian_tri', 'file', 'wedge'] | str | None = None):
         r"""
         Lx: Domain size; the domain is `[0, Lx] x [0, Ly]` (default 1). Length (m), a number in SI units or a
             quantity with its unit.
@@ -1601,7 +1667,7 @@ class Mesh(Table):
             each halo layer separately) or `input` (the mesh's order). With several ranks, every order puts the
             owned cells within those vertex layers of another rank's cells after the other owned cells; see cell
             numbering. Results, restart and output files do not depend on it. One of auto, hilbert, input.
-        curved: A key of the input.
+        curved: Required.
         curved_geometry: Default true.
         filename: (`file`) Mallard HDF5 mesh (`.h5` or `.hdf5`, see below), ASCII Gmsh mesh (format 2.2 or 4.1),
             CGNS file (`.cgns`), ANSYS Fluent mesh or case file (`.msh`, `.cas`; ASCII or binary), or OpenFOAM
@@ -2003,12 +2069,12 @@ class Probes(Table):
         'scale': ('scale', 'value', None),
         'spectra': ('spectra', 'value', None),
         'start': ('start', 'value', None),
-        'time_interval': ('time_interval', 'value', None),
+        'time_interval': ('time_interval', 'quantity', None),
         'translate': ('translate', 'value', None),
         'type': ('type', 'value', None),
     }
 
-    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: Region | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: object = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'point', 'points', 'polyline'] | str | None = None):
+    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: Region | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: float | str | tuple | None = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'point', 'points', 'polyline'] | str | None = None):
         r"""
         average: `true`: write the running time averages of the samples instead (columns `MEAN_<variable>`),
             sampled on the `[statistics]` schedule (below); default `false`.
@@ -2060,7 +2126,8 @@ class Probes(Table):
         spectra: Time spectra of the samples or reductions (table below); default none.
         start: A key of the input.
         time_interval: Every this many steps (default 1) / this much simulation time; with `time_interval` the
-            time step is shortened to land on each output time, as for `[[write_data]]`.
+            time step is shortened to land on each output time, as for `[[write_data]]`. Time (s), a number in SI
+            units or a quantity with its unit.
         translate: Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated
             (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...],
             [...], [...]]}`), both about `pivot` (default the origin), then translated.
@@ -2325,6 +2392,7 @@ class WriteData(Table):
         'boundary_type': ('boundary_type', 'value', None),
         'chunk_cells': ('chunk_cells', 'value', None),
         'compression': ('compression', 'value', None),
+        'continuity': ('continuity', 'value', None),
         'end': ('end', 'value', None),
         'fields': ('fields', 'value', None),
         'format': ('format', 'value', None),
@@ -2342,7 +2410,7 @@ class WriteData(Table):
         'type': ('type', 'value', None),
     }
 
-    def __init__(self, index, *, boundary: object = None, boundary_type: object = None, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, end: object = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, high_order: bool | None = None, interval: int | None = None, point: object = None, prefix: str | None = None, reference: object = None, region: Region | dict | Inline | str | None = None, regions: list | None = None, relative_error: object = None, series: object = None, start: object = None, time_interval: float | str | tuple | None = None, type: object = None):
+    def __init__(self, index, *, boundary: object = None, boundary_type: object = None, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, continuity: Literal['discontinuous', 'C0'] | str | None = None, end: object = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, high_order: bool | None = None, interval: int | None = None, point: object = None, prefix: str | None = None, reference: object = None, region: Region | dict | Inline | str | None = None, regions: list | None = None, relative_error: object = None, series: object = None, start: object = None, time_interval: float | str | tuple | None = None, type: object = None):
         r"""
         boundary: 3D.
         boundary_type: 3D.
@@ -2355,6 +2423,13 @@ class WriteData(Table):
             (`Mallard_ENABLE_ZLIB` to write and to read them), and restart bitwise like uncompressed ones. Filled
             regions only: boundary zones and other regions of lower dimension are written uncompressed. One of none,
             zlib.
+        continuity: (`vtkhdf`, `vtu`, an `isosurface` or unbounded `cut_plane` region) `"discontinuous"`
+            (default): each element from its own cell's reconstruction, as written so far. `"C0"`: the C0
+            projection: the reconstruction's values averaged at the mesh nodes over the cells sharing them, the
+            surface cut from that continuous field, watertight with shared vertices, the fields of the
+            reconstruction as point data there, a `NORMAL` per vertex, cell fields as cell data, and the file
+            labeled `continuity = "C0"`. Degree 1 for now; `"C0"` is an error on other regions, the whole mesh, and
+            with `high_order = true`. Default: `"discontinuous"`. One of discontinuous, C0.
         end: 3D.
         fields: (`vtkhdf`, `vtu`, `xdmf`) Any of `RHO`, `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, `U_X`, `U_Y`,
             (3D) `U_Z`, `P`, `T`, `H`, `CFL`, `MACH` (with each cell's frozen gamma for mixtures), the vectors
@@ -2428,7 +2503,7 @@ class WriteData(Table):
             or a quantity with its unit.
         type: 3D.
         """
-        super().__init__(f"write_data[{index}]", {'boundary': boundary, 'boundary_type': boundary_type, 'chunk_cells': chunk_cells, 'compression': compression, 'end': end, 'fields': fields, 'format': format, 'high_order': high_order, 'interval': interval, 'point': point, 'prefix': prefix, 'reference': reference, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'start': start, 'time_interval': time_interval, 'type': type})
+        super().__init__(f"write_data[{index}]", {'boundary': boundary, 'boundary_type': boundary_type, 'chunk_cells': chunk_cells, 'compression': compression, 'continuity': continuity, 'end': end, 'fields': fields, 'format': format, 'high_order': high_order, 'interval': interval, 'point': point, 'prefix': prefix, 'reference': reference, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'start': start, 'time_interval': time_interval, 'type': type})
 
 
-__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'Radiation', 'Region', 'RegionRepeat', 'RegionRepeatRotate', 'RegionRotate', 'Regions', 'Run', 'Source', 'Sources', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
+__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Frame', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshCurved', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'Radiation', 'Region', 'RegionRepeat', 'RegionRepeatRotate', 'RegionRotate', 'Regions', 'Run', 'Source', 'Sources', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
