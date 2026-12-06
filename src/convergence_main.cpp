@@ -144,6 +144,7 @@ struct Run {
     uint64_t cells = 0;
     double h = 0.0;
     std::vector<Written> written;
+    std::map<std::string, double> given;  ///< --values: the run's quantities, computed elsewhere
 };
 
 std::string resolve(const Run & run, const std::string & path) {
@@ -489,6 +490,44 @@ std::map<std::string, Value> scalar_values(const Run & run, const Selection & se
         std::string label = fs::relative(path, run.dir).string();
         label = label.substr(0, label.size() - 4);
         table_values(run, c, label, sel, out);
+    }
+    return out;
+}
+
+/** @brief The quantities --values gives a run, as values of no table and no time. */
+std::map<std::string, Value> given_values(const Run & run) {
+    std::map<std::string, Value> out;
+    for (const auto & [name, v] : run.given) {
+        Value value;
+        value.v = v;
+        value.scale = std::abs(v);
+        out[name] = value;
+    }
+    return out;
+}
+
+/** @brief --values FILE: a JSON array with an object of quantity names and numbers per run, in the order given. */
+std::vector<std::map<std::string, double>> read_values(const std::string & file, const size_t runs) {
+    std::ifstream in(file);
+    if (!in.good()) throw std::runtime_error("--values: cannot read " + file);
+    std::stringstream text;
+    text << in.rdbuf();
+    const json::Value v = json::parse(text.str());
+    if (v.type != json::Value::Type::ARRAY || v.array.size() != runs) {
+        throw std::runtime_error("--values: " + file + " must be a JSON array of " + std::to_string(runs) +
+                                 " objects, one per run in the order given");
+    }
+    std::vector<std::map<std::string, double>> out;
+    for (const json::Value & run : v.array) {
+        if (run.type != json::Value::Type::OBJECT) {
+            throw std::runtime_error("--values: " + file + ": each run's entry is an object of quantity names and numbers");
+        }
+        std::map<std::string, double> q;
+        for (size_t i = 0; i < run.names.size(); i++) {
+            const json::Value & m = run.members[i];
+            q[run.names[i]] = m.type == json::Value::Type::NUMBER ? m.number : convergence::NaN;
+        }
+        out.push_back(q);
     }
     return out;
 }
@@ -1045,6 +1084,10 @@ int convergence_study(const cli::Args & args) {
     }
     if (args.has("--exact") && !args.has("--field")) throw UsageError("--exact needs --field, the field it is of");
     if (args.has("--time") && args.has("--average")) throw UsageError("--time and --average both choose the values; give one");
+    const bool given = args.has("--values");
+    if (given && (args.has("--field") || args.has("--time") || args.has("--average"))) {
+        throw UsageError("--values gives the quantities themselves; it takes no --field, --time or --average");
+    }
     Selection sel;
     if (args.has("--time")) {
         sel.kind = Selection::Kind::time;
@@ -1086,6 +1129,10 @@ int convergence_study(const cli::Args & args) {
         } else {
             study.runs.push_back(open_file(a));
         }
+    }
+    if (given) {
+        const std::vector<std::map<std::string, double>> v = read_values(args.value_or("--values", ""), study.runs.size());
+        for (size_t i = 0; i < study.runs.size(); i++) study.runs[i].given = v[i];
     }
     for (size_t i = 0; i < study.runs.size(); i++) {
         Run & r = study.runs[i];
@@ -1180,7 +1227,7 @@ int convergence_study(const cli::Args & args) {
         }
     } else {
         std::vector<std::map<std::string, Value>> values;
-        for (const Run & r : study.runs) values.push_back(scalar_values(r, sel));
+        for (const Run & r : study.runs) values.push_back(given ? given_values(r) : scalar_values(r, sel));
         std::vector<std::string> requests = split_list(args.value_or("--quantity", ""));
         std::set<std::string> matched;
         std::vector<std::string> missing;
@@ -1241,7 +1288,7 @@ int convergence_study(const cli::Args & args) {
                 ": the runs' directories hold no forces, integrals or probe tables of their runs ([[forces]], "
                 "[integrals], [[probes]]); for a field, give --field");
         }
-        if (sel.kind == Selection::Kind::final) {
+        if (sel.kind == Selection::Kind::final && !given) {
             double lo = std::numeric_limits<double>::infinity(), hi = -lo;
             for (const QuantityResult & q : study.quantities) {
                 for (const double t : q.times) {

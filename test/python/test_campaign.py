@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -327,3 +328,112 @@ def test_a_resumed_runs_csv_keeps_the_later_rows(tmp_path):
     (tmp_path / "f.csv").write_text("step,t,a\n# units: 1,s,1\n1,0.1,1\n2,0.2,2\n3,0.3,3\n2,0.2,20\n3,0.3,30\n4,0.4,40\n")
     d = qoi.read_csv(str(tmp_path / "f.csv"))
     assert d["t"].tolist() == [0.1, 0.2, 0.3, 0.4] and d["a"].tolist() == [1, 20, 30, 40]
+
+
+CARTESIAN = """\
+[run]
+t_stop = 1.0
+cfl = 0.8
+
+[mesh]
+type = "cartesian"
+Nx = 64
+Ny = 32
+
+[[forces]]
+zone = "wall"
+interval = 1
+"""
+
+
+def test_mesh_and_time_axes_scale_the_base_inputs_resolution(tmp_path, mock):
+    text = ('base = "input.toml"\nlinks = []\n[[axis]]\nname = "h"\nkind = "mesh"\nvalues = [1, 0.5]\n'
+            '[[axis]]\nname = "k"\nkind = "time"\nvalues = [0.5]\n')
+    pts = points.materialize(spec.load(case(tmp_path, text, CARTESIAN)))
+    fine = tomlio.load(pts[1].input_path)
+    assert (fine["mesh"]["Nx"], fine["mesh"]["Ny"], fine["run"]["cfl"]) == (128, 64, 0.4)
+    with pytest.raises(spec.CampaignError, match="has no Nx, Ny or Nz"):
+        points.materialize(spec.load(case(tmp_path, text, BASE)))
+    with pytest.raises(spec.CampaignError, match="sets neither dt nor cfl"):
+        points.materialize(spec.load(case(tmp_path, text.replace('"h"\nkind = "mesh"', '"h"'), BASE)))
+
+
+def test_a_mesh_command_makes_each_points_mesh_once(tmp_path, mock):
+    text = ('base = "input.toml"\nlinks = []\n[[axis]]\nname = "h"\nkind = "mesh"\nvalues = [1, 0.5]\n'
+            'command = "echo {round(10 / h)} >> box.msh"\nset = {"mesh.filename" = "box.msh"}\n')
+    path = case(tmp_path, text)
+    points.materialize(spec.load(path))
+    pts = points.materialize(spec.load(path))
+    assert [open(os.path.join(p.directory, "box.msh")).read() for p in pts] == ["10\n", "20\n"]
+
+
+def test_convergence_studies_each_group_coarse_to_fine(tmp_path, mock, capsys):
+    text = ('base = "input.toml"\nlinks = []\n[[axis]]\nname = "physics.mu"\nvalues = [0.001, 0.002]\n'
+            '[[axis]]\nname = "h"\nkind = "mesh"\nvalues = [0.25, 1, 0.5]\n'
+            '[[qoi]]\nname = "Fx"\nfile = "forces_wall.csv"\nvalue = "Fx_pressure"\nreduce = "last"\n')
+    path = case(tmp_path, text, CARTESIAN.replace("t_stop = 1.0", "t_stop = 0.25"))
+    assert cli("run", path, "--only", "mu-0.001_*", "--only", "mu-0.002_h-1") == 0
+    capsys.readouterr()
+    assert cli("convergence", path, "--format", "json") == 0
+    g = {x["label"]: x for x in json.loads(capsys.readouterr().out)["groups"]}
+    assert g["mu-0.002"]["status"] == "skipped"
+    study = g["mu-0.001"]
+    assert study["points"] == ["mu-0.001_h-1", "mu-0.001_h-0.5", "mu-0.001_h-0.25"]
+    assert study["sizes"] == [1, 0.5, 0.25]
+    fx = [1 + 2 / (64 / h) ** 2 + 0.05 + 0.1 * math.sin(2 * math.pi * 0.2 * 0.25) for h in (1, 0.5, 0.25)]
+    assert study["quantities"][0]["values"] == pytest.approx(fx)
+    assert json.load(open(tmp_path / "convergence" / "mu-0.001.values.json")) == [{"Fx": v} for v in
+                                                                                    study["quantities"][0]["values"]]
+
+
+REAL = shutil.which("mallard")
+
+
+@pytest.mark.skipif(REAL is None, reason="needs a mallard build on PATH")
+def test_a_real_mesh_study_observes_the_schemes_order(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MALLARD_EXECUTABLE", REAL)
+    wave = """\
+[run]
+t_stop = 0.05
+cfl = 0.5
+[mesh]
+type = "cartesian"
+Nx = 8
+Ny = 8
+Lx = 1.0
+Ly = 1.0
+[[periodic]]
+zones = ["left", "right"]
+[[periodic]]
+zones = ["bottom", "top"]
+[initialize]
+type = "analytical"
+rho = "1.0 + 0.2 * sin(2 * pi * x) * sin(2 * pi * y)"
+u = ["1.0", "0.5"]
+p = "1.0"
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+[numerics.face_reconstruction]
+type = "MUSCL"
+limiter = "none"
+[physics]
+type = "euler"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+[integrals]
+interval = 1
+"""
+    text = ('base = "input.toml"\nlinks = []\n[run]\nthreads = 2\nconcurrency = 2\n'
+            '[[axis]]\nname = "h"\nkind = "mesh"\nvalues = [1, 0.5, 0.25]\n'
+            '[[qoi]]\nname = "rho2"\nfile = "integrals.csv"\nvalue = "DENSITY_SQUARED"\nreduce = "last"\n')
+    (tmp_path / "input.toml").write_text(wave)
+    (tmp_path / "campaign.toml").write_text(text)
+    assert cli("run", tmp_path / "campaign.toml") == 0
+    capsys.readouterr()
+    assert cli("convergence", tmp_path / "campaign.toml", "--format", "json") == 0
+    q = json.loads(capsys.readouterr().out)["groups"][0]["quantities"][0]
+    assert q["name"] == "rho2" and q["behavior"] == "monotonic"
+    assert q["estimate"]["order"] == pytest.approx(2.0, abs=0.5)
