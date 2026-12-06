@@ -848,6 +848,7 @@ Conjugate heat transfer: cell zones of the mesh file that are solid. Heat conduc
 | `zone` | A cell zone of the mesh file (Gmsh physical group of cells, Fluent cell zone, CGNS family, OpenFOAM `cellZone`); every zone not listed is flow, of which there must be some |
 | `material` | The `name` of a `[[materials]]` entry |
 | `initial_temperature` | Temperature of the zone's cells at the start (K), unless a restart file holds the solids' |
+| `heat_source` | Heat released per unit volume in the zone (W/m^3; negative absorbs), e.g. electrical or nuclear heating. Default 0 |
 
 A `[[boundaries]]` entry named `solid_interface` is optional: it must then be `type = "wall_isothermal"`, whose `T` only starts the first stage, and can set the wall's other options (such as `u`).
 
@@ -858,7 +859,8 @@ A `[[boundaries]]` entry named `solid_interface` is optional: it must then be `t
 | `name` | Name the `[[solids]]` refer to it by |
 | `density` | Density (kg/m^3) |
 | `specific_heat` | Specific heat (J/(kg K)) |
-| `conductivity` | Thermal conductivity (W/(m K)) |
+| `conductivity` | Thermal conductivity (W/(m K)), constant |
+| `conductivity_table` | Instead, a temperature-dependent conductivity: rows `[T (K), k (W/(m K))]` with `T` increasing, at least two, e.g. `[[300, 15], [900, 25]]`; `k` is interpolated linearly between rows and constant beyond the ends, and each step takes it at the temperature extrapolated to the step's end. Plain SI numbers |
 
 ### `[[solid_boundaries]]`
 
@@ -882,6 +884,9 @@ The solids' time stepping: BDF2 with variable steps (backward Euler for the firs
 | `tolerance` | Conjugate gradients stop when the residual is this fraction of the right-hand side's norm. Default 1e-10 |
 | `max_iterations` | ... or after this many iterations. Default 2000 |
 | `iterations` | Instead, exactly this many iterations each step, without reading the residual on the host, so that device steps and CUDA graphs can capture the step (undistributed runs). Default 0 (stop on `tolerance`) |
+| `heat_capacity_scale` | Multiplies every solid's `density * specific_heat`: values below 1 make the solids reach their steady state in proportionally fewer flow steps, at the cost of a transient that is no longer physical. For steady states only. Default 1 |
+
+Every `[[write_data]]` snapshot of the whole mesh (not restart files or regions) also writes the solids' temperature `T`, as `<prefix>_solid` in the same format.
 
 ## `[[sponges]]`
 

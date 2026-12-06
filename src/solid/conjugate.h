@@ -22,6 +22,7 @@
 
 #include "boundary.h"
 #include "common.h"
+#include "data.h"
 #include "distribution.h"
 #include "mesh_block.h"
 #include "physics.h"
@@ -83,6 +84,10 @@ class ConjugateHeatTransfer {
         SolidConduction & solid() { return *conduction; }
         const std::shared_ptr<Mesh> & solid_mesh() const { return mesh; }
 
+        /** @brief The solids' fields for snapshots (T), as of the last copy_to_host. */
+        const std::vector<Data> & output_data() const { return h_fields; }
+        void copy_to_host();
+
         /** @brief Heat that went into the solids through the interface in the steps the host took (J), all ranks. */
         double interface_heat() const { return total_interface_heat; }
 
@@ -113,6 +118,8 @@ class ConjugateHeatTransfer {
         uint32_t stage = 0;
         bool counting = false;  // between begin_step and end_step
         double total_interface_heat = 0.0;
+        Kokkos::View<rtype *>::host_mirror_type h_temperature;
+        std::vector<Data> h_fields;
 
         // The flow's interface faces (rows), and the solid's values each takes: T at the foot of the face's
         // normal and the conductance k / d of the solid cell

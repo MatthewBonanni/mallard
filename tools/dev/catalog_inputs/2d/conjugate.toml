@@ -1,6 +1,6 @@
 # For the key catalog only (tools/dev/input_catalog.py): a gas beside a solid
-# wall, with every kind of condition on the solid's outer faces and the
-# solid's time stepping.
+# wall, with every kind of condition on the solid's outer faces, both kinds of
+# conductivity, a source, and the solid's time stepping.
 
 [run]
 n_steps = 2
@@ -49,10 +49,17 @@ density = 1.0
 specific_heat = 1.0
 conductivity = 0.5
 
+[[materials]]
+name = "ceramic"
+density = 2.0
+specific_heat = 1.0
+conductivity_table = [[1.0, 0.5], [2.0, 1.0]]
+
 [[solids]]
 zone = "wall"
 material = "slab"
 initial_temperature = 1.0
+heat_source = 0.1
 
 [[solid_boundaries]]
 name = "right"
@@ -75,3 +82,4 @@ time_order = 1
 tolerance = 1e-12
 max_iterations = 100
 iterations = 0
+heat_capacity_scale = 0.5

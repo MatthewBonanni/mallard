@@ -822,6 +822,13 @@ polyline through them), the fields of the reconstruction are point data with a
 `AREA` stays cell data. Nodes on the zone's border average only the zone's
 faces. The values are the same on any number of ranks.
 
+### Solid snapshots
+
+With [conjugate heat transfer](conjugate_heat_transfer.md), every snapshot of
+the whole mesh (not restart files or regions) also writes the solids'
+temperature `T` on their own mesh as `<prefix>_solid`, in the snapshot's
+format and at its steps.
+
 ### Particle snapshots
 
 With [`[particles]`](particles.md), `particle_fields` adds the particles to a

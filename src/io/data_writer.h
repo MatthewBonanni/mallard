@@ -356,6 +356,13 @@ class DataWriter {
                            const std::string & region);
         /** @brief Whether it writes the particles as a block of the mesh's file (ParaView 6.0 and later). */
         bool combines_particles() const { return combined && particles; }
+        /**
+         * @brief Also write every field of data, on another mesh (the solids of conjugate heat
+         *        transfer), at each snapshot: as <prefix><suffix>, in this writer's format and settings.
+         *        data's elements must stay in place while it writes.
+         */
+        void add_companion(std::shared_ptr<Mesh> other, const std::vector<Data> & data, const std::string & suffix);
+
         /** @brief Whether it writes particles. */
         bool writes_particles() const { return static_cast<bool>(particles); }
         /** @brief The file ParaView opens for the particle snapshots (.vtkhdf, or .vtkhdf.series), or empty. */
@@ -369,6 +376,7 @@ class DataWriter {
             async = async_in;
             io_threads = n_threads;
             if (high_order) high_order->set_async(async_in, n_threads);
+            for (auto & companion : companions) companion->set_async(async_in, n_threads);
         }
         bool is_async() const { return async; }
 
@@ -637,6 +645,7 @@ class DataWriter {
 
         // The high-order view: its writer, or as that writer the view and its fields at the nodes
         std::unique_ptr<DataWriter> high_order;
+        std::vector<std::unique_ptr<DataWriter>> companions;
         const LagrangeView * view = nullptr;
         bool welded = false;  // writes view's welded points (continuity = "C0")
         uint64_t view_points() const { return welded ? view->welded.n_points() : view->n_nodes(); }

@@ -1,0 +1,10 @@
+{
+ "dims": [
+  2
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "array",
+ "unset": "conductivity is constant"
+}

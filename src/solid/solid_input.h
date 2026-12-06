@@ -23,6 +23,7 @@ struct SolidZone {
     std::string zone;
     uint32_t material = 0;  // index into SolidSetup::materials
     double initial_temperature = 0.0;
+    double heat_source = 0.0;  // W/m^3
 };
 
 /** @brief The solids of the input, read and checked without the mesh. */

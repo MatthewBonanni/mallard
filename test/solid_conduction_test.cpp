@@ -31,6 +31,10 @@
 
 namespace {
 
+SolidMaterial material(const std::string & name, double density, double specific_heat, double conductivity) {
+    return {.name = name, .density = density, .specific_heat = specific_heat, .conductivity = conductivity};
+}
+
 /** @brief The faces of each boundary zone of a mesh. */
 std::map<std::string, uint32_t> zone_faces(const Mesh & mesh) {
     std::map<std::string, uint32_t> out;
@@ -223,7 +227,7 @@ TEST(SolidConductionTest, LinearFieldIsExactOnASkewedMixedMesh) {
         {.zone = "top", .type = SolidBoundaryType::HEAT_FLUX, .heat_flux = -25.0},
         {.zone = "bottom", .type = SolidBoundaryType::HEAT_FLUX, .heat_flux = 25.0}};
     SolidSettings settings{.time_order = 1, .tolerance = 1e-14};
-    SolidConduction solid(mesh, Distribution{}, false, {{"m", 1.0, 1.0, 1.0}, {"m2", 1.0, 1.0, 1.0}},
+    SolidConduction solid(mesh, Distribution{}, false, {material("m", 1.0, 1.0, 1.0), material("m2", 1.0, 1.0, 1.0)},
                           materials_by_zone(*mesh, {"left_half", "right_half"}), walls, settings);
     solid.set_temperature(cell_field(*mesh, exact));
     for (int i = 0; i < 30; i++) solid.step(rtype(10.0));
@@ -240,7 +244,7 @@ TEST(SolidConductionTest, TwoMaterialWallWithFluxAndConvectionIsPiecewiseLinear)
         {.zone = "right", .type = SolidBoundaryType::CONVECTIVE, .heat_transfer_coefficient = h, .ambient_temperature = T_inf},
         {.zone = "top", .type = SolidBoundaryType::ADIABATIC},
         {.zone = "bottom", .type = SolidBoundaryType::ADIABATIC}};
-    SolidConduction solid(mesh, Distribution{}, false, {{"a", 1000.0, 500.0, k1}, {"b", 8000.0, 400.0, k2}},
+    SolidConduction solid(mesh, Distribution{}, false, {material("a", 1000.0, 500.0, k1), material("b", 8000.0, 400.0, k2)},
                           materials_by_zone(*mesh, {"left_half", "right_half"}), walls,
                           SolidSettings{.time_order = 2, .tolerance = 1e-14});
     solid.set_temperature(cell_field(*mesh, [](double, double) { return 300.0; }));
@@ -261,7 +265,7 @@ TEST(SolidConductionTest, DecayingModeConvergesAtSecondOrderInSpaceAndTime) {
             for (const char * zone : {"left", "right", "top", "bottom"}) {
                 walls.push_back({.zone = zone, .type = SolidBoundaryType::FIXED_TEMPERATURE, .temperature = 0.0});
             }
-            SolidConduction solid(mesh, Distribution{}, false, {{"m", 1.0, 1.0, 1.0}, {"m", 1.0, 1.0, 1.0}},
+            SolidConduction solid(mesh, Distribution{}, false, {material("m", 1.0, 1.0, 1.0), material("m", 1.0, 1.0, 1.0)},
                                   materials_by_zone(*mesh, {"left_half", "right_half"}), walls,
                                   SolidSettings{.time_order = order, .tolerance = 1e-13});
             solid.set_temperature(cell_field(*mesh, [&](double x, double y) { return exact(x, y, 0.0); }));
@@ -279,6 +283,46 @@ TEST(SolidConductionTest, DecayingModeConvergesAtSecondOrderInSpaceAndTime) {
     }
 }
 
+TEST(SolidConductionTest, SourcesHeatAnInsulatedSolidAtTheExactRate) {
+    // q / (rho c scale) = 50 K/s in both materials: T stays uniform and rises linearly, which BDF2 holds exactly
+    const auto mesh = solid_square("mallard_solid_source.msh", 8, 0.2);
+    std::vector<SolidBoundary> walls;
+    for (const char * zone : {"left", "right", "top", "bottom"}) walls.push_back({.zone = zone, .type = SolidBoundaryType::ADIABATIC});
+    std::vector<SolidMaterial> materials = {material("a", 2.0, 3.0, 1.0), material("b", 1.0, 3.0, 5.0)};
+    materials[0].heat_source = 600.0;
+    materials[1].heat_source = 300.0;
+    SolidConduction solid(mesh, Distribution{}, false, materials, materials_by_zone(*mesh, {"left_half", "right_half"}),
+                          walls, SolidSettings{.tolerance = 1e-14, .heat_capacity_scale = 2.0});
+    solid.set_temperature(cell_field(*mesh, [](double, double) { return 300.0; }));
+    for (int i = 0; i < 5; i++) solid.step(rtype(0.1));
+    const double tolerance = std::max(1e-9, 100.0 * double(std::numeric_limits<rtype>::epsilon())) * 325.0;
+    EXPECT_LT(errors(solid, [](double, double) { return 325.0; }).first, tolerance);
+}
+
+TEST(SolidConductionTest, TemperatureDependentConductivityConverges) {
+    // k = 10 + (T - 300) / 60 between T = 300 and 900: the Kirchhoff transform int k dT is linear in x
+    const auto exact = [](double x, double) { return 300.0 + 60.0 * (-10.0 + std::sqrt(100.0 + 300.0 * x)); };
+    std::vector<double> error;
+    for (const uint32_t n : {8u, 16u, 32u}) {
+        const auto mesh = solid_square("mallard_solid_kT" + std::to_string(n) + ".msh", n, 0.0);
+        const std::vector<SolidBoundary> walls = {
+            {.zone = "left", .type = SolidBoundaryType::FIXED_TEMPERATURE, .temperature = 300.0},
+            {.zone = "right", .type = SolidBoundaryType::FIXED_TEMPERATURE, .temperature = 900.0},
+            {.zone = "top", .type = SolidBoundaryType::ADIABATIC},
+            {.zone = "bottom", .type = SolidBoundaryType::ADIABATIC}};
+        SolidMaterial m = material("steel", 1.0, 1.0, 0.0);
+        m.conductivity_table = {{300.0, 10.0}, {900.0, 20.0}};
+        SolidConduction solid(mesh, Distribution{}, false, {m, m}, materials_by_zone(*mesh, {"left_half", "right_half"}),
+                              walls, SolidSettings{.tolerance = 1e-13});
+        solid.set_temperature(cell_field(*mesh, [](double x, double) { return 300.0 + 600.0 * x; }));
+        for (int i = 0; i < 100; i++) solid.step(rtype(1.0));
+        error.push_back(errors(solid, exact).first);
+    }
+    // Measured: 1.19, 0.364, 0.099 K of a 600 K drop
+    EXPECT_GT(std::log2(error[1] / error[2]), 1.8);
+    EXPECT_LT(error[2], 0.2);
+}
+
 TEST(SolidConductionTest, FixedIterationsReachTheToleranceSolution) {
     const auto mesh = solid_square("mallard_solid_fixed.msh", 8, 0.2);
     std::vector<SolidBoundary> walls;
@@ -288,7 +332,7 @@ TEST(SolidConductionTest, FixedIterationsReachTheToleranceSolution) {
     const auto start = cell_field(*mesh, [](double x, double y) { return 300.0 + 100.0 * x * y; });
     std::vector<Kokkos::View<rtype *>::host_mirror_type> results;
     for (const uint32_t fixed : {0u, 200u}) {
-        SolidConduction solid(mesh, Distribution{}, false, {{"m", 1.0, 1.0, 1.0}, {"m", 1.0, 1.0, 1.0}},
+        SolidConduction solid(mesh, Distribution{}, false, {material("m", 1.0, 1.0, 1.0), material("m", 1.0, 1.0, 1.0)},
                               materials_by_zone(*mesh, {"left_half", "right_half"}), walls,
                               SolidSettings{.tolerance = 1e-13, .fixed_iterations = fixed});
         solid.set_temperature(start);
@@ -301,7 +345,7 @@ TEST(SolidConductionTest, FixedIterationsReachTheToleranceSolution) {
 
 TEST(SolidConductionTest, DistributedSolveIsBitwiseTheSerialOne) {
     const std::string path = write_temp_shared("mallard_solid_mpi.msh", two_zone_square(12, 0.2));
-    const std::vector<SolidMaterial> materials = {{"a", 1000.0, 500.0, 2.0}, {"b", 8000.0, 400.0, 15.0}};
+    const std::vector<SolidMaterial> materials = {material("a", 1000.0, 500.0, 2.0), material("b", 8000.0, 400.0, 15.0)};
     const std::vector<SolidBoundary> walls = {
         {.zone = "right", .type = SolidBoundaryType::CONVECTIVE, .heat_transfer_coefficient = 50.0, .ambient_temperature = 300.0},
         {.zone = "top", .type = SolidBoundaryType::HEAT_FLUX, .heat_flux = 2000.0},

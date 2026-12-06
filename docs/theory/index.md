@@ -46,6 +46,9 @@ accuracy of every method, from the convergence tests; the sources are in
     states, characteristic boundaries, body forces and sponges.
 4. [Time integration](time_integration.md): Runge-Kutta methods, the time
     step and the order of operations within a step.
+5. [Conjugate heat transfer](conjugate_heat_transfer.md): conduction in
+    solid zones, its implicit BDF2 discretization, and the flux-continuous
+    coupling to the flow.
 
 ## Notation
 

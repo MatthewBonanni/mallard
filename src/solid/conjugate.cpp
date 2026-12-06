@@ -131,9 +131,8 @@ MeshBlock ConjugateHeatTransfer::split(const MeshBlock & block, const bool distr
     Kokkos::View<rtype *> T0("solid_T0", mesh->n_cells);
     auto h_T0 = Kokkos::create_mirror_view(T0);
     for (uint32_t c = 0; c < mesh->n_cells; c++) {
-        const SolidZone & z = setup.zones[static_cast<size_t>(setup.zone_index(mesh->cell_zone_names[mesh->h_cell_zone[c]]))];
-        cell_material[c] = z.material;
-        h_T0(c) = static_cast<rtype>(z.initial_temperature);
+        cell_material[c] = static_cast<uint32_t>(setup.zone_index(mesh->cell_zone_names[mesh->h_cell_zone[c]]));
+        h_T0(c) = static_cast<rtype>(setup.zones[cell_material[c]].initial_temperature);
     }
     Kokkos::deep_copy(T0, h_T0);
     // Every condition names a zone of the solids
@@ -148,7 +147,13 @@ MeshBlock ConjugateHeatTransfer::split(const MeshBlock & block, const bool distr
         }
     }
     try {
-        conduction = std::make_unique<SolidConduction>(mesh, distribution, nccl, setup.materials, cell_material,
+        // One entry per zone: its material with its heat source
+        std::vector<SolidMaterial> zone_materials;
+        for (const SolidZone & z : setup.zones) {
+            zone_materials.push_back(setup.materials[z.material]);
+            zone_materials.back().heat_source = z.heat_source;
+        }
+        conduction = std::make_unique<SolidConduction>(mesh, distribution, nccl, zone_materials, cell_material,
                                                        setup.boundaries, setup.settings);
     } catch (const std::invalid_argument & e) {
         throw InputError({.key = "solid_boundaries", .message = e.what(),
@@ -156,6 +161,8 @@ MeshBlock ConjugateHeatTransfer::split(const MeshBlock & block, const bool distr
                           .docs = "docs/guide/conjugate_heat_transfer.md"});
     }
     conduction->set_temperature(T0);
+    h_temperature = Kokkos::create_mirror(conduction->temperature);
+    h_fields = {Data("T", h_temperature)};
     return std::move(blocks.fluid);
 }
 
@@ -464,6 +471,7 @@ void ConjugateHeatTransfer::restore(const std::vector<double> * T, const std::ve
     }
     Kokkos::deep_copy(conduction->temperature, h_T);
     Kokkos::deep_copy(conduction->temperature_old, h_old);
+    conduction->temperature_changed();
     Kokkos::View<rtype *[N_DIM]> g("solid_gradient_restart", mesh->n_cells);
     auto h_g = Kokkos::create_mirror_view(g);
     for (uint32_t c = 0; c < mesh->n_cells; c++) {
@@ -481,6 +489,8 @@ void ConjugateHeatTransfer::restore(const std::vector<double> * T, const std::ve
     if (fluid_faces.is_allocated()) send_solid_values();
 }
 
+void ConjugateHeatTransfer::copy_to_host() { Kokkos::deep_copy(h_temperature, conduction->temperature); }
+
 std::vector<std::pair<std::string, std::string>> ConjugateHeatTransfer::settings() const {
     const uint64_t n_cells = comm::allreduce(uint64_t(mesh->n_owned()), comm::Op::SUM);
     std::string zones;
@@ -492,5 +502,6 @@ std::vector<std::pair<std::string, std::string>> ConjugateHeatTransfer::settings
     solver += s.fixed_iterations ? logging::count(s.fixed_iterations, "iteration") + " a step"
                                  : "to " + logging::real(s.tolerance) + " (at most " +
                                        logging::count(s.max_iterations, "iteration") + ")";
+    if (s.heat_capacity_scale != 1.0) solver += ", heat capacity scaled by " + logging::real(s.heat_capacity_scale);
     return {{"Solids", logging::count(n_cells, "cell") + ": " + zones}, {"Solid conduction", solver}};
 }
