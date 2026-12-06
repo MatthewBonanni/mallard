@@ -294,7 +294,8 @@ struct Droplet {
      *        in gas W with gradients G and mass fractions Y.
      * @param work n_species values of work memory.
      */
-    KOKKOS_INLINE_FUNCTION Transfer transfer(const rtype * W, const rtype * G, const rtype * Y, const rtype * v,
+    KOKKOS_INLINE_FUNCTION Transfer transfer(const rtype * W, const rtype * G, const rtype * Y, const rtype * x,
+                                             const rtype * v,
                                              const double Tp, const double M, double * work) const {
         const double pi = Kokkos::numbers::pi_v<double>;
         const double rho = static_cast<double>(W[0]), p = static_cast<double>(W[N_DIM + 1]);
@@ -341,7 +342,7 @@ struct Droplet {
         const double cp_gas = gas.thermo.cp_mass(t.T_gas, y_gas);
         Solid moving = motion;
         moving.density = static_cast<rtype>(rho_l);
-        const Solid::Response r = moving.motion(W, G, v, static_cast<rtype>(Tp), static_cast<rtype>(t.T_gas),
+        const Solid::Response r = moving.motion(W, G, x, v, static_cast<rtype>(Tp), static_cast<rtype>(t.T_gas),
                                          static_cast<rtype>(mu_f), static_cast<rtype>(cp_gas / (cp_gas - R_gas)),
                                          static_cast<rtype>(d));
         t.tau = r.tau;
@@ -396,7 +397,7 @@ struct Droplet {
      *        evaporates at that rate, at its temperature.
      * @param work n_species values of work memory.
      */
-    KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * Y, const rtype * y,
+    KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * Y, const rtype * x, const rtype * y,
                                       const rtype dt, const bool first, rtype * start, rtype * rate,
                                       double * work) const {
         const double M = static_cast<double>(y[MASS]);
@@ -416,7 +417,7 @@ struct Droplet {
         const double cp = liquid.specific_heat_at(Tp);
         // Properties of a droplet driven past its critical temperature are those at it
         const double T_eval = Kokkos::fmin(Tp, liquid.critical_temperature);
-        const Transfer t = transfer(W, G, Y, v, T_eval, M, work);
+        const Transfer t = transfer(W, G, Y, x, v, T_eval, M, work);
         if (first) {
             FOR_I_DIM {
                 start[V + i] = v[i];
@@ -431,7 +432,7 @@ struct Droplet {
             const double f0 = heating(t, M, static_cast<double>(dt)) / (M * cp);
             double tau_T = 0.0;
             const double delta = 1e-6 * T_eval;
-            const Transfer cooler = transfer(W, G, Y, v, T_eval - delta, M, work);
+            const Transfer cooler = transfer(W, G, Y, x, v, T_eval - delta, M, work);
             const double f1 = heating(cooler, M, static_cast<double>(dt)) / (M * liquid.specific_heat_at(T_eval - delta));
             const double J = (f0 - f1) / delta;
             if (J < 0.0) tau_T = -1.0 / J;
@@ -502,15 +503,23 @@ struct Droplet {
      *        gravity's, and energy (from the gas's reference: E + M h_l(T_b)) less gravity's work. The vapor's
      *        mass is out[0].
      */
-    KOKKOS_INLINE_FUNCTION void exchange(const rtype * y, const rtype * rate, rtype * out) const {
+    KOKKOS_INLINE_FUNCTION void exchange(const rtype * x, const rtype * y, const rtype * rate, rtype * out) const {
         const double M = static_cast<double>(y[MASS]);
         const double dM = static_cast<double>(rate[N_DIM + MASS]);
         double gravity_work = 0.0;
+        rtype g[N_DIM];
+        FOR_I_DIM g[i] = motion.gravity[i];
+        if (motion.frame.on) {
+            rtype v[N_DIM], b[N_DIM];
+            velocity(y, v);
+            motion.apparent(x, v, b);
+            FOR_I_DIM g[i] += b[i];
+        }
         out[0] = static_cast<rtype>(-dM);
         FOR_I_DIM {
             out[1 + i] = static_cast<rtype>(-(static_cast<double>(rate[N_DIM + MOMENTUM + i]) -
-                                              M * static_cast<double>(motion.gravity[i])));
-            gravity_work += static_cast<double>(motion.gravity[i]) * static_cast<double>(y[MOMENTUM + i]);
+                                              M * static_cast<double>(g[i])));
+            gravity_work += static_cast<double>(g[i]) * static_cast<double>(y[MOMENTUM + i]);
         }
         out[N_DIM + 1] = static_cast<rtype>(-(static_cast<double>(rate[N_DIM + ENERGY]) + dM * liquid.h_ref - gravity_work));
     }

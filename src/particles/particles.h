@@ -239,6 +239,12 @@ class Particles {
         /** @brief Reads and checks [particles] without the mesh; init reads it again. */
         void read(const Input & input, region::Regions & regions, const Euler * gas, const MixtureModel * mixture);
 
+        /** @brief Velocities are relative to the rotating frame f: inertial particles feel its Coriolis and centrifugal forces. */
+        void set_frame(const RotatingFrame & f) {
+            solid.frame = f;
+            droplet.motion.frame = f;
+        }
+
         /** @brief The values of the particle block of a State: width() per slot. */
         size_t n_values() const { return size_t(capacity) * width; }
 

@@ -1335,7 +1335,8 @@ TEST(ParticleForcesTest, PressureGradientAddedMassAndSaffmanLift) {
     }
     const double tau_stokes = rho_p * d * d / (18.0 * mu);
     const auto check = [&](const char * what, double tau, const std::array<double, 3> & a) {
-        const particles::Solid::Response r = solid.response(W, G, vp, 1.0_r);
+        const rtype x[N_DIM] = {};
+        const particles::Solid::Response r = solid.response(W, G, x, vp, 1.0_r);
         EXPECT_NEAR(r.tau, tau, roundoff(1e-14) * tau) << what;
         FOR_I_DIM EXPECT_NEAR(r.a[i], a[i], roundoff(1e-13)) << what << ", direction " << int(i);
     };
