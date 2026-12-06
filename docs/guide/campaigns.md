@@ -159,10 +159,30 @@ the run's `run_id`, `mallard_version` and `mallard_git_sha` (from its run
 record), `t_end`, `wall`, the SHA-256 of its `input.toml` and its directory. A
 QoI of a point not done is empty.
 
+The samples of a run are correlated in time, so the interval is not that of
+independent samples. The window's $n$ samples (the last $20m$ of them, $m = \lfloor n/20 \rfloor$)
+are cut into 20 consecutive batches of $m$; for batches much longer than the
+correlation time their means $\bar y_1, \dots, \bar y_{20}$ are nearly independent,
+and the interval is
+
+$$
+\bar y \pm t_{0.975,\,19} \frac{s_b}{\sqrt{20}}, \qquad t_{0.975,\,19} = 2.093,
+$$
+
+with $s_b$ the standard deviation of the batch means. A window too short for
+batches longer than a period of the flow gives too narrow an interval.
+
 A `"stationary"` window starts where MSER-5 ([White 1997](../references.md#white-1997))
-puts the end of the initial transient: of the means of batches of 5 samples, it
-drops the leading ones that minimize the variance of the mean of the rest,
-searched over the first half. `frequency` takes the spectrum of the signal
+puts the end of the initial transient. Of the means $Z_1, \dots, Z_k$ of batches
+of 5 samples, it drops the leading $d$ that minimize the variance of the mean of the rest,
+
+$$
+d^\ast = \arg\min_{0 \le d \le k/2} \frac{1}{(k-d)^2} \sum_{i=d+1}^{k} \left(Z_i - \bar Z_{d}\right)^2,
+\qquad \bar Z_d = \frac{1}{k-d} \sum_{i=d+1}^{k} Z_i,
+$$
+
+and the window starts at sample $5 d^\ast$: a long transient raises the spread of
+what is kept, a short series the factor $1/(k-d)^2$, and the minimum balances them. `frequency` takes the spectrum of the signal
 resampled uniformly over the window, its mean removed and a Hann window applied,
 and places the largest peak between bins by a parabola through the log magnitudes.
 
