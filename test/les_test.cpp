@@ -953,6 +953,34 @@ TEST(HybridFlux, TENOsCentralFluxChangesKineticEnergyOnlyByThePressureWork) {
     EXPECT_GT(std::abs(reconstructed - work_r), 1e-3 * scale_r);
 }
 
+TEST(HybridFlux, ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries) {
+    // Uniform flow through characteristic boundaries, a velocity step on the inlet's cells alone. In the
+    // interior the reconstructed central flux's kinetic-energy errors C du . (mean(u_rec) - mean(u)) of
+    // neighboring faces cancel (a step on an interior cell layer gives +C du^2 / 8 on one face and -C du^2 / 8 on
+    // the next); the inlet's face takes the Riemann flux, so the inner faces of its cells keep their share
+    // (C du^2 / 8 with MUSCL's one-sided gradients there), a source that inflow turbulence feeds. The cells'
+    // values there leave the pressure work alone
+    const std::string u = N_DIM == 2 ? "u = [\"x < 0.0625 ? 45.0 : 40.0\", \"0.0\"]\n"
+                                     : "u = [\"x < 0.0625 ? 45.0 : 40.0\", \"0.0\", \"0.0\"]\n";
+    std::ostringstream s;
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = 16\nNy = 4\nLx = 1.0\nLy = 0.25\n"
+      << (N_DIM == 3 ? "Nz = 4\nLz = 0.25\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+      << "[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\np = \"1.0e5\"\n" << u
+      << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << (N_DIM == 2 ? "[40.0, 0.0]" : "[40.0, 0.0, 0.0]")
+      << "\np = 1.0e5\nT = 348.4\n[boundaries.nscbc]\nL = 0.5\n"
+      << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = 1.0e5\n[boundaries.nscbc]\nL = 0.5\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\nlimiter = \"none\"\n"
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1e5\nT_ref = 348.4\nrho_ref = 1.0\n[output]\ncheck_interval = 1000000\n";
+    auto solver = make_solver(s.str());
+    const KineticEnergyBudget b = solver->kinetic_energy_budget();
+    // The pressure work, p du A = -5e5 A at the step, sets the round-off
+    const double area = N_DIM == 2 ? 0.25 : 0.0625;
+    EXPECT_NEAR(double(b.pressure_work - b.convective), 0.0, precision_tol<double>(1e-10, 1e-3) * 5.0e5 * area);
+    EXPECT_LT(double(b.pressure_work), -0.5 * 5.0e5 * area);
+}
+
 TEST(HybridFlux, CellAverageCentralFluxConservesMassMomentumAndEnergy) {
     const uint32_t n = N_DIM == 2 ? 12 : 6;
     const std::string box = periodic_box(MESH, n, "", "", "n_steps = 10\ncfl = 0.5\n");
