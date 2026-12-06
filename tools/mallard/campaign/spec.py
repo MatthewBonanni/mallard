@@ -289,9 +289,22 @@ def _resolve(value, variables, where):
     try:
         if "{" in value:
             return template(value, variables)
+        if not is_expression(value, variables):
+            return value
         return expr.evaluate(value, variables)
     except expr.ExpressionError as e:
         raise CampaignError(f"{where}: {e}") from None
+
+
+def is_expression(text, variables):
+    """Whether a string of a `set` is arithmetic of the axes (`"0.2 / Re"`), which it is when it reads an axis or
+    nothing but numbers, rather than a plain string (`"HLLC"`, `"mesh.msh"`)."""
+    try:
+        read = expr.names(text)
+    except expr.ExpressionError:
+        return False
+    return bool(read & set(variables)) or (not read and not text.strip().isidentifier()
+                                           and not text.replace(".", "").isalpha())
 
 
 def template(text, variables):

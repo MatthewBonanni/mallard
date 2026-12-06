@@ -67,7 +67,13 @@ base = "input.toml"
 [[axis]]
 name = "Re"
 values = [50, 100]
-set = {"physics.mu" = "0.2 / Re", "boundaries[farfield].u" = ["U", 0.0], "run.label" = "Re {Re}, N {round(64 / U)}"}
+[axis.set]
+"physics.mu" = "0.2 / Re"
+"boundaries[farfield].u" = ["U", 0.0]
+"run.label" = "Re {Re}, N {round(64 / U)}"
+"numerics.riemann_solver" = "HLLC"
+"mesh.filename" = "box.msh"
+"run.cfl" = "2 * 0.4"
 
 [[axis]]
 name = "U"
@@ -88,6 +94,7 @@ def test_a_product_sets_every_key_from_the_axes(tmp_path, mock):
     assert d["boundaries"][1]["u"] == [pytest.approx(0.2), 0.0]
     assert d["boundaries"][0] == {"name": "wall", "type": "wall_adiabatic"}
     assert d["run"]["label"] == "Re 100, N 320"
+    assert (d["numerics"]["riemann_solver"], d["mesh"]["filename"], d["run"]["cfl"]) == ("HLLC", "box.msh", 0.8)
     assert "U" not in d  # an empty set sets no key
     assert os.readlink(os.path.join(pts[0].directory, "box.msh")) == os.path.join("..", "..", "box.msh")
     record = json.load(open(os.path.join(pts[0].directory, "point.json")))
@@ -109,7 +116,7 @@ def test_links_replace_the_files_mallard_lists(tmp_path, monkeypatch):
     ('base = "input.toml"\n[design]\ntype = "sobol"\nn = 4\n[[axis]]\nname = "a"\nvalues = [1]\n',
      "needs an axis with a range"),
     ('[[axis]]\nname = "a"\nvalues = [1]\n', "give base"),
-    ('base = "input.toml"\n[[axis]]\nname = "a"\nvalues = [1]\nset = {"physics.mu" = "1 / b"}\n', "unknown name 'b'"),
+    ('base = "input.toml"\n[[axis]]\nname = "a"\nvalues = [1]\nset = {"physics.mu" = "a / b"}\n', "unknown name 'b'"),
     ('base = "input.toml"\n[[axis]]\nname = "a"\nvalues = [1]\nset = {"boundaries[inlet].u" = 1}\n',
      "0 entries have the name"),
 ])
