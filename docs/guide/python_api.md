@@ -691,6 +691,7 @@ an expression to a key that takes one.
 | `config.Check()` | `[check]` | `regions`, `statistics` |
 | `config.Chemistry()` | `[chemistry]` | `C_reg`, `T_frozen`, `atol`, `coupling`, `enabled`, `explicit_step`, `fuse_half_steps`, `integrator`, `lanes`, `load_balance`, `max_steps`, `rtol`, `sparse` |
 | `config.Forces(index)` | `[[forces]]` | `file`, `interval`, `zone` |
+| `config.Frame()` | `[frame]` | `angular_velocity`, `origin` |
 | `config.Initialize()` | `[initialize]` | `C`, `T`, `X`, `Y`, `Z`, `balance`, `data`, `degree`, `file`, `limiter`, `mesh`, `n_subdivisions`, `p`, `periodic`, `regions`, `rho`, `turbulence`, `type`, `u` |
 | `config.InitializeData()` | `[[initialize.data]]` | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `reference`, `region`, `scale`, `type`, `units` |
 | `config.InitializeDataReference()` | `[initialize.data.reference]` | `length` |
@@ -705,12 +706,13 @@ an expression to a key that takes one.
 | `config.LesCombustionFuel()` | `[les.combustion.fuel]` | `X`, `Y`, `balance` |
 | `config.LesCombustionOxidizer()` | `[les.combustion.oxidizer]` | `X`, `Y`, `balance` |
 | `config.Mesh()` | `[mesh]` | `Lx`, `Ly`, `Lz`, `Nr`, `Ntheta`, `Nx`, `Ny`, `Nz`, `angle`, `cell_order`, `curved`, `curved_geometry`, `filename`, `r_inner`, `r_outer`, `stretching`, `transform`, `type` |
+| `config.MeshCurved()` | `[[mesh.curved]]` | `center`, `edge`, `filled`, `flip`, `inner_radius`, `length`, `pivot`, `radius`, `repeat`, `resolution`, `rotate`, `scale`, `translate`, `type`, `zone` |
 | `config.MeshTransform()` | `[mesh.transform]` | `rotate`, `scale`, `translate` |
 | `config.MeshTransformRotate()` | `[mesh.transform.rotate]` | `angle`, `axis` |
 | `config.Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `positivity_limiter`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
 | `config.NumericsErrorControl()` | `[numerics.error_control]` | `abs_tolerance`, `beta`, `rel_tolerance`, `tolerance` |
 | `config.NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
-| `config.NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `sensor_threshold`, `upwind_floor` |
+| `config.NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `sensor_threshold`, `two_point`, `upwind_floor` |
 | `config.Output()` | `[output]` | `async_`, `check_interval`, `divergence_report`, `hash_mesh`, `health`, `heartbeat_interval`, `io_threads`, `mixture`, `reference`, `report`, `run_log`, `stall_steps`, `steady_residual`, `write_stencils` |
 | `config.OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
 | `config.OutputMixtureProgress()` | `[output.mixture.progress]` | `T_burnt`, `T_unburnt`, `species` |
@@ -743,6 +745,6 @@ an expression to a key that takes one.
 | `config.StatisticsPhase()` | `[statistics.phase]` | `bins`, `fields`, `interval`, `level`, `period`, `probe`, `t_reference`, `t_start`, `variable` |
 | `config.StatisticsSpectra()` | `[statistics.spectra]` | `average`, `directions`, `fields`, `file`, `interval`, `products`, `t_start` |
 | `config.Triggers(index)` | `[[triggers]]` | `do`, `for_`, `name`, `repeat`, `when` |
-| `config.WriteData(index)` | `[[write_data]]` | `chunk_cells`, `compression`, `fields`, `format`, `high_order`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
+| `config.WriteData(index)` | `[[write_data]]` | `chunk_cells`, `compression`, `continuity`, `fields`, `format`, `high_order`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
 
 <!-- END GENERATED reference -->
