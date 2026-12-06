@@ -150,9 +150,9 @@ shock sensor (restricted to compressions) fires:
 
 | `[numerics.hybrid]` key | Default | Meaning |
 |---|---|---|
-| `sensor_threshold` | 0.65 | Sensor value above which a compressing cell is a shock (1 disables the Riemann solver) |
+| `sensor_threshold` | 0.65 | Sensor value above which a compressing cell is a shock (1 turns it off; with `contact_threshold = 0` too, the flux is central everywhere) |
 | `upwind_floor` | 0 | Upwind fraction everywhere else; 0.05 damps grid-scale noise on very irregular meshes |
-| `contact_threshold` | none | Contact sensor: also upwind where the density changes by more than this fraction across a cell at constant pressure (contacts, thermal and flame fronts, which the compression sensor leaves central); 0.02 keeps an advected contact free of pressure waves and brings a resolved flame's speed back to the Riemann solver's; off inside thickened flames; 0.01 over-damps compressible turbulence ([theory](../theory/fluxes.md#contact-sensor-and-smooth-blending)) |
+| `contact_threshold` | 0.05 | Contact sensor: also upwind where the density changes by more than this fraction across a cell at constant pressure (contacts, thermal and flame fronts, which the compression sensor leaves central), measured across the cell's width along the front's normal; 0.02 brings a resolved flame's speed back to the Riemann solver's, 0.05 leaves turbulence and wall-bounded LES unchanged; off inside thickened flames; 0.01 over-damps compressible turbulence; 0 turns it off ([theory](../theory/fluxes.md#contact-sensor-and-smooth-blending)) |
 | `blending` | `switch` | `smooth`: each sensor's upwind fraction rises continuously through its threshold (Hennemann et al. 2021) instead of jumping from 0 to 1 |
 | `dilatation_scale` | 1e-5 | `kappa` in the sensor's `eps = (kappa c / h)^2` (sound speed `c`, cell size `h`): round-off compressions of uniform flow are not shocks. 0.01 also keeps a freestream's acoustic noise central, but the noise is then no longer damped (Sod's problem: 25% larger error) ([design](../design/les.md#43-low-dissipation-convective-flux-decision-7)) |
 | `central` | `cell_averages` with TENO or `two_point = "ranocha"`, else `reconstructed` | The central flux's states: the two cells' values (the kinetic energy changes by exactly the pressure work) or the reconstructed face states; TENO's states make the central flux add energy, and so do MUSCL's with no viscosity or model to remove it (Euler: set `cell_averages`) ([design](../design/les.md#44-central-flux-for-teno-689)) |
@@ -164,7 +164,7 @@ shock sensor (restricted to compressions) fires:
 few percent (3% on the channel at Re<sub>τ</sub> = 590); with HLLC alone it
 can rival the model's. Check it whenever you change mesh or scheme.
 
-Pitfalls: contacts are central too unless `contact_threshold` is set (on Sod's
+Pitfalls: with `contact_threshold = 0` contacts are central too (on Sod's
 problem the density error is 1.8 times the Riemann solver's), and `hybrid` does not combine with
 `[chemistry] coupling = "simpler"`.
 

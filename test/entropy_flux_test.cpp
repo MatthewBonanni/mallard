@@ -163,7 +163,7 @@ const std::string VORTICAL =
                  "\"0.3 * sin(6.283185307179586 * x)\"]\n";
 
 // A threshold of 1 never selects the Riemann solver
-const std::string CENTRAL = "convective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n";
+const std::string CENTRAL = "convective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n";
 
 /** @brief sum_c V_c v(U_c) . dU_c/dt of the solver's state, the rate of the entropy -rho s / (gamma - 1), and its scale. */
 std::pair<double, double> entropy_rate(Solver & solver) {

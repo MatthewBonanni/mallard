@@ -248,16 +248,22 @@ shocks, not vortices or expansions. A larger threshold narrows the wedge.*
 **Contact sensor and smooth blending.** The compression sensor leaves contacts
 and thermal and flame fronts central, where the central flux's dispersive
 errors make density overshoots and pressure waves. With
-`[numerics.hybrid] contact_threshold` = $\psi_0$, a cell is also upwind where
+`[numerics.hybrid] contact_threshold` = $\psi_0$ (default 0.05), a cell is also upwind where
 
 $$
 \begin{equation}
-\psi_i = h_i \left\lvert \frac{\nabla\rho}{\rho} - \frac{\nabla p}{\gamma p} \right\rvert_i > \psi_0,
+\psi_i = h_i \lvert \mathbf{s}_i \rvert > \psi_0, \qquad
+\mathbf{s}_i = \left(\frac{\nabla\rho}{\rho} - \frac{\nabla p}{\gamma p}\right)_i, \qquad
+h_i = \frac{2 V_i}{\sum_f \lvert \mathbf{A}_f \cdot \mathbf{s}_i \rvert / \lvert \mathbf{s}_i \rvert},
 \label{eq:hybrid-contact-sensor}
 \end{equation}
 $$
 
-with the cell's $\gamma$ (each cell's own for a gas mixture). $\psi_i = h_i\lvert\nabla s\rvert/\gamma$ for the entropy
+with the cell's $\gamma$ (each cell's own for a gas mixture) and the area vectors $\mathbf{A}_f$ of its faces.
+$h_i$ is the cell's mean width along $\mathbf{s}_i$, its volume over its projected area: a box's side across
+the front, about $V_i^{1/d}$ on regular cells, and the thin width of a stretched cell whose front runs along it,
+where $V_i^{1/d}$ would overstate it (3.2 times on cells of aspect ratio 10 in 2D), so the threshold means the
+same change per cell on any cell shape. $\psi_i = h_i\lvert\nabla s\rvert/\gamma$ for the entropy
 $s = \ln(p\rho^{-\gamma})$: the relative change of the density at constant pressure across the cell. It vanishes
 in acoustic waves, which are isentropic, and in uniform flow, and a front over which the density changes by a
 factor $r$ in $n$ cells has $\psi \approx \lvert\ln r\rvert / n$, so $\psi_0$ is the change per cell beyond

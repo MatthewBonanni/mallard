@@ -784,7 +784,7 @@ TEST(HybridFlux, CentralFluxChangesKineticEnergyOnlyByThePressureWork) {
     const std::string box = periodic_box(MESH, n, "", "", "n_steps = 1\ncfl = 0.5\n");
     // A threshold of 1 never selects the Riemann solver
     auto central = make_solver(with_flux(box, "convective_flux = \"hybrid\"\n", "type = \"FO\"\n") +
-                               "[numerics.hybrid]\nsensor_threshold = 1.0\n");
+                               "[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n");
     auto upwind = make_solver(with_flux(box, "", "type = \"FO\"\n"));
     central->copy_device_to_host();
     const double work = pressure_work(*central, 1.4);
@@ -816,7 +816,7 @@ TEST(HybridFlux, BudgetPressureWorkMatchesTheSchemeWithOpenBoundaries) {
                      : "u = [\"-20.0 * x * x + 0.3 * sin(6.283185307179586 * y)\", \"0.2 * cos(6.283185307179586 * x)\"]\n")
       << "[[boundaries]]\nname = \"left\"\ntype = \"outlet_pressure\"\np = 1000.0\n"
       << "[[boundaries]]\nname = \"right\"\ntype = \"symmetry\"\n"
-      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n"
       << "[numerics.face_reconstruction]\ntype = \"FO\"\n"
       << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
       << "[output]\ncheck_interval = 1000000\n";
@@ -829,7 +829,7 @@ TEST(HybridFlux, BudgetPressureWorkMatchesTheSchemeWithOpenBoundaries) {
     // The central flux with cell values adds no dissipation, open boundary or not
     EXPECT_NEAR(b.pressure_work - b.convective, 0.0, precision_tol<double>(1e-11, 1e-4) * scale);
     std::string upwind_input = s.str();
-    const std::string hybrid = "convective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n";
+    const std::string hybrid = "convective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n";
     upwind_input.replace(upwind_input.find(hybrid), hybrid.size(), "");
     auto upwind = make_solver(upwind_input);
     const KineticEnergyBudget u = upwind->kinetic_energy_budget();
@@ -845,7 +845,7 @@ std::array<double, 3> central_budget(const std::string & hybrid) {
     const std::string box = periodic_box(MESH, n, "", "", "n_steps = 1\ncfl = 0.5\n");
     // A threshold of 1 never selects the Riemann solver
     auto solver = make_solver(with_flux(box, "convective_flux = \"hybrid\"\n", "type = \"TENO\"\norder = 3\n") +
-                              "[numerics.hybrid]\nsensor_threshold = 1.0\n" + hybrid);
+                              "[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n" + hybrid);
     solver->run();
     solver->copy_device_to_host();
     double scale = 0.0;
@@ -869,7 +869,7 @@ TEST(HybridFlux, CellAverageCentralFluxConservesMassMomentumAndEnergy) {
     const uint32_t n = N_DIM == 2 ? 12 : 6;
     const std::string box = periodic_box(MESH, n, "", "", "n_steps = 10\ncfl = 0.5\n");
     auto solver = make_solver(with_flux(box, "convective_flux = \"hybrid\"\n", "type = \"TENO\"\norder = 3\n") +
-                              "[numerics.hybrid]\nsensor_threshold = 1.0\n");
+                              "[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n");
     auto totals = [&] {
         solver->copy_device_to_host();
         std::array<double, N_CONSERVATIVE> t{};
@@ -889,7 +889,7 @@ TEST(HybridFlux, MixtureCellAverageCentralFluxChangesKineticEnergyOnlyByThePress
     auto budget = [](const std::string & numerics, const std::string & central) {
         std::string input = mixture_box("", STRATIFIED);
         input.replace(input.find("[numerics]\n"), 11, "[numerics]\nconvective_flux = \"hybrid\"\n" + numerics);
-        auto solver = make_solver(input + "[numerics.hybrid]\nsensor_threshold = 1.0\n" + central);
+        auto solver = make_solver(input + "[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n" + central);
         solver->run();
         // The round-off scale: the faces' pressure work, of order p |u| A each, cancels in the sum
         double scale = 0.0;
@@ -962,29 +962,59 @@ TEST(HybridFlux, SensorIgnoresRoundOffCompressions) {
 
 namespace {
 
+/** @brief Box cell widths for upwind_fraction: a 1 mm cube by default. */
+struct CellBox {
+    std::array<double, N_DIM> width;
+    size_t across = 0;  // the axis the front's gradient points along
+};
+
+constexpr CellBox CUBE{.width = []() {
+    std::array<double, N_DIM> w{};
+    w.fill(1e-3);
+    return w;
+}(), .across = 0};
+
 /**
- * @brief Upwind fraction of a cell of air at rest of size h whose density and
- *        pressure change by drho and dp (relative) across it along x, with
- *        dilatation div (1/s) and the given sensor settings.
+ * @brief Upwind fraction of a box cell of air at rest whose density and
+ *        pressure change by drho and dp (relative) across it along the
+ *        box's `across` axis, with dilatation div (1/s) and the given sensor
+ *        settings.
  */
 double upwind_fraction(const double drho, const double dp, const double div, const double contact_threshold,
-                       const bool smooth, const double threshold = 0.65, const double thickening = 0.0) {
-    const double h = 1e-3, p = 1e5, rho = 1.2;
+                       const bool smooth, const double threshold = 0.65, const double thickening = 0.0,
+                       const CellBox & box = CUBE) {
+    const double p = 1e5, rho = 1.2, h = box.width[box.across];
+    double V = 1.0;
+    FOR_I_DIM V *= box.width[i];
     Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients("gradients", 1);
     Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", 1);
     Kokkos::View<rtype *> volume("volume", 1), upwind("upwind", 1);
+    Kokkos::View<uint32_t *> offsets("offsets", 2), faces("faces", 2 * N_DIM);
+    Kokkos::View<rtype *[N_DIM]> normals("normals", 2 * N_DIM);
     auto h_gradients = Kokkos::create_mirror_view(gradients);
     auto h_W = Kokkos::create_mirror_view(W);
     auto h_volume = Kokkos::create_mirror_view(volume);
-    h_gradients(0, 0, 0) = static_cast<rtype>(drho * rho / h);
-    h_gradients(0, N_DIM + 1, 0) = static_cast<rtype>(dp * p / h);
+    auto h_offsets = Kokkos::create_mirror_view(offsets);
+    auto h_faces = Kokkos::create_mirror_view(faces);
+    auto h_normals = Kokkos::create_mirror_view(normals);
+    h_gradients(0, 0, box.across) = static_cast<rtype>(drho * rho / h);
+    h_gradients(0, N_DIM + 1, box.across) = static_cast<rtype>(dp * p / h);
     h_gradients(0, 1, 0) = static_cast<rtype>(div);
     h_W(0, 0) = static_cast<rtype>(rho);
     h_W(0, N_DIM + 1) = static_cast<rtype>(p);
-    h_volume(0) = static_cast<rtype>(std::pow(h, N_DIM));
+    h_volume(0) = static_cast<rtype>(V);
+    h_offsets(1) = 2 * N_DIM;
+    for (uint32_t k = 0; k < 2 * N_DIM; k++) {
+        h_faces(k) = k;
+        const size_t axis = k / 2;
+        h_normals(k, axis) = static_cast<rtype>((k % 2 ? 1.0 : -1.0) * V / box.width[axis]);
+    }
     Kokkos::deep_copy(gradients, h_gradients);
     Kokkos::deep_copy(W, h_W);
     Kokkos::deep_copy(volume, h_volume);
+    Kokkos::deep_copy(offsets, h_offsets);
+    Kokkos::deep_copy(faces, h_faces);
+    Kokkos::deep_copy(normals, h_normals);
     Kokkos::View<rtype *[3]> tfles;
     if (thickening > 0.0) {
         tfles = Kokkos::View<rtype *[3]>("tfles", 1);
@@ -992,7 +1022,8 @@ double upwind_fraction(const double drho, const double dp, const double div, con
     }
     Kokkos::parallel_for(1, UpwindSensorFunctor{gradients, W, volume, 1.4_r, {}, upwind, static_cast<rtype>(threshold),
                                                 0.0_r, static_cast<rtype>(DEFAULT_DILATATION_SCALE),
-                                                static_cast<rtype>(contact_threshold), smooth, tfles});
+                                                static_cast<rtype>(contact_threshold), smooth, tfles, offsets, faces,
+                                                normals});
     auto h_upwind = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), upwind);
     return double(h_upwind(0));
 }
@@ -1011,6 +1042,20 @@ TEST(HybridFlux, ContactSensorSeesDensityChangesAtConstantPressureOnly) {
         // A resolved front, 1% across the cell
         EXPECT_EQ(upwind_fraction(0.01, 0.0, 0.0, 0.05, smooth), 0.0) << smooth;
     }
+}
+
+TEST(HybridFlux, ContactSensorMeasuresStretchedCellsAcrossTheFront) {
+    // Aspect-10 cells, as in a boundary layer: 1 mm thin along y, 10 mm along the other axes.
+    // V^(1/d) would be 3.2 (2D) or 4.6 (3D) times the thin width, upwinding a 3% front across it
+    CellBox strip{.width = {}, .across = 1};
+    strip.width.fill(1e-2);
+    strip.width[1] = 1e-3;
+    EXPECT_EQ(upwind_fraction(0.03, 0.0, 0.0, 0.05, false, 0.65, 0.0, strip), 0.0);
+    EXPECT_EQ(upwind_fraction(0.06, 0.0, 0.0, 0.05, false, 0.65, 0.0, strip), 1.0);
+    // Along x the same changes across the 10 mm side are what the cell sees
+    strip.across = 0;
+    EXPECT_EQ(upwind_fraction(0.03, 0.0, 0.0, 0.05, false, 0.65, 0.0, strip), 0.0);
+    EXPECT_EQ(upwind_fraction(0.06, 0.0, 0.0, 0.05, false, 0.65, 0.0, strip), 1.0);
 }
 
 TEST(HybridFlux, ContactSensorLeavesThickenedFlamesCentral) {
@@ -1056,7 +1101,7 @@ TEST(HybridFlux, CentralKeyNeedsTheHybridFluxAndAKnownValue) {
                  InputError);
     const std::string hybrid = with_flux(box, "convective_flux = \"hybrid\"\n", "type = \"FO\"\n");
     EXPECT_THROW(make_solver(hybrid + "[numerics.hybrid]\nblending = \"logistic\"\n"), InputError);
-    EXPECT_THROW(make_solver(hybrid + "[numerics.hybrid]\ncontact_threshold = 0.0\n"), InputError);
+    EXPECT_THROW(make_solver(hybrid + "[numerics.hybrid]\ncontact_threshold = -0.01\n"), InputError);
 }
 
 #if Mallard_DIM == 2
@@ -1097,9 +1142,10 @@ std::pair<double, double> sod(const std::string & numerics) {
 
 TEST(HybridFlux, ShocksKeepTheRiemannSolver) {
     const auto [riemann_error, riemann_max] = sod("");
-    const auto [hybrid_error, hybrid_max] = sod("convective_flux = \"hybrid\"\n");
+    const auto [hybrid_error, hybrid_max] = sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\ncontact_threshold = 0.0\n");
     // Without the sensor, the central flux alone oscillates at the shock
-    const auto [central_error, central_max] = sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n");
+    const auto [central_error, central_max] =
+        sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n");
     // The contact and the expansion stay central: a little less sharp, overshoot under 1%
     EXPECT_LT(hybrid_error, 2.0 * riemann_error);
     EXPECT_LT(hybrid_max, 1.01);
@@ -1109,7 +1155,7 @@ TEST(HybridFlux, ShocksKeepTheRiemannSolver) {
 
 TEST(HybridFlux, ContactSensorBringsTheContactBackToTheRiemannSolver) {
     const auto [riemann_error, riemann_max] = sod("");
-    const auto [hybrid_error, hybrid_max] = sod("convective_flux = \"hybrid\"\n");
+    const auto [hybrid_error, hybrid_max] = sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\ncontact_threshold = 0.0\n");
     const auto [contact_error, contact_max] =
         sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\ncontact_threshold = 0.02\n");
     const auto [smooth_error, smooth_max] =
@@ -1157,12 +1203,14 @@ TEST(HybridFlux, ContactSensorKeepsPressureUniformAcrossAnAdvectedContact) {
     // The compression sensor leaves the contact to the central flux, whose
     // oscillations make pressure waves of 2% (TENO-E 3, 6 cells across the
     // spot's radius); upwinding the contact keeps them below 3e-5
-    const double compression = spot_pressure_error("");
+    const double compression = spot_pressure_error("[numerics.hybrid]\ncontact_threshold = 0.0\n");
     const double contact = spot_pressure_error("[numerics.hybrid]\ncontact_threshold = 0.02\n");
     const double smooth = spot_pressure_error("[numerics.hybrid]\ncontact_threshold = 0.02\nblending = \"smooth\"\n");
     EXPECT_GT(compression, 1e-2);
     EXPECT_LT(contact, 0.01 * compression);
     EXPECT_LT(smooth, 0.01 * compression);
+    // and the default, 0.05 with the switch
+    EXPECT_LT(spot_pressure_error(""), 0.01 * compression);
 }
 
 #endif

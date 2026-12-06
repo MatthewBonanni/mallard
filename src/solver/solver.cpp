@@ -698,16 +698,15 @@ void Solver::read_hybrid_blending(const Input & hybrid_input) {
         throw not_accepted(hybrid_input, "numerics.hybrid.blending", blending, {"smooth", "switch"});
     }
     hybrid_smooth = blending == "smooth";
-    const std::optional<rtype> contact =
-        find_real_optional(hybrid_input, "contact_threshold", dim::none, "no contact indicator");
-    if (contact && !(*contact > 0.0_r && std::isfinite(*contact))) {
+    hybrid_contact_threshold = find_real_or(hybrid_input, "contact_threshold", dim::none,
+                                            static_cast<rtype>(DEFAULT_CONTACT_THRESHOLD));
+    if (!(hybrid_contact_threshold >= 0.0_r && std::isfinite(hybrid_contact_threshold))) {
         throw InputError({.key = "numerics.hybrid.contact_threshold",
                           .line = line_of(hybrid_input, "contact_threshold"),
-                          .message = "must be finite and greater than 0",
-                          .fix = "0.02 upwinds contacts and fronts whose density changes by more than 2% across a "
-                                 "cell; leave the key out for the compression sensor alone"});
+                          .message = "must be finite and at least 0",
+                          .fix = "The default 0.05 upwinds contacts and fronts whose density changes by more than 5% "
+                                 "across a cell; 0 leaves them to the compression sensor alone"});
     }
-    hybrid_contact_threshold = contact.value_or(0.0_r);
 }
 
 void Solver::read_positivity_limiter(const TENO * teno) {

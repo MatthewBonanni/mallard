@@ -94,12 +94,14 @@ rtype smooth_upwind_fraction(const rtype indicator, const rtype threshold) {
  *        size h = V^(1/N_DIM), a rate squared in any units: round-off
  *        compressions of uniform flow, where omega is round-off too, are
  *        not shocks. With a contact threshold, also 1 where the contact
- *        indicator psi = h |grad rho / rho - grad p / (gamma p)|, the
- *        relative change across the cell of the density at constant
+ *        indicator psi = h_s |s|, s = grad rho / rho - grad p / (gamma p),
+ *        the relative change across the cell of the density at constant
  *        pressure (contacts, thermal and flame fronts; zero in acoustic
- *        waves), exceeds it, except where the thickened flame model thickens
- *        the flame (F > 1): it spans n_res cells by construction, and
- *        upwinding it slows it (docs/design/les.md, section 4.3). With
+ *        waves), exceeds it. h_s = 2 V / sum_f |A_f . s| / |s| is the
+ *        cell's mean width along s: a rectangle's side, about V^(1/N_DIM)
+ *        on regular cells. It is off where the thickened flame model
+ *        thickens the flame (F > 1): it spans n_res cells by construction,
+ *        and upwinding it slows it (docs/design/les.md, section 4.3). With
  *        smooth blending each indicator gives smooth_upwind_fraction
  *        instead of a switch.
  *        gradients(c, 0, i) = d rho / d x_i, gradients(c, 1 + k, i) =
@@ -118,6 +120,9 @@ struct UpwindSensorFunctor {
     rtype contact_threshold = 0.0_r;  // 0: no contact indicator
     bool smooth = false;
     Kokkos::View<rtype *[3]> thickening = {};  // TFLES (F, E, Omega) of each cell, else empty
+    Kokkos::View<uint32_t *> offsets_faces_of_cell = {};  // the contact indicator's cell widths
+    Kokkos::View<uint32_t *> faces_of_cell = {};
+    Kokkos::View<rtype *[N_DIM]> face_normals = {};  // area vectors
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -155,14 +160,22 @@ struct UpwindSensorFunctor {
             phi = 1.0_r;
         }
         if (contact_threshold > 0.0_r && !(thickening.extent(0) > 0 && thickening(c, 0) > 1.0_r)) {
-            const rtype h = N_DIM == 2 ? Kokkos::sqrt(volume(c)) : Kokkos::cbrt(volume(c));
             const rtype rho = W(c, 0), gp = g * W(c, N_DIM + 1);
+            rtype s[N_DIM];
             rtype s2 = 0.0_r;
             FOR_I_DIM {
-                const rtype d = gradients(c, 0, i) / rho - gradients(c, N_DIM + 1, i) / gp;
-                s2 += d * d;
+                s[i] = gradients(c, 0, i) / rho - gradients(c, N_DIM + 1, i) / gp;
+                s2 += s[i] * s[i];
             }
-            const rtype psi = h * Kokkos::sqrt(s2);
+            // h |s| with h = 2 V / sum_f |A_f . s / |s||, the cell's mean width along s
+            rtype projected = 0.0_r;
+            for (uint32_t k = offsets_faces_of_cell(c); k < offsets_faces_of_cell(c + 1); k++) {
+                const uint32_t f = faces_of_cell(k);
+                rtype a = 0.0_r;
+                FOR_I_DIM a += face_normals(f, i) * s[i];
+                projected += Kokkos::fabs(a);
+            }
+            const rtype psi = projected > 0.0_r ? 2.0_r * volume(c) * s2 / projected : 0.0_r;
             phi = Kokkos::fmax(phi, smooth ? smooth_upwind_fraction(psi, contact_threshold)
                                            : (psi > contact_threshold ? 1.0_r : 0.0_r));
         }

@@ -32,7 +32,7 @@ OUT = ROOT / "docs" / "images" / "theory"
 HYBRID = 'convective_flux = "hybrid"\n'
 SCHEMES = {
     "riemann": "",
-    "compression": HYBRID,
+    "compression": HYBRID + "[numerics.hybrid]\ncontact_threshold = 0.0\n",
     "contact": HYBRID + '[numerics.hybrid]\ncontact_threshold = 0.02\nblending = "smooth"\n',
 }
 LABELS = {"riemann": "Riemann solver", "compression": "compression sensor",
