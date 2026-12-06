@@ -196,6 +196,16 @@ struct CheckEnvironment {
     bool nccl_used = false;             // halo exchanges by NCCL (several ranks, [parallel] halo_exchange)
 };
 
+/** @brief Where the local coordinates of a [[boundaries]] entry start and which way u grows (BoundaryFrame). */
+struct CheckFrame {
+    std::string entry;  // "boundaries[name = \"inlet\"]"
+    std::string zone;
+    std::string shape;  // curve, four-sided, ring, disk; empty with error
+    std::array<double, 3> origin{}, u_direction{}, normal{};
+    double length = 0.0, width = 0.0;
+    std::string error;  // why the faces have no u, or empty
+};
+
 /** @brief A [[write_data]] entry's projected size per snapshot. */
 struct CheckOutput {
     std::string prefix, format;
@@ -232,6 +242,7 @@ struct CheckReport {
     std::string view_file;     // the case view's ParaView file written, or empty
     std::vector<std::string> view_images;  // and its images
     std::vector<case_view::BlockInfo> view_blocks;  // and its blocks
+    std::vector<CheckFrame> frames;                 // of each [[boundaries]] entry, with the view
     bool geometry_only = false;  // the check of geometry alone (CheckOptions::geometry_only)
     std::string mesh_fields_file;  // the mesh and stencil fields written, or empty
     std::string stencil_file;      // the stencils written, or empty
@@ -388,6 +399,9 @@ std::string diagnostics_json(const std::vector<CheckDiagnostic> & diagnostics);
 
 /** @brief The report as one JSON object (docs/guide/input_files.md#the-report-as-json). */
 std::string check_json(const CheckReport & report);
+
+/** @brief The case view written (mallard-case-view): its files, blocks and boundary frames; null without one. */
+std::string case_view_json(const CheckReport & report);
 
 /**
  * @brief The parts of the report a run records at setup (docs/guide/output.md#the-check-at-setup): status,
