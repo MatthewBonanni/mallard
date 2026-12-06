@@ -7,6 +7,10 @@
  * @copyright Copyright (c) 2023 Matthew Bonanni
  */
 
+#include <unistd.h>
+
+#include <cstdio>
+
 #include "cli.h"
 #include "front_end.h"
 
@@ -17,6 +21,10 @@
  * @return Exit status.
  */
 int main(int argc, char* argv[]) {
+    // A line of stdout up to 1 MiB, such as a JSON report, in one write. mpirun of Open MPI 5 gives each rank a
+    // terminal, whose line buffer is 1 KiB on Linux, and prepends the part of a line not yet ended to the rank's
+    // next stderr data
+    if (isatty(STDOUT_FILENO)) std::setvbuf(stdout, nullptr, _IOLBF, size_t(1) << 20);
     if (front_end::invoked(argv[0])) return front_end::main(argc, argv);
     return cli::main(argc, argv);
 }
