@@ -98,6 +98,7 @@ add_library(MallardCore STATIC
     solver/probes.cpp
     solver/solver.cpp
     solver/solver_boundaries.cpp
+    solver/solver_boundary_values.cpp
     solver/solver_fields.cpp
     solver/solver_forces.cpp
     solver/solver_memory.cpp
