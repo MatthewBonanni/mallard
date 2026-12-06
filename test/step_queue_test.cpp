@@ -1181,7 +1181,7 @@ TEST(StepQueueTest, TriggersOnResidualsStopAfterTheRowThatMeetsThem) {
     c.extra = "check_interval = 5\n";
     c.distributed = comm::size() > 1;
     const Outcome reference = run_case("residual_triggers_reference", c, 0);
-    std::vector<std::pair<uint64_t, std::array<double, 3>>> rows;  // root
+    std::vector<std::pair<uint64_t, std::array<double, 3>>> rows;
     // Outcome::log's lines are without_timing's: members as name:value, numbers to 17 digits
     const auto number = [](const std::string & line, const std::string & name, const size_t from = 0) {
         for (size_t at = line.find(name + ":", from); at != std::string::npos; at = line.find(name + ":", at + 1)) {
@@ -1194,8 +1194,10 @@ TEST(StepQueueTest, TriggersOnResidualsStopAfterTheRowThatMeetsThem) {
         if (line.find("type:\"progress\"") == std::string::npos || r == std::string::npos) continue;
         rows.push_back({uint64_t(number(line, "step")), {number(line, "rho", r), number(line, "momentum", r), number(line, "energy", r)}});
     }
-    std::vector<double> at = comm::allgatherv(rows.size() > 6 ? std::vector<double>(rows[6].second.begin(), rows[6].second.end())
-                                                              : std::vector<double>{});
+    // Every rank reads the run's one log, so root's row alone sets the thresholds
+    const bool sets = comm::is_root() && rows.size() > 6;
+    std::vector<double> at = comm::allgatherv(sets ? std::vector<double>(rows[6].second.begin(), rows[6].second.end())
+                                                   : std::vector<double>{});
     ASSERT_EQ(at.size(), 3u);
     char when[256];
     std::snprintf(when, sizeof when, "residuals_RHO <= %.17g and residuals_MOMENTUM <= %.17g and residuals_ENERGY <= %.17g",
