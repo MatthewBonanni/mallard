@@ -121,6 +121,8 @@ ProbeFields Solver::probe_fields(ProbeFluxes & fluxes) {
     if (is_mixture()) {
         fields.cell_gamma = Kokkos::subview(cell_scalars, Kokkos::ALL(), species_names.size());
         if (is_viscous()) fields.transport = cell_transport;
+        if (species_points.active()) fields.species = &species_points;
+        fields.scalars = cell_scalars;
     }
     if (wall_model_on) {
         fields.wall_model = WallModelFunctor{wall_model,        mesh->face_normals, mesh->face_area, W_cells,

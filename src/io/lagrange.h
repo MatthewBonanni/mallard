@@ -66,8 +66,9 @@ Shape shape_of(uint32_t dim, uint32_t n_vertices);
 /** @brief A Lagrange cell of a mesh cell: its shape, and its vertices or (exact) its nodes. */
 struct Piece {
     Shape shape;
-    std::vector<Point> points;  // the vertices in VTK order, or (exact) every node
+    std::vector<Point> points;     // the vertices in VTK order, or (exact) every node
     bool exact = false;
+    std::vector<uint32_t> nodes;  // the mesh nodes at its vertices, in VTK order
 };
 
 /**
@@ -87,6 +88,12 @@ std::vector<Piece> pieces(const Mesh & mesh, const curved::Geometry * curves, ui
  */
 std::vector<Point> quadratic_nodes(const Mesh & mesh, const curved::Geometry & geometry, uint32_t c,
                                    const std::vector<uint32_t> & corners);
+
+/**
+ * @brief Per node of quadratic_nodes, in its order: the corners (local, in VTK order) it lies amid; the cell's
+ *        multilinear interpolation of values at the corners is their average there.
+ */
+std::vector<std::vector<uint8_t>> quadratic_corners(uint32_t n_corners);
 
 /** @brief The VTK type of a curved cell of n_corners corners written as a quadratic cell. */
 uint8_t quadratic_vtk_type(uint32_t n_corners);

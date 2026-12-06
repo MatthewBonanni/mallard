@@ -71,6 +71,7 @@ reductions = ["mean", "rms"]
 | `region` | none | Instead of `type`: a [region](geometry.md#regions) or its name, reduced over its cells ([below](#region-probes)) |
 | `n_points` | per type | Samples on a curve; `"cells"`: one per cell it crosses ([below](#curves-on-their-cells)); `[n_u, n_v]` on a surface; on a region, a grid ([below](#grids-in-regions)) |
 | `sampling` | `cell` | `cell`: the average of the cell holding each sample; `point`: the reconstruction's value at the sample (a filled region: its integral over the region, [below](#region-probes)) |
+| `continuity` | `discontinuous` | `C0`: point values of the continuous field the [C0 snapshots](output.md#continuous-surfaces) show, no jump between cells ([below](#continuous-values)) |
 | `interval` / `time_interval` | 1 step | Output times; `time_interval` shortens the step to land on them |
 | `format` | `csv` | `csv`, `hdf5` (one extensible file), `vtkhdf` (one VTKHDF file of every output, which ParaView opens as a time series) or `vtp` (one file per output and a `.pvd` series) |
 | `reductions` | none (`region`: `integral`, `mean`, `min`, `max`) | `integral`, `mean`, `favre`, `min`, `max`, `rms` over the geometry; boundaries also `moment` (about `moment_center`, default the origin) |
@@ -125,6 +126,47 @@ format = "vtp"
 time_interval = 0.01
 reductions = ["integral"]
 ```
+
+### Continuous values
+
+A point value reads the polynomial of the cell holding the sample, so a line
+of samples crossing a face jumps where the cells' polynomials disagree. With
+`continuity = "C0"` the probe reads the field the [C0 snapshots](output.md#continuous-surfaces)
+show instead: the reconstruction averaged over the cells sharing each mesh
+node (with TENO, also each node of the [high-order view](output.md#continuous-volumes)),
+interpolated across each cell at the polynomials' degree. The samples then
+change continuously from cell to cell, and at the snapshots' points they are
+the snapshots' values. Reductions integrate the same field.
+
+```toml
+[[probes]]
+name = "centerline"
+fields = ["RHO", "P", "VORTICITY"]
+start = [0.0, 0.01]
+end = [1.0, 0.01]
+n_points = 200
+continuity = "C0"
+```
+
+`C0` implies `sampling = "point"` (`"cell"` is an error) and allows the
+fields the snapshots project: the state, its derived fields, `VORTICITY`,
+`Q_CRITERION` and the other fields of the velocity gradient, and the mass
+fractions `Y_*`, from the species' reconstruction as the
+[C0 snapshots](output.md#continuous-volumes) take it (exact where the step
+uses one polynomial per cell, approximate in TENO's troubled cells whose
+faces chose different stencils; they sum to one but can leave [0, 1]
+slightly). Without `continuity`, `sampling = "point"` reads the cell's
+mass fractions, as before. Fields with no value at a point (statistics,
+fluxes, `RHOY_*`) are errors, as are boundary probes and regions that move
+or follow the solution. The sampling block of the file records `"continuity": "C0"`.
+On [curved cells](meshes.md#curved-boundaries) the nodes lie on the cells'
+exact shape, so the samples near a curved wall read the snapshots' values there.
+
+The projection runs on the device inside the step graph, its halo exchanged
+over NCCL where the run uses it, so the values are the same bit for bit on
+any number of ranks, threads and partitions and with or without queued steps.
+On a pyramid's base, split into two tetrahedra as in the high-order view, the
+values are continuous at the shared nodes but may jump slightly between them.
 
 ### Boundary data
 
