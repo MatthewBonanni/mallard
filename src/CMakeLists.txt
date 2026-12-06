@@ -172,6 +172,7 @@ add_library(MallardCore STATIC
     particles/particle_injection.cpp
     particles/particle_probes.cpp
     particles/particle_quantities.cpp
+    particles/particle_snapshots.cpp
     particles/particles.cpp
 )
 
