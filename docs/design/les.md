@@ -1657,9 +1657,9 @@ et al. (2017), digitized from the vector figures
   helps. The section below localizes it: three quarters at the faces behind the
   turbulent inlet, where KEEP on MUSCL's states adds energy that interior
   faces would cancel, the rest at the wall cells upstream of the base. These
-  results predate the fix there (central part on the cells' values next to
-  open boundaries), which takes the ratio on a spanwise slice from -0.32 to
-  -0.06.
+  results predate the fix there (central part on the cells' values in
+  boundary cells), which takes the ratio on a spanwise slice from -0.32 to
+  +0.16.
 - **Mesh orthogonality matters for the central flux.** A first mesh had
   vertical mesh lines meeting the slanted faces at 60 degrees: the wall
   cells there grew grid-scale velocity up to Mach 0.4-0.8 within 15-40 ms
@@ -1671,7 +1671,7 @@ et al. (2017), digitized from the vector figures
 - Cost: 626,000 steps of 0.48 us (acoustic CFL 0.8 at the 0.54 mm wall
   cells), 14 ms each on four A100s (2.8 hours).
 
-#### Negative numerical dissipation at open boundaries (#278)
+#### Negative numerical dissipation at boundaries (#278)
 
 The run above had $\varepsilon_\mathrm{num} = -0.38\,\varepsilon_\mathrm{sgs}$
 with `reconstructed`. The budget splits face by face: each interior face contributes the
@@ -1698,16 +1698,21 @@ $\propto g^2(h_0^2 - h_1^2)$, which is real (a unit test with a linear velocity 
 but small here: evaluating MUSCL at the face midpoints removes it and changes the slice's
 central velocity term from -3.3 to -3.5.
 
-**Fix.** The interior faces of cells with an open boundary face (any condition but walls and
-symmetry planes) take the central part on the cells' values, as `cell_averages` does
-everywhere; the Riemann part keeps the reconstructed states. On the slice
-$\varepsilon_\mathrm{num}/\varepsilon_\mathrm{sgs}$ goes from -0.32 to -0.06: the inlet source
-is gone, and what is left is the wall cells upstream of the base (-2.1). Taking every boundary
-cell's faces on the cells' values, walls included, makes every region dissipative (+0.16), but
-changes the wall cells of the channel validation (section 8.2) and is left to a separate
-change validated against it. Domains without open boundaries (periodic boxes, channels) are
-unchanged bit for bit. `HybridFlux.ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries`
-checks that KEEP adds no kinetic energy across a velocity step next to a characteristic inlet.
+**Fix.** The interior faces of boundary cells take the central part on the cells' values, as
+`cell_averages` does everywhere; the Riemann part keeps the reconstructed states. A wall face
+carries no mass flux, so it cuts the chain of canceling errors too, and the wall cells upstream
+of the base are the second source in the table. Open-boundary cells alone take the slice's
+$\varepsilon_\mathrm{num}/\varepsilon_\mathrm{sgs}$ from -0.32 to -0.06, and every boundary
+cell to +0.16, every region dissipative. On the full span at D/16 (170k cells, statistics over
+0.05-0.16 s), open-boundary cells alone leave $\varepsilon_\mathrm{num}/\varepsilon_\mathrm{sgs}$
+at -0.82 (from -0.59: $\varepsilon_\mathrm{num}$ goes from -17.4 to -11.7, and
+$\varepsilon_\mathrm{sgs}$ halves, since less grid-scale energy enters at the inlet). With the
+wall cells as well, the ratio is +0.09, and the error of the mean axial velocity against the LDA
+data, averaged over the five stations, is 0.129 over 0.05-0.12 s, against 0.173 for main and 0.177 for the open-boundary cells alone over 0.05-0.16 s (2.5-97.5% bootstrap interval of the difference from main over 10 ms batch means: -0.065 to -0.011). Domains without boundaries (periodic
+boxes) are unchanged bit for bit; the channel (section 8.2) changes only at its wall cells
+(its revalidation is pending). `HybridFlux.ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries` and
+`...AtWalls` check that KEEP adds no kinetic energy across a velocity step next to a
+characteristic inlet and next to a wall.
 The remaining items of #288 (sensor-scaled entropy-stable dissipation, relaxation
 Runge-Kutta) are separate.
 
