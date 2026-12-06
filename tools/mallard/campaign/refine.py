@@ -92,7 +92,7 @@ def study(campaign, axis=None, order=None, executable=None):
     a = refinement_axis(campaign, axis)
     pts = points.plan(campaign)
     rows = {r["point"]: r for r in qoi.results(campaign, pts)}
-    out_dir = os.path.join(campaign.root, "convergence")
+    out_dir = os.path.splitext(campaign.path)[0] + ".convergence"
     os.makedirs(out_dir, exist_ok=True)
     results = []
     for key, members in groups(campaign, pts, a).items():
