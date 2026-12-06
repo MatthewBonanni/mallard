@@ -99,10 +99,12 @@ struct LevelCells {
 LevelCells level_cells(const Mesh & mesh, const Region & region);
 
 /**
- * @brief The condition (its column of the levels) a surface is cut from alone, as region::cut::level_cut cuts
- *        it: of a region of a single piece cut from one condition's levels, unclipped and facing out of it, on a
- *        mesh without curved geometry; else nothing.
+ * @brief The condition (its column of the levels) a surface is cut from alone: of a region of a single piece cut
+ *        from one condition's levels, unclipped and facing out of it; else nothing.
  */
+std::optional<uint32_t> single_level(const Region & region);
+
+/** @brief single_level, as region::cut::level_cut cuts it: on a mesh without curved geometry; else nothing. */
 std::optional<uint32_t> single_level(const Mesh & mesh, const Region & region);
 
 /**
