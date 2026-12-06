@@ -153,6 +153,7 @@ void set_gate(uint32_t * gate, const uint32_t * parent, const uint32_t * flag) {
 std::string Solver::device_steps_unsupported() const {
     if (step_queue_depth == 0) return "off ([run] step_queue = 0)";
     if (particles && particles->migrates()) return "particles migrate between ranks through the host";
+    if (conjugate) return conjugate->device_steps_unsupported();
     return "";
 }
 
@@ -284,7 +285,9 @@ void Solver::record_step() {
             freeze_thermodynamics();
             cells_frozen = true;
         }
+        if (conjugate) conjugate->begin_step();
         time_integrator->take_step(t, dt, solution_vec, rhs_vec, rhs_func, step_scalars.data() + DT_SCALES);
+        if (conjugate) conjugate->end_step(step_scalars.data() + STEP_DT);
     }
     halo_current = false;
     // The graph advances them at the device time: the host knows neither

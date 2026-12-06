@@ -34,6 +34,7 @@
   "examples/tracer_vortex/input.toml",
   "examples/viscous_shock_tube/input.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/conjugate.toml",
   "tools/dev/catalog_inputs/2d/high_order_view.toml",
   "tools/dev/catalog_inputs/2d/steady.toml",
   "tools/dev/catalog_inputs/3d/steady.toml",
