@@ -107,6 +107,10 @@ TEST(GasModels, TheExamplesChooseTheirModels) {
     EXPECT_EQ(model_of_file("tools/dev/catalog_inputs/2d/flamelet.toml"), "flamelet");
     EXPECT_EQ(gas_models::of(parse_input_string("[physics]\ngas = \"mixture\"\n[chemistry]\nenabled = false\n")),
               "frozen");
+    EXPECT_EQ(gas_models::of(parse_input_string("[physics]\ngas = \"flamelet\"\n[chemistry]\nenabled = false\n")),
+              "frozen_flamelet");
+    EXPECT_EQ(gas_models::of(parse_input_string("[physics]\ngas = \"flamelet\"\n[chemistry]\nenabled = true\n")),
+              "flamelet");
     EXPECT_EQ(gas_models::of(parse_input_string("[physics]\ngas = \"ideal\"\n")), "");
 }
 
