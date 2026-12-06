@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#wall-models-wall_model",
+ "form": "table",
  "set_in": [
   "examples/channel_wmles/lm2000.toml",
   "examples/channel_wmles/lm5200.toml",

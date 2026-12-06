@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#les",
+ "form": "table",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_les/input.toml",

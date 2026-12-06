@@ -4,6 +4,7 @@
   2
  ],
  "docs": "docs/input.md#lescombustion",
+ "form": "named",
  "set_in": [
   "examples/triple_flame/tfles/input.toml"
  ]

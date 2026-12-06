@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#initializeregions",
+ "form": "array",
  "set_in": [
   "examples/shock_bubble_2d/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml",

@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#numerics",
+ "form": "table",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",

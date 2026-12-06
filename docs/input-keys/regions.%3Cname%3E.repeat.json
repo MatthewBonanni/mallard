@@ -4,6 +4,7 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "form": "table",
  "set_in": [
   "examples/moving_heaters/input.toml"
  ]

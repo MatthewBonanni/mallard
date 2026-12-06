@@ -4,6 +4,7 @@
   2
  ],
  "docs": "docs/input.md#named-regions-regions",
+ "form": "table",
  "set_in": [
   "examples/hot_gas_regions/input.toml",
   "examples/moving_heaters/input.toml",

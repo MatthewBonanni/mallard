@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#sources",
+ "form": "array",
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/hot_gas_regions/input.toml",

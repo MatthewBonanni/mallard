@@ -4,6 +4,7 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "form": "array",
  "set_in": [
   "examples/source_regions/input.toml"
  ]

@@ -4,6 +4,7 @@
   2
  ],
  "docs": "docs/input.md#particlesquantities",
+ "form": "table",
  "set_in": [
   "examples/tracer_vortex/input.toml"
  ]

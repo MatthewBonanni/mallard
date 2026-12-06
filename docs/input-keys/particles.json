@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#particles",
+ "form": "table",
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/particle_bounce/input.toml",

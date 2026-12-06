@@ -4,6 +4,7 @@
   2
  ],
  "docs": "docs/input.md#particlesprobes",
+ "form": "array",
  "set_in": [
   "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",
