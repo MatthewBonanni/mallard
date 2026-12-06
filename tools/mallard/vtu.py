@@ -121,7 +121,8 @@ def _read_pvtu(path):
 def series(directory, pattern="*"):
     """The snapshots of a series in a directory that match pattern, in the
     order of the step and time they record (files of Mallard before 0.10 by
-    time alone): the VTKHDF snapshots (each snapshot of a series file),
+    time alone): the VTKHDF snapshots (each snapshot of a series file, not
+    the files it indexes, nor the mesh file the snapshots link to),
     else the PVTU files of an MPI run (not their pieces), else the VTU, VTP
     (or HDF5) files; not high-order views (PREFIX_high_order...) unless
     pattern names them."""
@@ -131,8 +132,9 @@ def series(directory, pattern="*"):
     vtkhdf = [f for f in files if f.endswith(".vtkhdf")]
     parallel = [f for f in files if f.endswith(".pvtu")]
     if vtkhdf:
-        from .vtkhdf import snapshots
-        chosen = [s for f in vtkhdf for s in snapshots(f)]
+        from .vtkhdf import indexed_files, snapshots
+        indexed = {os.path.abspath(i) for f in vtkhdf for i in indexed_files(f)}
+        chosen = [s for f in vtkhdf if os.path.abspath(f) not in indexed for s in snapshots(f)]
     elif parallel:
         chosen = parallel
     else:
