@@ -62,6 +62,8 @@ struct Distribution;
 namespace node_projection {
 struct Layout;
 }
+class NodeProjection;
+struct NodeValues;
 
 /**
  * @brief The fields probes read. Point values need W of every local cell
@@ -304,6 +306,13 @@ class Probes {
                                bool force = false) const;
         bool transport_due(uint64_t step, rtype t) const;
         bool any_gradients() const;
+        /**
+         * @brief continuity = "C0" snapshots of the whole mesh and of volumes: sets nodes' point_field; once
+         *        the writers requested theirs, update_nodes fills its values.
+         */
+        void init_nodes(NodeValues & nodes, const Mesh & mesh, const std::vector<std::string> & species_names);
+        /** @brief The requested fields at the mesh nodes: the C0 projection of fields (collective). */
+        void update_nodes(const ProbeFields & fields);
         /** @brief Earliest output time of the time-based probes (infinity if none); with unstaged, of those the step
          *         graph does not evaluate. */
         rtype next_time(bool unstaged = false) const;
@@ -524,6 +533,17 @@ class Probes {
          *        point or points probes with any outside, or nothing is left.
          */
         static std::string clip_to_mesh(probe::Geometry & g, const Mesh & mesh, const std::string & key, size_t line);
+        /**
+         * @brief The values of codes at points[s] of the polynomial of cells[s], averaged over each group of
+         *        projection (sample s in slot slots(s)): rows of one value per code (collective).
+         */
+        static std::vector<double> project(const Mesh & mesh, const NodeProjection & projection,
+                                           const std::vector<uint32_t> & cells, const Kokkos::View<uint32_t *> & slots,
+                                           const std::vector<std::array<double, 3>> & points,
+                                           const Kokkos::View<int32_t *> & codes, bool gradients,
+                                           const ProbeFields & fields, const ProbeReference & reference);
+        struct NodeOutput;
+        std::shared_ptr<NodeOutput> node_output;
 
         struct Probe {
             std::string name;

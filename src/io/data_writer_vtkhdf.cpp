@@ -28,6 +28,7 @@
 #include "hdf5_util.h"
 #include "json.h"
 #include "lagrange.h"
+#include "node_projection.h"
 #include "provenance.h"
 
 namespace {
@@ -215,12 +216,14 @@ void DataWriter::build_vtkhdf_cells() {
     // Points: the mesh's nodes, then the quadratic nodes in the order of their cells
     std::vector<uint64_t> point_ids;
     std::vector<rtype> coords;
+    VtkhdfMesh & m = vtkhdf;
+    m.nodes.clear();
     for (uint32_t n = 0; n < mesh->n_nodes; n++) {
         if (!used[n]) continue;
+        m.nodes.push_back(n);
         point_ids.push_back(global_node(n));
         for (uint32_t i = 0; i < 3; i++) coords.push_back(i < N_DIM ? mesh->h_node_coords(n, i) : rtype(0));
     }
-    VtkhdfMesh & m = vtkhdf;
     m.connectivity.clear();
     m.offsets.clear();
     m.types.clear();
@@ -245,9 +248,9 @@ void DataWriter::build_vtkhdf_cells() {
     m.n_points = n_nodes + extra_total;
     m.first_cell = vtkhdf.order.first();
     m.first_id = id_first;
-    const GlobalOrder point_order(point_ids, m.n_points, distributed);
-    m.points = point_order.gather<rtype>(coords, 3);
-    m.first_point = point_order.first();
+    m.point_order = GlobalOrder(point_ids, m.n_points, distributed);
+    m.points = m.point_order.gather<rtype>(coords, 3);
+    m.first_point = m.point_order.first();
     m.built = true;
 }
 
@@ -416,6 +419,10 @@ void DataWriter::write_vtkhdf(const std::string & filename, const Block & snapsh
     }
 
     Handle file(create(filename), H5Fclose, "creating " + filename);
+    if (!snapshot.continuity.empty()) {
+        Handle root(H5Gopen2(file, "/", H5P_DEFAULT), H5Gclose, "H5Gopen2");
+        write_strings_attribute(root, continuity::KEY.c_str(), {snapshot.continuity});
+    }
     Handle top(H5Gopen2(file, "VTKHDF", H5P_DEFAULT), H5Gclose, "opening VTKHDF");
     write_mesh(top, linked);
     {
@@ -462,14 +469,19 @@ void DataWriter::write_vtkhdf(const std::string & filename, const Block & snapsh
     Handle point_data(H5Gopen2(top, "PointData", H5P_DEFAULT), H5Gclose, "opening PointData");
     for (size_t f = 0; f < node_fields.size(); f++) {
         const Field & field = node_fields[f];
-        const uint32_t n_comp = LagrangeView::components(field.name);
-        local = values[fields.size() + f];
+        const uint32_t n_comp = node_components(field);
+        local = nodes ? at_nodes(field, values[fields.size() + f], m.nodes) : values[fields.size() + f];
         if (relative_error > 0.0) compression::round_to_relative_error(local, relative_error);
-        std::vector<uint64_t> offsets(view->first_entry.size());
-        for (size_t k = 0; k < offsets.size(); k++) offsets[k] = view->first_node[view->first_entry[k]] * n_comp;
-        const auto [block_offsets, bits] = m.order.gather_csr(offsets, as_bits(local.data(), local.size()));
-        std::vector<rtype> block(bits.size());
-        for (size_t i = 0; i < bits.size(); i++) block[i] = static_cast<rtype>(std::bit_cast<double>(bits[i]));
+        std::vector<rtype> block;
+        if (nodes) {
+            block = m.point_order.gather<rtype>(local, n_comp);
+        } else {
+            std::vector<uint64_t> offsets(view->first_entry.size());
+            for (size_t k = 0; k < offsets.size(); k++) offsets[k] = view->first_node[view->first_entry[k]] * n_comp;
+            const auto [block_offsets, bits] = m.order.gather_csr(offsets, as_bits(local.data(), local.size()));
+            block.resize(bits.size());
+            for (size_t i = 0; i < bits.size(); i++) block[i] = static_cast<rtype>(std::bit_cast<double>(bits[i]));
+        }
         write_dataset(point_data, field.name.c_str(), m.n_points, int(n_comp), m.first_point, block.size() / n_comp,
                       block.data(), dxpl, deflate, serial, io_threads);
         annotate(point_data, field.name, field.description);
