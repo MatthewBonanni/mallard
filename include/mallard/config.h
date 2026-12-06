@@ -2015,9 +2015,11 @@ class Numerics : public Table {
          *        larger of the face's two cells': 1 where the Ducros sensor restricted to compressions, `(div u)^2 / ((div
          *        u)^2 + |omega|^2 + eps)` with `div u < 0` and `eps = (dilatation_scale c / h)^2`, exceeds
          *        `sensor_threshold`, else `upwind_floor`. Boundary faces other than walls and symmetry planes use the
-         *        Riemann solver. Species stay upwinded with the blended mass flux. Contacts and expansions are central: on
-         *        Sod's problem the density error is about 1.8 times the Riemann solver's, with a 0.1% overshoot at the
-         *        contact. One of hybrid, riemann.
+         *        Riemann solver. With `central = "reconstructed"`, the other faces of their cells take the central part on
+         *        the cells' values, since the one-sided gradients there make MUSCL's states add energy (design). Species
+         *        stay upwinded with the blended mass flux. Contacts and expansions are central: on Sod's problem the
+         *        density error is about 1.8 times the Riemann solver's, with a 0.1% overshoot at the contact. One of
+         *        hybrid, riemann.
          */
         Numerics & convective_flux(std::string_view v) { put("convective_flux", v); return *this; }
         /** @brief (gas mixtures) `true` for the double-flux scheme: each cell's energy is updated with its own `cp / cv`
