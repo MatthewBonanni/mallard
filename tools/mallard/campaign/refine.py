@@ -84,7 +84,8 @@ def groups(campaign, pts, axis):
 
 def study(campaign, axis=None, order=None, executable=None):
     """For each group of points that differ only in the refinement axis, `mallard post convergence` of its
-    finished points, with the QoIs as --values and the axis values as --sizes. Returns a list of
+    finished points, with the QoIs as --values (and for a time axis its values as --sizes; a mesh study's sizes
+    are the runs' (1 / cells)^(1/dim), as for any mesh study). Returns a list of
     {group, points, sizes, status, quantities (post convergence's), notes, error}."""
     if not campaign.qois:
         raise spec.CampaignError(f"{campaign.path}: a convergence study needs [[qoi]] entries")
@@ -109,7 +110,9 @@ def study(campaign, axis=None, order=None, executable=None):
         with open(path, "w") as f:
             json.dump(values, f, indent=1)
         argv = [executable or _lib.executable(), "post", "convergence", *[p.directory for p in done], "--values", path,
-                "--sizes", ",".join(repr(float(s)) for s in entry["sizes"]), "--format", "json"]
+                "--format", "json"]
+        if a.kind == "time":  # a mesh study's sizes come from the runs' cell counts, which a time study shares
+            argv += ["--sizes", ",".join(repr(float(s)) for s in entry["sizes"])]
         if order is not None:
             argv += ["--order", repr(float(order))]
         proc = subprocess.run(argv, capture_output=True, text=True)

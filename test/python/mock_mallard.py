@@ -139,11 +139,11 @@ def convergence(argv):
     """Echoes what it was given as mallard post convergence's JSON, estimates left null."""
     values = json.load(open(argv[argv.index("--values") + 1]))
     dirs = [a for a in argv[:argv.index("--values")]]
-    sizes = [float(x) for x in argv[argv.index("--sizes") + 1].split(",")]
+    sizes = [float(x) for x in argv[argv.index("--sizes") + 1].split(",")] if "--sizes" in argv else [None] * len(dirs)
     names = list(values[0])
     est = {k: None for k in ("order", "extrapolated", "gci", "behavior")}
     print(json.dumps({"schema": "mallard-convergence", "status": "ok", "notes": [], "input_differences": [],
-                      "runs": [{"run": d, "h": h} for d, h in zip(dirs, sizes)],
+                      "runs": [{"run": d, "h": h} for d, h in zip(dirs, sizes)], "argv": argv,
                       "quantities": [{"name": n, "values": [v[n] for v in values], "estimate": est, "behavior": "mock",
                                       "status": "ok", "verdict": "mock"} for n in names]}))
     return 0
