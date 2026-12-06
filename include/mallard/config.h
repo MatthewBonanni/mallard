@@ -1720,7 +1720,8 @@ class Chemistry : public Table {
          *        strang.
          */
         Chemistry & coupling(std::string_view v) { put("coupling", v); return *this; }
-        /** @brief `false` keeps the mixture non-reacting (default `true`).
+        /** @brief `false` keeps the mixture non-reacting (default `true`); with `gas = "flamelet"`, the only key of
+         *        `[chemistry]`, `false` drops the table's source of `C` (inert flamelet runs).
          */
         Chemistry & enabled(bool v) { put("enabled", v); return *this; }
         /** @brief `true` first advances each active cell whose last RODAS sub-step covered the whole call by one explicit
@@ -2513,6 +2514,15 @@ class Probes : public Table {
          *        for all walls.
          */
         Probes & boundary_type(const Value & v) { put("boundary_type", v); return *this; }
+        /** @brief `"discontinuous"` (default): point values from the polynomial of the cell holding each sample. `"C0"`:
+         *        values of the C0 projection, the reconstruction averaged over the cells sharing each mesh node (with
+         *        TENO, each node of the welded high-order view) and interpolated across each cell at the polynomials'
+         *        degree, as the C0 snapshots show it, continuous from cell to cell; the sampling block records
+         *        `"continuity": "C0"`. Implies `sampling = "point"`; `"cell"` is an error, as are fields with no value at
+         *        a point (statistics, fluxes, `RHOY_*`), boundary probes, and regions that move or follow the solution. On
+         *        curved cells, the nodes and samples lie on their exact shape. One of discontinuous, C0.
+         */
+        Probes & continuity(std::string_view v) { put("continuity", v); return *this; }
         /** @brief `"combined"` (default): a region with `repeat` is one region; `"each"`: one probe per copy,
          *        `<name>_copy<k>`, each writing its reductions to `reductions_file` with `_copy<k>` before the extension
          *        (Arrays of copies). One of combined, each.
@@ -2935,14 +2945,23 @@ class WriteData : public Table {
          *        regions of lower dimension are written uncompressed. One of none, zlib.
          */
         WriteData & compression(std::string_view v) { put("compression", v); return *this; }
-        /** @brief (`vtkhdf`, `vtu`, an `isosurface` or unbounded `cut_plane` region) `"discontinuous"` (default): each
-         *        element from its own cell's reconstruction, as written so far. `"C0"`: the C0 projection: the
-         *        reconstruction's polynomials averaged over the cells sharing each mesh node (and, with TENO, points
-         *        inside the crossed edges, for the polynomials' degree), across periodic boundaries too, the surface cut
-         *        from that continuous field, watertight with shared vertices, the fields of the reconstruction as point
-         *        data there, a `NORMAL` per vertex, cell fields as cell data, and the file labeled `continuity = "C0"`.
-         *        `"C0"` is an error on other regions, the whole mesh, and with `high_order = true`. Default:
-         *        `"discontinuous"`. One of discontinuous, C0.
+        /** @brief (`vtkhdf`, `vtu`, `xdmf`; the whole mesh, a volume region, an `isosurface`, a `cut_plane`, a shape with
+         *        `filled = false`, or a boundary zone) `"discontinuous"` (default): each element from its own cell's
+         *        reconstruction, as written so far. `"C0"`: the C0 projection: the reconstruction's polynomials averaged
+         *        over the cells sharing each mesh node (and, with TENO, points inside the crossed edges, for the
+         *        polynomials' degree), across periodic boundaries too, the surface cut from that continuous field (a
+         *        shape's from its exact distance, a bounded cut plane clipped to its box), watertight with shared
+         *        vertices, the fields of the reconstruction as point data there, a `NORMAL` per vertex, cell fields as
+         *        cell data, and the file labeled `continuity = "C0"`. Of the whole mesh and volume regions, the fields of
+         *        the reconstruction as point data at the mesh nodes (continuous volumes), the mass fractions `Y_*` among
+         *        them (from the species' reconstruction; in TENO's troubled cells its stencils chosen once per cell, an
+         *        approximation where the step's faces choose differently; they can leave [0, 1] slightly), cell fields as
+         *        cell data. Of a boundary zone, the average of its faces' boundary states at each node they share
+         *        (continuous boundary zones), a no-slip wall's velocity zero there. With TENO, the high-order view welded:
+         *        the cells' coincident nodes one point, the average of their polynomials there. On meshes with curved
+         *        cells, the nodes of curved cells lie on their exact shape, a welded point where its lowest-numbered cell
+         *        places it; isosurfaces and shapes there are an error. `"C0"` is an error on other regions and in restart
+         *        files. Default: `"discontinuous"`. One of discontinuous, C0.
          */
         WriteData & continuity(std::string_view v) { put("continuity", v); return *this; }
         /** @brief (`vtkhdf`, `vtu`, `xdmf`) Any of `RHO`, `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, `U_X`, `U_Y`, (3D)
@@ -2981,7 +3000,8 @@ class WriteData : public Table {
          *        same format and layout: each cell a VTK Lagrange cell (pyramids two tetrahedra) of the degree of the
          *        reconstruction polynomials (order 3: quadratic), its nodes holding the requested fields from them (in
          *        troubled cells from the polynomial the stencil selection chooses for the whole cell), on the exact shape
-         *        of curved boundaries, the other fields as cell data; the solution files are unchanged. `false`: the cell
+         *        of curved boundaries, the other fields as cell data; the solution files are unchanged; with `continuity =
+         *        "C0"`, the cells' coincident nodes one point, the average of their polynomials there. `false`: the cell
          *        values alone. `true` is an error with MUSCL or first order and without a field of the state (`RHO`, `U`,
          *        `P`, `T`, `MACH`, ...), and the key is one on other formats and volume regions. On a boundary zone, cut
          *        plane, or surface or curve of `[regions]` (TENO): write each element as a Lagrange cell of the
