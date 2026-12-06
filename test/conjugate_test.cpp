@@ -10,9 +10,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <sstream>
 #include <string>
@@ -152,7 +154,7 @@ Temperatures run_case(const std::string & input) {
 TEST(ConjugateTest, CompositeWallReachesTheExactSteadyState) {
     const std::string mesh = write_temp_shared("mallard_cht_quads_8.msh", strip(8, false));
     const Temperatures T = run_case(composite_wall(mesh, "n_steps = 2000\ncfl = 0.8\n"));
-    EXPECT_LT(T.error, 1e-10 * (T_LEFT - T_RIGHT));
+    EXPECT_LT(T.error, std::max(1e-10 * (T_LEFT - T_RIGHT), 100.0 * double(std::numeric_limits<rtype>::epsilon()) * T_LEFT));
     EXPECT_EQ(T.solid.size(), 8u);
 }
 
@@ -204,8 +206,9 @@ TEST(ConjugateTest, EnergyLeavesTheGasIntoTheSolidExactly) {
     const auto after = energy();
     const double gas = after[0] - before[0], solid = after[1] - before[1];
     EXPECT_GT(solid, 0.01);
-    EXPECT_NEAR(gas + solid, 0.0, 1e-12 * solid);
-    EXPECT_NEAR(solver.get_conjugate()->interface_heat(), solid, 1e-12 * solid);
+    const double tolerance = std::max(1e-12, 100.0 * double(std::numeric_limits<rtype>::epsilon())) * solid;
+    EXPECT_NEAR(gas + solid, 0.0, tolerance);
+    EXPECT_NEAR(solver.get_conjugate()->interface_heat(), solid, tolerance);
 }
 
 // Restart files keep the solids' temperatures and their last two steps for
