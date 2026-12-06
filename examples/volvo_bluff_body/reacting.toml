@@ -9,21 +9,31 @@
 # first step tuned to FFCM-2's laminar flame: s_L = 0.167 m/s, T_b = 1772 K,
 # thermal thickness delta_L = 0.587 mm). Mixture-averaged transport.
 #
-# LES: the les preset (hybrid KEEP / HLLC flux, unlimited MUSCL, SSPRK54),
-# Sigma with Scotti's width, TFLES with the dynamic efficiency (validated to
-# F = 8, Delta = 1.6 delta_L, against DNS in flame_turbulence). Mesh
-# (make_volvo_mesh.py --ds 0.9e-3 --nz 44 --lz 0.04 --x-fine 0.56 --wall 1.0
-# --corner 1.0 --uniform): 4.5M hexahedra, 0.9 mm cells across the whole
-# channel to x = 14 D (past the last CARS station, 13.75 D), so F = 5 Delta /
-# delta_L <= 7.7 wherever the flame is measured; the span is periodic over
-# 1 D (cold.toml: 2 D).
+# LES: the les preset (hybrid KEEP / HLLC flux, unlimited MUSCL, SSPRK54,
+# CFL 2), Sigma with Scotti's width, TFLES with the dynamic efficiency
+# (validated to F = 8, Delta = 1.6 delta_L, against DNS in flame_turbulence,
+# with these numerics). Not TENO-E 5: the mesh is fixed by the flame (Delta
+# <= 0.9 mm wherever it is), so a higher order saves no cells, and on this
+# case TENO-E 5 costs about 30 times as much per simulated time (reacting,
+# 44k-cell version of this mesh, 2 threads: 4,236 ms per step at CFL 1 against
+# 285 ms at CFL 2; air 418 against 63.7 ms); with the hybrid flux TENO is
+# central and second order in smooth flow anyway (docs/design/les.md, section
+# 4.4), and TENO5 with HLLC was limited by the scheme in LES (#660, section
+# 3.1). budget = true checks eps_num <= 0.5 eps_sgs.
+#
+# Mesh (make_volvo_mesh.py --ds 0.9e-3 --nz 88 --lz 0.08 --x-fine 0.56
+# --wall 0.5556 --corner 0.6944 --uniform): 11.1M hexahedra, 0.9 mm cells
+# across the whole channel to x = 14 D (past the last CARS station, 13.75 D),
+# so F = 5 Delta / delta_L <= 7.7 wherever the flame is measured; the cold
+# mesh's refinement at the separation corners (0.625 mm) and the walls
+# (0.5 mm); span periodic over 2 D, as cold.toml.
 #
 # Ignition: burnt gas (complete combustion at phi = 0.65) downstream of the
 # base, x > 30 mm with a tanh edge 20 mm wide; the fresh/burnt contact the
 # inflow pushes out leaves the domain before the statistics start.
 #
 # Run:
-#   python make_volvo_mesh.py volvo_reacting.msh --ds 0.9e-3 --nz 44 --lz 0.04 --x-fine 0.56 --wall 1.0 --corner 1.0 --uniform
+#   python make_volvo_mesh.py volvo_reacting.msh --ds 0.9e-3 --nz 88 --lz 0.08 --x-fine 0.56 --wall 0.5556 --corner 0.6944 --uniform
 #   ../../build3d/src/mallard -i reacting.toml
 #   python volvo.py profiles stats/reacting.vtkhdf --u-bulk 17.3 --temperature --out reacting.npz
 #   python volvo.py plot reacting.npz --kind reacting --exp reference --out reacting.png
@@ -37,7 +47,7 @@ filename = "volvo_reacting.msh"
 
 [[periodic]]
 zones = ["back", "front"]
-translation = [0.0, 0.0, 0.04]
+translation = [0.0, 0.0, 0.08]
 
 [initialize]
 type = "analytical"
@@ -132,7 +142,7 @@ time_interval = 0.02
 fields = ["MEAN_*", "COV_*"]
 
 [regions]
-midspan = { type = "cut_plane", point = [0.0, 0.0, 0.02], normal = [0.0, 0.0, 1.0] }
+midspan = { type = "cut_plane", point = [0.0, 0.0, 0.04], normal = [0.0, 0.0, 1.0] }
 
 [[write_data]]
 prefix = "plane/reacting"
