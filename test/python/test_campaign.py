@@ -300,7 +300,7 @@ def test_results_reduce_each_point_to_its_qois(tmp_path, mock, capsys):
     assert ok["mallard_version"] == "v0.0.0-mock" and ok["t_end"] == pytest.approx(10.0)
     assert ok["input_sha256"] == points.digest(open(tmp_path / "points" / "mu-0.001_U-0.5" / "input.toml").read())
     assert rows["mu-0.004_U-0.5"]["status"] == "failed" and rows["mu-0.004_U-0.5"]["Cd"] is None
-    table = open(tmp_path / "results.csv").read().splitlines()
+    table = open(tmp_path / "campaign.results.csv").read().splitlines()
     assert table[0].startswith("point,physics.mu,U,status,Cd,Cd_ci,St,amp,") and len(table) == 3
 
 
