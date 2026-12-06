@@ -180,3 +180,75 @@ def test_the_module_runs_as_a_program(tmp_path, mock):
     p = subprocess.run([sys.executable, "-m", "mallard.campaign", "plan", case(tmp_path, SWEEP)],
                        capture_output=True, text=True)
     assert p.returncode == 0 and "6 points" in p.stdout
+
+
+def point_dirs(tmp_path):
+    root = tmp_path / "points"
+    return sorted(root / d for d in os.listdir(root) if (root / d).is_dir())
+
+
+def argvs(directory):
+    path = os.path.join(directory, "mock_argv.json")
+    return [json.loads(line) for line in open(path)] if os.path.exists(path) else []
+
+
+RUNS = """\
+base = "input.toml"
+[run]
+concurrency = 2
+threads = 2
+{run}
+[[axis]]
+name = "physics.mu"
+values = [0.001, 0.002, 0.003, 0.004]
+"""
+
+
+def test_run_runs_every_point_at_most_concurrency_at_a_time(tmp_path, mock):
+    path = case(tmp_path, RUNS.format(run=""), BASE + "[mock]\nsleep = 0.4\n")
+    assert cli("run", path) == 0
+    spans = []
+    for d in point_dirs(tmp_path):
+        assert argvs(d)[0][-3:] == ["-i", "input.toml", "--kokkos-num-threads=2"]
+        spans += [json.loads(line) for line in open(d / "mock_times.json")]
+    overlap = max(sum(1 for a, b in spans if a <= t < b) for t, _ in spans)
+    assert len(spans) == 4 and overlap == 2
+
+
+def test_a_failed_point_retries_from_its_newest_restart(tmp_path, mock):
+    base = (BASE + '[[write_data]]\nformat = "restart"\nprefix = "restart"\ninterval = 20\n'
+            "[mock]\nfail_attempts = 1\nfail_at_step = 50\n")
+    path = case(tmp_path, RUNS.format(run="retries = 1"), base)
+    assert cli("run", path, "--only", "mu-0.001") == 0
+    a = argvs(tmp_path / "points" / "mu-0.001")
+    assert len(a) == 2 and "--restart" not in a[0] and a[1][a[1].index("--restart") + 1] == "latest"
+    assert [d.name for d in point_dirs(tmp_path) if (d / "mallard.jsonl").exists()] == ["mu-0.001"]
+
+
+def test_a_point_out_of_attempts_waits_for_retry_and_done_points_never_rerun(tmp_path, mock, capsys):
+    path = case(tmp_path, RUNS.format(run=""), BASE + "[mock]\nfail_attempts = 1\n")
+    assert cli("run", path) == 1
+    assert cli("run", path) == 1  # nothing launched: every point is done or out of attempts
+    assert all(len(argvs(d)) == 1 for d in point_dirs(tmp_path))
+    capsys.readouterr()
+    assert cli("run", path, "--retry") == 0
+    assert all(len(argvs(d)) == 2 for d in point_dirs(tmp_path))
+    assert cli("run", path) == 0
+    assert all(len(argvs(d)) == 2 for d in point_dirs(tmp_path))
+
+
+def test_status_reads_each_points_run_log(tmp_path, mock, capsys):
+    path = case(tmp_path, RUNS.format(run=""), BASE + "[mock]\ndiverge_above_mu = 0.0025\n")
+    assert cli("run", path) == 1
+    capsys.readouterr()
+    assert cli("status", path, "--format", "json") == 0
+    rows = {r["name"]: r for r in json.loads(capsys.readouterr().out)["points"]}
+    assert [rows[n]["status"] for n in sorted(rows)] == ["done", "done", "failed", "failed"]
+    assert rows["mu-0.003"]["outcome"] == "diverged" and rows["mu-0.001"]["t"] == pytest.approx(1.0)
+
+
+def test_one_driver_at_a_time(tmp_path, mock):
+    from mallard.campaign import runner
+    path = case(tmp_path, RUNS.format(run=""))
+    with runner.Lock(str(tmp_path / "points")):
+        assert cli("run", path) == 1

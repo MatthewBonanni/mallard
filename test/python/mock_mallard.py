@@ -6,7 +6,8 @@ A run reads [run] t_stop and dt (default 0.01), [physics] mu (default 0.002), [m
     Fx_pressure = 1 + 2 / Nx^2 + 50 mu + 0.1 sin(2 pi 0.2 t),  Fx_viscous = 0.5 mu / 0.002
 and mallard.jsonl (start, progress, output and end records). A [[write_data]] entry of format "restart" writes
 PREFIX_<step>.restart (JSON: t, step, mu, Nx) at its interval and at the end. [mock], which only the mock reads,
-sets its behavior: fail_attempts (the first N runs in a directory fail), sleep (seconds per run) and
+sets its behavior: fail_attempts (the first N runs in a directory fail, at step fail_at_step, default 0), sleep
+(seconds per run, its start and end appended to mock_times.json) and
 diverge_above_mu (a run with a larger mu diverges).
 """
 import json
@@ -96,13 +97,17 @@ def run(argv):
                      '# mallard-run {"schema":"mallard-run"}\n')
         csvs[name] = (fh, int(fz.get("interval", 1)))
     last_restart = None
+    began = time.time()
     time.sleep(float(mock.get("sleep", 0.0)))
-    if attempt <= int(mock.get("fail_attempts", 0)):
-        record(log, type="error", code="E-MOCK", message="mock failure")
-        record(log, type="end", outcome="error", reason="mock failure", step=step, t=t, last_restart=None)
-        return 1
+    with open("mock_times.json", "a") as fh:
+        fh.write(json.dumps([began, time.time()]) + "\n")
+    fail = attempt <= int(mock.get("fail_attempts", 0))
     n_total = int(round(t_stop / dt))
     while step < n_total:
+        if fail and step >= int(mock.get("fail_at_step", 0)):
+            record(log, type="error", code="E-MOCK", message="mock failure")
+            record(log, type="end", outcome="error", reason="mock failure", step=step, t=t, last_restart=last_restart)
+            return 1
         step += 1
         t = step * dt
         if mu > float(mock.get("diverge_above_mu", math.inf)):
