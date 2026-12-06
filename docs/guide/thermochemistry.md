@@ -48,7 +48,7 @@ X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }   # mole fractions, normalized
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
 [`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition)
-and 14 more.
+and 15 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -89,7 +89,10 @@ balance = "N2"
 **Transport.** With `navier_stokes`, species diffuse along mole-fraction
 gradients with a correction velocity (the diffusive mass fluxes sum to zero)
 and carry their enthalpy; viscosity and conductivity follow the mixture rules
-(Wilke, Mathur), as Cantera's mixture-averaged model.
+(Wilke, Mathur), as Cantera's mixture-averaged model. The face gradients
+are least-squares ones, second order; with TENO of order 4 or more,
+`viscous_gradients = "reconstruction"` takes them from the TENO polynomials
+instead (see [Numerics: viscous gradients](numerics.md#viscous-gradients)).
 
 | `transport` | Diffusion coefficients | When |
 |---|---|---|
@@ -118,6 +121,14 @@ and velocity stay exactly uniform across such contacts, at the price of exact
 energy conservation (about 0.2% over a multicomponent shock tube). Use it for
 interfaces of very different gases (the `shock_bubble_3d` example), not for
 flames.
+
+With `convective_flux = "hybrid"`, `[numerics.hybrid] two_point = "pep"`
+makes the central part pressure-equilibrium preserving: conservative, it keeps
+the pressure 7-70 times closer to uniform than the default at such contacts
+(the `hydrogen_slab` example: 0.3% against 44%); with `double_flux` it keeps
+it uniform to round-off, which the default central part does not. It is
+an input error with `[chemistry]`: it overshoots the temperature at flame fronts
+([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux)).
 
 ## Finite-rate chemistry
 

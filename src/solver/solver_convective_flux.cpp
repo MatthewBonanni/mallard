@@ -358,7 +358,8 @@ void Solver::launch_mixture_flux_functor() {
         low_mach_cutoff,
         cell_upwind,
         flux_normals,
-        central_states()};
+        central_states(),
+        hybrid_two_point};
     // Faces of owned cells, as the single-gas flux
     parallel_for_set<HeavyBounds>("mixture_flux", rhs_faces, functor);
 }
@@ -383,6 +384,7 @@ void Solver::launch_double_flux_functor() {
         low_mach_cutoff,
         cell_upwind,
         flux_normals,
-        central_states()};
+        central_states(),
+        hybrid_two_point};
     parallel_for_set<HeavyBounds>("double_flux", rhs_faces, functor);
 }
