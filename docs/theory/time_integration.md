@@ -131,7 +131,9 @@ $$
 \end{equation}
 $$
 
-with the SGS term only in LES; in thickened flames the whole of it is
+with the SGS term only in LES. With `viscous_gradients = "reconstruction"` the
+viscous term is multiplied by 2.05, the polynomial gradients' spectral radius
+over the compact ones' ([Numerical fluxes](fluxes.md#polynomial-face-gradients)). In thickened flames the whole of $\nu_\mathrm{eff}$ is
 multiplied by $\mathcal{E}F$ (a bound: the SGS fluxes themselves are scaled by $1 - \Omega$) ([Large-eddy simulation](les.md#thickened-flame-model)).
 Half the sum over faces stands for the sum over coordinate directions of the
 projected areas: on a uniform grid of spacing $h$, eq. $\eqref{eq:time-step-1}$ gives
