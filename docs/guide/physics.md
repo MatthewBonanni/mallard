@@ -97,7 +97,7 @@ mechanism = "../../mechanisms/h2o2.yaml"
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
 [`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
 [`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube)
-and 13 more.
+and 14 more.
 
 `gas = "mixture"` replaces `gamma` and the reference state with the species
 of a Cantera mechanism: thermally perfect thermodynamics, mixture-averaged or

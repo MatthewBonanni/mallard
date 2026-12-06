@@ -7,6 +7,7 @@
  "set_in": [
   "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
+  "examples/hydrogen_slab/input.toml",
   "examples/isotropic_turbulence/input.toml",
   "examples/noh_axisymmetric/input.toml",
   "examples/particle_centrifuge/input.toml",
