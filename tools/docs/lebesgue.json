@@ -1,0 +1,6998 @@
+[
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "jittered mixed, walls",
+  "order": 3,
+  "speed": 0.000134696
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "jittered mixed, walls",
+  "order": 4,
+  "speed": 0.0001486814
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "jittered mixed, walls",
+  "order": 5,
+  "speed": 0.0001483213
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "jittered mixed, walls",
+  "order": 6,
+  "speed": 0.0001440346
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "transition, walls",
+  "order": 3,
+  "speed": 0.0004075178
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "transition, walls",
+  "order": 4,
+  "speed": 0.0004486716
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "transition, walls",
+  "order": 5,
+  "speed": 0.0004268703
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "transition, walls",
+  "order": 6,
+  "speed": 0.0004452145
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "case": "jittered mixed, walls",
+  "order": 3,
+  "speed": 0.0001380621
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "case": "jittered mixed, walls",
+  "order": 4,
+  "speed": 0.0001577882
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "case": "jittered mixed, walls",
+  "order": 5,
+  "speed": 0.0001320021
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "case": "jittered mixed, walls",
+  "order": 6,
+  "speed": 0.0001293511
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "case": "transition, walls",
+  "order": 3,
+  "speed": 0.0003870383
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "case": "transition, walls",
+  "order": 4,
+  "speed": 0.0004166279
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "case": "transition, walls",
+  "order": 5,
+  "speed": 0.0003813754
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "case": "transition, walls",
+  "order": 6,
+  "speed": 0.0004171794
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "case": "jittered mixed, walls",
+  "order": 3,
+  "speed": 0.000134696
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "case": "jittered mixed, walls",
+  "order": 4,
+  "speed": 0.0001486814
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "case": "jittered mixed, walls",
+  "order": 5,
+  "speed": 0.0001483213
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "case": "jittered mixed, walls",
+  "order": 6,
+  "speed": 0.0001440346
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "case": "transition, walls",
+  "order": 3,
+  "speed": 0.0004075178
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "case": "transition, walls",
+  "order": 4,
+  "speed": 0.3231928
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "case": "transition, walls",
+  "order": 5,
+  "speed": 0.0004268703
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "case": "transition, walls",
+  "order": 6,
+  "speed": 0.0004428654
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "case": "jittered mixed, walls",
+  "order": 3,
+  "speed": 0.0001380621
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "case": "jittered mixed, walls",
+  "order": 4,
+  "speed": 0.0001577882
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "case": "jittered mixed, walls",
+  "order": 5,
+  "speed": 0.0001320021
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "case": "jittered mixed, walls",
+  "order": 6,
+  "speed": 0.0001293511
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "case": "transition, walls",
+  "order": 3,
+  "speed": 0.0003870383
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "case": "transition, walls",
+  "order": 4,
+  "speed": 0.0004166279
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "case": "transition, walls",
+  "order": 5,
+  "speed": 0.0003813754
+ },
+ {
+  "study": "stability",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "case": "transition, walls",
+  "order": 6,
+  "speed": 0.0004171794
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 3,
+  "speed": 0.0002809808
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 4,
+  "speed": 0.0003209514
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 5,
+  "speed": 0.0002892131
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 6,
+  "speed": 0.0003104975
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 3,
+  "speed": 9.730598e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 4,
+  "speed": 0.0001465186
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 5,
+  "speed": 0.0001145732
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 6,
+  "speed": 0.0001252684
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 3,
+  "speed": 0.0002158954
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 4,
+  "speed": 0.5153539
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 5,
+  "speed": 0.0002281857
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 6,
+  "speed": 0.2409
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 3,
+  "speed": 0.0001009227
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 4,
+  "speed": 0.5509956
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 5,
+  "speed": 0.0001318661
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 6,
+  "speed": 0.007063766
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 3,
+  "speed": 0.0002431302
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 4,
+  "speed": 0.0002628102
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 5,
+  "speed": 0.0002544643
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 6,
+  "speed": 0.0002989065
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 3,
+  "speed": 8.793846e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 4,
+  "speed": 9.201726e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 5,
+  "speed": 9.28116e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 6,
+  "speed": 0.0001070518
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 3,
+  "speed": 0.0002158954
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 4,
+  "speed": 0.0002014303
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 5,
+  "speed": 0.000208399
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 6,
+  "speed": 0.0002026308
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 3,
+  "speed": 9.992523e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 4,
+  "speed": 9.835851e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 5,
+  "speed": 8.844273e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 6,
+  "speed": 0.0001155441
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 3,
+  "speed": 0.0002599464
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 4,
+  "speed": 0.000275113
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 5,
+  "speed": 0.0002618148
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 6,
+  "speed": 0.0002986849
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 3,
+  "speed": 8.749615e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 4,
+  "speed": 9.450969e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 5,
+  "speed": 9.528402e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 6,
+  "speed": 0.0001072522
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 3,
+  "speed": 0.0002158954
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 4,
+  "speed": 0.0002196944
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 5,
+  "speed": 0.0002194515
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 6,
+  "speed": 0.000206817
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 3,
+  "speed": 0.0001009227
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 4,
+  "speed": 0.0001299143
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 5,
+  "speed": 0.0001314084
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 6,
+  "speed": 0.0001035474
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 3,
+  "speed": 0.0002481993
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 4,
+  "speed": 0.0002669196
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 5,
+  "speed": 0.0002617757
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 6,
+  "speed": 0.0002863219
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "mixed, walls",
+  "order": 3,
+  "speed": 8.923633e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "mixed, walls",
+  "order": 4,
+  "speed": 9.55479e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "mixed, walls",
+  "order": 5,
+  "speed": 9.443991e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "mixed, walls",
+  "order": 6,
+  "speed": 0.000103838
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "prisms, side walls",
+  "order": 3,
+  "speed": 0.0002122529
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "prisms, side walls",
+  "order": 4,
+  "speed": 0.0002086302
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "prisms, side walls",
+  "order": 5,
+  "speed": 0.000211567
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "prisms, side walls",
+  "order": 6,
+  "speed": 0.0002068479
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "prisms, walls",
+  "order": 3,
+  "speed": 9.53045e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "prisms, walls",
+  "order": 4,
+  "speed": 0.0001185488
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "prisms, walls",
+  "order": 5,
+  "speed": 9.859276e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "case": "prisms, walls",
+  "order": 6,
+  "speed": 9.763386e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 3,
+  "speed": 0.0002626121
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 4,
+  "speed": 0.0003119491
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 5,
+  "speed": 0.0002841281
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 6,
+  "speed": 0.0003082689
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 3,
+  "speed": 8.749615e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 4,
+  "speed": 0.000128699
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 5,
+  "speed": 0.0001053921
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 6,
+  "speed": 0.0001034155
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 3,
+  "speed": 0.0002158954
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 4,
+  "speed": 0.2460597
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 5,
+  "speed": 0.0002270875
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 6,
+  "speed": 0.2870666
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 3,
+  "speed": 0.0001009227
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 4,
+  "speed": 0.04413047
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 5,
+  "speed": 0.0001417673
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 6,
+  "speed": 0.002897491
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 3,
+  "speed": 0.0002780233
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 4,
+  "speed": 0.0004305818
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 5,
+  "speed": 0.0002907904
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 6,
+  "speed": 0.0003161588
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 3,
+  "speed": 9.595872e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 4,
+  "speed": 0.0001465186
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 5,
+  "speed": 0.2903121
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "mixed, walls",
+  "order": 6,
+  "speed": 0.0001273227
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 3,
+  "speed": 0.0002158954
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 4,
+  "speed": 0.1816225
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 5,
+  "speed": 0.2790551
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "prisms, side walls",
+  "order": 6,
+  "speed": 0.1813722
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 3,
+  "speed": 0.0001009227
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 4,
+  "speed": 0.5652089
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 5,
+  "speed": 0.4689141
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "case": "prisms, walls",
+  "order": 6,
+  "speed": 0.3078839
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 3,
+  "speed": 0.0002485948
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 4,
+  "speed": 0.0002575987
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 5,
+  "speed": 0.0002668846
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "jittered tetrahedra, walls",
+  "order": 6,
+  "speed": 0.0002915661
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "mixed, walls",
+  "order": 3,
+  "speed": 8.923633e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "mixed, walls",
+  "order": 4,
+  "speed": 0.0001201376
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "mixed, walls",
+  "order": 5,
+  "speed": 9.978405e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "mixed, walls",
+  "order": 6,
+  "speed": 0.0001037328
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "prisms, side walls",
+  "order": 3,
+  "speed": 0.0002122529
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "prisms, side walls",
+  "order": 4,
+  "speed": 0.0002086302
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "prisms, side walls",
+  "order": 5,
+  "speed": 0.000211567
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "prisms, side walls",
+  "order": 6,
+  "speed": 0.0002014877
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "prisms, walls",
+  "order": 3,
+  "speed": 9.53045e-05
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "prisms, walls",
+  "order": 4,
+  "speed": 0.0001268965
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "prisms, walls",
+  "order": 5,
+  "speed": 0.0001003813
+ },
+ {
+  "study": "stability",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "case": "prisms, walls",
+  "order": 6,
+  "speed": 0.0001001213
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.01099536,
+   0.001465256
+  ],
+  "lebesgue": {
+   "min": 1.459348,
+   "p50": 1.459348,
+   "p90": 1.459348,
+   "p99": 1.631863,
+   "max": 1.631863
+  },
+  "over_default": 0.0,
+  "mean_size": 11.96
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001873298,
+   0.0001650654
+  ],
+  "lebesgue": {
+   "min": 2.165756,
+   "p50": 2.165756,
+   "p90": 2.17897,
+   "p99": 2.29648,
+   "max": 2.29648
+  },
+  "over_default": 0.0,
+  "mean_size": 19.92
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001923863,
+   6.691556e-05
+  ],
+  "lebesgue": {
+   "min": 1.841243,
+   "p50": 1.964598,
+   "p90": 1.964598,
+   "p99": 2.265057,
+   "max": 2.265057
+  },
+  "over_default": 0.0,
+  "mean_size": 28.76
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0005327342,
+   1.158221e-05
+  ],
+  "lebesgue": {
+   "min": 2.432546,
+   "p50": 2.530193,
+   "p90": 2.591634,
+   "p99": 2.771211,
+   "max": 2.771211
+  },
+  "over_default": 0.0,
+  "mean_size": 43.4
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_tri",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003752538,
+   0.0005129306
+  ],
+  "lebesgue": {
+   "min": 1.552898,
+   "p50": 1.635595,
+   "p90": 1.670154,
+   "p99": 1.708723,
+   "max": 1.708723
+  },
+  "over_default": 0.0,
+  "mean_size": 10.01
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_tri",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001015963,
+   7.677525e-05
+  ],
+  "lebesgue": {
+   "min": 2.191947,
+   "p50": 2.395443,
+   "p90": 2.451858,
+   "p99": 2.627609,
+   "max": 2.627609
+  },
+  "over_default": 0.0,
+  "mean_size": 18.18
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_tri",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0005049154,
+   2.073094e-05
+  ],
+  "lebesgue": {
+   "min": 2.048953,
+   "p50": 2.16569,
+   "p90": 2.436241,
+   "p99": 2.617195,
+   "max": 2.617195
+  },
+  "over_default": 0.0,
+  "mean_size": 30.68
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_tri",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0001009349,
+   2.018703e-06
+  ],
+  "lebesgue": {
+   "min": 2.888463,
+   "p50": 3.271344,
+   "p90": 3.321337,
+   "p99": 3.321337,
+   "max": 3.321337
+  },
+  "over_default": 0.0,
+  "mean_size": 40.91
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "jittered_mixed",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.006270862,
+   0.0008220353
+  ],
+  "lebesgue": {
+   "min": 1.42917,
+   "p50": 1.6076915,
+   "p90": 1.8596122,
+   "p99": 1.9726656,
+   "max": 2.002156
+  },
+  "over_default": 0.0,
+  "mean_size": 10.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "jittered_mixed",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001943879,
+   0.0002167381
+  ],
+  "lebesgue": {
+   "min": 2.166831,
+   "p50": 2.494618,
+   "p90": 2.6874605,
+   "p99": 2.7913557299999994,
+   "max": 2.85488
+  },
+  "over_default": 0.0,
+  "mean_size": 18.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "jittered_mixed",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0009284267,
+   2.848999e-05
+  ],
+  "lebesgue": {
+   "min": 1.990276,
+   "p50": 2.2530345,
+   "p90": 2.3784111,
+   "p99": 2.6886441799999976,
+   "max": 3.156838
+  },
+  "over_default": 0.0,
+  "mean_size": 28.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "jittered_mixed",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0002914445,
+   5.617219e-06
+  ],
+  "lebesgue": {
+   "min": 2.528561,
+   "p50": 2.8929125,
+   "p90": 3.1088994000000003,
+   "p99": 3.3534557699999983,
+   "max": 3.489483
+  },
+  "over_default": 0.0,
+  "mean_size": 40.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "stretched_transition",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.01052072,
+   0.001395937
+  ],
+  "lebesgue": {
+   "min": 1.510202,
+   "p50": 1.7595735000000001,
+   "p90": 1.9768554999999999,
+   "p99": 2.12924575,
+   "max": 2.237385
+  },
+  "over_default": 0.0,
+  "mean_size": 10.04
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "stretched_transition",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001684761,
+   0.0001251279
+  ],
+  "lebesgue": {
+   "min": 2.071632,
+   "p50": 2.583228,
+   "p90": 3.3593308,
+   "p99": 9.024043769999999,
+   "max": 9.825669
+  },
+  "over_default": 0.0,
+  "mean_size": 18.335
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "stretched_transition",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001684064,
+   6.417406e-05
+  ],
+  "lebesgue": {
+   "min": 1.977453,
+   "p50": 2.3360589999999997,
+   "p90": 3.0962454,
+   "p99": 3.5381729,
+   "max": 3.632722
+  },
+  "over_default": 0.0,
+  "mean_size": 28.065
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "stretched_transition",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0004790511,
+   1.05731e-05
+  ],
+  "lebesgue": {
+   "min": 2.474514,
+   "p50": 3.8644435,
+   "p90": 4.5023259,
+   "p99": 9.222104869999999,
+   "max": 9.827386
+  },
+  "over_default": 0.0,
+  "mean_size": 40.09
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003878361,
+   0.0001487467
+  ],
+  "lebesgue": {
+   "min": 1.767686,
+   "p50": 1.767686,
+   "p90": 1.832731,
+   "p99": 2.040025,
+   "max": 2.040025
+  },
+  "over_default": 0.0,
+  "mean_size": 43.8
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.00139769,
+   3.150625e-05
+  ],
+  "lebesgue": {
+   "min": 2.137743,
+   "p50": 2.292445,
+   "p90": 2.292445,
+   "p99": 2.422324,
+   "max": 2.422324
+  },
+  "over_default": 0.0,
+  "mean_size": 62.4
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "cartesian_tri",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.005830232,
+   0.0007630656
+  ],
+  "lebesgue": {
+   "min": 1.43992,
+   "p50": 1.454658,
+   "p90": 1.535775,
+   "p99": 1.718859,
+   "max": 1.718859
+  },
+  "over_default": 0.0,
+  "mean_size": 16.01
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "cartesian_tri",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001263756,
+   0.0001039303
+  ],
+  "lebesgue": {
+   "min": 2.078949,
+   "p50": 2.1804125,
+   "p90": 2.339044,
+   "p99": 2.374038,
+   "max": 2.374038
+  },
+  "over_default": 0.0,
+  "mean_size": 28.54
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "cartesian_tri",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0009582228,
+   3.214197e-05
+  ],
+  "lebesgue": {
+   "min": 1.926009,
+   "p50": 2.069493,
+   "p90": 2.122663,
+   "p99": 2.54343,
+   "max": 2.54343
+  },
+  "over_default": 0.0,
+  "mean_size": 42.05
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "cartesian_tri",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.000301874,
+   6.172329e-06
+  ],
+  "lebesgue": {
+   "min": 2.462324,
+   "p50": 2.661869,
+   "p90": 2.7427181000000003,
+   "p99": 3.040072,
+   "max": 3.040072
+  },
+  "over_default": 0.0,
+  "mean_size": 60.85
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "jittered_mixed",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.009808163,
+   0.001284982
+  ],
+  "lebesgue": {
+   "min": 1.384267,
+   "p50": 1.5233735,
+   "p90": 1.5986688999999998,
+   "p99": 1.66886842,
+   "max": 1.710247
+  },
+  "over_default": 0.0,
+  "mean_size": 15.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "jittered_mixed",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003040123,
+   0.0002956504
+  ],
+  "lebesgue": {
+   "min": 1.981345,
+   "p50": 2.23015,
+   "p90": 2.3455820999999997,
+   "p99": 2.4691956199999994,
+   "max": 2.539514
+  },
+  "over_default": 0.0,
+  "mean_size": 27.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "jittered_mixed",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.002079479,
+   7.917227e-05
+  ],
+  "lebesgue": {
+   "min": 1.794229,
+   "p50": 2.058511,
+   "p90": 2.2094131999999997,
+   "p99": 2.36532007,
+   "max": 2.448068
+  },
+  "over_default": 0.0,
+  "mean_size": 42.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "jittered_mixed",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0006531949,
+   1.299243e-05
+  ],
+  "lebesgue": {
+   "min": 2.273751,
+   "p50": 2.6867595,
+   "p90": 2.84271,
+   "p99": 2.9462496299999996,
+   "max": 3.002343
+  },
+  "over_default": 0.0,
+  "mean_size": 60.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "stretched_transition",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.01150585,
+   0.001529108
+  ],
+  "lebesgue": {
+   "min": 1.388504,
+   "p50": 1.501265,
+   "p90": 1.5531037,
+   "p99": 1.6563733499999997,
+   "max": 1.707901
+  },
+  "over_default": 0.0,
+  "mean_size": 15.06
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "stretched_transition",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003378982,
+   0.0002801238
+  ],
+  "lebesgue": {
+   "min": 1.903891,
+   "p50": 2.3218005,
+   "p90": 2.5305486999999998,
+   "p99": 2.63911012,
+   "max": 2.713162
+  },
+  "over_default": 0.0,
+  "mean_size": 27.08
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "stretched_transition",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.004579279,
+   0.0001716682
+  ],
+  "lebesgue": {
+   "min": 1.777435,
+   "p50": 2.101319,
+   "p90": 2.2131138,
+   "p99": 2.4860802999999994,
+   "max": 2.587491
+  },
+  "over_default": 0.0,
+  "mean_size": 42.04
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": 10.0,
+  "factor": 3.0,
+  "cells": "stretched_transition",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003656899,
+   9.709674e-05
+  ],
+  "lebesgue": {
+   "min": 2.000997,
+   "p50": 2.7031945,
+   "p90": 2.8338804,
+   "p99": 2.9382414399999996,
+   "max": 3.088444
+  },
+  "over_default": 0.0,
+  "mean_size": 60.04
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.01099536,
+   0.001465256
+  ],
+  "lebesgue": {
+   "min": 1.459348,
+   "p50": 1.459348,
+   "p90": 1.459348,
+   "p99": 1.631863,
+   "max": 1.631863
+  },
+  "over_default": 0.0,
+  "mean_size": 11.96
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001873298,
+   0.0001650654
+  ],
+  "lebesgue": {
+   "min": 2.165756,
+   "p50": 2.165756,
+   "p90": 2.17897,
+   "p99": 2.29648,
+   "max": 2.29648
+  },
+  "over_default": 0.0,
+  "mean_size": 19.92
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001923863,
+   6.691556e-05
+  ],
+  "lebesgue": {
+   "min": 1.841243,
+   "p50": 1.964598,
+   "p90": 1.964598,
+   "p99": 2.265057,
+   "max": 2.265057
+  },
+  "over_default": 0.0,
+  "mean_size": 28.76
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0005327342,
+   1.158221e-05
+  ],
+  "lebesgue": {
+   "min": 2.432546,
+   "p50": 2.530193,
+   "p90": 2.591634,
+   "p99": 2.771211,
+   "max": 2.771211
+  },
+  "over_default": 0.0,
+  "mean_size": 43.4
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_tri",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003752538,
+   0.0005129306
+  ],
+  "lebesgue": {
+   "min": 1.552898,
+   "p50": 1.635595,
+   "p90": 1.670154,
+   "p99": 1.708723,
+   "max": 1.708723
+  },
+  "over_default": 0.0,
+  "mean_size": 10.01
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_tri",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001015963,
+   7.677525e-05
+  ],
+  "lebesgue": {
+   "min": 2.191947,
+   "p50": 2.395443,
+   "p90": 2.451858,
+   "p99": 2.627609,
+   "max": 2.627609
+  },
+  "over_default": 0.0,
+  "mean_size": 18.18
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_tri",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0005049154,
+   2.073094e-05
+  ],
+  "lebesgue": {
+   "min": 2.048953,
+   "p50": 2.16569,
+   "p90": 2.436241,
+   "p99": 2.617195,
+   "max": 2.617195
+  },
+  "over_default": 0.0,
+  "mean_size": 30.68
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_tri",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0001009349,
+   2.018703e-06
+  ],
+  "lebesgue": {
+   "min": 2.888463,
+   "p50": 3.271344,
+   "p90": 3.321337,
+   "p99": 3.321337,
+   "max": 3.321337
+  },
+  "over_default": 0.0,
+  "mean_size": 40.91
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "jittered_mixed",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.006270862,
+   0.0008220353
+  ],
+  "lebesgue": {
+   "min": 1.42917,
+   "p50": 1.6076915,
+   "p90": 1.8596122,
+   "p99": 1.9726656,
+   "max": 2.002156
+  },
+  "over_default": 0.0,
+  "mean_size": 10.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "jittered_mixed",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001943879,
+   0.0002167381
+  ],
+  "lebesgue": {
+   "min": 2.166831,
+   "p50": 2.494618,
+   "p90": 2.6874605,
+   "p99": 2.7913557299999994,
+   "max": 2.85488
+  },
+  "over_default": 0.0,
+  "mean_size": 18.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "jittered_mixed",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0009284267,
+   2.848999e-05
+  ],
+  "lebesgue": {
+   "min": 1.990276,
+   "p50": 2.2530345,
+   "p90": 2.3784111,
+   "p99": 2.6886441799999976,
+   "max": 3.156838
+  },
+  "over_default": 0.0,
+  "mean_size": 28.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "jittered_mixed",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0002914445,
+   5.617219e-06
+  ],
+  "lebesgue": {
+   "min": 2.528561,
+   "p50": 2.8929125,
+   "p90": 3.1088994000000003,
+   "p99": 3.3534557699999983,
+   "max": 3.489483
+  },
+  "over_default": 0.0,
+  "mean_size": 40.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "stretched_transition",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.01052072,
+   0.001395937
+  ],
+  "lebesgue": {
+   "min": 1.510202,
+   "p50": 1.7595735000000001,
+   "p90": 1.9768554999999999,
+   "p99": 2.12924575,
+   "max": 2.237385
+  },
+  "over_default": 0.0,
+  "mean_size": 10.04
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "stretched_transition",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.009138125,
+   0.0004934711
+  ],
+  "lebesgue": {
+   "min": 2.071632,
+   "p50": 2.598496,
+   "p90": 4.762022499999974,
+   "p99": 45.777075899999986,
+   "max": 59.23115
+  },
+  "over_default": 0.085,
+  "mean_size": 18.18
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "stretched_transition",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001684064,
+   6.417406e-05
+  ],
+  "lebesgue": {
+   "min": 1.977453,
+   "p50": 2.3360589999999997,
+   "p90": 3.0962454,
+   "p99": 3.5381729,
+   "max": 3.632722
+  },
+  "over_default": 0.0,
+  "mean_size": 28.065
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "stretched_transition",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0004790511,
+   1.05731e-05
+  ],
+  "lebesgue": {
+   "min": 2.474514,
+   "p50": 3.8644435,
+   "p90": 4.5023259,
+   "p99": 10.220311199999994,
+   "max": 11.05229
+  },
+  "over_default": 0.015,
+  "mean_size": 40.045
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003878361,
+   0.0001487467
+  ],
+  "lebesgue": {
+   "min": 1.767686,
+   "p50": 1.767686,
+   "p90": 1.832731,
+   "p99": 2.040025,
+   "max": 2.040025
+  },
+  "over_default": 0.0,
+  "mean_size": 43.8
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.00139769,
+   3.150625e-05
+  ],
+  "lebesgue": {
+   "min": 2.137743,
+   "p50": 2.292445,
+   "p90": 2.292445,
+   "p99": 2.422324,
+   "max": 2.422324
+  },
+  "over_default": 0.0,
+  "mean_size": 62.4
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_tri",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.005830232,
+   0.0007630656
+  ],
+  "lebesgue": {
+   "min": 1.43992,
+   "p50": 1.454658,
+   "p90": 1.535775,
+   "p99": 1.718859,
+   "max": 1.718859
+  },
+  "over_default": 0.0,
+  "mean_size": 16.01
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_tri",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.001263756,
+   0.0001039303
+  ],
+  "lebesgue": {
+   "min": 2.078949,
+   "p50": 2.1804125,
+   "p90": 2.339044,
+   "p99": 2.374038,
+   "max": 2.374038
+  },
+  "over_default": 0.0,
+  "mean_size": 28.54
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_tri",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0009582228,
+   3.214197e-05
+  ],
+  "lebesgue": {
+   "min": 1.926009,
+   "p50": 2.069493,
+   "p90": 2.122663,
+   "p99": 2.54343,
+   "max": 2.54343
+  },
+  "over_default": 0.0,
+  "mean_size": 42.05
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_tri",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.000301874,
+   6.172329e-06
+  ],
+  "lebesgue": {
+   "min": 2.462324,
+   "p50": 2.661869,
+   "p90": 2.7427181000000003,
+   "p99": 3.040072,
+   "max": 3.040072
+  },
+  "over_default": 0.0,
+  "mean_size": 60.85
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "jittered_mixed",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.009808163,
+   0.001284982
+  ],
+  "lebesgue": {
+   "min": 1.384267,
+   "p50": 1.5233735,
+   "p90": 1.5986688999999998,
+   "p99": 1.66886842,
+   "max": 1.710247
+  },
+  "over_default": 0.0,
+  "mean_size": 15.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "jittered_mixed",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003040123,
+   0.0002956504
+  ],
+  "lebesgue": {
+   "min": 1.981345,
+   "p50": 2.23015,
+   "p90": 2.3455820999999997,
+   "p99": 2.4691956199999994,
+   "max": 2.539514
+  },
+  "over_default": 0.0,
+  "mean_size": 27.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "jittered_mixed",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.002079479,
+   7.917227e-05
+  ],
+  "lebesgue": {
+   "min": 1.794229,
+   "p50": 2.058511,
+   "p90": 2.2094131999999997,
+   "p99": 2.36532007,
+   "max": 2.448068
+  },
+  "over_default": 0.0,
+  "mean_size": 42.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "jittered_mixed",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.0006531949,
+   1.299243e-05
+  ],
+  "lebesgue": {
+   "min": 2.273751,
+   "p50": 2.6867595,
+   "p90": 2.84271,
+   "p99": 2.9462496299999996,
+   "max": 3.002343
+  },
+  "over_default": 0.0,
+  "mean_size": 60.0
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "stretched_transition",
+  "order": 3,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.01150585,
+   0.001529108
+  ],
+  "lebesgue": {
+   "min": 1.388504,
+   "p50": 1.501265,
+   "p90": 1.5531037,
+   "p99": 1.6563733499999997,
+   "max": 1.707901
+  },
+  "over_default": 0.0,
+  "mean_size": 15.06
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "stretched_transition",
+  "order": 4,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003378982,
+   0.0002801238
+  ],
+  "lebesgue": {
+   "min": 1.903891,
+   "p50": 2.3218005,
+   "p90": 2.5305486999999998,
+   "p99": 2.63911012,
+   "max": 2.713162
+  },
+  "over_default": 0.0,
+  "mean_size": 27.08
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "stretched_transition",
+  "order": 5,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.004579279,
+   0.0001716682
+  ],
+  "lebesgue": {
+   "min": 1.777435,
+   "p50": 2.101319,
+   "p90": 2.2131138,
+   "p99": 2.4860802999999994,
+   "max": 2.587491
+  },
+  "over_default": 0.0,
+  "mean_size": 42.04
+ },
+ {
+  "study": "stencils",
+  "dim": 2,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "stretched_transition",
+  "order": 6,
+  "n": [
+   10,
+   20
+  ],
+  "errors": [
+   0.003656899,
+   9.709674e-05
+  ],
+  "lebesgue": {
+   "min": 2.000997,
+   "p50": 2.7031945,
+   "p90": 2.8338804,
+   "p99": 2.9382414399999996,
+   "max": 3.088444
+  },
+  "over_default": 0.0,
+  "mean_size": 60.04
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06053206,
+   0.01326682
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 1.8184719999999999,
+   "p90": 2.296657,
+   "p99": 2.296657,
+   "max": 2.296657
+  },
+  "over_default": 0.0,
+  "mean_size": 20.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05223908,
+   0.003631165
+  ],
+  "lebesgue": {
+   "min": 2.622517,
+   "p50": 2.7532285,
+   "p90": 3.138975,
+   "p99": 3.138975,
+   "max": 3.138975
+  },
+  "over_default": 0.0,
+  "mean_size": 51.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05990519,
+   0.003372204
+  ],
+  "lebesgue": {
+   "min": 2.710075,
+   "p50": 3.0135750000000003,
+   "p90": 3.486523,
+   "p99": 3.486523,
+   "max": 3.486523
+  },
+  "over_default": 0.0,
+  "mean_size": 75.75
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03626469,
+   0.001067646
+  ],
+  "lebesgue": {
+   "min": 3.655269,
+   "p50": 3.9122145,
+   "p90": 4.789758,
+   "p99": 4.789758,
+   "max": 4.789758
+  },
+  "over_default": 0.5,
+  "mean_size": 117.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0979642,
+   0.01781788
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 2.5996015000000003,
+   "p90": 8.296096,
+   "p99": 8.36971484,
+   "max": 8.400822
+  },
+  "over_default": 0.275,
+  "mean_size": 22.1625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04702803,
+   0.006324874
+  ],
+  "lebesgue": {
+   "min": 2.644832,
+   "p50": 3.2660615,
+   "p90": 7.347724,
+   "p99": 7.83472281,
+   "max": 7.93841
+  },
+  "over_default": 0.325,
+  "mean_size": 67.9875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0287306,
+   0.002076841
+  ],
+  "lebesgue": {
+   "min": 2.774875,
+   "p50": 3.682104,
+   "p90": 7.725455,
+   "p99": 8.320086790000001,
+   "max": 8.328594
+  },
+  "over_default": 0.4625,
+  "mean_size": 88.0875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01651892,
+   0.0006747722
+  ],
+  "lebesgue": {
+   "min": 3.410791,
+   "p50": 3.963393,
+   "p90": 8.4747237,
+   "p99": 9.39806889,
+   "max": 9.402865
+  },
+  "over_default": 0.425,
+  "mean_size": 171.5375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03955075,
+   0.008120266
+  ],
+  "lebesgue": {
+   "min": 2.040115,
+   "p50": 2.092838,
+   "p90": 2.459927,
+   "p99": 2.723505,
+   "max": 2.723505
+  },
+  "over_default": 0.0,
+  "mean_size": 18.78125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03727166,
+   0.003388245
+  ],
+  "lebesgue": {
+   "min": 2.921154,
+   "p50": 3.045946,
+   "p90": 3.142399,
+   "p99": 3.686947,
+   "max": 3.686947
+  },
+  "over_default": 0.0,
+  "mean_size": 60.125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02397008,
+   0.00114167
+  ],
+  "lebesgue": {
+   "min": 3.063648,
+   "p50": 3.16642,
+   "p90": 3.843852,
+   "p99": 4.25734,
+   "max": 4.25734
+  },
+  "over_default": 0.09375,
+  "mean_size": 73.9375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02579753,
+   0.0008690145
+  ],
+  "lebesgue": {
+   "min": 3.638031,
+   "p50": 3.7614549999999998,
+   "p90": 4.333294,
+   "p99": 5.253639,
+   "max": 5.253639
+  },
+  "over_default": 0.40625,
+  "mean_size": 182.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03286363,
+   0.005872002
+  ],
+  "lebesgue": {
+   "min": 2.093516,
+   "p50": 2.093516,
+   "p90": 2.231993,
+   "p99": 2.375876,
+   "max": 2.375876
+  },
+  "over_default": 0.0,
+  "mean_size": 35.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01786595,
+   0.001212035
+  ],
+  "lebesgue": {
+   "min": 3.466428,
+   "p50": 3.519825,
+   "p90": 3.588171,
+   "p99": 3.593437,
+   "max": 3.593437
+  },
+  "over_default": 0.0,
+  "mean_size": 86.3125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007935316,
+   0.0003862496
+  ],
+  "lebesgue": {
+   "min": 4.015274,
+   "p50": 9.710715,
+   "p90": 9.732086,
+   "p99": 9.732086,
+   "max": 9.732086
+  },
+  "over_default": 1.0,
+  "mean_size": 87.375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007737921,
+   0.0002095297
+  ],
+  "lebesgue": {
+   "min": 4.315182,
+   "p50": 4.425278499999999,
+   "p90": 4.513144,
+   "p99": 5.057732,
+   "max": 5.057732
+  },
+  "over_default": 1.0,
+  "mean_size": 210.5625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.07589648,
+   0.01134077
+  ],
+  "lebesgue": {
+   "min": 2.932042,
+   "p50": 3.445442,
+   "p90": 5.749602,
+   "p99": 6.13821,
+   "max": 6.13821
+  },
+  "over_default": 0.15625,
+  "mean_size": 21.4375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02749801,
+   0.002165148
+  ],
+  "lebesgue": {
+   "min": 4.640283,
+   "p50": 5.4931525,
+   "p90": 6.410088,
+   "p99": 9.755271,
+   "max": 9.755271
+  },
+  "over_default": 1.0,
+  "mean_size": 39.84375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02522928,
+   0.0007133509
+  ],
+  "lebesgue": {
+   "min": 4.418754,
+   "p50": 5.330122,
+   "p90": 8.85907,
+   "p99": 9.928778,
+   "max": 9.928778
+  },
+  "over_default": 1.0,
+  "mean_size": 74.375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007583343,
+   0.0001248131
+  ],
+  "lebesgue": {
+   "min": 5.577303,
+   "p50": 7.318276,
+   "p90": 9.340984,
+   "p99": 9.934191,
+   "max": 9.934191
+  },
+  "over_default": 1.0,
+  "mean_size": 116.34375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.08439173,
+   0.01410356
+  ],
+  "lebesgue": {
+   "min": 2.779715,
+   "p50": 4.286766,
+   "p90": 6.479517499999999,
+   "p99": 9.480484560000003,
+   "max": 9.858114
+  },
+  "over_default": 0.6510416666666666,
+  "mean_size": 18.044270833333332
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04846608,
+   0.003077938
+  ],
+  "lebesgue": {
+   "min": 4.336943,
+   "p50": 5.729602,
+   "p90": 8.674224799999996,
+   "p99": 9.91110709,
+   "max": 9.979854
+  },
+  "over_default": 1.0,
+  "mean_size": 38.3984375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02215019,
+   0.001463448
+  ],
+  "lebesgue": {
+   "min": 4.26101,
+   "p50": 5.8953475,
+   "p90": 9.3343923,
+   "p99": 9.96269271,
+   "max": 9.995359
+  },
+  "over_default": 1.0,
+  "mean_size": 69.09114583333333
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 10.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0198545,
+   0.0002612329
+  ],
+  "lebesgue": {
+   "min": 5.696879,
+   "p50": 7.827367000000001,
+   "p90": 9.4211804,
+   "p99": 9.95544752,
+   "max": 9.97913
+  },
+  "over_default": 1.0,
+  "mean_size": 113.33854166666667
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06053206,
+   0.01326682
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 1.8184719999999999,
+   "p90": 2.296657,
+   "p99": 2.296657,
+   "max": 2.296657
+  },
+  "over_default": 0.0,
+  "mean_size": 20.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.08268952,
+   0.006036563
+  ],
+  "lebesgue": {
+   "min": 2.622517,
+   "p50": 2.705842,
+   "p90": 2.856878,
+   "p99": 2.856878,
+   "max": 2.856878
+  },
+  "over_default": 0.0,
+  "mean_size": 53.625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06388422,
+   0.005837844
+  ],
+  "lebesgue": {
+   "min": 2.710075,
+   "p50": 2.793457,
+   "p90": 3.234659,
+   "p99": 3.234659,
+   "max": 3.234659
+  },
+  "over_default": 0.0,
+  "mean_size": 90.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.07107557,
+   0.001067646
+  ],
+  "lebesgue": {
+   "min": 2.986058,
+   "p50": 3.749679,
+   "p90": 4.789758,
+   "p99": 4.789758,
+   "max": 4.789758
+  },
+  "over_default": 0.125,
+  "mean_size": 174.75
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05521472,
+   0.01209463
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 2.504063,
+   "p90": 2.5650529,
+   "p99": 2.95035935,
+   "max": 2.985603
+  },
+  "over_default": 0.0,
+  "mean_size": 24.6375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04691696,
+   0.006996014
+  ],
+  "lebesgue": {
+   "min": 2.644832,
+   "p50": 2.960617,
+   "p90": 3.8320745999999994,
+   "p99": 4.295305859999999,
+   "max": 4.377815
+  },
+  "over_default": 0.0625,
+  "mean_size": 93.0875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02927341,
+   0.003217852
+  ],
+  "lebesgue": {
+   "min": 2.757563,
+   "p50": 2.986973,
+   "p90": 4.313432799999999,
+   "p99": 5.2443366299999985,
+   "max": 5.502487
+  },
+  "over_default": 0.1375,
+  "mean_size": 113.1375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0270088,
+   0.000893462
+  ],
+  "lebesgue": {
+   "min": 3.410791,
+   "p50": 3.963393,
+   "p90": 5.6902097,
+   "p99": 6.61288478,
+   "max": 6.641357
+  },
+  "over_default": 0.425,
+  "mean_size": 188.8625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03955075,
+   0.008120266
+  ],
+  "lebesgue": {
+   "min": 2.040115,
+   "p50": 2.092838,
+   "p90": 2.459927,
+   "p99": 2.723505,
+   "max": 2.723505
+  },
+  "over_default": 0.0,
+  "mean_size": 18.78125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05745799,
+   0.004487214
+  ],
+  "lebesgue": {
+   "min": 2.845388,
+   "p50": 2.9597695,
+   "p90": 2.995476,
+   "p99": 3.686947,
+   "max": 3.686947
+  },
+  "over_default": 0.0,
+  "mean_size": 70.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05229073,
+   0.00453901
+  ],
+  "lebesgue": {
+   "min": 2.707678,
+   "p50": 2.9738379999999998,
+   "p90": 2.999932,
+   "p99": 4.25734,
+   "max": 4.25734
+  },
+  "over_default": 0.0625,
+  "mean_size": 123.21875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02579753,
+   0.0008690145
+  ],
+  "lebesgue": {
+   "min": 3.638031,
+   "p50": 3.7614549999999998,
+   "p90": 4.333294,
+   "p99": 5.253639,
+   "max": 5.253639
+  },
+  "over_default": 0.40625,
+  "mean_size": 182.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03286363,
+   0.005872002
+  ],
+  "lebesgue": {
+   "min": 2.093516,
+   "p50": 2.093516,
+   "p90": 2.231993,
+   "p99": 2.375876,
+   "max": 2.375876
+  },
+  "over_default": 0.0,
+  "mean_size": 35.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02326438,
+   0.001467206
+  ],
+  "lebesgue": {
+   "min": 2.834123,
+   "p50": 2.982413,
+   "p90": 2.987427,
+   "p99": 3.593437,
+   "max": 3.593437
+  },
+  "over_default": 0.0,
+  "mean_size": 110.375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01716925,
+   0.0009147657
+  ],
+  "lebesgue": {
+   "min": 2.807967,
+   "p50": 2.821891,
+   "p90": 3.4213,
+   "p99": 4.296207,
+   "max": 4.296207
+  },
+  "over_default": 0.0625,
+  "mean_size": 144.375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007737921,
+   0.0002095297
+  ],
+  "lebesgue": {
+   "min": 4.315182,
+   "p50": 4.425278499999999,
+   "p90": 4.513144,
+   "p99": 5.057732,
+   "max": 5.057732
+  },
+  "over_default": 1.0,
+  "mean_size": 210.5625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03702375,
+   0.006587025
+  ],
+  "lebesgue": {
+   "min": 2.467344,
+   "p50": 2.740186,
+   "p90": 2.932042,
+   "p99": 2.969136,
+   "max": 2.969136
+  },
+  "over_default": 0.0,
+  "mean_size": 27.4375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02701781,
+   0.002272629
+  ],
+  "lebesgue": {
+   "min": 2.901317,
+   "p50": 3.8808049999999996,
+   "p90": 4.107331,
+   "p99": 4.398569,
+   "max": 4.398569
+  },
+  "over_default": 0.375,
+  "mean_size": 69.96875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01738149,
+   0.0009834053
+  ],
+  "lebesgue": {
+   "min": 2.871441,
+   "p50": 3.7661645000000004,
+   "p90": 4.260154,
+   "p99": 4.779651,
+   "max": 4.779651
+  },
+  "over_default": 0.21875,
+  "mean_size": 128.90625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007304075,
+   0.0001524034
+  ],
+  "lebesgue": {
+   "min": 5.0316,
+   "p50": 5.496501,
+   "p90": 5.855904,
+   "p99": 6.310443,
+   "max": 6.310443
+  },
+  "over_default": 1.0,
+  "mean_size": 150.3125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04778963,
+   0.008096229
+  ],
+  "lebesgue": {
+   "min": 2.241699,
+   "p50": 2.86227,
+   "p90": 2.9780454,
+   "p99": 2.99553441,
+   "max": 2.999516
+  },
+  "over_default": 0.0,
+  "mean_size": 27.049479166666668
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05933086,
+   0.003475762
+  ],
+  "lebesgue": {
+   "min": 2.937304,
+   "p50": 3.963298,
+   "p90": 4.1780946,
+   "p99": 4.833617810000001,
+   "max": 5.603846
+  },
+  "over_default": 0.3645833333333333,
+  "mean_size": 70.01302083333333
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02541407,
+   0.001128382
+  ],
+  "lebesgue": {
+   "min": 2.895366,
+   "p50": 3.748577,
+   "p90": 4.4094408,
+   "p99": 6.764433250000003,
+   "max": 7.630366
+  },
+  "over_default": 0.28125,
+  "mean_size": 135.078125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 3.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01817383,
+   0.0004771749
+  ],
+  "lebesgue": {
+   "min": 4.69837,
+   "p50": 5.5662424999999995,
+   "p90": 6.0888813,
+   "p99": 8.60868565,
+   "max": 9.468893
+  },
+  "over_default": 1.0,
+  "mean_size": 149.1015625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06053206,
+   0.01326682
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 1.8184719999999999,
+   "p90": 2.296657,
+   "p99": 2.296657,
+   "max": 2.296657
+  },
+  "over_default": 0.0,
+  "mean_size": 20.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05223908,
+   0.003631165
+  ],
+  "lebesgue": {
+   "min": 2.622517,
+   "p50": 2.7532285,
+   "p90": 3.138975,
+   "p99": 3.138975,
+   "max": 3.138975
+  },
+  "over_default": 0.0,
+  "mean_size": 51.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05990519,
+   0.003372204
+  ],
+  "lebesgue": {
+   "min": 2.710075,
+   "p50": 3.0135750000000003,
+   "p90": 3.486523,
+   "p99": 3.486523,
+   "max": 3.486523
+  },
+  "over_default": 0.0,
+  "mean_size": 75.75
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.08541381,
+   0.001657967
+  ],
+  "lebesgue": {
+   "min": 3.655269,
+   "p50": 3.830152,
+   "p90": 3.986531,
+   "p99": 3.986531,
+   "max": 3.986531
+  },
+  "over_default": 0.0,
+  "mean_size": 138.125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05521472,
+   0.01209463
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 2.533968,
+   "p90": 3.6537322999999997,
+   "p99": 3.836167,
+   "max": 3.836167
+  },
+  "over_default": 0.0,
+  "mean_size": 23.5625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04691696,
+   0.003527638
+  ],
+  "lebesgue": {
+   "min": 2.644832,
+   "p50": 3.2660615,
+   "p90": 3.9616918,
+   "p99": 3.99487075,
+   "max": 3.998927
+  },
+  "over_default": 0.0,
+  "mean_size": 76.9125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06119536,
+   0.002715812
+  ],
+  "lebesgue": {
+   "min": 2.774875,
+   "p50": 3.5292130000000004,
+   "p90": 3.9715059,
+   "p99": 5.2443366299999985,
+   "max": 5.502487
+  },
+  "over_default": 0.05,
+  "mean_size": 102.525
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0270088,
+   0.001582886
+  ],
+  "lebesgue": {
+   "min": 3.410791,
+   "p50": 3.9376189999999998,
+   "p90": 5.6902097,
+   "p99": 6.61288478,
+   "max": 6.641357
+  },
+  "over_default": 0.4,
+  "mean_size": 189.1125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03955075,
+   0.008120266
+  ],
+  "lebesgue": {
+   "min": 2.040115,
+   "p50": 2.092838,
+   "p90": 2.459927,
+   "p99": 2.723505,
+   "max": 2.723505
+  },
+  "over_default": 0.0,
+  "mean_size": 18.78125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03727166,
+   0.003388245
+  ],
+  "lebesgue": {
+   "min": 2.921154,
+   "p50": 3.045946,
+   "p90": 3.142399,
+   "p99": 3.686947,
+   "max": 3.686947
+  },
+  "over_default": 0.0,
+  "mean_size": 60.125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04086595,
+   0.001249438
+  ],
+  "lebesgue": {
+   "min": 3.063648,
+   "p50": 3.16642,
+   "p90": 3.843852,
+   "p99": 3.976693,
+   "max": 3.976693
+  },
+  "over_default": 0.0,
+  "mean_size": 77.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04315999,
+   0.001042328
+  ],
+  "lebesgue": {
+   "min": 3.638031,
+   "p50": 3.7614549999999998,
+   "p90": 3.994251,
+   "p99": 5.253639,
+   "max": 5.253639
+  },
+  "over_default": 0.0625,
+  "mean_size": 196.21875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03286363,
+   0.005872002
+  ],
+  "lebesgue": {
+   "min": 2.093516,
+   "p50": 2.093516,
+   "p90": 2.231993,
+   "p99": 2.375876,
+   "max": 2.375876
+  },
+  "over_default": 0.0,
+  "mean_size": 35.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01786595,
+   0.001212035
+  ],
+  "lebesgue": {
+   "min": 3.466428,
+   "p50": 3.519825,
+   "p90": 3.588171,
+   "p99": 3.593437,
+   "max": 3.593437
+  },
+  "over_default": 0.0,
+  "mean_size": 86.3125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.009916035,
+   0.0004166032
+  ],
+  "lebesgue": {
+   "min": 3.567596,
+   "p50": 3.585144,
+   "p90": 3.838948,
+   "p99": 3.939783,
+   "max": 3.939783
+  },
+  "over_default": 0.0,
+  "mean_size": 104.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007737921,
+   0.0002095297
+  ],
+  "lebesgue": {
+   "min": 4.315182,
+   "p50": 4.425278499999999,
+   "p90": 4.513144,
+   "p99": 5.057732,
+   "max": 5.057732
+  },
+  "over_default": 1.0,
+  "mean_size": 210.5625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05177712,
+   0.008087725
+  ],
+  "lebesgue": {
+   "min": 2.932042,
+   "p50": 3.445442,
+   "p90": 3.836609,
+   "p99": 3.843002,
+   "max": 3.843002
+  },
+  "over_default": 0.0,
+  "mean_size": 22.78125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02581248,
+   0.002199724
+  ],
+  "lebesgue": {
+   "min": 3.538944,
+   "p50": 3.8597595,
+   "p90": 3.989448,
+   "p99": 3.989448,
+   "max": 3.989448
+  },
+  "over_default": 0.0,
+  "mean_size": 69.21875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01801189,
+   0.0006769473
+  ],
+  "lebesgue": {
+   "min": 3.234839,
+   "p50": 3.8862015000000003,
+   "p90": 3.969714,
+   "p99": 3.995737,
+   "max": 3.995737
+  },
+  "over_default": 0.0,
+  "mean_size": 123.0625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007304075,
+   0.0001524034
+  ],
+  "lebesgue": {
+   "min": 5.0316,
+   "p50": 5.496501,
+   "p90": 5.855904,
+   "p99": 6.310443,
+   "max": 6.310443
+  },
+  "over_default": 1.0,
+  "mean_size": 150.3125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0529548,
+   0.009331222
+  ],
+  "lebesgue": {
+   "min": 2.529821,
+   "p50": 3.669364,
+   "p90": 3.9514807,
+   "p99": 3.99765918,
+   "max": 3.999749
+  },
+  "over_default": 0.0,
+  "mean_size": 20.875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05924484,
+   0.003869767
+  ],
+  "lebesgue": {
+   "min": 3.575838,
+   "p50": 3.961749,
+   "p90": 3.9939869999999997,
+   "p99": 4.146542980000014,
+   "max": 5.603846
+  },
+  "over_default": 0.010416666666666666,
+  "mean_size": 66.1875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02541407,
+   0.001128382
+  ],
+  "lebesgue": {
+   "min": 3.293335,
+   "p50": 3.9506065,
+   "p90": 3.9959651000000003,
+   "p99": 6.764433250000003,
+   "max": 7.630366
+  },
+  "over_default": 0.028645833333333332,
+  "mean_size": 118.26822916666667
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01817383,
+   0.0004771749
+  ],
+  "lebesgue": {
+   "min": 3.922601,
+   "p50": 5.5662424999999995,
+   "p90": 6.0888813,
+   "p99": 8.60868565,
+   "max": 9.468893
+  },
+  "over_default": 0.9713541666666666,
+  "mean_size": 151.75
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.08495275,
+   0.01733563
+  ],
+  "lebesgue": {
+   "min": 1.598315,
+   "p50": 1.7045775,
+   "p90": 1.950211,
+   "p99": 1.950211,
+   "max": 1.950211
+  },
+  "over_default": 0.0,
+  "mean_size": 32.25
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.08268952,
+   0.006036563
+  ],
+  "lebesgue": {
+   "min": 2.517855,
+   "p50": 2.64073,
+   "p90": 2.762105,
+   "p99": 2.762105,
+   "max": 2.762105
+  },
+  "over_default": 0.0,
+  "mean_size": 70.125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06388422,
+   0.005837844
+  ],
+  "lebesgue": {
+   "min": 2.738783,
+   "p50": 2.7712355,
+   "p90": 3.561851,
+   "p99": 3.561851,
+   "max": 3.561851
+  },
+  "over_default": 0.0,
+  "mean_size": 109.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.08541381,
+   0.002606237
+  ],
+  "lebesgue": {
+   "min": 3.382892,
+   "p50": 3.645721,
+   "p90": 3.970136,
+   "p99": 3.970136,
+   "max": 3.970136
+  },
+  "over_default": 0.0,
+  "mean_size": 182.875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_mixed",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.07050642,
+   0.01519354
+  ],
+  "lebesgue": {
+   "min": 1.644317,
+   "p50": 2.267388,
+   "p90": 2.556763,
+   "p99": 2.936034759999999,
+   "max": 3.055472
+  },
+  "over_default": 0.0,
+  "mean_size": 27.3625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_mixed",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04691696,
+   0.006257755
+  ],
+  "lebesgue": {
+   "min": 2.644832,
+   "p50": 3.198293,
+   "p90": 3.9616918,
+   "p99": 3.99487075,
+   "max": 3.998927
+  },
+  "over_default": 0.0,
+  "mean_size": 78.7625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_mixed",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06119536,
+   0.003503638
+  ],
+  "lebesgue": {
+   "min": 2.774875,
+   "p50": 3.4192715,
+   "p90": 3.9713179999999997,
+   "p99": 4.899582529999999,
+   "max": 5.017071
+  },
+  "over_default": 0.05,
+  "mean_size": 108.45
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_mixed",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02702265,
+   0.001582886
+  ],
+  "lebesgue": {
+   "min": 3.410791,
+   "p50": 3.9376189999999998,
+   "p90": 5.420085099999999,
+   "p99": 6.1838944,
+   "max": 6.200261
+  },
+  "over_default": 0.4,
+  "mean_size": 194.5125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_prism",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04975188,
+   0.009346055
+  ],
+  "lebesgue": {
+   "min": 1.770214,
+   "p50": 2.000217,
+   "p90": 2.021285,
+   "p99": 2.495683,
+   "max": 2.495683
+  },
+  "over_default": 0.0,
+  "mean_size": 29.125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_prism",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03727166,
+   0.003230792
+  ],
+  "lebesgue": {
+   "min": 2.921154,
+   "p50": 3.0310154999999996,
+   "p90": 3.13,
+   "p99": 3.805719,
+   "max": 3.805719
+  },
+  "over_default": 0.0,
+  "mean_size": 61.4375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_prism",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04086595,
+   0.002154861
+  ],
+  "lebesgue": {
+   "min": 2.707493,
+   "p50": 3.0500965,
+   "p90": 3.272513,
+   "p99": 3.976693,
+   "max": 3.976693
+  },
+  "over_default": 0.0,
+  "mean_size": 104.96875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_prism",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04315999,
+   0.001042328
+  ],
+  "lebesgue": {
+   "min": 3.638031,
+   "p50": 3.7614549999999998,
+   "p90": 3.994251,
+   "p99": 5.168077,
+   "max": 5.168077
+  },
+  "over_default": 0.0625,
+  "mean_size": 197.90625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_pyramid",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03286363,
+   0.005872002
+  ],
+  "lebesgue": {
+   "min": 2.093516,
+   "p50": 2.093516,
+   "p90": 2.231993,
+   "p99": 2.375876,
+   "max": 2.375876
+  },
+  "over_default": 0.0,
+  "mean_size": 35.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_pyramid",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01786595,
+   0.001212035
+  ],
+  "lebesgue": {
+   "min": 3.466428,
+   "p50": 3.519825,
+   "p90": 3.588171,
+   "p99": 3.593437,
+   "max": 3.593437
+  },
+  "over_default": 0.0,
+  "mean_size": 86.3125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_pyramid",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01008221,
+   0.0004863417
+  ],
+  "lebesgue": {
+   "min": 3.567596,
+   "p50": 3.585144,
+   "p90": 3.838948,
+   "p99": 3.939783,
+   "max": 3.939783
+  },
+  "over_default": 0.0,
+  "mean_size": 104.75
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_pyramid",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007737921,
+   0.0002095297
+  ],
+  "lebesgue": {
+   "min": 4.315182,
+   "p50": 4.425278499999999,
+   "p90": 4.513144,
+   "p99": 5.057732,
+   "max": 5.057732
+  },
+  "over_default": 1.0,
+  "mean_size": 210.5625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05177712,
+   0.008087725
+  ],
+  "lebesgue": {
+   "min": 2.452758,
+   "p50": 2.5826135,
+   "p90": 3.212155,
+   "p99": 3.836609,
+   "max": 3.836609
+  },
+  "over_default": 0.0,
+  "mean_size": 28.96875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02581248,
+   0.002199724
+  ],
+  "lebesgue": {
+   "min": 3.538944,
+   "p50": 3.836685,
+   "p90": 3.989448,
+   "p99": 3.989448,
+   "max": 3.989448
+  },
+  "over_default": 0.0,
+  "mean_size": 71.09375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01801189,
+   0.0006769473
+  ],
+  "lebesgue": {
+   "min": 3.234839,
+   "p50": 3.8862015000000003,
+   "p90": 3.969714,
+   "p99": 3.995737,
+   "max": 3.995737
+  },
+  "over_default": 0.0,
+  "mean_size": 123.25
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "cartesian_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.00783673,
+   0.0001524034
+  ],
+  "lebesgue": {
+   "min": 4.645655,
+   "p50": 5.179323,
+   "p90": 5.650086,
+   "p99": 6.310443,
+   "max": 6.310443
+  },
+  "over_default": 1.0,
+  "mean_size": 172.15625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "jittered_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0529548,
+   0.009331222
+  ],
+  "lebesgue": {
+   "min": 2.125163,
+   "p50": 2.8467135,
+   "p90": 3.574058,
+   "p99": 3.95546709,
+   "max": 3.991595
+  },
+  "over_default": 0.0,
+  "mean_size": 27.328125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "jittered_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05924484,
+   0.003869767
+  ],
+  "lebesgue": {
+   "min": 3.575838,
+   "p50": 3.950855,
+   "p90": 3.9933067,
+   "p99": 4.146542980000014,
+   "max": 5.603846
+  },
+  "over_default": 0.010416666666666666,
+  "mean_size": 67.84375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "jittered_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02541407,
+   0.001128382
+  ],
+  "lebesgue": {
+   "min": 3.293335,
+   "p50": 3.9378355000000003,
+   "p90": 3.9952396,
+   "p99": 6.764433250000003,
+   "max": 7.630366
+  },
+  "over_default": 0.028645833333333332,
+  "mean_size": 119.64583333333333
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 4.0,
+  "factor": 3.0,
+  "cells": "jittered_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01817383,
+   0.0004771749
+  ],
+  "lebesgue": {
+   "min": 3.922601,
+   "p50": 5.280275,
+   "p90": 5.980516,
+   "p99": 8.60868565,
+   "max": 9.468893
+  },
+  "over_default": 0.9713541666666666,
+  "mean_size": 169.26822916666666
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06053206,
+   0.01326682
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 1.8184719999999999,
+   "p90": 2.296657,
+   "p99": 2.296657,
+   "max": 2.296657
+  },
+  "over_default": 0.0,
+  "mean_size": 20.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05223908,
+   0.003631165
+  ],
+  "lebesgue": {
+   "min": 2.622517,
+   "p50": 2.7532285,
+   "p90": 3.138975,
+   "p99": 3.138975,
+   "max": 3.138975
+  },
+  "over_default": 0.0,
+  "mean_size": 51.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05990519,
+   0.003372204
+  ],
+  "lebesgue": {
+   "min": 2.710075,
+   "p50": 3.0135750000000003,
+   "p90": 3.486523,
+   "p99": 3.486523,
+   "max": 3.486523
+  },
+  "over_default": 0.0,
+  "mean_size": 75.75
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03626469,
+   0.001067646
+  ],
+  "lebesgue": {
+   "min": 3.655269,
+   "p50": 3.9122145,
+   "p90": 4.789758,
+   "p99": 4.789758,
+   "max": 4.789758
+  },
+  "over_default": 0.5,
+  "mean_size": 117.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05521472,
+   0.01209463
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 2.533968,
+   "p90": 3.6537322999999997,
+   "p99": 3.836167,
+   "max": 3.836167
+  },
+  "over_default": 0.0,
+  "mean_size": 23.5625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03951598,
+   0.006134506
+  ],
+  "lebesgue": {
+   "min": 2.644832,
+   "p50": 3.2660615,
+   "p90": 5.762536,
+   "p99": 5.9138004099999995,
+   "max": 5.928197
+  },
+  "over_default": 0.325,
+  "mean_size": 68.85
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0287306,
+   0.002076841
+  ],
+  "lebesgue": {
+   "min": 2.774875,
+   "p50": 3.682104,
+   "p90": 5.011724399999999,
+   "p99": 5.96842306,
+   "max": 5.973949
+  },
+  "over_default": 0.4625,
+  "mean_size": 90.35
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0270088,
+   0.0007297598
+  ],
+  "lebesgue": {
+   "min": 3.410791,
+   "p50": 3.963393,
+   "p90": 5.943092999999999,
+   "p99": 5.99148442,
+   "max": 5.994471
+  },
+  "over_default": 0.425,
+  "mean_size": 185.8
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03955075,
+   0.008120266
+  ],
+  "lebesgue": {
+   "min": 2.040115,
+   "p50": 2.092838,
+   "p90": 2.459927,
+   "p99": 2.723505,
+   "max": 2.723505
+  },
+  "over_default": 0.0,
+  "mean_size": 18.78125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03727166,
+   0.003388245
+  ],
+  "lebesgue": {
+   "min": 2.921154,
+   "p50": 3.045946,
+   "p90": 3.142399,
+   "p99": 3.686947,
+   "max": 3.686947
+  },
+  "over_default": 0.0,
+  "mean_size": 60.125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02397008,
+   0.00114167
+  ],
+  "lebesgue": {
+   "min": 3.063648,
+   "p50": 3.16642,
+   "p90": 3.843852,
+   "p99": 4.25734,
+   "max": 4.25734
+  },
+  "over_default": 0.09375,
+  "mean_size": 73.9375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02579753,
+   0.0008690145
+  ],
+  "lebesgue": {
+   "min": 3.638031,
+   "p50": 3.7614549999999998,
+   "p90": 4.333294,
+   "p99": 5.253639,
+   "max": 5.253639
+  },
+  "over_default": 0.40625,
+  "mean_size": 182.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03286363,
+   0.005872002
+  ],
+  "lebesgue": {
+   "min": 2.093516,
+   "p50": 2.093516,
+   "p90": 2.231993,
+   "p99": 2.375876,
+   "max": 2.375876
+  },
+  "over_default": 0.0,
+  "mean_size": 35.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01786595,
+   0.001212035
+  ],
+  "lebesgue": {
+   "min": 3.466428,
+   "p50": 3.519825,
+   "p90": 3.588171,
+   "p99": 3.593437,
+   "max": 3.593437
+  },
+  "over_default": 0.0,
+  "mean_size": 86.3125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007935316,
+   0.0003862496
+  ],
+  "lebesgue": {
+   "min": 3.567596,
+   "p50": 3.585144,
+   "p90": 4.216255,
+   "p99": 5.050327,
+   "max": 5.050327
+  },
+  "over_default": 0.375,
+  "mean_size": 99.625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007737921,
+   0.0002095297
+  ],
+  "lebesgue": {
+   "min": 4.315182,
+   "p50": 4.425278499999999,
+   "p90": 4.513144,
+   "p99": 5.057732,
+   "max": 5.057732
+  },
+  "over_default": 1.0,
+  "mean_size": 210.5625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0550632,
+   0.009227562
+  ],
+  "lebesgue": {
+   "min": 2.932042,
+   "p50": 3.445442,
+   "p90": 4.713674,
+   "p99": 5.749602,
+   "max": 5.749602
+  },
+  "over_default": 0.15625,
+  "mean_size": 22.03125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01933003,
+   0.001588924
+  ],
+  "lebesgue": {
+   "min": 4.640283,
+   "p50": 5.2498035000000005,
+   "p90": 5.699273,
+   "p99": 5.801946,
+   "max": 5.801946
+  },
+  "over_default": 1.0,
+  "mean_size": 41.1875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01225785,
+   0.0005631801
+  ],
+  "lebesgue": {
+   "min": 4.418754,
+   "p50": 5.030987,
+   "p90": 5.609843,
+   "p99": 5.913891,
+   "max": 5.913891
+  },
+  "over_default": 1.0,
+  "mean_size": 79.84375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007304075,
+   0.0002031743
+  ],
+  "lebesgue": {
+   "min": 5.476163,
+   "p50": 5.6869515,
+   "p90": 5.96123,
+   "p99": 5.997373,
+   "max": 5.997373
+  },
+  "over_default": 1.0,
+  "mean_size": 141.15625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06973617,
+   0.01076392
+  ],
+  "lebesgue": {
+   "min": 2.779715,
+   "p50": 4.265107,
+   "p90": 5.6110997,
+   "p99": 5.9170529599999995,
+   "max": 5.971968
+  },
+  "over_default": 0.6458333333333334,
+  "mean_size": 18.424479166666668
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04588294,
+   0.002301195
+  ],
+  "lebesgue": {
+   "min": 4.336943,
+   "p50": 5.5060185,
+   "p90": 5.921364,
+   "p99": 5.99298144,
+   "max": 5.996763
+  },
+  "over_default": 1.0,
+  "mean_size": 40.505208333333336
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01986283,
+   0.001162122
+  ],
+  "lebesgue": {
+   "min": 4.26101,
+   "p50": 5.4774595,
+   "p90": 5.9519387,
+   "p99": 5.994299949999999,
+   "max": 7.630366
+  },
+  "over_default": 1.0,
+  "mean_size": 76.25260416666667
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": 6.0,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0184939,
+   0.0004771749
+  ],
+  "lebesgue": {
+   "min": 5.324724,
+   "p50": 5.949076,
+   "p90": 5.9947653,
+   "p99": 8.60868565,
+   "max": 9.468893
+  },
+  "over_default": 1.0,
+  "mean_size": 137.63802083333334
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06053206,
+   0.01326682
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 1.8184719999999999,
+   "p90": 2.296657,
+   "p99": 2.296657,
+   "max": 2.296657
+  },
+  "over_default": 0.0,
+  "mean_size": 20.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05223908,
+   0.003631165
+  ],
+  "lebesgue": {
+   "min": 2.622517,
+   "p50": 2.7532285,
+   "p90": 3.138975,
+   "p99": 3.138975,
+   "max": 3.138975
+  },
+  "over_default": 0.0,
+  "mean_size": 51.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05990519,
+   0.003372204
+  ],
+  "lebesgue": {
+   "min": 2.710075,
+   "p50": 3.0135750000000003,
+   "p90": 3.486523,
+   "p99": 3.486523,
+   "max": 3.486523
+  },
+  "over_default": 0.0,
+  "mean_size": 75.75
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03626469,
+   0.001067646
+  ],
+  "lebesgue": {
+   "min": 3.655269,
+   "p50": 3.9122145,
+   "p90": 4.789758,
+   "p99": 4.789758,
+   "max": 4.789758
+  },
+  "over_default": 0.5,
+  "mean_size": 117.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06321178,
+   0.01781788
+  ],
+  "lebesgue": {
+   "min": 1.704706,
+   "p50": 2.5996015000000003,
+   "p90": 17.11012,
+   "p99": 17.11012,
+   "max": 17.11012
+  },
+  "over_default": 0.275,
+  "mean_size": 21.3875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04702803,
+   0.02416564
+  ],
+  "lebesgue": {
+   "min": 2.644832,
+   "p50": 3.2660615,
+   "p90": 7.347724,
+   "p99": 7.83472281,
+   "max": 7.93841
+  },
+  "over_default": 0.325,
+  "mean_size": 67.9875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.2482244,
+   0.0105627
+  ],
+  "lebesgue": {
+   "min": 3.138117,
+   "p50": 22.339485,
+   "p90": 199.0572699999998,
+   "p99": 246.49649899999997,
+   "max": 249.4665
+  },
+  "over_default": 0.925,
+  "mean_size": 70.35
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_mixed",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04778553,
+   0.003602583
+  ],
+  "lebesgue": {
+   "min": 3.410791,
+   "p50": 3.963393,
+   "p90": 8.605111699999997,
+   "p99": 85.2565296,
+   "max": 86.49232
+  },
+  "over_default": 0.425,
+  "mean_size": 170.8875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03955075,
+   0.008120266
+  ],
+  "lebesgue": {
+   "min": 2.040115,
+   "p50": 2.092838,
+   "p90": 2.459927,
+   "p99": 2.723505,
+   "max": 2.723505
+  },
+  "over_default": 0.0,
+  "mean_size": 18.78125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03727166,
+   0.003388245
+  ],
+  "lebesgue": {
+   "min": 2.921154,
+   "p50": 3.045946,
+   "p90": 3.142399,
+   "p99": 3.686947,
+   "max": 3.686947
+  },
+  "over_default": 0.0,
+  "mean_size": 60.125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02397008,
+   0.00114167
+  ],
+  "lebesgue": {
+   "min": 3.063648,
+   "p50": 3.16642,
+   "p90": 3.843852,
+   "p99": 4.25734,
+   "max": 4.25734
+  },
+  "over_default": 0.09375,
+  "mean_size": 73.9375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_prism",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02579753,
+   0.0008690145
+  ],
+  "lebesgue": {
+   "min": 3.638031,
+   "p50": 3.7614549999999998,
+   "p90": 4.333294,
+   "p99": 5.253639,
+   "max": 5.253639
+  },
+  "over_default": 0.40625,
+  "mean_size": 182.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03286363,
+   0.005872002
+  ],
+  "lebesgue": {
+   "min": 2.093516,
+   "p50": 2.093516,
+   "p90": 2.231993,
+   "p99": 2.375876,
+   "max": 2.375876
+  },
+  "over_default": 0.0,
+  "mean_size": 35.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01786595,
+   0.001212035
+  ],
+  "lebesgue": {
+   "min": 3.466428,
+   "p50": 3.519825,
+   "p90": 3.588171,
+   "p99": 3.593437,
+   "max": 3.593437
+  },
+  "over_default": 0.0,
+  "mean_size": 86.3125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.006772457,
+   0.0003176127
+  ],
+  "lebesgue": {
+   "min": 10.0635,
+   "p50": 10.112575,
+   "p90": 11.15804,
+   "p99": 11.60387,
+   "max": 11.60387
+  },
+  "over_default": 1.0,
+  "mean_size": 74.4375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_pyramid",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007737921,
+   0.0002095297
+  ],
+  "lebesgue": {
+   "min": 4.315182,
+   "p50": 4.425278499999999,
+   "p90": 4.513144,
+   "p99": 5.057732,
+   "max": 5.057732
+  },
+  "over_default": 1.0,
+  "mean_size": 210.5625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.07589648,
+   0.01134077
+  ],
+  "lebesgue": {
+   "min": 2.932042,
+   "p50": 3.445442,
+   "p90": 6.13821,
+   "p99": 12.35048,
+   "max": 12.35048
+  },
+  "over_default": 0.15625,
+  "mean_size": 21.3125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02749801,
+   0.002165148
+  ],
+  "lebesgue": {
+   "min": 4.640283,
+   "p50": 5.631822,
+   "p90": 12.50762,
+   "p99": 12.50762,
+   "max": 12.50762
+  },
+  "over_default": 1.0,
+  "mean_size": 39.03125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02080985,
+   0.0008889148
+  ],
+  "lebesgue": {
+   "min": 4.418754,
+   "p50": 5.330122,
+   "p90": 9.928778,
+   "p99": 25.68957,
+   "max": 25.68957
+  },
+  "over_default": 1.0,
+  "mean_size": 73.03125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "cartesian_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01349928,
+   0.0002912684
+  ],
+  "lebesgue": {
+   "min": 5.577303,
+   "p50": 7.694306,
+   "p90": 18.80609,
+   "p99": 54.39126,
+   "max": 54.39126
+  },
+  "over_default": 1.0,
+  "mean_size": 113.78125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.09082762,
+   0.01360104
+  ],
+  "lebesgue": {
+   "min": 2.779715,
+   "p50": 4.286766,
+   "p90": 6.5461635,
+   "p99": 11.706658700000007,
+   "max": 15.02782
+  },
+  "over_default": 0.6510416666666666,
+  "mean_size": 18.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04846608,
+   0.003469418
+  ],
+  "lebesgue": {
+   "min": 4.336943,
+   "p50": 5.7682705,
+   "p90": 11.104493,
+   "p99": 14.9519946,
+   "max": 21.72648
+  },
+  "over_default": 1.0,
+  "mean_size": 38.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02484494,
+   0.001152266
+  ],
+  "lebesgue": {
+   "min": 4.26101,
+   "p50": 5.8953475,
+   "p90": 10.102319999999999,
+   "p99": 17.888000200000057,
+   "max": 34.16691
+  },
+  "over_default": 1.0,
+  "mean_size": 68.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 2.0,
+  "cells": "jittered_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02008549,
+   0.0002418751
+  ],
+  "lebesgue": {
+   "min": 6.025326,
+   "p50": 8.153018500000002,
+   "p90": 12.813777,
+   "p99": 23.33181040000006,
+   "max": 29.33751
+  },
+  "over_default": 1.0,
+  "mean_size": 110.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.08495275,
+   0.01733563
+  ],
+  "lebesgue": {
+   "min": 1.598315,
+   "p50": 1.7045775,
+   "p90": 1.950211,
+   "p99": 1.950211,
+   "max": 1.950211
+  },
+  "over_default": 0.0,
+  "mean_size": 32.25
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.08268952,
+   0.006036563
+  ],
+  "lebesgue": {
+   "min": 2.517855,
+   "p50": 2.64073,
+   "p90": 2.762105,
+   "p99": 2.762105,
+   "max": 2.762105
+  },
+  "over_default": 0.0,
+  "mean_size": 70.125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06388422,
+   0.005837844
+  ],
+  "lebesgue": {
+   "min": 2.738783,
+   "p50": 2.7712355,
+   "p90": 3.561851,
+   "p99": 3.561851,
+   "max": 3.561851
+  },
+  "over_default": 0.0,
+  "mean_size": 109.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.07172168,
+   0.002606237
+  ],
+  "lebesgue": {
+   "min": 3.382892,
+   "p50": 3.645721,
+   "p90": 4.312764,
+   "p99": 4.312764,
+   "max": 4.312764
+  },
+  "over_default": 0.125,
+  "mean_size": 176.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_mixed",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.07050642,
+   0.01519354
+  ],
+  "lebesgue": {
+   "min": 1.644317,
+   "p50": 2.267388,
+   "p90": 2.556763,
+   "p99": 2.936034759999999,
+   "max": 3.055472
+  },
+  "over_default": 0.0,
+  "mean_size": 27.3625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_mixed",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04691696,
+   0.006257755
+  ],
+  "lebesgue": {
+   "min": 2.644832,
+   "p50": 3.198293,
+   "p90": 5.0888936,
+   "p99": 5.5423752199999985,
+   "max": 5.737808
+  },
+  "over_default": 0.275,
+  "mean_size": 75.375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_mixed",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0498969,
+   0.003503638
+  ],
+  "lebesgue": {
+   "min": 2.848469,
+   "p50": 3.7723525,
+   "p90": 16.71427,
+   "p99": 18.313676,
+   "max": 18.43085
+  },
+  "over_default": 0.45,
+  "mean_size": 104.4625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_mixed",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02702265,
+   0.001491348
+  ],
+  "lebesgue": {
+   "min": 3.410791,
+   "p50": 3.963393,
+   "p90": 5.672177099999998,
+   "p99": 6.34527424,
+   "max": 6.381361
+  },
+  "over_default": 0.425,
+  "mean_size": 193.4
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_prism",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.04975188,
+   0.009346055
+  ],
+  "lebesgue": {
+   "min": 1.770214,
+   "p50": 2.000217,
+   "p90": 2.021285,
+   "p99": 2.495683,
+   "max": 2.495683
+  },
+  "over_default": 0.0,
+  "mean_size": 29.125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_prism",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03727166,
+   0.003230792
+  ],
+  "lebesgue": {
+   "min": 2.921154,
+   "p50": 3.0310154999999996,
+   "p90": 3.13,
+   "p99": 4.003604,
+   "max": 4.003604
+  },
+  "over_default": 0.0625,
+  "mean_size": 61.25
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_prism",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03207577,
+   0.002154861
+  ],
+  "lebesgue": {
+   "min": 2.707493,
+   "p50": 3.0500965,
+   "p90": 3.272513,
+   "p99": 4.274009,
+   "max": 4.274009
+  },
+  "over_default": 0.09375,
+  "mean_size": 104.46875
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_prism",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.02860395,
+   0.0008690145
+  ],
+  "lebesgue": {
+   "min": 3.638031,
+   "p50": 3.7614549999999998,
+   "p90": 4.333294,
+   "p99": 5.168077,
+   "max": 5.168077
+  },
+  "over_default": 0.4375,
+  "mean_size": 184.625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_pyramid",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.03286363,
+   0.005872002
+  ],
+  "lebesgue": {
+   "min": 2.093516,
+   "p50": 2.093516,
+   "p90": 2.231993,
+   "p99": 2.375876,
+   "max": 2.375876
+  },
+  "over_default": 0.0,
+  "mean_size": 35.5
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_pyramid",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01786595,
+   0.001212035
+  ],
+  "lebesgue": {
+   "min": 3.466428,
+   "p50": 3.519825,
+   "p90": 3.588171,
+   "p99": 3.593437,
+   "max": 3.593437
+  },
+  "over_default": 0.0,
+  "mean_size": 86.3125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_pyramid",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01008221,
+   0.0004863417
+  ],
+  "lebesgue": {
+   "min": 3.567596,
+   "p50": 3.585144,
+   "p90": 3.838948,
+   "p99": 3.939783,
+   "max": 3.939783
+  },
+  "over_default": 0.0,
+  "mean_size": 104.75
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_pyramid",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.007737921,
+   0.0002095297
+  ],
+  "lebesgue": {
+   "min": 4.315182,
+   "p50": 4.425278499999999,
+   "p90": 4.513144,
+   "p99": 5.057732,
+   "max": 5.057732
+  },
+  "over_default": 1.0,
+  "mean_size": 210.5625
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.0550632,
+   0.008087725
+  ],
+  "lebesgue": {
+   "min": 2.452758,
+   "p50": 2.5826135,
+   "p90": 3.212155,
+   "p99": 4.286621,
+   "max": 4.286621
+  },
+  "over_default": 0.03125,
+  "mean_size": 28.8125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01681979,
+   0.001391203
+  ],
+  "lebesgue": {
+   "min": 3.836685,
+   "p50": 4.183676,
+   "p90": 4.553446,
+   "p99": 6.014586,
+   "max": 6.014586
+  },
+  "over_default": 0.59375,
+  "mean_size": 59.03125
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01160329,
+   0.0005978163
+  ],
+  "lebesgue": {
+   "min": 3.803007,
+   "p50": 4.1979855,
+   "p90": 4.646736,
+   "p99": 6.043833,
+   "max": 6.043833
+  },
+  "over_default": 0.96875,
+  "mean_size": 105.25
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "cartesian_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.00783673,
+   0.0001524034
+  ],
+  "lebesgue": {
+   "min": 4.645655,
+   "p50": 5.179323,
+   "p90": 5.661157,
+   "p99": 7.749532,
+   "max": 7.749532
+  },
+  "over_default": 1.0,
+  "mean_size": 170.9375
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "jittered_tet",
+  "order": 3,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.06880664,
+   0.01003389
+  ],
+  "lebesgue": {
+   "min": 2.125163,
+   "p50": 2.8467135,
+   "p90": 3.6585719,
+   "p99": 4.853808680000001,
+   "max": 5.240139
+  },
+  "over_default": 0.0625,
+  "mean_size": 27.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "jittered_tet",
+  "order": 4,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.05049127,
+   0.002367611
+  ],
+  "lebesgue": {
+   "min": 3.600047,
+   "p50": 4.1681095,
+   "p90": 4.8871125,
+   "p99": 7.6414549800000025,
+   "max": 8.458773
+  },
+  "over_default": 0.7265625,
+  "mean_size": 57.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "jittered_tet",
+  "order": 5,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.023763,
+   0.001082723
+  ],
+  "lebesgue": {
+   "min": 3.521199,
+   "p50": 4.3401415,
+   "p90": 5.0777011000000005,
+   "p99": 9.17995807,
+   "max": 9.941102
+  },
+  "over_default": 0.8776041666666666,
+  "mean_size": 102.0
+ },
+ {
+  "study": "stencils",
+  "dim": 3,
+  "bound": null,
+  "factor": 3.0,
+  "cells": "jittered_tet",
+  "order": 6,
+  "n": [
+   4,
+   8
+  ],
+  "errors": [
+   0.01665558,
+   0.00032546
+  ],
+  "lebesgue": {
+   "min": 4.529945,
+   "p50": 5.282603,
+   "p90": 6.0218081,
+   "p99": 11.576993700000003,
+   "max": 13.4768
+  },
+  "over_default": 1.0,
+  "mean_size": 165.0
+ }
+]

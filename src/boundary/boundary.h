@@ -24,6 +24,7 @@
 #include "inflow.h"
 #include "mixture.h"
 #include "physics.h"
+#include "rotating_frame.h"
 #include "thermo.h"
 
 enum class BoundaryType {
@@ -342,6 +343,7 @@ struct BoundaryData {
     bool mixture = false;
     Euler gas;
     rtype gravity[N_DIM] = {};
+    RotatingFrame frame;  // walls and symmetry planes continue its centrifugal pressure gradient
     // Gas mixtures: per condition, the mass fractions and [gamma, e0] of a
     // prescribed state (INLET_STATE); empty for a single gas
     Kokkos::View<rtype **, Kokkos::LayoutRight> bc_Y;
@@ -648,17 +650,27 @@ struct BoundaryData {
 
     /**
      * @brief Ghost state for a point a distance dist outside boundary face
-     *        i_face (the mirror image of an interior point). Under gravity,
-     *        walls and symmetry planes continue the hydrostatic pressure
-     *        gradient instead of mirroring the pressure.
+     *        i_face (the mirror image of the interior point x, of state W_i).
+     *        Under gravity or in a rotating frame, walls and symmetry planes
+     *        continue the pressure gradient that balances the body force
+     *        instead of mirroring the pressure; the centrifugal acceleration,
+     *        linear in x, is taken at the foot of x on the face plane.
      */
     KOKKOS_INLINE_FUNCTION
-    void ghost_W_at(const uint32_t i_face, const rtype * W_i, const rtype * n, const rtype dist,
+    void ghost_W_at(const uint32_t i_face, const rtype * x, const rtype * W_i, const rtype * n, const rtype dist,
                     rtype * W_g) const {
         ghost_W(i_face, W_i, n, W_g);
         const BoundaryCondition & bc = bcs(face_bc(i_face));
         if (bc.is_wall() || bc.type == BoundaryType::SYMMETRY) {
-            W_g[N_DIM + 1] += W_i[0] * dot<N_DIM>(gravity, n) * dist;
+            rtype g[N_DIM];
+            FOR_I_DIM g[i] = gravity[i];
+            if (frame.on) {
+                rtype foot[N_DIM], a[N_DIM];
+                FOR_I_DIM foot[i] = x[i] + 0.5_r * dist * n[i];
+                frame.centrifugal(foot, a);
+                FOR_I_DIM g[i] += a[i];
+            }
+            W_g[N_DIM + 1] += W_i[0] * dot<N_DIM>(g, n) * dist;
         }
     }
 

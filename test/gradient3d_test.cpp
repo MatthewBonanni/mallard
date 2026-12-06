@@ -151,8 +151,8 @@ TEST_P(MeshTypes3D, UnlimitedMUSCLReproducesLinearFieldAtInteriorFaces) {
 }
 
 TEST(MUSCL3D, FusedAndBlockPathsGiveTheSeparateKernelsFaceValuesAndLimitersBitwise) {
-    // A blast in a box with walls, and in one periodic in x and y: every cell has a row, and the walls'
-    // cells read their faces
+    // A blast in a box with walls, and in one periodic in x and y: every cell has a row and takes the block
+    // path, the walls' cells with their boundary faces
     for (const bool periodic : {false, true}) {
         Input input = parse_toml(std::string("[mesh]\ntype = \"cartesian\"\nNx = 10\nNy = 10\nNz = 10\n") +
                                  (periodic ? "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n" : ""));
@@ -178,7 +178,7 @@ TEST(MUSCL3D, FusedAndBlockPathsGiveTheSeparateKernelsFaceValuesAndLimitersBitwi
             muscl->block_path = block_path;
             muscl->init(parse_toml("type = \"MUSCL\"\n"));
             EXPECT_EQ(muscl->n_table_cells, uint64_t(mesh->n_cells)) << "periodic " << periodic;
-            EXPECT_EQ(muscl->n_block_cells, block_path ? uint64_t(periodic ? 10 * 10 * 8 : 8 * 8 * 8) : 0u) << "periodic " << periodic;
+            EXPECT_EQ(muscl->n_block_cells, block_path ? uint64_t(mesh->n_cells) : 0u) << "periodic " << periodic;
             Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, 1);
             if (fused) {
                 muscl->calc_cell_face_values(Kokkos::DefaultExecutionSpace(), W, face_W, IndexSet{{}, 0, mesh->n_cells});
@@ -251,15 +251,15 @@ TEST(MUSCL3D, TableGradientsMatchTheLeastSquaresSolveOnAStretchedBoxWithBoundary
     auto h_state = Kokkos::create_mirror_view(bd.face_state);
     for (uint32_t f = 0; f < mesh->n_faces; f++) {
         if (h_index(f) < 0) continue;
-        FOR_I_CONSERVATIVE h_state(h_index(f), i) = static_cast<rtype>(
-            field(i, mesh->h_face_coords(f, 0), mesh->h_face_coords(f, 1), mesh->h_face_coords(f, 2)));
+        FOR_I_CONSERVATIVE h_state(h_index(f), i) = static_cast<rtype>(field(
+            i, double(mesh->h_face_coords(f, 0)), double(mesh->h_face_coords(f, 1)), double(mesh->h_face_coords(f, 2))));
     }
     Kokkos::deep_copy(bd.face_state, h_state);
     Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
     auto h_W = Kokkos::create_mirror_view(W);
     for (uint32_t c = 0; c < mesh->n_cells; c++) {
-        FOR_I_CONSERVATIVE h_W(c, i) = static_cast<rtype>(
-            field(i, mesh->h_cell_coords(c, 0), mesh->h_cell_coords(c, 1), mesh->h_cell_coords(c, 2)));
+        FOR_I_CONSERVATIVE h_W(c, i) = static_cast<rtype>(field(
+            i, double(mesh->h_cell_coords(c, 0)), double(mesh->h_cell_coords(c, 1)), double(mesh->h_cell_coords(c, 2))));
     }
     Kokkos::deep_copy(W, h_W);
 
