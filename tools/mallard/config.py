@@ -941,7 +941,14 @@ class NumericsHybrid(Table):
             entropy-preserving flux of Kuya, Totani & Kawai; or `ranocha`, Ranocha's entropy-conservative flux,
             which with `central = "cell_averages"` (its default) changes the entropy `-rho s / (gamma - 1)` by
             round-off only on interior faces, keeps pressure and velocity uniform across contacts, and changes the
-            kinetic energy only by the pressure work, like `keep`. Single gas only. Theory. 2D.
+            kinetic energy only by the pressure work, like `keep`, single gas only; or `pep`, the
+            pressure-equilibrium-preserving flux: KEEP with the internal energy flux of the face value of `rho e`,
+            mean(p / (gamma - 1)) (KEEP-PE, Shima et al.), which keeps pressure and velocity uniform to round-off
+            across contacts for a single gas and with `double_flux`, and for a conservative gas mixture adds sum_k
+            mean(eps_k) F_k over the species fluxes (APEC, Terashima, Ly & Ihme), which keeps them 7-70 times closer
+            to uniform than `keep` across contacts between different gases, conserving energy. Not with
+            `[chemistry]` or a flamelet gas: where flame fronts expand hot gas into fresh gas, it overshoots the
+            temperature by thousands of K. Theory, pressure equilibrium. 2D.
         upwind_floor: Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale
             noise on very irregular meshes, at the cost of numerical dissipation the budget then reports. 2D.
         """
@@ -1199,12 +1206,13 @@ class ProbesRegion(Table):
         'resolution': ('resolution', 'value', None),
         'rotate': ('rotate', 'value', None),
         'scale': ('scale', 'value', None),
+        'size': ('size', 'value', None),
         'translate': ('translate', 'value', None),
         'type': ('type', 'value', None),
         'value': ('value', 'value', None),
     }
 
-    def __init__(self, *, a: object = None, b: object = None, center: object = None, edge: object = None, field: str | None = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, regions: list[ProbesRegionRegions] | None = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, value: object = None):
+    def __init__(self, *, a: object = None, b: object = None, center: object = None, edge: object = None, field: str | None = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, regions: list[ProbesRegionRegions] | None = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, size: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, value: object = None):
         r"""
         a: 2D.
         b: 2D.
@@ -1220,13 +1228,14 @@ class ProbesRegion(Table):
         resolution: 2D.
         rotate: 2D.
         scale: 2D.
+        size: 2D.
         translate: 2D.
         type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
             half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
             union, where; required; 2D.
         value: 2D.
         """
-        super().__init__("", {'a': a, 'b': b, 'center': center, 'edge': edge, 'field': field, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'regions': regions, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type, 'value': value})
+        super().__init__("", {'a': a, 'b': b, 'center': center, 'edge': edge, 'field': field, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'regions': regions, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'size': size, 'translate': translate, 'type': type, 'value': value})
 
 class Regions(Table):
     """[regions.NAME]: the keys of this table the case sets in the named table."""
