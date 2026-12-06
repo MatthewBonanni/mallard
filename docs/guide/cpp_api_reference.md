@@ -105,6 +105,22 @@ Session(int & argc, char **& argv, const void * mpi_comm);
 
 - `Session(int & argc, char **& argv, const void * mpi_comm)`: Solvers run on the processes of an MPI communicator instead of MPI_COMM_WORLD (on a copy of it, so their messages never match yours): `mpi_comm` points to an `MPI_Comm` (`&comm`) of an MPI the program initialized. Every process of the communicator creates the Session and runs the same cases. Throws Error if the library is built without MPI or MPI is not initialized.
 
+#### `mallard::Session::rank`
+
+```cpp
+int rank() const;
+```
+
+This process's rank among the processes the solvers run on (MPI_COMM_WORLD, or the communicator given): from 0 to size() - 1, so that a program prints once, from rank 0. 0 without MPI.
+
+#### `mallard::Session::size`
+
+```cpp
+int size() const;
+```
+
+The number of processes the solvers run on; 1 without MPI.
+
 ### `mallard::Quantity`
 
 ```cpp

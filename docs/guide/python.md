@@ -389,7 +389,9 @@ solver.finish()
   with MPI: every call is collective, fields hold each rank's owned cells
   (`GLOBAL_ID` places them), and `monitors()` are the same on every rank.
   Callbacks run on every rank, but `on_output` and `on_record` on rank 0, which
-  writes the run log.
+  writes the run log. `session.rank()` and `session.size()` give the rank among
+  the processes the solvers run on and their number (0 and 1 without MPI), so a
+  script prints once, from rank 0, without mpi4py.
   To run on some of the ranks only, for instance beside another code, give the
   session an [mpi4py](https://mpi4py.readthedocs.io) communicator
   (`uv pip install "mallard-python[mpi]"`): every rank of it starts the session
