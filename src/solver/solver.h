@@ -1832,7 +1832,7 @@ class Solver {
         Kokkos::View<rtype **, Kokkos::LayoutRight> sponge_target;
         rtype sponge_dt_max = std::numeric_limits<rtype>::infinity();  // 1 / max strength
         struct MovingSponge {
-            std::shared_ptr<region::MovingFractions> fractions;
+            std::shared_ptr<const region::MovingFractions> fractions;
             Kokkos::View<rtype *> strength;                        // per owned cell, inside the region
             Kokkos::View<rtype **, Kokkos::LayoutRight> target;    // strength times the target state
         };

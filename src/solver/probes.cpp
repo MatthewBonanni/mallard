@@ -3045,12 +3045,8 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                 // The owned cells it covers, with their f V, selected at each write
                 std::vector<double> weights(mesh.n_owned(), 0.0);
                 auto motion = std::make_shared<Probe::Motion>();
-                std::shared_ptr<const region::SolutionLevels> levels;
-                if (r.solution()) {
-                    levels = std::make_shared<region::SolutionLevels>(mesh, r.conditions(), species_names, cell_fields);
-                }
                 motion->mesh = &mesh;
-                motion->fractions = std::make_shared<region::MovingFractions>(mesh, r, levels);
+                motion->fractions = regions.moving(mesh, r, species_names, cell_fields);
                 motion->distributed = mesh.n_global_cells > 0;
                 motion->n_cells = mesh.n_global_cells > 0 ? mesh.n_global_cells : mesh.n_owned();
                 for (uint32_t c = 0; c < mesh.n_owned(); c++) weights[c] = double(mesh.h_cell_measure(c));

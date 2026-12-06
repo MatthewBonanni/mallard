@@ -682,7 +682,7 @@ class Probes {
              */
             struct Motion {
                 const Mesh * mesh = nullptr;
-                std::shared_ptr<region::MovingFractions> fractions;
+                std::shared_ptr<const region::MovingFractions> fractions;
                 Kokkos::View<double *> volumes;
                 Kokkos::View<uint32_t *> covered;
                 Kokkos::View<double *> weights;
