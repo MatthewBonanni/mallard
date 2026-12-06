@@ -1093,7 +1093,14 @@ class NumericsHybrid : public Table {
          *        Kuya, Totani & Kawai; or `ranocha`, Ranocha's entropy-conservative flux, which with `central =
          *        "cell_averages"` (its default) changes the entropy `-rho s / (gamma - 1)` by round-off only on interior
          *        faces, keeps pressure and velocity uniform across contacts, and changes the kinetic energy only by the
-         *        pressure work, like `keep`. Single gas only. Theory. 2D.
+         *        pressure work, like `keep`, single gas only; or `pep`, the pressure-equilibrium-preserving flux: KEEP
+         *        with the internal energy flux of the face value of `rho e`, mean(p / (gamma - 1)) (KEEP-PE, Shima et
+         *        al.), which keeps pressure and velocity uniform to round-off across contacts for a single gas and with
+         *        `double_flux`, and for a conservative gas mixture adds sum_k mean(eps_k) F_k over the species fluxes
+         *        (APEC, Terashima, Ly & Ihme), which keeps them 7-70 times closer to uniform than `keep` across contacts
+         *        between different gases, conserving energy. Not with `[chemistry]` or a flamelet gas: where flame fronts
+         *        expand hot gas into fresh gas, it overshoots the temperature by thousands of K. Theory, pressure
+         *        equilibrium. 2D.
          */
         NumericsHybrid & two_point(std::string_view v) { put("two_point", v); return *this; }
         /** @brief Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale noise on very
