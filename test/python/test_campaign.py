@@ -275,6 +275,7 @@ name = "St"
 file = "forces_wall.csv"
 value = "Fx_pressure"
 reduce = "frequency"
+scale = "1 / U"
 [[qoi]]
 name = "amp"
 file = "forces_wall.csv"
@@ -295,7 +296,7 @@ def test_results_reduce_each_point_to_its_qois(tmp_path, mock, capsys):
     cd = (1 + 2 / 64 ** 2 + 0.05 + 0.1 * np.sin(2 * np.pi * 0.2 * np.arange(1, 1001) * 0.01) + 0.25) / 0.125
     batches = cd.reshape(20, 50).mean(axis=1)
     assert ok["Cd_ci"] == pytest.approx(2.093 * batches.std(ddof=1) / np.sqrt(20))
-    assert ok["St"] == pytest.approx(0.2, rel=0.01) and ok["amp"] == pytest.approx(0.1, rel=1e-3)
+    assert ok["St"] == pytest.approx(0.2 / 0.5, rel=0.01) and ok["amp"] == pytest.approx(0.1, rel=1e-3)
     assert ok["mallard_version"] == "v0.0.0-mock" and ok["t_end"] == pytest.approx(10.0)
     assert ok["input_sha256"] == points.digest(open(tmp_path / "points" / "mu-0.001_U-0.5" / "input.toml").read())
     assert rows["mu-0.004_U-0.5"]["status"] == "failed" and rows["mu-0.004_U-0.5"]["Cd"] is None

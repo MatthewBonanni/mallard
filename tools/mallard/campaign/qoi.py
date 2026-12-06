@@ -20,6 +20,7 @@ class Qoi:
     file: str
     value: str
     reduce: str = "mean"
+    scale: object = 1.0  # a number, or an expression of the axes
     window: tuple = (None, None)  # t_start (None, a time or "stationary"), t_end (None or a time)
 
 
@@ -36,6 +37,11 @@ def _read_qois(c, top):
     for t in top.tables("qoi"):
         q = Qoi(t.get("name", types=str, required=True), t.get("file", types=str, required=True),
                 t.get("value", types=str, required=True), t.get("reduce", "mean", str))
+        q.scale = t.get("scale", 1.0, (int, float, str))
+        if isinstance(q.scale, str):
+            unknown = expr.names(q.scale) - {a.name for a in c.axes}
+            if unknown:
+                raise t.error("scale", f"reads {', '.join(sorted(unknown))}, which are not axes")
         if q.reduce not in REDUCTIONS:
             raise t.error("reduce", f"{q.reduce!r} is not one of {', '.join(REDUCTIONS)}")
         if not q.name.isidentifier():
@@ -122,7 +128,8 @@ def dominant_frequency(t, y):
 
 
 def evaluate(q, data, values):
-    """(value, CI half-width or None, window start used) of QoI q over the columns data of a run."""
+    """(value, CI half-width or None, window start used) of QoI q over the columns data of a run, times its scale
+    (`St = frequency * D / U`)."""
     try:
         y = expr.evaluate(q.value, {**values, **data})
     except expr.ExpressionError as e:
@@ -165,7 +172,8 @@ def evaluate(q, data, values):
         if t_w is None:
             raise spec.CampaignError(f"QoI {q.name}: frequency needs a t column in {q.file}")
         v = float(dominant_frequency(t_w, y_w))
-    return v, ci, t0
+    k = expr.evaluate(q.scale, values) if isinstance(q.scale, str) else q.scale
+    return v * k, (None if ci is None else ci * abs(k)), t0
 
 
 def provenance(directory):
