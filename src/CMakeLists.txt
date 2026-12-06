@@ -115,6 +115,7 @@ add_library(MallardCore STATIC
     solver/solver_mesh_fields.cpp
     solver/check_report.cpp
     solver/cost_model.cpp
+    solver/restart_changes.cpp
     solver/run_report.cpp
     solver/solver_resolution.cpp
     solver/solver_chemistry.cpp
@@ -172,6 +173,7 @@ add_library(MallardCore STATIC
     particles/particle_injection.cpp
     particles/particle_probes.cpp
     particles/particle_quantities.cpp
+    particles/particle_snapshots.cpp
     particles/particles.cpp
 )
 

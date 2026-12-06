@@ -58,6 +58,7 @@ set(MALLARD_TEST_SOURCES
     tfles_test.cpp
     check_test.cpp
     gas_models_test.cpp
+    restart_changes_test.cpp
     stencils_test.cpp
     lebesgue_test.cpp
     run_report_test.cpp
@@ -87,6 +88,7 @@ set(MALLARD_TEST_SOURCES
     step_queue_test.cpp
     gated_test.cpp
     statistical_convergence_test.cpp
+    particle_output_test.cpp
     particles_coupling_test.cpp
     particles_evaporation_test.cpp
     particles_injection_test.cpp

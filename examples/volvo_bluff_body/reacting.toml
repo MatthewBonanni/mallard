@@ -9,13 +9,12 @@
 #
 # Physics: propane-air at phi = 0.65, 288 K, 1 atm, U_b = 17.3 m/s.
 # Chemistry: mechanisms/c3h8_2step.yaml (Westbrook-Dryer two-step with CO,
-# its first step tuned to GRI-Mech 3.0's laminar flame: s_L = 0.209 m/s,
-# T_b = 1766 K, delta_L = 0.471 mm; Mallard's 1D flame on that mechanism:
-# s_L -1.5%). Mixture-averaged transport.
+# its first step tuned to FFCM-2's laminar flame: s_L = 0.167 m/s,
+# T_b = 1772 K, delta_L = 0.587 mm). Mixture-averaged transport.
 #
 # LES: Sigma (Scotti width) for the momentum, TFLES with dynamic thickening
-# for the flame: Delta = V^(1/3) = 2 mm in the flame region = 4.2
-# delta_L, so F = n_res Delta / delta_L = 21 (5 cells across the thickened
+# for the flame: Delta = V^(1/3) = 2 mm in the flame region = 3.4
+# delta_L, so F = n_res Delta / delta_L = 17 (5 cells across the thickened
 # flame, 10 mm). At Delta > 1.6 delta_L Colin's subgrid velocity
 # overpredicts the efficiency (docs/design/les.md, section 8.3), so the
 # efficiency uses u' = C_u nu_t / Delta (C_u = 28) in Charlette's function
@@ -29,8 +28,8 @@
 # (|y| < D/2) is flushed out before the recirculation zone forms, and the
 # flame blows off; with double flux the run diverged within 700-2800 steps.
 #
-# Status: SET UP, NOT VALIDATED. F = 21 on this mesh is far above the F <= 5
-# that thickened-flame LES should use (Delta <= delta_L = 0.47 mm in the flame
+# Status: SET UP, NOT VALIDATED. F = 17 on this mesh is far above the F <= 5
+# that thickened-flame LES should use (Delta <= delta_L = 0.59 mm in the flame
 # region); a first run was stopped at t = 10 ms. Cost of the F <= 5 mesh
 # (~15-28M cells, ~2,700-5,000 A100-hours) and the plan:
 # docs/design/les.md, section 8.3. Cost here: 85 ms/step on four A100s,
@@ -124,10 +123,10 @@ model = "sigma"
 
 [les.combustion]
 model = "tfles"
-delta_L = 4.71e-4
-s_L = 0.2091
+delta_L = 5.87e-4
+s_L = 0.167
 T_unburnt = 288.0
-T_burnt = 1766.0
+T_burnt = 1772.0
 efficiency = "charlette"
 subgrid_velocity = "eddy_viscosity"
 
