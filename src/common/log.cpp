@@ -381,16 +381,31 @@ std::string diagnostic(const bool is_error, std::string_view code, std::string_v
            " " + std::string(message) + "\n  " + paint(diagnostic_code::docs(code), Style::DIM, color);
 }
 
+namespace {
+WarningCapture * capture = nullptr;
+
+// One write of the whole line: mpirun of Open MPI 5 (PMIx 5 and 6.1) holds back a stderr line not yet ended and
+// prepends it to the rank's next stdout data
+void write_line(std::ostream & out, const std::string & text) { out << text + "\n" << std::flush; }
+}
+
+WarningCapture::WarningCapture() : outer(capture) { capture = this; }
+WarningCapture::~WarningCapture() { capture = outer; }
+
 void warning(std::string_view code, std::string_view message) { warning(code, message, {}); }
 
 void unrecorded_warning(std::string_view code, std::string_view message) {
     if (!comm::is_root()) return;
+    if (capture) {
+        capture->warnings.emplace_back(code, message);
+        return;
+    }
     close_phase();
     if (sink) {
         sink(Level::WARNING, code, message);
     } else {
         std::cout << std::flush;
-        std::cerr << diagnostic(false, code, message, color_stderr()) << std::endl;
+        write_line(std::cerr, diagnostic(false, code, message, color_stderr()));
     }
 }
 
@@ -412,7 +427,7 @@ void error(std::string_view code, std::string_view message) {
         sink(Level::ERROR, code, prefix + std::string(message));
     } else {
         std::cout << std::flush;
-        std::cerr << prefix << diagnostic(true, code, message, color_stderr()) << std::endl;
+        write_line(std::cerr, prefix + diagnostic(true, code, message, color_stderr()));
     }
     run_log::write(json::Object().add("type", "error").add("code", std::string(code)).add("message", message).add(
         "docs", diagnostic_code::docs(code)));
