@@ -907,12 +907,13 @@ class NumericsHybrid(Table):
     _keys = {
         'central': ('central', 'value', None),
         'dilatation_scale': ('dilatation_scale', 'value', None),
+        'dissipation': ('dissipation', 'value', None),
         'sensor_threshold': ('sensor_threshold', 'value', None),
         'two_point': ('two_point', 'value', None),
         'upwind_floor': ('upwind_floor', 'value', None),
     }
 
-    def __init__(self, *, central: str | None = None, dilatation_scale: float | None = None, sensor_threshold: float | None = None, two_point: str | None = None, upwind_floor: float | None = None):
+    def __init__(self, *, central: str | None = None, dilatation_scale: float | None = None, dissipation: str | None = None, sensor_threshold: float | None = None, two_point: str | None = None, upwind_floor: float | None = None):
         r"""
         central: The central flux's states: `cell_averages`, KEEP on the two cells' values, which changes the
             kinetic energy by exactly the pressure work on interior faces (second order where the sensor is off; the
@@ -929,6 +930,11 @@ class NumericsHybrid(Table):
             not. Up to about 0.01 every shock is still flagged (`|div u| h / c` of order 0.05 and more) and acoustic
             noise (about 3e-3) stops being; but upwinding the noise's compressions is what damps it, and Sod's
             problem is 25% less accurate at 0.01. 0 drops `eps`. Design. 2D.
+        dissipation: The dissipation where the sensor fires (and with `upwind_floor`): `riemann` (default), the
+            Riemann solver on the reconstructed states; or `entropy_stable`, matrix dissipation in the entropy
+            variables added to the entropy-conservative flux on the cells' values, which makes every interior face
+            dissipate entropy whatever the reconstruction. `entropy_stable` sets the defaults `two_point =
+            "ranocha"` and `central = "cell_averages"` and needs them. Single gas only. Theory. 2D.
         sensor_threshold: Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1
             disables the Riemann solver). 2D.
         two_point: The central part's two-point flux: `keep` (default), the kinetic-energy- and
@@ -939,7 +945,7 @@ class NumericsHybrid(Table):
         upwind_floor: Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale
             noise on very irregular meshes, at the cost of numerical dissipation the budget then reports. 2D.
         """
-        super().__init__('numerics.hybrid', {'central': central, 'dilatation_scale': dilatation_scale, 'sensor_threshold': sensor_threshold, 'two_point': two_point, 'upwind_floor': upwind_floor})
+        super().__init__('numerics.hybrid', {'central': central, 'dilatation_scale': dilatation_scale, 'dissipation': dissipation, 'sensor_threshold': sensor_threshold, 'two_point': two_point, 'upwind_floor': upwind_floor})
 
 class OutputMixture(Table):
     """[output.mixture]: the keys of this table the case sets."""
