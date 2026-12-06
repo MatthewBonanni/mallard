@@ -1654,11 +1654,12 @@ et al. (2017), digitized from the vector figures
   energy at 38% of the rate the model removes it, rather than dissipating
   it. The criterion `eps_num <= 0.5 eps_sgs` holds, but the sign means the
   model's dissipation is partly offset by the scheme, not that the scheme
-  helps. The KEEP flux preserves kinetic energy exactly only for cell values
-  (section 4.3); with the unlimited MUSCL states on this stretched,
-  non-orthogonal mesh it does not, as TENO's stencil selection did not in
-  section 8.1. The source has not been localized (the budget is a global
-  sum). Model-off runs were not made for this case.
+  helps. The section below localizes it: three quarters at the faces behind the
+  turbulent inlet, where KEEP on MUSCL's states adds energy that interior
+  faces would cancel, the rest at the wall cells upstream of the base. These
+  results predate the fix there (central part on the cells' values next to
+  open boundaries), which takes the ratio on a spanwise slice from -0.32 to
+  -0.06.
 - **Mesh orthogonality matters for the central flux.** A first mesh had
   vertical mesh lines meeting the slanted faces at 60 degrees: the wall
   cells there grew grid-scale velocity up to Mach 0.4-0.8 within 15-40 ms
@@ -1670,16 +1671,58 @@ et al. (2017), digitized from the vector figures
 - Cost: 626,000 steps of 0.48 us (acoustic CFL 0.8 at the 0.54 mm wall
   cells), 14 ms each on four A100s (2.8 hours).
 
+#### Negative numerical dissipation at open boundaries (#278)
+
+The run above had $\varepsilon_\mathrm{num} = -0.38\,\varepsilon_\mathrm{sgs}$
+with `reconstructed`. The budget splits face by face: each interior face contributes the
+pressure work its two cells see less the kinetic energy its flux moves into them. On a
+spanwise slice of the D/32 mesh (676k cells, restarted from the full run at 0.2 s, 0.2 ms of
+budget) the faces sum to $\varepsilon_\mathrm{num} = -4.1$ against
+$\varepsilon_\mathrm{sgs} = 13.0$ (integrated rates):
+
+| Faces | $\varepsilon_\mathrm{num}$ |
+|---|---|
+| first layer of interior faces behind the inlet | -3.1 |
+| cells at the walls of the bluff body upstream of the base ($-0.5 \le x/D < 0$) | -2.1 |
+| wake and the rest | +1.1 |
+
+**Cause.** With symmetric gradients, KEEP on MUSCL states errs on an interior face by
+$e_f \propto \Delta u\,(\Delta u_{f-1} - \Delta u_{f+1})/8$ (the differences across the faces
+on either side): a dispersive error that cancels between neighboring faces and has zero mean in
+statistically homogeneous flow. At an open boundary the boundary face takes the Riemann
+flux, so the chain of canceling terms is cut, and the one-sided vertex fit that characteristic
+boundaries use for their cells' gradients leaves the face behind them a mean source
+$\propto \langle|\Delta u|^2\rangle - \langle\Delta u\,\Delta u'\rangle > 0$. The
+digital-filter inflow feeds it grid-scale fluctuations. The grading of the mesh adds a term
+$\propto g^2(h_0^2 - h_1^2)$, which is real (a unit test with a linear velocity on a graded mesh)
+but small here: evaluating MUSCL at the face midpoints removes it and changes the slice's
+central velocity term from -3.3 to -3.5.
+
+**Fix.** The interior faces of cells with an open boundary face (any condition but walls and
+symmetry planes) take the central part on the cells' values, as `cell_averages` does
+everywhere; the Riemann part keeps the reconstructed states. On the slice
+$\varepsilon_\mathrm{num}/\varepsilon_\mathrm{sgs}$ goes from -0.32 to -0.06: the inlet source
+is gone, and what is left is the wall cells upstream of the base (-2.1). Taking every boundary
+cell's faces on the cells' values, walls included, makes every region dissipative (+0.16), but
+changes the wall cells of the channel validation (section 8.2) and is left to a separate
+change validated against it. Domains without open boundaries (periodic boxes, channels) are
+unchanged bit for bit. `HybridFlux.ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries`
+checks that KEEP adds no kinetic energy across a velocity step next to a characteristic inlet.
+The remaining items of #288 (sensor-scaled entropy-stable dissipation, relaxation
+Runge-Kutta) are separate.
+
 #### Volvo bluff body, reacting: set up, not validated
 
 `examples/volvo_bluff_body/reacting.toml`: propane-air at `phi = 0.65`, 288
 K, `U_b = 17.3` m/s; `mechanisms/c3h8_2step.yaml`, the two-step mechanism of
-Westbrook & Dryer (1981) with its fuel step tuned to GRI-Mech 3.0's laminar
-flame (`s_L` 0.209 m/s as GRI, `T_b` 1766 K against 1792, thermal thickness
-0.471 mm against 0.552; Mallard's 1D flame on it: `s_L` -1.5%, `T_max` 1767
-K, thickness 0.473 mm). TFLES with the eddy-viscosity efficiency.
+Westbrook & Dryer (1981) with its fuel step tuned to FFCM-2's laminar flame
+(`s_L` 0.167 m/s as FFCM-2, `T_b` 1772 K against 1796, thermal thickness
+0.587 mm against 0.644). GRI-Mech 3.0, which is not validated for propane,
+gives 0.213 m/s for this flame, 27% above FFCM-2. TFLES with the
+eddy-viscosity efficiency.
 
-What a first attempt on a 2 mm mesh (0.66M cells, `F = 21`) showed before
+What a first attempt on a 2 mm mesh (0.66M cells, `F = 21` with the
+mechanism's earlier, GRI-Mech-tuned flame) showed before
 it was stopped:
 
 - **Cost**: 85 ms per step on four A100s, 8M cells/s, about 24 times the
@@ -1693,8 +1736,8 @@ it was stopped:
   mm edge, 1890 K from an 8 mm one); double flux diverged within 700-2800
   steps.
 
-**Thickening must stay at `F <= 5`**, i.e. `Delta <= delta_L = 0.47` mm
-wherever the flame is, with `n_res = 5`. Estimated cost (0.20 s simulated:
+**Thickening must stay at `F <= 5`**, i.e. `Delta <= delta_L` wherever the
+flame is, with `n_res = 5`. Estimated cost, with the earlier `delta_L` = 0.471 mm (0.20 s simulated:
 0.06 s to establish the flame, 0.14 s of statistics; acoustic time step
 proportional to the smallest cell; 2M cells/s per A100):
 

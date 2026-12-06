@@ -124,17 +124,21 @@ struct UpwindSensorFunctor {
 
 /**
  * @brief The two cells' W of an interior face for the hybrid flux's central
- *        part with central = "cell_averages" (docs/design/les.md, section
- *        4.4), cell 1's in the face's (cell 0's) frame. Off (W_cells empty):
- *        the central part takes the reconstructed states.
+ *        part, cell 1's in the face's (cell 0's) frame: at every face with
+ *        central = "cell_averages" (docs/design/les.md, section 4.4), and with
+ *        "reconstructed" at the faces of cells next to open boundaries
+ *        (section 4.5). Off (W_cells empty): the central part takes the
+ *        reconstructed states.
  */
 struct CentralStates {
     Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells;
     PeriodicMaps periodic;
     Kokkos::View<uint8_t *> face_shift;
+    Kokkos::View<uint8_t *> faces;  // nonzero at the faces that take the cells' values; empty: every face
 
+    /** @brief Whether interior face i_face takes the cells' values. */
     KOKKOS_INLINE_FUNCTION
-    bool on() const { return W_cells.extent(0) > 0; }
+    bool at(const uint32_t i_face) const { return W_cells.extent(0) > 0 && (faces.extent(0) == 0 || faces(i_face)); }
 
     KOKKOS_INLINE_FUNCTION
     void load(const uint32_t i_face, const int32_t c0, const int32_t c1, rtype * W_0, rtype * W_1) const {
@@ -172,8 +176,9 @@ struct ConvectiveFluxFunctor {
     rtype low_mach_cutoff;  // 1 disables the low-Mach correction
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell (UpwindSensorFunctor), else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
-    CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W
+    CentralStates central_states;  // hybrid flux: the cells' W where the central part takes them
     TwoPointFlux two_point = TwoPointFlux::KEEP;  // hybrid flux: the central part's two-point flux
+    HybridDissipation dissipation = HybridDissipation::RIEMANN;  // hybrid flux: its dissipation on interior faces
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -200,9 +205,17 @@ struct ConvectiveFluxFunctor {
         const bool hybrid = upwind.extent(0) > 0;
         const rtype phi =
             hybrid ? face_upwind_fraction(upwind, boundaries, cells_of_face(i_face, 0), c1, i_face) : 1.0_r;
-        const bool cell_central = hybrid && c1 >= 0 && central_states.on();
+        const bool cell_central = hybrid && c1 >= 0 && central_states.at(i_face);
         rtype W_0[N_CONSERVATIVE], W_1[N_CONSERVATIVE];
         if (cell_central) central_states.load(i_face, cells_of_face(i_face, 0), c1, W_0, W_1);
+        const bool entropy_stable = cell_central && dissipation == HybridDissipation::ENTROPY_STABLE;
+        rtype dv_cells[N_CONSERVATIVE];
+        if (entropy_stable) {
+            rtype v_0[N_CONSERVATIVE];
+            riemann::entropy_variables(W_0, gamma, v_0);
+            riemann::entropy_variables(W_1, gamma, dv_cells);
+            FOR_I_CONSERVATIVE dv_cells[i] -= v_0[i];
+        }
 
         rtype total[N_CONSERVATIVE] = {};
         for (uint8_t i_quad = 0; i_quad < n_quad; i_quad++) {
@@ -228,7 +241,17 @@ struct ConvectiveFluxFunctor {
                 riemann::two_point_flux(two_point, central, n_point, cell_central ? W_0 : W_l,
                                         cell_central ? W_1 : W_r, gamma);
             }
-            if (phi > 0.0_r) {
+            if (entropy_stable) {
+                FOR_I_CONSERVATIVE flux_q[i] = central[i];
+                if (phi > 0.0_r) {
+                    rtype v_l[N_CONSERVATIVE], dv_faces[N_CONSERVATIVE], D[N_CONSERVATIVE];
+                    riemann::entropy_variables(W_l, gamma, v_l);
+                    riemann::entropy_variables(W_r, gamma, dv_faces);
+                    FOR_I_CONSERVATIVE dv_faces[i] -= v_l[i];
+                    riemann::EntropyStableDissipation(W_0, W_1, gamma).flux(dv_cells, dv_faces, n_point, D);
+                    FOR_I_CONSERVATIVE flux_q[i] = fmadd(phi, D[i], flux_q[i]);
+                }
+            } else if (phi > 0.0_r) {
                 if (low_mach_cutoff < 1.0_r &&
                     (c1 >= 0 || boundaries.bcs(boundaries.face_bc(i_face)).is_characteristic())) {
                     low_mach_correction(W_l, W_r, gamma, low_mach_cutoff);

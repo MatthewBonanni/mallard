@@ -1260,28 +1260,6 @@ TEST(SolidParticlesTest, HeatTransferRelaxesAtTheRanzMarshallRate) {
     }
 }
 
-TEST(ParticleQuantitiesTest, TheParticlesFileNamesItsColumnsInUppercase) {
-    const std::string file = (rank_scratch_dir() / "mallard_particle_columns.csv").string();
-    const auto header = [&](const std::string & input) {
-        Solver solver;
-        solver.set_distributed(false);
-        solver.init(parse_toml(input));
-        solver.run();
-        std::ifstream in(file);
-        std::string line;
-        while (std::getline(in, line) && (line.empty() || line[0] == '#')) {}
-        return line;
-    };
-    const std::string at = "file = \"" + file + "\"\n";
-    const std::string axes = N_DIM == 3 ? "x,y,z" : "x,y";
-    EXPECT_EQ(header(uniform(at + lattice(0.07, 0.93) + "[[particles.quantities]]\nname = \"TURNS\"\n" +
-                             "winding = {point = " + numbers(0.5, 0.5, 0.5) + (N_DIM == 3 ? ", axis = [0, 0, 1]" : "") +
-                             "}\n", 1)),
-              "id," + axes + ",TURNS");
-    EXPECT_EQ(header(settling(0.1, 1.0, "stokes", 1, 0.01, "RK4", "specific_heat = 10.0\n" + at)),
-              "id," + axes + (N_DIM == 3 ? ",V_X,V_Y,V_Z" : ",V_X,V_Y") + ",T_P");
-}
-
 TEST(SolidParticlesTest, ProbesReadTheParticleVelocityAndTemperature) {
     const std::string file = (rank_scratch_dir() / "mallard_solid_particle_probe.csv").string();
     const std::string probe = "[[particles.probes]]\nname = \"all\"\nfields = [\"V_Y\", \"T_P\"]\ninterval = 20\nfile = \"" +

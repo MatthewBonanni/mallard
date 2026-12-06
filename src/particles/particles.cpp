@@ -15,8 +15,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <fstream>
-#include <iomanip>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -29,7 +27,6 @@
 #include "mesh.h"
 #include "liquid_library.h"
 #include "mixture.h"
-#include "provenance.h"
 #include "statistics.h"
 #include "units.h"
 
@@ -419,7 +416,6 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
     }
     is_droplet = type == "droplet";
     is_solid = type == "solid" || is_droplet;
-    file = find_optional<std::string>(table, "file", "no particle file").value_or("");
     R = gas ? static_cast<double>(gas->R) : 0.0;
     Start start;
     if (is_droplet) {
@@ -1717,37 +1713,6 @@ std::vector<particles::Record> Particles::gather() const {
     return records;
 }
 
-void Particles::write(const uint64_t step, const double t) const {
-    if (file.empty()) return;
-    const std::vector<particles::Record> records = gather();
-    if (!comm::is_root()) return;
-    std::ofstream out(file);
-    if (!out) throw std::runtime_error("particles: cannot write " + file);
-    out << provenance::csv_comment() << "\n";
-    out << "# step " << step << ", t = " << std::setprecision(17) << t << "\n";
-    const char * names[] = {"x", "y", "z"};
-    out << "id";
-    for (size_t d = 0; d < N_DIM; d++) out << "," << names[d];
-    if (is_solid) {
-        for (size_t d = 0; d < N_DIM; d++) out << ",V_" << "XYZ"[d];
-    }
-    if (heated || is_droplet) out << ",T_P";
-    if (is_droplet) out << ",D_P,M_P";
-    for (const auto & name : quantities.names()) out << "," << name;
-    out << "\n";
-    for (const auto & r : records) {
-        out << r.id;
-        for (size_t d = 0; d < N_DIM; d++) out << "," << r.x[d];
-        if (is_solid) {
-            for (size_t d = 0; d < N_DIM; d++) out << "," << r.v[d];
-        }
-        if (heated || is_droplet) out << "," << r.T;
-        if (is_droplet) out << "," << r.d << "," << r.m;
-        for (const double q : r.q) out << "," << q;
-        out << "\n";
-    }
-}
-
 void Particles::stage_output() {
     copy_to_pinned(mirrors, h_id, id);
     copy_to_pinned(mirrors, h_cell, cell);
@@ -1849,7 +1814,6 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
     std::string text = n_restored > 0 ? logging::count(n_restored, noun) + " from the restart file"
                                       : logging::count(n_seeded, noun);
     text += ", " + logging::count(capacity, "slot") + " per rank";
-    if (!file.empty()) text += ", positions at the end in " + file;
     std::vector<std::pair<std::string, std::string>> lines = {{"Particles", text}};
     if (is_solid) {
         std::string g;

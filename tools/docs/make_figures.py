@@ -25,6 +25,7 @@ import case_view
 import check_resolution
 import chemistry
 import continuous_surfaces
+import continuous_volumes
 import domains
 import effective_resolution
 import entropy_flux
@@ -42,6 +43,7 @@ import mesh_fields
 import particle_coupling
 import particle_evaporation
 import particle_injection
+import particle_output
 import particles
 import post_flame
 import probes
@@ -90,6 +92,7 @@ def main():
     particle_coupling.figures(args.mallard)
     particle_evaporation.figures(args.mallard)
     particle_injection.figures(args.mallard)
+    particle_output.figures(args.mallard)
     particles.figures(args.mallard)
     post_flame.figures()
     rotating_frame.figures()
@@ -106,6 +109,7 @@ def main():
     if args.mallard:
         case_view.figures(args.mallard, args.mallard3d)
         continuous_surfaces.figures(args.mallard)
+        continuous_volumes.figures(args.mallard)
         high_order_view.figures(args.mallard)
         mesh_fields.figures(args.mallard, args.mallard3d)
         sys.argv = [sys.argv[0], "--mallard", args.mallard] + (["--mallard3d", args.mallard3d] if args.mallard3d else [])
