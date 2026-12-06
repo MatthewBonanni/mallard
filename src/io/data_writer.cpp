@@ -141,7 +141,6 @@ DataWriter::Settings DataWriter::read(const Input & input) {
         throw missing_key(input, "write_data.prefix",
                           "Add prefix = \"...\": the path the files start with, e.g. \"out/flow\"");
     }
-    record_alternatives("write_data", {{"interval"}, {"time_interval"}}, true);
     const bool has_interval = contains_optional(input, "interval");
     const bool has_time_interval = contains_optional(input, "time_interval");
     if (has_interval == has_time_interval) {

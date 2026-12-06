@@ -301,6 +301,7 @@ Probes::Snapshot Solver::snapshot_of(const WriterTarget & target) {
 }
 
 void Solver::read_write_data(region::Regions & regions, Probes & probe_reader) {
+    record_alternatives("write_data", {{"interval"}, {"time_interval"}}, true);
     if (!contains_optional(input, "write_data")) return;
     const auto outputs = find_value<std::vector<Input>>(input, "write_data");
     for (size_t i = 0; i < outputs.size(); i++) {
