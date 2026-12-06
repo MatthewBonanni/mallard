@@ -21,6 +21,9 @@
 #include "mesh.h"
 #include "physics.h"
 
+class NodeProjection;
+struct Distribution;
+
 /**
  * @brief Fills the LagrangeView the writers write: every owned cell as
  *        Lagrange cells of the polynomials' degree, and at their nodes the
@@ -45,9 +48,17 @@ class HighOrderOutput {
         /**
          * @brief Enqueues the requested fields at every node from the polynomials of
          *        W_cells, current in the halo too; the view's values hold them after a fence.
+         *        With the welded view, averages them over the cells sharing each point, the
+         *        halo's through a HaloExchange of dist (collective; the values are then ready).
          */
         void update(FaceReconstruction & reconstruction, Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells,
-                    const Euler & physics);
+                    const Euler & physics, const Distribution * dist, bool nccl);
+
+        /**
+         * @brief Within update: the welded view's averages of the nodes' values (collective). Public because nvcc
+         *        rejects device lambdas in private member functions.
+         */
+        void average(const Distribution * dist, bool nccl);
 
     private:
         /** @brief Lagrange cells of one shape, with the same nodes each, evaluated chunk by chunk. */
@@ -74,12 +85,33 @@ class HighOrderOutput {
             Kokkos::View<uint32_t *> columns;       // per requested field: its first column
             Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace> values;  // [field][node][component]
         };
+        /**
+         * @brief The welded view: each local cell's nodes on its boundary are slots, one per point, which
+         *        the projection averages over the cells sharing the point; nodes inside a cell are its own.
+         */
+        struct Weld {
+            std::shared_ptr<NodeProjection> projection;
+            Kokkos::View<uint32_t *> sample_node, sample_slot;  // per owned cell's slot: a node of it, the slot
+            std::vector<int64_t> point_group;                   // per point: its group, or -1 inside a cell
+            std::vector<uint64_t> point_node;                   // per point: a node of it
+            Kokkos::View<uint32_t *> column_base, column_size;  // per column: its field's first, its components
+            uint32_t n_columns = 0;
+            std::vector<rtype> values;                          // [field][point][component]
+            // The global ids of the points owned by other cells, fetched from those cells at the first update
+            std::shared_ptr<NodeProjection> owners;
+            Kokkos::View<uint32_t *> own_slot;
+            Kokkos::View<rtype **, Kokkos::LayoutRight> own_ids;
+            std::vector<int64_t> fetched;  // per point: its row in the fetched ids, or -1
+        };
 
         void build(Built & b);
+        void weld(Built & b);
+        void fetch_ids(const Distribution * dist, bool nccl);
 
         std::shared_ptr<Mesh> mesh;
         LagrangeView * view = nullptr;
         std::optional<Built> built;
+        std::optional<Weld> welded;
 };
 
 #endif // HIGH_ORDER_OUTPUT_H

@@ -675,7 +675,7 @@ void Solver::device_step_body() {
                 device_if(&output_due.data()[n_writers + 1], [&] { update_cell_W(); });
             }
             update_primitives();
-            if (high_order_output.active()) high_order_output.update(*face_reconstruction, W_cells, physics);
+            if (high_order_output.active()) high_order_output.update(*face_reconstruction, W_cells, physics, &distribution, halo.uses_nccl());
             output_arrays_to_host();
             if (triggers_on_device()) copy_to_pinned(pinned_mirrors, h_trigger_states, trigger_states);
         });
