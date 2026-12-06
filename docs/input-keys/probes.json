@@ -13,6 +13,8 @@
   "examples/pulsed_jet/input.toml",
   "examples/shock_bubble_3d/input.toml",
   "examples/source_regions/input.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tutorials/wedge/input.toml"

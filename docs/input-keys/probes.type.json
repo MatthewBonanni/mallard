@@ -5,7 +5,10 @@
   3
  ],
  "docs": "docs/input.md#probes",
- "set_in": [],
+ "set_in": [
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml"
+ ],
  "type": "string",
  "unset": "point or line, from point or start and end",
  "values": [

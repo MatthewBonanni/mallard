@@ -71,18 +71,25 @@ void apply_command_line_settings(Solver & solver, const std::vector<std::string>
 
 /**
  * @brief The resolved input of the input phase of the setup, which reads every key without the mesh,
- *        as TOML or, in JSON, with the numerics preset; or the input's errors.
+ *        as TOML or, in JSON, with the numerics preset; or the input's errors, all of those of the reads that do
+ *        not depend on each other. In JSON also complete, missing (the required keys not set) and diagnostics,
+ *        then of the keys read so far, as mallard list keys gives them.
  */
-std::string resolved_text(Solver & solver, const Input & parsed, const bool as_json, std::string & error,
-                          std::string & code) {
-    solver.read_keys(parsed);
-    const std::vector<Diagnostic> unused = unused_keys(solver.resolved_input());
-    if (!unused.empty()) {
-        code = diagnostic_code::KEY_UNUSED;
-        error = "keys that are unknown or unused with these settings (mallard check lists them all):";
-        for (const Diagnostic & key : unused) error += "\n  " + describe(key);
-        return "";
+std::string resolved_text(Solver & solver, const Input & parsed, const std::string & input_file, const bool as_json,
+                          std::string & error, std::string & code) {
+    const CheckReport report = solver.read_keys(parsed, input_file);
+    for (const CheckDiagnostic & d : report.diagnostics) {
+        if (d.severity != report::Status::ERROR || d.code == diagnostic_code::KEY_UNUSED) continue;
+        if (error.empty()) code = d.code;
+        error += (error.empty() ? "" : "\n") + d.message;
     }
+    if (!report.unused.empty()) {
+        if (error.empty()) code = diagnostic_code::KEY_UNUSED;
+        error += std::string(error.empty() ? "" : "\n") +
+                 "keys that are unknown or unused with these settings (mallard check lists them all):";
+        for (const Diagnostic & key : report.unused) error += "\n  " + describe(key);
+    }
+    if (!as_json && !error.empty()) return "";
     const ResolvedInput resolved = resolve_input(solver.resolved_input());
     if (!as_json) return resolved.toml;
     const numerics_preset::Resolution & preset = solver.get_numerics_preset();
@@ -107,6 +114,16 @@ std::string resolved_text(Solver & solver, const Input & parsed, const bool as_j
     } else {
         out.add("preset_summary", preset.summary(resolved));
     }
+    const json::Value catalog = json::parse(key_catalog(resolved));
+    std::string missing;
+    for (const std::string & key : catalog.keys()) {
+        const json::Value & k = catalog[key];
+        if (!k.find("required") || !k["required"].boolean || (k.find("set") && k["set"].boolean)) continue;
+        missing += (missing.empty() ? "" : ",") + json::quote(key);
+    }
+    out.add("complete", report.setup_done)
+        .raw("missing", "[" + missing + "]")
+        .raw("diagnostics", diagnostics_json(report.diagnostics));
     return out.str() + "\n";
 }
 
@@ -146,7 +163,7 @@ int solve(const cli::Args & args, const std::string & input_file, const CheckOpt
                 Input input = parse_input(input_file);
                 if (!restart_file.empty()) Solver::start_from_restart(input, restart_file);
                 const std::string text =
-                    resolved_text(solver, input, args.value_or("--format", "toml") == "json", error, code);
+                    resolved_text(solver, input, input_file, args.value_or("--format", "toml") == "json", error, code);
                 if (comm::is_root()) std::cout.rdbuf(out);
                 std::cout << text << std::flush;
                 status = error.empty() ? 0 : 1;
@@ -165,7 +182,7 @@ int solve(const cli::Args & args, const std::string & input_file, const CheckOpt
                 check_environment(report);
                 if (json && comm::is_root()) std::cout.rdbuf(out);
                 print_check(report, json);
-                status = report.ok() ? 0 : 1;
+                status = report.ok() || (check->partial && report.only_missing()) ? 0 : 1;
             } else {
                 binding::report();
                 solver.enable_control(true);
@@ -267,13 +284,14 @@ int check_main(const cli::Args & args) {
         args.has("-i") ? args.value_or("-i", "") : args.positional.empty() ? "" : args.positional[0];
     if (input_file.empty()) {
         for (const char * option : {"--restart", "--ranks", "--throughput", "--steps", "--ranks-per-node", "--memory",
-                                    "--quality", "--catalog", "--view", "--geometry-only"}) {
+                                    "--quality", "--catalog", "--view", "--partial", "--geometry-only"}) {
             if (args.has(option)) return cli::usage_error(command, std::string(option) + " needs an input file");
         }
     }
     CheckOptions options;
     options.input_file = input_file;
     options.catalog_file = args.value_or("--catalog", "");
+    options.partial = args.has("--partial");
     options.view_dir = args.value_or("--view", "");
     options.geometry_only = args.has("--geometry-only");
     if (options.geometry_only) {

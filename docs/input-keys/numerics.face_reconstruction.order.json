@@ -25,6 +25,8 @@
   "examples/sedov_axisymmetric/input.toml",
   "examples/shu_osher/input.toml",
   "examples/sod/input.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
   "examples/taylor_green_3d/remap.toml",
@@ -39,6 +41,7 @@
   "tools/dev/catalog_inputs/2d/high_order_view.toml",
   "tools/dev/catalog_inputs/2d/profile_files.toml",
   "tools/dev/catalog_inputs/2d/steady.toml",
+  "tools/dev/catalog_inputs/3d/rotating_frame.toml",
   "tools/dev/catalog_inputs/3d/steady.toml",
   "tutorials/cluster/input.toml"
  ],
