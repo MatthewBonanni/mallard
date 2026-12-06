@@ -784,14 +784,32 @@ same reconstruction):
       = -0.98 in both at this resolution).
   Their entropy varies by `O(M^2)` (isothermal walls at Mach 0.2; air at
   288 K at Mach 0.05), far below a 5% density change per cell at constant
-  pressure. Compressible turbulence (Mt0 = 0.6, above) is unchanged at 0.05
+  pressure.
+- Flames and compressible walls at the default, the same way (0.05 against
+  0):
+    - Flame in decaying turbulence (`examples/flame_turbulence/les.toml` to
+      0.25 ms, TFLES + Sigma): the runs part from t = 0.15 ms (the
+      unthickened edges of the flame fire); mean `S_T / S_L` over
+      0.1-0.25 ms 0.9589 against 0.9587, cells upwind 14.0% against 13.8%,
+      `eps_num / eps_sgs` -0.038 against -0.042.
+    - Supersonic cooled-wall channel (`examples/channel_wmles/tl_m1.7.toml`,
+      36 × 12 × 18 cells, t = 0-300, statistics over 200-300): the runs part
+      within the first 200 steps (the initial transient's temperature
+      fronts); Re<sub>τ</sub> 1017.7 against 1019.0 and B<sub>q</sub>
+      -0.05120 against -0.05125 (blocks rms 4.5 and 2.9), cells upwind
+      0.013% against 0.026%, `eps_num / eps_sgs` 0.028 against 0.038.
+    - Evaporating droplets in turbulence (`examples/droplet_turbulence`,
+      40³ cells, 27,000 droplets, constant-property water, to 0.4 ms, mean
+      d² down 7%): bit-identical (every `integrals.csv` and droplet-probe
+      row, the fields); no cell upwind. Compressible turbulence (Mt0 = 0.6, above) is unchanged at 0.05
   too. The face loop costs nothing measurable (33.1 ms per step with it
   against 32.9 without on the channel, 57.9 against 57.4 on the Volvo case).
 
 Hence **`contact_threshold = 0.05` is the default**, with the switch, for
 every hybrid-flux run and so the `les` preset: it brings unresolved
 contacts and fronts back to the Riemann solver and leaves turbulence and
-wall-bounded LES as they were. 0.02 is better for resolved flames (it
+wall-bounded LES as they were (flames, droplets and the supersonic
+cooled channel within their statistical scatter). 0.02 is better for resolved flames (it
 upwinds more of their front) at a small cost in compressible turbulence;
 0.01 over-dissipates compressible turbulence; 0 turns the sensor off.
 
