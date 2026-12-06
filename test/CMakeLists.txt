@@ -121,6 +121,7 @@ if(Mallard_DIM EQUAL 2)
     periodic_test.cpp
     preset_validation_test.cpp
     positivity_test.cpp
+    solid_conduction_test.cpp
     )
 else()
     list(APPEND MALLARD_TEST_SOURCES

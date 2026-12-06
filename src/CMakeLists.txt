@@ -51,6 +51,7 @@ add_library(MallardCore STATIC
     mesh/mesh_block.cpp
     mesh/mesh_quality.cpp
     mesh/zone.cpp
+    mesh/zone_split.cpp
     mesh/box_tree.cpp
     boundary/boundary.cpp
     boundary/boundary_coordinates.cpp
@@ -174,6 +175,7 @@ add_library(MallardCore STATIC
     particles/particle_quantities.cpp
     particles/particle_snapshots.cpp
     particles/particles.cpp
+    solid/solid_conduction.cpp
 )
 
 target_include_directories(MallardCore PUBLIC
@@ -188,6 +190,7 @@ target_include_directories(MallardCore PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/io
     ${CMAKE_CURRENT_SOURCE_DIR}/parallel
     ${CMAKE_CURRENT_SOURCE_DIR}/particles
+    ${CMAKE_CURRENT_SOURCE_DIR}/solid
 )
 target_link_libraries(MallardCore PUBLIC Kokkos::kokkos Threads::Threads)
 
