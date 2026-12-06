@@ -726,16 +726,24 @@ std::pair<size_t, size_t> unpaired_edges(const std::string & text) {
     return {open, over};
 }
 
-std::string c0_case(const std::string & mesh, const int n, const std::string & writers, const std::string & run) {
+const std::string RECONSTRUCTION_MUSCL = "type = \"MUSCL\"\n", RECONSTRUCTION_TENO = "type = \"TENO\"\norder = 4\n";
+
+/** @brief periodic: x periodic, and rho's phase off the period's ends. */
+std::string c0_case(const std::string & mesh, const int n, const std::string & writers, const std::string & run,
+                    const std::string & reconstruction = RECONSTRUCTION_MUSCL, const bool periodic = false) {
     std::ostringstream s;
     s << "[run]\n" << run << "[mesh]\ntype = \"" << mesh << "\"\nNx = " << n << "\nNy = " << n
       << "\nLx = 1.0\nLy = 1.0\n" << (N_DIM == 3 ? "Nz = 4\nLz = 1.0\n" : "")
-      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.2 * sin(2 * pi * x) * cos(pi * y)\"\n"
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.2 * sin(2 * pi * x" << (periodic ? " + 1.0" : "")
+      << ") * cos(pi * y)\"\n"
       << "u = " << (N_DIM == 3 ? "[\"0.3\", \"-0.1 * x\", \"0.2\"]" : "[\"0.3\", \"-0.1 * x\"]") << "\np = \"1.0\"\n";
     const char * zones[6] = {"left", "right", "bottom", "top", "back", "front"};
-    for (int k = 0; k < 2 * N_DIM; k++) s << "[[boundaries]]\nname = \"" << zones[k] << "\"\ntype = \"outlet_extrapolation\"\n";
+    for (int k = periodic ? 2 : 0; k < 2 * N_DIM; k++) {
+        s << "[[boundaries]]\nname = \"" << zones[k] << "\"\ntype = \"outlet_extrapolation\"\n";
+    }
+    if (periodic) s << "[[periodic]]\nzones = [\"left\", \"right\"]\ntranslation = " << point(1.0, 0.0, 0.0) << "\n";
     s << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n[numerics.face_reconstruction]\n"
-      << "type = \"MUSCL\"\n[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << reconstruction << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
       << "[output]\ncheck_interval = 1000000\n" << writers;
     return s.str();
 }
@@ -749,88 +757,149 @@ TEST(RegionSnapshotsTest, C0IsosurfacesAreWatertightWithPointDataAtSharedVertice
     // shares each edge inside the box between two
     if (comm::size() > 1) GTEST_SKIP() << "serial";
     const std::string dir = fresh_dir("c0_watertight");
-    for (const char * mesh : {"cartesian", N_DIM == 3 ? "cartesian_tet" : "cartesian_tri"}) {
+    // RECONSTRUCTION_TENO: the cut of the polynomials' projection on each edge, from the points inside it
+    for (const auto & [name, mesh, reconstruction] :
+         std::vector<std::tuple<std::string, std::string, std::string>>{{"cartesian", "cartesian", RECONSTRUCTION_MUSCL},
+                                                                        {"simplex", N_DIM == 3 ? "cartesian_tet" : "cartesian_tri", RECONSTRUCTION_MUSCL},
+                                                                        {"teno", N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", RECONSTRUCTION_TENO}}) {
         const std::string fields = "format = \"vtu\"\ninterval = 1\nfields = [\"RHO\", \"U\"]\n" + FRONT;
         // And a cut plane through cell centers, where the cuts pass through the node averages of cells and faces
         const std::string plane = std::string("format = \"vtu\"\ninterval = 1\nfields = [\"RHO\"]\ncontinuity = \"C0\"\n") +
                                   "region = {type = \"cut_plane\", point = " + point(0.5625, 0.41, 0.375) + ", normal = " +
                                   point(N_DIM == 3 ? 0.0 : 1.0, 0.0, 1.0) + "}\n";
         run_case(c0_case(mesh, 8,
-                         "[[write_data]]\nprefix = \"" + dir + "/" + mesh + "_c\"\ncontinuity = \"C0\"\n" + fields +
-                             "[[write_data]]\nprefix = \"" + dir + "/" + mesh + "_d\"\n" + fields +
-                             "[[write_data]]\nprefix = \"" + dir + "/" + mesh + "_p\"\n" + plane,
-                         "n_steps = 1\ndt = 1.0e-6\n"));
-        const std::string centers = read_all(dir + "/" + mesh + "_p_000000.vtp");
-        EXPECT_EQ(unpaired_edges(centers), std::make_pair(size_t(0), size_t(0))) << mesh;
-        for (const double n : as<double>(appended_array(centers, "NORMAL"))) EXPECT_TRUE(n == 0.0 || n == 1.0) << mesh;
-        const std::string c0 = read_all(dir + "/" + mesh + "_c_000000.vtp");
-        const std::string cells = read_all(dir + "/" + mesh + "_d_000000.vtp");
+                         "[[write_data]]\nprefix = \"" + dir + "/" + name + "_c\"\ncontinuity = \"C0\"\n" + fields +
+                             "[[write_data]]\nprefix = \"" + dir + "/" + name + "_d\"\nhigh_order = false\n" + fields +
+                             "[[write_data]]\nprefix = \"" + dir + "/" + name + "_p\"\n" + plane,
+                         "n_steps = 1\ndt = 1.0e-6\n", reconstruction));
+        const std::string centers = read_all(dir + "/" + name + "_p_000000.vtp");
+        EXPECT_EQ(unpaired_edges(centers), std::make_pair(size_t(0), size_t(0))) << name;
+        for (const double n : as<double>(appended_array(centers, "NORMAL"))) EXPECT_TRUE(n == 0.0 || n == 1.0) << name;
+        const std::string c0 = read_all(dir + "/" + name + "_c_000000.vtp");
+        const std::string cells = read_all(dir + "/" + name + "_d_000000.vtp");
         const auto [open, over] = unpaired_edges(c0);
-        EXPECT_EQ(open, 0u) << mesh;
-        EXPECT_EQ(over, 0u) << mesh;
-        EXPECT_GT(unpaired_edges(cells).first, 20u) << mesh << ": the per-cell surface is not watertight";
+        EXPECT_EQ(open, 0u) << name;
+        EXPECT_EQ(over, 0u) << name;
+        EXPECT_GT(unpaired_edges(cells).first, 20u) << name << ": the per-cell surface is not watertight";
         const size_t n_points = as<double>(appended_array(c0, "Points")).size() / 3;
-        EXPECT_EQ(as<double>(appended_array(c0, "RHO")).size(), n_points) << mesh;
-        EXPECT_EQ(as<double>(appended_array(c0, "NORMAL")).size(), 3 * n_points) << mesh;
-        EXPECT_NE(c0.find("\"continuity\":\"C0\""), std::string::npos) << mesh;
-        EXPECT_NE(c0.find("Name=\"CONTINUITY\""), std::string::npos) << mesh;
-        EXPECT_EQ(cells.find("CONTINUITY"), std::string::npos) << mesh;
+        EXPECT_EQ(as<double>(appended_array(c0, "RHO")).size(), n_points) << name;
+        EXPECT_EQ(as<double>(appended_array(c0, "NORMAL")).size(), 3 * n_points) << name;
+        EXPECT_NE(c0.find("\"continuity\":\"C0\""), std::string::npos) << name;
+        EXPECT_NE(c0.find("Name=\"CONTINUITY\""), std::string::npos) << name;
+        EXPECT_EQ(cells.find("CONTINUITY"), std::string::npos) << name;
         // The surface's point values of RHO are its level
-        for (const double rho : as<double>(appended_array(c0, "RHO"))) EXPECT_NEAR(rho, 1.1, 1e-12) << mesh;
+        for (const double rho : as<double>(appended_array(c0, "RHO"))) EXPECT_NEAR(rho, 1.1, 1e-12) << name;
     }
 }
 
-TEST(RegionSnapshotsTest, C0IsosurfacesConvergeToTheExactIsosurfaceAtSecondOrder) {
+TEST(RegionSnapshotsTest, C0SurfacesConvergeAtTheOrderOfTheReconstruction) {
     // rho = 1.1 where sin(2 pi x) cos(pi y) = 1/2: the largest distance of a vertex from it, to first order
-    // |F| / |grad F|, falls by about 4 per halving of the cells
+    // |F| / |grad F|, and the largest error of RHO on a cut plane fall by about 4 per halving of the cells with
+    // RECONSTRUCTION_MUSCL, and by far more with the cubic polynomials of RECONSTRUCTION_TENO, projected at the points inside the edges
     if (comm::size() > 1) GTEST_SKIP() << "serial";
     const std::string dir = fresh_dir("c0_convergence");
-    std::vector<double> errors;
-    for (const int n : {8, 16, 32}) {
-        const std::string prefix = dir + "/n" + std::to_string(n);
-        run_case(c0_case("cartesian", n,
-                         "[[write_data]]\nprefix = \"" + prefix + "\"\ncontinuity = \"C0\"\nformat = \"vtu\"\n"
-                         "interval = 1\nfields = [\"RHO\"]\n" + FRONT,
-                         "n_steps = 1\ndt = 1.0e-6\n"));
-        const std::vector<double> x = as<double>(appended_array(read_all(prefix + "_000000.vtp"), "Points"));
-        ASSERT_GT(x.size(), 30u) << n;
-        double worst = 0.0;
-        for (size_t i = 0; i < x.size(); i += 3) {
-            const double a = 2.0 * std::numbers::pi * x[i], b = std::numbers::pi * x[i + 1];
-            const double F = std::sin(a) * std::cos(b) - 0.5;
-            const double gx = 2.0 * std::numbers::pi * std::cos(a) * std::cos(b), gy = -std::numbers::pi * std::sin(a) * std::sin(b);
-            worst = std::max(worst, std::abs(F) / std::hypot(gx, gy));
+    const std::string plane = std::string("region = {type = \"cut_plane\", point = ") + point(0.43, 0.5, 0.5) +
+                              ", normal = " + point(1.0, 0.4, 0.2) + "}\n";
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        std::vector<double> iso, cut;
+        for (const int n : {8, 16, 32}) {
+            const std::string prefix = dir + "/" + (reconstruction == RECONSTRUCTION_MUSCL ? "muscl" : "teno") + std::to_string(n);
+            const std::string fields = "continuity = \"C0\"\nformat = \"vtu\"\ninterval = 1\nfields = [\"RHO\"]\n";
+            run_case(c0_case("cartesian", n,
+                             "[[write_data]]\nprefix = \"" + prefix + "\"\n" + fields + FRONT + "[[write_data]]\nprefix = \"" +
+                                 prefix + "p\"\n" + fields + plane,
+                             "n_steps = 1\ndt = 1.0e-6\n", reconstruction));
+            const std::vector<double> x = as<double>(appended_array(read_all(prefix + "_000000.vtp"), "Points"));
+            ASSERT_GT(x.size(), 30u) << n;
+            double worst = 0.0;
+            for (size_t i = 0; i < x.size(); i += 3) {
+                const double a = 2.0 * std::numbers::pi * x[i], b = std::numbers::pi * x[i + 1];
+                const double F = std::sin(a) * std::cos(b) - 0.5;
+                const double gx = 2.0 * std::numbers::pi * std::cos(a) * std::cos(b), gy = -std::numbers::pi * std::sin(a) * std::sin(b);
+                worst = std::max(worst, std::abs(F) / std::hypot(gx, gy));
+            }
+            iso.push_back(worst);
+            const std::string p = read_all(prefix + "p_000000.vtp");
+            const std::vector<double> y = as<double>(appended_array(p, "Points")), rho = as<double>(appended_array(p, "RHO"));
+            ASSERT_EQ(rho.size() * 3, y.size()) << n;
+            worst = 0.0;
+            for (size_t i = 0; i < rho.size(); i++) {
+                const double exact = 1.0 + 0.2 * std::sin(2.0 * std::numbers::pi * y[3 * i]) * std::cos(std::numbers::pi * y[3 * i + 1]);
+                worst = std::max(worst, std::abs(rho[i] - exact));
+            }
+            cut.push_back(worst);
         }
-        errors.push_back(worst);
+        const double rate = reconstruction == RECONSTRUCTION_MUSCL ? 3.0 : 8.0;
+        for (const auto & errors : {iso, cut}) {
+            EXPECT_GT(errors[0] / errors[1], 3.0) << reconstruction << errors[0] << " " << errors[1];
+            EXPECT_GT(errors[1] / errors[2], rate) << reconstruction << errors[1] << " " << errors[2];
+        }
     }
-    EXPECT_GT(errors[0] / errors[1], 3.0) << errors[0] << " " << errors[1];
-    EXPECT_GT(errors[1] / errors[2], 3.0) << errors[1] << " " << errors[2];
 }
 
 TEST(RegionSnapshotsTest, C0SurfacesDoNotDependOnTheRankCount) {
     const std::string dir = fresh_dir("c0_ranks");
     const std::string plane = std::string("region = {type = \"cut_plane\", point = ") + point(0.43, 0.5, 0.5) +
                               ", normal = " + point(1.0, 0.4, 0.2) + "}\n";
-    const auto with = [&](const std::string & sub) {
-        const std::string fields = "format = \"vtu\"\ninterval = 2\ncontinuity = \"C0\"\nfields = [\"RHO\", \"P\", \"U\"]\n";
-        return c0_case(N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", 10,
-                       "[[write_data]]\nprefix = \"" + dir + "/" + sub + "/f\"\n" + fields + FRONT +
-                           "[[write_data]]\nprefix = \"" + dir + "/" + sub + "/c\"\n" + fields + plane,
-                       "n_steps = 4\ndt = 2.0e-2\n");
-    };
-    Solver distributed;
-    distributed.init(parse_toml(with("d")));
-    distributed.run();
-    Solver serial;
-    serial.set_distributed(false);
-    serial.init(parse_toml(with(serial_name("s"))));
-    serial.run();
-    comm::barrier();
-    if (!comm::is_root()) return;
-    for (const char * file : {"/f_000000.vtp", "/f_000004.vtp", "/c_000004.vtp"}) {
-        const std::string s = read_all(dir + "/s" + file);
-        EXPECT_GT(s.size(), 500u) << file;
-        EXPECT_EQ(without_run_metadata(read_all(dir + "/d" + file)), without_run_metadata(s)) << file << " on "
-                                                                                              << comm::size() << " ranks";
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        const std::string sub = reconstruction == RECONSTRUCTION_MUSCL ? "muscl" : "teno";
+        const auto with = [&](const std::string & run) {
+            const std::string fields = "format = \"vtu\"\ninterval = 2\ncontinuity = \"C0\"\nfields = [\"RHO\", \"P\", \"U\"]\n";
+            return c0_case(N_DIM == 3 ? "cartesian_mixed" : "cartesian_tri", 10,
+                           "[[write_data]]\nprefix = \"" + dir + "/" + run + "/f\"\n" + fields + FRONT +
+                               "[[write_data]]\nprefix = \"" + dir + "/" + run + "/c\"\n" + fields + plane,
+                           "n_steps = 4\ndt = 2.0e-2\n", reconstruction);
+        };
+        Solver distributed;
+        distributed.init(parse_toml(with(sub + "_d")));
+        distributed.run();
+        Solver serial;
+        serial.set_distributed(false);
+        serial.init(parse_toml(with(serial_name(sub + "_s"))));
+        serial.run();
+        comm::barrier();
+        if (!comm::is_root()) continue;
+        for (const char * file : {"/f_000000.vtp", "/f_000004.vtp", "/c_000004.vtp"}) {
+            const std::string s = read_all(dir + "/" + sub + "_s" + file);
+            EXPECT_GT(s.size(), 500u) << sub << file;
+            EXPECT_EQ(without_run_metadata(read_all(dir + "/" + sub + "_d" + file)), without_run_metadata(s))
+                << sub << file << " on " << comm::size() << " ranks";
+        }
+    }
+}
+
+TEST(RegionSnapshotsTest, C0ProjectionAveragesAcrossPeriodicBoundaries) {
+    // The nodes, and RECONSTRUCTION_TENO's points inside the edges, on x = 0 and x = 1 are one point each: the surfaces meet
+    // both ends of the period with the same values, which each side's cells alone would not give
+    if (comm::size() > 1) GTEST_SKIP() << "serial";
+    const std::string dir = fresh_dir("c0_periodic");
+    const std::string plane = std::string("region = {type = \"cut_plane\", point = ") + point(0.43, 0.5, 0.5) +
+                              ", normal = " + point(0.0, 1.0, 0.2) + "}\n";
+    for (const std::string & reconstruction : {RECONSTRUCTION_MUSCL, RECONSTRUCTION_TENO}) {
+        const std::string prefix = dir + "/" + (reconstruction == RECONSTRUCTION_MUSCL ? "muscl" : "teno");
+        const std::string fields = "continuity = \"C0\"\nformat = \"vtu\"\ninterval = 1\nfields = [\"RHO\"]\n";
+        run_case(c0_case("cartesian", 12,
+                         "[[write_data]]\nprefix = \"" + prefix + "_f\"\n" + fields + FRONT + "[[write_data]]\nprefix = \"" +
+                             prefix + "_c\"\n" + fields + plane,
+                         "n_steps = 1\ndt = 1.0e-6\n", reconstruction, true));
+        for (const char * surface : {"_f", "_c"}) {
+            const std::string s = read_all(prefix + surface + "_000000.vtp");
+            const std::vector<double> x = as<double>(appended_array(s, "Points")), rho = as<double>(appended_array(s, "RHO"));
+            std::vector<std::pair<std::array<double, 2>, double>> left, right;
+            for (size_t i = 0; i < rho.size(); i++) {
+                const std::pair<std::array<double, 2>, double> v{{x[3 * i + 1], x[3 * i + 2]}, rho[i]};
+                if (x[3 * i] == 0.0) left.push_back(v);
+                if (x[3 * i] == 1.0) right.push_back(v);
+            }
+            ASSERT_GE(left.size(), N_DIM == 3 ? 2u : 1u) << prefix << surface;
+            ASSERT_EQ(left.size(), right.size()) << prefix << surface;
+            for (const auto & [p, value] : left) {
+                const auto match = std::find_if(right.begin(), right.end(), [&](const auto & r) {
+                    return std::abs(r.first[0] - p[0]) < 1e-12 && std::abs(r.first[1] - p[1]) < 1e-12;
+                });
+                ASSERT_NE(match, right.end()) << prefix << surface;
+                EXPECT_NEAR(match->second, value, 1e-12) << prefix << surface;
+            }
+        }
     }
 }

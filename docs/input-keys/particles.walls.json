@@ -5,6 +5,7 @@
  "for_types": [
   "solid"
  ],
+ "form": "array",
  "set_in": [
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",

@@ -5,6 +5,7 @@
  "for_types": [
   "points"
  ],
+ "form": "named",
  "set_in": [
   "tools/dev/catalog_inputs/2d/boundary_data.toml"
  ]
