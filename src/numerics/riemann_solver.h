@@ -38,10 +38,11 @@ enum class RiemannSolverType {
 enum class CentralFlux : uint8_t { RECONSTRUCTED, CELL_AVERAGES };
 
 /**
- * @brief Two-point flux of the hybrid flux's central part: KEEP, or Ranocha's
- *        entropy-conservative one (docs/theory/fluxes.md).
+ * @brief Two-point flux of the hybrid flux's central part: KEEP, Ranocha's
+ *        entropy-conservative one, or the pressure-equilibrium-preserving one
+ *        (KEEP-PE; APEC for gas mixtures) (docs/theory/fluxes.md).
  */
-enum class TwoPointFlux : uint8_t { KEEP, RANOCHA };
+enum class TwoPointFlux : uint8_t { KEEP, RANOCHA, PEP };
 
 /**
  * @brief Dissipation of the hybrid flux where its sensor fires: the Riemann
@@ -671,6 +672,52 @@ struct Ranocha {
 };
 
 /**
+ * @brief Pressure-equilibrium-preserving KEEP (KEEP-PE; Shima, Kuya, Tamaki &
+ *        Kawai, J. Comput. Phys. 427, 2021): KEEP's mass, momentum,
+ *        kinetic-energy and pressure-work fluxes, with the internal energy
+ *        flux mean(rho e) mean(u).n in place of C mean(e). At uniform p and u,
+ *        mean(rho e) = p / (gamma - 1) is the same on every face, so a contact
+ *        moves without pressure waves; KEEP's mean(rho) mean(e) is not.
+ */
+struct KEEPPE {
+    KOKKOS_INLINE_FUNCTION
+    static void central(rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r, const rtype rhoe_l,
+                        const rtype rhoe_r) {
+        constexpr uint8_t E = N_DIM + 1;
+        rtype u[N_DIM];
+        FOR_I_DIM u[i] = 0.5_r * (W_l[1 + i] + W_r[1 + i]);
+        const rtype u_n = fma_dot<N_DIM>(u, n);
+        const rtype C = 0.5_r * (W_l[0] + W_r[0]) * u_n;
+        const rtype p = 0.5_r * (W_l[E] + W_r[E]);
+        flux[0] = C;
+        FOR_I_DIM flux[1 + i] = fmadd(C, u[i], p * n[i]);
+        const rtype pressure_work = fmadd(W_l[E], fma_dot<N_DIM>(W_r + 1, n), W_r[E] * fma_dot<N_DIM>(W_l + 1, n));
+        flux[E] = fmadd(C, 0.5_r * fma_dot<N_DIM>(W_l + 1, W_r + 1),
+                        fmadd(0.5_r * (rhoe_l + rhoe_r), u_n, 0.5_r * pressure_work));
+    }
+
+    KOKKOS_INLINE_FUNCTION
+    static void calc_flux(rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r, const rtype gamma) {
+        constexpr uint8_t E = N_DIM + 1;
+        central(flux, n, W_l, W_r, W_l[E] / (gamma - 1.0_r), W_r[E] / (gamma - 1.0_r));
+    }
+
+    /**
+     * @brief Per-side thermodynamics, rho e = p / (gamma - 1) + rho e0: one gas
+     *        each side of double flux (a cell's own on both sides), and with
+     *        e0 = 0 and the cells' gamma the pressure part of APEC
+     *        (ApecEnergyFunctor adds its composition part).
+     */
+    KOKKOS_INLINE_FUNCTION
+    static void calc_flux(rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r,
+                          const SideThermo & th_l, const SideThermo & th_r) {
+        constexpr uint8_t E = N_DIM + 1;
+        central(flux, n, W_l, W_r, fmadd(W_l[0], th_l.e0, W_l[E] / (th_l.gamma - 1.0_r)),
+                fmadd(W_r[0], th_r.e0, W_r[E] / (th_r.gamma - 1.0_r)));
+    }
+};
+
+/**
  * @brief Entropy variables v = dU/dU_cons of the entropy U = -rho s / (gamma - 1),
  *        s = ln(p rho^-gamma), of W = [rho, u, p]: with beta = rho / p,
  *        v = [(gamma - s) / (gamma - 1) - beta |u|^2 / 2, beta u, -beta].
@@ -770,6 +817,8 @@ void two_point_flux(const TwoPointFlux type, rtype * flux, const rtype * n, cons
                     const rtype gamma) {
     if (type == TwoPointFlux::RANOCHA) {
         Ranocha::calc_flux(flux, n, W_l, W_r, gamma);
+    } else if (type == TwoPointFlux::PEP) {
+        KEEPPE::calc_flux(flux, n, W_l, W_r, gamma);
     } else {
         KEEP::calc_flux(flux, n, W_l, W_r, gamma);
     }

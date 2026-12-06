@@ -113,6 +113,16 @@ model = "sigma"
 gradients = "reconstruction"
 ```
 
+With `[numerics] viscous_gradients = "reconstruction"` the models take these
+gradients without the key: the viscous fluxes and the models then read one
+gradient, the polynomials'. In cells whose stencils mirror cells across a wall
+that is the wall fit's gradient (as the viscous fluxes'), and the global
+dynamic procedure and the thickened flame's vorticity read the same gradients;
+`gradients = "least_squares"` is then an error. On a channel between walls
+with TENO5, the Smagorinsky eddy viscosity over `(C Delta)^2` converges at
+order 3.7 to 3.8 in the wall cells and the interior, against 1.4 and 1.9 with
+least squares.
+
 The reconstruction computes the gradients in its own pass over the stencil,
 for about 7% more time per step with TENO5 in 3D. The key is experimental: it
 improves decaying isotropic turbulence at $32^3$ but makes it worse at $64^3$,
@@ -140,13 +150,14 @@ budget = true      # the model's, the scheme's and molecular dissipation
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les)
-and 3 more.
+and 4 more.
 
 Upwind Riemann solvers dissipate kinetic energy at the grid scale, the very
 scales the SGS model is meant to handle. `convective_flux = "hybrid"` uses the
 kinetic-energy-preserving central flux of Kuya, Totani & Kawai (2018) on the
 reconstructed states (the cells' values with TENO) and blends in the Riemann solver only where a Ducros
-shock sensor (restricted to compressions) fires:
+shock sensor (restricted to compressions) fires. With TENO the sensor's dilatation and
+vorticity are the central polynomials' in the cells TENO finds smooth, least squares in troubled ones:
 
 | `[numerics.hybrid]` key | Default | Meaning |
 |---|---|---|
@@ -154,7 +165,7 @@ shock sensor (restricted to compressions) fires:
 | `upwind_floor` | 0 | Upwind fraction everywhere else; 0.05 damps grid-scale noise on very irregular meshes |
 | `dilatation_scale` | 1e-5 | `kappa` in the sensor's `eps = (kappa c / h)^2` (sound speed `c`, cell size `h`): round-off compressions of uniform flow are not shocks. 0.01 also keeps a freestream's acoustic noise central, but the noise is then no longer damped (Sod's problem: 25% larger error) ([design](../design/les.md#43-low-dissipation-convective-flux-decision-7)) |
 | `central` | `cell_averages` with TENO or `two_point = "ranocha"`, else `reconstructed` | The central flux's states: the two cells' values (the kinetic energy changes by exactly the pressure work) or the reconstructed face states; TENO's states make the central flux add energy, and so do MUSCL's with no viscosity or model to remove it (Euler: set `cell_averages`) ([design](../design/les.md#44-central-flux-for-teno-689)) |
-| `two_point` | `keep` | The central two-point flux: `keep`, or `ranocha`, entropy conservative on the cells' values (Euler runs whose entropy must not drift; single gas) ([theory](../theory/fluxes.md#entropy-conservative-central-flux)) |
+| `two_point` | `keep` | The central two-point flux: `keep`; `ranocha`, entropy conservative on the cells' values (Euler runs whose entropy must not drift; single gas) ([theory](../theory/fluxes.md#entropy-conservative-central-flux)); or `pep`, pressure-equilibrium preserving (KEEP-PE; APEC for gas mixtures): contacts between different gases without combustion (not with `[chemistry]` or a flamelet gas), where it keeps pressure 7-70 times closer to uniform than `keep`, and exactly uniform with `double_flux` ([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux)) |
 | `dissipation` | `riemann` | Where the sensor fires: the Riemann solver, or `entropy_stable`, entropy-stable dissipation on top of `ranocha`, so that every face dissipates entropy ([theory](../theory/fluxes.md#entropy-stable-dissipation)) |
 
 `[integrals] budget = true` adds the kinetic-energy budget to

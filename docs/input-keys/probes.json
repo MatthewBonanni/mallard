@@ -8,6 +8,7 @@
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/hot_gas_regions/input.toml",
+  "examples/hydrogen_slab/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",

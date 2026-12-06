@@ -210,6 +210,7 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"heated_duct/closed_upt.toml", "second_order", 2, "", {}, ""},
     {"heated_duct/input.toml", "second_order", 2, "", {}, ""},
     {"heated_wall/input.toml", "second_order", 2, "", {}, ""},
+    {"hydrogen_slab/input.toml", "high_order", 2, "", {}, ""},
     {"mallard/input.toml", "second_order", 2, "",
      {{"inlet", "inflow"}, {"outlet", "outflow"}, {"walls", "top"}, {"cylinder", "duck"}}, ""},
     {"mallard_logo/input.toml", "second_order", 2,
