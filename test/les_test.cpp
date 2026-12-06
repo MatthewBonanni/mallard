@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -868,23 +869,85 @@ TEST(HybridFlux, CentralFluxChangesKineticEnergyOnlyByThePressureWork) {
     // First-order reconstruction: the face states are the cell values, so
     // KEEP's momentum flux C mean(u) + mean(p) n leaves the pressure work as
     // the whole convective kinetic-energy rate, on any mesh
+    // (also KEEP-PE's, whose mass and momentum fluxes are KEEP's)
     const uint32_t n = N_DIM == 2 ? 12 : 6;
     const std::string box = periodic_box(MESH, n, "", "", "n_steps = 1\ncfl = 0.5\n");
-    // A threshold of 1 never selects the Riemann solver
-    auto central = make_solver(with_flux(box, "convective_flux = \"hybrid\"\n", "type = \"FO\"\n") +
-                               "[numerics.hybrid]\nsensor_threshold = 1.0\n");
     auto upwind = make_solver(with_flux(box, "", "type = \"FO\"\n"));
-    central->copy_device_to_host();
-    const double work = pressure_work(*central, 1.4);
-    double scale = 0.0;
-    for (uint32_t c = 0; c < central->get_mesh()->n_owned(); c++) {
-        scale += double(std::abs(central->h_conservatives(c, 1)) * central->get_mesh()->h_cell_measure(c));
+    for (const std::string two_point : {"keep", "pep"}) {
+        // A threshold of 1 never selects the Riemann solver
+        auto central = make_solver(with_flux(box, "convective_flux = \"hybrid\"\n", "type = \"FO\"\n") +
+                                   "[numerics.hybrid]\nsensor_threshold = 1.0\ntwo_point = \"" + two_point + "\"\n");
+        central->copy_device_to_host();
+        const double work = pressure_work(*central, 1.4);
+        double scale = 0.0;
+        for (uint32_t c = 0; c < central->get_mesh()->n_owned(); c++) {
+            scale += double(std::abs(central->h_conservatives(c, 1)) * central->get_mesh()->h_cell_measure(c));
+        }
+        scale = comm::allreduce(scale, comm::Op::SUM);
+        EXPECT_NEAR(central->kinetic_energy_budget().convective, work, precision_tol<double>(1e-12, 1e-5) * scale)
+            << two_point;
+        EXPECT_NEAR(central->kinetic_energy_budget().pressure_work, work, precision_tol<double>(1e-12, 1e-5) * scale)
+            << two_point;
+        // The Riemann solver dissipates on top of it
+        EXPECT_LT(upwind->kinetic_energy_budget().convective, work - 1e-3 * scale) << two_point;
     }
-    scale = comm::allreduce(scale, comm::Op::SUM);
-    EXPECT_NEAR(central->kinetic_energy_budget().convective, work, precision_tol<double>(1e-12, 1e-5) * scale);
-    EXPECT_NEAR(central->kinetic_energy_budget().pressure_work, work, precision_tol<double>(1e-12, 1e-5) * scale);
-    // The Riemann solver dissipates on top of it
-    EXPECT_LT(upwind->kinetic_energy_budget().convective, work - 1e-3 * scale);
+}
+
+namespace {
+
+/**
+ * @brief Largest relative deviations of p and u, and the relative change of
+ *        the total energy, after a density wave (rho = 1 + sin(2 pi x) / 2,
+ *        uniform p and u) crossed a periodic channel once under the central
+ *        part alone of the hybrid flux (Shima et al. 2021, section 4.1); NaN-safe.
+ */
+std::array<double, 3> density_wave(const std::string & two_point, const std::string & reconstruction) {
+    const uint32_t n = 40;
+    std::ostringstream s;
+    s << std::setprecision(17) << "[run]\nt_stop = 1.0\ncfl = 0.4\n[mesh]\ntype = \"cartesian\"\nNx = " << n
+      << "\nNy = 1\nLx = 1.0\nLy = " << 1.0 / n << "\n"
+      << (N_DIM == 3 ? "Nz = 1\nLz = " + std::to_string(1.0 / n) + "\n" : std::string()) << periodic_sides("x")
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.5 * sin(6.283185307179586 * x)\"\np = \"1.0\"\n"
+      << "u = " << (N_DIM == 2 ? "[\"1.0\", \"0.0\"]" : "[\"1.0\", \"0.0\", \"0.0\"]") << "\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n"
+      << (N_DIM == 3 ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"front\"\n"
+                       "type = \"symmetry\"\n"
+                     : "")
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n"
+      << "two_point = \"" << two_point << "\"\n[numerics.face_reconstruction]\n" << reconstruction
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[output]\ncheck_interval = 1000000\n";
+    auto solver = make_solver(s.str());
+    const double E0 = double(solver->integrate_conservatives()[N_DIM + 1]);
+    solver->run();
+    std::array<double, 3> d = {0.0, 0.0, std::abs(double(solver->integrate_conservatives()[N_DIM + 1]) / E0 - 1.0)};
+    solver->update_primitives();
+    solver->copy_device_to_host();
+    for (uint32_t c = 0; c < solver->get_mesh()->n_owned(); c++) {
+        const double dp = std::abs(double(solver->h_primitives(c, N_DIM)) - 1.0);
+        const double du = std::abs(double(solver->h_primitives(c, 0)) - 1.0);
+        d[0] = std::isfinite(dp) ? std::max(d[0], dp) : std::numeric_limits<double>::infinity();
+        d[1] = std::isfinite(du) ? std::max(d[1], du) : std::numeric_limits<double>::infinity();
+    }
+    const std::array<double, 2> worst = comm::allreduce(std::array<double, 2>{d[0], d[1]}, comm::Op::MAX);
+    return {worst[0], worst[1], d[2]};
+}
+
+} // namespace
+
+TEST(HybridFlux, PressureEquilibriumCentralFluxKeepsADensityWaveInEquilibrium) {
+    // KEEP's internal energy flux mean(rho) mean(e) varies across a density
+    // wave at uniform p, so the wave radiates pressure waves (Shima et al.
+    // 2021); KEEP-PE's mean(p) / (gamma - 1) does not, and p and u stay uniform
+    for (const std::string reconstruction : {"type = \"FO\"\n", "type = \"MUSCL\"\nlimiter = \"none\"\n"}) {
+        const std::array<double, 3> keep = density_wave("keep", reconstruction);
+        const std::array<double, 3> pep = density_wave("pep", reconstruction);
+        // KEEP's defect is second order in the face jumps: O(h) with FO, O(h^2) with MUSCL
+        EXPECT_GT(keep[0], reconstruction.find("FO") != std::string::npos ? 1e-4 : 1e-9) << reconstruction;
+        EXPECT_LT(pep[0], precision_tol<double>(1e-12, 1e-5)) << reconstruction;
+        EXPECT_LT(pep[1], precision_tol<double>(1e-12, 1e-5)) << reconstruction;
+        EXPECT_LT(pep[2], precision_tol<double>(1e-13, 1e-6)) << reconstruction;
+    }
 }
 
 TEST(HybridFlux, BudgetPressureWorkMatchesTheSchemeWithOpenBoundaries) {
@@ -1015,9 +1078,12 @@ TEST(HybridFlux, MixtureCellAverageCentralFluxChangesKineticEnergyOnlyByThePress
         const KineticEnergyBudget b = solver->kinetic_energy_budget();
         return std::array<double, 3>{double(b.convective), double(b.pressure_work), comm::allreduce(scale, comm::Op::SUM)};
     };
+    // Also with the pressure-equilibrium-preserving flux, whose composition part changes only the energy flux
     for (const std::string numerics : {"", "double_flux = true\n"}) {
-        const auto [convective, work, scale] = budget(numerics, "central = \"cell_averages\"\n");
-        EXPECT_NEAR(convective, work, precision_tol<double>(1e-12, 1e-5) * scale) << numerics;
+        for (const std::string two_point : {"", "two_point = \"pep\"\n"}) {
+            const auto [convective, work, scale] = budget(numerics, "central = \"cell_averages\"\n" + two_point);
+            EXPECT_NEAR(convective, work, precision_tol<double>(1e-12, 1e-5) * scale) << numerics << two_point;
+        }
     }
     // The reconstructed states depart by a few percent of the net pressure work, below single precision's round-off
     if constexpr (std::is_same_v<rtype, double>) {
