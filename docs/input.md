@@ -1933,6 +1933,7 @@ The keys of a region, by `type` above:
 | `normal` | Normal of a 3D flat surface or curve, or of a `half_space` |
 | `reference` | (3D flat surfaces and curves) A vector not along `normal` giving the first in-plane axis (below) |
 | `point` | A point [m] of a `half_space`'s plane (default the origin) |
+| `bounds` | (`cut_plane` of `[[write_data]]`) `[[lo...], [hi...]]` [m]: keeps the part of the plane inside that box |
 | `semi_axes` | Semi-axes [m] of an `ellipsoid` or `ellipse` |
 | `base`, `base_radius`, `top_radius` | Center of the base [m] and the radii [m] of a `cone` (`top_radius` default 0) |
 | `major_radius`, `minor_radius` | Radii [m] of a `torus` |
