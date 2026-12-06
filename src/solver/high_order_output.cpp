@@ -97,13 +97,25 @@ void HighOrderOutput::weld(Built & b, const Distribution * dist, const bool nccl
     const bool classes = !m.h_node_key.empty() && !m.is_rotational();
     double scale = 1.0;
     for (uint32_t d = 0; d < N_DIM; d++) scale *= double(q);
+    const curved::Geometry * curves = m.curved_geometry.get();
+    // A welded point of a curved cell: its owner's node there, on the exact shape (the same on every rank)
+    const auto curved_point = [&](const uint32_t c, const uint32_t slot) {
+        const node_projection::LagrangeSlots cs = node_projection::lagrange_slots(m, curves, c, q, false);
+        size_t l = 0;
+        for (const lagrange::Piece & piece : cs.pieces) {
+            for (size_t k = 0; k < piece.points.size(); k++, l++) {
+                if (cs.slot[l] == static_cast<int32_t>(slot)) return piece.points[k];
+            }
+        }
+        throw std::logic_error("HighOrderOutput: a welded slot without a node");
+    };
     // Each node of the Lagrange cells of a local cell: inside it (-1), or on its boundary, its key
     std::vector<Slot> slots;
     std::vector<uint64_t> cell_first(size_t(n_cells) + 1, 0);
     std::vector<std::vector<int32_t>> node_slot(n_owned);  // owned cells: per node of its Lagrange cells
     uint32_t width = 0;
     for (uint32_t c = 0; c < n_cells; c++) {
-        node_projection::LagrangeSlots cs = node_projection::lagrange_slots(m, nullptr, c, q, false);
+        node_projection::LagrangeSlots cs = node_projection::lagrange_slots(m, curves, c, q, false);
         for (uint32_t i = 0; i < cs.n_slots; i++) slots.push_back(Slot{cs.keys[i], m.h_global_cell(c), c, i, cs.local[i]});
         width = std::max(width, cs.n_slots);
         cell_first[c + 1] = cell_first[c] + cs.n_slots;
@@ -189,8 +201,12 @@ void HighOrderOutput::weld(Built & b, const Distribution * dist, const bool nccl
                 owned_points.push_back({UINT32_MAX, o});
                 const Slot & s = slots[i];
                 std::array<double, 3> x{};
-                for (size_t t = 0; t < 4 && s.key.node[t] != UINT64_MAX; t++) {
-                    for (size_t d = 0; d < N_DIM; d++) x[d] += double(s.key.w[t]) / scale * double(m.h_node_coords(s.local[t], d));
+                if (curves && curves->cell_is_curved(slots[o].cell)) {
+                    x = curved_point(slots[o].cell, slots[o].slot);
+                } else {
+                    for (size_t t = 0; t < 4 && s.key.node[t] != UINT64_MAX; t++) {
+                        for (size_t d = 0; d < N_DIM; d++) x[d] += double(s.key.w[t]) / scale * double(m.h_node_coords(s.local[t], d));
+                    }
                 }
                 for (size_t d = 0; d < 3; d++) out.points.push_back(static_cast<rtype>(x[d]));
             }
