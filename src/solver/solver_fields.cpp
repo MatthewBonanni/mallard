@@ -429,6 +429,8 @@ RestartAttributes Solver::restart_attributes() const {
     for (const auto & a : triggers.attributes()) attributes.push_back(a);
     for (const auto & a : convergence.attributes()) attributes.push_back(a);
     if (chemistry_pending > 0.0) attributes.emplace_back("CHEMISTRY_PENDING", chemistry_pending);
+    // Non-equilibrium walls take the mass flow force of the last stage
+    if (wall_model_forcing && hold_mass_flow) attributes.emplace_back("MASS_FLOW_FORCE", get_mass_flow_force());
     return attributes;
 }
 

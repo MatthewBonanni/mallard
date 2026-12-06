@@ -352,7 +352,7 @@ and heat flux from a model fed by the LES state at an exchange point a height
 
 | Key | Default | Meaning |
 |---|---|---|
-| `model` | `gfm` | `gfm`: Griffin, Fu & Moin (2023), inverse velocity transformation + generalized Reynolds analogy (isothermal and adiabatic walls); `equilibrium`: equilibrium ODE model (any wall) |
+| `model` | `gfm` | `gfm`: Griffin, Fu & Moin (2023), inverse velocity transformation + generalized Reynolds analogy (isothermal and adiabatic walls); `equilibrium`: equilibrium ODE model (any wall); `non_equilibrium`: the ODE model with the LES's pressure gradient, convection and body forces across the layer (any wall, single gases; read the pitfall below) |
 | `exchange_distance` / `exchange_cells` | (one required) | `h`, absolute or in wall-cell heights |
 | `edge_distance` | (required by `gfm`) | Where the edge velocity and temperature are sampled: a channel's half-height, the boundary-layer thickness |
 | `kappa`, `A_plus`, `Pr_t`, `s` | 0.41, 17, 0.9, 1.14 | Model constants |
@@ -366,6 +366,18 @@ Pitfalls:
   wall face or in its halo; the halo deepens until they are, which is costly
   when a partition boundary runs parallel to a wall within `h` (or
   `edge_distance`) of it.
+- **Non-equilibrium model in attached flow.** `non_equilibrium` adds the
+  pressure gradient, convection and body forces (gravity, the `mass_flow`
+  force) at the exchange point to the layer, for boundary layers that
+  separate or meet strong pressure gradients. Its mixing length is that of
+  the equilibrium model, not corrected for the stress falling across the
+  layer, so in attached flow it over-predicts the wall stress: in a channel
+  by **1.2% at `h` = 0.1 and 3.4% at `h` = 0.3 of the half-height** (a
+  priori, Re<sub>tau</sub> = 2000; see the
+  [theory](../theory/wall_models.md#non-equilibrium-model)). Keep `h` low
+  with it, and keep `equilibrium` or `gfm` (the default) for attached flows.
+  Not with gas mixtures or a rotating `[frame]` yet; `[[sources]]`
+  expressions are not part of its forcing.
 - Single gases and gas mixtures (the model takes the exchange point's
   composition), not `axisymmetric`. `[[forces]]` of modeled zones report the modeled stress
   and add a column `Q`, the heat flux into the fluid.

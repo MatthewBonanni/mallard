@@ -20,6 +20,7 @@
 #include <utility>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "data_paths.h"
@@ -160,6 +161,101 @@ TEST(WallModel, LaminarCouetteWithHeating) {
     const Output out_flux = wall_model::equilibrium(parameters(WallModelType::EQUILIBRIUM), gas, flux);
     EXPECT_NEAR(out_flux.T_w, in.T_w, 1e-6 * in.T_w);
     EXPECT_DOUBLE_EQ(out_flux.q_w, q);
+}
+
+// Laminar Couette-Poiseuille flow (h+ << 1, mu_t negligible) under the
+// non-equilibrium term F = dp/dx: u = (tau_w y + F y^2 / 2) / mu, so tau_w =
+// mu U / h - F h / 2, reversed when F h^2 > 2 mu U; the heat flux keeps the
+// Couette value, since the work of the stress is still mu U^2 / 2 over the
+// layer. The equilibrium model misses tau_w by F h / 2. Fails if F is left out
+// of the momentum balance, enters with the wrong sign or weight, or if the
+// model cannot follow a reversed stress.
+TEST(WallModel, NonEquilibriumCouettePoiseuille) {
+    const double mu = 1.8e-5, cp = 50.0, Pr = 0.72, k = mu * cp / Pr;
+    const Gas gas = constant_gas(mu, cp, 287.0, Pr);
+    WallInput in;
+    in.h = 1e-8;
+    in.U = 1.0;
+    in.T_w = 300.0;
+    in.T = 290.0;
+    in.p = 1e5;
+    const double G = mu * in.U / (in.h * in.h);
+    for (const double F : {-6.0 * G, -G, G, 4.0 * G, 10.0 * G}) {
+        in.F = F;
+        const Output out = wall_model::evaluate(parameters(WallModelType::NON_EQUILIBRIUM), gas, in);
+        const double tau = mu * in.U / in.h - 0.5 * F * in.h;
+        EXPECT_TRUE(out.converged) << F / G;
+        EXPECT_NEAR(out.tau_w, tau, 1e-6 * mu * in.U / in.h) << F / G;
+        const double q = -(k * (in.T - in.T_w) + 0.5 * mu * in.U * in.U) / in.h;
+        EXPECT_NEAR(out.q_w / q, 1.0, 1e-6) << F / G;
+        const Output equilibrium = wall_model::evaluate(parameters(WallModelType::EQUILIBRIUM), gas, in);
+        EXPECT_NEAR(equilibrium.tau_w, mu * in.U / in.h, 1e-6 * mu * in.U / in.h) << F / G;
+    }
+}
+
+// F = 0 is the equilibrium model bitwise, laminar to h+ = 1e4 and over a hot
+// compressible layer. Fails if the non-equilibrium terms change the
+// equilibrium arithmetic (the default model must not move).
+TEST(WallModel, NonEquilibriumWithoutForcingIsEquilibrium) {
+    const Gas air = constant_gas(1e-5, 1004.5, 287.0);
+    Gas sutherland;
+    sutherland.gas.viscosity_model = ViscosityModel::POWER_LAW;
+    sutherland.gas.mu_ref = rtype(1.0 / 20000.0);
+    sutherland.gas.T_mu_ref = rtype(1.0);
+    sutherland.gas.n_mu = rtype(0.7);
+    sutherland.gas.cp = rtype(3.5);
+    sutherland.gas.R = rtype(1.0);
+    sutherland.gas.Pr = rtype(0.72);
+    int cases = 0;
+    for (const Gas & gas : {air, sutherland}) {
+        for (const double h : {1e-7, 1e-4, 1e-2, 0.3}) {
+            for (const WallThermal thermal : {WallThermal::ISOTHERMAL, WallThermal::HEAT_FLUX}) {
+                WallInput in;
+                in.h = h;
+                in.U = &gas == &air ? 20.0 : 1.5;
+                in.T = &gas == &air ? 300.0 : 2.0;
+                in.T_w = &gas == &air ? 280.0 : 1.0;
+                in.p = &gas == &air ? 1e5 : 1.0 / 1.4;
+                in.thermal = thermal;
+                const Output a = wall_model::evaluate(parameters(WallModelType::EQUILIBRIUM), gas, in);
+                const Output b = wall_model::evaluate(parameters(WallModelType::NON_EQUILIBRIUM), gas, in);
+                EXPECT_EQ(a.tau_w, b.tau_w) << h;
+                EXPECT_EQ(a.q_w, b.q_w) << h;
+                EXPECT_EQ(a.T_w, b.T_w) << h;
+                EXPECT_EQ(a.iterations, b.iterations) << h;
+                cases++;
+            }
+        }
+    }
+    EXPECT_EQ(cases, 16);
+}
+
+// The non-equilibrium model's error in a channel, documented in the guide: at
+// the U(h) that gives the equilibrium model u_tau = 1 (Re_tau = 2000), the mean
+// balance F = -tau_w / delta raises tau_w by 1.2% at h = 0.1 delta and 3.4% at
+// 0.3 delta (the mixing length is not corrected for the stress falling across
+// the layer). Fails if the documented numbers or the mixing length's
+// velocity scale |tau_w + F y| change.
+TEST(WallModel, NonEquilibriumChannelStressRise) {
+    const double Re = 2000.0;
+    const Gas gas = constant_gas(1.0 / Re, 1.0e7, 1.0);
+    for (const auto & [h, rise] : {std::pair{0.1, 0.0120}, std::pair{0.3, 0.0335}}) {
+        WallInput in;
+        in.h = h;
+        in.T = in.T_w = 1.0;
+        in.p = 1.0;
+        double lo = 1.0, hi = 60.0;
+        for (int i = 0; i < 100; i++) {
+            in.U = 0.5 * (lo + hi);
+            (wall_model::evaluate(parameters(WallModelType::EQUILIBRIUM), gas, in).tau_w > 1.0 ? hi : lo) = in.U;
+        }
+        double tau = 1.0;
+        for (int i = 0; i < 50; i++) {
+            in.F = -tau;
+            tau = wall_model::evaluate(parameters(WallModelType::NON_EQUILIBRIUM), gas, in).tau_w;
+        }
+        EXPECT_NEAR(tau - 1.0, rise, 0.0005) << h;
+    }
 }
 
 // The ODE model with variable properties (a hot, fast layer over a cold wall)
@@ -492,34 +588,44 @@ TEST(WallModel3D, ExpressionVelocityKeepsTheModel) {
 }
 
 // A restarted wall-modeled run reproduces the uninterrupted one bitwise: the
-// models keep no state. Fails if a model or the exchange data came to depend
-// on anything but the state (e.g. a filtered input without restart data).
+// models keep no state but the mass flow force of the last stage, which
+// non-equilibrium walls take and restart files carry. Fails if a model or the
+// exchange data came to depend on anything but the state (e.g. a filtered
+// input without restart data) or a restarted run's first stage lost that force.
 TEST(WallModel3D, RestartIsExact) {
-    const std::string dir = (scratch_dir() / "mallard_wall_model_restart").string();
-    const uint32_t n[3] = {4, 6, 3};
-    const std::string init = "type = \"analytical\"\nrho = \"1.0 + 0.1 * sin(6.283 * x)\"\n"
-                             "u = [\"0.5 + 0.1 * sin(6.283 * z)\", \"0.05 * sin(6.283 * x)\", \"0.0\"]\np = \"1.0\"\n";
-    auto input = [&](const std::string & sub, const std::string & initialize, const uint32_t steps) {
-        return channel_input("cartesian_prism", n, MODELED_GFM, MODELED_ODE, initialize,
-                             "n_steps = " + std::to_string(steps) + "\ncfl = 0.4\n",
-                             "[[write_data]]\nprefix = \"" + dir + "/" + sub +
-                                 "/restart\"\nformat = \"restart\"\ninterval = 5\n");
-    };
-    Solver straight;
-    straight.init(parse_toml(input("a", init, 10)));
-    straight.run();
-    straight.copy_device_to_host();
-    Solver first;
-    first.init(parse_toml(input("b", init, 5)));
-    first.run();
-    Solver second;
-    second.init(parse_toml(input("b", "type = \"restart\"\nfile = \"" + dir + "/b/restart_000005.restart\"\n", 10)));
-    second.run();
-    second.copy_device_to_host();
-    ASSERT_EQ(second.get_step(), straight.get_step());
-    for (uint32_t i = 0; i < straight.get_mesh()->n_cells; i++) {
-        for (uint8_t v = 0; v < N_CONSERVATIVE; v++) {
-            ASSERT_EQ(second.h_conservatives(i, v), straight.h_conservatives(i, v)) << "cell " << i;
+    const std::string non_equilibrium = "type = \"wall_isothermal\"\nT = 1.0\n"
+                                        "wall_model = { model = \"non_equilibrium\", exchange_cells = 2.5 }\n";
+    const std::tuple<std::string, std::string, std::string> cases[] = {
+        {MODELED_GFM, MODELED_ODE, ""},
+        {non_equilibrium, non_equilibrium, "[source]\nmass_flow = [0.6, 0.0, 0.0]\ngravity = [0.0, -0.1, 0.0]\n"}};
+    int run = 0;
+    for (const auto & [bottom, top, sources] : cases) {
+        const std::string dir = (scratch_dir() / ("mallard_wall_model_restart_" + std::to_string(run++))).string();
+        const uint32_t n[3] = {4, 6, 3};
+        const std::string init = "type = \"analytical\"\nrho = \"1.0 + 0.1 * sin(6.283 * x)\"\n"
+                                 "u = [\"0.5 + 0.1 * sin(6.283 * z)\", \"0.05 * sin(6.283 * x)\", \"0.0\"]\np = \"1.0\"\n";
+        auto input = [&](const std::string & sub, const std::string & initialize, const uint32_t steps) {
+            return channel_input("cartesian_prism", n, bottom, top, initialize,
+                                 "n_steps = " + std::to_string(steps) + "\ncfl = 0.4\n",
+                                 "[[write_data]]\nprefix = \"" + dir + "/" + sub +
+                                     "/restart\"\nformat = \"restart\"\ninterval = 5\n" + sources);
+        };
+        Solver straight;
+        straight.init(parse_toml(input("a", init, 10)));
+        straight.run();
+        straight.copy_device_to_host();
+        Solver first;
+        first.init(parse_toml(input("b", init, 5)));
+        first.run();
+        Solver second;
+        second.init(parse_toml(input("b", "type = \"restart\"\nfile = \"" + dir + "/b/restart_000005.restart\"\n", 10)));
+        second.run();
+        second.copy_device_to_host();
+        ASSERT_EQ(second.get_step(), straight.get_step());
+        for (uint32_t i = 0; i < straight.get_mesh()->n_cells; i++) {
+            for (uint8_t v = 0; v < N_CONSERVATIVE; v++) {
+                ASSERT_EQ(second.h_conservatives(i, v), straight.h_conservatives(i, v)) << "cell " << i << " " << bottom;
+            }
         }
     }
 }
@@ -629,6 +735,62 @@ TEST(WallModel3D, MixtureWallCarriesTheModelOfItsPerfectGas) {
         EXPECT_NEAR(in_mixture.force, in_perfect.force, 2e-4 * std::abs(in_perfect.force)) << model;
         EXPECT_GT(std::abs(in_mixture.force), 2.0 * std::abs(unmodeled.force)) << model;
         EXPECT_NEAR(in_mixture.momentum_rate, in_perfect.momentum_rate, 2e-4 * std::abs(in_perfect.momentum_rate)) << model;
+    }
+}
+
+// Laminar channel flow driven by [source] mass_flow or gravity between two
+// modeled walls (exchange at a quarter of the height, h+ < 1), from the exact
+// Poiseuille profile: the non-equilibrium model holds it, with the wall stress
+// 6 mu U_b / H and the bulk velocity G H^2 / (12 mu); the equilibrium model,
+// which takes the parabola's u(h) for a linear profile, lowers the stress to
+// 0.73 times that at a held mass flow and lets the flow speed up under
+// gravity. Fails if the model leaves out the mass flow force or gravity, or
+// takes either with the wrong sign.
+TEST(WallModel3D, NonEquilibriumWallsHoldLaminarPoiseuilleFlow) {
+    const uint32_t n[3] = {3, 16, 3};
+    const double mu = 0.2, U_b = 0.1, G = 12.0 * mu * U_b;  // rho = 1, H = 1
+    auto wall = [](const std::string & model) {
+        return "type = \"wall_isothermal\"\nT = 1.0\nwall_model = { model = \"" + model +
+               "\", exchange_distance = 0.25 }\n";
+    };
+    auto run = [&](const std::string & model, const std::string & source) {
+        auto solver = std::make_unique<Solver>();
+        solver->init(parse_toml(channel_input(
+            "cartesian", n, wall(model), wall(model),
+            "type = \"analytical\"\nrho = \"1.0\"\nu = [\"" + std::to_string(6.0 * U_b) +
+                " * y * (1 - y)\", \"0.0\", \"0.0\"]\np = \"1.0\"\n",
+            "t_stop = 4.0\ncfl = 0.4\n", "[source]\n" + source)));
+        solver->run();
+        solver->copy_device_to_host();
+        return solver;
+    };
+    auto bulk = [](const Solver & solver) {
+        const Mesh & mesh = *solver.get_mesh();
+        double m = 0.0, V = 0.0;
+        for (uint32_t i = 0; i < mesh.n_owned(); i++) {
+            m += double(mesh.h_cell_volume(i)) * double(solver.h_conservatives(i, 1) / solver.h_conservatives(i, 0));
+            V += double(mesh.h_cell_volume(i));
+        }
+        return m / V;
+    };
+    const double tau_A = 6.0 * mu * U_b * 0.6;
+    const std::string held = "mass_flow = [" + std::to_string(U_b) + ", 0.0, 0.0]\n";
+    const std::string gravity = "gravity = [" + std::to_string(G) + ", 0.0, 0.0]\n";
+    for (const std::string & model : {std::string("non_equilibrium"), std::string("equilibrium")}) {
+        const bool exact = model == "non_equilibrium";
+        auto solver = run(model, held);
+        const double F = double(solver->calc_force(device_zone_faces(*solver->get_mesh(), "bottom"))[3]);
+        if (exact) {
+            EXPECT_NEAR(F, tau_A, 0.01 * tau_A) << model;
+        } else {
+            EXPECT_LT(F, 0.85 * tau_A) << model;
+        }
+        const double U = bulk(*run(model, gravity));
+        if (exact) {
+            EXPECT_NEAR(U, U_b, 0.01 * U_b) << model;
+        } else {
+            EXPECT_GT(U, 1.1 * U_b) << model;
+        }
     }
 }
 
