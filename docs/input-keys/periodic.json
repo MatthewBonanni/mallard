@@ -24,6 +24,7 @@
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",
   "examples/forced_isotropic_turbulence/input.toml",
+  "examples/hydrogen_slab/input.toml",
   "examples/isotropic_turbulence/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/particle_cloud/input.toml",
