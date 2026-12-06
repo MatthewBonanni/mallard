@@ -23,10 +23,12 @@
 #include <string>
 #include <vector>
 
+#include "comm.h"
 #include "data_paths.h"
 #include "inflow_plane.h"
 #include "scratch.h"
 #include "input.h"
+#include "mesh_block.h"
 
 #include "test_fixtures.h"
 
@@ -183,6 +185,19 @@ inline Input example_under_preset(const ExampleCase & c, uint64_t n_steps, int64
     if (outputs) {
         if (!input.contains("output")) table["output"] = Input::table_type{};
         table["output"].as_table()["check_interval"] = 1000000;
+        // Particle snapshots are VTKHDF, which a build without HDF5 (or with serial HDF5 on several ranks) refuses
+        if (input.contains("write_data") && !(have_hdf5() && (comm::size() == 1 || have_parallel_hdf5()))) {
+            Input::array_type kept;
+            for (const auto & w : input.at("write_data").as_array()) {
+                if (!w.contains("particle_fields")) kept.push_back(w);
+            }
+            if (kept.empty()) {
+                table.erase("write_data");
+            } else {
+                table["write_data"] = kept;
+            }
+            erase_unreferenced_regions(input);
+        }
     } else {
         table["output"] = Input::table_type{{"check_interval", 1000000}};
         for (const char * key : {"write_data", "probes", "statistics", "forces", "triggers"}) table.erase(key);

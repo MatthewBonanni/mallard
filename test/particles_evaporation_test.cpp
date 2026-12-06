@@ -262,6 +262,27 @@ TEST(DropletTest, DropletIsRemovedAtTheMinimumDiameterAfterItsLifetime) {
     }
 }
 
+TEST(DropletTest, SnapshotsHoldTheDropletsTemperatureDiameterAndMass) {
+    const double d0 = 50e-6;
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(quiescent(d0, 340.0, "d2_law", run(20, 1e-5))));
+    solver.run();
+    Particles & p = *solver.get_particles();
+    const uint32_t k = p.add_snapshot({"T_P", "D_P", "M_P"}, nullptr, "write_data[0].particle_fields", 0);
+    EXPECT_FALSE(p.snapshot_reads_gas(k));
+    p.stage_snapshot(k);
+    Kokkos::fence();
+    const ParticleCloud cloud = p.snapshot(k);
+    const auto records = p.gather();
+    ASSERT_EQ(records.size(), 1u);
+    ASSERT_EQ(cloud.values.size(), 3u);
+    EXPECT_LT(records[0].d, d0);
+    EXPECT_NEAR(cloud.values[0], records[0].T, roundoff(1e-12) * records[0].T);
+    EXPECT_NEAR(cloud.values[1], records[0].d, roundoff(1e-12) * records[0].d);
+    EXPECT_NEAR(cloud.values[2], records[0].m, roundoff(1e-12) * records[0].m);
+}
+
 TEST(DropletTest, IsolatedDropletHeatsToTheWetBulbTemperatureOfAbramzonAndSirignano) {
     // At rest (Sh* = Nu* = 2), the droplet stops heating where the heat into the liquid,
     // mdot (cp_v (T - T_s) / B_T - L), vanishes: B_T = cp_v (T - T_s) / L, B_T = (1 + B_M)^phi - 1,
