@@ -677,6 +677,418 @@ void allocate_samples(Probes::Samples & s, const std::vector<uint32_t> & h_cells
 
 } // namespace
 
+namespace {
+
+using lagrange::Shape;
+
+/** @brief The position of node l of a Lagrange cell of degree q: its own, or on the cell's linear map. */
+lagrange::Point piece_node(const lagrange::Piece & piece, const uint32_t q, const size_t l) {
+    if (piece.exact) return piece.points[l];
+    static std::map<std::pair<Shape, uint32_t>, std::vector<double>> cache;
+    auto [it, fresh] = cache.try_emplace({piece.shape, q});
+    if (fresh) it->second = lagrange::basis(piece.shape, 1, lagrange::reference_nodes(piece.shape, q));
+    const size_t n = piece.points.size();
+    lagrange::Point x{};
+    for (size_t k = 0; k < n; k++) {
+        for (size_t d = 0; d < 3; d++) x[d] += it->second[l * n + k] * piece.points[k][d];
+    }
+    return x;
+}
+
+/** @brief The point of a Lagrange cell of degree q at reference coordinates xi. */
+lagrange::Point piece_point(const lagrange::Piece & piece, const uint32_t q, const lagrange::Point & xi) {
+    const std::vector<double> b = lagrange::basis(piece.shape, piece.exact ? q : 1, std::span(&xi, 1));
+    lagrange::Point x{};
+    for (size_t k = 0; k < piece.points.size(); k++) {
+        for (size_t d = 0; d < 3; d++) x[d] += b[k] * piece.points[k][d];
+    }
+    return x;
+}
+
+/** @brief How far xi lies inside the reference cell of shape: its least distance to a face's plane (< 0 outside). */
+double inside(const Shape shape, const lagrange::Point & xi) {
+    double m = std::numeric_limits<double>::infinity();
+    const auto at_least = [&](const double v) { m = std::min(m, v); };
+    switch (shape) {
+        case Shape::TRIANGLE:
+        case Shape::TETRAHEDRON: {
+            double sum = 0.0;
+            for (size_t d = 0; d < N_DIM; d++) {
+                at_least(xi[d]);
+                sum += xi[d];
+            }
+            at_least(1.0 - sum);
+            break;
+        }
+        case Shape::WEDGE:
+            at_least(xi[0]);
+            at_least(xi[1]);
+            at_least(1.0 - xi[0] - xi[1]);
+            at_least(xi[2]);
+            at_least(1.0 - xi[2]);
+            break;
+        default:
+            for (size_t d = 0; d < N_DIM; d++) {
+                at_least(xi[d]);
+                at_least(1.0 - xi[d]);
+            }
+    }
+    return m;
+}
+
+/** @brief Solves J x = r by Cramer's rule. */
+template <size_t n>
+void cramer(const double (&J)[n][n], const double (&r)[n], double (&x)[n]) {
+    if constexpr (n == 2) {
+        const double det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+        x[0] = (r[0] * J[1][1] - r[1] * J[0][1]) / det;
+        x[1] = (J[0][0] * r[1] - J[1][0] * r[0]) / det;
+    } else {
+        const auto det3 = [](const double (&m)[n][n]) {
+            return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                   m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        };
+        const double det = det3(J);
+        for (size_t j = 0; j < n; j++) {
+            double m[n][n];
+            for (size_t a = 0; a < n; a++) {
+                for (size_t b = 0; b < n; b++) m[a][b] = b == j ? r[a] : J[a][b];
+            }
+            x[j] = det3(m) / det;
+        }
+    }
+}
+
+/**
+ * @brief The reference coordinates of x in a Lagrange cell of degree q: Newton's method on its map from the
+ *        reference cell's center, with a central-difference Jacobian.
+ */
+lagrange::Point reference_point(const lagrange::Piece & piece, const uint32_t q, const lagrange::Point & x) {
+    lagrange::Point xi{};
+    const std::vector<lagrange::Point> corners = lagrange::reference_nodes(piece.shape, 1);
+    for (const auto & c : corners) {
+        for (size_t d = 0; d < 3; d++) xi[d] += c[d] / static_cast<double>(corners.size());
+    }
+    double size = 0.0;
+    for (const auto & p : piece.points) {
+        for (size_t d = 0; d < N_DIM; d++) size = std::max(size, std::abs(p[d] - piece.points[0][d]));
+    }
+    constexpr double H = 1.0e-6;
+    for (int iteration = 0; iteration < 50; iteration++) {
+        const lagrange::Point f = piece_point(piece, q, xi);
+        double r[N_DIM], J[N_DIM][N_DIM];
+        for (size_t d = 0; d < N_DIM; d++) r[d] = x[d] - f[d];
+        for (size_t j = 0; j < N_DIM; j++) {
+            lagrange::Point a = xi, b = xi;
+            a[j] += H;
+            b[j] -= H;
+            const lagrange::Point fa = piece_point(piece, q, a), fb = piece_point(piece, q, b);
+            for (size_t d = 0; d < N_DIM; d++) J[d][j] = (fa[d] - fb[d]) / (2.0 * H);
+        }
+        double step[N_DIM];
+        cramer(J, r, step);
+        double change = 0.0;
+        for (size_t d = 0; d < N_DIM; d++) {
+            xi[d] += step[d];
+            change = std::max(change, std::abs(step[d]));
+        }
+        double residual = 0.0;
+        for (size_t d = 0; d < N_DIM; d++) residual = std::max(residual, std::abs(r[d]));
+        if (change < 1.0e-14 || residual <= 1.0e-15 * size) break;
+    }
+    return xi;
+}
+
+} // namespace
+
+/**
+ * @brief The C0 projection on the device: codes evaluated at the slots of the owned cells the projection packs
+ *        (the polynomial of each at a node of its Lagrange cells of the slot's key), a chunk of samples at a time,
+ *        and averaged over each group into averages. Built once; update allocates nothing and waits for nothing.
+ */
+struct Probes::Projection {
+    std::shared_ptr<NodeProjection> projection;
+    uint32_t n_columns = 0, block = 0;
+    Samples chunk;  // refilled from the arrays below
+    std::vector<uint32_t> first = {0}, unique_first = {0};  // per chunk: its first sample, its first unique cell
+    Kokkos::View<uint32_t *> cells, unique, slots;           // per sample, per chunk's cells once each, per sample
+    Kokkos::View<rtype *[N_DIM]> offsets;
+    Kokkos::View<rtype *> radius;
+    Kokkos::View<uint32_t> count, unique_count;
+    Kokkos::View<double **, Kokkos::LayoutRight> averages;   // per group
+
+    /** @brief Enqueues the codes' averages over each group (collective among neighbors; capturable). */
+    void update(const Kokkos::View<int32_t *> & codes, const ProbeFields & fields, const ProbeReference & reference) {
+        for (uint32_t j0 = 0; j0 < n_columns; j0 += block) {
+            projection->begin(std::min(block, n_columns - j0));
+            for (size_t k = 0; k + 1 < first.size(); k++) {
+                load(k);
+                chunk.evaluate(Sampling::POINT, codes, fields, reference, false);
+                const auto rows = std::make_pair(size_t(0), size_t(first[k + 1] - first[k]));
+                projection->pack(Kokkos::subview(chunk.values, rows, Kokkos::ALL), slots, first[k], j0);
+            }
+            projection->average(averages, j0);
+        }
+    }
+
+    /** @brief Chunk k's samples into chunk. */
+    void load(const size_t k) const {
+        const uint32_t a = first[k], n = first[k + 1] - first[k], u = unique_first[k], n_unique = unique_first[k + 1] - u;
+        const auto all_cells = cells, all_unique = unique;
+        const auto all_offsets = offsets;
+        const auto all_radius = radius;
+        const auto c = chunk.cells, uc = chunk.unique_cells;
+        const auto o = chunk.inside_offsets;
+        const auto r = chunk.radius;
+        const auto counted = count, unique_counted = unique_count;
+        const bool radii = r.extent(0) > 0;
+        gated::parallel_for("c0_projection_load", std::max(n, n_unique), KOKKOS_LAMBDA(const uint32_t i) {
+            if (i == 0) {
+                counted() = n;
+                unique_counted() = n_unique;
+            }
+            if (i < n_unique) uc(i) = all_unique(u + i);
+            if (i >= n) return;
+            c(i) = all_cells(a + i);
+            for (int d = 0; d < N_DIM; d++) o(i, d) = all_offsets(a + i, d);
+            if (radii) r(i) = all_radius(a + i);
+        });
+    }
+};
+
+/** @brief continuity = "C0" of a set of samples: each value the sum of weight times its groups' averages. */
+struct Probes::C0Samples {
+    std::shared_ptr<Projection> projection;
+    Kokkos::View<uint32_t *> first, group;  // per sample: its terms; per term: its group
+    Kokkos::View<double *> weight;
+
+    void evaluate(const Kokkos::View<rtype **, Kokkos::LayoutRight> & values, const Kokkos::View<int32_t *> & codes,
+                  const ProbeFields & fields, const ProbeReference & reference) const {
+        projection->update(codes, fields, reference);
+        const auto f = first, g = group;
+        const auto w = weight;
+        const auto averages = projection->averages;
+        const uint32_t n_vars = static_cast<uint32_t>(values.extent(1));
+        gated::parallel_for("probe_c0_values", static_cast<uint32_t>(values.extent(0)), KOKKOS_LAMBDA(const uint32_t s) {
+            for (uint32_t v = 0; v < n_vars; v++) {
+                double sum = 0.0;
+                for (uint32_t i = f(s); i < f(s + 1); i++) sum += w(i) * averages(g(i), v);
+                values(s, v) = static_cast<rtype>(sum);
+            }
+        });
+    }
+};
+
+namespace {
+
+/**
+ * @brief The C0 projection of degree q of the Lagrange nodes of the owned cells targets (in increasing order):
+ *        groups of their slots' keys over the local cells sharing them (every local cell a candidate with all, else
+ *        those sharing a node or periodic class with a target), each target's own slots inside it alone (interior).
+ *        on_target(t, its slots, each slot's group) for each target in turn. Collective.
+ */
+std::shared_ptr<Probes::Projection> build_projection(
+    const Mesh & mesh, const Distribution * dist, const bool nccl, const uint32_t q, const bool interior,
+    const std::vector<uint32_t> & targets, const bool all, const uint32_t n_columns, const bool gradients,
+    const std::function<void(uint32_t, const node_projection::LagrangeSlots &, const std::vector<int64_t> &)> & on_target) {
+    using node_projection::LagrangeKey;
+    const curved::Geometry * curves = mesh.curved_geometry.get();
+    const bool classes = !mesh.h_node_key.empty() && !mesh.is_rotational();
+    const uint32_t width = node_projection::lagrange_width(mesh, q, interior);
+    const auto node_class = [&](const uint32_t n) { return classes ? mesh.h_node_key[n] : uint64_t(n); };
+    const auto group_key = [&](const node_projection::LagrangeSlots & cs, const size_t i) {
+        return classes ? node_projection::class_key(mesh, cs.keys[i], cs.local[i]) : cs.keys[i];
+    };
+    using Members = std::vector<std::pair<uint64_t, uint32_t>>;  // (global cell, slot), summed in this order
+    std::map<LagrangeKey, int64_t> by_key;
+    std::vector<Members> members;
+    std::unordered_map<uint64_t, uint8_t> target_classes;
+    std::vector<uint8_t> is_target(mesh.n_cells, 0);
+    for (const uint32_t t : targets) {
+        is_target[t] = 1;
+        const node_projection::LagrangeSlots cs = node_projection::lagrange_slots(mesh, curves, t, q, interior);
+        std::vector<int64_t> group(cs.n_slots, -1);
+        for (uint32_t i = 0; i < cs.n_slots; i++) {
+            if (i >= cs.keys.size()) {
+                group[i] = static_cast<int64_t>(members.size());
+                members.push_back({{mesh.h_global_cell(t), t * width + i}});
+                continue;
+            }
+            const auto [it, fresh] = by_key.try_emplace(group_key(cs, i), static_cast<int64_t>(members.size()));
+            if (fresh) members.emplace_back();
+            group[i] = it->second;
+        }
+        if (!all) {
+            for (uint32_t k = 0; k < mesh.h_n_nodes_of_cell(t); k++) target_classes[node_class(mesh.h_node_of_cell(t, k))] = 1;
+        }
+        on_target(t, cs, group);
+    }
+    for (uint32_t c = 0; c < mesh.n_cells; c++) {
+        bool candidate = all;
+        for (uint32_t k = 0; k < mesh.h_n_nodes_of_cell(c) && !candidate; k++) {
+            candidate = target_classes.count(node_class(mesh.h_node_of_cell(c, k))) > 0;
+        }
+        if (!candidate) continue;
+        const node_projection::LagrangeSlots cs = node_projection::lagrange_slots(mesh, curves, c, q, false);
+        for (size_t i = 0; i < cs.keys.size(); i++) {
+            const auto it = by_key.find(group_key(cs, i));
+            if (it != by_key.end()) members[size_t(it->second)].emplace_back(mesh.h_global_cell(c), c * width + uint32_t(i));
+        }
+    }
+    std::vector<uint32_t> offsets = {0}, group_slots;
+    for (Members & m : members) {
+        std::sort(m.begin(), m.end());
+        for (const auto & [g, slot] : m) group_slots.push_back(slot);
+        offsets.push_back(static_cast<uint32_t>(group_slots.size()));
+    }
+    auto out = std::make_shared<Probes::Projection>();
+    out->projection = std::make_shared<NodeProjection>(mesh, dist, nccl, width, offsets, group_slots);
+
+    // The samples: every slot of the cells packed, at a node of it, by cell then slot
+    std::vector<uint32_t> h_cells, h_slots;
+    std::vector<rtype> h_offsets, h_radius;
+    for (const uint32_t c : out->projection->packed_cells()) {
+        const node_projection::LagrangeSlots cs = node_projection::lagrange_slots(mesh, curves, c, q, interior);
+        std::vector<lagrange::Point> at(cs.n_slots);
+        std::vector<uint8_t> found(cs.n_slots, 0);
+        size_t l = 0;
+        for (const lagrange::Piece & piece : cs.pieces) {
+            const size_t m = lagrange::n_nodes(piece.shape, q);
+            for (size_t j = 0; j < m; j++, l++) {
+                const int32_t s = cs.slot[l];
+                if (s < 0 || found[size_t(s)]) continue;
+                found[size_t(s)] = 1;
+                at[size_t(s)] = piece_node(piece, q, j);
+            }
+        }
+        for (uint32_t i = 0; i < cs.n_slots; i++) {
+            // Inside a cell its own: only its samples read it
+            if (!found[i] || (i >= cs.keys.size() && !is_target[c])) continue;
+            h_cells.push_back(c);
+            h_slots.push_back(c * width + i);
+            for (size_t d = 0; d < N_DIM; d++) {
+                h_offsets.push_back(static_cast<rtype>(at[i][d] - static_cast<double>(mesh.h_cell_coords(c, d))));
+            }
+            if (mesh.axisymmetric) h_radius.push_back(static_cast<rtype>(at[i][1]));
+        }
+    }
+    Probes::Projection & p = *out;
+    constexpr size_t CHUNK = size_t(1) << 20;
+    const size_t n = h_cells.size();
+    std::vector<uint32_t> h_unique;
+    for (size_t a = 0; a < n; a += CHUNK) {
+        const size_t b = std::min(n, a + CHUNK);
+        for (size_t i = a; i < b; i++) {
+            if (i == a || h_cells[i] != h_cells[i - 1]) h_unique.push_back(h_cells[i]);
+        }
+        p.first.push_back(static_cast<uint32_t>(b));
+        p.unique_first.push_back(static_cast<uint32_t>(h_unique.size()));
+    }
+    p.cells = to_device(h_cells, "c0_projection_cells");
+    p.unique = to_device(h_unique, "c0_projection_unique");
+    p.slots = to_device(h_slots, "c0_projection_slots");
+    p.offsets = Kokkos::View<rtype *[N_DIM]>("c0_projection_offsets", n);
+    const auto h_offsets_view = Kokkos::create_mirror_view(p.offsets);
+    for (size_t i = 0; i < n; i++) {
+        for (size_t d = 0; d < N_DIM; d++) h_offsets_view(i, d) = h_offsets[i * N_DIM + d];
+    }
+    Kokkos::deep_copy(p.offsets, h_offsets_view);
+    if (mesh.axisymmetric) p.radius = to_device(h_radius, "c0_projection_radius");
+    p.count = Kokkos::View<uint32_t>("c0_projection_count");
+    p.unique_count = Kokkos::View<uint32_t>("c0_projection_unique_count");
+
+    const size_t m = std::max<size_t>(std::min(n, CHUNK), 1);
+    Probes::Samples & s = p.chunk;
+    s.polynomial_gradients = gradients;
+    std::vector<uint32_t> iota(m);
+    std::iota(iota.begin(), iota.end(), 0u);
+    s.cells = Kokkos::View<uint32_t *>("c0_chunk_cells", m);
+    s.count = p.count;
+    s.inside = to_device(iota, "c0_chunk_inside");
+    s.inside_cells = s.cells;
+    s.inside_offsets = Kokkos::View<rtype *[N_DIM]>("c0_chunk_offsets", m);
+    s.unique_cells = Kokkos::View<uint32_t *>("c0_chunk_unique", m);
+    s.unique_count = p.unique_count;
+    s.inside_W = Kokkos::View<rtype *[N_CONSERVATIVE]>("c0_chunk_inside_W", m);
+    s.W = Kokkos::View<rtype *[N_CONSERVATIVE]>("c0_chunk_W", m);
+    s.values = Kokkos::View<rtype **, Kokkos::LayoutRight>("c0_chunk_values", m, n_columns);
+    if (gradients) {
+        s.inside_dW = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("c0_chunk_inside_dW", m);
+        s.inside_exact = Kokkos::View<uint8_t *>("c0_chunk_inside_exact", m);
+        s.dW = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("c0_chunk_dW", m);
+        s.exact = Kokkos::View<uint8_t *>("c0_chunk_exact", m);
+    }
+    if (mesh.axisymmetric) s.radius = Kokkos::View<rtype *>("c0_chunk_radius", m);
+    p.n_columns = n_columns;
+    p.block = out->projection->columns_per_pass(n_columns);
+    p.averages = Kokkos::View<double **, Kokkos::LayoutRight>("c0_projection_averages", out->projection->n_groups(), n_columns);
+    out->projection->reserve(p.block);
+    return out;
+}
+
+} // namespace
+
+void Probes::attach_c0(Samples & s, const Mesh & mesh, const std::vector<int32_t> & codes, const bool gradients) const {
+    const uint32_t q = std::max<uint32_t>(polynomial_degree, 1);
+    const size_t n = s.cells.extent(0);
+    // Each sample's point: its cell's centroid moved by its offset (its centroid where it is the cell's average)
+    std::vector<lagrange::Point> x(n);
+    for (size_t i = 0; i < n; i++) {
+        for (size_t d = 0; d < N_DIM; d++) x[i][d] = static_cast<double>(mesh.h_cell_coords(s.host_cells[i], d));
+    }
+    const auto h_inside = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), s.inside);
+    const auto h_offsets = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), s.inside_offsets);
+    for (size_t j = 0; j < h_inside.extent(0); j++) {
+        for (size_t d = 0; d < N_DIM; d++) x[h_inside(j)][d] += static_cast<double>(h_offsets(j, d));
+    }
+    std::vector<uint32_t> targets = s.host_cells;
+    std::sort(targets.begin(), targets.end());
+    targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+    struct Target {
+        std::vector<lagrange::Piece> pieces;
+        std::vector<int64_t> node_group;  // per node of its pieces in turn
+    };
+    std::map<uint32_t, Target> of;
+    auto c0 = std::make_shared<C0Samples>();
+    c0->projection = build_projection(
+        mesh, distribution_c0, nccl_c0, q, true, targets, false, static_cast<uint32_t>(codes.size()), gradients,
+        [&](const uint32_t t, const node_projection::LagrangeSlots & cs, const std::vector<int64_t> & group) {
+            Target & target = of[t];
+            target.pieces = cs.pieces;
+            for (const int32_t slot : cs.slot) target.node_group.push_back(group[size_t(slot)]);
+        });
+    // Each sample: the Lagrange basis of the piece of its cell it lies deepest in, at its reference coordinates
+    std::vector<uint32_t> h_first = {0}, h_group;
+    std::vector<double> h_weight;
+    for (size_t i = 0; i < n; i++) {
+        const Target & t = of.at(s.host_cells[i]);
+        size_t best = 0, first_node = 0, best_first = 0;
+        lagrange::Point best_xi{};
+        double depth = -std::numeric_limits<double>::infinity();
+        for (size_t pi = 0; pi < t.pieces.size(); pi++) {
+            const lagrange::Point xi = reference_point(t.pieces[pi], q, x[i]);
+            const double d = inside(t.pieces[pi].shape, xi);
+            if (d > depth) {
+                depth = d;
+                best = pi;
+                best_xi = xi;
+                best_first = first_node;
+            }
+            first_node += lagrange::n_nodes(t.pieces[pi].shape, q);
+        }
+        const std::vector<double> b = lagrange::basis(t.pieces[best].shape, q, std::span(&best_xi, 1));
+        for (size_t l = 0; l < b.size(); l++) {
+            h_group.push_back(static_cast<uint32_t>(t.node_group[best_first + l]));
+            h_weight.push_back(b[l]);
+        }
+        h_first.push_back(static_cast<uint32_t>(h_group.size()));
+    }
+    c0->first = to_device(h_first, "probe_c0_first");
+    c0->group = to_device(h_group, "probe_c0_group");
+    c0->weight = to_device(h_weight, "probe_c0_weight");
+    s.c0 = std::move(c0);
+}
+
 /**
  * @brief Rank 0: a C0 surface's vertices, one per position (each crossing is the same bit for bit in every element
  *        it bounds), with the point variables' values there and the unit normals, the sums of the elements' area
@@ -1326,6 +1738,7 @@ std::string Probes::Probe::sampling_json() const {
     b.add("schema", snapshot_block::PROBE_SAMPLING).add("version", snapshot_block::PROBE_SAMPLING_VERSION);
     b.add("probe", name).add("sampling", point ? "point" : "cell");
     b.raw("reconstruction", point ? reconstruction.json() : "null");
+    if (!continuity.empty()) b.add("continuity", continuity);
     std::string list = "[";
     const double window_start = average_t_last - average_weight;
     for (size_t v = 0; v < variables.size(); v++) {
@@ -1505,6 +1918,10 @@ void Probes::Samples::set_normals(const std::vector<probe::Point> & n) {
 
 void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes, const ProbeFields & fields,
                                const ProbeReference & reference, bool need_gradients, bool diffusive) {
+    if (c0) {
+        c0->evaluate(values, codes, fields, reference);
+        return;
+    }
     const uint32_t n = static_cast<uint32_t>(cells.extent(0));
     const uint32_t n_vars = static_cast<uint32_t>(codes.extent(0));
     const uint32_t * counted = count.data();
@@ -2307,7 +2724,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                                                                  : "docs/guide/geometry.md#regions-defined-by-the-solution"});
         }
     }
-    bool c0 = false;
+    bool c0 = false, probe_c0 = false;
     const auto c0_unsupported = [&](const std::string & what) {
         throw InputError(Diagnostic{.key = key + "." + continuity::KEY,
                                     .line = line_of(entry, continuity::KEY),
@@ -2330,12 +2747,21 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     } else {
     // Keys that do not apply to a region probe are not read, so its resolved input does not set them
     const bool reductions_only = region && !p.resampled;
-    const std::string sampling = find_value_or<std::string>(entry, "sampling", "cell");
+    probe_c0 = continuity::read_c0(entry, key);
+    const std::string sampling = find_value_or<std::string>(entry, "sampling", probe_c0 ? "point" : "cell");
     record_options(key + ".sampling", {"cell", "point"});
     if (sampling == "point") {
         p.sampling = Sampling::POINT;
     } else if (sampling != "cell") {
         throw InputError(key + ".sampling = \"" + sampling + "\" is not one of: cell, point.");
+    }
+    if (probe_c0 && p.sampling == Sampling::CELL) {
+        throw InputError(Diagnostic{.key = key + ".sampling",
+                                    .line = line_of(entry, "sampling"),
+                                    .message = "= \"cell\" reads cell averages, and continuity = \"C0\" the C0 "
+                                               "projection at points",
+                                    .fix = "Remove sampling, or remove continuity",
+                                    .docs = "docs/guide/probes.md#continuous-values"});
     }
     const std::string format = reductions_only ? "csv" : find_value_or<std::string>(entry, "format", "csv");
     record_options(key + ".format", {"csv", "hdf5", "vtkhdf", "vtp"});
@@ -2406,7 +2832,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     if (p.variables.empty()) throw InputError(key + ".fields is empty.");
     std::vector<int32_t> h_codes;
     for (const auto & v : p.variables) {
-        if ((p.lagrange_degree > 0 || c0) && code::point_code(v) >= 0) {
+        if ((p.lagrange_degree > 0 || c0 || probe_c0) && code::point_code(v) >= 0) {
             h_codes.push_back(code::point_code(v));
             continue;
         }
@@ -2484,9 +2910,33 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                              " needs a reference = {rho, u, p}, in the probe or in [output].");
         }
     }
+    if (probe_c0) {
+        const auto unsupported = [&](const std::string & what) {
+            throw InputError(Diagnostic{.key = key + "." + continuity::KEY,
+                                        .line = line_of(entry, continuity::KEY),
+                                        .message = "= \"" + continuity::C0 + "\" is for probes of points, curves, cut "
+                                                   "planes, surfaces and fixed regions, not " + what,
+                                        .fix = "Remove " + continuity::KEY,
+                                        .docs = "docs/guide/probes.md#continuous-values"});
+        };
+        if (boundary) unsupported("boundary probes");
+        if (p.solution || (region && region->moving())) unsupported("regions that move or follow the solution");
+        for (size_t v = 0; v < p.variables.size(); v++) {
+            const int32_t k = h_codes[v];
+            const bool cell_column = std::any_of(p.cell_columns.begin(), p.cell_columns.end(),
+                                                 [&](const auto & c) { return c.first == v; });
+            if (!cell_column && (k >= code::POINT_DERIVED || k < CellSampler::FIRST_SPECIES)) continue;
+            throw InputError(Diagnostic{.key = key + ".fields",
+                                        .line = line_of(entry, "fields"),
+                                        .message = "lists " + p.variables[v] + ", which has no value at a point to "
+                                                   "project, with continuity = \"" + continuity::C0 + "\"",
+                                        .fix = "Remove " + p.variables[v] + ", or write it from a probe without continuity",
+                                        .docs = "docs/guide/probes.md#continuous-values"});
+        }
+    }
     p.transport = p.gradients && !species_names.empty();
     p.nodes.polynomial_gradients =
-        p.lagrange_degree > 0 && (p.gradients || std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) {
+        (p.lagrange_degree > 0 || probe_c0) && (p.gradients || std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) {
             return k >= code::POINT_DERIVED && k < code::POINT_DERIVED + code::MACH;
         }));
     p.diffusive = std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) { return code::diffusive(k); });
@@ -2715,6 +3165,19 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         }
     }
 
+    if (probe_c0 && mesh_in) {
+        if (mesh_in->curved_geometry) {
+            throw InputError(Diagnostic{.key = key + "." + continuity::KEY,
+                                        .line = line_of(entry, continuity::KEY),
+                                        .message = "= \"" + continuity::C0 + "\" is for meshes without curved cells so far",
+                                        .fix = "Remove " + continuity::KEY,
+                                        .docs = "docs/guide/probes.md#continuous-values"});
+        }
+        for (Samples * set : {&p.nodes, &p.quadrature}) {
+            if (set->n_global > 0) attach_c0(*set, *mesh_in, h_codes, p.nodes.polynomial_gradients);
+        }
+        p.continuity = continuity::C0;
+    }
     for (size_t v = 0; v < p.variables.size(); v++) {
         const int32_t k = h_codes[v];
         const bool cell_column = std::any_of(p.cell_columns.begin(), p.cell_columns.end(),
@@ -3131,11 +3594,11 @@ struct Probes::NodeOutput {
     NodeValues * nodes = nullptr;
     const Mesh * mesh = nullptr;
     std::vector<std::string> species_names;
-    std::shared_ptr<node_projection::Layout> layout;
+    std::shared_ptr<Projection> projection;
     std::vector<std::string> names;  // the requested fields, in the order of codes
     Kokkos::View<int32_t *> codes;
-    bool gradients = false;
-    std::vector<rtype> values;  // [field][local node]
+    Kokkos::View<uint32_t *> node_group;  // per local node: its group, or UINT32_MAX (of no owned cell)
+    Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace> values;  // [field][local node]
 };
 
 bool Probes::any_gradients() const {
@@ -4747,7 +5210,7 @@ std::vector<double> Probes::project(const Mesh & mesh, const NodeProjection & pr
             samples.evaluate(Sampling::POINT, codes, fields, reference, false, false);
             projection.pack(samples.values, slots, static_cast<uint32_t>(first), j0);
         }
-        projection.average(fields.distribution, fields.nccl, averages, j0);
+        projection.average(averages, j0);
     }
     const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), averages);
     return {h.data(), h.data() + h.size()};
@@ -4771,44 +5234,53 @@ void Probes::init_nodes(NodeValues & nodes, const Mesh & mesh, const std::vector
     nodes.values = [&o](const std::string & name) {
         const size_t f = static_cast<size_t>(std::ranges::find(o.names, name) - o.names.begin());
         if (f == o.names.size()) throw std::logic_error("C0 projection: " + name + " was not requested");
-        return o.values.data() + f * o.mesh->n_nodes;
+        return static_cast<const rtype *>(o.values.data() + f * o.mesh->n_nodes);
     };
 }
 
-void Probes::update_nodes(const ProbeFields & fields) {
+void Probes::setup_nodes() {
     NodeOutput & o = *node_output;
+    if (o.projection || o.nodes->requested.empty()) return;
     const Mesh & mesh = *o.mesh;
-    if (!o.layout) {
-        o.layout = std::make_shared<node_projection::Layout>(mesh, 1);
-        o.names = o.nodes->requested;
-        std::vector<int32_t> codes;
-        for (const std::string & name : o.names) {
-            const int32_t pc = code::point_code(name);
-            codes.push_back(pc >= 0 ? pc : variable_code(name, o.species_names, "write_data.fields"));
-        }
-        o.gradients = std::ranges::any_of(codes, [](int32_t c) {
-            return c >= code::POINT_DERIVED && c < code::POINT_DERIVED + code::MACH;
+    o.names = o.nodes->requested;
+    std::vector<int32_t> codes;
+    for (const std::string & name : o.names) {
+        const int32_t pc = code::point_code(name);
+        codes.push_back(pc >= 0 ? pc : variable_code(name, o.species_names, "write_data.fields"));
+    }
+    const bool gradients = std::ranges::any_of(codes, [](int32_t c) {
+        return c >= code::POINT_DERIVED && c < code::POINT_DERIVED + code::MACH;
+    });
+    o.codes = to_device(codes, "c0_node_codes");
+    std::vector<uint32_t> owned(mesh.n_owned()), node_group(mesh.n_nodes, UINT32_MAX);
+    std::iota(owned.begin(), owned.end(), 0u);
+    o.projection = build_projection(
+        mesh, distribution_c0, nccl_c0, 1, false, owned, true, static_cast<uint32_t>(codes.size()), gradients,
+        [&](uint32_t, const node_projection::LagrangeSlots & cs, const std::vector<int64_t> & group) {
+            for (size_t i = 0; i < cs.keys.size(); i++) node_group[cs.local[i][0]] = static_cast<uint32_t>(group[i]);
         });
-        o.codes = to_device(codes, "c0_node_codes");
-    }
-    const node_projection::Layout & layout = *o.layout;
-    const std::vector<double> rows = project(mesh, *layout.projection, layout.sample_cells, layout.sample_slots,
-                                             layout.sample_points, o.codes, o.gradients, fields, ProbeReference{});
-    const size_t n_fields = o.names.size();
-    o.values.assign(n_fields * mesh.n_nodes, rtype(0));
-    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
-        for (uint32_t k = 0; k < mesh.h_n_nodes_of_cell(c); k++) {
-            const size_t row = layout.anchor_row[layout.first[c] + k];
-            const uint32_t n = mesh.h_node_of_cell(c, k);
-            for (size_t f = 0; f < n_fields; f++) o.values[f * mesh.n_nodes + n] = static_cast<rtype>(rows[row * n_fields + f]);
-        }
-    }
+    o.node_group = to_device(node_group, "c0_node_group");
+    o.values = Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace>("c0_node_values", codes.size() * mesh.n_nodes);
+}
+
+void Probes::update_nodes(const ProbeFields & fields) {
+    setup_nodes();
+    NodeOutput & o = *node_output;
+    o.projection->update(o.codes, fields, ProbeReference{});
+    const auto group = o.node_group;
+    const auto averages = o.projection->averages;
+    const auto out = o.values;
+    const uint32_t n_fields = static_cast<uint32_t>(o.codes.extent(0)), n_nodes = o.mesh->n_nodes;
+    gated::parallel_for("c0_node_values", n_nodes, KOKKOS_LAMBDA(const uint32_t node) {
+        const uint32_t g = group(node);
+        for (uint32_t f = 0; f < n_fields; f++) out(size_t(f) * n_nodes + node) = g == UINT32_MAX ? rtype(0) : static_cast<rtype>(averages(g, f));
+    });
 }
 
 void Probes::Probe::extract_continuous(const ProbeFields & fields) {
     Continuous & k = *continuous;
     const Mesh & mesh = *k.mesh;
-    if (!k.layout) k.layout = std::make_shared<node_projection::Layout>(mesh, k.degree);
+    if (!k.layout) k.layout = std::make_shared<node_projection::Layout>(mesh, k.degree, fields.distribution, fields.nccl);
     const node_projection::Layout & layout = *k.layout;
     const uint32_t n_cols = static_cast<uint32_t>(k.codes.extent(0));
     node_projection::Field field;
