@@ -3,6 +3,7 @@
   2,
   3
  ],
+ "form": "table",
  "references": "regions",
  "set_in": [
   "examples/shock_bubble_2d/input.toml",

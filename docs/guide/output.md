@@ -694,10 +694,10 @@ the reconstruction:
   polynomial there (with MUSCL the linear reconstruction, not the cell
   average; in troubled TENO cells the polynomial the stencil selection
   chooses, as point probes do), and the node takes their average;
-- the field is the linear interpolant of the node values on each cell's
-  simplices (faces of more than three nodes split about their node average,
-  cells about theirs). It is continuous, C0, across faces but not
-  differentiable there;
+- the field is the interpolant of the projected values on each cell's
+  simplices (faces of more than three nodes split about their center, cells
+  about theirs), linear with MUSCL and of the polynomials' degree with TENO
+  (below). It is continuous, C0, across faces but not differentiable there;
 - an isosurface is cut from this field of its `field`, a cut plane from its
   plane, and the surface is watertight: neighboring triangles (segments in
   2D) share their vertices. The fields of the reconstruction (the state, its
@@ -718,13 +718,24 @@ measurement; `"discontinuous"`, the default, is unchanged.
 ![The same isocurve of a MUSCL run on a coarse triangle mesh, written per cell, with gaps and overlaps between cells, and smoothed by the C0 projection, a closed curve, against the exact isocurve](../images/guide/continuous-surfaces-light.svg#gh-light-mode-only)
 ![The same isocurve of a MUSCL run on a coarse triangle mesh, written per cell, with gaps and overlaps between cells, and smoothed by the C0 projection, a closed curve, against the exact isocurve](../images/guide/continuous-surfaces-dark.svg#gh-dark-mode-only)
 
-The values at the nodes are the same on any number of ranks, threads and
-partitions: each node sums its cells in the order of their global ids, the
-halo's values from their owners. The surface converges to the exact one at
-second order. For now the projection is of degree 1 for every
-reconstruction, on isosurfaces and cut planes without `bounds` of
-`[[write_data]]`; nodes on periodic boundaries average the cells on their
-own side only. `mallard post extract` and `mallard post derive` take
+The field has the degree of the reconstruction's polynomials: 1 with
+MUSCL, and with TENO of order k, k - 1. At degree q > 1 every simplex edge
+the surface crosses also carries q - 1 equispaced points inside it, each
+averaged, like the nodes, over the cells sharing the edge. The vertex is
+where the level's polynomial through the edge's q + 1 points is zero, and
+the fields there come from the same polynomials, so the surface and its
+values converge at the reconstruction's order rather than at second order.
+The triangles between the vertices are flat.
+
+Nodes on a periodic boundary are one point with their copies across it, so
+the surface meets both ends of the period with the same values (unless the
+periodicity rotates, where each side keeps its own).
+
+The values are the same on any number of ranks, threads and partitions: each
+point sums its cells in the order of their global ids, the halo's values
+from their owners. For now the projection writes isosurfaces and cut planes
+without `bounds` of `[[write_data]]`. `mallard post extract` and
+`mallard post derive` take
 `--continuity C0` to write it from saved restarts and snapshots.
 
 ## Mesh and stencil fields

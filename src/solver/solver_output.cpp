@@ -195,6 +195,7 @@ void Solver::init_output(region::Regions & regions) {
         const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart" &&
                             std::filesystem::exists(run_log_file);
         run_log::open(run_log_file, resume, report_file);
+        endpoint_run_log = run_log_file;
     } else {
         run_log::close();
     }
