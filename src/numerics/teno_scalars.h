@@ -67,6 +67,14 @@ struct TENOScalarValues {
     Kokkos::View<rtype *> theta;  // (cell); empty: no scaling
     uint32_t n_species;
     Kokkos::View<int32_t *> boundary_faces;  // TENO::boundary_faces
+    // Output (ScalarPointValues): one choice per cell for all its faces (TENO::species_selection), else empty
+    Kokkos::View<uint8_t *> cell_selection = {};
+
+    /** @brief The stencil choice of cell c on face f (side `side`). */
+    KOKKOS_INLINE_FUNCTION
+    uint8_t mask_of(const uint32_t c, const uint32_t f, const uint8_t side) const {
+        return cell_selection.extent(0) ? cell_selection(c) : selection(f, side);
+    }
 
     KOKKOS_INLINE_FUNCTION
     uint8_t n_quad() const {
@@ -196,7 +204,7 @@ struct TENOScalarValues {
         const uint32_t f = faces_of_cell(offsets_faces_of_cell(c) + k);
         const uint8_t side = (cells_of_face(f, 0) == static_cast<int32_t>(c)) ? 0 : 1;
         const bool troubled = sigma(c) >= sigma_threshold;
-        const uint8_t mask = troubled ? selection(f, side) : TENO::SELECT_LARGE;
+        const uint8_t mask = troubled ? mask_of(c, f, side) : TENO::SELECT_LARGE;
         uint8_t n_kept = 0;
         for (uint8_t s = 0; s < teno::MAX_FACES; s++) n_kept += (mask != TENO::SELECT_LARGE && ((mask >> s) & 1u));
         const rtype S_c = scalars(c, j);
@@ -223,6 +231,43 @@ struct TENOScalarValues {
         }
     }
 
+    /**
+     * @brief Scalar j of cell c at offset r from its centroid, as evaluate() at a face point; with
+     *        cell_selection, whose one choice holds anywhere in the cell.
+     */
+    KOKKOS_INLINE_FUNCTION
+    rtype point_value(const uint32_t c, const uint32_t j, const rtype * r, const rtype * aK,
+                      const rtype aS[][teno::NK_SMALL]) const {
+        const bool troubled = sigma(c) >= sigma_threshold;
+        const uint8_t mask = troubled ? cell_selection(c) : TENO::SELECT_LARGE;
+        uint8_t n_kept = 0;
+        for (uint8_t s = 0; s < teno::MAX_FACES; s++) n_kept += (mask != TENO::SELECT_LARGE && ((mask >> s) & 1u));
+        const rtype t = theta.extent(0) ? theta(c) : 1.0_r;
+        const rtype h = scale(c);
+        rtype psi[NK];
+        if constexpr (N_DIM == 2) {
+            teno::monomials(DEG, r[0] / h, r[1] / h, psi);
+        } else {
+            rtype xi[N_DIM];
+            FOR_I_DIM xi[i] = r[i] / h;
+            teno::monomials(DEG, xi, psi);
+        }
+        const uint32_t row = cell_shape(c);
+        for (uint8_t l = 0; l < NK; l++) psi[l] -= basis_mean(row, l);
+        rtype d = 0.0_r;
+        if (n_kept == 0) {
+            for (uint8_t l = 0; l < NK; l++) d += aK[l] * psi[l];
+        } else {
+            for (uint8_t s = 0; s < teno::MAX_FACES; s++) {
+                if (!((mask >> s) & 1u)) continue;
+                rtype p = 0.0_r;
+                for (uint8_t l = 0; l < teno::NK_SMALL; l++) p += aS[s][l] * psi[l];
+                d += p / n_kept;
+            }
+        }
+        return scalars(c, j) + t * d;
+    }
+
     /** @brief Coefficients of cell c for scalar j: large, and the sectors its troubled faces use. */
     KOKKOS_INLINE_FUNCTION
     void coefficients(const uint32_t c, const uint32_t j, rtype * aK, rtype aS[][teno::NK_SMALL]) const {
@@ -232,7 +277,7 @@ struct TENOScalarValues {
         for (uint8_t k = 0; k < n_faces(c); k++) {
             const uint32_t f = faces_of_cell(offsets_faces_of_cell(c) + k);
             const uint8_t side = (cells_of_face(f, 0) == static_cast<int32_t>(c)) ? 0 : 1;
-            const uint8_t mask = selection(f, side);
+            const uint8_t mask = mask_of(c, f, side);
             if (mask != TENO::SELECT_LARGE) used |= mask;
         }
         for (uint8_t s = 0; s < n_faces(c); s++) {
