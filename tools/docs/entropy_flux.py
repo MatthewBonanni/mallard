@@ -6,10 +6,16 @@ from the formulas of src/numerics/riemann_solver.h:
   and pressure (positive is antidissipative); Ranocha's flux causes none;
 - log_mean: the error of the logarithmic mean evaluated as (y - x) / ln(y / x)
   and as Mallard evaluates it (the series near y = x), in double and single
-  precision.
+  precision;
+- entropy_stable_shu_osher: the density of the Shu-Osher problem (TENO5, 200
+  cells) with the Riemann and the entropy-stable dissipation, against TENO5 on
+  3,200 cells, from runs of examples/shu_osher (entropy_flux.json, written by
+  the runs in the pull request that added it).
 
     python tools/docs/entropy_flux.py
 """
+import json
+from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import SymLogNorm
@@ -107,7 +113,30 @@ def log_mean(P):
     return fig
 
 
-FIGURES = {"entropy_production": entropy_production, "log_mean": log_mean}
+def entropy_stable_shu_osher(P):
+    data = json.loads((Path(__file__).with_name("entropy_flux.json")).read_text())
+    fig, (ax, zoom) = plt.subplots(1, 2, figsize=(10.5, 4.2), gridspec_kw={"width_ratios": [1.5, 1]})
+    runs = (("reference", "TENO5, 3,200 cells", P["muted"], "-", 1.2),
+            ("riemann", "Riemann solver", P["blue"], "-", 1.5),
+            ("keep", "hybrid, Riemann dissipation", P["teal"], (0, (4, 2)), 1.5),
+            ("es", "hybrid, entropy-stable dissipation", P["flame"], "-", 1.5))
+    for a in (ax, zoom):
+        for key, name, color, ls, lw in runs:
+            a.plot(data[key]["x"], data[key]["rho"], color=color, ls=ls, lw=lw, label=name)
+        a.set_xlabel(r"$x$")
+    ax.set_ylabel(r"$\rho$")
+    ax.set_xlim(0, 10)
+    zoom.set_xlim(4.6, 7.6)
+    zoom.set_ylim(2.9, 4.8)
+    zoom.set_title("Behind the shock", fontsize=12)
+    ax.set_title("Shu-Osher problem, TENO5 on 200 cells", fontsize=12)
+    fig.legend(*ax.get_legend_handles_labels(), loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=2,
+               fontsize=10.5)
+    return fig
+
+
+FIGURES = {"entropy_production": entropy_production, "log_mean": log_mean,
+           "entropy_stable_shu_osher": entropy_stable_shu_osher}
 
 
 # Computer Modern's fonts encode glyphs off their Unicode points, so the math is drawn as paths
