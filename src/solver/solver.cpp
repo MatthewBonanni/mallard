@@ -529,13 +529,13 @@ void Solver::init_physics() {
     if (gas != "mixture" && gas != "flamelet") {
         throw not_accepted(input.at("physics"), "physics.gas", gas, {"flamelet", "mixture", "perfect"});
     }
-    if (gas == "flamelet") check_flamelet_input();
+    progress_source = gas == "flamelet" && check_flamelet_input();
     mixture_model = std::make_shared<MixtureModel>(gas == "flamelet" ? MixtureModel::flamelet_from_input(input)
                                                                       : MixtureModel::from_input(input));
     mixture = mixture_model->device();
     species_names = mixture_model->species_names();
     physics = Euler();
-    init_chemistry();
+    if (gas == "mixture") init_chemistry();
     init_radiation();
 }
 
