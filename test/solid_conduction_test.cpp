@@ -10,7 +10,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -24,6 +26,7 @@
 #include "mesh_block.h"
 #include "partition.h"
 #include "solid_conduction.h"
+#include "test_utils.h"
 #include "zone_split.h"
 
 namespace {
@@ -71,7 +74,7 @@ template <typename F>
 Kokkos::View<rtype *> cell_field(const Mesh & mesh, F f) {
     Kokkos::View<rtype *> T("T", mesh.n_cells);
     auto h = Kokkos::create_mirror_view(T);
-    for (uint32_t c = 0; c < mesh.n_cells; c++) h(c) = static_cast<rtype>(f(mesh.h_cell_coords(c, 0), mesh.h_cell_coords(c, 1)));
+    for (uint32_t c = 0; c < mesh.n_cells; c++) h(c) = static_cast<rtype>(f(double(mesh.h_cell_coords(c, 0)), double(mesh.h_cell_coords(c, 1))));
     Kokkos::deep_copy(T, h);
     return T;
 }
@@ -209,6 +212,7 @@ TEST(SolidConductionTest, SplitRejectsAZoneNamedLikeTheInterface) {
 }
 
 TEST(SolidConductionTest, LinearFieldIsExactOnASkewedMixedMesh) {
+    SKIP_IN_SINGLE_PRECISION("the pure Neumann problem's level drifts by more than the exactness checked");
     // The deferred non-orthogonal parts make the steady solution exact for a linear field
     const auto mesh = solid_square("mallard_solid_linear.msh", 8, 0.25);
     const auto exact = [](double x, double y) { return 300.0 + 40.0 * x - 25.0 * y; };
@@ -222,7 +226,7 @@ TEST(SolidConductionTest, LinearFieldIsExactOnASkewedMixedMesh) {
     SolidConduction solid(mesh, Distribution{}, false, {{"m", 1.0, 1.0, 1.0}, {"m2", 1.0, 1.0, 1.0}},
                           materials_by_zone(*mesh, {"left_half", "right_half"}), walls, settings);
     solid.set_temperature(cell_field(*mesh, exact));
-    for (int i = 0; i < 30; i++) solid.step(10.0);
+    for (int i = 0; i < 30; i++) solid.step(rtype(10.0));
     EXPECT_LT(errors(solid, exact).first, 1e-9);
 }
 
@@ -240,8 +244,8 @@ TEST(SolidConductionTest, TwoMaterialWallWithFluxAndConvectionIsPiecewiseLinear)
                           materials_by_zone(*mesh, {"left_half", "right_half"}), walls,
                           SolidSettings{.time_order = 2, .tolerance = 1e-14});
     solid.set_temperature(cell_field(*mesh, [](double, double) { return 300.0; }));
-    for (int i = 0; i < 60; i++) solid.step(1e6);
-    EXPECT_LT(errors(solid, exact).first, 1e-7 * T_wall);
+    for (int i = 0; i < 60; i++) solid.step(rtype(1e6));
+    EXPECT_LT(errors(solid, exact).first, std::max(1e-7, 100.0 * double(std::numeric_limits<rtype>::epsilon())) * T_wall);
     EXPECT_TRUE(solid.stats().converged);
 }
 
@@ -288,7 +292,7 @@ TEST(SolidConductionTest, FixedIterationsReachTheToleranceSolution) {
                               materials_by_zone(*mesh, {"left_half", "right_half"}), walls,
                               SolidSettings{.tolerance = 1e-13, .fixed_iterations = fixed});
         solid.set_temperature(start);
-        for (int i = 0; i < 3; i++) solid.step(1e-3);
+        for (int i = 0; i < 3; i++) solid.step(rtype(1e-3));
         EXPECT_EQ(solid.stats().iterations, fixed ? fixed : solid.stats().iterations);
         results.push_back(Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), solid.temperature));
     }
@@ -311,7 +315,7 @@ TEST(SolidConductionTest, DistributedSolveIsBitwiseTheSerialOne) {
         const FaceZone * zone = mesh->get_face_zone(SOLID_INTERFACE_ZONE);
         for (uint32_t k = 0; zone && k < zone->n_faces(); k++) {
             const uint32_t f = zone->h_faces(k);
-            h_q(f) = static_cast<rtype>(500.0 * (1.0 + mesh->h_face_coords(f, 1)) * mesh->h_face_area(f));
+            h_q(f) = static_cast<rtype>(500.0 * (1.0 + double(mesh->h_face_coords(f, 1))) * double(mesh->h_face_area(f)));
         }
         Kokkos::deep_copy(solid.face_heat_flow, h_q);
         solid.set_temperature(cell_field(*mesh, start));
