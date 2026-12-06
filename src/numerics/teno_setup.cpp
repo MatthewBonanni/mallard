@@ -78,10 +78,14 @@ KOKKOS_INLINE_FUNCTION
 constexpr uint32_t wide_search_cells(const uint16_t nss) { return 8u * nss; }
 
 /** @brief Largest central stencil of nk monomials (Setup3D). */
-inline uint16_t largest_central_3d(const uint8_t nk) { return static_cast<uint16_t>(std::ceil(3.5 * nk)) + 64; }
+inline uint16_t largest_central_3d(const uint8_t nk, const double stencil_factor) {
+    return static_cast<uint16_t>(central_cap(nk, stencil_factor) + 64);
+}
 
 /** @brief Largest central stencil of nk monomials (Setup2D). */
-inline uint16_t largest_central_2d(const uint8_t nk) { return static_cast<uint16_t>(std::ceil(3.5 * nk)); }
+inline uint16_t largest_central_2d(const uint8_t nk, const double stencil_factor) {
+    return central_cap(nk, stencil_factor);
+}
 
 /** @brief Most turns about a periodic rotation's axis a search can make (one per layer). */
 constexpr int MAX_TURNS = 64;
@@ -3640,8 +3644,8 @@ class Setup3D {
             wall_nk = opt.curved_wall_degree < opt.degree ? teno::n_dof(opt.curved_wall_degree) : nk;
             wall_ns = opt.wall_ns;
             nss = opt.nss;
-            ns_max = largest_central_3d(nk);
-            ns_wide = widest_large(nk);
+            ns_max = largest_central_3d(nk, opt.stencil_factor);
+            ns_wide = widest_large(nk, opt.stencil_factor);
             nss_max = 2 * nss;
             pyramid_ns = pyramid_start(opt.degree, ns);
             pyramid_wall_ns = pyramid_start(opt.curved_wall_degree, wall_ns);
@@ -5126,7 +5130,7 @@ class Setup2D {
             wall_r = opt.curved_wall_degree < opt.degree ? opt.curved_wall_degree : opt.degree;
             wall_ns = opt.wall_ns;
             nss = opt.nss;
-            ns_max = largest_central_2d(nk);
+            ns_max = largest_central_2d(nk, opt.stencil_factor);
             nss_max = 2 * nss;
             const uint32_t n_cells = mesh.n_cells;
             using HostRange = Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>;
@@ -5721,7 +5725,8 @@ std::vector<uint8_t> search_depths(const Mesh & mesh, const Options & options, c
     for (size_t s = 0; s < mesh.shift_lattice.size(); s++) {
         for (size_t a = 0; a < 3; a++) g.shift_lattice(s, a) = mesh.shift_lattice[s][a];
     }
-    const uint32_t n_large = N_DIM == 3 ? largest_central_3d(options.nk) : largest_central_2d(options.nk);
+    const uint32_t n_large = N_DIM == 3 ? largest_central_3d(options.nk, options.stencil_factor)
+                                         : largest_central_2d(options.nk, options.stencil_factor);
     const uint32_t n_wide = wide_search_cells(options.nss);
     struct Visits {
         uint32_t * visit_cell;
