@@ -1,8 +1,10 @@
 # Wall-modeled large-eddy simulation
 
-Status: stages 1 and 2 implemented (#256); stage 3 (non-equilibrium) and the
-optional comparisons are planned. Recommendations are marked **Decision**;
-the alternatives considered are listed with each.
+Status: stages 1 and 2 implemented (#256); stage 3 (#426) in progress:
+the models' cost (section 11) implemented, the non-equilibrium layer, gas
+mixtures and the separating and resolution checks planned (sections 12-14).
+Recommendations are marked **Decision**; the alternatives considered are
+listed with each.
 
 Mallard's LES ([les.md](les.md)) resolves the near-wall cycle: the first cell
 is at $y^+ \approx 1$, and the cell count of a wall-bounded flow grows like
@@ -359,7 +361,118 @@ Isothermal supersonic channels ($Re_\tau^* \approx 590$), against Trettel & Lars
   over a team, or evaluating it once per step, are the options if it
   matters on production meshes.
 
-## 11. Stages
+## 11. Cost of the models (stage 3)
+
+`examples/channel_wmles` (`lm2000.toml`: 62,208 cells, 5184 wall faces)
+spends most of its step in the wall model. On two CPU threads (Apple M-series,
+Threads backend) a step takes 799 ms with GFM walls against 290 ms with the
+same walls unmodeled; on an A100 the step ran at 12 M cells/s against 58 M
+for the 262,144-cell wall-resolved `channel_les` (section 10). Per face and
+stage, GFM marches its 64-node profile once per shooting evaluation, each
+node with three corrections (a viscosity, a square root and two
+exponentials): 6.5 evaluations on average before, about 1200 node updates,
+60-100 us on one CPU core.
+
+- **One team per face.** A team parallelizes work whose pieces are
+  independent. The ODE model's points are (127 property evaluations per
+  iteration), not its quadratures, which are sums in order. GFM has none:
+  its march is a recurrence (node $j + 1$ needs node $j$'s velocity, whose
+  temperature sets $y^*$), and each secant step needs the one before.
+  Evaluating several $\tau_w$ candidates at once in a team halves the
+  latency at several times the work, a loss on CPUs and on meshes large
+  enough to fill the GPU.
+- **Once per step** (the first stage's stress for all three): a third of the
+  work, but the wall flux of the later stages lags their state, first order
+  in time for that term. Not taken.
+- **Warm start** from the previous stage's stress: about 3 evaluations
+  instead of 4.3 (below), for a per-face field kept between stages and,
+  for exact restarts, a cold first stage. Not worth it.
+- **Decision: fewer evaluations for the same root.** The first step is a
+  Newton step with the slope of the incompressible law at the exchange
+  height, $\mathrm{d}\ln U/\mathrm{d}\ln\tau_w \approx (1 + y^* S_t^+/U^+)/2$, instead of a
+  fixed $-2f$; the iteration stops on the secant method's own error estimate
+  (the product of the last two steps below $10^{-10}$, the last below
+  $10^{-4}$), accepting the next estimate without evaluating it, instead of
+  evaluating once more after convergence. Over 630 inputs (Mach 0.2-4, $h^*$
+  from $10^{-2}$ to $10^5$, exchange-to-wall temperature ratios 0.5-4,
+  isothermal and adiabatic walls) the evaluations drop from 6.5 to 4.3 on
+  the 620 cases both versions converge, and the stresses and heat fluxes
+  agree within $8\times 10^{-12}$; the other 10 (hot walls at Mach 4), where the
+  fixed first step overshot to NaN or stopped unconverged, now converge.
+- **Damping.** Beyond $y^+/A^+ = 38$, $\exp(-y^+/A^+)$ is below half an ulp of 1,
+  so $[1 - \exp(-y^+/A^+)]^2$ is exactly 1 and the exponential is skipped:
+  bitwise the same, 1.6 times faster for the ODE model, whose iterations
+  evaluate every point at $y^* > 646$ again.
+
+Result: CPU_RESULT GPU_RESULT
+
+## 12. Non-equilibrium layer (stage 3, proposed)
+
+Thin-layer momentum along the tangent $\mathbf{t}$ of the exchange velocity, with
+the non-equilibrium terms of the LES at the exchange point held constant
+across the layer (Hoffmann & Benocci 1995; Wang & Moin 2002, without their
+dynamic $\kappa$):
+
+$$
+\begin{equation}
+\frac{\mathrm{d}}{\mathrm{d}y}\left[(\mu + \mu_t)\frac{\mathrm{d}u}{\mathrm{d}y}\right] = F, \qquad
+F = \mathbf{t}\cdot\left[\nabla p + \rho\,(\mathbf{u}\cdot\nabla)\mathbf{u} - \rho\,\mathbf{f}\right]_{\mathbf{x}_e}
+\label{eq:noneq-momentum}
+\end{equation}
+$$
+
+($\mathbf{f}$ the body forces, e.g. `[source] mass_flow`), so that
+$(\mu + \mu_t)\,\mathrm{d}u/\mathrm{d}y = \tau_w + F y$: one more quadrature in the ODE
+model, $\tau_w = (U - F \int y / c\, \mathrm{d}y) / \int 1/c\, \mathrm{d}y$, and $\tau_w$ may
+change sign (reversed flow under the exchange point). The mixing length
+takes its velocity scale from the local total stress,
+$\mu_t = \kappa \rho y \sqrt{|\tau_w + F y| / \rho}\, D$, so that it does not
+vanish at separation; $F = 0$ gives the equilibrium model bitwise. The
+energy equation keeps its equilibrium form with the new velocity profile.
+Inputs: the LSQ gradients at the exchange point (already reconstructed),
+no state, so restarts stay exact and the cost is that of the ODE model.
+
+Open choices, to settle before implementing: (a) whether to include the
+convective term (Park & Moin 2014 show that pressure gradient without
+convection over-predicts the non-equilibrium response, while the two nearly
+cancel in the inner layer of mild pressure gradients); (b) consistency: in
+a channel $F = -\tau_w/\delta$, and with the unmodified mixing length $U^+(h)$
+drops by about $(h/\delta)/\kappa$ (0.7 at $h = 0.3\delta$), raising $C_f$ by about 7%, which Wang & Moin's
+dynamic $\kappa$ removes at the price of averaged resolved stresses (state);
+(c) GFM under pressure gradient (Griffin et al.'s extension) and edge
+detection (Griffin, Fu & Moin 2021a), deferred: the separating case runs
+the ODE model, which needs no edge. Test that fails without it: laminar
+Poiseuille and Couette-Poiseuille flow, whose exact wall stress
+$\tau_w = \mu U/h - F h/2$ the equilibrium model misses by $F h/2$, at the
+model level and in a body-force-driven laminar channel.
+
+## 13. Gas mixtures (stage 3)
+
+The models take $c_p$, $R$ and $Pr = c_p\mu/\lambda$ of the exchange point's
+composition (frozen across the layer), and $\mu(T)$ as the power law through
+the mixture viscosity at the wall and at the exchange temperatures (two
+mixture-averaged evaluations per face and stage, exact at both ends).
+Walls stay non-catalytic ($\mathbf{j}_k\cdot\mathbf{n} = 0$, #295), so the
+modeled energy flux is $\mathbf{u}_w\cdot\mathbf{F} + q_w$ with no enthalpy
+diffusion. Test: a mixture of one species reproduces the single gas, and a
+two-species mixture of equal molar masses the single gas with its mixed
+properties.
+
+## 14. Separation and resolution (stage 3)
+
+- **Backward-facing step** of Driver & Seegmiller (1985) ($Re_h$ = 37,400,
+  expansion ratio 1.125, $\delta = 1.5h$ at $x = -4h$): reattachment at
+  $x_r / h = 6.26 \pm 0.10$, $C_f$ and $C_p$ along the lower wall, against
+  NASA's turbulence modeling resource; spanwise periodic, synthetic inflow
+  (`[boundaries.turbulence]`), $\delta/12$ cells, equilibrium and
+  non-equilibrium models. The step fixes the separation point, so it tests
+  the recovery after reattachment more than the separation itself; the
+  NASA hump (pressure-induced separation) is the next case.
+- **Resolution**: the channels of section 10 at 24 cells per half-height
+  (144 x 48 x 72), both models, to separate the models' error from the
+  mesh's.
+
+## 15. Stages
 
 1. **Equilibrium ODE model** with the off-wall exchange point, the coupling
    (section 1), tests. Implemented.
@@ -374,7 +487,7 @@ Isothermal supersonic channels ($Re_\tau^* \approx 590$), against Trettel & Lars
    separating case (NASA wall-mounted hump, Greenblatt et al. 2006, or the
    Boeing Gaussian bump), compressible boundary layers with synthetic inflow
    (`[boundaries.turbulence]`) at $M_e$ = 2-6. Optionally time-filtered
-   inputs. Next PR.
+   inputs. Sections 11-14.
 4. **Optional comparisons**: slip-wall models (Bose & Moin 2014; Bae et al.
    2019); the flux-controlled compressible law of the wall (arXiv:2512.04688)
    as a cross-check.
@@ -391,10 +504,12 @@ DOIs checked against Crossref.
 - Bose & Park 2018, *Annu. Rev. Fluid Mech.* 50, 535. [doi:10.1146/annurev-fluid-122316-045241](https://doi.org/10.1146/annurev-fluid-122316-045241)
 - Cabot & Moin 2000, *Flow Turbul. Combust.* 63, 269. [doi:10.1023/A:1009958917113](https://doi.org/10.1023/A:1009958917113)
 - Choi & Moin 2012, *Phys. Fluids* 24, 011702. [doi:10.1063/1.3676783](https://doi.org/10.1063/1.3676783)
+- Driver & Seegmiller 1985, *AIAA J.* 23, 163. [doi:10.2514/3.8890](https://doi.org/10.2514/3.8890)
 - Greenblatt, Paschal, Yao, Harris, Schaeffler & Washburn 2006, *AIAA J.* 44, 2820. [doi:10.2514/1.13817](https://doi.org/10.2514/1.13817)
 - Griffin, Fu & Moin 2021a, *Phys. Rev. Fluids* 6, 024608. [doi:10.1103/PhysRevFluids.6.024608](https://doi.org/10.1103/PhysRevFluids.6.024608)
 - Griffin, Fu & Moin 2021b, *Proc. Natl. Acad. Sci.* 118, e2111144118. [doi:10.1073/pnas.2111144118](https://doi.org/10.1073/pnas.2111144118)
 - Griffin, Fu & Moin 2023, *J. Fluid Mech.* 970, A36 (arXiv:2307.04958). [doi:10.1017/jfm.2023.627](https://doi.org/10.1017/jfm.2023.627)
+- Hoffmann & Benocci 1995, in *Advances in Turbulence V*, Springer, 222. [doi:10.1007/978-94-011-0457-9_40](https://doi.org/10.1007/978-94-011-0457-9_40)
 - Kawai & Larsson 2012, *Phys. Fluids* 24, 015105. [doi:10.1063/1.3678331](https://doi.org/10.1063/1.3678331)
 - Larsson, Kawai, Bodart & Bermejo-Moreno 2016, *Mech. Eng. Rev.* 3, 15-00418. [doi:10.1299/mer.15-00418](https://doi.org/10.1299/mer.15-00418)
 - Lee & Moser 2015, *J. Fluid Mech.* 774, 395. [doi:10.1017/jfm.2015.268](https://doi.org/10.1017/jfm.2015.268)
