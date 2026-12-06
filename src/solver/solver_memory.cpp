@@ -164,6 +164,8 @@ void Solver::allocate_time_stepping() {
     face_storage = Kokkos::View<rtype *>("face_solution", std::max(n_states, n_slots));
     face_solution = Kokkos::View<rtype **[2][N_CONSERVATIVE]>(face_storage.data(), n_faces, n_quad);
     face_flux = Kokkos::View<rtype *[N_CONSERVATIVE]>("face_flux", n_faces);
+    // Read here too, so that the setup's stages record the key (init_run_parameters runs before them)
+    keep_last_good = find_value_or<bool>(input, "run", "keep_last_good", true);
     const size_t n_particle_values = particles ? particles->n_values() : 0;
     if (keep_last_good) last_good = State("last_good", mesh->n_cells, n_species, n_particle_values);
     if (is_mixture()) {

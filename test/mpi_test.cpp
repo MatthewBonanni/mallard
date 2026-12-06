@@ -831,6 +831,9 @@ TEST(MPITest, EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs
                                       "type = \"wall_adiabatic\"\n", "type = \"outlet_extrapolation\"\n"), 20);
     input.replace(input.find("[numerics]\n"), 11, "[numerics]\nconvective_flux = \"hybrid\"\n");
     expect_matches_serial_with_and_without_step_graphs(input + "[numerics.hybrid]\ntwo_point = \"ranocha\"\n");
+    // And the entropy-stable dissipation, on every face
+    expect_matches_serial_with_and_without_step_graphs(
+        input + "[numerics.hybrid]\ndissipation = \"entropy_stable\"\nupwind_floor = 0.1\n");
 }
 
 TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGraphs) {
