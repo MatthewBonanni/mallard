@@ -26,6 +26,7 @@
 #include "pinned_mirrors.h"
 
 struct CellSampler;
+class Particles;
 
 namespace region {
 class Regions;
@@ -47,16 +48,24 @@ class Regions;
  * accumulators: per bin the total weight W, the mean and the sum of squared
  * deviations M2 (Chan et al. 1979), from which PDF = W / (W_total width) and
  * COV_f_f = M2 / W. Samples outside the ranges count in W_total only.
+ *
+ * With particles = true the samples are the particles instead of the cells,
+ * weighted by their number (or mass) times the fraction of the region in
+ * their cell; a variable is a particle's own (D_P, T_P, M_P, MDOT_P, V_*) or a
+ * field of its cell. When every variable of on is a cell field, the cells'
+ * volumes are binned too, and their ratio is the particles' number (or mass)
+ * per volume in each bin.
  */
 class ConditionalStatistics {
     public:
-        /** @brief What a run gives the entries: derived columns, chemistry, regions, and how ranks reduce. */
+        /** @brief What a run gives the entries: derived columns, chemistry, regions, how ranks reduce, and its particles. */
         struct Context {
             const derived::Selection * derived = nullptr;
             bool chemistry = false;
             region::Regions * regions = nullptr;
             bool distributed = false;
             bool nccl = false;
+            Particles * particles = nullptr;
         };
 
         /** @brief Reads and checks entry index of [[statistics.conditional]] without the mesh. */
@@ -79,6 +88,7 @@ class ConditionalStatistics {
         static std::vector<std::string> on_of(const Input & entry);
 
         bool due(uint64_t step, rtype t) const { return step % interval == 0 && t > t_start; }
+        /** @brief The CellSampler codes an entry reads; a particle variable k is -1 - k. */
         const std::vector<int32_t> & sampled_codes() const { return h_codes; }
 
         /** @brief Add the sample of cells [0, n_owned) at time t (collective). */
@@ -110,6 +120,7 @@ class ConditionalStatistics {
             std::vector<double> pdf;       // [bin]
             std::vector<double> mean;      // [bin * fields + f]
             std::vector<double> variance;  // [bin * fields + f]
+            std::vector<double> density;   // [bin], particles per volume; empty unless sampled
             double total = 0.0;            // W_total, outside the ranges included
             double outside = 0.0;          // the part of it outside the ranges
             uint64_t samples = 0;
@@ -132,7 +143,10 @@ class ConditionalStatistics {
     private:
         Clock host_clock() const;
         void set_clock(const Clock & k);
-        Result result_of(const Clock & k, const double * h_acc) const;
+        Result result_of(const Clock & k, const double * h_acc, const double * h_volume) const;
+        /** @brief The binned volume's column: NUMBER_DENSITY, or MASS_DENSITY by mass. */
+        std::string density_name() const { return mass ? "MASS_DENSITY" : "NUMBER_DENSITY"; }
+        std::string weight_name() const { return mass ? "mass" : on_particles ? "number" : "volume"; }
 
         std::vector<std::string> on, fields;
         std::vector<int32_t> h_codes;  // on, then fields
@@ -140,6 +154,8 @@ class ConditionalStatistics {
         std::array<uint32_t, 2> n_bins{1, 1};
         std::array<double, 2> lo{0.0, 0.0}, hi{1.0, 1.0};
         bool mass = false;
+        bool on_particles = false;
+        bool density = false;  // particles binned with the cells' volumes
         std::string region_text;
         std::string file_name;
         std::string restart_prefix;
@@ -147,6 +163,8 @@ class ConditionalStatistics {
         rtype t_start = 0.0;
         bool distributed = false, nccl = false;
         int bits = 0;  // fixed point: each limb of a term is at most 2^bits
+        int volume_bits = 0;
+        Particles * sampled_particles = nullptr;
 
         Kokkos::View<int32_t *> codes;
         Kokkos::View<rtype *> volume;
@@ -154,10 +172,16 @@ class ConditionalStatistics {
         Kokkos::View<double *> largest;   // [quantity]
         Kokkos::View<int64_t *> sums;     // [(bin * quantities + q) * 2 + limb]
         Kokkos::View<double *> acc;       // [bin * (1 + 2 fields)]: W, then mean and M2 of each field
+        Kokkos::View<double **, Kokkos::LayoutRight> particle_values;  // (slot, on then fields)
+        Kokkos::View<double *> particle_weight;                       // (slot)
+        Kokkos::View<double *> volume_largest;                        // [1]
+        Kokkos::View<int64_t *> volume_sums;                          // [bin * 2 + limb]
+        Kokkos::View<double *> volume_acc;                            // [bin]: time-weighted volume
         Kokkos::View<Clock> clock;
         Kokkos::View<rtype> t_sample;
         PinnedMirrors pinned_mirrors;
         Kokkos::View<double *>::host_mirror_type h_acc;  // copied by stage_output
+        Kokkos::View<double *>::host_mirror_type h_volume;
         Kokkos::View<Clock>::host_mirror_type h_clock;
 
         uint32_t quantities() const { return 1 + 2 * static_cast<uint32_t>(fields.size()); }

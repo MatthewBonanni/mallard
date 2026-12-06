@@ -38,7 +38,9 @@
 #include "periodic_maps.h"
 #include "pinned_mirrors.h"
 #include "state.h"
+#include "units.h"
 
+struct CellSampler;
 class FaceReconstruction;
 class Mesh;
 class MixtureModel;
@@ -194,6 +196,18 @@ struct Validity {
     uint64_t n_large = 0;
     double size_ratio = 0.0;
 };
+
+/** @brief A particle's own variable, which [[statistics.conditional]] entries with particles = true read. */
+struct ConditionalVariable {
+    std::string name;
+    Dimension dimension;
+};
+
+/** @brief Their indices in conditional_variables(); the velocity's components follow COND_V. */
+enum ConditionalIndex : uint32_t { COND_D = 0, COND_T = 1, COND_M = 2, COND_MDOT = 3, COND_V = 4 };
+
+/** @brief D_P, T_P, M_P, MDOT_P, V_X, V_Y (and V_Z), by ConditionalIndex. */
+const std::vector<ConditionalVariable> & conditional_variables();
 
 } // namespace particles
 
@@ -371,6 +385,24 @@ class Particles {
         std::vector<std::string> probe_files() const { return probes.files(); }
 
         /**
+         * @brief The index of name in particles::conditional_variables(), or -1 if it is none of them; throws
+         *        InputError naming key where these particles have no such value (D_P of tracers, T_P without
+         *        heat transfer, MDOT_P but for droplets).
+         */
+        int32_t conditional_variable(const std::string & name, const std::string & key);
+
+        /**
+         * @brief For [[statistics.conditional]] with particles = true, per slot: its weight, the particles of
+         *        its parcel (by_mass: their mass) times fraction (if not empty) of its cell, 0 in empty slots;
+         *        and its values of codes, -1 - k for conditional variable k, else sampler's code of its
+         *        cell. MDOT_P is the evaporation rate in the gas of its cell (capturable).
+         */
+        void conditional_values(const Kokkos::View<int32_t *> & codes, const CellSampler & sampler,
+                                const Kokkos::View<double *> & fraction, bool by_mass,
+                                const Kokkos::View<double **, Kokkos::LayoutRight> & values,
+                                const Kokkos::View<double *> & weights) const;
+
+        /**
          * @brief After a step: the cell holding each particle, reflections off
          *        walls and symmetry planes (rebounds with the restitution
          *        coefficients of [[particles.walls]] for solid particles, from
@@ -520,6 +552,7 @@ class Particles {
         double minimum_diameter = 0.0;
         Kokkos::View<rtype **, Kokkos::LayoutRight> scalars;  // (cell, k): mass fractions of the gas (mixtures)
         Kokkos::View<double **, Kokkos::LayoutRight> work;    // (slot, species): droplets' work memory
+        Kokkos::View<rtype **, Kokkos::LayoutRight> cell_fractions;  // (slot, species): their cells' Y, for MDOT_P
         particles::Deposition deposition;
         particles::Quantities quantities;
         particles::ParticleProbes probes;
