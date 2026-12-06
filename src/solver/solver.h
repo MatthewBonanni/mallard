@@ -76,6 +76,9 @@
 #include "stencils.h"
 #include "particles.h"
 
+class SetupCache;
+class SetupStages;
+
 struct ForceMonitor {
     std::string zone;
     std::size_t line = 0;  // of zone in the input
@@ -296,9 +299,11 @@ class Solver {
         /**
          * @brief Applies "key=value" settings with apply_setting, each accepted one recorded as a set event of
          *        the run log with its source ("mallard ctl", "SET file", "--set"): whether all were accepted, and
-         *        a line per setting.
+         *        a line per setting; results, if given, gets each setting's key, value, applied and message as a
+         *        JSON array.
          */
-        std::pair<bool, std::string> apply_settings(const std::vector<std::string> & assignments, const std::string & source);
+        std::pair<bool, std::string> apply_settings(const std::vector<std::string> & assignments, const std::string & source,
+                                                    std::string * results = nullptr);
 
         /**
          * @brief Advance the solution by one time step. With chemistry, the
@@ -401,6 +406,12 @@ class Solver {
         void update_derived_fields();
 
         // Public because nvcc rejects device lambdas in non-public member functions
+        /**
+         * @brief Each [[boundaries]] entry's values at its faces at the current time, as the boundary evaluates them,
+         *        and for stagnation and mass-flow inlets the inflow its flux makes of the cells' state: one CSV file
+         *        per entry in dir and the summary (mallard-boundary-values). Collective.
+         */
+        std::string boundary_values(const std::string & dir) const;
         /** @brief Gravity, the rotating frame's forces and the source terms, added to the volume-integrated rhs. */
         void add_sources(const State & solution, const State & rhs, rtype t_stage, rtype c);
         /** @brief Add the two-way coupled particles' sources of the stage to rhs, and to the conservation ledger. */
@@ -754,8 +765,12 @@ class Solver {
          */
         void init_chemistry();
 
-        /** @brief gas = "flamelet": refuse the models it does not combine with (yet): [chemistry], [radiation], [les.combustion]. */
-        void check_flamelet_input() const;
+        /**
+         * @brief gas = "flamelet": refuse the models it does not combine with (yet): [chemistry] other than enabled,
+         *        [radiation], [les.combustion] of an inert table.
+         * @return Whether the table's progress-variable source applies (chemistry.enabled, default true).
+         */
+        bool check_flamelet_input() const;
 
         /**
          * @brief gas = "flamelet" in LES: the subgrid variance of Z of every cell of state s, read by every lookup;
@@ -778,8 +793,8 @@ class Solver {
         void check_table_pressure() const;
 
         /**
-         * @brief gas = "flamelet": the table's source of rho C at each owned cell's state, and the sink of the
-         *        transported second moment rho Z2, added to rhoY's rates.
+         * @brief gas = "flamelet": the table's source of rho C at each owned cell's state (unless inert), and the
+         *        sink of the transported second moment rho Z2, added to rhoY's rates.
          */
         void add_progress_source(SpeciesView rhs);
         void allocate_chemistry();
@@ -1011,9 +1026,10 @@ class Solver {
          * @brief The input phase of the setup, before the mesh is read: reads [run], [physics] (and the
          *        mechanism), [mesh], [parallel], [[periodic]], [[boundaries]], [numerics], [les],
          *        [[sources]], [source] and [[sponges]] (and the regions they name), and decides from them.
-         *        The mesh phase that follows applies the decisions.
+         *        The mesh phase that follows applies the decisions. With stages (a setup's), records them, and
+         *        replays the kept setup instead if the cache chose to reuse it. @return whether it replayed
          */
-        void read_input();
+        bool read_input(SetupStages * stages = nullptr);
         void read_mesh_keys();
         /** @brief Reads [[boundaries]] into boundary_entries. */
         void read_boundaries();
@@ -1047,6 +1063,8 @@ class Solver {
         void init_boundaries();
         std::vector<CheckUnassigned> zones_without_condition(const std::vector<int32_t> & face_bc) const;
         std::vector<CheckUnassigned> unassigned_zones;  // set by init_boundaries, for the check
+        /** @brief The boundary zones no [[boundaries]] entry of case_input names (all if it has none). Collective. */
+        std::vector<CheckUnassigned> zones_not_named(const Input & case_input) const;
         void setup_from_input();
         void check_mesh_quality(CheckReport & report, const CheckOptions & options, const CheckFields & extra) const;
         /** @brief The rank owning each local cell. */
@@ -1078,6 +1096,8 @@ class Solver {
         /** @brief The largest part of the whole mesh on n ranks, as the run's partitioner would make it (serial). */
         PartSize check_part(const DistributedMesh & whole, int n_ranks, int ranks_per_node = 0) const;
         void check_settings(CheckReport & report) const;
+        /** @brief The frame of each [[boundaries]] entry's local coordinates, for the case view. Collective. */
+        void check_frames(CheckReport & r) const;
         /** @brief Each [[write_data]] entry's projected size per snapshot, with its high-order view's (collective). */
         void check_outputs(CheckReport & report) const;
         /** @brief W-PARTICLE-SIZE and W-PARTICLE-VOLUME-FRACTION where the point-particle model is invalid. */
@@ -1087,6 +1107,10 @@ class Solver {
         void check_initial(CheckReport & report, const CheckOptions & options);
         /** @brief The parts of the check a run records at setup (check_summary), with the memory after setup. */
         std::string setup_check();
+        /**
+         * @brief [run]: sets only what the time loop and the check read, never what a later part of the setup reads
+         *        (that part reads its key itself), so mallard session runs it alone after an edit of [run].
+         */
         void init_run_parameters();
         void init_output(region::Regions & regions);
         /** @brief Where a [[write_data]] entry writes: the whole mesh (value null without region), or each region. */
@@ -1195,7 +1219,8 @@ class Solver {
         void write_end_record(const RunEnd & end);
         /** @brief The status at this step, throughput since the last progress row; no diagnostics or memory. */
         RunStatus run_status() const;
-        void record_mesh_provenance() const;
+        void record_mesh_provenance();
+        std::array<std::string, 3> mesh_provenance;  // type, file, hash, as record_mesh_provenance gave them
         /** @brief Provenance lines of the CSV files and the run log's start record. */
         void write_provenance();
         // Run health (solver_health.cpp)
@@ -1324,7 +1349,7 @@ class Solver {
         bool staged_time_outputs = false;        // some of them by time
         Kokkos::View<OutputClock *> output_clocks;  // of the writers, on the device
         Kokkos::View<uint32_t *> output_due;     // the launch stages writer k's output (n: any, n + 1: a region of the solution)
-        Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution
+        Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution (bit 0), projects it (bit 1)
         Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> output_staged;  // writer k's output is staged, until the host wrote it
         uint64_t n_staged_outputs = 0;           // records whose outputs the host wrote
         PinnedMirrors pinned_mirrors;            // the host mirrors output_arrays_to_host fills
@@ -1347,6 +1372,8 @@ class Solver {
         bool wall_time_reached = false;          // on some rank, so on every rank at the same step
         bool end_recorded = false;
         std::string stop_file_note;
+        bool checkpoint_file_seen = false;
+        std::string endpoint_run_log;  // the run log's path, for the endpoint record
         std::vector<run_control::Command> checkpoint_replies, stop_replies;
         std::unique_ptr<DataWriter> checkpoint_writer;  // restarts on request if no [[write_data]] writes them
         bool publishing = false;
@@ -1487,6 +1514,12 @@ class Solver {
         Input input;
         bool check_only = false;      // within check()
         bool collect_errors = false;  // within check() and read_keys(): see independently
+        SetupCache * setup_cache = nullptr;  // mallard session's stages of earlier setups (setup_cache.h), if any
+        // With a setup cache, what the checks of the same setup share: the mesh's quality, its view without outlines
+        mutable std::optional<MeshQuality> kept_quality;
+        mutable std::optional<MeshView> kept_view;
+        friend class SetupCache;
+        friend class SetupStages;
         struct SetupError {
             std::exception_ptr error;
             std::string element;  // of an array of tables ("write_data[2]"), or empty
@@ -1495,13 +1528,24 @@ class Solver {
         /** @brief Adds an error of the setup to the report, with the key it is about, completed by its element. */
         void report_setup_error(CheckReport & r, const SetupError & e, const std::string & input_file) const;
         /**
-         * @brief Ends a setup run with collect_errors, which stopped at stopped (or null): its errors and those of
-         *        its independent parts, then its unused keys, deprecated keys and setup_done.
+         * @brief Reports the errors of a setup run with collect_errors, which stopped at stopped (or null), and those
+         *        of its independent parts, and sets setup_done.
          */
-        void report_setup(CheckReport & r, const std::exception_ptr & stopped, const std::string & input_file,
-                          bool keys_read);
+        void report_setup_errors(CheckReport & r, const std::exception_ptr & stopped, const std::string & input_file);
+        /** @brief Ends the report of a setup: clears setup_errors, reports the unused keys and the deprecated ones. */
+        void report_keys(CheckReport & r, const std::vector<Diagnostic> & unused);
         /** @brief Gives each diagnostic of the report its key (from its text if it has none), line and column. */
         void locate_diagnostics(CheckReport & r, const std::string & input_file) const;
+        /**
+         * @brief After a setup stopped on errors of independent entries ([[boundaries]], [[write_data]], or zones none
+         *        covers), sets up again from original without them (a failed boundary entry, or an uncovered zone, as
+         *        a symmetry plane) until a setup ends or stops on another error. Adds the errors and warnings of each
+         *        setup to report at their keys in original; returns the keys to report as unused: those the last
+         *        setup did not read if it ended, else those unknown to Mallard (unknown_keys), as in the failed entries.
+         */
+        std::vector<Diagnostic> check_past_errors(CheckReport & report, const Input & original,
+                                                  const std::string & input_file);
+        bool mesh_read = false;  // the mesh phase of the setup completed
         /** @brief Thrown by stop_if_failed: the errors are in setup_errors. */
         struct SetupStopped : std::runtime_error {
             SetupStopped() : std::runtime_error("the setup stopped at the errors of independent parts") {}
@@ -1529,6 +1573,7 @@ class Solver {
         // Run log
         MeshSetup mesh_setup;
         std::vector<CheckBoundary> boundary_summary;
+        std::vector<std::vector<uint32_t>> boundary_entry_faces;  // this rank's faces of each, as boundary_summary
         report::Summary source_summary;
         std::string initial_state;
         double t_wall_setup = 0.0;
@@ -1591,6 +1636,7 @@ class Solver {
         rtype hybrid_dilatation_scale = static_cast<rtype>(DEFAULT_DILATATION_SCALE);
         CentralFlux hybrid_central = CentralFlux::RECONSTRUCTED;  // [numerics.hybrid] central
         TwoPointFlux hybrid_two_point = TwoPointFlux::KEEP;       // [numerics.hybrid] two_point
+        HybridDissipation hybrid_dissipation = HybridDissipation::RIEMANN;  // [numerics.hybrid] dissipation
         Kokkos::View<rtype *> cell_upwind;  // hybrid flux: upwind fraction of each cell, else empty
         bool positivity_limiter = false;         // bound-preserving TENO, planar single gas: limit_flux_positivity
         Kokkos::View<rtype *> positivity_kappa;  // (cell): dt sum_f A_f alpha_f / V
@@ -1646,6 +1692,7 @@ class Solver {
         Kokkos::View<rtype *> flamelet_variance;       // gas = "flamelet": (cell) Zvar, mixture.flamelet.variance
         Kokkos::View<rtype *>::host_mirror_type h_flamelet_variance;
         State flamelet_halo;                           // its halo exchange, with a distributed mesh
+        bool progress_source = false;                  // gas = "flamelet" with chemistry enabled: the table's OMEGA_C
         bool budget_pass = false;                      // calc_rhs evaluates kinetic_energy_budget
         bool tfles_on = false;                         // [les.combustion]: thickened flame
         ThickenedFlame thickened_flame;
@@ -1809,6 +1856,8 @@ class Solver {
         std::vector<std::unique_ptr<DataWriter>> data_writers;
         LagrangeView lagrange_view;  // the snapshots' high-order view, filled by high_order_output
         HighOrderOutput high_order_output;
+        ScalarPointValues species_points;  // mixtures: mass fractions at the C0 output's points
+        NodeValues node_values;  // the snapshots' C0 projection (continuity = "C0"), filled by probes
         std::vector<ForceMonitor> force_monitors;
         IntegralMonitor integral_monitor;
         Statistics statistics;

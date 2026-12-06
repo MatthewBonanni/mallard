@@ -18,13 +18,13 @@
 namespace gas_models {
 
 struct GasModel {
-    std::string name;         // perfect, frozen, finite_rate, flamelet
+    std::string name;         // perfect, frozen, finite_rate, flamelet, frozen_flamelet
     std::string title;        // "Finite-rate chemistry"
     std::string description;  // one sentence
     std::string docs;         // the guide page and section that explains it
     std::vector<std::pair<std::string, std::string>> sets;  // key and its value as TOML
     std::vector<std::string> requires_keys;                 // keys the model needs, without a default
-    std::vector<std::string> removes;                       // keys and tables the model does not read
+    std::vector<std::string> removes;  // keys and tables the model does not read, removed before sets is applied
 };
 
 /** @brief Every model, in the order a front end offers them. */
