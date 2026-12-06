@@ -578,6 +578,8 @@ class Mesh {
         CellOrderChoice cell_order_choice;
         // Structured blocks of owned cells (cell_order auto), each a contiguous range of cells
         std::vector<StructuredBlock> structured_blocks;
+        /** @brief structured_lattice of the local cells; their positions go to position. */
+        uint32_t structured_lattice(std::vector<int32_t> & position) const;
         // Global id of every local cell (empty if the local order is the global one). Distributed runs: also of
         // every local node, and the global counts (0 otherwise)
         std::vector<uint64_t> h_global_cell_id;
