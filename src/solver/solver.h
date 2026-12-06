@@ -788,8 +788,12 @@ class Solver {
          */
         void init_chemistry();
 
-        /** @brief gas = "flamelet": refuse the models it does not combine with (yet): [chemistry], [radiation], [les.combustion]. */
-        void check_flamelet_input() const;
+        /**
+         * @brief gas = "flamelet": refuse the models it does not combine with (yet): [chemistry] other than enabled,
+         *        [radiation], [les.combustion] of an inert table.
+         * @return Whether the table's progress-variable source applies (chemistry.enabled, default true).
+         */
+        bool check_flamelet_input() const;
 
         /**
          * @brief gas = "flamelet" in LES: the subgrid variance of Z of every cell of state s, read by every lookup;
@@ -812,8 +816,8 @@ class Solver {
         void check_table_pressure() const;
 
         /**
-         * @brief gas = "flamelet": the table's source of rho C at each owned cell's state, and the sink of the
-         *        transported second moment rho Z2, added to rhoY's rates.
+         * @brief gas = "flamelet": the table's source of rho C at each owned cell's state (unless inert), and the
+         *        sink of the transported second moment rho Z2, added to rhoY's rates.
          */
         void add_progress_source(SpeciesView rhs);
         void allocate_chemistry();
@@ -1366,7 +1370,7 @@ class Solver {
         bool staged_time_outputs = false;        // some of them by time
         Kokkos::View<OutputClock *> output_clocks;  // of the writers, on the device
         Kokkos::View<uint32_t *> output_due;     // the launch stages writer k's output (n: any, n + 1: a region of the solution)
-        Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution
+        Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution (bit 0), projects it (bit 1)
         Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> output_staged;  // writer k's output is staged, until the host wrote it
         uint64_t n_staged_outputs = 0;           // records whose outputs the host wrote
         PinnedMirrors pinned_mirrors;            // the host mirrors output_arrays_to_host fills
@@ -1711,6 +1715,7 @@ class Solver {
         Kokkos::View<rtype *> flamelet_variance;       // gas = "flamelet": (cell) Zvar, mixture.flamelet.variance
         Kokkos::View<rtype *>::host_mirror_type h_flamelet_variance;
         State flamelet_halo;                           // its halo exchange, with a distributed mesh
+        bool progress_source = false;                  // gas = "flamelet" with chemistry enabled: the table's OMEGA_C
         bool budget_pass = false;                      // calc_rhs evaluates kinetic_energy_budget
         bool tfles_on = false;                         // [les.combustion]: thickened flame
         ThickenedFlame thickened_flame;
@@ -1874,6 +1879,8 @@ class Solver {
         std::vector<std::unique_ptr<DataWriter>> data_writers;
         LagrangeView lagrange_view;  // the snapshots' high-order view, filled by high_order_output
         HighOrderOutput high_order_output;
+        ScalarPointValues species_points;  // mixtures: mass fractions at the C0 output's points
+        NodeValues node_values;  // the snapshots' C0 projection (continuity = "C0"), filled by probes
         std::vector<ForceMonitor> force_monitors;
         IntegralMonitor integral_monitor;
         Statistics statistics;
