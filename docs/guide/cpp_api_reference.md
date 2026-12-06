@@ -227,6 +227,30 @@ const std::vector<std::pair<std::string, Value>> & entries() const;
 
 The keys set, relative to path(), with their values, in order.
 
+### `mallard::config::Expression`
+
+```cpp
+class Expression;
+```
+
+An expression, for the typed setter of a key that takes one (the key catalog marks them): text in the variables the key documents (x, y, z; t, ... for some keys), in SI units, as the input writes it: `config::Initialize().p(config::Expression("x < 0.5 ? 1e5 : 1e4"))`. Explicit, so that a plain string is still no Quantity: a key that takes no expression has no setter that takes one.
+
+#### `mallard::config::Expression::Expression`
+
+```cpp
+explicit Expression(std::string text);
+```
+
+The expression's text, checked by setup as the input's.
+
+#### `mallard::config::Expression::text`
+
+```cpp
+const std::string & text() const;
+```
+
+The text.
+
 ### `mallard::Case`
 
 ```cpp

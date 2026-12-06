@@ -126,6 +126,8 @@ class Region : public Table {
         /** @brief A key of the region types cylinder, annulus.
          */
         Region & inner_radius(const Value & v) { put("inner_radius", v); return *this; }
+        /** @brief inner_radius as an expression in t (SI). */
+        Region & inner_radius(const Expression & e) { put("inner_radius", Value(e.text())); return *this; }
         /** @brief A key of the region types cylinder, cone, frustum. 2D.
          */
         Region & length(const Value & v) { put("length", v); return *this; }
@@ -388,27 +390,41 @@ class ParticlesInjectorsDiameter : public Table {
         /** @brief Required; 2D.
          */
         ParticlesInjectorsDiameter & exponent(const Value & v) { put("exponent", v); return *this; }
+        /** @brief exponent as an expression in x, y, z, t (SI). */
+        ParticlesInjectorsDiameter & exponent(const Expression & e) { put("exponent", Value(e.text())); return *this; }
         /** @brief Length (m), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesInjectorsDiameter & max(const Value & v) { put("max", v); return *this; }
+        /** @brief max as an expression in x, y, z, t (SI). */
+        ParticlesInjectorsDiameter & max(const Expression & e) { put("max", Value(e.text())); return *this; }
         /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
          */
         ParticlesInjectorsDiameter & median(const Value & v) { put("median", v); return *this; }
+        /** @brief median as an expression in x, y, z, t (SI). */
+        ParticlesInjectorsDiameter & median(const Expression & e) { put("median", Value(e.text())); return *this; }
         /** @brief Length (m), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesInjectorsDiameter & min(const Value & v) { put("min", v); return *this; }
+        /** @brief min as an expression in x, y, z, t (SI). */
+        ParticlesInjectorsDiameter & min(const Expression & e) { put("min", Value(e.text())); return *this; }
         /** @brief M^-1, a number in SI units or a quantity with its unit; required; 2D.
          */
         ParticlesInjectorsDiameter & pdf(const std::vector<Quantity> & v) { put("pdf", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
         /** @brief Required; 2D.
          */
         ParticlesInjectorsDiameter & sigma(const Value & v) { put("sigma", v); return *this; }
+        /** @brief sigma as an expression in x, y, z, t (SI). */
+        ParticlesInjectorsDiameter & sigma(const Expression & e) { put("sigma", Value(e.text())); return *this; }
         /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
          */
         ParticlesInjectorsDiameter & size(const Value & v) { put("size", v); return *this; }
+        /** @brief size as an expression in x, y, z, t (SI). */
+        ParticlesInjectorsDiameter & size(const Expression & e) { put("size", Value(e.text())); return *this; }
         /** @brief Required; 2D.
          */
         ParticlesInjectorsDiameter & spread(const Value & v) { put("spread", v); return *this; }
+        /** @brief spread as an expression in x, y, z, t (SI). */
+        ParticlesInjectorsDiameter & spread(const Expression & e) { put("spread", Value(e.text())); return *this; }
 };
 
 /** @brief [particles.quantities.winding]: the keys of this table its parent's setter takes.
@@ -431,6 +447,8 @@ class BoundariesData : public Table {
          *        2D.
          */
         BoundariesData & at(const Value & v) { put("at", v); return *this; }
+        /** @brief at as expressions in x, y, z, t, n, n_m, u, u_m, one per component (SI). */
+        BoundariesData & at(const std::vector<Expression> & v) { std::vector<Value> items; for (const Expression & e : v) items.emplace_back(e.text()); put("at", Value(items)); return *this; }
         /** @brief Names of the value columns to read (default: every column but the coordinates). 2D.
          */
         BoundariesData & columns(const Value & v) { put("columns", v); return *this; }
@@ -527,10 +545,14 @@ class BoundariesTurbulence : public Table {
          *        such as `n_m`; linear). 3D.
          */
         BoundariesTurbulence & profile(std::string_view v) { put("profile", v); return *this; }
+        /** @brief profile as an expression in x, y, z, t, n, n_m, u, u_m, v, v_m, r, r_m, theta (SI). */
+        BoundariesTurbulence & profile(const Expression & e) { put("profile", Value(e.text())); return *this; }
         /** @brief `[R_xx, R_yy, R_zz, R_xy, R_xz, R_yz]` (2D: `[R_xx, R_yy, R_xy]`), numbers or expressions in `x`, `y`,
          *        `z` (not `t`, even when `u` depends on `t`), positive semidefinite. 3D.
          */
         BoundariesTurbulence & reynolds_stress(const Value & v) { put("reynolds_stress", v); return *this; }
+        /** @brief reynolds_stress as an expression in x, y, z, t, n, n_m, u, u_m, v, v_m, r, r_m, theta (SI). */
+        BoundariesTurbulence & reynolds_stress(const Expression & e) { put("reynolds_stress", Value(e.text())); return *this; }
         /** @brief Random seed, a non-negative integer (default 1); inlets also differ by their position in
          *        `[[boundaries]]`. 3D.
          */
@@ -590,6 +612,8 @@ class InitializeData : public Table {
          *        metadata, else the coordinates, if named `x`, `y`, `z`). 2D.
          */
         InitializeData & at(const Value & v) { put("at", v); return *this; }
+        /** @brief at as expressions in x, y, z, one per component (SI). */
+        InitializeData & at(const std::vector<Expression> & v) { std::vector<Value> items; for (const Expression & e : v) items.emplace_back(e.text()); put("at", Value(items)); return *this; }
         /** @brief Names of the value columns to read (default: every column but the coordinates). 2D.
          */
         InitializeData & columns(const Value & v) { put("columns", v); return *this; }
@@ -678,10 +702,14 @@ class InitializeRegions : public Table {
         /** @brief Required.
          */
         InitializeRegions & C(std::string_view v) { put("C", v); return *this; }
+        /** @brief C as an expression in x, y, z (SI). */
+        InitializeRegions & C(const Expression & e) { put("C", Value(e.text())); return *this; }
         /** @brief Values inside: numbers, quantities with units, or expressions. At most two of `rho`, `p`, `T`; one alone
          *        keeps the pressure below (else its temperature). Unset keys keep the state below.
          */
         InitializeRegions & T(const Value & v) { put("T", v); return *this; }
+        /** @brief T as an expression in x, y, z (SI). */
+        InitializeRegions & T(const Expression & e) { put("T", Value(e.text())); return *this; }
         /** @brief (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below; `Z` and `C`
          *        with `gas = "flamelet"`.
          */
@@ -693,6 +721,8 @@ class InitializeRegions : public Table {
         /** @brief A key of the input.
          */
         InitializeRegions & Z(const Value & v) { put("Z", v); return *this; }
+        /** @brief Z as an expression in x, y, z (SI). */
+        InitializeRegions & Z(const Expression & e) { put("Z", Value(e.text())); return *this; }
         /** @brief (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below; `Z` and `C`
          *        with `gas = "flamelet"`.
          */
@@ -708,6 +738,8 @@ class InitializeRegions : public Table {
          *        keeps the pressure below (else its temperature). Unset keys keep the state below.
          */
         InitializeRegions & p(const Value & v) { put("p", v); return *this; }
+        /** @brief p as an expression in x, y, z (SI). */
+        InitializeRegions & p(const Expression & e) { put("p", Value(e.text())); return *this; }
         /** @brief Integer: higher priorities go on top, equal ones in the order listed (default 0).
          */
         InitializeRegions & priority(std::int64_t v) { put("priority", v); return *this; }
@@ -720,6 +752,8 @@ class InitializeRegions : public Table {
          *        keeps the pressure below (else its temperature). Unset keys keep the state below.
          */
         InitializeRegions & rho(const Value & v) { put("rho", v); return *this; }
+        /** @brief rho as an expression in x, y, z (SI). */
+        InitializeRegions & rho(const Expression & e) { put("rho", Value(e.text())); return *this; }
         /** @brief Synthetic turbulence added to the velocity inside, a table as
          *        [`[initialize.turbulence]`](#initializeturbulence): on the region's `u` if given, else on the velocity
          *        below.
@@ -731,6 +765,8 @@ class InitializeRegions : public Table {
          *        keeps the pressure below (else its temperature). Unset keys keep the state below.
          */
         InitializeRegions & u(const Value & v) { put("u", v); return *this; }
+        /** @brief u as an expression in x, y, z (SI). */
+        InitializeRegions & u(const Expression & e) { put("u", Value(e.text())); return *this; }
 };
 
 /** @brief [initialize.turbulence]: the keys of this table the case sets.
@@ -1145,6 +1181,8 @@ class ParticlesInjectors : public Table {
          *        with its unit; 2D.
          */
         ParticlesInjectors & cone_angle(const Value & v) { put("cone_angle", v); return *this; }
+        /** @brief cone_angle as an expression in x, y, z, t (SI). */
+        ParticlesInjectors & cone_angle(const Expression & e) { put("cone_angle", Value(e.text())); return *this; }
         /** @brief Parcels released at once, at random, at `start` (at the run's start by default, before the first step); a
          *        restarted run does not release them again. 2D.
          */
@@ -1159,6 +1197,8 @@ class ParticlesInjectors : public Table {
          *        boundary zones (required elsewhere). 2D.
          */
         ParticlesInjectors & direction(const Value & v) { put("direction", v); return *this; }
+        /** @brief direction as expressions in x, y, z, t, one per component (SI). */
+        ParticlesInjectors & direction(const std::vector<Expression> & v) { std::vector<Value> items; for (const Expression & e : v) items.emplace_back(e.text()); put("direction", Value(items)); return *this; }
         /** @brief Times it injects between, default 0 and for ever (`count` and `mass`: `start` only). Time (s), a number
          *        in SI units or a quantity with its unit; 2D.
          */
@@ -1173,6 +1213,8 @@ class ParticlesInjectors : public Table {
          *        s^-1), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesInjectors & mass_flow(const Value & v) { put("mass_flow", v); return *this; }
+        /** @brief mass_flow as an expression in x, y, z, t (SI). */
+        ParticlesInjectors & mass_flow(const Expression & e) { put("mass_flow", Value(e.text())); return *this; }
         /** @brief Its name: letters, digits and `_`, unique. Required. Required; 2D.
          */
         ParticlesInjectors & name(std::string_view v) { put("name", v); return *this; }
@@ -1184,6 +1226,8 @@ class ParticlesInjectors : public Table {
          *        2D.
          */
         ParticlesInjectors & rate(const Value & v) { put("rate", v); return *this; }
+        /** @brief rate as an expression in x, y, z, t (SI). */
+        ParticlesInjectors & rate(const Expression & e) { put("rate", Value(e.text())); return *this; }
         /** @brief Boundary zones (a zone name, injecting uniformly over their faces by area), or a filled region of shapes
          *        or of the mesh that does not move (uniformly in its volume), inline or a name. 2D.
          */
@@ -1194,6 +1238,8 @@ class ParticlesInjectors : public Table {
          *        Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesInjectors & speed(const Value & v) { put("speed", v); return *this; }
+        /** @brief speed as an expression in x, y, z, t (SI). */
+        ParticlesInjectors & speed(const Expression & e) { put("speed", Value(e.text())); return *this; }
         /** @brief Times it injects between, default 0 and for ever (`count` and `mass`: `start` only). Time (s), a number
          *        in SI units or a quantity with its unit; 2D.
          */
@@ -1203,14 +1249,20 @@ class ParticlesInjectors : public Table {
          *        quantity with its unit; 2D.
          */
         ParticlesInjectors & temperature(const Value & v) { put("temperature", v); return *this; }
+        /** @brief temperature as an expression in x, y, z, t (SI). */
+        ParticlesInjectors & temperature(const Expression & e) { put("temperature", Value(e.text())); return *this; }
         /** @brief Velocity of the particles (`"solid"`; components are *expressions*), default the gas velocity where each
          *        enters. Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesInjectors & velocity(const std::vector<Quantity> & v) { put("velocity", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+        /** @brief velocity as expressions in x, y, z, t, one per component (SI). */
+        ParticlesInjectors & velocity(const std::vector<Expression> & v) { std::vector<Value> items; for (const Expression & e : v) items.emplace_back(e.text()); put("velocity", Value(items)); return *this; }
         /** @brief Particles per parcel (`"solid"`; *expression*), default `[particles] weight`. M^-1, a number in SI units
          *        or a quantity with its unit; 2D.
          */
         ParticlesInjectors & weight(const Value & v) { put("weight", v); return *this; }
+        /** @brief weight as an expression in x, y, z, t (SI). */
+        ParticlesInjectors & weight(const Expression & e) { put("weight", Value(e.text())); return *this; }
 };
 
 /** @brief [particles.lattice]: the keys of this table the case sets.
@@ -1530,6 +1582,8 @@ class Boundaries : public Table {
         /** @brief Temperature (K), a number in SI units or a quantity with its unit; required.
          */
         Boundaries & T(Quantity v) { put("T", v); return *this; }
+        /** @brief T as an expression in x, y, z, t, n, n_m, u, u_m, v, v_m, r, r_m, theta (SI). */
+        Boundaries & T(const Expression & e) { put("T", Value(e.text())); return *this; }
         /** @brief A key of the input.
          */
         Boundaries & X(std::string_view species, const Value & v) { put(std::string("X" ".") + std::string(species), v); return *this; }
@@ -1557,9 +1611,13 @@ class Boundaries : public Table {
         /** @brief Mass flux (kg m^-2 s^-1), a number in SI units or a quantity with its unit; 2D.
          */
         Boundaries & mass_flux(Quantity v) { put("mass_flux", v); return *this; }
+        /** @brief mass_flux as an expression in x, y, z, t, n, n_m, u, u_m (SI). */
+        Boundaries & mass_flux(const Expression & e) { put("mass_flux", Value(e.text())); return *this; }
         /** @brief Mass flow (kg s^-1), a number in SI units or a quantity with its unit; 2D.
          */
         Boundaries & mdot(Quantity v) { put("mdot", v); return *this; }
+        /** @brief mdot as an expression in x, y, z, t, n, n_m, u, u_m (SI). */
+        Boundaries & mdot(const Expression & e) { put("mdot", Value(e.text())); return *this; }
         /** @brief Required.
          */
         Boundaries & name(std::string_view v) { put("name", v); return *this; }
@@ -1574,15 +1632,23 @@ class Boundaries : public Table {
         /** @brief Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
          */
         Boundaries & p(Quantity v) { put("p", v); return *this; }
+        /** @brief p as an expression in x, y, z, t, n, n_m, u, u_m, v, v_m, r, r_m, theta (SI). */
+        Boundaries & p(const Expression & e) { put("p", Value(e.text())); return *this; }
         /** @brief 2D.
          */
         Boundaries & profile(const Value & v) { put("profile", v); return *this; }
+        /** @brief profile as an expression in x, y, z, t, n, n_m, u, u_m (SI). */
+        Boundaries & profile(const Expression & e) { put("profile", Value(e.text())); return *this; }
         /** @brief Heat flux (kg s^-3), a number in SI units or a quantity with its unit; required; 2D.
          */
         Boundaries & q(Quantity v) { put("q", v); return *this; }
+        /** @brief q as an expression in x, y, z, t, n, n_m, u, u_m (SI). */
+        Boundaries & q(const Expression & e) { put("q", Value(e.text())); return *this; }
         /** @brief 2D.
          */
         Boundaries & rho(const Value & v) { put("rho", v); return *this; }
+        /** @brief rho as an expression in x, y, z, t, n, n_m, u, u_m (SI). */
+        Boundaries & rho(const Expression & e) { put("rho", Value(e.text())); return *this; }
         /** @brief A key of the input.
          */
         Boundaries & toward(const Value & v) { put("toward", v); return *this; }
@@ -1598,6 +1664,8 @@ class Boundaries : public Table {
         /** @brief A key of the input.
          */
         Boundaries & u(const Value & v) { put("u", v); return *this; }
+        /** @brief u as an expression in x, y, z, t, n, n_m, u, u_m, v, v_m, r, r_m, theta (SI). */
+        Boundaries & u(const Expression & e) { put("u", Value(e.text())); return *this; }
         /** @brief A key of the input.
          */
         Boundaries & wall_model(const BoundariesWallModel & t) { put("wall_model", t); return *this; }
@@ -1609,6 +1677,8 @@ class Boundaries : public Table {
         /** @brief A key of the input.
          */
         Boundaries & where(std::string_view v) { put("where", v); return *this; }
+        /** @brief where as an expression in x, y, z, t (SI). */
+        Boundaries & where(const Expression & e) { put("where", Value(e.text())); return *this; }
 };
 
 /** @brief [check]: the keys of this table the case sets.
@@ -1766,6 +1836,8 @@ class Initialize : public Table {
          *        Temperature (K), a number in SI units or a quantity with its unit; required.
          */
         Initialize & T(Quantity v) { put("T", v); return *this; }
+        /** @brief T as an expression in x, y, z (SI). */
+        Initialize & T(const Expression & e) { put("T", Value(e.text())); return *this; }
         /** @brief (mixtures) Mole or mass fractions by species, e.g. `X = { H2 = 2.0, O2 = 1.0, AR = 7.0 }`; normalized,
          *        unlisted species are zero. `analytical`: expressions (or numbers) per listed species.
          */
@@ -1774,6 +1846,8 @@ class Initialize : public Table {
          *        unlisted species are zero. `analytical`: expressions (or numbers) per listed species.
          */
         Initialize & Y(const Value & v) { put("Y", v); return *this; }
+        /** @brief Y as an expression in x, y, z (SI). */
+        Initialize & Y(const Expression & e) { put("Y", Value(e.text())); return *this; }
         /** @brief (`flamelet`) Mixture fraction in [0, 1] and progress variable within the table's range at `Z`, both
          *        default 0; numbers (`constant`) or expressions (`analytical`); `C = "burnt"` takes the table's burnt
          *        value at `Z`. No `X`, `Y` or `balance`.
@@ -1814,6 +1888,8 @@ class Initialize : public Table {
          *        Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
          */
         Initialize & p(Quantity v) { put("p", v); return *this; }
+        /** @brief p as an expression in x, y, z (SI). */
+        Initialize & p(const Expression & e) { put("p", Value(e.text())); return *this; }
         /** @brief A key of the input.
          */
         Initialize & periodic(const Value & v) { put("periodic", v); return *this; }
@@ -1823,6 +1899,8 @@ class Initialize : public Table {
         /** @brief `constant`: `p` and `T`; `analytical`: exactly two of the three, as expressions in `x`, `y`, `z`.
          */
         Initialize & rho(const Value & v) { put("rho", v); return *this; }
+        /** @brief rho as an expression in x, y, z (SI). */
+        Initialize & rho(const Expression & e) { put("rho", Value(e.text())); return *this; }
         /** @brief A key of the input.
          */
         Initialize & turbulence(const InitializeTurbulence & t) { put("turbulence", t); return *this; }
@@ -1839,6 +1917,8 @@ class Initialize : public Table {
          *        a number in SI units or a quantity with its unit; required.
          */
         Initialize & u(const std::vector<Quantity> & v) { put("u", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+        /** @brief u as expressions in x, y, z, one per component (SI). */
+        Initialize & u(const std::vector<Expression> & v) { std::vector<Value> items; for (const Expression & e : v) items.emplace_back(e.text()); put("u", Value(items)); return *this; }
 };
 
 /** @brief [integrals]: the keys of this table the case sets.
@@ -2660,6 +2740,8 @@ class Source : public Table {
          *        region (they read the same variables).
          */
         Source & rhoE(const Value & v) { put("rhoE", v); return *this; }
+        /** @brief rhoE as an expression in x, y, z, t, rho, u_x, u_y, p, T, mean_rho, mean_rhou_x, mean_rhou_y, mean_rhoE, mean_ke, copy (SI). */
+        Source & rhoE(const Expression & e) { put("rhoE", Value(e.text())); return *this; }
         /** @brief 2D.
          */
         Source & rhoY(const Value & v) { put("rhoY", v); return *this; }
@@ -2696,6 +2778,8 @@ class Sources : public Table {
          *        MW/m^3"`, with `total`: `"50 W"`) or expressions (in SI units).
          */
         Sources & rhoE(const Value & v) { put("rhoE", v); return *this; }
+        /** @brief rhoE as an expression in x, y, z, t, rho, u_x, u_y, u_z, p, T, mean_rho, mean_rhou_x, mean_rhou_y, mean_rhou_z, mean_rhoE, mean_ke, copy (SI). */
+        Sources & rhoE(const Expression & e) { put("rhoE", Value(e.text())); return *this; }
         /** @brief none; Mixtures: table of species partial-density sources, e.g. `{H2 = "1e-3"}`; the mass source `rho` is
          *        their sum (and `rho` itself is not allowed).
          */
@@ -2704,6 +2788,8 @@ class Sources : public Table {
          *        MW/m^3"`, with `total`: `"50 W"`) or expressions (in SI units).
          */
         Sources & rhou(const Value & v) { put("rhou", v); return *this; }
+        /** @brief rhou as an expression in x, y, z, t, rho, u_x, u_y, u_z, p, T, mean_rho, mean_rhou_x, mean_rhou_y, mean_rhou_z, mean_rhoE, mean_ke, copy (SI). */
+        Sources & rhou(const Expression & e) { put("rhou", Value(e.text())); return *this; }
         /** @brief `false`; `true`: the values are integrated rates over the region (kg/s, N, W; per unit depth in 2D, per
          *        radian in axisymmetric runs), spread over it in proportion to the volume fraction, so that their integral
          *        is exact on any mesh (for a moving region, at each stage); they may then depend on `t` and `copy` only.
@@ -2720,6 +2806,8 @@ class Sponges : public Table {
         /** @brief Reference state: numbers or expressions in `x`, `y`, `z` (`u` has one per component).
          */
         Sponges & T(const Value & v) { put("T", v); return *this; }
+        /** @brief T as an expression in x, y, z, t (SI). */
+        Sponges & T(const Expression & e) { put("T", Value(e.text())); return *this; }
         /** @brief (mixtures) Reference composition, numbers or expressions as in `[initialize]`. 2D.
          */
         Sponges & X(const Value & v) { put("X", v); return *this; }
@@ -2732,6 +2820,8 @@ class Sponges : public Table {
         /** @brief Reference state: numbers or expressions in `x`, `y`, `z` (`u` has one per component).
          */
         Sponges & p(const Value & v) { put("p", v); return *this; }
+        /** @brief p as an expression in x, y, z, t (SI). */
+        Sponges & p(const Expression & e) { put("p", Value(e.text())); return *this; }
         /** @brief Default none (everywhere `strength` is nonzero). A region, or the name of one in
          *        [`[regions]`](#named-regions-regions): `strength` is multiplied by each cell's volume fraction of it, so
          *        its `edge` ramps the layer up smoothly. It must fill space (a volume; an area in 2D).
@@ -2743,9 +2833,13 @@ class Sponges : public Table {
          *        * ((x - 4) / 1)^2 : 0"` (a gradual ramp reflects less than a step).
          */
         Sponges & strength(const Value & v) { put("strength", v); return *this; }
+        /** @brief strength as an expression in x, y, z, t (SI). */
+        Sponges & strength(const Expression & e) { put("strength", Value(e.text())); return *this; }
         /** @brief Reference state: numbers or expressions in `x`, `y`, `z` (`u` has one per component).
          */
         Sponges & u(const Value & v) { put("u", v); return *this; }
+        /** @brief u as an expression in x, y, z, t (SI). */
+        Sponges & u(const Expression & e) { put("u", Value(e.text())); return *this; }
 };
 
 /** @brief [statistics]: the keys of this table the case sets.

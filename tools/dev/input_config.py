@@ -10,6 +10,8 @@ and documented by the key's row in docs/input.md (else by the catalog's default 
 only collect keys and values: Case::set (mallard.Case.set) writes them into the case's TOML, which setup then reads
 and checks as a file's. A table is an array of tables when the catalog types it as an array, docs/input.md heads it
 `[[...]]`, or an input of the catalog writes it as one; a table of species names (X.<species>) is a map.
+A key the catalog marks as taking an expression ("expression") also takes a config::Expression (C++) or
+config.Expression (Python), so an expression reaches a key whose plain setter takes a Quantity.
 Every region (a `region` key, a named region of [regions], the lists of regions of REGION_LISTS, and a region's parts
 a, b, of and regions) is one class, Region, whose keys are those of every region of the catalog: a region takes the
 same keys wherever it is, so the catalog inputs need set each key in one region only.
@@ -347,9 +349,26 @@ def cpp_setters(node, cls, descriptions):
             if t == "array" and e.get("dimension"):
                 out += doc + [f"        {cls} & {name}(const std::vector<Quantity> & v) {{ "
                               f"put({key}, Value(std::vector<Value>(v.begin(), v.end()))); return *this; }}"]
-                continue
-            out += doc + [f"        {cls} & {name}({param}) {{ put({key}, v); return *this; }}"]
+            else:
+                out += doc + [f"        {cls} & {name}({param}) {{ put({key}, v); return *this; }}"]
+            if "expression" in e:
+                out += cpp_expression_setter(child, cls, name, key, t == "array")
     return out
+
+
+def variables(entry):
+    return ", ".join(entry["expression"]["variables"])
+
+
+def cpp_expression_setter(child, cls, name, key, array):
+    """The setter of a key that takes an expression, from a config::Expression (one per component of an array)."""
+    if array:
+        body = ("std::vector<Value> items; for (const Expression & e : v) items.emplace_back(e.text()); "
+                f"put({key}, Value(items)); return *this;")
+        return [f"        /** @brief {child.name} as expressions in {variables(child.entry)}, one per component (SI). */",
+                f"        {cls} & {name}(const std::vector<Expression> & v) {{ {body} }}"]
+    return [f"        /** @brief {child.name} as an expression in {variables(child.entry)} (SI). */",
+            f"        {cls} & {name}(const Expression & e) {{ put({key}, Value(e.text())); return *this; }}"]
 
 
 def header(root, region, descriptions):
@@ -419,6 +438,13 @@ def py_kind(child):
 
 
 def py_hint(child):
+    hint = py_plain_hint(child)
+    if "expression" in (child.entry or {}) and hint != "object":
+        return hint.replace(" | None", " | Expression | None") if not hint.startswith("list") else hint
+    return hint
+
+
+def py_plain_hint(child):
     if child.region:
         return "list | None" if child.array else "Region | dict | Inline | str | None"
     if child.table:
@@ -439,7 +465,7 @@ def module(root, region, descriptions):
     out = ['"""Typed configs: a class per table of the input, a keyword per key, for mallard.Case.set.', "",
            "    case = case.set(config.Run(dt=\"1 us\", n_steps=100))", "",
            GENERATED, "Guide: docs/guide/python.md#typed-configs.", '"""', "from __future__ import annotations", "",
-           "from typing import Literal", "", "from ._config import Inline, Table", ""]
+           "from typing import Literal", "", "from ._config import Expression, Inline, Table", ""]
     names = []
     for node in classes(root, region):
         cls = node.cls
@@ -480,7 +506,8 @@ def module(root, region, descriptions):
                     'the case sets in the named table."""', "",
                     f"    def __init__(self, name, *, {params}):",
                     f'        Table.__init__(self, f"regions.{{name}}", {{{args}}})']
-    out += ["", "", "__all__ = [" + ", ".join(repr(n) for n in ["Inline", "Table"] + sorted(names)) + "]", ""]
+    out += ["", "", "__all__ = [" + ", ".join(repr(n) for n in ["Expression", "Inline", "Table"] + sorted(names)) + "]",
+            ""]
     return "\n".join(out)
 
 
