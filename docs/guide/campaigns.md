@@ -27,7 +27,7 @@ window = ["stationary", "end"]
 ```bash
 python -m mallard.campaign run campaign.toml       # run every point, two at a time with concurrency = 2
 python -m mallard.campaign status campaign.toml    # what each point is doing
-python -m mallard.campaign results campaign.toml   # results.csv: a row per point
+python -m mallard.campaign results campaign.toml   # campaign.results.csv: a row per point
 ```
 
 The [campaigns tutorial](../tutorials/campaigns.md) runs the cylinder at five
@@ -40,7 +40,7 @@ Reynolds numbers and on three meshes, end to end.
 | `plan` | Writes every point's directory (its `input.toml`, `point.json` and links to the base case's files) and lists the points; runs nothing |
 | `run` | Plans, then runs the points that are not done, `[run] concurrency` at a time, retrying failures; `--only PATTERN` (shell pattern on point names, repeatable), `--retry`, `--concurrency N`, `--no-wait`, `--force` |
 | `status` | Each point's state (`pending`, `running`, `done`, `failed`), attempts, time reached, wall time and outcome |
-| `results` | The table of QoIs: `results.csv` next to the campaign file, or `--output FILE` (`.parquet` with pyarrow) |
+| `results` | The table of QoIs: `NAME.results.csv` next to the campaign file `NAME.toml`, or `--output FILE` (`.parquet` with pyarrow) |
 | `convergence` | Observed order, extrapolated value and GCI of each QoI over the refinement axis, per group of the other axes (`--axis NAME`, `--order P`) |
 
 Every command takes the campaign file and `--format json` (one JSON object,
@@ -180,8 +180,8 @@ their QoIs given through `--values`: the order, extrapolated value, GCI and verd
 of each QoI are that command's, by the procedure of
 [Celik et al. (2008)](../references.md#celik-2008). A mesh study's
 sizes are the runs' $(1/N)^{1/d}$ from their cell counts; a time study gives its
-values as `--sizes`. The reports go to `convergence/<group>.json`, and the values to
-`convergence/<group>.values.json`.
+values as `--sizes`. The reports go to `NAME.convergence/<group>.json` next to the campaign file
+`NAME.toml`, and the values to `NAME.convergence/<group>.values.json`.
 
 ## Continuation
 
