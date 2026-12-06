@@ -5582,7 +5582,7 @@ void TENO::init_wall_fits() {
                 for (int r = 0; r < n_rows; r++) {
                     for (int l = 0; l < n_cols; l++) A[size_t(r) * size_t(n_cols) + size_t(l)] = rows[size_t(r) * nk + size_t(l)];
                 }
-                if (!teno_setup::least_squares_inverse(A, n_rows, n_cols, max_condition, Xd)) continue;
+                if (!teno_setup::least_squares_inverse(A, n_rows, n_cols, double(max_condition), Xd)) continue;
                 X.assign(size_t(n_rows) * nk, 0.0);
                 for (int r = 0; r < n_rows; r++) {
                     for (int l = 0; l < n_cols; l++) X[size_t(r) * nk + size_t(l)] = Xd[size_t(r) * size_t(n_cols) + size_t(l)];
