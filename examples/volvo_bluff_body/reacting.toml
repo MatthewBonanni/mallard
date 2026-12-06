@@ -12,17 +12,18 @@
 # LES: the les preset (hybrid KEEP / HLLC flux, unlimited MUSCL, SSPRK54),
 # Sigma with Scotti's width, TFLES with the dynamic efficiency (validated to
 # F = 8, Delta = 1.6 delta_L, against DNS in flame_turbulence). Mesh
-# (make_volvo_mesh.py --ds 0.9e-3 --nz 44 --lz 0.04 --x-fine 0.4 --wall 1.0
-# --corner 1.0 --uniform): 3.8M hexahedra, 0.9 mm cells across the whole
-# channel to x = 10 D, so F = 5 Delta / delta_L <= 7.7 wherever the flame is;
-# the span is periodic over 1 D (cold.toml: 2 D).
+# (make_volvo_mesh.py --ds 0.9e-3 --nz 44 --lz 0.04 --x-fine 0.56 --wall 1.0
+# --corner 1.0 --uniform): 4.5M hexahedra, 0.9 mm cells across the whole
+# channel to x = 14 D (past the last CARS station, 13.75 D), so F = 5 Delta /
+# delta_L <= 7.7 wherever the flame is measured; the span is periodic over
+# 1 D (cold.toml: 2 D).
 #
 # Ignition: burnt gas (complete combustion at phi = 0.65) downstream of the
 # base, x > 30 mm with a tanh edge 20 mm wide; the fresh/burnt contact the
 # inflow pushes out leaves the domain before the statistics start.
 #
 # Run:
-#   python make_volvo_mesh.py volvo_reacting.msh --ds 0.9e-3 --nz 44 --lz 0.04 --x-fine 0.4 --wall 1.0 --corner 1.0 --uniform
+#   python make_volvo_mesh.py volvo_reacting.msh --ds 0.9e-3 --nz 44 --lz 0.04 --x-fine 0.56 --wall 1.0 --corner 1.0 --uniform
 #   ../../build3d/src/mallard -i reacting.toml
 #   python volvo.py profiles stats/reacting.vtkhdf --u-bulk 17.3 --temperature --out reacting.npz
 #   python volvo.py plot reacting.npz --kind reacting --exp reference --out reacting.png
