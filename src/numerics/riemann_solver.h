@@ -37,6 +37,19 @@ enum class RiemannSolverType {
  */
 enum class CentralFlux : uint8_t { RECONSTRUCTED, CELL_AVERAGES };
 
+/**
+ * @brief Two-point flux of the hybrid flux's central part: KEEP, or Ranocha's
+ *        entropy-conservative one (docs/theory/fluxes.md).
+ */
+enum class TwoPointFlux : uint8_t { KEEP, RANOCHA };
+
+/**
+ * @brief Dissipation of the hybrid flux where its sensor fires: the Riemann
+ *        solver's, or entropy-stable matrix dissipation added to the
+ *        entropy-conservative flux (docs/theory/fluxes.md).
+ */
+enum class HybridDissipation : uint8_t { RIEMANN, ENTROPY_STABLE };
+
 static const std::unordered_map<std::string, RiemannSolverType> RIEMANN_SOLVER_TYPES = {
     {"Rusanov", RiemannSolverType::RUSANOV},
     {"HLL", RiemannSolverType::HLL},
@@ -606,6 +619,161 @@ struct KEEP {
                 W_r[E] / ((th_r.gamma - 1.0_r) * W_r[0]) + th_r.e0);
     }
 };
+
+/**
+ * @brief 1 / ln_mean(x, y), ln_mean = (y - x) / ln(y / x), for x, y > 0; near
+ *        x = y from the series in f2 = ((y - x) / (y + x))^2 (Ismail & Roe,
+ *        J. Comput. Phys. 228, 2009, with the threshold and form of Ranocha et
+ *        al., ACM Trans. Math. Softw. 49, 2023), whose truncation stays below
+ *        round-off where ln(y / x) would lose digits.
+ */
+KOKKOS_INLINE_FUNCTION
+rtype inv_ln_mean(const rtype a, const rtype b) {
+    constexpr rtype f2_max = sizeof(rtype) == 8 ? 1e-4_r : 1e-2_r;
+    // Ordered, so that the mean is symmetric bit for bit
+    const rtype x = Kokkos::fmin(a, b), y = Kokkos::fmax(a, b);
+    const rtype f2 = fmadd(x, x - 2.0_r * y, y * y) / fmadd(x, x + 2.0_r * y, y * y);
+    if (f2 < f2_max) {
+        constexpr rtype c1 = 2.0_r / 3.0_r, c2 = 2.0_r / 5.0_r, c3 = 2.0_r / 7.0_r;
+        return fmadd(f2, fmadd(f2, fmadd(f2, c3, c2), c1), 2.0_r) / (x + y);
+    }
+    return Kokkos::log(y / x) / (y - x);
+}
+
+/** @brief The logarithmic mean (y - x) / ln(y / x) of x, y > 0. */
+KOKKOS_INLINE_FUNCTION
+rtype ln_mean(const rtype x, const rtype y) { return 1.0_r / inv_ln_mean(x, y); }
+
+/**
+ * @brief Entropy-conservative, kinetic-energy- and pressure-equilibrium-
+ *        preserving two-point flux of Ranocha (ICOSAHOM 2018, Lect. Notes
+ *        Comput. Sci. Eng. 134, 2020): KEEP's form with the mass
+ *        flux C = ln_mean(rho) mean(u).n and the internal energy
+ *        1 / ((gamma - 1) ln_mean(rho / p)). With the cells' values on both
+ *        sides every face conserves the entropy -rho s / (gamma - 1),
+ *        s = ln(p rho^-gamma), exactly, and like KEEP changes the kinetic
+ *        energy only by the pressure work mean(p) (u_R - u_L).n.
+ */
+struct Ranocha {
+    KOKKOS_INLINE_FUNCTION
+    static void calc_flux(rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r, const rtype gamma) {
+        constexpr uint8_t E = N_DIM + 1;
+        rtype u[N_DIM];
+        FOR_I_DIM u[i] = 0.5_r * (W_l[1 + i] + W_r[1 + i]);
+        const rtype C = ln_mean(W_l[0], W_r[0]) * fma_dot<N_DIM>(u, n);
+        const rtype p = 0.5_r * (W_l[E] + W_r[E]);
+        const rtype e = inv_ln_mean(W_l[0] / W_l[E], W_r[0] / W_r[E]) / (gamma - 1.0_r);
+        flux[0] = C;
+        FOR_I_DIM flux[1 + i] = fmadd(C, u[i], p * n[i]);
+        const rtype pressure_work = fmadd(W_l[E], fma_dot<N_DIM>(W_r + 1, n), W_r[E] * fma_dot<N_DIM>(W_l + 1, n));
+        flux[E] = fmadd(C, fmadd(0.5_r, fma_dot<N_DIM>(W_l + 1, W_r + 1), e), 0.5_r * pressure_work);
+    }
+};
+
+/**
+ * @brief Entropy variables v = dU/dU_cons of the entropy U = -rho s / (gamma - 1),
+ *        s = ln(p rho^-gamma), of W = [rho, u, p]: with beta = rho / p,
+ *        v = [(gamma - s) / (gamma - 1) - beta |u|^2 / 2, beta u, -beta].
+ */
+KOKKOS_INLINE_FUNCTION
+void entropy_variables(const rtype * W, const rtype gamma, rtype * v) {
+    constexpr uint8_t E = N_DIM + 1;
+    const rtype beta = W[0] / W[E];
+    const rtype s = fmadd(-gamma, Kokkos::log(W[0]), Kokkos::log(W[E]));
+    v[0] = fmadd(-0.5_r * beta, fma_dot<N_DIM>(W + 1, W + 1), (gamma - s) / (gamma - 1.0_r));
+    FOR_I_DIM v[1 + i] = beta * W[1 + i];
+    v[E] = -beta;
+}
+
+/**
+ * @brief Entropy-stable matrix dissipation of an interior face, TeCNO style
+ *        (Fjordholm, Mishra & Tadmor, SIAM J. Numer. Anal. 50, 2012):
+ *        D = -1/2 R |Lambda| T R^T [v]*, with the Euler eigenvectors R and
+ *        eigenvalues Lambda of the two cells' mean state and Barth's scaling T,
+ *        for which R T R^T = dU/dv (Barth 1999). [v]* is the jump of the
+ *        reconstructed states' entropy variables, each wave's component w = T^(1/2)
+ *        R^T [v] kept where it has the sign of the cells' jump's and replaced
+ *        by the cells' elsewhere (the shear waves' as a vector, kept where its
+ *        dot product with the cells' is positive): zeroing it instead, as the
+ *        sign property allows, leaves shocks undamped where TENO's states
+ *        overshoot. Then [v]_cells . D <= 0 face by face, whatever the
+ *        reconstruction: added to the entropy-conservative flux on the cells'
+ *        values, every face dissipates entropy.
+ */
+struct EntropyStableDissipation {
+    rtype u[N_DIM];
+    rtype a, H, s_acoustic, s_entropy, s_shear;
+
+    /** @brief The mean state of the cells' W_0 and W_1. */
+    KOKKOS_INLINE_FUNCTION
+    EntropyStableDissipation(const rtype * W_0, const rtype * W_1, const rtype gamma) {
+        constexpr uint8_t E = N_DIM + 1;
+        const rtype rho = ln_mean(W_0[0], W_1[0]);
+        const rtype p = 0.5_r * (W_0[E] + W_1[E]);
+        FOR_I_DIM u[i] = 0.5_r * (W_0[1 + i] + W_1[1 + i]);
+        a = Kokkos::sqrt(gamma * p / rho);
+        H = fmadd(0.5_r, fma_dot<N_DIM>(u, u), a * a / (gamma - 1.0_r));
+        s_acoustic = Kokkos::sqrt(rho / (2.0_r * gamma));
+        s_entropy = Kokkos::sqrt(rho * (gamma - 1.0_r) / gamma);
+        s_shear = Kokkos::sqrt(p);
+    }
+
+    /**
+     * @brief The scaled wave strengths of the jump dv through unit normal n:
+     *        w[0], w[1], w[2] of the waves u_n - a, u_n, u_n + a, and the
+     *        shear waves' (tangential) vector w_t.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void waves(const rtype * dv, const rtype * n, rtype * w, rtype * w_t) const {
+        constexpr uint8_t E = N_DIM + 1;
+        const rtype u_n = fma_dot<N_DIM>(u, n);
+        const rtype dv_u = fmadd(dv[E], 0.5_r * fma_dot<N_DIM>(u, u), fma_dot<N_DIM>(u, dv + 1));
+        const rtype dv_n = fma_dot<N_DIM>(n, dv + 1);
+        const rtype acoustic = fmadd(dv[E], a * u_n, a * dv_n);
+        const rtype common = fmadd(dv[E], H - 0.5_r * fma_dot<N_DIM>(u, u), dv_u);
+        w[0] = s_acoustic * (dv[0] + common - acoustic);
+        w[1] = s_entropy * (dv[0] + dv_u);
+        w[2] = s_acoustic * (dv[0] + common + acoustic);
+        rtype m[N_DIM];
+        FOR_I_DIM m[i] = fmadd(u[i], dv[E], dv[1 + i]);
+        const rtype m_n = fma_dot<N_DIM>(m, n);
+        FOR_I_DIM w_t[i] = s_shear * fmadd(-m_n, n[i], m[i]);
+    }
+
+    /** @brief D of the cells' jump dv_cells and the reconstructed states' jump dv_faces, through unit normal n. */
+    KOKKOS_INLINE_FUNCTION
+    void flux(const rtype * dv_cells, const rtype * dv_faces, const rtype * n, rtype * D) const {
+        constexpr uint8_t E = N_DIM + 1;
+        rtype w_c[3], w_f[3], t_c[N_DIM], t_f[N_DIM];
+        waves(dv_cells, n, w_c, t_c);
+        waves(dv_faces, n, w_f, t_f);
+        const rtype u_n = fma_dot<N_DIM>(u, n);
+        const rtype speed[3] = {Kokkos::fabs(u_n - a), Kokkos::fabs(u_n), Kokkos::fabs(u_n + a)};
+        rtype k[3];
+        for (uint8_t i = 0; i < 3; i++) k[i] = speed[i] * (w_f[i] * w_c[i] > 0.0_r ? w_f[i] : w_c[i]);
+        const bool shear_kept = fma_dot<N_DIM>(t_f, t_c) > 0.0_r;
+        const rtype k_t = speed[1] * s_shear;
+        const rtype * t = shear_kept ? t_f : t_c;
+        // -1/2 (sum of each wave's scaled eigenvector times its strength)
+        const rtype m = -0.5_r * s_acoustic * (k[0] + k[2]);
+        const rtype c = -0.5_r * s_acoustic * a * (k[2] - k[0]);
+        const rtype e = -0.5_r * s_entropy * k[1];
+        D[0] = m + e;
+        FOR_I_DIM D[1 + i] = fmadd(m + e, u[i], fmadd(c, n[i], -0.5_r * k_t * t[i]));
+        D[E] = fmadd(m, H, fmadd(c, u_n, fmadd(e, 0.5_r * fma_dot<N_DIM>(u, u), -0.5_r * k_t * fma_dot<N_DIM>(u, t))));
+    }
+};
+
+/** @brief The hybrid flux's central two-point flux of W_l and W_r. */
+KOKKOS_INLINE_FUNCTION
+void two_point_flux(const TwoPointFlux type, rtype * flux, const rtype * n, const rtype * W_l, const rtype * W_r,
+                    const rtype gamma) {
+    if (type == TwoPointFlux::RANOCHA) {
+        Ranocha::calc_flux(flux, n, W_l, W_r, gamma);
+    } else {
+        KEEP::calc_flux(flux, n, W_l, W_r, gamma);
+    }
+}
 
 } // namespace riemann
 

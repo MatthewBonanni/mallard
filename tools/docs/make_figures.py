@@ -25,8 +25,10 @@ import case_view
 import check_resolution
 import chemistry
 import continuous_surfaces
+import continuous_volumes
 import domains
 import effective_resolution
+import entropy_flux
 import flamelet
 import geometry
 import gui_mockups
@@ -77,6 +79,7 @@ def main():
     chemistry.figures()
     domains.figures()
     effective_resolution.figures()
+    entropy_flux.figures()
     flamelet.figures()
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()
@@ -106,6 +109,7 @@ def main():
     if args.mallard:
         case_view.figures(args.mallard, args.mallard3d)
         continuous_surfaces.figures(args.mallard)
+        continuous_volumes.figures(args.mallard)
         high_order_view.figures(args.mallard)
         mesh_fields.figures(args.mallard, args.mallard3d)
         sys.argv = [sys.argv[0], "--mallard", args.mallard] + (["--mallard3d", args.mallard3d] if args.mallard3d else [])

@@ -261,6 +261,140 @@ The hybrid flux is not available with SIMPLER splitting
 ([Chemistry and radiation](chemistry_radiation.md#simpler-balanced-splitting)). Its
 validation: [LES design notes](../design/les.md).
 
+## Entropy-conservative central flux
+
+`[numerics.hybrid] two_point = "ranocha"` replaces KEEP in
+eq. $\eqref{eq:hybrid-central-upwind-flux-3}$ by the two-point flux of
+[Ranocha 2020](../references.md#ranocha-2020-ec) (`riemann::Ranocha`), with
+the logarithmic mean $\lbrace \phi\rbrace_\ln = (\phi^R - \phi^L)/\ln(\phi^R/\phi^L)$:
+
+$$
+\begin{equation}
+\hat{\mathbf{F}}_\mathrm{EC} =
+\begin{bmatrix}
+C \\
+C\,\lbrace \mathbf{u}\rbrace  + \lbrace p\rbrace \,\mathbf{n} \\
+C\left(\dfrac{1}{(\gamma - 1)\lbrace \rho/p\rbrace_\ln} + \tfrac12\,\mathbf{u}^L\cdot\mathbf{u}^R\right) + \tfrac12\left(p^L u_n^R + p^R u_n^L\right)
+\end{bmatrix}, \qquad C = \lbrace \rho\rbrace_\ln\,\lbrace \mathbf{u}\rbrace \cdot\mathbf{n}.
+\label{eq:entropy-conservative-central-flux-1}
+\end{equation}
+$$
+
+It differs from KEEP only in the mass flux and the internal energy, so its
+momentum flux keeps Jameson's form and the kinetic energy still changes only
+by the pressure work. With the entropy $U = -\rho s/(\gamma - 1)$,
+$s = \ln(p\rho^{-\gamma})$, its entropy variables
+$\mathbf{v} = \partial U/\partial\mathbf{U} = \left[\frac{\gamma - s}{\gamma - 1} - \frac{\rho\lvert\mathbf{u}\rvert^2}{2p},\ \frac{\rho\mathbf{u}}{p},\ -\frac{\rho}{p}\right]$
+and the entropy potential $\psi = \rho u_n$, it satisfies Tadmor's condition
+([Tadmor 2003](../references.md#tadmor-2003))
+
+$$
+\begin{equation}
+[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}}_\mathrm{EC} = [\![\psi]\!], \qquad [\![\phi]\!] = \phi^R - \phi^L,
+\label{eq:entropy-conservative-central-flux-2}
+\end{equation}
+$$
+
+for any two states. Summed over the faces of the semi-discrete scheme of
+eq. (2) of [Finite-volume discretization and reconstruction](finite_volume.md#semi-discrete-equations)
+with the cells' values on both sides,
+
+$$
+\begin{equation}
+\frac{d}{dt}\sum_i V_i\, U(\mathbf{U}_i) = \sum_f A_f\left([\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}}_f - [\![\psi]\!]_f\right),
+\label{eq:entropy-conservative-central-flux-3}
+\end{equation}
+$$
+
+each term vanishes, and on a periodic mesh (or one closed by walls) the
+entropy changes only by the Riemann part, where the sensor fires. This holds
+for the cells' values only, so `ranocha` defaults to
+`central = "cell_averages"`; on reconstructed states the flux is entropy
+conservative only to the reconstruction's accuracy. KEEP satisfies
+eq. $\eqref{eq:entropy-conservative-central-flux-2}$ only on a curve of state
+pairs: elsewhere a face adds or removes entropy.
+
+![The entropy rate of a face of KEEP over the density and pressure ratios of its two states: positive above a curve through equal states, negative below](../images/theory/entropy_production-light.svg#gh-light-mode-only)
+![The entropy rate of a face of KEEP over the density and pressure ratios of its two states: positive above a curve through equal states, negative below](../images/theory/entropy_production-dark.svg#gh-dark-mode-only)
+
+*A face of KEEP adds the entropy $U$ (antidissipative) for states above the
+curve and removes it below; the entropy-conservative flux does neither, for
+any pair.*
+
+The flux also preserves pressure equilibrium: with uniform $\mathbf{u}$ and $p$,
+$C/\lbrace \rho/p\rbrace_\ln = p\,u_n$ whatever the densities, so a density
+wave or a contact is advected with $\mathbf{u}$ and $p$ uniform to round-off,
+where KEEP's arithmetic means of $\rho$ and $e$ make pressure oscillations.
+
+Near $\phi^L = \phi^R$ the logarithmic mean is $0/0$: Mallard evaluates it from
+the series in $f^2 = \left((\phi^R - \phi^L)/(\phi^R + \phi^L)\right)^2$
+([Ismail & Roe 2009](../references.md#ismail-roe-2009)) below
+$f^2 = 10^{-4}$ in double precision and $10^{-2}$ in single, with the form of
+[Ranocha et al. 2023](../references.md#ranocha-2023), where its truncation is
+below round-off, and from the logarithm above.
+
+![The relative error of the logarithmic mean against the ratio of its arguments, evaluated directly and as Mallard does, in double and single precision](../images/theory/log_mean-light.svg#gh-light-mode-only)
+![The relative error of the logarithmic mean against the ratio of its arguments, evaluated directly and as Mallard does, in double and single precision](../images/theory/log_mean-dark.svg#gh-dark-mode-only)
+
+*Evaluated directly, the logarithmic mean loses digits as its arguments
+approach each other, all of them in single precision; with the series it stays
+at round-off.*
+
+## Entropy-stable dissipation
+
+`[numerics.hybrid] dissipation = "entropy_stable"` keeps the
+entropy-conservative flux of eq. $\eqref{eq:entropy-conservative-central-flux-1}$
+on the cells' values and replaces the Riemann part of
+eq. $\eqref{eq:hybrid-central-upwind-flux-3}$ on interior faces by matrix
+dissipation in the entropy variables, scaled by the sensor
+([Fjordholm, Mishra & Tadmor 2012](../references.md#fjordholm-mishra-tadmor-2012)):
+
+$$
+\begin{equation}
+\hat{\mathbf{F}} = \hat{\mathbf{F}}_\mathrm{EC}(\mathbf{W}_L, \mathbf{W}_R) - \tfrac12\,\phi_f\,\mathbf{R}\lvert\boldsymbol{\Lambda}\rvert\mathbf{T}^{1/2}\,\mathbf{w}^{*},
+\qquad \mathbf{w} = \mathbf{T}^{1/2}\mathbf{R}^\mathsf{T}[\![\mathbf{v}]\!],
+\label{eq:entropy-stable-dissipation-1}
+\end{equation}
+$$
+
+with $\mathbf{W}_L, \mathbf{W}_R$ the two cells' values. $\mathbf{R}$ holds the
+Euler eigenvectors of the cells' mean state ($\lbrace\rho\rbrace_\ln$,
+$\lbrace\mathbf{u}\rbrace$, $\lbrace p\rbrace$), $\boldsymbol{\Lambda}$ the wave
+speeds $u_n - a, u_n, u_n + a$, and
+$\mathbf{T} = \mathrm{diag}\left(\frac{\rho}{2\gamma}, \frac{(\gamma - 1)\rho}{\gamma}, p, \frac{\rho}{2\gamma}\right)$
+(acoustic, entropy, shear and acoustic waves) the scaling of
+[Barth 1999](../references.md#barth-1999), for which
+$\mathbf{R}\mathbf{T}\mathbf{R}^\mathsf{T} = \partial\mathbf{U}/\partial\mathbf{v}$: with equal jumps
+the dissipation is Roe's, $-\tfrac12\lvert\mathbf{A}\rvert[\![\mathbf{U}]\!]$, to second order.
+$\mathbf{w}^{*}$ comes from the reconstructed states' jump $[\![\mathbf{v}]\!]^\mathrm{rec}$ at each face point:
+each wave strength $w^{\mathrm{rec}}_k$ is kept where it has the sign of the cells' $w_k$ and replaced by $w_k$
+elsewhere, and the shear waves' tangential vector likewise by its dot product with the cells'. Zeroing those
+strengths, the least that TeCNO's sign property needs, leaves the shocks undamped where TENO's states overshoot
+(Shu-Osher: a 2% density overshoot, L1 error 1.20 against 1.13).
+Then each face's term of eq. $\eqref{eq:entropy-conservative-central-flux-3}$ is
+
+$$
+\begin{equation}
+[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}} - [\![\psi]\!] = -\tfrac12\,\phi_f\sum_k \lvert\lambda_k\rvert\, w_k\, w^{*}_k \le 0,
+\label{eq:entropy-stable-dissipation-2}
+\end{equation}
+$$
+
+so the scheme is entropy stable whatever the reconstruction (MUSCL or TENO, of any order), and its
+dissipation scales with the reconstructed states' jump, high order where the flow is smooth. The sensor
+$\phi_f$ of eq. $\eqref{eq:hybrid-central-upwind-flux-2}$ sets where it acts: at shocks, and everywhere with
+`upwind_floor` > 0. Boundary faces other than walls and symmetry planes keep the Riemann solver, as with the
+default dissipation.
+
+![Density of the Shu-Osher problem on 200 cells with TENO5: the Riemann solver, the hybrid flux with Riemann and with entropy-stable dissipation, and TENO5 on 3,200 cells](../images/theory/entropy_stable_shu_osher-light.svg#gh-light-mode-only)
+![Density of the Shu-Osher problem on 200 cells with TENO5: the Riemann solver, the hybrid flux with Riemann and with entropy-stable dissipation, and TENO5 on 3,200 cells](../images/theory/entropy_stable_shu_osher-dark.svg#gh-dark-mode-only)
+
+*The Shu-Osher problem (`examples/shu_osher/entropy_stable.toml`, 200 cells, TENO5). L1 density errors
+against TENO5 on 3,200 cells: the Riemann solver 0.70, the hybrid flux with KEEP and Riemann dissipation 1.01,
+with entropy-stable dissipation 1.13. The entropy-stable flux trades some of the hybrid flux's resolution
+behind the shock for a dissipation that never produces entropy; Sod's shock tube shows no oscillations
+(L1 error 0.0066 against 0.0045).*
+
 ## Gas mixtures
 
 For mixtures each side carries its frozen pair $(\gamma, e_0)$ of
