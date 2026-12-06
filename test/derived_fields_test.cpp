@@ -251,8 +251,9 @@ TEST(DerivedFields, SolidBodyRotation) {
 TEST(DerivedFields, AbsoluteVelocityAndRothalpyInARotatingFrame) {
     // A uniform laboratory stream U0 x seen from a frame turning at w about an axis through x0 (oblique in 3D):
     // the relative velocity U0 x - w x r. U_ABS is U0 x again, and the rothalpy h + |u|^2 / 2 - |w x r|^2 / 2 is
-    // h + U0^2 / 2 - U0 (w x r)_x with h = cp T = 3.5 * 2, up to the same offset in every cell (the cell averages'
-    // kinetic energy of a linear velocity). A frame velocity of the wrong sign or point misses both
+    // h + U0^2 / 2 - U0 (w x r)_x with h = cp T = 3.5 * 2, up to the cell averages' kinetic energy of a linear
+    // velocity (about 0.01 here, varying with each cell's shape). A frame velocity of the wrong sign or point misses
+    // both, the rothalpy by up to |w x r|^2 ~ 0.5
     const double U0 = 0.7, w[3] = {N_DIM == 3 ? 0.3 : 0.0, N_DIM == 3 ? -0.2 : 0.0, 1.1}, x0[3] = {0.4, 0.3, 0.6};
     auto num = [](double v) {
         std::ostringstream o;
@@ -272,7 +273,6 @@ TEST(DerivedFields, AbsoluteVelocityAndRothalpyInARotatingFrame) {
     auto solver = init_flow("1.0", velocity(num(U0) + " - (" + wr[0] + ")", "-(" + wr[1] + ")", "-(" + wr[2] + ")"),
                             "2.0", fields, "", frame);
     const Mesh & mesh = *solver->get_mesh();
-    double first = 0.0;
     for (uint32_t c = 0; c < mesh.n_owned(); c++) {
         double r[3] = {};
         FOR_I_DIM r[i] = double(mesh.h_cell_coords(c, i)) - x0[i];
@@ -281,8 +281,6 @@ TEST(DerivedFields, AbsoluteVelocityAndRothalpyInARotatingFrame) {
         EXPECT_NEAR(field(*solver, derived::U_ABS_Y, c), 0.0, roundoff(1e-12));
         if (N_DIM == 3) EXPECT_NEAR(field(*solver, derived::U_ABS_Z, c), 0.0, roundoff(1e-12));
         const double rest = field(*solver, derived::ROTHALPY, c) + U0 * wrx;
-        if (c == 0) first = rest;
-        EXPECT_NEAR(rest, first, roundoff(1e-11));
         EXPECT_NEAR(rest, 7.0 + 0.5 * U0 * U0, 0.02);
     }
     // Without a frame U is the absolute velocity already
