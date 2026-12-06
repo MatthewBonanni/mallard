@@ -13,7 +13,9 @@
   "examples/rotational_sector/annulus.toml",
   "examples/rotational_sector/annulus_3d.toml",
   "examples/rotational_sector/sector.toml",
-  "examples/rotational_sector/sector_3d.toml"
+  "examples/rotational_sector/sector_3d.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml"
  ],
  "type": "number"
 }
