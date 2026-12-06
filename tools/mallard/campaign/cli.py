@@ -1,6 +1,8 @@
 """The commands of python -m mallard.campaign: each a summary, a function adding its options, and a function of
 the parsed arguments returning (exit status, text, JSON data)."""
-from . import points, runner, spec
+import os
+
+from . import points, qoi, runner, spec
 
 
 def table(header, rows):
@@ -73,9 +75,31 @@ def _status(args):
     return 0, text, {"schema": "mallard-campaign-status", "version": 1, "campaign": c.path, "points": rows}
 
 
+def _results_options(p):
+    _select_options(p)
+    p.add_argument("--output", metavar="FILE",
+                   help="the table: .csv, or .parquet with pyarrow (default: results.csv next to the campaign file)")
+
+
+def _results(args):
+    c = spec.load(args.campaign)
+    pts = points.select(points.plan(c), args.only)
+    rows = qoi.results(c, pts)
+    out = args.output or os.path.join(c.root, "results.csv")
+    qoi.write(rows, out)
+    shown = ["point"] + [a.name for a in c.axes] + ["status"] + [k for q in c.qois
+                                                                for k in (q.name, q.name + "_ci") if k in rows[0]]
+    text = table(shown, [["" if r[k] is None else _value(r[k]) for k in shown] for r in rows])
+    text += f"\n\n{len(rows)} rows in {out}\n"
+    return 0, text, {"schema": "mallard-campaign-results", "version": 1, "campaign": c.path, "file": out,
+                     "rows": rows}
+
+
 COMMANDS = {
     "plan": ("Write every point's case directory and list the points, without running them", _plan_options, _plan),
     "run": ("Run the points that are not done, at most [run] concurrency at a time, with retries; running it again "
             "resumes", _run_options, _run),
     "status": ("Each point's status, from its run log", _select_options, _status),
+    "results": ("Reduce every finished point's monitor files to the declared QoIs: one table, a row per point",
+                _results_options, _results),
 }
