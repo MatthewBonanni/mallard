@@ -45,7 +45,8 @@ analysis.
 2. **The driver is Python, in the `mallard` package** (`mallard.campaign`), as
    the issue says: sampling designs, scheduler submission, tables and plots are
    ordinary Python, and it depends only on numpy (matplotlib and pyarrow as
-   extras for plots and Parquet). The front end is the open question below.
+   extras for plots and Parquet), run as `python -m mallard.campaign`. Whether
+   `mallard campaign` also runs it is pending (below).
 3. **`campaign.toml` is strict like an input.** Every key is read through one
    checked reader; an unknown or unused key is an error naming the key. Keys
    are listed with defaults on the guide page (they are not solver input keys,
@@ -93,7 +94,11 @@ analysis.
    provenance (point directory, input hash, Mallard version and git hash from
    the run record).
 
-## Open question: the front end
+## The front end (pending)
+
+Pending a decision. The driver runs as `python -m mallard.campaign`
+whatever is chosen; option A is a thin last layer of the stack that can be
+dropped or changed.
 
 The CLI rule is one command table in C++ (`cli::commands()`), from which help,
 docs and completion are made. A Python driver fits it in one of three ways:
