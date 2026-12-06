@@ -15,6 +15,8 @@
 #define NODE_PROJECTION_H
 
 #include <array>
+#include <memory>
+#include <span>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -42,60 +44,145 @@ bool read_c0(const Input & entry, const std::string & key);
 } // namespace continuity
 
 /**
- * @brief Averages per-cell values at the nodes of the owned cells: a sample per
- *        (owned cell, node of the cell), in the order of the cells and their
- *        nodes; each node's average is the sum over the local cells sharing it
- *        (the halo holds every cell sharing a node with an owned cell), in the
- *        order of their global ids, divided by their count. The halo cells'
- *        values come from their owners through a HaloExchange. Bitwise the same
- *        on any number of ranks, partition and thread count.
+ * @brief Averages per-cell values over the cells sharing a point: each local
+ *        cell has a row of `width` slots (slot cell * width + k), the halo's
+ *        rows come from their owners through a HaloExchange, and each group
+ *        of slots (a point) is summed in the order given, by global cell id,
+ *        and divided by its size. Bitwise the same on any number of ranks,
+ *        partition and thread count. Construction and average are collective.
  */
 class NodeProjection {
     public:
-        explicit NodeProjection(const Mesh & mesh);
+        NodeProjection(const Mesh & mesh, uint32_t width, const std::vector<uint32_t> & group_offsets,
+                       const std::vector<uint32_t> & group_slots);
 
-        /** @brief The cell and node of each sample. */
-        const std::vector<uint32_t> & sample_cells() const { return h_sample_cells; }
-        const std::vector<uint32_t> & sample_nodes() const { return h_sample_nodes; }
+        uint32_t n_groups() const { return groups; }
+        /** @brief How many of n_columns to average at a time, alike on every rank. */
+        uint32_t columns_per_pass(uint32_t n_columns) const;
 
-        /** @brief Makes room for n_columns values per sample. */
+        /** @brief Makes room for n_columns values per slot. */
         void begin(uint32_t n_columns) const;
-        /** @brief The values (row: a sample from first on, columns as begin's) of some samples. */
-        void pack(const Kokkos::View<const rtype **, Kokkos::LayoutRight> & values, uint32_t first) const;
+        /** @brief Row r of values, from column first_column on, into slot slots(first + r). */
+        void pack(const Kokkos::View<const rtype **, Kokkos::LayoutRight> & values,
+                  const Kokkos::View<const uint32_t *> & slots, uint32_t first, uint32_t first_column) const;
         /**
-         * @brief node_values(n, j) = the average of column j at node n (of an owned cell), the halo cells' values
-         *        from their owners through a HaloExchange of dist (nccl: on the device stream); frees the room of
-         *        begin. Collective among neighbors.
+         * @brief out(g, first_column + j) = the average of column j over group g, the halo cells' values from
+         *        their owners through a HaloExchange of dist (nccl: on the device stream); frees the room of begin.
          */
-        void average(const Distribution * dist, bool nccl,
-                     const Kokkos::View<double **, Kokkos::LayoutRight> & node_values) const;
+        void average(const Distribution * dist, bool nccl, const Kokkos::View<double **, Kokkos::LayoutRight> & out,
+                     uint32_t first_column) const;
 
     private:
-        uint32_t n_owned = 0, n_cells = 0, width = 0;
-        std::vector<uint32_t> h_sample_cells, h_sample_nodes;
-        Kokkos::View<uint32_t *> sample_cell, cell_offsets;  // of each sample, and of each owned cell's samples
-        Kokkos::View<uint32_t *> node_offsets, slots;        // per node, cell * width + local node, by global cell id
+        uint32_t n_owned = 0, n_cells = 0, width = 0, groups = 0, max_cells = 0;
+        Kokkos::View<uint32_t *> offsets, slots;
         mutable uint32_t n_columns = 0;
-        mutable State buffer;  // species (cell, column * width + local node), exchanged to the halo
+        mutable State buffer;  // species (cell, column * width + slot), exchanged to the halo
 };
 
 namespace node_projection {
 
 /**
- * @brief A surface (3D) or curve (2D) cut from per-node levels on the owned
- *        cells' simplices (each face of more than three nodes split about its
- *        node average, each cell about its own), where the linear interpolant
- *        of the levels is zero, facing toward increasing level. Each crossing
- *        of a simplex edge is computed from the edge's ends in a fixed order,
- *        so the cells sharing it give it bit for bit: the triangles
- *        (segments) of neighboring cells share their vertices exactly.
- *        values: m per node, interpolated to the vertices into vertex_values.
+ * @brief The pieces of a cell of n nodes. Anchors 0 to n - 1 are its nodes,
+ *        then (3D) the centers of its faces of more than three nodes, then
+ *        its center; each face of more than three nodes is split about its
+ *        center, the cell about its own, into simplices, whose edges are
+ *        listed once each.
+ */
+struct Anchors {
+    std::vector<std::vector<uint8_t>> faces;  // the local nodes of the centered faces
+    std::vector<std::vector<uint16_t>> simplices;
+    std::vector<std::array<uint16_t, 2>> edges;
+    uint16_t center = 0;
+    /** @brief The edge between anchors a and b, or -1. */
+    int32_t edge(uint16_t a, uint16_t b) const;
+};
+const Anchors & anchors(uint32_t n_nodes);
+
+/**
+ * @brief The continuous field of the owned cells, of degree q on each simplex:
+ *        rows of 1 + m values (the level's field, then m values) at the
+ *        anchors and, for q > 1, at the q - 1 equispaced points inside each
+ *        crossed edge, in the order of the edge's ends (cell center, face
+ *        centers, then nodes by global id). Degree 1 takes the face and cell
+ *        centers' rows as the averages of their nodes'.
+ */
+struct Field {
+    uint32_t q = 1, m = 0;
+    bool plane = false;                // level n . (x - x0), else the field minus value
+    std::array<double, 3> x0{}, n{};
+    double value = 0.0;
+    std::vector<double> rows;
+    std::span<const uint32_t> first;   // per owned cell, its anchors in anchor_row (q = 1: its nodes)
+    std::span<const uint32_t> anchor_row;
+    std::vector<uint32_t> edge_first;  // q > 1: per owned cell, its edges in edge_row
+    std::vector<int64_t> edge_row;     // the row of its point i (1 to q - 1) is edge_row + (flip ? q - i : i) - 1; -1 uncrossed
+    std::vector<uint8_t> edge_flip;
+};
+
+/**
+ * @brief A surface (3D) or curve (2D) cut from the field on the owned cells'
+ *        simplices where the level is zero, facing toward increasing level.
+ *        Each crossing of a simplex edge is computed from the edge's ends and
+ *        points in a fixed order (degree q > 1: the root of the level's
+ *        polynomial on the edge), so the cells sharing it give it bit for
+ *        bit: the triangles (segments) of neighboring cells share their
+ *        vertices exactly. The values are interpolated to the vertices into
+ *        vertex_values.
  */
 struct Cut {
     region::Elements elements;          // triangles (segments), one quadrature point each at the center
     std::vector<double> vertex_values;  // m per vertex of the elements
 };
-Cut cut(const Mesh & mesh, const std::vector<double> & levels, const std::vector<double> & values, uint32_t m);
+Cut cut(const Mesh & mesh, const Field & field);
+
+/**
+ * @brief The points a field of degree q is projected at, on the local cells:
+ *        the anchors of the owned cells (q = 1: their nodes) as samples, the
+ *        projection averaging them over the cells sharing each (a node over
+ *        the cells of its periodic class, unless the periodicity rotates),
+ *        and for q > 1 what edges() needs. Collective.
+ */
+struct Layout {
+    Layout(const Mesh & mesh, uint32_t q);
+    uint32_t q = 1;
+    std::shared_ptr<NodeProjection> projection;
+    std::vector<uint32_t> first, anchor_row;  // per owned cell, the group of each anchor (as Field)
+    std::vector<uint32_t> sample_cells;       // per sample (owned cell, anchor), its cell, slot and point
+    Kokkos::View<uint32_t *> sample_slots;
+    std::vector<std::array<double, 3>> sample_points;
+    // q > 1: per node its class, the local cells sharing each class, and per centered face of a local cell
+    // (face_first) its group, whose cells and their faces are in face_cells
+    std::vector<uint32_t> node_class, class_offsets, class_cells, face_first, face_group, face_offsets, face_cells;
+    uint32_t edge_width = 0;
+};
+
+/** @brief The samples of the points inside the crossed edges of the owned cells and their projection. */
+struct EdgeSamples {
+    std::shared_ptr<NodeProjection> projection;
+    std::vector<uint32_t> cells;
+    Kokkos::View<uint32_t *> slots;
+    std::vector<std::array<double, 3>> points;
+};
+
+/**
+ * @brief q > 1: the edges of the owned cells whose ends' levels differ in
+ *        sign, from field's anchor rows; their rows numbered after those of
+ *        the anchors (group g at row field.rows.size() / (1 + m) + g), into
+ *        field.edge_first, edge_row and edge_flip.
+ */
+EdgeSamples edges(const Mesh & mesh, const Layout & layout, Field & field);
+
+/** @brief The level of a row of field at x. */
+double level(const Field & field, const double * row, const std::array<double, 3> & x);
+
+/**
+ * @brief The anchors of owned cell c of mesh: their points (face and cell
+ *        centers the averages of their nodes in the order of their global
+ *        ids) and their order keys (kind: 0 the center, 1 a face center, 2 a
+ *        node; then the node's global id).
+ */
+void anchor_points(const Mesh & mesh, uint32_t c, std::vector<std::array<double, 3>> & x,
+                   std::vector<std::pair<int, uint64_t>> & key);
 
 } // namespace node_projection
 
