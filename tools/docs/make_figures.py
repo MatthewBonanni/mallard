@@ -35,6 +35,7 @@ import gui_mockups
 import high_order_cost
 import high_order_view
 import inlets
+import jump_damping
 import lebesgue
 import les_models
 import limiters
@@ -46,6 +47,7 @@ import particle_injection
 import particle_output
 import particles
 import post_flame
+import pressure_equilibrium
 import probes
 import python
 import regions
@@ -85,6 +87,7 @@ def main():
     gui_mockups.figures()
     high_order_cost.figures()
     inlets.figures()
+    jump_damping.figures()
     lebesgue.figures()
     les_models.figures()
     limiters.figures()
@@ -95,6 +98,7 @@ def main():
     particle_output.figures(args.mallard)
     particles.figures(args.mallard)
     post_flame.figures()
+    pressure_equilibrium.figures()
     rotating_frame.figures()
     scaling.figures()
     schematics.figures()
