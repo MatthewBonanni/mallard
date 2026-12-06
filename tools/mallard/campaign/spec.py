@@ -1,6 +1,7 @@
 """campaign.toml: its strict reader, its axes and its designs."""
 import math
 import os
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -287,10 +288,18 @@ def _resolve(value, variables, where):
         return value
     try:
         if "{" in value:
-            return value.format_map(variables)
+            return template(value, variables)
         return expr.evaluate(value, variables)
-    except (expr.ExpressionError, KeyError, ValueError, IndexError) as e:
+    except expr.ExpressionError as e:
         raise CampaignError(f"{where}: {e}") from None
+
+
+def template(text, variables):
+    """`text` with each `{expression}` replaced by its value (`"mesh_{round(64 / h)}.msh"`)."""
+    def value(m):
+        v = expr.evaluate(m.group(1), variables)
+        return repr(v) if isinstance(v, float) else str(v)
+    return re.sub(r"\{([^{}]+)\}", value, text)
 
 
 def settings(campaign, values):
