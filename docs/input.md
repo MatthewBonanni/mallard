@@ -1762,7 +1762,8 @@ The scheme is not exactly well balanced: hydrostatic states carry small spurious
 Optional: solve in a frame rotating at a constant angular velocity. Velocities
 everywhere in the input (initial state, walls, inflows) and in the output are
 relative to the frame (boundary velocities may be given in the laboratory
-frame with [`frame = "absolute"`](#values)); walls without `u` turn with it. The momentum gains the
+frame with [`frame = "absolute"`](#values); the derived output fields
+`U_ABS_X`, `U_ABS_Y`, `U_ABS_Z` and `ROTHALPY` are absolute); walls without `u` turn with it. The momentum gains the
 Coriolis and centrifugal forces `-2 rho Omega x u + rho a_c`,
 `a_c = -Omega x (Omega x r)`, and the energy their work `rho u . a_c`; wall and
 symmetry ghost states continue the centrifugal pressure gradient. Not available

@@ -202,6 +202,7 @@ void Solver::update_derived_fields() {
                            .gamma = physics.get_gamma(),
                            .radius_coords = axisymmetric ? mesh->cell_coords : Kokkos::View<rtype *[N_DIM]>(),
                            .primitives = primitives};
+    if (frame.on) inputs.coords = mesh->cell_coords;
     if (is_mixture()) {
         inputs.cell_gamma = Kokkos::subview(cell_scalars, Kokkos::ALL(), species_names.size());
         inputs.Y = cell_scalars;

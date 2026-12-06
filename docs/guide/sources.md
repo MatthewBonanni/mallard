@@ -125,11 +125,15 @@ Everything the input says about velocities is relative to the frame:
   rise across it, so give its pressure as an expression of position (for a
   uniform density, `p = "p0 + 0.5 * rho0 * Omega^2 * (x^2 + y^2)"`).
 - **Output:** `U`, `MACH`, `P0` and the other velocity fields are relative.
-  The absolute velocity is `U + Omega x r`.
+  The derived fields `U_ABS_X`, `U_ABS_Y` (and `U_ABS_Z` in 3D) are the
+  absolute velocity `U + Omega x r`, and `ROTHALPY` the rothalpy below
+  ([derived fields](output.md#derived-fields); `mallard post derive` writes
+  them afterwards too).
 
 In steady inviscid adiabatic flow the rothalpy
-`h + |u|^2 / 2 - |Omega x r|^2 / 2` is constant along the relative
-streamlines, the quantity a rotor conserves in place of the total enthalpy.
+`h + |u|^2 / 2 - |Omega x r|^2 / 2` (output field `ROTHALPY`) is constant
+along the relative streamlines, the quantity a rotor conserves in place of
+the total enthalpy.
 
 The circular Couette flow of the `taylor_couette_rotating` example, solved in
 the frame of the inner cylinder and in the laboratory frame, reaches the

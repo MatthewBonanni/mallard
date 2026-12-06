@@ -37,6 +37,10 @@ enum Field : uint8_t {
     C_NORM,
     FLAME_INDEX,
     SCALAR_DISSIPATION,
+    U_ABS_X,
+    U_ABS_Y,
+    U_ABS_Z,
+    ROTHALPY,
     N_FIELDS
 };
 
@@ -52,6 +56,7 @@ inline constexpr uint16_t STREAMS = 1u << 6;            ///< [output.mixture] fu
 inline constexpr uint16_t SPECIES_PAIR = 1u << 7;       ///< a fuel and an oxidizer species
 inline constexpr uint16_t PROGRESS = 1u << 8;           ///< [output.mixture] progress
 inline constexpr uint16_t FLAMELET = 1u << 9;           ///< gas = "flamelet"
+inline constexpr uint16_t FRAME = 1u << 10;             ///< a rotating [frame]
 } // namespace need
 
 /** @brief A derived field's entry in the catalog. */
@@ -68,6 +73,7 @@ namespace detail {
 inline constexpr Dimension rate_squared = dim::of(0, 0, -2);
 inline constexpr const char * DERIVED = "derived";
 inline constexpr const char * MIXTURE = "mixture";
+inline constexpr const char * FRAME = "a rotating [frame]";
 } // namespace detail
 
 /** @brief The catalog, indexed by Field. */
@@ -99,6 +105,14 @@ inline constexpr Definition FIELDS[N_FIELDS] = {
     {"SCALAR_DISSIPATION", dim::rate, "scalar dissipation rate of the mixture fraction", detail::MIXTURE,
      need::MIXTURE | need::VISCOUS | need::STREAMS | need::SPECIES_GRADIENTS,
      "a mixture with navier_stokes and [output.mixture] fuel and oxidizer"},
+    {"U_ABS_X", dim::velocity, "x component of the absolute velocity u + Omega x r", detail::DERIVED, need::FRAME,
+     detail::FRAME},
+    {"U_ABS_Y", dim::velocity, "y component of the absolute velocity u + Omega x r", detail::DERIVED, need::FRAME,
+     detail::FRAME},
+    {"U_ABS_Z", dim::velocity, "z component of the absolute velocity u + Omega x r", detail::DERIVED,
+     need::FRAME | need::THREE_D, "a rotating [frame] in a 3D build"},
+    {"ROTHALPY", dim::velocity_squared, "rothalpy h + |u|^2 / 2 - |Omega x r|^2 / 2", detail::DERIVED, need::FRAME,
+     detail::FRAME},
 };
 
 /** @brief The field of a name, or N_FIELDS if no derived field has it. */

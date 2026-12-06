@@ -160,8 +160,9 @@ MixtureFraction mixture_fraction(const Input & input, const Input & table, const
 }
 
 Settings Settings::from_input(const Input & input, const Euler & physics, const MixtureModel * mixture,
-                              const bool viscous) {
+                              const bool viscous, const RotatingFrame & frame) {
     Settings s;
+    s.frame = frame;
     s.mixture = mixture != nullptr;
     s.tabulated = mixture && mixture->tabulated();
     s.viscous = viscous;
@@ -265,7 +266,8 @@ bool Settings::available(const Field f) const {
     return !needs(need::FLAMELET) && !(needs(need::THREE_D) && N_DIM != 3) && !(needs(need::MIXTURE) && !mixture) &&
            !(needs(need::VISCOUS) && !viscous) && !(needs(need::REFERENCE) && !reference) &&
            !(needs(need::STREAMS) && !streams) && !(needs(need::PROGRESS) && progress == Progress::NONE) &&
-           !(needs(need::SPECIES_PAIR) && (fuel_species < 0 || oxidizer_species < 0));
+           !(needs(need::SPECIES_PAIR) && (fuel_species < 0 || oxidizer_species < 0)) &&
+           !(needs(need::FRAME) && !frame.on);
 }
 
 void Settings::require(const Field f, const Input & input) const {
@@ -287,6 +289,12 @@ void Settings::require(const Field f, const Input & input) const {
         d.message = name + " needs the species of a gas mixture, and a flamelet gas has a table in their place";
         d.fix = f == PROGRESS_VARIABLE ? "Write C_NORM, the table's normalized progress variable, in its place"
                                        : "Remove " + name;
+    } else if (needs(need::FRAME) && !frame.on) {
+        d.message = name + " is a field of a rotating frame, and this case has no [frame]: U is the absolute velocity";
+        d.fix = "Remove " + name + ", or add [frame]";
+    } else if (needs(need::FRAME)) {
+        d.message = name + " is zero in 2D, where the frame turns about the z axis";
+        d.fix = "Write U_ABS_X and U_ABS_Y, or run the case with mallard3d";
     } else if (needs(need::THREE_D) && N_DIM != 3) {
         d.message = name + " is zero in 2D, where the vorticity is normal to the velocity";
         d.fix = "Run the case with mallard3d, or remove " + name;
@@ -393,6 +401,8 @@ void compute(const Selection & selection, const Settings & settings, const Input
     const rtype p_inf = settings.p_inf, q_inf = settings.q_inf, z_offset = settings.z_offset;
     const rtype T_unburnt = settings.T_unburnt, T_burnt = settings.T_burnt;
     const uint32_t n_species = mixture ? thermo.n_species : 0;
+    const RotatingFrame frame = settings.frame;
+    const Kokkos::View<rtype *[N_DIM]> coords = inputs.coords;
     gated::parallel_for("derived_fields", n_cells, KOKKOS_LAMBDA(const uint32_t c) {
         const auto put = [&](Field f, rtype value) {
             if (sel.column[f] >= 0) out(c, static_cast<uint32_t>(sel.column[f])) = value;
@@ -431,6 +441,16 @@ void compute(const Selection & selection, const Settings & settings, const Input
             }
         }
         put(CP, (p - p_inf) / q_inf);
+        if (frame.on && (wants(U_ABS_X) || wants(U_ABS_Y) || wants(U_ABS_Z) || wants(ROTHALPY))) {
+            double x[N_DIM], w[N_DIM], w2 = 0.0;
+            FOR_I_DIM x[i] = static_cast<double>(coords(c, i));
+            frame.velocity(x, w);
+            FOR_I_DIM w2 += w[i] * w[i];
+            put(U_ABS_X, static_cast<rtype>(static_cast<double>(W(c, 1)) + w[0]));
+            put(U_ABS_Y, static_cast<rtype>(static_cast<double>(W(c, 2)) + w[1]));
+            if constexpr (N_DIM == 3) put(U_ABS_Z, static_cast<rtype>(static_cast<double>(W(c, N_DIM)) + w[N_DIM - 1]));
+            put(ROTHALPY, P(c, N_DIM + 2) + 0.5_r * u2 - static_cast<rtype>(0.5 * w2));
+        }
         if (wants(Q_CRITERION) || wants(LAMBDA2) || wants(DILATATION) || wants(HELICITY) || wants(ENSTROPHY) ||
             wants(STRAIN_RATE)) {
             const Tensor a = velocity_gradient(g, W, radius_coords, c);
