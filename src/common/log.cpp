@@ -405,8 +405,7 @@ WarningCapture::~WarningCapture() { capture = outer; }
 
 void warning(std::string_view code, std::string_view message) { warning(code, message, {}); }
 
-void warning(std::string_view code, std::string_view message,
-             const std::vector<std::pair<std::string, std::string>> & fields) {
+void unrecorded_warning(std::string_view code, std::string_view message) {
     if (!comm::is_root()) return;
     if (capture) {
         capture->warnings.emplace_back(code, message);
@@ -419,6 +418,12 @@ void warning(std::string_view code, std::string_view message,
         std::cout << std::flush;
         write_line(std::cerr, diagnostic(false, code, message, color_stderr()));
     }
+}
+
+void warning(std::string_view code, std::string_view message,
+             const std::vector<std::pair<std::string, std::string>> & fields) {
+    if (!comm::is_root()) return;
+    unrecorded_warning(code, message);
     json::Object record;
     record.add("type", "warning").add("code", std::string(code)).add("message", message).add(
         "docs", diagnostic_code::docs(code));

@@ -161,6 +161,9 @@ void warning(std::string_view code, std::string_view message);
  *         step, t and values. */
 void warning(std::string_view code, std::string_view message,
              const std::vector<std::pair<std::string, std::string>> & fields);
+/** @brief warning() without its run log record, for a failure of the run log itself, whose record would come back
+ *         to it. */
+void unrecorded_warning(std::string_view code, std::string_view message);
 
 /**
  * @brief While one is alive, warning collects its warnings here (code, message) instead of printing them: mallard

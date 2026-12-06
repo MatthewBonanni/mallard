@@ -570,6 +570,23 @@ TEST(CppApiTest, ProgressOutputAndRecordCallbacksGetTheRunLogsRecords) {
     EXPECT_EQ(snapshots, (std::vector<std::string>{"0 start", "4 interval", "8 interval"}));
 }
 
+TEST(CppApiTest, ALogSinkTakesTheWarningThatTheRunReportCannotBeWritten) {
+    std::vector<mallard::LogMessage> messages;
+    if (comm::is_root()) fs::create_directories("report_sink/report.html");  // a directory: the page cannot go there
+    {
+        mallard::Solver solver(mallard::Case::from_toml_file(write_case("report_sink", "n_steps = 2\n"))
+                                   .set("output.report", "report_sink/report.html"));
+        solver.set_log([&](const mallard::LogMessage & m) { messages.push_back(m); });
+        testing::internal::CaptureStderr();
+        EXPECT_EQ(solver.run(), 0);
+        EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+    }
+    const bool warned = std::any_of(messages.begin(), messages.end(), [](const mallard::LogMessage & m) {
+        return m.level == mallard::LogLevel::warning && m.code == "W-RUN-REPORT";
+    });
+    EXPECT_EQ(warned, comm::is_root());
+}
+
 TEST(CppApiTest, ALogSinkTakesTheConsoleOutput) {
     std::vector<mallard::LogMessage> messages;
     {
