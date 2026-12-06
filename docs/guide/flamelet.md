@@ -132,6 +132,25 @@ the solver's transport does not, which is a legitimate study but not a
 consistent model. `transport` must be `"unity-lewis"`, `"mixture-averaged"` or
 `"multicomponent"`; any other value is an input error.
 
+## Inert runs
+
+`[chemistry] enabled = false` (the `frozen_flamelet` model of `mallard list models`) drops the table's source of
+`C`: `Z`, `C` (and, with `variance = "transported"`, the second moment of `Z`) are advected and diffused as passive
+scalars, while the thermodynamics and transport still come from the table at each cell's `Z`, `C` and variance.
+This runs cold mixing on the table's extinguished branch (`C = 0`), or a frozen burnt state, with the same table and
+input as the reacting case. `enabled` is the only key of `[chemistry]` a flamelet table takes (default `true`, the
+reacting table); the finite-rate keys are input errors, and so is `[les.combustion]`, which thickens a flame an
+inert table does not have. The table's fields (`T_TABLE`, `HRR`, ...) are still written at each cell's state.
+
+```toml
+[physics]
+gas = "flamelet"
+table = "h2_fpv.h5"
+
+[chemistry]
+enabled = false
+```
+
 ## Checking a table: mallard table check
 
 `mallard table check FILE` reads a table with the reader a run uses, so it
@@ -212,6 +231,7 @@ changed in meaning increments it ([Command line](cli.md)).
 | `variance` | `[physics]`, with `[les]` | Closure of the subgrid variance of `Z`: `algebraic` (default), `transported`, or `none` (zero variance; the default, and the only choice, with `[les.combustion]`) |
 | `C_Z` | `[physics]`, `variance = "algebraic"` | Constant of the algebraic variance, default 0.1, non-negative |
 | `C_chi` | `[physics]`, `variance = "transported"` | Constant of the subgrid dissipation rate, default 2, positive |
+| `enabled` | `[chemistry]` | `false` drops the table's source of `C` ([inert runs](#inert-runs)), default `true` |
 
 `C` must lie between the table's `C_MIN` and `C_MAX` at its `Z`; values
 outside are clamped in lookups.
@@ -406,6 +426,7 @@ is an input error with the flamelet gas.
 ## Not yet supported
 
 These are input errors with `gas = "flamelet"`, each naming the key:
-`[les.combustion]` `model = "pasr"`, `[chemistry]`, `[radiation]`, `[output.mixture]`, the fields `ENTROPY` and the
+`[les.combustion]` `model = "pasr"` (and, with `[chemistry] enabled = false`, every `[les.combustion]`),
+`[chemistry]` keys other than `enabled`, `[radiation]`, `[output.mixture]`, the fields `ENTROPY` and the
 mixture's other derived fields, and nondimensional units. Probes and statistics
 do not sample the table fields (`T_TABLE`, `HRR`, the table's `Y_<species>`).

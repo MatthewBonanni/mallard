@@ -320,7 +320,7 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
      "only. Default: off."},
     {"--continuity", "", "discontinuous|C0",
-     "Of a --snapshot of an isosurface or unbounded cut plane --region: C0 cuts it from the reconstruction "
+     "Of a --snapshot of an isosurface, cut plane or shape's surface --region: C0 cuts it from the reconstruction "
      "averaged at the mesh nodes, watertight with point data at shared vertices, as [[write_data]] continuity "
      "does (docs/guide/output.md#continuous-surfaces). Default: discontinuous."},
     {"--steps", "", "LIST",
@@ -366,7 +366,7 @@ constexpr Option DERIVE_OPTIONS[] = {
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
      "only. Default: off."},
     {"--continuity", "", "discontinuous|C0",
-     "Of an isosurface or unbounded cut plane --region: C0 cuts it from the reconstruction averaged at the mesh "
+     "Of an isosurface, cut plane or shape's surface --region: C0 cuts it from the reconstruction averaged at the mesh "
      "nodes, watertight with point data at shared vertices, as [[write_data]] continuity does "
      "(docs/guide/output.md#continuous-surfaces). Default: discontinuous."},
     {"--steps", "", "LIST",
@@ -1104,11 +1104,12 @@ constexpr Command COMMANDS[] = {
         .summary = "The gas models a case chooses between, and the keys that select each",
         .synopsis = "mallard list models [INPUT] [--format text|json]",
         .description =
-            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry and flamelet table (FPV), each "
-            "with the keys it sets (and their values), the keys it requires and the keys and tables it does not "
-            "read, which switching a case to it removes. With an input file, reads its keys (not its mesh or "
-            "mechanism) and marks the model it chooses. --format json gives the same as one object (schema "
-            "mallard-gas-models, version 1), for front ends that offer the choice.",
+            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry, flamelet table (FPV) and "
+            "frozen flamelet table, each with the keys it sets (and their values), the keys it requires and the "
+            "keys and tables it does not read, which switching a case to it removes before setting its keys. With "
+            "an input file, reads its keys (not its mesh or mechanism) and marks the model it chooses. --format "
+            "json gives the same as one object (schema mallard-gas-models, version 1), for front ends that offer "
+            "the choice.",
         .options = LIST_OPTIONS,
         .arguments = OPTIONAL_INPUT,
         .examples = "$ mallard list models\n"

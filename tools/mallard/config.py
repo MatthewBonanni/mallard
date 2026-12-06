@@ -1397,7 +1397,8 @@ class Chemistry(Table):
         coupling: `strang` (default) or `simpler`; `simpler` does not combine with `fuse_half_steps`,
             `numerics.double_flux` or `numerics.convective_flux = "hybrid"` (SIMPLER's flow integrator amplifies
             non-dissipative operators such as the hybrid flux's central part; see the design notes).
-        enabled: `false` keeps the mixture non-reacting (default `true`).
+        enabled: `false` keeps the mixture non-reacting (default `true`); with `gas = "flamelet"`, the only key
+            of `[chemistry]`, `false` drops the table's source of `C` (inert flamelet runs).
         explicit_step: `true` first advances each active cell whose last RODAS sub-step covered the whole call
             by one explicit Bogacki–Shampine 3(2) step, with no Jacobian and no factorization, and keeps it if its
             error estimate passes RODAS's test (`rtol`, `atol`), it leaves no negative mass fraction and it is not
@@ -2048,6 +2049,7 @@ class Probes(Table):
         'average': ('average', 'value', None),
         'boundary': ('boundary', 'value', None),
         'boundary_type': ('boundary_type', 'value', None),
+        'continuity': ('continuity', 'value', None),
         'copies': ('copies', 'value', None),
         'end': ('end', 'value', None),
         'fields': ('fields', 'value', None),
@@ -2074,13 +2076,20 @@ class Probes(Table):
         'type': ('type', 'value', None),
     }
 
-    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: Region | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: float | str | tuple | None = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'point', 'points', 'polyline'] | str | None = None):
+    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, continuity: Literal['discontinuous', 'C0'] | str | None = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: Region | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: float | str | tuple | None = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'point', 'points', 'polyline'] | str | None = None):
         r"""
         average: `true`: write the running time averages of the samples instead (columns `MEAN_<variable>`),
             sampled on the `[statistics]` schedule (below); default `false`.
         boundary: Instead of a type: a boundary zone name, or a list of them; each face is a sample (below).
         boundary_type: Instead of, or with, `boundary`: every zone whose `[[boundaries]]` condition has this
             `type`, or `wall` for all walls.
+        continuity: `"discontinuous"` (default): point values from the polynomial of the cell holding each
+            sample. `"C0"`: values of the C0 projection, the reconstruction averaged over the cells sharing each
+            mesh node (with TENO, each node of the welded high-order view) and interpolated across each cell at the
+            polynomials' degree, as the C0 snapshots show it, continuous from cell to cell; the sampling block
+            records `"continuity": "C0"`. Implies `sampling = "point"`; `"cell"` is an error, as are fields with no
+            value at a point (statistics, fluxes, `RHOY_*`), boundary probes, and regions that move or follow the
+            solution. On curved cells, the nodes and samples lie on their exact shape. One of discontinuous, C0.
         copies: `"combined"` (default): a region with `repeat` is one region; `"each"`: one probe per copy,
             `<name>_copy<k>`, each writing its reductions to `reductions_file` with `_copy<k>` before the extension
             (Arrays of copies). One of combined, each.
@@ -2135,7 +2144,7 @@ class Probes(Table):
             (below); without it, `point` or `start`/`end` select a point or a line. One of arc, circle, curve, line,
             point, points, polyline.
         """
-        super().__init__(f"probes[{index}]", {'average': average, 'boundary': boundary, 'boundary_type': boundary_type, 'copies': copies, 'end': end, 'fields': fields, 'file': file, 'format': format, 'interval': interval, 'moment_center': moment_center, 'n_points': n_points, 'name': name, 'pivot': pivot, 'point': point, 'reductions': reductions, 'reductions_file': reductions_file, 'reference': reference, 'region': region, 'rotate': rotate, 'samples': samples, 'sampling': sampling, 'scale': scale, 'spectra': spectra, 'start': start, 'time_interval': time_interval, 'translate': translate, 'type': type})
+        super().__init__(f"probes[{index}]", {'average': average, 'boundary': boundary, 'boundary_type': boundary_type, 'continuity': continuity, 'copies': copies, 'end': end, 'fields': fields, 'file': file, 'format': format, 'interval': interval, 'moment_center': moment_center, 'n_points': n_points, 'name': name, 'pivot': pivot, 'point': point, 'reductions': reductions, 'reductions_file': reductions_file, 'reference': reference, 'region': region, 'rotate': rotate, 'samples': samples, 'sampling': sampling, 'scale': scale, 'spectra': spectra, 'start': start, 'time_interval': time_interval, 'translate': translate, 'type': type})
 
 class Radiation(Table):
     """[radiation]: the keys of this table the case sets."""
@@ -2414,14 +2423,23 @@ class WriteData(Table):
             (`Mallard_ENABLE_ZLIB` to write and to read them), and restart bitwise like uncompressed ones. Filled
             regions only: boundary zones and other regions of lower dimension are written uncompressed. One of none,
             zlib.
-        continuity: (`vtkhdf`, `vtu`, an `isosurface` or unbounded `cut_plane` region) `"discontinuous"`
-            (default): each element from its own cell's reconstruction, as written so far. `"C0"`: the C0
-            projection: the reconstruction's polynomials averaged over the cells sharing each mesh node (and, with
-            TENO, points inside the crossed edges, for the polynomials' degree), across periodic boundaries too, the
-            surface cut from that continuous field, watertight with shared vertices, the fields of the
-            reconstruction as point data there, a `NORMAL` per vertex, cell fields as cell data, and the file
-            labeled `continuity = "C0"`. `"C0"` is an error on other regions, the whole mesh, and with `high_order =
-            true`. Default: `"discontinuous"`. One of discontinuous, C0.
+        continuity: (`vtkhdf`, `vtu`, `xdmf`; the whole mesh, a volume region, an `isosurface`, a `cut_plane`, a
+            shape with `filled = false`, or a boundary zone) `"discontinuous"` (default): each element from its own
+            cell's reconstruction, as written so far. `"C0"`: the C0 projection: the reconstruction's polynomials
+            averaged over the cells sharing each mesh node (and, with TENO, points inside the crossed edges, for the
+            polynomials' degree), across periodic boundaries too, the surface cut from that continuous field (a
+            shape's from its exact distance, a bounded cut plane clipped to its box), watertight with shared
+            vertices, the fields of the reconstruction as point data there, a `NORMAL` per vertex, cell fields as
+            cell data, and the file labeled `continuity = "C0"`. Of the whole mesh and volume regions, the fields of
+            the reconstruction as point data at the mesh nodes (continuous volumes), the mass fractions `Y_*` among
+            them (from the species' reconstruction; in TENO's troubled cells its stencils chosen once per cell, an
+            approximation where the step's faces choose differently; they can leave [0, 1] slightly), cell fields as
+            cell data. Of a boundary zone, the average of its faces' boundary states at each node they share
+            (continuous boundary zones), a no-slip wall's velocity zero there. With TENO, the high-order view
+            welded: the cells' coincident nodes one point, the average of their polynomials there. On meshes with
+            curved cells, the nodes of curved cells lie on their exact shape, a welded point where its
+            lowest-numbered cell places it; isosurfaces and shapes there are an error. `"C0"` is an error on other
+            regions and in restart files. Default: `"discontinuous"`. One of discontinuous, C0.
         fields: (`vtkhdf`, `vtu`, `xdmf`) Any of `RHO`, `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, `U_X`, `U_Y`,
             (3D) `U_Z`, `P`, `T`, `H`, `CFL`, `MACH` (with each cell's frozen gamma for mixtures), the vectors
             `RHOU` and `U` (written with 3 components, zero z in 2D), `VORTICITY` (3D: the vector of `VORTICITY_X`,
@@ -2455,13 +2473,14 @@ class WriteData(Table):
             tetrahedra) of the degree of the reconstruction polynomials (order 3: quadratic), its nodes holding the
             requested fields from them (in troubled cells from the polynomial the stencil selection chooses for the
             whole cell), on the exact shape of curved boundaries, the other fields as cell data; the solution files
-            are unchanged. `false`: the cell values alone. `true` is an error with MUSCL or first order and without
-            a field of the state (`RHO`, `U`, `P`, `T`, `MACH`, ...), and the key is one on other formats and volume
-            regions. On a boundary zone, cut plane, or surface or curve of `[regions]` (TENO): write each element as
-            a Lagrange cell of the polynomials' degree, its nodes holding their values and the fields of their
-            derivatives, `false` one value per element; `true` is an error on points, lines and resampled surfaces.
-            Default: on where it applies (a whole-mesh `vtkhdf` or `vtu` entry of a TENO run with a field of the
-            state, and those regions of a TENO run), off elsewhere.
+            are unchanged; with `continuity = "C0"`, the cells' coincident nodes one point, the average of their
+            polynomials there. `false`: the cell values alone. `true` is an error with MUSCL or first order and
+            without a field of the state (`RHO`, `U`, `P`, `T`, `MACH`, ...), and the key is one on other formats
+            and volume regions. On a boundary zone, cut plane, or surface or curve of `[regions]` (TENO): write each
+            element as a Lagrange cell of the polynomials' degree, its nodes holding their values and the fields of
+            their derivatives, `false` one value per element; `true` is an error on points, lines and resampled
+            surfaces. Default: on where it applies (a whole-mesh `vtkhdf` or `vtu` entry of a TENO run with a field
+            of the state, and those regions of a TENO run), off elsewhere.
         interval: Write every this many steps / this much simulation time (exactly one). With `time_interval`
             the time step is shortened to land on each output time.
         prefix: Output path prefix; directories are created as needed. Required.
