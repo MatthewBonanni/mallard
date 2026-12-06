@@ -475,7 +475,7 @@ if(Mallard_ENABLE_PYTHON_BINDINGS)
                              GIT_SHALLOW TRUE GIT_SUBMODULES ext/robin_map)
         FetchContent_MakeAvailable(nanobind)
     endif()
-    nanobind_add_module(MallardPython NB_STATIC api/python_module.cpp)
+    nanobind_add_module(MallardPython NB_STATIC NOMINSIZE api/python_module.cpp)
     target_link_libraries(MallardPython PRIVATE MallardLibrary)
     set_target_properties(MallardPython PROPERTIES OUTPUT_NAME _core${Mallard_DIM}d
                           LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
