@@ -299,6 +299,9 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
         numerical.emplace_back("Convective flux", std::string("hybrid: ") + two_point + " central on the " +
                                                       (hybrid_central == CentralFlux::CELL_AVERAGES
                                                            ? "cell values"
+                                                       : central_faces.extent(0) > 0
+                                                           ? "reconstructed states (the cell values next to open "
+                                                             "boundaries)"
                                                            : "reconstructed states") +
                                                       (hybrid_dissipation == HybridDissipation::ENTROPY_STABLE
                                                            ? ", entropy-stable dissipation"
