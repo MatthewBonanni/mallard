@@ -1157,6 +1157,12 @@ double largest_in_column(const Kokkos::View<rtype **, Kokkos::LayoutRight> & v, 
 } // namespace
 
 void Solver::check_particles(CheckReport & r) {
+    for (const auto & writer : data_writers) {
+        if (!writer->combines_particles()) continue;
+        r.warning(diagnostic_code::PARAVIEW_VERSION,
+                  "[[write_data]] " + writer->get_prefix() + " indexes the mesh and its particles as blocks of one VTKHDF "
+                  "series, which ParaView reads from version 6.0; set particles = \"separate\" for older versions");
+    }
     if (!particles) return;
     for (uint32_t k = 0; k < particles->injector_info().size(); k++) {
         const particles::InjectorInfo & info = particles->injector_info()[k];
