@@ -809,8 +809,10 @@ void Solver::read_viscous_gradients(const TENO * teno) {
     auto unavailable = [&](const std::string & why, const std::string & fix) {
         return viscous_gradients_unavailable(input, why, fix);
     };
-    if (is_mixture()) throw unavailable("is not available for gas mixtures yet", "Use gas = \"perfect\"");
-    if (!physics.is_viscous()) {
+    if (is_mixture() && mixture.tabulated()) {
+        throw unavailable("is not available for flamelet gases yet", "Use gas = \"mixture\" or \"perfect\"");
+    }
+    if (!is_viscous()) {
         throw unavailable("has no effect without viscosity", "Set type = \"navier_stokes\" in [physics]");
     }
     if (teno == nullptr) {
