@@ -14,6 +14,7 @@
 
 #include <array>
 #include <deque>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -400,7 +401,7 @@ class Solver {
         void update_derived_fields();
 
         // Public because nvcc rejects device lambdas in non-public member functions
-        /** @brief Gravity and the source terms, added to the volume-integrated rhs. */
+        /** @brief Gravity, the rotating frame's forces and the source terms, added to the volume-integrated rhs. */
         void add_sources(const State & solution, const State & rhs, rtype t_stage, rtype c);
         /** @brief Add the two-way coupled particles' sources of the stage to rhs, and to the conservation ledger. */
         void couple_particles(const State & solution, const State & rhs);
@@ -979,9 +980,11 @@ class Solver {
 
         /**
          * @brief Instead of init, without the mesh: the input's upgrades and numerics preset and the
-         *        input phase of the setup (read_input), whose key reads resolved_input() records.
+         *        input phase of the setup (read_input), whose key reads resolved_input() records. Errors of the
+         *        reads that do not depend on each other are reported together, as check() reports them, located
+         *        in the input and named after input_file; setup_done: every read completed without an error.
          */
-        void read_keys(const Input & input);
+        CheckReport read_keys(const Input & input, const std::string & input_file = "");
 
         StateView conservatives;
         SpeciesView species;
@@ -1031,6 +1034,10 @@ class Solver {
         void init_numerics();
         /** @brief [numerics] viscous_gradients, checked against the reconstruction (teno: null unless TENO). */
         void read_viscous_gradients(const TENO * teno);
+        /** @brief [numerics] positivity_limiter, and the checks of an explicit request (needs the run's cfl). */
+        void read_positivity_limiter(const TENO * teno);
+        /** @brief Why the time step cannot give the positivity limiter's guarantee, or empty if it can. */
+        std::string positivity_unmet() const;
         /** @brief viscous_gradients = "reconstruction" checked against the mesh. */
         void init_viscous_gradients() const;
         /** @brief The functor's polynomial face gradients (viscous_gradients = "reconstruction"). */
@@ -1095,7 +1102,7 @@ class Solver {
         std::vector<WriterTarget> write_data_targets(const Input & output, region::Regions & regions) const;
         static Probes::Snapshot snapshot_of(const WriterTarget & target);
         /** @brief Reads and checks [[write_data]] without the mesh; probe_reader takes its snapshots. */
-        void read_write_data(region::Regions & regions, Probes & probe_reader) const;
+        void read_write_data(region::Regions & regions, Probes & probe_reader);
         /** @brief The writers of a [[write_data]] entry: one per region, or of the whole mesh. */
         void add_data_writers(const Input & output, region::Regions & regions);
         /** @brief Reads and checks [initialize] without the mesh or the files it names. */
@@ -1130,8 +1137,10 @@ class Solver {
                                                    BoundaryCondition & bc, MassFlowProfile & timed) const;
         /** @brief The mdot and profile of an inlet_mass_flow entry. */
         static MassFlowInput read_mass_flow(const Input & bound, const BoundaryCondition & bc, const std::string & where);
-        /** @brief Reads [[sources]] and [source] (gravity, mass_flow), without the mesh. */
+        /** @brief Reads [[sources]], [source] (gravity, mass_flow) and [frame], without the mesh. */
         void read_sources(region::Regions & regions);
+        /** @brief Reads [frame], the rotating reference frame. */
+        void read_frame();
         void init_sources(region::Regions & regions);
         /** @brief Reads and checks [[sponges]] without the mesh; init_sponges reads them again. */
         void read_sponges(region::Regions & regions) const;
@@ -1211,6 +1220,14 @@ class Solver {
         Dimension measure_dimension() const;
         template <typename F>
         void timed_phase(const std::string & name, F && f);
+        /**
+         * @brief Runs a part of the setup the next parts do not depend on. Within check() and read_keys(), an error
+         *        is recorded in setup_errors and the setup goes on; element ("boundaries[1]") completes its key.
+         */
+        template <typename F>
+        bool independently(const std::string & element, F && f);
+        /** @brief Ends the setup if a part run independently failed: what follows needs them all. */
+        void stop_if_failed() const;
         void write_data(bool force = false);
         void write_forces();
         void write_integrals();
@@ -1464,7 +1481,27 @@ class Solver {
         Kokkos::DefaultExecutionSpace comm_space;      // high priority: exchanges and the work around them
 
         Input input;
-        bool check_only = false;  // within check()
+        bool check_only = false;      // within check()
+        bool collect_errors = false;  // within check() and read_keys(): see independently
+        struct SetupError {
+            std::exception_ptr error;
+            std::string element;  // of an array of tables ("write_data[2]"), or empty
+        };
+        std::vector<SetupError> setup_errors;  // with collect_errors: of the parts run independently
+        /** @brief Adds an error of the setup to the report, with the key it is about, completed by its element. */
+        void report_setup_error(CheckReport & r, const SetupError & e, const std::string & input_file) const;
+        /**
+         * @brief Ends a setup run with collect_errors, which stopped at stopped (or null): its errors and those of
+         *        its independent parts, then its unused keys, deprecated keys and setup_done.
+         */
+        void report_setup(CheckReport & r, const std::exception_ptr & stopped, const std::string & input_file,
+                          bool keys_read);
+        /** @brief Gives each diagnostic of the report its key (from its text if it has none), line and column. */
+        void locate_diagnostics(CheckReport & r, const std::string & input_file) const;
+        /** @brief Thrown by stop_if_failed: the errors are in setup_errors. */
+        struct SetupStopped : std::runtime_error {
+            SetupStopped() : std::runtime_error("the setup stopped at the errors of independent parts") {}
+        };
         bool geometry_only = false;  // within check(): set up what the case view draws, no numerics or initial state
         std::function<RestartData(const Mesh &)> state_reader;  // post-processing: the state of output files
         std::function<void(const Mesh &, std::vector<Data> &)> output_data;  // post-processing: fields of its own
@@ -1549,9 +1586,12 @@ class Solver {
         rtype hybrid_floor = 0.0;
         rtype hybrid_dilatation_scale = static_cast<rtype>(DEFAULT_DILATATION_SCALE);
         CentralFlux hybrid_central = CentralFlux::RECONSTRUCTED;  // [numerics.hybrid] central
+        TwoPointFlux hybrid_two_point = TwoPointFlux::KEEP;       // [numerics.hybrid] two_point
         Kokkos::View<rtype *> cell_upwind;  // hybrid flux: upwind fraction of each cell, else empty
         bool positivity_limiter = false;         // bound-preserving TENO, planar single gas: limit_flux_positivity
         Kokkos::View<rtype *> positivity_kappa;  // (cell): dt sum_f A_f alpha_f / V
+        bool positivity_requested = false;  // [numerics] positivity_limiter = true; unset, bound_preserving decides
+        static constexpr rtype POSITIVITY_CFL = 0.5_r;  // kappa_i <= 1 at the step's start (PositivityGeometry)
         std::unique_ptr<TimeIntegrator> time_integrator;
         StepController step_controller;  // [numerics.error_control], else not enabled
         uint64_t n_rejected = 0;         // steps rejected by step_controller in this run
@@ -1717,6 +1757,7 @@ class Solver {
         // Source terms
         bool has_gravity = false;
         rtype gravity[N_DIM] = {};
+        RotatingFrame frame;  // [frame]: the equations of the velocity relative to it
         std::unique_ptr<sources::SourceTerms> source_terms;
         Kokkos::View<rtype> stage_time;  // device: the time of the stage being evaluated
         bool recording_step = false;     // inside the capture of a step graph
