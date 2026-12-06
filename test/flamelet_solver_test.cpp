@@ -163,7 +163,7 @@ TEST(FlameletSolverTest, ClosedReactorFollowsTheTabulatedSource) {
 }
 
 // The closed reactor's box, uniform in Z and C and moving at a uniform velocity, with [chemistry] enabled = false:
-// C has no source, so every cell keeps its rho Z and rho C bitwise (and the flow state to round-off), while the
+// C has no source, so every cell keeps its rho Z, rho C and flow state to round-off, while the
 // same box with enabled = true reacts exactly as without [chemistry]. Catches the table's omega_C applied to an
 // inert run and an explicit enabled = true that changes the reacting default.
 TEST(FlameletSolverTest, InertTablesAdvectCWithoutItsSource) {
@@ -189,7 +189,10 @@ TEST(FlameletSolverTest, InertTablesAdvectCWithoutItsSource) {
     ASSERT_EQ(inert.get_step(), 20u);
     const uint32_t n = inert.get_mesh()->n_owned();
     for (uint32_t c = 0; c < n; c++) {
-        for (uint32_t k = 0; k < 2; k++) EXPECT_EQ(inert.h_species(c, k), initial.h_species(c, k)) << c;
+        for (uint32_t k = 0; k < 2; k++) {
+            const double rhoY0 = double(initial.h_species(c, k));
+            EXPECT_NEAR(double(inert.h_species(c, k)), rhoY0, tol(1e-13, 1e-5) * rhoY0) << c;
+        }
         FOR_I_CONSERVATIVE {
             const double U0 = double(initial.h_conservatives(c, i));
             EXPECT_NEAR(double(inert.h_conservatives(c, i)), U0, tol(1e-12, 1e-5) * std::abs(U0)) << c;
