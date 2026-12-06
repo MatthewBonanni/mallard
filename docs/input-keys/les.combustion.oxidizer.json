@@ -1,8 +1,22 @@
 {
+ "alternatives": [
+  {
+   "keys": [
+    [
+     "X"
+    ],
+    [
+     "Y"
+    ]
+   ],
+   "required": true
+  }
+ ],
  "dims": [
   2
  ],
  "form": "table",
+ "references": "boundaries",
  "set_in": [
   "examples/triple_flame/tfles/input.toml"
  ]

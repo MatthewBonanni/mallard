@@ -3,6 +3,10 @@
   2,
   3
  ],
+ "for_types": [
+  "inlet_mass_flow",
+  "inlet_state"
+ ],
  "form": "array",
  "set_in": [
   "examples/channel_inlet_data/input.toml",

@@ -46,6 +46,7 @@ void Solver::read_output() {
                           .fix = "Use 1 to check every step"});
     }
     find_value_or<bool>(input, "output", "health", true);
+    record_path("output.write_stencils", {.output = true});
     find_optional<std::string>(input, "output", "write_stencils", "no stencil file");
     find_real_or(input, "output", "heartbeat_interval", dim::time, 60.0);
     if (contains_optional(input, "output") && input.at("output").contains("steady_residual")) {
@@ -72,6 +73,7 @@ void Solver::read_output() {
     if (contains_optional(input, "forces")) {
         for (const auto & entry : find_value<std::vector<Input>>(input, "forces")) {
             ForceMonitor monitor;
+            record_reference("forces.zone", "zones");
             monitor.zone = find_value<std::string>(entry, "zone");
             monitor.line = line_of(entry, "zone");
             monitor.interval = find_value_or<uint64_t>(entry, "interval", 1);
@@ -81,6 +83,7 @@ void Solver::read_output() {
                                   .message = "must be positive",
                                   .fix = "Use 1 to write the forces every step"});
             }
+            record_path("forces.file", {.output = true, .extensions = {".csv"}});
             monitor.file = find_value_or<std::string>(entry, "file", "forces_" + monitor.zone + ".csv");
             force_monitors.push_back(monitor);
         }
@@ -99,9 +102,13 @@ void Solver::read_output() {
             throw InputError("integrals.budget is for planar runs (the geometric source of axisymmetric runs is not "
                              "in it).");
         }
+        record_path("integrals.file", {.output = true, .extensions = {".csv"}});
         integral_monitor.file = find_value_or<std::string>(input, "integrals", "file", "integrals.csv");
     }
     // An undistributed solver runs on every rank (tests): no run log or report unless asked for
+    record_path("output.run_log", {.output = true, .extensions = {".jsonl"}});
+    record_path("output.report", {.output = true, .extensions = {".html"}});
+    record_path("output.divergence_report", {.output = true, .kind = "prefix"});
     run_log_file = find_value_or<std::string>(input, "output", "run_log", distribute ? "mallard.jsonl" : "");
     report_file = find_value_or<std::string>(input, "output", "report", distribute ? "report.html" : "");
     divergence_prefix = find_value_or<std::string>(input, "output", "divergence_report", "divergence_report");
@@ -318,6 +325,7 @@ Probes::Snapshot Solver::snapshot_of(const WriterTarget & target) {
 }
 
 void Solver::read_write_data(region::Regions & regions, Probes & probe_reader) {
+    record_alternatives("write_data", {{"interval"}, {"time_interval"}}, true);
     if (!contains_optional(input, "write_data")) return;
     const auto outputs = find_value<std::vector<Input>>(input, "write_data");
     for (size_t i = 0; i < outputs.size(); i++) {

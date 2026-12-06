@@ -3,6 +3,9 @@
   2,
   3
  ],
+ "for_types": [
+  "file"
+ ],
  "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml",

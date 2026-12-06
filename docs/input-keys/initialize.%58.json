@@ -3,6 +3,10 @@
   2,
   3
  ],
+ "for_types": [
+  "analytical",
+  "constant"
+ ],
  "form": "named",
  "set_in": [
   "examples/flame_outflow/input.toml",

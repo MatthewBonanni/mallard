@@ -3,6 +3,10 @@
   2,
   3
  ],
+ "for_types": [
+  "box",
+  "disk"
+ ],
  "form": "table",
  "set_in": [
   "examples/moving_heaters/input.toml",
