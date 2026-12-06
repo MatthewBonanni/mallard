@@ -207,14 +207,17 @@ In 3D the faces are polygons; ParaView colors the `.vtp` series by any variable:
 | `CF`, `CP` | Skin friction and pressure coefficients of `reference` (the probe's, else `[output] reference`) |
 | `Q_W` | Heat flux into the fluid |
 | `U_TAU`, `Y_PLUS` | Friction velocity and first-cell `y+` |
-| `ENERGY_DIFFUSIVE_FLUX`, `SPECIES_DIFFUSIVE_FLUX_*` | The viscous flux's diffusive energy flux (conduction, viscous work, species enthalpy) and species mass fluxes, positive out of the domain |
+| `ENERGY_DIFFUSIVE_FLUX`, `SPECIES_DIFFUSIVE_FLUX_*` | The viscous flux's diffusive energy flux (conduction, viscous work, species enthalpy) and species mass fluxes, positive out of the domain (with `viscous_gradients = "reconstruction"`, the polynomial fluxes) |
 | `ENERGY_TOTAL_FLUX`, `SPECIES_TOTAL_FLUX_*` | Convective plus diffusive |
 | `WALL_MODEL_U`, `WALL_MODEL_T`, `WALL_MODEL_H` | On [modeled walls](les.md#wall-models-wall_model): the exchange point's tangential speed, temperature and height |
 
 On walls with a [wall model](les.md#wall-models-wall_model), the shear stress,
 the tractions and `Q_W` are the model's, so `integral` of
-`TRACTION_VISCOUS` and `Q_W` are the `[[forces]]` force and `Q`. The
-`moment` reduction gives the moment of each vector variable about
+`TRACTION_VISCOUS` and `Q_W` are the `[[forces]]` force and `Q`. With
+`viscous_gradients = "reconstruction"`, walls with a wall fit report the
+scheme's polynomial wall flux instead of least-squares gradients, in the
+probes and in `[[forces]]` alike ([Numerics](numerics.md#viscous-gradients)).
+The `moment` reduction gives the moment of each vector variable about
 `moment_center`, from the same faces as the forces:
 
 ```toml
