@@ -126,9 +126,8 @@ struct UpwindSensorFunctor {
  * @brief The two cells' W of an interior face for the hybrid flux's central
  *        part, cell 1's in the face's (cell 0's) frame: at every face with
  *        central = "cell_averages" (docs/design/les.md, section 4.4), and with
- *        "reconstructed" at the faces of cells next to open boundaries
- *        (section 4.5). Off (W_cells empty): the central part takes the
- *        reconstructed states.
+ *        "reconstructed" at the faces of boundary cells (section 8.3). Off
+ *        (W_cells empty): the central part takes the reconstructed states.
  */
 struct CentralStates {
     Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells;

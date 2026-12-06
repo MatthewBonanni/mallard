@@ -893,6 +893,27 @@ TEST(HybridFlux, ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries) {
     EXPECT_LT(double(b.pressure_work), -0.5 * 5.0e5 * area);
 }
 
+TEST(HybridFlux, ReconstructedCentralFluxAddsNoKineticEnergyAtWalls) {
+    // As at open boundaries: a wall face carries no mass flux, which cuts the chain of canceling errors too. A
+    // wall-normal velocity on the bottom wall's cells alone, periodic in x
+    const std::string u = N_DIM == 2 ? "u = [\"40.0\", \"y < 0.0625 ? 5.0 : 0.0\"]\n"
+                                     : "u = [\"40.0\", \"y < 0.0625 ? 5.0 : 0.0\", \"0.0\"]\n";
+    std::ostringstream s;
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 16\nLx = 0.25\nLy = 1.0\n"
+      << (N_DIM == 3 ? "Nz = 4\nLz = 0.25\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+      << "[[periodic]]\nzones = [\"left\", \"right\"]\n"
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\np = \"1.0e5\"\n" << u
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\nlimiter = \"none\"\n"
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1e5\nT_ref = 348.4\nrho_ref = 1.0\n[output]\ncheck_interval = 1000000\n";
+    auto solver = make_solver(s.str());
+    const KineticEnergyBudget b = solver->kinetic_energy_budget();
+    // The step's pressure work, p du A = -5e5 A, sets the round-off; the wall's cancels it
+    const double area = N_DIM == 2 ? 0.25 : 0.0625;
+    EXPECT_NEAR(double(b.pressure_work - b.convective), 0.0, precision_tol<double>(1e-10, 1e-3) * 5.0e5 * area);
+}
+
 TEST(HybridFlux, CellAverageCentralFluxConservesMassMomentumAndEnergy) {
     const uint32_t n = N_DIM == 2 ? 12 : 6;
     const std::string box = periodic_box(MESH, n, "", "", "n_steps = 10\ncfl = 0.5\n");
