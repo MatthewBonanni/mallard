@@ -51,13 +51,6 @@ enum class TwoPointFlux : uint8_t { KEEP, RANOCHA, PEP };
  */
 enum class HybridDissipation : uint8_t { RIEMANN, ENTROPY_STABLE };
 
-/**
- * @brief Dissipation of the hybrid flux where its sensor fires: the Riemann
- *        solver's, or entropy-stable matrix dissipation added to the
- *        entropy-conservative flux (docs/theory/fluxes.md).
- */
-enum class HybridDissipation : uint8_t { RIEMANN, ENTROPY_STABLE };
-
 static const std::unordered_map<std::string, RiemannSolverType> RIEMANN_SOLVER_TYPES = {
     {"Rusanov", RiemannSolverType::RUSANOV},
     {"HLL", RiemannSolverType::HLL},
