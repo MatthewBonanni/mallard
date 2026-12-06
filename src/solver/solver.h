@@ -1769,6 +1769,7 @@ class Solver {
 
         // Gas mixtures
         ScalarView cell_scalars;                              // (cell, [Y_1 .. Y_Ns, gamma, e0])
+        Kokkos::View<rtype **, Kokkos::LayoutRight> cell_epsilon;  // APEC: (cell, k) e_k - R_k T / (gamma - 1)
         Kokkos::View<rtype *> cell_molar_mass;                // TENO: troubled-cell indicator
         bool double_flux = false;
         bool cells_frozen = false;                            // within a double-flux step
