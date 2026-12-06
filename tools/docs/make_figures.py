@@ -36,6 +36,7 @@ import gui_mockups
 import high_order_cost
 import high_order_view
 import inlets
+import jump_damping
 import lebesgue
 import les_models
 import limiters
@@ -87,6 +88,7 @@ def main():
     gui_mockups.figures()
     high_order_cost.figures()
     inlets.figures()
+    jump_damping.figures()
     lebesgue.figures()
     les_models.figures()
     limiters.figures()

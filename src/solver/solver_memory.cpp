@@ -76,6 +76,10 @@ void Solver::allocate_memory() {
     if (positivity_limiter) positivity_kappa = Kokkos::View<rtype *>("positivity_kappa", mesh->n_cells);
     if (hybrid_flux) {
         cell_upwind = Kokkos::View<rtype *>("cell_upwind", mesh->n_cells);
+        if (dynamic_cast<const TENO *>(face_reconstruction.get()) != nullptr) {
+            sensor_gradients = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("sensor_gradients", mesh->n_owned());
+            if (halo.active()) sensor_halo = State("hybrid_sensor_halo", mesh->n_cells, 0);
+        }
         allocate_viscous_gradients();
     }
     allocate_stage_scratch();

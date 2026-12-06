@@ -820,8 +820,10 @@ void Solver::read_viscous_gradients(const TENO * teno) {
     auto unavailable = [&](const std::string & why, const std::string & fix) {
         return viscous_gradients_unavailable(input, why, fix);
     };
-    if (is_mixture()) throw unavailable("is not available for gas mixtures yet", "Use gas = \"perfect\"");
-    if (!physics.is_viscous()) {
+    if (is_mixture() && mixture.tabulated()) {
+        throw unavailable("is not available for flamelet gases yet", "Use gas = \"mixture\" or \"perfect\"");
+    }
+    if (!is_viscous()) {
         throw unavailable("has no effect without viscosity", "Set type = \"navier_stokes\" in [physics]");
     }
     if (teno == nullptr) {
@@ -833,11 +835,6 @@ void Solver::read_viscous_gradients(const TENO * teno) {
                           "least-squares ones",
                           "Set order = 4 or more in [numerics.face_reconstruction]");
     }
-    if (axisymmetric) throw unavailable("is not available for axisymmetric runs yet", "Use a planar run");
-    if (LES::in_input(input)) throw unavailable("is not available with LES yet", "Remove [les]");
-    if (hybrid_flux) {
-        throw unavailable("is not available with the hybrid convective flux yet", "Set convective_flux = \"riemann\"");
-    }
 }
 
 void Solver::init_viscous_gradients() const {
@@ -845,10 +842,6 @@ void Solver::init_viscous_gradients() const {
     if (mesh->curved_geometry) {
         throw viscous_gradients_unavailable(input, "is not available on curved meshes yet",
                                             "Use a mesh with straight faces");
-    }
-    if (mesh->is_rotational()) {
-        throw viscous_gradients_unavailable(input, "is not available with rotational periodicity yet",
-                                            "Use translational periodicity");
     }
 }
 

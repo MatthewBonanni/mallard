@@ -353,6 +353,12 @@ class SetupHandle {
 };
 
 /**
+ * @brief Least-squares pseudo-inverse of the m x n matrix A (row-major) as TENO's tables take theirs: on return
+ *        P(l, s) = X[s * n + l]. False if A is rank deficient or its condition number exceeds max_condition.
+ */
+bool least_squares_inverse(std::vector<double> A, int m, int n, double max_condition, std::vector<double> & X);
+
+/**
  * @brief The vertex-neighbor layers the stencil search of each of cells visits (TableBatch::gather_depth),
  *        from the search alone, on the host: no stencils or tables. Reads options.nk, nss and sector_stencils.
  */
