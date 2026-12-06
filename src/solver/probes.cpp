@@ -1179,7 +1179,8 @@ void Probes::select_snapshot_elements(Probe & p, const Mesh & mesh, const region
     constexpr size_t W = 9;  // global cell, center, direction, measure, vertex count
     probe::CellPoints set;
     std::vector<double> local, corners;
-    const size_t m = vertex_values && !e.vertices.empty() ? vertex_values->size() / e.vertices.size() : 0;
+    // From the columns, not the local vertices: a rank the surface misses sends none
+    const size_t m = vertex_values ? p.continuous->codes.extent(0) - 1 : 0;
     for (size_t k = 0; k < e.size(); k++) {
         probe::Point x;
         for (size_t d = 0; d < N_DIM; d++) x[d] = e.center[k][d];
@@ -3276,10 +3277,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         if (mesh_in && k->zone) {
             if (comm::is_root() || !distributed) p.weld_zone();
         } else if (mesh_in) {
-            if (iso && !region::single_level(*mesh_in, *p.isosurface->region)) {
-                c0_unsupported("an isosurface clipped, flipped, or on a mesh with curved cells");
-            }
-            if (carrier && mesh_in->curved_geometry) c0_unsupported("a mesh with curved cells");
+            if (iso && !region::single_level(*p.isosurface->region)) c0_unsupported("an isosurface clipped or flipped");
             k->mesh = mesh_in;
             k->degree = std::max<uint32_t>(polynomial_degree, 1);
             k->summary = iso ? p.isosurface->region->summary() : carrier ? elements->summary() : "cut plane";

@@ -1003,7 +1003,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `positivity_limiter`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
 | `config::Output()` | `[output]` | `async`, `check_interval`, `divergence_report`, `hash_mesh`, `health`, `heartbeat_interval`, `io_threads`, `mixture`, `reference`, `report`, `run_log`, `stall_steps`, `steady_residual`, `write_stencils` |
 | `config::Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
-| `config::Particles()` | `[particles]` | `capacity`, `coupling`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `file`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `type`, `velocity`, `walls`, `weight` |
+| `config::Particles()` | `[particles]` | `capacity`, `coupling`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `type`, `velocity`, `walls`, `weight` |
 | `config::Periodic(i)` | `[[periodic]]`, element `i` | `angle`, `axis`, `center`, `translation`, `zones` |
 | `config::Physics()` | `[physics]` | `C_Z`, `C_chi`, `Pr`, `T_mu_ref`, `T_ref`, `axisymmetric`, `gamma`, `gas`, `lewis`, `mechanism`, `mu`, `p_ref`, `phase`, `rho_ref`, `soret`, `sutherland_S`, `table`, `transport`, `type`, `units`, `variance`, `viscosity_exponent`, `viscosity_model` |
 | `config::Probes(i)` | `[[probes]]`, element `i` | `average`, `boundary`, `boundary_type`, `continuity`, `copies`, `end`, `fields`, `file`, `format`, `interval`, `moment_center`, `n_points`, `name`, `pivot`, `point`, `reductions`, `reductions_file`, `reference`, `region`, `rotate`, `samples`, `sampling`, `scale`, `spectra`, `start`, `time_interval`, `translate`, `type` |
@@ -1014,6 +1014,6 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Sponges(i)` | `[[sponges]]`, element `i` | `T`, `X`, `Y`, `balance`, `p`, `region`, `strength`, `u` |
 | `config::Statistics()` | `[statistics]` | `batch`, `conditional`, `confidence`, `convergence`, `fields`, `interval`, `phase`, `products`, `reset`, `spectra`, `t_start` |
 | `config::Triggers(i)` | `[[triggers]]`, element `i` | `do_`, `for_`, `name`, `repeat`, `when` |
-| `config::WriteData(i)` | `[[write_data]]`, element `i` | `chunk_cells`, `compression`, `continuity`, `fields`, `format`, `high_order`, `interval`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
+| `config::WriteData(i)` | `[[write_data]]`, element `i` | `chunk_cells`, `compression`, `continuity`, `fields`, `format`, `high_order`, `interval`, `particle_fields`, `particles`, `prefix`, `region`, `regions`, `relative_error`, `series`, `time_interval` |
 
 <!-- END GENERATED reference -->
