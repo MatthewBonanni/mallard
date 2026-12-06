@@ -438,7 +438,8 @@ advanced) to 2 or 3 to draw each cell's polynomial instead of its corners.
 The solution files are unchanged, byte for byte, and restart files stay cell
 averages: nothing reads the view back. Its nodes are not shared between
 cells, so the jumps between neighbors' polynomials, the scheme's own
-discontinuities, stay visible. Troubled cells take the polynomial the
+discontinuities, stay visible; with `continuity = "C0"` they are
+([continuous volumes](#continuous-volumes)). Troubled cells take the polynomial the
 stencil selection chooses for the whole cell ([below](#troubled-cells)), as
 [probes](probes.md) with `sampling = "point"` do; nodes whose values leave
 the admissible states, and troubled cells whose polynomial does at a face
@@ -695,19 +696,23 @@ the reconstruction:
   polynomial there (with MUSCL the linear reconstruction, not the cell
   average; in troubled TENO cells the polynomial the stencil selection
   chooses, as point probes do), and the node takes their average;
-- the field is the linear interpolant of the node values on each cell's
-  simplices (faces of more than three nodes split about their node average,
-  cells about theirs). It is continuous, C0, across faces but not
-  differentiable there;
+- the field is the interpolant of the projected values on each cell's
+  simplices (faces of more than three nodes split about their center, cells
+  about theirs), linear with MUSCL and of the polynomials' degree with TENO
+  (below). It is continuous, C0, across faces but not differentiable there;
 - an isosurface is cut from this field of its `field`, a cut plane from its
-  plane, and the surface is watertight: neighboring triangles (segments in
-  2D) share their vertices. The fields of the reconstruction (the state, its
+  plane (clipped to its `bounds`, if it has them), and the surface of a
+  single shape (a `sphere`, `box`, ... with `filled = false`, not combined
+  with other regions) at the zero of the shape's exact signed distance, so its vertices
+  lie on the shape. The surface is watertight: neighboring triangles
+  (segments in 2D) share their vertices, and a bounded cut plane is open
+  only along its box. The fields of the reconstruction (the state, its
   derived fields, `VORTICITY`, `Q_CRITERION`, ...) are point data at the
   vertices, interpolated from the nodes; a `NORMAL` per vertex is the sum of
   its triangles' area vectors, normalized, along the gradient of the
   projected field. Cell fields (statistics, `HRR`, `TENO_SIGMA`, `CFL`, ...)
-  stay cell data of each element's cell, as do the mass fractions `Y_<s>`
-  for now.
+  stay cell data of each element's cell, as do, on these surfaces, the mass
+  fractions `Y_<s>`.
 
 The file says it is smoothed: its snapshot block has `"continuity": "C0"`,
 VTK files a `CONTINUITY` string in their field data, and `vtkhdf` files a
@@ -719,14 +724,102 @@ measurement; `"discontinuous"`, the default, is unchanged.
 ![The same isocurve of a MUSCL run on a coarse triangle mesh, written per cell, with gaps and overlaps between cells, and smoothed by the C0 projection, a closed curve, against the exact isocurve](../images/guide/continuous-surfaces-light.svg#gh-light-mode-only)
 ![The same isocurve of a MUSCL run on a coarse triangle mesh, written per cell, with gaps and overlaps between cells, and smoothed by the C0 projection, a closed curve, against the exact isocurve](../images/guide/continuous-surfaces-dark.svg#gh-dark-mode-only)
 
-The values at the nodes are the same on any number of ranks, threads and
-partitions: each node sums its cells in the order of their global ids, the
-halo's values from their owners. The surface converges to the exact one at
-second order. For now the projection is of degree 1 for every
-reconstruction, on isosurfaces and cut planes without `bounds` of
-`[[write_data]]`; nodes on periodic boundaries average the cells on their
-own side only. `mallard post extract` and `mallard post derive` take
-`--continuity C0` to write it from saved restarts and snapshots.
+The field has the degree of the reconstruction's polynomials: 1 with
+MUSCL, and with TENO of order k, k - 1. At degree q > 1 every simplex edge
+the surface crosses also carries q - 1 equispaced points inside it, each
+averaged, like the nodes, over the cells sharing the edge. The vertex is
+where the level's polynomial through the edge's q + 1 points is zero, and
+the fields there come from the same polynomials, so the surface and its
+values converge at the reconstruction's order rather than at second order.
+The triangles between the vertices are flat.
+
+Nodes on a periodic boundary are one point with their copies across it, so
+the surface meets both ends of the period with the same values (unless the
+periodicity rotates, where each side keeps its own).
+
+The values are the same on any number of ranks, threads and partitions: each
+point sums its cells in the order of their global ids, the halo's values
+from their owners. For now the projection writes isosurfaces, cut planes,
+surfaces of single shapes, volumes and boundary zones (below) of
+`[[write_data]]` and the samples of [probes](probes.md#continuous-values).
+On meshes with [curved boundaries](meshes.md#curved-boundaries), volumes,
+boundary zones, cut planes, and probes are written too, isosurfaces and
+shapes not yet. `mallard post
+extract` and `mallard post derive` take `--continuity C0` to write surfaces
+from saved restarts and snapshots.
+
+#### Continuous volumes
+
+```toml
+[[write_data]]
+prefix = "flow"
+time_interval = 1.0e-2
+fields = ["RHO", "U", "P", "T", "CFL"]
+continuity = "C0"
+```
+
+A snapshot of the whole mesh, or of a volume region, holds one value per
+cell by default, which ParaView paints flat. `continuity = "C0"` writes the
+fields of the reconstruction (the state, its derived fields, `VORTICITY`,
+`Q_CRITERION`, ...) as point data at the mesh nodes instead, each the average
+over the cells sharing the node of their reconstruction there, exactly the
+nodes of the continuous surfaces above. The viewer interpolates them across
+each cell, so contours and colors are continuous. Cell fields (statistics,
+`CFL`, `REGION_FRACTION`, ...) stay cell data. A volume region's nodes carry
+the values of the whole mesh: the average includes the cells outside the region.
+
+The mass fractions `Y_<s>` of a mixture are point data too, from the
+polynomials the step gives the species at the faces:
+
+- first order: the cell values;
+- MUSCL: the step's limited linear reconstruction, its limiter run again on
+  the written state;
+- TENO: in smooth cells the step's polynomial; in troubled cells the step
+  picks the stencils of each face separately, from the entropy field there,
+  so the output picks them once for the whole cell, from the cell's own
+  state, and averages the stencils kept as the step does. This is the
+  step's polynomial wherever every face of a troubled cell keeps the central
+  stencil, and an approximation of it where the faces chose differently.
+  The step's bound-preserving factor scales both.
+
+The step keeps each mass fraction in [0, 1] at the face points only, so at
+the nodes, and between them, the values can leave [0, 1] slightly. They sum
+to one at every point, to round-off. Snapshots without `continuity = "C0"`
+and their high-order view keep the mass fractions as cell data.
+
+![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-light.svg#gh-light-mode-only)
+![A MUSCL run on a coarse triangle mesh written with one value per cell, flat and stepped, and as the C0 projection, one value per node interpolated across each cell, smooth](../images/guide/continuous-volumes-dark.svg#gh-dark-mode-only)
+
+`vtkhdf`, `vtu`, and `xdmf` write it, compressed and rounded as
+any snapshot; the files are labeled like the surfaces', and xdmf marks the
+fields `Center="Node"`. The values are the same on any number of ranks.
+Restart files hold cell averages, so `"C0"` is an error there. The
+projection runs on the device, inside the step graph with queued steps,
+and the snapshot is staged like any other, the same bit for bit.
+
+With TENO the node values are still linear between the nodes; the
+[high-order view](#high-order-view), on by default, is written continuous
+too. Its Lagrange cells share the nodes they have in common, one point each
+(on a pyramid's base, split into two tetrahedra, the nodes of the
+neighboring hexahedron's face), and each point holds the average of the
+polynomials of the cells sharing it there; nodes inside a cell keep its own
+polynomial. The view is then continuous at the reconstruction's degree, and
+labeled `continuity = "C0"` like the snapshot, with the same values on any
+number of ranks. On curved cells the nodes lie on the cells' exact shape, the
+walls' on their surfaces; a point shared by several cells is placed where the
+lowest-numbered of them puts it, the same on any number of ranks.
+
+#### Continuous boundary zones
+
+A snapshot of a boundary zone (`region = "wall"`) holds one value per face by
+default: the boundary condition's state there. With `continuity = "C0"` each
+node of the zone takes the average of the states of the zone's faces sharing
+it, so a no-slip wall has zero velocity at every node and the values are
+continuous along the zone. The faces share their nodes (in 2D, the zone is a
+polyline through them), the fields of the reconstruction are point data with a
+`NORMAL` per node, the faces' area-weighted normals summed and normalized, and
+`AREA` stays cell data. Nodes on the zone's border average only the zone's
+faces. The values are the same on any number of ranks.
 
 ### Particle snapshots
 
