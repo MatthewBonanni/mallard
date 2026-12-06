@@ -1,7 +1,8 @@
 {
  "description": "CSV file of the particles at the end of the run (`id`, `x`, `y`, `z`, the velocity `V_X`, `V_Y`, `V_Z` of solid particles, their temperature `T_P` with heat transfer or as droplets, a droplet's diameter `D_P` and mass `M_P`, then the quantities, by id), default none",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particles",
  "set_in": [

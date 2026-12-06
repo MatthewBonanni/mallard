@@ -1,0 +1,14 @@
+{
+ "description": "A point [m] of a `half_space`'s plane (default the origin)",
+ "dimension": "length (m)",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "required": true,
+ "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/taylor_green_3d/mixed.toml"
+ ],
+ "type": "array"
+}

@@ -1,11 +1,13 @@
 {
  "description": "(mixtures) Mole or mass fractions by species, e.g. `X = { H2 = 2.0, O2 = 1.0, AR = 7.0 }`; normalized, unlisted species are zero. `analytical`: expressions (or numbers) per listed species",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#initialize",
  "required": true,
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml"

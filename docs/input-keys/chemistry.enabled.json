@@ -6,6 +6,8 @@
   3
  ],
  "docs": "docs/input.md#chemistry",
- "set_in": [],
+ "set_in": [
+  "examples/droplet_turbulence/input.toml"
+ ],
  "type": "bool"
 }

@@ -8,6 +8,7 @@
  "docs": "docs/input.md#physics",
  "set_in": [
   "examples/autoignition_2d/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
   "examples/flame_outflow/input.toml",

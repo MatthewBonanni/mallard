@@ -9,7 +9,7 @@
  "set_in": [],
  "type": "string",
  "values": [
-  "discontinuous",
-  "C0"
+  "C0",
+  "discontinuous"
  ]
 }

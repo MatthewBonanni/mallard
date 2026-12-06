@@ -2,11 +2,13 @@
  "description": "(models) The integral length scale L = C \u222bE/k dk / \u222bE dk, C = 3\u03c0/4 in 3D and 2 in 2D (required)",
  "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#initializeturbulence",
  "required": true,
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml"
  ],
  "type": "number"

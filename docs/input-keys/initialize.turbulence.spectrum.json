@@ -2,10 +2,12 @@
  "default": "\"von_karman_pao\"",
  "description": "`von_karman_pao` (default), `passot_pouquet`, or `table` (a CSV `file`)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#initializeturbulence",
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

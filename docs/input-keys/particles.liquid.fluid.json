@@ -1,10 +1,12 @@
 {
  "description": "A fluid of the liquid library: `\"ammonia\"`, `\"ethanol\"`, `\"methane\"`, `\"methanol\"`, `\"n-decane\"`, `\"n-dodecane\"`, `\"n-heptane\"`, `\"n-hexane\"`, `\"n-octane\"`, `\"n-pentane\"`, `\"nitrogen\"`, `\"oxygen\"`, `\"propane\"`, `\"toluene\"` or `\"water\"`; needs a build with `Mallard_ENABLE_COOLPROP`. Default none: the properties below are required",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particlesliquid",
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml"
  ],
  "type": "string",
