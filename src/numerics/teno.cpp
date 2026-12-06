@@ -2989,9 +2989,26 @@ struct TENOFunctor {
         const uint32_t i_row = row_of(i_cell);
         rtype U0[N_CONSERVATIVE];
         conservatives(i_cell, U0);
+        rtype aK[NK][N_CONSERVATIVE] = {};
+        const rtype sigma = central(i_cell, i_row, U0, aK);
+        if (sigma >= sigma_threshold) {
+            if constexpr (!TROUBLED) {
+                return;
+            } else {
+                if (i_row != i_cell || !troubled_point_polynomial(k, i_cell, sigma, U0, aK)) return;
+            }
+        }
+        const uint32_t m = static_cast<uint32_t>(point_offsets.extent(0) / point_cells.extent(0));
+        for (uint32_t p = k * m; p < (k + 1) * m; p++) {
+            point_value(p, i_row, U0, [&](const uint8_t l, const uint8_t i) { return aK[l][i]; });
+        }
+    }
+
+    /** @brief The central coefficients of cell i_cell (table row i_row, values U0) into aK; SmoothPass's measure. */
+    KOKKOS_INLINE_FUNCTION
+    rtype central(const uint32_t i_cell, const uint32_t i_row, const rtype * U0, rtype (&aK)[NK][N_CONSERVATIVE]) const {
         const rtype rho0 = W(i_cell, 0);
         const uint16_t ns = stencil_large_size(i_row);
-        rtype aK[NK][N_CONSERVATIVE] = {};
         rtype g_mean = 0.0, g_m2 = 0.0, m_mean = 0.0, m_m2 = 0.0;
         const auto stencil = stencil_large.template row<TABLE>(i_row);
         for (uint16_t s = 0; s < ns; s++) {
@@ -3014,18 +3031,86 @@ struct TENOFunctor {
             }
         }
         constrain(i_row, i_cell, U0, [&](const uint8_t l, const uint8_t i) -> rtype & { return aK[l][i]; });
-        const rtype sigma = PRIM ? Kokkos::fmax(g_m2, m_m2) / ns : g_m2 / ns;
-        if (sigma >= sigma_threshold) {
-            if constexpr (!TROUBLED) {
-                return;
-            } else {
-                if (i_row != i_cell || !troubled_point_polynomial(k, i_cell, sigma, U0, aK)) return;
+        return PRIM ? Kokkos::fmax(g_m2, m_m2) / ns : g_m2 / ns;
+    }
+
+    // SpeciesSelectionPass (output, gas mixtures): per cell of point_cells (the first *point_count), its measure and
+    // the species' stencil choice for the whole cell
+    struct SpeciesSelectionPass {};
+    const uint32_t * point_count = nullptr;
+    Kokkos::View<rtype *> species_sigma{};
+    Kokkos::View<uint8_t *> species_mask{};
+
+    KOKKOS_INLINE_FUNCTION
+    void operator()(SpeciesSelectionPass, const uint32_t k) const {
+        if (point_count && k >= *point_count) return;
+        const uint32_t i_cell = point_cells(k);
+        const uint32_t i_row = row_of(i_cell);
+        rtype U0[N_CONSERVATIVE];
+        conservatives(i_cell, U0);
+        rtype aK[NK][N_CONSERVATIVE] = {};
+        const rtype sigma = central(i_cell, i_row, U0, aK);
+        species_sigma(i_cell) = sigma;
+        species_mask(i_cell) = sigma >= sigma_threshold ? entropy_choice(i_cell, i_row, sigma, U0, aK) : TENO::SELECT_LARGE;
+    }
+
+    /**
+     * @brief The choice troubled_select leaves in selection for the species, made once for troubled cell i_cell:
+     *        the entropy field of its own state (the primitive system's, whose left eigenvector does not depend
+     *        on the direction; row 1 of the identity without characteristic projection), and order 4's rule for
+     *        any face.
+     */
+    KOKKOS_INLINE_FUNCTION
+    uint8_t entropy_choice(const uint32_t i_cell, const uint32_t i_row, const rtype sigma, const rtype * U0,
+                           const rtype (&aK)[NK][N_CONSERVATIVE]) const {
+        if (stencil_small_size.extent(0) == 0) return TENO::SELECT_LARGE;
+        const uint8_t n_faces = static_cast<uint8_t>(offsets_faces_of_cell(i_cell + 1) - offsets_faces_of_cell(i_cell));
+        rtype L1[N_CONSERVATIVE] = {};
+        if (characteristic) {
+            const rtype a = Kokkos::sqrt(cell_gamma(i_cell) * W(i_cell, N_DIM + 1) / W(i_cell, 0));
+            L1[0] = 1.0_r;
+            L1[N_DIM + 1] = -1.0_r / (a * a);
+        } else {
+            L1[1] = 1.0_r;
+        }
+        const auto project_1 = [&](const auto & a) {
+            rtype c = 0.0;
+            for (uint8_t m = 0; m < N_CONSERVATIVE; m++) c = fmadd(L1[m], a[m], c);
+            return c;
+        };
+        rtype cK[NK];
+        for (uint8_t l = 0; l < NK; l++) cK[l] = project_1(aK[l]);
+        bool valid[teno::MAX_FACES] = {};
+        rtype cS[teno::MAX_FACES][teno::NK_SMALL] = {};
+        for (uint8_t s = 0; s < n_faces; s++) {
+            valid[s] = stencil_small_size(i_row, s) > 0;
+            if (!valid[s]) continue;
+            rtype aS[teno::NK_SMALL][N_CONSERVATIVE];
+            sector_coefficients(i_row, s, U0, aS);
+            for (uint8_t l = 0; l < teno::NK_SMALL; l++) cS[s][l] = project_1(aS[l]);
+        }
+        const uint32_t row = cell_shape(i_cell);
+        rtype w_small[teno::MAX_FACES];
+        bool use_large = true;
+        auto choose = [&](const auto & S) {
+            const rtype si_K = smoothness<NK>(cK, S) + SI_EPS;
+            rtype si_small[teno::MAX_FACES] = {};
+            for (uint8_t s = 0; s < n_faces; s++) {
+                if (valid[s]) si_small[s] = smoothness<teno::NK_SMALL>(cS[s], S) + SI_EPS;
             }
+            use_large = select_stencils(si_K, si_small, valid, n_faces, cutoff_of(sigma), ANY_FACE, w_small);
+        };
+        if constexpr (N_DIM == 2) {
+            choose([&](const uint32_t e) { return si_matrix(row, e); });
+        } else {
+            rtype S[N_SI];
+            for (uint32_t e = 0; e < N_SI; e += SI_GROUP) si_terms.entries<SI_GROUP>(e, N_SI, &moments(row, 0), S);
+            choose([&](const uint32_t e) { return S[e]; });
         }
-        const uint32_t m = static_cast<uint32_t>(point_offsets.extent(0) / point_cells.extent(0));
-        for (uint32_t p = k * m; p < (k + 1) * m; p++) {
-            point_value(p, i_row, U0, [&](const uint8_t l, const uint8_t i) { return aK[l][i]; });
-        }
+        if (use_large) return TENO::SELECT_LARGE;
+        uint8_t mask = 0;
+        for (uint8_t s = 0; s < n_faces; s++) mask = static_cast<uint8_t>(mask | ((w_small[s] > 0.0_r) ? (1u << s) : 0u));
+        return mask;
     }
 
     // PointTeamPass (OutputPointTeamPass): PointPass (OutputPointPass) for groups
@@ -4459,6 +4544,42 @@ void TENO::launch_points(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos:
     } else {
         gated::parallel_for("teno_point_values", Kokkos::RangePolicy<typename Functor::PointPass>(0, cells.extent(0)),
                              functor);
+    }
+}
+
+template <uint8_t DEG>
+void TENO::launch_species_selection(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                                    const uint32_t * count, Kokkos::View<rtype *> sigma,
+                                    Kokkos::View<uint8_t *> mask) const {
+    using Functor = TENOFunctor<DEG, true, rtype>;
+    Functor functor{sigma_threshold, sigma_upper, C_T.value_or(0.0_r), characteristic, bound_preserving, boundaries.gamma,
+                    mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
+                    face_nodes, node_coords,
+                    mesh->cell_coords, mesh->face_coords, mesh->face_normals, mesh->periodic_maps(), mesh->face_shift,
+                    quadrature_face.points, face_quad_points, face_quad_weights, face_rule, boundaries,
+                    scale, cell_shape, basis_mean, stencil_large_size, stencil_large, stencil_small_size, stencil_small,
+                    si_matrix, moments, si_terms, troubled, troubled_coeffs, troubled_small_coeffs, troubled_cells,
+                    n_troubled,
+                    solution, {}, {}, {}, cell_gamma, cell_molar_mass, selection, entry_rotations, boundary_faces};
+    functor.point_cells = cells;
+    functor.n_direct_rows = n_direct_rows;
+    functor.extra_cells = extra_cells_device;
+    functor.point_count = count;
+    functor.species_sigma = sigma;
+    functor.species_mask = mask;
+    gated::parallel_for("teno_species_selection",
+                        Kokkos::RangePolicy<typename Functor::SpeciesSelectionPass>(0, cells.extent(0)), functor);
+}
+
+void TENO::species_selection(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                             const uint32_t * count, Kokkos::View<rtype *> sigma, Kokkos::View<uint8_t *> mask) const {
+    if (!primitive) throw std::logic_error("TENO::species_selection is for gas mixtures.");
+    switch (degree) {
+        case 2: launch_species_selection<2>(solution, cells, count, sigma, mask); break;
+        case 3: launch_species_selection<3>(solution, cells, count, sigma, mask); break;
+        case 4: launch_species_selection<4>(solution, cells, count, sigma, mask); break;
+        case 5: launch_species_selection<5>(solution, cells, count, sigma, mask); break;
+        default: throw std::runtime_error("TENO: unsupported degree.");
     }
 }
 

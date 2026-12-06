@@ -817,7 +817,20 @@ class TENO : public FaceReconstruction {
         /** @brief Switch to the mixture variant with these per-cell views (filled every stage). */
         void set_mixture(Kokkos::View<rtype *, Kokkos::LayoutStride> gamma, Kokkos::View<rtype *> molar_mass);
 
+        /**
+         * @brief For output (gas mixtures): per listed cell c (the first *count, if count is given), its
+         *        troubled-cell measure into sigma(c), and into mask(c) the stencil choice of the entropy field
+         *        for the species as selection holds it per face side, made once for the whole cell: with the
+         *        eigenvector of the cell's own state and order 4's rule for any face. Cells listed once each.
+         */
+        void species_selection(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                               const uint32_t * count, Kokkos::View<rtype *> sigma, Kokkos::View<uint8_t *> mask) const;
+
     private:
+        template <uint8_t DEG>
+        void launch_species_selection(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                                      const uint32_t * count, Kokkos::View<rtype *> sigma,
+                                      Kokkos::View<uint8_t *> mask) const;
         template <uint8_t DEG, bool PRIM, typename TABLE>
         void launch_source(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<rtype *, Kokkos::LayoutStride> mu,
                            Kokkos::View<rtype *> source, uint32_t n_cells);
