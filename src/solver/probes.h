@@ -711,6 +711,10 @@ class Probes {
                 bool gradients = false;                 // a code reads the gradients at the nodes
                 bool plane = false;
                 std::array<double, 3> x{}, n{};         // a cut plane's point and normal
+                bool bounded = false;
+                std::array<double, 3> lo{}, hi{};       // a bounded cut plane's box
+                std::shared_ptr<const region::Region> surface;  // or a region's surface: its carrier's distance
+                uint32_t carrier = 0;
                 double value = 0.0;                     // an isosurface's level
                 const Mesh * mesh = nullptr;
                 std::string summary;

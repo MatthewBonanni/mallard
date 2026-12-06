@@ -699,8 +699,12 @@ the reconstruction:
   about theirs), linear with MUSCL and of the polynomials' degree with TENO
   (below). It is continuous, C0, across faces but not differentiable there;
 - an isosurface is cut from this field of its `field`, a cut plane from its
-  plane, and the surface is watertight: neighboring triangles (segments in
-  2D) share their vertices. The fields of the reconstruction (the state, its
+  plane (clipped to its `bounds`, if it has them), and the surface of a
+  single shape (a `sphere`, `box`, ... with `filled = false`, not combined
+  with other regions) at the zero of the shape's exact signed distance, so its vertices
+  lie on the shape. The surface is watertight: neighboring triangles
+  (segments in 2D) share their vertices, and a bounded cut plane is open
+  only along its box. The fields of the reconstruction (the state, its
   derived fields, `VORTICITY`, `Q_CRITERION`, ...) are point data at the
   vertices, interpolated from the nodes; a `NORMAL` per vertex is the sum of
   its triangles' area vectors, normalized, along the gradient of the
@@ -733,8 +737,9 @@ periodicity rotates, where each side keeps its own).
 
 The values are the same on any number of ranks, threads and partitions: each
 point sums its cells in the order of their global ids, the halo's values
-from their owners. For now the projection writes isosurfaces and cut planes
-without `bounds` of `[[write_data]]`. `mallard post extract` and
+from their owners. For now the projection writes isosurfaces, cut planes
+and surfaces of single shapes of `[[write_data]]`, on meshes without curved
+cells; volumes, boundary zones and probes come next. `mallard post extract` and
 `mallard post derive` take
 `--continuity C0` to write it from saved restarts and snapshots.
 
