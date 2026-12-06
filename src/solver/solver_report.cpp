@@ -446,6 +446,7 @@ void Solver::print_summary(const RunEnd & end) const {
     for (const auto & file : probes.files()) s.files.push_back({"probes", 0, file});
     if (particles) {
         for (const auto & file : particles->probe_files()) s.files.push_back({"particle probes", 0, file});
+        for (const auto & file : particles->crossing_files()) s.files.push_back({"particle crossings", 0, file});
     }
     report::Text text(logging::color_stdout());
     summary_section(text, s);
