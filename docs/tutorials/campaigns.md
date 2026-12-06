@@ -5,7 +5,7 @@ cylinder changes with the Reynolds number, or how much of a drag coefficient is 
 asks both of the [cylinder tutorial](cylinder.md)'s case with two campaign files: a sweep over five
 Reynolds numbers, compared with Williamson's measured Strouhal curve, and a study on three meshes that
 gives the observed order, the extrapolated value and the grid convergence index (GCI) of the Strouhal
-number and the drag. The sweep takes about @SWEEP_TIME@ and the mesh study about @STUDY_TIME@ on two CPU
+number and the drag. The sweep takes about 35 minutes and the mesh study about @STUDY_TIME@ on two CPU
 threads of a laptop, two points at a time.
 
 You will use: a campaign file (`[[axis]]`, `set`, `[[qoi]]`, `[run]`), `python -m mallard.campaign plan`, `run`,
@@ -101,7 +101,14 @@ scale = 5.0
 `python -m mallard.campaign plan` writes the point directories and lists the points without running anything:
 
 ```text
-@PLAN@
+point   Re
+Re-60   60
+Re-80   80
+Re-100  100
+Re-130  130
+Re-160  160
+
+5 points in re_sweep
 ```
 
 Each directory holds the point's `input.toml`, with `mu` set, a `point.json` recording its values and the
@@ -119,7 +126,14 @@ runs, `python -m mallard.campaign status re_sweep.toml` in another terminal show
 has reached and its wall time; when it is done:
 
 ```text
-@STATUS@
+point   status  attempts  t    wall (s)  outcome
+Re-60   done    1         160  1112.9    finished
+Re-80   done    1         160  896.2     finished
+Re-100  done    1         160  767.6     finished
+Re-130  done    1         160  640.8     finished
+Re-160  done    1         160  597.2     finished
+
+5 done
 ```
 
 The state comes from each point's run record, `mallard.jsonl`, not from the driver's memory. Stop the
@@ -138,7 +152,14 @@ python -m mallard.campaign results re_sweep.toml
 computes the quantities of every point and writes them, one row per point, to `re_sweep.results.csv`:
 
 ```text
-@RESULTS@
+point   Re   status  Cd       Cd_ci        Cl_amplitude  St
+Re-60   60   done    1.43794  0.000856651  0.137112      0.13627
+Re-80   80   done    1.39151  0.00177732   0.240407      0.153497
+Re-100  100  done    1.36803  0.00292186   0.330021      0.165734
+Re-130  130  done    1.35411  0.0050505    0.451458      0.176868
+Re-160  160  done    1.35241  0.00706802   0.557607      0.185475
+
+5 rows in re_sweep.results.csv
 ```
 
 `Cd_ci` is the half-width of the 95% confidence interval of the mean drag, from batch means of the
@@ -149,7 +170,14 @@ table can be traced back to the runs after the directories are gone.
 ![St and the mean drag coefficient against Re: the campaign's five points on Williamson's curve, the drag falling with Re](../images/tutorials/campaign_re_sweep-light.svg#gh-light-mode-only)
 ![St and the mean drag coefficient against Re: the campaign's five points on Williamson's curve, the drag falling with Re](../images/tutorials/campaign_re_sweep-dark.svg#gh-dark-mode-only)
 
-@SWEEP_DISCUSSION@
+The five Strouhal numbers are within 0.9% of Williamson's curve (+0.4%, +0.4%, +0.9%, 0.0% and -0.5%
+from Re = 60 to 160), the accuracy of the fit itself. The mean drag falls from 1.44 to 1.35 and flattens,
+a little above incompressible references (1.33-1.35 at Re = 100) for the reasons the
+[cylinder tutorial](cylinder.md) gives: Mach 0.2 and a domain of finite size. The lift amplitude grows
+fourfold over the range. The confidence interval of the drag widens with Re because the shedding swings
+the drag more, but stays below 0.6% of its value: the windows are long enough for the means quoted.
+Re = 60 takes the longest, 19 minutes against 10 for Re = 160: its larger viscosity makes the viscous time
+step limit the smaller one.
 
 ## 5. The mesh study
 
