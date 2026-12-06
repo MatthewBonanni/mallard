@@ -71,6 +71,7 @@ void Solver::output_arrays_to_host() {
         copy(h_derived_fields, derived_fields);
     }
     if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) copy(h_teno_sigma, teno->troubled);
+    if (hybrid_flux) copy(h_cell_upwind, cell_upwind);
     if (source_terms) {
         update_cell_fields(state());
         source_terms->evaluate(state(), output_time(), source_values);
@@ -278,6 +279,10 @@ void Solver::register_data() {
         if (h_teno_sigma.span() != teno->troubled.span()) h_teno_sigma = pinned_mirrors(teno->troubled);
         data.push_back(Data("TENO_SIGMA", h_teno_sigma));
     }
+    if (hybrid_flux) {
+        if (h_cell_upwind.span() != cell_upwind.span()) h_cell_upwind = pinned_mirrors(cell_upwind);
+        data.push_back(Data("UPWIND_FRACTION", h_cell_upwind));
+    }
     if (output_data) output_data(*mesh, data);
 }
 
@@ -401,6 +406,9 @@ std::vector<std::string> Solver::init_fields(const Input & input_in) {
     for (const auto & name : Statistics::data_names(input)) names.push_back(name);
     const Input reconstruction = toml::find_or(input, "numerics", "face_reconstruction", Input(Input::table_type{}));
     if (find_value_or<std::string>(reconstruction, "type", "FO") == "TENO") names.emplace_back("TENO_SIGMA");
+    if (find_value_or<std::string>(input, "numerics", "convective_flux", "riemann") == "hybrid") {
+        names.emplace_back("UPWIND_FRACTION");
+    }
     const std::vector<std::string> on_request = on_request_fields(derived_settings);
     names.insert(names.end(), on_request.begin(), on_request.end());
     return names;

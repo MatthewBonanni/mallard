@@ -330,6 +330,12 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
                                                               real(double(hybrid_threshold)), "-", "", "hybrid flux"}});
         numerics.quantities.push_back(
             {report::Status::NONE, {"upwind floor", real(double(hybrid_floor)), "-", "", "hybrid flux"}});
+        if (hybrid_contact_threshold > 0.0_r) {
+            numerics.quantities.push_back({report::Status::NONE, {"contact sensor threshold",
+                                                                  real(double(hybrid_contact_threshold)), "-", "",
+                                                                  "hybrid flux"}});
+        }
+        if (hybrid_smooth) numerical.emplace_back("Hybrid blending", "smooth (logistic in each sensor)");
     }
     if (reacting) {
         numerical.emplace_back("Chemistry", logging::count(uint64_t(kinetics.n_reactions), "reaction") + ", " +
