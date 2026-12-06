@@ -76,6 +76,9 @@
 #include "stencils.h"
 #include "particles.h"
 
+class SetupCache;
+class SetupStages;
+
 struct ForceMonitor {
     std::string zone;
     std::size_t line = 0;  // of zone in the input
@@ -1019,9 +1022,10 @@ class Solver {
          * @brief The input phase of the setup, before the mesh is read: reads [run], [physics] (and the
          *        mechanism), [mesh], [parallel], [[periodic]], [[boundaries]], [numerics], [les],
          *        [[sources]], [source] and [[sponges]] (and the regions they name), and decides from them.
-         *        The mesh phase that follows applies the decisions.
+         *        The mesh phase that follows applies the decisions. With stages (a setup's), records them, and
+         *        replays the kept setup instead if the cache chose to reuse it. @return whether it replayed
          */
-        void read_input();
+        bool read_input(SetupStages * stages = nullptr);
         void read_mesh_keys();
         /** @brief Reads [[boundaries]] into boundary_entries. */
         void read_boundaries();
@@ -1101,6 +1105,10 @@ class Solver {
         void check_initial(CheckReport & report, const CheckOptions & options);
         /** @brief The parts of the check a run records at setup (check_summary), with the memory after setup. */
         std::string setup_check();
+        /**
+         * @brief [run]: sets only what the time loop and the check read, never what a later part of the setup reads
+         *        (that part reads its key itself), so mallard session runs it alone after an edit of [run].
+         */
         void init_run_parameters();
         void init_output(region::Regions & regions);
         /** @brief Where a [[write_data]] entry writes: the whole mesh (value null without region), or each region. */
@@ -1209,7 +1217,8 @@ class Solver {
         void write_end_record(const RunEnd & end);
         /** @brief The status at this step, throughput since the last progress row; no diagnostics or memory. */
         RunStatus run_status() const;
-        void record_mesh_provenance() const;
+        void record_mesh_provenance();
+        std::array<std::string, 3> mesh_provenance;  // type, file, hash, as record_mesh_provenance gave them
         /** @brief Provenance lines of the CSV files and the run log's start record. */
         void write_provenance();
         // Run health (solver_health.cpp)
@@ -1499,6 +1508,12 @@ class Solver {
         Input input;
         bool check_only = false;      // within check()
         bool collect_errors = false;  // within check() and read_keys(): see independently
+        SetupCache * setup_cache = nullptr;  // mallard session's stages of earlier setups (setup_cache.h), if any
+        // With a setup cache, what the checks of the same setup share: the mesh's quality, its view without outlines
+        mutable std::optional<MeshQuality> kept_quality;
+        mutable std::optional<MeshView> kept_view;
+        friend class SetupCache;
+        friend class SetupStages;
         struct SetupError {
             std::exception_ptr error;
             std::string element;  // of an array of tables ("write_data[2]"), or empty
