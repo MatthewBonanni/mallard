@@ -53,7 +53,7 @@ void Solver::write_probes() {
     if (probes.point_values_due(step, t) || probes.gradients_due(step, t)) {
         update_cell_W();
         if (is_mixture() && probes.transport_due(step, t)) update_transport();
-        if (probes.all_gradients_due(step, t, wall_model_on)) update_probe_gradients();
+        if (probes.all_gradients_due(step, t, wall_model_on || polynomial_viscous)) update_probe_gradients();
     } else {
         update_primitives();
     }
@@ -79,7 +79,7 @@ void Solver::write_particle_probes() {
 }
 
 void Solver::sample_probe_averages() {
-    const auto [cell_W, transport, all_gradients] = probes.average_needs(wall_model_on);
+    const auto [cell_W, transport, all_gradients] = probes.average_needs(wall_model_on || polynomial_viscous);
     if (cell_W) {
         update_cell_W();
         if (is_mixture() && transport) update_transport();
@@ -153,11 +153,16 @@ ProbeFields Solver::probe_fields(ProbeFluxes & fluxes) {
             if (axisymmetric) fluxes.mixture.planar_area = mesh->face_area;
         }
     } else if (is_viscous()) {
-        fluxes.viscous = ViscousFluxFunctor{
-            mesh->face_normals, mesh->face_measure, mesh->face_coords, mesh->cell_coords, mesh->cells_of_face,
-            mesh->periodic_maps(), mesh->face_shift, W_cells, viscous_gradients, boundary_data, {}, physics,
-            axisymmetric, mesh->cell_covariance, {}, false, wall_model.out};
-        if (polynomial_viscous) set_polynomial_flux(fluxes.viscous);
+        fluxes.viscous = output_viscous_flux();
     }
     return fields;
+}
+
+ViscousFluxFunctor Solver::output_viscous_flux() const {
+    ViscousFluxFunctor functor{
+        mesh->face_normals, mesh->face_measure, mesh->face_coords, mesh->cell_coords, mesh->cells_of_face,
+        mesh->periodic_maps(), mesh->face_shift, W_cells, viscous_gradients, boundary_data, {}, physics,
+        axisymmetric, mesh->cell_covariance, {}, false, wall_model.out};
+    if (polynomial_viscous) set_polynomial_flux(functor);
+    return functor;
 }
