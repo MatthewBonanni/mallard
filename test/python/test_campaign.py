@@ -386,7 +386,7 @@ def test_convergence_studies_each_group_coarse_to_fine(tmp_path, mock, capsys):
                                                                                     study["quantities"][0]["values"]]
 
 
-REAL = shutil.which("mallard")
+REAL = os.environ.get("MALLARD_EXECUTABLE") or shutil.which("mallard")
 
 
 @pytest.mark.skipif(REAL is None, reason="needs a mallard build on PATH")
