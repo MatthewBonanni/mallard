@@ -774,7 +774,7 @@ version 4 start them afresh from the solution). Guide:
 
 ### Wall models (`wall_model`)
 
-A wall (`navier_stokes`, single gas, not axisymmetric) with a `wall_model`
+A wall (`navier_stokes`, single gas or mixture, not axisymmetric) with a `wall_model`
 table (each wall its own, with its own model and parameters) takes its shear stress and heat flux from a wall model fed by the LES
 state at an exchange point a height `h` above each wall face, along its
 normal (wall-modeled LES; Kawai & Larsson's exchange point, which avoids the

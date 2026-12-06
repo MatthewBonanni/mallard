@@ -722,7 +722,9 @@ class Solver {
          *        the one exchange_for_first_stage() started.
          */
         void update_reconstruction_gradients(uint32_t n, bool of_state);
-        void update_wall_model();  // the modeled walls' flux from W_cells and viscous_gradients
+        void update_wall_model();  // the modeled walls' flux from W_cells and viscous_gradients (transport_gradients)
+        /** @brief The kernel of update_wall_model, also sampled by the probes. */
+        WallModelFunctor wall_model_functor() const;
         /** @brief LES: the eddy viscosity of the current state for the time step (owned cells) or output (all). */
         void eddy_viscosity_of_state(uint32_t n);
         /**
@@ -1731,6 +1733,7 @@ class Solver {
         std::vector<WallModelSpec> wall_model_specs;  // by boundary condition (default for unmodeled ones)
         WallModelData wall_model;
         WallModelPoints wall_model_points;
+        Kokkos::View<double **, Kokkos::LayoutRight> wall_model_work;  // mixtures: (row, species)
 
         // Gas mixtures
         ScalarView cell_scalars;                              // (cell, [Y_1 .. Y_Ns, gamma, e0])

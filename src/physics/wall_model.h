@@ -68,12 +68,19 @@ struct Output {
     bool converged = false;
 };
 
-/** @brief Gas properties in double: viscosity law, cp, R, Pr. */
+/**
+ * @brief Gas properties in double: viscosity law, cp, R, Pr. A single gas's
+ *        come from its Euler model; a gas mixture's (local) are frozen at the
+ *        exchange point's composition, with mu = mu_l (T / T_l)^n_l.
+ */
 struct Gas {
     Euler gas;
+    bool local = false;
+    double mu_l = 0.0, T_l = 1.0, n_l = 0.0, cp_l = 0.0, R_l = 0.0, Pr_l = 0.0;
 
     KOKKOS_INLINE_FUNCTION
     double mu(const double T) const {
+        if (local) return n_l == 0.0 ? mu_l : mu_l * Kokkos::pow(T / T_l, n_l);
         switch (gas.viscosity_model) {
             case ViscosityModel::CONSTANT:
                 return static_cast<double>(gas.mu_ref);
@@ -88,9 +95,9 @@ struct Gas {
                 return 0.0;
         }
     }
-    KOKKOS_INLINE_FUNCTION double cp() const { return static_cast<double>(gas.cp); }
-    KOKKOS_INLINE_FUNCTION double R() const { return static_cast<double>(gas.R); }
-    KOKKOS_INLINE_FUNCTION double Pr() const { return static_cast<double>(gas.Pr); }
+    KOKKOS_INLINE_FUNCTION double cp() const { return local ? cp_l : static_cast<double>(gas.cp); }
+    KOKKOS_INLINE_FUNCTION double R() const { return local ? R_l : static_cast<double>(gas.R); }
+    KOKKOS_INLINE_FUNCTION double Pr() const { return local ? Pr_l : static_cast<double>(gas.Pr); }
 };
 
 /**

@@ -15,12 +15,14 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <iomanip>
 #include <memory>
 #include <utility>
 #include <sstream>
 #include <string>
 #include <vector>
 
+#include "data_paths.h"
 #include "mesh.h"
 #include "solver.h"
 #include "scratch.h"
@@ -559,6 +561,75 @@ TEST(WallModel3D, EachWallTakesItsOwnModel) {
     EXPECT_NE(mixed.second, both_gfm.second);
     EXPECT_NE(mixed.second, other_height.second);
     EXPECT_NE(mixed.first, both_ode.first);
+}
+
+// A gas mixture's wall carries the model of the perfect gas with its R,
+// viscosity and density: air (O2, N2) at 300 K in a channel of 1 m at 10 m/s,
+// h+ of hundreds, against the perfect gas whose mu is the mixture's (measured
+// as the resolved wall's stress under a linear profile), in the reported force
+// and in the momentum the walls take in one step. Fails if mixtures are
+// rejected, if their model takes the perfect gas's R or mu instead of the
+// mixture's or samples u or T from the wrong variables, or if the mixture's
+// viscous flux keeps the resolved wall's stress, which is 60 times smaller.
+TEST(WallModel3D, MixtureWallCarriesTheModelOfItsPerfectGas) {
+    const uint32_t n[3] = {3, 8, 3};
+    const double T = 300.0, p = 101325.0, U = 10.0;
+    const double R = 8314.462618 / (0.21 * 31.998 + 0.79 * 28.014);
+    const std::string top = "type = \"wall_isothermal\"\nT = 300.0\n";
+    const std::string air = "[physics]\ntype = \"navier_stokes\"\ngas = \"mixture\"\nmechanism = \"" + source_dir() +
+                            "/test/data/chemistry/test_wall.yaml\"\nphase = \"air\"\n";
+    auto with_physics = [](std::string input, const std::string & physics) {
+        const size_t a = input.find("[physics]"), b = input.find("[output]");
+        return input.replace(a, b - a, physics);
+    };
+    struct Wall {
+        double force, momentum_rate;  // the bottom wall's x force; d/dt of the x momentum over one step
+    };
+    auto wall = [&](const std::string & bottom, const std::string & physics, const std::string & profile) {
+        const bool mixture = physics.find("mixture") != std::string::npos;
+        const std::string init = "type = \"analytical\"\nu = [\"" + profile + "\", \"0.0\", \"0.0\"]\np = \"101325.0\"\n" +
+                                 (mixture ? "T = \"300.0\"\nX = { O2 = 0.21, N2 = 0.79 }\n"
+                                          : "rho = \"" + std::to_string(p / (R * T)) + "\"\n");
+        Solver solver;
+        solver.init(parse_toml(with_physics(channel_input("cartesian", n, bottom, top, init, "n_steps = 1\ncfl = 0.4\n"),
+                                            physics)));
+        const Mesh & mesh = *solver.get_mesh();
+        auto momentum = [&] {
+            solver.copy_device_to_host();
+            double sum = 0.0;
+            for (uint32_t i = 0; i < mesh.n_owned(); i++) {
+                sum += double(mesh.h_cell_volume(i)) * double(solver.h_conservatives(i, 1));
+            }
+            return sum;
+        };
+        const double force = double(solver.calc_force(device_zone_faces(mesh, "bottom"))[3]);
+        const double before = momentum();
+        solver.run();
+        return Wall{force, (momentum() - before) / double(solver.get_time())};
+    };
+    auto force = [&](const std::string & bottom, const std::string & physics, const std::string & profile) {
+        return wall(bottom, physics, profile).force;
+    };
+    const std::string resolved = "type = \"wall_isothermal\"\nT = 300.0\n";
+    const double A = 0.6;
+    const double mu = force(resolved, air, std::to_string(U) + " * y") / (U * A);
+    ASSERT_GT(mu, 1e-5);
+    ASSERT_LT(mu, 3e-5);
+    std::ostringstream perfect;
+    perfect << std::setprecision(17) << "[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = " << p
+            << "\nT_ref = " << T << "\nrho_ref = " << p / (R * T) << "\nmu = " << mu << "\nPr = 0.71\n";
+    const std::string turbulent = std::to_string(U) + " * pow(y, 1.0 / 7.0)";
+    for (const std::string & model : {std::string("gfm"), std::string("equilibrium")}) {
+        const std::string bottom = "type = \"wall_isothermal\"\nT = 300.0\nwall_model = { model = \"" + model +
+                                   "\", exchange_distance = 0.37" +
+                                   (model == "gfm" ? ", edge_distance = 0.8" : "") + " }\n";
+        const Wall in_mixture = wall(bottom, air, turbulent);
+        const Wall in_perfect = wall(bottom, perfect.str(), turbulent);
+        const Wall unmodeled = wall(resolved, air, turbulent);
+        EXPECT_NEAR(in_mixture.force, in_perfect.force, 2e-4 * std::abs(in_perfect.force)) << model;
+        EXPECT_GT(std::abs(in_mixture.force), 2.0 * std::abs(unmodeled.force)) << model;
+        EXPECT_NEAR(in_mixture.momentum_rate, in_perfect.momentum_rate, 2e-4 * std::abs(in_perfect.momentum_rate)) << model;
+    }
 }
 
 #endif
