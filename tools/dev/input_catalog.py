@@ -13,9 +13,11 @@ merges what setup recorded into docs/input-keys/, one file per key path: its typ
 physical dimension (and the unit of a plain number, when not SI), default (as TOML
 text), that it is required, or what leaving it out means ("unset": a key with no
 default, whose absence turns its feature off or lets the run choose), the accepted
-values, the variables of the expressions it takes (without those of one case's
-species or data; per build in expression_by_dim when the builds differ), the builds
-(2D, 3D) whose setup read it, and the inputs that set it. A key's file is its path, percent-encoded
+values, a table's form (table, array of tables, or named: a table any input shows
+reading a key it lacks is a table), the variables of the expressions it takes
+(without those of one case's species or data; per build in expression_by_dim when
+the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
+set it. A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
 them, and exits 1 if they differ.
@@ -41,6 +43,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "docs" / "input-keys"
 PLAIN = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.-")
 SIZE_KEYS = ("Nx", "Ny", "Nz")
+FORMS = ("array", "table", "named")  # a table one input reads by fixed keys is not named
 TUTORIAL_DIMS = {"wedge": 2, "cylinder": 2, "measuring": 2, "cone": 3, "channel_les": 3, "cluster": 2, "post_processing": 2}
 
 
@@ -127,6 +130,8 @@ def build(args):
                         m[field] = entry[field]
                 if "values" in entry:
                     m["values"] = sorted(set(m.get("values", [])) | set(entry["values"]))
+                if "form" in entry:
+                    m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
                 if "expression" in entry:
                     # Within a build, the variables every case gives the key; case_variables (species, data) are left out
                     names = entry["expression"]["variables"]
