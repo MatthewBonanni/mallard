@@ -193,6 +193,8 @@ FaceSet boundary_faces(const Mesh & mesh, const std::vector<std::string> & zones
                 order.push_back(i);
                 g.segments.push_back(r.coords[0]);
                 g.segments.push_back(r.coords[1]);
+                g.segment_nodes.push_back(r.nodes[0]);
+                g.segment_nodes.push_back(r.nodes[1]);
                 g.arc_length.push_back(s + 0.5 * L);
                 s += L;
                 int64_t next = -1;
