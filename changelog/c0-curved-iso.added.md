@@ -1,0 +1,1 @@
+- `continuity = "C0"` isosurfaces and surfaces of shapes work on meshes with curved cells, cut like cut planes from the curved cells' straight versions, so near a curved wall they end at its straight faces.
