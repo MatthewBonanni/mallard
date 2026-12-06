@@ -772,16 +772,16 @@ same reconstruction):
 - Wall-bounded LES, reduced and on CPU (3D build, double, Sigma, MUSCL
   without limiter, HLLC, the hybrid flux, switch), `contact_threshold = 0`
   against the default 0.05:
-  - Channel at Re<sub>τ</sub> = 395 (`examples/channel_les`, 24 × 32 × 24
-    cells stretched toward the walls, t = 0-30 h/U<sub>b</sub>,
-    statistics over 15-30): bit-identical (every `integrals.csv` row, the
-    mean and RMS fields, `UPWIND_FRACTION`; cells upwind 0.011%,
-    `eps_num / eps_sgs` = 0.053 in both).
-  - Volvo cold flow (`examples/volvo_bluff_body/cold.toml`, `--ds 4e-3 --nz 8`:
-    34,000 hexahedra, inlet turbulence, t = 0-40 ms, statistics over
-    15-40 ms): bit-identical too (every `integrals.csv` row, the mean and
-    RMS fields, `UPWIND_FRACTION`; cells upwind 0.40%, `eps_num / eps_sgs`
-    = -0.98 in both at this resolution).
+    - Channel at Re<sub>τ</sub> = 395 (`examples/channel_les`, 24 × 32 × 24
+      cells stretched toward the walls, t = 0-30 h/U<sub>b</sub>,
+      statistics over 15-30): bit-identical (every `integrals.csv` row, the
+      mean and RMS fields, `UPWIND_FRACTION`; cells upwind 0.011%,
+      `eps_num / eps_sgs` = 0.053 in both).
+    - Volvo cold flow (`examples/volvo_bluff_body/cold.toml`, `--ds 4e-3 --nz 8`:
+      34,000 hexahedra, inlet turbulence, t = 0-40 ms, statistics over
+      15-40 ms): bit-identical too (every `integrals.csv` row, the mean and
+      RMS fields, `UPWIND_FRACTION`; cells upwind 0.40%, `eps_num / eps_sgs`
+      = -0.98 in both at this resolution).
   Their entropy varies by `O(M^2)` (isothermal walls at Mach 0.2; air at
   288 K at Mach 0.05), far below a 5% density change per cell at constant
   pressure. Compressible turbulence (Mt0 = 0.6, above) is unchanged at 0.05
