@@ -1443,9 +1443,18 @@ TEST(CliTest, InputResolveNeedsNoMesh) {
     const json::Value without = json::parse(listed.out)["keys"];
     EXPECT_EQ(without.keys(), with_mesh.keys());
     for (const std::string & key : with_mesh.keys()) {
-        if (without.has(key)) {
-            EXPECT_TRUE(same(without[key], with_mesh[key])) << key;
+        if (!without.has(key)) continue;
+        // list keys gives an optional table the input does not set the type and form of the general catalog
+        json::Value listed_key = without[key];
+        if (!with_mesh[key].has("type") && !with_mesh[key].has("form")) {
+            for (size_t i = listed_key.names.size(); i-- > 0;) {
+                if (listed_key.names[i] == "type" || listed_key.names[i] == "form") {
+                    listed_key.names.erase(listed_key.names.begin() + static_cast<std::ptrdiff_t>(i));
+                    listed_key.members.erase(listed_key.members.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+            }
         }
+        EXPECT_TRUE(same(listed_key, with_mesh[key])) << key;
     }
 
     const Result resolved = run({"input", "resolve", "mesh.toml"}, true);

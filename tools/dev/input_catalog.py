@@ -12,9 +12,10 @@ in the repository are skipped) and
 merges what setup recorded into docs/input-keys/, one file per key path: its type,
 physical dimension (and the unit of a plain number, when not SI), default (as TOML
 text), that it is required, or what leaving it out means ("unset": a key with no
-default, whose absence turns its feature off or lets the run choose), the accepted values, the
-variables of the expressions it takes (without those of one case's species or data; per build
-in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup
+default, whose absence turns its feature off or lets the run choose), the accepted values, a
+table's form (table, array of tables, or named: a table any input shows reading a key it lacks
+is a table), the variables of the expressions it takes (without those of one case's species or
+data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup
 read it, the inputs that set it, and what setup records besides (path, references,
 for_types, required_for, alternatives, models: docs/guide/input_files.md#the-key-catalog;
 for_types and required_for only if every input read the key under a type). A key's file is its path, percent-encoded
@@ -45,6 +46,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "docs" / "input-keys"
 PLAIN = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.-")
 SIZE_KEYS = ("Nx", "Ny", "Nz")
+FORMS = ("array", "table", "named")  # a table one input reads by fixed keys is not named
 TUTORIAL_DIMS = {"wedge": 2, "cylinder": 2, "measuring": 2, "cone": 3, "channel_les": 3, "cluster": 2, "post_processing": 2}
 
 
@@ -124,6 +126,8 @@ def merge(merged, keys, dim, source, untyped):
         for field in ("values", "for_types", "required_for"):
             if field in entry:
                 m[field] = sorted(set(m.get(field, [])) | set(entry[field]))
+        if "form" in entry:
+            m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
         if "alternatives" in entry:
             required = {}
             for a in m.get("alternatives", []) + entry["alternatives"]:

@@ -6,6 +6,7 @@
   "solid",
   "tracer"
  ],
+ "form": "table",
  "set_in": [
   "examples/particle_cloud/input.toml",
   "examples/particle_settling/input.toml",
