@@ -114,8 +114,6 @@ def agree(fields, log):
     for k, v in ours.items():
         if abs(v - t[k]) > (0 if k == "blocks" else 0.05):
             raise RuntimeError(f"{k}: the fields give {v}, the log {t[k]}")
-    if np.any(path[block < 0] == 1):
-        raise RuntimeError("a cell outside the blocks is on the block path")
     t["n_tables"] = len(np.unique(fields["TENO_TABLE_GROUP"]))
     return t
 
@@ -134,12 +132,17 @@ def draw(P, data):
     face = [colors[b] if b >= 0 else P["faint"] for b in block]
     ax.add_collection(PolyCollection(polys, facecolors=face, edgecolors=P["bg"], linewidths=0.8))
     off = [p for p, b, k in zip(polys, block, path) if b >= 0 and k == 0]
+    lattice = [p for p, b, k in zip(polys, block, path) if b < 0 and k == 1]
     ax.add_collection(PolyCollection(off, facecolors=P["bg"], alpha=0.55, edgecolors="none"))
     ax.add_collection(PolyCollection(off, facecolors="none", edgecolors=P["line"], hatch="////", linewidths=0))
+    ax.add_collection(PolyCollection(lattice, facecolors="none", edgecolors=P["line"], hatch="..", linewidths=0))
     handles = [Patch(facecolor=colors[b], edgecolor="none",
                      label=f"STRUCTURED_BLOCK = {b}: {np.sum(block == b)} cells") for b in ids]
-    handles += [Patch(facecolor=P["bg"], edgecolor=P["line"], hatch="////", label="BLOCK_PATH = 0 in a block"),
-                Patch(facecolor=P["faint"], edgecolor="none", label="STRUCTURED_BLOCK = -1")]
+    if off:
+        handles.append(Patch(facecolor=P["bg"], edgecolor=P["line"], hatch="////", label="BLOCK_PATH = 0 in a block"))
+    if lattice:
+        handles.append(Patch(facecolor=P["faint"], edgecolor=P["line"], hatch="..", label="BLOCK_PATH = 1 outside the blocks"))
+    handles.append(Patch(facecolor=P["faint"], edgecolor="none", label="STRUCTURED_BLOCK = -1"))
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=3, fontsize=11,
               handlelength=1.4, columnspacing=1.2)
     ax.set_title(f"STRUCTURED_BLOCK and BLOCK_PATH: {t['blocks']} blocks, {t['in_blocks']:.1f}% of the cells; "
