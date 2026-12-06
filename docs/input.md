@@ -922,7 +922,8 @@ Error-based time steps ([Ranocha et al. 2022](references.md#ranocha-2022)), with
 ## `[chemistry]`
 
 Finite-rate chemistry of gas mixtures (`gas = "mixture"` with a mechanism
-that has reactions). By default each step is Strang split: every owned cell
+that has reactions); with `gas = "flamelet"` only `enabled` applies.
+By default each step is Strang split: every owned cell
 that needs it is advanced as an adiabatic, constant-volume reactor over
 `dt / 2`, then the flow takes its step, then the reactors take another
 `dt / 2` (by default, `fuse_half_steps`, the second half step is fused with
@@ -938,7 +939,7 @@ variable-order BDF, in double precision in every build.
 
 | Key | Description |
 |---|---|
-| `enabled` | `false` keeps the mixture non-reacting (default `true`) |
+| `enabled` | `false` keeps the mixture non-reacting (default `true`); with `gas = "flamelet"`, the only key of `[chemistry]`, `false` drops the table's source of `C` ([inert flamelet runs](guide/flamelet.md#inert-runs)) |
 | `integrator` | `rosenbrock` (default; RODAS) or `bdf` (variable-order BDF, orders 1-5, with the Jacobian and its factorization kept over many sub-steps; CVODE's strategy). BDF is faster where cells take one or a few sub-steps per call, as at the small time steps of detonations and compressible flames (n-dodecane and n-hexane at `dt` = 1e-8 s: 1.4-1.7 times RODAS's throughput on CPUs, up to 1.4 on an A100), and gains less at larger time steps, since every call restarts it at order 1 (1.1-1.5 times at 1e-6 s). Its error estimate is that of the solution it keeps, so at the same `rtol` and `atol` it is less accurate than RODAS where species below `atol` matter (H2/air ignition delays 2.3% early at `atol = 1e-10`, within 2e-5 at `1e-14`); see the [design notes](design/chemistry.md#bdf-integrator-issue-143) |
 | `coupling` | `strang` (default) or `simpler`; `simpler` does not combine with `fuse_half_steps`, `numerics.double_flux` or `numerics.convective_flux = "hybrid"` (SIMPLER's flow integrator amplifies non-dissipative operators such as the hybrid flux's central part; see the [design notes](design/chemistry.md#simpler-balanced-splitting-option)) |
 | `rtol` | Relative tolerance on the mass fractions and `T` (default `1e-6`) |

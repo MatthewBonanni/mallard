@@ -162,6 +162,48 @@ TEST(FlameletSolverTest, ClosedReactorFollowsTheTabulatedSource) {
     }
 }
 
+// The closed reactor's box, uniform in Z and C and moving at a uniform velocity, with [chemistry] enabled = false:
+// C has no source, so every cell keeps its rho Z and rho C bitwise (and the flow state to round-off), while the
+// same box with enabled = true reacts exactly as without [chemistry]. Catches the table's omega_C applied to an
+// inert run and an explicit enabled = true that changes the reacting default.
+TEST(FlameletSolverTest, InertTablesAdvectCWithoutItsSource) {
+    const double L = 2.8e-3;
+    const auto box = [&](const std::string & chemistry) {
+        std::ostringstream input;
+        input << std::setprecision(17) << "[run]\nn_steps = 20\ncfl = 0.5\n"
+              << "[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nLx = " << L << "\nLy = " << L << "\n"
+              << (N_DIM == 3 ? "Nz = 4\nLz = " + std::to_string(L) + "\n" : std::string())
+              << periodic_sides(N_DIM == 2 ? "[\"x\", \"y\"]" : "[\"x\", \"y\", \"z\"]")
+              << "[initialize]\ntype = \"constant\"\np = 101325.0\nT = 300.0\nu = "
+              << (N_DIM == 2 ? "[30.0, 10.0]" : "[30.0, 10.0, 5.0]") << "\nZ = 0.3\nC = 0.05\n"
+              << chemistry << flamelet_physics("solver_reactor.h5", "euler");
+        return input.str();
+    };
+    const std::string inert_input = box("[chemistry]\nenabled = false\n");
+    Solver initial;
+    initial.set_distributed(false);
+    initial.init(parse_toml(inert_input));
+    initial.copy_device_to_host();
+    Solver inert;
+    run(inert, inert_input);
+    ASSERT_EQ(inert.get_step(), 20u);
+    const uint32_t n = inert.get_mesh()->n_owned();
+    for (uint32_t c = 0; c < n; c++) {
+        for (uint32_t k = 0; k < 2; k++) EXPECT_EQ(inert.h_species(c, k), initial.h_species(c, k)) << c;
+        FOR_I_CONSERVATIVE {
+            const double U0 = double(initial.h_conservatives(c, i));
+            EXPECT_NEAR(double(inert.h_conservatives(c, i)), U0, tol(1e-12, 1e-5) * std::abs(U0)) << c;
+        }
+    }
+    Solver reacting, explicit_reacting;
+    run(reacting, box(""));
+    run(explicit_reacting, box("[chemistry]\nenabled = true\n"));
+    for (uint32_t c = 0; c < n; c++) {
+        EXPECT_GT(double(reacting.h_species(c, 1)), 1.01 * double(initial.h_species(c, 1))) << c;
+        EXPECT_EQ(explicit_reacting.h_species(c, 1), reacting.h_species(c, 1)) << c;
+    }
+}
+
 // The exact traveling front of C_t = D C_xx + k C^2 (1 - C) (omega_C = k rho0 Lambda^2 (1 - Lambda), C = Lambda,
 // constant density): C = 1 / (1 + exp((x - x0 - s t) / delta)), s = sqrt(k D / 2), delta =
 // sqrt(2 D / k), with D = kappa / (rho cp) from the table. Catches a wrong diffusivity or source
@@ -463,8 +505,8 @@ TEST(FlameletSolverTest, ThickenedFlameCombinesWithTheFlameletGas) {
 
 #endif
 
-// Inputs the flamelet gas does not take are refused with the key: catches a run that silently
-// ignores them.
+// Inputs the flamelet gas does not take (finite-rate [chemistry] keys, thickened flames of an inert table) are
+// refused with the key: catches a run that silently ignores them.
 TEST(FlameletSolverTest, InvalidFlameletInputsAreRejected) {
     const std::string base = "[run]\nn_steps = 1\ncfl = 0.5\n" + strip(4, 1.0) +
                              "[initialize]\ntype = \"constant\"\np = 1e5\nT = 300\nu = " +
@@ -472,12 +514,16 @@ TEST(FlameletSolverTest, InvalidFlameletInputsAreRejected) {
                              "\nZ = 0.5\n" + flamelet_physics("solver_mixing.h5", "euler");
     const std::string les = N_DIM == 2 ? "[les]\nmodel = \"wale\"\n" : "[les]\nmodel = \"sigma\"\n";
     const std::string tfles = "[les.combustion]\nmodel = \"tfles\"\ndelta_L = 1e-3\ns_L = 1.0\n";
+    std::string viscous = base;
+    viscous.replace(viscous.find("type = \"euler\""), 14, "type = \"navier_stokes\"");
     const auto with = [&](const std::string & keys) {
         std::string text = base;
         return text.insert(text.find("[numerics]"), keys);
     };
     const std::vector<std::pair<std::string, std::string>> cases = {
-        {base + "[chemistry]\nintegrator = \"bdf\"\n", "chemistry"},
+        {base + "[chemistry]\nintegrator = \"bdf\"\n", "chemistry.integrator"},
+        {base + "[chemistry]\nenabled = false\nrtol = 1e-6\n", "chemistry.rtol"},
+        {viscous + les + "[chemistry]\nenabled = false\n" + tfles, "[les.combustion] needs"},
         {base + "[radiation]\n", "radiation"},
         {base + les + "[les.combustion]\nmodel = \"pasr\"\n", "les.combustion.model"},
         {with("variance = \"algebraic\"\n") + les + tfles, "physics.variance"},
