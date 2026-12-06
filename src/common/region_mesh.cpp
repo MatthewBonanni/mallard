@@ -1761,7 +1761,11 @@ LevelCells level_cells(const Mesh & mesh, const Region & region) {
 }
 
 std::optional<uint32_t> single_level(const Mesh & mesh, const Region & region) {
-    if (mesh.curved_geometry || region.pieces().size() != 1) return std::nullopt;
+    return mesh.curved_geometry ? std::nullopt : single_level(region);
+}
+
+std::optional<uint32_t> single_level(const Region & region) {
+    if (region.pieces().size() != 1) return std::nullopt;
     const Piece & p = region.pieces()[0];
     if (!cut_from_conditions(region, p) || p.carriers.size() != 1 || !p.inside.empty() || !p.outside.empty() ||
         p.flip) {
