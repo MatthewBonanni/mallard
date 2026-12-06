@@ -671,6 +671,7 @@ the three types differ in what they impose on the energy equation.
 |---|---|---|
 | `u` | at rest | Wall velocity [m/s]: a vector, or a speed along `direction`; numbers or expressions of x, y, z, t (a rotating wall: `u = ["-omega * y", "omega * x"]`) |
 | `direction` | — | With a speed `u`: the direction the wall moves in (numbers or expressions of x, y, z, t) |
+| `frame` | `"relative"` | With [`[frame]`](sources.md#rotating-frame): `"absolute"` gives `u` in the laboratory frame (without `u`: a wall at rest in the laboratory) |
 | `wall_model` | none | A [wall model](#wall-models-wall_model) for this wall, with its own model and parameters |
 
 A wall moving along its own normal (blowing, suction) is not supported yet:
@@ -838,6 +839,7 @@ sees the Riemann flux against the prescribed state; it is not an outlet.
 |---|---|---|
 | `u` | required | Velocity [m/s]: a vector, or a speed along `direction` |
 | `direction` | inward normal | With a speed `u`: numbers or expressions of x, y, z, t, into the domain at every face and time |
+| `frame` | `"relative"` | With [`[frame]`](sources.md#rotating-frame): `"absolute"` gives `u` in the laboratory frame; not with `nscbc` |
 | `p`, `T` | required | Pressure and temperature |
 | `X` / `Y`, `balance` | required for mixtures | Composition |
 | `nscbc` | none | [Non-reflecting treatment](#nscbc-characteristic-boundaries) |

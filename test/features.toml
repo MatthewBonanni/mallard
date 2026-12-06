@@ -277,6 +277,8 @@
 "RotatingFrame.SolidBodyRotationSeenFromAnotherFrameIsSteady" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3", "curved"]
 "RotatingFrame.MatchesSerialWithAndWithoutStepGraphs" = ["rotating_frame", "euler", "teno5", "hllc", "ssprk3", "curved", "mpi"]
 "RotatingFrame.CouetteFlowInTheFrameOfTheInnerCylinder" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
+"RotatingFrame.WallAtRestInTheLaboratoryNeedsNoExpression" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
+"RotatingFrame.AbsoluteVelocityOfTimeIsConvertedOnTheDevice" = ["rotating_frame", "navier_stokes", "teno5", "hllc", "ssprk3", "curved", "periodic", "rotational"]
 
 [rotational_periodic_test]
 "RotationalSector.MatchesTheFullAnnulus" = [

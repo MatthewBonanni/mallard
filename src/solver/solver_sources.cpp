@@ -86,7 +86,17 @@ void Solver::read_sources(region::Regions & regions) {
 
 void Solver::read_frame() {
     frame = RotatingFrame();
-    if (!contains_optional(input, "frame")) return;
+    if (!contains_optional(input, "frame")) {
+        for (const BoundaryEntry & e : boundary_entries) {
+            if (!e.fields || !e.fields->is_absolute()) continue;
+            throw InputError({.key = e.where_name + ".frame",
+                              .message = "is \"absolute\", but the case has no [frame]: velocities are already "
+                                         "those of the laboratory",
+                              .fix = "Remove frame from the boundary, or add [frame] for a rotating frame",
+                              .docs = "docs/guide/sources.md#rotating-frame"});
+        }
+        return;
+    }
     const Input & table = input.at("frame");
     const std::string docs = "docs/guide/sources.md#rotating-frame";
 #if N_DIM == 2
@@ -142,6 +152,9 @@ void Solver::read_frame() {
     }
     check_periodic_axis();
     frame.on = true;
+    for (BoundaryEntry & e : boundary_entries) {
+        if (e.fields) e.fields->set_frame(frame);
+    }
 }
 
 void Solver::check_periodic_axis() const {

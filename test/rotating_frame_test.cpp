@@ -324,3 +324,59 @@ TEST(RotatingFrame, PeriodicRotationMustTurnAboutTheFrameAxis) {
         EXPECT_EQ(setup_error(head + "[frame]\nangular_velocity = [0.0, 0.0, -0.1]\n"), "");
     }
 }
+
+namespace {
+
+/** @brief The conserved state of every owned cell after the run of text, undistributed. */
+std::vector<double> final_state(const std::string & text) {
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(text));
+    solver.run();
+    solver.copy_device_to_host();
+    std::vector<double> out;
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+        FOR_I_CONSERVATIVE out.push_back(double(solver.h_conservatives(c, i)));
+    }
+    return out;
+}
+
+std::string replaced(std::string text, const std::string & from, const std::string & to) {
+    const size_t at = text.find(from);
+    EXPECT_NE(at, std::string::npos) << from;
+    if (at != std::string::npos) text.replace(at, from.size(), to);
+    return text;
+}
+
+std::string short_couette() { return replaced(couette(true), "t_stop = 2.0", "n_steps = 10"); }
+
+} // namespace
+
+TEST(RotatingFrame, WallAtRestInTheLaboratoryNeedsNoExpression) {
+    // frame = "absolute" with no u is the laboratory at rest: u = -Omega x r per face, the expression the guide gave
+    // before. The two runs agree bitwise; a wrong sign or a velocity left relative moves the outer wall at 0.2
+    const std::string expression = short_couette();
+    const std::string u = std::string("u = [\"0.1 * y\", \"-0.1 * x\"") + (N_DIM == 3 ? ", \"0.0\"" : "") + "]\n";
+    const std::string absolute = replaced(expression, "T = 1.0\n" + u, "T = 1.0\nframe = \"absolute\"\n");
+    EXPECT_EQ(final_state(absolute), final_state(expression));
+}
+
+TEST(RotatingFrame, AbsoluteVelocityOfTimeIsConvertedOnTheDevice) {
+    // The inner wall turns with the frame: its laboratory velocity Omega x r, given as an expression of t so that
+    // the device evaluates it each stage, converts to zero relative velocity, the inner wall's default, bitwise
+    const std::string relative = short_couette();
+    const std::string lab = std::string("u = [\"-0.1 * y + 0 * t\", \"0.1 * x + 0 * t\"") +
+                            (N_DIM == 3 ? ", \"0 * t\"" : "") + "]\nframe = \"absolute\"\n";
+    const std::string inner = "name = \"inner\"\ntype = \"wall_isothermal\"\nT = 1.0\n";
+    EXPECT_EQ(final_state(replaced(relative, inner, inner + lab)), final_state(relative));
+}
+
+TEST(RotatingFrame, AbsoluteVelocityNeedsAFrameAndAWord) {
+    std::string inertial = couette(false);
+    inertial = replaced(inertial, "name = \"outer\"\ntype = \"wall_isothermal\"\nT = 1.0\n",
+                        "name = \"outer\"\ntype = \"wall_isothermal\"\nT = 1.0\nframe = \"absolute\"\n");
+    EXPECT_NE(setup_error(inertial).find("has no [frame]"), std::string::npos) << setup_error(inertial);
+    const std::string typo = replaced(short_couette(), "name = \"inner\"\ntype = \"wall_isothermal\"\nT = 1.0\n",
+                                      "name = \"inner\"\ntype = \"wall_isothermal\"\nT = 1.0\nframe = \"lab\"\n");
+    EXPECT_NE(setup_error(typo).find(".frame"), std::string::npos) << setup_error(typo);
+}
