@@ -48,7 +48,18 @@
    "theta"
   ]
  },
+ "for_types": [
+  "dirichlet",
+  "farfield",
+  "inlet_state",
+  "outlet_pressure"
+ ],
  "required": true,
+ "required_for": [
+  "farfield",
+  "inlet_state",
+  "outlet_pressure"
+ ],
  "set_in": [
   "examples/average_outlet/input.toml",
   "examples/average_outlet/local.toml",

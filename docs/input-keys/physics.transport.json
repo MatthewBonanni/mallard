@@ -4,6 +4,21 @@
   2,
   3
  ],
+ "for_types": [
+  "navier_stokes"
+ ],
+ "models": {
+  "constant_lewis": {
+   "docs": "docs/theory/thermodynamics_transport.md#diffusion-coefficients"
+  },
+  "mixture_averaged": {
+   "cite": "Monchick & Mason 1961",
+   "docs": "docs/theory/thermodynamics_transport.md#transport"
+  },
+  "unity_lewis": {
+   "docs": "docs/theory/thermodynamics_transport.md#diffusion-coefficients"
+  }
+ },
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/flame_2d/input.toml",
@@ -22,5 +37,10 @@
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "constant_lewis",
+  "mixture_averaged",
+  "unity_lewis"
+ ]
 }

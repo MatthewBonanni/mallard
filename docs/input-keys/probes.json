@@ -1,4 +1,32 @@
 {
+ "alternatives": [
+  {
+   "keys": [
+    [
+     "interval"
+    ],
+    [
+     "time_interval"
+    ]
+   ],
+   "required": false
+  },
+  {
+   "keys": [
+    [
+     "region"
+    ],
+    [
+     "type"
+    ],
+    [
+     "boundary",
+     "boundary_type"
+    ]
+   ],
+   "required": false
+  }
+ ],
  "dims": [
   2,
   3
@@ -16,6 +44,8 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml",
   "tutorials/wedge/input.toml"
  ],
  "type": "array"

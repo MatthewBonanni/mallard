@@ -1,6 +1,14 @@
 {
  "dims": [
-  2
+  2,
+  3
  ],
- "set_in": []
+ "for_types": [
+  "box",
+  "sphere"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
+ ]
 }

@@ -3,6 +3,13 @@
   2,
   3
  ],
+ "for_types": [
+  "TENO"
+ ],
+ "path": {
+  "io": "output",
+  "kind": "file"
+ },
  "set_in": [],
  "type": "string",
  "unset": "no stencil cache"

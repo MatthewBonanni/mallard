@@ -2,6 +2,7 @@
  "dims": [
   3
  ],
+ "references": "species",
  "set_in": [],
  "type": "string",
  "unset": "the streams' most abundant fuel or oxidizer species"

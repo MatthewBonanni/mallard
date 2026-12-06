@@ -699,6 +699,7 @@ Request read_request(const Input & input) {
     const Input & init = input.at("initialize");
     if (!init.contains("file")) throw InputError("initialize: type = \"remap\" needs file, the source restart file.");
     if (!init.contains("mesh")) throw InputError("initialize: type = \"remap\" needs [initialize.mesh], the source mesh.");
+    record_path("initialize.file", {});
     Request r;
     r.file = find_value<std::string>(init, "file");
     const int degree = find_value_or<int>(init, "degree", 2);

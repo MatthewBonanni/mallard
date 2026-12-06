@@ -2,6 +2,11 @@
  "dims": [
   2
  ],
+ "for_types": [
+  "droplet",
+  "solid",
+  "tracer"
+ ],
  "set_in": [
   "examples/tracer_vortex/input.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",

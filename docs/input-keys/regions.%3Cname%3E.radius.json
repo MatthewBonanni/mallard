@@ -1,14 +1,24 @@
 {
  "dims": [
-  2
+  2,
+  3
  ],
  "expression": {
   "variables": [
    "t"
   ]
  },
+ "for_types": [
+  "annulus",
+  "circle",
+  "cylinder",
+  "disk",
+  "sphere"
+ ],
  "set_in": [
   "examples/moving_heaters/input.toml",
-  "examples/source_regions/input.toml"
+  "examples/source_regions/input.toml",
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
  ]
 }

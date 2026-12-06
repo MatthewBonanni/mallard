@@ -1,13 +1,20 @@
 {
  "default": "\"probe_inlet_p_reductions.csv\"",
  "defaults_by_dim": {
-  "2": "\"probe_cylinder_reductions.csv\"",
-  "3": "\"probe_x5_reductions.csv\""
+  "2": "\"probe_front_reductions.csv\"",
+  "3": "\"probe_ellipse_reductions.csv\""
  },
  "dims": [
   2,
   3
  ],
+ "path": {
+  "extensions": [
+   ".csv"
+  ],
+  "io": "output",
+  "kind": "file"
+ },
  "set_in": [],
  "type": "string"
 }

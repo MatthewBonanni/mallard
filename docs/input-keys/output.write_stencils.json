@@ -3,6 +3,10 @@
   2,
   3
  ],
+ "path": {
+  "io": "output",
+  "kind": "file"
+ },
  "set_in": [],
  "type": "string",
  "unset": "no stencil file"

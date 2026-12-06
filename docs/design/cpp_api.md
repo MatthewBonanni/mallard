@@ -70,32 +70,71 @@ solver's internals change freely. The first slice is one header,
 
 Later slices add, each additive to the API version:
 
-- **State access**: `Solver::fields()` gives named views of the owned cells
-  (`RHO`, `U`, `P`, `Y_<species>`; conservative and primitive), as a
-  `mallard::Field` with extents, strides, scalar type and memory space
-  (host or device pointer), read-only by default; `set_state(...)` writes the
-  conservative state at a step boundary only (between steps, never inside one),
-  through the same path a restart takes, and the run log records that the state
-  was set. These map to DLPack and `__cuda_array_interface__` in Python without
-  copies. The geometry (cell centroids, volumes, global ids) comes the same way.
-- **Callbacks**: `on_step(f)` after every step the host takes, `on_output(f)`,
-  `on_progress(f)` with the progress record as a struct (the same fields as the
-  run log's `progress` record), `on_stage(f)` at each Runge-Kutta stage. A run
-  with a per-step or per-stage callback cannot enqueue steps ahead, so it takes
-  every step on the host as a run with host triggers does today
-  (`step_horizon`); `on_progress` and `on_output` keep the device queue, since
-  the host already acts at those steps.
-- **Diagnostics**: statistics means and their convergence, forces, the run
+- **State access** (slice 2): `Solver::field(name, memory)` gives a view of
+  the owned cells of a field as a `mallard::Field` (data pointer, scalar type,
+  device and device ordinal, shape, strides in elements, unit): the
+  conservative variables and partial densities (the state), the primitives
+  (computed from the state when asked for), their blocks, the statistics
+  averages and the geometry (`CENTROID`, `VOLUME`, `GLOBAL_ID`). With
+  `Memory::solver` it is the solver's own memory, on the device in GPU builds,
+  never copied; `Memory::host` copies to host memory only where the solver's
+  memory is a device's. The state read has a reacting run's pending chemistry
+  half step applied (`Solver::boundary_state`, which the next step undoes,
+  bit for bit). A `Field` is exactly what DLPack and
+  `__cuda_array_interface__` describe, so the bindings wrap it without copies.
+  `writable_field` hands out the state's views for writing; `commit_state()`
+  (or the next step) takes the state as a restart does
+  (`Solver::state_set`: host copies written back, the chemistry's pending half
+  step dropped, primitives, halo cells and the last valid state from it, the
+  next step on the host side of the queue, kernel by kernel, which takes the
+  queue's steps bit for bit), and the run log records an event `state_set`
+  naming the fields. Setting the state is runtime control like `mallard ctl
+  set`: the input stays the record of the configuration, the run log that of
+  where the run departed from it.
+- **Callbacks** (slice 2): `on_step(f)` after every step, `on_stage(f)` at
+  each stage of the time integrator, before the stage's right-hand side.
+  Neither runs inside captured work. The solver holds one hook of each
+  (`set_step_hook`, `set_stage_hook`), empty without callbacks, so a run
+  without them does nothing more per step. A step hook adds `step + 1` to the
+  horizon, as host triggers do: the device takes one queued step at a time,
+  still as captured CUDA graphs, and the hook runs after the host's
+  `after_step`. A stage hook makes `device_steps_unsupported` give a reason,
+  so steps run kernel by kernel on the host, where `take_step` wraps the
+  right-hand side's function to call it; removing it brings the queue and the
+  graphs back. Callbacks may not step or end the run (re-entrance throws).
+  Record callbacks (slice 3): `on_progress(f)` gets each progress row as
+  `mallard::Progress`, the run log's `progress` record as a struct (and its
+  JSON), from a hook `print_progress` calls on every rank after it builds the
+  record (`set_progress_hook`; with a hook it builds the whole record, as with a
+  run log); `on_output(f)` and `on_record(f)` get the run log's output records
+  and all its records from a hook in `run_log` (`set_record_hook`), on rank 0,
+  which writes the log and alone knows every file. All three run at steps the
+  host acts on anyway (progress rows and outputs are horizons of the device
+  queue), so they keep the queue and the graphs and add nothing to a step; they
+  get their record only, since the device may be ahead of it, and may not call
+  the solver. `step(n)` is `advance_run(step + n, inf)`: one horizon, the
+  steps queued as for `advance_to`.
+- **Diagnostics**: statistics means (slice 2: `MEAN_`/`COV_` fields and
+  `Solver::statistics()`, the averaging window) and their convergence, the run
   status (`RunStatus`, as `mallard ctl status` reports it), the check report
-  (`mallard check`) and the resolved input with its key catalog records.
-- **Logging sink**: where the text the solver prints goes (stdout by default,
-  a callback, or nowhere), and the run log's records as structs.
+  (`mallard check`) and the resolved input with its key catalog records
+  (`CheckReport::keys`: `resolve_input`'s `KeyRecord` of each key setup read,
+  as `mallard check --catalog` writes them, with the key's value).
+- **Logging sink** (slice 3): `Solver::set_log(sink)` sends what the solver
+  prints (`logging::line` and the setup phases, line by line; warnings and
+  errors as messages with their code) to a callback instead of stdout and
+  stderr, without color; a sink that does nothing silences it. `logging` holds
+  one sink and `run_log` one record hook for the process: each `Solver` call
+  that runs the solver sets its own for the call and restores the previous
+  ones after, so solvers in one process keep theirs.
 
 Collective semantics: under MPI every call of `Solver` is collective, and
 values (`monitors()`) are the same on every rank. A solver runs on
-`MPI_COMM_WORLD`, as the executable does; taking a communicator (an MPI
-`MPI_Comm` as an opaque handle, mpi4py's in Python) comes with the bindings,
-through `comm.cpp`'s communicator, which `SelfScope` already swaps.
+`MPI_COMM_WORLD`, as the executable does, or on a communicator the `Session`
+takes (a pointer to an `MPI_Comm`, so the header needs no `mpi.h`; mpi4py's
+`MPI._addressof` in Python). `comm::Session` then duplicates it and
+`comm::communicator()`, which every collective and `SelfScope` go through,
+returns the copy, so the solver's messages never match the program's.
 
 ## Typed configs and the TOML front end: one path
 
@@ -112,13 +151,61 @@ documented way to write the `Input` tree: each object writes its keys into a
   the invariant above;
 - the typed objects are generated from the key catalog (`docs/input-keys`,
   which records every key, its type, default, dimension and accepted values from
-  the lookups setup makes), so they cannot drift from what setup reads. A
-  generator in `tools/dev/` writes `include/mallard/config.h` from the catalog;
-  CI checks it is current as it checks the catalog.
+  the lookups setup makes), so they cannot drift from what setup reads.
+  `tools/dev/input_config.py` writes `include/mallard/config.h` and the
+  Python module `tools/mallard/config.py` from the catalog and the key rows of
+  `docs/input.md` (each setter's documentation); `precheck.sh` runs it with
+  `--check`, so a catalog rebuild that changes a key fails until both are
+  regenerated.
 
-Escape hatch: `Case::set(key, value)` with a TOML value edits the same text by
-key path, for keys the generated objects do not yet cover. It returns a new
-`Case` (cases are values), so a sweep builds many cases from one.
+Slice 5 implements them as collectors, not a schema of their own. A class per
+table (`config::Run`, `config::NumericsFaceReconstruction`) holds `(key, Value)`
+pairs relative to its table in the order set (`config::Table`, hand-written in
+`mallard.h`); a child table's setter takes the child by value and prefixes its
+keys, so the same class serves a table wherever it sits. Top-level tables carry
+their path, an element of a top-level array of tables its index (`Probes(1)`),
+a named table its name (`Regions("jet")`); tables inside those have no path
+and are placed only by their parent. `Case::set(table)` is one
+`Case::set(key, value)` per pair, so every typed value goes through the same
+text edit and setup checks it as a file's. Types come from the catalog: `bool`,
+`std::int64_t`, `double`, `std::string_view`, `mallard::Quantity` for a key
+with a dimension (a number in SI units or the key's documented unit, or
+`"5 mm"`, which setup converts and checks), `Value` for keys of several types
+(expressions, arrays, a region's name or inline table). The catalog does not
+say which tables are arrays of tables; the generator takes those the catalog
+types as arrays, the `[[...]]` headings of `docs/input.md`, and the tables an
+input of the catalog writes as an array. Tables whose keys are all species
+(`X`, `Y`) are maps: `.X("O2", 0.21)`. The catalog holds only keys some input
+sets up, so a table's setters cover those keys; the parent's `Value` setter and
+`Case::set(key, value)` cover the rest. Regions are a recursive grammar (the
+parts of booleans are regions) found in many tables, which a catalog of key
+paths cannot enumerate: every region is one class, `config::Region`, whose
+keys are those of every region of the catalog (a region takes the same keys
+wherever it is; setup checks them against its type and place), and
+`tools/dev/catalog_inputs/{2d,3d}/regions.toml` set every region type with
+each of its keys, so each key a region takes has a setter. Appending to an array of tables (`probes[n]` of `n`
+probes, the index a typed element takes) is part of `set_value`: the element is
+created and its `[[...]]` header written at the end of the text.
+
+The check report (`Case::check()`) is `Solver::check` on the case's input, as
+`mallard check` runs it, converted to public structs that mirror the sections
+of its JSON (diagnostics, unused keys, boundaries, time step, resolution,
+memory, cost, resolved input), with the whole report's text and JSON beside
+them; an input error is a diagnostic of the report, as in `mallard check`.
+
+`Case::set(key, value)` (slice 3) edits the text by key path, for every key
+until the generated objects exist and for those they do not cover. It returns
+a new `Case` (cases are values), so a sweep builds many cases from one. The
+edit (`input_upgrade::set_value`, beside the upgrade's own rewrites) changes
+only the key's line, or adds the key after its table's last key (a new table
+at the end), and checks that the parsed result is the input with that key set;
+where the line cannot change alone (a dotted key, a key of an inline table, a
+value over several lines) it reformats the whole text, comments kept. Values
+are `mallard::Value`: booleans, integers, floats written to read back exactly
+(`float_text`), strings and arrays, or any TOML text. Keys are not checked
+when set: setup checks them as it checks a file's, with the same messages.
+`Case::save(path)` writes the text and returns the case of the file, for
+programs whose runs build from the input on disk.
 
 ## Stepping and the run's loop
 
@@ -304,13 +391,18 @@ no Rust API:
    `setup`, `step`, `advance_to`, `finish`, `run`, `time`, `step_count`,
    `monitors`; the CMake package; an example built against an install; tests
    that the API's runs match `mallard -i` bit for bit.
-2. State access (`fields()`, geometry, `set_state` at step boundaries) and
-   `step(n)`.
-3. Callbacks (`on_step`, `on_progress`, `on_output`, `on_stage`) and the logging
-   sink, with structured progress records.
-4. Python bindings (nanobind) over 1-3, in `mallard-python`; the reader moves
-   into the extension.
-5. Typed configs generated from the key catalog, `Case::set`, and the check
-   report and resolved input as structs; round-trip tests (code-built case to
-   TOML to `mallard -i`, bit for bit).
+2. State access (`field()`, geometry, statistics, `writable_field` and
+   `commit_state` at step boundaries) and callbacks (`on_step`, `on_stage`).
+3. `on_progress`, `on_output`, `on_record` and the logging sink, with
+   structured progress and output records; `step(n)`; `Case::set` and
+   `Case::save`, with round-trip tests (code-built case to TOML to
+   `mallard -i`, bit for bit).
+4. Python bindings (nanobind) over 1-2, in `mallard-python`
+   ([The Python package](python_package.md)), and `Case::dimension()`; then
+   a `Session` on a communicator (mpi4py's in Python, `mallard-python[mpi]`),
+   and the reader moved into the extension.
+5. Typed configs generated from the key catalog over `Case::set`, and the
+   check report (with the resolved input's text) as structs; then the resolved
+   input key by key with its catalog records, and one `Region` class with
+   every region key.
 6. Plugin API (#336) on the same package.

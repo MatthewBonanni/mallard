@@ -923,6 +923,7 @@ void Solver::init_dynamic_efficiency() {
 void Solver::read_reaction_sensor(const Input & combustion) {
     const derived::MixtureFraction z = derived::mixture_fraction(
         input, combustion, "les.combustion", *mixture_model, "docs/guide/les.md#non-premixed-and-partially-premixed-flames");
+    record_reference("les.combustion.sensor_species", "species");
     const std::string name = find_value_or<std::string>(
         combustion, "sensor_species",
         z.fuel_species >= 0 ? mixture_model->mechanism().species_names()[static_cast<uint32_t>(z.fuel_species)] : "");
@@ -1054,6 +1055,9 @@ void Solver::read_les() {
     }
     if (!input.at("les").contains("combustion")) return;
     const Input & combustion = input.at("les").at("combustion");
+    record_models("les.combustion.model",
+                  {{"tfles", "docs/theory/les.md#thickened-flame-model", "Colin et al. 2000"},
+                   {"pasr", "docs/theory/les.md#partially-stirred-reactor", "Sabelnikov & Fureby 2013"}});
     const std::unordered_map<std::string, bool> models = {{"pasr", true}, {"tfles", false}};
     if (find_option(models, "les.combustion.model", find_value<std::string>(combustion, "model"),
                     line_of(combustion, "model"))

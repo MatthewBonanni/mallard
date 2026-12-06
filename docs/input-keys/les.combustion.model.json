@@ -3,6 +3,16 @@
   2,
   3
  ],
+ "models": {
+  "pasr": {
+   "cite": "Sabelnikov & Fureby 2013",
+   "docs": "docs/theory/les.md#partially-stirred-reactor"
+  },
+  "tfles": {
+   "cite": "Colin et al. 2000",
+   "docs": "docs/theory/les.md#thickened-flame-model"
+  }
+ },
  "required": true,
  "set_in": [
   "examples/flame_turbulence/les.toml",

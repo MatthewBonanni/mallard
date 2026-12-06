@@ -12,15 +12,18 @@ in the repository are skipped) and
 merges what setup recorded into docs/input-keys/, one file per key path: its type,
 physical dimension (and the unit of a plain number, when not SI), default (as TOML
 text), that it is required, or what leaving it out means ("unset": a key with no
-default, whose absence turns its feature off or lets the run choose), the accepted
-values, a table's form (table, array of tables, or named: a table any input shows
-reading a key it lacks is a table), the variables of the expressions it takes
-(without those of one case's species or data; per build in expression_by_dim when
-the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
-set it. A key's file is its path, percent-encoded
+default, whose absence turns its feature off or lets the run choose), the accepted values, a
+table's form (table, array of tables, or named: a table any input shows reading a key it lacks
+is a table), the variables of the expressions it takes (without those of one case's species or
+data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup
+read it, the inputs that set it, and what setup records besides (path, references,
+for_types, required_for, alternatives, models: docs/guide/input_files.md#the-key-catalog;
+for_types and required_for only if every input read the key under a type). A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
-them, and exits 1 if they differ.
+them, and exits 1 if they differ. After a build, python tools/dev/input_config.py
+regenerates the typed configs (include/mallard/config.h, tools/mallard/config.py)
+from the catalog.
 
 docs: checks docs/input.md against the catalog and exits 1 on any difference:
 every key of its key tables (those headed "| Key |") must be in the catalog, and
@@ -90,54 +93,60 @@ def check(mallard, path, work):
     return json.loads(keys.read_text()) if keys.exists() else None
 
 
-def require_hdf5(mallard):
-    """Defaults that depend on the build (write_data's format) are the HDF5 builds' ones."""
-    out = subprocess.run([str(Path(mallard).resolve()), "version", "--format", "json"],
-                         capture_output=True, text=True, check=True).stdout
-    if not json.loads(out)["build"]["hdf5"]:
-        sys.exit(f"{mallard} is built without HDF5, whose defaults differ: build with -DMallard_ENABLE_HDF5=ON")
+def merge(merged, keys, dim, source, untyped):
+    """Merges one input's catalog (keys, of the build of dimension dim) into merged. untyped
+    collects the keys some input read in a table without a type (their for_types and
+    required_for are dropped at the end: they apply whatever the type) or read required
+    without a type (required_for alone)."""
+    for key, entry in keys.items():
+        m = merged.setdefault(key, {"dims": [], "set_in": []})
+        if dim not in m["dims"]:
+            m["dims"].append(dim)
+        if entry.get("set") and source not in m["set_in"]:
+            m["set_in"].append(source)
+        if "type" in entry:
+            types = set(filter(None, m.get("type", "").split("|"))) | set(entry["type"].split("|"))
+            m["type"] = "|".join(sorted(types))
+        if ("type" in entry or entry.get("set")) and "for_types" not in entry:
+            untyped.add((key, "for_types"))
+        if entry.get("required") and "required_for" not in entry:
+            untyped.add((key, "required_for"))
+        if entry.get("required"):
+            m["required"] = True
+        if "default" in entry:
+            if m.get("default") in (None, entry["default"]):
+                m["default"] = entry["default"]
+            else:
+                m.setdefault("defaults_by_dim", {})[str(dim)] = entry["default"]
+        for field in ("dimension", "unit", "unset", "references", "path"):
+            if field in entry:
+                m[field] = entry[field]
+        if "models" in entry:
+            m["models"] = {**m.get("models", {}), **entry["models"]}
+        for field in ("values", "for_types", "required_for"):
+            if field in entry:
+                m[field] = sorted(set(m.get(field, [])) | set(entry[field]))
+        if "form" in entry:
+            m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
+        if "alternatives" in entry:
+            required = {}
+            for a in m.get("alternatives", []) + entry["alternatives"]:
+                groups = json.dumps(a["keys"])
+                required[groups] = required.get(groups, True) and a["required"]
+            m["alternatives"] = [{"keys": json.loads(g), "required": r} for g, r in sorted(required.items())]
+        if "expression" in entry:
+            # Within a build, the variables every case gives the key; case_variables (species, data) are left out
+            names = entry["expression"]["variables"]
+            by_dim = m.setdefault("expression_by_dim", {})
+            have = by_dim.get(str(dim))
+            by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
 
 
-def build(args):
-    require_hdf5(args.mallard_2d)
-    require_hdf5(args.mallard_3d)
-    merged = {}
-    with tempfile.TemporaryDirectory() as tmp:
-        for path, dim in inputs():
-            mallard = Path(args.mallard_2d if dim == 2 else args.mallard_3d).resolve()
-            keys = check(mallard, path, Path(tmp))
-            if keys is None:
-                continue
-            source = path.relative_to(ROOT).as_posix()
-            for key, entry in keys.items():
-                m = merged.setdefault(key, {"dims": [], "set_in": []})
-                if dim not in m["dims"]:
-                    m["dims"].append(dim)
-                if entry.get("set") and source not in m["set_in"]:
-                    m["set_in"].append(source)
-                if "type" in entry:
-                    types = set(filter(None, m.get("type", "").split("|"))) | set(entry["type"].split("|"))
-                    m["type"] = "|".join(sorted(types))
-                if entry.get("required"):
-                    m["required"] = True
-                if "default" in entry:
-                    if m.get("default") in (None, entry["default"]):
-                        m["default"] = entry["default"]
-                    else:
-                        m.setdefault("defaults_by_dim", {})[str(dim)] = entry["default"]
-                for field in ("dimension", "unit", "unset"):
-                    if field in entry:
-                        m[field] = entry[field]
-                if "values" in entry:
-                    m["values"] = sorted(set(m.get("values", [])) | set(entry["values"]))
-                if "form" in entry:
-                    m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
-                if "expression" in entry:
-                    # Within a build, the variables every case gives the key; case_variables (species, data) are left out
-                    names = entry["expression"]["variables"]
-                    by_dim = m.setdefault("expression_by_dim", {})
-                    have = by_dim.get(str(dim))
-                    by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
+def finish(merged, untyped):
+    for key, field in untyped:
+        merged[key].pop(field, None)
+        if field == "for_types":
+            merged[key].pop("required_for", None)
     for m in merged.values():
         m["dims"].sort()
         m["set_in"].sort()
@@ -149,6 +158,27 @@ def build(args):
             m["expression"] = {"variables": union}
             if len({tuple(v) for v in by_dim.values()}) > 1:
                 m["expression_by_dim"] = by_dim
+
+
+def require_hdf5(mallard):
+    """Defaults that depend on the build (write_data's format) are the HDF5 builds' ones."""
+    out = subprocess.run([str(Path(mallard).resolve()), "version", "--format", "json"],
+                         capture_output=True, text=True, check=True).stdout
+    if not json.loads(out)["build"]["hdf5"]:
+        sys.exit(f"{mallard} is built without HDF5, whose defaults differ: build with -DMallard_ENABLE_HDF5=ON")
+
+
+def build(args):
+    require_hdf5(args.mallard_2d)
+    require_hdf5(args.mallard_3d)
+    merged, untyped = {}, set()
+    with tempfile.TemporaryDirectory() as tmp:
+        for path, dim in inputs():
+            mallard = Path(args.mallard_2d if dim == 2 else args.mallard_3d).resolve()
+            keys = check(mallard, path, Path(tmp))
+            if keys is not None:
+                merge(merged, keys, dim, path.relative_to(ROOT).as_posix(), untyped)
+    finish(merged, untyped)
     files = {file_name(key): json.dumps(entry, indent=1, sort_keys=True) + "\n" for key, entry in merged.items()}
     present = {f.name: f.read_text() for f in CATALOG.glob("*.json")}
     where = CATALOG.relative_to(ROOT)

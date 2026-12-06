@@ -5,6 +5,11 @@
   2,
   3
  ],
+ "for_types": [
+  "cartesian",
+  "cartesian_tri",
+  "wedge"
+ ],
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",
@@ -91,12 +96,14 @@
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml",
   "tools/dev/catalog_inputs/2d/profile_files.toml",
+  "tools/dev/catalog_inputs/2d/regions.toml",
   "tools/dev/catalog_inputs/2d/solid_particles.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml",
   "tools/dev/catalog_inputs/2d/steady.toml",
   "tools/dev/catalog_inputs/3d/flamelet.toml",
   "tools/dev/catalog_inputs/3d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/3d/flamelet_transported.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml",
   "tools/dev/catalog_inputs/3d/steady.toml",
   "tutorials/cluster/input.toml",
   "tutorials/wedge/input.toml"

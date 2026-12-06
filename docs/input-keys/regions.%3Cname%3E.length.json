@@ -2,5 +2,11 @@
  "dims": [
   2
  ],
- "set_in": []
+ "for_types": [
+  "cone",
+  "cylinder"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/regions.toml"
+ ]
 }

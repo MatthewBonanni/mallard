@@ -1,0 +1,10 @@
+{
+ "dims": [
+  3
+ ],
+ "references": "species",
+ "set_in": [
+  "examples/shock_bubble_3d/input.toml"
+ ],
+ "type": "number"
+}

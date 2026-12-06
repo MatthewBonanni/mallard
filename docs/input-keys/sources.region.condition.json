@@ -19,7 +19,13 @@
    "Q_CRITERION"
   ]
  },
+ "for_types": [
+  "where"
+ ],
  "required": true,
+ "required_for": [
+  "where"
+ ],
  "set_in": [
   "examples/hot_gas_regions/input.toml"
  ],

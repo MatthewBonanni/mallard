@@ -23,6 +23,7 @@ MixtureModel MixtureModel::from_input(const Input & input) {
                           "ck2yaml)");
     }
     MixtureModel model;
+    record_path("physics.mechanism", {.extensions = {".yaml", ".yml"}});
     const std::string mechanism = find_value<std::string>(physics, "mechanism");
     const std::string phase = find_optional<std::string>(physics, "phase", "the mechanism's first phase").value_or("");
     try {
@@ -49,6 +50,11 @@ MixtureModel MixtureModel::from_input(const Input & input) {
         return model;
     }
     model.transport_name = find_value_or<std::string>(physics, "transport", "mixture_averaged");
+    record_options("physics.transport", {"constant_lewis", "mixture_averaged", "unity_lewis"});
+    record_models("physics.transport",
+                  {{"mixture_averaged", "docs/theory/thermodynamics_transport.md#transport", "Monchick & Mason 1961"},
+                   {"unity_lewis", "docs/theory/thermodynamics_transport.md#diffusion-coefficients", ""},
+                   {"constant_lewis", "docs/theory/thermodynamics_transport.md#diffusion-coefficients", ""}});
     const std::map<std::string, chemistry::TransportModel> models = {
         {"mixture_averaged", chemistry::TransportModel::MIXTURE_AVERAGED},
         {"unity_lewis", chemistry::TransportModel::UNITY_LEWIS},
@@ -146,6 +152,7 @@ std::vector<double> MixtureModel::mass_fractions(const Input & table, const std:
         tabulated_gas->host().complete(Y);
         return Y;
     }
+    record_composition(where, true);
     const bool has_X = table.contains("X"), has_Y = table.contains("Y");
     if (has_X == has_Y) {
         throw InputError(where + ": give the composition as exactly one of X and Y.");
@@ -170,6 +177,12 @@ std::vector<double> MixtureModel::mass_fractions(const Input & table, const std:
     if (!(sum > 0.0)) throw InputError(where + "." + key + " has no positive entry.");
     for (double & x : f) x /= sum;
     return has_X ? mass_fractions_from_mole(f) : f;
+}
+
+void MixtureModel::record_composition(const std::string & where, const bool required) {
+    record_alternatives(where, {{"X"}, {"Y"}}, required);
+    for (const char * key : {"X", "Y"}) record_names(where + "." + key, "species");
+    record_reference(where + ".balance", "species");
 }
 
 bool MixtureModel::composition_varies(const Input & table) {
@@ -259,6 +272,9 @@ chemistry::ReactorOptions reactor_options(const Input & input) {
     if (!input.contains("chemistry")) return options;
     const Input & table = input.at("chemistry");
     const std::string integrator = find_value_or<std::string>(table, "integrator", "rosenbrock");
+    record_options("chemistry.integrator", {"bdf", "rosenbrock"});
+    record_models("chemistry.integrator",
+                  {{"rosenbrock", "docs/theory/chemistry_radiation.md#stiff-integration-rodas", "Hairer & Wanner 1996"}});
     if (integrator != "rosenbrock" && integrator != "bdf") {
         throw not_accepted(table, "chemistry.integrator", integrator, {"bdf", "rosenbrock"});
     }

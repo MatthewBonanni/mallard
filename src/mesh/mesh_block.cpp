@@ -418,6 +418,7 @@ MeshBlock cartesian_3d_block(uint32_t nx, uint32_t ny, uint32_t nz, rtype Lx, rt
 }
 
 std::string mesh_filename(const Input & input) {
+    record_path("mesh.filename", {.kind = "file_or_directory", .extensions = {".msh", ".cgns", ".cas", ".h5", ".hdf5"}});
     const std::string filename = find_value_or<std::string>(input, "mesh", "filename", "mesh.msh");
     if (std::filesystem::exists(filename)) return filename;
     const bool given = input.contains("mesh") && input.at("mesh").contains("filename");
@@ -464,6 +465,7 @@ MeshInput read_mesh_input(const Input & input) {
     m.transform = mesh_transform(input);
     m.stretching = mesh_stretching(input);
     if (m.type == MeshType::FROM_FILE) {
+        record_path("mesh.filename", {.kind = "file_or_directory", .extensions = {".msh", ".cgns", ".cas", ".h5", ".hdf5"}});
         m.filename = find_value_or<std::string>(input, "mesh", "filename", "mesh.msh");
         if (m.stretching != Stretching{}) {
             throw InputError({.key = "mesh.stretching",

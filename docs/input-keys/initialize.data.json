@@ -1,7 +1,23 @@
 {
+ "alternatives": [
+  {
+   "keys": [
+    [
+     "at"
+    ],
+    [
+     "region"
+    ]
+   ],
+   "required": false
+  }
+ ],
  "dims": [
   2,
   3
+ ],
+ "for_types": [
+  "analytical"
  ],
  "form": "array",
  "set_in": [

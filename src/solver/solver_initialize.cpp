@@ -63,6 +63,7 @@ std::string restart_file(const Input & input) {
         throw missing_key(input.at("initialize"), "initialize.file",
                           "Add file = \"...\": a restart file written by [[write_data]] with format = \"restart\"");
     }
+    record_path("initialize.file", {});
     return find_value<std::string>(input, "initialize", "file");
 }
 

@@ -35,6 +35,9 @@ WallModelSpec WallModelSpec::from_input(const Input & table, const BoundaryCondi
     WallModelSpec spec;
     const std::string model = find_value_or<std::string>(table, "model", "gfm");
     const auto it = find_option(WALL_MODEL_TYPES, where + ".model", model, line_of(table, "model"));
+    record_models(where + ".model",
+                  {{"equilibrium", "docs/theory/wall_models.md#equilibrium-ode-model", "Kawai & Larsson 2012"},
+                   {"gfm", "docs/theory/wall_models.md#griffin-fu-moin-model", "Griffin, Fu & Moin 2023"}});
     WallModelParameters & P = spec.parameters;
     P.type = it->second;
     P.kappa = static_cast<double>(find_real_or(table, "kappa", dim::none, rtype(P.kappa)));
@@ -44,6 +47,7 @@ WallModelSpec WallModelSpec::from_input(const Input & table, const BoundaryCondi
     if (!(P.kappa > 0.0) || !(P.A_plus > 0.0) || !(P.Pr_t > 0.0) || !(P.s > 0.0)) {
         throw InputError(where + ": kappa, A_plus, Pr_t and s must be positive.");
     }
+    record_alternatives(where, {{"exchange_distance"}, {"exchange_cells"}}, true);
     const bool distance = contains_optional(table, "exchange_distance"),
                cells = contains_optional(table, "exchange_cells");
     if (distance == cells) throw InputError(where + " needs exactly one of exchange_distance and exchange_cells.");

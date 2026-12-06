@@ -128,6 +128,7 @@ Spectrum read_table(const Input & t, const std::string & where) {
     Spectrum s;
     s.kind = Kind::TABLE;
     if (!t.contains("file")) throw missing_key(t, where + ".file", "Add file = \"...\": a CSV file of columns k and E");
+    record_path(where + ".file", {.extensions = {".csv"}});
     const std::string file = find_value<std::string>(t, "file");
     const tabulated::Csv csv = tabulated::read_csv(file, DOCS);
     const int32_t ik = csv.column("k"), iE = csv.column("E");
@@ -165,6 +166,9 @@ Field read(const Input & t, const std::string & where, const Mesh * mesh) {
     }
     const std::string name = find_value_or<std::string>(t, "spectrum", "von_karman_pao");
     record_options(where + ".spectrum", {"von_karman_pao", "passot_pouquet", "table"});
+    record_models(where + ".spectrum",
+                  {{"von_karman_pao", "docs/theory/les.md#synthetic-initial-turbulence", "Bailly & Juvé 1999"},
+                   {"passot_pouquet", "docs/theory/les.md#synthetic-initial-turbulence", "Passot & Pouquet 1987"}});
     if (name != "von_karman_pao" && name != "passot_pouquet" && name != "table") {
         throw not_accepted(t, where + ".spectrum", name, {"passot_pouquet", "table", "von_karman_pao"});
     }

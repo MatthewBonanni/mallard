@@ -17,8 +17,9 @@ rho = f.read_all("RHO")                       # (11, 800): every snapshot
 x = f.geometry().vertex_averages()[:, 0]      # where each cell is
 ```
 
-Every function and class: [Python API](python_api.md). To run cases from a
-program instead, see the [C++ API](cpp_api.md).
+Every function and class: [Python API](python_api.md). With the solver
+bindings, the package also runs cases in the Python process, step by step
+([Running cases](#running-cases)); the [C++ API](cpp_api.md) is the same from C++.
 
 ## Installing
 
@@ -279,6 +280,127 @@ quantities as results (`d["exit_status"]` is 1), since those are their
 verdicts, and so does `mallard.pack(archive, verify=True)` with the files that
 differ from the archive's manifest. `mallard.command` runs any other command that has `--format json`:
 `mallard.command("check", "input.toml")`, `mallard.command("list", "fields", "input.toml")`.
+
+## Running cases
+
+`mallard.Case`, `mallard.Session` and `mallard.Solver` run a case in the
+Python process, as the [C++ API](cpp_api.md) does in a program: the same run as
+`mallard -i input.toml`, with the same output, run log and results bit for bit,
+stepped from Python, with its fields as arrays. They need the solver bindings,
+an extension module of the package (`mallard._core2d`, `mallard._core3d`) that
+the containers and Spack install; from source, configure with
+`-DMallard_ENABLE_PYTHON_BINDINGS=ON`. The rest of the package works without
+them, and loads them only when a case is built.
+
+```python
+import mallard
+
+mallard.Session(["--kokkos-num-threads=4"])           # optional: Kokkos' defaults otherwise
+solver = mallard.Solver(mallard.Case.from_toml_file("input.toml"))
+solver.setup()
+while solver.advance_to(solver.time() + 0.01):
+    p = solver.field("P")                              # numpy, the solver's own memory
+    print(solver.time(), p.max(), solver.monitor("integrals_KINETIC_ENERGY").value)
+solver.finish()
+```
+
+- **The input is the record.** A case is TOML: `Case.from_toml_file(path)` or
+  `Case.from_toml(text)` for one a script writes; the run log and every output
+  file record its exact text, so `mallard -i` on it reruns the run. There is
+  no other way to configure a run from Python but writing that text:
+  `case.set(key, value)` returns the case with one key set (`"run.cfl"`,
+  `"probes[0].interval"`, the array's length appending an element; a bool,
+  int, float, str, or a list or dict of them),
+  changing only that key's line, so `toml()` stays the whole input, and
+  `case.save(path)` writes it to a file and returns the case of that file
+  ([C++](cpp_api.md#building-a-case-in-code)).
+
+    ```python
+    import os
+    base = mallard.Case.from_toml_file("input.toml")
+    for cfl in (0.3, 0.5, 0.7):
+        os.makedirs(f"cfl_{cfl}", exist_ok=True)
+        case = base.set("run.cfl", cfl).set("write_data[0].prefix", f"cfl_{cfl}/flow")
+        mallard.Solver(case.set("output.run_log", f"cfl_{cfl}/mallard.jsonl").save(f"cfl_{cfl}/input.toml")).run()
+    ```
+
+- **Typed configs.** `mallard.config` has a class per table of the input,
+  generated from the key catalog, with a keyword per key, typed and documented
+  as [the input reference](../input.md) documents it; `case.set(table)` sets
+  every key it holds through `case.set(key, value)`, so the TOML stays the
+  record. Classes, element indices and nesting are those of
+  [C++](cpp_api.md#typed-configs); a table keyword also takes a dict of its
+  keys, a key with a physical dimension a number in SI units, a string with its
+  unit or `(value, unit)`, and `config.Inline({...})` writes an inline table
+  as given. Every region is a `config.Region` (`config.Regions("jet", ...)`
+  in `[regions]`); a list of regions mixes them with names:
+  `region=config.Region(type="union", regions=["jet", config.Region(type="sphere", center=[0.5, 0.5], radius=0.1)])`.
+
+    ```python
+    from mallard import config
+    case = (mallard.Case.from_toml_file("input.toml")
+            .set(config.Run(cfl=0.5, t_stop=(2.0, "ms")))
+            .set(config.Numerics(face_reconstruction={"type": "TENO", "order": 5}))
+            .set(config.Probes(1, name="wake", fields=["P"], point=[0.5, 0.1], file="wake.csv")))
+    ```
+
+- **Checking.** `case.check()` is `mallard check` on the case, as a report:
+  `status`, `ok`, `diagnostics`, `unused_keys` (`key`, `line`,
+  `suggestion`), `boundaries`, `time_step`, `resolution`, `memory`, `cost`,
+  `resolved`, `keys`, and the whole report as `text` and `json`
+  ([C++](cpp_api.md#checking-a-case)); `check(ranks=8, memory="a100-80")`
+  takes `mallard check`'s options, `log=` a sink for the setup's output.
+  `keys` is the resolved input key by key: each [`InputKey`](python_api.md#inputkey) has its
+  `path`, `catalog_path`, `value` (TOML text, in plain units), `set`, and its
+  record in the key catalog, `type`, `dimension`, `unit`, `required`,
+  `default` and `values`: `{k.path: k for k in case.check().keys}`.
+- **Calls.** `setup()`, `step()`, `step(n)`, `advance_to(t)`, `finish()`, `run()`,
+  `time()`, `step_count()`, `finished()`, `monitors()`, `monitor(name)`,
+  `statistics()`, as in [C++](cpp_api.md#running-a-case); failures raise
+  `mallard.Error`, with the message `mallard` prints and its `code`.
+- **Fields without copies.** `field(name)` is a read-only NumPy array of the
+  solver's memory on a CPU build; on a GPU it is a `mallard.DeviceArray` of
+  device memory, which `cupy.asarray`, `torch.from_dlpack` and Numba take
+  without a copy (`__cuda_array_interface__`, DLPack); `field(name, memory="host")`
+  copies it to NumPy. The names are those of the
+  [C++ API](cpp_api.md#fields): `RHO`, `P`, `conservatives`, `MEAN_U_X`,
+  `CENTROID`, ... (`field_names()`).
+- **Setting the state.** `writable_field(name)` is a writable view of the
+  state: change it in place (`rho = solver.writable_field("RHO"); rho *= 1.01`),
+  then `commit_state()` or step; the run log records a `state_set` event.
+- **Callbacks.** `on_step(f)` calls `f(solver)` after every step and
+  `on_stage(f)` calls `f(solver, stage)` at each stage of the time integrator
+  (`stage.step`, `stage.index`, `stage.time`); `remove_callback(id)`. An
+  exception in a callback ends the run as an error and is raised from the call
+  that stepped. `on_progress(f)` calls `f(progress)` with each progress row
+  (`step`, `time`, `dt`, `fraction`, `eta`, `diagnostics`, `written`, `json`),
+  `on_output(f)` calls `f(output)` with each file written (`kind`, `path`,
+  `reason`, `files`, `json`) and `on_record(f)` calls `f(record)` with every
+  record of the run log (`type`, `json`); they keep the GPU's step queue, and
+  get their record only ([C++](cpp_api.md#progress-output-and-the-run-log)).
+- **Console output.** `set_log(sink)` sends what the solver prints to
+  `sink(message)` (`message.level`: `"info"`, `"warning"` or `"error"`;
+  `message.code`, `message.text`) instead of the terminal;
+  `set_log(lambda message: None)` silences it, `set_log(None)` prints again.
+- **One session per process.** Kokkos starts once per process, and a process
+  runs cases of one dimension: run others in another process
+  (`multiprocessing`, a job array). The session ends when Python exits.
+- **MPI.** Start the script with `mpirun -n 4 python3 script.py` on a build
+  with MPI: every call is collective, fields hold each rank's owned cells
+  (`GLOBAL_ID` places them), and `monitors()` are the same on every rank.
+  Callbacks run on every rank, but `on_output` and `on_record` on rank 0, which
+  writes the run log.
+  To run on some of the ranks only, for instance beside another code, give the
+  session an [mpi4py](https://mpi4py.readthedocs.io) communicator
+  (`uv pip install "mallard-python[mpi]"`): every rank of it starts the session
+  and runs the same cases, and the other ranks are free.
+
+    ```python
+    from mpi4py import MPI
+    world = MPI.COMM_WORLD
+    comm = world.Split(color=int(world.Get_rank() < 4))   # the first 4 ranks run Mallard
+    mallard.Session(comm=comm)
+    ```
 
 ## Pitfalls
 
