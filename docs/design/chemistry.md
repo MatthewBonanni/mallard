@@ -475,7 +475,10 @@ After the step `rho E` is reset to the true equation of state at the pressure
 of the frozen one. There is no shock switch yet: the energy error over the
 multicomponent shock tube is 0.16% of the total energy, with an L1 pressure
 error equal to the conservative scheme's; contacts keep `p` and `u` uniform to
-1e-12 with MUSCL and TENO5 (HLLC, Roe and RHLL).
+1e-12 with MUSCL and TENO5 (HLLC, Roe and RHLL). The hybrid flux's central part keeps that
+property only with `two_point = "pep"` (KEEP's energy flux is not constant across a density
+jump even for one gas); its conservative counterpart, APEC, is in
+[les.md, section 4.5](les.md#45-pressure-equilibrium-preserving-central-flux-293).
 
 ### Species fluxes without races
 
