@@ -98,8 +98,8 @@ rtype smooth_upwind_fraction(const rtype indicator, const rtype threshold) {
  *        the relative change across the cell of the density at constant
  *        pressure (contacts, thermal and flame fronts; zero in acoustic
  *        waves), exceeds it. h_s = 2 V / sum_f |A_f . s| / |s| is the
- *        cell's mean width along s: a rectangle's side, about V^(1/N_DIM)
- *        on regular cells. It is off where the thickened flame model
+ *        cell's mean width along s (volume over projected area): a box's
+ *        side across the front. It is off where the thickened flame model
  *        thickens the flame (F > 1): it spans n_res cells by construction,
  *        and upwinding it slows it (docs/design/les.md, section 4.3). With
  *        smooth blending each indicator gives smooth_upwind_fraction

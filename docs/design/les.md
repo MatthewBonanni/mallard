@@ -683,7 +683,8 @@ Alternatives considered:
 
 **Contacts and fronts (#296).** The compression sensor leaves contacts and
 thermal and flame fronts central. `contact_threshold` adds the indicator
-`psi = h |grad rho / rho - grad p / (gamma p)|`, the entropy gradient per cell,
+`psi = h_s |s|`, `s = grad rho / rho - grad p / (gamma p)`, the entropy gradient per cell
+(`h_s = 2 V / sum_f |A_f . s| / |s|`, the cell's mean width along `s`),
 which is zero in acoustic waves (the LES's grid-scale noise) and of order the
 density ratio's logarithm over the front's width in cells at a front. It reuses
 the gradients the compression sensor already reads, so it costs no kernel and
@@ -707,9 +708,7 @@ In one dimension the compression sensor already upwinds much of a contact
 contact sensor against 0.3% without; at ratio 7, 1.1% against 3.9%. What remains
 is the central flux's dispersion in the front's smeared tails, below the
 threshold; a lower threshold upwinds more of them. Larger thresholds (0.05,
-0.1) leave the steeper part of the tails central and overshoot more. Neither
-key changes the default, which stays the compression sensor alone with the
-switch.
+0.1) leave the steeper part of the tails central and overshoot more.
 
 **Flames and LES.** Measured on CPU at reduced resolution (2D and 3D builds,
 double; MUSCL, HLLC, the hybrid flux; thresholds 0.01, 0.02 and 0.05,
@@ -759,18 +758,42 @@ same reconstruction):
   enstrophy and dilatation fall 12% and 25%; 0.02 costs 2% and 4%; 0.05
   changes nothing. Smooth blending upwinds more than the switch at the same
   threshold (its logistic starts at a quarter of it).
-- Not run: the channel and the Volvo cold flow (isothermal walls at Mach
-  0.2, and air at 288 K at Mach 0.05): their entropy varies by `O(M^2)` and
-  CBC already shows no firing at Mt = 0.1; anisotropic cells change `psi`
-  through `h = V^(1/d)` (the strips of aspect ratio 10 have `h` 3.2 times the
-  cell width along the flame, which is why 0.05 there upwinds as much as 0.02
-  on square cells).
+- Cell shape: the measurements above used `h = V^(1/d)`, which overstates
+  a stretched cell's width across a front along it (3.2 times on the strips
+  of aspect ratio 10, which is why 0.05 there upwinded as much as 0.02 on
+  square cells). `h` is now the cell's mean width along `s`,
+  `2 V / sum_f |A_f . s| / |s|` (volume over projected area): a box's side
+  across the front, so the threshold means the same change per cell on
+  boxes of any aspect ratio, and the square-cell rows are unchanged. On
+  simplices the mean width is about 0.7 `V^(1/2)` (triangles) and
+  0.55 `V^(1/3)` (tetrahedra): there a threshold acts as 1.4-1.8 times
+  that value did with `V^(1/d)`, so the triangle rows at 0.02 correspond
+  to about 0.014 now.
+- Wall-bounded LES, reduced and on CPU (3D build, double, Sigma, MUSCL
+  without limiter, HLLC, the hybrid flux, switch), `contact_threshold = 0`
+  against the default 0.05:
+  - Channel at Re<sub>τ</sub> = 395 (`examples/channel_les`, 24 × 32 × 24
+    cells stretched toward the walls, t = 0-30 h/U<sub>b</sub>,
+    statistics over 15-30): bit-identical (every `integrals.csv` row, the
+    mean and RMS fields, `UPWIND_FRACTION`; cells upwind 0.011%,
+    `eps_num / eps_sgs` = 0.053 in both).
+  - Volvo cold flow (`examples/volvo_bluff_body/cold.toml`, `--ds 4e-3 --nz 8`:
+    34,000 hexahedra, inlet turbulence, t = 0-40 ms, statistics over
+    15-40 ms): bit-identical too (every `integrals.csv` row, the mean and
+    RMS fields, `UPWIND_FRACTION`; cells upwind 0.40%, `eps_num / eps_sgs`
+    = -0.98 in both at this resolution).
+  Their entropy varies by `O(M^2)` (isothermal walls at Mach 0.2; air at
+  288 K at Mach 0.05), far below a 5% density change per cell at constant
+  pressure. Compressible turbulence (Mt0 = 0.6, above) is unchanged at 0.05
+  too. The face loop costs nothing measurable (33.1 ms per step with it
+  against 32.9 without on the channel, 57.9 against 57.4 on the Volvo case).
 
-So `contact_threshold = 0.02` is safe as an opt-in for flames (it improves
-resolved ones and, with the exclusion, leaves thickened ones alone) and for
-LES; 0.01 over-dissipates compressible turbulence, and 0.05 is the
-conservative choice for compressible turbulence that leaves more of a
-resolved flame central.
+Hence **`contact_threshold = 0.05` is the default**, with the switch, for
+every hybrid-flux run and so the `les` preset: it brings unresolved
+contacts and fronts back to the Riemann solver and leaves turbulence and
+wall-bounded LES as they were. 0.02 is better for resolved flames (it
+upwinds more of their front) at a small cost in compressible turbulence;
+0.01 over-dissipates compressible turbulence; 0 turns the sensor off.
 
 ### 4.4 Central flux for TENO (#689)
 
