@@ -128,7 +128,9 @@ Pitfalls:
   other cells, with MUSCL, and where the density varies over a cell, the
   equilibrium holds to the truncation error.
 - Not available with `[particles]` or in axisymmetric runs. With rotational
-  periodicity, the periodic rotation must be about the frame's axis.
+  periodicity, the periodic rotation must be about the frame's axis: the
+  setup checks that every rotational `[[periodic]]` pair turns about it
+  (parallel axes, and the frame's origin on the pair's axis).
 
 ## `[[sources]]`
 
