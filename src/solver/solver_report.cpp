@@ -298,6 +298,9 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
                                                       " central on the " +
                                                       (hybrid_central == CentralFlux::CELL_AVERAGES
                                                            ? "cell values"
+                                                       : central_faces.extent(0) > 0
+                                                           ? "reconstructed states (the cell values next to open "
+                                                             "boundaries)"
                                                            : "reconstructed states") +
                                                       ", the Riemann solver where the compression sensor exceeds "
                                                       "its threshold");

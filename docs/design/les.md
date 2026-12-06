@@ -831,6 +831,46 @@ viscous case here and in section 8. Runs with no viscous or model sink (Euler), 
 need $\varepsilon_\mathrm{num} \ge 0$ face by face (a budget read as the scheme's dissipation
 alone), set `central = "cell_averages"`.
 
+### 4.5 Cells at open boundaries (#278)
+
+The Volvo bluff body (section 8.3) ran with $\varepsilon_\mathrm{num} = -0.38\,\varepsilon_\mathrm{sgs}$
+with `reconstructed`. The budget splits face by face: each interior face contributes the
+pressure work its two cells see less the kinetic energy its flux moves into them. On a
+spanwise slice of the D/32 mesh (676k cells, restarted from the full run at 0.2 s, 0.2 ms of
+budget) the faces sum to $\varepsilon_\mathrm{num} = -4.1$ against
+$\varepsilon_\mathrm{sgs} = 13.0$ (integrated rates):
+
+| Faces | $\varepsilon_\mathrm{num}$ |
+|---|---|
+| first layer of interior faces behind the inlet | -3.1 |
+| cells at the walls of the bluff body upstream of the base ($-0.5 \le x/D < 0$) | -2.1 |
+| wake and the rest | +1.1 |
+
+**Cause.** With symmetric gradients, KEEP on MUSCL states errs on an interior face by
+$e_f \propto \Delta u\,(\Delta u_{f-1} - \Delta u_{f+1})/8$ (the differences across the faces
+on either side): a dispersive error that cancels between neighboring faces and has zero mean in
+statistically homogeneous flow. At an open boundary the boundary face takes the Riemann
+flux, so the chain of canceling terms is cut, and the one-sided vertex fit that characteristic
+boundaries use for their cells' gradients leaves the face behind them a mean source
+$\propto \langle|\Delta u|^2\rangle - \langle\Delta u\,\Delta u'\rangle > 0$. The
+digital-filter inflow feeds it grid-scale fluctuations. The grading of the mesh adds a term
+$\propto g^2(h_0^2 - h_1^2)$, which is real (a unit test with a linear velocity on a graded mesh)
+but small here: evaluating MUSCL at the face midpoints removes it and changes the slice's
+central velocity term from -3.3 to -3.5.
+
+**Fix.** The interior faces of cells with an open boundary face (any condition but walls and
+symmetry planes) take the central part on the cells' values, as `cell_averages` does
+everywhere; the Riemann part keeps the reconstructed states. On the slice
+$\varepsilon_\mathrm{num}/\varepsilon_\mathrm{sgs}$ goes from -0.32 to -0.06: the inlet source
+is gone, and what is left is the wall cells upstream of the base (-2.1). Taking every boundary
+cell's faces on the cells' values, walls included, makes every region dissipative (+0.16), but
+changes the wall cells of the channel validation (section 8.2) and is left to a separate
+change validated against it. Domains without open boundaries (periodic boxes, channels) are
+unchanged bit for bit. `HybridFlux.ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries`
+checks that KEEP adds no kinetic energy across a velocity step next to a characteristic inlet.
+The remaining items of #288 (sensor-scaled entropy-stable dissipation, relaxation
+Runge-Kutta) are separate.
+
 ## 5. Implementation: SGS fluxes in the solver
 
 - Input `[les]`: `model` (`sigma`, `wale`, `vreman`, `smagorinsky`),
@@ -1654,11 +1694,12 @@ et al. (2017), digitized from the vector figures
   energy at 38% of the rate the model removes it, rather than dissipating
   it. The criterion `eps_num <= 0.5 eps_sgs` holds, but the sign means the
   model's dissipation is partly offset by the scheme, not that the scheme
-  helps. The KEEP flux preserves kinetic energy exactly only for cell values
-  (section 4.3); with the unlimited MUSCL states on this stretched,
-  non-orthogonal mesh it does not, as TENO's stencil selection did not in
-  section 8.1. The source has not been localized (the budget is a global
-  sum). Model-off runs were not made for this case.
+  helps. Section 4.5 localizes it: three quarters at the faces behind the
+  turbulent inlet, where KEEP on MUSCL's states adds energy that interior
+  faces would cancel, the rest at the wall cells upstream of the base. These
+  results predate the fix there (central part on the cells' values next to
+  open boundaries), which takes the ratio on a spanwise slice from -0.32 to
+  -0.06.
 - **Mesh orthogonality matters for the central flux.** A first mesh had
   vertical mesh lines meeting the slanted faces at 60 degrees: the wall
   cells there grew grid-scale velocity up to Mach 0.4-0.8 within 15-40 ms

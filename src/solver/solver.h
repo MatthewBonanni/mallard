@@ -1441,7 +1441,10 @@ class Solver {
 
         template <typename T_riemann_solver>
         ConvectiveFluxFunctor<T_riemann_solver> flux_functor() const;
-        CentralStates central_states() const;  // the hybrid flux's cell values, empty unless central = "cell_averages"
+        CentralStates central_states() const;  // the hybrid flux's cell values where its central part takes them
+        /** @brief central_faces: with central = "reconstructed", the faces of cells next to open boundaries. */
+        void init_central_faces();
+        Kokkos::View<uint8_t *> central_faces;  // empty: no face takes the cells' values (with "reconstructed")
         template <typename T_riemann_solver>
         void launch_flux_functor(const IndexSet & faces);
         /** @brief The single gas's convective fluxes of faces into face_flux, by the chosen Riemann solver. */

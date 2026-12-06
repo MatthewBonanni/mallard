@@ -64,7 +64,7 @@ struct MixtureFluxFunctor {
     rtype low_mach_cutoff;
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
-    CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W and [gamma, e0]
+    CentralStates central_states;  // hybrid flux: the cells' W and [gamma, e0] where the central part takes them
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -82,7 +82,7 @@ struct MixtureFluxFunctor {
         const bool hybrid = upwind.extent(0) > 0;
         const rtype phi =
             hybrid ? face_upwind_fraction(upwind, boundaries, cells_of_face(i_face, 0), c1, i_face) : 1.0_r;
-        const bool cell_central = hybrid && c1 >= 0 && central_states.on();
+        const bool cell_central = hybrid && c1 >= 0 && central_states.at(i_face);
         rtype W_0[N_CONSERVATIVE], W_1[N_CONSERVATIVE], th_0[2] = {}, th_1[2] = {};
         if (cell_central) {
             central_states.load(i_face, cells_of_face(i_face, 0), c1, W_0, W_1);
@@ -182,7 +182,7 @@ struct MixtureDoubleFluxFunctor {
     rtype low_mach_cutoff;
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
-    CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W
+    CentralStates central_states;  // hybrid flux: the cells' W where the central part takes them
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -203,7 +203,7 @@ struct MixtureDoubleFluxFunctor {
         unit<N_DIM>(n_vec, n_unit);
         const bool hybrid = upwind.extent(0) > 0;
         const rtype phi = hybrid ? face_upwind_fraction(upwind, boundaries, c0, c1, i_face) : 1.0_r;
-        const bool cell_central = hybrid && c1 >= 0 && central_states.on();
+        const bool cell_central = hybrid && c1 >= 0 && central_states.at(i_face);
         rtype W_0[N_CONSERVATIVE], W_1[N_CONSERVATIVE];
         if (cell_central) central_states.load(i_face, c0, c1, W_0, W_1);
 
