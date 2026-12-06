@@ -16,6 +16,7 @@ set(MALLARD_TEST_SOURCES
     region_surface_test.cpp
     initial_state_test.cpp
     source_terms_test.cpp
+    rotating_frame_test.cpp
     case_template_test.cpp
     front_end_test.cpp
     cli_test.cpp
@@ -49,10 +50,13 @@ set(MALLARD_TEST_SOURCES
     insitu_statistics_test.cpp
     remap_test.cpp
     les_test.cpp
+    entropy_flux_test.cpp
     numerics_preset_test.cpp
     tfles_test.cpp
     check_test.cpp
+    gas_models_test.cpp
     stencils_test.cpp
+    lebesgue_test.cpp
     run_report_test.cpp
     run_page_test.cpp
     error_messages_test.cpp
@@ -112,6 +116,7 @@ if(Mallard_DIM EQUAL 2)
     mpi_test.cpp
     periodic_test.cpp
     preset_validation_test.cpp
+    positivity_test.cpp
     )
 else()
     list(APPEND MALLARD_TEST_SOURCES
@@ -135,7 +140,7 @@ set_target_properties(mallard-test PROPERTIES OUTPUT_NAME mallard-test${Mallard_
 # The compiled expressions round every operation on its own, and so must their hand-written references
 mallard_no_contraction(kexpr_test.cpp)
 # They inline the Riemann solvers, which src/CMakeLists.txt compiles without contraction
-mallard_no_contraction(riemann_solver_test.cpp riemann3d_test.cpp mixture_test.cpp teno3d_test.cpp)
+mallard_no_contraction(riemann_solver_test.cpp riemann3d_test.cpp mixture_test.cpp teno3d_test.cpp entropy_flux_test.cpp)
 target_include_directories(mallard-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(mallard-test PRIVATE MALLARD_EXECUTABLE="$<TARGET_FILE:mallard>")
 add_dependencies(mallard-test mallard)

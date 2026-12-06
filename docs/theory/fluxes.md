@@ -261,6 +261,85 @@ The hybrid flux is not available with SIMPLER splitting
 ([Chemistry and radiation](chemistry_radiation.md#simpler-balanced-splitting)). Its
 validation: [LES design notes](../design/les.md).
 
+## Entropy-conservative central flux
+
+`[numerics.hybrid] two_point = "ranocha"` replaces KEEP in
+eq. $\eqref{eq:hybrid-central-upwind-flux-3}$ by the two-point flux of
+[Ranocha 2020](../references.md#ranocha-2020-ec) (`riemann::Ranocha`), with
+the logarithmic mean $\lbrace \phi\rbrace_\ln = (\phi^R - \phi^L)/\ln(\phi^R/\phi^L)$:
+
+$$
+\begin{equation}
+\hat{\mathbf{F}}_\mathrm{EC} =
+\begin{bmatrix}
+C \\
+C\,\lbrace \mathbf{u}\rbrace  + \lbrace p\rbrace \,\mathbf{n} \\
+C\left(\dfrac{1}{(\gamma - 1)\lbrace \rho/p\rbrace_\ln} + \tfrac12\,\mathbf{u}^L\cdot\mathbf{u}^R\right) + \tfrac12\left(p^L u_n^R + p^R u_n^L\right)
+\end{bmatrix}, \qquad C = \lbrace \rho\rbrace_\ln\,\lbrace \mathbf{u}\rbrace \cdot\mathbf{n}.
+\label{eq:entropy-conservative-central-flux-1}
+\end{equation}
+$$
+
+It differs from KEEP only in the mass flux and the internal energy, so its
+momentum flux keeps Jameson's form and the kinetic energy still changes only
+by the pressure work. With the entropy $U = -\rho s/(\gamma - 1)$,
+$s = \ln(p\rho^{-\gamma})$, its entropy variables
+$\mathbf{v} = \partial U/\partial\mathbf{U} = \left[\frac{\gamma - s}{\gamma - 1} - \frac{\rho\lvert\mathbf{u}\rvert^2}{2p},\ \frac{\rho\mathbf{u}}{p},\ -\frac{\rho}{p}\right]$
+and the entropy potential $\psi = \rho u_n$, it satisfies Tadmor's condition
+([Tadmor 2003](../references.md#tadmor-2003))
+
+$$
+\begin{equation}
+[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}}_\mathrm{EC} = [\![\psi]\!], \qquad [\![\phi]\!] = \phi^R - \phi^L,
+\label{eq:entropy-conservative-central-flux-2}
+\end{equation}
+$$
+
+for any two states. Summed over the faces of the semi-discrete scheme of
+eq. (2) of [Finite-volume discretization and reconstruction](finite_volume.md#semi-discrete-equations)
+with the cells' values on both sides,
+
+$$
+\begin{equation}
+\frac{d}{dt}\sum_i V_i\, U(\mathbf{U}_i) = \sum_f A_f\left([\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}}_f - [\![\psi]\!]_f\right),
+\label{eq:entropy-conservative-central-flux-3}
+\end{equation}
+$$
+
+each term vanishes, and on a periodic mesh (or one closed by walls) the
+entropy changes only by the Riemann part, where the sensor fires. This holds
+for the cells' values only, so `ranocha` defaults to
+`central = "cell_averages"`; on reconstructed states the flux is entropy
+conservative only to the reconstruction's accuracy. KEEP satisfies
+eq. $\eqref{eq:entropy-conservative-central-flux-2}$ only on a curve of state
+pairs: elsewhere a face adds or removes entropy.
+
+![The entropy rate of a face of KEEP over the density and pressure ratios of its two states: positive above a curve through equal states, negative below](../images/theory/entropy_production-light.svg#gh-light-mode-only)
+![The entropy rate of a face of KEEP over the density and pressure ratios of its two states: positive above a curve through equal states, negative below](../images/theory/entropy_production-dark.svg#gh-dark-mode-only)
+
+*A face of KEEP adds the entropy $U$ (antidissipative) for states above the
+curve and removes it below; the entropy-conservative flux does neither, for
+any pair.*
+
+The flux also preserves pressure equilibrium: with uniform $\mathbf{u}$ and $p$,
+$C/\lbrace \rho/p\rbrace_\ln = p\,u_n$ whatever the densities, so a density
+wave or a contact is advected with $\mathbf{u}$ and $p$ uniform to round-off,
+where KEEP's arithmetic means of $\rho$ and $e$ make pressure oscillations.
+
+Near $\phi^L = \phi^R$ the logarithmic mean is $0/0$: Mallard evaluates it from
+the series in $f^2 = \left((\phi^R - \phi^L)/(\phi^R + \phi^L)\right)^2$
+([Ismail & Roe 2009](../references.md#ismail-roe-2009)) below
+$f^2 = 10^{-4}$ in double precision and $10^{-2}$ in single, with the form of
+[Ranocha et al. 2023](../references.md#ranocha-2023), where its truncation is
+below round-off, and from the logarithm above.
+
+![The relative error of the logarithmic mean against the ratio of its arguments, evaluated directly and as Mallard does, in double and single precision](../images/theory/log_mean-light.svg#gh-light-mode-only)
+![The relative error of the logarithmic mean against the ratio of its arguments, evaluated directly and as Mallard does, in double and single precision](../images/theory/log_mean-dark.svg#gh-dark-mode-only)
+
+*Evaluated directly, the logarithmic mean loses digits as its arguments
+approach each other, all of them in single precision; with the series it stays
+at round-off.*
+
 ## Gas mixtures
 
 For mixtures each side carries its frozen pair $(\gamma, e_0)$ of

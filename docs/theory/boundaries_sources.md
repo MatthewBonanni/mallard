@@ -31,9 +31,12 @@ $u_n = \mathbf{u}^L\cdot\mathbf{n}$, the exterior states $\mathbf{W}^b = [\rho, 
 - `outlet_pressure` with `nscbc`, `inlet_state` with `nscbc`: eq. $\eqref{eq:characteristic-boundaries-3}$.
 
 $\mathbf{u}_w$ is the wall velocity and $T_w$ the wall temperature. Under
-gravity, walls and symmetry planes continue the hydrostatic pressure in
-their ghosts: a ghost at distance $\delta$ beyond the face has
-$p^b = p^L + \rho^L(\mathbf{g}\cdot\mathbf{n})\,\delta$. For gas mixtures
+gravity or in a [rotating frame](#rotating-frame), walls and symmetry planes
+continue the pressure that balances the body force in their ghosts: the
+ghost of a point $\mathbf{x}$ at distance $\delta$ beyond the face has
+$p^b = p^L + \rho^L\,\big(\mathbf{g} + \mathbf{a}_c(\mathbf{x}_f)\big)\cdot\mathbf{n}\,\delta$,
+with the centrifugal acceleration $\mathbf{a}_c$ at the foot
+$\mathbf{x}_f = \mathbf{x} + \tfrac12\delta\,\mathbf{n}$ of $\mathbf{x}$ on the face plane. For gas mixtures
 the exterior state also carries the mass fractions and $(\gamma, e_0)$: the
 prescribed ones at `inlet_state` faces, the image's at transmissive faces, the
 interior's elsewhere. Walls are non-catalytic for mixtures, and an isothermal
@@ -201,6 +204,35 @@ rates afterwards.
 
 `[source] gravity` adds
 $\mathbf{s}_u = \rho\,\mathbf{g}$, $s_E = \rho\,\mathbf{u}\cdot\mathbf{g}$.
+
+### Rotating frame
+
+`[frame]` adds the Coriolis and centrifugal sources of
+[Governing equations](governing_equations.md#rotating-frame), integrated over
+each cell as
+
+$$
+\begin{equation}
+\int_{\Omega_i}\mathbf{s}_u\,\mathrm{d}V \approx \big(-2\,\boldsymbol{\Omega}\times\overline{\rho\mathbf{u}}_i + \bar\rho_i\,\mathbf{a}_c(\mathbf{x}_i)\big)\,\lvert\Omega_i\rvert, \qquad
+\int_{\Omega_i}s_E\,\mathrm{d}V \approx \overline{\rho\mathbf{u}}_i\cdot\mathbf{a}_c(\mathbf{x}_i)\,\lvert\Omega_i\rvert,
+\label{eq:rotating-frame-sources}
+\end{equation}
+$$
+
+with the cell averages and the centroid $\mathbf{x}_i$. The Coriolis term
+is exact, being linear in the conserved momentum. $\mathbf{a}_c$ is linear
+in $\mathbf{x}$, so the centrifugal terms are exact where the density (or
+the momentum, for the energy) is uniform over the cell, and second order
+otherwise. Gas of uniform density at rest in the frame, with the pressure
+$p_0 + \rho\,\phi$ ([Governing equations](governing_equations.md#rotating-frame)), is
+then a discrete steady state of TENO of order 3 and above to round-off on
+meshes of hexahedra and quadrilaterals between walls and symmetry planes:
+the reconstruction is exact for the quadratic pressure, the wall ghosts
+continue it exactly, and the face fluxes sum to the exact integral of
+$\nabla p$.
+
+![Gas at rest in a rotating frame: the largest velocity after 30 steps against the mesh, TENO5 at round-off and MUSCL converging, 2D and 3D](../images/guide/rotating_frame_rest-light.svg#gh-light-mode-only)
+![Gas at rest in a rotating frame: the largest velocity after 30 steps against the mesh, TENO5 at round-off and MUSCL converging, 2D and 3D](../images/guide/rotating_frame_rest-dark.svg#gh-dark-mode-only)
 
 ### Expression sources
 

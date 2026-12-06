@@ -244,6 +244,8 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"shock_bubble_2d/input.toml", "second_order", 2, "", {}, ""},
     {"shu_osher/input.toml", "high_order", 2, "", {}, ""},
     {"sod/input.toml", "high_order", 2, "", {}, ""},
+    {"taylor_couette_rotating/inertial.toml", "high_order", 2, "", {}, ""},
+    {"taylor_couette_rotating/input.toml", "high_order", 2, "", {}, ""},
     {"tracer_vortex/input.toml", "high_order", 2, "", {}, ""},
     {"particle_cloud/input.toml", "high_order", 2, "", {}, ""},
     {"particle_vortex/input.toml", "high_order", 2, "", {}, ""},
@@ -273,7 +275,12 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"counterflow_diffusion/input.toml", "reacting", 3, "",
      {{"inlet", "fuel"}, {"outlet", "oxidizer"}, {"walls", "side_y"}, {"cylinder", "sym_y"}, {"back", "sym_z"},
       {"front", "side_z"}}, ""},
+    {"counterflow_diffusion/flamelet.toml", "reacting", 3,
+     "type = \"analytical\"\np = \"101325\"\nT = \"300\"\nu = [\"0\", \"0\", \"0\"]\nZ = \"0.3\"\nC = \"burnt\"\n",
+     {{"inlet", "fuel"}, {"outlet", "oxidizer"}, {"walls", "side_y"}, {"cylinder", "sym_y"}, {"back", "sym_z"},
+      {"front", "side_z"}}, ""},
     {"detonation_3d/input.toml", "reacting", 3, DETONATION_INIT + "u = [0.0, 0.0, 0.0]\n", {}, ""},
+    {"droplet_turbulence/input.toml", "les", 3, "", {}, ""},
     {"ellipsoid/input.toml", "high_order", 3, "",
      {{"left", "inflow"}, {"right", "outflow"}, {"bottom", "symmetry_y"}, {"back", "symmetry_z"}, {"top", "lateral"},
       {"front", "ellipsoid"}},
@@ -297,6 +304,7 @@ const std::vector<ExampleCase> EXAMPLES = {
      "type = \"cartesian\"\nNx = 8\nNy = 8\nNz = 8\nLx = 2.0\nLy = 2.0\nLz = 2.0\n"},
     {"taylor_green_3d/coarse.toml", "high_order", 3, "", {}, ""},
     {"taylor_green_3d/input.toml", "high_order", 3, "", {}, ""},
+    {"taylor_green_3d/mixed.toml", "high_order", 3, "", {}, ""},
     {"taylor_green_3d/remap.toml", "high_order", 3, "", {}, ""},
     {"taylor_green_3d/scaling.toml", "high_order", 3, "", {}, ""},
     {"turbulent_inflow_duct/input.toml", "les", 3, "", {}, ""},
@@ -317,7 +325,20 @@ const std::vector<ExampleCase> EXAMPLES = {
 std::vector<ExampleCase> examples_of_this_build() {
     std::vector<ExampleCase> list;
     for (const auto & c : EXAMPLES) {
-        if (c.dim == N_DIM) list.push_back(c);
+        if (c.dim != N_DIM) continue;
+#if !defined(Mallard_HAS_COOLPROP) || !defined(Mallard_HAS_HDF5)
+        const Input input = parse_input(example_path(c.file).string());
+#endif
+#ifndef Mallard_HAS_COOLPROP
+        if (input.contains("particles") && input.at("particles").contains("liquid") &&
+            input.at("particles").at("liquid").contains("fluid")) {
+            continue;  // a named liquid needs CoolProp
+        }
+#endif
+#ifndef Mallard_HAS_HDF5
+        if (input.contains("physics") && input.at("physics").contains("table")) continue;  // tables are HDF5
+#endif
+        list.push_back(c);
     }
     return list;
 }

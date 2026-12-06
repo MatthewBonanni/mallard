@@ -69,7 +69,7 @@ struct GeometricSourceFunctor {
     }
 };
 
-/** @brief The volume sources of a cell re-evaluated from its state: gravity and the mass flow force. */
+/** @brief The volume sources of a cell re-evaluated from its state: gravity, the rotating frame's forces and the mass flow force. */
 struct LedgerSources {
     StateView U;
     Kokkos::View<rtype *> measure;
@@ -78,6 +78,8 @@ struct LedgerSources {
     bool gravity;
     Kokkos::Array<double, N_DIM> direction;  // of the mass flow force
     Kokkos::View<double *> mass_flow;        // [2] is the force of this stage; empty without mass flow
+    RotatingFrame frame;
+    Kokkos::View<rtype *[N_DIM]> coords;
 
     KOKKOS_INLINE_FUNCTION void operator()(const uint32_t c, rtype * out) const {
         const double V = static_cast<double>(measure(c)), rho = static_cast<double>(U(c, 0));
@@ -87,6 +89,15 @@ struct LedgerSources {
                 s[1 + i] += rho * g[i] * V;
                 s[N_DIM + 1] += static_cast<double>(U(c, 1 + i)) * g[i] * V;
             }
+        }
+        if (frame.on) {
+            rtype m[N_DIM], x[N_DIM], f[N_DIM + 1];
+            FOR_I_DIM {
+                m[i] = U(c, 1 + i);
+                x[i] = coords(c, i);
+            }
+            frame.source(U(c, 0), m, x, f);
+            for (uint8_t i = 0; i <= N_DIM; i++) s[1 + i] += static_cast<double>(f[i]) * V;
         }
         if (mass_flow.extent(0) > 0) {
             const double V_m = static_cast<double>(volume(c)), f = mass_flow(2);
@@ -142,9 +153,9 @@ void Solver::ledger_stage(const State & state, const ViscousFluxFunctor * viscou
     ConservationLedger & ledger = run_health.ledger;
     ledger.begin_stage();
     if (!is_mixture()) ledger_boundary_flux(viscous);
-    if (has_gravity || hold_mass_flow) {
+    if (has_gravity || hold_mass_flow || frame.on) {
         LedgerSources sources{state.flow, mesh->cell_measure, mesh->cell_volume, {}, has_gravity, {},
-                              hold_mass_flow ? mass_flow_totals : Kokkos::View<double *>()};
+                              hold_mass_flow ? mass_flow_totals : Kokkos::View<double *>(), frame, mesh->cell_coords};
         FOR_I_DIM {
             sources.g[i] = static_cast<double>(gravity[i]);
             sources.direction[i] = static_cast<double>(mass_flow_direction[i]);
@@ -404,6 +415,21 @@ void Solver::add_sources(const State & solution, const State & rhs_state, const 
                 rhou[i] = U(i_cell, 1 + i);
             }
             rhs(i_cell, N_DIM + 1) += dot<N_DIM>(rhou, g.data()) * V;
+        });
+    }
+    if (frame.on) {
+        const Kokkos::View<rtype *> vol = mesh->cell_measure;
+        const Kokkos::View<rtype *[N_DIM]> x_c = mesh->cell_coords;
+        const RotatingFrame f = frame;
+        gated::parallel_for("rhs_rotating_frame", mesh->n_owned(), KOKKOS_LAMBDA(const uint32_t i_cell) {
+            rtype m[N_DIM], x[N_DIM], s[N_DIM + 1];
+            FOR_I_DIM {
+                m[i] = U(i_cell, 1 + i);
+                x[i] = x_c(i_cell, i);
+            }
+            f.source(U(i_cell, 0), m, x, s);
+            const rtype V = vol(i_cell);
+            for (uint8_t i = 0; i <= N_DIM; i++) rhs(i_cell, 1 + i) += s[i] * V;
         });
     }
     if (!source_terms) return;
