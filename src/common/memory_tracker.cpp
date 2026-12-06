@@ -45,7 +45,7 @@ constexpr Rule RULES[] = {
     {"particle_", true, C::STATE},
     // Faces, gradients and reconstruction buffers
     {"face_solution", false, C::FACES}, {"face_flux", false, C::FACES}, {"face_thermo", false, C::FACES},
-    {"face_mdot", false, C::FACES}, {"face_energy_1", false, C::FACES},
+    {"face_mdot", false, C::FACES}, {"face_energy_1", false, C::FACES}, {"central_faces", false, C::FACES},
     {"gradients", false, C::FACES}, {"viscous_gradients", false, C::FACES}, {"limiters", false, C::FACES},
     {"scalar_", true, C::FACES}, {"image_point_W", false, C::FACES}, {"teno_troubled", true, C::FACES},
     {"teno_n_troubled", false, C::FACES}, {"teno_selection", false, C::FACES}, {"cell_transport", false, C::FACES},
@@ -53,6 +53,8 @@ constexpr Rule RULES[] = {
     {"transport_gradients", false, C::FACES}, {"stage_scratch", false, C::FACES},
     // TENO setup's workspace
     {"teno_batch_", true, C::SETUP},
+    // The hybrid flux's open-boundary cells, while it marks their faces
+    {"central_open_cells", false, C::SETUP},
     // The setup's geometry of every cell (freed with it)
     {"teno_setup_h", false, C::MESH}, {"teno_setup_metric", false, C::MESH}, {"teno_boxes", false, C::MESH},
     {"teno_setup_", true, C::SETUP}, {"teno_moments_rows", false, C::SETUP},
@@ -232,6 +234,27 @@ void end_phase() {
     for (Space & space : state.spaces) {
         space.usage.phases.push_back(space.at_phase_peak);
         start_phase(space);
+    }
+}
+
+std::array<Usage, 2> counted() {
+    if (!state.active) return {};
+    return {usage(state.spaces[0]), usage(state.spaces[1])};
+}
+
+void resume(const std::array<Usage, 2> & counts) {
+    if (!state.active) return;
+    for (size_t s = 0; s < 2; s++) {
+        Space & space = state.spaces[s];
+        space.usage = counts[s];
+        if (space.usage.phases.empty()) {
+            start_phase(space);
+            continue;
+        }
+        space.at_phase_peak = space.usage.phases.back();
+        space.usage.phases.pop_back();
+        space.phase_peak = 0;
+        for (const uint64_t b : space.at_phase_peak) space.phase_peak += b;
     }
 }
 

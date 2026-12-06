@@ -16,6 +16,7 @@
 
 #include "diagnostic_code.h"
 #include "input.h"
+#include "setup_cache.h"
 
 #include <cmath>
 #include <cstddef>
@@ -39,29 +40,19 @@
 #include "region_input.h"
 #include "region_motion.h"
 #include "provenance.h"
+#include "run_endpoint.h"
 #include "run_log.h"
 #include "snapshot_block.h"
 #include "gradient.h"
 
-namespace {
-
-/** @brief A copy of an input whose reads (e.g. formatting it) do not count as reads of the original. */
-Input unrecorded(Input value) {
-    if (value.is_table()) {
-        auto & table = value.as_table();
-        table.forget_lookups();
-        for (auto & entry : table.entries()) entry.second = unrecorded(entry.second);
-    } else if (value.is_array()) {
-        for (auto & element : value.as_array()) element = unrecorded(element);
-    }
-    return value;
-}
-
-} // namespace
-
 int Solver::init(const std::string & input_file_name, const std::string & restart_file) {
     std::ifstream in(input_file_name, std::ios::binary);
     provenance::start_run();
+    // Before the setup, so that a run stuck in it is found too; signals end it at once until it runs
+    if (control_enabled && comm::is_root()) {
+        run_endpoint::write(provenance::run_id(), comm::size(), {.state = "setup", .outcome = "", .socket = false,
+                                                                  .control_file_interval = 0, .run_log = ""});
+    }
     provenance::set_input(input_file_name, std::string(std::istreambuf_iterator<char>(in), {}));
     input_from_file = true;
     Input parsed = parse_input(input_file_name);
@@ -297,11 +288,26 @@ void Solver::setup_from_input() {
     run_health.setup_phases.clear();
 
     logging::section("Setup");
-    timed_phase("input", [&] { read_input(); });
+    SetupStages stages(setup_cache, *this);
+    const bool was_read = mesh_read;
+    mesh_read = false;
+    bool resumed = false;
+    timed_phase("input", [&] { resumed = read_input(&stages); });
+    if (resumed) {
+        // A resumed setup keeps mesh_read from when it ran
+        mesh_read = was_read;
+        stop_if_failed();
+        return;
+    }
     timed_phase("mesh", [&] {
-        init_mesh();
-        record_mesh_provenance();
+        stages.resume_mesh();
+        if (!stages.restore_mesh()) {
+            init_mesh();
+            record_mesh_provenance();
+        }
+        stages.end_mesh();
     });
+    mesh_read = true;
     timed_phase("boundaries", [&] { init_boundaries(); });
     // The halo holds every layer the stencil searches visit before the numerics are set up on it
     while (!geometry_only && halo_too_shallow(stencil_reach().get())) {
@@ -356,10 +362,13 @@ void Solver::setup_from_input() {
     if (!geometry_only) {
         timed_phase("initial solution", [&] { init_solution(); });
         init_health();
+        // A geometry-only setup is no setup for SetupCache to keep
+        stages.end_rest();
     }
     setup_check_json.clear();
     if (run_log_on && !check_only) timed_phase("mesh quality and resolution", [&] { setup_check_json = setup_check(); });
-    mesh->release_setup_data();
+    // A kept mesh keeps its setup data for the setups that take it
+    if (!setup_cache) mesh->release_setup_data();
     if (!check_only) used_regions.reset();
     // glibc keeps what the setup freed in its arenas; hand it back to the system
 #ifdef __GLIBC__
@@ -369,10 +378,13 @@ void Solver::setup_from_input() {
     logging::end_phase(t_wall_setup);
 }
 
-void Solver::read_input() {
+bool Solver::read_input(SetupStages * stages) {
     independently("", [&] { init_run_parameters(); });
+    if (stages && stages->resume()) return true;
     independently("", [&] { init_physics(); });
+    if (stages) stages->end_physics();
     independently("", [&] { read_mesh_keys(); });
+    if (stages) stages->pause_mesh();
     stop_if_failed();
     read_boundaries();
     stop_if_failed();
@@ -398,6 +410,7 @@ void Solver::read_input() {
     read_initialize();
     read_particles(regions);
     stop_if_failed();
+    return false;
 }
 
 void Solver::read_mesh_keys() {
@@ -423,7 +436,7 @@ void Solver::read_mesh_keys() {
     axisymmetric = find_value_or<bool>(input, "physics", "axisymmetric", false);
 }
 
-void Solver::record_mesh_provenance() const {
+void Solver::record_mesh_provenance() {
     const std::string type = find_value_or<std::string>(input, "mesh", "type", "file");
     std::string file, hash;
     if (type == "file") {
@@ -433,6 +446,7 @@ void Solver::record_mesh_provenance() const {
             hash = provenance::sha256_file(file);
         }
     }
+    mesh_provenance = {type, file, hash};
     provenance::set_mesh(type, file, hash);
 }
 
@@ -515,13 +529,13 @@ void Solver::init_physics() {
     if (gas != "mixture" && gas != "flamelet") {
         throw not_accepted(input.at("physics"), "physics.gas", gas, {"flamelet", "mixture", "perfect"});
     }
-    if (gas == "flamelet") check_flamelet_input();
+    progress_source = gas == "flamelet" && check_flamelet_input();
     mixture_model = std::make_shared<MixtureModel>(gas == "flamelet" ? MixtureModel::flamelet_from_input(input)
                                                                       : MixtureModel::from_input(input));
     mixture = mixture_model->device();
     species_names = mixture_model->species_names();
     physics = Euler();
-    init_chemistry();
+    if (gas == "mixture") init_chemistry();
     init_radiation();
 }
 
@@ -650,9 +664,18 @@ void Solver::read_numerics() {
     hybrid_threshold = find_real_or(hybrid_input, "sensor_threshold", dim::none, 0.65_r);
     hybrid_floor = find_real_or(hybrid_input, "upwind_floor", dim::none, 0.0_r);
     hybrid_dilatation_scale = find_real_or(hybrid_input, "dilatation_scale", dim::none, hybrid_dilatation_scale);
+    static const std::map<std::string, HybridDissipation> dissipations = {
+        {"riemann", HybridDissipation::RIEMANN}, {"entropy_stable", HybridDissipation::ENTROPY_STABLE}};
+    const std::string dissipation = find_value_or<std::string>(hybrid_input, "dissipation", "riemann");
+    if (!dissipations.contains(dissipation)) {
+        throw not_accepted(hybrid_input, "numerics.hybrid.dissipation", dissipation, {"entropy_stable", "riemann"});
+    }
+    hybrid_dissipation = dissipations.at(dissipation);
+    const bool entropy_stable = hybrid_dissipation == HybridDissipation::ENTROPY_STABLE;
     static const std::map<std::string, TwoPointFlux> two_point_fluxes = {{"keep", TwoPointFlux::KEEP},
                                                                          {"ranocha", TwoPointFlux::RANOCHA}};
-    const std::string two_point = find_value_or<std::string>(hybrid_input, "two_point", "keep");
+    const std::string two_point =
+        find_value_or<std::string>(hybrid_input, "two_point", entropy_stable ? "ranocha" : "keep");
     if (!two_point_fluxes.contains(two_point)) {
         throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "ranocha"});
     }
@@ -674,6 +697,14 @@ void Solver::read_numerics() {
         throw not_accepted(hybrid_input, "numerics.hybrid.central", central, {"cell_averages", "reconstructed"});
     }
     hybrid_central = central_fluxes.at(central);
+    if (entropy_stable && (hybrid_two_point != TwoPointFlux::RANOCHA || hybrid_central != CentralFlux::CELL_AVERAGES)) {
+        throw InputError({.key = "numerics.hybrid.dissipation",
+                          .line = line_of(hybrid_input, "dissipation"),
+                          .message = "\"entropy_stable\" dissipates entropy on top of the entropy-conservative flux on "
+                                     "the cells' values, and needs both",
+                          .fix = "Remove two_point and central from [numerics.hybrid]: their defaults with "
+                                 "\"entropy_stable\" are \"ranocha\" and \"cell_averages\""});
+    }
     if (!(hybrid_threshold >= 0.0_r && hybrid_threshold <= 1.0_r) || !(hybrid_floor >= 0.0_r && hybrid_floor <= 1.0_r)) {
         throw InputError({.key = "numerics.hybrid",
                           .line = line_of(hybrid_input),
@@ -741,6 +772,7 @@ void Solver::init_numerics() {
     }
     face_reconstruction->init(face_reconstruction_table(input));
     describe_block_path();
+    init_central_faces();
     flux_weights = face_reconstruction->face_quad_weights;
     flux_normals = face_reconstruction->face_quad_normals;
     if (axisymmetric) init_axisymmetric_weights();

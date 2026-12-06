@@ -7,7 +7,7 @@ precision in every build, on CPUs and GPUs.
 
 ## Gas models
 
-A case chooses one of four gas models with the keys below; `mallard list models` lists them (with
+A case chooses one of five gas models with the keys below; `mallard list models` lists them (with
 `--format json`, schema `mallard-gas-models`, for front ends that offer the choice), and
 `mallard list models input.toml` marks the one a case chooses.
 
@@ -17,8 +17,10 @@ A case chooses one of four gas models with the keys below; `mallard list models`
 | `frozen`: frozen mixture | `physics.gas = "mixture"` | `physics.mechanism` | `physics.table`, `physics.units`, `[chemistry]` |
 | `finite_rate`: finite-rate chemistry | `physics.gas = "mixture"`, `chemistry.enabled = true` | `physics.mechanism` | `physics.table`, `physics.units` |
 | `flamelet`: flamelet table (FPV) | `physics.gas = "flamelet"` | `physics.table` | `physics.mechanism`, `physics.units`, `[chemistry]`, `[radiation]` |
+| `frozen_flamelet`: frozen flamelet table | `physics.gas = "flamelet"`, `chemistry.enabled = false` | `physics.table` | `physics.mechanism`, `physics.units`, `[chemistry]` (before setting `enabled`), `[radiation]` |
 
-A mixture with `chemistry.enabled = false` is frozen too. Switching a case's model this way leaves the rest of its
+A mixture with `chemistry.enabled = false` is frozen too, and a flamelet table with it is inert: its source of `C`
+is dropped ([inert flamelet runs](flamelet.md#inert-runs)). Switching a case's model this way leaves the rest of its
 input as it is: keys only the old model reads (a perfect gas's `gamma`, a mixture's compositions) are then unused,
 and `mallard check` lists them.
 
