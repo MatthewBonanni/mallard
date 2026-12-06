@@ -1166,11 +1166,12 @@ the same bit for bit on any number of ranks, and every rank holds them.
 
 | Key | Description |
 |---|---|
-| `on` | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields. Required |
+| `on` | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required |
 | `bins` | Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and at most 1048576 in all (default 50) |
 | `range` | `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The upper end falls in the last bin |
-| `fields` | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields (default none: the PDF only) |
-| `weight` | `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments |
+| `fields` | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on` (default none: the PDF only) |
+| `particles` | `true`: the samples are the [particles](guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells (default `false`) |
+| `weight` | `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`, `"number"` (default: the particles of each parcel) or `"mass"` (their mass) |
 | `region` | A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction in it (default the whole mesh) |
 | `file` | Output CSV file, default `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); entries need files of their own |
 | `interval`, `t_start` | Sampling, default those of `[statistics]` |
@@ -1183,7 +1184,9 @@ header and a units line, then a row per bin, the second variable's bins
 fastest: the bin centers, `PDF` (the bin's weight over the total weight and
 the bin's width: per unit of each variable), and per field `MEAN_<f>`,
 `COV_<f>_<f>` (the conditional variance) and `RMS_<f>`, `nan` in bins no
-cell reached. Restart files (format version 6) carry each entry's weights,
+cell reached. A `particles` entry whose `on` are all cell fields also bins the
+cells' volumes, and writes after `PDF` the particles per volume of the bin,
+`NUMBER_DENSITY` (`MASS_DENSITY` by `"mass"`). Restart files (format version 6) carry each entry's weights,
 means and sums of squared deviations by its position in the list; one holding
 an entry of other variables, bins or fields there is an error unless
 `statistics.reset = true`. `mallard post average --conditional` computes them
