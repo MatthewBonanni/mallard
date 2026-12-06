@@ -1,7 +1,12 @@
 {
+ "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
- "set_in": []
+ "set_in": [
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml"
+ ],
+ "type": "number"
 }
