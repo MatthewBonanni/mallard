@@ -1,9 +1,11 @@
 {
  "default": "\"SSPRK3\"",
+ "description": "`FE`, `SSPRK3` (default), `RK4`, `SSPRK54` (five-stage fourth-order SSP, low storage), `CK45` (Carpenter-Kennedy five-stage fourth-order, 2N storage) or `RDPK3Sp35` (five-stage third order with an embedded error estimate, for `[numerics.error_control]`). See [time integrators](docs/numerics/overview.md#time-integrators) for their stability limits and cost",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numerics",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/cbc_les/input.toml",
@@ -22,6 +24,7 @@
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
   "examples/double_mach/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
@@ -64,6 +67,7 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/tracer_vortex/input.toml",
@@ -78,6 +82,7 @@
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",

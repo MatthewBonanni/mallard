@@ -1,8 +1,10 @@
 {
+ "description": "`point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, and in 3D `surface` (below); without it, `point` or `start`/`end` select a point or a line",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [
   "examples/taylor_couette_rotating/inertial.toml",
   "examples/taylor_couette_rotating/input.toml"

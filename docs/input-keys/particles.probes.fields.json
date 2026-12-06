@@ -1,7 +1,9 @@
 {
+ "description": "Expressions as in `[[particles.quantities]]`, the quantities among their variables, default none (the count only)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesprobes",
  "set_in": [
   "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",

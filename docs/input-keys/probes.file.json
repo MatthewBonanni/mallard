@@ -4,10 +4,12 @@
   "2": "\"probe_cylinder.csv\"",
   "3": "\"probe_x5.csv\""
  },
+ "description": "Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [
   "examples/pulsed_jet/input.toml"
  ],

@@ -1,8 +1,10 @@
 {
  "default": "\"multijagged\"",
+ "description": "`multijagged` (default: cells split into equal slabs along x, each slab along y, and in 3D along z, with the number of pieces per axis that leaves the least area between the blocks of the mesh's bounding box; a box of cuboid cells gets cuboid parts), `hilbert` (cells split along a Hilbert curve of their centroids) or `graph` (dKaMinPar on the cell connectivity, minimizing the faces between ranks; needs a build with `Mallard_ENABLE_KAMINPAR`). Results are the same bit for bit",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#parallel",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"
  ],

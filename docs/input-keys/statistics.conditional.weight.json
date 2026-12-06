@@ -1,8 +1,10 @@
 {
  "default": "\"volume\"",
+ "description": "`\"volume\"` (default) or `\"mass\"`: density-weighted (Favre) PDFs and moments",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#statisticsconditional",
  "set_in": [
   "examples/flame_turbulence/input.toml"
  ],

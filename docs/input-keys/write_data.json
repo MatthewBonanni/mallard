@@ -1,8 +1,10 @@
 {
+ "description": "Snapshots of the solution (one entry per series of files) and restart files.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "form": "array",
  "set_in": [
   "examples/autoignition_2d/input.toml",
@@ -24,6 +26,7 @@
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
   "examples/double_mach/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
@@ -69,6 +72,7 @@
   "examples/source_regions/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/tracer_vortex/input.toml",
   "examples/triple_flame/input.toml",

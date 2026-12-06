@@ -1,8 +1,10 @@
 {
  "default": "\"keep\"",
+ "description": "The central part's two-point flux: `keep` (default), the kinetic-energy- and entropy-preserving flux of Kuya, Totani & Kawai; or `ranocha`, Ranocha's entropy-conservative flux, which with `central = \"cell_averages\"` (its default) changes the entropy `-rho s / (gamma - 1)` by round-off only on interior faces, keeps pressure and velocity uniform across contacts, and changes the kinetic energy only by the pressure work, like `keep`. Single gas only. [Theory](docs/theory/fluxes.md#entropy-conservative-central-flux)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#numericshybrid",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

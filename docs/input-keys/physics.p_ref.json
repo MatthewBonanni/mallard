@@ -1,9 +1,11 @@
 {
+ "description": "A reference state, which sets the gas constant `R = p_ref / (rho_ref T_ref)`",
  "dimension": "pressure (kg m^-1 s^-2)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "required": true,
  "set_in": [
   "examples/average_outlet/input.toml",
@@ -58,6 +60,7 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/tracer_vortex/input.toml",
@@ -69,6 +72,7 @@
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/high_order_view.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",

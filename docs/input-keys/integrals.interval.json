@@ -1,9 +1,11 @@
 {
  "default": "1",
+ "description": "Every this many steps, default 1",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#integrals",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_les/input.toml",
@@ -13,6 +15,7 @@
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_turbulence/hit.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",
@@ -20,6 +23,7 @@
   "examples/isotropic_turbulence/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "examples/vortex_ring_3d/coarse.toml",

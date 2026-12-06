@@ -1,8 +1,10 @@
 {
+ "description": "Material density (`\"solid\"`; a droplet's is the liquid's). Required for solid particles",
  "dimension": "density (kg m^-3)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particles",
  "required": true,
  "set_in": [
   "examples/particle_bounce/input.toml",

@@ -1,7 +1,9 @@
 {
+ "description": "A filled region of primitives that does not move, or its name, default every particle",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesprobes",
  "form": "table",
  "set_in": [
   "examples/particle_vortex/input.toml",

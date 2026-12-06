@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "Check every conservative and partial density for non-finite values right after each step, so a diverging step writes no output (one more reduction per step). Without it the run still stops at the next step, through the time-step reduction; see [run control](docs/guide/running.md). Default `false`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numerics",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",
@@ -15,6 +17,7 @@
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
   "examples/double_mach/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",
@@ -29,6 +32,7 @@
   "examples/sod/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "examples/viscous_shock_tube/input.toml",

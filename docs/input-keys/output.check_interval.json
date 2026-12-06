@@ -1,9 +1,11 @@
 {
  "default": "1",
+ "description": "Print a progress row every this many steps (default 1)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",
@@ -24,6 +26,7 @@
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
   "examples/double_mach/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
@@ -71,6 +74,7 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/tracer_vortex/input.toml",

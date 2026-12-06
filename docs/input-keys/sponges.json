@@ -1,8 +1,10 @@
 {
+ "description": "Optional sponge layers, each adding `-strength (U - U_ref)` to the conservative variables (and species partial densities) per unit volume, with `U_ref` the conservatives of a reference state. Several sponges add up. The explicit source caps the time step at `1 / max strength`.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sponges",
  "form": "array",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",

@@ -1,7 +1,9 @@
 {
+ "description": "Points per direction (one: the middle of `lo` and `hi`). Required",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particleslattice",
  "required": true,
  "set_in": [
   "examples/particle_cloud/input.toml",

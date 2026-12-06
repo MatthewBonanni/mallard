@@ -1,9 +1,11 @@
 {
+ "description": "`constant`: `p` and `T`; `analytical`: exactly two of the three, as expressions in `x`, `y`, `z`",
  "dimension": "temperature (K)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initialize",
  "expression": {
   "variables": [
    "x",
@@ -15,6 +17,7 @@
  "set_in": [
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/forced_inlet/input.toml",
   "examples/heated_duct/closed.toml",
@@ -33,11 +36,13 @@
   "examples/source_regions/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",

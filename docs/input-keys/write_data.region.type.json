@@ -1,0 +1,39 @@
+{
+ "description": "The kind of region: a primitive, a boolean, `boundary` or `interior`, or `where` or `isosurface` (table above)",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "required": true,
+ "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/taylor_green_3d/mixed.toml"
+ ],
+ "type": "string",
+ "values": [
+  "annulus",
+  "boundary",
+  "box",
+  "circle",
+  "cone",
+  "cylinder",
+  "difference",
+  "disk",
+  "ellipse",
+  "ellipsoid",
+  "frustum",
+  "half_space",
+  "implicit",
+  "interior",
+  "intersection",
+  "isosurface",
+  "obj",
+  "polygon",
+  "rectangle",
+  "sphere",
+  "stl",
+  "torus",
+  "union",
+  "where"
+ ]
+}

@@ -1,7 +1,9 @@
 {
+ "description": "The species of the flame index. Default: with the streams, the most abundant species of the fuel stream with C or H, and of the oxidizer stream with O and neither C nor H (`CH4` and `O2` of methane and air)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#outputmixture",
  "set_in": [],
  "type": "string",
  "unset": "the streams' most abundant fuel or oxidizer species"

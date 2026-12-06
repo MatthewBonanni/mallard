@@ -1,7 +1,9 @@
 {
+ "description": "Its name. Required",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesprobes",
  "required": true,
  "set_in": [
   "examples/particle_cloud/input.toml",

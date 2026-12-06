@@ -1,7 +1,9 @@
 {
+ "description": "A value each particle follows along its path ([Per-particle quantities](docs/guide/particles.md#per-particle-quantities)). Expressions read `x`, `y`, `z`, `t`, the gas at the particle (`RHO`, `U_X`, `U_Y`, `U_Z`, `P`, `T` for a single gas and droplets), the particle velocity `V_X`, `V_Y`, `V_Z`, temperature `T_P` and diameter `D_P`, the quantities before this one, and `in(name)` of a region of `[regions]`. Give exactly one of `integral`, `max`, `min`, `first_time`, `winding`.",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesquantities",
  "form": "array",
  "set_in": [
   "examples/particle_vortex/input.toml",

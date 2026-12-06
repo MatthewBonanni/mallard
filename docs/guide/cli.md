@@ -484,9 +484,10 @@ Options:
   --restart FILE      The input of the run as started from this restart file.
   --format toml|json  toml (default), or JSON: the resolved input as text, the
                       numerics preset as run blocks record it, the Preset row of
-                      mallard check, and complete, missing and diagnostics as
-                      mallard list keys gives them (also of an input with
-                      errors).
+                      mallard check, the variables of each key that takes an
+                      expression, by its path (those of its entry's data apart),
+                      and complete, missing and diagnostics as mallard list keys
+                      gives them (also of an input with errors).
   --kokkos-*          Kokkos options, e.g. --kokkos-num-threads=8 (threads per
                       rank) or --kokkos-device-id=1 (the GPU; by default each
                       rank gets its own).
