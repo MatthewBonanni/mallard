@@ -135,12 +135,12 @@ budget = true      # the model's, the scheme's and molecular dissipation
 ```
 
 *Used in:*
+[`shu_osher`](https://matthewbonanni.github.io/mallard/docs/examples/#shu-osher),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
 [`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
-[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
-and 1 more.
+[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles)
+and 2 more.
 
 Upwind Riemann solvers dissipate kinetic energy at the grid scale, the very
 scales the SGS model is meant to handle. `convective_flux = "hybrid"` uses the
@@ -155,12 +155,15 @@ shock sensor (restricted to compressions) fires:
 | `dilatation_scale` | 1e-5 | `kappa` in the sensor's `eps = (kappa c / h)^2` (sound speed `c`, cell size `h`): round-off compressions of uniform flow are not shocks. 0.01 also keeps a freestream's acoustic noise central, but the noise is then no longer damped (Sod's problem: 25% larger error) ([design](../design/les.md#43-low-dissipation-convective-flux-decision-7)) |
 | `central` | `cell_averages` with TENO or `two_point = "ranocha"`, else `reconstructed` | The central flux's states: the two cells' values (the kinetic energy changes by exactly the pressure work) or the reconstructed face states; TENO's states make the central flux add energy, and so do MUSCL's with no viscosity or model to remove it (Euler: set `cell_averages`) ([design](../design/les.md#44-central-flux-for-teno-689)) |
 | `two_point` | `keep` | The central two-point flux: `keep`, or `ranocha`, entropy conservative on the cells' values (Euler runs whose entropy must not drift; single gas) ([theory](../theory/fluxes.md#entropy-conservative-central-flux)) |
+| `dissipation` | `riemann` | Where the sensor fires: the Riemann solver, or `entropy_stable`, entropy-stable dissipation on top of `ranocha`, so that every face dissipates entropy ([theory](../theory/fluxes.md#entropy-stable-dissipation)) |
 
 `[integrals] budget = true` adds the kinetic-energy budget to
 `integrals.csv`: `-KE_RATE_VISCOUS` (molecular), `-KE_RATE_SGS` (model) and
 `EPS_NUMERICAL` (the scheme). With the hybrid flux the numerical share is a
 few percent (3% on the channel at Re<sub>τ</sub> = 590); with HLLC alone it
-can rival the model's. Check it whenever you change mesh or scheme.
+can rival the model's. Check it whenever you change mesh or scheme. With `reconstructed`, the cells at inlets and outlets take the central part on their
+values, where MUSCL's one-sided states would feed energy in
+([design](../design/les.md#negative-numerical-dissipation-at-open-boundaries-278)).
 
 Pitfalls: contacts are central too (on Sod's problem the density error is 1.8
 times the Riemann solver's), and `hybrid` does not combine with
