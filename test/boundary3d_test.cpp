@@ -158,6 +158,7 @@ TEST(Boundary3DTest, FarfieldSubsonicStateKeepsRiemannInvariantsAndUpwindTangent
 namespace {
 
 struct GhostArgs {
+    rtype x[N_DIM] = {};
     rtype W[N_CONSERVATIVE];
     rtype n[N_DIM];
 };
@@ -171,7 +172,7 @@ std::array<rtype, N_CONSERVATIVE> ghost_at_on_device(const BoundaryData & bd, ui
     Kokkos::View<rtype[N_CONSERVATIVE]> out("ghost");
     Kokkos::parallel_for(1, KOKKOS_LAMBDA(const int) {
         rtype g[N_CONSERVATIVE];
-        bd.ghost_W_at(f, args.W, args.n, dist, g);
+        bd.ghost_W_at(f, args.x, args.W, args.n, dist, g);
         FOR_I_CONSERVATIVE out(i) = g[i];
     });
     auto h_out = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), out);

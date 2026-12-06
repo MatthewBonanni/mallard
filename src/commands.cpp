@@ -107,6 +107,10 @@ constexpr Option CHECK_OPTIONS[] = {
      "Write the initial state, as the run would start from it (initialize, its regions and data, or a restart), "
      "to PREFIX_000000.vtkhdf (PREFIX_000000.vtu in builds without HDF5), the default snapshot format: RHO, U, P, "
      "T and, for mixtures, Y_*. Default: none."},
+    {"--partial", "", "",
+     "The input is still being written: exit with 0 when the only errors are missing pieces (a required key "
+     "or table, or a mesh file, not there yet), which the JSON marks \"missing\": true. Default: every error "
+     "fails."},
     {"--view", "", "DIR",
      "Write the case view, without running the case: DIR/case.vtkhdf for ParaView (builds without HDF5: "
      "DIR/case.vtm), one block each for the mesh, every boundary zone (walls with their first cells' y+ as the field y_plus once it is estimated), region the case uses (filled regions as "
@@ -270,6 +274,10 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "With a TENO input, also write NAME_high_order: the reconstruction's polynomials at the nodes of VTK "
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
      "only. Default: off."},
+    {"--continuity", "", "discontinuous|C0",
+     "Of a --snapshot of an isosurface or unbounded cut plane --region: C0 cuts it from the reconstruction "
+     "averaged at the mesh nodes, watertight with point data at shared vertices, as [[write_data]] continuity "
+     "does (docs/guide/output.md#continuous-surfaces). Default: discontinuous."},
     {"--steps", "", "LIST",
      "Extract the snapshots of these steps, separated by commas (--steps 100,200). Default: every snapshot."},
     {"--times", "", "T|T1:T2",
@@ -312,6 +320,10 @@ constexpr Option DERIVE_OPTIONS[] = {
      "With a TENO input, also write NAME_high_order: the reconstruction's polynomials at the nodes of VTK "
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
      "only. Default: off."},
+    {"--continuity", "", "discontinuous|C0",
+     "Of an isosurface or unbounded cut plane --region: C0 cuts it from the reconstruction averaged at the mesh "
+     "nodes, watertight with point data at shared vertices, as [[write_data]] continuity does "
+     "(docs/guide/output.md#continuous-surfaces). Default: discontinuous."},
     {"--steps", "", "LIST",
      "Derive the snapshots of these steps, separated by commas (--steps 100,200). Default: every snapshot."},
     {"--times", "", "T|T1:T2",
@@ -484,7 +496,8 @@ constexpr Option TABLE_CHECK_OPTIONS[] = {
 constexpr Option RESOLVE_OPTIONS[] = {
     {"--restart", "", "FILE", "The input of the run as started from this restart file."},
     {"--format", "", "toml|json", "toml (default), or JSON: the resolved input as text, the numerics preset as run "
-                                  "blocks record it, and the Preset row of mallard check."},
+                                  "blocks record it, the Preset row of mallard check, and complete, missing and "
+                                  "diagnostics as mallard list keys gives them (also of an input with errors)."},
     KOKKOS,
 };
 
@@ -604,6 +617,7 @@ std::string capabilities_json() {
                                  .raw("run_control", control)
                                  .raw("convergence", entry(interfaces::CONVERGENCE))
                                  .raw("pack", entry(interfaces::PACK))
+                                 .raw("gas_models", entry(interfaces::GAS_MODELS))
                                  .raw("expressions", entry(interfaces::EXPRESSIONS))
                                  .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
                                  .raw("table_check", entry(interfaces::TABLE_CHECK))
@@ -778,7 +792,9 @@ constexpr Command COMMANDS[] = {
             "takes, whether the input sets it, a numerics preset fills it or it is the default. It runs the "
             "setup's input phase alone, which reads every key and decides from them without the mesh, so it "
             "takes the same time on any mesh and needs no mesh file (with none, --dim states the dimension); "
-            "mallard check finds the errors only the mesh shows. Renamed keys are under their new names, "
+            "mallard check finds the errors only the mesh shows. The errors of reads that do not depend on each "
+            "other ([run], [physics], [mesh], each [[boundaries]] and [[write_data]] entry) are reported together. "
+            "Renamed keys are under their new names, "
             "quantities with units are plain numbers in the units the key documents, keys are sorted and "
             "comments dropped. Keys the setup does "
             "not read are left out, and so are tables the input leaves out, whose presence can turn a feature "
@@ -817,6 +833,11 @@ constexpr Command COMMANDS[] = {
             "and whether a surface or curve is exact or extracted; a region that covers no cell is an error. Under "
             "mpirun -n N it checks the run on N ranks.\n"
             "\n"
+            "Errors in parts of the setup that do not depend on each other ([run], the mesh, [physics], each "
+            "[[boundaries]] and [[write_data]] entry) are reported together; warnings of the setup are part of the "
+            "report. With --format json every diagnostic names its key (boundaries[1].T), line and column where "
+            "known, and whether it is a missing piece.\n"
+            "\n"
             "Without an input, checks the environment only; with one, the report ends with the same Environment "
             "section: the build (dimension, precision, the solvers installed), Kokkos and its execution spaces, "
             "every rank's host, device and memory, CPUs and threads, MPI (library, ranks per host), GPU-aware MPI "
@@ -833,7 +854,7 @@ constexpr Command COMMANDS[] = {
                     "$ mallard check input.toml --mesh-fields mesh --cells 120,4031   # their stencils\n"
                     "$ mallard check input.toml --view view   # view/case-light.svg; view/case.vtkhdf in ParaView\n"
                     "$ mallard check input.toml --view view --geometry-only   # the same view, set up in a fraction of the time",
-        .exit_status = "0  no errors (there may be warnings)\n"
+        .exit_status = "0  no errors (there may be warnings); with --partial, none but missing pieces\n"
                        "1  errors: in the input, the mesh, the setup or the environment\n"
                        "2  usage error",
         .dim = Case::input,
@@ -944,9 +965,11 @@ constexpr Command COMMANDS[] = {
             "(or required, or for a key with no default what leaving it out means: unset: no wall-clock limit) "
             "and accepted values; (2D) or (3D) marks a key only that dimension reads.\n"
             "\n"
-            "With an input file, sets the case up as mallard check does (reading its mesh, writing nothing) and "
-            "lists the keys its setup reads, the same columns and whether the input sets each: what mallard check "
-            "--catalog writes, as tables.\n"
+            "With an input file, runs the setup's input phase, which reads every key without the mesh (as mallard "
+            "input resolve does), and lists the keys it reads, the same columns and whether the input sets each: "
+            "what mallard check --catalog writes, as tables. An input still being written (a required key or table "
+            "not there yet) lists the keys of the reads that completed, the required ones not set and the errors; "
+            "--format json adds complete, missing and diagnostics.\n"
             "\n"
             "SECTION keeps the keys of one table (numerics, [numerics], write_data) or of one key path "
             "(numerics.face_reconstruction). An argument that ends in .toml or names a file is the input.",
@@ -956,11 +979,32 @@ constexpr Command COMMANDS[] = {
                     "$ mallard list keys numerics\n"
                     "$ mallard list keys write_data input.toml\n"
                     "$ mallard list keys input.toml --format json",
-        .exit_status = "0  listed\n"
+        .exit_status = "0  listed, also of an input whose only errors are missing pieces\n"
                        "1  the case cannot be set up (the errors are printed), or the catalog is not found\n"
                        "2  usage error, or a section with no key",
         .dim = Case::input_file,
         .run = list_keys_main,
+    },
+    {
+        .name = "list models",
+        .group = "Inspect",
+        .summary = "The gas models a case chooses between, and the keys that select each",
+        .synopsis = "mallard list models [INPUT] [--format text|json]",
+        .description =
+            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry and flamelet table (FPV), each "
+            "with the keys it sets (and their values), the keys it requires and the keys and tables it does not "
+            "read, which switching a case to it removes. With an input file, reads its keys (not its mesh or "
+            "mechanism) and marks the model it chooses. --format json gives the same as one object (schema "
+            "mallard-gas-models, version 1), for front ends that offer the choice.",
+        .options = LIST_OPTIONS,
+        .arguments = OPTIONAL_INPUT,
+        .examples = "$ mallard list models\n"
+                    "$ mallard list models flame.toml --format json",
+        .exit_status = "0  listed\n"
+                       "1  the input cannot be read (the error is printed)\n"
+                       "2  usage error",
+        .dim = Case::input_file,
+        .run = list_models_main,
     },
     {
         .name = "list expressions",
