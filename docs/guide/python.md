@@ -304,6 +304,8 @@ differ from the archive's manifest. `mallard.command` runs any other command tha
 - [From run to figure](../tutorials/post_processing.md): a tutorial that takes three runs from
   `mallard info` through `mallard post extract`, `post derive`, `post average` and `post convergence` to figures
   drawn with the package
+- [Campaigns](campaigns.md): `mallard.campaign`, which runs a case at many points (sweeps, sampled
+  designs, refinement studies) and reduces the runs to one table
 - [Output](output.md): what a run writes, units, run block and snapshot metadata
 - [Command line](cli.md): `mallard info`, `mallard diff`, `mallard post extract`, `post derive`, `post average`,
   `post convergence`, `mallard pack`
