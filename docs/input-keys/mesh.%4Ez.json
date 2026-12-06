@@ -44,6 +44,7 @@
   "tools/dev/catalog_inputs/3d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/3d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/3d/regions.toml",
+  "tools/dev/catalog_inputs/3d/rotating_frame.toml",
   "tools/dev/catalog_inputs/3d/sector.toml",
   "tools/dev/catalog_inputs/3d/steady.toml"
  ],
