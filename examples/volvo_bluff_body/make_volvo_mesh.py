@@ -2,6 +2,7 @@
 """Write a Gmsh 2.2 mesh of hexahedra for the Volvo bluff-body combustor.
 
     make_volvo_mesh.py OUTPUT.msh [--ds 1.25e-3] [--nz 64] [--lz 0.08] [--x-in -0.2] [--x-out 0.68]
+                      [--x-fine X] [--wall 0.4] [--corner 0.5] [--uniform]
 
 Geometry (Sjunnesson et al. 1992; the conditions of the AIAA Model Validation
 for Propulsion workshop): a channel of height H = 0.12 m with an equilateral
@@ -17,10 +18,14 @@ three faces are mesh lines:
 - the wake: x in [0, x_out], the full height.
 
 `ds` is the cell size of the shear layers and of the near wake (x < 5 D):
-the edges of the base and the separation corners get `ds / 2`, the walls
-`ds / 2.5`; downstream of x = 5 D the cells grow to `4 ds` at x = 10 D and
+the edges of the base and the separation corners get `ds / 2` (`--corner`), the walls
+`ds / 2.5` (`--wall`); downstream of x = 5 D the cells grow to `4 ds` at x = 10 D and
 `8 ds` at the outlet, upstream of the body to `2 ds` at the inlet (synthetic turbulence enters there). The
-extrusion is uniform: `nz` cells over `lz`.
+extrusion is uniform: `nz` cells over `lz`. `--x-fine X` keeps the wake's
+cells fine up to x = X before they grow to `8 ds` at the outlet, and
+`--uniform` makes the fine cells `ds` everywhere (no `1.2 ds` between the
+shear layer and the wall, nor from x = 5 D on): the reacting mesh, whose flame
+spreads across the channel and needs `Delta <= ds` wherever it is.
 
 Physical surfaces: "inlet", "outlet", "top", "bottom" (channel walls),
 "bluffbody", "back" (z = 0) and "front" (z = lz).
@@ -73,18 +78,26 @@ def main():
     ap.add_argument("--lz", type=float, default=0.08)
     ap.add_argument("--x-in", type=float, default=-0.2)
     ap.add_argument("--x-out", type=float, default=0.68)
+    ap.add_argument("--x-fine", type=float, default=None)
+    ap.add_argument("--wall", type=float, default=0.4, help="wall cell size over ds")
+    ap.add_argument("--corner", type=float, default=0.5, help="cell size at the base's edges and separation corners over ds")
+    ap.add_argument("--uniform", action="store_true")
     args = ap.parse_args()
     ds = args.ds
 
     # wall-normal distribution from the triangle's corner (0) to the wall (1)
-    t = normalized([0.0, 0.25 * D, 0.5 * D, D], [0.5 * ds, ds, 1.2 * ds, ds / 2.5])
+    mid = ds if args.uniform else 1.2 * ds
+    t = normalized([0.0, 0.25 * D, 0.5 * D, D], [args.corner * ds, ds, mid, args.wall * ds])
     # along the slanted faces, apex (0) to corner (1)
-    s = normalized([0.0, 0.5 * D, D], [ds, ds, 0.5 * ds])
+    s = normalized([0.0, 0.5 * D, D], [ds, ds, args.corner * ds])
     # along the base, -D/2 to D/2
-    yb = graded([-D / 2, 0.0, D / 2], [0.5 * ds, ds, 0.5 * ds])
+    yb = graded([-D / 2, 0.0, D / 2], [args.corner * ds, ds, args.corner * ds])
     # streamwise
     x_up = graded([args.x_in, -A], [2 * ds, ds])
-    x_wake = graded([0.0, 0.01, 5 * D, 10 * D, args.x_out], [0.5 * ds, ds, 1.2 * ds, 4 * ds, 8 * ds])
+    if args.x_fine is None:
+        x_wake = graded([0.0, 0.01, 5 * D, 10 * D, args.x_out], [args.corner * ds, ds, mid, 4 * ds, 8 * ds])
+    else:
+        x_wake = graded([0.0, 0.01, 5 * D, args.x_fine, args.x_out], [args.corner * ds, ds, mid, mid, 8 * ds])
 
     # Planar node coordinates of each block as (ni, nj, 2) arrays, j along y
     front = []
