@@ -371,7 +371,11 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="saffman-1965"></a>P. G. Saffman, The lift on a small sphere in a slow shear flow, *J. Fluid Mech.* 22, 385–400 (1965). [doi:10.1017/S0022112065000824](https://doi.org/10.1017/S0022112065000824)
   Used in: the `"saffman_lift"` force of solid particles.
 - <a id="ranz-marshall-1952"></a>W. E. Ranz and W. R. Marshall, Evaporation from drops, *Chem. Eng. Prog.* 48, 141–146 and 173–180 (1952).
-  Used in: the Nusselt number of the heat transfer of solid particles (`specific_heat` in `[particles]`), and the Sherwood and Nusselt numbers of evaporating droplets.
+  Used in: the Nusselt number of the heat transfer of solid particles (`specific_heat` in `[particles]`), and the Sherwood and Nusselt numbers of evaporating droplets; their suspended water droplet is the experiment of the [single-droplet evaporation tutorial](tutorials/droplet_evaporation.md).
+- <a id="yu-zhang-2021"></a>Z. Yu and H. Zhang, Reaction front development from ignition spots in n-heptane/air mixtures: low-temperature chemistry effects induced by ultrafine water droplet evaporation, arXiv:2104.00823 (2021). [arXiv:2104.00823](https://arxiv.org/abs/2104.00823)
+  Used in: Ranz & Marshall's water-droplet measurements, replotted in its Fig. A2, read for the [single-droplet evaporation tutorial](tutorials/droplet_evaporation.md).
+- <a id="huang-zhao-xu-li-zhang-2021"></a>Z. Huang, M. Zhao, Y. Xu, G. Li and H. Zhang, Eulerian-Lagrangian modelling of detonative combustion in two-phase gas-droplet mixtures with OpenFOAM: validations and verifications, arXiv:2009.09596 (2021). [arXiv:2009.09596](https://arxiv.org/abs/2009.09596)
+  Used in: Ranz & Marshall's water-droplet measurements, replotted in its Fig. 11, read for the [single-droplet evaporation tutorial](tutorials/droplet_evaporation.md).
 - <a id="abramzon-sirignano-1989"></a>B. Abramzon and W. A. Sirignano, Droplet vaporization model for spray combustion calculations, *Int. J. Heat Mass Transfer* 32, 1605–1618 (1989). [doi:10.1016/0017-9310(89)90043-4](https://doi.org/10.1016/0017-9310(89)90043-4)
   Used in: `evaporation = "abramzon_sirignano"` of droplets: the film correction F(B), the heat transfer number B_T and the 1/3 rule (`src/particles/particle_evaporation.h`).
 - <a id="spalding-1953"></a>D. B. Spalding, The combustion of liquid fuels, *Proc. Combust. Inst.* 4, 847–864 (1953). [doi:10.1016/S0082-0784(53)80110-4](https://doi.org/10.1016/S0082-0784(53)80110-4)

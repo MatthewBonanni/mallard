@@ -459,3 +459,16 @@ quick_post = ["{data}/tutorials/tracers/plot_tracers.py . --t-start 4 --out figu
 packages = ["numpy", "scipy", "matplotlib"]
 results = "figures/, the streaklines and pathlines, the bubble's washout and residence times, and the tracers against the gas (docs/tutorials/tracers.md)"
 quick = ["run.t_stop = 8.0", "statistics.t_start = 0.0", "probes.time_interval = 4.0", "write_data.time_interval = 4.0"]
+
+[[templates]]
+name = "droplet_evaporation"
+group = "tutorials"
+summary = "A water droplet evaporating at rest against the d^2 law and Ranz & Marshall's measurements"
+source = "tutorials/droplet_evaporation"
+files = ["input.toml"]
+dim = 2
+threads = 2
+cost = "16 cells and 1,700 steps, seconds on 2 threads"
+post = ["{data}/tutorials/droplet_evaporation/plot_droplet.py . --out figures"]
+packages = ["numpy", "scipy", "matplotlib", "cantera"]
+results = "figures/, d^2 and the heat-up against the d^2 law and Ranz & Marshall (docs/tutorials/droplet_evaporation.md)"

@@ -1,0 +1,1 @@
+- Tutorial: single-droplet evaporation (`docs/tutorials/droplet_evaporation.md`, `mallard new droplet_evaporation`): a 1.05 mm water droplet at rest in dry air against the d² law at the wet bulb (computed with Cantera), Ranz & Marshall's (1952) measurements, and the heat-up of a droplet released colder, each checked with a tolerance in CI (#535).

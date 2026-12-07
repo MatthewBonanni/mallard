@@ -1,0 +1,29 @@
+# Ranz, W. E. & Marshall, W. R. (1952), Evaporation from drops, Part I, Chem. Eng. Prog. 48(3),
+# 141-146: a water droplet of 1.05 mm suspended in dry air at rest, 298 K and 1 atm, at its
+# wet-bulb temperature, 282 K. Squared diameter against time, as replotted by Yu & Zhang
+# (2021, arXiv:2104.00823, Fig. A2) and Huang et al. (2021, arXiv:2009.09596, Fig. 11): the
+# mean of the markers of both vector figures, which agree to 5 s and 0.011 mm^2.
+t_s,d2_mm2
+72,0.998
+90,0.943
+167,0.871
+199,0.827
+219,0.788
+265,0.715
+286,0.686
+323,0.641
+349,0.602
+388,0.573
+411,0.511
+444,0.480
+472,0.451
+489,0.398
+522,0.366
+550,0.323
+578,0.293
+607,0.293
+632,0.217
+675,0.152
+694,0.146
+708,0.126
+732,0.094
