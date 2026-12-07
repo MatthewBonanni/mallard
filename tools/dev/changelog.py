@@ -11,7 +11,9 @@ editing CHANGELOG.md, so that parallel pull requests do not conflict.
     changelog.py notes VERSION         print a release's section; "Unreleased"
                                        previews CHANGELOG.md's Unreleased plus the fragments
     changelog.py release X.Y.Z [DATE]  fold Unreleased and the fragments into
-                                       "## [X.Y.Z] - DATE" (default today) and delete the fragments
+                                       "## [X.Y.Z] - DATE" (default today) and delete the fragments;
+                                       from 1.0, refuses a patch release with Added or Deprecated
+                                       entries and a minor one with Removed entries
 
 `check` compares HEAD with its merge base with BASE (default origin/main) and
 also checks CHANGELOG.md's structure. Standard library only.
@@ -119,12 +121,32 @@ def notes(version):
     return 1
 
 
+def semver_error(version, previous, categories):
+    """Why `version` cannot follow `previous` with these changes, or None. From 1.0, a patch
+    release only fixes, and only a major release removes."""
+    new, old = (tuple(int(x) for x in v.split(".")) for v in (version, previous))
+    if new <= old:
+        return f"{version} is not after {previous}"
+    if old[0] < 1:
+        return None
+    if categories["Removed"] and new[0] == old[0]:
+        return f"Removed entries need a major release, not {version}"
+    if (categories["Added"] or categories["Deprecated"]) and new[:2] == old[:2]:
+        return f"Added and Deprecated entries need a minor release, not {version}"
+    return None
+
+
 def release(version, date):
     lines = CHANGELOG.read_text().splitlines()
     if any(name == version for name, _, _ in sections(lines)):
         print(f"changelog.py: CHANGELOG.md already has {version}", file=sys.stderr)
         return 1
-    body = render(merged_unreleased(lines))
+    categories = merged_unreleased(lines)
+    last = next((name for name, _, _ in sections(lines) if re.fullmatch(r"\d+\.\d+\.\d+", name)), None)
+    if last and (error := semver_error(version, last, categories)):
+        print(f"changelog.py: {error} (docs/guide/compatibility.md#versions)", file=sys.stderr)
+        return 1
+    body = render(categories)
     if not body:
         print("changelog.py: nothing to release", file=sys.stderr)
         return 1

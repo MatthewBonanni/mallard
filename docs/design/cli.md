@@ -51,8 +51,11 @@ Maintain  mallard test | completion | version
   regions describe all geometry; catalogs (fields, species, templates, keys)
   are under `mallard list`.
 - **Renaming a released command keeps the old name** as a deprecated alias
-  for at least one minor release, which runs the command with a notice naming
-  the new one. A command renamed before any release shipped it needs none.
+  for at least one minor release (from 1.0, until the next major release),
+  which runs the command with a notice naming the new one; options likewise. A
+  command renamed before any release shipped it needs none.
+  `tools/dev/check_compat.py` fails a branch that drops a command or option
+  that was not deprecated ([Compatibility](compatibility.md)).
 - **One table.** Every command is a row of the command table
   (`cli::commands()` in `src/commands.cpp`): its group, one-line summary,
   synopsis, description, options, arguments, examples, exit status, how the

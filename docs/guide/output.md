@@ -1729,7 +1729,7 @@ for any probe file. Files written before 0.10 record none.
 Every file Mallard writes carries a format version. **The promise:** a release
 reads the restart and mesh files of every earlier release of the same major
 version. In 0.x that means every restart file since 0.1 and every HDF5 mesh since
-0.3. A file from a *newer*
+0.3; every 1.x release reads them too ([Compatibility](compatibility.md#files)). A file from a *newer*
 Mallard is rejected with a message that gives its version and the versions this
 build reads. It is never misread.
 

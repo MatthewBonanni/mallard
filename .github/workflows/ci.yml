@@ -114,9 +114,21 @@ jobs:
       - name: Check the sources without a build
         env:
           PRECHECK_SKIP_CHANGELOG: 1
+          PRECHECK_SKIP_COMPAT: 1
         run: |
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --break-system-packages pyyaml
           sh tools/dev/precheck.sh
+      - name: Check the compatibility promises
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ "$BRANCH" != main ] && gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
+              --json labels -q '.[].labels[].name' | grep -qx breaking; then
+            echo "Labeled breaking: skipped."
+          else
+            python3 tools/dev/check_compat.py origin/main
+          fi
       - name: Check for a changelog fragment
         env:
           GH_TOKEN: ${{ github.token }}

@@ -6,7 +6,8 @@
 #   tools/dev/precheck.sh [BASE]     (BASE: default origin/main)
 #
 # PRECHECK_SKIP_CHANGELOG=1 leaves out the changelog fragment check (CI does it itself,
-# where a no-changelog label can waive it). PYTHON is the python to use (default python3);
+# where a no-changelog label can waive it), and PRECHECK_SKIP_COMPAT=1 the compatibility
+# check (likewise, where a breaking label waives it). PYTHON is the python to use (default python3);
 # the two workflow checks need PyYAML.
 set -u
 repo=$(git rev-parse --show-toplevel) || exit 1
@@ -64,6 +65,9 @@ checks() {
     run "\"Used in\" lines of the guide" "$python" tools/docs/used_in.py --check
     run "feature matrix" "$python" tools/docs/feature_matrix.py --check
     run "Python API reference" "$python" tools/docs/python_api.py --check
+    if [ "${PRECHECK_SKIP_COMPAT:-}" != 1 ]; then
+        run "inputs, command line and format fixtures kept" "$python" tools/dev/check_compat.py "$base"
+    fi
     cd "$repo" || return 1
 }
 if [ -z "$failed" ]; then checks; fi

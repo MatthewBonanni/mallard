@@ -104,4 +104,5 @@ every rank. `monitors()` gives the same values on every rank.
 version of the API. Until Mallard 1.0 it may change in any minor release (the
 [changelog](../../CHANGELOG.md) lists each change), so rebuild your program for
 each release: `find_package(Mallard)` accepts only an install of the minor
-version it was given, if one is given.
+version it was given, if one is given. From 1.0 the API changes only by additions
+within a major version ([Compatibility](compatibility.md)).
