@@ -301,8 +301,9 @@ tetrahedra take 58 entries instead of 46, and the other lattices keep theirs
 weights enter at set-up only; the kernels are unchanged. Orders 3, 5 and 6
 fit unweighted, bit for bit as before. The weights take the slow growth of
 the order-4 fits on lattices of triangles and tetrahedra down by 40 to 200
-times, and lower order 4's errors on every cell type
-([3D stability](#3d-stability), [cost and accuracy](#cost-and-accuracy-of-the-weights)).
+times, and lower order 4's face-value and advection errors on every cell
+type at the finer meshes, at 17% more cost per step on tetrahedra
+([3D stability](#3d-stability)).
 
 **Pyramids at odd degrees.** At orders 4 and 6 ($r = 3$, 5), a pyramid
 starts from
@@ -911,6 +912,35 @@ tetrahedra's advection error by 13%. The tests `TENOLattice` (2D),
 `TENO3DKuhnLattice` and `TENO3DGradedLattice` record the weighted rates and
 fail if the weights are lost. A criterion tied to the sign of the jump's
 dissipation, covering every cell shape, would remove the rest (#1268).
+
+**Accuracy and cost of the weights.** Order 4's studies of the
+[verification manual](../verification/index.md), weighted against
+unweighted (change of the error on the coarser / finer mesh):
+
+| Cells | Face values | Advection |
+|---|---|---|
+| quadrilaterals | −10% / −9% | −20% / −15% |
+| triangles | −11% / −10% | −18% / −16% |
+| hexahedra | −12% / −19% | −12% / −12% |
+| tetrahedra | +4% / −12% | −9% / −1% |
+| prisms | −15% / −14% | −28% / −32% |
+| pyramids | −9% / −17% | −22% / −21% |
+| mixed | −2% / −16% | −17% / −19% |
+
+![Growth rates of the order-4 lattices with unweighted and weighted fits, and the change of order 4's verification errors by cell type](../images/theory/teno_fit_weights-light.svg#gh-light-mode-only)
+![Growth rates of the order-4 lattices with unweighted and weighted fits, and the change of order 4's verification errors by cell type](../images/theory/teno_fit_weights-dark.svg#gh-dark-mode-only)
+
+The face values next to symmetry walls improve by 21% to 27%, the
+axisymmetric residuals by 12% to 38% and the curved-wall values by 7% to 44%
+(finer meshes). Two studies lose: the gas velocity interpolated at particles
+on tetrahedra, whose largest error over the cells rises by 23% and 26% on
+the two finer meshes ($12^3$ and $24^3$ blocks; −34% on $6^3$, order 3.95),
+and the wall values of straight-sided cells at curved walls, which converge
+at first order whatever the scheme and rise by up to 5%. The observed orders
+stay within their bounds. The cost is the tetrahedra's larger stencils: on a
+periodic box of $16^3 \times 6$ Kuhn tetrahedra (2 threads of an Apple M4
+Pro, SSPRK3) a step takes 378 ms instead of 323 (+17%), and the setup
+0.60 s instead of 0.59. Other cells keep their stencils and their cost.
 
 **Graded hexahedra** (#1232). Orders 4 and 6 grow on hexahedra graded along
 one axis, order 6 from 5% cell-to-cell growth and order 4, with its weighted
