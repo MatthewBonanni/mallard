@@ -37,7 +37,10 @@ void set_primitives(const Kokkos::View<rtype *[N_PRIMITIVE]> & P, const uint32_t
     P(c, N_DIM + 2) = W[N_DIM + 1] / W[0] * gamma / (gamma - 1.0_r) + e0;
 }
 
-/** @brief W, the scalars [Y, gamma, e0] and (optionally) the temperature seed of each cell. */
+/**
+ * @brief W, the scalars [Y, gamma, e0], (optionally) the temperature seed and,
+ *        for the APEC central flux, eps_k = e_k(T) - R_k T / (gamma - 1) of each cell.
+ */
 struct MixtureCellFunctor {
     Mixture gas;
     StateView U;
@@ -49,6 +52,7 @@ struct MixtureCellFunctor {
     Kokkos::View<rtype *[2]> frozen;   // double flux within a step: [gamma, e0] in place of the EOS
     bool update_seed;
     Kokkos::View<rtype *[N_PRIMITIVE]> primitives;  // also set from the same state, unless empty (never with frozen)
+    Kokkos::View<rtype **, Kokkos::LayoutRight> eps;  // (cell, k), unless empty (never with double flux)
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -83,6 +87,14 @@ struct MixtureCellFunctor {
         scalars(c, gas.n_species) = gamma;
         scalars(c, gas.n_species + 1) = e0;
         if (update_seed && frozen.extent(0) == 0) T_seed(c) = T;
+        if (eps.extent(0) > 0) {
+            const double T_c = static_cast<double>(T), cp_R = static_cast<double>(gamma / (gamma - 1.0_r));
+            const chemistry::ThermoTable<>::Powers powers = gas.thermo.powers(T_c);
+            for (uint32_t k = 0; k < gas.n_species; k++) {
+                const double RT_k = chemistry::GAS_CONSTANT * gas.thermo.inv_W(k) * T_c;
+                eps(c, k) = static_cast<rtype>(RT_k * (gas.thermo.h_RT(k, powers) - cp_R));
+            }
+        }
     }
 };
 
@@ -169,6 +181,7 @@ struct MixtureTimeStepFunctor {
     BoundaryData boundaries;
     PeriodicMaps periodic;
     Kokkos::View<uint8_t *> face_shift;
+    rtype viscous_stiffness = 1.0_r;  // as TimeStepFunctor's
 
     KOKKOS_INLINE_FUNCTION
     rtype wave_speed(const int32_t c, const rtype * n) const {
@@ -201,7 +214,7 @@ struct MixtureTimeStepFunctor {
         }
         // As TimeStepFunctor, with nu_eff = max(4/3 mu / rho, lambda / (rho cv), max_k D_k)
         if (transport.extent(0) > 0) {
-            sum += 4.0_r * transport(c, NU_EFF) * sum_area2 / cell_volume(c);
+            sum += 4.0_r * viscous_stiffness * transport(c, NU_EFF) * sum_area2 / cell_volume(c);
             // Decay of u_r by the hoop stress
             if (radius_coords.extent(0) > 0) {
                 const rtype r = radius_coords(c, 1);
@@ -477,7 +490,7 @@ void Solver::update_cell_states(const State & solution, const bool update_seed) 
     update_flamelet_variance(solution);
     MixtureCellFunctor functor{mixture, solution.flow, solution.species, T_seed, W_cells, cell_scalars,
                                cell_molar_mass, cells_frozen ? frozen_thermo : Kokkos::View<rtype *[2]>(),
-                               update_seed, {}};
+                               update_seed, {}, cell_epsilon};
     gated::parallel_for("mixture_cells", mesh->n_cells, functor);
 }
 
@@ -489,7 +502,7 @@ void Solver::update_cell_states_and_primitives() {
     }
     update_flamelet_variance(state());
     MixtureCellFunctor functor{mixture, conservatives, species, T_seed, W_cells, cell_scalars, cell_molar_mass,
-                               Kokkos::View<rtype *[2]>(), false, primitives};
+                               Kokkos::View<rtype *[2]>(), false, primitives, {}};
     gated::parallel_for("mixture_cells", mesh->n_cells, functor);
 }
 
@@ -544,6 +557,9 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
     face_reconstruction->image_point_values(W_cells, face_solution);
     // The characteristic faces read the reconstructed gamma of this stage
     scalar_reconstruction.calc(cell_scalars, W_cells, face_solution, face_thermo);
+    if (polynomial_viscous) {
+        scalar_reconstruction.point_gradients(cell_scalars, dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients);
+    }
     if (!budget_pass) update_characteristic_boundaries(t_stage);
     if (hybrid_flux) update_upwind_sensor();
 
@@ -555,6 +571,11 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
     const uint32_t n_species = mixture.n_species;
     scalar_reconstruction.species_slots(cell_scalars, face_mdot, face_reconstruction->quadrature_face.weights,
                                         flux_weights, species_slots);
+    if (cell_epsilon.extent(0) > 0) {
+        parallel_for_set("apec_energy", rhs_faces,
+                         ApecEnergyFunctor{mesh->cells_of_face, cell_upwind, boundary_data, cell_epsilon,
+                                           species_slots, face_flux, n_species});
+    }
     if (budget_pass) {
         budget_rates_of_fluxes(0);
     }
@@ -568,6 +589,12 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
                 mesh->cell_covariance, les_coefficients, sgs_only,
                 double_flux ? face_energy_1 : Kokkos::View<rtype *>()};
             functor.wall_model = wall_model.out;
+            if (polynomial_viscous) {
+                functor.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
+                functor.quad_weights = face_reconstruction->quadrature_face.weights;
+                functor.face_weights = flux_weights;
+                if (axisymmetric) functor.planar_area = mesh->face_area;
+            }
             parallel_for_set("mixture_viscous_flux", rhs_faces, functor);
         });
     };
@@ -655,6 +682,7 @@ rtype Solver::calc_dt_cfl1_mixture(const Kokkos::View<rtype> & on_device) {
                                    cell_scalars, cfl_local, mixture.n_species, cell_transport,
                                    axisymmetric ? mesh->cell_coords : Kokkos::View<rtype *[N_DIM]>(), boundary_data,
                                    mesh->periodic_maps(), mesh->face_shift};
+    if (polynomial_viscous) functor.viscous_stiffness = 2.05_r;
     gated::parallel_reduce("time_step", mesh->n_owned(), functor,
                             Kokkos::Min<rtype, Kokkos::DefaultExecutionSpace::memory_space>(
                                 on_device.data() ? on_device : dt_reduce_slot()));

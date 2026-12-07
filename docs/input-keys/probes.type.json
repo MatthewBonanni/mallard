@@ -4,6 +4,8 @@
   3
  ],
  "set_in": [
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/taylor_couette_rotating/inertial.toml",
   "examples/taylor_couette_rotating/input.toml"
  ],
@@ -14,6 +16,7 @@
   "circle",
   "curve",
   "line",
+  "plane",
   "point",
   "points",
   "polyline"
