@@ -209,7 +209,12 @@ class Cell:
     def fit(self, stencil, deg):
         n = len(exponents(deg))
         A = np.array([self.mesh.means(c, self.x0, self.h, deg)[:n] for c in stencil]) - self.mean0[:n]
-        return pseudo_inverse(A)
+        if deg != 3 or self.r != 3:
+            return pseudo_inverse(A)
+        # Order 4 weights each row by the inverse centroid distance
+        w = 1.0 / np.hypot(A[:, 0], A[:, 1])
+        P = pseudo_inverse(A * w[:, None])
+        return None if P is None else P * w
 
     def lebesgue(self, P):
         c = self.psi_faces @ P

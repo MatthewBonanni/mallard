@@ -279,13 +279,38 @@ bound is 4 rather than 10: [3D stability](#3d-stability). What the constant
 bounds, how the bounds were chosen and what they change against fixed
 stencil sizes: [Lebesgue-bound design notes](../design/lebesgue_stencils.md).
 
+**Weighted fit at order 4** (#1136). At order 4 ($r = 3$) the least-squares
+fit weights each entry $s$ by the inverse distance of its centroid (of its
+mirrored centroid, for a mirror image) from the cell's, in cell sizes:
+
+$$
+\begin{equation}
+w_s = \frac{h_i}{\lVert\mathbf{x}_s - \mathbf{x}_i\rVert}, \qquad
+\mathbf{P} = (\mathbf{W}\mathbf{A})^{+}\,\mathbf{W}, \qquad
+\mathbf{W} = \operatorname{diag}(w_s),
+\label{eq:fit-weights}
+\end{equation}
+$$
+
+with $\mathbf{A}$ the fit's matrix of entry means ([theory](../theory/finite_volume.md#teno-e)),
+so the fit minimizes $\sum_s w_s^2$ times the squared residual of entry $s$
+(`WEIGHTED_FIT_DEGREE`, `fit_weight`). The search scores each size with the
+weighted $\mathbf{P}$, so the chosen size is the weighted fit's: Kuhn
+tetrahedra take 58 entries instead of 46, and the other lattices keep theirs
+(hexahedra 56, prisms 64, pyramids 85, triangles and quadrilaterals 18). The
+weights enter at set-up only; the kernels are unchanged. Orders 3, 5 and 6
+fit unweighted, bit for bit as before. The weights take the slow growth of
+the order-4 fits on lattices of triangles and tetrahedra down by 40 to 200
+times, and lower order 4's errors on every cell type
+([3D stability](#3d-stability), [cost and accuracy](#cost-and-accuracy-of-the-weights)).
+
 **Pyramids at odd degrees.** At orders 4 and 6 ($r = 3$, 5), a pyramid
 starts from
 $n_0 = \max\left(\lceil f N_r\rceil, \lceil 2.5\,N_{r+1}\rceil\right)$
 entries (`PYRAMID_ODD_FACTOR`), 85 and 208 instead of 38 and 110, and so does
 a pyramid fitting the odd `curved_wall_degree` 3 at a curved wall. Smaller
 stencils within the bound give pyramid lattices growing modes
-([3D stability](#3d-stability)). Other cells, and pyramids at orders 3 and 5,
+([3D stability](#3d-stability)), at order 4 with the weights too. Other cells, and pyramids at orders 3 and 5,
 start from $\lceil f N_r\rceil$.
 
 **Curved walls.** A stencil without mirror images at a curved wall is
@@ -683,7 +708,7 @@ is the representative's fit, which no fit of another cell reproduces bitwise in
 single precision: `rebuild_cells` then sets every table up again.
 
 **Cache.** `cache_file` writes the tables after the setup and reads them back
-on later runs (format version 26; one file per MPI rank). The file is used
+on later runs (format version 29; one file per MPI rank). The file is used
 only if its key matches: the options that change the tables, the precision,
 the rank count and rank, and a hash of the mesh (nodes, connectivity,
 boundary conditions, partition, curved geometry, periodic shifts,

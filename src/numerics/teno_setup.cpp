@@ -652,6 +652,20 @@ KOKKOS_INLINE_FUNCTION OutLanes out_lanes(const TableBatchT<Space> & b, const si
 }
 
 /**
+ * @brief Multiplies each row s < m of the m x n matrix M (row-major) by the fit_weight of
+ *        entry s, whose means are row s of means (nk per row): the system before the fit,
+ *        then its pseudo-inverse (P(l, s) = M(s * n + l)), weighted alike.
+ */
+template <class Rows, class Means>
+KOKKOS_INLINE_FUNCTION void weigh_rows(const Rows & M, const Means & means, const int m, const int n, const int nk,
+                                       const double * mean0) {
+    for (int s = 0; s < m; s++) {
+        const double ws = fit_weight(means, size_t(s) * size_t(nk), mean0);
+        for (int j = 0; j < n; j++) M[s * n + j] *= ws;
+    }
+}
+
+/**
  * @brief Least-squares pseudo-inverse of the m x n matrix A (row-major, full
  *        column rank) by Householder QR after scaling each column to unit
  *        length, with the reflection vectors kept below the diagonal of A and
@@ -1679,6 +1693,7 @@ struct CellSetup {
         bool at_wall = wall_nk < nk && reaches_wall(w, uint32_t(n_entries) < n_full ? uint32_t(n_entries) : n_full);
         FitColumns fit;
         int nf = 0;
+        const bool weighted = r == WEIGHTED_FIT_DEGREE;
         auto build = [&](const int m) {
             for (; n_means < uint32_t(m); n_means++) {
                 double means[teno::MAX_NK];
@@ -1688,7 +1703,9 @@ struct CellSetup {
             for (int s = 0; s < m; s++) {
                 for (int j = 0; j < nf; j++) w.A[s * nf + j] = w.means[s * nk + fit.col[j]] - mean0[fit.col[j]];
             }
+            if (weighted) weigh_rows(w.A, w.means, m, nf, nk, mean0);
             const bool ok_fit = pseudo_inverse(w.A, w.X, m, nf, max_condition);
+            if (ok_fit && weighted) weigh_rows(w.X, w.means, m, nf, nk, mean0);
             if (ok_fit) widen(w.X, m, fit, nk);
             return ok_fit;
         };
@@ -1955,6 +1972,18 @@ KOKKOS_FORCEINLINE_FUNCTION int pick_item(const Kokkos::Array<int, NB> count, in
     });
     item = e;
     return b;
+}
+
+/** @brief weigh_rows() over a team, on a matrix in memory the team shares. */
+template <class Member, class Means>
+KOKKOS_INLINE_FUNCTION void weigh_team_rows(const Member & tm, double * M, const Means & means, const int m, const int n,
+                                            const int nk, const double * mean0) {
+    tm.team_barrier();
+    Kokkos::parallel_for(Kokkos::TeamThreadRange(tm, m), [&](const int s) {
+        const double ws = fit_weight(means, size_t(s) * size_t(nk), mean0);
+        for (int j = 0; j < n; j++) M[s * n + j] *= ws;
+    });
+    tm.team_barrier();
 }
 
 /**
@@ -2902,6 +2931,7 @@ struct CellTeam {
         }
         FitColumns fit;
         int nf = 0;
+        const bool weighted = c.r == WEIGHTED_FIT_DEGREE;
         auto build = [&](const int m) {
             ensure_means(tm, w, base, ctl, uint32_t(m) > means_floor ? uint32_t(m) : means_floor, x0, h);
             const size_t bytes = sizeof(double) * size_t(m) * size_t(nk);
@@ -2913,11 +2943,13 @@ struct CellTeam {
                                      A_used[e] = w.means[(e / nf) * nk + l] - mean0[l];
                                  });
             tm.team_barrier();
+            if (weighted) weigh_team_rows(tm, A_used, w.means, m, nf, nk, mean0);
             Kokkos::Array<double *, 1> As = {A_used};
             Kokkos::Array<double *, 1> Xs = {X_used};
             Kokkos::Array<int, 1> ms = {m};
             Kokkos::Array<bool, 1> okq;
             okq = team_pseudo_inverse<1>(tm, As, Xs, ms, nf, c.max_condition, qr);
+            if (okq[0] && weighted) weigh_team_rows(tm, X_used, w.means, m, nf, nk, mean0);
             if (nf < nk) {
                 Kokkos::single(Kokkos::PerTeam(tm), [&]() { if (okq[0]) widen(X_used, m, fit, nk); });
                 tm.team_barrier();
@@ -4862,6 +4894,7 @@ struct CellSetup2D {
         FitColumns fit;
         int nf = 0;
         uint32_t n_means = 0;
+        const bool weighted = r == WEIGHTED_FIT_DEGREE;
         auto build = [&](const int m) {
             for (; n_means < uint32_t(m); n_means++) {
                 double means[teno::MAX_NK];
@@ -4871,7 +4904,9 @@ struct CellSetup2D {
             for (int s = 0; s < m; s++) {
                 for (int j = 0; j < nf; j++) w.A[s * nf + j] = w.means[s * nk + fit.col[j]] - mean0[fit.col[j]];
             }
+            if (weighted) weigh_rows(w.A, w.means, m, nf, nk, mean0);
             const bool ok_fit = pseudo_inverse(w.A, w.X, m, nf, max_condition, false);
+            if (ok_fit && weighted) weigh_rows(w.X, w.means, m, nf, nk, mean0);
             // Coefficients above the fit's degree are zero
             if (ok_fit) widen(w.X, m, fit, nk);
             return ok_fit;
