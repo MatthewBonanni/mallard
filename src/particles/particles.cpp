@@ -1380,10 +1380,10 @@ void Particles::conditional_values(const Kokkos::View<int32_t *> & codes, const 
             FOR_I_DIM v[i] = 0.0_r;
         }
         FOR_I_DIM own[particles::COND_V + i] = static_cast<double>(v[i]);
-        double weight = inertia ? static_cast<double>(prop(s, 1)) : 1.0;
-        if (by_mass) weight *= own[particles::COND_M];
-        if (fractions) weight *= fraction(c);
-        weights(s) = weight;
+        double parcel_weight = inertia ? static_cast<double>(prop(s, 1)) : 1.0;
+        if (by_mass) parcel_weight *= own[particles::COND_M];
+        if (fractions) parcel_weight *= fraction(c);
+        weights(s) = parcel_weight;
         for (uint32_t j = 0; j < n_columns; j++) {
             const int32_t code = codes(j);
             values(s, j) = code >= 0 ? static_cast<double>(sampler(c, code)) : own[-1 - code];
