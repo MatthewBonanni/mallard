@@ -36,7 +36,7 @@ struct SolidMaterial {
     double specific_heat = 0.0;  // J/(kg K)
     double conductivity = 0.0;   // W/(m K), when conductivity_table is empty
     // [T (K), k (W/(m K))] in increasing T: k interpolated linearly, constant beyond the ends
-    std::vector<std::array<double, 2>> conductivity_table;
+    std::vector<std::array<double, 2>> conductivity_table{};
     double heat_source = 0.0;    // W/m^3
 };
 
