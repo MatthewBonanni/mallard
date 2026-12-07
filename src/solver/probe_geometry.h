@@ -15,11 +15,13 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "input.h"
 #include "region_mesh.h"
+#include "inflow_plane.h"
 
 #include "common_typedef.h"
 
@@ -90,6 +92,8 @@ struct Geometry {
     // the nodes (polygon_offsets, polygon_vertices), whose samples are the nodes
     bool lagrange = false;
     std::vector<uint8_t> cell_types;
+    // Planes: the grid of the nodes, in its order
+    std::optional<inflow_plane::Grid> plane;
 };
 
 /** @brief A resampled surface's geometry: its grid's nodes with normals, quadrilaterals and Gauss points. */
