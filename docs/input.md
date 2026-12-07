@@ -1635,7 +1635,7 @@ keys.
 | `weight` | Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1 |
 | `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
-| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`) |
+| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`), times `1 + 1 / shed_fraction` with KH-RT breakup (its child parcels) |
 | `seed` | Seed of the injectors' random numbers, default 0 |
 
 ### `[particles.liquid]`
@@ -1664,7 +1664,7 @@ with its constant. Its enthalpy is the vapor's at the boiling point less
 
 ### `[particles.breakup]`
 
-Secondary breakup of droplets ([guide](guide/particles.md#secondary-breakup), [theory](theory/particles.md#secondary-breakup)); a `model` needs the liquid's `viscosity` and `surface_tension`. A parcel keeps its mass, momentum and energy: its droplets take the children's size and its weight grows.
+Secondary breakup of droplets ([guide](guide/particles.md#secondary-breakup), [theory](theory/particles.md#secondary-breakup)); a `model` needs the liquid's `viscosity` and `surface_tension`. Mass, momentum and energy are conserved: a parcel breaking up whole takes the children's size and its weight grows, and Kelvin-Helmholtz stripping sheds child parcels.
 
 | Key | Description |
 |---|---|
@@ -1674,6 +1674,7 @@ Secondary breakup of droplets ([guide](guide/particles.md#secondary-breakup), [t
 | `B1` | (`"kh_rt"`) Kelvin-Helmholtz breakup time constant, default 40 |
 | `C_RT` | (`"kh_rt"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT`, default 0.1 |
 | `C_tau` | (`"kh_rt"`) Rayleigh-Taylor breakup time over the wave's growth time, default 1 |
+| `shed_fraction` | (`"kh_rt"`) Stripped mass that leaves as a child parcel, as a fraction of the parcel's mass when stripping began, between 0 and 1, default 0.03 |
 | `flash` | `"senda"`: superheated droplets burst when their bubbles reach `void_fraction` of their volume, into droplets of the bubbles' spacing ([guide](guide/particles.md#flash-breakup)); default `"none"` |
 | `void_fraction` | (`flash`) Critical void fraction of the burst, between 0 and 1, default 0.55 |
 

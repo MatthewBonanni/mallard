@@ -1177,9 +1177,14 @@ children of radius $r_c < r$ becomes a parcel of the same droplets' mass
 fraction $f = (r_c/r)^3$: each droplet's mass, momentum and energy are
 multiplied by $f$ and the weight divided by it. Velocity and temperature are
 unchanged, and so are the parcel's mass, momentum and energy, to round-off
-(one product and one quotient). The gas receives nothing, so gas and droplets
-together conserve everything they did without breakup. Breakup after a
-rejected step (error-controlled steps) is skipped.
+(one product and one quotient). A child parcel that takes the fraction
+$\sigma$ of a parcel's mass in droplets of radius $r_c$ gets the parent's
+values times $(r_c/r)^3$ and the weight $w\sigma (r/r_c)^3$, while the
+parent's values are multiplied by $1 - \sigma$: the two together keep the
+parent's mass, momentum and energy to round-off, at its velocity and
+temperature. The gas receives nothing, so gas and droplets together conserve
+everything they did without breakup. Breakup after a rejected step
+(error-controlled steps) is skipped.
 
 **Taylor analogy breakup** ([O'Rourke and Amsden 1987](../references.md#orourke-amsden-1987)).
 The droplet's distortion $y = x / (C_b r)$, $x$ the displacement of its
@@ -1245,8 +1250,20 @@ $Re_l = \rho_l U r / \mu_l$ and $Ta = Oh\sqrt{We}$, strips the droplet
 toward children of radius $r_c = B_0 \Lambda$:
 $\mathrm{d}r/\mathrm{d}t = -(r - r_c)/\tau_{KH}$,
 $\tau_{KH} = 3.726\,B_1 r / (\Lambda\Omega)$. Over a step, with $r_c$ and
-$\tau_{KH}$ frozen, $r \leftarrow r_c + (r - r_c)\,e^{-\Delta t/\tau_{KH}}$,
-exact and stable; a droplet with $r_c \ge r$ is not stripped. The droplet's
+$\tau_{KH}$ frozen, $r_s \leftarrow r_c + (r_s - r_c)\,e^{-\Delta t/\tau_{KH}}$,
+exact and stable, where $r_s$ is the radius the droplet would have after the
+stripping so far; a droplet with $r_c \ge r_s$ is not stripped. The stripped
+fraction $\sigma = 1 - (r_s/r)^3$ of the droplet's mass is kept per droplet
+and stays in it until $\sigma m \ge$ `shed_fraction` $\times\, m_0$, $m_0$ the
+droplet's mass when it began to be stripped; it then leaves as a child parcel
+of droplets of radius $r_c$ (above) and $\sigma$ restarts, as in Reitz's
+model, where the stripped mass forms new parcels once it is a few percent of
+the parent's (Beale and Reitz). Each parcel thus sheds at most
+$1/$`shed_fraction` child parcels. A child parcel's id is
+$2^{52} + 2^{16}\,\mathrm{id} + k$ for the parent's $k$-th child, unique and
+exact in the double of the restart files, so it depends on neither rank nor
+order; child parcels are stripped in place, $r \leftarrow r_s$ each step,
+rather than shed children of their own. The droplet's
 front, decelerated at $g = U/\tau$ ($\tau$ its velocity relaxation time at
 the step's start), carries Rayleigh-Taylor waves of fastest wave number and
 growth rate
@@ -1262,7 +1279,8 @@ $$
 While their half wavelength $\pi C_{RT}/K_{RT}$ is below $r$, the time they
 have grown is counted (per droplet, kept across restarts); once it exceeds
 $C_\tau/\Omega_{RT}$ the droplet breaks up into children of that radius and
-the count restarts, instead of being stripped in that step.
+the count restarts, and its stripped mass with it, instead of being stripped
+in that step.
 $B_0 = 0.61$, $C_{RT} = 0.1$ and $C_\tau = 1$ are the usual constants; $B_1$
 depends on the injector (about 1 to 60) and defaults to 40.
 
@@ -1309,8 +1327,9 @@ $r_c = R_c$ (diameter $(6\epsilon_c / (\pi n (1 - \epsilon_c)))^{1/3}$, the
 size Kawano et al. and Saha et al. give the fragments), as a parcel by the
 rule above. A droplet with $r \le R_c$ does not burst; below the boiling
 temperature the bubbles collapse ($R = 0$), and the children of a burst start
-without bubbles and without the aerodynamic model's state, which a burst
-replaces in its step. Over a step $\dot R$ and $R_c$ are taken at the step's
+without bubbles and without the aerodynamic model's state (but for its count
+of child parcels, which keeps their ids unique), which a burst replaces in its
+step. Over a step $\dot R$ and $R_c$ are taken at the step's
 end, so the burst time is resolved to a step.
 
 Eq. $\eqref{eq:flash-growth}$ is the inertia-limited growth, the fastest
@@ -1321,11 +1340,10 @@ every liquid. The bubbles' volume is not added to the droplet's, and the
 heat they take is Adachi et al.'s flash rate (above), not their growth: the
 two models share the superheat but not the bubbles.
 
-**What breakup here is not.** Reitz's model, in its later forms, sheds the
-stripped mass into new child parcels and keeps the parent; here a parcel
-represents droplets of one size, so the stripped mass stays in the parcel
-as more droplets of the shrinking size, and no parcels are created. The
-breakup is that of isolated droplets: no collisions or coalescence, no
+**What breakup here is not.** Child parcels leave at their parent's velocity,
+without the velocity normal to the relative velocity some implementations
+add, and TAB and Rayleigh-Taylor breakup create no parcels (a parcel's
+droplets all take one size). The breakup is that of isolated droplets: no collisions or coalescence, no
 primary atomization of a liquid core (the parcels start as droplets), and no
 effect of nearby droplets on the gas the breakup sees beyond the coupling's.
 
@@ -1343,8 +1361,10 @@ them.*
 breakup time against its closed form, and a run's breakup time against it
 (within 2%, the droplet accelerating meanwhile); the children's Sauter radius
 of 2025 parcels against that of the truncated distribution (within 5%, about
-1.6% statistical); one step of the stripping against eq. $\eqref{eq:kh}$ to
-round-off; the Rayleigh-Taylor breakup time and child radius against eq.
+1.6% statistical); the first child parcel's time against the stripping law
+(within 5% and a step), its droplets' radius against $B_0\Lambda$ of eq.
+$\eqref{eq:kh}$ to round-off and its mass against the parent's loss, and the
+later children's 3% each; the Rayleigh-Taylor breakup time and child radius against eq.
 $\eqref{eq:rt}$ (within 3%, from the deceleration over a step); and
 conservation of mass, momentum and energy of a two-way coupled closed box to
 round-off. For flash breakup, a run's burst time against

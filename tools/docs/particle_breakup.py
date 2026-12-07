@@ -140,8 +140,8 @@ surface_tension = {SIGMA}
 
 
 @functools.cache
-def history(binary, U, breakup, n_steps, **keys):
-    """(t, d / d0) of a run."""
+def history(binary, U, breakup, n_steps, column="MAX_D_P", **keys):
+    """(t, d / d0) of a run, of the largest droplets of its parcels (column MAX_D_P) or the smallest (MIN_D_P)."""
     work = Path(tempfile.mkdtemp())
     (work / "input.toml").write_text(stream(U, breakup, n_steps, **keys))
     subprocess.run([str(binary), "-i", "input.toml", "--kokkos-num-threads=2"], cwd=work, check=True,
@@ -150,7 +150,7 @@ def history(binary, U, breakup, n_steps, **keys):
         rows = [r for r in csv.reader(f) if r and not r[0].startswith("#")]
     names = {name: k for k, name in enumerate(rows[0])}
     t = np.array([float(r[names["t"]]) for r in rows[1:]])
-    d = np.array([float(r[names["MEAN_D_P"]]) for r in rows[1:]])
+    d = np.array([float(r[names[column]]) for r in rows[1:]])
     return np.concatenate([[0.0], t]), np.concatenate([[1.0], d / keys.get("d0", D0)])
 
 
@@ -186,13 +186,21 @@ def particle_breakup(P, args):
                                       ('model = "kh_rt"\nB1 = 10.0', "KH-RT, B1 = 10", P["teal"], "--")]:
         t, d = history(args.mallard, 100.0, breakup, n)
         b.plot(t * us, d, color=color, lw=1.6, ls=ls, label=label)
+        rt = np.nonzero(d < 0.5)[0]
+        print(f"particle_breakup: {label} at 100 m/s: largest droplets broken up at {t[rt[0]] * us:.1f} us, "
+              f"{d[-1]:.3f} d0 at the end")
+    kh = 'model = "kh_rt"'
+    t, d = history(args.mallard, 100.0, kh, n, "MIN_D_P")
+    shed = np.nonzero(d < 0.999 * history(args.mallard, 100.0, kh, n)[1])[0]
+    print(f"particle_breakup: KH-RT, B1 = 40: first child parcel at {t[shed[0]] * us:.1f} us, {d[shed[0]]:.3f} d0")
+    b.plot(t[shed] * us, d[shed], color=P["blue"], lw=1.2, ls=":", label="KH-RT, B1 = 40: child parcels")
     b.set_xlim(0.0, n * DT * us)
-    b.set_ylim(0.0, 1.3)
+    b.set_ylim(0.0, 1.45)
     b.set_yticks(np.linspace(0, 1, 6))
     b.set_xlabel("t (µs)")
     b.set_ylabel(r"droplet diameter $d / d_0$")
     b.set_title("at 100 m/s (We = 16)", fontsize=12)
-    b.legend(fontsize=9.5, loc="upper center", ncol=3, handlelength=1.6, columnspacing=1.0)
+    b.legend(fontsize=9.5, loc="upper center", ncol=2, handlelength=1.6, columnspacing=1.0)
     return fig
 
 

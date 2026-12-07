@@ -2,18 +2,19 @@
 #
 # Sixteen 200 um water droplets are released at rest into air at 300 K and one
 # atmosphere streaming at 100 m/s (Weber number rho_g U^2 r / sigma = 16).
-# With model = "kh_rt" the Kelvin-Helmholtz waves strip them slowly until the
-# Rayleigh-Taylor wave on their decelerating fronts breaks them up, and again as
-# the children keep decelerating; with model = "tab" each breaks up once, when
-# its distortion first reaches the breakup amplitude, into children whose size
-# each parcel draws from TAB's distribution. A parcel keeps its mass: its
-# droplets take the children's size and its weight grows.
+# With model = "kh_rt" the Kelvin-Helmholtz waves strip mass off them into child
+# parcels of small droplets until the Rayleigh-Taylor wave on their decelerating
+# fronts breaks them up, and again as they keep decelerating; with model = "tab"
+# each breaks up once, when its distortion first reaches the breakup amplitude,
+# into children whose size each parcel draws from TAB's distribution, its
+# droplets taking the children's size and its weight growing.
 #
 # Run (1,000 steps: 1 s on one CPU thread):
 #   ../../build/src/mallard -i input.toml
 #
-# Result: the droplets first break up at 46.8 us, and at 100 us their
-# diameter is 0.047 of the initial one. With model = "tab" they break up at
+# Result: the droplets shed their first child parcels, of 0.40 of their diameter,
+# at 23 us, break up at 47 us, and at 100 us the 48 parcels hold droplets of
+# 0.047 of the initial diameter. With model = "tab" they break up at
 # 54.8 us (the damped oscillator's closed form in a stream of constant speed:
 # 54.5 us), into children of 0.12 to 0.33 of the diameter, 0.24 on average.
 

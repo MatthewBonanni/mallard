@@ -281,7 +281,8 @@ class Particles {
 
         /**
          * @brief After a step, before relocate(): break the droplets up (a parcel then holds more, smaller
-         *        droplets of the same mass, momentum and energy), remove the droplets below the minimum
+         *        droplets of the same mass, momentum and energy, or sheds a child parcel of the mass Kelvin-Helmholtz
+         *        waves stripped, into a free slot), remove the droplets below the minimum
          *        diameter, and with two-way coupling give the gas state their remaining mass (as vapor), momentum
          *        and energy, deposited as couple() deposits (capturable).
          * @param exchange Fills the halo cells of a State from their owners.
@@ -500,7 +501,7 @@ class Particles {
         void inject(rtype t_now);
         void inject(const rtype * t_now);
 
-        /** @brief Throw if injected particles found no free slot on some rank (collective). */
+        /** @brief Throw if injected or shed particles found no free slot on some rank (collective). */
         void check_capacity() const;
 
         /** @brief The injectors, as mallard check reports them. */
@@ -643,6 +644,14 @@ class Particles {
         double minimum_diameter = 0.0;
         Kokkos::View<rtype **, Kokkos::LayoutRight> scalars;  // (cell, k): mass fractions of the gas (mixtures)
         Kokkos::View<double **, Kokkos::LayoutRight> work;    // (slot, species): droplets' work memory
+        // Child parcels of Kelvin-Helmholtz stripping
+        Kokkos::View<double *[2]> shedding;  // (slot): Breakup::Split child and shed
+        Kokkos::View<uint32_t *> shed_list, shed_free;  // (k): shedding slots, free slots
+        Kokkos::View<uint32_t[2]> shed_counts;  // shedding slots, free slots
+        Kokkos::View<uint64_t> shed_overflow;   // child parcels that found no free slot
+
+        /** @brief Put the child parcels breakup marked in shedding into free slots (capturable). */
+        void shed_children();
         particles::Deposition deposition;
         particles::Quantities quantities;
         particles::ParticleProbes probes;
