@@ -376,12 +376,7 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions) {
             subset.name = region.summary();
             if (region.moving() || region.solution()) {
                 // Its cells at each write: those of positive fraction where it is then
-                std::shared_ptr<const region::SolutionLevels> levels;
-                if (region.solution()) {
-                    levels = std::make_shared<region::SolutionLevels>(*mesh, region.conditions(), species_names,
-                                                                      cell_fields());
-                }
-                auto fractions = std::make_shared<region::MovingFractions>(*mesh, region, levels);
+                auto fractions = regions.moving(*mesh, region, species_names, cell_fields());
                 subset.update = [fractions](const Kokkos::View<const rtype> & time) { fractions->update(time); };
                 subset.moving_fractions = fractions->fractions();
                 subset.solution = region.solution();

@@ -52,6 +52,7 @@
 #include "step_queue.h"
 #include "divergence_report.h"
 #include "synthetic_inflow.h"
+#include "precursor_inflow.h"
 #include "source_terms.h"
 #include "wall_exchange.h"
 #include "expression.h"
@@ -152,6 +153,7 @@ struct BoundaryEntry {
     // inlet_state with nscbc: the mean velocity and Reynolds stress, and synthetic turbulence
     std::shared_ptr<const InletProfile> inlet;
     std::optional<SyntheticInflow::Settings> turbulence;
+    std::optional<PrecursorInflow::Settings> precursor;
 };
 
 /** @brief Thrown inside the time loop when the state stops being valid; run() handles it. */
@@ -544,6 +546,8 @@ class Solver {
          *         or, if it cannot stage it (Probes::can_stage), the probe is left to the host and the queue stops there. */
         bool triggers_read_probe(size_t k) const;
         bool triggers_read_probes() const;
+        /** @brief Whether a trigger reads the residuals of the progress rows, which the host computes at each row. */
+        bool triggers_read_residuals() const;
         /** @brief Whether the step graph's triggers read a convergence value: the step graph updates the convergence. */
         bool convergence_on_device() const;
         /** @brief Whether a convergence value the step graph's triggers read is of probe k, which it then reduces. */
@@ -1186,6 +1190,7 @@ class Solver {
         void read_particles(region::Regions & regions) const;
         void init_particles(region::Regions & regions);  // [particles], before allocate_time_stepping
         void write_particle_probes();   // [[particles.probes]] due at this step
+        void write_particle_trajectories();  // [[particles.trajectories]] due at this step
         /** @brief Enqueue the particle snapshot of data_writers[k] into its pinned mirrors (capturable). */
         void stage_particle_snapshot(size_t k);
         std::unique_ptr<Particles> particles;
@@ -1837,7 +1842,7 @@ class Solver {
         Kokkos::View<rtype **, Kokkos::LayoutRight> sponge_target;
         rtype sponge_dt_max = std::numeric_limits<rtype>::infinity();  // 1 / max strength
         struct MovingSponge {
-            std::shared_ptr<region::MovingFractions> fractions;
+            std::shared_ptr<const region::MovingFractions> fractions;
             Kokkos::View<rtype *> strength;                        // per owned cell, inside the region
             Kokkos::View<rtype **, Kokkos::LayoutRight> target;    // strength times the target state
         };
@@ -1848,8 +1853,8 @@ class Solver {
         Kokkos::View<rtype> characteristic_time;  // device: t + dt, the time of the inlet targets at the step end
         bool characteristic_state_set = false;   // char_state holds the faces' state (from a step or a restart)
         Kokkos::View<rtype *[2]> characteristic_start;  // error control: char_state at the step's start
-        // Synthetic turbulence of inlets, and the time of the targets in char_target
-        std::vector<std::unique_ptr<SyntheticInflow>> inflows;
+        // Synthetic turbulence and precursor planes of inlets, and the time of the targets in char_target
+        std::vector<std::unique_ptr<InflowGenerator>> inflows;
         // Velocities of inlet_state with nscbc depending on t
         TimedInletTargets timed_inlets;
         rtype t_inflow = -1.0;

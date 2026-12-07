@@ -66,6 +66,7 @@ set(MALLARD_TEST_SOURCES
     boundary_coordinates_test.cpp
     boundary_profiles_test.cpp
     synthetic_inflow_test.cpp
+    precursor_inflow_test.cpp
     provenance_test.cpp
     health_test.cpp
     input_upgrade_test.cpp
@@ -87,6 +88,8 @@ set(MALLARD_TEST_SOURCES
     gated_test.cpp
     statistical_convergence_test.cpp
     particle_output_test.cpp
+    particle_crossings_test.cpp
+    particle_trajectories_test.cpp
     particles_coupling_test.cpp
     particles_evaporation_test.cpp
     particles_injection_test.cpp
