@@ -796,10 +796,10 @@ TEST(CurvedTENO, WallConstraintsStopTheFlowThroughCurvedWalls) {
         Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
         auto h_W = Kokkos::create_mirror_view(W);
         for (uint32_t c = 0; c < mesh->n_cells; c++) {
-            h_W(c, 0) = 1.0;
-            h_W(c, 1) = 0.6;
-            h_W(c, 2) = -0.3;
-            h_W(c, 3) = 1.0;
+            h_W(c, 0) = 1.0_r;
+            h_W(c, 1) = 0.6_r;
+            h_W(c, 2) = -0.3_r;
+            h_W(c, 3) = 1.0_r;
         }
         Kokkos::deep_copy(W, h_W);
         TENO teno;
