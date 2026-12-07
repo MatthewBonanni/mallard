@@ -25,6 +25,8 @@
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",
   "examples/poiseuille_pipe/input.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/pulsed_jet/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
