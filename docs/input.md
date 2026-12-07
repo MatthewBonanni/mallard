@@ -1720,6 +1720,53 @@ Statistics of particle expressions over the particles in a region
 | `interval` | Steps between rows, default 1 |
 | `file` | Its CSV file, default `particle_probe_<name>.csv` |
 
+### `[[particles.crossings]]`
+
+The particles leaving through a boundary zone, once each, or crossing a
+surface, at each crossing ([Particle crossings](guide/particles.md#particle-crossings)):
+per row `step`, `t` (of the crossing), `id`, the crossing point `x`, `y`, (`z`),
+for a surface `DIRECTION`, then the fields. At most 8 entries.
+
+| Key | Description |
+|---|---|
+| `name` | Its name. Required |
+| `region` | A boundary zone (by name) particles leave through, or a surface (a curve in 2D) of regions of shapes that does not move: the boundary of a filled region, clipped to at most 2 others (`intersection`, `difference`), at most 8 pieces over every entry. Required |
+| `fields` | Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`, vectors by name, default none |
+| `file` | Its CSV file, default `particle_crossings_<name>.csv` |
+
+### `[[particles.fluxes]]`
+
+The particles crossing a surface or leaving through a boundary zone, counted
+per interval ([Particle fluxes](guide/particles.md#particle-fluxes)): per row
+`step`, `t`, `t_start` (the start of the interval), `PARCELS_OUT`,
+`PARCELS_IN`, `PARCELS_NET`, and for solid particles of one weight and diameter (seeded, not droplets)
+`PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET`, `MASS_OUT`, `MASS_IN`,
+`MASS_NET`, `MASS_RATE`. At most 8 entries.
+
+| Key | Description |
+|---|---|
+| `name` | Its name. Required |
+| `region` | As in `[[particles.crossings]]`: a boundary zone (by name) or a surface of regions of shapes that does not move; its pieces count toward the 8 of `[[particles.crossings]]`. Required |
+| `interval` | Steps between rows, default 1 |
+| `file` | Its CSV file, default `particle_fluxes_<name>.csv` |
+
+### `[[particles.trajectories]]`
+
+A subset of the particles at the start and every `interval` or `time_interval`
+([Particle trajectories](guide/particles.md#particle-trajectories)): per row
+`step`, `t`, `id`, the position `x`, `y`, (`z`), then the fields, sorted by
+step and id. At most 8 entries.
+
+| Key | Description |
+|---|---|
+| `name` | Its name. Required |
+| `interval` | Steps between outputs; give it or `time_interval` |
+| `time_interval` | Simulated time between outputs; give it or `interval` |
+| `fraction` | The share of the particles followed, by a hash of their ids, in (0, 1], default 1 |
+| `region` | Follow the particles seeded inside this filled region of shapes (by name or inline) that does not move, default every particle |
+| `fields` | Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`, vectors by name, default none |
+| `file` | Its CSV file, default `particle_trajectories_<name>.csv` |
+
 ## `[[triggers]]`
 
 A condition on the run and what to do once it holds, evaluated after every
