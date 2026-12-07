@@ -202,7 +202,7 @@ class Probes {
                   const std::vector<std::string> & species_names, bool resume, bool viscous,
                   const std::vector<Data> & cell_data, const Statistics & statistics);
 
-        enum class Format { CSV, HDF5, VTP, VTKHDF };
+        enum class Format { CSV, HDF5, VTP, VTKHDF, PLANES };
         /** @brief A [[write_data]] snapshot of a region of lower dimension: point values on it. */
         struct Snapshot {
             std::string name;        // its prefix
@@ -683,7 +683,7 @@ class Probes {
              */
             struct Motion {
                 const Mesh * mesh = nullptr;
-                std::shared_ptr<region::MovingFractions> fractions;
+                std::shared_ptr<const region::MovingFractions> fractions;
                 Kokkos::View<double *> volumes;
                 Kokkos::View<uint32_t *> covered;
                 Kokkos::View<double *> weights;
@@ -821,6 +821,8 @@ class Probes {
             void sample(const ProbeFields * fields, std::vector<double> & nodes, std::vector<double> & quad,
                         int64_t slot = -1);
             void write_hdf5(uint64_t step, rtype t, const std::vector<double> & values) const;
+            /** @brief Format::PLANES: one plane file of the written variables, numbered by output time (or step). */
+            void write_plane(uint64_t step, rtype t, const std::vector<double> & values) const;
             /** @brief The snapshot block entry of written variable v (no units). */
             snapshot_block::Field field_of(size_t v) const {
                 snapshot_block::Field f;

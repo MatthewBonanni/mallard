@@ -10,6 +10,9 @@ its progress on the terminal and in a machine-readable run record.
 |---|---|---|---|
 | Solution snapshots | `PREFIX.vtkhdf`, the series, which indexes `PREFIX_<n>.vtkhdf` (`<n>`: the step, or with `time_interval` the snapshot's index), a file per snapshot, and the mesh in `PREFIX_mesh.vtkhdf`; with `series = false` `PREFIX_<n>.vtkhdf` and `PREFIX.vtkhdf.series`; VTU: `.vtu`, `.pvtu`, `.pvd` | `[[write_data]]` | [Solution snapshots](#solution-snapshots-write_data) |
 | Particle snapshots | `PREFIX_particles_<n>.vtkhdf`, a file per snapshot, indexed with the mesh's as blocks of `PREFIX.vtkhdf`; alone, or with `particles = "separate"`, by `PREFIX_particles.vtkhdf` (`series = false`: `PREFIX_particles.vtkhdf.series`) | `[[write_data]]` with `particle_fields` | [Particle snapshots](#particle-snapshots) |
+| Particle crossings | `particle_crossings_<name>.csv` | `[[particles.crossings]]` | [Particle crossings](particles.md#particle-crossings) |
+| Particle fluxes | `particle_fluxes_<name>.csv` | `[[particles.fluxes]]` | [Particle fluxes](particles.md#particle-fluxes) |
+| Particle trajectories | `particle_trajectories_<name>.csv` | `[[particles.trajectories]]` | [Particle trajectories](particles.md#particle-trajectories) |
 | Restart files | `PREFIX_<step>.restart` | `[[write_data]]` with `format = "restart"` | [Initialization and restarts](initialization.md#restarts) |
 | Terminal output | standard output (errors: standard error) | always; `[output] check_interval` sets the progress rows | [Terminal output](#terminal-output) |
 | Run record | `mallard.jsonl` | on by default; `[output] run_log` | [Run record](#run-record-mallardjsonl) |
@@ -51,7 +54,7 @@ fields = ["P", "T"]
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 64 more.
+and 65 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -852,7 +855,8 @@ in 2D. The positions are the snapshot's points and its time is the snapshot's,
 so `x`, `y`, `z` and `t` are not listed. `region`, a volume (an area in 2D),
 keeps the particles inside it, as it keeps the cells; it must be analytic and
 not move. A surface or curve has no particles in it: count the particles
-crossing it with `[[particles.crossings]]`.
+crossing it with [`[[particles.crossings]]`](particles.md#particle-crossings),
+or count them per interval with [`[[particles.fluxes]]`](particles.md#particle-fluxes).
 
 Each snapshot's particles are a file of their own,
 `PREFIX_particles_<n>.vtkhdf` (`<n>` numbered as the mesh's snapshots), and a
@@ -1004,7 +1008,7 @@ check_interval = 100   # a progress row every 100 steps
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 65 more.
+and 66 more.
 
 Rank 0 prints a header (version, build, device), the setup time of each
 stage, then the Mesh, Physics (with the case's units, `physics.units`),
@@ -1344,7 +1348,7 @@ stall_steps = 10000         # ... and stalled when its largest residual has not 
 | <a id="w-health-dt-collapse"></a>`W-HEALTH-DT-COLLAPSE` | With `run.cfl`: a step's stable time step at CFL 1 is below a tenth of its median over the last 20 progress rows (judged from the 5th), and the time step with it: a wave speed or a viscosity that jumped, a cell in trouble. At a fixed `dt` the same shows as `W-HEALTH-CFL-SPIKE` | `dt_cfl1`, `median`, `dt` |
 | <a id="w-health-rejected-steps"></a>`W-HEALTH-REJECTED-STEPS` | With [error control](numerics.md): more than a quarter of the steps tried since the previous progress row were rejected. The controller is fighting the solution: tighten nothing, look at what changed in the flow | `rejected`, `tried`, `since_step` |
 | <a id="w-health-stall"></a>`W-HEALTH-STALL` | With `steady_residual`: the largest of the progress rows' `residuals` has not halved in `stall_steps` steps, and is still above `steady_residual`. The run has stopped converging: a flow that is not steady (vortex shedding, a separated shear layer), or a tolerance below the precision's round-off. Warned again once the residual halves and stalls anew | the `residuals`, `steady_residual`, `since_step`, `residual_since` |
-| `converged` (event) | With `steady_residual`: every one of a progress row's `residuals` is at or below it, once per run. The run goes on to its stop: stop it with `mallard ctl stop` | the `residuals`, `steady_residual` |
+| `converged` (event) | With `steady_residual`: every one of a progress row's `residuals` is at or below it, once per run. The run goes on to its stop: stop it with `mallard ctl stop`, or with a [trigger](running.md#triggers) on `residuals_RHO`, `residuals_MOMENTUM` and `residuals_ENERGY` | the `residuals`, `steady_residual` |
 | <a id="w-health-job-time"></a>`W-HEALTH-JOB-TIME` | The scheduler ends the job before the run's own stop: its ETA is beyond the job's end, or 90% of the job's time is used. The job's end comes from `SLURM_JOB_END_TIME`, which Slurm sets in a batch job. Not when `t_wall_stop` ends the run before the job does, with its final output and restart. A job killed at its limit has no end record, and its last restart file is the last one written on schedule: set `t_wall_stop` a few minutes below the limit (`mallard ctl set t_wall_stop=...`), or have Slurm signal the run (`#SBATCH --signal=USR2@120`, [MPI launchers and Slurm](running.md#mpi-launchers-and-slurm)) | `job_left` (seconds), `eta` (`null` if unknown) |
 | `wall_time` (event) | 90% of `[run] t_wall_stop` is used, once per run: the run stops soon, with its final output and restart | `wall`, `t_wall_stop` |
 | <a id="w-health-ledger"></a>`W-HEALTH-LEDGER` | A checked balance of the [conservation ledger](#conservation-ledger) has an unexplained relative change above 10<sup>5</sup> machine epsilons, once per quantity: something changes the totals that neither the boundaries, the sources nor the repairs explain. Report it with the input | (`step`, `t` only) |

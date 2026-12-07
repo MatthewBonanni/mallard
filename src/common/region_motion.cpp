@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -149,11 +150,12 @@ struct ShapeSampler {
     Kokkos::View<const uint32_t *> cell_nodes, cell_offsets;
     Kokkos::View<double **, Kokkos::LayoutLeft> sampled;
     Kokkos::View<const rtype> time;
+    Kokkos::View<const uint8_t> current;
     bool bounded = true, axisymmetric = false;
 
     KOKKOS_INLINE_FUNCTION void operator()(const Kokkos::TeamPolicy<>::member_type & member) const {
         const uint32_t c = static_cast<uint32_t>(member.league_rank());
-        if ((curved(c) >= 0) != CURVED) return;
+        if (current() || (curved(c) >= 0) != CURVED) return;
         const sampler::TeamScratch scratch = GPU_SAMPLING ? sampler::team_scratch(member) : sampler::TeamScratch{};
         const double t = static_cast<double>(time());
         for (uint32_t i = 0; i < leaves.extent(0); i++) {
@@ -788,6 +790,9 @@ MovingFractions::MovingFractions(const Mesh & mesh, const Region & region, const
     nodes_of_cell = Kokkos::create_mirror_view_and_copy(DeviceMemory(), mesh.h_nodes_of_cell);
     offsets_nodes_of_cell = Kokkos::create_mirror_view_and_copy(DeviceMemory(), mesh.h_offsets_nodes_of_cell);
     host_time = Kokkos::View<rtype>("region_moving_time");
+    placed = Kokkos::View<rtype>("region_moving_placed");
+    Kokkos::deep_copy(placed, std::numeric_limits<rtype>::quiet_NaN());
+    current = Kokkos::View<uint8_t>("region_moving_current");
     m_fractions = Kokkos::View<double *>("region_moving_fractions", n_cells);
     shapes = Kokkos::View<double **, Kokkos::LayoutLeft>("region_moving_shapes", n_cells, h_leaves.size());
 }
@@ -799,13 +804,22 @@ void MovingFractions::update(const Kokkos::View<const rtype> & time) const {
         m_levels->update(time);
         level = m_levels->levels();
         centroid = m_levels->centroids();
+    } else {
+        const Kokkos::View<rtype> last = placed;
+        const Kokkos::View<uint8_t> now = current;
+        gated::parallel_for("region_moving_current", 1, KOKKOS_LAMBDA(const int) {
+            now() = time() == last() ? 1 : 0;
+            last() = time();
+        });
     }
+    const Kokkos::View<const uint8_t> skip = current;
     const Kokkos::View<Node *> n = nodes;
     const Kokkos::View<const Motion *> m = motions;
     const Kokkos::View<const Step *> s = steps;
     const kexpr::ProgramTable<> of_t = times;
     if (m.extent(0) > 0) {
         gated::parallel_for("region_motion", m.extent(0), KOKKOS_LAMBDA(const uint32_t k) {
+            if (skip()) return;
             const double t = static_cast<double>(time());
             auto value = [&](const uint32_t p) { return of_t(p, kexpr::ArrayVariables{&t}); };
             move(m(k), s.data(), value, n(m(k).node));
@@ -834,6 +848,7 @@ void MovingFractions::update(const Kokkos::View<const rtype> & time) const {
             kernel.cell_offsets = cell_offsets;
             kernel.sampled = sampled;
             kernel.time = time;
+            kernel.current = skip;
             kernel.bounded = bounded;
             kernel.axisymmetric = axisymmetric;
             launch(kernel, n_cells);
@@ -856,6 +871,7 @@ void MovingFractions::update(const Kokkos::View<const rtype> & time) const {
     }
     const Kokkos::View<double *> out = m_fractions;
     gated::parallel_for("region_moving_fractions", n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+        if (skip()) return;
         double stack[MAX_STACK];
         int top = -1;
         for (uint32_t i = 0; i < o.extent(0); i++) {
