@@ -1211,8 +1211,9 @@ void Solver::check_superheat(CheckReport & r) {
     if (is_distributed()) p_min = comm::allreduce(p_min, comm::Op::MIN);
     const std::string boiling = "the boiling temperature is " + logging::format("%.4g", particles->boiling_temperature(p_min)) +
                                 " K at the lowest gas pressure, " + logging::format("%.4g", p_min) + " Pa";
-    const std::string regime = particles->flash_boiling() ? "flash boiling (Adachi et al.)"
-                                                          : "no flash boiling (flash_boiling = \"none\")";
+    const std::string regime = std::string(particles->flash_boiling() ? "flash boiling (Adachi et al.)"
+                                                                      : "no flash boiling (flash_boiling = \"none\")") +
+                               (particles->flash_breakup() ? " and flash breakup (Senda et al.)" : "");
     CheckEstimate e;
     e.id = "droplet_superheat";
     e.quantity = "droplet superheat T_p - T_b(p)";
@@ -1227,6 +1228,10 @@ void Solver::check_superheat(CheckReport & r) {
         e.value = h.largest;
         e.basis = logging::count(h.superheated, "droplet") + " of " + std::to_string(h.droplets) +
                   " above the boiling temperature at their cell's pressure: " + regime;
+        if (particles->flash_breakup()) {
+            e.basis += ", the most superheated bursting into droplets of " +
+                       logging::format("%.3g", particles->flash_burst_diameter(h.largest)) + " m";
+        }
     }
     r.resolution.push_back(std::move(e));
 }

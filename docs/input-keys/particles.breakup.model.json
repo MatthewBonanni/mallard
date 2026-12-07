@@ -1,4 +1,5 @@
 {
+ "default": "\"none\"",
  "dims": [
   2
  ],
@@ -9,6 +10,7 @@
  "type": "string",
  "values": [
   "kh_rt",
+  "none",
   "tab"
  ]
 }

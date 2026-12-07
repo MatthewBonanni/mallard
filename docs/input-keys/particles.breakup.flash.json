@@ -1,0 +1,14 @@
+{
+ "default": "\"none\"",
+ "dims": [
+  2
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/droplets.toml"
+ ],
+ "type": "string",
+ "values": [
+  "none",
+  "senda"
+ ]
+}

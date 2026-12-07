@@ -337,6 +337,12 @@ class Particles {
 
         /** @brief Whether droplets flash-boil when superheated (flash_boiling, not "none"). */
         bool flash_boiling() const { return is_droplet && droplet.flash != particles::FlashBoiling::NONE; }
+        /** @brief Whether flashing droplets burst ([particles.breakup] flash, not "none"). */
+        bool flash_breakup() const { return is_droplet && breakup.flash != particles::FlashBreakup::NONE; }
+        /** @brief The diameter flashing droplets superheated by dT burst into: the spacing of their bubbles. */
+        double flash_burst_diameter(const double dT) const {
+            return 2.0 * particles::flash_bubble_radius(dT, breakup.void_fraction);
+        }
 
         /**
          * @brief The droplets of this rank (all ranks with all_ranks: collective) and those above the boiling

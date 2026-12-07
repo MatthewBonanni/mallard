@@ -1,8 +1,9 @@
 /**
  * @file particle_breakup.h
  * @author Matthew Bonanni (mbonanni001@gmail.com)
- * @brief Secondary breakup of droplets: Taylor analogy breakup (TAB) and the
- *        Kelvin-Helmholtz/Rayleigh-Taylor wave model (KH-RT). A parcel stays
+ * @brief Secondary breakup of droplets: Taylor analogy breakup (TAB), the
+ *        Kelvin-Helmholtz/Rayleigh-Taylor wave model (KH-RT), and the bursting
+ *        of flashing droplets by the bubbles inside them. A parcel stays
  *        one parcel: its droplets take the size of the children and its weight
  *        grows so that it keeps its mass, momentum and energy.
  * @version 0.1
@@ -25,6 +26,20 @@ namespace particles {
 
 /** @brief Secondary breakup model of droplets. */
 enum class BreakupModel : uint8_t { NONE, TAB, KH_RT };
+
+/** @brief Breakup of flashing droplets: none, or bursting by the bubbles nucleating inside them (Senda et al. 1994). */
+enum class FlashBreakup : uint8_t { NONE, SENDA };
+
+/**
+ * @brief The radius the bubbles inside a liquid superheated by dT (K) reach when their volume is the fraction eps of
+ *        the droplet: (3 eps / (4 pi n (1 - eps)))^(1/3), with n = 5.757e12 exp(-5.279 / dT) bubbles per m^3 of
+ *        liquid (Senda et al. 1994). The droplet then bursts into droplets of this radius, whose diameter is the
+ *        spacing of the bubbles (Kawano et al. 2004).
+ */
+KOKKOS_INLINE_FUNCTION double flash_bubble_radius(const double dT, const double eps) {
+    const double n = 5.757e12 * Kokkos::exp(-5.279 / dT);
+    return Kokkos::cbrt(3.0 * eps / (4.0 * Kokkos::numbers::pi_v<double> * n * (1.0 - eps)));
+}
 
 /** @brief O'Rourke and Amsden's (1987) constants of the Taylor analogy. */
 namespace tab {
@@ -131,17 +146,26 @@ struct RayleighTaylor {
  *        (Reitz 1987; Beale and Reitz 1999): the fastest Kelvin-Helmholtz wave strips a droplet toward B0 times its
  *        wavelength, dr/dt = -(r - B0 Lambda) / tau, tau = 3.726 B1 r / (Lambda Omega); a Rayleigh-Taylor wave
  *        shorter than the diameter, growing for longer than C_tau / Omega_RT (the time kept per droplet), breaks it
- *        into children of half its wavelength, pi C_RT / K_RT.
+ *        into children of half its wavelength, pi C_RT / K_RT. Flash breakup (Senda et al. 1994; Kawano et al.
+ *        2004): in a droplet above its boiling temperature the bubbles grow at the inertial (Rayleigh) rate
+ *        (2/3 (p_sat(T_p) - p) / rho_l)^(1/2) from nothing (their radius kept per droplet), and when their volume
+ *        reaches the critical void fraction the droplet bursts into droplets of the bubbles' spacing.
  */
 struct Breakup {
     BreakupModel model = BreakupModel::NONE;
-    double B0 = 0.61, B1 = 40.0, C_RT = 0.1, C_tau = 1.0;
+    FlashBreakup flash = FlashBreakup::NONE;
+    double B0 = 0.61, B1 = 40.0, C_RT = 0.1, C_tau = 1.0, void_fraction = 0.55;
     uint64_t seed = 0;
 
-    /** @brief Values each droplet keeps: TAB's distortion and its rate, KH-RT's time of Rayleigh-Taylor growth. */
-    KOKKOS_INLINE_FUNCTION uint32_t n_state() const {
+    KOKKOS_INLINE_FUNCTION bool active() const { return model != BreakupModel::NONE || flash != FlashBreakup::NONE; }
+
+    /** @brief Values of the model each droplet keeps: TAB's distortion and its rate, KH-RT's time of Rayleigh-Taylor growth. */
+    KOKKOS_INLINE_FUNCTION uint32_t n_model_state() const {
         return model == BreakupModel::TAB ? 2u : model == BreakupModel::KH_RT ? 1u : 0u;
     }
+
+    /** @brief Values each droplet keeps: the model's, then, with flash breakup, the radius of its bubbles. */
+    KOKKOS_INLINE_FUNCTION uint32_t n_state() const { return n_model_state() + (flash != FlashBreakup::NONE ? 1u : 0u); }
 
     /** @brief The draw of the children's radius of the uniform numbers of r: the radius by mass up to r_max. */
     KOKKOS_INLINE_FUNCTION static double draw_radius(const Random & random, const double r32, const double r_max) {
@@ -157,17 +181,27 @@ struct Breakup {
 
     /**
      * @brief Breakup over the step dt of the droplet with block values y and state of the parcel id: the fraction of
-     *        its mass each child carries (1 if none), in gas of density rho_g at relative speed U that decelerates
-     *        it at g.
+     *        its mass each child carries (1 if none), in gas of density rho_g and pressure p at relative speed U that
+     *        decelerates it at g.
      */
-    KOKKOS_INLINE_FUNCTION double apply(const Droplet & drop, const rtype * y, const double rho_g, const double U,
-                                        const double g, const double dt, const uint64_t id, rtype * state) const {
+    KOKKOS_INLINE_FUNCTION double apply(const Droplet & drop, const rtype * y, const double rho_g, const double p,
+                                        const double U, const double g, const double dt, const uint64_t id,
+                                        rtype * state) const {
         const double M = static_cast<double>(y[Droplet::MASS]);
-        if (model == BreakupModel::NONE || !(M >= drop.minimum_mass) || !(M > 0.0) || !(dt > 0.0)) return 1.0;
+        if (!active() || !(M >= drop.minimum_mass) || !(M > 0.0) || !(dt > 0.0)) return 1.0;
         const double Tp = Kokkos::fmin(drop.temperature(y), drop.liquid.critical_temperature);
-        const double rho_l = drop.liquid.density_at(Tp), sigma = drop.liquid.surface_tension_at(Tp);
-        const double mu_l = drop.liquid.viscosity_at(Tp);
+        const double rho_l = drop.liquid.density_at(Tp);
         const double r = 0.5 * drop.diameter_of(M, Tp);
+        if (flash != FlashBreakup::NONE) {
+            const double r_burst = flash_burst(drop.liquid, Tp, rho_l, r, p, dt, state[n_model_state()]);
+            if (r_burst < r) {
+                for (uint32_t k = 0; k < n_model_state(); k++) state[k] = 0.0_r;
+                const double q = r_burst / r;
+                return q * q * q;
+            }
+        }
+        if (model == BreakupModel::NONE) return 1.0;
+        const double sigma = drop.liquid.surface_tension_at(Tp), mu_l = drop.liquid.viscosity_at(Tp);
         double r_new = r;
         if (model == BreakupModel::TAB) {
             using namespace tab;
@@ -212,6 +246,28 @@ struct Breakup {
         if (!(r_new < r)) return 1.0;
         const double q = r_new / r;
         return q * q * q;
+    }
+
+    /**
+     * @brief Grow the radius R of the bubbles in a droplet of radius r at temperature Tp over dt, in gas at p: the
+     *        radius it bursts into, or r. Bubbles collapse below the boiling temperature, and after a burst the
+     *        children start without; a droplet no larger than the bubbles' spacing does not burst.
+     */
+    KOKKOS_INLINE_FUNCTION double flash_burst(const Liquid & liquid, const double Tp, const double rho_l, const double r,
+                                              const double p, const double dt, rtype & R) const {
+        const double dT = Tp - liquid.boiling_temperature_at(p), dp = liquid.saturation_pressure(Tp) - p;
+        if (!(dT > 0.0) || !(dp > 0.0)) {
+            R = 0.0_r;
+            return r;
+        }
+        const double grown = static_cast<double>(R) + Kokkos::sqrt(2.0 / 3.0 * dp / rho_l) * dt;
+        const double R_c = flash_bubble_radius(dT, void_fraction);
+        if (grown < R_c) {
+            R = static_cast<rtype>(grown);
+            return r;
+        }
+        R = 0.0_r;
+        return Kokkos::fmin(R_c, r);
     }
 };
 

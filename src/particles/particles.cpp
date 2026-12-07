@@ -418,29 +418,44 @@ particles::Breakup read_breakup(const Input & table, const particles::Droplet & 
     particles::Breakup b;
     if (!contains_optional(table, "breakup")) return b;
     const Input & t = table.at("breakup");
-    const std::vector<std::string> models = {"kh_rt", "tab"};
+    const std::vector<std::string> flashes = {"none", "senda"};
+    record_options("particles.breakup.flash", flashes);
+    const std::string flash = find_value_or<std::string>(t, "flash", "none");
+    if (std::find(flashes.begin(), flashes.end(), flash) == flashes.end()) {
+        throw not_accepted(t, "particles.breakup.flash", flash, flashes);
+    }
+    b.flash = flash == "senda" ? particles::FlashBreakup::SENDA : particles::FlashBreakup::NONE;
+    const std::vector<std::string> models = {"kh_rt", "none", "tab"};
     record_options("particles.breakup.model", models);
-    if (!contains_optional(t, "model")) throw missing_key(t, "particles.breakup.model");
-    const std::string model = find_value<std::string>(t, "model");
+    if (!contains_optional(t, "model") && b.flash == particles::FlashBreakup::NONE) {
+        throw missing_key(t, "particles.breakup.model");
+    }
+    const std::string model = find_value_or<std::string>(t, "model", "none");
     if (std::find(models.begin(), models.end(), model) == models.end()) {
         throw not_accepted(t, "particles.breakup.model", model, models);
     }
-    b.model = model == "tab" ? particles::BreakupModel::TAB : particles::BreakupModel::KH_RT;
-    const auto constant = [&](const char * key, double & value) {
+    b.model = model == "tab"     ? particles::BreakupModel::TAB
+              : model == "kh_rt" ? particles::BreakupModel::KH_RT
+                                 : particles::BreakupModel::NONE;
+    const auto constant = [&](const char * key, double & value, const double below) {
         value = static_cast<double>(find_real_or(t, key, dim::none, static_cast<rtype>(value)));
-        if (!(value > 0.0) || !std::isfinite(value)) {
+        if (!(value > 0.0) || !(value < below)) {
             throw InputError(Diagnostic{.key = std::string("particles.breakup.") + key, .line = line_of(t, key),
-                                        .message = "must be positive", .docs = BREAKUP_DOCS});
+                                        .message = std::isfinite(below) ? "must be between 0 and 1" : "must be positive",
+                                        .docs = BREAKUP_DOCS});
         }
     };
+    const double any = std::numeric_limits<double>::infinity();
     if (b.model == particles::BreakupModel::TAB) {
         b.seed = find_value_or<uint64_t>(t, "seed", 0);
-    } else {
-        constant("B0", b.B0);
-        constant("B1", b.B1);
-        constant("C_RT", b.C_RT);
-        constant("C_tau", b.C_tau);
+    } else if (b.model == particles::BreakupModel::KH_RT) {
+        constant("B0", b.B0, any);
+        constant("B1", b.B1, any);
+        constant("C_RT", b.C_RT, any);
+        constant("C_tau", b.C_tau, any);
     }
+    if (b.flash != particles::FlashBreakup::NONE) constant("void_fraction", b.void_fraction, 1.0);
+    if (b.model == particles::BreakupModel::NONE) return b;
     const particles::Liquid & l = drop.liquid;
     for (const auto & [key, value] : {std::pair<const char *, double>{"surface_tension", l.surface_tension_at(T)},
                                       std::pair<const char *, double>{"viscosity", l.viscosity_at(T)}}) {
@@ -1087,7 +1102,7 @@ void Particles::remove_evaporated(const State & state, const std::function<void(
     const double m_min = droplet.minimum_mass;
     const particles::Droplet drop = droplet;
     const auto prop = props;
-    if (breakup.model != particles::BreakupModel::NONE) {
+    if (breakup.active()) {
         // In the gas of the step's last stage, decelerated as at its start, over the step's dt
         const particles::Breakup model = breakup;
         const auto Wp = W_point;
@@ -1106,7 +1121,8 @@ void Particles::remove_evaporated(const State & state, const std::function<void(
             }
             const double tau = static_cast<double>(start(s, particles::Droplet::TAU));
             const double g = tau > 0.0 ? Kokkos::sqrt(g2) / tau : 0.0;
-            const double f = model.apply(drop, y, static_cast<double>(Wp(s, 0)), Kokkos::sqrt(U2), g,
+            const double f = model.apply(drop, y, static_cast<double>(Wp(s, 0)), static_cast<double>(Wp(s, N_DIM + 1)),
+                                         Kokkos::sqrt(U2), g,
                                          static_cast<double>(start(s, particles::Droplet::DT)), ids(s), &prop(s, 2));
             if (!(f < 1.0)) return;
             for (uint32_t k = 0; k < particles::Droplet::N_VALUES; k++) y[k] = static_cast<rtype>(f * static_cast<double>(y[k]));
@@ -1877,6 +1893,7 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
                            : breakup.model == particles::BreakupModel::KH_RT ? ", KH-RT breakup (B0 " + logging::real(breakup.B0) +
                                                                                    ", B1 " + logging::real(breakup.B1) + ")"
                                                                              : std::string()) +
+                          (flash_breakup() ? ", flash breakup (Senda et al.)" : "") +
                           ", removed below a diameter of " + logging::real(minimum_diameter);
         }
         lines.emplace_back(is_droplet ? "Droplets" : "Solid particles", solid_text);
