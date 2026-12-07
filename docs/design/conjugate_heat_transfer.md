@@ -1,8 +1,9 @@
 # Conjugate heat transfer
 
-Status: implemented (#437), stages 1 to 3, and curved interfaces (#1757). Not yet: ledger terms, probes and
+Status: implemented (#437), stages 1 to 3, curved interfaces (#1757), and the heated-cylinder validation
+(`examples/heated_cylinder`, #1756). Not yet: ledger terms, probes and
 region snapshots in solids, sources over regions (they are per solid zone),
-and the Luikov, heated-cylinder and flame-quenching validations. Decisions are marked **Decision**, and the alternatives
+and the Luikov and flame-quenching validations. Decisions are marked **Decision**, and the alternatives
 considered are kept with each, so a decision can still be revisited.
 
 Conjugate heat transfer (CHT) solves heat conduction in solid regions and

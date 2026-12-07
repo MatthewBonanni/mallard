@@ -32,6 +32,11 @@ name = "sides"
 type = "adiabatic"
 ```
 
+*Used in:*
+[`conjugate_wall`](https://matthewbonanni.github.io/mallard/docs/examples/#conjugate-wall),
+[`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder),
+[`cooled_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#cooled-channel).
+
 Every key: [input reference](../input.md#solids).
 
 ## The interface
@@ -83,9 +88,37 @@ the solids meet on the same curve. The solids' own outer zones can be curved
 the same way. Without a `solid_interface` zone in the file, the interface is
 the polygon of its straight faces.
 
+![Meshes of two conjugate cases: a heated wire of quadrilaterals inside quadrilaterals of air, with the circle between them drawn as the curved interface and a zoom showing its faces bowing out of the straight chords between their nodes; and a cooled channel of triangles in the air and quadrilaterals in the wall, meeting node for node at a straight interface](../images/guide/conjugate-walls-mesh-light.svg#gh-light-mode-only)
+![Meshes of two conjugate cases: a heated wire of quadrilaterals inside quadrilaterals of air, with the circle between them drawn as the curved interface and a zoom showing its faces bowing out of the straight chords between their nodes; and a cooled channel of triangles in the air and quadrilaterals in the wall, meeting node for node at a straight interface](../images/guide/conjugate-walls-mesh-dark.svg#gh-dark-mode-only)
+
+The meshes of [`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder)
+(above), whose mesh writes the interface as second-order lines, and of
+[`cooled_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#cooled-channel)
+(below), triangles in the air and quadrilaterals in the wall. Flow and solid
+cells need not be of one kind, but they share the interface's nodes.
+
 Zones of the mesh file that bound both flow and solid cells, like the `bottom`
 of a domain whose lower part is solid, take both a `[[boundaries]]` entry (for
 the flow's faces) and a `[[solid_boundaries]]` entry (for the solids').
+
+## Examples
+
+![Steady temperature of the two cases: around the heated wire, the uniformly hot wire and its warm wake, and along the line through it the temperature continuous from air to wire and back; in the cooled channel, the air cooling along the channel through the wall, and the profile across air and wall at one station on the exact mode](../images/guide/conjugate-walls-temperature-light.svg#gh-light-mode-only)
+![Steady temperature of the two cases: around the heated wire, the uniformly hot wire and its warm wake, and along the line through it the temperature continuous from air to wire and back; in the cooled channel, the air cooling along the channel through the wall, and the profile across air and wall at one station on the exact mode](../images/guide/conjugate-walls-temperature-dark.svg#gh-dark-mode-only)
+
+In `heated_cylinder` a tungsten wire 5 um across, heated by 1e11 W/m^3,
+gives its heat to air at Re = 20. A first run brings the wire to the
+adiabatic temperature of the flow, 1.5 K above the air's at Mach 0.18. A
+second run, restarted from it, heats the wire, and the Nusselt number counts
+from that temperature: 2.457, within 2.6% of three correlations of
+experiments and computations. In `cooled_channel` air at 350 K
+flows through a microchannel whose PDMS walls are cooled by water on their
+outer faces. Downstream the temperature decays in the exact mode of the
+conjugate Graetz problem, and the wall's resistance holds the interface at
+half the air's excess temperature: the decay rate is within 0.6% of the
+exact one, the Nusselt number within 1.3%, and the interface's share 0.503
+against 0.502. In both cases the temperature is continuous across the
+interface.
 
 ## Time stepping
 

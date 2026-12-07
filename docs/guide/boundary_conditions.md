@@ -29,7 +29,7 @@ nscbc = { L = 1.0 }     # an option: non-reflecting
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 55 more.
+and 57 more.
 
 The `type` names the condition: its kind first (`wall_`, `inlet_`,
 `outlet_`), then what it prescribes. It is always explicit, never inferred
@@ -933,6 +933,7 @@ T = 300.0
 
 *Used in:*
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
+[`cooled_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#cooled-channel),
 [`channel_inlet`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet),
 [`channel_inlet_data`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inlet-data),
 [`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet).
@@ -1026,9 +1027,9 @@ p = 101325.0
 [`wedge`](https://matthewbonanni.github.io/mallard/docs/examples/#wedge),
 [`nozzle`](https://matthewbonanni.github.io/mallard/docs/examples/#nozzle),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
-[`average_outlet`](https://matthewbonanni.github.io/mallard/docs/examples/#average-outlet),
-[`forced_inlet`](https://matthewbonanni.github.io/mallard/docs/examples/#forced-inlet)
-and 17 more.
+[`cooled_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#cooled-channel),
+[`average_outlet`](https://matthewbonanni.github.io/mallard/docs/examples/#average-outlet)
+and 18 more.
 
 **Imposes** the pressure `p` on subsonic faces (the incoming acoustic wave),
 with the velocity and temperature of the interior (the other waves leave);
@@ -1133,10 +1134,10 @@ T = 1.0
 *Used in:*
 [`sphere_mach3`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-mach3),
 [`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
+[`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder),
 [`sphere_axisymmetric`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-axisymmetric),
-[`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet),
-[`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
-and 2 more.
+[`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet)
+and 3 more.
 
 **Imposes** a characteristic free stream: the outgoing Riemann invariant
 comes from the interior and the incoming one from the free stream, entropy and
@@ -1169,7 +1170,7 @@ type = "symmetry"
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach),
 [`wedge`](https://matthewbonanni.github.io/mallard/docs/examples/#wedge),
 [`explosion_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#explosion-3d)
-and 34 more.
+and 35 more.
 
 **Imposes** zero normal velocity and zero normal gradients (the ghost mirrors
 the interior); under gravity it continues the hydrostatic pressure.
