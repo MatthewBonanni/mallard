@@ -67,6 +67,7 @@ import theory
 import time_integrators
 import triple_flame_sensor
 import viscous_gradients
+import wall_constraints
 import work_precision
 
 
@@ -113,6 +114,7 @@ def main():
     time_integrators.figures()
     triple_flame_sensor.figures()
     viscous_gradients.figures()
+    wall_constraints.figures()
     work_precision.figures()
     if args.mallard:
         case_view.figures(args.mallard, args.mallard3d)
