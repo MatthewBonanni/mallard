@@ -26,6 +26,8 @@
 
 #include "gmsh_fixtures.h"
 #include "periodic_fixtures.h"
+#include "polyhedral_fixtures.h"
+#include "scratch.h"
 #include "solver.h"
 #include "test_fixtures.h"
 #include "verification.h"
@@ -45,13 +47,25 @@ struct Case {
     std::string run = "n_steps = 10\ncfl = 0.25\n";
     std::string integrator = "SSPRK3";
     std::string boundaries;
+    std::string file;  ///< mesh = "polyhedra": the OpenFOAM case of write_checkerboard_polymesh
 };
 
 std::string make_input(const Case & c) {
     std::ostringstream s;
-    s << "[run]\n" << c.run << "[mesh]\ntype = \"" << c.mesh << "\"\n";
-    for (size_t d = 0; d < 3; d++) s << "N" << "xyz"[d] << " = " << c.n[d] << "\nL" << "xyz"[d] << " = " << c.L[d] << "\n";
-    s << periodic_sides(c.dirs)
+    s << "[run]\n" << c.run;
+    if (c.mesh == "polyhedra") {
+        s << "[mesh]\ntype = \"file\"\nfilename = \"" << c.file << "\"\n";
+        const char * pairs[3] = {"\"left\", \"right\"", "\"bottom\", \"top\"", "\"back\", \"front\""};
+        for (size_t d = 0; d < 3; d++) {
+            s << "[[periodic]]\nzones = [" << pairs[d] << "]\ntranslation = [" << (d == 0) << ", " << (d == 1) << ", "
+              << (d == 2) << "]\n";
+        }
+    } else {
+        s << "[mesh]\ntype = \"" << c.mesh << "\"\n";
+        for (size_t d = 0; d < 3; d++) s << "N" << "xyz"[d] << " = " << c.n[d] << "\nL" << "xyz"[d] << " = " << c.L[d] << "\n";
+        s << periodic_sides(c.dirs);
+    }
+    s
       << "[initialize]\ntype = \"constant\"\nu = [0.0, 0.0, 0.0]\np = 1.0\nT = 1.0\n"
       << c.boundaries
       << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"" << c.integrator << "\"\n"
@@ -159,6 +173,10 @@ double advection_error(const std::string & mesh, const std::string & dirs, const
     c.recon = recon;
     c.extra_recon = recon == "TENO" ? "order = " + std::to_string(order) + "\n" : recon == "MUSCL" ? "limiter = \"none\"\n" : "";
     c.integrator = "RK4";
+    if (mesh == "polyhedra") {
+        c.file = (rank_scratch_dir() / ("mallard_polyhedra_" + std::to_string(n))).string();
+        write_checkerboard_polymesh(c.file, n, 0.04);
+    }
     const char * zones[3][2] = {{"left", "right"}, {"bottom", "top"}, {"back", "front"}};
     std::array<double, 3> velocity = {1.0, 0.5, 0.25};
     for (size_t d = 0; d < 3; d++) {
@@ -224,7 +242,8 @@ TEST_P(PeriodicAdvection3D, SmoothWaveConvergesAtDesignOrder) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Periodic, PeriodicAdvection3D,
-    ::testing::Values(AdvectionParam{"cartesian", "MUSCL", 8, 0.25}, AdvectionParam{"cartesian", "TENO4", 8, 0.25}));
+    ::testing::Values(AdvectionParam{"cartesian", "MUSCL", 8, 0.25}, AdvectionParam{"cartesian", "TENO4", 8, 0.25},
+                      AdvectionParam{"polyhedra", "MUSCL", 4, 0.5}));
 
 // The rest of the verification manual's matrix of reconstructions and cell
 // types: run by tools/docs/verification.py, too slow for every CI run. First
@@ -240,6 +259,8 @@ std::vector<AdvectionParam> verification_matrix() {
         cases.insert(cases.end(), {{mesh, "FO", 16, 0.5}, {mesh, "MUSCL", 12, 0.5}, {mesh, "TENO3", 12, 0.5},
                                    {mesh, "TENO4", 8, 0.5}});
     }
+    // Warped checkerboards of hexahedra and polyhedra (n blocks per side, each 2 cells)
+    cases.insert(cases.end(), {{"polyhedra", "FO", 8, 0.5}, {"polyhedra", "MUSCL", 8, 0.5}});
     return cases;
 }
 

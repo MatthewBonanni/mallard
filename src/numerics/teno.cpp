@@ -2189,6 +2189,7 @@ void TENO::init_curved_source_rules() {
 
 void TENO::init(const Input & input) {
     read(input);
+    mesh->require_no_polyhedra("[numerics.face_reconstruction] type = \"TENO\"");
     const int order = degree + 1;
     const int n_gp = std::max(1, std::min<int>(teno::MAX_FACE_QUAD, (order + 1) / 2));
     quadrature_face = GaussLegendre(static_cast<uint8_t>(n_gp));

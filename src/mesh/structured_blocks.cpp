@@ -76,6 +76,9 @@ struct Side {
 };
 using Across = std::array<Side, N_SIDES>;
 
+/** Whether cell c is a hexahedron (quadrilateral), not a polyhedron with as many nodes. */
+bool is_brick(const CellNodes & cells, uint32_t c) { return cells[c].size() == N_CORNERS && !cells.is_polyhedron(c); }
+
 /** The cell across each local side of every candidate cell (faces matched by their keyed nodes), and the neighbor's side there. */
 std::vector<Across> neighbors_across(const CellNodes & cells, const CellNodes & keyed, uint32_t n_cells) {
     struct Entry {
@@ -83,11 +86,11 @@ std::vector<Across> neighbors_across(const CellNodes & cells, const CellNodes & 
         uint32_t cell, side;
     };
     size_t n_candidates = 0;
-    for (uint32_t c = 0; c < n_cells; c++) n_candidates += cells[c].size() == N_CORNERS;
+    for (uint32_t c = 0; c < n_cells; c++) n_candidates += is_brick(cells, c);
     std::vector<Entry> faces;
     faces.reserve(N_SIDES * n_candidates);
     for (uint32_t c = 0; c < n_cells; c++) {
-        if (cells[c].size() != N_CORNERS) continue;
+        if (!is_brick(cells, c)) continue;
         for (uint32_t s = 0; s < N_SIDES; s++) faces.push_back({face_key(keyed[c], s), c, s});
     }
     std::sort(faces.begin(), faces.end(), [](const Entry & a, const Entry & b) {
@@ -158,7 +161,7 @@ public:
     bool label(const uint32_t seed) {
         for (uint32_t c : members) member[c] = NONE;
         members.clear();
-        if (cells[seed].size() != N_CORNERS || labeled[seed]) return false;
+        if (!is_brick(cells, seed) || labeled[seed]) return false;
         at.clear();
         members.assign(1, seed);
         neighbor.assign(1, {});

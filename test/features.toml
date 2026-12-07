@@ -257,6 +257,11 @@
 ]
 "PeriodicFile3D.ZonePairsJoinAJitteredGmshMeshOfHexahedraAndPrisms" = ["euler", "teno3", "hllc", "ssprk3", "periodic"]
 
+[polyhedra_test]
+"PolyhedraTest.UniformFlowStaysExactAndMassMomentumAndEnergyAreConserved" = ["euler", "fo", "muscl", "hllc", "ssprk3", "periodic"]
+"PolyhedraTest.ShearWaveDecaysAtTheViscousRate" = ["navier_stokes", "muscl", "hllc", "ssprk3", "periodic"]
+"PolyhedraTest.SnapshotsAreVtuPolyhedra" = ["euler", "muscl", "hllc", "ssprk3", "periodic"]
+
 [post_flame_test]
 "PostFlameTest.ConsumptionSpeedBurnsTheFuelTheStripLoses" =["mixture", "navier_stokes", "chemistry", "muscl", "hllc", "ssprk3", "restart"]
 "PostFlameTest.AMirroredFlameAlongAnotherDirectionMeasuresTheSame" = ["mixture", "navier_stokes", "chemistry", "muscl", "hllc", "ssprk3", "restart"]

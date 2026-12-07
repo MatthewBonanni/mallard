@@ -264,6 +264,16 @@ void DataWriter::init(const Input & input,
     mesh_output = settings.mesh_output;
     if (settings.format) {
         format = *settings.format;
+        if (mesh->has_polyhedra() && format != DataFormat::VTU && format != DataFormat::RESTART) {
+            throw InputError({.key = "write_data.format",
+                              .line = line_of(input, "format"),
+                              .message = "= \"" + FORMAT_NAMES.at(format) + "\" holds no polyhedral cells yet, and "
+                                         "this mesh has some (issue #484)",
+                              .fix = "Set format = \"vtu\", or remove format (VTU is then the default)",
+                              .docs = "docs/guide/meshes.md#polyhedral-cells"});
+        }
+    } else if (mesh->has_polyhedra()) {
+        format = DataFormat::VTU;
     } else if (!have_hdf5() || (many_writers && !have_parallel_hdf5())) {
         format = DataFormat::VTU;
         static bool told = false;
@@ -2194,20 +2204,37 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
             for (uint8_t i = N_DIM; i < 3; i++) points.push_back(static_cast<rtype>(0.0));
         }
         vtu_points = points.size() / 3;
-        std::vector<int64_t> connectivity, offsets;
+        std::vector<int64_t> connectivity, offsets, faces, face_offsets;
         std::vector<uint8_t> types;
         int64_t cell_offset = 0;
         for (uint32_t k = 0; k < n_out; k++) {
             const uint32_t i = subset ? subset_cells[k] : owned_by_id[k];
             const uint32_t n_nodes = mesh->h_n_nodes_of_cell(i);
+            const PolyhedronFaces polyhedron = mesh->h_polyhedron(i);
             for (uint32_t j = 0; j < n_nodes; j++) {
-                connectivity.push_back(point_of[mesh->h_node_of_cell(i, vtk_local_node(n_nodes, j))]);
+                const uint32_t local = polyhedron.empty() ? vtk_local_node(n_nodes, j) : j;
+                connectivity.push_back(point_of[mesh->h_node_of_cell(i, local)]);
             }
             cell_offset += n_nodes;
             offsets.push_back(cell_offset);
-            types.push_back(vtk_cell_type(N_DIM, n_nodes));
+            types.push_back(polyhedron.empty() ? vtk_cell_type(N_DIM, n_nodes) : VTK_POLYHEDRON);
+            if (!mesh->has_polyhedra()) continue;
+            // VTU polyhedra: each one's face count, then each face's size and points, ending at its face offset
+            if (!polyhedron.empty()) {
+                const auto list = polyhedron_face_list(polyhedron);
+                faces.push_back(static_cast<int64_t>(list.size()));
+                for (const auto & face : list) {
+                    faces.push_back(static_cast<int64_t>(face.size()));
+                    for (const uint32_t j : face) faces.push_back(point_of[mesh->h_node_of_cell(i, j)]);
+                }
+            }
+            face_offsets.push_back(polyhedron.empty() ? -1 : static_cast<int64_t>(faces.size()));
         }
         arrays = {as_bytes(points), as_bytes(connectivity), as_bytes(offsets), as_bytes(types)};
+        if (mesh->has_polyhedra()) {
+            arrays.push_back(as_bytes(faces));
+            arrays.push_back(as_bytes(face_offsets));
+        }
         if (zlib) {
             for (auto & array : arrays) array = vtu_zlib_array(array.data(), array.size(), io_threads);
         }
@@ -2278,6 +2305,10 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
     data_array("Int64", "connectivity", 1, appended_size(0, &arrays[1]));
     data_array("Int64", "offsets", 1, appended_size(0, &arrays[2]));
     data_array("UInt8", "types", 1, appended_size(0, &arrays[3]));
+    if (arrays.size() > 4) {
+        data_array("Int64", "faces", 1, appended_size(0, &arrays[4]));
+        data_array("Int64", "faceoffsets", 1, appended_size(0, &arrays[5]));
+    }
     out << "      </Cells>\n";
     out << "    </Piece>\n";
     out << "  </UnstructuredGrid>\n";

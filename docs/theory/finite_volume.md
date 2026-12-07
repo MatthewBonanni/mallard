@@ -575,6 +575,77 @@ viscous walls and the prescribed $T$ and $X_k$ at `inlet_state` boundaries
 (the cell's own values elsewhere). The face gradients built from these are
 in [Numerical fluxes](fluxes.md#viscous-fluxes).
 
+## Polyhedral cells
+
+Polyhedra ([Meshes](../guide/meshes.md#polyhedral-cells)) have no reference
+element: their geometry comes from the decomposition that defines every 3D
+cell's (`cell_tetrahedra`, `Mesh::compute_geometry`; [design
+notes](../design/polyhedra.md)). A face of nodes
+$\mathbf{x}_1, \dots, \mathbf{x}_n$ (cyclic, $\mathbf{x}_{n+1} = \mathbf{x}_1$),
+planar or not, is the fan of triangles around its vertex average
+$\mathbf{c}_f = \frac{1}{n}\sum_k \mathbf{x}_k$, with area vector and centroid
+
+$$
+\begin{equation}
+\mathbf{A}_f = \sum_k \mathbf{a}_k, \quad
+\mathbf{a}_k = \tfrac{1}{2}(\mathbf{x}_k - \mathbf{c}_f)\times(\mathbf{x}_{k+1} - \mathbf{c}_f), \qquad
+\mathbf{x}_f = \frac{\sum_k w_k\,(\mathbf{c}_f + \mathbf{x}_k + \mathbf{x}_{k+1})/3}{\sum_k w_k}, \quad
+w_k = \mathbf{a}_k\cdot\frac{\mathbf{A}_f}{\lvert\mathbf{A}_f\rvert}.
+\label{eq:polyhedral-cells-1}
+\end{equation}
+$$
+
+$\mathbf{A}_f = \tfrac{1}{2}\sum_k \mathbf{x}_k\times\mathbf{x}_{k+1}$ whatever the
+center, so the two cells of a face see the same vector, and the faces of a
+cell sum to zero. The cell, with vertex average $\mathbf{o}$ and its faces
+ordered outward, is the union of the tetrahedra
+$(\mathbf{o}, \mathbf{c}_f, \mathbf{x}_k, \mathbf{x}_{k+1})$ of all its faces' fans:
+
+$$
+\begin{equation}
+V = \sum_{f,k} V_{f,k}, \quad
+V_{f,k} = \tfrac{1}{6}(\mathbf{c}_f - \mathbf{o})\cdot\left[(\mathbf{x}_k - \mathbf{o})\times(\mathbf{x}_{k+1} - \mathbf{o})\right], \qquad
+\mathbf{x}_c = \frac{1}{V}\sum_{f,k} V_{f,k}\,\frac{\mathbf{o} + \mathbf{c}_f + \mathbf{x}_k + \mathbf{x}_{k+1}}{4}.
+\label{eq:polyhedral-cells-2}
+\end{equation}
+$$
+
+By the divergence theorem, $V = \frac{1}{3}\oint(\mathbf{x} - \mathbf{o})\cdot\mathbf{n}\,\mathrm{d}S$
+over the triangulated surface for any $\mathbf{o}$, and likewise for the
+first moments, so eq. $\eqref{eq:polyhedral-cells-2}$ is exact for any closed
+polyhedron, convex or not: tetrahedra that reach outside a non-convex cell
+have negative $V_{f,k}$ and cancel. For tetrahedra, pyramids, prisms and
+hexahedra this is the decomposition Mallard always used, so mixed meshes stay
+closed. Cell averages of initial conditions integrate over the same
+tetrahedra.
+
+First order and MUSCL need nothing more: the least-squares gradients over
+face or vertex neighbors, the limiters and the viscous gradients of
+eq. $\eqref{eq:gradients-for-the-viscous-terms}$ use only centroids, volumes,
+face vectors and neighbors. On a snappyHexMesh-like mesh (blocks of a
+checkerboard, every other one split into 8 hexahedra, the others polyhedra of
+26 nodes and 24 faces, with the faces warped by a smooth map of the nodes),
+advecting a periodic density wave with RK4 converges as on hexahedra and
+tetrahedra of the same block size $1/n$:
+
+| $n$ | polyhedra, MUSCL | order | hexahedra, MUSCL | order | tetrahedra, MUSCL | order | polyhedra, first order | order |
+|---|---|---|---|---|---|---|---|---|
+| 4 | 7.72e-2 | | 5.88e-2 | | 7.04e-2 | | 1.42e-1 | |
+| 8 | 2.41e-2 | 1.68 | 2.65e-2 | 1.15 | 2.40e-2 | 1.55 | 1.21e-1 | 0.23 |
+| 16 | 5.83e-3 | 2.05 | 5.46e-3 | 2.28 | 5.04e-3 | 2.25 | 7.64e-2 | 0.66 |
+| 32 | 1.43e-3 | 2.02 | 1.13e-3 | 2.27 | 1.02e-3 | 2.30 | 4.26e-2 | 0.84 |
+
+Max density error at $t = 1/4$ (`PeriodicAdvection3D` in `test/periodic3d_test.cpp`,
+`limiter = "none"`); $n$ is blocks per side for polyhedra (4.5 $n^3$ cells:
+147,456 at $n = 32$), cells per side for hexahedra ($n^3$) and cubes of 6
+tetrahedra ($6n^3$).
+
+![A polyhedron's tetrahedra, and the convergence of first order and MUSCL on polyhedra, hexahedra and tetrahedra](../images/theory/polyhedra-light.svg#gh-light-mode-only)
+![A polyhedron's tetrahedra, and the convergence of first order and MUSCL on polyhedra, hexahedra and tetrahedra](../images/theory/polyhedra-dark.svg#gh-dark-mode-only)
+
+TENO-E does not run on polyhedra yet: its moments, sector stencils and face
+quadrature are written for the standard types.
+
 ## Axisymmetric cells
 
 In axisymmetric runs ([Governing equations](governing_equations.md#axisymmetric-flows)),

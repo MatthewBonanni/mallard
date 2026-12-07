@@ -1,0 +1,169 @@
+/**
+ * @file polyhedral_fixtures.h
+ * @author Matthew Bonanni (mbonanni001@gmail.com)
+ * @brief Polyhedral test meshes, written as OpenFOAM polyMesh directories.
+ * @version 0.12
+ * @date 2026-12-07
+ *
+ * @copyright Copyright (c) 2026 Matthew Bonanni
+ *
+ */
+
+#ifndef POLYHEDRAL_FIXTURES_H
+#define POLYHEDRAL_FIXTURES_H
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <tuple>
+#include <vector>
+
+/**
+ * @brief Write an OpenFOAM polyMesh (ASCII) of the box [0, L]^3, as
+ *        snappyHexMesh leaves a 2:1 refinement: n x n x n blocks (n even) in a
+ *        checkerboard, blocks with i + j + k odd split into 8 hexahedra, the
+ *        others whole, each a polyhedron of 26 nodes and 24 quadrilateral faces
+ *        (each side split in four by its neighbor's refinement, the boundary's
+ *        too, so that opposite sides match for [[periodic]]). Interior nodes
+ *        move by warp L sin(2 pi x / L) sin(2 pi y / L) sin(2 pi z / L) along
+ *        each axis, which warps the faces out of their planes; boundary nodes
+ *        stay. Patches left, right (x), bottom, top (y), back, front (z).
+ *        Returns the number of cells (4.5 n^3).
+ */
+inline uint64_t write_checkerboard_polymesh(const std::filesystem::path & case_dir, uint32_t n, double warp,
+                                            double L = 1.0) {
+    const std::filesystem::path dir = case_dir / "constant" / "polyMesh";
+    std::filesystem::create_directories(dir);
+    const uint32_t m = 2 * n;  // fine cells per side
+    auto point = [&](uint32_t i, uint32_t j, uint32_t k) { return (uint64_t(i) * (m + 1) + j) * (m + 1) + k; };
+    auto fine = [&](uint32_t i, uint32_t j, uint32_t k) { return (uint64_t(i) * m + j) * m + k; };
+    std::vector<uint64_t> cell_of(uint64_t(m) * m * m);
+    uint64_t n_cells = 0;
+    for (uint32_t I = 0; I < n; I++) {
+        for (uint32_t J = 0; J < n; J++) {
+            for (uint32_t K = 0; K < n; K++) {
+                const bool split = (I + J + K) % 2 == 1;
+                const uint64_t whole = n_cells;
+                if (!split) n_cells++;
+                for (uint32_t c = 0; c < 8; c++) {
+                    cell_of[fine(2 * I + (c >> 2), 2 * J + ((c >> 1) & 1), 2 * K + (c & 1))] = split ? n_cells++ : whole;
+                }
+            }
+        }
+    }
+    struct Face {
+        uint64_t owner, neighbour;
+        std::array<uint64_t, 4> nodes;
+    };
+    std::vector<Face> internal;
+    std::array<std::vector<Face>, 6> patches;
+    for (uint32_t a = 0; a < 3; a++) {
+        const uint32_t b = (a + 1) % 3, c = (a + 2) % 3;
+        for (uint32_t s = 0; s <= m; s++) {
+            for (uint32_t u = 0; u < m; u++) {
+                for (uint32_t v = 0; v < m; v++) {
+                    // Corners counterclockwise about +a (e_b x e_c = e_a)
+                    std::array<uint64_t, 4> nodes;
+                    const uint32_t du[4] = {0, 1, 1, 0}, dv[4] = {0, 0, 1, 1};
+                    for (size_t q = 0; q < 4; q++) {
+                        std::array<uint32_t, 3> x{};
+                        x[a] = s;
+                        x[b] = u + du[q];
+                        x[c] = v + dv[q];
+                        nodes[q] = point(x[0], x[1], x[2]);
+                    }
+                    auto cell_at = [&](uint32_t t) {
+                        std::array<uint32_t, 3> x{};
+                        x[a] = t;
+                        x[b] = u;
+                        x[c] = v;
+                        return cell_of[fine(x[0], x[1], x[2])];
+                    };
+                    std::array<uint64_t, 4> reversed = {nodes[0], nodes[3], nodes[2], nodes[1]};
+                    if (s == 0) {
+                        patches[2 * a].push_back({cell_at(0), 0, reversed});
+                    } else if (s == m) {
+                        patches[2 * a + 1].push_back({cell_at(m - 1), 0, nodes});
+                    } else {
+                        const uint64_t lo = cell_at(s - 1), hi = cell_at(s);
+                        if (lo == hi) continue;
+                        internal.push_back(lo < hi ? Face{lo, hi, nodes} : Face{hi, lo, reversed});
+                    }
+                }
+            }
+        }
+    }
+    std::sort(internal.begin(), internal.end(), [](const Face & x, const Face & y) {
+        return std::tie(x.owner, x.neighbour, x.nodes) < std::tie(y.owner, y.neighbour, y.nodes);
+    });
+
+    auto header = [](std::ofstream & out, const char * cls, const char * object) {
+        out << "FoamFile\n{\n    version     2.0;\n    format      ascii;\n    class       " << cls
+            << ";\n    location    \"constant/polyMesh\";\n    object      " << object << ";\n}\n\n";
+    };
+    {
+        std::ofstream out(dir / "points");
+        out.precision(17);
+        header(out, "vectorField", "points");
+        out << uint64_t(m + 1) * (m + 1) * (m + 1) << "\n(\n";
+        for (uint32_t i = 0; i <= m; i++) {
+            for (uint32_t j = 0; j <= m; j++) {
+                for (uint32_t k = 0; k <= m; k++) {
+                    const double x[3] = {double(i) / m, double(j) / m, double(k) / m};
+                    const double d = warp * std::sin(2.0 * M_PI * x[0]) * std::sin(2.0 * M_PI * x[1]) *
+                                     std::sin(2.0 * M_PI * x[2]);
+                    const bool boundary = i == 0 || j == 0 || k == 0 || i == m || j == m || k == m;
+                    out << "(" << L * (x[0] + (boundary ? 0.0 : d)) << " " << L * (x[1] + (boundary ? 0.0 : d)) << " "
+                        << L * (x[2] + (boundary ? 0.0 : d)) << ")\n";
+                }
+            }
+        }
+        out << ")\n";
+    }
+    std::vector<const Face *> faces;
+    for (const Face & f : internal) faces.push_back(&f);
+    for (const auto & patch : patches) {
+        for (const Face & f : patch) faces.push_back(&f);
+    }
+    {
+        std::ofstream out(dir / "faces");
+        header(out, "faceList", "faces");
+        out << faces.size() << "\n(\n";
+        for (const Face * f : faces) out << "4(" << f->nodes[0] << " " << f->nodes[1] << " " << f->nodes[2] << " " << f->nodes[3] << ")\n";
+        out << ")\n";
+    }
+    {
+        std::ofstream out(dir / "owner");
+        header(out, "labelList", "owner");
+        out << faces.size() << "\n(\n";
+        for (const Face * f : faces) out << f->owner << "\n";
+        out << ")\n";
+    }
+    {
+        std::ofstream out(dir / "neighbour");
+        header(out, "labelList", "neighbour");
+        out << internal.size() << "\n(\n";
+        for (const Face & f : internal) out << f.neighbour << "\n";
+        out << ")\n";
+    }
+    {
+        std::ofstream out(dir / "boundary");
+        header(out, "polyBoundaryMesh", "boundary");
+        const char * names[6] = {"left", "right", "bottom", "top", "back", "front"};
+        out << "6\n(\n";
+        uint64_t start = internal.size();
+        for (size_t p = 0; p < 6; p++) {
+            out << "    " << names[p] << "\n    {\n        type            patch;\n        nFaces          "
+                << patches[p].size() << ";\n        startFace       " << start << ";\n    }\n";
+            start += patches[p].size();
+        }
+        out << ")\n";
+    }
+    return n_cells;
+}
+
+#endif // POLYHEDRAL_FIXTURES_H

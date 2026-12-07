@@ -515,6 +515,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                      const Euler * gas, const MixtureModel * mixture, Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars,
                      const double t_begin, const double t_end) {
     mesh = std::move(mesh_in);
+    mesh->require_no_polyhedra("[particles]");
     const Input & table = input.at("particles");
     distributed = distribution != nullptr;
     const Start start = read_settings(input, regions, gas, mixture);
