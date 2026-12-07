@@ -1,0 +1,10 @@
+{
+ "dimension": "time (s)",
+ "dims": [
+  3
+ ],
+ "set_in": [
+  "examples/precursor_channel/input.toml"
+ ],
+ "type": "number"
+}
