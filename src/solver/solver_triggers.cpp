@@ -103,6 +103,23 @@ void Solver::init_triggers() {
     }
     for (const auto & writer : data_writers) writers.push_back(writer->get_prefix());
     triggers.init(input, monitored_names, writers, statistics.enabled());
+    const bool health = find_value_or<bool>(input, "output", "health", true);
+    if (!(health && keep_last_good)) {
+        const std::vector<Input> entries = triggers.empty() ? std::vector<Input>{}
+                                                            : find_value<std::vector<Input>>(input, "triggers");
+        for (size_t i = 0; i < triggers.size(); i++) {
+            const auto & used = triggers[i].used;
+            const auto residual = [](uint16_t v) { return v >= Triggers::RESIDUALS && v < Triggers::RESIDUALS + 3; };
+            if (std::none_of(used.begin(), used.end(), residual)) continue;
+            throw InputError({.key = "triggers[" + std::to_string(i) + "].when",
+                              .line = line_of(entries[i], "when"),
+                              .message = "reads the residuals of the progress rows, which a run with " +
+                                         std::string(health ? "[run] keep_last_good = false" : "[output] health = false") +
+                                         " does not compute",
+                              .fix = health ? "Remove keep_last_good = false" : "Remove health = false",
+                              .docs = "docs/guide/running.md#triggers"});
+        }
+    }
     for (size_t i = 0; i < triggers.size(); i++) {
         for (const auto & act : triggers[i].actions) {
             for (const auto & [key, value] : act.settings) {
@@ -139,6 +156,12 @@ void Solver::init_triggers() {
 std::vector<double> Solver::trigger_values() const {
     std::vector<double> values = {static_cast<double>(t), static_cast<double>(step), static_cast<double>(dt),
                                   timer.seconds()};
+    // Triggers::built_in's residuals, NaN at a row without them
+    for (const char * name : {"rho", "momentum", "energy"}) {
+        const auto & residuals = run_health.last.residuals;
+        const auto r = std::find_if(residuals.begin(), residuals.end(), [&](const auto & e) { return e.first == name; });
+        values.push_back(r == residuals.end() ? std::numeric_limits<double>::quiet_NaN() : r->second);
+    }
     for (const double value : monitored_values()) values.push_back(value);
     if (convergence.enabled()) {
         const MonitorValues & last = convergence.last();
@@ -166,6 +189,13 @@ rtype Solver::next_landing_time() const {
 
 bool Solver::triggers_on_device() const {
     return !triggers.empty() && triggers.fit_device() && triggers.size() <= 64;
+}
+
+bool Solver::triggers_read_residuals() const {
+    for (uint16_t v = Triggers::RESIDUALS; v < Triggers::RESIDUALS + 3; v++) {
+        if (triggers.reads(v)) return true;
+    }
+    return false;
 }
 
 bool Solver::triggers_read_probe(const size_t k) const {
