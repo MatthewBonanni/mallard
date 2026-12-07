@@ -308,8 +308,50 @@ lower 3D bound removes growing modes of the linearized scheme on
 near-degenerate stencils ([TENO-E details](../numerics/teno_e.md#3d-stability);
 why the constant bounds the reconstruction error:
 [design notes](../design/lebesgue_stencils.md)).
-Cells whose central stencil reaches a curved wall fit at most degree
-`curved_wall_degree` (3).
+
+**Wall constraints.** A stencil without mirror images is one-sided at a
+curved wall, and one-sided fits of degree 4 and 5 grow in time there. The
+central fit of a cell on a curved symmetry face or wall at rest therefore
+takes the wall condition itself, as a constraint of the least-squares
+problem ([Ollivier-Gooch & Van Altena 2002](../references.md#ollivier-gooch-van-altena-2002)):
+no flow through the wall at the face's quadrature points $\boldsymbol{\xi}_q$,
+
+$$
+\begin{equation}
+\mathbf{n}_q\cdot\mathbf{m}(\boldsymbol{\xi}_q) = \sum_{d=1}^{D} n_{q,d}\left(\overline{m}_{i,d} + \boldsymbol{\psi}_q^\mathsf{T}\mathbf{a}_d\right) = 0,
+\label{eq:wall-constraints}
+\end{equation}
+$$
+
+with $\mathbf{m}$ the momentum (the velocity for gas mixtures, which fit
+$\mathbf{W}$), $\mathbf{a}_d$ the coefficients of its component $d$ and
+$\boldsymbol{\psi}_q = \boldsymbol{\psi}(\boldsymbol{\xi}_q)$. Minimizing the
+residual of eq. $\eqref{eq:teno-e-2}$ under these constraints corrects the
+unconstrained coefficients $\mathbf{a}^0_d$ by the normal momentum $r_q$ they
+leave at the wall,
+
+$$
+\begin{equation}
+\mathbf{a}_d = \mathbf{a}^0_d - \sum_q \mathbf{g}_{q,d}\,r_q, \qquad
+\mathbf{g}_{q,d} = \sum_{q'} \mathbf{M}\boldsymbol{\psi}_{q'}\,n_{q',d}\,S^{+}_{q'q}, \qquad
+S_{qq'} = (\mathbf{n}_q\cdot\mathbf{n}_{q'})\,\boldsymbol{\psi}_q^\mathsf{T}\mathbf{M}\boldsymbol{\psi}_{q'},
+\label{eq:wall-constraints-2}
+\end{equation}
+$$
+
+where $\mathbf{M} = (\mathbf{A}^\mathsf{T}\mathbf{A})^{-1} = \mathbf{P}\mathbf{P}^\mathsf{T}$
+and $\mathbf{S}^{+}$ is the pseudo-inverse of $\mathbf{S}$ (eigenvalues
+below $10^{-6}$ of the largest left out: the many quadrature points of
+a curved 3D face make $\mathbf{S}$ nearly singular). The gains $\mathbf{g}$ are
+computed once, at start-up; the stencils and $\mathbf{P}$ are unchanged.
+Density, energy and species are not constrained, and the momentum of a flow
+that satisfies eq. $\eqref{eq:wall-constraints}$ is fitted as accurately as
+before: the constrained fits keep the full degree and the design order at
+curved walls ([validation](../design/curved_boundaries.md#steady-vortex-between-circular-walls)). Cells whose central stencil reaches a curved wall that the
+constraints do not cover (moving walls, or `curved_wall_constraints = false`),
+or two curved walls facing each other (a gap a stencil spans, one-sided at
+both walls), fit at most degree `curved_wall_degree` (3), without
+constraints.
 
 **Smooth and troubled cells.** Each cell's troubled-cell measure is the
 variance of the relative density jumps over its central stencil (mixtures:
