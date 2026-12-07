@@ -124,6 +124,16 @@ def mallard(n, flux="RHLL"):
     return c["x"][row][o], c["RHO"][row][o]
 
 
+def row_spread(n, flux):
+    """Largest density difference between the rows at the same x: zero for a flow that stays one-dimensional."""
+    c = load(last_snapshot(RUNS / (f"shu_osher_{n}" if flux == "HLLC" else f"so_rhll_{n}"), "shu_osher"))
+    rows = np.round(c["y"] * n / 10.0 - 0.5).astype(int)
+    cols = np.round(c["x"] * n / 10.0 - 0.5).astype(int)
+    rho = np.zeros((rows.max() + 1, n))
+    rho[rows, cols] = c["RHO"]
+    return float(np.ptp(rho, axis=0).max())
+
+
 def ref_avg(xr, rr, n):
     """Average the reference over the cells of an n-cell grid."""
     k = len(xr) // n
@@ -142,12 +152,15 @@ def main():
         for flux in ("RHLL", "HLLC"):
             x, r = mallard(n, flux)
             row[flux] = float(np.mean(np.abs(r - ref_avg(xr, rr, n))) * 10)
+            row[f"{flux}_spread"] = row_spread(n, flux)
         xw, rw = reference(n)
         row["WENO5"] = float(np.mean(np.abs(rw - ref_avg(xr, rr, n))) * 10)
         res[n] = row
     print(json.dumps(res, indent=1))
     json.dump(res, open(FIG / "shu_osher.json", "w"), indent=1)
     metrics = {f"{flux.lower()}_l1_{n}": row[flux] for n, row in res.items() for flux in ("RHLL", "HLLC")}
+    metrics |= {f"{flux.lower()}_row_spread_{n}": row[f"{flux}_spread"] for n, row in res.items() if n >= 800
+                for flux in ("RHLL", "HLLC")}
     if args.reduced:
         return validate.verdict(HERE, metrics)
 

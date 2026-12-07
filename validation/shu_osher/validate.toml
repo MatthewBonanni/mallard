@@ -48,11 +48,33 @@ max = 0.231
 name = "hllc_l1_800"
 quantity = "L1 density difference from the reference, HLLC, 800 cells: the grid-aligned shock instability, which keeps HLLC from converging beyond 400 cells"
 min = 0.2
+max = 1.0
 
 [[case.metric]]
 name = "hllc_l1_1600"
 quantity = "L1 density difference from the reference, HLLC, 1600 cells: the grid-aligned shock instability, which keeps HLLC from converging beyond 400 cells"
 min = 0.2
+max = 1.0
+
+[[case.metric]]
+name = "hllc_row_spread_800"
+quantity = "Largest density difference between the strip's rows, HLLC, 800 cells: the grid-aligned shock instability (its L1 error depends on round-off, its spread does not)"
+min = 0.5
+
+[[case.metric]]
+name = "rhll_row_spread_800"
+quantity = "Largest density difference between the strip's rows, RHLL, 800 cells: the flow stays one-dimensional"
+max = 0.1
+
+[[case.metric]]
+name = "hllc_row_spread_1600"
+quantity = "Largest density difference between the strip's rows, HLLC, 1600 cells: the grid-aligned shock instability (its L1 error depends on round-off, its spread does not)"
+min = 0.5
+
+[[case.metric]]
+name = "rhll_row_spread_1600"
+quantity = "Largest density difference between the strip's rows, RHLL, 1600 cells: the flow stays one-dimensional"
+max = 0.1
 
 [case.reduced]
 cost = "a few minutes on 2 CPU threads"
@@ -88,3 +110,14 @@ max = 0.231
 name = "hllc_l1_800"
 quantity = "L1 density difference from the reference, HLLC, 800 cells: the grid-aligned shock instability, which keeps HLLC from converging beyond 400 cells"
 min = 0.2
+max = 1.0
+
+[[case.reduced.metric]]
+name = "hllc_row_spread_800"
+quantity = "Largest density difference between the strip's rows, HLLC, 800 cells: the grid-aligned shock instability (its L1 error depends on round-off, its spread does not)"
+min = 0.5
+
+[[case.reduced.metric]]
+name = "rhll_row_spread_800"
+quantity = "Largest density difference between the strip's rows, RHLL, 800 cells: the flow stays one-dimensional"
+max = 0.1
