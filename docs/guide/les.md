@@ -37,12 +37,12 @@ budget = true              # model vs numerical dissipation in integrals.csv
 ```
 
 *Used in:*
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
 [`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
-[`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence)
-and 1 more.
+[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
+and 2 more.
 
 The `les` [preset](numerics.md#presets), second order (MUSCL), is the setup of the `channel_les`
 and `cbc_les` examples: the channel at
@@ -59,12 +59,12 @@ model = "wale"     # sigma (default in 3D), wale, vreman or smagorinsky
 ```
 
 *Used in:*
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
 [`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
-[`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence)
-and 1 more.
+[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
+and 2 more.
 
 | `model` | Eddy viscosity vanishes for | Use |
 |---|---|---|
@@ -147,10 +147,10 @@ budget = true      # the model's, the scheme's and molecular dissipation
 *Used in:*
 [`shu_osher`](https://matthewbonanni.github.io/mallard/docs/examples/#shu-osher),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
-[`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
-[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles)
-and 3 more.
+[`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les)
+and 4 more.
 
 Upwind Riemann solvers dissipate kinetic energy at the grid scale, the very
 scales the SGS model is meant to handle. `convective_flux = "hybrid"` uses the
@@ -355,6 +355,7 @@ wall_model = { model = "gfm", exchange_distance = 0.3, edge_distance = 1.0 }
 ```
 
 *Used in:*
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles).
 
 Wall-modeled LES resolves only the outer layer: a wall gets its shear stress
