@@ -24,6 +24,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: building the TENO-E central stencil from neighbor layers sorted by centroid distance.
 - <a id="tsoutsanis-2019"></a>P. Tsoutsanis, Stencil selection algorithms for WENO schemes on unstructured meshes, *J. Comput. Phys. X* 4, 100037 (2019). [doi:10.1016/j.jcpx.2019.100037](https://doi.org/10.1016/j.jcpx.2019.100037)
   Used in: the comparison of fixed and cell-quality stencil selection with the Lebesgue bound ([design notes](design/lebesgue_stencils.md#related-work)).
+- <a id="ollivier-gooch-van-altena-2002"></a>C. Ollivier-Gooch and M. Van Altena, A high-order-accurate unstructured mesh finite-volume scheme for the advection–diffusion equation, *J. Comput. Phys.* 181, 729–752 (2002). [doi:10.1006/jcph.2002.7159](https://doi.org/10.1006/jcph.2002.7159)
+  Used in: the wall constraints of the TENO-E central fits at curved symmetry faces and walls (`curved_wall_constraints`, `TENO::init_wall_constraints`).
 - <a id="zhang-shu-2010"></a>X. Zhang and C.-W. Shu, On maximum-principle-satisfying high order schemes for scalar conservation laws, *J. Comput. Phys.* 229, 3091–3120 (2010). [doi:10.1016/j.jcp.2009.12.030](https://doi.org/10.1016/j.jcp.2009.12.030)
   Used in: the scaling limiter of `bound_preserving = true`, which scales troubled-cell polynomials toward the cell average to keep density and pressure within the neighbors' range.
 - <a id="hu-adams-shu-2013"></a>X. Y. Hu, N. A. Adams and C.-W. Shu, Positivity-preserving method for high-order conservative schemes solving compressible Euler equations, *J. Comput. Phys.* 242, 169–180 (2013). [doi:10.1016/j.jcp.2013.01.024](https://doi.org/10.1016/j.jcp.2013.01.024)
