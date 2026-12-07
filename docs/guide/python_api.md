@@ -681,11 +681,12 @@ an expression to a key that takes one.
 
 | Class | Table | Keywords |
 |---|---|---|
-| `config.Boundaries(index)` | `[[boundaries]]` | `C`, `T`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
+| `config.Boundaries(index)` | `[[boundaries]]` | `C`, `T`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `precursor`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
 | `config.BoundariesData()` | `[[boundaries.data]]` | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `scale`, `type`, `units` |
 | `config.BoundariesDataScale()` | `[boundaries.data.scale]` | `density`, `length`, `temperature`, `velocity` |
 | `config.BoundariesDataUnits()` | `[boundaries.data.units]` | `n_m` |
 | `config.BoundariesNscbc()` | `[boundaries.nscbc]` | `L`, `beta`, `sigma`, `sigma_T`, `sigma_t` |
+| `config.BoundariesPrecursor()` | `[boundaries.precursor]` | `blend_time`, `fluctuation_scale`, `mean_scale`, `planes`, `start_time`, `translate` |
 | `config.BoundariesTurbulence()` | `[boundaries.turbulence]` | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `zero_net_flux` |
 | `config.BoundariesWallModel()` | `[boundaries.wall_model]` | `A_plus`, `Pr_t`, `edge_distance`, `exchange_cells`, `exchange_distance`, `kappa`, `model`, `s` |
 | `config.Check()` | `[check]` | `regions`, `statistics` |
