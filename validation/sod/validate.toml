@@ -1,0 +1,54 @@
+# The Sod shock tube of the validation page: `mallard validate sod` runs examples/sod at four resolutions with
+# TENO-E 5 and MUSCL and compares the L1 density errors (docs/guide/validation.md).
+[[case]]
+name = "sod"
+title = "Sod shock tube"
+validates = "shock capturing of TENO-E 5 and MUSCL (Venkatakrishnan) on a Riemann problem with a shock, a contact and a rarefaction"
+reference = "the exact solution of the Riemann problem, averaged over each cell"
+reference_kind = "exact"
+tags = ["shocks", "verification"]
+dim = 2
+cost = "about a minute on 2 CPU threads"
+cpu_minutes = 2
+docs = ["validation.md#sod-shock-tube"]
+post = [["sod.py"]]
+
+[[case.metric]]
+name = "teno_l1_100"
+quantity = "L1 density error, TENO-E 5, 100 cells"
+max = 0.00458
+
+[[case.metric]]
+name = "teno_l1_200"
+quantity = "L1 density error, TENO-E 5, 200 cells"
+max = 0.00265
+
+[[case.metric]]
+name = "teno_l1_400"
+quantity = "L1 density error, TENO-E 5, 400 cells"
+max = 0.0014
+
+[[case.metric]]
+name = "teno_l1_800"
+quantity = "L1 density error, TENO-E 5, 800 cells"
+max = 0.000732
+
+[[case.metric]]
+name = "muscl_l1_100"
+quantity = "L1 density error, MUSCL, 100 cells"
+max = 0.00491
+
+[[case.metric]]
+name = "muscl_l1_200"
+quantity = "L1 density error, MUSCL, 200 cells"
+max = 0.00292
+
+[[case.metric]]
+name = "muscl_l1_400"
+quantity = "L1 density error, MUSCL, 400 cells"
+max = 0.00157
+
+[[case.metric]]
+name = "muscl_l1_800"
+quantity = "L1 density error, MUSCL, 800 cells"
+max = 0.000842
