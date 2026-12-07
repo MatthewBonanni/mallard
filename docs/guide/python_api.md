@@ -717,7 +717,9 @@ an expression to a key that takes one.
 | `config.OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
 | `config.OutputMixtureProgress()` | `[output.mixture.progress]` | `T_burnt`, `T_unburnt`, `species` |
 | `config.Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
-| `config.Particles()` | `[particles]` | `capacity`, `coupling`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `type`, `velocity`, `walls`, `weight` |
+| `config.Particles()` | `[particles]` | `capacity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
+| `config.ParticlesCrossings()` | `[[particles.crossings]]` | `fields`, `file`, `name`, `region` |
+| `config.ParticlesFluxes()` | `[[particles.fluxes]]` | `file`, `interval`, `name`, `region` |
 | `config.ParticlesInjectors()` | `[[particles.injectors]]` | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `temperature`, `velocity`, `weight` |
 | `config.ParticlesInjectorsDiameter()` | `[particles.injectors.diameter]` | `basis`, `diameters`, `distribution`, `exponent`, `max`, `median`, `min`, `pdf`, `sigma`, `size`, `spread` |
 | `config.ParticlesLattice()` | `[particles.lattice]` | `hi`, `lo`, `n` |
@@ -725,6 +727,7 @@ an expression to a key that takes one.
 | `config.ParticlesProbes()` | `[[particles.probes]]` | `fields`, `file`, `interval`, `name`, `region` |
 | `config.ParticlesQuantities()` | `[[particles.quantities]]` | `first_time`, `integral`, `max`, `min`, `name`, `while_`, `winding` |
 | `config.ParticlesQuantitiesWinding()` | `[particles.quantities.winding]` | `point` |
+| `config.ParticlesTrajectories()` | `[[particles.trajectories]]` | `fields`, `file`, `fraction`, `interval`, `name`, `region`, `time_interval` |
 | `config.ParticlesWalls()` | `[[particles.walls]]` | `interaction`, `restitution`, `tangential_restitution`, `zones` |
 | `config.Periodic(index)` | `[[periodic]]` | `angle`, `axis`, `center`, `translation`, `zones` |
 | `config.Physics()` | `[physics]` | `C_Z`, `C_chi`, `Pr`, `T_mu_ref`, `T_ref`, `axisymmetric`, `gamma`, `gas`, `lewis`, `mechanism`, `mu`, `p_ref`, `phase`, `rho_ref`, `soret`, `sutherland_S`, `table`, `transport`, `type`, `units`, `variance`, `viscosity_exponent`, `viscosity_model` |

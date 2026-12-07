@@ -981,11 +981,14 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
 | `config::NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `dissipation`, `sensor_threshold`, `two_point`, `upwind_floor` |
 | `config::OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
+| `config::ParticlesCrossings()` | its parent's setter | `fields`, `file`, `name`, `region` |
+| `config::ParticlesFluxes()` | its parent's setter | `file`, `interval`, `name`, `region` |
 | `config::ParticlesInjectors()` | its parent's setter | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `temperature`, `velocity`, `weight` |
 | `config::ParticlesLattice()` | `[particles.lattice]` | `hi`, `lo`, `n` |
 | `config::ParticlesLiquid()` | `[particles.liquid]` | `antoine`, `boiling_pressure`, `boiling_temperature`, `conductivity`, `critical_pressure`, `critical_temperature`, `density`, `fluid`, `latent_heat`, `species`, `specific_heat`, `surface_tension`, `tolerance`, `viscosity` |
 | `config::ParticlesProbes()` | its parent's setter | `fields`, `file`, `interval`, `name`, `region` |
 | `config::ParticlesQuantities()` | its parent's setter | `first_time`, `integral`, `max`, `min`, `name`, `while_`, `winding` |
+| `config::ParticlesTrajectories()` | its parent's setter | `fields`, `file`, `fraction`, `interval`, `name`, `region`, `time_interval` |
 | `config::ParticlesWalls()` | its parent's setter | `interaction`, `restitution`, `tangential_restitution`, `zones` |
 | `config::StatisticsConditional()` | its parent's setter | `bins`, `fields`, `file`, `interval`, `on`, `range`, `region`, `t_start`, `weight` |
 | `config::StatisticsConvergence()` | `[statistics.convergence]` | `batches`, `confidence`, `file`, `min_samples`, `signals`, `tolerance`, `variance_tolerance` |
@@ -1003,7 +1006,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `positivity_limiter`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
 | `config::Output()` | `[output]` | `async`, `check_interval`, `divergence_report`, `hash_mesh`, `health`, `heartbeat_interval`, `io_threads`, `mixture`, `reference`, `report`, `run_log`, `stall_steps`, `steady_residual`, `write_stencils` |
 | `config::Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
-| `config::Particles()` | `[particles]` | `capacity`, `coupling`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `type`, `velocity`, `walls`, `weight` |
+| `config::Particles()` | `[particles]` | `capacity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
 | `config::Periodic(i)` | `[[periodic]]`, element `i` | `angle`, `axis`, `center`, `translation`, `zones` |
 | `config::Physics()` | `[physics]` | `C_Z`, `C_chi`, `Pr`, `T_mu_ref`, `T_ref`, `axisymmetric`, `gamma`, `gas`, `lewis`, `mechanism`, `mu`, `p_ref`, `phase`, `rho_ref`, `soret`, `sutherland_S`, `table`, `transport`, `type`, `units`, `variance`, `viscosity_exponent`, `viscosity_model` |
 | `config::Probes(i)` | `[[probes]]`, element `i` | `average`, `boundary`, `boundary_type`, `continuity`, `copies`, `end`, `fields`, `file`, `format`, `interval`, `moment_center`, `n_points`, `name`, `pivot`, `point`, `reductions`, `reductions_file`, `reference`, `region`, `rotate`, `samples`, `sampling`, `scale`, `spectra`, `start`, `time_interval`, `translate`, `type` |
