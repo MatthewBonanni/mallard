@@ -11,6 +11,8 @@
   "examples/hot_gas_regions/input.toml",
   "examples/hydrogen_slab/input.toml",
   "examples/moving_heaters/input.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/pulsed_jet/input.toml",
   "examples/shock_bubble_3d/input.toml",
   "examples/source_regions/input.toml",

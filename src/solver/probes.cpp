@@ -38,6 +38,7 @@
 #include "region_mesh.h"
 #include "common_io.h"
 #include "field_units.h"
+#include "inflow_plane.h"
 #include "file_format.h"
 #include "input.h"
 #include "log.h"
@@ -2812,8 +2813,18 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                                     .docs = "docs/guide/probes.md#continuous-values"});
     }
     const std::string format = reductions_only ? "csv" : find_value_or<std::string>(entry, "format", "csv");
-    record_options(key + ".format", {"csv", "hdf5", "vtkhdf", "vtp"});
-    if (format == "hdf5" || format == "vtkhdf") {
+    record_options(key + ".format", {"csv", "hdf5", "vtkhdf", "vtp", "planes"});
+    if (format == "planes") {
+        if (find_value_or<std::string>(*where, "type", "") != "plane") {
+            throw InputError(Diagnostic{.key = key + ".format",
+                                        .line = line_of(entry, "format"),
+                                        .message = "= \"planes\" writes the grid of a plane probe, and this probe "
+                                                   "is not one",
+                                        .fix = "Give type = \"plane\" with start, end and n_points, or another format",
+                                        .docs = "docs/guide/probes.md#planes-for-precursor-inflows"});
+        }
+        p.format = Format::PLANES;
+    } else if (format == "hdf5" || format == "vtkhdf") {
 #ifndef Mallard_HAS_HDF5
         throw InputError(key + ".format = \"" + format + "\" needs a build with -DMallard_ENABLE_HDF5=ON.");
 #endif
@@ -2821,11 +2832,12 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     } else if (format == "vtp") {
         p.format = Format::VTP;
     } else if (format != "csv") {
-        throw not_accepted(entry, key + ".format", format, {"csv", "hdf5", "vtkhdf", "vtp"});
+        throw not_accepted(entry, key + ".format", format, {"csv", "hdf5", "vtkhdf", "vtp", "planes"});
     }
     const char * extension = p.format == Format::CSV      ? ".csv"
                              : p.format == Format::HDF5   ? ".h5"
                              : p.format == Format::VTKHDF ? ".vtkhdf"
+                             : p.format == Format::PLANES ? ".planes"
                                                           : ".pvd";
     record_path("probes.file", {.output = true});
     record_path("probes.reductions_file", {.output = true, .extensions = {".csv"}});
@@ -2928,7 +2940,8 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     const bool oriented = (region && region->dimension() == N_DIM - 1) ||
                           (elements && elements->dimension() == N_DIM - 1) ||
                           (!p.from_region && !elements &&
-                           (cut || (N_DIM == 2 && has("type") && type != "point" && type != "points") ||
+                           (cut || (N_DIM == 2 && has("type") && type != "point" && type != "points" &&
+                                    type != "plane") ||
                             (N_DIM == 2 && !has("type") && !has("point")) ||
                             (N_DIM == 3 && (type == "rectangle" || type == "disk" || type == "sphere" ||
                                             type == "cylinder" || type == "cone" || type == "surface"))));
@@ -3342,6 +3355,10 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         run_log::write(json::Object().add("type", "probe").add("probe", p.name).raw("sampling", p.sampling_json()), true);
     }
     on_root(distributed, [&] {
+        if (p.write_samples && p.format == Format::PLANES && !resume && output_files_enabled()) {
+            // A fresh run starts the directory afresh, as it does a CSV file: it holds one history
+            for (const std::string & f : inflow_plane::list(p.file)) std::filesystem::remove(f);
+        }
         if (p.write_samples && p.format == Format::CSV) {
             std::vector<std::pair<std::string, Dimension>> columns = {
                 {"step", dim::none}, {"t", dim::time}, {point_label, dim::none}};
@@ -3512,6 +3529,21 @@ void Probes::resume([[maybe_unused]] uint64_t step, rtype t) {
         for (auto & pp : probes) {
             Probe & p = *pp;
             if (!p.write_samples) continue;
+            if (p.format == Format::PLANES) {
+                // Planes after the restart belong to the run it supersedes
+                const double t_end = static_cast<double>(t) + double(tol) * double(p.time_interval);
+                for (const std::string & f : inflow_plane::list(p.file)) {
+                    if (!(inflow_plane::read(f, true).time > t_end)) continue;
+                    const std::string to = run_log::rewound_path(f, provenance::run_id());
+                    std::error_code error;
+                    std::filesystem::create_directories(std::filesystem::path(to).parent_path(), error);
+                    if (!error) std::filesystem::rename(f, to, error);
+                    if (error) {
+                        throw std::runtime_error("Could not move " + f + ", which the rewind supersedes, to " + to +
+                                                 ": " + error.message());
+                    }
+                }
+            }
             if (p.format == Format::VTP && std::filesystem::exists(p.file)) {
                 // Keep the series up to the restart time
                 std::ifstream in(p.file);
@@ -4248,6 +4280,8 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
                 out.flush();
             } else if (p.format == Format::HDF5) {
                 p.write_hdf5(step, t, nodes);
+            } else if (p.format == Format::PLANES) {
+                p.write_plane(step, t, nodes);
             } else {
                 const snapshot_block::Block block =
                     p.snapshot_of(step, t, p.snapshot ? snapshot_block::current_reason(force) : snapshot_block::reason::INTERVAL,
@@ -4673,6 +4707,23 @@ bool Probes::statistics_due(uint64_t step, rtype t) const {
     return std::any_of(probes.begin(), probes.end(), [&](const auto & p) {
         return !p->snapshot && !p->average && !p->cell_columns.empty() && p->due(step, t);
     });
+}
+
+void Probes::Probe::write_plane(const uint64_t step, const rtype t, const std::vector<double> & values) const {
+    if (!output_files_enabled()) return;
+    inflow_plane::Plane plane;
+    plane.step = step;
+    plane.time = double(t);
+    plane.grid = *geometry.plane;
+    plane.fields = variables;
+    const size_t n_cols = n_evaluated(), n = geometry.nodes.size();
+    plane.values.reserve(n * variables.size());
+    for (size_t i = 0; i < n; i++) {
+        for (size_t v = 0; v < variables.size(); v++) plane.values.push_back(values[i * n_cols + v]);
+    }
+    const uint64_t index =
+        time_interval > 0.0_r ? static_cast<uint64_t>(std::llround(double(t) / double(time_interval))) : step;
+    inflow_plane::write(inflow_plane::file_name(file, index), plane);
 }
 
 void Probes::Probe::write_hdf5([[maybe_unused]] uint64_t step, [[maybe_unused]] rtype t,
