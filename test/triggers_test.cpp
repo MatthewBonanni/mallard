@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -329,6 +330,28 @@ TEST(TriggersTest, LowercaseNamesOfMonitoredValuesAreInputErrorsNamingTheUpperca
             const std::string what = e.what();
             EXPECT_NE(what.find("did you mean \"" + renamed + "\""), std::string::npos) << what;
             EXPECT_NE(what.find("mallard input upgrade"), std::string::npos) << what;
+        }
+    }
+}
+
+// A condition on the residuals of a run that computes none is an input error naming why, not a trigger that never
+// fires.
+TEST(TriggersTest, ResidualsOfARunWithoutThemAreAnInputError) {
+    const std::string dir = fresh_dir("residuals");
+    const std::string trigger = "[[triggers]]\nwhen = \"residuals_ENERGY < 1e-8\"\ndo = \"stop\"\n";
+    for (const auto & [run, output, reason] : std::vector<std::array<std::string, 3>>{
+             {"keep_last_good = false\n", "", "[run] keep_last_good = false"},
+             {"", "[output]\nhealth = false\n", "[output] health = false"}}) {
+        std::string input = case_input(dir, "n_steps = 2\ncfl = 0.25\n" + run, trigger);
+        if (!output.empty()) input.replace(input.find("[output]\n"), 9, output);
+        Solver solver;
+        try {
+            solver.init(parse_toml(input));
+            ADD_FAILURE() << "no error: " << reason;
+        } catch (const InputError & e) {
+            const std::string what = e.what();
+            EXPECT_NE(what.find("triggers[0].when"), std::string::npos) << what;
+            EXPECT_NE(what.find(reason), std::string::npos) << what;
         }
     }
 }
