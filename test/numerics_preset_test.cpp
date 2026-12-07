@@ -229,6 +229,8 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"particle_step/input.toml", "high_order", 2, "", {{"inner", "wall"}, {"outer", "inlet"}},
      "type = \"annulus\"\nr_inner = 0.5\nr_outer = 25.0\nNtheta = 32\nNr = 8\n"},
     {"poiseuille_pipe/input.toml", "high_order", 2, "", {}, ""},
+    {"precursor_channel/input.toml", "les", 3, "type = \"constant\"\np = 17.857142857142858\nT = 1.0\nu = [1.0, 0.0, 0.0]\n", {}, ""},
+    {"precursor_channel/precursor.toml", "les", 3, "type = \"constant\"\np = 17.857142857142858\nT = 1.0\nu = [1.0, 0.0, 0.0]\n", {}, ""},
     {"pulsed_jet/input.toml", "high_order", 2, "", {}, ""},
     {"premixed_flame/input.toml", "reacting", 2, "", {}, ""},
     {"premixed_flame/ch4/input.toml", "reacting", 2, "", {}, ""},

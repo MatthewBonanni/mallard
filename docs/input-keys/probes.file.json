@@ -11,6 +11,8 @@
  ],
  "docs": "docs/input.md#probes",
  "set_in": [
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/pulsed_jet/input.toml"
  ],
  "type": "string"
