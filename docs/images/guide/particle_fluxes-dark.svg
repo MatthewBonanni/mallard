@@ -838,26 +838,26 @@ L 286.649176 256.272
    </g>
    <g id="legend_1">
     <g id="patch_77">
-     <path d="M 159.611676 34.38 
-L 179.611676 34.38 
-L 179.611676 27.38 
-L 159.611676 27.38 
+     <path d="M 136.071335 34.38 
+L 156.071335 34.38 
+L 156.071335 27.38 
+L 136.071335 27.38 
 z
 " style="fill: #f2a04d"/>
     </g>
     <g id="text_23">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="187.611676" y="34.38" transform="rotate(-0 187.611676 34.38)">PARCELS_OUT</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="164.071335" y="34.38" transform="rotate(-0 164.071335 34.38)">PARCELS_OUT</text>
     </g>
     <g id="patch_78">
-     <path d="M 159.611676 48.964375 
-L 179.611676 48.964375 
-L 179.611676 41.964375 
-L 159.611676 41.964375 
+     <path d="M 136.071335 48.579219 
+L 156.071335 48.579219 
+L 156.071335 41.579219 
+L 136.071335 41.579219 
 z
 " style="fill: #7fb0ea"/>
     </g>
     <g id="text_24">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="187.611676" y="48.964375" transform="rotate(-0 187.611676 48.964375)">PARCELS_IN (down): 0</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="164.071335" y="48.579219" transform="rotate(-0 164.071335 48.579219)">PARCELS_IN (down): 0</text>
     </g>
    </g>
   </g>
@@ -1132,23 +1132,23 @@ L 646.812813 256.272
    </g>
    <g id="legend_2">
     <g id="line2d_32">
-     <path d="M 438.070625 30.88 
-L 448.070625 30.88 
-L 448.070625 30.88 
-L 458.070625 30.88 
-L 458.070625 30.88 
+     <path d="M 447.16125 73.79056 
+L 457.16125 73.79056 
+L 457.16125 73.79056 
+L 467.16125 73.79056 
+L 467.16125 73.79056 
 " style="fill: none; stroke: #f2a04d; stroke-width: 1.8; stroke-linecap: square"/>
     </g>
     <g id="text_39">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="466.070625" y="34.38" transform="rotate(-0 466.070625 34.38)">seeds inside less summed PARCELS_NET</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="475.16125" y="77.29056" transform="rotate(-0 475.16125 77.29056)">seeds less summed PARCELS_NET</text>
     </g>
     <g id="line2d_33">
      <g>
-      <use xlink:href="#m1350512c38" x="448.070625" y="45.464375" style="fill-opacity: 0; stroke: #7fb0ea"/>
+      <use xlink:href="#m1350512c38" x="457.16125" y="87.989779" style="fill-opacity: 0; stroke: #7fb0ea"/>
      </g>
     </g>
     <g id="text_40">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="466.070625" y="48.964375" transform="rotate(-0 466.070625 48.964375)">probe count</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="475.16125" y="91.489779" transform="rotate(-0 475.16125 91.489779)">probe count</text>
     </g>
    </g>
   </g>

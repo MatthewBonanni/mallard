@@ -191,17 +191,17 @@ def particle_fluxes(P, args):
     per_parcel = float(np.sum(fluxes["MASS_OUT"]) / np.sum(fluxes["PARCELS_OUT"]))
     m = a.secondary_yaxis("right", functions=(lambda n: n * per_parcel, lambda w: w / per_parcel))
     m.set_ylabel("mass per row (MASS_OUT)")
-    a.legend(fontsize=10, loc="upper right")
+    a.legend(fontsize=10, loc="upper right", bbox_to_anchor=(0.97, 1.0))
     a.set_title("fluxes through the core's circle", fontsize=12)
     b.step(np.concatenate([[0], fluxes["t"]]), np.concatenate([[inside0], remaining]), where="post", color=P["flame"],
-           label="seeds inside less summed PARCELS_NET")
+           label="seeds less summed PARCELS_NET")
     b.plot(probe["t"], sampled, "o", color=P["blue"], ms=4, mfc="none", label="probe count")
     b.set_xlabel("t")
     b.set_ylabel("particles in the core")
     b.set_xlim(0, None)
     b.set_ylim(0, None)
     b.yaxis.get_major_locator().set_params(integer=True)
-    b.legend(fontsize=10, loc="upper right")
+    b.legend(fontsize=10, loc="upper right", bbox_to_anchor=(1.0, 0.82))
     b.set_title("the net flux accounts for the probe's count", fontsize=12)
     return fig
 
