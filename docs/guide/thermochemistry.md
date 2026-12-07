@@ -44,11 +44,11 @@ X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }   # mole fractions, normalized
 
 *Used in:*
 [`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
+[`flash_boiling`](https://matthewbonanni.github.io/mallard/docs/examples/#flash-boiling),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
-[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
-[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube)
-and 14 more.
+[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition)
+and 15 more.
 
 | Key | Default | Meaning |
 |---|---|---|

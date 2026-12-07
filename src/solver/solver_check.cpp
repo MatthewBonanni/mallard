@@ -1218,7 +1218,7 @@ void Solver::check_superheat(CheckReport & r) {
     e.quantity = "droplet superheat T_p - T_b(p)";
     e.units = "K";
     if (h.droplets == 0) {
-        e.basis = "no droplets at the start; injected droplets above the boiling temperature at their gas pressure "
+        e.basis = "no droplets at the start; droplets above the boiling temperature at their gas pressure "
                   "boil, with " + regime + "; " + boiling;
     } else if (h.superheated == 0) {
         e.value = 0.0;
