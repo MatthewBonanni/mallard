@@ -1674,7 +1674,7 @@ Secondary breakup of droplets ([guide](guide/particles.md#secondary-breakup), [t
 | `B1` | (`"kh_rt"`) Kelvin-Helmholtz breakup time constant, default 40 |
 | `C_RT` | (`"kh_rt"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT`, default 0.1 |
 | `C_tau` | (`"kh_rt"`) Rayleigh-Taylor breakup time over the wave's growth time, default 1 |
-| `shed_fraction` | (`"kh_rt"`) Stripped mass that leaves as a child parcel, as a fraction of the parcel's mass when stripping began, between 0 and 1 (the default `capacity` holds `1 + 1 / shed_fraction` times the seeded parcels), default 0.03 |
+| `shed_fraction` | (`"kh_rt"`) Stripped mass that leaves as a child parcel, as a fraction of the parcel's mass when stripping began, between 0 and 1, default 0.03 |
 
 ### `[particles.lattice]`
 
