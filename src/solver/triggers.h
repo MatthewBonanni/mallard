@@ -85,8 +85,13 @@ class Triggers {
         /** @brief Reads [[triggers]] without the run's monitored values, writers or statistics. */
         static std::vector<Entry> read(const Input & input);
 
-        /** @brief Names of the variables before the monitored values, in this order. */
+        /**
+         * @brief Names of the variables before the monitored values, in this order: t, step, dt, wall, then the
+         *        progress rows' health.residuals of rho, momentum and energy (residuals_RHO, ...).
+         */
         static const std::vector<std::string> & built_in();
+        /** @brief The index of residuals_RHO in built_in(), followed by residuals_MOMENTUM and residuals_ENERGY. */
+        static constexpr uint16_t RESIDUALS = 4;
 
         /**
          * @brief The reductions over one region that conditions (and the {...} of log messages) read, as
