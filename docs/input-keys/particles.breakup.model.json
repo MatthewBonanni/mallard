@@ -1,0 +1,14 @@
+{
+ "dims": [
+  2
+ ],
+ "set_in": [
+  "examples/droplet_breakup/input.toml",
+  "tools/dev/catalog_inputs/2d/droplets.toml"
+ ],
+ "type": "string",
+ "values": [
+  "kh_rt",
+  "tab"
+ ]
+}

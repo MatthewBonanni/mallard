@@ -1,6 +1,6 @@
 # For the key catalog only (tools/dev/input_catalog.py): evaporating droplets
-# with every key of [particles] and [particles.liquid] they read given, but the
-# named liquids' (named_liquid.toml).
+# with every key of [particles], [particles.liquid] and TAB's [particles.breakup]
+# given, but the named liquids' (named_liquid.toml).
 
 [run]
 n_steps = 1
@@ -62,3 +62,7 @@ antoine = [10.19621, 1730.63, -39.724]
 viscosity = 2.8e-4
 conductivity = 0.68
 surface_tension = 0.059
+
+[particles.breakup]
+model = "tab"
+seed = 3

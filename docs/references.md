@@ -379,6 +379,12 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="adachi-1997"></a>M. Adachi, V. G. McDonell, D. Tanaka, J. Senda and H. Fujimoto, Characterization of fuel vapor concentration inside a flash boiling spray, SAE Technical Paper 970871 (1997). [doi:10.4271/970871](https://doi.org/10.4271/970871)
   Used in: `flash_boiling = "adachi"` of droplets: the coefficient of the heat transfer from a superheated liquid to the bubbles inside it, $h(\Delta T)$ in three power laws of the superheat (`particles::flash_coefficient`, `src/particles/particle_evaporation.h`).
 - <a id="zuo-2000"></a>B. Zuo, A. M. Gomes and C. J. Rutland, Modelling superheated fuel sprays and vaporization, *Int. J. Engine Res.* 1, 321–336 (2000). [doi:10.1243/1468087001545218](https://doi.org/10.1243/1468087001545218)
+
+- <a id="orourke-amsden-1987"></a>P. J. O'Rourke and A. A. Amsden, The TAB method for numerical calculation of spray droplet breakup, SAE Technical Paper 872089 (1987). [doi:10.4271/872089](https://doi.org/10.4271/872089)
+
+- <a id="reitz-1987"></a>R. D. Reitz, Modeling atomization processes in high-pressure vaporizing sprays, *Atomisation Spray Technol.* 3, 309–337 (1987).
+
+- <a id="beale-reitz-1999"></a>J. C. Beale and R. D. Reitz, Modeling spray atomization with the Kelvin-Helmholtz/Rayleigh-Taylor hybrid model, *Atomization Sprays* 9, 623–650 (1999). [doi:10.1615/AtomizSpr.v9.i6.40](https://doi.org/10.1615/AtomizSpr.v9.i6.40)
   Used in: the flash-boiling droplet whose evaporation adds the flash rate $\pi d^2 h(\Delta T)\,\Delta T / L$ to the surface evaporation of a boiling droplet, at the boiling temperature of the gas pressure.
 - <a id="bell-2014"></a>I. H. Bell, J. Wronski, S. Quoilin and V. Lemort, Pure and pseudo-pure fluid thermophysical property evaluation and the open-source thermophysical property library CoolProp, *Ind. Eng. Chem. Res.* 53, 2498–2508 (2014). [doi:10.1021/ie4033999](https://doi.org/10.1021/ie4033999)
   Used in: the tables of the named liquids of droplets (`fluid` in `[particles.liquid]`, `src/particles/liquid_coolprop.cpp`), from CoolProp's equations of state and transport and surface tension correlations, whose sources the [guide's table](guide/particles.md#named-liquids) lists.

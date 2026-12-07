@@ -532,6 +532,33 @@ is evaluated at `min(T_p, T_crit)`, and seeded temperatures must be below
 `T_crit`. Real-fluid surface equilibrium, multicomponent liquids, internal
 conduction and evaporation of droplets touching walls are left out.
 
+## Secondary breakup (#761)
+
+`particles::Breakup` (`particle_breakup.h`) breaks droplets up after the step,
+at the start of `remove_evaporated`. Three decisions shape it.
+
+**A parcel stays one parcel.** Breakup into children of radius `r_c` scales a
+droplet's `M`, `P` and `E` by `f = (r_c / r)^3` and its weight by `1 / f`, so the
+parcel keeps its mass, momentum and energy to round-off, creates no ids and
+needs no new slots or migration. Children leave with their parent's velocity
+(no TAB normal velocity, which would add momentum) and KH-RT sheds no child
+parcels; both are in the models' literature but would break the conservation
+and the rank independence that the slot layout gives for free.
+
+**Per-droplet state in the properties.** TAB's distortion and its rate, and
+KH-RT's time of Rayleigh-Taylor growth, live in columns 2 and up of `props`
+(`n_props = 2 + n_state()`), relocated and migrated with the weight and written
+to restart files as `PARTICLE_BREAKUP`. TAB's child radius is drawn from
+counter-based random numbers keyed by the seed, the id and the droplet's mass
+bits, so the draw is the same on any rank count and in the step graph.
+
+**Accepted steps only.** The gas, deceleration and step size come from the
+last stage (`W_point`) and the step's starting slots (`U`, `V`, `TAU`, `DT`).
+A step that the controller rejects is retried within the recorded graph, so
+`remove_evaporated` takes the controller's device flag (`accepted_device()`)
+and breaks nothing up after a rejected step; the host path calls it only
+after the accepted retry.
+
 ## Particle probes (#756)
 
 A probe samples on the host after a step it is due at: the gas at the
@@ -646,6 +673,8 @@ each output.
 - **Of #760:** multicomponent liquids, internal conduction, real-fluid
   (supercritical) droplets, the species composition reconstructed to the
   droplet's position, wall films, and a ledger term for the droplets.
+- **Of #761:** child parcels (KH stripping and TAB normal velocity), breakup of
+  wall films, and validation against measured spray penetration (#765).
 - **Of #756:** probes through surfaces (fluxes of particles), histograms, the
   residence time per visit and visit counts, crossings located within a stage,
   and probes staged in the step graph.

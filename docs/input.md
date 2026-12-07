@@ -1660,7 +1660,20 @@ with its constant. Its enthalpy is the vapor's at the boiling point less
 | `boiling_pressure` | Pressure of the boiling point, default 101325 Pa |
 | `critical_temperature`, `critical_pressure` | Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999 of the critical temperature, and the saturation pressure there) |
 | `antoine` | `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the fluid's table, or else Clausius-Clapeyron through the boiling point with `latent_heat` |
-| `viscosity`, `conductivity`, `surface_tension` | The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`) |
+| `viscosity`, `conductivity`, `surface_tension` | The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`) and breakup (viscosity and surface tension). Default the fluid's tables, else none (`nan`) |
+
+### `[particles.breakup]`
+
+Secondary breakup of droplets ([guide](guide/particles.md#secondary-breakup), [theory](theory/particles.md#secondary-breakup)); needs the liquid's `viscosity` and `surface_tension`. A parcel keeps its mass, momentum and energy: its droplets take the children's size and its weight grows.
+
+| Key | Description |
+|---|---|
+| `model` | `"tab"` (O'Rourke and Amsden's Taylor analogy) or `"kh_rt"` (Reitz's Kelvin-Helmholtz waves with Rayleigh-Taylor breakup, Beale and Reitz). Required |
+| `seed` | (`"tab"`) Seed of the random numbers of the children's sizes, default 0 |
+| `B0` | (`"kh_rt"`) Children's radius over the Kelvin-Helmholtz wavelength, default 0.61 |
+| `B1` | (`"kh_rt"`) Kelvin-Helmholtz breakup time constant, default 40 |
+| `C_RT` | (`"kh_rt"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT`, default 0.1 |
+| `C_tau` | (`"kh_rt"`) Rayleigh-Taylor breakup time over the wave's growth time, default 1 |
 
 ### `[particles.lattice]`
 

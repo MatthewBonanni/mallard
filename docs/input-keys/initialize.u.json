@@ -18,6 +18,7 @@
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
   "examples/double_mach/input.toml",
+  "examples/droplet_breakup/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/flash_boiling/input.toml",

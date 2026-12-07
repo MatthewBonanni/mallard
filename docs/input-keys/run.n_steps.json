@@ -4,6 +4,7 @@
   3
  ],
  "set_in": [
+  "examples/droplet_breakup/input.toml",
   "examples/flash_boiling/input.toml",
   "examples/taylor_green_3d/scaling.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",

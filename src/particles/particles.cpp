@@ -411,6 +411,50 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
     return drop;
 }
 
+const std::string BREAKUP_DOCS = "docs/guide/particles.md#secondary-breakup";
+
+/** @brief [particles.breakup] of droplets of the liquid of drop at temperature T. */
+particles::Breakup read_breakup(const Input & table, const particles::Droplet & drop, const double T) {
+    particles::Breakup b;
+    if (!contains_optional(table, "breakup")) return b;
+    const Input & t = table.at("breakup");
+    const std::vector<std::string> models = {"kh_rt", "tab"};
+    record_options("particles.breakup.model", models);
+    if (!contains_optional(t, "model")) throw missing_key(t, "particles.breakup.model");
+    const std::string model = find_value<std::string>(t, "model");
+    if (std::find(models.begin(), models.end(), model) == models.end()) {
+        throw not_accepted(t, "particles.breakup.model", model, models);
+    }
+    b.model = model == "tab" ? particles::BreakupModel::TAB : particles::BreakupModel::KH_RT;
+    const auto constant = [&](const char * key, double & value) {
+        value = static_cast<double>(find_real_or(t, key, dim::none, static_cast<rtype>(value)));
+        if (!(value > 0.0) || !std::isfinite(value)) {
+            throw InputError(Diagnostic{.key = std::string("particles.breakup.") + key, .line = line_of(t, key),
+                                        .message = "must be positive", .docs = BREAKUP_DOCS});
+        }
+    };
+    if (b.model == particles::BreakupModel::TAB) {
+        b.seed = find_value_or<uint64_t>(t, "seed", 0);
+    } else {
+        constant("B0", b.B0);
+        constant("B1", b.B1);
+        constant("C_RT", b.C_RT);
+        constant("C_tau", b.C_tau);
+    }
+    const particles::Liquid & l = drop.liquid;
+    for (const auto & [key, value] : {std::pair<const char *, double>{"surface_tension", l.surface_tension_at(T)},
+                                      std::pair<const char *, double>{"viscosity", l.viscosity_at(T)}}) {
+        if (!(value > 0.0)) {
+            throw InputError(Diagnostic{.key = "particles.breakup",
+                                        .line = line_of(t),
+                                        .message = "needs the liquid's " + std::string(key),
+                                        .fix = "Give " + std::string(key) + " in [particles.liquid], or a named fluid",
+                                        .docs = BREAKUP_DOCS});
+        }
+    }
+    return b;
+}
+
 } // namespace
 
 Particles::Start Particles::read_settings(const Input & input, region::Regions & regions, const Euler * gas,
@@ -451,6 +495,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
         }
         minimum_diameter = static_cast<double>(d_min);
         droplet.minimum_mass = droplet.mass_of(static_cast<double>(d_min), static_cast<double>(start.T));
+        breakup = read_breakup(table, droplet, static_cast<double>(start.T));
     } else if (is_solid) {
         solid = read_solid(input, table, gas);
         heated = solid.heated();
@@ -581,7 +626,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     }
     for (uint32_t c = 0; c < n_owned; c++) local_of_global.emplace(global_cell[c], c);
 
-    n_props = is_solid ? 2 : 0;
+    n_props = is_solid ? 2 + breakup.n_state() : 0;
     default_diameter = solid.diameter;
     {
         particles::Injectors::Defaults defaults;
@@ -634,6 +679,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         if (is_solid) {
             new_values.push_back(solid.diameter);
             new_values.push_back(weight);
+            for (uint32_t k = 0; k < breakup.n_state(); k++) new_values.push_back(0.0_r);
         }
     };
     std::array<uint64_t, 4> removed_before{0, 0, 0, 0};
@@ -675,6 +721,10 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         // Diameters and weights of files written before injectors are those of [particles]
         const std::vector<double> * restored_d = is_solid && !is_droplet ? find_array("PARTICLE_D") : nullptr;
         const std::vector<double> * restored_w = is_solid ? find_array("PARTICLE_W") : nullptr;
+        // The breakup state of the same model continues; another model's, or none, starts at rest
+        const uint32_t n_breakup = breakup.n_state();
+        const std::vector<double> * restored_b = n_breakup > 0 ? find_array("PARTICLE_BREAKUP") : nullptr;
+        if (restored_b && restored_b->size() != size_t(n_breakup) * n_restored) restored_b = nullptr;
         if ((restored_d && restored_d->size() != n_restored) || (restored_w && restored_w->size() != n_restored)) {
             throw std::runtime_error("particles: the restart file's particle diameters or weights are inconsistent.");
         }
@@ -735,6 +785,9 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
             }
             if (restored_d) new_values[at + width + n_aux] = static_cast<rtype>((*restored_d)[k]);
             if (restored_w) new_values[at + width + n_aux + 1] = static_cast<rtype>((*restored_w)[k]);
+            for (uint32_t j = 0; restored_b && j < n_breakup; j++) {
+                new_values[at + width + n_aux + 2 + j] = static_cast<rtype>((*restored_b)[size_t(n_breakup) * k + j]);
+            }
             for (uint32_t q = 0; q < quantities.size(); q++) {
                 if (!restored_q[q]) continue;
                 const particles::QuantitySpec & spec = quantities.spec(q);
@@ -1025,7 +1078,8 @@ void Particles::couple(const ParticleView & x_stage, const State & rhs,
     });
 }
 
-void Particles::remove_evaporated(const State & state, const std::function<void(const State &)> & exchange) {
+void Particles::remove_evaporated(const State & state, const std::function<void(const State &)> & exchange,
+                                  const rtype * accepted) {
     if (!is_droplet || capacity == 0) return;
     const auto ids = id;
     const auto xs = x;
@@ -1033,6 +1087,32 @@ void Particles::remove_evaporated(const State & state, const std::function<void(
     const double m_min = droplet.minimum_mass;
     const particles::Droplet drop = droplet;
     const auto prop = props;
+    if (breakup.model != particles::BreakupModel::NONE) {
+        // In the gas of the step's last stage, decelerated as at its start, over the step's dt
+        const particles::Breakup model = breakup;
+        const auto Wp = W_point;
+        const auto start = step_start;
+        gated::parallel_for("particle_breakup", capacity, KOKKOS_LAMBDA(const uint32_t s) {
+            if (ids(s) == EMPTY || (accepted && *accepted == 0.0_r)) return;
+            rtype * y = xs.data() + size_t(w) * s + N_DIM;
+            rtype v[N_DIM];
+            drop.velocity(y, v);
+            double U2 = 0.0, g2 = 0.0;
+            FOR_I_DIM {
+                const double du = static_cast<double>(Wp(s, 1 + i)) - static_cast<double>(v[i]);
+                const double a = static_cast<double>(start(s, particles::Droplet::U + i) - start(s, particles::Droplet::V + i));
+                U2 += du * du;
+                g2 += a * a;
+            }
+            const double tau = static_cast<double>(start(s, particles::Droplet::TAU));
+            const double g = tau > 0.0 ? Kokkos::sqrt(g2) / tau : 0.0;
+            const double f = model.apply(drop, y, static_cast<double>(Wp(s, 0)), Kokkos::sqrt(U2), g,
+                                         static_cast<double>(start(s, particles::Droplet::DT)), ids(s), &prop(s, 2));
+            if (!(f < 1.0)) return;
+            for (uint32_t k = 0; k < particles::Droplet::N_VALUES; k++) y[k] = static_cast<rtype>(f * static_cast<double>(y[k]));
+            prop(s, 1) = static_cast<rtype>(static_cast<double>(prop(s, 1)) / f);
+        });
+    }
     const bool two = coupled;
     const auto values = deposition.slot_values();
     const auto removed = n_removed;
@@ -1702,7 +1782,7 @@ RestartArrays Particles::restart_arrays() const {
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return all[WIDTH * a] < all[WIDTH * b]; });
     std::vector<double> ids(n), cells(n), xs(N_DIM * n), vs(is_solid ? N_DIM * n : 0), Ts(heated || is_droplet ? n : 0),
         Es(solid.energy_state || is_droplet ? n : 0), ds(is_solid ? n : 0), ws(is_solid ? n : 0), Ps(is_droplet ? N_DIM * n : 0),
-        Ms(is_droplet ? n : 0);
+        Ms(is_droplet ? n : 0), bs(size_t(breakup.n_state()) * n);
     std::vector<std::vector<double>> qs(quantities.size(), std::vector<double>(n));
     for (size_t k = 0; k < n; k++) {
         const double * p = all.data() + WIDTH * order[k];
@@ -1721,6 +1801,7 @@ RestartArrays Particles::restart_arrays() const {
             Es[k] = p[2 + N_DIM + particles::Droplet::ENERGY];
             Ms[k] = p[2 + N_DIM + particles::Droplet::MASS];
             ws[k] = p[2 + width + n_aux + 1];
+            for (uint32_t j = 0; j < breakup.n_state(); j++) bs[breakup.n_state() * k + j] = p[2 + width + n_aux + 2 + j];
         } else if (is_solid) {
             for (size_t d = 0; d < N_DIM; d++) vs[N_DIM * k + d] = p[2 + N_DIM + d];
             ds[k] = p[2 + width + n_aux];
@@ -1755,6 +1836,7 @@ RestartArrays Particles::restart_arrays() const {
     if (is_droplet) {
         arrays.emplace_back("PARTICLE_P", std::move(Ps));
         arrays.emplace_back("PARTICLE_M", std::move(Ms));
+        if (breakup.n_state() > 0) arrays.emplace_back("PARTICLE_BREAKUP", std::move(bs));
     }
     for (uint32_t q = 0; q < quantities.size(); q++) {
         arrays.emplace_back("PARTICLE_Q_" + quantities.names()[q], std::move(qs[q]));
@@ -1791,6 +1873,10 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
                           (droplet.model == particles::Evaporation::D2_LAW ? "d^2-law" : "Abramzon-Sirignano") +
                           " evaporation" +
                           (droplet.flash == particles::FlashBoiling::ADACHI ? ", flash boiling (Adachi et al.)" : "") +
+                          (breakup.model == particles::BreakupModel::TAB     ? ", TAB breakup (O'Rourke-Amsden)"
+                           : breakup.model == particles::BreakupModel::KH_RT ? ", KH-RT breakup (B0 " + logging::real(breakup.B0) +
+                                                                                   ", B1 " + logging::real(breakup.B1) + ")"
+                                                                             : std::string()) +
                           ", removed below a diameter of " + logging::real(minimum_diameter);
         }
         lines.emplace_back(is_droplet ? "Droplets" : "Solid particles", solid_text);

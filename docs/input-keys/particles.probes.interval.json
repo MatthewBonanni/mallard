@@ -4,6 +4,7 @@
   2
  ],
  "set_in": [
+  "examples/droplet_breakup/input.toml",
   "examples/flash_boiling/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",

@@ -31,6 +31,7 @@
 #include "gradient.h"
 #include "input.h"
 #include "particle_cloud.h"
+#include "particle_breakup.h"
 #include "particle_coupling.h"
 #include "particle_crossings.h"
 #include "particle_evaporation.h"
@@ -279,12 +280,16 @@ class Particles {
         bool droplets() const { return is_droplet; }
 
         /**
-         * @brief After a step, before relocate(): remove the droplets below the minimum diameter, and with
-         *        two-way coupling give the gas state their remaining mass (as vapor), momentum and energy,
-         *        deposited as couple() deposits (capturable).
+         * @brief After a step, before relocate(): break the droplets up (a parcel then holds more, smaller
+         *        droplets of the same mass, momentum and energy), remove the droplets below the minimum
+         *        diameter, and with two-way coupling give the gas state their remaining mass (as vapor), momentum
+         *        and energy, deposited as couple() deposits (capturable).
          * @param exchange Fills the halo cells of a State from their owners.
+         * @param accepted On the device, 0 after a rejected step, whose droplets do not break up (nullptr:
+         *        accepted).
          */
-        void remove_evaporated(const State & state, const std::function<void(const State &)> & exchange);
+        void remove_evaporated(const State & state, const std::function<void(const State &)> & exchange,
+                               const rtype * accepted = nullptr);
 
         /** @brief Whether the particles act on the gas (coupling = "two-way"): couple() after velocity(). */
         bool two_way() const { return coupled; }
@@ -626,6 +631,7 @@ class Particles {
         rtype weight = 1.0_r;  // particles per parcel
         particles::Solid solid;
         particles::Droplet droplet;
+        particles::Breakup breakup;
         std::string vapor_name;
         std::string liquid_tables;  // the setup log's line of a library liquid's tables
         double minimum_diameter = 0.0;
