@@ -93,40 +93,20 @@ struct RotatingFrame {
 
 /**
  * @brief The first moments of the cells' density and momentum from their reconstruction polynomials
- *        (TENO::polynomials), for RotatingFrame::moment_source: with them the centrifugal sources are those of the
+ *        (TENO::first_moments), for RotatingFrame::moment_source: with them the centrifugal sources are those of the
  *        polynomial, of the reconstruction's order, where the centroid rule is second order.
  */
 struct FrameMoments {
-    Kokkos::View<rtype **[2][N_CONSERVATIVE]> coefficients;  // (c / 2, l, c % 2, var): TENO::polynomials
-    // (owned cell, l, d): mean of xi^a_l xi_d - mean of xi^a_l mean of xi_d, xi = (x - x_c) / h, for the
-    // monomials a_l of the polynomials, in their order (degree 1 to the reconstruction's)
-    Kokkos::View<rtype ***> geometry;
-    Kokkos::View<rtype *> h;  // (owned cell): the length of its xi
+    Kokkos::View<rtype *[N_DIM + 1][N_DIM]> moments;  // TENO::first_moments
 
     KOKKOS_INLINE_FUNCTION
-    bool on() const { return geometry.extent(0) > 0; }
+    bool on() const { return moments.extent(0) > 0; }
 
     /** @brief M[v][d] of cell c for RotatingFrame::moment_source; false where c has no polynomial (troubled). */
     KOKKOS_INLINE_FUNCTION
     bool first(const uint32_t c, rtype M[N_DIM + 1][N_DIM]) const {
-        const uint32_t row = c >> 1, lane = c & 1u;
-        if (Kokkos::isnan(coefficients(row, 0, lane, 0))) return false;
-        for (uint8_t v = 0; v <= N_DIM; v++) FOR_I_DIM M[v][i] = 0.0_r;
-        const uint32_t nk = static_cast<uint32_t>(geometry.extent(1));
-        // Coefficient l multiplies (x - x_c)^a_l = h^|a_l| xi^a_l, and x - x_c = h xi
-        rtype scale = h(c) * h(c);
-        uint32_t degree = 1, next = N_DIM;
-        for (uint32_t l = 0; l < nk; l++) {
-            if (l == next) {
-                degree++;
-                scale *= h(c);
-                next += N_DIM == 2 ? degree + 1 : (degree + 1) * (degree + 2) / 2;
-            }
-            for (uint8_t v = 0; v <= N_DIM; v++) {
-                const rtype b = coefficients(row, l, lane, v) * scale;
-                FOR_I_DIM M[v][i] += b * geometry(c, l, i);
-            }
-        }
+        if (Kokkos::isnan(moments(c, 0, 0))) return false;
+        for (uint8_t v = 0; v <= N_DIM; v++) FOR_I_DIM M[v][i] = moments(c, v, i);
         return true;
     }
 };

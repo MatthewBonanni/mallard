@@ -29,7 +29,7 @@ nscbc = { L = 1.0 }     # an option: non-reflecting
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 52 more.
+and 54 more.
 
 The `type` names the condition: its kind first (`wall_`, `inlet_`,
 `outlet_`), then what it prescribes. It is always explicit, never inferred
@@ -42,7 +42,7 @@ See docs/guide/boundary_conditions.md#wall_isothermal.
 ```
 
 *Options* are keys that add a treatment to a type (`nscbc`, `average`,
-`turbulence`, `wall_model`); each type takes the options of its row in the
+`turbulence`, `precursor`, `wall_model`); each type takes the options of its row in the
 [support matrix](#support-matrix).
 
 Rules:
@@ -84,7 +84,7 @@ where = "x >= 1/6"
 | [`wall_adiabatic`](#wall_adiabatic) | wall | — | `wall_model` | No-slip (`navier_stokes`) or slip (`euler`) wall without heat flux; `u` moves the wall |
 | [`wall_isothermal`](#wall_isothermal) | wall | `T` | `wall_model` | Wall at temperature `T` |
 | [`wall_heat_flux`](#wall_heat_flux) | wall | `q` | `wall_model` | Wall with heat flux `q` into the fluid |
-| [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
+| [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence` or `precursor` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
 | [`inlet_stagnation`](#inlet_stagnation) | inlet | `p0`, `T0` | composition | Subsonic inflow from a plenum: the mass flow follows from the flow |
 | [`inlet_mass_flow`](#inlet_mass_flow) | inlet | `mass_flux` or `mdot`, `T` | composition | Subsonic inflow at a fixed mass flow, whatever the inlet density |
 | [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average` or `nscbc` | Subsonic outlet at pressure `p` |
@@ -107,19 +107,19 @@ this table with the parser's, and the notes match its errors). *u field*: `u`
 may be an expression of x, y, z, t, as a vector or a speed along `direction`
 ([values](#values-numbers-expressions-and-vectors)).
 
-| `type` | `nscbc` | `average` | `turbulence` | `wall_model` | composition | u field | Not supported (yet) |
-|---|---|---|---|---|---|---|---|
-| `wall_adiabatic` | — | — | — | ✓ | — | ✓ | `nscbc` and transpiration (blowing, suction) on walls: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `wall_isothermal` | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
-| `wall_heat_flux` | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
-| `inlet_state` | ✓ | — | ✓ | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `inlet_stagnation` | — | — | — | — | ✓ | — | `nscbc`, `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `inlet_mass_flow` | — | — | — | — | ✓ | — | `nscbc`, `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `outlet_pressure` | ✓ | ✓ | — | — | — | — | `average` with `nscbc`, backflow, convective outflow: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `outlet_extrapolation` | — | — | — | — | — | — | |
-| `farfield` | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `symmetry` | — | — | — | — | — | — | |
-| `dirichlet` | — | — | — | — | — | ✓ | |
+| `type` | `nscbc` | `average` | `turbulence` | `precursor` | `wall_model` | composition | u field | Not supported (yet) |
+|---|---|---|---|---|---|---|---|---|
+| `wall_adiabatic` | — | — | — | — | ✓ | — | ✓ | `nscbc` and transpiration (blowing, suction) on walls: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `wall_isothermal` | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
+| `wall_heat_flux` | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
+| `inlet_state` | ✓ | — | ✓ | ✓ | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_stagnation` | — | — | — | — | — | ✓ | — | `nscbc`, `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_mass_flow` | — | — | — | — | — | ✓ | — | `nscbc`, `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_pressure` | ✓ | ✓ | — | — | — | — | — | `average` with `nscbc`, backflow, convective outflow: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_extrapolation` | — | — | — | — | — | — | — | |
+| `farfield` | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `symmetry` | — | — | — | — | — | — | — | |
+| `dirichlet` | — | — | — | — | — | — | ✓ | |
 
 A mass-flow outlet (`outlet_mass_flow`, for bleeds and duct splits) is
 planned as a type of its own in [#565](https://github.com/MatthewBonanni/mallard/issues/565).
@@ -724,7 +724,7 @@ T = 300.0                   # [K]; or an expression: "300 + 200 * x"
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
 [`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180)
-and 3 more.
+and 4 more.
 
 **Imposes** the wall temperature `T` (required) and the wall velocity as
 `wall_adiabatic`: a single gas through the ghost density and the viscous
@@ -788,6 +788,7 @@ wall_model = { model = "equilibrium", exchange_cells = 3 }
 ```
 
 *Used in:*
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles).
 
 | Key | Default | Meaning |
@@ -825,7 +826,7 @@ T = 300.0
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
 [`average_outlet`](https://matthewbonanni.github.io/mallard/docs/examples/#average-outlet)
-and 15 more.
+and 16 more.
 
 **Imposes** the full exterior state: velocity, pressure, temperature and
 composition, nothing from the interior. For **supersonic inflow** this is
@@ -837,13 +838,14 @@ sees the Riemann flux against the prescribed state; it is not an outlet.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `u` | required | Velocity [m/s]: a vector, or a speed along `direction` |
+| `u` | required (not with `precursor`) | Velocity [m/s]: a vector, or a speed along `direction` |
 | `direction` | inward normal | With a speed `u`: numbers or expressions of x, y, z, t, into the domain at every face and time |
 | `frame` | `"relative"` | With [`[frame]`](sources.md#rotating-frame): `"absolute"` gives `u` in the laboratory frame; not with `nscbc` |
 | `p`, `T` | required | Pressure and temperature |
 | `X` / `Y`, `balance` | required for mixtures | Composition |
 | `nscbc` | none | [Non-reflecting treatment](#nscbc-characteristic-boundaries) |
 | `turbulence` | none | [Synthetic turbulence](#synthetic-turbulence-turbulence), with `nscbc` |
+| `precursor` | none | [A precursor's planes](#precursor-inflow-precursor) as the velocity, with `nscbc` |
 
 **Use** for supersonic inflow, and subsonic inflow where reflections do not
 matter (short runs, inflow far from the region of interest). Otherwise add
@@ -1028,7 +1030,7 @@ p = 101325.0
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
 [`average_outlet`](https://matthewbonanni.github.io/mallard/docs/examples/#average-outlet),
 [`forced_inlet`](https://matthewbonanni.github.io/mallard/docs/examples/#forced-inlet)
-and 16 more.
+and 17 more.
 
 **Imposes** the pressure `p` on subsonic faces (the incoming acoustic wave),
 with the velocity and temperature of the interior (the other waves leave);
@@ -1169,7 +1171,7 @@ type = "symmetry"
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach),
 [`wedge`](https://matthewbonanni.github.io/mallard/docs/examples/#wedge),
 [`explosion_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#explosion-3d)
-and 32 more.
+and 33 more.
 
 **Imposes** zero normal velocity and zero normal gradients (the ghost mirrors
 the interior); under gravity it continues the hydrostatic pressure.
@@ -1230,7 +1232,7 @@ axis = [0.0, 0.0, 1.0]
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
 [`vortex_ring_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#vortex-ring-3d)
-and 19 more.
+and 21 more.
 
 Rules: zone B must match zone A node for node (to 1e-6 of the zones' shortest
 edge) after the translation or rotation, and a node without a partner is
@@ -1257,8 +1259,8 @@ nscbc = { L = 0.1 }        # a length of the domain [m]; sigma = 0.25 by default
 [`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet),
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
 [`turbulent_inflow_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#turbulent-inflow-duct),
-[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step)
-and 3 more.
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel)
+and 4 more.
 
 `nscbc` makes `outlet_pressure` and `inlet_state` Navier–Stokes
 characteristic boundary conditions, partially non-reflecting (Poinsot & Lele
@@ -1411,9 +1413,100 @@ The inlet must be planar and normal to a coordinate axis. Examples:
 periodic channel via `profile`), `volvo_bluff_body`
 ([benchmark](https://matthewbonanni.github.io/mallard/validation/#synthetic-inflow)).
 
-**Not supported (yet):** turbulence on inlets without `nscbc`, and precursor
-or recycling inflow, planned in
-[#565](https://github.com/MatthewBonanni/mallard/issues/565).
+**Not supported (yet):** turbulence on inlets without `nscbc`, and recycling
+inflow, planned in
+[#565](https://github.com/MatthewBonanni/mallard/issues/565). A precursor's
+own turbulence enters through [`precursor`](#precursor-inflow-precursor).
+
+### Precursor inflow (`precursor`)
+
+```toml
+# The precursor (a periodic channel): its velocity across the plane x = pi, every 0.05
+[[probes]]
+name = "inflow"
+type = "plane"
+start = [3.141592653589793, 0.0, 0.0]
+end = [3.141592653589793, 2.0, 3.141592653589793]
+n_points = [33, 49]
+fields = ["U"]
+sampling = "point"
+format = "planes"
+file = "planes"
+time_interval = 0.05
+```
+
+```toml
+# The main run: its inlet replays them
+[[boundaries]]
+name = "left"
+type = "inlet_state"
+p = 17.857
+T = 1.0
+nscbc = { L = 12.566 }
+
+[boundaries.precursor]
+planes = "../precursor/planes"
+start_time = 40.0       # skip the precursor's spin-up
+```
+
+*Used in:*
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel).
+
+An `inlet_state` with `nscbc` and a `[boundaries.precursor]` table takes its
+velocity from planes a precursor run wrote: a periodic channel, pipe or
+boundary layer whose turbulence is in equilibrium. The turbulence enters with
+the precursor's statistics, correlations and spectra, solenoidal, where
+[synthetic turbulence](#synthetic-turbulence-turbulence) has only the
+statistics it is given and sheds a third of its energy in the first eddy
+turnovers. The precursor writes the planes with a
+[plane probe](probes.md#planes-for-precursor-inflows) in `format = "planes"`;
+the inlet loads them all at setup and, at every stage, interpolates them
+bilinearly to its faces and linearly in time
+([theory](../theory/les.md#precursor-inflow)).
+
+![A precursor channel feeding a spatially developing one: mean and RMS velocity profiles at the inlet against the precursor's](../images/guide/precursor_inflow_profiles-light.svg#gh-light-mode-only)
+![A precursor channel feeding a spatially developing one: mean and RMS velocity profiles at the inlet against the precursor's](../images/guide/precursor_inflow_profiles-dark.svg#gh-dark-mode-only)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `planes` | required | The directory of the plane files (a plane probe's `file`) |
+| `start_time` | the first plane's time | The precursor's time at the run's `t = 0`: earlier planes are not read |
+| `blend_time` | one plane spacing | Overlap when the run outlasts the record and loops over it (at most half the record; 0 jumps) |
+| `mean_scale` | 1 | Factor on the record's time mean at each point |
+| `fluctuation_scale` | 1 | Factor on the fluctuations about it |
+| `translate` | `[0, 0, 0]` | Where the planes' points land on the inlet: a face at `x` reads the planes at `x - translate` |
+
+- **Geometry.** The planes and the inlet are normal to the same coordinate
+  axis; the inlet may lie anywhere along it. Each face reads the planes at its
+  center's transverse coordinates (less `translate`), within half a spacing
+  of their edges. The plane's grid may differ from both meshes: sample it at
+  least as finely as the coarser of them. A plane across a periodic direction
+  includes both ends of the period.
+- **Time.** The planes must be evenly spaced: write them with
+  `time_interval`, which lands on every output time. Keep the spacing small
+  against the shortest time the main run resolves (a plane per cell's
+  crossing time or finer); linear interpolation between planes too far apart
+  filters the turbulence.
+- **Loops.** A run longer than the record goes over it again, fading the
+  record's end into its start over `blend_time` with weights that keep the
+  variance of the fluctuations. A loop repeats the turbulence: for
+  statistics, record longer than the main run's averaging window.
+- **Velocity only.** The planes set the target velocity of the
+  [characteristic inlet](#nscbc-characteristic-boundaries); the inlet's `p`
+  and `T` stay its own, and `u` is not given. `mean_scale` sets another
+  bulk velocity, `fluctuation_scale` another turbulence intensity.
+- **Memory.** Every plane is held on each device with inlet faces: 8 bytes ×
+  components × points × planes (100 MB for 1,000 planes of 65 × 65 points in
+  3D). Thin the record (`time_interval`) or the grid if that is too much.
+- **Ranks, restarts and step graphs.** Every rank reads the same files and
+  evaluates its own faces from the device's time: the run is bitwise the same
+  on any number of ranks, the precursor's and the main run's partitions need
+  not match, a restart continues bitwise, and the step graph captures it.
+- **Before the precursor has run,** `mallard check` of the main run reports
+  the inlet's planes as not yet written instead of failing.
+
+Example: `precursor_channel`; design and validation in
+[precursor_inflow.md](../design/precursor_inflow.md).
 
 ## Inputs from older releases
 
@@ -1448,9 +1541,10 @@ the replacement. `mallard input upgrade old.toml > new.toml` rewrites them, keep
 - [Wall models](les.md#wall-models-wall_model) (LES)
 - [Sponge layers](sources.md#sponge-layers) (sources)
 - [Turbulent inflow](#synthetic-turbulence-turbulence) and its [design](../design/synthetic_inflow.md)
+- [Precursor inflow](#precursor-inflow-precursor) and its [design](../design/precursor_inflow.md)
 
 ## See also
 
-- [Input reference: `[[boundaries]]`](../input.md#boundaries), [`[boundaries.turbulence]`](../input.md#synthetic-turbulence-boundariesturbulence)
+- [Input reference: `[[boundaries]]`](../input.md#boundaries), [`[boundaries.turbulence]`](../input.md#synthetic-turbulence-boundariesturbulence), [`[boundaries.precursor]`](../input.md#precursor-inflow-boundariesprecursor)
 - [Numerical methods: boundary conditions](../numerics/overview.md#boundary-conditions)
 - Design notes: [characteristic boundaries and sponges](../design/nscbc.md), [inlets](../design/inlets.md), [synthetic inflow](../design/synthetic_inflow.md)

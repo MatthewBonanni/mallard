@@ -216,17 +216,17 @@ void Solver::init_frame_moments() {
     auto * teno = dynamic_cast<TENO *>(face_reconstruction.get());
     // Gas mixtures reconstruct the primitive variables, whose moments are not those of rho and rho u
     if (teno == nullptr || is_mixture()) return;
-    if (teno->polynomials.extent(0) == 0) allocate_polynomials(mesh->n_reconstructed());
-    const uint32_t n = mesh->n_owned(), nk = static_cast<uint32_t>(teno->polynomials.extent(1));
+    const uint32_t n = mesh->n_owned(), nk = teno::n_dof(teno->degree);
     const uint8_t degree = teno->degree;
     std::optional<curved::Geometry> flat;
     const curved::Geometry & geometry =
         mesh->curved_geometry ? *mesh->curved_geometry : flat.emplace(*mesh, curved::Surfaces{});
-    frame_moments.geometry = Kokkos::View<rtype ***>("frame_moments_geometry", n, nk, N_DIM);
-    frame_moments.h = Kokkos::View<rtype *>("frame_moments_h", n);
-    frame_moments.coefficients = teno->polynomials;
-    auto h_geometry = Kokkos::create_mirror_view(frame_moments.geometry);
-    auto h_h = Kokkos::create_mirror_view(frame_moments.h);
+    // The polynomials' frame, xi = (x - x_c) / h with TENO's h of the cell
+    const auto h_scale = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->scale);
+    teno->first_moment_geometry = Kokkos::View<rtype ***>("teno_first_moment_geometry", n, nk, N_DIM);
+    teno->first_moments = Kokkos::View<rtype *[N_DIM + 1][N_DIM]>("teno_first_moments", n);
+    frame_moments.moments = teno->first_moments;
+    auto h_geometry = Kokkos::create_mirror_view(teno->first_moment_geometry);
     gated::parallel_for("frame_moments_geometry", Kokkos::RangePolicy<Kokkos::DefaultHostExecutionSpace>(0, n),
                          [&](const size_t k) {
         const uint32_t c = static_cast<uint32_t>(k);
@@ -241,7 +241,7 @@ void Solver::init_frame_moments() {
         });
         double V = 0.0;
         for (const uint32_t q : order) V += w[q];
-        const double h = std::pow(V, 1.0 / N_DIM);
+        const double h = static_cast<double>(h_scale(c));
         std::vector<double> mean(nk, 0.0), first(size_t(nk) * N_DIM, 0.0), phi(nk);
         double centroid[N_DIM] = {};
         for (const uint32_t q : order) {
@@ -258,10 +258,8 @@ void Solver::init_frame_moments() {
         for (uint32_t l = 0; l < nk; l++) {
             FOR_I_DIM h_geometry(c, l, i) = static_cast<rtype>(first[l * N_DIM + i] - mean[l] * centroid[i]);
         }
-        h_h(c) = static_cast<rtype>(h);
     });
-    Kokkos::deep_copy(frame_moments.geometry, h_geometry);
-    Kokkos::deep_copy(frame_moments.h, h_h);
+    Kokkos::deep_copy(teno->first_moment_geometry, h_geometry);
 }
 
 void Solver::init_sources(region::Regions & regions) {
