@@ -43,6 +43,16 @@ is evaluated with the gradient of the temperature extrapolated to the step's
 end, so each step solves only the symmetric positive-definite system of the
 first term, and the scheme is exact for linear fields on any mesh.
 
+On curved boundaries and interfaces (high-order elements of the mesh file or
+`[[mesh.curved]]`; [curved boundaries](../design/curved_boundaries.md)) the
+solids take the flow's geometry: the cells touching a curved face get their
+exact volumes $V$ and centroids $\mathbf{x}_i$ from the curved rules, and in
+3D the curved faces their exact area vectors $A_f \mathbf{n}_f$. A curved
+interface is then the same curve to both sides, so flow and solids tile the
+domain with neither gap nor overlap, and both sides' faces have the same
+measure. The fluxes (2) stay two-point fluxes between centroids through the
+area vector, second order on curved faces as on straight ones.
+
 The cell gradients are least squares over the face neighbors. Across a face
 between two materials the temperature is not smooth, so the gradient takes,
 instead of the neighbor's temperature, the face's temperature from continuity

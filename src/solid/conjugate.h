@@ -44,9 +44,11 @@ class ConjugateHeatTransfer {
 
         /**
          * @brief Split the case's block (collective when distributed): builds the
-         *        solids' mesh, partitioned on its own, and returns the flow's block.
+         *        solids' mesh, partitioned on its own and curved where the case's
+         *        curved boundaries (high-order elements, [[mesh.curved]]) bound it,
+         *        and returns the flow's block.
          */
-        MeshBlock split(const MeshBlock & block, bool distributed, bool nccl);
+        MeshBlock split(const MeshBlock & block, bool distributed, bool nccl, const Input & input);
 
         /**
          * @brief Pair the flow's interface faces (of owned and halo cells) with the

@@ -18,6 +18,7 @@
 #include <stdexcept>
 
 #include "comm.h"
+#include "curved.h"
 #include "distributed_mesh.h"
 #include "gated.h"
 #include "log.h"
@@ -90,7 +91,8 @@ std::string at_text(const Mesh & mesh, const uint32_t f) {
 
 ConjugateHeatTransfer::ConjugateHeatTransfer(SolidSetup setup_) : setup(std::move(setup_)) {}
 
-MeshBlock ConjugateHeatTransfer::split(const MeshBlock & block, const bool distributed_, const bool nccl) {
+MeshBlock ConjugateHeatTransfer::split(const MeshBlock & block, const bool distributed_, const bool nccl,
+                                       const Input & input) {
     distributed = distributed_;
     if (block.cell_zone_names.empty()) {
         throw InputError({.key = "solids",
@@ -117,13 +119,33 @@ MeshBlock ConjugateHeatTransfer::split(const MeshBlock & block, const bool distr
                           .fix = "Leave at least one cell zone out of [[solids]]",
                           .docs = "docs/guide/conjugate_heat_transfer.md"});
     }
+    curved::Surfaces surfaces;
     if (distributed) {
         DistributedMesh setup_mesh(std::move(blocks.solid));
         setup_mesh.distribute(partition_hilbert(setup_mesh, comm::size()));
+        surfaces = curved::surfaces_of_block(setup_mesh.mesh_block(), input);
         mesh = std::move(setup_mesh).build_local_mesh(1, distribution);
     } else {
+        surfaces = curved::surfaces_of_block(blocks.solid, input);
         mesh = std::make_shared<Mesh>();
         mesh->init_from_block(std::move(blocks.solid));
+    }
+    mesh->apply_curved(surfaces);
+    if (distributed && mesh->curved_geometry) {
+        // A halo cell may lack the curved face that curves it: halo cells take their owners' centroids and volumes
+        Kokkos::View<rtype **> geometry("solid_halo_geometry", mesh->n_cells, N_DIM + 1);
+        auto h = Kokkos::create_mirror_view(geometry);
+        for (uint32_t c = 0; c < mesh->n_owned(); c++) {
+            FOR_I_DIM h(c, i) = mesh->h_cell_coords(c, i);
+            h(c, N_DIM) = mesh->h_cell_volume(c);
+        }
+        Kokkos::deep_copy(geometry, h);
+        HaloExchange(distribution, nccl).exchange(geometry);
+        Kokkos::deep_copy(h, geometry);
+        for (uint32_t c = mesh->n_owned(); c < mesh->n_cells; c++) {
+            FOR_I_DIM mesh->h_cell_coords(c, i) = h(c, i);
+            mesh->h_cell_volume(c) = h(c, N_DIM);
+        }
     }
     mesh->copy_host_to_device();
 

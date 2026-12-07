@@ -132,6 +132,7 @@ else()
     physics3d_test.cpp
     mesh3d_test.cpp
     curved3d_test.cpp
+    conjugate3d_test.cpp
     teno3d_test.cpp
     riemann3d_test.cpp
     boundary3d_test.cpp
