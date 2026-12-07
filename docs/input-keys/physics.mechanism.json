@@ -17,6 +17,7 @@
   "examples/flame_turbulence/les.toml",
   "examples/flame_vortex/input.toml",
   "examples/flame_vortex_quenching/input.toml",
+  "examples/flash_boiling/input.toml",
   "examples/hydrogen_slab/input.toml",
   "examples/premixed_flame/ch4/input.toml",
   "examples/premixed_flame/input.toml",

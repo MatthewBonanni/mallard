@@ -31,6 +31,7 @@
   "examples/flame_turbulence/les.toml",
   "examples/flame_vortex/input.toml",
   "examples/flame_vortex_quenching/input.toml",
+  "examples/flash_boiling/input.toml",
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/hot_gas_regions/input.toml",
   "examples/hydrogen_slab/input.toml",

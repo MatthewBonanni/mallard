@@ -6,6 +6,7 @@
  "form": "named",
  "set_in": [
   "examples/flame_outflow/input.toml",
+  "examples/flash_boiling/input.toml",
   "examples/hydrogen_slab/input.toml",
   "examples/reactive_shock_tube/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
