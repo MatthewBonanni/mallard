@@ -256,6 +256,86 @@ inline bool one_sided_face(const Mesh & mesh, const BoundaryCondition & bc, cons
            (bc.is_wall() || bc.type == BoundaryType::SYMMETRY);
 }
 
+/**
+ * @brief Whether the flow does not cross a face of condition bc: symmetry faces and walls at rest, where
+ *        TENO's central fits can impose it (TENO::init_wall_constraints).
+ */
+inline bool no_flow_face(const BoundaryCondition & bc) {
+    if (bc.type == BoundaryType::SYMMETRY) return true;
+    if (!bc.is_wall()) return false;
+    for (int d = 0; d < N_DIM; d++) {
+        if (bc.data[1 + d] != rtype(0)) return false;
+    }
+    return true;
+}
+
+/**
+ * @brief Whether a one-sided face (one_sided_face) caps the degree of the central fits that reach it: those
+ *        the wall constraints do not cover.
+ */
+inline bool caps_degree(const BoundaryCondition & bc, const bool wall_constraints) {
+    return !(wall_constraints && no_flow_face(bc));
+}
+
+/** @brief A cell's curved wall faces without mirror images: some cap the degree, or else the constraints cover all. */
+enum WallCell : uint8_t { WALL_NONE = 0, WALL_CAPPING = 1, WALL_CONSTRAINED = 2 };
+
+/**
+ * @brief Marks wall_cell (WallCell) and the outward unit normal of each WALL_CONSTRAINED cell's curved walls;
+ *        whether any cell is at such a wall.
+ */
+template <typename FaceBC, typename BCs, typename Cells, typename Normals>
+bool mark_wall_cells(const Mesh & mesh, const FaceBC & face_bc, const BCs & bcs, const bool wall_constraints,
+                     const Cells & wall_cell, const Normals & wall_normal) {
+    bool any = false;
+    for (uint32_t f = 0; f < mesh.n_faces; f++) {
+        if (mesh.h_cells_of_face(f, 1) >= 0 || face_bc(f) < 0) continue;
+        const BoundaryCondition & bc = bcs(face_bc(f));
+        if (!one_sided_face(mesh, bc, f, false)) continue;
+        const uint32_t c = static_cast<uint32_t>(mesh.h_cells_of_face(f, 0));
+        any = true;
+        if (caps_degree(bc, wall_constraints)) {
+            wall_cell(c) = WALL_CAPPING;
+        } else {
+            if (wall_cell(c) == WALL_NONE) wall_cell(c) = WALL_CONSTRAINED;
+            for (uint32_t d = 0; d < N_DIM; d++) wall_normal(c, d) += double(mesh.h_face_normals(f, d));
+        }
+    }
+    for (uint32_t c = 0; c < mesh.n_cells; c++) {
+        if (wall_cell(c) != WALL_CONSTRAINED) continue;
+        double norm = 0.0;
+        for (uint32_t d = 0; d < N_DIM; d++) norm += wall_normal(c, d) * wall_normal(c, d);
+        for (uint32_t d = 0; d < N_DIM; d++) wall_normal(c, d) /= std::sqrt(norm);
+    }
+    return any;
+}
+
+/**
+ * @brief The first of the n cells cell_at(0 .. n-1) of a stencil with which it reaches a curved wall that caps its
+ *        degree: a WALL_CAPPING cell, or a WALL_CONSTRAINED one facing away from the first of them (opposite walls:
+ *        the constraints act on the cells at the wall, which leaves stencils spanning a gap between walls
+ *        one-sided at both, unconstrained); n if none.
+ */
+template <typename Cells, typename Normals, typename CellAt>
+KOKKOS_INLINE_FUNCTION uint32_t wall_reach(const uint32_t n, const Cells & wall_cell, const Normals & wall_normal,
+                                           const CellAt & cell_at) {
+    int64_t first = -1;
+    for (uint32_t s = 0; s < n; s++) {
+        const uint32_t c = cell_at(s);
+        const uint8_t kind = wall_cell(c);
+        if (kind == WALL_CAPPING) return s;
+        if (kind != WALL_CONSTRAINED) continue;
+        if (first < 0) {
+            first = c;
+            continue;
+        }
+        double dot = 0.0;
+        for (uint32_t d = 0; d < N_DIM; d++) dot += wall_normal(uint32_t(first), d) * wall_normal(c, d);
+        if (dot < 0.0) return s;
+    }
+    return n;
+}
+
 /** @brief A cell's size h, which scales its tables: the cube root of its volume (2D: square root of its area). */
 inline double cell_scale(const Mesh & mesh, const uint32_t c) {
     return N_DIM == 3 ? std::cbrt(double(mesh.h_cell_volume(c))) : std::sqrt(double(mesh.h_cell_volume(c)));
@@ -301,6 +381,7 @@ struct Options {
     const std::vector<uint32_t> * cells = nullptr;  // the cells that will be set up, if not all reconstructed ones
     bool curved_mirrors = false;  // mirror images across curved wall and symmetry faces (their planes) too
     uint8_t curved_wall_degree = 3;  // largest central degree of stencils reaching a curved wall without mirrors
+    bool wall_constraints = true;    // ... that the wall constraints do not cover (caps_degree)
     uint16_t wall_ns = 0;            // central stencil size to start from at that degree
     double stencil_factor = 2.0;     // central stencil size per fitted monomial
     std::vector<double> face_points;  // 2D: the face quadrature's points on [-1, 1]

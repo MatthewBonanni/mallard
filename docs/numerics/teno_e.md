@@ -316,9 +316,16 @@ start from $\lceil f N_r\rceil$.
 
 **Curved walls.** A stencil without mirror images at a curved wall is
 one-sided there, and one-sided fits of degree 4 and 5 grow in time whatever
-the bound or stencil depth. Cells whose first $n_0$ candidates include a
-cell with a curved wall or symmetry face (without `curved_mirrors`) fit at
-most degree `curved_wall_degree` (default 3), from
+the bound or stencil depth. The central fits of the cells on curved
+symmetry faces and walls at rest impose no flow through them
+([wall constraints](../theory/finite_volume.md#teno-e),
+`curved_wall_constraints`), with which fits of the full degree reaching
+them are stable. Cells whose first $n_0$ candidates include a cell with a
+curved wall or symmetry face that the constraints do not cover (moving
+walls, or the constraints off; never with `curved_mirrors`), or cells at
+two constrained walls whose outward normals point apart (a gap the stencil
+spans, unconstrained away from its own cell), fit at most
+degree `curved_wall_degree` (default 3), from
 $\lceil f N_{r'}\rceil$ entries for that degree $r'$; their coefficients above
 it are zero, so the run-time kernels are unchanged. A stencil that the
 search grows past $n_0$ to such a cell is searched again (#1202): in 2D at
