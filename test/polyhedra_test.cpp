@@ -187,9 +187,9 @@ TEST(PolyhedraTest, UniformFlowStaysExactAndMassMomentumAndEnergyAreConserved) {
         });
         uniform->run();
         uniform->copy_device_to_host();
-        const double U[4] = {1.3, 1.3 * 0.4, -1.3 * 0.25, 1.3 * 0.1};
+        const double expected[4] = {1.3, 1.3 * 0.4, -1.3 * 0.25, 1.3 * 0.1};
         for (uint32_t c = 0; c < uniform->get_mesh()->n_owned(); c++) {
-            for (size_t i = 0; i < 4; i++) ASSERT_NEAR(uniform->h_conservatives(c, i), U[i], roundoff(1e-12)) << recon;
+            for (size_t i = 0; i < 4; i++) ASSERT_NEAR(uniform->h_conservatives(c, i), expected[i], roundoff(1e-12)) << recon;
         }
         auto blob = periodic_solver(dir, recon, "n_steps = 10\ncfl = 0.4\n");
         set_cell_averages(*blob, [](double x, double y, double z, double * U) {
