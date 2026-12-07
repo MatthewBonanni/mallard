@@ -835,6 +835,7 @@ class NumericsFaceReconstruction(Table):
         'cache_single_precision': ('cache_single_precision', 'value', None),
         'characteristic': ('characteristic', 'value', None),
         'curved_mirrors': ('curved_mirrors', 'value', None),
+        'curved_wall_constraints': ('curved_wall_constraints', 'value', None),
         'curved_wall_degree': ('curved_wall_degree', 'value', None),
         'limiter': ('limiter', 'value', None),
         'max_condition': ('max_condition', 'value', None),
@@ -849,7 +850,7 @@ class NumericsFaceReconstruction(Table):
         'venkatakrishnan_K': ('venkatakrishnan_K', 'value', None),
     }
 
-    def __init__(self, *, C_T: float | None = None, bound_preserving: bool | None = None, cache_file: str | None = None, cache_single_precision: bool | None = None, characteristic: bool | None = None, curved_mirrors: bool | None = None, curved_wall_degree: int | None = None, limiter: Literal['barth_jespersen', 'none', 'venkatakrishnan'] | str | None = None, max_condition: float | None = None, order: int | None = None, single_precision_tables: bool | None = None, small_stencil_size: int | None = None, stencil_factor: float | None = None, troubled_capacity: float | None = None, troubled_threshold: float | None = None, troubled_upper: float | None = None, type: Literal['FO', 'MUSCL', 'TENO'] | str | None = None, venkatakrishnan_K: float | None = None):
+    def __init__(self, *, C_T: float | None = None, bound_preserving: bool | None = None, cache_file: str | None = None, cache_single_precision: bool | None = None, characteristic: bool | None = None, curved_mirrors: bool | None = None, curved_wall_constraints: bool | None = None, curved_wall_degree: int | None = None, limiter: Literal['barth_jespersen', 'none', 'venkatakrishnan'] | str | None = None, max_condition: float | None = None, order: int | None = None, single_precision_tables: bool | None = None, small_stencil_size: int | None = None, stencil_factor: float | None = None, troubled_capacity: float | None = None, troubled_threshold: float | None = None, troubled_upper: float | None = None, type: Literal['FO', 'MUSCL', 'TENO'] | str | None = None, venkatakrishnan_K: float | None = None):
         r"""
         C_T: (`TENO`) Fixed TENO cutoff, positive; adaptive (1e-10 to 1e-6) if omitted.
         bound_preserving: (`TENO`) Scale troubled-cell polynomials to keep density and pressure within the
@@ -875,9 +876,15 @@ class NumericsFaceReconstruction(Table):
         curved_mirrors: (`TENO`) Also take mirror images across curved wall and symmetry faces (across each
             face's plane) into the stencils, default false: stencils are one-sided at curved walls, where mirroring
             is only second-order consistent (curved far fields and inflows keep their mirror images).
+        curved_wall_constraints: (`TENO`) Impose no flow through curved symmetry faces and walls at rest in the
+            central fits of the cells on them (boundary-constrained least squares), default true: their stencils
+            keep the full degree, and orders 5 and 6 their order at the walls (theory); ignored with
+            `curved_mirrors`.
         curved_wall_degree: (`TENO`) Largest degree of the central polynomials of cells whose stencils reach a
-            curved wall or symmetry face without mirror images, default 3: one-sided fits of degree 4 and 5 grow in
-            time there, so orders 5 and 6 are fourth order at curved walls and of their order elsewhere.
+            curved wall or symmetry face without mirror images that `curved_wall_constraints` does not cover (moving
+            walls, or with it off), or two such walls facing each other (a gap the stencil spans), default 3:
+            one-sided fits of degree 4 and 5 grow in time there unconstrained, so orders 5 and 6 are fourth order at
+            such walls and of their order elsewhere.
         limiter: (`MUSCL`) `venkatakrishnan` (default), `barth_jespersen` or `none`. One of barth_jespersen,
             none, venkatakrishnan.
         max_condition: (`TENO`) Stencils grow until the least-squares system's condition estimate is below this,
@@ -908,7 +915,7 @@ class NumericsFaceReconstruction(Table):
             Without a `preset` or this table, the `high_order` preset applies. One of FO, MUSCL, TENO.
         venkatakrishnan_K: (`MUSCL`) Venkatakrishnan threshold constant, default 5.
         """
-        super().__init__('numerics.face_reconstruction', {'C_T': C_T, 'bound_preserving': bound_preserving, 'cache_file': cache_file, 'cache_single_precision': cache_single_precision, 'characteristic': characteristic, 'curved_mirrors': curved_mirrors, 'curved_wall_degree': curved_wall_degree, 'limiter': limiter, 'max_condition': max_condition, 'order': order, 'single_precision_tables': single_precision_tables, 'small_stencil_size': small_stencil_size, 'stencil_factor': stencil_factor, 'troubled_capacity': troubled_capacity, 'troubled_threshold': troubled_threshold, 'troubled_upper': troubled_upper, 'type': type, 'venkatakrishnan_K': venkatakrishnan_K})
+        super().__init__('numerics.face_reconstruction', {'C_T': C_T, 'bound_preserving': bound_preserving, 'cache_file': cache_file, 'cache_single_precision': cache_single_precision, 'characteristic': characteristic, 'curved_mirrors': curved_mirrors, 'curved_wall_constraints': curved_wall_constraints, 'curved_wall_degree': curved_wall_degree, 'limiter': limiter, 'max_condition': max_condition, 'order': order, 'single_precision_tables': single_precision_tables, 'small_stencil_size': small_stencil_size, 'stencil_factor': stencil_factor, 'troubled_capacity': troubled_capacity, 'troubled_threshold': troubled_threshold, 'troubled_upper': troubled_upper, 'type': type, 'venkatakrishnan_K': venkatakrishnan_K})
 
 class NumericsHybrid(Table):
     """[numerics.hybrid]: the keys of this table the case sets."""
