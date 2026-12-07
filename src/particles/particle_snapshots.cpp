@@ -24,8 +24,8 @@ const std::string DOCS = "docs/guide/output.md#particle-snapshots";
 
 } // namespace
 
-uint32_t Particles::add_snapshot(const std::vector<std::string> & names, const region::RegionView<> * region,
-                                 const std::string & key, const size_t line) {
+Particles::Resolved Particles::resolve_fields(const std::vector<std::string> & names, const std::string & key,
+                                              const size_t line, const std::string & docs) const {
     std::vector<std::string> variables = particles::base_variables();
     for (const auto & name : quantity_names()) variables.push_back(name);
     if (is_droplet) variables.push_back("M_P");
@@ -39,12 +39,12 @@ uint32_t Particles::add_snapshot(const std::vector<std::string> & names, const r
     }
     for (const char * vector : {"U", "V"}) accepted.push_back(vector);
     std::sort(accepted.begin(), accepted.end());
-    Snapshot s;
-    std::vector<uint32_t> columns;
+    Resolved s;
+    std::vector<uint32_t> & columns = s.columns;
     for (const auto & name : names) {
         auto error = [&](const std::string & message, const std::string & fix) {
             return InputError(Diagnostic{.key = key, .line = line, .message = message, .valid = accepted,
-                                         .suggestion = suggest_value(name, accepted), .fix = fix, .docs = DOCS});
+                                         .suggestion = suggest_value(name, accepted), .fix = fix, .docs = docs});
         };
         for (const auto & f : s.fields) {
             if (f.name == name) throw error("lists \"" + name + "\" twice", "Remove one");
@@ -65,8 +65,8 @@ uint32_t Particles::add_snapshot(const std::vector<std::string> & names, const r
                         "[[particles.quantities]]; a vector goes by its name without _X");
         }
         if (found[0] <= static_cast<int64_t>(particles::VAR_T)) {
-            throw error("\"" + name + "\": the positions are the snapshot's points, and its time is the snapshot's",
-                        "Remove it: every particle snapshot holds the positions and ids");
+            throw error("\"" + name + "\": every record holds the positions, time and ids",
+                        "Remove it");
         }
         const bool temperature = found[0] == particles::VAR_TEMPERATURE ||
                                  (found[0] == particles::VAR_TP && !heated && !is_droplet);
@@ -83,6 +83,20 @@ uint32_t Particles::add_snapshot(const std::vector<std::string> & names, const r
             s.gas = s.gas || gas;
         }
     }
+    return s;
+}
+
+uint32_t Particles::add_snapshot(const std::vector<std::string> & names, const region::RegionView<> * region,
+                                 const std::string & key, const size_t line) {
+    return add_staging(resolve_fields(names, key, line, DOCS), region, NO_MEMBERSHIP);
+}
+
+uint32_t Particles::add_staging(const Resolved & resolved, const region::RegionView<> * region, const uint32_t bit) {
+    const std::vector<uint32_t> & columns = resolved.columns;
+    Snapshot s;
+    s.bit = bit;
+    s.fields = resolved.fields;
+    s.gas = resolved.gas;
     s.n_columns = static_cast<uint32_t>(columns.size());
     s.filtered = region != nullptr;
     if (region) s.region = *region;
@@ -120,11 +134,14 @@ void Particles::stage_snapshot(const uint32_t k) {
     const auto mass_column = static_cast<uint32_t>(particles::N_BASE_VARIABLES + quantity_names().size());
     const particles::QuantityFunctor q = quantities.functor();
     const region::RegionView<> where = snap.region;
+    const auto members = trajectory_members;
+    const uint32_t bit = snap.bit;
     gated::parallel_for("particle_snapshot", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         const rtype * values = xs.data() + size_t(w) * s;
         const double p[3] = {static_cast<double>(values[0]), static_cast<double>(values[1]),
                              N_DIM == 3 ? static_cast<double>(values[N_DIM - 1]) : 0.0};
-        const bool inside = ids(s) != EMPTY && (!filtered || where.distance(p) < 0.0);
+        const bool member = bit == NO_MEMBERSHIP || (ids(s) < members.extent(0) && ((members(ids(s)) >> bit) & 1u));
+        const bool inside = ids(s) != EMPTY && member && (!filtered || where.distance(p) < 0.0);
         out_id(s) = inside ? ids(s) : EMPTY;
         if (!inside) return;
         rtype Ws[N_CONSERVATIVE];
