@@ -264,10 +264,10 @@ def droplet_evaporation(P, args):
     a.set_xlabel("t (ms)")
     a.set_ylabel(r"$(d / d_0)^2$")
     a.set_ylim(0, 1.05)
-    a.set_xlim(left=0)
+    a.set_xlim(0, 1.4 * a.get_xlim()[1])
     a.text(0.98, 0.97, "lines: $d^2 = d_0^2 - K t$ at the wet bulb\nmarkers, dashed: Mallard", transform=a.transAxes,
            ha="right", va="top", fontsize=10, color=P["muted"])
-    a.legend(fontsize=9.5, loc="lower left", handlelength=1.6)
+    a.legend(fontsize=9.5, loc="upper right", bbox_to_anchor=(1.0, 0.85), handlelength=1.6)
     a.set_title(r"diameter, 50 µm water droplet at rest", fontsize=12)
     b.set_xlabel("t (ms)")
     b.set_ylabel("droplet temperature $T_p$ (K)")
