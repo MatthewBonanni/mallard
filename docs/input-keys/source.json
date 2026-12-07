@@ -15,6 +15,7 @@
   "examples/heated_duct/closed.toml",
   "examples/heated_duct/closed_upt.toml",
   "examples/heated_duct/input.toml",
-  "examples/poiseuille_pipe/input.toml"
+  "examples/poiseuille_pipe/input.toml",
+  "examples/precursor_channel/precursor.toml"
  ]
 }

@@ -26,6 +26,7 @@
 #include "common.h"
 #include "boundary_fields.h"
 #include "expression.h"
+#include "inflow_generator.h"
 
 class Mesh;
 
@@ -39,7 +40,8 @@ constexpr uint8_t N_STRESS = N_DIM * (N_DIM + 1) / 2;
  *        `[boundaries.turbulence]` table its `reynolds_stress` (numbers or
  *        expressions), or both from its `profile`: the columns `MEAN_U_*` and
  *        `COV_U_*_U_*` of a data entry (mallard post average --homogeneous
- *        writes them), read at the faces like any [[boundaries.data]].
+ *        writes them), read at the faces like any [[boundaries.data]]. With a
+ *        [boundaries.precursor] table the planes give the velocity, and this is zero.
  */
 class InletProfile {
     public:
@@ -94,7 +96,7 @@ class InletProfile {
  * field at time t does not depend on the number of ranks, on the time steps
  * taken before, or on a restart; the generator has no state to store.
  */
-class SyntheticInflow {
+class SyntheticInflow : public InflowGenerator {
     public:
         /** @brief The [boundaries.turbulence] table of an entry, read and checked without the mesh. */
         struct Settings {
@@ -125,12 +127,12 @@ class SyntheticInflow {
          * @brief Write the target velocity (mean plus fluctuation) of the inlet's faces at time t into target(k).
          *        A mean of t is the one already in target, written there by TimedInletTargets at t.
          */
-        void fill(double t, const Kokkos::View<rtype *[N_DIM]> & target);
+        void fill(double t, const Kokkos::View<rtype *[N_DIM]> & target) override;
         /** @brief The same at the time on the device (kernels only, capturable in a step graph). */
-        void fill(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *[N_DIM]> & target);
+        void fill(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *[N_DIM]> & target) override;
 
         /** @brief One-line description for the run log. */
-        std::string summary() const { return summary_; }
+        std::string summary() const override { return summary_; }
 
         /** @brief Time between filtered planes. */
         double time_spacing() const { return dt_plane; }

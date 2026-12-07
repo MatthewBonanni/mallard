@@ -498,3 +498,74 @@ Reynolds stress imposed as
 5. **Zero net flux.** With `zero_net_flux = true` (the default), the area
     mean of the normal fluctuation over the whole inlet is subtracted, so the
     inlet's mean mass flow is not perturbed.
+
+## Precursor inflow
+
+A characteristic inlet with a `[boundaries.precursor]` table takes its target
+velocity from planes that a precursor run wrote: the velocity on a uniform grid
+across a plane normal to a coordinate axis, every $\Delta t_p$, from a
+`[[probes]]` entry of `type = "plane"` with `format = "planes"`
+(`src/boundary/precursor_inflow.cpp`). The precursor is a flow in equilibrium,
+such as a periodic channel or boundary layer, whose turbulence then enters the
+inlet with its own statistics, correlations and spectra, as in the
+precursor simulations reviewed by [Wu 2017](../references.md#wu-2017).
+
+1. **Space.** The grid has $n_1 \times n_2$ points from $\mathbf{y}^\mathrm{lo}$
+    to $\mathbf{y}^\mathrm{hi}$ along the transverse axes, ends included. A
+    face whose centroid, less the inlet's `translate` $\mathbf{d}$, lies at
+    grid coordinates
+    $s_d = (y_d - d_d - y^\mathrm{lo}_d)/h_d = i_d + f_d$, with
+    $h_d = (y^\mathrm{hi}_d - y^\mathrm{lo}_d)/(n_d - 1)$, $i_d$ an integer
+    and $0 \le f_d \le 1$, takes the bilinear interpolation
+
+    $$
+    \begin{equation}
+    \mathbf{u}_m(\mathbf{y}) = \sum_{a, b \in \{0, 1\}} w_a(f_1)\, w_b(f_2)\, \mathbf{u}_m(i_1 + a, i_2 + b),
+    \qquad w_0(f) = 1 - f, \quad w_1(f) = f,
+    \label{eq:precursor-inflow-1}
+    \end{equation}
+    $$
+
+    of plane $m$ (linear in 2D). Linear fields are reproduced exactly; faces
+    within half a spacing outside the grid take its edge.
+2. **Time.** With the record's planes at $t_0 + m\,\Delta t_p$,
+    $m = 0, \dots, M - 1$ (from `start_time`), the record time
+    $r$ of the run time $t$ falls between planes $m$ and $m + 1$:
+
+    $$
+    \begin{equation}
+    \mathbf{u}(r) = (1 - \alpha)\, \mathbf{u}_m + \alpha\, \mathbf{u}_{m+1},
+    \qquad m = \min\left(\lfloor r/\Delta t_p \rfloor, M - 2\right), \quad \alpha = r/\Delta t_p - m.
+    \label{eq:precursor-inflow-2}
+    \end{equation}
+    $$
+
+3. **Loop.** A run longer than the record $S = (M - 1)\,\Delta t_p$ goes
+    over it again with the period $P = S - B$, $B$ the blend time
+    (`blend_time`, default $\Delta t_p$, at most $S/2$): pass
+    $k = \lfloor t/P \rfloor$ at $s = t - kP$. On passes after the first,
+    the first $B$ of each pass fades the end of the record into its start.
+    With $\overline{\mathbf{u}}$ the record's time mean at each grid point
+    and $w = s/B$,
+
+    $$
+    \begin{equation}
+    \mathbf{u}' = \frac{w\,\left(\mathbf{u}(s) - \overline{\mathbf{u}}\right) + (1 - w)\left(\mathbf{u}(s + P) - \overline{\mathbf{u}}\right)}{\sqrt{w^2 + (1 - w)^2}}, \qquad s < B,
+    \label{eq:precursor-inflow-3}
+    \end{equation}
+    $$
+
+    and $\mathbf{u}' = \mathbf{u}(s) - \overline{\mathbf{u}}$ otherwise. For
+    fluctuations of the two ends that are uncorrelated and of equal variance, the
+    denominator keeps the variance through the blend; at $w = 0$ the target is
+    where the previous pass ended, so the record joins without a jump.
+4. **Scaling.** The target is
+    $\mathbf{u}^\mathrm{t} = c_m\,\overline{\mathbf{u}} + c_f\,\mathbf{u}'$, with
+    $c_m$ = `mean_scale` and $c_f$ = `fluctuation_scale` (both 1 by default):
+    another bulk velocity, or another turbulence intensity.
+
+The target enters through the inlet's incoming acoustic wave like any other
+([Boundary conditions and sources](boundaries_sources.md#characteristic-boundaries)).
+Every rank reads the same files and evaluates its own faces from the device
+time, so the targets are the same on any partition, inside step graphs, and
+after a restart.
