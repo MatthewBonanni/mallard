@@ -21,6 +21,8 @@
   "examples/flame_turbulence/les.toml",
   "examples/isotropic_turbulence/input.toml",
   "examples/noh_axisymmetric/input.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/riemann_2d/input.toml",
   "examples/riemann_2d_quads/coarse.toml",
   "examples/riemann_2d_quads/input.toml",
