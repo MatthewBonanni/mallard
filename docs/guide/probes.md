@@ -41,7 +41,7 @@ interval = 10
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
 [`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
 [`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
-and 7 more.
+and 8 more.
 
 ```toml
 # Wake survey: high-order point values on an arc, a VTK series for ParaView,
@@ -67,13 +67,13 @@ reductions = ["mean", "rms"]
 |---|---|---|
 | `name` | required | Names the files |
 | `fields` | required | `[statistics]` fields; `U`, `RHOU`, `Y_*` and `RHOY_*` expand to all components and species |
-| `type` | from the keys | `point`, `points` (`points` or `points_file`), `line`, `polyline`, `circle`, `arc`, `curve` (`x`, `y`, `z` of `s`), `cut_plane` (`point`, `normal`, optional `bounds`); 3D `surface` (`x`, `y`, `z` of `u`, `v`) |
+| `type` | from the keys | `point`, `points` (`points` or `points_file`), `line`, `polyline`, `circle`, `arc`, `curve` (`x`, `y`, `z` of `s`), `cut_plane` (`point`, `normal`, optional `bounds`), `plane` (a grid between corners `start` and `end`, [below](#planes-for-precursor-inflows)); 3D `surface` (`x`, `y`, `z` of `u`, `v`) |
 | `region` | none | Instead of `type`: a [region](geometry.md#regions) or its name, reduced over its cells ([below](#region-probes)) |
 | `n_points` | per type | Samples on a curve; `"cells"`: one per cell it crosses ([below](#curves-on-their-cells)); `[n_u, n_v]` on a surface; on a region, a grid ([below](#grids-in-regions)) |
 | `sampling` | `cell` | `cell`: the average of the cell holding each sample; `point`: the reconstruction's value at the sample (a filled region: its integral over the region, [below](#region-probes)) |
 | `continuity` | `discontinuous` | `C0`: point values of the continuous field the [C0 snapshots](output.md#continuous-surfaces) show, no jump between cells ([below](#continuous-values)) |
 | `interval` / `time_interval` | 1 step | Output times; `time_interval` shortens the step to land on them |
-| `format` | `csv` | `csv`, `hdf5` (one extensible file), `vtkhdf` (one VTKHDF file of every output, which ParaView opens as a time series) or `vtp` (one file per output and a `.pvd` series) |
+| `format` | `csv` | `csv`, `hdf5` (one extensible file), `vtkhdf` (one VTKHDF file of every output, which ParaView opens as a time series), `vtp` (one file per output and a `.pvd` series) or, for a `plane`, `planes` (one plane file per output, [below](#planes-for-precursor-inflows)) |
 | `reductions` | none (`region`: `integral`, `mean`, `min`, `max`) | `integral`, `mean`, `favre`, `min`, `max`, `rms` over the geometry; boundaries also `moment` (about `moment_center`, default the origin) |
 | `samples` | `true` | `false` writes only the reductions |
 | `spectra` | none | Time spectra of the samples or reductions ([below](#time-spectra)) |
@@ -167,6 +167,46 @@ over NCCL where the run uses it, so the values are the same bit for bit on
 any number of ranks, threads and partitions and with or without queued steps.
 On a pyramid's base, split into two tetrahedra as in the high-order view, the
 values are continuous at the shared nodes but may jump slightly between them.
+
+### Planes for precursor inflows
+
+`type = "plane"` samples a uniform grid on a plane normal to a coordinate
+axis: `start` and `end` are opposite corners, which share the coordinate
+along the normal, and `n_points = [n_1, n_2]` (in 2D a number: the plane is a
+line) counts the points along the other two axes in ascending order, ends
+included. `translate` moves it; `scale` and `rotate` would tilt it and are
+errors. With `format = "planes"` each output is one file,
+`<file>/<n>.plane` (`file` is a directory, by default `probe_<name>.planes`;
+`n` is the output time over `time_interval`, or the step), which a
+[precursor inflow](boundary_conditions.md#precursor-inflow-precursor) reads:
+
+```toml
+[[probes]]
+name = "inflow"
+type = "plane"
+start = [3.141592653589793, 0.0, 0.0]        # x = pi, from the wall at y = 0 and z = 0
+end = [3.141592653589793, 2.0, 3.141592653589793]
+n_points = [33, 49]                          # along y, then z
+fields = ["U"]                               # what the inlet reads; more fields are kept too
+sampling = "point"                           # point values, not cell averages
+format = "planes"
+file = "planes"
+time_interval = 0.05                         # evenly spaced, as the inlet needs
+```
+
+*Used in:*
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel).
+
+A plane file is the line `mallard-inflow-plane 1`, a line of JSON (`dim`,
+`step`, `time`, the `normal` axis and its `position`, the transverse `axes`,
+`n`, `lo` and `hi` of the grid, and the `fields`), then the values as
+little-endian 64-bit floats, point by point (`i_1 n_2 + i_2`), field by field
+within a point. Each is written under a temporary name and renamed when
+complete. The values are those of a `points` probe at the same points: the
+same on any number of ranks. A directory holds one history: a fresh run
+removes the plane files already there (as it starts a CSV file afresh), and a
+restarted one moves those after its restart time to `.rewound/`
+([rewinds](output.md#complete-files)).
 
 ### Boundary data
 

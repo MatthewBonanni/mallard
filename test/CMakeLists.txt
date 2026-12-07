@@ -67,6 +67,7 @@ set(MALLARD_TEST_SOURCES
     boundary_coordinates_test.cpp
     boundary_profiles_test.cpp
     synthetic_inflow_test.cpp
+    precursor_inflow_test.cpp
     provenance_test.cpp
     health_test.cpp
     input_upgrade_test.cpp

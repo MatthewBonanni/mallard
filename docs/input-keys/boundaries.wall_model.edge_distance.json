@@ -8,7 +8,9 @@
   "examples/channel_wmles/lm2000.toml",
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
-  "examples/channel_wmles/tl_m3.0.toml"
+  "examples/channel_wmles/tl_m3.0.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml"
  ],
  "type": "number"
 }
