@@ -518,6 +518,7 @@ void MUSCL::init(const Input & input) {
     gradient = make_vertex_gradient(make_gradient(*mesh, boundaries, {}, gradients), *mesh, false);
     if constexpr (N_DIM == 3) init_face_quadrature_3d(1);
     init_face_quadrature_2d_curved();
+    find_frames();
     find_tables();
 }
 
@@ -540,15 +541,25 @@ uint8_t MUSCL::n_face_quadrature_points() const {
     return 1;
 }
 
+/** @brief The velocity of W in the frame whose unit vectors are the rows of R (null: the axes). */
+KOKKOS_INLINE_FUNCTION
+void velocity_to_frame(const rtype (*R)[N_DIM], rtype * W) {
+    if (!R) return;
+    rtype u[N_DIM];
+    FOR_I_DIM u[i] = W[1 + i];
+    FOR_I_DIM W[1 + i] = dot<N_DIM>(R[i], u);
+}
+
 /**
  * @brief One pass over the face slots of cell c, which has a table row: the
  *        face-neighbor fit g = fma(w_k, W_j - W_i, g) summed over the slots,
  *        and the extrema of W over the cell and its face neighbors (including
- *        ghosts), each neighbor's state read once.
+ *        ghosts), with the velocity in the frame R (velocity_to_frame), each
+ *        neighbor's state read once.
  */
 KOKKOS_INLINE_FUNCTION
 void muscl_table_pass(const LSQGradientFunctor & m, const MUSCLTables & tables, const uint32_t c, const rtype * W_i,
-                      rtype (*g)[N_DIM], rtype * W_min, rtype * W_max) {
+                      rtype (*g)[N_DIM], rtype * W_min, rtype * W_max, const rtype (*R)[N_DIM] = nullptr) {
     const uint32_t k0 = m.offsets_faces_of_cell(c);
     const uint32_t n = m.offsets_faces_of_cell(c + 1) - k0;
     const teno::BlockShape o = tables.block.shape_at(c, tables.block.shape_of(c));
@@ -558,6 +569,8 @@ void muscl_table_pass(const LSQGradientFunctor & m, const MUSCLTables & tables, 
         W_max[i] = W_i[i];
         for (uint8_t d = 0; d < N_DIM; d++) g[i][d] = 0.0_r;
     }
+    velocity_to_frame(R, W_min);
+    velocity_to_frame(R, W_max);
     for (uint32_t k = 0; k < n; k++) {
         const int32_t j = tables.neighbor(c, k, o);
         rtype W_j[N_CONSERVATIVE];
@@ -570,6 +583,9 @@ void muscl_table_pass(const LSQGradientFunctor & m, const MUSCLTables & tables, 
         FOR_I_CONSERVATIVE {
             const rtype dW = W_j[i] - W_i[i];
             for (uint8_t d = 0; d < N_DIM; d++) g[i][d] = Kokkos::fma(w[k * N_DIM + d], dW, g[i][d]);
+        }
+        velocity_to_frame(R, W_j);
+        FOR_I_CONSERVATIVE {
             W_min[i] = Kokkos::fmin(W_min[i], W_j[i]);
             W_max[i] = Kokkos::fmax(W_max[i], W_j[i]);
         }
@@ -619,14 +635,70 @@ struct MUSCLGradientFunctor {
     }
 };
 
+/** @brief The vertices of the cells, for LimiterFunctor::frame_of. */
+struct MUSCLVertices {
+    Kokkos::View<uint32_t *> offsets;
+    Kokkos::View<uint32_t *> nodes;
+    Kokkos::View<rtype *[N_DIM]> coords;
+};
+
+/**
+ * @brief Whether cell c limits its velocity in a frame other than the axes,
+ *        and then the frame, its unit vectors the rows of R (MUSCL::frames).
+ */
+KOKKOS_INLINE_FUNCTION
+bool load_frame(const Kokkos::View<rtype *[N_DIM][N_DIM]> & frames, const uint32_t c, rtype (*R)[N_DIM]) {
+    if (frames.extent(0) == 0) return false;
+    bool axes = true;
+    FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) {
+        R[i][j] = frames(c, i, j);
+        axes = axes && R[i][j] == ((i == j) ? 1.0_r : 0.0_r);
+    }
+    return !axes;
+}
+
+/** @brief v / |v|, by division so that a v along an axis gives exactly that axis. */
+KOKKOS_INLINE_FUNCTION
+void frame_direction(const rtype * v, rtype * u) {
+    const rtype norm = Kokkos::sqrt(dot<N_DIM>(v, v));
+    FOR_I_DIM u[i] = v[i] / norm;
+}
+
+/** @brief The third unit vector of a 3D frame, E[2] = E[0] x E[1]. */
+template <uint8_t D>
+KOKKOS_INLINE_FUNCTION
+void complete_frame(rtype (*E)[D]) {
+    if constexpr (D == 3) {
+        E[2][0] = E[0][1] * E[1][2] - E[0][2] * E[1][1];
+        E[2][1] = E[0][2] * E[1][0] - E[0][0] * E[1][2];
+        E[2][2] = E[0][0] * E[1][1] - E[0][1] * E[1][0];
+    }
+}
+
+/** @brief The velocity rows of the gradient of W in the frame R (velocity_to_frame). */
+KOKKOS_INLINE_FUNCTION
+void gradient_to_frame(const rtype (*R)[N_DIM], rtype (*grad)[N_DIM]) {
+    if (!R) return;
+    rtype G[N_DIM][N_DIM];
+    FOR_I_DIM for (uint8_t d = 0; d < N_DIM; d++) G[i][d] = grad[1 + i][d];
+    FOR_I_DIM for (uint8_t d = 0; d < N_DIM; d++) {
+        rtype x = 0.0_r;
+        for (uint8_t j = 0; j < N_DIM; j++) x += R[i][j] * G[j][d];
+        grad[1 + i][d] = x;
+    }
+}
+
 /**
  * @brief Slope limiter evaluated at the face centroids of each cell, using the
- *        extrema of W over the cell and its face neighbors (including ghosts).
+ *        extrema of W over the cell and its face neighbors (including ghosts),
+ *        with the velocity in the cell's frame (MUSCL::frames).
  */
 struct LimiterFunctor {
+    static constexpr uint8_t MAX_FACES = teno::MAX_FACES;
     LSQGradientFunctor neighbors;
     Kokkos::View<rtype *> cell_volume;
     Kokkos::View<rtype *[N_CONSERVATIVE]> limiters;
+    Kokkos::View<rtype *[N_DIM][N_DIM]> frames;
     LimiterType limiter;
     rtype venkat_K;
     MUSCLTables tables;
@@ -659,21 +731,131 @@ struct LimiterFunctor {
         FOR_I_DIM r[i] = r[i] - neighbors.cell_coords(i_cell, i);
     }
 
+    /** @brief The unit normal of face i_face in the frame of cell i_cell, of either sign. */
+    KOKKOS_INLINE_FUNCTION
+    void face_normal(const uint32_t i_cell, const uint32_t i_face, rtype * n) const {
+        rtype a[N_DIM];
+        FOR_I_DIM a[i] = neighbors.face_normals(i_face, i);
+        frame_direction(a, n);
+        // The normal is in its cell 0's frame
+        if (neighbors.periodic.rotated() && neighbors.cells_of_face(i_face, 1) == static_cast<int32_t>(i_cell)) {
+            const uint8_t s = neighbors.face_shift(i_face);
+            if (s) neighbors.periodic.unrotate(s, n);
+        }
+    }
+
+    /**
+     * @brief The frame of cell i_cell (MUSCL::frames), its unit vectors the
+     *        rows of R: of the frames that take one face normal and, in 3D,
+     *        the part of another normal along that face, the one whose axes
+     *        best match the lines between the cell's vertices, by the sum
+     *        over them of their length times (d . e)^8 for their directions d.
+     *        On rectangles, boxes, and the right triangles, prisms, pyramids
+     *        and Kuhn tetrahedra of split ones it is the axes. The
+     *        rows are ordered and signed closest to the axes, and exact ties
+     *        go to the first frame in that order, so the frame depends only on
+     *        the cell's geometry.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void frame_of(const uint32_t i_cell, const MUSCLVertices & vertices, rtype (*R)[N_DIM]) const {
+        const uint32_t k0 = neighbors.offsets_faces_of_cell(i_cell);
+        const uint32_t n = neighbors.offsets_faces_of_cell(i_cell + 1) - k0;
+        rtype normals[MAX_FACES][N_DIM];
+        for (uint32_t k = 0; k < n; k++) face_normal(i_cell, neighbors.faces_of_cell(k0 + k), normals[k]);
+        constexpr uint32_t MAX_VERTICES = (N_DIM == 2) ? 4 : 8;
+        constexpr uint32_t MAX_LINES = MAX_VERTICES * (MAX_VERTICES - 1) / 2;
+        const uint32_t v0 = vertices.offsets(i_cell);
+        const uint32_t n_vertices = vertices.offsets(i_cell + 1) - v0;
+        rtype lines[MAX_LINES][N_DIM], lengths[MAX_LINES];
+        uint32_t n_lines = 0;
+        for (uint32_t a = 0; a < n_vertices; a++) {
+            for (uint32_t b = a + 1; b < n_vertices; b++) {
+                rtype d[N_DIM];
+                FOR_I_DIM d[i] = vertices.coords(vertices.nodes(v0 + b), i) - vertices.coords(vertices.nodes(v0 + a), i);
+                lengths[n_lines] = Kokkos::sqrt(dot<N_DIM>(d, d));
+                FOR_I_DIM lines[n_lines][i] = d[i] / lengths[n_lines];
+                n_lines++;
+            }
+        }
+        FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) R[i][j] = (i == j) ? 1.0_r : 0.0_r;
+        rtype best = -1.0_r;
+        for (uint32_t g = 0; g < n; g++) {
+            for (uint32_t h = 0; h < ((N_DIM == 2) ? 1 : n); h++) {
+                rtype E[N_DIM][N_DIM];
+                FOR_I_DIM E[0][i] = normals[g][i];
+                if constexpr (N_DIM == 2) {
+                    E[1][0] = -E[0][1];
+                    E[1][1] = E[0][0];
+                } else {
+                    const rtype c = dot<N_DIM>(normals[h], E[0]);
+                    rtype t[N_DIM];
+                    FOR_I_DIM t[i] = normals[h][i] - c * E[0][i];
+                    // Nearly parallel normals give no direction
+                    if (dot<N_DIM>(t, t) < 0.25_r) continue;
+                    frame_direction(t, E[1]);
+                    complete_frame<N_DIM>(E);
+                }
+                rtype C[N_DIM][N_DIM];
+                bool used[N_DIM] = {};
+                FOR_I_DIM {
+                    uint8_t m = 0;
+                    rtype largest = -1.0_r;
+                    for (uint8_t j = 0; j < N_DIM; j++) {
+                        if (!used[j] && Kokkos::fabs(E[j][i]) > largest) {
+                            largest = Kokkos::fabs(E[j][i]);
+                            m = j;
+                        }
+                    }
+                    used[m] = true;
+                    const rtype sign = (E[m][i] < 0.0_r) ? -1.0_r : 1.0_r;
+                    for (uint8_t j = 0; j < N_DIM; j++) C[i][j] = sign * E[m][j];
+                }
+                rtype score = 0.0_r;
+                for (uint32_t k = 0; k < n_lines; k++) {
+                    rtype x = 0.0_r;
+                    FOR_I_DIM {
+                        const rtype p = dot<N_DIM>(lines[k], C[i]);
+                        const rtype p4 = (p * p) * (p * p);
+                        x += p4 * p4;
+                    }
+                    score += lengths[k] * x;
+                }
+                bool first = score > best;
+                bool decided = score != best;
+                FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) {
+                    if (!decided && C[i][j] != R[i][j]) {
+                        first = C[i][j] < R[i][j];
+                        decided = true;
+                    }
+                }
+                if (first) {
+                    best = score;
+                    FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) R[i][j] = C[i][j];
+                }
+            }
+        }
+    }
+
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_cell) const {
         rtype W_i[N_CONSERVATIVE], W_min[N_CONSERVATIVE], W_max[N_CONSERVATIVE], grad[N_CONSERVATIVE][N_DIM];
+        rtype R[N_DIM][N_DIM];
+        const rtype (*frame)[N_DIM] = load_frame(frames, i_cell, R) ? R : nullptr;
         FOR_I_CONSERVATIVE W_i[i] = neighbors.W(i_cell, i);
         const bool table = tables.has(i_cell);
         if (table) {
-            muscl_table_pass(neighbors, tables, i_cell, W_i, grad, W_min, W_max);
+            muscl_table_pass(neighbors, tables, i_cell, W_i, grad, W_min, W_max, frame);
         } else {
             FOR_I_CONSERVATIVE {
                 W_min[i] = W_i[i];
                 W_max[i] = W_i[i];
             }
+            velocity_to_frame(frame, W_min);
+            velocity_to_frame(frame, W_max);
             for (uint32_t k = neighbors.offsets_faces_of_cell(i_cell); k < neighbors.offsets_faces_of_cell(i_cell + 1); k++) {
                 rtype W_j[N_CONSERVATIVE], dx[N_DIM];
                 neighbors.neighbor(i_cell, neighbors.faces_of_cell(k), W_i, dx, W_j);
+                velocity_to_frame(frame, W_j);
                 FOR_I_CONSERVATIVE {
                     W_min[i] = Kokkos::fmin(W_min[i], W_j[i]);
                     W_max[i] = Kokkos::fmax(W_max[i], W_j[i]);
@@ -681,6 +863,8 @@ struct LimiterFunctor {
             }
         }
         FOR_I_CONSERVATIVE for (uint8_t d = 0; d < N_DIM; d++) grad[i][d] = neighbors.gradients(i_cell, i, d);
+        gradient_to_frame(frame, grad);
+        velocity_to_frame(frame, W_i);
         rtype phi[N_CONSERVATIVE];
         limit(i_cell, W_i, W_min, W_max, grad, table ? tables.offsets_of(i_cell) : nullptr, phi);
         FOR_I_CONSERVATIVE limiters(i_cell, i) = phi[i];
@@ -688,8 +872,8 @@ struct LimiterFunctor {
 
     /**
      * @brief The limiter phi of cell i_cell from its state, the extrema and its
-     *        gradient, at its face centroids: by its row's offsets r_row, or by
-     *        its faces if null.
+     *        gradient, with the velocity in its frame, at its face centroids: by
+     *        its row's offsets r_row, or by its faces if null.
      */
     KOKKOS_INLINE_FUNCTION
     void limit(const uint32_t i_cell, const rtype * W_i, const rtype * W_min, const rtype * W_max,
@@ -745,6 +929,7 @@ struct MUSCLFaceFunctor {
     Kokkos::View<rtype *[N_CONSERVATIVE]> W;
     Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients;
     Kokkos::View<rtype *[N_CONSERVATIVE]> limiters;
+    Kokkos::View<rtype *[N_DIM][N_DIM]> frames;
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_solution;
     MUSCLTables tables;
 
@@ -754,11 +939,17 @@ struct MUSCLFaceFunctor {
         rtype W[N_CONSERVATIVE];
         rtype phi[N_CONSERVATIVE];
         rtype grad[N_CONSERVATIVE][N_DIM];
+        rtype R[N_DIM][N_DIM];
+        bool rotated;
+
+        KOKKOS_INLINE_FUNCTION
+        const rtype (*frame() const)[N_DIM] { return rotated ? R : nullptr; }
     };
 
     KOKKOS_INLINE_FUNCTION
     Cell cell(const uint32_t c) const {
         Cell out;
+        out.rotated = load_frame(frames, c, out.R);
         FOR_I_DIM out.x[i] = cell_coords(c, i);
         FOR_I_CONSERVATIVE {
             out.W[i] = W(c, i);
@@ -803,15 +994,29 @@ struct MUSCLFaceFunctor {
             periodic.backward(s, x_f, r);
             FOR_I_DIM r[i] = r[i] - c.x[i];
         }
-        write(i_face, side, c.W, c.grad, c.phi, r);
+        write(i_face, side, c.W, c.grad, c.phi, c.frame(), r);
     }
 
-    /** @brief Side side of face i_face from its cell's state, gradient and limiter, r from the cell to the face. */
+    /**
+     * @brief Side side of face i_face from its cell's state, gradient and
+     *        limiter, the velocity's limiter in the cell's frame R (null: the
+     *        axes), r from the cell to the face.
+     */
     KOKKOS_INLINE_FUNCTION
     void write(const uint32_t i_face, const uint8_t side, const rtype * W_c, const rtype (*grad)[N_DIM],
-               const rtype * phi, const rtype * r) const {
+               const rtype * phi, const rtype (*R)[N_DIM], const rtype * r) const {
         rtype W_f[N_CONSERVATIVE];
         FOR_I_CONSERVATIVE W_f[i] = W_c[i] + phi[i] * dot<N_DIM>(grad[i], r);
+        if (R) {
+            rtype du[N_DIM], dv[N_DIM];
+            FOR_I_DIM du[i] = dot<N_DIM>(grad[1 + i], r);
+            FOR_I_DIM dv[i] = phi[1 + i] * dot<N_DIM>(R[i], du);
+            FOR_I_DIM {
+                rtype x = 0.0_r;
+                for (uint8_t j = 0; j < N_DIM; j++) x += R[j][i] * dv[j];
+                W_f[1 + i] = W_c[1 + i] + x;
+            }
+        }
         const bool admissible = (W_f[0] > 0.0_r) && (W_f[N_CONSERVATIVE - 1] > 0.0_r);
         FOR_I_CONSERVATIVE face_solution(i_face, 0, side, i) = admissible ? W_f[i] : W_c[i];
     }
@@ -854,17 +1059,29 @@ struct MUSCLCellFunctor {
     void table(const uint32_t c) const {
         const LSQGradientFunctor & m = limiter.neighbors;
         rtype W_i[N_CONSERVATIVE], g[N_CONSERVATIVE][N_DIM], W_min[N_CONSERVATIVE], W_max[N_CONSERVATIVE];
-        rtype phi[N_CONSERVATIVE];
+        rtype phi[N_CONSERVATIVE], R[N_DIM][N_DIM];
+        const rtype (*frame)[N_DIM] = load_frame(face.frames, c, R) ? R : nullptr;
         FOR_I_CONSERVATIVE W_i[i] = m.W(c, i);
-        muscl_table_pass(m, face.tables, c, W_i, g, W_min, W_max);
+        muscl_table_pass(m, face.tables, c, W_i, g, W_min, W_max, frame);
         const rtype * r = face.tables.offsets_of(c);
-        limiter.limit(c, W_i, W_min, W_max, g, r, phi);
+        if (frame) {
+            rtype W_r[N_CONSERVATIVE], g_r[N_CONSERVATIVE][N_DIM];
+            FOR_I_CONSERVATIVE {
+                W_r[i] = W_i[i];
+                for (uint8_t d = 0; d < N_DIM; d++) g_r[i][d] = g[i][d];
+            }
+            velocity_to_frame(frame, W_r);
+            gradient_to_frame(frame, g_r);
+            limiter.limit(c, W_r, W_min, W_max, g_r, r, phi);
+        } else {
+            limiter.limit(c, W_i, W_min, W_max, g, r, phi);
+        }
         FOR_I_CONSERVATIVE limiter.limiters(c, i) = phi[i];
         const uint32_t k0 = m.offsets_faces_of_cell(c);
         for (uint32_t j = k0; j < m.offsets_faces_of_cell(c + 1); j++) {
             const uint32_t f = m.faces_of_cell(j);
             if (f >= face.face_solution.extent(0)) continue;
-            face.write(f, (face.cells_of_face(f, 0) == static_cast<int32_t>(c)) ? 0 : 1, W_i, g, phi, r + (j - k0) * N_DIM);
+            face.write(f, (face.cells_of_face(f, 0) == static_cast<int32_t>(c)) ? 0 : 1, W_i, g, phi, frame, r + (j - k0) * N_DIM);
         }
     }
 };
@@ -898,10 +1115,10 @@ void MUSCL::calc_cell_face_values(const Kokkos::DefaultExecutionSpace & exec,
     LSQVertexGradientFunctor g = gradient;
     g.faces = make_gradient(*mesh, boundaries, solution, gradients);
     MUSCLCellFunctor functor{MUSCLGradientFunctor{g, tables},
-                             LimiterFunctor{g.faces, mesh->cell_volume, limiters, limiter, venkat_K, tables},
+                             LimiterFunctor{g.faces, mesh->cell_volume, limiters, frames, limiter, venkat_K, tables},
                              MUSCLFaceFunctor{mesh->cells_of_face, mesh->cell_coords, mesh->face_coords,
                                               mesh->periodic_maps(), mesh->face_shift, solution, gradients, limiters,
-                                              face_solution, tables},
+                                              frames, face_solution, tables},
                              cells};
     gated::parallel_for("muscl_cells", Kokkos::RangePolicy<Kokkos::DefaultExecutionSpace, HeavyBounds>(exec, 0, cells.size()),
                         functor);
@@ -918,7 +1135,7 @@ void MUSCL::calc_face_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
     gradient.faces = make_gradient(*mesh, boundaries, solution, gradients);
     gated::parallel_for("lsq_gradient", HeavyRange<>(0, mesh->n_cells), MUSCLGradientFunctor{gradient, tables});
 
-    LimiterFunctor limiter_functor{gradient.faces, mesh->cell_volume, limiters, limiter, venkat_K, tables};
+    LimiterFunctor limiter_functor{gradient.faces, mesh->cell_volume, limiters, frames, limiter, venkat_K, tables};
     gated::parallel_for("limiter", HeavyRange<>(0, mesh->n_cells), limiter_functor);
 
     MUSCLFaceFunctor face_functor{mesh->cells_of_face,
@@ -929,6 +1146,7 @@ void MUSCL::calc_face_values(Kokkos::View<rtype *[N_CONSERVATIVE]> solution,
                                   solution,
                                   gradients,
                                   limiters,
+                                  frames,
                                   face_solution,
                                   tables};
     gated::parallel_for("muscl_faces", mesh->n_state_faces(), face_functor);
@@ -945,6 +1163,23 @@ struct OffsetsHash {
 };
 
 } // namespace
+
+void MUSCL::find_frames() {
+    frames = {};
+    if (limiter == LimiterType::NONE) return;
+    const LimiterFunctor l{make_gradient(*mesh, boundaries, {}, gradients), mesh->cell_volume, limiters, {}, limiter,
+                           venkat_K, {}};
+    const MUSCLVertices vertices{mesh->offsets_nodes_of_cell, mesh->nodes_of_cell, mesh->node_coords};
+    Kokkos::View<rtype *[N_DIM][N_DIM]> d_frames("muscl_frames", mesh->n_cells);
+    uint32_t n_rotated = 0;
+    gated::parallel_reduce("muscl_frames", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c, uint32_t & n) {
+        rtype R[N_DIM][N_DIM];
+        l.frame_of(c, vertices, R);
+        FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) d_frames(c, i, j) = R[i][j];
+        n += load_frame(d_frames, c, R) ? 1u : 0u;
+    }, n_rotated);
+    if (n_rotated > 0) frames = d_frames;
+}
 
 void MUSCL::find_tables() {
     tables = MUSCLTables{};
@@ -983,7 +1218,7 @@ void MUSCL::find_tables() {
         Kokkos::View<rtype *[N_DIM]> w("muscl_table_weights", n_slots), r("muscl_table_offsets", n_slots);
         Kokkos::View<uint32_t *> d_cells("muscl_table_cells", m);
         Kokkos::deep_copy(d_cells, Kokkos::View<const uint32_t *, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(cells.data(), m));
-        const LimiterFunctor l{g, mesh->cell_volume, limiters, limiter, venkat_K, {}};
+        const LimiterFunctor l{g, mesh->cell_volume, limiters, {}, limiter, venkat_K, {}};
         gated::parallel_for("muscl_tables", m, KOKKOS_LAMBDA(const uint32_t t) {
             const uint32_t c = d_cells(t);
             g.weights(c, w);

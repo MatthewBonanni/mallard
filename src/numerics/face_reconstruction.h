@@ -513,7 +513,10 @@ class MUSCL : public FaceReconstruction {
         LimiterType limiter = LimiterType::VENKATAKRISHNAN;
         rtype venkat_K = 5.0;
         Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients;
-        Kokkos::View<rtype *[N_CONSERVATIVE]> limiters;
+        Kokkos::View<rtype *[N_CONSERVATIVE]> limiters;  // The velocity's in the cell's frame
+        // (cell): the frame in which it limits its velocity, its unit vectors the rows, so that limiting does
+        // not depend on the orientation of the axes (#459); empty where every cell's frame is the axes
+        Kokkos::View<rtype *[N_DIM][N_DIM]> frames;
         LSQVertexGradientFunctor gradient;  // Its linear vertex fit serves tetrahedra
         // The cells of structured blocks read their neighbors by offsets (MUSCLTables::block);
         // false (tests only) reads every cell's faces
@@ -527,6 +530,8 @@ class MUSCL : public FaceReconstruction {
         uint64_t n_rows_global = 0;           // distinct rows over the ranks (weights or offsets, the more)
         /** @brief The tables of the cells that have one (MUSCLTables), and the block shapes (collective). */
         void find_tables();
+        /** @brief The frame of each cell (LimiterFunctor::frame_of). */
+        void find_frames();
         // Measured on A100s: one fused kernel per cell is faster from about 2^17 cells, separate kernels (more
         // parallel, shorter chains) below. Tests lower it to run the fused kernel on small meshes
         static inline uint32_t fused_cells = 1u << 17;

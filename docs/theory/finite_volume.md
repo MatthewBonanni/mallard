@@ -144,7 +144,8 @@ $$
 \end{equation}
 $$
 
-with one limiter value per variable and cell. A face side whose density or
+with one limiter value per variable and cell; the velocity's are those of
+its components in the cell's frame (below). A face side whose density or
 pressure would be non-positive takes the cell value instead.
 
 **Gradients.** Weighted least squares
@@ -206,10 +207,52 @@ $$
 
 with $K$ = `venkatakrishnan_K` (default 5) and the scale $s$ of the
 variable: $\rho_i$ for density, $p_i$ for pressure, the sound speed $a_i$
-for the velocity components. Limiting the velocity components one by one
-makes limited runs depend on the orientation of the axes
-([#459](https://github.com/MatthewBonanni/mallard/issues/459)); without a
-limiter, MUSCL does not.
+for the velocity components.
+
+**Velocity frame.** Limiting the velocity components along the axes would make
+limited runs depend on the orientation of the axes
+([#459](https://github.com/MatthewBonanni/mallard/issues/459)). Each cell
+limits them along the unit vectors $\mathbf{e}_k$ of a frame of its own, the
+rows of $\mathbf{R}_i$:
+
+$$
+\begin{equation}
+\mathbf{u}^L_f = \mathbf{u}_i + \mathbf{R}_i^T\boldsymbol{\phi}_{\mathbf{u},i}\circ\left(\mathbf{R}_i\nabla\mathbf{u}_i\,(\mathbf{x}_f - \mathbf{x}_i)\right),
+\label{eq:muscl-5}
+\end{equation}
+$$
+
+where $\boldsymbol{\phi}_{\mathbf{u},i}$ is eq. $\eqref{eq:muscl-3}$ for the
+components $\mathbf{e}_k\cdot\mathbf{u}$, with their extrema over the cell
+and its neighbors. The frame comes from the cell's geometry alone and moves
+with it: of the frames made of one face normal and, in 3D, the part of
+another face normal along that face (the third vector completing them), the
+one best aligned with the lines between the cell's vertices, with the largest
+$\sum_l L_l\sum_k(\mathbf{d}_l\cdot\mathbf{e}_k)^8$ over the lines of length
+$L_l$ and direction $\mathbf{d}_l$. On rectangles and boxes, the right
+triangles, prisms, pyramids and Kuhn tetrahedra of the split ones
+(`cartesian_tri`, `cartesian_prism`, `cartesian_pyramid`, `cartesian_tet`,
+`cartesian_mixed`) it is the axes, and
+limiting is the componentwise limiter, bit for bit. Elsewhere a limited
+run moves with its mesh: rotated or reflected together with its initial and
+boundary states, it gives the rotated solution to round-off. The face values
+of the velocity stay within the extrema of its components in the cell's
+frame, which on skewed cells need not be those of its $x$, $y$ and $z$
+components. Several frames of exactly regular cells (equilateral triangles,
+regular tetrahedra) score the same; they take the first in a fixed order, the
+same on every rank, but a rotated copy of such a mesh picks by round-off.
+
+![The largest difference between a limited run on a jittered quadrilateral mesh and the same run with mesh, state and boundaries rotated, against the angle of rotation: about 1e-4 when limiting along the axes, round-off in the cells' frames](../images/theory/limiter-frames-light.svg#gh-light-mode-only)
+![The largest difference between a limited run on a jittered quadrilateral mesh and the same run with mesh, state and boundaries rotated, against the angle of rotation: about 1e-4 when limiting along the axes, round-off in the cells' frames](../images/theory/limiter-frames-dark.svg#gh-dark-mode-only)
+
+*Largest difference (density, momentum and energy, relative to their
+largest values) between a run on a jittered 12 x 10 quadrilateral mesh and
+the same run rotated about the origin, after six SSPRK3 steps of a blast
+with gravity (the case of `test/invariance_test.cpp`;
+`tools/docs/limiter_frames.py`). Limiting along the axes (Mallard 0.11.0)
+departs from the rotated solution by about 1e-4 at every angle but
+multiples of 90°; limiting in the cells' frames, like the unlimited scheme,
+stays at round-off.*
 
 ![The Barth-Jespersen and Venkatakrishnan limiter values of one face against the ratio of the neighbors' range to the face increment, and the reconstruction of a smooth wave and a jump in 18 cells with each limiter](../images/theory/limiters-light.svg#gh-light-mode-only)
 ![The Barth-Jespersen and Venkatakrishnan limiter values of one face against the ratio of the neighbors' range to the face increment, and the reconstruction of a smooth wave and a jump in 18 cells with each limiter](../images/theory/limiters-dark.svg#gh-dark-mode-only)

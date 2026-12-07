@@ -114,6 +114,16 @@ TEST_P(MeshTypes3D, LSQGradientsExactForLinearFieldWithDirichletBoundaries) {
     expect_exact_gradient(*mesh, grad_v, false);
 }
 
+TEST_P(MeshTypes3D, LimiterFramesAreTheAxesOnGeneratedMeshes) {
+    // Empty frames keep limited runs on these meshes bitwise those that limit along the axes
+    auto mesh = make_mesh_3d(GetParam(), 4, 3, 4);
+    auto muscl = std::make_unique<MUSCL>();
+    muscl->set_mesh(mesh);
+    muscl->set_boundaries(make_uniform_boundaries(*mesh, BoundaryType::OUTLET_EXTRAPOLATION));
+    muscl->init(parse_toml("type = \"MUSCL\"\nlimiter = \"barth_jespersen\"\n"));
+    EXPECT_EQ(muscl->frames.extent(0), 0u);
+}
+
 TEST_P(MeshTypes3D, UnlimitedMUSCLReproducesLinearFieldAtInteriorFaces) {
     auto mesh = make_mesh_3d(GetParam(), 4, 3, 4);
     BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::OUTLET_EXTRAPOLATION);

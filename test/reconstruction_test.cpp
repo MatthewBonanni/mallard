@@ -194,23 +194,48 @@ TEST_P(MeshTypes, BarthJespersenFaceValuesStayWithinNeighborBounds) {
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, 1);
     muscl->calc_face_values(W, face_W);
     auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+    // The velocity stays within the bounds of its components in the cell's frame
+    auto h_frames = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), muscl->frames);
+    EXPECT_EQ(h_frames.extent(0) > 0, GetParam() == "wedge");
+    auto in_frame = [&](const auto & state, const uint32_t c) {
+        std::array<double, N_CONSERVATIVE> w;
+        FOR_I_CONSERVATIVE w[i] = double(state[i]);
+        if (h_frames.extent(0) == 0) return w;
+        FOR_I_DIM {
+            w[1 + i] = 0.0;
+            for (uint8_t j = 0; j < N_DIM; j++) w[1 + i] += double(h_frames(c, i, j)) * double(state[1 + j]);
+        }
+        return w;
+    };
+    auto cell_state = [&](const uint32_t c) {
+        std::array<rtype, N_CONSERVATIVE> w;
+        FOR_I_CONSERVATIVE w[i] = h_W(c, i);
+        return w;
+    };
     for (uint32_t i_face = 0; i_face < mesh->n_faces; i_face++) {
         for (uint8_t side = 0; side < 2; side++) {
             const int32_t c = mesh->h_cells_of_face(i_face, side);
             if (c < 0) continue;
-            FOR_I_CONSERVATIVE {
-                rtype lo = h_W(c, i), hi = h_W(c, i);
-                for (uint32_t k = 0; k < mesh->h_n_faces_of_cell(static_cast<uint32_t>(c)); k++) {
-                    const uint32_t f = mesh->h_face_of_cell(static_cast<uint32_t>(c), k);
-                    const int32_t c0 = mesh->h_cells_of_face(f, 0);
-                    const int32_t c1 = mesh->h_cells_of_face(f, 1);
-                    const int32_t nb = (c0 == c) ? c1 : c0;
-                    if (nb < 0) continue;
-                    lo = std::min(lo, h_W(nb, i));
-                    hi = std::max(hi, h_W(nb, i));
+            const auto uc = static_cast<uint32_t>(c);
+            std::array<rtype, N_CONSERVATIVE> face;
+            FOR_I_CONSERVATIVE face[i] = h_face_W(i_face, 0, side, i);
+            const auto W_f = in_frame(face, uc);
+            auto lo = in_frame(cell_state(uc), uc), hi = lo;
+            for (uint32_t k = 0; k < mesh->h_n_faces_of_cell(uc); k++) {
+                const uint32_t f = mesh->h_face_of_cell(uc, k);
+                const int32_t c0 = mesh->h_cells_of_face(f, 0);
+                const int32_t c1 = mesh->h_cells_of_face(f, 1);
+                const int32_t nb = (c0 == c) ? c1 : c0;
+                if (nb < 0) continue;
+                const auto W_nb = in_frame(cell_state(static_cast<uint32_t>(nb)), uc);
+                FOR_I_CONSERVATIVE {
+                    lo[i] = std::min(lo[i], W_nb[i]);
+                    hi[i] = std::max(hi[i], W_nb[i]);
                 }
-                EXPECT_GE(h_face_W(i_face, 0, side, i), double(lo) - roundoff(1e-12));
-                EXPECT_LE(h_face_W(i_face, 0, side, i), double(hi) + roundoff(1e-12));
+            }
+            FOR_I_CONSERVATIVE {
+                EXPECT_GE(W_f[i], lo[i] - roundoff(1e-12));
+                EXPECT_LE(W_f[i], hi[i] + roundoff(1e-12));
             }
         }
     }
