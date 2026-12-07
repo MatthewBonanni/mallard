@@ -501,6 +501,33 @@ class BoundariesNscbc : public Table {
         BoundariesNscbc & sigma_t(const Value & v) { put("sigma_t", v); return *this; }
 };
 
+/** @brief [boundaries.precursor]: the keys of this table its parent's setter takes.
+ */
+class BoundariesPrecursor : public Table {
+    public:
+        BoundariesPrecursor() : Table("") {}
+        /** @brief When the run outlasts the record: the overlap over which its end fades into its start, keeping the
+         *        variance of the fluctuations; 0 jumps. Default: the plane spacing (at most half the record). 3D.
+         */
+        BoundariesPrecursor & blend_time(const Value & v) { put("blend_time", v); return *this; }
+        /** @brief Factor on the fluctuations about that mean (default 1). 3D.
+         */
+        BoundariesPrecursor & fluctuation_scale(double v) { put("fluctuation_scale", v); return *this; }
+        /** @brief Factor on the record's time mean at each point (default 1). 3D.
+         */
+        BoundariesPrecursor & mean_scale(double v) { put("mean_scale", v); return *this; }
+        /** @brief The directory of the plane files: the plane probe's `file` (required). Required; 3D.
+         */
+        BoundariesPrecursor & planes(std::string_view v) { put("planes", v); return *this; }
+        /** @brief The precursor's time at the run's `t = 0`; the planes before it are not read. Default: the first plane's
+         *        time. Time (s), a number in SI units or a quantity with its unit; 3D.
+         */
+        BoundariesPrecursor & start_time(Quantity v) { put("start_time", v); return *this; }
+        /** @brief A face at `x` reads the planes at `x - translate` (default zero). 3D.
+         */
+        BoundariesPrecursor & translate(const Value & v) { put("translate", v); return *this; }
+};
+
 /** @brief [boundaries.turbulence]: the keys of this table its parent's setter takes.
  */
 class BoundariesTurbulence : public Table {
@@ -1658,6 +1685,11 @@ class Boundaries : public Table {
         /** @brief Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
          */
         Boundaries & p(Quantity v) { put("p", v); return *this; }
+        /** @brief 3D.
+         */
+        Boundaries & precursor(const BoundariesPrecursor & t) { put("precursor", t); return *this; }
+        /** @brief precursor as a value (a region's name, an inline table). */
+        Boundaries & precursor(const Value & v) { put("precursor", v); return *this; }
         /** @brief 2D.
          */
         Boundaries & profile(const Value & v) { put("profile", v); return *this; }
@@ -2562,12 +2594,14 @@ class Probes : public Table {
          *        each sample's the value of its cell in both `sampling` modes. Required.
          */
         Probes & fields(const Value & v) { put("fields", v); return *this; }
-        /** @brief Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd`.
+        /** @brief Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd`; with `format = "planes"` a
+         *        directory, default `probe_<name>.planes`.
          */
         Probes & file(std::string_view v) { put("file", v); return *this; }
         /** @brief `csv` (default), `hdf5` (builds with `-DMallard_ENABLE_HDF5=ON`), `vtkhdf` (likewise: one VTKHDF
          *        `PolyData` file of the samples, as vertices or polylines, with their point values at every output time;
-         *        ParaView opens it as a time series) or `vtp`. One of csv, hdf5, vtkhdf, vtp.
+         *        ParaView opens it as a time series), `vtp`, or for a `plane`, `planes`: one file `<file>/<n>.plane` per
+         *        output, which a precursor inflow reads (format). One of csv, hdf5, planes, vtkhdf, vtp.
          */
         Probes & format(std::string_view v) { put("format", v); return *this; }
         /** @brief Every this many steps (default 1) / this much simulation time; with `time_interval` the time step is
@@ -2647,9 +2681,9 @@ class Probes : public Table {
          *        both about `pivot` (default the origin), then translated.
          */
         Probes & translate(const Value & v) { put("translate", v); return *this; }
-        /** @brief `point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, and in 3D `surface`
-         *        (below); without it, `point` or `start`/`end` select a point or a line. One of arc, circle, curve, line,
-         *        point, points, polyline.
+        /** @brief `point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, `plane`, and in 3D
+         *        `surface` (below); without it, `point` or `start`/`end` select a point or a line. One of arc, circle,
+         *        curve, line, plane, point, points, polyline.
          */
         Probes & type(std::string_view v) { put("type", v); return *this; }
 };
