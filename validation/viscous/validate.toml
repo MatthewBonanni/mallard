@@ -8,8 +8,8 @@ reference = "exact solutions: Couette flow u = U y, Stokes' first problem u = U 
 reference_kind = "exact"
 tags = ["viscous", "verification"]
 dim = 2
-cost = "a few minutes on 2 CPU threads"
-cpu_minutes = 6
+cost = "about 6 minutes on 2 CPU threads"
+cpu_minutes = 12
 docs = ["validation.md#viscous-exact-solutions"]
 post = [["viscous.py"]]
 

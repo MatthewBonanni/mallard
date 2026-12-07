@@ -9,7 +9,7 @@ reference_kind = "exact"
 tags = ["shocks", "verification", "3d"]
 dim = 3
 cost = "seconds on 2 CPU threads"
-cpu_minutes = 0.5
+cpu_minutes = 0.1
 docs = ["validation.md#sod-3d"]
 post = [["sod_3d.py"]]
 

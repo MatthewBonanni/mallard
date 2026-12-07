@@ -8,8 +8,8 @@ reference = "oblique-shock theory (the theta-beta-Mach relation and the normal-s
 reference_kind = "theory"
 tags = ["shocks"]
 dim = 2
-cost = "a few minutes on 2 CPU threads"
-cpu_minutes = 6
+cost = "about 4 minutes on 2 CPU threads"
+cpu_minutes = 9
 docs = ["validation.md#oblique-shock"]
 post = [["wedge.py"]]
 

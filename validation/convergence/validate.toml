@@ -65,8 +65,8 @@ min = 5.85
 max = 6.3
 
 [case.reduced]
-cost = "minutes on a few CPU threads"
-cpu_minutes = 15
+cost = "about a minute on 2 CPU threads"
+cpu_minutes = 2
 post = [["convergence.py", "--reduced"]]
 
 [[case.reduced.metric]]
@@ -179,8 +179,8 @@ min = 5.85
 max = 6.3
 
 [case.reduced]
-cost = "minutes on a few CPU threads"
-cpu_minutes = 15
+cost = "about a minute on 2 CPU threads"
+cpu_minutes = 3
 post = [["convergence_periodic.py", "--reduced"]]
 
 [[case.reduced.metric]]

@@ -8,8 +8,8 @@ reference = "the exact solution of the Riemann problem, averaged over each cell"
 reference_kind = "exact"
 tags = ["shocks", "verification"]
 dim = 2
-cost = "about a minute on 2 CPU threads"
-cpu_minutes = 2
+cost = "about 10 seconds on 2 CPU threads"
+cpu_minutes = 0.5
 docs = ["validation.md#sod-shock-tube"]
 post = [["sod.py"]]
 

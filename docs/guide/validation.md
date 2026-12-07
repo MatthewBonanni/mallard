@@ -134,7 +134,7 @@ a script selects the coarser runs of the case's reduced variant:
 post = [["convergence.py"]]
 
 [case.reduced]
-cpu_minutes = 15
+cpu_minutes = 2
 post = [["convergence.py", "--reduced"]]
 metric = [{name = "order_quads_p5", quantity = "observed order, TENO-E 5, 56 to 112 cells", min = 4.25}]
 ```
