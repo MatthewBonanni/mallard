@@ -262,7 +262,12 @@ $$
 whose pseudo-inverse $\mathbf{P}$ is computed once, at start-up, by
 Householder QR after column equilibration; a stencil whose equilibrated
 $\mathbf{R}$ factor has a diagonal ratio above `max_condition` ($10^8$) is
-rejected. Cell averages of monomials are integrated exactly (polygon or
+rejected. At order 4 the rows are weighted by the inverse centroid distance
+$h_i/\lVert\mathbf{x}_s - \mathbf{x}_i\rVert$, $\mathbf{P} = (\mathbf{W}\mathbf{A})^{+}\mathbf{W}$,
+which damps the slow growth of long acoustic waves that the unweighted
+degree-3 fits leave on lattices of triangles and tetrahedra
+([TENO-E details](../numerics/teno_e.md#central-stencil)); the other orders
+fit unweighted. Cell averages of monomials are integrated exactly (polygon or
 tetrahedral decompositions, or the cone rules of curved cells; in 3D from
 central moments shifted binomially). Axisymmetric runs fit r-weighted
 averages.
