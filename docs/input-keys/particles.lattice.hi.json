@@ -5,6 +5,7 @@
  ],
  "required": true,
  "set_in": [
+  "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",
