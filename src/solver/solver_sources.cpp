@@ -105,9 +105,9 @@ void Solver::read_frame() {
     const Input & table = input.at("frame");
     const std::string docs = "docs/guide/sources.md#rotating-frame";
 #if N_DIM == 2
-    frame.omega[2] = find_real(input, "frame", "angular_velocity", dim::rate);
+    frame.omega[2] = find_double(table, "angular_velocity", dim::rate);
 #else
-    const std::vector<rtype> w = find_real_vector(input, "frame", "angular_velocity", dim::rate);
+    const std::vector<double> w = find_double_vector(input, "frame", "angular_velocity", dim::rate);
     if (w.size() != 3) {
         throw InputError({.key = "frame.angular_velocity",
                           .line = line_of(table, "angular_velocity"),
@@ -119,7 +119,7 @@ void Solver::read_frame() {
     for (uint8_t i = 0; i < 3; i++) frame.omega[i] = w[i];
 #endif
     if (contains_optional(table, "origin")) {
-        const std::vector<rtype> x = find_real_vector(input, "frame", "origin", dim::length);
+        const std::vector<double> x = find_double_vector(input, "frame", "origin", dim::length);
         if (x.size() != N_DIM) {
             throw InputError({.key = "frame.origin",
                               .line = line_of(table, "origin"),
@@ -132,8 +132,8 @@ void Solver::read_frame() {
         FOR_I_DIM frame.origin[i] = x[i];
     }
     bool finite = true;
-    for (const rtype c : frame.omega) finite = finite && std::isfinite(c);
-    for (const rtype c : frame.origin) finite = finite && std::isfinite(c);
+    for (const double c : frame.omega) finite = finite && std::isfinite(c);
+    for (const double c : frame.origin) finite = finite && std::isfinite(c);
     if (!finite) {
         throw InputError({.key = "frame.angular_velocity",
                           .line = line_of(table, "angular_velocity"),
@@ -185,7 +185,7 @@ void Solver::check_periodic_axis() const {
         }
         for (size_t i = 0; i < 3; i++) along += d[i] * a[i];
         for (size_t i = 0; i < 3; i++) offset += (d[i] - along * a[i]) * (d[i] - along * a[i]);
-        const double tol = precision_tol(1e-9, 1e-5);
+        const double tol = precision_tol<double>(1e-9, 1e-5);
         const std::string key = "periodic[" + std::to_string(e) + "]";
         const std::string fix = N_DIM == 3 ? "Give [frame] the axis of the periodic rotation: angular_velocity "
                                              "along the pair's axis and origin on it (or the pair's axis and center "

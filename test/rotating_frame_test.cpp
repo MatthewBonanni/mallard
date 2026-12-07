@@ -575,6 +575,9 @@ TEST_P(FrameSourceOrder, CentrifugalSourceOfVaryingDensityConvergesAtTheReconstr
     const auto [mesh, scheme] = GetParam();
     const bool teno = scheme != "MUSCL";
     const int p = teno ? scheme.back() - '0' : 1;
+    if (teno) {
+        SKIP_IN_SINGLE_PRECISION("TENO's errors at n = 64 reach the round-off of omega and of the sources");
+    }
     // No cell troubled: the smooth state is resolved, and troubled cells fall back to the centroid rule
     const std::string recon = teno ? "type = \"TENO\"\norder = " + std::string(1, scheme.back()) +
                                          "\ntroubled_threshold = 1.0\ntroubled_upper = 10.0\n"
