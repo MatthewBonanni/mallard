@@ -16,17 +16,15 @@ class RegionRepeatRotate(Table):
     """[region.repeat.rotate]: the keys of this table its parent's keyword takes."""
     _keys = {
         'angle': ('angle', 'value', None),
-        'axes': ('axes', 'value', None),
         'axis': ('axis', 'value', None),
     }
 
-    def __init__(self, *, angle: object = None, axes: object = None, axis: object = None):
+    def __init__(self, *, angle: object = None, axis: object = None):
         r"""
         angle: A key of a region (docs/input.md#regions). 3D.
-        axes: A key of a region (docs/input.md#regions). 3D.
         axis: A key of a region (docs/input.md#regions). 3D.
         """
-        super().__init__("", {'angle': angle, 'axes': axes, 'axis': axis})
+        super().__init__("", {'angle': angle, 'axis': axis})
 
 class RegionRepeat(Table):
     """[region.repeat]: the keys of this table its parent's keyword takes."""
