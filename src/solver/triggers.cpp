@@ -182,7 +182,9 @@ std::vector<Triggers::RegionReduction> Triggers::region_reductions(const Input &
 }
 
 const std::vector<std::string> & Triggers::built_in() {
-    static const std::vector<std::string> names = {"t", "step", "dt", "wall"};
+    static const std::vector<std::string> names = {"t",    "step",          "dt",
+                                                   "wall", "residuals_RHO", "residuals_MOMENTUM",
+                                                   "residuals_ENERGY"};
     return names;
 }
 
@@ -315,8 +317,8 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
             Diagnostic d{.key = where + ".when",
                          .line = line_of(entry, "when"),
                          .message = e.what(),
-                         .fix = "Use t, step, dt, wall and the monitored values ([integrals], [[forces]] and the "
-                                "reductions of [[probes]]) named as the guide lists them",
+                         .fix = "Use t, step, dt, wall, the residuals (residuals_RHO, ...) and the monitored values "
+                                "([integrals], [[forces]] and the reductions of [[probes]]) named as the guide lists them",
                          .docs = "docs/guide/running.md#triggers"};
             const std::string what = e.what();
             const size_t at = what.find("unknown symbol '");
