@@ -155,17 +155,17 @@ SolidConduction::SolidConduction(std::shared_ptr<Mesh> mesh_, const Distribution
             const int32_t row = fcond(f);
             if (row < 0) return;
             const SolidFaceCondition bc = conds(row);
-            rtype r[N_DIM];
+            rtype dx[N_DIM];
             rtype dn = 0.0_r;
             FOR_I_DIM {
-                r[i] = xf(f, i) - xc(c0, i);
-                dn += r[i] * n[i];
+                dx[i] = xf(f, i) - xc(c0, i);
+                dn += dx[i] * n[i];
             }
             rtype a = 0.0_r;
             if (bc.type == SolidBoundaryType::FIXED_TEMPERATURE) a = k(c0) * A / dn;
             if (bc.type == SolidBoundaryType::CONVECTIVE) a = A / (1.0_r / bc.h + dn / k(c0));
             coef(f) = a;
-            FOR_I_DIM skew(f, i) = a * dn * (n[i] - r[i] / dn);
+            FOR_I_DIM skew(f, i) = a * dn * (n[i] - dx[i] / dn);
         });
     }
 
