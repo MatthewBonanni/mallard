@@ -114,14 +114,16 @@ TEST_P(MeshTypes3D, LSQGradientsExactForLinearFieldWithDirichletBoundaries) {
     expect_exact_gradient(*mesh, grad_v, false);
 }
 
-TEST_P(MeshTypes3D, LimiterFramesAreTheAxesOnGeneratedMeshes) {
-    // Empty frames keep limited runs on these meshes bitwise those that limit along the axes
+TEST_P(MeshTypes3D, LimiterFramesOfBoxesAndTheirKuhnTetrahedraAndPrismsAreTheAxes) {
+    // Limited runs on them are those that limit along the axes; the pyramids' apexes give no frame of edges
     auto mesh = make_mesh_3d(GetParam(), 4, 3, 4);
     auto muscl = std::make_unique<MUSCL>();
     muscl->set_mesh(mesh);
     muscl->set_boundaries(make_uniform_boundaries(*mesh, BoundaryType::OUTLET_EXTRAPOLATION));
     muscl->init(parse_toml("type = \"MUSCL\"\nlimiter = \"barth_jespersen\"\n"));
-    EXPECT_EQ(muscl->frames.extent(0), 0u);
+    const bool pyramids = GetParam() == "cartesian_pyramid" || GetParam() == "cartesian_mixed";
+    EXPECT_EQ(muscl->setup_frames.extent(0), 0u);
+    EXPECT_EQ(muscl->frames.extent(0) > 0, pyramids);
 }
 
 TEST_P(MeshTypes3D, UnlimitedMUSCLReproducesLinearFieldAtInteriorFaces) {

@@ -514,9 +514,15 @@ class MUSCL : public FaceReconstruction {
         rtype venkat_K = 5.0;
         Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients;
         Kokkos::View<rtype *[N_CONSERVATIVE]> limiters;  // The velocity's in the cell's frame
-        // (cell): the frame in which it limits its velocity, its unit vectors the rows, so that limiting does
-        // not depend on the orientation of the axes (#459); empty where every cell's frame is the axes
+        // (cell): the frame in which it limits its velocity this stage, its unit vectors the rows, so that
+        // limiting does not depend on the orientation of the axes (#459) (LimiterFunctor::flow_frame)
         Kokkos::View<rtype *[N_DIM][N_DIM]> frames;
+        // (cell): its frame from the geometry, where its velocity has no leading direction; empty where every
+        // cell's is the axes
+        Kokkos::View<rtype *[N_DIM][N_DIM]> setup_frames;
+        // (cell): 1 where it may take the flow's frame, 0 where its edges give its frame; empty where no cell
+        // may. frames is empty, and every cell limits along the axes, where both are
+        Kokkos::View<uint8_t *> flow_cells;
         LSQVertexGradientFunctor gradient;  // Its linear vertex fit serves tetrahedra
         // The cells of structured blocks read their neighbors by offsets (MUSCLTables::block);
         // false (tests only) reads every cell's faces
@@ -530,7 +536,7 @@ class MUSCL : public FaceReconstruction {
         uint64_t n_rows_global = 0;           // distinct rows over the ranks (weights or offsets, the more)
         /** @brief The tables of the cells that have one (MUSCLTables), and the block shapes (collective). */
         void find_tables();
-        /** @brief The frame of each cell (LimiterFunctor::frame_of). */
+        /** @brief The geometric frame of each cell (LimiterFunctor::frame_of), and room for the frames. */
         void find_frames();
         // Measured on A100s: one fused kernel per cell is faster from about 2^17 cells, separate kernels (more
         // parallel, shorter chains) below. Tests lower it to run the fused kernel on small meshes

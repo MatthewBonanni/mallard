@@ -196,7 +196,7 @@ TEST_P(MeshTypes, BarthJespersenFaceValuesStayWithinNeighborBounds) {
     auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
     // The velocity stays within the bounds of its components in the cell's frame
     auto h_frames = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), muscl->frames);
-    EXPECT_EQ(h_frames.extent(0) > 0, GetParam() == "wedge");
+    EXPECT_EQ(muscl->setup_frames.extent(0) > 0, GetParam() == "wedge");
     auto in_frame = [&](const auto & state, const uint32_t c) {
         std::array<double, N_CONSERVATIVE> w;
         FOR_I_CONSERVATIVE w[i] = double(state[i]);
