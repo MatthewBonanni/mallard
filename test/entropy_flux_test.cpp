@@ -485,7 +485,7 @@ TEST(EntropyStableDissipation, CapturesSodsShockWithoutOscillations) {
     const auto [es_error, es_max] = sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\n");
     // Without dissipation the shock oscillates
     const auto [ec_error, ec_max] = sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\n"
-                                        "sensor_threshold = 1.0\n");
+                                        "sensor_threshold = 1.0\ncontact_threshold = 0.0\n");
     // The central fluxes differ too: Ranocha's is a little less accurate at the contact than KEEP
     EXPECT_LT(es_error, 1.4 * riemann_error);
     EXPECT_LT(es_max, 1.01);

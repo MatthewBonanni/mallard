@@ -914,7 +914,7 @@ std::array<double, 3> density_wave(const std::string & two_point, const std::str
       << (N_DIM == 3 ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"front\"\n"
                        "type = \"symmetry\"\n"
                      : "")
-      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n"
       << "two_point = \"" << two_point << "\"\n[numerics.face_reconstruction]\n" << reconstruction
       << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
       << "[output]\ncheck_interval = 1000000\n";
@@ -1034,7 +1034,7 @@ TEST(HybridFlux, ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries) {
       << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << (N_DIM == 2 ? "[40.0, 0.0]" : "[40.0, 0.0, 0.0]")
       << "\np = 1.0e5\nT = 348.4\n[boundaries.nscbc]\nL = 0.5\n"
       << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = 1.0e5\n[boundaries.nscbc]\nL = 0.5\n"
-      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n"
       << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\nlimiter = \"none\"\n"
       << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1e5\nT_ref = 348.4\nrho_ref = 1.0\n[output]\ncheck_interval = 1000000\n";
     auto solver = make_solver(s.str());
