@@ -126,6 +126,7 @@ void Solver::start_run() {
                 const snapshot_block::Reason reason(snapshot_block::reason::START);
                 write_data(true);
                 write_probes();
+                write_particle_trajectories();
                 update_convergence();
                 t_wall_output += output_timer.seconds();
             }
@@ -243,7 +244,6 @@ int Solver::finish_run() {
         probes.finish(step, t);
         copy_device_to_host();
         write_data(true);
-        if (particles) particles->write(step, static_cast<double>(t));
         const snapshot_block::Reason reason(snapshot_block::reason::STOP);
         const std::string restart_file =
             control_stop.empty() && trigger_stop.empty() ? std::string() : write_restarts();
@@ -291,7 +291,10 @@ void Solver::after_step(const Kokkos::Timer & step_timer, const double capture_b
     write_integrals();
     // Probes first, so that triggers read this step's values and restarts carry their state
     write_probes();
+    if (particles) particles->write_crossings(step, static_cast<double>(t), static_cast<double>(dt));
+    if (particles) particles->write_fluxes(step, static_cast<double>(t));
     write_particle_probes();
+    write_particle_trajectories();
     update_convergence();
     act_on_triggers();
     write_data();
@@ -336,7 +339,7 @@ bool Solver::state_needed() const {
         if (step % monitor.interval == 0) return true;
     }
     return (integral_monitor.interval > 0 && step % integral_monitor.interval == 0) || statistics.due(step, t) ||
-           probes.due(step, t) || probes.averages_due(step, t) || (particles && particles->probes_due(step));
+           probes.due(step, t) || probes.averages_due(step, t) || (particles && (particles->probes_due(step) || particles->trajectories_due(step, t)));
 }
 
 void Solver::check_fields() {

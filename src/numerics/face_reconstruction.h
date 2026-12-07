@@ -27,6 +27,7 @@
 #include "common_typedef.h"
 #include "index_set.h"
 #include "mesh.h"
+#include "face_point_gradients.h"
 #include "face_weights.h"
 #include "quadrature.h"
 #include "boundary.h"
@@ -367,6 +368,8 @@ class FaceReconstruction {
         // 3D: reference coordinates of point q on planar faces, (s, t) on quadrilaterals and (a, b) on triangles,
         // from which planar_face_point places it
         Kokkos::View<rtype *[4]> face_rule;
+        // 3D: the points of face_rule on planar quadrilaterals and triangles, the rows after them padding
+        uint8_t n_rule_quadrilateral = 0, n_rule_triangle = 0;
         bool share_weights = true;  // false keeps a row of face_quad_weights per face (tests)
     protected:
         FaceReconstructionType type;
@@ -651,11 +654,19 @@ class TENO : public FaceReconstruction {
         // When allocated (cell, var, d), the reconstruction also writes there the gradients of W that
         // cell_gradients gives, for the cells it finds smooth (sigma < sigma_threshold)
         Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> smooth_gradients;
-        // When allocated (cell / 2, l, cell % 2, var), the reconstruction also writes there the central
-        // coefficients of the conservative variables of the cells it finds smooth, in the unscaled frame
-        // (coefficient l of (x - x_c)^a), and NaN at (l, var) = (0, 0) for the troubled ones and for those
-        // whose face values fall back to the cell mean (inadmissible at a face point)
-        Kokkos::View<rtype **[2][N_CONSERVATIVE]> polynomials;
+        // When allocated, the reconstruction also writes there the gradients of u and T of the central
+        // polynomials of the cells it finds smooth at their face points, and marks the sides of the troubled
+        // cells and of those whose face values fall back to the cell mean (inadmissible at a face point)
+        FacePointGradients face_point_gradients;
+        // With face_point_gradients: the wall fits that replace the central polynomials' point gradients and values
+        // of the cells whose stencils mirror cells across a wall, and (face) 1 on the wall faces of their cells
+        teno::WallFits wall_fits;
+        Kokkos::View<uint8_t *> fitted_walls;
+        /**
+         * @brief Sets up wall_fits and fitted_walls for the cells reconstructed every step, once
+         *        face_point_gradients (and its R and gamma) is set.
+         */
+        void init_wall_fits();
 
         // Per-cell precomputed data, by table row (n_rows(); cell_of_row)
         Kokkos::View<rtype *> scale;                       // h = sqrt(V)

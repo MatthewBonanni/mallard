@@ -202,7 +202,7 @@ class Probes {
                   const std::vector<std::string> & species_names, bool resume, bool viscous,
                   const std::vector<Data> & cell_data, const Statistics & statistics);
 
-        enum class Format { CSV, HDF5, VTP, VTKHDF };
+        enum class Format { CSV, HDF5, VTP, VTKHDF, PLANES };
         /** @brief A [[write_data]] snapshot of a region of lower dimension: point values on it. */
         struct Snapshot {
             std::string name;        // its prefix
@@ -242,7 +242,7 @@ class Probes {
          * @brief Whether the averaging probes need point values or gradients (ProbeFields::W current),
          *        transport, and, as all_gradients_due, the gradients of every cell and the wall model.
          */
-        std::tuple<bool, bool, bool> average_needs(bool wall_model) const;
+        std::tuple<bool, bool, bool> average_needs(bool wall_state) const;
         /** @brief Adds the samples at (step, t) to the time averages of the averaging probes (collective). */
         void sample_averages(uint64_t step, rtype t, const ProbeFields & fields);
         /**
@@ -302,10 +302,11 @@ class Probes {
         bool gradients_due(uint64_t step, rtype t) const;
         /**
          * @brief Whether a probe or snapshot due now (or forced) needs the gradients of every cell
-         *        and the wall model on the current state: diffusive fluxes, or, with a wall model,
-         *        any wall quantity.
+         *        and the wall model on the current state: diffusive fluxes, or, with wall_state (a wall
+         *        model, or the polynomial wall fluxes of viscous_gradients = "reconstruction"), any wall
+         *        quantity.
          */
-        bool all_gradients_due(uint64_t step, rtype t, bool wall_model, bool snapshots = false,
+        bool all_gradients_due(uint64_t step, rtype t, bool wall_state, bool snapshots = false,
                                bool force = false) const;
         bool transport_due(uint64_t step, rtype t) const;
         bool any_gradients() const;
@@ -372,7 +373,7 @@ class Probes {
         /** @brief Adds staged averaging probe k's samples at (step, t) from record slot `slot` (collective). */
         void sample_staged_average(size_t k, uint64_t step, rtype t, uint64_t slot);
         /** @brief As average_needs, of the staged probes. */
-        std::tuple<bool, bool, bool> staged_needs(bool wall_model) const;
+        std::tuple<bool, bool, bool> staged_needs(bool wall_state) const;
         /**
          * @brief Enqueues staged moving probe k's covered cells at the device's time, and sets *overflow (device
          *        memory) to whether they are more than its staging holds.
@@ -682,7 +683,7 @@ class Probes {
              */
             struct Motion {
                 const Mesh * mesh = nullptr;
-                std::shared_ptr<region::MovingFractions> fractions;
+                std::shared_ptr<const region::MovingFractions> fractions;
                 Kokkos::View<double *> volumes;
                 Kokkos::View<uint32_t *> covered;
                 Kokkos::View<double *> weights;
@@ -820,6 +821,8 @@ class Probes {
             void sample(const ProbeFields * fields, std::vector<double> & nodes, std::vector<double> & quad,
                         int64_t slot = -1);
             void write_hdf5(uint64_t step, rtype t, const std::vector<double> & values) const;
+            /** @brief Format::PLANES: one plane file of the written variables, numbered by output time (or step). */
+            void write_plane(uint64_t step, rtype t, const std::vector<double> & values) const;
             /** @brief The snapshot block entry of written variable v (no units). */
             snapshot_block::Field field_of(size_t v) const {
                 snapshot_block::Field f;

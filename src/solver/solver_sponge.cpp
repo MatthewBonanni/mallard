@@ -84,16 +84,12 @@ void Solver::init_sponges(region::Regions & regions) {
         const auto [sigma, u, p, T] = read_state(sponge, where);
 
         const std::vector<double> * fractions = nullptr;
-        std::shared_ptr<region::MovingFractions> moving;
+        std::shared_ptr<const region::MovingFractions> moving;
         if (sponge.contains("region")) {
             const region::Region & r = regions.get(sponge.at("region"), where + ".region");
             region::require_full_dimension(r, sponge.at("region"), where + ".region");
             if (r.moving() || r.solution()) {
-                std::shared_ptr<const region::SolutionLevels> levels;
-                if (r.solution()) {
-                    levels = std::make_shared<region::SolutionLevels>(*mesh, r.conditions(), species_names, cell_fields());
-                }
-                moving = std::make_shared<region::MovingFractions>(*mesh, r, levels);
+                moving = regions.moving(*mesh, r, species_names, cell_fields());
             } else {
                 fractions = &regions.fractions(sponge.at("region"), where + ".region");
             }

@@ -58,6 +58,7 @@ add_library(MallardCore STATIC
     boundary/patch_coordinates.cpp
     boundary/boundary_fields.cpp
     boundary/synthetic_inflow.cpp
+    boundary/precursor_inflow.cpp
     boundary/wall_exchange.cpp
     chemistry/flamelet_table.cpp
     chemistry/mechanism.cpp
@@ -151,6 +152,7 @@ add_library(MallardCore STATIC
     io/compression.cpp
     io/field_units.cpp
     io/file_format.cpp
+    io/inflow_plane.cpp
     io/output_reader.cpp
     io/data_writer.cpp
     io/data_writer_hdf5.cpp
@@ -172,6 +174,9 @@ add_library(MallardCore STATIC
     particles/particle_injection.cpp
     particles/particle_probes.cpp
     particles/particle_quantities.cpp
+    particles/particle_snapshots.cpp
+    particles/particle_crossings.cpp
+    particles/particle_trajectories.cpp
     particles/particles.cpp
 )
 
