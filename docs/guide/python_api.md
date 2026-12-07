@@ -736,7 +736,7 @@ an expression to a key that takes one.
 | `config.Radiation()` | `[radiation]` | `T_ambient`, `model`, `species` |
 | `config.Region()` | `A region (docs/input.md#regions)` | `a`, `axis`, `b`, `base`, `base_radius`, `center`, `condition`, `edge`, `f`, `field`, `file`, `filled`, `flip`, `inner_radius`, `length`, `major_radius`, `minor_radius`, `normal`, `of`, `pivot`, `point`, `radius`, `reference`, `regions`, `repeat`, `resolution`, `rotate`, `scale`, `semi_axes`, `size`, `top_radius`, `translate`, `type`, `units`, `value`, `vertices` |
 | `config.RegionRepeat()` | `[region.repeat]` | `count`, `pivot`, `rotate`, `translate` |
-| `config.RegionRepeatRotate()` | `[region.repeat.rotate]` | `angle`, `axes`, `axis` |
+| `config.RegionRepeatRotate()` | `[region.repeat.rotate]` | `angle`, `axis` |
 | `config.RegionRotate()` | `[region.rotate]` | `angle`, `axes`, `axis` |
 | `config.Regions(name)` | `[regions.NAME]` | `a`, `axis`, `b`, `base`, `base_radius`, `center`, `condition`, `edge`, `f`, `field`, `file`, `filled`, `flip`, `inner_radius`, `length`, `major_radius`, `minor_radius`, `normal`, `of`, `pivot`, `point`, `radius`, `reference`, `regions`, `repeat`, `resolution`, `rotate`, `scale`, `semi_axes`, `size`, `top_radius`, `translate`, `type`, `units`, `value`, `vertices` |
 | `config.Run()` | `[run]` | `cfl`, `control_file_interval`, `control_socket`, `cuda_graphs`, `dt`, `keep_last_good`, `n_steps`, `step_queue`, `t_stop`, `t_wall_stop` |

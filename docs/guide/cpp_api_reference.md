@@ -950,7 +950,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 
 | Class | Table | Setters |
 |---|---|---|
-| `config::RegionRepeatRotate()` | its parent's setter | `angle`, `axes`, `axis` |
+| `config::RegionRepeatRotate()` | its parent's setter | `angle`, `axis` |
 | `config::RegionRepeat()` | its parent's setter | `count`, `pivot`, `rotate`, `translate` |
 | `config::RegionRotate()` | its parent's setter | `angle`, `axes`, `axis` |
 | `config::Region()` | its parent's setter | `a`, `axis`, `b`, `base`, `base_radius`, `center`, `condition`, `edge`, `f`, `field`, `file`, `filled`, `flip`, `inner_radius`, `length`, `major_radius`, `minor_radius`, `normal`, `of`, `pivot`, `point`, `radius`, `reference`, `regions`, `repeat`, `resolution`, `rotate`, `scale`, `semi_axes`, `size`, `top_radius`, `translate`, `type`, `units`, `value`, `vertices` |
