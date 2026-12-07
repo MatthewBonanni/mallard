@@ -1,23 +1,25 @@
-# Heated cylinder, second run: the wire of flow.toml, from its steady flow,
-# heated by 1e11 W/m^3 (1.96 W per meter of wire, as an anemometer's current
-# does) until it gives the heat to the air as fast as it makes it. The
-# Nusselt number Nu = q D / (k (T_s - T_aw)) of the steady state is
-# compared with correlations of experiments: T_s is the wire's temperature
-# (uniform to 2e-3 K in tungsten), T_aw the adiabatic temperature of
-# flow.toml, which the heating is measured from.
+# Heated cylinder, second run: the fiber of flow.toml, from its steady flow,
+# heated by 6e10 W/m^3 (12 W per meter of fiber, as a dyed fiber absorbing a
+# laser's light), until it gives the heat to the helium as fast as it makes
+# it. Because the fiber's Biot number is about 1, its surface is far from
+# isothermal: coolest at the front stagnation point, where the boundary layer
+# is thinnest, hottest in the wake. Inside, the source makes T - T_surface
+# a paraboloid plus a harmonic function, so the fiber's mean temperature
+# exceeds its surface's mean by exactly S R^2 / (8 k), whatever the flow.
 #
-# Run (40 s on 2 CPU threads, after flow.toml):
+# Run (about 30 s on 2 CPU threads, after flow.toml):
 #   ../../build/src/mallard -i input.toml --kokkos-num-threads=2 --restart $(ls solut/flow_*.restart | tail -n 1)
 #   python check_heated_cylinder.py solut
 #
-# Result: the wire settles 9.9 K above its adiabatic temperature, uniform to
-# 2e-3 K, giving the air 1.0003 times the heat it makes: Nu = 2.457, +2.1%
-# from Lange et al. (2.408), +2.6% from Collis & Williams (2.395) and -1.0%
-# from Churchill & Bernstein (2.483). A finer mesh (96 x 56 cells, 0.035 D at
-# the wall) changes Nu by 0.04%, a far field twice as far by -0.4%.
+# Result: Biot number 0.98. The surface runs from 9.8 K above the helium at
+# the front stagnation point to 14.8 K in the wake, a range of 42% of its mean
+# excess (the whole fiber: 48%). The fiber's mean exceeds its surface's mean
+# by 2.530 K (exact S R^2 / (8 k) = 2.526 K, +0.15%), and Nu = 2.404 against
+# 2.389 (Lange et al.), 2.377 (Collis & Williams) and 2.397 (Churchill &
+# Bernstein). The heat into the helium is 1.0003 times the heat made.
 
 [run]
-t_stop = 4.8e-6                 # 1.6e-6 s of heating: a diffusion time D^2 / nu
+t_stop = 6.3e-6                 # 2.1e-6 s of heating: a diffusion time D^2 / nu
 cfl = 0.8
 
 [mesh]
@@ -32,21 +34,21 @@ file = "solut/flow.restart"
 [[boundaries]]
 name = "farfield"
 type = "farfield"
-u = [62.7, 0.0]
+u = [150.0, 0.0]
 p = 101325.0
 T = 300.0
 
 [[materials]]
-name = "tungsten"
-density = 19300.0
-specific_heat = 134.0
-conductivity = 173.0
+name = "pmma"
+density = 1180.0
+specific_heat = 1420.0
+conductivity = 0.19
 
 [[solids]]
-zone = "wire"
-material = "tungsten"
+zone = "fiber"
+material = "pmma"
 initial_temperature = 300.0
-heat_source = 1.0e11            # W/m^3
+heat_source = 6.0e10            # W/m^3
 
 [solid]
 heat_capacity_scale = 1.0e-4
@@ -61,25 +63,25 @@ order = 3
 
 [physics]
 type = "navier_stokes"
-gamma = 1.4
+gamma = 1.6666666666666667
 p_ref = 101325.0
 T_ref = 300.0
-rho_ref = 1.1768
-mu = 1.846e-5
-Pr = 0.72
+rho_ref = 0.16261
+mu = 1.99e-5
+Pr = 0.667
 
 [output]
 check_interval = 5000
 
 [[write_data]]
-prefix = "./solut/wire"
+prefix = "./solut/fiber"
 format = "vtu"
-time_interval = 2.0e-7
+time_interval = 3.0e-7
 fields = ["T", "U"]
 
 [[probes]]
-name = "wall"
+name = "wall"                   # the surface's temperature and the heat flux into the helium, face by face
 boundary = "solid_interface"
-fields = ["Q_W"]
-time_interval = 2.0e-7
+fields = ["T", "Q_W"]
+time_interval = 3.0e-7
 file = "./solut/wall.csv"

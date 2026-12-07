@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""The mesh of the heated_cylinder example: a wire of diameter D (cell zone
-"wire") in air (cell zone "air") out to a far-field circle, as a Gmsh 2.2 file.
+"""The mesh of the heated_cylinder example: a fiber of diameter D (cell zone
+"fiber") in helium (cell zone "helium") out to a far-field circle, as a Gmsh 2.2 file.
 
     python make_heated_cylinder_mesh.py [--n-theta 64] [--n-r 48] [--dr0 0.05] [--r-far 30]
-        [--diameter 5e-6] [--order 2] [--out cylinder.msh]
+        [--diameter 16e-6] [--order 2] [--out cylinder.msh]
 
-The air is an O-grid of quadrilaterals, n-theta around and n-r out to r-far
+The helium is an O-grid of quadrilaterals, n-theta around and n-r out to r-far
 diameters from the axis, the radial spacing growing geometrically from dr0
-diameters at the wire. The wire is a butterfly of quadrilaterals: a square
+diameters at the fiber. The fiber is a butterfly of quadrilaterals: a square
 of (n-theta / 4)^2 cells in the middle and four blocks between it and the
-circle, so its cells meet the air's node for node. Boundary zones:
-"farfield" (the outer circle) and "solid_interface", the circle between wire
-and air. With --order 2 or 3 both circles are written as high-order lines
+circle, so its cells meet the helium's node for node. Boundary zones:
+"farfield" (the outer circle) and "solid_interface", the circle between fiber
+and helium. With --order 2 or 3 both circles are written as high-order lines
 (line3, line4) whose extra nodes lie on the circles, so Mallard curves the
 faces on either side of them.
 """
@@ -38,7 +38,7 @@ def mesh(n_t, n_r, dr0, r_far, order):
     ring = [[add(rj * np.cos(t), rj * np.sin(t)) for t in theta] for rj in r]
     m = n_t // 4
     a = 0.3 * R   # half width of the middle square
-    n_c = max(2, round((R - a) / (np.pi / n_t)))  # layers between square and circle, about as deep as the air's cells are wide
+    n_c = max(2, round((R - a) / (np.pi / n_t)))  # layers between square and circle, about as deep as the helium's cells are wide
     side = np.linspace(-a, a, m + 1)
     # The square's boundary, counterclockwise from (a, -a), at the circle's angles
     square = []
@@ -65,19 +65,19 @@ def mesh(n_t, n_r, dr0, r_far, order):
             key = (i, j)
             grid[j][i] = boundary[key] if key in boundary else add(side[i], side[j])
 
-    air, wire = 3, 4
+    gas, fiber = 3, 4
     cells = []
     for j in range(n_r):
         for i in range(n_t):
             i1 = (i + 1) % n_t
-            cells.append((air, [ring[j][i], ring[j][i1], ring[j + 1][i1], ring[j + 1][i]]))
+            cells.append((gas, [ring[j][i], ring[j][i1], ring[j + 1][i1], ring[j + 1][i]]))
     for l in range(n_c):
         for i in range(n_t):
             i1 = (i + 1) % n_t
-            cells.append((wire, [layers[l][i], layers[l][i1], layers[l + 1][i1], layers[l + 1][i]]))
+            cells.append((fiber, [layers[l][i], layers[l][i1], layers[l + 1][i1], layers[l + 1][i]]))
     for j in range(m):
         for i in range(m):
-            cells.append((wire, [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]]))
+            cells.append((fiber, [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]]))
 
     lines = []
     for tag, rj, row in ((1, r[0], ring[0]), (2, r[-1], ring[-1])):
@@ -91,7 +91,7 @@ def mesh(n_t, n_r, dr0, r_far, order):
 
 
 def write(path, nodes, lines, cells, scale):
-    names = ['1 1 "solid_interface"', '1 2 "farfield"', '2 3 "air"', '2 4 "wire"']
+    names = ['1 1 "solid_interface"', '1 2 "farfield"', '2 3 "helium"', '2 4 "fiber"']
     line_type = {2: 1, 3: 8, 4: 26}
     out = ["$MeshFormat", "2.2 0 8", "$EndMeshFormat", "$PhysicalNames", str(len(names)), *names,
            "$EndPhysicalNames", "$Nodes", str(len(nodes))]
@@ -108,16 +108,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--n-theta", type=int, default=64)
     ap.add_argument("--n-r", type=int, default=48)
-    ap.add_argument("--dr0", type=float, default=0.05, help="first radial spacing in the air, in diameters")
+    ap.add_argument("--dr0", type=float, default=0.05, help="first radial spacing in the helium, in diameters")
     ap.add_argument("--r-far", type=float, default=30.0, help="far-field radius, in diameters")
-    ap.add_argument("--diameter", type=float, default=5.0e-6, help="wire diameter (m)")
+    ap.add_argument("--diameter", type=float, default=16.0e-6, help="fiber diameter (m)")
     ap.add_argument("--order", type=int, default=2, choices=[1, 2, 3])
     ap.add_argument("--out", default="cylinder.msh")
     args = ap.parse_args()
     nodes, lines, cells, q = mesh(args.n_theta, args.n_r, args.dr0, args.r_far, args.order)
     write(args.out, nodes, lines, cells, args.diameter)
-    n_wire = sum(1 for tag, _ in cells if tag == 4)
-    print(f"wrote {args.out}: {len(cells) - n_wire} air and {n_wire} wire quads, growth ratio {q:.4f}")
+    n_fiber = sum(1 for tag, _ in cells if tag == 4)
+    print(f"wrote {args.out}: {len(cells) - n_fiber} helium and {n_fiber} fiber quads, growth ratio {q:.4f}")
 
 
 if __name__ == "__main__":

@@ -1,51 +1,53 @@
-# Heated cylinder, first run: air at 300 K and 1 atm flows at 62.7 m/s past
-# a tungsten wire 5 um across (Re = 20 on the diameter, Mach 0.18), the hot
-# wire of a hot-wire anemometer. The wire is a solid ([[solids]]) meshed
-# inside the air, and the circle between them is curved on both sides: the
-# mesh writes it as second-order lines, so the air's and the wire's cells at
-# it take the exact circle's volumes and centroids. This run has no heating:
-# the flow settles into its steady wake and the wire to the adiabatic
-# temperature the air's friction and compression bring it to, 1.5 K above
-# 300 K at this Mach number. input.toml heats the wire from this state.
+# Heated cylinder, first run: helium at 300 K and 1 atm flows at 150 m/s past
+# a PMMA fiber 16 um across (Re = 19.6 on the diameter, Mach 0.15). The
+# fiber is a solid ([[solids]]) meshed inside the gas, and the circle between
+# them is curved on both sides: the mesh writes it as second-order lines, so
+# the gas's and the fiber's cells at it take the exact circle's volumes and
+# centroids. Helium conducts heat as well as PMMA does (0.155 against 0.19
+# W/(m K)), so the Biot number h R / k of the fiber is about 1: conduction in
+# the fiber and convection outside it both shape the temperature. This run
+# has no heating: the flow settles into its steady wake and the fiber to the
+# adiabatic temperature that friction and compression bring it to, 1.6 K
+# above 300 K. input.toml heats the fiber from this state.
 #
-# Run (under a minute on 2 CPU threads; then input.toml):
+# Run (about a minute on 2 CPU threads; then input.toml):
 #   python make_heated_cylinder_mesh.py
 #   ../../build/src/mallard -i flow.toml --kokkos-num-threads=2
 
 [run]
-t_stop = 3.2e-6                 # 40 flow times D / U, two diffusion times D^2 / nu
+t_stop = 4.2e-6                 # 40 flow times D / U, two diffusion times D^2 / nu
 cfl = 0.8
 
 [mesh]
 type = "file"
-filename = "cylinder.msh"       # cell zones "air" and "wire", second-order circles: make_heated_cylinder_mesh.py
+filename = "cylinder.msh"       # cell zones "helium" and "fiber", second-order circles: make_heated_cylinder_mesh.py
 
 [initialize]
 type = "constant"
-u = [62.7, 0.0]
+u = [150.0, 0.0]
 p = 101325.0
 T = 300.0
 
 [[boundaries]]
 name = "farfield"
 type = "farfield"
-u = [62.7, 0.0]
+u = [150.0, 0.0]
 p = 101325.0
 T = 300.0
 
 [[materials]]
-name = "tungsten"
-density = 19300.0
-specific_heat = 134.0
-conductivity = 173.0
+name = "pmma"
+density = 1180.0
+specific_heat = 1420.0
+conductivity = 0.19
 
 [[solids]]
-zone = "wire"
-material = "tungsten"
+zone = "fiber"
+material = "pmma"
 initial_temperature = 300.0
 
 [solid]
-heat_capacity_scale = 1.0e-3    # the wire's adiabatic temperature sooner; the steady state does not depend on it
+heat_capacity_scale = 1.0e-4    # the fiber's adiabatic temperature sooner; the steady state does not depend on it
 
 [numerics]
 riemann_solver = "HLLC"
@@ -56,13 +58,13 @@ type = "TENO"
 order = 3
 
 [physics]
-type = "navier_stokes"
-gamma = 1.4
+type = "navier_stokes"          # helium: R = 2077 J/(kg K), so rho_ref = p_ref / (R T_ref)
+gamma = 1.6666666666666667
 p_ref = 101325.0
 T_ref = 300.0
-rho_ref = 1.1768
-mu = 1.846e-5
-Pr = 0.72
+rho_ref = 0.16261
+mu = 1.99e-5
+Pr = 0.667
 
 [output]
 check_interval = 5000
@@ -70,10 +72,10 @@ check_interval = 5000
 [[write_data]]
 prefix = "./solut/flow"
 format = "vtu"
-time_interval = 8.0e-7
+time_interval = 1.4e-6
 fields = ["T", "U"]
 
 [[write_data]]
 prefix = "./solut/flow"
 format = "restart"
-time_interval = 3.2e-6
+time_interval = 4.2e-6
