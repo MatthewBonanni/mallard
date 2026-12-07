@@ -1,5 +1,5 @@
 {
- "default": "\"particle_probe_cloud.csv\"",
+ "default": "\"particle_probe_all.csv\"",
  "defaults_by_dim": {
   "2": "\"particle_probe_core.csv\""
  },

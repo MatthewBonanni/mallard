@@ -1,0 +1,9 @@
+{
+ "dims": [
+  2
+ ],
+ "form": "named",
+ "set_in": [
+  "examples/methane_spray/input.toml"
+ ]
+}
