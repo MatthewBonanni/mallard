@@ -504,6 +504,8 @@ void Particles::read(const Input & input, region::Regions & regions, const Euler
     read_settings(input, regions, gas, mixture);
     const Input & table = input.at("particles");
     wall_entries(table);
+    crossing_entries(table, regions);
+    trajectory_entries(table, regions);
     seed_points(table, contains_optional(table, "injectors"));
     find_optional<uint64_t>(table, "capacity", "room for every particle on every rank");
 }
@@ -865,6 +867,14 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     Kokkos::deep_copy(aux, h_aux);
     Kokkos::deep_copy(props, h_props);
     Kokkos::deep_copy(n_removed, h_removed);
+    // Fluxes weigh parcels by one weight and mass, which injectors, droplets and restarts of them vary
+    uniform_parcels = is_solid && !is_droplet && !injects();
+    for (uint64_t k = 0; uniform_parcels && k < n_local; k++) {
+        uniform_parcels = h_props(k, 0) == solid.diameter && h_props(k, 1) == weight;
+    }
+    if (distributed) uniform_parcels = comm::allreduce(uniform_parcels ? 1 : 0, comm::Op::MIN) == 1;
+    init_crossings(input, table, regions);
+    init_trajectories(input, table, regions, points);
 }
 
 void Particles::evaluate_gas(const ParticleView & x_stage, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
@@ -1347,6 +1357,10 @@ void Particles::write_probes(const uint64_t step, const double t) {
 
 void Particles::relocate() {
     if (capacity == 0) return;
+    detect_crossings();
+    const auto exits = exit_mask;
+    const auto recorded = events;
+    const auto starts = crossing_start;
     const Walker w = walker;
     const auto ids = id;
     const auto start = cell;
@@ -1392,6 +1406,11 @@ void Particles::relocate() {
                 }
                 continue;
             }
+            if (exits.extent(0) > 0 && action != particles::LOST && exits(static_cast<uint32_t>(face))) {
+                const double x0[3] = {starts(s, 0), starts(s, 1), starts(s, 2)};
+                particles::record_exit(recorded, w, exits(static_cast<uint32_t>(face)), ids(s), s, c,
+                                       static_cast<uint32_t>(face), p, x0);
+            }
             Kokkos::atomic_inc(&removed(action == particles::EXIT ? 0 : action == particles::STICK ? 2 : 1));
             ids(s) = EMPTY;
             return;
@@ -1400,6 +1419,8 @@ void Particles::relocate() {
         if (inertia) FOR_I_DIM pos(wd * s + N_DIM + i) = v[i];
         start(s) = c;
     });
+    evaluate_crossings();
+    remember_positions();
 }
 
 void Particles::migrate() {
@@ -1497,6 +1518,7 @@ void Particles::migrate() {
         const auto removed = n_removed;
         gated::parallel_for("particle_lost", 1, KOKKOS_LAMBDA(const int) { removed(1) += lost; });
     }
+    remember_positions();
 }
 
 particles::Validity Particles::validity(const double limit) const {
@@ -1742,6 +1764,26 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
     }
     for (const auto & q : quantities.summary()) lines.emplace_back("Particle quantity", q);
     for (const auto & p : probes.summary()) lines.emplace_back("Particle probe", p);
+    for (const auto & c : crossings) {
+        std::string fields;
+        for (const auto & f : c.fields) fields += ", " + f.name;
+        const std::string what = (c.exits ? "leaving through " : "crossing ") + c.region;
+        if (c.interval > 0) {
+            lines.emplace_back("Particle fluxes", c.name + ": " + what + ", every " + std::to_string(c.interval) +
+                                                      " steps -> " + c.file);
+        } else {
+            lines.emplace_back("Particle crossings", c.name + ": " + what + fields + " -> " + c.file);
+        }
+    }
+    for (const auto & tr : trajectories) {
+        std::string line = tr.name + ": ";
+        line += tr.clock.interval > 0 ? "every " + std::to_string(tr.clock.interval) + " steps"
+                                      : "every " + logging::real(static_cast<double>(tr.clock.time_interval));
+        if (tr.fraction < 1.0) line += ", fraction " + logging::real(tr.fraction);
+        if (!tr.region.empty()) line += ", seeded in " + tr.region;
+        for (const auto & f : snapshots[tr.snapshot].fields) line += ", " + f.name;
+        lines.emplace_back("Particle trajectories", line + " -> " + tr.file);
+    }
     for (const auto & j : injectors.summary()) lines.emplace_back("Particle injector", j);
     return lines;
 }
