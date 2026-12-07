@@ -40,6 +40,7 @@ constexpr uint8_t MAX_NK = n_dof(MAX_DEGREE);     // non-constant dofs
 constexpr uint8_t NK_SMALL = n_dof(2);            // degree-2 dofs
 constexpr uint8_t MAX_FACES = (N_DIM == 2) ? 4 : 6;
 constexpr uint8_t MAX_FACE_QUAD = (N_DIM == 2) ? 4 : 9;
+constexpr uint32_t MAX_WALL_POINTS = uint32_t(MAX_FACES) * MAX_FACE_QUAD;  // wall points per cell
 
 /**
  * @brief Relative widening of the neighbor range in bound-preserving scaling:
