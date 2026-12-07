@@ -56,7 +56,7 @@ inline uint64_t write_checkerboard_polymesh(const std::filesystem::path & case_d
         }
     }
     struct Face {
-        uint64_t owner, neighbour;
+        uint64_t owner, neighbor;
         std::array<uint64_t, 4> nodes;
     };
     std::vector<Face> internal;
@@ -98,7 +98,7 @@ inline uint64_t write_checkerboard_polymesh(const std::filesystem::path & case_d
         }
     }
     std::sort(internal.begin(), internal.end(), [](const Face & x, const Face & y) {
-        return std::tie(x.owner, x.neighbour, x.nodes) < std::tie(y.owner, y.neighbour, y.nodes);
+        return std::tie(x.owner, x.neighbor, x.nodes) < std::tie(y.owner, y.neighbor, y.nodes);
     });
 
     auto header = [](std::ofstream & out, const char * cls, const char * object) {
@@ -147,7 +147,7 @@ inline uint64_t write_checkerboard_polymesh(const std::filesystem::path & case_d
         std::ofstream out(dir / "neighbour");
         header(out, "labelList", "neighbour");
         out << internal.size() << "\n(\n";
-        for (const Face & f : internal) out << f.neighbour << "\n";
+        for (const Face & f : internal) out << f.neighbor << "\n";
         out << ")\n";
     }
     {
