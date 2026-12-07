@@ -4,7 +4,7 @@
   "2": "\"probe_cylinder.csv\"",
   "3": "\"probe_x5.csv\""
  },
- "description": "Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd`",
+ "description": "Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd`; with `format = \"planes\"` a directory, default `probe_<name>.planes`",
  "dims": [
   2,
   3

@@ -1,6 +1,6 @@
 {
  "default": "\"csv\"",
- "description": "`csv` (default), `hdf5` (builds with `-DMallard_ENABLE_HDF5=ON`), `vtkhdf` (likewise: one VTKHDF `PolyData` file of the samples, as vertices or polylines, with their point values at every output time; ParaView opens it as a time series) or `vtp`",
+ "description": "`csv` (default), `hdf5` (builds with `-DMallard_ENABLE_HDF5=ON`), `vtkhdf` (likewise: one VTKHDF `PolyData` file of the samples, as vertices or polylines, with their point values at every output time; ParaView opens it as a time series), `vtp`, or for a `plane`, `planes`: one file `<file>/<n>.plane` per output, which a [precursor inflow](docs/input.md#precursor-inflow-boundariesprecursor) reads ([format](docs/guide/probes.md#planes-for-precursor-inflows))",
  "dims": [
   2,
   3
