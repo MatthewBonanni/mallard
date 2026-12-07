@@ -944,6 +944,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::ParticlesQuantitiesWinding()` | its parent's setter | `point` |
 | `config::BoundariesData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `scale`, `type`, `units` |
 | `config::BoundariesNscbc()` | its parent's setter | `L`, `beta`, `sigma`, `sigma_T`, `sigma_t` |
+| `config::BoundariesPrecursor()` | its parent's setter | `blend_time`, `fluctuation_scale`, `mean_scale`, `planes`, `start_time`, `translate` |
 | `config::BoundariesTurbulence()` | its parent's setter | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `zero_net_flux` |
 | `config::BoundariesWallModel()` | its parent's setter | `A_plus`, `Pr_t`, `edge_distance`, `exchange_cells`, `exchange_distance`, `kappa`, `model`, `s` |
 | `config::InitializeData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `reference`, `region`, `scale`, `type`, `units` |
@@ -954,20 +955,23 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::MeshCurved()` | its parent's setter | `center`, `edge`, `filled`, `flip`, `inner_radius`, `length`, `pivot`, `radius`, `repeat`, `resolution`, `rotate`, `scale`, `translate`, `type`, `zone` |
 | `config::MeshTransform()` | `[mesh.transform]` | `rotate`, `scale`, `translate` |
 | `config::NumericsErrorControl()` | `[numerics.error_control]` | `abs_tolerance`, `beta`, `rel_tolerance`, `tolerance` |
-| `config::NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
+| `config::NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_constraints`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
 | `config::NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `dissipation`, `sensor_threshold`, `two_point`, `upwind_floor` |
 | `config::OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
+| `config::ParticlesCrossings()` | its parent's setter | `fields`, `file`, `name`, `region` |
+| `config::ParticlesFluxes()` | its parent's setter | `file`, `interval`, `name`, `region` |
 | `config::ParticlesInjectors()` | its parent's setter | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `temperature`, `velocity`, `weight` |
 | `config::ParticlesLattice()` | `[particles.lattice]` | `hi`, `lo`, `n` |
 | `config::ParticlesLiquid()` | `[particles.liquid]` | `antoine`, `boiling_pressure`, `boiling_temperature`, `conductivity`, `critical_pressure`, `critical_temperature`, `density`, `fluid`, `latent_heat`, `species`, `specific_heat`, `surface_tension`, `tolerance`, `viscosity` |
 | `config::ParticlesProbes()` | its parent's setter | `fields`, `file`, `interval`, `name`, `region` |
 | `config::ParticlesQuantities()` | its parent's setter | `first_time`, `integral`, `max`, `min`, `name`, `while_`, `winding` |
+| `config::ParticlesTrajectories()` | its parent's setter | `fields`, `file`, `fraction`, `interval`, `name`, `region`, `time_interval` |
 | `config::ParticlesWalls()` | its parent's setter | `interaction`, `restitution`, `tangential_restitution`, `zones` |
 | `config::StatisticsConditional()` | its parent's setter | `bins`, `fields`, `file`, `interval`, `on`, `range`, `region`, `t_start`, `weight` |
 | `config::StatisticsConvergence()` | `[statistics.convergence]` | `batches`, `confidence`, `file`, `min_samples`, `signals`, `tolerance`, `variance_tolerance` |
 | `config::StatisticsPhase()` | `[statistics.phase]` | `bins`, `fields`, `interval`, `level`, `period`, `probe`, `t_reference`, `t_start`, `variable` |
 | `config::StatisticsSpectra()` | `[statistics.spectra]` | `average`, `directions`, `fields`, `file`, `interval`, `products`, `t_start` |
-| `config::Boundaries(i)` | `[[boundaries]]`, element `i` | `C`, `T`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
+| `config::Boundaries(i)` | `[[boundaries]]`, element `i` | `C`, `T`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `precursor`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
 | `config::Check()` | `[check]` | `regions`, `statistics` |
 | `config::Chemistry()` | `[chemistry]` | `C_reg`, `T_frozen`, `atol`, `coupling`, `enabled`, `explicit_step`, `fuse_half_steps`, `integrator`, `lanes`, `load_balance`, `max_steps`, `rtol`, `sparse` |
 | `config::Forces(i)` | `[[forces]]`, element `i` | `file`, `interval`, `zone` |
@@ -979,7 +983,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `positivity_limiter`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
 | `config::Output()` | `[output]` | `async`, `check_interval`, `divergence_report`, `hash_mesh`, `health`, `heartbeat_interval`, `io_threads`, `mixture`, `reference`, `report`, `run_log`, `stall_steps`, `steady_residual`, `write_stencils` |
 | `config::Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
-| `config::Particles()` | `[particles]` | `capacity`, `coupling`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `type`, `velocity`, `walls`, `weight` |
+| `config::Particles()` | `[particles]` | `capacity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
 | `config::Periodic(i)` | `[[periodic]]`, element `i` | `angle`, `axis`, `center`, `translation`, `zones` |
 | `config::Physics()` | `[physics]` | `C_Z`, `C_chi`, `Pr`, `T_mu_ref`, `T_ref`, `axisymmetric`, `gamma`, `gas`, `lewis`, `mechanism`, `mu`, `p_ref`, `phase`, `rho_ref`, `soret`, `sutherland_S`, `table`, `transport`, `type`, `units`, `variance`, `viscosity_exponent`, `viscosity_model` |
 | `config::Probes(i)` | `[[probes]]`, element `i` | `average`, `boundary`, `boundary_type`, `continuity`, `copies`, `end`, `fields`, `file`, `format`, `interval`, `moment_center`, `n_points`, `name`, `pivot`, `point`, `reductions`, `reductions_file`, `reference`, `region`, `rotate`, `samples`, `sampling`, `scale`, `spectra`, `start`, `time_interval`, `translate`, `type` |

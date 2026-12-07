@@ -680,11 +680,12 @@ Typed configs: a class per table of the input, generated from the key catalog by
 
 | Class | Table | Keywords |
 |---|---|---|
-| `config.Boundaries(index)` | `[[boundaries]]` | `C`, `T`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
+| `config.Boundaries(index)` | `[[boundaries]]` | `C`, `T`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `precursor`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
 | `config.BoundariesData()` | `[[boundaries.data]]` | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `scale`, `type`, `units` |
 | `config.BoundariesDataScale()` | `[boundaries.data.scale]` | `density`, `length`, `temperature`, `velocity` |
 | `config.BoundariesDataUnits()` | `[boundaries.data.units]` | `n_m` |
 | `config.BoundariesNscbc()` | `[boundaries.nscbc]` | `L`, `beta`, `sigma`, `sigma_T`, `sigma_t` |
+| `config.BoundariesPrecursor()` | `[boundaries.precursor]` | `blend_time`, `fluctuation_scale`, `mean_scale`, `planes`, `start_time`, `translate` |
 | `config.BoundariesTurbulence()` | `[boundaries.turbulence]` | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `zero_net_flux` |
 | `config.BoundariesWallModel()` | `[boundaries.wall_model]` | `A_plus`, `Pr_t`, `edge_distance`, `exchange_cells`, `exchange_distance`, `kappa`, `model`, `s` |
 | `config.Check()` | `[check]` | `regions`, `statistics` |
@@ -710,13 +711,15 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.MeshTransformRotate()` | `[mesh.transform.rotate]` | `angle`, `axis` |
 | `config.Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `positivity_limiter`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
 | `config.NumericsErrorControl()` | `[numerics.error_control]` | `abs_tolerance`, `beta`, `rel_tolerance`, `tolerance` |
-| `config.NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
+| `config.NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_constraints`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
 | `config.NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `dissipation`, `sensor_threshold`, `two_point`, `upwind_floor` |
 | `config.Output()` | `[output]` | `async_`, `check_interval`, `divergence_report`, `hash_mesh`, `health`, `heartbeat_interval`, `io_threads`, `mixture`, `reference`, `report`, `run_log`, `stall_steps`, `steady_residual`, `write_stencils` |
 | `config.OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
 | `config.OutputMixtureProgress()` | `[output.mixture.progress]` | `T_burnt`, `T_unburnt`, `species` |
 | `config.Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
-| `config.Particles()` | `[particles]` | `capacity`, `coupling`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `type`, `velocity`, `walls`, `weight` |
+| `config.Particles()` | `[particles]` | `capacity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
+| `config.ParticlesCrossings()` | `[[particles.crossings]]` | `fields`, `file`, `name`, `region` |
+| `config.ParticlesFluxes()` | `[[particles.fluxes]]` | `file`, `interval`, `name`, `region` |
 | `config.ParticlesInjectors()` | `[[particles.injectors]]` | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `temperature`, `velocity`, `weight` |
 | `config.ParticlesInjectorsDiameter()` | `[particles.injectors.diameter]` | `basis`, `diameters`, `distribution`, `exponent`, `max`, `median`, `min`, `pdf`, `sigma`, `size`, `spread` |
 | `config.ParticlesLattice()` | `[particles.lattice]` | `hi`, `lo`, `n` |
@@ -724,6 +727,7 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.ParticlesProbes()` | `[[particles.probes]]` | `fields`, `file`, `interval`, `name`, `region` |
 | `config.ParticlesQuantities()` | `[[particles.quantities]]` | `first_time`, `integral`, `max`, `min`, `name`, `while_`, `winding` |
 | `config.ParticlesQuantitiesWinding()` | `[particles.quantities.winding]` | `point` |
+| `config.ParticlesTrajectories()` | `[[particles.trajectories]]` | `fields`, `file`, `fraction`, `interval`, `name`, `region`, `time_interval` |
 | `config.ParticlesWalls()` | `[[particles.walls]]` | `interaction`, `restitution`, `tangential_restitution`, `zones` |
 | `config.Periodic(index)` | `[[periodic]]` | `angle`, `axis`, `center`, `translation`, `zones` |
 | `config.Physics()` | `[physics]` | `C_Z`, `C_chi`, `Pr`, `T_mu_ref`, `T_ref`, `axisymmetric`, `gamma`, `gas`, `lewis`, `mechanism`, `mu`, `p_ref`, `phase`, `rho_ref`, `soret`, `sutherland_S`, `table`, `transport`, `type`, `units`, `variance`, `viscosity_exponent`, `viscosity_model` |
