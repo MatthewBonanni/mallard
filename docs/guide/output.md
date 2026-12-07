@@ -918,7 +918,7 @@ whose cells to select. With one of `--stencils all`, `--cells` or `--region`, it
 also writes those cells' stencils to `PREFIX_stencils.h5` (builds with HDF5).
 The stencils are those the case's run builds: its reconstruction, after the
 partition, with the mirror images of its boundaries and the reduced degree of
-`curved_wall_degree`. A run writes the same: the fields with `[[write_data]]`,
+`curved_wall_degree` where it applies. A run writes the same: the fields with `[[write_data]]`,
 and every cell's stencils with `[output] write_stencils`:
 
 ```toml
@@ -938,7 +938,7 @@ fields = ["RHO", "P", "NON_ORTHOGONALITY", "STENCIL_CONDITION"]
 | `ASPECT_RATIO` | `1` | The cell's |
 | `STENCIL_SIZE` | `1` | Members of the central stencil: the cell itself, its mirror and periodic images included |
 | `STENCIL_SECTORS` | `1` | Sector stencils kept (TENO; 0 otherwise) |
-| `STENCIL_DEGREE` | `1` | Degree of the central reconstruction polynomial: the scheme's, lower where `curved_wall_degree` reduces it; 1 with MUSCL, 0 first order |
+| `STENCIL_DEGREE` | `1` | Degree of the central reconstruction polynomial: the scheme's, lower where `curved_wall_degree` reduces it (curved walls without wall constraints, or a gap between curved walls); 1 with MUSCL, 0 first order |
 | `STENCIL_CONDITION` | `1` | 2-norm condition number of the central least-squares fit (TENO) or of the gradient fit (MUSCL): how much the fit amplifies rounding and noise in the cell values. 0 at first order, which fits nothing |
 | `STENCIL_WALL`, `STENCIL_SEAM`, `STENCIL_PARTITION` | `1` | 1 where a stencil reaches a wall, a periodic image, or a cell of another rank |
 | `STRUCTURED_BLOCK` | `1` | The cell's [structured block](performance.md#structured-fast-path), named by the lowest global id of its cells; -1 outside the blocks |
