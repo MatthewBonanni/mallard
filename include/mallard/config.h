@@ -19,6 +19,45 @@
 
 namespace mallard::config {
 
+/** @brief [particles.crossings.region.of]: the keys of this table its parent's setter takes.
+ */
+class ParticlesCrossingsRegionOf : public Table {
+    public:
+        ParticlesCrossingsRegionOf() : Table("") {}
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegionOf & center(const Value & v) { put("center", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegionOf & filled(const Value & v) { put("filled", v); return *this; }
+        /** @brief Default false; 2D.
+         */
+        ParticlesCrossingsRegionOf & flip(bool v) { put("flip", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegionOf & pivot(const Value & v) { put("pivot", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegionOf & radius(const Value & v) { put("radius", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegionOf & repeat(const Value & v) { put("repeat", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegionOf & rotate(const Value & v) { put("rotate", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegionOf & scale(const Value & v) { put("scale", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegionOf & translate(const Value & v) { put("translate", v); return *this; }
+        /** @brief One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+         *        half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+         *        union, where; required; 2D.
+         */
+        ParticlesCrossingsRegionOf & type(std::string_view v) { put("type", v); return *this; }
+};
+
 /** @brief [boundaries.data.scale]: the keys of this table its parent's setter takes.
  */
 class BoundariesDataScale : public Table {
@@ -223,6 +262,50 @@ class OutputMixtureProgress : public Table {
         OutputMixtureProgress & species(const Value & v) { put("species", v); return *this; }
 };
 
+/** @brief [particles.crossings.region]: the keys of this table its parent's setter takes.
+ */
+class ParticlesCrossingsRegion : public Table {
+    public:
+        ParticlesCrossingsRegion() : Table("") {}
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegion & edge(const Value & v) { put("edge", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegion & filled(const Value & v) { put("filled", v); return *this; }
+        /** @brief Default false; 2D.
+         */
+        ParticlesCrossingsRegion & flip(bool v) { put("flip", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegion & of(const ParticlesCrossingsRegionOf & t) { put("of", t); return *this; }
+        /** @brief of as a value (a region's name, an inline table). */
+        ParticlesCrossingsRegion & of(const Value & v) { put("of", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegion & pivot(const Value & v) { put("pivot", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegion & repeat(const Value & v) { put("repeat", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegion & resolution(const Value & v) { put("resolution", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegion & rotate(const Value & v) { put("rotate", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegion & scale(const Value & v) { put("scale", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesCrossingsRegion & translate(const Value & v) { put("translate", v); return *this; }
+        /** @brief One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+         *        half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+         *        union, where; required; 2D.
+         */
+        ParticlesCrossingsRegion & type(std::string_view v) { put("type", v); return *this; }
+};
+
 /** @brief [particles.injectors.diameter]: the keys of this table its parent's setter takes.
  */
 class ParticlesInjectorsDiameter : public Table {
@@ -361,6 +444,51 @@ class ParticlesQuantitiesWinding : public Table {
         /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
          */
         ParticlesQuantitiesWinding & point(const std::vector<Quantity> & v) { put("point", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+};
+
+/** @brief [particles.trajectories.region]: the keys of this table its parent's setter takes.
+ */
+class ParticlesTrajectoriesRegion : public Table {
+    public:
+        ParticlesTrajectoriesRegion() : Table("") {}
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & center(const Value & v) { put("center", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & edge(const Value & v) { put("edge", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & filled(const Value & v) { put("filled", v); return *this; }
+        /** @brief Default false; 2D.
+         */
+        ParticlesTrajectoriesRegion & flip(bool v) { put("flip", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & pivot(const Value & v) { put("pivot", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & radius(const Value & v) { put("radius", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & repeat(const Value & v) { put("repeat", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & resolution(const Value & v) { put("resolution", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & rotate(const Value & v) { put("rotate", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & scale(const Value & v) { put("scale", v); return *this; }
+        /** @brief 2D.
+         */
+        ParticlesTrajectoriesRegion & translate(const Value & v) { put("translate", v); return *this; }
+        /** @brief One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+         *        half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+         *        union, where; required; 2D.
+         */
+        ParticlesTrajectoriesRegion & type(std::string_view v) { put("type", v); return *this; }
 };
 
 /** @brief [[probes.region.regions]]: the keys of this array of tables its parent's setter takes.
@@ -1138,6 +1266,50 @@ class OutputMixture : public Table {
         OutputMixture & progress(const Value & v) { put("progress", v); return *this; }
 };
 
+/** @brief [[particles.crossings]]: the keys of this array of tables its parent's setter takes.
+ */
+class ParticlesCrossings : public Table {
+    public:
+        ParticlesCrossings() : Table("") {}
+        /** @brief Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`, vectors by
+         *        name, default none. 2D.
+         */
+        ParticlesCrossings & fields(const Value & v) { put("fields", v); return *this; }
+        /** @brief Its CSV file, default `particle_crossings_<name>.csv`. 2D.
+         */
+        ParticlesCrossings & file(std::string_view v) { put("file", v); return *this; }
+        /** @brief Its name. Required. Required; 2D.
+         */
+        ParticlesCrossings & name(std::string_view v) { put("name", v); return *this; }
+        /** @brief A boundary zone (by name) particles leave through, or a surface (a curve in 2D) of regions of shapes that
+         *        does not move: the boundary of a filled region, clipped to at most 2 others (`intersection`,
+         *        `difference`), at most 8 pieces over every entry. Required. 2D.
+         */
+        ParticlesCrossings & region(const ParticlesCrossingsRegion & t) { put("region", t); return *this; }
+        /** @brief region as a value (a region's name, an inline table). */
+        ParticlesCrossings & region(const Value & v) { put("region", v); return *this; }
+};
+
+/** @brief [[particles.fluxes]]: the keys of this array of tables its parent's setter takes.
+ */
+class ParticlesFluxes : public Table {
+    public:
+        ParticlesFluxes() : Table("") {}
+        /** @brief Its CSV file, default `particle_fluxes_<name>.csv`. 2D.
+         */
+        ParticlesFluxes & file(std::string_view v) { put("file", v); return *this; }
+        /** @brief Steps between rows, default 1. 2D.
+         */
+        ParticlesFluxes & interval(std::int64_t v) { put("interval", v); return *this; }
+        /** @brief Its name. Required. Required; 2D.
+         */
+        ParticlesFluxes & name(std::string_view v) { put("name", v); return *this; }
+        /** @brief As in `[[particles.crossings]]`: a boundary zone (by name) or a surface of regions of shapes that does
+         *        not move; its pieces count toward the 8 of `[[particles.crossings]]`. Required. 2D.
+         */
+        ParticlesFluxes & region(const Value & v) { put("region", v); return *this; }
+};
+
 /** @brief [[particles.injectors]]: the keys of this array of tables its parent's setter takes.
  */
 class ParticlesInjectors : public Table {
@@ -1356,6 +1528,39 @@ class ParticlesQuantities : public Table {
         ParticlesQuantities & winding(const ParticlesQuantitiesWinding & t) { put("winding", t); return *this; }
         /** @brief winding as a value (a region's name, an inline table). */
         ParticlesQuantities & winding(const Value & v) { put("winding", v); return *this; }
+};
+
+/** @brief [[particles.trajectories]]: the keys of this array of tables its parent's setter takes.
+ */
+class ParticlesTrajectories : public Table {
+    public:
+        ParticlesTrajectories() : Table("") {}
+        /** @brief Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`, vectors by
+         *        name, default none. 2D.
+         */
+        ParticlesTrajectories & fields(const Value & v) { put("fields", v); return *this; }
+        /** @brief Its CSV file, default `particle_trajectories_<name>.csv`. 2D.
+         */
+        ParticlesTrajectories & file(std::string_view v) { put("file", v); return *this; }
+        /** @brief The share of the particles followed, by a hash of their ids, in (0, 1], default 1. 2D.
+         */
+        ParticlesTrajectories & fraction(double v) { put("fraction", v); return *this; }
+        /** @brief Steps between outputs; give it or `time_interval`. 2D.
+         */
+        ParticlesTrajectories & interval(std::int64_t v) { put("interval", v); return *this; }
+        /** @brief Its name. Required. Required; 2D.
+         */
+        ParticlesTrajectories & name(std::string_view v) { put("name", v); return *this; }
+        /** @brief Follow the particles seeded inside this filled region of shapes (by name or inline) that does not move,
+         *        default every particle. 2D.
+         */
+        ParticlesTrajectories & region(const ParticlesTrajectoriesRegion & t) { put("region", t); return *this; }
+        /** @brief region as a value (a region's name, an inline table). */
+        ParticlesTrajectories & region(const Value & v) { put("region", v); return *this; }
+        /** @brief Simulated time between outputs; give it or `interval`. Time (s), a number in SI units or a quantity with
+         *        its unit; 2D.
+         */
+        ParticlesTrajectories & time_interval(Quantity v) { put("time_interval", v); return *this; }
 };
 
 /** @brief [[particles.walls]]: the keys of this array of tables its parent's setter takes.
@@ -2380,6 +2585,9 @@ class Particles : public Table {
          *        2D.
          */
         Particles & coupling(std::string_view v) { put("coupling", v); return *this; }
+        /** @brief 2D.
+         */
+        Particles & crossings(const std::vector<ParticlesCrossings> & items) { for (std::size_t i = 0; i < items.size(); i++) put("crossings" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles. Density (kg
          *        m^-3), a number in SI units or a quantity with its unit; required; 2D.
          */
@@ -2402,6 +2610,9 @@ class Particles : public Table {
          *        of abramzon_sirignano, d2_law; 2D.
          */
         Particles & evaporation(std::string_view v) { put("evaporation", v); return *this; }
+        /** @brief 2D.
+         */
+        Particles & fluxes(const std::vector<ParticlesFluxes> & items) { for (std::size_t i = 0; i < items.size(); i++) put("fluxes" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy),
          *        `"added_mass"`, `"saffman_lift"`, default none. One of added_mass, pressure_gradient, saffman_lift; 2D.
          */
@@ -2450,6 +2661,9 @@ class Particles : public Table {
          *        units or a quantity with its unit; 2D.
          */
         Particles & temperature(Quantity v) { put("temperature", v); return *this; }
+        /** @brief 2D.
+         */
+        Particles & trajectories(const std::vector<ParticlesTrajectories> & items) { for (std::size_t i = 0; i < items.size(); i++) put("trajectories" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief `"tracer"`: massless particles moving with the gas velocity of the reconstruction polynomial at their
          *        position; `"solid"`: spheres that drag, gravity and the other `forces` accelerate (Solid particles), for
          *        a viscous single gas. Required. One of droplet, solid, tracer; required; 2D.

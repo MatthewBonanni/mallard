@@ -12,6 +12,38 @@ from typing import Literal
 from ._config import Inline, Table
 
 
+class ParticlesCrossingsRegionOf(Table):
+    """[particles.crossings.region.of]: the keys of this table its parent's keyword takes."""
+    _keys = {
+        'center': ('center', 'value', None),
+        'filled': ('filled', 'value', None),
+        'flip': ('flip', 'value', None),
+        'pivot': ('pivot', 'value', None),
+        'radius': ('radius', 'value', None),
+        'repeat': ('repeat', 'value', None),
+        'rotate': ('rotate', 'value', None),
+        'scale': ('scale', 'value', None),
+        'translate': ('translate', 'value', None),
+        'type': ('type', 'value', None),
+    }
+
+    def __init__(self, *, center: object = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, repeat: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
+        r"""
+        center: 2D.
+        filled: 2D.
+        flip: Default false; 2D.
+        pivot: 2D.
+        radius: 2D.
+        repeat: 2D.
+        rotate: 2D.
+        scale: 2D.
+        translate: 2D.
+        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+            union, where; required; 2D.
+        """
+        super().__init__("", {'center': center, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type})
+
 class BoundariesDataScale(Table):
     """[boundaries.data.scale]: the keys of this table its parent's keyword takes."""
     _keys = {
@@ -202,6 +234,40 @@ class OutputMixtureProgress(Table):
         """
         super().__init__('output.mixture.progress', {'T_burnt': T_burnt, 'T_unburnt': T_unburnt, 'species': species})
 
+class ParticlesCrossingsRegion(Table):
+    """[particles.crossings.region]: the keys of this table its parent's keyword takes."""
+    _keys = {
+        'edge': ('edge', 'value', None),
+        'filled': ('filled', 'value', None),
+        'flip': ('flip', 'value', None),
+        'of': ('of', 'table', 'ParticlesCrossingsRegionOf'),
+        'pivot': ('pivot', 'value', None),
+        'repeat': ('repeat', 'value', None),
+        'resolution': ('resolution', 'value', None),
+        'rotate': ('rotate', 'value', None),
+        'scale': ('scale', 'value', None),
+        'translate': ('translate', 'value', None),
+        'type': ('type', 'value', None),
+    }
+
+    def __init__(self, *, edge: object = None, filled: object = None, flip: bool | None = None, of: ParticlesCrossingsRegionOf | dict | Inline | str | None = None, pivot: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
+        r"""
+        edge: 2D.
+        filled: 2D.
+        flip: Default false; 2D.
+        of: 2D.
+        pivot: 2D.
+        repeat: 2D.
+        resolution: 2D.
+        rotate: 2D.
+        scale: 2D.
+        translate: 2D.
+        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+            union, where; required; 2D.
+        """
+        super().__init__("", {'edge': edge, 'filled': filled, 'flip': flip, 'of': of, 'pivot': pivot, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type})
+
 class ParticlesInjectorsDiameter(Table):
     """[particles.injectors.diameter]: the keys of this table its parent's keyword takes."""
     _keys = {
@@ -317,6 +383,42 @@ class ParticlesQuantitiesWinding(Table):
         point: Length (m), a number in SI units or a quantity with its unit; required; 2D.
         """
         super().__init__("", {'point': point})
+
+class ParticlesTrajectoriesRegion(Table):
+    """[particles.trajectories.region]: the keys of this table its parent's keyword takes."""
+    _keys = {
+        'center': ('center', 'value', None),
+        'edge': ('edge', 'value', None),
+        'filled': ('filled', 'value', None),
+        'flip': ('flip', 'value', None),
+        'pivot': ('pivot', 'value', None),
+        'radius': ('radius', 'value', None),
+        'repeat': ('repeat', 'value', None),
+        'resolution': ('resolution', 'value', None),
+        'rotate': ('rotate', 'value', None),
+        'scale': ('scale', 'value', None),
+        'translate': ('translate', 'value', None),
+        'type': ('type', 'value', None),
+    }
+
+    def __init__(self, *, center: object = None, edge: object = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
+        r"""
+        center: 2D.
+        edge: 2D.
+        filled: 2D.
+        flip: Default false; 2D.
+        pivot: 2D.
+        radius: 2D.
+        repeat: 2D.
+        resolution: 2D.
+        rotate: 2D.
+        scale: 2D.
+        translate: 2D.
+        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+            union, where; required; 2D.
+        """
+        super().__init__("", {'center': center, 'edge': edge, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type})
 
 class ProbesRegionRegions(Table):
     """[[probes.region.regions]]: the keys of this array of tables its parent's keyword takes."""
@@ -984,6 +1086,46 @@ class OutputMixture(Table):
         """
         super().__init__('output.mixture', {'fuel': fuel, 'fuel_species': fuel_species, 'oxidizer': oxidizer, 'oxidizer_species': oxidizer_species, 'progress': progress})
 
+class ParticlesCrossings(Table):
+    """[[particles.crossings]]: the keys of this array of tables its parent's keyword takes."""
+    _keys = {
+        'fields': ('fields', 'value', None),
+        'file': ('file', 'value', None),
+        'name': ('name', 'value', None),
+        'region': ('region', 'table', 'ParticlesCrossingsRegion'),
+    }
+
+    def __init__(self, *, fields: list | None = None, file: str | None = None, name: str | None = None, region: ParticlesCrossingsRegion | dict | Inline | str | None = None):
+        r"""
+        fields: Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`,
+            vectors by name, default none. 2D.
+        file: Its CSV file, default `particle_crossings_<name>.csv`. 2D.
+        name: Its name. Required. Required; 2D.
+        region: A boundary zone (by name) particles leave through, or a surface (a curve in 2D) of regions of
+            shapes that does not move: the boundary of a filled region, clipped to at most 2 others (`intersection`,
+            `difference`), at most 8 pieces over every entry. Required. 2D.
+        """
+        super().__init__("", {'fields': fields, 'file': file, 'name': name, 'region': region})
+
+class ParticlesFluxes(Table):
+    """[[particles.fluxes]]: the keys of this array of tables its parent's keyword takes."""
+    _keys = {
+        'file': ('file', 'value', None),
+        'interval': ('interval', 'value', None),
+        'name': ('name', 'value', None),
+        'region': ('region', 'value', None),
+    }
+
+    def __init__(self, *, file: str | None = None, interval: int | None = None, name: str | None = None, region: object = None):
+        r"""
+        file: Its CSV file, default `particle_fluxes_<name>.csv`. 2D.
+        interval: Steps between rows, default 1. 2D.
+        name: Its name. Required. Required; 2D.
+        region: As in `[[particles.crossings]]`: a boundary zone (by name) or a surface of regions of shapes
+            that does not move; its pieces count toward the 8 of `[[particles.crossings]]`. Required. 2D.
+        """
+        super().__init__("", {'file': file, 'interval': interval, 'name': name, 'region': region})
+
 class ParticlesInjectors(Table):
     """[[particles.injectors]]: the keys of this array of tables its parent's keyword takes."""
     _keys = {
@@ -1169,6 +1311,33 @@ class ParticlesQuantities(Table):
         winding: Table `point`, `axis` (3D only): the signed turns about the axis through the point. 2D.
         """
         super().__init__("", {'first_time': first_time, 'integral': integral, 'max': max, 'min': min, 'name': name, 'while_': while_, 'winding': winding})
+
+class ParticlesTrajectories(Table):
+    """[[particles.trajectories]]: the keys of this array of tables its parent's keyword takes."""
+    _keys = {
+        'fields': ('fields', 'value', None),
+        'file': ('file', 'value', None),
+        'fraction': ('fraction', 'value', None),
+        'interval': ('interval', 'value', None),
+        'name': ('name', 'value', None),
+        'region': ('region', 'table', 'ParticlesTrajectoriesRegion'),
+        'time_interval': ('time_interval', 'quantity', None),
+    }
+
+    def __init__(self, *, fields: list | None = None, file: str | None = None, fraction: float | None = None, interval: int | None = None, name: str | None = None, region: ParticlesTrajectoriesRegion | dict | Inline | str | None = None, time_interval: float | str | tuple | None = None):
+        r"""
+        fields: Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`,
+            vectors by name, default none. 2D.
+        file: Its CSV file, default `particle_trajectories_<name>.csv`. 2D.
+        fraction: The share of the particles followed, by a hash of their ids, in (0, 1], default 1. 2D.
+        interval: Steps between outputs; give it or `time_interval`. 2D.
+        name: Its name. Required. Required; 2D.
+        region: Follow the particles seeded inside this filled region of shapes (by name or inline) that does
+            not move, default every particle. 2D.
+        time_interval: Simulated time between outputs; give it or `interval`. Time (s), a number in SI units or
+            a quantity with its unit; 2D.
+        """
+        super().__init__("", {'fields': fields, 'file': file, 'fraction': fraction, 'interval': interval, 'name': name, 'region': region, 'time_interval': time_interval})
 
 class ParticlesWalls(Table):
     """[[particles.walls]]: the keys of this array of tables its parent's keyword takes."""
@@ -2025,11 +2194,13 @@ class Particles(Table):
     _keys = {
         'capacity': ('capacity', 'value', None),
         'coupling': ('coupling', 'value', None),
+        'crossings': ('crossings', 'array', 'ParticlesCrossings'),
         'density': ('density', 'quantity', None),
         'deposition_width': ('deposition_width', 'quantity', None),
         'diameter': ('diameter', 'quantity', None),
         'drag': ('drag', 'value', None),
         'evaporation': ('evaporation', 'value', None),
+        'fluxes': ('fluxes', 'array', 'ParticlesFluxes'),
         'forces': ('forces', 'value', None),
         'gravity': ('gravity', 'quantity', None),
         'injectors': ('injectors', 'array', 'ParticlesInjectors'),
@@ -2042,19 +2213,21 @@ class Particles(Table):
         'seed': ('seed', 'value', None),
         'specific_heat': ('specific_heat', 'quantity', None),
         'temperature': ('temperature', 'quantity', None),
+        'trajectories': ('trajectories', 'array', 'ParticlesTrajectories'),
         'type': ('type', 'value', None),
         'velocity': ('velocity', 'quantity', None),
         'walls': ('walls', 'array', 'ParticlesWalls'),
         'weight': ('weight', 'quantity', None),
     }
 
-    def __init__(self, *, capacity: int | None = None, coupling: Literal['one-way', 'two-way'] | str | None = None, density: float | str | tuple | None = None, deposition_width: float | str | tuple | None = None, diameter: float | str | tuple | None = None, drag: Literal['schiller_naumann', 'singh', 'stokes'] | str | None = None, evaporation: Literal['abramzon_sirignano', 'd2_law'] | str | None = None, forces: list | None = None, gravity: list | None = None, injectors: list[ParticlesInjectors] | None = None, lattice: ParticlesLattice | dict | Inline | str | None = None, liquid: ParticlesLiquid | dict | Inline | str | None = None, minimum_diameter: float | str | tuple | None = None, points: list | None = None, probes: list[ParticlesProbes] | None = None, quantities: list[ParticlesQuantities] | None = None, seed: int | None = None, specific_heat: float | str | tuple | None = None, temperature: float | str | tuple | None = None, type: Literal['droplet', 'solid', 'tracer'] | str | None = None, velocity: list | None = None, walls: list[ParticlesWalls] | None = None, weight: float | str | tuple | None = None):
+    def __init__(self, *, capacity: int | None = None, coupling: Literal['one-way', 'two-way'] | str | None = None, crossings: list[ParticlesCrossings] | None = None, density: float | str | tuple | None = None, deposition_width: float | str | tuple | None = None, diameter: float | str | tuple | None = None, drag: Literal['schiller_naumann', 'singh', 'stokes'] | str | None = None, evaporation: Literal['abramzon_sirignano', 'd2_law'] | str | None = None, fluxes: list[ParticlesFluxes] | None = None, forces: list | None = None, gravity: list | None = None, injectors: list[ParticlesInjectors] | None = None, lattice: ParticlesLattice | dict | Inline | str | None = None, liquid: ParticlesLiquid | dict | Inline | str | None = None, minimum_diameter: float | str | tuple | None = None, points: list | None = None, probes: list[ParticlesProbes] | None = None, quantities: list[ParticlesQuantities] | None = None, seed: int | None = None, specific_heat: float | str | tuple | None = None, temperature: float | str | tuple | None = None, trajectories: list[ParticlesTrajectories] | None = None, type: Literal['droplet', 'solid', 'tracer'] | str | None = None, velocity: list | None = None, walls: list[ParticlesWalls] | None = None, weight: float | str | tuple | None = None):
         r"""
         capacity: Particles each rank can hold, default the number seeded (or restored from the restart file)
             plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`). 2D.
         coupling: `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and
             energy they exchange, `"solid"` and `"droplet"`) (Two-way coupling), default `"one-way"`. One of
             one-way, two-way; 2D.
+        crossings: 2D.
         density: Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles.
             Density (kg m^-3), a number in SI units or a quantity with its unit; required; 2D.
         deposition_width: Standard deviation of the Gaussian that the coupling sources and dispersed-phase
@@ -2067,6 +2240,7 @@ class Particles(Table):
             `"schiller_naumann"`. One of schiller_naumann, singh, stokes; 2D.
         evaporation: Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default
             `"abramzon_sirignano"`. One of abramzon_sirignano, d2_law; 2D.
+        fluxes: 2D.
         forces: Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the
             buoyancy), `"added_mass"`, `"saffman_lift"`, default none. One of added_mass, pressure_gradient,
             saffman_lift; 2D.
@@ -2088,6 +2262,7 @@ class Particles(Table):
         temperature: Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas
             temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required). Temperature
             (K), a number in SI units or a quantity with its unit; 2D.
+        trajectories: 2D.
         type: `"tracer"`: massless particles moving with the gas velocity of the reconstruction polynomial at
             their position; `"solid"`: spheres that drag, gravity and the other `forces` accelerate (Solid
             particles), for a viscous single gas. Required. One of droplet, solid, tracer; required; 2D.
@@ -2097,7 +2272,7 @@ class Particles(Table):
         weight: Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1. M^-1, a
             number in SI units or a quantity with its unit; 2D.
         """
-        super().__init__('particles', {'capacity': capacity, 'coupling': coupling, 'density': density, 'deposition_width': deposition_width, 'diameter': diameter, 'drag': drag, 'evaporation': evaporation, 'forces': forces, 'gravity': gravity, 'injectors': injectors, 'lattice': lattice, 'liquid': liquid, 'minimum_diameter': minimum_diameter, 'points': points, 'probes': probes, 'quantities': quantities, 'seed': seed, 'specific_heat': specific_heat, 'temperature': temperature, 'type': type, 'velocity': velocity, 'walls': walls, 'weight': weight})
+        super().__init__('particles', {'capacity': capacity, 'coupling': coupling, 'crossings': crossings, 'density': density, 'deposition_width': deposition_width, 'diameter': diameter, 'drag': drag, 'evaporation': evaporation, 'fluxes': fluxes, 'forces': forces, 'gravity': gravity, 'injectors': injectors, 'lattice': lattice, 'liquid': liquid, 'minimum_diameter': minimum_diameter, 'points': points, 'probes': probes, 'quantities': quantities, 'seed': seed, 'specific_heat': specific_heat, 'temperature': temperature, 'trajectories': trajectories, 'type': type, 'velocity': velocity, 'walls': walls, 'weight': weight})
 
 class Periodic(Table):
     """[[periodic]]: the keys of this array of tables the case sets in its element index (its length appends one)."""
@@ -2706,4 +2881,4 @@ class WriteData(Table):
         super().__init__(f"write_data[{index}]", {'boundary': boundary, 'boundary_type': boundary_type, 'chunk_cells': chunk_cells, 'compression': compression, 'continuity': continuity, 'end': end, 'fields': fields, 'format': format, 'high_order': high_order, 'interval': interval, 'particle_fields': particle_fields, 'particles': particles, 'point': point, 'prefix': prefix, 'reference': reference, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'start': start, 'time_interval': time_interval, 'type': type})
 
 
-__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Frame', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsRegion', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshCurved', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesInjectorsRegion', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesProbesRegion', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'ProbesRegion', 'ProbesRegionRegions', 'Radiation', 'Regions', 'RegionsRepeat', 'Run', 'Source', 'Sources', 'SourcesRegion', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
+__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Frame', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsRegion', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshCurved', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesCrossings', 'ParticlesCrossingsRegion', 'ParticlesCrossingsRegionOf', 'ParticlesFluxes', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesInjectorsRegion', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesProbesRegion', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesTrajectories', 'ParticlesTrajectoriesRegion', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'ProbesRegion', 'ProbesRegionRegions', 'Radiation', 'Regions', 'RegionsRepeat', 'Run', 'Source', 'Sources', 'SourcesRegion', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
