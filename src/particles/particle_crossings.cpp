@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iomanip>
 #include <numeric>
+#include <span>
 
 #include "comm.h"
 #include "common_io.h"
@@ -30,37 +31,54 @@ using particles::EMPTY;
 namespace {
 
 const std::string DOCS = "docs/guide/particles.md#particle-crossings";
+const std::string FLUX_DOCS = "docs/guide/particles.md#particle-fluxes";
 
 } // namespace
 
-std::vector<Particles::CrossingEntry> Particles::crossing_entries(const Input & table, region::Regions & regions) const {
-    if (!contains_optional(table, "crossings")) return {};
-    const auto entries = find_value<std::vector<Input>>(table, "crossings");
-    if (entries.size() > particles::MAX_CROSSINGS) {
-        throw InputError(Diagnostic{.key = "particles.crossings", .line = line_of(table, "crossings"),
-                                    .message = "has " + std::to_string(entries.size()) + " entries, at most " +
-                                               std::to_string(particles::MAX_CROSSINGS),
-                                    .docs = DOCS});
-    }
+std::vector<Particles::CrossingEntry> Particles::crossing_entries(const Input & table,
+                                                                  region::Regions & regions) const {
     std::vector<CrossingEntry> out;
-    for (size_t k = 0; k < entries.size(); k++) {
-        const Input & e = entries[k];
-        CrossingEntry c;
-        c.where = "particles.crossings[" + std::to_string(k) + "]";
-        c.input = e;
-        c.name = find_value<std::string>(e, "name");
-        for (const auto & other : out) {
-            if (other.name == c.name) {
-                throw InputError(Diagnostic{.key = c.where + ".name", .line = line_of(e, "name"),
-                                            .message = "\"" + c.name + "\" names two entries", .docs = DOCS});
-            }
+    for (const bool tally : {false, true}) {
+        const std::string key = tally ? "fluxes" : "crossings";
+        if (!contains_optional(table, key)) continue;
+        const std::string docs = tally ? FLUX_DOCS : DOCS;
+        const auto entries = find_value<std::vector<Input>>(table, key);
+        if (entries.size() > particles::MAX_CROSSINGS) {
+            throw InputError(Diagnostic{.key = "particles." + key, .line = line_of(table, key),
+                                        .message = "has " + std::to_string(entries.size()) + " entries, at most " +
+                                                   std::to_string(particles::MAX_CROSSINGS),
+                                        .docs = docs});
         }
-        c.file = find_value_or<std::string>(e, "file", "particle_crossings_" + c.name + ".csv");
-        regions.get(e.at("region"), c.where + ".region");
-        std::vector<std::string> names;
-        if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
-        c.fields = resolve_fields(names, c.where + ".fields", line_of(e, "fields"), DOCS);
-        out.push_back(std::move(c));
+        const size_t first = out.size();
+        for (size_t k = 0; k < entries.size(); k++) {
+            const Input & e = entries[k];
+            CrossingEntry c;
+            c.input = e;
+            c.tally = tally;
+            c.where = "particles." + key + "[" + std::to_string(k) + "]";
+            c.name = find_value<std::string>(e, "name");
+            for (size_t j = first; j < out.size(); j++) {
+                if (out[j].name == c.name) {
+                    throw InputError(Diagnostic{.key = c.where + ".name", .line = line_of(e, "name"),
+                                                .message = "\"" + c.name + "\" names two entries", .docs = docs});
+                }
+            }
+            c.file = find_value_or<std::string>(e, "file", "particle_" + key + "_" + c.name + ".csv");
+            if (tally) {
+                c.interval = find_value_or<uint64_t>(e, "interval", 1);
+                if (c.interval == 0) {
+                    throw InputError(Diagnostic{.key = c.where + ".interval", .line = line_of(e, "interval"),
+                                                .message = "must be positive", .docs = docs});
+                }
+            }
+            regions.get(e.at("region"), c.where + ".region");
+            if (!tally) {
+                std::vector<std::string> names;
+                if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
+                c.fields = resolve_fields(names, c.where + ".fields", line_of(e, "fields"), DOCS);
+            }
+            out.push_back(std::move(c));
+        }
     }
     return out;
 }
@@ -71,19 +89,24 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
     const auto h_action = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), walker.face_action);
     std::vector<uint32_t> mask(mesh->n_faces, 0u);
     bool any_exits = false;
+    size_t n_recorded_pieces = 0;
+    bool recorded_exits = false;
     const bool resume = find_value_or<std::string>(input, "initialize", "type", "") == "restart";
-    for (size_t k = 0; k < entries.size(); k++) {
-        const Input & e = entries[k].input;
-        const std::string & where = entries[k].where;
+    for (const CrossingEntry & entry_keys : entries) {
+        const bool tally = entry_keys.tally;
+        const std::string docs = tally ? FLUX_DOCS : DOCS;
+        const Input & e = entry_keys.input;
+        const std::string & where = entry_keys.where;
         particles::Crossing c;
-        c.name = entries[k].name;
-        c.file = entries[k].file;
+        c.name = entry_keys.name;
+        c.file = entry_keys.file;
+        c.interval = entry_keys.interval;
         const Input & value = e.at("region");
         const region::Region & region = regions.get(value, where + ".region");
         c.region = value.is_string() ? value.as_string() : region.summary();
         auto fail = [&](const std::string & message, const std::string & fix) {
             return InputError(Diagnostic{.key = where + ".region", .line = line_of(e, "region"), .message = message,
-                                         .fix = fix, .docs = DOCS});
+                                         .fix = fix, .docs = docs});
         };
         if (region.dimension() != N_DIM - 1 || region.moving() || region.pieces().empty()) {
             throw fail("must be a boundary zone or a surface (a curve in 2D) that does not move",
@@ -96,9 +119,11 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
             throw fail("mixes boundary zones and other surfaces", "Give each its own entry");
         }
         c.exits = n_zones > 0;
-        const uint32_t entry = static_cast<uint32_t>(k);
+        const uint32_t entry = static_cast<uint32_t>(crossings.size());
+        if (tally) events.tallied |= 1u << entry;
         if (c.exits) {
             any_exits = true;
+            recorded_exits = recorded_exits || !tally;
             bool leaves = false;
             for (const auto & piece : region.pieces()) {
                 for (const std::string & name : piece.zones) {
@@ -148,23 +173,25 @@ void Particles::init_crossings(const Input & input, const Input & table, region:
                 s.entry = entry;
                 s.sign = piece.flip ? -1.0 : 1.0;
                 surfaces.push_back(s);
+                n_recorded_pieces += tally ? 0 : 1;
             }
         }
-        const Resolved & resolved = entries[k].fields;
-        c.fields = resolved.fields;
-        c.columns = resolved.columns;
+        c.fields = entry_keys.fields.fields;
+        c.columns = entry_keys.fields.columns;
         if (comm::is_root() && output_files_enabled()) {
-            create_parent_directories("the particle crossings file", c.file);
+            const std::string what = tally ? "the particle fluxes file" : "the particle crossings file";
+            create_parent_directories(what, c.file);
             const bool append = resume && std::filesystem::exists(c.file) && std::filesystem::file_size(c.file) > 0;
             std::ofstream out(c.file, append ? std::ios::app : std::ios::trunc);
-            if (!out) throw cannot_write("the particle crossings file", c.file);
-            if (!append) out << record_header(c.fields, c.exits ? "" : ",DIRECTION") << "\n";
+            if (!out) throw cannot_write(what, c.file);
+            if (!append) out << (tally ? flux_header() : record_header(c.fields, c.exits ? "" : ",DIRECTION")) << "\n";
         }
         crossings.push_back(std::move(c));
     }
 
-    // Each particle crosses each piece at most once per step, and leaves once
-    const size_t rows = size_t(capacity) * (surfaces.size() + (any_exits ? 1 : 0));
+    // Each particle crosses each recorded piece at most once per step, and leaves once
+    const size_t rows = size_t(capacity) * (n_recorded_pieces + (recorded_exits ? 1 : 0));
+    events.tally = Kokkos::View<uint64_t *[2], Kokkos::LayoutRight>("particle_fluxes_tally", crossings.size());
     events.count = Kokkos::View<uint32_t>("particle_crossings_count");
     events.id = Kokkos::View<uint64_t *>("particle_crossings_id", rows);
     events.slot = Kokkos::View<uint32_t *>("particle_crossings_slot", rows);
@@ -258,7 +285,7 @@ void Particles::detect_crossings() {
 }
 
 void Particles::evaluate_crossings() {
-    if (crossings.empty()) return;
+    if (!records_crossings()) return;
     const auto recorded = events;
     const auto xs = x;
     const auto a = aux;
@@ -310,8 +337,12 @@ void Particles::evaluate_crossings() {
     });
 }
 
+bool Particles::records_crossings() const {
+    return std::any_of(crossings.begin(), crossings.end(), [](const auto & c) { return c.interval == 0; });
+}
+
 void Particles::write_crossings(const uint64_t step, const double t, const double dt) {
-    if (crossings.empty()) return;
+    if (!records_crossings()) return;
     auto h_count = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), events.count);
     const uint32_t n = h_count();
     if (n > events.slot.extent(0)) {
@@ -366,6 +397,7 @@ void Particles::write_crossings(const uint64_t step, const double t, const doubl
     size_t at = 0;
     for (size_t e = 0; e < crossings.size(); e++) {
         particles::Crossing & c = crossings[e];
+        if (c.interval > 0) continue;
         const size_t begin = at;
         while (at < order.size() && rows[stride * order[at]] == double(e)) at++;
         if (c.started && begin == at) continue;
@@ -399,6 +431,63 @@ std::string Particles::record_header(const std::vector<ParticleField> & fields, 
 
 std::vector<std::string> Particles::crossing_files() const {
     std::vector<std::string> out;
-    for (const auto & c : crossings) out.push_back(c.file);
+    for (const auto & c : crossings) {
+        if (c.interval == 0) out.push_back(c.file);
+    }
+    return out;
+}
+
+bool Particles::fluxes_due(const uint64_t step) const {
+    return std::any_of(crossings.begin(), crossings.end(),
+                       [&](const auto & c) { return c.interval > 0 && step % c.interval == 0; });
+}
+
+std::string Particles::flux_header() const {
+    std::string out = "step,t,t_start,PARCELS_OUT,PARCELS_IN,PARCELS_NET";
+    if (uniform_parcels) out += ",PARTICLES_OUT,PARTICLES_IN,PARTICLES_NET,MASS_OUT,MASS_IN,MASS_NET,MASS_RATE";
+    return out;
+}
+
+void Particles::write_fluxes(const uint64_t step, const double t) {
+    if (!fluxes_due(step)) return;
+    const auto h_tally = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), events.tally);
+    std::vector<uint64_t> sums(h_tally.data(), h_tally.data() + h_tally.size());
+    if (distributed) comm::allreduce(std::span<uint64_t>(sums), comm::Op::SUM);
+    const double parcel = static_cast<double>(weight), mass = static_cast<double>(weight) * static_cast<double>(solid.mass());
+    for (size_t e = 0; e < crossings.size(); e++) {
+        particles::Crossing & c = crossings[e];
+        if (c.interval == 0 || step % c.interval != 0) continue;
+        h_tally(e, 0) = h_tally(e, 1) = 0;
+        const double t_start = c.t_start;
+        c.t_start = t;
+        if (!comm::is_root() || !output_files_enabled()) continue;
+        std::ofstream out(c.file, std::ios::app);
+        if (!out) throw cannot_write("the particle fluxes file", c.file);
+        if (!c.started) out << provenance::csv_comment() << "\n";
+        c.started = true;
+        const uint64_t n_out = sums[2 * e], n_in = sums[2 * e + 1];
+        const int64_t net = static_cast<int64_t>(n_out) - static_cast<int64_t>(n_in);
+        out << std::setprecision(17) << step << "," << t << "," << t_start << "," << n_out << "," << n_in << "," << net;
+        if (uniform_parcels) {
+            for (const double unit : {parcel, mass}) {
+                out << "," << unit * static_cast<double>(n_out) << "," << unit * static_cast<double>(n_in) << ","
+                    << unit * static_cast<double>(net);
+            }
+            out << "," << mass * static_cast<double>(net) / (t - t_start);
+        }
+        out << "\n";
+    }
+    Kokkos::deep_copy(events.tally, h_tally);
+}
+
+void Particles::resume_fluxes(const double t) {
+    for (auto & c : crossings) c.t_start = t;
+}
+
+std::vector<std::string> Particles::flux_files() const {
+    std::vector<std::string> out;
+    for (const auto & c : crossings) {
+        if (c.interval > 0) out.push_back(c.file);
+    }
     return out;
 }

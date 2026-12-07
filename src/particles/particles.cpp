@@ -867,6 +867,12 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     Kokkos::deep_copy(aux, h_aux);
     Kokkos::deep_copy(props, h_props);
     Kokkos::deep_copy(n_removed, h_removed);
+    // Fluxes weigh parcels by one weight and mass, which injectors, droplets and restarts of them vary
+    uniform_parcels = is_solid && !is_droplet && !injects();
+    for (uint64_t k = 0; uniform_parcels && k < n_local; k++) {
+        uniform_parcels = h_props(k, 0) == solid.diameter && h_props(k, 1) == weight;
+    }
+    if (distributed) uniform_parcels = comm::allreduce(uniform_parcels ? 1 : 0, comm::Op::MIN) == 1;
     init_crossings(input, table, regions);
     init_trajectories(input, table, regions, points);
 }
@@ -1760,8 +1766,13 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
     for (const auto & c : crossings) {
         std::string fields;
         for (const auto & f : c.fields) fields += ", " + f.name;
-        lines.emplace_back("Particle crossings", c.name + ": " + (c.exits ? "leaving through " : "crossing ") + c.region +
-                                                     fields + " -> " + c.file);
+        const std::string what = (c.exits ? "leaving through " : "crossing ") + c.region;
+        if (c.interval > 0) {
+            lines.emplace_back("Particle fluxes", c.name + ": " + what + ", every " + std::to_string(c.interval) +
+                                                      " steps -> " + c.file);
+        } else {
+            lines.emplace_back("Particle crossings", c.name + ": " + what + fields + " -> " + c.file);
+        }
     }
     for (const auto & tr : trajectories) {
         std::string line = tr.name + ": ";
