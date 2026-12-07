@@ -537,13 +537,25 @@ conduction and evaporation of droplets touching walls are left out.
 `particles::Breakup` (`particle_breakup.h`) breaks droplets up after the step,
 at the start of `remove_evaporated`. Three decisions shape it.
 
-**A parcel stays one parcel.** Breakup into children of radius `r_c` scales a
-droplet's `M`, `P` and `E` by `f = (r_c / r)^3` and its weight by `1 / f`, so the
-parcel keeps its mass, momentum and energy to round-off, creates no ids and
-needs no new slots or migration. Children leave with their parent's velocity
-(no TAB normal velocity, which would add momentum) and KH-RT sheds no child
-parcels; both are in the models' literature but would break the conservation
-and the rank independence that the slot layout gives for free.
+**Whole breakup keeps the parcel; stripping sheds child parcels.** Breakup of
+a parcel's droplets into children of radius `r_c` (TAB, Rayleigh-Taylor)
+scales their `M`, `P` and `E` by `f = (r_c / r)^3` and the weight by `1 / f`,
+so the parcel keeps its mass, momentum and energy to round-off. Kelvin-Helmholtz
+stripping, which leaves the parent drop and makes a cloud of small ones, sheds
+child parcels instead (Reitz's picture): the stripped fraction accumulates in
+the parcel's state, without moving mass, until it reaches `shed_fraction` of
+the mass when stripping began; `shed_children()` then lists the shedding slots
+and the free slots by two scans (as injection does) and copies each parent's
+row into a free slot with its values scaled to the child's droplets, the
+parent keeping `1 - sigma` of its own. A parent whose child finds no slot is
+left as it was and counted, and `check_capacity()` stops the run, so mass is
+never held outside a parcel. Ids must not depend on ranks or slot order, and
+restart files store them as doubles: a child is
+`CHILD_ID + (parent << 16) + k` (`CHILD_ID = 2^52`, `k` its parent's count of
+children, kept in its state), and children strip in place rather than shed,
+which bounds the ids. The default capacity is `1 + 1 / shed_fraction` times
+the seeded parcels. Children leave at their parent's velocity (no TAB or KH
+normal velocity, which would change a parcel's momentum).
 
 **Per-droplet state in the properties.** TAB's distortion and its rate, and
 KH-RT's time of Rayleigh-Taylor growth, live in columns 2 and up of `props`
@@ -673,7 +685,7 @@ each output.
 - **Of #760:** multicomponent liquids, internal conduction, real-fluid
   (supercritical) droplets, the species composition reconstructed to the
   droplet's position, wall films, and a ledger term for the droplets.
-- **Of #761:** child parcels (KH stripping and TAB normal velocity), breakup of
+- **Of #761:** normal velocities of children (in opposite pairs, to conserve momentum), grandchildren, breakup of
   wall films, and validation against measured spray penetration (#765).
 - **Of #756:** probes through surfaces (fluxes of particles), histograms, the
   residence time per visit and visit counts, crossings located within a stage,

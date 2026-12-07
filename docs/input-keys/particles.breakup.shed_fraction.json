@@ -1,0 +1,8 @@
+{
+ "default": "0.03",
+ "dims": [
+  2
+ ],
+ "set_in": [],
+ "type": "number"
+}

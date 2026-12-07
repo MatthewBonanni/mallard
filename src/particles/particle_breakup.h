@@ -2,9 +2,10 @@
  * @file particle_breakup.h
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief Secondary breakup of droplets: Taylor analogy breakup (TAB) and the
- *        Kelvin-Helmholtz/Rayleigh-Taylor wave model (KH-RT). A parcel stays
- *        one parcel: its droplets take the size of the children and its weight
- *        grows so that it keeps its mass, momentum and energy.
+ *        Kelvin-Helmholtz/Rayleigh-Taylor wave model (KH-RT). A parcel whose
+ *        droplets break up takes the size of the children and its weight grows;
+ *        the mass Kelvin-Helmholtz waves strip leaves in child parcels. Both keep
+ *        mass, momentum and energy.
  * @version 0.1
  * @date 2026-12-07
  *
@@ -25,6 +26,10 @@ namespace particles {
 
 /** @brief Secondary breakup model of droplets. */
 enum class BreakupModel : uint8_t { NONE, TAB, KH_RT };
+
+/** @brief Ids of child parcels: CHILD_ID + (parent id << 16) + the parent's count of children, exact in a double. */
+inline constexpr uint64_t CHILD_ID = 1ull << 52;
+inline constexpr uint32_t CHILD_COUNT_BITS = 16;
 
 /** @brief O'Rourke and Amsden's (1987) constants of the Taylor analogy. */
 namespace tab {
@@ -131,17 +136,41 @@ struct RayleighTaylor {
  *        (Reitz 1987; Beale and Reitz 1999): the fastest Kelvin-Helmholtz wave strips a droplet toward B0 times its
  *        wavelength, dr/dt = -(r - B0 Lambda) / tau, tau = 3.726 B1 r / (Lambda Omega); a Rayleigh-Taylor wave
  *        shorter than the diameter, growing for longer than C_tau / Omega_RT (the time kept per droplet), breaks it
- *        into children of half its wavelength, pi C_RT / K_RT.
+ *        into children of half its wavelength, pi C_RT / K_RT. The stripped mass accumulates (kept per droplet, as a
+ *        fraction of its mass) and leaves as a child parcel of droplets of radius B0 Lambda once it reaches
+ *        shed_fraction of the droplet's mass when it began to be stripped; child parcels strip in place.
  */
 struct Breakup {
     BreakupModel model = BreakupModel::NONE;
-    double B0 = 0.61, B1 = 40.0, C_RT = 0.1, C_tau = 1.0;
+    double B0 = 0.61, B1 = 40.0, C_RT = 0.1, C_tau = 1.0, shed_fraction = 0.03;
     uint64_t seed = 0;
 
-    /** @brief Values each droplet keeps: TAB's distortion and its rate, KH-RT's time of Rayleigh-Taylor growth. */
+    /** @brief KH-RT's state: Rayleigh-Taylor growth time, stripped fraction, mass when stripping began, children. */
+    enum KhState : uint32_t { T_RT, STRIPPED, M_REF, CHILDREN, N_KH_STATE };
+
+    /** @brief Values each droplet keeps: TAB's distortion and its rate, KH-RT's KhState. */
     KOKKOS_INLINE_FUNCTION uint32_t n_state() const {
-        return model == BreakupModel::TAB ? 2u : model == BreakupModel::KH_RT ? 1u : 0u;
+        return model == BreakupModel::TAB ? 2u : model == BreakupModel::KH_RT ? uint32_t(N_KH_STATE) : 0u;
     }
+
+    /** @brief Whether the parcel id with that many children sheds child parcels (children strip in place). */
+    KOKKOS_INLINE_FUNCTION static bool sheds(const uint64_t id, const double children) {
+        return id < (CHILD_ID >> CHILD_COUNT_BITS) && children < double((1u << CHILD_COUNT_BITS) - 1);
+    }
+
+    /** @brief The id of the parcel id's child after that many. */
+    KOKKOS_INLINE_FUNCTION static uint64_t child_id(const uint64_t id, const double children) {
+        return CHILD_ID + (id << CHILD_COUNT_BITS) + static_cast<uint64_t>(children);
+    }
+
+    /**
+     * @brief What breakup does to a parcel: its droplets' values times scale and its weight over it (they break
+     *        up), or, if shed > 0, a child parcel of droplets of child times their mass that takes the fraction shed
+     *        of the parcel's mass, the parcel's droplets keeping 1 - shed of theirs.
+     */
+    struct Split {
+        double scale = 1.0, child = 0.0, shed = 0.0;
+    };
 
     /** @brief The draw of the children's radius of the uniform numbers of r: the radius by mass up to r_max. */
     KOKKOS_INLINE_FUNCTION static double draw_radius(const Random & random, const double r32, const double r_max) {
@@ -156,14 +185,15 @@ struct Breakup {
     }
 
     /**
-     * @brief Breakup over the step dt of the droplet with block values y and state of the parcel id: the fraction of
-     *        its mass each child carries (1 if none), in gas of density rho_g at relative speed U that decelerates
-     *        it at g.
+     * @brief Breakup over the step dt of the droplet with block values y and state of the parcel id, in gas of
+     *        density rho_g at relative speed U that decelerates it at g. A shed is left to the caller, which then
+     *        calls shed(): the state keeps the stripped mass until a child parcel takes it.
      */
-    KOKKOS_INLINE_FUNCTION double apply(const Droplet & drop, const rtype * y, const double rho_g, const double U,
-                                        const double g, const double dt, const uint64_t id, rtype * state) const {
+    KOKKOS_INLINE_FUNCTION Split apply(const Droplet & drop, const rtype * y, const double rho_g, const double U,
+                                       const double g, const double dt, const uint64_t id, rtype * state) const {
         const double M = static_cast<double>(y[Droplet::MASS]);
-        if (model == BreakupModel::NONE || !(M >= drop.minimum_mass) || !(M > 0.0) || !(dt > 0.0)) return 1.0;
+        Split split;
+        if (model == BreakupModel::NONE || !(M >= drop.minimum_mass) || !(M > 0.0) || !(dt > 0.0)) return split;
         const double Tp = Kokkos::fmin(drop.temperature(y), drop.liquid.critical_temperature);
         const double rho_l = drop.liquid.density_at(Tp), sigma = drop.liquid.surface_tension_at(Tp);
         const double mu_l = drop.liquid.viscosity_at(Tp);
@@ -179,14 +209,14 @@ struct Breakup {
             if (!(omega2 > 0.0)) {
                 // Overdamped droplets do not oscillate and do not break up
                 state[0] = state[1] = 0.0_r;
-                return 1.0;
+                return split;
             }
             o.omega = Kokkos::sqrt(omega2);
             o.We_c = C_F / (C_K * C_B) * rho_g * U * U * r / sigma;
             if (!o.advance(dt, ys, dys)) {
                 state[0] = static_cast<rtype>(ys);
                 state[1] = static_cast<rtype>(dys);
-                return 1.0;
+                return split;
             }
             const double r32 = tab_child_radius(r, dys, rho_l, sigma);
             const uint64_t bits = Kokkos::bit_cast<uint64_t>(M);
@@ -195,23 +225,48 @@ struct Breakup {
         } else {
             const RayleighTaylor rt(g, rho_g, rho_l, sigma);
             const double r_rt = Kokkos::numbers::pi_v<double> * C_RT / rt.wavenumber;
-            double t_rt = r_rt < r ? static_cast<double>(state[0]) + dt : 0.0;
+            double t_rt = r_rt < r ? static_cast<double>(state[T_RT]) + dt : 0.0;
             if (r_rt < r && t_rt > C_tau / rt.rate) {
                 r_new = r_rt;
                 t_rt = 0.0;
+                state[STRIPPED] = state[M_REF] = 0.0_r;
             } else {
                 const KelvinHelmholtz kh(r, U, rho_g, rho_l, mu_l, sigma);
                 const double r_c = B0 * kh.wavelength;
-                if (U > 0.0 && r_c < r) {
-                    const double tau = 3.726 * B1 * r / (kh.wavelength * kh.rate);
-                    r_new = r_c + (r - r_c) * Kokkos::exp(-dt / tau);
+                const double tau = 3.726 * B1 * r / (kh.wavelength * kh.rate);
+                if (!sheds(id, static_cast<double>(state[CHILDREN]))) {
+                    if (U > 0.0 && r_c < r) r_new = r_c + (r - r_c) * Kokkos::exp(-dt / tau);
+                } else {
+                    // The radius the droplet would have after stripping, from the mass stripped so far
+                    const double stripped = static_cast<double>(state[STRIPPED]);
+                    double r_s = r * Kokkos::cbrt(1.0 - stripped);
+                    if (U > 0.0 && r_c < r_s) {
+                        r_s = r_c + (r_s - r_c) * Kokkos::exp(-dt / tau);
+                        const double q = r_s / r;
+                        state[STRIPPED] = static_cast<rtype>(1.0 - q * q * q);
+                        if (!(state[M_REF] > 0.0_r)) state[M_REF] = static_cast<rtype>(M);
+                    }
+                    const double shed = static_cast<double>(state[STRIPPED]);
+                    if (shed > 0.0 && r_c < r && shed * M >= shed_fraction * static_cast<double>(state[M_REF])) {
+                        const double qc = r_c / r;
+                        split.child = qc * qc * qc;
+                        split.shed = shed;
+                    }
                 }
             }
-            state[0] = static_cast<rtype>(t_rt);
+            state[T_RT] = static_cast<rtype>(t_rt);
         }
-        if (!(r_new < r)) return 1.0;
-        const double q = r_new / r;
-        return q * q * q;
+        if (r_new < r) {
+            const double q = r_new / r;
+            split.scale = q * q * q;
+        }
+        return split;
+    }
+
+    /** @brief The state of a parcel after it shed a child parcel. */
+    KOKKOS_INLINE_FUNCTION static void shed(rtype * state) {
+        state[STRIPPED] = 0.0_r;
+        state[CHILDREN] += 1.0_r;
     }
 };
 

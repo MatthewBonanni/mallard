@@ -440,6 +440,11 @@ particles::Breakup read_breakup(const Input & table, const particles::Droplet & 
         constant("B1", b.B1);
         constant("C_RT", b.C_RT);
         constant("C_tau", b.C_tau);
+        constant("shed_fraction", b.shed_fraction);
+        if (!(b.shed_fraction < 1.0)) {
+            throw InputError(Diagnostic{.key = "particles.breakup.shed_fraction", .line = line_of(t, "shed_fraction"),
+                                        .message = "must be below 1", .docs = BREAKUP_DOCS});
+        }
     }
     const particles::Liquid & l = drop.liquid;
     for (const auto & [key, value] : {std::pair<const char *, double>{"surface_tension", l.surface_tension_at(T)},
@@ -859,7 +864,10 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                                            "the most that are in it at once",
                                     .docs = "docs/guide/particles.md#injectors"});
     }
-    const uint64_t n_slots = asked.value_or(std::max<uint64_t>(static_cast<uint64_t>(expected), 1));
+    // Kelvin-Helmholtz stripping sheds at most 1 / shed_fraction child parcels per parcel
+    const double per_parcel =
+        breakup.model == particles::BreakupModel::KH_RT ? 1.0 + std::floor(1.0 / breakup.shed_fraction) : 1.0;
+    const uint64_t n_slots = asked.value_or(std::max<uint64_t>(static_cast<uint64_t>(expected * per_parcel), 1));
     if (n_slots < n_local) {
         throw InputError(Diagnostic{.key = "particles.capacity",
                                     .line = line_of(table, "capacity"),
@@ -898,6 +906,13 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         deposition.init(*mesh, walker, global_cell, capacity, 0, N_CONSERVATIVE, deposition_width, distributed);
     }
     if (is_droplet) work = Kokkos::View<double **, Kokkos::LayoutRight>("particle_work", capacity, droplet.gas.n_species);
+    if (breakup.model == particles::BreakupModel::KH_RT) {
+        shedding = Kokkos::View<double *[2]>("particle_shedding", capacity);
+        shed_list = Kokkos::View<uint32_t *>("particle_shed_list", capacity);
+        shed_free = Kokkos::View<uint32_t *>("particle_shed_free", capacity);
+        shed_counts = Kokkos::View<uint32_t[2]>("particle_shed_counts");
+        shed_overflow = Kokkos::View<uint64_t>("particle_shed_overflow");
+    }
     h_id = mirrors(id);
     h_cell = mirrors(cell);
     h_x = mirrors(x);
@@ -1078,6 +1093,60 @@ void Particles::couple(const ParticleView & x_stage, const State & rhs,
     });
 }
 
+void Particles::shed_children() {
+    const auto ids = id;
+    const auto shed = shedding;
+    const auto list = shed_list;
+    const auto free = shed_free;
+    const auto counts = shed_counts;
+    const auto overflow = shed_overflow;
+    const uint32_t last_slot = capacity - 1;
+    gated::parallel_scan("particle_shed_list", capacity, KOKKOS_LAMBDA(const uint32_t s, uint32_t & m, const bool last) {
+        const bool sheds = ids(s) != EMPTY && shed(s, 1) > 0.0;
+        if (last && sheds) list(m) = s;
+        m += sheds ? 1u : 0u;
+        if (last && s == last_slot) counts(0) = m;
+    });
+    gated::parallel_scan("particle_shed_free", capacity, KOKKOS_LAMBDA(const uint32_t s, uint32_t & m, const bool last) {
+        const bool empty = ids(s) == EMPTY;
+        if (last && empty) free(m) = s;
+        m += empty ? 1u : 0u;
+        if (last && s == last_slot) counts(1) = m;
+    });
+    const auto xs = x;
+    const auto ax = aux;
+    const auto prop = props;
+    const auto start = step_start;
+    const auto cells = cell;
+    const uint32_t w = width, n_aux = static_cast<uint32_t>(aux.extent(1)), n_prop = n_props;
+    const uint32_t n_start = static_cast<uint32_t>(step_start.extent(1));
+    gated::parallel_for("particle_shed", capacity, KOKKOS_LAMBDA(const uint32_t m) {
+        if (m >= counts(0)) return;
+        if (m >= counts(1)) {
+            Kokkos::atomic_inc(&overflow());
+            return;
+        }
+        const uint32_t s = list(m), c = free(m);
+        const double child = shed(s, 0), part = shed(s, 1);
+        rtype * parent = xs.data() + size_t(w) * s;
+        rtype * kid = xs.data() + size_t(w) * c;
+        for (uint32_t k = 0; k < w; k++) kid[k] = parent[k];
+        for (uint32_t k = N_DIM; k < N_DIM + particles::Droplet::N_VALUES; k++) {
+            const double value = static_cast<double>(parent[k]);
+            kid[k] = static_cast<rtype>(child * value);
+            parent[k] = static_cast<rtype>((1.0 - part) * value);
+        }
+        for (uint32_t k = 0; k < n_aux; k++) ax(c, k) = ax(s, k);
+        for (uint32_t k = 0; k < n_start; k++) start(c, k) = start(s, k);
+        prop(c, 0) = prop(s, 0);
+        prop(c, 1) = static_cast<rtype>(static_cast<double>(prop(s, 1)) * part / child);
+        for (uint32_t k = 2; k < n_prop; k++) prop(c, k) = 0.0_r;
+        cells(c) = cells(s);
+        ids(c) = particles::Breakup::child_id(ids(s), static_cast<double>(prop(s, 2 + particles::Breakup::CHILDREN)));
+        particles::Breakup::shed(&prop(s, 2));
+    });
+}
+
 void Particles::remove_evaporated(const State & state, const std::function<void(const State &)> & exchange,
                                   const rtype * accepted) {
     if (!is_droplet || capacity == 0) return;
@@ -1092,7 +1161,10 @@ void Particles::remove_evaporated(const State & state, const std::function<void(
         const particles::Breakup model = breakup;
         const auto Wp = W_point;
         const auto start = step_start;
+        const auto shed = shedding;
+        const bool sheds = shedding.is_allocated();
         gated::parallel_for("particle_breakup", capacity, KOKKOS_LAMBDA(const uint32_t s) {
+            if (sheds) shed(s, 1) = 0.0;
             if (ids(s) == EMPTY || (accepted && *accepted == 0.0_r)) return;
             rtype * y = xs.data() + size_t(w) * s + N_DIM;
             rtype v[N_DIM];
@@ -1106,12 +1178,19 @@ void Particles::remove_evaporated(const State & state, const std::function<void(
             }
             const double tau = static_cast<double>(start(s, particles::Droplet::TAU));
             const double g = tau > 0.0 ? Kokkos::sqrt(g2) / tau : 0.0;
-            const double f = model.apply(drop, y, static_cast<double>(Wp(s, 0)), Kokkos::sqrt(U2), g,
-                                         static_cast<double>(start(s, particles::Droplet::DT)), ids(s), &prop(s, 2));
+            const particles::Breakup::Split split =
+                model.apply(drop, y, static_cast<double>(Wp(s, 0)), Kokkos::sqrt(U2), g,
+                            static_cast<double>(start(s, particles::Droplet::DT)), ids(s), &prop(s, 2));
+            if (sheds) {
+                shed(s, 0) = split.child;
+                shed(s, 1) = split.shed;
+            }
+            const double f = split.scale;
             if (!(f < 1.0)) return;
             for (uint32_t k = 0; k < particles::Droplet::N_VALUES; k++) y[k] = static_cast<rtype>(f * static_cast<double>(y[k]));
             prop(s, 1) = static_cast<rtype>(static_cast<double>(prop(s, 1)) / f);
         });
+        if (sheds) shed_children();
     }
     const bool two = coupled;
     const auto values = deposition.slot_values();
@@ -1930,6 +2009,15 @@ void Particles::inject(const rtype t_now) { injectors.inject(t_now, injection_ta
 void Particles::inject(const rtype * t_now) { injectors.inject(t_now, injection_target()); }
 
 void Particles::check_capacity() const {
+    if (shed_overflow.is_allocated()) {
+        uint64_t n = 0;
+        Kokkos::deep_copy(n, shed_overflow);
+        if (distributed) n = comm::allreduce(n, comm::Op::SUM);
+        if (n > 0) {
+            throw std::runtime_error("particles: " + logging::count(n, "child parcel") +
+                                     " of breakup found no free slot; raise [particles] capacity (particles per rank).");
+        }
+    }
     injectors.check_values();
     const uint64_t n = injectors.overflowed();
     if (n == 0) return;

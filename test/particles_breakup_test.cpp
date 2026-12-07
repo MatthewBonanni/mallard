@@ -3,8 +3,9 @@
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief Tests of the secondary breakup of droplets: the Taylor analogy's
  *        distortion, breakup time and child size against its closed-form
- *        solution, the Kelvin-Helmholtz stripping and Rayleigh-Taylor breakup
- *        against their rates and wavelengths, conservation in a closed box, and
+ *        solution, the child parcels of Kelvin-Helmholtz stripping and the
+ *        Rayleigh-Taylor breakup against their rates and wavelengths,
+ *        conservation in a closed box, and
  *        bitwise independence of the rank count, step graphs and restarts.
  * @version 0.1
  * @date 2026-12-07
@@ -215,20 +216,50 @@ TEST(BreakupTest, TabBreaksUpAtTheAnalyticTimeIntoChildrenOfTheSauterRadius) {
     EXPECT_NEAR(mass, n_parcels * M0, 1e-3 * n_parcels * M0);
 }
 
-TEST(BreakupTest, KelvinHelmholtzStripsTheRadiusTowardB0TimesTheWavelength) {
-    // One step: the radius relaxes toward B0 Lambda at 1 / tau, tau = 3.726 B1 r / (Lambda Omega), in the gas and at
-    // the speed the droplet has at the step's end (those of the run without breakup)
-    const double d0 = 200e-6, U = 100.0, dt = 2e-6, rho_g = air_density();
-    const particles::Record still = records_after(in_stream(d0, U, run(1, dt), ""))[0];
-    for (const double B1 : {40.0, 10.0}) {
-        const particles::Record kh =
-            records_after(in_stream(d0, U, run(1, dt), "model = \"kh_rt\"\nB1 = " + number(B1) + "\n"))[0];
-        const double r = 0.5 * still.d, u = U - still.v[0];
-        const particles::KelvinHelmholtz wave(r, u, rho_g, RHO_L, MU_L, SIGMA);
-        const double r_c = 0.61 * wave.wavelength, tau = 3.726 * B1 * r / (wave.wavelength * wave.rate);
-        EXPECT_NEAR(0.5 * kh.d, r_c + (r - r_c) * std::exp(-dt / tau), roundoff(1e-9) * r) << B1;
-        EXPECT_NEAR(kh.w * kh.m, still.m, roundoff(1e-12) * still.m) << B1;
+TEST(BreakupTest, KelvinHelmholtzShedsChildParcelsOfB0TimesTheWavelength) {
+    // The mass stripped toward radius B0 Lambda at 1 / tau, tau = 3.726 B1 r / (Lambda Omega), stays in the parcel
+    // until it is shed_fraction (0.03) of the droplet's; it then leaves as a child parcel of droplets of radius
+    // B0 Lambda at the parent's velocity and temperature, and the parent keeps its weight with smaller droplets.
+    // C_tau holds off Rayleigh-Taylor breakup
+    SKIP_IN_SINGLE_PRECISION("compares the shedding time with the stripping rate to 5%");
+    const double d0 = 200e-6, U = 100.0, dt = 1e-7, rho_g = air_density();
+    const std::string kh = "model = \"kh_rt\"\nC_tau = 1e9\n";
+    const auto shed_after = [&](uint32_t n) { return records_after(in_stream(d0, U, run(n, dt), kh)).size() > 1; };
+    uint32_t lo = 1, hi = 1000;
+    ASSERT_FALSE(shed_after(lo));
+    ASSERT_TRUE(shed_after(hi));
+    while (hi - lo > 1) {
+        const uint32_t mid = (lo + hi) / 2;
+        (shed_after(mid) ? hi : lo) = mid;
     }
+    const particles::Record still = records_after(in_stream(d0, U, run(hi, dt), ""))[0];
+    const std::vector<particles::Record> shed = records_after(in_stream(d0, U, run(hi, dt), kh));
+    ASSERT_EQ(shed.size(), 2u);
+    const particles::Record & parent = shed[0], & child = shed[1];
+    const double r = 0.5 * still.d, u = U - still.v[0];
+    const particles::KelvinHelmholtz wave(r, u, rho_g, RHO_L, MU_L, SIGMA);
+    const double r_c = 0.61 * wave.wavelength, tau = 3.726 * 40.0 * r / (wave.wavelength * wave.rate);
+    // Shed when (r_s / r)^3 = 0.97, r_s = r_c + (r - r_c) e^(-t / tau)
+    const double t_shed = -tau * std::log((std::cbrt(0.97) * r - r_c) / (r - r_c));
+    EXPECT_NEAR(hi * dt, t_shed, 0.05 * t_shed + dt);
+    EXPECT_EQ(child.id, particles::CHILD_ID + (parent.id << 16));
+    EXPECT_NEAR(0.5 * child.d, r_c, roundoff(1e-9) * r_c);
+    EXPECT_EQ(parent.w, 1.0);
+    EXPECT_NEAR(parent.m, 0.97 * still.m, 0.001 * still.m);
+    EXPECT_NEAR(parent.m + child.w * child.m, still.m, roundoff(1e-12) * still.m);
+    EXPECT_NEAR(child.v[0], parent.v[0], roundoff(1e-12) * std::abs(parent.v[0]));
+    EXPECT_NEAR(child.T, parent.T, roundoff(1e-12) * parent.T);
+    // Later children carry 0.03 of the parent's starting mass each: a parcel of the parent's size and many small ones
+    const std::vector<particles::Record> later = records_after(in_stream(d0, U, run(8 * hi, dt), kh));
+    ASSERT_GT(later.size(), 4u);
+    double mass = 0.0;
+    for (size_t k = 1; k < later.size(); k++) {
+        EXPECT_LT(later[k].d, 0.5 * d0) << k;
+        EXPECT_NEAR(later[k].w * later[k].m, 0.03 * still.m, 0.003 * still.m) << k;
+        mass += later[k].w * later[k].m;
+    }
+    EXPECT_GT(later[0].d, 0.9 * d0);
+    EXPECT_NEAR(later[0].m + mass, still.m, 2e-3 * still.m);
 }
 
 TEST(BreakupTest, RayleighTaylorBreaksUpAfterItsGrowthTimeIntoHalfItsWavelength) {
@@ -320,7 +351,7 @@ TEST(BreakupTest, BrokenUpParcelsConserveMassMomentumAndEnergyToRoundOff) {
             EXPECT_NEAR(after[i], before[i], 1e-13 * scale[i]) << model << ", total " << i;
         }
         uint64_t broken = 0;
-        for (const auto & r : solver.get_particles()->gather()) broken += r.w > WEIGHT ? 1u : 0u;
+        for (const auto & r : solver.get_particles()->gather()) broken += r.w != WEIGHT ? 1u : 0u;
         EXPECT_GT(broken, 0u) << model;
     }
 }
@@ -335,7 +366,7 @@ TEST(BreakupTest, BrokenUpDropletsAreBitwiseIndependentOfRanksAndStepGraphs) {
         serial.run();
         const std::vector<particles::Record> expected = serial.get_particles()->gather();
         uint64_t broken = 0;
-        for (const auto & r : expected) broken += r.w > WEIGHT ? 1u : 0u;
+        for (const auto & r : expected) broken += r.w != WEIGHT ? 1u : 0u;
         ASSERT_GT(broken, 0u) << model;
         auto check = [&](const Solver & s) {
             const std::vector<particles::Record> records = s.get_particles()->gather();
@@ -409,13 +440,14 @@ TEST(BreakupTest, RestartedBreakupContinuesExactly) {
         second.run();
         const auto expected = straight.get_particles()->gather(), records = second.get_particles()->gather();
         ASSERT_EQ(records.size(), expected.size());
-        uint64_t broken_late = 0;
         const auto early = first.get_particles()->gather();
+        uint64_t broken_late = expected.size() - early.size();
         for (size_t k = 0; k < records.size(); k++) {
+            EXPECT_EQ(records[k].id, expected[k].id) << model << " droplet " << k;
             EXPECT_EQ(records[k].x, expected[k].x) << model << " droplet " << k;
             EXPECT_EQ(records[k].m, expected[k].m) << model << " droplet " << k;
             EXPECT_EQ(records[k].w, expected[k].w) << model << " droplet " << k;
-            broken_late += expected[k].w != early[k].w ? 1u : 0u;
+            if (k < early.size()) broken_late += expected[k].w != early[k].w ? 1u : 0u;
         }
         EXPECT_GT(broken_late, 0u) << model << ": no droplet broke up after the restart";
     }
@@ -437,8 +469,24 @@ TEST(BreakupTest, UnsupportedInputIsRefusedNamingTheKey) {
     expect_error(with("model = \"wave\"\n"), "particles.breakup.model");
     expect_error(with("model = \"kh_rt\"\nB1 = -1.0\n"), "particles.breakup.B1");
     expect_error(with("model = \"tab\"\nB0 = 0.61\n"), "particles.breakup.B0");
+    expect_error(with("model = \"kh_rt\"\nshed_fraction = 1.0\n"), "particles.breakup.shed_fraction");
     std::string no_tension = with("model = \"tab\"\n");
     no_tension.erase(no_tension.find("surface_tension"), no_tension.find('\n', no_tension.find("surface_tension")) -
                                                              no_tension.find("surface_tension") + 1);
     expect_error(no_tension, "particles.breakup");
+}
+
+TEST(BreakupTest, ChildParcelsBeyondTheCapacityStopTheRun) {
+    // As many slots as parcels: the first child parcel has no slot, and the run says to raise the capacity
+    std::string text = thrown("model = \"kh_rt\"\n", 150);
+    text.insert(text.find("[particles]\n") + 12, N_DIM == 3 ? "capacity = 40\n" : "capacity = 20\n");
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(text));
+    try {
+        solver.run();
+        ADD_FAILURE() << "no error";
+    } catch (const std::exception & e) {
+        EXPECT_NE(std::string(e.what()).find("capacity"), std::string::npos) << e.what();
+    }
 }
