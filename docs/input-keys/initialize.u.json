@@ -27,6 +27,7 @@
   "examples/heated_duct/input.toml",
   "examples/heated_wall/input.toml",
   "examples/hot_gas_regions/input.toml",
+  "examples/hydrogen_slab/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/noh_axisymmetric/input.toml",
   "examples/particle_bounce/input.toml",

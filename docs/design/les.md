@@ -963,6 +963,97 @@ viscous case here and in section 8. Runs with no viscous or model sink (Euler), 
 need $\varepsilon_\mathrm{num} \ge 0$ face by face (a budget read as the scheme's dissipation
 alone), set `central = "cell_averages"`.
 
+### 4.5 Pressure-equilibrium-preserving central flux (#293)
+
+KEEP's internal energy flux $C\lbrace e\rbrace$ is not constant across a density or
+composition jump at uniform pressure, so the central part makes pressure waves at every
+contact it carries. `[numerics.hybrid] two_point = "pep"` ([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux))
+replaces it by the flux of a face value of $\rho e$: KEEP-PE for one gas and for each side of
+double flux, APEC for conservative mixtures. It stays opt-in; the evidence, with the central
+part alone (`sensor_threshold = 1`) unless noted:
+
+**One gas.** A density wave at uniform $p$ crossing 40 cells: KEEP perturbs $p$ by about
+1e-3 with first-order states and 4e-8 with MUSCL's, KEEP-PE by round-off (as Ranocha's
+flux). Kinetic energy is preserved as by KEEP (same mass and momentum fluxes).
+
+**Double flux.** H2 and He slabs in air: KEEP-PE keeps $p$ and $u$ uniform to 1e-14, KEEP
+leaves 5e-5 to 1e-2.
+
+**Conservative mixtures.** APEC takes the cells' own $\gamma$ in its pressure part, and its
+per-species $\varepsilon_k$ is what makes it work: the pressure part alone (no composition
+term) diverges on every slab tested. Slabs at uniform 300 K (uniform temperature keeps the
+initial cell averages in equilibrium; with a temperature jump the averaging itself
+perturbs $p$ by 5e-4), max $|p/p_0 - 1|$ after a quarter flow-through, unlimited MUSCL:
+
+| Slab in air | KEEP, 80 cells | KEEP, 160 | APEC, 80 | APEC, 160 |
+|---|---|---|---|---|
+| H2 | 1.4 | 0.059 | 0.0029 | 0.00084 |
+| He | 0.10 | 0.049 | 0.016 | 0.0060 |
+| CO2 | diverges | diverges | 0.0017 | 0.00042 |
+
+APEC converges at order 1.4-2 against about 1 for KEEP, and with TENO5
+and the sensor (the default scheme) the hydrogen slab ends 0.3% off in pressure against
+KEEP's 44% (`examples/hydrogen_slab`). Its cost is one face kernel reading $2 N_s$ values
+of $\varepsilon_k$ and the species slots, and $N_s$ words per cell.
+
+**Reacting contact.** Fresh propane/air ($\phi = 0.65$, 288 K) against its burnt gas
+(1766 K), 2-step chemistry, a periodic channel of 0.2 m at 17.3 m/s, tanh edges, the
+default TENO5 with the sensor, 2 ms. Largest temperature (the burnt gas is at 1766 K;
+mixed cells ignite at constant volume and compress, which raises any scheme above it):
+
+| Edges, cells | KEEP | PEP | KEEP, double flux | PEP, double flux |
+|---|---|---|---|---|
+| 2 mm, 2 mm | 1898 K | 4899 K | 2613 K | 4351 K |
+| 8 mm, 2 mm | 2016 K | 2781 K | 2283 K | 2691 K |
+| 8 mm, 1 mm | 1849 K | 2460 K | | |
+| 8 mm, 0.5 mm | 1796 K | 2245 K | | |
+
+(Measured at commit 38cac441c8, before `pep` with chemistry became an input error.) Without
+chemistry both stay within 16 K of 1766 K.
+
+**Cause: not a bug, the flux's response to expansion at a density jump.** The case was taken
+apart to rule out an inconsistency:
+
+- Total energy and mass stay conserved to round-off with chemistry on, `keep` and `pep` alike
+  (largest $|E/E_0 - 1|$ over the 2 ms: 8.9e-16 and 4.4e-16); the fuel burnt differs by 0.3%,
+  so the heat released is the same and only its distribution differs.
+- APEC's composition term carries each species' formation energy with that species' own flux
+  ($\varepsilon_k$ includes it, and $\sum_k Y_k\varepsilon_k = e_0$), and $\gamma$ and
+  $\varepsilon_k$ are recomputed from each stage's state, after the chemistry; double flux,
+  which has neither and resets the energy by design, overshoots as much.
+- The hottest cell sits at the flame front with a burnt composition, uniform pressure and a
+  density 10% below its neighbors': a density undershoot, read as temperature at fixed $p$.
+- Without chemistry, a hot slab given 1.3 times the pressure of its surroundings, so that it
+  expands into them, overshoots to 2087 K with `pep` against 1769 K with `keep` (the mixture
+  at Volvo conditions, 2 mm cells). The same holds for a perfect gas, with nothing of the
+  mixture or chemistry code involved: a slab 6 times lighter at 1.3 times the pressure
+  reaches 1.55 times its initial temperature with KEEP-PE and 1.17 with Ranocha's flux, both
+  pressure-equilibrium preserving, on 100 cells (tanh edges one cell wide), against none with
+  KEEP; on 400 cells none of them overshoots (figure).
+
+An expanding light cell next to dense gas loses mass at the central rate
+$\lbrace\rho\rbrace u_n$, several times its own $\rho u_n$, but internal energy at
+KEEP-PE's $\lbrace\rho e\rbrace u_n \approx \rho e\, u_n$, so the mass that stays behind
+heats; KEEP's $C\lbrace e\rbrace$ removes energy with the mass. On a resolved jump the effect
+vanishes, but a flame front stays a few cells thick in the Euler equations, keeps expanding hot
+gas into fresh gas, and feeds the hot cells to the chemistry: the overshoot converges slowly
+(table) and a small upwind floor does not cure it (`upwind_floor = 0.05`: 3975 K, 0.2: 2935 K,
+against `keep`'s 1915 K and 1942 K). `two_point = "pep"` is therefore an input error with
+`[chemistry]` and with flamelet gases; it is for contacts between different gases without
+combustion (injection, mixing layers, shock-bubble interactions).
+
+![The largest temperature against time of a hot light slab of a perfect gas expanding into dense gas, with KEEP, KEEP-PE and Ranocha's flux on 100 and 400 cells](../images/theory/pressure_equilibrium_expansion-light.svg#gh-light-mode-only)
+![The largest temperature against time of a hot light slab of a perfect gas expanding into dense gas, with KEEP, KEEP-PE and Ranocha's flux on 100 and 400 cells](../images/theory/pressure_equilibrium_expansion-dark.svg#gh-dark-mode-only)
+
+*A perfect-gas slab 6 times lighter than its surroundings at 1.3 times their pressure, in a
+periodic channel of 0.2 (`tools/docs/pressure_equilibrium.py`): once the expansion waves have
+crossed it, the pressure-equilibrium-preserving fluxes overshoot the temperature on 100 cells,
+KEEP does not, and none does on 400.*
+
+Sharp (unresolved) contacts under the central part alone oscillate or diverge with every
+two-point flux; the sensor, which reacts to compressions, does not upwind them. Whether `pep`
+becomes the default for inert mixtures, or the `les` preset's (#774), is open.
+
 ## 5. Implementation: SGS fluxes in the solver
 
 - Input `[les]`: `model` (`sigma`, `wale`, `vreman`, `smagorinsky`),
@@ -1786,11 +1877,12 @@ et al. (2017), digitized from the vector figures
   energy at 38% of the rate the model removes it, rather than dissipating
   it. The criterion `eps_num <= 0.5 eps_sgs` holds, but the sign means the
   model's dissipation is partly offset by the scheme, not that the scheme
-  helps. The KEEP flux preserves kinetic energy exactly only for cell values
-  (section 4.3); with the unlimited MUSCL states on this stretched,
-  non-orthogonal mesh it does not, as TENO's stencil selection did not in
-  section 8.1. The source has not been localized (the budget is a global
-  sum). Model-off runs were not made for this case.
+  helps. The section below localizes it: three quarters at the faces behind the
+  turbulent inlet, where KEEP on MUSCL's states adds energy that interior
+  faces would cancel, the rest at the wall cells upstream of the base. These
+  results predate the fix there (central part on the cells' values next to
+  open boundaries), which takes the ratio on a spanwise slice from -0.32 to
+  -0.06.
 - **Mesh orthogonality matters for the central flux.** A first mesh had
   vertical mesh lines meeting the slanted faces at 60 degrees: the wall
   cells there grew grid-scale velocity up to Mach 0.4-0.8 within 15-40 ms
@@ -1802,16 +1894,58 @@ et al. (2017), digitized from the vector figures
 - Cost: 626,000 steps of 0.48 us (acoustic CFL 0.8 at the 0.54 mm wall
   cells), 14 ms each on four A100s (2.8 hours).
 
+#### Negative numerical dissipation at open boundaries (#278)
+
+The run above had $\varepsilon_\mathrm{num} = -0.38\,\varepsilon_\mathrm{sgs}$
+with `reconstructed`. The budget splits face by face: each interior face contributes the
+pressure work its two cells see less the kinetic energy its flux moves into them. On a
+spanwise slice of the D/32 mesh (676k cells, restarted from the full run at 0.2 s, 0.2 ms of
+budget) the faces sum to $\varepsilon_\mathrm{num} = -4.1$ against
+$\varepsilon_\mathrm{sgs} = 13.0$ (integrated rates):
+
+| Faces | $\varepsilon_\mathrm{num}$ |
+|---|---|
+| first layer of interior faces behind the inlet | -3.1 |
+| cells at the walls of the bluff body upstream of the base ($-0.5 \le x/D < 0$) | -2.1 |
+| wake and the rest | +1.1 |
+
+**Cause.** With symmetric gradients, KEEP on MUSCL states errs on an interior face by
+$e_f \propto \Delta u\,(\Delta u_{f-1} - \Delta u_{f+1})/8$ (the differences across the faces
+on either side): a dispersive error that cancels between neighboring faces and has zero mean in
+statistically homogeneous flow. At an open boundary the boundary face takes the Riemann
+flux, so the chain of canceling terms is cut, and the one-sided vertex fit that characteristic
+boundaries use for their cells' gradients leaves the face behind them a mean source
+$\propto \langle|\Delta u|^2\rangle - \langle\Delta u\,\Delta u'\rangle > 0$. The
+digital-filter inflow feeds it grid-scale fluctuations. The grading of the mesh adds a term
+$\propto g^2(h_0^2 - h_1^2)$, which is real (a unit test with a linear velocity on a graded mesh)
+but small here: evaluating MUSCL at the face midpoints removes it and changes the slice's
+central velocity term from -3.3 to -3.5.
+
+**Fix.** The interior faces of cells with an open boundary face (any condition but walls and
+symmetry planes) take the central part on the cells' values, as `cell_averages` does
+everywhere; the Riemann part keeps the reconstructed states. On the slice
+$\varepsilon_\mathrm{num}/\varepsilon_\mathrm{sgs}$ goes from -0.32 to -0.06: the inlet source
+is gone, and what is left is the wall cells upstream of the base (-2.1). Taking every boundary
+cell's faces on the cells' values, walls included, makes every region dissipative (+0.16), but
+changes the wall cells of the channel validation (section 8.2) and is left to a separate
+change validated against it. Domains without open boundaries (periodic boxes, channels) are
+unchanged bit for bit. `HybridFlux.ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries`
+checks that KEEP adds no kinetic energy across a velocity step next to a characteristic inlet.
+The remaining items of #288 (sensor-scaled entropy-stable dissipation, relaxation
+Runge-Kutta) are separate.
+
 #### Volvo bluff body, reacting: set up, not validated
 
 `examples/volvo_bluff_body/reacting.toml`: propane-air at `phi = 0.65`, 288
 K, `U_b = 17.3` m/s; `mechanisms/c3h8_2step.yaml`, the two-step mechanism of
-Westbrook & Dryer (1981) with its fuel step tuned to GRI-Mech 3.0's laminar
-flame (`s_L` 0.209 m/s as GRI, `T_b` 1766 K against 1792, thermal thickness
-0.471 mm against 0.552; Mallard's 1D flame on it: `s_L` -1.5%, `T_max` 1767
-K, thickness 0.473 mm). TFLES with the eddy-viscosity efficiency.
+Westbrook & Dryer (1981) with its fuel step tuned to FFCM-2's laminar flame
+(`s_L` 0.167 m/s as FFCM-2, `T_b` 1772 K against 1796, thermal thickness
+0.587 mm against 0.644). GRI-Mech 3.0, which is not validated for propane,
+gives 0.213 m/s for this flame, 27% above FFCM-2. TFLES with the
+eddy-viscosity efficiency.
 
-What a first attempt on a 2 mm mesh (0.66M cells, `F = 21`) showed before
+What a first attempt on a 2 mm mesh (0.66M cells, `F = 21` with the
+mechanism's earlier, GRI-Mech-tuned flame) showed before
 it was stopped:
 
 - **Cost**: 85 ms per step on four A100s, 8M cells/s, about 24 times the
@@ -1825,8 +1959,8 @@ it was stopped:
   mm edge, 1890 K from an 8 mm one); double flux diverged within 700-2800
   steps.
 
-**Thickening must stay at `F <= 5`**, i.e. `Delta <= delta_L = 0.47` mm
-wherever the flame is, with `n_res = 5`. Estimated cost (0.20 s simulated:
+**Thickening must stay at `F <= 5`**, i.e. `Delta <= delta_L` wherever the
+flame is, with `n_res = 5`. Estimated cost, with the earlier `delta_L` = 0.471 mm (0.20 s simulated:
 0.06 s to establish the flame, 0.14 s of statistics; acoustic time step
 proportional to the smallest cell; 2M cells/s per A100):
 

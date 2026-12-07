@@ -3,7 +3,9 @@
   2,
   3
  ],
+ "form": "table",
  "set_in": [
+  "examples/hydrogen_slab/input.toml",
   "examples/sod/hybrid.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ]

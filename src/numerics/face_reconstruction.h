@@ -27,6 +27,7 @@
 #include "common_typedef.h"
 #include "index_set.h"
 #include "mesh.h"
+#include "face_point_gradients.h"
 #include "face_weights.h"
 #include "quadrature.h"
 #include "boundary.h"
@@ -367,6 +368,8 @@ class FaceReconstruction {
         // 3D: reference coordinates of point q on planar faces, (s, t) on quadrilaterals and (a, b) on triangles,
         // from which planar_face_point places it
         Kokkos::View<rtype *[4]> face_rule;
+        // 3D: the points of face_rule on planar quadrilaterals and triangles, the rows after them padding
+        uint8_t n_rule_quadrilateral = 0, n_rule_triangle = 0;
         bool share_weights = true;  // false keeps a row of face_quad_weights per face (tests)
     protected:
         FaceReconstructionType type;
@@ -590,6 +593,18 @@ class TENO : public FaceReconstruction {
         // Largest degree of the central polynomials of cells whose stencils reach a
         // curved wall without mirror images: one-sided fits of higher degree grow there
         uint8_t curved_wall_degree = 3;
+        // Central fits of cells with curved symmetry faces or resting walls take no flow through them
+        // (boundary-constrained least squares, init_wall_constraints)
+        bool wall_constraints = true;
+        // (row + 1): the first of each table row's wall points, empty without any; (point): its face and
+        // quadrature point, unit normal, and gains (l, d) by which the fit's normal momentum there corrects
+        // coefficient l of momentum component d
+        Kokkos::View<uint32_t *> wall_start;
+        Kokkos::View<uint32_t *[2]> wall_point;
+        Kokkos::View<rtype *[N_DIM]> wall_normal;
+        Kokkos::View<rtype ***> wall_gain;
+        /** @brief The wall constraints of the central fits, from the tables (after they are set up or rebuilt). */
+        void init_wall_constraints();
         rtype max_condition = 1.0e8;
         uint8_t slice_shift = teno::SLICE_SHIFT;  // log2 of the cells per slice of the packed stencils
         // Pseudo-inverses stored in single precision (opt-in: halves the
@@ -639,11 +654,19 @@ class TENO : public FaceReconstruction {
         // When allocated (cell, var, d), the reconstruction also writes there the gradients of W that
         // cell_gradients gives, for the cells it finds smooth (sigma < sigma_threshold)
         Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> smooth_gradients;
-        // When allocated (cell / 2, l, cell % 2, var), the reconstruction also writes there the central
-        // coefficients of the conservative variables of the cells it finds smooth, in the unscaled frame
-        // (coefficient l of (x - x_c)^a), and NaN at (l, var) = (0, 0) for the troubled ones and for those
-        // whose face values fall back to the cell mean (inadmissible at a face point)
-        Kokkos::View<rtype **[2][N_CONSERVATIVE]> polynomials;
+        // When allocated, the reconstruction also writes there the gradients of u and T of the central
+        // polynomials of the cells it finds smooth at their face points, and marks the sides of the troubled
+        // cells and of those whose face values fall back to the cell mean (inadmissible at a face point)
+        FacePointGradients face_point_gradients;
+        // With face_point_gradients: the wall fits that replace the central polynomials' point gradients and values
+        // of the cells whose stencils mirror cells across a wall, and (face) 1 on the wall faces of their cells
+        teno::WallFits wall_fits;
+        Kokkos::View<uint8_t *> fitted_walls;
+        /**
+         * @brief Sets up wall_fits and fitted_walls for the cells reconstructed every step, once
+         *        face_point_gradients (and its R and gamma) is set.
+         */
+        void init_wall_fits();
 
         // Per-cell precomputed data, by table row (n_rows(); cell_of_row)
         Kokkos::View<rtype *> scale;                       // h = sqrt(V)
@@ -805,7 +828,20 @@ class TENO : public FaceReconstruction {
         /** @brief Switch to the mixture variant with these per-cell views (filled every stage). */
         void set_mixture(Kokkos::View<rtype *, Kokkos::LayoutStride> gamma, Kokkos::View<rtype *> molar_mass);
 
+        /**
+         * @brief For output (gas mixtures): per listed cell c (the first *count, if count is given), its
+         *        troubled-cell measure into sigma(c), and into mask(c) the stencil choice of the entropy field
+         *        for the species as selection holds it per face side, made once for the whole cell: with the
+         *        eigenvector of the cell's own state and order 4's rule for any face. Cells listed once each.
+         */
+        void species_selection(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                               const uint32_t * count, Kokkos::View<rtype *> sigma, Kokkos::View<uint8_t *> mask) const;
+
     private:
+        template <uint8_t DEG>
+        void launch_species_selection(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                                      const uint32_t * count, Kokkos::View<rtype *> sigma,
+                                      Kokkos::View<uint8_t *> mask) const;
         template <uint8_t DEG, bool PRIM, typename TABLE>
         void launch_source(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<rtype *, Kokkos::LayoutStride> mu,
                            Kokkos::View<rtype *> source, uint32_t n_cells);

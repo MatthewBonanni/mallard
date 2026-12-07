@@ -29,6 +29,7 @@ add_library(MallardCore STATIC
     common/sha256_hw.cpp
     common/snapshot_block.cpp
     common/run_control.cpp
+    common/run_endpoint.cpp
     common/run_health.cpp
     common/run_log.cpp
     common/run_page.cpp
@@ -57,6 +58,7 @@ add_library(MallardCore STATIC
     boundary/patch_coordinates.cpp
     boundary/boundary_fields.cpp
     boundary/synthetic_inflow.cpp
+    boundary/precursor_inflow.cpp
     boundary/wall_exchange.cpp
     chemistry/flamelet_table.cpp
     chemistry/mechanism.cpp
@@ -97,6 +99,7 @@ add_library(MallardCore STATIC
     solver/probes.cpp
     solver/solver.cpp
     solver/solver_boundaries.cpp
+    solver/solver_boundary_values.cpp
     solver/solver_fields.cpp
     solver/solver_forces.cpp
     solver/solver_memory.cpp
@@ -109,6 +112,7 @@ add_library(MallardCore STATIC
     solver/solver_statistics.cpp
     solver/solver_time_step.cpp
     solver/solver_check.cpp
+    solver/setup_cache.cpp
     solver/solver_mesh_fields.cpp
     solver/check_report.cpp
     solver/cost_model.cpp
@@ -148,6 +152,7 @@ add_library(MallardCore STATIC
     io/compression.cpp
     io/field_units.cpp
     io/file_format.cpp
+    io/inflow_plane.cpp
     io/output_reader.cpp
     io/data_writer.cpp
     io/data_writer_hdf5.cpp
@@ -169,6 +174,9 @@ add_library(MallardCore STATIC
     particles/particle_injection.cpp
     particles/particle_probes.cpp
     particles/particle_quantities.cpp
+    particles/particle_snapshots.cpp
+    particles/particle_crossings.cpp
+    particles/particle_trajectories.cpp
     particles/particles.cpp
 )
 
@@ -433,7 +441,7 @@ if(Mallard_ENABLE_CGNS)
 endif()
 
 # The commands of the mallard executable (cli.h), which the test suite also runs
-add_library(MallardCommands STATIC check_environment.cpp cli.cpp commands.cpp completion.cpp front_end.cpp install_verify.cpp run_main.cpp reactor_main.cpp mesh_convert.cpp info_main.cpp list_main.cpp expression_main.cpp diff_main.cpp extract_main.cpp convergence_main.cpp pack_main.cpp table_main.cpp)
+add_library(MallardCommands STATIC check_environment.cpp cli.cpp commands.cpp completion.cpp front_end.cpp install_verify.cpp run_main.cpp reactor_main.cpp mesh_convert.cpp info_main.cpp list_main.cpp expression_main.cpp diff_main.cpp extract_main.cpp convergence_main.cpp pack_main.cpp table_main.cpp session/session.cpp session/methods.cpp session/run_ctl.cpp)
 target_link_libraries(MallardCommands PUBLIC MallardCore)
 mallard_target_warnings(MallardCommands)
 

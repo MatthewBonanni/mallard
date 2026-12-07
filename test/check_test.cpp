@@ -215,6 +215,46 @@ TEST(CheckKeys, KeysWithNoDefaultSayWhatLeavingThemOutMeans) {
     EXPECT_FALSE(catalog["run.t_stop"].has("default"));
 }
 
+TEST(CheckKeys, TheCatalogGivesEachTablesForm) {
+    const Input input = parse_input_string("[[b]]\nx = 1\n[[b]]\nx = 2\n[t]\nn = 1\n[X]\nH2 = 1.0\nO2 = 2.0\n"
+                                           "[f]\na = 1\n[regions.box]\ntype = \"box\"\n");
+    for (const Input & item : input.at("b").as_array()) find_value<int>(item, "x");
+    const Input & t = input.at("t");
+    find_value<int>(t, "n");
+    t.contains("m");
+    // Iterated and read by the names it holds: named; iterated but read by fixed keys, one absent: a table
+    for (const auto & [species, value] : input.at("X").as_table()) find_real(input, "X", species, dim::none);
+    const Input & f = input.at("f");
+    for (const auto & entry : f.as_table()) static_cast<void>(entry);
+    find_value<int>(f, "a");
+    f.contains("b");
+    find_value<std::string>(input.at("regions").at("box"), "type");
+    const json::Value catalog = json::parse(key_catalog(resolve_input(input)));
+    for (const auto & [key, form] : {std::pair{"b", "array"}, std::pair{"t", "table"}, std::pair{"X", "named"},
+                                     std::pair{"f", "table"}, std::pair{"regions", "named"},
+                                     std::pair{"regions.<name>", "table"}}) {
+        ASSERT_TRUE(catalog.has(key)) << key;
+        EXPECT_EQ(catalog[key]["form"].string, form) << key;
+    }
+    EXPECT_FALSE(catalog["b.x"].has("form"));
+}
+
+TEST(CheckKeys, WriteDataOfABoundaryOrProbeTypeRecordsNoProbeGeometryKeys) {
+    const std::string start = N_DIM == 3 ? "[0.1, 0.5, 0.1]" : "[0.1, 0.5]";
+    const std::string end = N_DIM == 3 ? "[1.9, 0.5, 0.1]" : "[1.9, 0.5]";
+    const std::string entries =
+        "[[write_data]]\nprefix = \"wall/w\"\nformat = \"vtu\"\nfields = [\"P\"]\ninterval = 5\nregion = \"bottom\"\n"
+        "[[write_data]]\nprefix = \"line/l\"\nformat = \"vtu\"\nfields = [\"P\"]\ninterval = 5\n"
+        "region = {type = \"line\", start = " + start + ", end = " + end + ", n_points = 5}\n";
+    Solver solver;
+    solver.init(parse_input_string(box("1.0", "t_stop = 0.5\ncfl = 0.8\n", entries)));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    ASSERT_TRUE(catalog.has("write_data.region"));
+    for (const char * k : {"type", "point", "start", "end", "boundary", "boundary_type", "reference"}) {
+        EXPECT_FALSE(catalog.has(std::string("write_data.") + k)) << k;
+    }
+}
+
 TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
     std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[les]\nmodel = \"vreman\"\n");
     input.replace(input.find("type = \"euler\""), 14, "type = \"navier_stokes\"\nmu = 1e-3");
@@ -312,6 +352,25 @@ TEST(CheckBoundaries, PeriodicPairsGiveTheirMapFacesAreaAndHowWellTheyMatch) {
     EXPECT_EQ(p.faces, N_DIM == 3 ? 16u : 8u);
     EXPECT_NEAR(p.area, N_DIM == 3 ? 0.25 : 1.0, 1e-12);
     EXPECT_LT(p.node_offset_relative, roundoff(1e-10));
+}
+
+TEST(CheckBoundaries, ZonesWithoutAConditionAndPeriodicPairsAreGivenWheneverTheMeshWasRead) {
+    std::vector<std::string> zones = {"bottom"};
+    if (N_DIM == 3) zones.insert(zones.end(), {"back", "front"});
+    const std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[[periodic]]\nzones = [\"left\", \"right\"]\n", zones);
+    std::string misnamed = input;
+    misnamed.replace(misnamed.find("\"bottom\""), 8, "\"bottm\"");
+    // Stopped by the zone itself, and by an entry that names no zone, before the zones were assigned
+    for (const std::string & text : {input, misnamed}) {
+        const CheckReport r = check(text);
+        EXPECT_FALSE(r.setup_done);
+        ASSERT_EQ(r.unassigned.size(), text == input ? 1u : 2u) << first_error(r);
+        EXPECT_EQ(r.unassigned.back().zone, "top");
+        EXPECT_EQ(r.unassigned.back().faces, N_DIM == 3 ? 32u : 16u);
+        ASSERT_EQ(r.periodic.size(), 1u) << first_error(r);
+        EXPECT_EQ(r.periodic[0].zone_a, "left");
+        EXPECT_EQ(r.periodic[0].faces, N_DIM == 3 ? 16u : 8u);
+    }
 }
 
 TEST(CheckTimeStep, MatchesTheUniformGridFormulaAndFindsTheFastestRegion) {

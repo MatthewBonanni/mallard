@@ -973,6 +973,29 @@ TEST(CliTest, OutputGuideTableIsTheFieldCatalog) {
     }
 }
 
+// An inert flamelet case is marked as the frozen flamelet model, whose keys a front end applies to switch to it.
+// Catches the listing or the marking falling back to the reacting flamelet.
+TEST(CliTest, ListModelsMarksAnInertFlameletCase) {
+    SKIP_UNDER_MPI();
+    std::ofstream("inert_flamelet_models.toml") << "[physics]\ngas = \"flamelet\"\ntable = \"t.h5\"\n"
+                                                   "[chemistry]\nenabled = false\n";
+    const Result text = run({"list", "models", "inert_flamelet_models.toml"}, true);
+    EXPECT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(contains(text.out, "frozen_flamelet *")) << text.out;
+    const Result listed = run({"list", "models", "inert_flamelet_models.toml", "--format", "json"}, true);
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value v = json::parse(listed.out);
+    EXPECT_EQ(v["current"].string, "frozen_flamelet");
+    const json::Value * frozen = nullptr;
+    for (const json::Value & m : v["models"].array) {
+        if (m["name"].string == "frozen_flamelet") frozen = &m;
+    }
+    ASSERT_NE(frozen, nullptr) << listed.out;
+    EXPECT_EQ((*frozen)["sets"]["physics.gas"].string, "\"flamelet\"");
+    EXPECT_EQ((*frozen)["sets"]["chemistry.enabled"].string, "false");
+    EXPECT_EQ((*frozen)["requires"].array.size(), 1u);
+}
+
 TEST(CliTest, ListSpeciesGivesTheMechanismsSpecies) {
     SKIP_UNDER_MPI();
     if (Mallard_DIM != 2) GTEST_SKIP() << "the mixture fixture is a 2D case";
@@ -1316,7 +1339,7 @@ TEST(CliTest, ExpressionEvalIsTheSolversEvaluatorBitForBit) {
 
 TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     SKIP_UNDER_MPI();
-    // A failure names the output that is not JSON (a CI failure under the MPI launcher could not be reproduced)
+    // A failure names the output that is not JSON
     const auto parsed = [](const Result & r) {
         try {
             return json::parse(r.out);
@@ -1428,9 +1451,18 @@ TEST(CliTest, InputResolveNeedsNoMesh) {
     const json::Value without = json::parse(listed.out)["keys"];
     EXPECT_EQ(without.keys(), with_mesh.keys());
     for (const std::string & key : with_mesh.keys()) {
-        if (without.has(key)) {
-            EXPECT_TRUE(same(without[key], with_mesh[key])) << key;
+        if (!without.has(key)) continue;
+        // list keys gives an optional table the input does not set the type and form of the general catalog
+        json::Value listed_key = without[key];
+        if (!with_mesh[key].has("type") && !with_mesh[key].has("form")) {
+            for (size_t i = listed_key.names.size(); i-- > 0;) {
+                if (listed_key.names[i] == "type" || listed_key.names[i] == "form") {
+                    listed_key.names.erase(listed_key.names.begin() + static_cast<std::ptrdiff_t>(i));
+                    listed_key.members.erase(listed_key.members.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+            }
         }
+        EXPECT_TRUE(same(listed_key, with_mesh[key])) << key;
     }
 
     const Result resolved = run({"input", "resolve", "mesh.toml"}, true);

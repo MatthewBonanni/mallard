@@ -29,10 +29,12 @@
 #include "input.h"
 
 #include "data.h"
+#include "file_format.h"
 #include "field_units.h"
 #include "global_order.h"
 #include "mesh.h"
 #include "output_clock.h"
+#include "particle_cloud.h"
 #include "pinned_mirrors.h"
 #include "snapshot_block.h"
 #include "vtkhdf_series.h"
@@ -139,6 +141,12 @@ struct RestartHeader {
 RestartHeader read_restart_header(std::ifstream & in, const std::string & filename);
 
 /**
+ * @brief Why this build cannot continue from a restart file with this header, as read_restart would refuse it
+ *        (precision, dimension, missing flow variables, compression without zlib); empty if it can.
+ */
+std::vector<std::string> restart_incompatibilities(const RestartHeader & h, const std::string & filename);
+
+/**
  * @brief Read a restart file written by a DataWriter with format = "restart":
  *        every cell, or with cells, only those global cells (fields then hold
  *        their values in the order of cells).
@@ -203,6 +211,12 @@ struct CellSubset {
 };
 
 /**
+ * @brief Units and long name of a field of particle snapshots (a particle variable), or none for a quantity
+ *        (units unknown).
+ */
+std::optional<FieldDescription> particle_field_description(const std::string & name);
+
+/**
  * @brief A high-order view of the snapshots (docs/design/high_order_output.md):
  *        every owned cell as VTK Lagrange cells of one degree with nodes of
  *        their own (a cell, or two tetrahedra for a pyramid), and the fields
@@ -216,6 +230,7 @@ struct LagrangeView {
     std::string method;                   // the reconstruction, as snapshot blocks name it
     int reconstruction_order = 0;         // and its order
     std::vector<std::string> fields;      // those that can be written at the nodes
+    std::vector<std::string> c0_fields;   // and those that only the welded view writes there (Y_*)
     std::vector<std::string> requested;   // those the writers write there
     std::vector<uint64_t> first_entry;    // [owned cell in global-id order + 1]: where its Lagrange cells start
     std::vector<uint64_t> first_node;     // [Lagrange cell + 1]: where its nodes start
@@ -223,12 +238,44 @@ struct LagrangeView {
     std::vector<uint8_t> types;           // [Lagrange cell]: VTK cell type
     /** @brief A requested field's values at the nodes, [node][1 or 3 components]. */
     std::function<const rtype *(const std::string &)> values;
+    /**
+     * @brief The C0 view (continuity = "C0"): the nodes that coincide, on the
+     *        cells sharing them, one point, its values the average of theirs.
+     */
+    struct Welded {
+        bool wanted = false;             // a writer writes it
+        std::vector<uint64_t> point_of;  // [node]
+        std::vector<rtype> points;       // [point][3]
+        std::vector<uint64_t> ids;       // [point]: global, in [0, n_global)
+        uint64_t n_global = 0;
+        /** @brief A requested field's values at the points, [point][1 or 3 components]. */
+        std::function<const rtype *(const std::string &)> values;
+        uint64_t n_points() const { return points.size() / 3; }
+    } welded;
 
-    bool can_write(const std::string & name) const { return std::find(fields.begin(), fields.end(), name) != fields.end(); }
+    /** @brief Whether a field can be written at the nodes, by the welded view (for_welded) or by both views. */
+    bool can_write(const std::string & name, bool for_welded = false) const {
+        return std::find(fields.begin(), fields.end(), name) != fields.end() ||
+               (for_welded && std::find(c0_fields.begin(), c0_fields.end(), name) != c0_fields.end());
+    }
     uint64_t n_nodes() const { return first_node.empty() ? 0 : first_node.back(); }
     uint64_t n_entries() const { return types.size(); }
     /** @brief Components of a field at the nodes: 3 for the vectors U and RHOU (z zero in 2D), else 1. */
     static uint32_t components(const std::string & name) { return name == "U" || name == "RHOU" ? 3 : 1; }
+};
+
+/**
+ * @brief The C0 projection of the snapshots (continuity = "C0"): fields at
+ *        the mesh nodes, each the average of the reconstructions of the cells
+ *        sharing the node there. The solver sets point_field, the writers add
+ *        the fields they write to requested, and the solver fills values
+ *        before each snapshot whose writer writes them.
+ */
+struct NodeValues {
+    std::function<bool(const std::string &)> point_field;  // whether a field has values at the nodes
+    std::vector<std::string> requested;
+    /** @brief A requested field's values at the local mesh nodes (0 at those of no owned cell). */
+    std::function<const rtype *(const std::string &)> values;
 };
 
 
@@ -262,11 +309,16 @@ class DataWriter {
             rtype time_interval = 0.0;
             std::optional<DataFormat> format;  // empty: the default of the build and ranks
             std::vector<std::string> fields;   // empty for restart files
+            bool particles = false;                     // particle_fields given
+            std::vector<std::string> particle_fields;
+            bool mesh_output = true;                    // false: particle_fields alone
+            bool combined = true;                       // particles = "combined"
             std::optional<bool> series;
             Compression compression = Compression::NONE;
             uint64_t chunk_cells = 0;  // 0: the default
             double relative_error = 0.0;
             std::optional<bool> high_order;  // empty: on where it applies
+            bool c0 = false;                 // continuity = "C0"
         };
 
         /** @brief Reads and checks a [[write_data]] entry without the mesh or the fields. */
@@ -281,6 +333,9 @@ class DataWriter {
          * @param view_in The high-order view (vtkhdf and vtu of the whole mesh, with high_order):
          *        this writer's fields at the nodes are added to its requested ones, and each
          *        snapshot then also writes the view as <prefix>_high_order.
+         * @param nodes_in The C0 projection (vtkhdf, vtu and xdmf, with continuity = "C0"): this
+         *        writer's fields with values at the nodes are added to its requested ones and
+         *        written as point data.
          */
         void init(const Input & input,
                   std::vector<Data> & data,
@@ -288,7 +343,23 @@ class DataWriter {
                   const std::vector<std::string> & restart_variables = {},
                   const CellSubset * subset = nullptr,
                   const std::string & prefix = "",
-                  LagrangeView * view_in = nullptr);
+                  LagrangeView * view_in = nullptr,
+                  NodeValues * nodes_in = nullptr);
+
+        /**
+         * @brief Also write the particles at every snapshot (particle_fields): a VTKHDF point cloud of their
+         *        positions, ids and these fields, each rank's particles at its offset in the file.
+         * @param capture This rank's particles of the snapshot being written.
+         * @param region The region they are in, for the log, or empty for every particle.
+         */
+        void set_particles(std::vector<ParticleField> particle_fields, std::function<ParticleCloud()> capture,
+                           const std::string & region);
+        /** @brief Whether it writes the particles as a block of the mesh's file (ParaView 6.0 and later). */
+        bool combines_particles() const { return combined && particles; }
+        /** @brief Whether it writes particles. */
+        bool writes_particles() const { return static_cast<bool>(particles); }
+        /** @brief The file ParaView opens for the particle snapshots (.vtkhdf, or .vtkhdf.series), or empty. */
+        std::string particle_index_file() const;
 
         /**
          * @brief Write files on a background thread ([output] async), and
@@ -374,6 +445,12 @@ class DataWriter {
          */
         double snapshot_bytes() const;
 
+        /** @brief Whether a write at (step, t) writes the C0 projection, whose values must then be current. */
+        bool nodes_due(uint64_t step, rtype t, bool force) const {
+            return nodes && (force || due(step, t)) && step != step_last;
+        }
+        /** @brief Whether its snapshots write the C0 projection, which the step graph fills when they are due. */
+        bool projects() const { return nodes != nullptr; }
         /** @brief Whether a write at (step, t) also writes the high-order view, whose values must then be current. */
         bool high_order_due(uint64_t step, rtype t, bool force) const {
             return high_order && (force || due(step, t)) && step != step_last;
@@ -452,13 +529,31 @@ class DataWriter {
                           const std::string & reason);
         /** @brief Start sizing and hashing this rank's files of the snapshot just written, in the background. */
         void hash_written();
+        struct InFlight;
+        /** @brief Start sizing and hashing the files of w, in the background, and record them in order. */
+        void queue_hashing(std::unique_ptr<InFlight> w);
+        /**
+         * @brief The particles of the snapshot at (step, t): written by every rank of a distributed mesh, in the
+         *        background when asynchronous and not collective.
+         */
+        void write_particle_snapshot(uint64_t step, rtype t, bool force, ParticleCloud cloud);
+        /** @brief The file of particle snapshot number (the step, or with time_interval the snapshot's index). */
+        std::string particle_file(uint64_t number) const;
+        /** @brief Run job after the write in progress: in the background if asynchronous and allowed. */
+        void run_after_pending(std::function<void()> job, bool allow_async);
+        /** @brief VTKHDF files of the mesh alone: version 2 (VTKHDF_OUTPUT) is a collection of the mesh and its particles. */
+        static constexpr int64_t VTKHDF_MESH_VERSION = 1;
+        /** @brief The blocks of the collection. */
+        static constexpr const char * MESH_BLOCK = "mesh";
+        static constexpr const char * PARTICLE_BLOCK = "particles";
+        /** @brief The particle snapshots as the setup banner lists them. */
+        OutputSummary particle_summary() const;
         /**
          * @brief The output records of the hashed snapshots, in order, every rank's
          *        files gathered: those hashed on every rank, or all if wait
          *        (collective on a distributed mesh).
          */
         void record_hashed(bool wait);
-        struct InFlight;
         /** @brief The files of a hashed snapshot, every rank's (collective), each with its hash. */
         void gather_hashes(InFlight & w, bool collective) const;
         /**
@@ -500,6 +595,24 @@ class DataWriter {
         /** @brief The subset of these owned cells, with these fractions of every cell, numbered in global order (collective). */
         void select_subset(const std::vector<uint32_t> & cells, const std::vector<double> & fractions);
         void write_vtkhdf_series(const Index & series) const;
+        /** @brief The snapshots of the .vtkhdf.series index of file_prefix that a run restarted at t keeps. */
+        static Index kept_series(const std::string & file_prefix, rtype t);
+        /**
+         * @brief The snapshots of a series index (of its block, if given) up to t, which rank 0 describes into
+         *        steps (collective): vtkhdf_series::resume.
+         */
+        Index resume_index(const std::string & index, rtype t, const std::string & legacy, const std::string & block,
+                           bool first, std::vector<vtkhdf_series::Step> & steps) const;
+        /** @brief A .vtkhdf.series index of the files of series, named after file_prefix. */
+        static void write_series_index(const std::string & file_prefix, const Index & series);
+        /**
+         * @brief The particles of a snapshot as a VTKHDF PolyData of vertices, a file of its own; each rank's
+         *        after the lower ranks'.
+         */
+        void write_particles(const std::string & filename, const Block & block, const ParticleCloud & cloud);
+        void resume_particles(rtype t);
+        /** @brief The snapshot block of the particles at (step, t). */
+        Block particle_block(uint64_t step, rtype t, bool force) const;
         /** @brief Whether this snapshot writes the series' mesh file. */
         bool writes_vtkhdf_mesh() const { return one_file && !subset_update && !vtkhdf_mesh_ready && !vtkhdf_reuse_mesh; }
         std::string vtkhdf_mesh_file() const { return prefix + "_mesh.vtkhdf"; }
@@ -525,7 +638,22 @@ class DataWriter {
         // The high-order view: its writer, or as that writer the view and its fields at the nodes
         std::unique_ptr<DataWriter> high_order;
         const LagrangeView * view = nullptr;
-        std::vector<Field> node_fields;  // no components: their values come from view
+        bool welded = false;  // writes view's welded points (continuity = "C0")
+        uint64_t view_points() const { return welded ? view->welded.n_points() : view->n_nodes(); }
+        // continuity = "C0": the projection, whose values at the nodes node_fields take
+        const NodeValues * nodes = nullptr;
+        std::vector<Field> node_fields;  // their values come from view or nodes
+        uint32_t node_components(const Field & field) const {
+            return view ? LagrangeView::components(field.name) : field.n_vtk_components();
+        }
+        /** @brief The values of a node field at the given local nodes, from the local nodes' (C0). */
+        std::vector<rtype> at_nodes(const Field & field, const std::vector<rtype> & local,
+                                    const std::vector<uint32_t> & at) const;
+        /**
+         * @brief vtkhdf, C0 on curved cells: appends to out the values of the quadratic nodes of the written cells
+         *        in file order, each its cell's multilinear interpolation of the local nodes' values (collective).
+         */
+        void append_quadratic_nodes(const Field & field, const std::vector<rtype> & local, std::vector<rtype> & out) const;
 
         std::string prefix;
         uint64_t interval = 0;
@@ -610,6 +738,8 @@ class DataWriter {
         bool hdf5_mesh_written = false;
         bool hdf5_reuse_mesh = false;  // a continued series: check the mesh file rather than write it
         uint64_t hdf5_n_nodes = 0, hdf5_topology_size = 0;
+        std::vector<uint32_t> hdf5_nodes;  // the local nodes written, in the order of hdf5_node_order
+        GlobalOrder hdf5_node_order;
         // VTKHDF output: this rank's block of the topology, in global order, built by the first snapshot
         struct VtkhdfMesh {
             bool built = false;
@@ -620,6 +750,10 @@ class DataWriter {
             std::vector<uint8_t> types;                      // cells only
             GlobalOrder order;                               // of the cells
             std::vector<uint32_t> repeat;                    // high-order view: Lagrange cells of each block cell
+            std::vector<uint32_t> nodes;                     // C0: the local nodes of point_order's points
+            // C0: per written cell, its quadratic nodes' corners (local nodes), each list after its length
+            std::vector<std::vector<uint32_t>> extra_corners;
+            GlobalOrder point_order;
         } vtkhdf;
         // vtkhdf with series = true (the default): a file per snapshot, the mesh in <prefix>_mesh.vtkhdf unless
         // it changes, and the series file <prefix>.vtkhdf, an index of them (vtkhdf_series.h) built by rank 0
@@ -627,6 +761,19 @@ class DataWriter {
         std::vector<vtkhdf_series::Step> series_steps;
         bool vtkhdf_mesh_ready = false;  // the mesh file is written, or checked
         bool vtkhdf_reuse_mesh = false;  // a continued series: check the mesh file rather than write it
+        // Particle snapshots (particle_fields), and whether the writer has cell fields too
+        struct ParticleOutput {
+            std::vector<ParticleField> fields;
+            std::function<ParticleCloud()> capture;
+            std::string region;
+            std::string prefix;  // of its files
+            std::vector<vtkhdf_series::Step> series_steps;  // rank 0: the snapshots its series index lists
+            Index history;       // its files, without series
+            std::unique_ptr<InFlight> in_flight;
+        };
+        std::unique_ptr<ParticleOutput> particles;
+        bool mesh_output = true;  // false: particle_fields only
+        bool combined = false;    // the series index is a collection of the mesh and the particles
 };
 
 #endif // DATA_WRITER_H

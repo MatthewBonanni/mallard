@@ -16,6 +16,7 @@
 #include <Kokkos_Core.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -1168,6 +1169,55 @@ TEST(StepQueueTest, TriggersOnConvergenceAreEvaluatedOnTheDevice) {
     at_step.extra = convergence + "[[triggers]]\nname = \"values\"\nwhen = \"step == " + std::to_string(at) +
                     "\"\ndo = \"checkpoint\"\n";
     EXPECT_EQ(run_case("convergence_triggers", c, 3).queued, run_case("convergence_triggers_at_step", at_step, 3).queued);
+}
+
+// A trigger on the progress rows' residuals reads, from the step after a row, the residuals the host computed at it,
+// and the queue stops at every row for them: the run stops after the first row whose residuals are all at or below
+// the condition's, wherever the device runs ahead, and the firing records them by their names. Catches the device
+// reading stale residuals, residuals under each other's names, or a stop at another step.
+TEST(StepQueueTest, TriggersOnResidualsStopAfterTheRowThatMeetsThem) {
+    Case c;
+    c.run = "n_steps = 60\ncfl = 0.5\n";
+    c.extra = "check_interval = 5\n";
+    c.distributed = comm::size() > 1;
+    const Outcome reference = run_case("residual_triggers_reference", c, 0);
+    std::vector<std::pair<uint64_t, std::array<double, 3>>> rows;
+    // Outcome::log's lines are without_timing's: members as name:value, numbers to 17 digits
+    const auto number = [](const std::string & line, const std::string & name, const size_t from = 0) {
+        for (size_t at = line.find(name + ":", from); at != std::string::npos; at = line.find(name + ":", at + 1)) {
+            if (at > 0 && (line[at - 1] == '{' || line[at - 1] == ',')) return std::stod(line.substr(at + name.size() + 1));
+        }
+        return std::numeric_limits<double>::quiet_NaN();
+    };
+    for (const std::string & line : reference.log) {
+        const size_t r = line.find("residuals:{");
+        if (line.find("type:\"progress\"") == std::string::npos || r == std::string::npos) continue;
+        rows.push_back({uint64_t(number(line, "step")), {number(line, "rho", r), number(line, "momentum", r), number(line, "energy", r)}});
+    }
+    // Every rank reads the run's one log, so root's row alone sets the thresholds
+    const bool sets = comm::is_root() && rows.size() > 6;
+    std::vector<double> at = comm::allgatherv(sets ? std::vector<double>(rows[6].second.begin(), rows[6].second.end())
+                                                   : std::vector<double>{});
+    ASSERT_EQ(at.size(), 3u);
+    char when[256];
+    std::snprintf(when, sizeof when, "residuals_RHO <= %.17g and residuals_MOMENTUM <= %.17g and residuals_ENERGY <= %.17g",
+                  at[0], at[1], at[2]);
+    c.extra += std::string("[[triggers]]\nname = \"steady\"\nwhen = \"") + when + "\"\ndo = \"stop\"\n";
+    const Outcome o = expect_queue_invariant("residual_triggers", c);
+    if (!comm::is_root()) return;
+    const auto met = std::find_if(rows.begin(), rows.end(), [&](const auto & row) {
+        return row.second[0] <= at[0] && row.second[1] <= at[1] && row.second[2] <= at[2];
+    });
+    EXPECT_EQ(o.step, met->first + 1);
+    bool fired = false;
+    for (const std::string & line : o.log) {
+        if (line.find("kind:\"trigger\"") == std::string::npos) continue;
+        fired = true;
+        EXPECT_EQ(number(line, "residuals_RHO"), met->second[0]) << line;
+        EXPECT_EQ(number(line, "residuals_MOMENTUM"), met->second[1]) << line;
+        EXPECT_EQ(number(line, "residuals_ENERGY"), met->second[2]) << line;
+    }
+    EXPECT_TRUE(fired);
 }
 
 /**

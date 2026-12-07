@@ -20,6 +20,9 @@ set(MALLARD_TEST_SOURCES
     case_template_test.cpp
     front_end_test.cpp
     cli_test.cpp
+    session_test.cpp
+    run_ctl_test.cpp
+    json_schema.cpp
     cpp_api_test.cpp
     time_integrator_test.cpp
     binding_test.cpp
@@ -63,6 +66,7 @@ set(MALLARD_TEST_SOURCES
     boundary_coordinates_test.cpp
     boundary_profiles_test.cpp
     synthetic_inflow_test.cpp
+    precursor_inflow_test.cpp
     provenance_test.cpp
     health_test.cpp
     input_upgrade_test.cpp
@@ -83,6 +87,9 @@ set(MALLARD_TEST_SOURCES
     step_queue_test.cpp
     gated_test.cpp
     statistical_convergence_test.cpp
+    particle_output_test.cpp
+    particle_crossings_test.cpp
+    particle_trajectories_test.cpp
     particles_coupling_test.cpp
     particles_evaporation_test.cpp
     particles_injection_test.cpp
