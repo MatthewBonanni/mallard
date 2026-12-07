@@ -1,5 +1,6 @@
 # For the key catalog only (tools/dev/input_catalog.py): solid particles with
-# every key of [particles] and [[particles.walls]] given.
+# every key of [particles], [[particles.walls]], [[particles.crossings]], [[particles.trajectories]] and
+# [[particles.fluxes]] given.
 
 [run]
 n_steps = 1
@@ -65,3 +66,31 @@ tangential_restitution = 0.9
 [[particles.walls]]
 zones = ["left", "right"]
 interaction = "stick"
+
+[[particles.crossings]]
+name = "caught"
+region = "left"
+fields = ["V", "T_P"]
+file = "caught.csv"
+
+[[particles.crossings]]
+name = "ring"
+region = {type = "boundary", of = {type = "disk", center = [0.5, 0.5], radius = 0.2}}
+
+[[particles.trajectories]]
+name = "near"
+interval = 1
+fraction = 1.0
+region = {type = "disk", center = [0.5, 0.5], radius = 0.1}
+fields = ["V"]
+file = "near.csv"
+
+[[particles.trajectories]]
+name = "all"
+time_interval = 0.01
+
+[[particles.fluxes]]
+name = "deposition"
+region = "left"
+interval = 10
+file = "deposition.csv"
