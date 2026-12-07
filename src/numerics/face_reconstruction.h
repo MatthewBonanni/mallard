@@ -593,6 +593,18 @@ class TENO : public FaceReconstruction {
         // Largest degree of the central polynomials of cells whose stencils reach a
         // curved wall without mirror images: one-sided fits of higher degree grow there
         uint8_t curved_wall_degree = 3;
+        // Central fits of cells with curved symmetry faces or resting walls take no flow through them
+        // (boundary-constrained least squares, init_wall_constraints)
+        bool wall_constraints = true;
+        // (row + 1): the first of each table row's wall points, empty without any; (point): its face and
+        // quadrature point, unit normal, and gains (l, d) by which the fit's normal momentum there corrects
+        // coefficient l of momentum component d
+        Kokkos::View<uint32_t *> wall_start;
+        Kokkos::View<uint32_t *[2]> wall_point;
+        Kokkos::View<rtype *[N_DIM]> wall_normal;
+        Kokkos::View<rtype ***> wall_gain;
+        /** @brief The wall constraints of the central fits, from the tables (after they are set up or rebuilt). */
+        void init_wall_constraints();
         rtype max_condition = 1.0e8;
         uint8_t slice_shift = teno::SLICE_SHIFT;  // log2 of the cells per slice of the packed stencils
         // Pseudo-inverses stored in single precision (opt-in: halves the

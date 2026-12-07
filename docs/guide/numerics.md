@@ -334,7 +334,7 @@ and 1 more.
 | `cache_single_precision` | `false` | Store the cache in single precision (half the size) |
 | `single_precision_tables` | `false` | 3D, single gas: keep the matrices in single precision on the device: ~40% less memory, 3–8% faster, results change at round-off |
 | `troubled_capacity` | 0.125 (3D), 1 (2D) | Share of cells the troubled-cell passes handle at a time (memory) |
-| `curved_mirrors`, `curved_wall_degree` | `false`, 3 | Stencils at [curved walls](meshes.md#curved-boundaries) |
+| `curved_mirrors`, `curved_wall_constraints`, `curved_wall_degree` | `false`, `true`, 3 | Stencils at [curved walls](meshes.md#curved-boundaries) |
 
 Pitfalls:
 
