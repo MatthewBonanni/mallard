@@ -4,7 +4,8 @@
   3
  ],
  "set_in": [
-  "examples/channel_inflow_retau180/input.toml"
+  "examples/channel_inflow_retau180/input.toml",
+  "examples/precursor_channel/input.toml"
  ],
  "type": "number"
 }
