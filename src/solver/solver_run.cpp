@@ -290,6 +290,7 @@ void Solver::after_step(const Kokkos::Timer & step_timer, const double capture_b
     write_integrals();
     // Probes first, so that triggers read this step's values and restarts carry their state
     write_probes();
+    if (particles) particles->write_crossings(step, static_cast<double>(t), static_cast<double>(dt));
     write_particle_probes();
     update_convergence();
     act_on_triggers();
