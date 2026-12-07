@@ -12,8 +12,12 @@ velocity v_t = tau g (1 - rho / rho_p) / f(Re(v_t)) with the drag law's f
 (Stokes: f = 1; Schiller-Naumann: 1 + 0.15 Re^0.687) by fixed-point
 iteration, and the Stokes value for comparison. Particles whose relaxation time
 is below the run's step relax to it exponentially within each step; all
-approach it as e^(-t / tau). A particle more than 1e-3 v_t off (plus the rest
-of its transient) fails. Exits 1 on any failure.
+approach it as e^(-t / tau). The metrics, DROPLETS_velocity and
+DROPLETS_cross (smoke_... for smoke), are the largest difference of a
+particle's settling velocity from v_t and the largest velocity across gravity,
+relative to v_t (a missing particle makes them NaN); exits 1 if one is beyond
+its tolerance in validate.toml (`mallard validate particle_settling` runs the
+case and this script).
 """
 import argparse
 import math
@@ -22,6 +26,8 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / ".." / ".." / "tools"))
+from mallard import validate  # noqa: E402
 
 
 def read_particles(prefix):
@@ -71,17 +77,17 @@ def main():
     print(f"terminal velocity: {v_t:.6g} m/s ({drag}), Stokes' law {v_stokes:.6g} m/s")
     rows = read_particles(args.prefix)
     transient = math.exp(-t / tau)
-    tol = 1e-3 + transient
-    failed = 0
+    worst, cross = 0.0, 0.0
     for r in rows:
         v = -r["V_Y"]
         err = abs(v - v_t) / v_t
-        ok = err <= tol and abs(r["V_X"]) <= 1e-12 * v_t
-        failed += not ok
-        print(f"  particle {int(r['id'])}: v = {v:.6g} m/s, {err:.1e} of v_t{'' if ok else '  FAIL'}")
-    print(f"{len(rows) - failed} of {len(rows)} particles within {tol:.1e} of v_t (rest of the transient {transient:.1e})")
-    return 1 if failed or not rows else 0
-
+        worst, cross = max(worst, err), max(cross, abs(r["V_X"]) / v_t)
+        print(f"  particle {int(r['id'])}: v = {v:.6g} m/s, {err:.1e} of v_t")
+    print(f"{len(rows)} particles; rest of the transient {transient:.1e}")
+    name = "smoke" if inp.name == "smoke.toml" else "droplets"
+    if not rows:
+        worst = cross = math.nan
+    return validate.verdict(HERE, {f"{name}_velocity": worst, f"{name}_cross": cross})
 
 if __name__ == "__main__":
     sys.exit(main())

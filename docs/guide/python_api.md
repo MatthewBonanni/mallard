@@ -247,4 +247,33 @@ Options: `quantity`, `time`, `average`, `order`, `safety_factor`, `sizes`, `fiel
 (`mallard post convergence --help`). A quantity that diverges is a result, not an error (exit status 1
 with a report): each quantity's verdict says so.
 
+## `mallard.validate`
+
+### `mallard.validate.verdict(directory, metrics)`
+
+Reports the metrics a case's script measured: {name: value}, or {name: (value, reference)} for a
+reference the script computes (an exact solution of the input's parameters). Under `mallard validate`,
+hands them to the runner and returns 0; run by hand, compares them with the tolerances of DIRECTORY's
+validate.toml (the full variant of the case that names them), prints each, and returns 1 if one fails.
+
+### `mallard.validate.cases(root=None)`
+
+Every case of the validate.toml files under ROOT (default: the data directory), in the order of their
+names. Raises CaseError for a malformed file or a name used twice.
+
+### `mallard.validate.load(path)`
+
+The cases of a validate.toml, each a dict: name, title, validates, reference, reference_kind, tags, dim,
+ranks, docs, directory, full (runs, scripts, metrics, cost) and reduced (the same, or None). Raises CaseError
+when the file is not as docs/guide/validation.md describes.
+
+### `mallard.validate.compare(m, value, reference=None)`
+
+Whether a metric's value is within its tolerance, and the reference it was compared with (the case's,
+else the script's). A NaN never passes; abs and rel need a reference.
+
+### `mallard.validate.CaseError`
+
+A validate.toml that does not describe its cases as docs/guide/validation.md says.
+
 <!-- END GENERATED reference -->
