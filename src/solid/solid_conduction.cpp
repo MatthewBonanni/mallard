@@ -487,15 +487,15 @@ void SolidConduction::face_values(const Kokkos::View<uint32_t *> & faces, const 
     const auto k = conductivity;
     const auto T = temperature;
     const auto g = gradient;
-    gated::parallel_for("solid_face_values", faces.extent(0), KOKKOS_LAMBDA(const uint32_t r) {
-        const uint32_t f = faces(r);
+    gated::parallel_for("solid_face_values", faces.extent(0), KOKKOS_LAMBDA(const uint32_t j) {
+        const uint32_t f = faces(j);
         const int32_t c = cells_of_face(f, 0);
         rtype dn = 0.0_r;
         FOR_I_DIM dn += (xf(f, i) - xc(c, i)) * normals(f, i) / area(f);
         rtype T_t = T(c);
         FOR_I_DIM T_t += g(c, i) * (xf(f, i) - xc(c, i) - dn * normals(f, i) / area(f));
-        out(r, 0) = T_t;
-        out(r, 1) = k(c) / dn;
+        out(j, 0) = T_t;
+        out(j, 1) = k(c) / dn;
     });
 }
 
