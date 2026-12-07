@@ -224,6 +224,53 @@ region = {type = "sphere", center = [0, 0, 0], radius = 2e-3, edge = 5e-4}
 
 In 2D totals are per unit depth, in axisymmetric runs per radian.
 
+### Moving heat sources
+
+A laser, a spark carried by the flow, or a torch sweeping a surface is a
+source whose position moves with time. Write it as an expression of `x`, `y`,
+`z`, and `t`: the expression is evaluated on the device at every stage, so the
+source follows any path, and a captured step (CUDA graphs) follows it too. A
+Gaussian beam of power `P` per unit depth (2D) moving at speed `v` along `y`:
+
+```toml
+# examples/moving_heat_source: 6 kW/m in a Gaussian of radius 0.15 mm, centered
+# at x = 0.8 mm and moving up at 25 m/s
+[[sources]]
+name = "laser"
+rhoE = """\
+    var r := 1.5e-4; var yc := -4e-4 + 25 * t; \
+    6e3 / (pi * r^2) * exp(-((x - 8e-4)^2 + (y - yc)^2) / r^2)"""
+```
+
+Any path works the same way: an arc (`xc := x0 + R cos(w t)`,
+`yc := y0 + R sin(w t)`), a raster scan (`floor` and `%` of `t`), or a helix
+in 3D with `z`. The beam above integrates to `P` wherever its center is at
+least `2 r` from the boundaries. A moving region with `total = true`
+([moving regions](geometry.md#moving-regions)) gives instead a sharp-edged
+spot whose integral is exact on any mesh.
+
+![A Gaussian beam sweeping up through H2/air at 25 m/s: the temperature and the flame front at four times, the time each point of the path ignites against the beam's passage, and the consumption speed of the flame it leaves against Cantera's laminar flame speed](../images/guide/moving_heat_source-light.svg#gh-light-mode-only)
+![A Gaussian beam sweeping up through H2/air at 25 m/s: the temperature and the flame front at four times, the time each point of the path ignites against the beam's passage, and the consumption speed of the flame it leaves against Cantera's laminar flame speed](../images/guide/moving_heat_source-dark.svg#gh-dark-mode-only)
+
+In `examples/moving_heat_source` the beam ignites stoichiometric H2/air at
+1 atm along its path: every point burns within 11 us of the beam's center
+passing it, and the flame it leaves runs on alone at a consumption speed 1.3%
+above Cantera's 2.331 m/s, on 2,257 cells in 8 minutes on 2 CPU threads
+(`check_ignition.py` checks the run).
+
+Pitfalls:
+
+- Resolve the beam: a radius of at least 3 cells. A narrower Gaussian falls
+  between the cell centroids, where the expression is sampled, and the energy
+  deposited depends on where its center is.
+- The energy goes into the gas at whatever density it has, so gas that expands
+  as it heats takes more energy per unit mass. In the example 6 kW/m ignites
+  the mixture at about 2,400 K, 8 kW/m overheats it to 3,300 K under the beam
+  (and the time step falls by a third), and 4 kW/m heats it to 1,270 K without
+  igniting it.
+- The pressure waves of the heating need a way out: a characteristic
+  (`nscbc`) outlet lets them leave instead of ringing in a closed domain.
+
 ### Sources of the solution
 
 Sources may read the local state, e.g. a relaxation `-k (rho - rho_ref)`, a

@@ -392,6 +392,20 @@ post = ["tools/post/plot_vtu.py $(last solut/flame) flame.png --line --var T"]
 results = "flame.png, the temperature profile"
 quick = ["run.t_stop = 1.0e-5"]
 
+[[templates]]
+name = "moving_heat_source"
+group = "reacting"
+summary = "A laser-like heat source moving along a path (an expression of x, y, t) ignites H2/air"
+source = "examples/moving_heat_source"
+files = ["input.toml", "check_ignition.py"]
+dim = 2
+threads = 2
+cost = "2,257 cells, about 8 minutes on 2 threads"
+post = ["check_ignition.py ."]
+quick_post = ["tools/post/plot_vtu.py $(last solut/ignition) ignition.png --var T"]
+results = "the checks of where and when the beam ignites the mixture and of the flame speed against Cantera; ignition.png, the temperature (--quick)"
+quick = ["run.t_stop = 5.0e-5"]
+
 # ------------------------------------------------------------- tutorials
 # The tutorials' scripts stay in Mallard's tutorials/ ({data}), next to the
 # shared code they import; their figures go to figures/. {mallard} is the mallard that
