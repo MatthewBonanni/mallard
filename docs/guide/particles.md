@@ -102,7 +102,7 @@ time_interval = 0.1
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 5 more.
+and 6 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -1369,7 +1369,7 @@ interval = 100
 [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex),
 [`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step),
 [`particle_wake`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-wake)
-and 2 more.
+and 3 more.
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field
