@@ -30,9 +30,6 @@ class RegionRepeatRotate : public Table {
         RegionRepeatRotate & angle(const Value & v) { put("angle", v); return *this; }
         /** @brief A key of a region (docs/input.md#regions). 3D.
          */
-        RegionRepeatRotate & axes(const Value & v) { put("axes", v); return *this; }
-        /** @brief A key of a region (docs/input.md#regions). 3D.
-         */
         RegionRepeatRotate & axis(const Value & v) { put("axis", v); return *this; }
 };
 
