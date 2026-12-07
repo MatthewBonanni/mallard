@@ -52,6 +52,7 @@
 #include "step_queue.h"
 #include "divergence_report.h"
 #include "synthetic_inflow.h"
+#include "precursor_inflow.h"
 #include "source_terms.h"
 #include "wall_exchange.h"
 #include "expression.h"
@@ -152,6 +153,7 @@ struct BoundaryEntry {
     // inlet_state with nscbc: the mean velocity and Reynolds stress, and synthetic turbulence
     std::shared_ptr<const InletProfile> inlet;
     std::optional<SyntheticInflow::Settings> turbulence;
+    std::optional<PrecursorInflow::Settings> precursor;
 };
 
 /** @brief Thrown inside the time loop when the state stops being valid; run() handles it. */
@@ -1877,8 +1879,8 @@ class Solver {
         Kokkos::View<rtype> characteristic_time;  // device: t + dt, the time of the inlet targets at the step end
         bool characteristic_state_set = false;   // char_state holds the faces' state (from a step or a restart)
         Kokkos::View<rtype *[2]> characteristic_start;  // error control: char_state at the step's start
-        // Synthetic turbulence of inlets, and the time of the targets in char_target
-        std::vector<std::unique_ptr<SyntheticInflow>> inflows;
+        // Synthetic turbulence and precursor planes of inlets, and the time of the targets in char_target
+        std::vector<std::unique_ptr<InflowGenerator>> inflows;
         // Velocities of inlet_state with nscbc depending on t
         TimedInletTargets timed_inlets;
         rtype t_inflow = -1.0;
