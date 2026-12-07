@@ -169,7 +169,11 @@ def main():
         u_u.append(g["U_X"][fresh].mean())
         s_c.append(-np.sum(g["OMEGA_H2"]) * dx * dy / (g["RHO"][fresh].mean() * (y_u - y_b) * length))
     t_s, x_f, l_f, s_c, u_u = map(np.array, (t_s, x_f, l_f, s_c, u_u))
-    report(t_s.size > 2 and not np.isnan(x_f).any() and np.all(np.diff(x_f) > 0),
+    if t_s.size < 3 or t_s[-1] < T_SETTLED:
+        report(False, f"on its own: the run ends at {1e3 * snaps[-1][0]:.3f} ms, before the flame can be measured "
+                      f"(from {1e3 * T_SETTLED:.2f} ms)")
+        sys.exit(1)
+    report(not np.isnan(x_f).any() and np.all(np.diff(x_f) > 0),
            f"on its own: from t = {1e3 * t_s[0]:.3f} ms, with the beam gone, the front moves from x = "
            f"{1e3 * x_f[0]:.3f} to {1e3 * x_f[-1]:.3f} mm in {t_s.size} snapshots, never back")
 
