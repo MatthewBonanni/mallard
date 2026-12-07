@@ -1132,23 +1132,47 @@ L 646.812813 256.272
    </g>
    <g id="legend_2">
     <g id="line2d_32">
-     <path d="M 447.16125 73.79056 
-L 457.16125 73.79056 
-L 457.16125 73.79056 
-L 467.16125 73.79056 
-L 467.16125 73.79056 
+     <path d="M 488.912813 47.56744 
+L 498.912813 47.56744 
+L 498.912813 47.56744 
+L 508.912813 47.56744 
+L 508.912813 47.56744 
 " style="fill: none; stroke: #f2a04d; stroke-width: 1.8; stroke-linecap: square"/>
     </g>
     <g id="text_39">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="475.16125" y="77.29056" transform="rotate(-0 475.16125 77.29056)">seeds less summed PARCELS_NET</text>
+     <!-- seeds $-\,\Sigma$ PARCELS_NET -->
+     <g style="fill: #ece4e7" transform="translate(516.912813 51.06744)">
+      <text>
+       <tspan x="0" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">s</tspan>
+       <tspan x="5" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">e</tspan>
+       <tspan x="10.561523" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">e</tspan>
+       <tspan x="16.123047" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">d</tspan>
+       <tspan x="21.68457" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">s</tspan>
+       <tspan x="26.68457" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7"> </tspan>
+       <tspan x="45.783724" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7"> </tspan>
+       <tspan x="48.562044" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">P</tspan>
+       <tspan x="55.231966" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">A</tspan>
+       <tspan x="61.901888" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">R</tspan>
+       <tspan x="69.123568" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">C</tspan>
+       <tspan x="76.345247" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">E</tspan>
+       <tspan x="83.015169" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">L</tspan>
+       <tspan x="88.576693" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">S</tspan>
+       <tspan x="95.246615" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">_</tspan>
+       <tspan x="100.808138" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">N</tspan>
+       <tspan x="108.029818" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">E</tspan>
+       <tspan x="114.69974" y="-0.625" style="font-size: 10px; font-family: 'Helvetica'; fill: #ece4e7">T</tspan>
+       <tspan x="29.462891" y="-0.625" style="font-size: 10px; font-family: 'DejaVu Sans'; fill: #ece4e7">−</tspan>
+       <tspan x="39.465365" y="-0.625" style="font-size: 10px; font-family: 'DejaVu Sans'; fill: #ece4e7">Σ</tspan>
+      </text>
+     </g>
     </g>
     <g id="line2d_33">
      <g>
-      <use xlink:href="#m1350512c38" x="457.16125" y="87.989779" style="fill-opacity: 0; stroke: #7fb0ea"/>
+      <use xlink:href="#m1350512c38" x="498.912813" y="61.766659" style="fill-opacity: 0; stroke: #7fb0ea"/>
      </g>
     </g>
     <g id="text_40">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="475.16125" y="91.489779" transform="rotate(-0 475.16125 91.489779)">probe count</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="516.912813" y="65.266659" transform="rotate(-0 516.912813 65.266659)">probe count</text>
     </g>
    </g>
   </g>
