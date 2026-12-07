@@ -162,18 +162,19 @@ class ConditionalStatistics {
         uint64_t interval = 1;
         rtype t_start = 0.0;
         bool distributed = false, nccl = false;
-        int bits = 0;  // fixed point: each limb of a term is at most 2^bits
-        int volume_bits = 0;
         Particles * sampled_particles = nullptr;
 
         Kokkos::View<int32_t *> codes;
         Kokkos::View<rtype *> volume;
         Kokkos::View<double *> fraction;  // region fraction per cell, empty without one
+        Kokkos::View<double *> unit;      // fixed point {2^bits, 2^(bits + 1)}: each limb of a term is at most 2^bits
         Kokkos::View<double *> largest;   // [quantity]
         Kokkos::View<int64_t *> sums;     // [(bin * quantities + q) * 2 + limb]
         Kokkos::View<double *> acc;       // [bin * (1 + 2 fields)]: W, then mean and M2 of each field
         Kokkos::View<double **, Kokkos::LayoutRight> particle_values;  // (slot, on then fields)
         Kokkos::View<double *> particle_weight;                       // (slot)
+        Kokkos::View<int64_t *> n_particles;                          // [1]: weighted particles on all ranks
+        Kokkos::View<double *> volume_unit;
         Kokkos::View<double *> volume_largest;                        // [1]
         Kokkos::View<int64_t *> volume_sums;                          // [bin * 2 + limb]
         Kokkos::View<double *> volume_acc;                            // [bin]: time-weighted volume

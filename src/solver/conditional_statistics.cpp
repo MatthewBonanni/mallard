@@ -117,17 +117,28 @@ KOKKOS_INLINE_FUNCTION double from_limbs(const int64_t hi, const int64_t lo, con
 constexpr uint32_t CELLS_PER_TEAM = 4096;
 constexpr size_t TEAM_SCRATCH_BYTES = 32768;
 
-/** @brief Fixed-point bits of each term for sums of n_global terms, below 2^62 in all. */
-int bits_for(const uint64_t n_global) {
-    return 62 - static_cast<int>(std::ceil(std::log2(static_cast<double>(n_global) + 1.0)));
+/** @brief The fixed-point unit of each term, {2^bits, 2^(bits + 1)}, for sums of n_global terms below 2^62 in all. */
+KOKKOS_INLINE_FUNCTION Kokkos::pair<double, double> unit_for(const uint64_t n_global) {
+    int bits = 62;
+    for (uint64_t m = n_global; m > 0; m >>= 1) bits--;
+    return {Kokkos::ldexp(1.0, bits), Kokkos::ldexp(1.0, bits + 1)};
+}
+
+/** @brief A unit view holding unit_for(n_global). */
+Kokkos::View<double *> unit_view(const std::string & name, const uint64_t n_global) {
+    const auto u = unit_for(n_global);
+    Kokkos::View<double *> unit(name, 2);
+    const double h[2] = {u.first, u.second};
+    Kokkos::deep_copy(unit, Kokkos::View<const double *, Kokkos::HostSpace>(h, 2));
+    return unit;
 }
 
 /**
  * @brief The exact sums of terms.term(i, q) over samples [0, n) per bin terms.bin(i), into sums
- *        [(bin * Q + q) * 2 + limb] at scale 2^bits / largest(q), reduced over the ranks (collective).
+ *        [(bin * Q + q) * 2 + limb] at scale unit(0) / largest(q), reduced over the ranks (collective).
  */
 template <class T>
-void bin_terms(const T & terms, const uint32_t n, const uint32_t Q, const uint32_t B, const int bits,
+void bin_terms(const T & terms, const uint32_t n, const uint32_t Q, const uint32_t B, const Kokkos::View<double *> & unit,
                const Kokkos::View<double *> & largest, const Kokkos::View<int64_t *> & sums, const bool distributed,
                const bool nccl) {
     using DeviceMemory = Kokkos::DefaultExecutionSpace::memory_space;
@@ -140,16 +151,15 @@ void bin_terms(const T & terms, const uint32_t n, const uint32_t Q, const uint32
 
     const Kokkos::View<double *> big = largest;
     const Kokkos::View<int64_t *> s = sums;
-    const double top = std::ldexp(1.0, bits), lo_scale = std::ldexp(1.0, bits + 1);
     gated::fill(s, int64_t(0));
     const uint32_t slots = B * Q * 2;
-    // A sample's limbs of quantity q at scale 2^bits / largest(q)
+    // A sample's limbs of quantity q at scale unit(0) / largest(q)
     const auto add = KOKKOS_LAMBDA(const uint32_t c, int64_t * hist) {
         const uint32_t b = terms.bin(c);
         for (uint32_t q = 0; q < Q; q++) {
             if (!(big(q) > 0.0)) continue;
             int64_t h, l;
-            limbs(terms.term(c, q), top / big(q), lo_scale, h, l);
+            limbs(terms.term(c, q), unit(0) / big(q), unit(1), h, l);
             Kokkos::atomic_add(&hist[(b * Q + q) * 2], h);
             Kokkos::atomic_add(&hist[(b * Q + q) * 2 + 1], l);
         }
@@ -326,17 +336,17 @@ void ConditionalStatistics::init(const Input & entry, uint32_t index, const std:
 
     const auto global = [&](const uint64_t n) { return distributed ? comm::allreduce(n, comm::Op::SUM) : n; };
     const uint64_t n_cells_global = global(mesh.n_owned());
-    bits = bits_for(n_cells_global);
+    unit = unit_view("conditional_unit", n_cells_global);
     const uint32_t Q = quantities(), B = n_grid_bins() + 1;
     if (on_particles) {
         const uint32_t slots = sampled_particles->get_capacity();
-        bits = bits_for(global(slots));
+        n_particles = Kokkos::View<int64_t *>("conditional_particles", 1);
         particle_values = Kokkos::View<double **, Kokkos::LayoutRight>("conditional_particle_values", slots, h_codes.size());
         particle_weight = Kokkos::View<double *>("conditional_particle_weight", slots);
         density = std::all_of(h_codes.begin(), h_codes.begin() + n_on, [](const int32_t c) { return c >= 0; });
     }
     if (density) {
-        volume_bits = bits_for(n_cells_global);
+        volume_unit = unit_view("conditional_volume_unit", n_cells_global);
         volume_largest = Kokkos::View<double *>("conditional_volume_largest", 1);
         volume_sums = Kokkos::View<int64_t *>("conditional_volume_sums", size_t(B) * 2);
         volume_acc = Kokkos::View<double *>("conditional_volume_acc", B);
@@ -400,34 +410,48 @@ void ConditionalStatistics::sample_at(const rtype * t_device, const CellSampler 
     if (on_particles) {
         sampled_particles->conditional_values(codes, sampler, fraction, mass, particle_values, particle_weight);
         const ParticleTerms p_terms{particle_values, particle_weight, n_on, n_bins[0], n1, lo[0], lo[1], scale0, scale1};
-        bin_terms(p_terms, static_cast<uint32_t>(particle_weight.extent(0)), Q, B, bits, largest, sums, distributed, nccl);
+        // The unit follows the global number of weighted particles, the same on any number of ranks
+        const uint32_t slots = static_cast<uint32_t>(particle_weight.extent(0));
+        const Kokkos::View<double *> pw = particle_weight;
+        using DeviceMemory = Kokkos::DefaultExecutionSpace::memory_space;
+        gated::parallel_reduce("conditional_particles", slots, KOKKOS_LAMBDA(const uint32_t i, int64_t & m) {
+            m += pw(i) != 0.0 ? 1 : 0;
+        }, Kokkos::Sum<int64_t, DeviceMemory>(Kokkos::View<int64_t, DeviceMemory>(n_particles.data())));
+        if (distributed) comm::allreduce_device(n_particles, comm::Op::SUM, nccl);
+        const Kokkos::View<double *> u = unit;
+        const Kokkos::View<int64_t *> np = n_particles;
+        gated::parallel_for("conditional_unit", 1, KOKKOS_LAMBDA(const int) {
+            const auto v = unit_for(static_cast<uint64_t>(np(0)));
+            u(0) = v.first;
+            u(1) = v.second;
+        });
+        bin_terms(p_terms, slots, Q, B, unit, largest, sums, distributed, nccl);
         if (density) {
             // The cells' volumes in the bins of on, with no fields
             Terms cells = terms;
             cells.mass = false;
             cells.n_fields = 0;
-            bin_terms(cells, n_owned, 1, B, volume_bits, volume_largest, volume_sums, distributed, nccl);
-            const Kokkos::View<double *> big = volume_largest, va = volume_acc;
+            bin_terms(cells, n_owned, 1, B, volume_unit, volume_largest, volume_sums, distributed, nccl);
+            const Kokkos::View<double *> big = volume_largest, va = volume_acc, vu = volume_unit;
             const Kokkos::View<int64_t *> vs = volume_sums;
-            const double top = std::ldexp(1.0, volume_bits), lo_scale = std::ldexp(1.0, volume_bits + 1);
             gated::parallel_for("conditional_volume", B, KOKKOS_LAMBDA(const uint32_t b) {
-                if (big(0) > 0.0) va(b) += k().w * from_limbs(vs(2 * b), vs(2 * b + 1), top / big(0), lo_scale);
+                if (big(0) > 0.0) va(b) += k().w * from_limbs(vs(2 * b), vs(2 * b + 1), vu(0) / big(0), vu(1));
             });
         }
     } else {
-        bin_terms(terms, n_owned, Q, B, bits, largest, sums, distributed, nccl);
+        bin_terms(terms, n_owned, Q, B, unit, largest, sums, distributed, nccl);
     }
 
     const Kokkos::View<double *> big = largest;
+    const Kokkos::View<double *> u = unit;
     const Kokkos::View<int64_t *> s = sums;
-    const double top = std::ldexp(1.0, bits), lo_scale = std::ldexp(1.0, bits + 1);
     // Each bin's sample (weight, mean and M2 of each field) joins its accumulators (Chan et al. 1979)
     const Kokkos::View<double *> a = acc;
     const uint32_t F = static_cast<uint32_t>(fields.size());
     gated::parallel_for("conditional_accumulate", B, KOKKOS_LAMBDA(const uint32_t b) {
         const auto sum = [&](uint32_t q) {
             const size_t i = (size_t(b) * Q + q) * 2;
-            return big(q) > 0.0 ? from_limbs(s(i), s(i + 1), top / big(q), lo_scale) : 0.0;
+            return big(q) > 0.0 ? from_limbs(s(i), s(i + 1), u(0) / big(q), u(1)) : 0.0;
         };
         const double W = sum(0);
         if (!(W > 0.0)) return;
