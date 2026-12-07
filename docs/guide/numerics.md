@@ -291,7 +291,11 @@ over two.*
 | `TENO` | 3–6 | TENO-E (Liang, Shyy & Fu 2025): high order in smooth regions, essentially non-oscillatory at shocks. Order 5 is the usual choice |
 
 **MUSCL** keys: `limiter` (`venkatakrishnan`, the default; `barth_jespersen`;
-`none`) and `venkatakrishnan_K` (default 5; larger is less limiting).
+`none`) and `venkatakrishnan_K` (default 5; larger is less limiting). The
+limiters bound the velocity along the axes of a frame of each cell, set by
+its edges on structured cells and by the flow elsewhere, so a limited run
+does not depend on how the mesh is oriented
+([theory](../theory/finite_volume.md#muscl)).
 
 **TENO-E** reconstructs each cell from a large central stencil where the flow
 is smooth, and switches per characteristic variable to the smoothest of its
