@@ -1,7 +1,7 @@
 /**
  * @file solver_inflow.cpp
  * @author Matthew Bonanni (mbonanni001@gmail.com)
- * @brief Inlet target velocities: profiles and synthetic turbulence.
+ * @brief Inlet target velocities: profiles, synthetic turbulence and precursor planes.
  * @version 0.1
  * @date 2026-10-05
  *
@@ -22,6 +22,7 @@
 
 #include "comm.h"
 #include "expression.h"
+#include "inflow_plane.h"
 #include "input.h"
 
 void Solver::init_inlets(const std::vector<Input> & input_boundaries,
@@ -63,11 +64,19 @@ void Solver::init_inlets(const std::vector<Input> & input_boundaries,
             }
             profiled = true;
         }
+        std::string summary;
         if (entry.turbulence) {
             inflows.push_back(std::make_unique<SyntheticInflow>(*entry.turbulence, profile, i_bc, *mesh, faces, x, chars));
-            for (CheckBoundary & b : boundary_summary) {
-                if (b.zone == name) b.turbulence = inflows.back()->summary();
-            }
+            summary = inflows.back()->summary();
+        } else if (entry.precursor && check_only && inflow_plane::list(entry.precursor->planes).empty()) {
+            // A check before the precursor has run
+            summary = "precursor planes " + entry.precursor->planes + ": none written yet, read by the run";
+        } else if (entry.precursor) {
+            inflows.push_back(std::make_unique<PrecursorInflow>(*entry.precursor, *mesh, faces, x, chars));
+            summary = inflows.back()->summary();
+        }
+        for (CheckBoundary & b : boundary_summary) {
+            if (b.zone == name && !summary.empty()) b.turbulence = summary;
         }
     }
     if (profiled) {
