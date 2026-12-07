@@ -44,6 +44,8 @@
   "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",
   "examples/poiseuille_pipe/input.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/premixed_flame/ch4/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/pulsed_jet/input.toml",
