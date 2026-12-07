@@ -78,6 +78,15 @@ void Solver::write_particle_probes() {
     particles->write_probes(step, static_cast<double>(t));
 }
 
+void Solver::write_particle_trajectories() {
+    if (!particles || !particles->trajectories_due(step, t)) return;
+    if (particles->trajectories_read_gas(step, t)) {
+        update_cell_W();
+        particles->sample(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
+    }
+    particles->write_trajectories(step, t);
+}
+
 void Solver::sample_probe_averages() {
     const auto [cell_W, transport, all_gradients] = probes.average_needs(wall_model_on || polynomial_viscous);
     if (cell_W) {
