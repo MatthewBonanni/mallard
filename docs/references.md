@@ -24,6 +24,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: building the TENO-E central stencil from neighbor layers sorted by centroid distance.
 - <a id="tsoutsanis-2019"></a>P. Tsoutsanis, Stencil selection algorithms for WENO schemes on unstructured meshes, *J. Comput. Phys. X* 4, 100037 (2019). [doi:10.1016/j.jcpx.2019.100037](https://doi.org/10.1016/j.jcpx.2019.100037)
   Used in: the comparison of fixed and cell-quality stencil selection with the Lebesgue bound ([design notes](design/lebesgue_stencils.md#related-work)).
+- <a id="ollivier-gooch-van-altena-2002"></a>C. Ollivier-Gooch and M. Van Altena, A high-order-accurate unstructured mesh finite-volume scheme for the advection–diffusion equation, *J. Comput. Phys.* 181, 729–752 (2002). [doi:10.1006/jcph.2002.7159](https://doi.org/10.1006/jcph.2002.7159)
+  Used in: the wall constraints of the TENO-E central fits at curved symmetry faces and walls (`curved_wall_constraints`, `TENO::init_wall_constraints`).
 - <a id="zhang-shu-2010"></a>X. Zhang and C.-W. Shu, On maximum-principle-satisfying high order schemes for scalar conservation laws, *J. Comput. Phys.* 229, 3091–3120 (2010). [doi:10.1016/j.jcp.2009.12.030](https://doi.org/10.1016/j.jcp.2009.12.030)
   Used in: the scaling limiter of `bound_preserving = true`, which scales troubled-cell polynomials toward the cell average to keep density and pressure within the neighbors' range.
 - <a id="hu-adams-shu-2013"></a>X. Y. Hu, N. A. Adams and C.-W. Shu, Positivity-preserving method for high-order conservative schemes solving compressible Euler equations, *J. Comput. Phys.* 242, 169–180 (2013). [doi:10.1016/j.jcp.2013.01.024](https://doi.org/10.1016/j.jcp.2013.01.024)
@@ -135,6 +137,10 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the condition on the momentum flux under which the central flux changes the kinetic energy only by the pressure work (tested in `test/les_test.cpp`).
 - <a id="tadmor-2003"></a>E. Tadmor, Entropy stability theory for difference approximations of nonlinear conservation laws and related time-dependent problems, *Acta Numer.* 12, 451–512 (2003). [doi:10.1017/S0962492902000156](https://doi.org/10.1017/S0962492902000156)
   Used in: the entropy-conservation condition of the two-point flux $[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}} = [\![\rho u_n]\!]$ (`[numerics.hybrid] two_point = "ranocha"`, tested in `test/entropy_flux_test.cpp`).
+- <a id="shima-2021"></a>N. Shima, Y. Kuya, Y. Tamaki and S. Kawai, Preventing spurious pressure oscillations in split convective form discretization for compressible flows, *J. Comput. Phys.* 427, 110060 (2021). [doi:10.1016/j.jcp.2020.110060](https://doi.org/10.1016/j.jcp.2020.110060)
+
+- <a id="terashima-2025"></a>H. Terashima, N. Ly and M. Ihme, Approximately pressure-equilibrium-preserving scheme for fully conservative simulations of compressible multi-species and real-fluid interfacial flows, *J. Comput. Phys.* 524, 113701 (2025). [doi:10.1016/j.jcp.2024.113701](https://doi.org/10.1016/j.jcp.2024.113701)
+
 - <a id="ranocha-2020-ec"></a>H. Ranocha, Entropy conserving and kinetic energy preserving numerical methods for the Euler equations using summation-by-parts operators, in *Spectral and High Order Methods for Partial Differential Equations ICOSAHOM 2018*, Lect. Notes Comput. Sci. Eng. 134, 525–535 (2020). [doi:10.1007/978-3-030-39647-3_42](https://doi.org/10.1007/978-3-030-39647-3_42)
   Used in: `[numerics.hybrid] two_point = "ranocha"` (`riemann::Ranocha`), an entropy-conservative, kinetic-energy- and pressure-equilibrium-preserving central flux.
 - <a id="ismail-roe-2009"></a>F. Ismail and P. L. Roe, Affordable, entropy-consistent Euler flux functions II: Entropy production at shocks, *J. Comput. Phys.* 228, 5410–5436 (2009). [doi:10.1016/j.jcp.2009.04.021](https://doi.org/10.1016/j.jcp.2009.04.021)
@@ -240,7 +246,7 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="keating-2004"></a>A. Keating, U. Piomelli, E. Balaras and H.-J. Kaltenbach, A priori and a posteriori tests of inflow conditions for large-eddy simulation, *Phys. Fluids* 16(12), 4696–4712 (2004). [doi:10.1063/1.1811672](https://doi.org/10.1063/1.1811672)
   Used in: the development length of synthetic inflow in a channel, against which the channel validation compares.
 - <a id="wu-2017"></a>X. Wu, Inflow turbulence generation methods, *Annu. Rev. Fluid Mech.* 49, 23–49 (2017). [doi:10.1146/annurev-fluid-010816-060322](https://doi.org/10.1146/annurev-fluid-010816-060322)
-  Used in: the comparison of inflow methods in [synthetic_inflow.md](design/synthetic_inflow.md).
+  Used in: the comparison of inflow methods in [synthetic_inflow.md](design/synthetic_inflow.md); precursor simulations, in [precursor inflow](theory/les.md#precursor-inflow) and [precursor_inflow.md](design/precursor_inflow.md).
 - <a id="comte-bellot-corrsin-1966"></a>G. Comte-Bellot and S. Corrsin, The use of a contraction to improve the isotropy of grid-generated turbulence, *J. Fluid Mech.* 25(4), 657–682 (1966). [doi:10.1017/S0022112066000338](https://doi.org/10.1017/S0022112066000338)
   Used in: the decay exponent of grid turbulence, against which the duct validation compares.
 - <a id="batchelor-townsend-1948"></a>G. K. Batchelor and A. A. Townsend, Decay of turbulence in the final period, *Proc. R. Soc. Lond. A* 194(1039), 527–543 (1948). [doi:10.1098/rspa.1948.0095](https://doi.org/10.1098/rspa.1948.0095)

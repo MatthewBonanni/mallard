@@ -292,11 +292,11 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
     if (!block_path_setting.empty()) numerical.emplace_back("Structured blocks", block_path_setting);
     numerical.emplace_back("Riemann solver", RIEMANN_SOLVER_NAMES.at(riemann_solver_type));
     if (hybrid_flux) {
-        numerical.emplace_back("Convective flux", std::string("hybrid: ") +
-                                                      (hybrid_two_point == TwoPointFlux::RANOCHA
-                                                           ? "entropy-conservative (Ranocha)"
-                                                           : "KEEP") +
-                                                      " central on the " +
+        const char * two_point = hybrid_two_point == TwoPointFlux::RANOCHA ? "entropy-conservative (Ranocha)"
+                                 : hybrid_two_point == TwoPointFlux::KEEP  ? "KEEP"
+                                 : cell_epsilon.extent(0) > 0              ? "pressure-equilibrium-preserving (APEC)"
+                                                                           : "pressure-equilibrium-preserving (KEEP-PE)";
+        numerical.emplace_back("Convective flux", std::string("hybrid: ") + two_point + " central on the " +
                                                       (hybrid_central == CentralFlux::CELL_AVERAGES
                                                            ? "cell values"
                                                        : central_faces.extent(0) > 0
@@ -446,6 +446,9 @@ void Solver::print_summary(const RunEnd & end) const {
     for (const auto & file : probes.files()) s.files.push_back({"probes", 0, file});
     if (particles) {
         for (const auto & file : particles->probe_files()) s.files.push_back({"particle probes", 0, file});
+        for (const auto & file : particles->crossing_files()) s.files.push_back({"particle crossings", 0, file});
+        for (const auto & file : particles->flux_files()) s.files.push_back({"particle fluxes", 0, file});
+        for (const auto & file : particles->trajectory_files()) s.files.push_back({"particle trajectories", 0, file});
     }
     report::Text text(logging::color_stdout());
     summary_section(text, s);
