@@ -324,6 +324,22 @@ TEST(CheckKeys, TheCatalogGivesEachTablesForm) {
     EXPECT_FALSE(catalog["b.x"].has("form"));
 }
 
+TEST(CheckKeys, WriteDataOfABoundaryOrProbeTypeRecordsNoProbeGeometryKeys) {
+    const std::string start = N_DIM == 3 ? "[0.1, 0.5, 0.1]" : "[0.1, 0.5]";
+    const std::string end = N_DIM == 3 ? "[1.9, 0.5, 0.1]" : "[1.9, 0.5]";
+    const std::string entries =
+        "[[write_data]]\nprefix = \"wall/w\"\nformat = \"vtu\"\nfields = [\"P\"]\ninterval = 5\nregion = \"bottom\"\n"
+        "[[write_data]]\nprefix = \"line/l\"\nformat = \"vtu\"\nfields = [\"P\"]\ninterval = 5\n"
+        "region = {type = \"line\", start = " + start + ", end = " + end + ", n_points = 5}\n";
+    Solver solver;
+    solver.init(parse_input_string(box("1.0", "t_stop = 0.5\ncfl = 0.8\n", entries)));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    ASSERT_TRUE(catalog.has("write_data.region"));
+    for (const char * k : {"type", "point", "start", "end", "boundary", "boundary_type", "reference"}) {
+        EXPECT_FALSE(catalog.has(std::string("write_data.") + k)) << k;
+    }
+}
+
 TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
     std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[les]\nmodel = \"vreman\"\n");
     input.replace(input.find("type = \"euler\""), 14, "type = \"navier_stokes\"\nmu = 1e-3");
