@@ -565,16 +565,70 @@ a file's particles onto another mesh is #541).
 
 ## Output
 
-This layer writes the final positions as CSV (`[particles] file`), sorted by
-id, gathered to rank 0. Trajectories, exit records, snapshots and their
-parallel I/O are #753; `Particles::gather` is the interface it replaces.
+Particle snapshots ride `[[write_data]]` (`particle_fields`), so every reason
+a snapshot is written (interval, start, end, stop, checkpoint, trigger,
+divergence) writes the particles too, through the writer's own async queue,
+run record and restart resumption. `Particles::stage_snapshot` (capturable, in
+the step graph's staged outputs) evaluates each slot's position and variables
+on the device, with the slot's id or `EMPTY` outside the region, into pinned
+mirrors; the writer then takes this rank's particles in slot order
+(`Particles::snapshot`).
+
+There is no gather: each rank writes its own particles with collective
+parallel HDF5 at the offset of an exclusive scan of the ranks' counts, with an
+`ID` array, and nothing sorts them. The order of the rows therefore depends on
+the rank count and on migration history, while the set of (id, values) pairs
+does not, bitwise; readers match particles by id. Sorting by id would need a
+global sort (or a gather) at every snapshot for an order that readers and
+ParaView do not need. A snapshot costs one kernel over the slots and a copy of
+the live particles, so it scales with the particles per rank.
+
+Each snapshot's particles are a file of their own, a non-temporal `PolyData`,
+following the write-once series of the mesh (`docs/design/output_objects.md`):
+a file is written once and never reopened, and the series file indexes the
+files through virtual datasets. With mesh fields too, the default series file
+is a VTKHDF 2.1 `PartitionedDataSetCollection` (`VTKHDF/mesh`,
+`VTKHDF/particles`, an `Assembly` of soft links), each block a temporal
+dataset of its own steps, which VTK reads from 9.5 (ParaView 6.0). Mesh-only
+series keep the plain `UnstructuredGrid` index (VTKHDF 2.0, ParaView 5.12),
+and particle-only series a plain temporal `PolyData` index:
+`particles = "separate"` produces exactly the two plain series, so ParaView
+5.12 remains supported by a key. The collection index is rewritten from the
+two blocks' step lists, as the plain index is (`vtkhdf_series::write_collection`).
+
+Crossings (`[[particles.crossings]]`) are events, not states, so they are
+appended on the device during the step and written by the host after it.
+`relocate` records them: before the walk, a kernel compares each particle's
+position at the step's start (kept per slot with its id, after relocation and
+migration) with its unrelocated end, which is continuous across periodic
+faces, against each surface piece's carrier (regula falsi along the straight
+path, then the clips); in the walk, a particle removed at a face of a recorded
+zone is recorded with the point where its path meets the face's plane. A
+second kernel evaluates the fields from the slot before migration can reuse
+it. The host reads the count after every step (a step graph launch per step),
+gathers the events to rank 0 and sorts them by entry, id and fraction of the
+step, which makes the files rank-count independent. Events are few next to the
+particles, so this gather does not contradict the snapshots' design.
+
+Trajectories (`[[particles.trajectories]]`) are snapshots of a subset, staged
+by the snapshots' kernel with a membership filter: a per-seed-id bit mask
+built at initialization from a hash of the id (`fraction`) and the region at
+the seed point. The mask is a function of the input alone, so restarts need no
+per-particle state for it and the subset is rank-count independent; injected
+particles (#759) will need their membership carried with them. Each output is
+gathered to rank 0, sorted by id and appended to one CSV file per entry, which
+suits the subsets the key exists for; whole clouds belong in snapshots. Time
+schedules use the writers' `OutputClock`, and the step graph's horizon stops at
+each output.
 
 ## Not in this layer
 
 - **Graphable migration** (above): distributed runs with particles are not
   graphed yet.
-- **Parallel particle I/O** (#753): restart files gather every particle on
-  every rank, which suits thousands of particles, not millions.
+- **Parallel particle restart I/O**: restart files still gather every particle on
+  every rank into header arrays sorted by id, which suits thousands of particles,
+  not millions; per-rank sections of the restart file need a restart format
+  version. Snapshots do not gather.
 - **Remapped restarts** (#541): `type = "remap"` seeds the particles from
   `[particles]` instead of relocating the file's.
 - **Of #759:** injection from data (a file of particles, or another run's

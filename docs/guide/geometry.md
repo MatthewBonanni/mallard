@@ -739,6 +739,10 @@ Who follows a moving region:
 - `mallard check`, `[[initialize.regions]]` and `[[initialize.data]]` take the
   region where it is at `t = 0`.
 
+Everything that follows one region (by its name, or inline tables that define
+the same region) shares its fractions, placed once per time: sources and
+sponges at a stage, and probes and snapshots at a write, read one array.
+
 A [snapshot](output.md#snapshots-of-regions) of a moving filled region
 (`[[write_data]]`) holds the cells it covers at each write. Surfaces, curves
 and points that move, and averaged probes of them, are errors for now

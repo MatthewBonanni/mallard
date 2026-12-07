@@ -572,7 +572,7 @@ void Solver::device_step_body() {
         const uint32_t any = n_probes + (reduced ? 1 : 0);
         flush_chemistry_if(&probe_due.data()[any], 1);
         device_if(&probe_due.data()[any], [&] {
-            const auto [cell_W, transport, all_gradients] = probes.staged_needs(wall_model_on);
+            const auto [cell_W, transport, all_gradients] = probes.staged_needs(wall_model_on || polynomial_viscous);
             if (cell_W) {
                 update_cell_W();
                 if (is_mixture() && transport) update_transport();
@@ -667,7 +667,8 @@ void Solver::device_step_body() {
         recording_step = true;
         t_characteristic = t_inflow = -std::numeric_limits<rtype>::infinity();
         const bool solution = std::any_of(data_writers.begin(), data_writers.end(),
-                                          [](const auto & w) { return w->follows_solution(); });
+                                          [](const auto & w) { return w->follows_solution() || w->projects(); });
+        const bool projects = std::any_of(data_writers.begin(), data_writers.end(), [](const auto & w) { return w->projects(); });
         device_if(&output_due.data()[n_writers], [&] {
             if (high_order_output.active()) {
                 update_cell_W();
@@ -675,10 +676,22 @@ void Solver::device_step_body() {
                 device_if(&output_due.data()[n_writers + 1], [&] { update_cell_W(); });
             }
             update_primitives();
-            if (high_order_output.active()) high_order_output.update(*face_reconstruction, W_cells, physics);
+            if (high_order_output.active()) {
+                high_order_output.update(*face_reconstruction, W_cells, physics,
+                                         species_points.active() ? &species_points : nullptr, cell_scalars);
+            }
+            if (projects) {
+                device_if(&output_due.data()[n_writers + 2], [&] {
+                    ProbeFluxes fluxes;
+                    probes.update_nodes(probe_fields(fluxes));
+                });
+            }
             output_arrays_to_host();
             if (triggers_on_device()) copy_to_pinned(pinned_mirrors, h_trigger_states, trigger_states);
         });
+        for (uint32_t k = 0; k < n_writers; k++) {
+            if (writer_particles[k] >= 0) device_if(&output_due.data()[k], [&] { stage_particle_snapshot(k); });
+        }
         for (uint32_t k = 0; k < n_writers; k++) {
             if (!data_writers[k]->moving_subset()) continue;
             device_if(&output_due.data()[k], [&] { data_writers[k]->stage_subset(output_time()); });
@@ -888,7 +901,7 @@ void Solver::decide_outputs() {
         step_queue::Loop & L = loop();
         step_queue::Record & record = records((L.seq - 1) % n_records);
         record.outputs = 0;
-        for (uint32_t k = 0; k < n_writers + 2; k++) due(k) = 0;
+        for (uint32_t k = 0; k < n_writers + 3; k++) due(k) = 0;
         if (!L.active || !L.advanced) return;
         bool any = false;
         for (uint32_t k = 0; k < n_writers && !any; k++) any = clocks(k).due(L.step, s(T));
@@ -902,18 +915,20 @@ void Solver::decide_outputs() {
             for (uint32_t k = 0; k < n_probe_flags; k++) probes_due(k) = 0;
             return;
         }
-        uint32_t solution = 0;
+        uint32_t solution = 0, nodes = 0;
         for (uint32_t k = 0; k < n_writers; k++) {
             due(k) = clocks(k).due(L.step, s(T));
             staged(k) = due(k);
             if (!due(k)) continue;
             clocks(k).written(s(T));
-            solution |= follows(k);
+            solution |= follows(k) != 0;
+            nodes |= follows(k) >> 1;
         }
         L.outputs_staged++;
         record.outputs = 1;
         due(n_writers) = 1;
         due(n_writers + 1) = solution;
+        due(n_writers + 2) = nodes;
     });
 }
 
@@ -1213,7 +1228,7 @@ void Solver::begin_device_steps() {
         trigger_conditions = kexpr::ProgramTable<>(triggers.conditions());
         // trigger_values' monitor columns in monitor_results, as write_integral_row and write_force_row order them
         std::vector<TriggerSource> sources;
-        uint32_t v = 4;
+        uint32_t v = static_cast<uint32_t>(Triggers::built_in().size());
         const uint32_t n_forces = static_cast<uint32_t>(force_monitors.size());
         if (integral_monitor.interval > 0) {
             const uint32_t at = static_cast<uint32_t>(monitor_offsets[n_forces]);
@@ -1283,7 +1298,7 @@ void Solver::begin_device_steps() {
         const size_t first_probe = monitored_steps().size() - value_probes.size();
         std::vector<ConvergenceSource> sources;
         for (const size_t source : convergence.sources()) {
-            ConvergenceSource src{static_cast<uint32_t>(4 + source), NO_SOURCE, NO_SOURCE};
+            ConvergenceSource src{static_cast<uint32_t>(Triggers::built_in().size() + source), NO_SOURCE, NO_SOURCE};
             if (source < first_probe) {
                 size_t monitor = force_monitors.size(), first = n_integrals;
                 for (size_t k = 0; k < force_monitors.size() && source >= n_integrals; k++) {
@@ -1325,11 +1340,13 @@ void Solver::begin_device_steps() {
     requests_posted(OUTPUTS - 1) = static_cast<rtype>(n_staged_outputs);
     if (staged_outputs) {
         output_clocks = Kokkos::View<OutputClock *>("step_output_clocks", data_writers.size());
-        output_due = Kokkos::View<uint32_t *>("step_output_due", data_writers.size() + 2);
+        output_due = Kokkos::View<uint32_t *>("step_output_due", data_writers.size() + 3);
         output_staged = Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace>("step_output_staged", data_writers.size());
         output_follows = Kokkos::View<uint32_t *>("step_output_follows", data_writers.size());
         const auto follows = Kokkos::create_mirror_view(output_follows);
-        for (size_t k = 0; k < data_writers.size(); k++) follows(k) = data_writers[k]->follows_solution();
+        for (size_t k = 0; k < data_writers.size(); k++) {
+            follows(k) = (data_writers[k]->follows_solution() ? 1u : 0u) | (data_writers[k]->projects() ? 2u : 0u);
+        }
         Kokkos::deep_copy(output_follows, follows);
         for (const auto & writer : data_writers) staged_time_outputs = staged_time_outputs || writer->output_clock().interval == 0;
         allocate_restart_mirrors();
@@ -1351,6 +1368,8 @@ step_queue::Horizon Solver::step_horizon() const {
         h.at_time(pause_time - precision_tol(1e-9, 1e-5) * Kokkos::abs(pause_time));
     }
     if (!triggers.empty() && !triggers_on_device()) h.at_step(step + 1);
+    // The device reads the residuals the host computed at the last row
+    if (triggers_on_device() && triggers_read_residuals()) h.at_multiple(step, check_interval);
     // The host takes up the next landing time once a step reaches it
     if (const rtype landing = next_landing_time(); landing < std::numeric_limits<rtype>::infinity()) {
         h.at_time(landing - precision_tol(1e-9, 1e-5) * Kokkos::abs(landing));
@@ -1363,7 +1382,7 @@ step_queue::Horizon Solver::step_horizon() const {
         for (const auto & writer : data_writers) writer->due_limits(step, h.step_limit, h.t_limit);
     }
     probes.due_limits(step, h.step_limit, h.t_limit);
-    if (particles) particles->probe_limits(step, h.step_limit);
+    if (particles) particles->probe_limits(step, h.step_limit, h.t_limit);
     if (!statistics_on_device()) statistics.due_limits(step, h.step_limit);
     // The chemistry balancing's window ends after a step the host takes
     const uint64_t window = reacting ? cell_chemistry.steps_to_balance_window() : 0;

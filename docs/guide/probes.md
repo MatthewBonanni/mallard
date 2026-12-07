@@ -41,7 +41,7 @@ interval = 10
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
 [`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
 [`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
-and 6 more.
+and 7 more.
 
 ```toml
 # Wake survey: high-order point values on an arc, a VTK series for ParaView,
@@ -71,6 +71,7 @@ reductions = ["mean", "rms"]
 | `region` | none | Instead of `type`: a [region](geometry.md#regions) or its name, reduced over its cells ([below](#region-probes)) |
 | `n_points` | per type | Samples on a curve; `"cells"`: one per cell it crosses ([below](#curves-on-their-cells)); `[n_u, n_v]` on a surface; on a region, a grid ([below](#grids-in-regions)) |
 | `sampling` | `cell` | `cell`: the average of the cell holding each sample; `point`: the reconstruction's value at the sample (a filled region: its integral over the region, [below](#region-probes)) |
+| `continuity` | `discontinuous` | `C0`: point values of the continuous field the [C0 snapshots](output.md#continuous-surfaces) show, no jump between cells ([below](#continuous-values)) |
 | `interval` / `time_interval` | 1 step | Output times; `time_interval` shortens the step to land on them |
 | `format` | `csv` | `csv`, `hdf5` (one extensible file), `vtkhdf` (one VTKHDF file of every output, which ParaView opens as a time series) or `vtp` (one file per output and a `.pvd` series) |
 | `reductions` | none (`region`: `integral`, `mean`, `min`, `max`) | `integral`, `mean`, `favre`, `min`, `max`, `rms` over the geometry; boundaries also `moment` (about `moment_center`, default the origin) |
@@ -126,6 +127,47 @@ time_interval = 0.01
 reductions = ["integral"]
 ```
 
+### Continuous values
+
+A point value reads the polynomial of the cell holding the sample, so a line
+of samples crossing a face jumps where the cells' polynomials disagree. With
+`continuity = "C0"` the probe reads the field the [C0 snapshots](output.md#continuous-surfaces)
+show instead: the reconstruction averaged over the cells sharing each mesh
+node (with TENO, also each node of the [high-order view](output.md#continuous-volumes)),
+interpolated across each cell at the polynomials' degree. The samples then
+change continuously from cell to cell, and at the snapshots' points they are
+the snapshots' values. Reductions integrate the same field.
+
+```toml
+[[probes]]
+name = "centerline"
+fields = ["RHO", "P", "VORTICITY"]
+start = [0.0, 0.01]
+end = [1.0, 0.01]
+n_points = 200
+continuity = "C0"
+```
+
+`C0` implies `sampling = "point"` (`"cell"` is an error) and allows the
+fields the snapshots project: the state, its derived fields, `VORTICITY`,
+`Q_CRITERION` and the other fields of the velocity gradient, and the mass
+fractions `Y_*`, from the species' reconstruction as the
+[C0 snapshots](output.md#continuous-volumes) take it (exact where the step
+uses one polynomial per cell, approximate in TENO's troubled cells whose
+faces chose different stencils; they sum to one but can leave [0, 1]
+slightly). Without `continuity`, `sampling = "point"` reads the cell's
+mass fractions, as before. Fields with no value at a point (statistics,
+fluxes, `RHOY_*`) are errors, as are boundary probes and regions that move
+or follow the solution. The sampling block of the file records `"continuity": "C0"`.
+On [curved cells](meshes.md#curved-boundaries) the nodes lie on the cells'
+exact shape, so the samples near a curved wall read the snapshots' values there.
+
+The projection runs on the device inside the step graph, its halo exchanged
+over NCCL where the run uses it, so the values are the same bit for bit on
+any number of ranks, threads and partitions and with or without queued steps.
+On a pyramid's base, split into two tetrahedra as in the high-order view, the
+values are continuous at the shared nodes but may jump slightly between them.
+
 ### Boundary data
 
 `boundary = "<zone>"` (a name or a list) or `boundary_type = "wall"` (every
@@ -165,14 +207,17 @@ In 3D the faces are polygons; ParaView colors the `.vtp` series by any variable:
 | `CF`, `CP` | Skin friction and pressure coefficients of `reference` (the probe's, else `[output] reference`) |
 | `Q_W` | Heat flux into the fluid |
 | `U_TAU`, `Y_PLUS` | Friction velocity and first-cell `y+` |
-| `ENERGY_DIFFUSIVE_FLUX`, `SPECIES_DIFFUSIVE_FLUX_*` | The viscous flux's diffusive energy flux (conduction, viscous work, species enthalpy) and species mass fluxes, positive out of the domain |
+| `ENERGY_DIFFUSIVE_FLUX`, `SPECIES_DIFFUSIVE_FLUX_*` | The viscous flux's diffusive energy flux (conduction, viscous work, species enthalpy) and species mass fluxes, positive out of the domain (with `viscous_gradients = "reconstruction"`, the polynomial fluxes) |
 | `ENERGY_TOTAL_FLUX`, `SPECIES_TOTAL_FLUX_*` | Convective plus diffusive |
 | `WALL_MODEL_U`, `WALL_MODEL_T`, `WALL_MODEL_H` | On [modeled walls](les.md#wall-models-wall_model): the exchange point's tangential speed, temperature and height |
 
 On walls with a [wall model](les.md#wall-models-wall_model), the shear stress,
 the tractions and `Q_W` are the model's, so `integral` of
-`TRACTION_VISCOUS` and `Q_W` are the `[[forces]]` force and `Q`. The
-`moment` reduction gives the moment of each vector variable about
+`TRACTION_VISCOUS` and `Q_W` are the `[[forces]]` force and `Q`. With
+`viscous_gradients = "reconstruction"`, walls with a wall fit report the
+scheme's polynomial wall flux instead of least-squares gradients, in the
+probes and in `[[forces]]` alike ([Numerics](numerics.md#viscous-gradients)).
+The `moment` reduction gives the moment of each vector variable about
 `moment_center`, from the same faces as the forces:
 
 ```toml
@@ -402,7 +447,8 @@ interval = 10
 *Used in:*
 [`source_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#source-regions),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
-[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions).
+[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
+[`hydrogen_slab`](https://matthewbonanni.github.io/mallard/docs/examples/#hydrogen-slab).
 
 A probe with `region` reduces the cell averages of the cells the region covers,
 each weighted by its volume times its volume fraction `f`, so a region need not

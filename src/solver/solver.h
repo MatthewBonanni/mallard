@@ -423,6 +423,8 @@ class Solver {
         void update_particle_fields();
         /** @brief Give injected particles without a velocity or temperature the gas's at their positions. */
         void settle_injected_particles();
+        /** @brief central_faces: with central = "reconstructed", the faces of cells next to open boundaries. */
+        void init_central_faces();
         /** @brief The dispersed-phase fields (cell, Particles::field_names()), as of the last output or update. */
         const Kokkos::View<rtype **, Kokkos::LayoutRight> & get_particle_fields() const { return particle_fields; }
         /** @brief W_cells (and for mixtures the cell scalars) of the given state, as the RHS computes them. */
@@ -542,6 +544,8 @@ class Solver {
          *         or, if it cannot stage it (Probes::can_stage), the probe is left to the host and the queue stops there. */
         bool triggers_read_probe(size_t k) const;
         bool triggers_read_probes() const;
+        /** @brief Whether a trigger reads the residuals of the progress rows, which the host computes at each row. */
+        bool triggers_read_residuals() const;
         /** @brief Whether the step graph's triggers read a convergence value: the step graph updates the convergence. */
         bool convergence_on_device() const;
         /** @brief Whether a convergence value the step graph's triggers read is of probe k, which it then reduces. */
@@ -679,6 +683,8 @@ class Solver {
          *        to the radial momentum of owned cells.
          */
         void add_geometric_source(StateView rhs, Kokkos::View<rtype *, Kokkos::LayoutStride> mu);
+        /** @brief Hybrid flux: the upwind fraction of every cell from the gradients of W_cells. */
+        void update_upwind_sensor();
         void update_primitives_mixture();
         void init_temperature_seed();
         rtype calc_dt_cfl1_mixture(const Kokkos::View<rtype> & on_device);
@@ -765,8 +771,12 @@ class Solver {
          */
         void init_chemistry();
 
-        /** @brief gas = "flamelet": refuse the models it does not combine with (yet): [chemistry], [radiation], [les.combustion]. */
-        void check_flamelet_input() const;
+        /**
+         * @brief gas = "flamelet": refuse the models it does not combine with (yet): [chemistry] other than enabled,
+         *        [radiation], [les.combustion] of an inert table.
+         * @return Whether the table's progress-variable source applies (chemistry.enabled, default true).
+         */
+        bool check_flamelet_input() const;
 
         /**
          * @brief gas = "flamelet" in LES: the subgrid variance of Z of every cell of state s, read by every lookup;
@@ -789,8 +799,8 @@ class Solver {
         void check_table_pressure() const;
 
         /**
-         * @brief gas = "flamelet": the table's source of rho C at each owned cell's state, and the sink of the
-         *        transported second moment rho Z2, added to rhoY's rates.
+         * @brief gas = "flamelet": the table's source of rho C at each owned cell's state (unless inert), and the
+         *        sink of the transported second moment rho Z2, added to rhoY's rates.
          */
         void add_progress_source(SpeciesView rhs);
         void allocate_chemistry();
@@ -1054,10 +1064,8 @@ class Solver {
         void init_viscous_gradients() const;
         /** @brief The functor's polynomial face gradients (viscous_gradients = "reconstruction"). */
         void set_polynomial_flux(ViscousFluxFunctor & functor) const;
-        /** @brief TENO::polynomials for cells [0, n_cells). */
-        void allocate_polynomials(uint32_t n_cells);
-        /** @brief The polynomials and their exchange for the halo sides of `faces` (the plan of `needed`). */
-        void init_polynomial_exchange(const FacePlan & faces, const std::vector<RemoteFaceSide> & needed);
+        /** @brief TENO::face_point_gradients for the state faces. */
+        void allocate_point_gradients();
         void init_boundaries();
         std::vector<CheckUnassigned> zones_without_condition(const std::vector<int32_t> & face_bc) const;
         std::vector<CheckUnassigned> unassigned_zones;  // set by init_boundaries, for the check
@@ -1180,6 +1188,9 @@ class Solver {
         void read_particles(region::Regions & regions) const;
         void init_particles(region::Regions & regions);  // [particles], before allocate_time_stepping
         void write_particle_probes();   // [[particles.probes]] due at this step
+        void write_particle_trajectories();  // [[particles.trajectories]] due at this step
+        /** @brief Enqueue the particle snapshot of data_writers[k] into its pinned mirrors (capturable). */
+        void stage_particle_snapshot(size_t k);
         std::unique_ptr<Particles> particles;
         /**
          * @brief stage_scratch: the reconstructions' work memory and face_thermo and face_mdot (from the
@@ -1272,6 +1283,10 @@ class Solver {
         ProbeFields probe_fields(ProbeFluxes & fluxes);
         /** @brief Viscous gradients of every cell, and the wall model on them, for probes that read them. */
         void update_probe_gradients();
+        /** @brief TENO's face point gradients of the current state, for the polynomial fluxes of probes. */
+        void update_point_gradients();
+        /** @brief The single-gas viscous flux functor of outputs (probes, forces) on the current point data. */
+        ViscousFluxFunctor output_viscous_flux() const;
 
     private:
         /**
@@ -1343,7 +1358,7 @@ class Solver {
         bool staged_time_outputs = false;        // some of them by time
         Kokkos::View<OutputClock *> output_clocks;  // of the writers, on the device
         Kokkos::View<uint32_t *> output_due;     // the launch stages writer k's output (n: any, n + 1: a region of the solution)
-        Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution
+        Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution (bit 0), projects it (bit 1)
         Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> output_staged;  // writer k's output is staged, until the host wrote it
         uint64_t n_staged_outputs = 0;           // records whose outputs the host wrote
         PinnedMirrors pinned_mirrors;            // the host mirrors output_arrays_to_host fills
@@ -1436,8 +1451,6 @@ class Solver {
         void init_les();
         /** @brief Exchange points of the modeled walls (after the boundary data). */
         void init_wall_model(const std::vector<int32_t> & face_bc, const std::vector<BoundaryCondition> & bcs);
-        /** @brief Hybrid flux: the upwind fraction of every cell from the gradients of W_cells. */
-        void update_upwind_sensor();
         /** @brief W of the owned cells, and the reconstruction of the cells independent of the halo on overlap_space. */
         void start_reconstruction(StateView solution);
         /**
@@ -1464,7 +1477,8 @@ class Solver {
 
         template <typename T_riemann_solver>
         ConvectiveFluxFunctor<T_riemann_solver> flux_functor() const;
-        CentralStates central_states() const;  // the hybrid flux's cell values, empty unless central = "cell_averages"
+        CentralStates central_states() const;  // the hybrid flux's cell values where its central part takes them
+        Kokkos::View<uint8_t *> central_faces;  // empty: no face takes the cells' values (with "reconstructed")
         template <typename T_riemann_solver>
         void launch_flux_functor(const IndexSet & faces);
         /** @brief The single gas's convective fluxes of faces into face_flux, by the chosen Riemann solver. */
@@ -1497,8 +1511,8 @@ class Solver {
         // With exchanges_partition_faces(): the faces of owned cells whose fluxes read no face state of
         // another rank, and those that do (partition faces, transmissive faces with a remote image)
         FaceExchange face_exchange;
-        // viscous_gradients = "reconstruction": the polynomials of halo cells next to those faces, from their owners
-        FaceExchange polynomial_exchange;
+        // viscous_gradients = "reconstruction": the halo sides' polynomial gradients at those faces' points
+        FaceExchange point_gradient_exchange;
         IndexSet local_faces, partition_faces;
         Kokkos::DefaultExecutionSpace overlap_space;  // runs the early cells while the halo is exchanged
         bool halo_current = false;                     // halo of conservatives filled since its last update
@@ -1630,7 +1644,10 @@ class Solver {
         rtype hybrid_dilatation_scale = static_cast<rtype>(DEFAULT_DILATATION_SCALE);
         CentralFlux hybrid_central = CentralFlux::RECONSTRUCTED;  // [numerics.hybrid] central
         TwoPointFlux hybrid_two_point = TwoPointFlux::KEEP;       // [numerics.hybrid] two_point
+        HybridDissipation hybrid_dissipation = HybridDissipation::RIEMANN;  // [numerics.hybrid] dissipation
         Kokkos::View<rtype *> cell_upwind;  // hybrid flux: upwind fraction of each cell, else empty
+        Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> sensor_gradients;  // hybrid flux with TENO: (owned cell)
+        State sensor_halo;  // its cell_upwind's halo exchange, with a distributed mesh
         bool positivity_limiter = false;         // bound-preserving TENO, planar single gas: limit_flux_positivity
         Kokkos::View<rtype *> positivity_kappa;  // (cell): dt sum_f A_f alpha_f / V
         bool positivity_requested = false;  // [numerics] positivity_limiter = true; unset, bound_preserving decides
@@ -1685,6 +1702,7 @@ class Solver {
         Kokkos::View<rtype *> flamelet_variance;       // gas = "flamelet": (cell) Zvar, mixture.flamelet.variance
         Kokkos::View<rtype *>::host_mirror_type h_flamelet_variance;
         State flamelet_halo;                           // its halo exchange, with a distributed mesh
+        bool progress_source = false;                  // gas = "flamelet" with chemistry enabled: the table's OMEGA_C
         bool budget_pass = false;                      // calc_rhs evaluates kinetic_energy_budget
         bool tfles_on = false;                         // [les.combustion]: thickened flame
         ThickenedFlame thickened_flame;
@@ -1723,6 +1741,7 @@ class Solver {
 
         // Gas mixtures
         ScalarView cell_scalars;                              // (cell, [Y_1 .. Y_Ns, gamma, e0])
+        Kokkos::View<rtype **, Kokkos::LayoutRight> cell_epsilon;  // APEC: (cell, k) e_k - R_k T / (gamma - 1)
         Kokkos::View<rtype *> cell_molar_mass;                // TENO: troubled-cell indicator
         bool double_flux = false;
         bool cells_frozen = false;                            // within a double-flux step
@@ -1821,7 +1840,7 @@ class Solver {
         Kokkos::View<rtype **, Kokkos::LayoutRight> sponge_target;
         rtype sponge_dt_max = std::numeric_limits<rtype>::infinity();  // 1 / max strength
         struct MovingSponge {
-            std::shared_ptr<region::MovingFractions> fractions;
+            std::shared_ptr<const region::MovingFractions> fractions;
             Kokkos::View<rtype *> strength;                        // per owned cell, inside the region
             Kokkos::View<rtype **, Kokkos::LayoutRight> target;    // strength times the target state
         };
@@ -1846,8 +1865,11 @@ class Solver {
         // Outputs
         std::vector<Data> data;
         std::vector<std::unique_ptr<DataWriter>> data_writers;
+        std::vector<int32_t> writer_particles;  // (writer): its particle snapshot, or -1
         LagrangeView lagrange_view;  // the snapshots' high-order view, filled by high_order_output
         HighOrderOutput high_order_output;
+        ScalarPointValues species_points;  // mixtures: mass fractions at the C0 output's points
+        NodeValues node_values;  // the snapshots' C0 projection (continuity = "C0"), filled by probes
         std::vector<ForceMonitor> force_monitors;
         IntegralMonitor integral_monitor;
         Statistics statistics;
