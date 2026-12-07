@@ -268,18 +268,18 @@ void SolidConduction::compute_gradient(const Kokkos::View<rtype *> & T) {
                 b[a] += w * dx[a] * dT;
             }
         }
+        rtype out[N_DIM];
         if constexpr (N_DIM == 2) {
             const rtype inv_det = 1.0_r / (M[0] * M[2] - M[1] * M[1]);
-            g(c, 0) = inv_det * (M[2] * b[0] - M[1] * b[1]);
-            g(c, 1) = inv_det * (-M[1] * b[0] + M[0] * b[1]);
+            out[0] = inv_det * (M[2] * b[0] - M[1] * b[1]);
+            out[1] = inv_det * (-M[1] * b[0] + M[0] * b[1]);
         } else {
             const rtype A[9] = {M[0], M[1], M[2], M[1], M[3], M[4], M[2], M[4], M[5]};
             rtype A_inv[9];
             invert_matrix<3>(A, A_inv);
-            rtype out[3];
             gemv<3>(A_inv, b, out);
-            FOR_I_DIM g(c, i) = out[i];
         }
+        FOR_I_DIM g(c, i) = out[i];
     });
     if (distributed) halo.exchange(Kokkos::View<rtype **>(gradient.data(), gradient.extent(0), N_DIM));
 }
