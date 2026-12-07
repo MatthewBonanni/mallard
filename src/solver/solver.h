@@ -1110,6 +1110,8 @@ class Solver {
         void check_outputs(CheckReport & report) const;
         /** @brief W-PARTICLE-SIZE and W-PARTICLE-VOLUME-FRACTION where the point-particle model is invalid. */
         void check_particles(CheckReport & report);
+        /** @brief The superheat of the droplets at the initial state, and whether they flash-boil (droplet_superheat). */
+        void check_superheat(CheckReport & r);
         void check_regions(CheckReport & report, const CheckOptions & options) const;
         /** @brief The initial state's primitive fields as a snapshot (check --initial). */
         void check_initial(CheckReport & report, const CheckOptions & options);

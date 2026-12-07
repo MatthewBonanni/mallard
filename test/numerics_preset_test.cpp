@@ -205,6 +205,7 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"flame_outflow/input.toml", "reacting", 2, "", {}, ""},
     {"flame_vortex/input.toml", "reacting", 2, "", {}, ""},
     {"flame_vortex_quenching/input.toml", "reacting", 2, "", {}, ""},
+    {"flash_boiling/input.toml", "second_order", 2, "", {}, ""},
     {"forced_inlet/input.toml", "second_order", 2, "", {}, ""},
     {"heated_duct/closed.toml", "second_order", 2, "", {}, ""},
     {"heated_duct/closed_upt.toml", "second_order", 2, "", {}, ""},

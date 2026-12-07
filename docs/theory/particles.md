@@ -834,6 +834,9 @@ removed.
   ([Miller et al. 1998](../references.md#miller-harstad-bellan-1998)).
 - **Subcritical**: the saturation curve ends at the critical point, and
   real-fluid (supercritical) droplets are outside the model.
+- **Superheated droplets** boil from inside at the rate of a nucleate-boiling
+  correlation (flash boiling), without resolving their bubbles; they do not
+  break up.
 - The gas composition at a droplet is its cell's average.
 
 ### The liquid
@@ -998,15 +1001,86 @@ by $\ln(1 + B_T)/B_T$, already by 30% at $B_T = 1$.*
 pressure, or whose surface would be pure vapor ($Y_s \to 1$), boils: its
 surface is at $T_b(p)$, the heat it receives evaporates it, and its superheat
 relaxes to the boiling temperature on its heat-up time
-$\tau_h = \rho_l c_l d^2 / (6 k_f Nu_0)$:
+$\tau_h = \rho_l c_l d^2 / (6 k_f Nu_0)$ and, with `flash_boiling = "adachi"`
+(the default), by flash boiling:
 
 $$
 \begin{equation}
 Q = \pi d\,k_f\,Nu_0\,(T - T_s), \qquad
-\dot m = \frac{\max\left(Q + M c_l (T_p - T_s)/\tau_h,\; 0\right)}{L(T_s)}.
+\dot m = \frac{\max\left(Q + M c_l (T_p - T_s)/\tau_h + \pi d^2 h(\Delta T)\,\Delta T,\; 0\right)}{L(T_s)},
+\qquad \Delta T = T_p - T_b(p),
 \label{eq:droplet-boiling}
 \end{equation}
 $$
+
+the last term absent without flash boiling or below the boiling temperature.
+
+**Flash boiling.** A superheated liquid, $\Delta T > 0$, nucleates vapor
+bubbles inside it, which grow on its excess heat: this internal boiling takes
+heat from the liquid far faster than its surface can lose it to the gas.
+[Adachi et al. (1997)](../references.md#adachi-1997) model it as a heat flux
+$h(\Delta T)\,\Delta T$ from the liquid to the vapor across the droplet's
+surface, with a coefficient of nucleate boiling that grows with the
+superheat, and [Zuo et al. (2000)](../references.md#zuo-2000) add the
+evaporation it drives to the surface evaporation of a boiling droplet, as eq.
+$\eqref{eq:droplet-boiling}$ does. In W/m²/K, with $\Delta T$ in K,
+
+$$
+\begin{equation}
+h(\Delta T) = \max\left(760\,\Delta T^{0.26},\; \min\left(27\,\Delta T^{2.33},\; 13800\,\Delta T^{0.39}\right)\right),
+\label{eq:droplet-flash}
+\end{equation}
+$$
+
+Adachi et al.'s three branches, for $\Delta T$ below 5 K, from 5 to 25 K and
+above, each taken where it applies: they cross at 5.01 and 24.9 K, so the max
+and min join them continuously there instead of switching at 5 and 25 K, where
+they jump by 0.6% and 0.8%. The flash rate $\pi d^2 h\,\Delta T / L$
+therefore vanishes continuously, as $\Delta T^{1.26}$, at the boiling
+temperature: the switch from surface evaporation to flash boiling is smooth in
+the superheat, and a droplet below the boiling temperature is computed exactly
+as without it. The vapor leaves at the surface, at the boiling temperature, so
+the heat into the liquid, eq. $\eqref{eq:droplet-energy}$, is
+$M c_l\,\mathrm{d}T_p/\mathrm{d}t = Q - \dot m\,L(T_b)$: in gas that gives
+no heat ($T = T_b(p)$) the droplet's energy balance alone fixes its mass at
+every temperature,
+
+$$
+\begin{equation}
+\frac{M}{M_0} = \exp\left(-\frac{c_l\,(T_{p,0} - T_p)}{L(T_b)}\right),
+\label{eq:droplet-flash-fraction}
+\end{equation}
+$$
+
+whatever the rate, so that a droplet that flashes to the boiling temperature
+loses the adiabatic flash fraction $1 - e^{-c_l \Delta T_0 / L}$ of its mass
+(about $c_l \Delta T_0 / L$: 1.7% per 10 K for water, 8% for liquid oxygen).
+The flash rate relaxes the superheat on the time
+$\tau_{fl} = \rho_l c_l d / (6 h)$, linear in $d$ where $\tau_h$ is
+quadratic: $\tau_h / \tau_{fl} = h d / (k_f Nu_0)$, 0.7 at 1 K of superheat
+for a 50 µm water droplet at rest at 5 kPa, 5.4 at 10 K and 54 at 40 K.
+
+![Left: Adachi et al.'s flash-boiling heat transfer coefficient against the superheat, its three branches and their continuous join, with the gas-side coefficient of droplets of 5, 50, and 500 micrometers at rest. Right: the adiabatic flash fraction against the superheat for water, n-heptane, liquid methane, and liquid oxygen](../images/theory/flash_boiling_coefficient-light.svg#gh-light-mode-only)
+![Left: Adachi et al.'s flash-boiling heat transfer coefficient against the superheat, its three branches and their continuous join, with the gas-side coefficient of droplets of 5, 50, and 500 micrometers at rest. Right: the adiabatic flash fraction against the superheat for water, n-heptane, liquid methane, and liquid oxygen](../images/theory/flash_boiling_coefficient-dark.svg#gh-dark-mode-only)
+
+*Left: Adachi et al.'s coefficient, eq. $\eqref{eq:droplet-flash}$ (blue),
+its three branches (gray) and the gas-side coefficient $k_f Nu_0 / d$ of
+droplets at rest ($Nu_0 = 2$, $k_f = 0.027$ W/m/K, the film of a water droplet
+boiling at 5 kPa): above a few kelvin of superheat the bubbles take heat
+faster than the gas gives it to any droplet larger than a few micrometers.
+Right: the adiabatic flash fraction, eq. $\eqref{eq:droplet-flash-fraction}$,
+with $c_l$ and $L$ at the normal boiling point: a kelvin of superheat flashes
+0.17% of water but 0.8% of n-heptane or liquid oxygen, whose $c_l / L$ happen
+to agree, so cryogens and light fuels flash a large part of their mass.*
+
+**What is not validated.** Adachi et al.'s coefficient comes from nucleate
+boiling and is applied to every liquid; it, and the superposition of flash
+and surface evaporation, are validated in the literature through sprays
+(liquid length, vapor penetration), not single droplets. Mallard checks the
+exact limits: eq. $\eqref{eq:droplet-flash-fraction}$ to $10^{-6}$, the flash
+rate against eq. $\eqref{eq:droplet-flash}$, and the untouched subcooled
+droplet (`test/particles_evaporation_test.cpp`). Breakup by the growing
+bubbles, which shatters strongly superheated droplets, is not modeled.
 
 Above the critical pressure the boiling temperature is the critical
 temperature, and a droplet driven past it is evaluated at it.

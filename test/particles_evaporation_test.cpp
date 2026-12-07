@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "check.h"
 #include "comm.h"
 #include "data_paths.h"
 #include "mechanism.h"
@@ -310,20 +311,150 @@ TEST(DropletTest, IsolatedDropletHeatsToTheWetBulbTemperatureOfAbramzonAndSirign
 
 TEST(DropletTest, SuperheatedDropletBoilsDownTowardTheBoilingTemperature) {
     // Above the boiling temperature the heat from the gas and the droplet's superheat evaporate it: it cools
-    // toward the boiling temperature, also in gas far hotter, and loses mass
+    // toward the boiling temperature, also in gas far hotter, and loses mass; flash boiling cools it faster
     for (const char * model : {"abramzon_sirignano", "d2_law"}) {
+        double T_end[2];
+        for (const int flash : {0, 1}) {
+            Solver solver;
+            solver.set_distributed(false);
+            solver.init(parse_toml(quiescent(100e-6, 450.0, model, run(100, 2e-4),
+                                             std::string("flash_boiling = \"") + (flash ? "adachi" : "none") +
+                                                 "\"\n[[particles.quantities]]\nname = \"T_HI\"\nmax = \"T_P\"\n")));
+            solver.run();
+            const auto records = solver.get_particles()->gather();
+            ASSERT_EQ(records.size(), 1u);
+            EXPECT_LE(records[0].q[0], 450.0) << model;
+            EXPECT_LT(records[0].T, 440.0) << model;
+            EXPECT_GT(records[0].T, T_B) << model;
+            EXPECT_LT(records[0].d, 0.97 * 100e-6) << model;
+            T_end[flash] = records[0].T;
+        }
+        EXPECT_LT(T_end[1] - T_B, 0.2 * (T_end[0] - T_B)) << model;
+    }
+}
+
+TEST(DropletTest, FlashCoefficientIsAdachisCorrelationJoinedContinuously) {
+    // Adachi et al. (1997): 0.76 dT^0.26, 0.027 dT^2.33 and 13.8 dT^0.39 kW/m^2/K below 5 K, to 25 K and above
+    for (const double dT : {0.3, 2.0, 4.9}) EXPECT_NEAR(particles::flash_coefficient(dT), 760.0 * std::pow(dT, 0.26), 1e-9 * 760.0);
+    for (const double dT : {5.1, 12.0, 24.0}) EXPECT_NEAR(particles::flash_coefficient(dT), 27.0 * std::pow(dT, 2.33), 1e-9 * 4e4);
+    for (const double dT : {26.0, 80.0, 300.0}) EXPECT_NEAR(particles::flash_coefficient(dT), 13800.0 * std::pow(dT, 0.39), 1e-9 * 1e5);
+    EXPECT_EQ(particles::flash_coefficient(0.0), 0.0);
+    // Continuous, and increasing, across the joins
+    for (double dT = 0.01; dT < 100.0; dT *= 1.001) {
+        const double a = particles::flash_coefficient(dT), b = particles::flash_coefficient(dT * 1.0001);
+        EXPECT_GT(b, a) << dT;
+        EXPECT_LT(b - a, 1e-3 * a) << dT;
+    }
+}
+
+TEST(DropletTest, SubcooledDropletsAreBitwiseUnchangedByFlashBoiling) {
+    // Below the boiling temperature flash boiling is inert: heating to the wet bulb and evaporating, bit for bit
+    for (const char * model : {"abramzon_sirignano", "d2_law"}) {
+        std::vector<particles::Record> records[2];
+        for (const int flash : {0, 1}) {
+            Solver solver;
+            solver.set_distributed(false);
+            solver.init(parse_toml(quiescent(50e-6, 300.0, model, run(150, 1e-4),
+                                             std::string("flash_boiling = \"") + (flash ? "adachi" : "none") + "\"\n")));
+            solver.run();
+            records[flash] = solver.get_particles()->gather();
+        }
+        ASSERT_EQ(records[0].size(), 1u);
+        ASSERT_EQ(records[1].size(), 1u);
+        EXPECT_LT(records[0][0].d, 0.95 * 50e-6) << model;
+        EXPECT_EQ(records[1][0].T, records[0][0].T) << model;
+        EXPECT_EQ(records[1][0].m, records[0][0].m) << model;
+    }
+}
+
+namespace {
+
+/** @brief The boiling temperature of the water of box() at pressure p, by Clausius-Clapeyron. */
+double boiling_temperature(const Air & air, double p) {
+    const double R_v = chemistry::GAS_CONSTANT * air.thermo.inv_W(air.k_v);
+    return 1.0 / (1.0 / T_B - R_v / L_B * std::log(p / P_B));
+}
+
+/**
+ * @brief quiescent() in a chamber of air at pressure p and temperature T: one droplet of diameter d0 at T0 at rest.
+ */
+std::string chamber(double p, double T, double d0, double T0, const std::string & run_keys, const std::string & extra) {
+    std::string text = quiescent(d0, T0, "abramzon_sirignano", run_keys, extra);
+    const std::string from = "p = \"" + number(P_GAS) + "\"\nT = \"" + number(T_GAS) + "\"";
+    const size_t at = text.find(from);
+    EXPECT_NE(at, std::string::npos);
+    return text.replace(at, from.size(), "p = \"" + number(p) + "\"\nT = \"" + number(T) + "\"");
+}
+
+} // namespace
+
+TEST(DropletTest, CheckReportsTheSuperheatAndWhetherDropletsFlashBoil) {
+    const Air air;
+    const double p = 5000.0, T_b = boiling_temperature(air, p);
+    const auto superheat = [&](double T0, const std::string & extra) {
         Solver solver;
         solver.set_distributed(false);
-        solver.init(parse_toml(quiescent(100e-6, 450.0, model, run(100, 2e-4),
-                                         "[[particles.quantities]]\nname = \"T_HI\"\nmax = \"T_P\"\n")));
+        const CheckReport r = solver.check(parse_toml(chamber(p, T_b, 50e-6, T0, run(1, 1e-6), extra)), CheckOptions{});
+        for (const CheckEstimate & e : r.resolution) {
+            if (e.id == "droplet_superheat") return e;
+        }
+        ADD_FAILURE() << "no droplet_superheat";
+        return CheckEstimate{};
+    };
+    const CheckEstimate hot = superheat(T_b + 25.0, "");
+    EXPECT_NEAR(hot.value, 25.0, 1e-6);
+    EXPECT_NE(hot.basis.find("flash boiling (Adachi"), std::string::npos) << hot.basis;
+    const CheckEstimate off = superheat(T_b + 25.0, "flash_boiling = \"none\"\n");
+    EXPECT_NE(off.basis.find("no flash boiling"), std::string::npos) << off.basis;
+    const CheckEstimate cold = superheat(T_b - 5.0, "");
+    EXPECT_EQ(cold.value, 0.0);
+    EXPECT_NE(cold.basis.find("surface evaporation"), std::string::npos) << cold.basis;
+}
+
+TEST(DropletTest, FlashBoilingEvaporatesAtAdachisRateOverTheSurface) {
+    // One short step of a droplet superheated by 30 K: flash boiling adds pi d^2 h(dT) dT / L(T_b) to the
+    // evaporation rate of the boiling droplet
+    const Air air;
+    const double p = 5000.0, T_b = boiling_temperature(air, p), dT = 30.0, d0 = 50e-6, dt = 1e-9;
+    double mass[2];
+    for (const int flash : {0, 1}) {
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(chamber(p, T_b, d0, T_b + dT, run(1, dt),
+                                       std::string("flash_boiling = \"") + (flash ? "adachi" : "none") + "\"\n")));
         solver.run();
         const auto records = solver.get_particles()->gather();
         ASSERT_EQ(records.size(), 1u);
-        EXPECT_LE(records[0].q[0], 450.0) << model;
-        EXPECT_LT(records[0].T, 440.0) << model;
-        EXPECT_GT(records[0].T, T_B) << model;
-        EXPECT_LT(records[0].d, 0.97 * 100e-6) << model;
+        mass[flash] = records[0].m;
     }
+    const double expected = PI * d0 * d0 * particles::flash_coefficient(dT) * dT / air.latent(T_b);
+    EXPECT_NEAR((mass[0] - mass[1]) / dt, expected, roundoff(1e-5) * expected);
+}
+
+TEST(DropletTest, FlashBoilingEvaporatesTheAdiabaticFlashFraction) {
+    // In gas at the boiling temperature the gas gives no heat, and the heat that cools the superheated liquid
+    // evaporates it: M c dT = L(T_b) dM, so M / M0 = exp(-c (T0 - T) / L(T_b)) at every temperature T, whatever the
+    // rate. Flash boiling brings the droplet near the boiling temperature, flashing that fraction; without it,
+    // the superheat relaxes at the far slower heating rate
+    SKIP_IN_SINGLE_PRECISION("compares the mass with the energy balance to 1e-6");
+    const Air air;
+    const double p = 5000.0, T_b = boiling_temperature(air, p), dT = 40.0, d0 = 50e-6;
+    const double M0 = RHO_L * PI / 6.0 * d0 * d0 * d0, L = air.latent(T_b);
+    double superheat[2];
+    for (const int flash : {0, 1}) {
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(chamber(p, T_b, d0, T_b + dT, run(2000, 1e-5),
+                                       std::string("flash_boiling = \"") + (flash ? "adachi" : "none") + "\"\n")));
+        solver.run();
+        const auto records = solver.get_particles()->gather();
+        ASSERT_EQ(records.size(), 1u);
+        const double T = records[0].T;
+        superheat[flash] = T - T_b;
+        EXPECT_NEAR(records[0].m / M0, std::exp(-CP_L * (T_b + dT - T) / L), 1e-6) << flash;
+    }
+    EXPECT_LT(superheat[1], 0.1 * dT);
+    EXPECT_GT(superheat[0], 0.5 * dT);
 }
 
 namespace {
@@ -332,13 +463,13 @@ constexpr double WEIGHT = 2e5;
 
 /**
  * @brief Droplets of diameter d0 thrown through a Taylor-Green flow of a periodic box of 10 cm, in a two-way
- *        coupled closed system of air between 600 and 1400 K, with the given extra [particles] keys.
+ *        coupled closed system of air between 600 and 1400 K, with the given extra [particles] keys, released at T0.
  */
-std::string thrown(double d0, uint32_t n_steps, const std::string & extra = "") {
+std::string thrown(double d0, uint32_t n_steps, const std::string & extra = "", double T0 = 320.0) {
     std::ostringstream keys;
     keys.precision(17);
     keys << "coupling = \"two-way\"\nweight = " << WEIGHT << "\ndiameter = " << d0
-         << "\ntemperature = 320.0\nvelocity = " << vector3(9.0, -4.0, 2.0) << "\n" << extra
+         << "\ntemperature = " << T0 << "\nvelocity = " << vector3(9.0, -4.0, 2.0) << "\n" << extra
          << "[particles.lattice]\nlo = " << vector3(0.007, 0.011, 0.013) << "\nhi = " << vector3(0.093, 0.087, 0.041)
          << "\nn = " << (N_DIM == 3 ? "[5, 4, 2]" : "[5, 4]") << "\n";
     return box(0.1, 8,
@@ -443,6 +574,32 @@ TEST(DropletTest, CoupledDropletsAreBitwiseIndependentOfRanksAndStepGraphs) {
     }
 }
 
+TEST(DropletTest, FlashingDropletsAreBitwiseIndependentOfRanksAndStepGraphs) {
+    // Released 80 K above the boiling temperature, the droplets flash-boil, the small ones away within the run
+    const std::string input = thrown(12e-6, 120, "deposition_width = 0.02\n", 453.15);
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input));
+    serial.run();
+    const std::vector<particles::Record> expected = serial.get_particles()->gather();
+    ASSERT_GT(expected.size(), 0u);
+    auto check = [&](const Solver & s) {
+        const std::vector<particles::Record> records = s.get_particles()->gather();
+        ASSERT_EQ(records.size(), expected.size());
+        for (size_t k = 0; k < records.size(); k++) {
+            EXPECT_EQ(records[k].x, expected[k].x) << "droplet " << k;
+            EXPECT_EQ(records[k].T, expected[k].T) << "droplet " << k;
+            EXPECT_EQ(records[k].m, expected[k].m) << "droplet " << k;
+        }
+        EXPECT_EQ(s.get_particles()->evaporated(), serial.get_particles()->evaporated());
+    };
+    if (comm::size() == 1) {
+        expect_matches_serial_with_and_without_step_graphs(input, check);
+    } else {
+        expect_matches_serial(input, check);
+    }
+}
+
 TEST(DropletTest, RestartedDropletsContinueExactly) {
     // Each rank runs serially and writes its own files
     const std::string dir = (rank_scratch_dir() / "droplet_restart").string();
@@ -514,6 +671,8 @@ TEST(DropletTest, UnsupportedInputIsRefusedNamingTheKey) {
     expect_error(single, "particles.type");
     expect_error(replaced("species = \"H2O\"", "species = \"H2O_l\""), "particles.liquid.species");
     expect_error(replaced("evaporation = \"d2_law\"", "evaporation = \"spalding\""), "particles.evaporation");
+    expect_error(replaced("evaporation = \"d2_law\"", "evaporation = \"d2_law\"\nflash_boiling = \"kawano\""),
+                 "particles.flash_boiling");
     expect_error(replaced("temperature = 300", "minimum_diameter = 1.0\ntemperature = 300"), "particles.minimum_diameter");
     expect_error(replaced("temperature = 300", "temperature = 700"), "particles.temperature");
     expect_error(replaced("temperature = 300", "density = 1000.0\ntemperature = 300"), "particles.density");

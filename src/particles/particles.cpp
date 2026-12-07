@@ -388,6 +388,13 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
         throw not_accepted(table, "particles.evaporation", model, models);
     }
     drop.model = model == "d2_law" ? particles::Evaporation::D2_LAW : particles::Evaporation::ABRAMZON_SIRIGNANO;
+    const std::vector<std::string> flash_models = {"adachi", "none"};
+    record_options("particles.flash_boiling", flash_models);
+    const std::string flash = find_value_or<std::string>(table, "flash_boiling", "adachi");
+    if (std::find(flash_models.begin(), flash_models.end(), flash) == flash_models.end()) {
+        throw not_accepted(table, "particles.flash_boiling", flash, flash_models);
+    }
+    drop.flash = flash == "none" ? particles::FlashBoiling::NONE : particles::FlashBoiling::ADACHI;
     particles::Solid & motion = drop.motion;
     motion.density = static_cast<rtype>(l.density);
     motion.diameter = positive(table, "diameter", dim::length);
@@ -1547,6 +1554,32 @@ particles::Validity Particles::validity(const double limit) const {
     return v;
 }
 
+particles::Superheat Particles::superheat(Kokkos::View<rtype *[N_CONSERVATIVE]> W, const bool all_ranks) const {
+    particles::Superheat h;
+    if (!is_droplet) return h;
+    const auto ids = id;
+    const auto start = cell;
+    const particles::Droplet drop = droplet;
+    const auto xs = x;
+    const uint32_t w = width;
+    gated::parallel_reduce("droplet_superheat", capacity, KOKKOS_LAMBDA(const uint32_t s, uint64_t & n, uint64_t & hot, double & m) {
+        if (ids(s) == EMPTY) return;
+        n++;
+        const double dT = drop.temperature(&xs(size_t(w) * s + N_DIM)) -
+                          drop.liquid.boiling_temperature_at(static_cast<double>(W(start(s), N_DIM + 1)));
+        if (dT > 0.0) hot++;
+        m = Kokkos::fmax(m, dT);
+    }, Kokkos::Sum<uint64_t>(h.droplets), Kokkos::Sum<uint64_t>(h.superheated), Kokkos::Max<double>(h.largest));
+    h.largest = std::fmax(h.largest, 0.0);
+    if (all_ranks && distributed) {
+        const std::array<uint64_t, 2> counts = comm::allreduce(std::array<uint64_t, 2>{h.droplets, h.superheated}, comm::Op::SUM);
+        h.droplets = counts[0];
+        h.superheated = counts[1];
+        h.largest = comm::allreduce(h.largest, comm::Op::MAX);
+    }
+    return h;
+}
+
 uint64_t Particles::count() const {
     const auto ids = id;
     uint64_t n = 0;
@@ -1756,7 +1789,9 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
                           logging::real(l.specific_heat) + ", latent heat " + logging::real(l.latent_heat) + " at " +
                           logging::real(l.boiling_temperature) + " K, " + saturation + " saturation pressure), " +
                           (droplet.model == particles::Evaporation::D2_LAW ? "d^2-law" : "Abramzon-Sirignano") +
-                          " evaporation, removed below a diameter of " + logging::real(minimum_diameter);
+                          " evaporation" +
+                          (droplet.flash == particles::FlashBoiling::ADACHI ? ", flash boiling (Adachi et al.)" : "") +
+                          ", removed below a diameter of " + logging::real(minimum_diameter);
         }
         lines.emplace_back(is_droplet ? "Droplets" : "Solid particles", solid_text);
         if (!liquid_tables.empty()) lines.emplace_back("Liquid tables", liquid_tables);

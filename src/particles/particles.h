@@ -199,6 +199,16 @@ struct Validity {
     double size_ratio = 0.0;
 };
 
+/**
+ * @brief Droplets above the boiling temperature at their cell's pressure: the droplets, those superheated, and the
+ *        largest superheat T_p - T_b(p).
+ */
+struct Superheat {
+    uint64_t droplets = 0;
+    uint64_t superheated = 0;
+    double largest = 0.0;
+};
+
 } // namespace particles
 
 /**
@@ -316,6 +326,18 @@ class Particles {
          *        1 / N_DIM), and the largest such ratio, on all ranks (collective).
          */
         particles::Validity validity(double limit) const;
+
+        /** @brief The droplets' boiling temperature at pressure p (host). */
+        double boiling_temperature(double p) const { return droplet.liquid.boiling_temperature_at(p); }
+
+        /** @brief Whether droplets flash-boil when superheated (flash_boiling, not "none"). */
+        bool flash_boiling() const { return is_droplet && droplet.flash != particles::FlashBoiling::NONE; }
+
+        /**
+         * @brief The droplets of this rank (all ranks with all_ranks: collective) and those above the boiling
+         *        temperature at the pressure of their cell's state W = [rho, u, p], with their largest superheat.
+         */
+        particles::Superheat superheat(Kokkos::View<rtype *[N_CONSERVATIVE]> W, bool all_ranks) const;
 
         /** @brief Whether solid particles have yet to take the gas velocity or temperature (start_from_gas()). */
         bool starts_at_gas() const { return start_v_at_gas || start_T_at_gas; }
