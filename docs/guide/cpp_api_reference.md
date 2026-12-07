@@ -968,6 +968,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::ParticlesQuantitiesWinding()` | its parent's setter | `point` |
 | `config::BoundariesData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `scale`, `type`, `units` |
 | `config::BoundariesNscbc()` | its parent's setter | `L`, `beta`, `sigma`, `sigma_T`, `sigma_t` |
+| `config::BoundariesPrecursor()` | its parent's setter | `blend_time`, `fluctuation_scale`, `mean_scale`, `planes`, `start_time`, `translate` |
 | `config::BoundariesTurbulence()` | its parent's setter | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `zero_net_flux` |
 | `config::BoundariesWallModel()` | its parent's setter | `A_plus`, `Pr_t`, `edge_distance`, `exchange_cells`, `exchange_distance`, `kappa`, `model`, `s` |
 | `config::InitializeData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `reference`, `region`, `scale`, `type`, `units` |
@@ -994,7 +995,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::StatisticsConvergence()` | `[statistics.convergence]` | `batches`, `confidence`, `file`, `min_samples`, `signals`, `tolerance`, `variance_tolerance` |
 | `config::StatisticsPhase()` | `[statistics.phase]` | `bins`, `fields`, `interval`, `level`, `period`, `probe`, `t_reference`, `t_start`, `variable` |
 | `config::StatisticsSpectra()` | `[statistics.spectra]` | `average`, `directions`, `fields`, `file`, `interval`, `products`, `t_start` |
-| `config::Boundaries(i)` | `[[boundaries]]`, element `i` | `C`, `T`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
+| `config::Boundaries(i)` | `[[boundaries]]`, element `i` | `C`, `T`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `precursor`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
 | `config::Check()` | `[check]` | `regions`, `statistics` |
 | `config::Chemistry()` | `[chemistry]` | `C_reg`, `T_frozen`, `atol`, `coupling`, `enabled`, `explicit_step`, `fuse_half_steps`, `integrator`, `lanes`, `load_balance`, `max_steps`, `rtol`, `sparse` |
 | `config::Forces(i)` | `[[forces]]`, element `i` | `file`, `interval`, `zone` |
