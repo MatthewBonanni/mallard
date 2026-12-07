@@ -3,7 +3,7 @@
 
     curved_convergence.py RUN_DIR --mallard BUILD/src/mallard [--orders 3 4 5 6]
         [--levels 4 8 16] [--geometry straight curved] [--triangles] [--t-stop 12]
-        [--mach 2.25] [--threads 4] [--launcher 'mpirun -n 1'] [--extra 'TOML lines']
+        [--mach 2.25] [--snapshots 4] [--threads 4] [--launcher 'mpirun -n 1'] [--extra 'TOML lines']
 
 The annulus 1 <= r <= 1.384 holds the irrotational vortex u_theta = M / r
 (M = 2.25 at the inner wall by default, rho = 1, p = 1 / gamma there), an
@@ -15,7 +15,8 @@ averages against the initial ones. Geometries: "straight" (polygonal walls),
 (the same circles as an implicit function and an ellipse of equal semi-axes,
 projected by closest-point iterations), "curved_mirrors" (closed form, with
 TENO mirror images across the curved walls), "p2" / "p3" (walls from
-high-order Gmsh lines). Results go to RUN_DIR/results.json and a table.
+high-order Gmsh lines). Results go to RUN_DIR/results.json and a table, with
+the largest density error at each snapshot ("history").
 """
 import argparse
 import json
@@ -140,7 +141,7 @@ def run_case(case_dir, args, order, level, geometry):
         if geometry.startswith("curved") else "",
         M=args.mach, M2=args.mach * args.mach, scheme=scheme, order="" if order == 2 else f"order = {order}",
         extra=args.extra.replace("\\n", "\n") + ("\ncurved_mirrors = true" if geometry == "curved_mirrors" else ""),
-        t_out=args.t_stop / 4)
+        t_out=args.t_stop / args.snapshots)
     with open(os.path.join(case_dir, "input.toml"), "w") as f:
         f.write(text)
     run = [args.mallard, "-i", "input.toml", f"--kokkos-num-threads={args.threads}"]
@@ -150,7 +151,8 @@ def run_case(case_dir, args, order, level, geometry):
         rc = subprocess.run(run, cwd=case_dir, stdout=log, stderr=subprocess.STDOUT).returncode
     if rc != 0:
         return {"order": order, "level": level, "geometry": geometry, "failed": True}
-    files = sorted(f for f in os.listdir(os.path.join(case_dir, "solut")) if f.endswith(".vtu") and "_" in f)
+    files = sorted(f for f in os.listdir(os.path.join(case_dir, "solut")) if f.endswith(".vtu") and "_" in f
+                   and "high_order" not in f)
     first = read_vtu_cells(os.path.join(case_dir, "solut", files[0]))
     last = read_vtu_cells(os.path.join(case_dir, "solut", files[-1]))
     prev = read_vtu_cells(os.path.join(case_dir, "solut", files[-2]))
@@ -158,9 +160,11 @@ def run_case(case_dir, args, order, level, geometry):
     areas = polygon_areas(points, conn, offsets)
     err = np.abs(last[4]["RHO"] - first[4]["RHO"])
     change = np.abs(last[4]["RHO"] - prev[4]["RHO"]).max()
+    history = [float(np.abs(read_vtu_cells(os.path.join(case_dir, "solut", f))[4]["RHO"] - first[4]["RHO"]).max())
+               for f in files[1:]]
     return {"order": order, "level": level, "geometry": geometry, "n_cells": int(len(areas)),
             "L1": float(np.sum(err * areas) / np.sum(areas)), "Linf": float(err.max()),
-            "last_change": float(change), "failed": False}
+            "last_change": float(change), "history": history, "failed": False}
 
 
 def main():
@@ -175,6 +179,7 @@ def main():
     ap.add_argument("--t-stop", type=float, default=12.0)
     ap.add_argument("--cfl", type=float, default=0.4)
     ap.add_argument("--mach", type=float, default=2.25)
+    ap.add_argument("--snapshots", type=int, default=4, help="Solutions written after t = 0, evenly to t_stop")
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--launcher", default="", help="Command prefix, e.g. 'mpirun -n 1'")
     ap.add_argument("--extra", default="")
