@@ -1198,16 +1198,23 @@ void Solver::check_particles(CheckReport & r) {
     }
 }
 
-void Solver::check_superheat(CheckReport & r) {
-    compute_cell_W();
-    const particles::Superheat h = particles->superheat(W_cells, true);
-    const uint32_t n = mesh->n_owned();
-    const auto W = W_cells;
+namespace {
+
+/** @brief The lowest pressure of the first n cells' primitive state. */
+double lowest_pressure(const Kokkos::View<rtype *[N_CONSERVATIVE]> & W, const uint32_t n) {
     rtype p_low = std::numeric_limits<rtype>::max();
     gated::parallel_reduce("lowest_pressure", n, KOKKOS_LAMBDA(const uint32_t c, rtype & m) {
         m = Kokkos::fmin(m, W(c, N_DIM + 1));
     }, Kokkos::Min<rtype>(p_low));
-    double p_min = static_cast<double>(p_low);
+    return static_cast<double>(p_low);
+}
+
+} // namespace
+
+void Solver::check_superheat(CheckReport & r) {
+    compute_cell_W();
+    const particles::Superheat h = particles->superheat(W_cells, true);
+    double p_min = lowest_pressure(W_cells, mesh->n_owned());
     if (is_distributed()) p_min = comm::allreduce(p_min, comm::Op::MIN);
     const std::string boiling = "the boiling temperature is " + logging::format("%.4g", particles->boiling_temperature(p_min)) +
                                 " K at the lowest gas pressure, " + logging::format("%.4g", p_min) + " Pa";
