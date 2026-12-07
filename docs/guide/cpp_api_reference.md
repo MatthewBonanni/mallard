@@ -979,7 +979,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::MeshCurved()` | its parent's setter | `center`, `edge`, `filled`, `flip`, `inner_radius`, `length`, `pivot`, `radius`, `repeat`, `resolution`, `rotate`, `scale`, `translate`, `type`, `zone` |
 | `config::MeshTransform()` | `[mesh.transform]` | `rotate`, `scale`, `translate` |
 | `config::NumericsErrorControl()` | `[numerics.error_control]` | `abs_tolerance`, `beta`, `rel_tolerance`, `tolerance` |
-| `config::NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
+| `config::NumericsFaceReconstruction()` | `[numerics.face_reconstruction]` | `C_T`, `bound_preserving`, `cache_file`, `cache_single_precision`, `characteristic`, `curved_mirrors`, `curved_wall_constraints`, `curved_wall_degree`, `limiter`, `max_condition`, `order`, `single_precision_tables`, `small_stencil_size`, `stencil_factor`, `troubled_capacity`, `troubled_threshold`, `troubled_upper`, `type`, `venkatakrishnan_K` |
 | `config::NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `dissipation`, `sensor_threshold`, `two_point`, `upwind_floor` |
 | `config::OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
 | `config::ParticlesCrossings()` | its parent's setter | `fields`, `file`, `name`, `region` |
