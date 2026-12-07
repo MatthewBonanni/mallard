@@ -421,6 +421,31 @@ class BoundariesNscbc(Table):
         """
         super().__init__("", {'L': L, 'beta': beta, 'sigma': sigma, 'sigma_T': sigma_T, 'sigma_t': sigma_t})
 
+class BoundariesPrecursor(Table):
+    """[boundaries.precursor]: the keys of this table its parent's keyword takes."""
+    _keys = {
+        'blend_time': ('blend_time', 'value', None),
+        'fluctuation_scale': ('fluctuation_scale', 'value', None),
+        'mean_scale': ('mean_scale', 'value', None),
+        'planes': ('planes', 'value', None),
+        'start_time': ('start_time', 'quantity', None),
+        'translate': ('translate', 'value', None),
+    }
+
+    def __init__(self, *, blend_time: object = None, fluctuation_scale: float | None = None, mean_scale: float | None = None, planes: str | None = None, start_time: float | str | tuple | None = None, translate: object = None):
+        r"""
+        blend_time: When the run outlasts the record: the overlap over which its end fades into its start,
+            keeping the variance of the fluctuations; 0 jumps. Default: the plane spacing (at most half the record).
+            3D.
+        fluctuation_scale: Factor on the fluctuations about that mean (default 1). 3D.
+        mean_scale: Factor on the record's time mean at each point (default 1). 3D.
+        planes: The directory of the plane files: the plane probe's `file` (required). Required; 3D.
+        start_time: The precursor's time at the run's `t = 0`; the planes before it are not read. Default: the
+            first plane's time. Time (s), a number in SI units or a quantity with its unit; 3D.
+        translate: A face at `x` reads the planes at `x - translate` (default zero). 3D.
+        """
+        super().__init__("", {'blend_time': blend_time, 'fluctuation_scale': fluctuation_scale, 'mean_scale': mean_scale, 'planes': planes, 'start_time': start_time, 'translate': translate})
+
 class BoundariesTurbulence(Table):
     """[boundaries.turbulence]: the keys of this table its parent's keyword takes."""
     _keys = {
@@ -1382,6 +1407,7 @@ class Boundaries(Table):
         'nscbc': ('nscbc', 'table', 'BoundariesNscbc'),
         'origin': ('origin', 'value', None),
         'p': ('p', 'quantity', None),
+        'precursor': ('precursor', 'table', 'BoundariesPrecursor'),
         'profile': ('profile', 'value', None),
         'q': ('q', 'quantity', None),
         'rho': ('rho', 'value', None),
@@ -1394,7 +1420,7 @@ class Boundaries(Table):
         'where': ('where', 'value', None),
     }
 
-    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, mass_flux: float | str | tuple | None = None, mdot: float | str | tuple | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | None = None, profile: object = None, q: float | str | tuple | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | None = None):
+    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, mass_flux: float | str | tuple | None = None, mdot: float | str | tuple | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | None = None, precursor: BoundariesPrecursor | dict | Inline | str | None = None, profile: object = None, q: float | str | tuple | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | None = None):
         r"""
         C: Default 0.0.
         T: Temperature (K), a number in SI units or a quantity with its unit; required.
@@ -1412,6 +1438,7 @@ class Boundaries(Table):
         nscbc: A key of the input.
         origin: A key of the input.
         p: Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
+        precursor: 3D.
         profile: 2D.
         q: Heat flux (kg s^-3), a number in SI units or a quantity with its unit; required; 2D.
         rho: 2D.
@@ -1424,7 +1451,7 @@ class Boundaries(Table):
         walls: A key of the input.
         where: A key of the input.
         """
-        super().__init__(f"boundaries[{index}]", {'C': C, 'T': T, 'X': X, 'Y': Y, 'Z': Z, 'average': average, 'balance': balance, 'corners': corners, 'data': data, 'direction': direction, 'mass_flux': mass_flux, 'mdot': mdot, 'name': name, 'nscbc': nscbc, 'origin': origin, 'p': p, 'profile': profile, 'q': q, 'rho': rho, 'toward': toward, 'turbulence': turbulence, 'type': type, 'u': u, 'wall_model': wall_model, 'walls': walls, 'where': where})
+        super().__init__(f"boundaries[{index}]", {'C': C, 'T': T, 'X': X, 'Y': Y, 'Z': Z, 'average': average, 'balance': balance, 'corners': corners, 'data': data, 'direction': direction, 'mass_flux': mass_flux, 'mdot': mdot, 'name': name, 'nscbc': nscbc, 'origin': origin, 'p': p, 'precursor': precursor, 'profile': profile, 'q': q, 'rho': rho, 'toward': toward, 'turbulence': turbulence, 'type': type, 'u': u, 'wall_model': wall_model, 'walls': walls, 'where': where})
 
 class Check(Table):
     """[check]: the keys of this table the case sets."""
@@ -2170,7 +2197,7 @@ class Probes(Table):
         'type': ('type', 'value', None),
     }
 
-    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, continuity: Literal['discontinuous', 'C0'] | str | None = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: Region | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: float | str | tuple | None = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'point', 'points', 'polyline'] | str | None = None):
+    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, continuity: Literal['discontinuous', 'C0'] | str | None = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'planes', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: Region | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: float | str | tuple | None = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'plane', 'point', 'points', 'polyline'] | str | None = None):
         r"""
         average: `true`: write the running time averages of the samples instead (columns `MEAN_<variable>`),
             sampled on the `[statistics]` schedule (below); default `false`.
@@ -2191,10 +2218,12 @@ class Probes(Table):
         fields: Any of the `[statistics]` fields, `U` and `RHOU` for all components, `Y_*` and `RHOY_*` for
             every species; and the averages `[statistics]` keeps (`MEAN_<A>`, `MEAN_U`, `COV_<A>_<B>`,
             `PHASE_<bin>_<A>`), each sample's the value of its cell in both `sampling` modes. Required.
-        file: Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd`.
+        file: Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd`; with `format = "planes"` a
+            directory, default `probe_<name>.planes`.
         format: `csv` (default), `hdf5` (builds with `-DMallard_ENABLE_HDF5=ON`), `vtkhdf` (likewise: one VTKHDF
             `PolyData` file of the samples, as vertices or polylines, with their point values at every output time;
-            ParaView opens it as a time series) or `vtp`. One of csv, hdf5, vtkhdf, vtp.
+            ParaView opens it as a time series), `vtp`, or for a `plane`, `planes`: one file `<file>/<n>.plane` per
+            output, which a precursor inflow reads (format). One of csv, hdf5, planes, vtkhdf, vtp.
         interval: Every this many steps (default 1) / this much simulation time; with `time_interval` the time
             step is shortened to land on each output time, as for `[[write_data]]`.
         moment_center: Point about which `moment` takes the moments, default the origin. Length (m), a number in
@@ -2234,9 +2263,9 @@ class Probes(Table):
         translate: Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated
             (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...],
             [...], [...]]}`), both about `pivot` (default the origin), then translated.
-        type: `point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, and in 3D `surface`
-            (below); without it, `point` or `start`/`end` select a point or a line. One of arc, circle, curve, line,
-            point, points, polyline.
+        type: `point`, `points`, `line`, `polyline`, `circle`, `arc`, `curve`, `cut_plane`, `plane`, and in 3D
+            `surface` (below); without it, `point` or `start`/`end` select a point or a line. One of arc, circle,
+            curve, line, plane, point, points, polyline.
         """
         super().__init__(f"probes[{index}]", {'average': average, 'boundary': boundary, 'boundary_type': boundary_type, 'continuity': continuity, 'copies': copies, 'end': end, 'fields': fields, 'file': file, 'format': format, 'interval': interval, 'moment_center': moment_center, 'n_points': n_points, 'name': name, 'pivot': pivot, 'point': point, 'reductions': reductions, 'reductions_file': reductions_file, 'reference': reference, 'region': region, 'rotate': rotate, 'samples': samples, 'sampling': sampling, 'scale': scale, 'spectra': spectra, 'start': start, 'time_interval': time_interval, 'translate': translate, 'type': type})
 
@@ -2618,4 +2647,4 @@ class WriteData(Table):
         super().__init__(f"write_data[{index}]", {'chunk_cells': chunk_cells, 'compression': compression, 'continuity': continuity, 'fields': fields, 'format': format, 'high_order': high_order, 'interval': interval, 'particle_fields': particle_fields, 'particles': particles, 'prefix': prefix, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'time_interval': time_interval})
 
 
-__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Frame', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshCurved', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesCrossings', 'ParticlesFluxes', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesTrajectories', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'Radiation', 'Region', 'RegionRepeat', 'RegionRepeatRotate', 'RegionRotate', 'Regions', 'Run', 'Source', 'Sources', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
+__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesPrecursor', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Frame', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshCurved', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesCrossings', 'ParticlesFluxes', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesTrajectories', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'Radiation', 'Region', 'RegionRepeat', 'RegionRepeatRotate', 'RegionRotate', 'Regions', 'Run', 'Source', 'Sources', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']
