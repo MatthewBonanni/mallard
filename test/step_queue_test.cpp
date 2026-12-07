@@ -306,6 +306,11 @@ struct Outcome {
 /** @brief Distributed runs with particles step on the host, which moves the particles between ranks. */
 bool migrates_particles(const Solver & solver) { return solver.get_particles() && solver.get_particles()->migrates(); }
 
+/** @brief Solids that stop conduction on a residual step on the host, which reads it. */
+bool solids_read_residual(const Solver & solver) {
+    return solver.get_conjugate() && solver.get_conjugate()->solid().get_settings().fixed_iterations == 0;
+}
+
 /**
  * @brief Queued steps take the graph's step path on every backend; its capture records no fence, allocation or
  *        host copy.
@@ -314,6 +319,12 @@ void expect_capturable(const StepGraphGuard & guard, const Solver & solver) {
     if (Solver::are_cuda_graphs_off()) return;
     if (migrates_particles(solver)) {
         EXPECT_EQ(solver.device_steps_unsupported(), "particles migrate between ranks through the host");
+        EXPECT_EQ(guard.captures(), 0u);
+        return;
+    }
+    if (solids_read_residual(solver)) {
+        EXPECT_EQ(solver.device_steps_unsupported(),
+                  "solid conduction stops on a residual it reads on the host ([solid] iterations = N steps on the device)");
         EXPECT_EQ(guard.captures(), 0u);
         return;
     }
@@ -2195,7 +2206,7 @@ ExampleOutcome run_example(const ExampleCase & c, const int depth) {
     o.t = solver.get_time();
     o.rejected = solver.get_rejected_steps();
     o.queued = solver.get_queued_steps();
-    o.host_steps = migrates_particles(solver);
+    o.host_steps = migrates_particles(solver) || solids_read_residual(solver);
     std::ifstream in(log);
     for (std::string line; std::getline(in, line);) {
         const json::Value v = json::parse(line);
