@@ -14,6 +14,7 @@
 #ifndef PARTICLES_H
 #define PARTICLES_H
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -31,11 +32,13 @@
 #include "input.h"
 #include "particle_cloud.h"
 #include "particle_coupling.h"
+#include "particle_crossings.h"
 #include "particle_evaporation.h"
 #include "particle_forces.h"
 #include "particle_injection.h"
 #include "particle_probes.h"
 #include "particle_quantities.h"
+#include "particle_trajectories.h"
 #include "periodic_maps.h"
 #include "pinned_mirrors.h"
 #include "state.h"
@@ -362,14 +365,69 @@ class Particles {
         /** @brief Whether some probe samples after this step. */
         bool probes_due(uint64_t step) const { return probes.due(step); }
 
-        /** @brief Lower step_limit to the next step after step that some probe samples. */
-        void probe_limits(uint64_t step, uint64_t & step_limit) const { probes.due_limits(step, step_limit); }
+        /**
+         * @brief Lower step_limit to the next step after step that some probe or [[particles.fluxes]] entry
+         *        samples, or to the next step with [[particles.crossings]], which the host writes after every
+         *        step, and step_limit or t_limit to the next output of [[particles.trajectories]].
+         */
+        void probe_limits(uint64_t step, uint64_t & step_limit, rtype & t_limit) const {
+            probes.due_limits(step, step_limit);
+            for (const auto & c : crossings) {
+                step_limit = std::min(step_limit, c.interval > 0 ? (step / c.interval + 1) * c.interval : step + 1);
+            }
+            for (const auto & tr : trajectories) {
+                if (tr.clock.interval > 0) {
+                    step_limit = std::min(step_limit, (step / tr.clock.interval + 1) * tr.clock.interval);
+                } else {
+                    t_limit = std::min(t_limit, tr.clock.due_time());
+                }
+            }
+        }
 
         /** @brief Evaluate and write the probes due at step, from the gas state sample() left (collective). */
         void write_probes(uint64_t step, double t);
 
         /** @brief The files of the probes. */
         std::vector<std::string> probe_files() const { return probes.files(); }
+
+        /**
+         * @brief Write the crossings of the step that ended at t, of length dt, which relocate() recorded
+         *        (collective); nothing without [[particles.crossings]].
+         */
+        void write_crossings(uint64_t step, double t, double dt);
+
+        /** @brief The files of [[particles.crossings]]. */
+        std::vector<std::string> crossing_files() const;
+
+        /** @brief Whether some entry of [[particles.fluxes]] writes a row after this step. */
+        bool fluxes_due(uint64_t step) const;
+
+        /**
+         * @brief Write the rows of [[particles.fluxes]] due at step, at t: the crossings counted since each entry's
+         *        previous row (collective).
+         */
+        void write_fluxes(uint64_t step, double t);
+
+        /** @brief A restart at t: the next rows of [[particles.fluxes]] count the crossings from t. */
+        void resume_fluxes(double t);
+
+        /** @brief The files of [[particles.fluxes]]. */
+        std::vector<std::string> flux_files() const;
+
+        /** @brief Whether some entry of [[particles.trajectories]] is due after step, at t. */
+        bool trajectories_due(uint64_t step, rtype t) const;
+
+        /** @brief Whether the trajectories due read the gas at the particles: sample() before write_trajectories(). */
+        bool trajectories_read_gas(uint64_t step, rtype t) const;
+
+        /** @brief Append the trajectories due at step, at t, from the gas sample() left (collective). */
+        void write_trajectories(uint64_t step, rtype t);
+
+        /** @brief A restart at t: the trajectories continue after their outputs up to t, which the file holds. */
+        void resume_trajectories(rtype t);
+
+        /** @brief The files of [[particles.trajectories]]. */
+        std::vector<std::string> trajectory_files() const;
 
         /**
          * @brief After a step: the cell holding each particle, reflections off
@@ -485,6 +543,15 @@ class Particles {
                           FaceReconstruction & reconstruction, const LSQVertexGradientFunctor & gradient,
                           Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients);
 
+        /** @brief Record the crossings of surfaces between the step's start and the positions before relocation. */
+        void detect_crossings();
+
+        /** @brief The fields of the crossings of this step, from the particles' slots. */
+        void evaluate_crossings();
+
+        /** @brief Keep each slot's position and id, where the next step starts (crossings of surfaces). */
+        void remember_positions();
+
     private:
         /** @brief The velocity of the particle in slot values y (from the velocity on) into v, on the host. */
         void host_velocity(const rtype * y, rtype * v) const;
@@ -552,11 +619,80 @@ class Particles {
         uint64_t n_restored = 0;
         bool distributed = false;
 
+        /** @brief Particle variables and quantities a list of names gives (snapshots, crossings). */
+        struct Resolved {
+            std::vector<ParticleField> fields;
+            std::vector<uint32_t> columns;  // the particle variable of each column
+            bool gas = false;               // some field reads the gas at the particle
+        };
+        Resolved resolve_fields(const std::vector<std::string> & names, const std::string & key, size_t line,
+                                const std::string & docs) const;
+
+        /** @brief Staging of particles (a snapshot, a trajectory's output) inside region if not null, members of bit if not NO_MEMBERSHIP. */
+        static constexpr uint32_t NO_MEMBERSHIP = UINT32_MAX;
+        uint32_t add_staging(const Resolved & resolved, const region::RegionView<> * region, uint32_t bit);
+
+        /** @brief The header of a records file: step, t, id, the position, then extra and the fields. */
+        static std::string record_header(const std::vector<ParticleField> & fields, const std::string & extra);
+
+        /** @brief A [[particles.trajectories]] entry as read without the mesh. */
+        struct TrajectoryEntry {
+            Input input;
+            std::string where;
+            particles::Trajectory trajectory;
+            const region::Region * region = nullptr;
+            Resolved fields;
+        };
+        std::vector<TrajectoryEntry> trajectory_entries(const Input & table, region::Regions & regions) const;
+
+        /**
+         * @brief Read [[particles.trajectories]], the membership of each particle by its seed point (points in id
+         *        order), and set up their files.
+         */
+        void init_trajectories(const Input & input, const Input & table, region::Regions & regions,
+                               const std::vector<std::array<double, N_DIM>> & points);
+
+        /** @brief Whether some entry of [[particles.crossings]] writes a row per crossing. */
+        bool records_crossings() const;
+
+        /** @brief The header of the files of [[particles.fluxes]]. */
+        std::string flux_header() const;
+
+        /** @brief A [[particles.crossings]] or [[particles.fluxes]] entry as read without the mesh. */
+        struct CrossingEntry {
+            Input input;
+            std::string where, name, file;
+            bool tally = false;  // [[particles.fluxes]]
+            uint64_t interval = 0;
+            Resolved fields;
+        };
+        std::vector<CrossingEntry> crossing_entries(const Input & table, region::Regions & regions) const;
+
+        /** @brief Read [[particles.crossings]] and [[particles.fluxes]] and set up their files and device events. */
+        void init_crossings(const Input & input, const Input & table, region::Regions & regions);
+
+        // [[particles.crossings]], then [[particles.fluxes]]
+        std::vector<particles::Crossing> crossings;
+        bool uniform_parcels = false;  // every parcel has the seeds' weight and diameter: fluxes write particles and mass
+        particles::CrossingEvents events;
+        std::vector<particles::Surface> surfaces;
+        Kokkos::View<uint32_t *> exit_mask;         // (face): bit e for entry e on its zone, empty without exits
+        Kokkos::View<double *[3], Kokkos::LayoutLeft> crossing_start;  // (slot): position at the step's start
+        Kokkos::View<uint64_t *> crossing_id;       // (slot): its particle then, EMPTY if none
+        Kokkos::View<uint32_t **> crossing_columns; // (entry, j): particle variable of field column j
+        Kokkos::View<uint32_t *> crossing_width;    // (entry): its columns
+        Kokkos::View<double **, Kokkos::LayoutRight> crossing_values;  // (event, column)
+
+        // [[particles.trajectories]]
+        std::vector<particles::Trajectory> trajectories;
+        Kokkos::View<uint32_t *> trajectory_members;  // (seed id): bit k for entry k
+
         struct Snapshot {
             std::vector<ParticleField> fields;
             uint32_t n_columns = 0;
             bool gas = false;
             bool filtered = false;
+            uint32_t bit = NO_MEMBERSHIP;  // members of this trajectory only
             region::RegionView<> region;
             Kokkos::View<uint32_t *> variable;  // (column): its particle variable
             Kokkos::View<uint64_t *> id;        // (slot): EMPTY outside the region
