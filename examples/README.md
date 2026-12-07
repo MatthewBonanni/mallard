@@ -14,6 +14,10 @@ website's [Examples](https://matthewbonanni.github.io/mallard/docs/examples/) pa
 validates (`validation`, read by the [feature matrix](../docs/guide/features.md)); the run times below name the
 hardware they were measured on.
 
+An example with a `validate.toml` is a validation case: `mallard validate <case>` runs it, post-processes it
+and compares each of its numbers with the reference within the tolerance the file states, PASS or FAIL
+([Validation cases](../docs/guide/validation.md)); `mallard validate --list` lists them.
+
 ## Shocks and compressible flow
 
 | Case | What it shows | Cells | Run time |
