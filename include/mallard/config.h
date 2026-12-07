@@ -1023,9 +1023,16 @@ class NumericsFaceReconstruction : public Table {
          *        consistent (curved far fields and inflows keep their mirror images).
          */
         NumericsFaceReconstruction & curved_mirrors(bool v) { put("curved_mirrors", v); return *this; }
+        /** @brief (`TENO`) Impose no flow through curved symmetry faces and walls at rest in the central fits of the cells
+         *        on them (boundary-constrained least squares), default true: their stencils keep the full degree, and
+         *        orders 5 and 6 their order at the walls (theory); ignored with `curved_mirrors`.
+         */
+        NumericsFaceReconstruction & curved_wall_constraints(bool v) { put("curved_wall_constraints", v); return *this; }
         /** @brief (`TENO`) Largest degree of the central polynomials of cells whose stencils reach a curved wall or
-         *        symmetry face without mirror images, default 3: one-sided fits of degree 4 and 5 grow in time there, so
-         *        orders 5 and 6 are fourth order at curved walls and of their order elsewhere.
+         *        symmetry face without mirror images that `curved_wall_constraints` does not cover (moving walls, or with
+         *        it off), or two such walls facing each other (a gap the stencil spans), default 3: one-sided fits of
+         *        degree 4 and 5 grow in time there unconstrained, so orders 5 and 6 are fourth order at such walls and of
+         *        their order elsewhere.
          */
         NumericsFaceReconstruction & curved_wall_degree(std::int64_t v) { put("curved_wall_degree", v); return *this; }
         /** @brief (`MUSCL`) `venkatakrishnan` (default), `barth_jespersen` or `none`. One of barth_jespersen, none,
