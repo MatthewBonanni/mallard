@@ -2,8 +2,14 @@
  "dims": [
   2
  ],
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
  "for_types": [
-  "circle"
+  "circle",
+  "rectangle"
  ],
  "set_in": [
   "examples/hydrogen_slab/input.toml",

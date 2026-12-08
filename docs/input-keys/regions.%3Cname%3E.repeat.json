@@ -7,7 +7,7 @@
   "box",
   "disk"
  ],
- "form": "table",
+ "form": "array",
  "set_in": [
   "examples/moving_heaters/input.toml",
   "tools/dev/catalog_inputs/2d/regions.toml",
