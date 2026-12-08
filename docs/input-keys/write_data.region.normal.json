@@ -1,0 +1,11 @@
+{
+ "dims": [
+  3
+ ],
+ "required": true,
+ "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/taylor_green_3d/mixed.toml"
+ ],
+ "type": "array"
+}
