@@ -2704,7 +2704,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
             where = r.table;
             gkey = rkey;
             for (const char * k : {"type", "point", "start", "end", "boundary", "boundary_type"}) {
-                if (entry.contains(k)) throw InputError(key + ": give region or " + k + ", not both.");
+                if (!snapshot && entry.contains(k)) throw InputError(key + ": give region or " + k + ", not both.");
             }
         } else if (snapshot) {
             if (r.kind == probe::RegionValue::Kind::ZONE) region_zones = r.zones;
@@ -2922,14 +2922,17 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                                     .docs = "docs/guide/probes.md#time-averages"});
     }
 
-    const bool boundary = !region_zones.empty() || (where == &entry && !p.from_region &&
-                                                     (entry.contains("boundary") || entry.contains("boundary_type")));
+    // A [[write_data]] entry takes none of a probe's geometry keys: its region says where it samples
+    const bool own_geometry = where == &entry && !p.from_region && !snapshot;
+    const bool geometry_keys = own_geometry || where != &entry;
+    const bool boundary = !region_zones.empty() ||
+                          (own_geometry && (entry.contains("boundary") || entry.contains("boundary_type")));
     const std::string type =
-        p.from_region || !contains_optional(*where, "type") ? "" : find_value<std::string>(*where, "type");
+        !geometry_keys || !contains_optional(*where, "type") ? "" : find_value<std::string>(*where, "type");
     const bool cut = type == "cut_plane";
     const bool oriented = (region && region->dimension() == N_DIM - 1) ||
                           (elements && elements->dimension() == N_DIM - 1) ||
-                          (!p.from_region && !elements &&
+                          (geometry_keys && !elements &&
                            (cut || (N_DIM == 2 && where->contains("type") && type != "point" && type != "points" &&
                                     type != "plane") ||
                             (N_DIM == 2 && !where->contains("type") && !where->contains("point")) ||
@@ -2940,9 +2943,10 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     }
     const bool output_reference = input.contains("output") && input.at("output").is_table() &&
                                   input.at("output").contains("reference");
-    const Input * reference_table = entry.contains("reference") ? &entry.at("reference")
-                                    : output_reference            ? &input.at("output").at("reference")
-                                                                  : nullptr;
+    const bool own_reference = !snapshot && entry.contains("reference");
+    const Input * reference_table = own_reference      ? &entry.at("reference")
+                                    : output_reference ? &input.at("output").at("reference")
+                                                       : nullptr;
     for (size_t v = 0; v < p.variables.size(); v++) {
         const int32_t k = h_codes[v];
         if (code::on_faces(k) && !boundary) {
@@ -3027,7 +3031,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     }
     if (reference_table) {
         p.reference = probe::read_reference(*reference_table,
-                                            entry.contains("reference") ? key + ".reference" : "output.reference");
+                                            own_reference ? key + ".reference" : "output.reference");
     }
 
     if (!mesh_in) {
@@ -3039,7 +3043,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                 p.geometry = surface_grid(entry, *region, key);
             }
         } else if (boundary) {
-            boundary_zones(input, entry, key, region_zones);
+            if (!snapshot) boundary_zones(input, entry, key, region_zones);
         } else if (cut) {
             read_cut_plane(*where, gkey);
         } else {
@@ -3161,7 +3165,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                                             .docs = "docs/guide/probes.md#region-probes"});
             }
         } else if (boundary) {
-            const std::vector<std::string> zones = boundary_zones(input, entry, key, region_zones);
+            const std::vector<std::string> zones = snapshot ? region_zones : boundary_zones(input, entry, key, region_zones);
             for (const auto & z : zones) {
                 const auto & all = mesh.h_face_zones();
                 const bool here = std::any_of(all.begin(), all.end(), [&](const FaceZone & fz) {
