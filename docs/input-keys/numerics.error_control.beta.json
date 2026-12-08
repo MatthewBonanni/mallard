@@ -1,7 +1,9 @@
 {
+ "description": "PID coefficients `[b1, b2, b3]`, default `[0.64, -0.31, 0.04]` (Ranocha et al.'s for RDPK3Sp35)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#numericserror_control",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"

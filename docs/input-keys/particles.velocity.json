@@ -1,8 +1,11 @@
 {
+ "description": "Velocity of every seeded particle (`\"solid\"`, `\"droplet\"`), default the gas velocity at its seed",
  "dimension": "velocity (m s^-1)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particles",
  "set_in": [
   "examples/droplet_breakup/input.toml",
   "examples/flash_boiling/input.toml",

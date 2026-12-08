@@ -1,7 +1,10 @@
 {
+ "description": "(inlets, mixtures) Species taking `1 - sum` of the listed fractions",
  "dims": [
   2,
   3
  ],
- "set_in": []
+ "docs": "docs/input.md#boundaries",
+ "set_in": [],
+ "when": "type = \"inlet_state\", \"inlet_stagnation\" or \"inlet_mass_flow\""
 }

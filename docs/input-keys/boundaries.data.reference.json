@@ -1,6 +1,8 @@
 {
+ "description": "With `scale`: the scales of the data (default: the file's metadata)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
  "set_in": []
 }

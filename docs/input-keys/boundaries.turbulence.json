@@ -1,11 +1,14 @@
 {
+ "description": "An `inlet_state` with `nscbc` and a `turbulence` table adds synthetic turbulence to its target velocity: the digital filter of Klein, Sadiki & Janicka (Gaussian correlations of the given integral lengths across the inlet and, by Taylor's hypothesis, in time), scaled to the given Reynolds stress by its Cholesky factor (Lund, Wu & Squires). The tangential fluctuations are imposed, the normal one enters through the face's incoming acoustic wave, which follows the target's change without reflecting outgoing waves. The field depends only on the time, the seed and the inlet, so runs are bitwise the same on any number of ranks and across restarts. The inlet must be planar and normal to a coordinate axis; a periodic direction across it makes the field periodic. See the [guide](docs/guide/boundary_conditions.md#synthetic-turbulence-turbulence).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#synthetic-turbulence-boundariesturbulence",
  "form": "table",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/turbulent_inflow_duct/input.toml"
- ]
+ ],
+ "when": "type = \"inlet_state\""
 }
