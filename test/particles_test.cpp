@@ -612,6 +612,38 @@ TEST(ParticleProbesTest, StatisticsOfTheParticlesInARegion) {
     }
 }
 
+TEST(ParticleProbesTest, ConditionalStatisticsCountEachTracerOnce) {
+    // Tracers in uniform flow, every one in the single bin of U_X: the weight is the tracers times the time, their
+    // number per volume that over the box's volume; tracers have no diameter of their own
+    const std::string entry = "[statistics]\nt_start = 0.0\n[[statistics.conditional]]\non = \"U_X\"\n"
+                              "particles = true\nbins = 1\nrange = [0.0, 1.0]\nfile = \"" +
+                              (rank_scratch_dir() / "tracer_conditional.csv").string() + "\"\n";
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(uniform(lattice(0.07, 0.93), 4, entry)));
+    solver.run();
+    const Mesh & mesh = *solver.get_mesh();
+    double volume = 0.0;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) volume += double(mesh.h_cell_measure(c));
+    const double n = double(solver.get_particles()->count());
+    ASSERT_GT(n, 0.0);
+    const auto r = solver.get_statistics().get_conditional()[0].result();
+    EXPECT_EQ(r.samples, 4u);
+    EXPECT_NEAR(r.total, n * 4.0 * DT_UNIFORM, roundoff(1e-13));
+    EXPECT_EQ(r.outside, 0.0);
+    ASSERT_EQ(r.density.size(), 1u);
+    EXPECT_NEAR(r.density[0], n / volume, roundoff(1e-12) * n / volume);
+    Solver refused;
+    refused.set_distributed(false);
+    try {
+        refused.init(parse_toml(uniform(lattice(0.07, 0.93), 4, entry + "fields = [\"D_P\"]\n")));
+        ADD_FAILURE() << "D_P of tracers";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("statistics.conditional[0].fields"), std::string::npos) << e.what();
+        EXPECT_NE(std::string(e.what()).find("tracers"), std::string::npos) << e.what();
+    }
+}
+
 TEST(ParticleQuantitiesTest, AQuantityGivesExactlyOneKind) {
     Solver solver;
     try {
