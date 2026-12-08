@@ -284,8 +284,8 @@ the reconstruction's), and the viscous residual of Poiseuille pipe flow.
 | TENO3 | triangles | mean residual error, manufactured solution | 16 → 32 | 2.33e-02 → 4.83e-03 | 2 | 2.27 | > 1.7 | pass |
 | TENO4 | triangles | mean residual error, manufactured solution | 16 → 32 | 7.91e-03 → 7.38e-04 | 3 | 3.42 | > 2.7 | pass |
 | TENO5 | triangles | mean residual error, manufactured solution | 16 → 32 | 8.73e-03 → 5.94e-05 | 4 | 7.20 | > 3.7 | pass |
-| TENO3 | quadrilaterals, curved walls | mean residual error, spherical shell | 8 → 16 | 2.70e-03 → 4.25e-04 | 2 | 2.67 | > 1.7 | pass |
-| TENO4 | quadrilaterals, curved walls | mean residual error, spherical shell | 8 → 16 | 7.15e-04 → 8.14e-05 | 3 | 3.14 | > 2.7 | pass |
+| TENO3 | quadrilaterals, curved walls | mean residual error, spherical shell | 8 → 16 | 2.70e-03 → 4.28e-04 | 2 | 2.66 | > 1.7 | pass |
+| TENO4 | quadrilaterals, curved walls | mean residual error, spherical shell | 8 → 16 | 6.49e-04 → 7.76e-05 | 3 | 3.06 | > 2.7 | pass |
 <!-- END GENERATED table-axisymmetric -->
 
 ## Curved boundaries
@@ -293,8 +293,9 @@ the reconstruction's), and the viscous residual of Poiseuille pipe flow.
 The area of an annulus and the volume of a spherical shell meshed with
 straight and with curved walls, and the TENO wall values from the exact
 averages over the curved cells. Seen as straight-sided cells, the same
-averages give second order at best; by default orders 5 and 6 fit degree 3
-in the cells whose stencils reach a curved wall.
+averages give second order at best. With the wall constraints (the default)
+orders 5 and 6 fit their full degree at curved slip walls; without them,
+degree 3 in the cells whose stencils reach a curved wall.
 
 ![Curved geometry convergence](../images/verification/curved-light.svg#gh-light-mode-only)
 ![Curved geometry convergence](../images/verification/curved-dark.svg#gh-dark-mode-only)
@@ -316,7 +317,7 @@ in the cells whose stencils reach a curved wall.
 | TENO5, curved walls | quadrilaterals | max wall-value error | 4 → 8 | 7.00e-04 → 9.72e-06 | 5 | 6.17 | > 4.5 | pass |
 | TENO5, curved walls (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 3.47e-05 → 1.05e-06 | 5 | 5.05 | > 4.5 | pass |
 | TENO5, curved walls, wall degree 3 | quadrilaterals | max wall-value error | 4 → 8 | 1.42e-03 → 7.52e-05 | 4 | 4.23 | 3.5 to 4.5 | pass |
-| TENO5, curved walls, wall degree 4 | quadrilaterals | max wall-value error | 4 → 8 | 7.00e-04 → 9.72e-06 | 5 | 6.17 | > 4.5 | pass |
+| TENO5, curved walls, wall constraints | quadrilaterals | max wall-value error | 4 → 8 | 1.42e-03 → 4.53e-05 | 5 | 4.97 | > 4.5 | pass |
 | TENO5, straight-sided cells | quadrilaterals | max wall-value error | 4 → 8 | 2.16e-02 → 1.06e-02 | 2 | 1.03 | < 2.3 | pass |
 | TENO5, straight-sided cells (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 1.18e-02 → 5.76e-03 | 2 | 1.03 | < 2.3 | pass |
 | TENO6, curved walls | quadrilaterals | max wall-value error | 4 → 8 | 2.13e-03 → 1.43e-05 | 6 | 7.22 | > 5.5 | pass |

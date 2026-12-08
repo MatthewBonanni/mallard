@@ -2303,13 +2303,13 @@
     16.0
    ],
    "errors": [
-    0.002698569,
-    0.0004249562
+    0.0027006,
+    0.0004278372
    ],
    "design": 2.0,
    "min_order": 1.7,
    "max_order": null,
-   "order": 2.666809,
+   "order": 2.658146,
    "pass": true
   },
   {
@@ -2324,13 +2324,13 @@
     16.0
    ],
    "errors": [
-    0.0007152732,
-    8.140824e-05
+    0.0006490856,
+    7.758278e-05
    ],
    "design": 3.0,
    "min_order": 2.7,
    "max_order": null,
-   "order": 3.135248,
+   "order": 3.0646,
    "pass": true
   },
   {
@@ -2629,7 +2629,7 @@
   },
   {
    "section": "curved",
-   "method": "TENO5, curved walls, wall degree 4",
+   "method": "TENO5, curved walls, wall constraints",
    "cells": "quadrilaterals",
    "error": "max wall-value error",
    "dim": 2,
@@ -2639,13 +2639,13 @@
     8.0
    ],
    "errors": [
-    0.0007002312,
-    9.724377e-06
+    0.001415528,
+    4.52698e-05
    ],
    "design": 5.0,
    "min_order": 4.5,
    "max_order": null,
-   "order": 6.170082,
+   "order": 4.966648,
    "pass": true
   },
   {

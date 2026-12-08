@@ -38,6 +38,7 @@ import inlets
 import jump_damping
 import lebesgue
 import les_models
+import limiter_frames
 import limiters
 import liquid_library
 import mesh_fields
@@ -66,6 +67,7 @@ import theory
 import time_integrators
 import triple_flame_sensor
 import viscous_gradients
+import wall_constraints
 import work_precision
 
 
@@ -91,6 +93,7 @@ def main():
     jump_damping.figures()
     lebesgue.figures()
     les_models.figures()
+    limiter_frames.figures()
     limiters.figures()
     liquid_library.figures()
     particle_coupling.figures(args.mallard)
@@ -111,6 +114,7 @@ def main():
     time_integrators.figures()
     triple_flame_sensor.figures()
     viscous_gradients.figures()
+    wall_constraints.figures()
     work_precision.figures()
     if args.mallard:
         case_view.figures(args.mallard, args.mallard3d)

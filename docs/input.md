@@ -956,7 +956,8 @@ Error-based time steps ([Ranocha et al. 2022](references.md#ranocha-2022)), with
 | `single_precision_tables` | (`TENO`, 3D, not with gas mixtures) Keep the pseudo-inverses on the device in single precision: about 40% less device memory for 3D TENO5 (25 instead of 40 KB per hexahedron, 31 instead of 51 KB per tetrahedron on an A100, everything included), so about 1.6 times the cells per GPU, and a 3-8% faster step. Results change at single-precision round-off: below 1e-7 of each field's range for smooth flow, but up to 1e-3 (order 3: 7e-3) behind shocks, where the stencil selection of some cells goes the other way (3D blast on hexahedra, 60-80 steps; [design notes](design/performance.md)); the cache, if any, holds the tables in single precision too. Default false |
 | `troubled_capacity` | (`TENO`) Fraction of the reconstructed cells that the troubled-cell passes take at a time, which sizes their scratch; more troubled cells are done in further rounds. Below 1, every round recomputes its cells' central coefficients, so results do not depend on which cells share a round. Default 0.125 in 3D (1 in 2D) |
 | `curved_mirrors` | (`TENO`) Also take mirror images across curved wall and symmetry faces (across each face's plane) into the stencils, default false: stencils are one-sided at curved walls, where mirroring is only second-order consistent (curved far fields and inflows keep their mirror images) |
-| `curved_wall_degree` | (`TENO`) Largest degree of the central polynomials of cells whose stencils reach a curved wall or symmetry face without mirror images, default 3: one-sided fits of degree 4 and 5 grow in time there, so orders 5 and 6 are fourth order at curved walls and of their order elsewhere |
+| `curved_wall_constraints` | (`TENO`) Impose no flow through curved symmetry faces and walls at rest in the central fits of the cells on them (boundary-constrained least squares), default true: their stencils keep the full degree, and orders 5 and 6 their order at the walls ([theory](theory/finite_volume.md#teno-e)); ignored with `curved_mirrors` |
+| `curved_wall_degree` | (`TENO`) Largest degree of the central polynomials of cells whose stencils reach a curved wall or symmetry face without mirror images that `curved_wall_constraints` does not cover (moving walls, or with it off), or two such walls facing each other (a gap the stencil spans), default 3: one-sided fits of degree 4 and 5 grow in time there unconstrained, so orders 5 and 6 are fourth order at such walls and of their order elsewhere |
 
 ## `[chemistry]`
 
@@ -1204,11 +1205,12 @@ the same bit for bit on any number of ranks, and every rank holds them.
 
 | Key | Description |
 |---|---|
-| `on` | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields. Required |
+| `on` | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required |
 | `bins` | Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and at most 1048576 in all (default 50) |
 | `range` | `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The upper end falls in the last bin |
-| `fields` | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields (default none: the PDF only) |
-| `weight` | `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments |
+| `fields` | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on` (default none: the PDF only) |
+| `particles` | `true`: the samples are the [particles](guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells (default `false`) |
+| `weight` | `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`, `"number"` (default: the particles of each parcel) or `"mass"` (their mass) |
 | `region` | A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction in it (default the whole mesh) |
 | `file` | Output CSV file, default `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); entries need files of their own |
 | `interval`, `t_start` | Sampling, default those of `[statistics]` |
@@ -1221,7 +1223,9 @@ header and a units line, then a row per bin, the second variable's bins
 fastest: the bin centers, `PDF` (the bin's weight over the total weight and
 the bin's width: per unit of each variable), and per field `MEAN_<f>`,
 `COV_<f>_<f>` (the conditional variance) and `RMS_<f>`, `nan` in bins no
-cell reached. Restart files (format version 6) carry each entry's weights,
+cell reached. A `particles` entry whose `on` are all cell fields also bins the
+cells' volumes, and writes after `PDF` the particles per volume of the bin,
+`NUMBER_DENSITY` (`MASS_DENSITY` by `"mass"`). Restart files (format version 6) carry each entry's weights,
 means and sums of squared deviations by its position in the list; one holding
 an entry of other variables, bins or fields there is an error unless
 `statistics.reset = true`. `mallard post average --conditional` computes them
