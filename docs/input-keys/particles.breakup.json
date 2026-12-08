@@ -1,7 +1,9 @@
 {
+ "description": "Secondary breakup of droplets ([guide](docs/guide/particles.md#secondary-breakup), [theory](docs/theory/particles.md#secondary-breakup)); a `model` needs the liquid's `viscosity` and `surface_tension`. Mass, momentum and energy are conserved: a parcel breaking up whole takes the children's size and its weight grows, and Kelvin-Helmholtz stripping sheds child parcels.",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesbreakup",
  "form": "table",
  "set_in": [
   "examples/droplet_breakup/input.toml",

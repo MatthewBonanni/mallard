@@ -1,8 +1,10 @@
 {
  "default": "40.0",
+ "description": "(`\"kh_rt\"`) Kelvin-Helmholtz breakup time constant, default 40",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesbreakup",
  "set_in": [],
  "type": "number"
 }

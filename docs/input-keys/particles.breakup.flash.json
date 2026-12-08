@@ -1,8 +1,10 @@
 {
  "default": "\"none\"",
+ "description": "`\"senda\"`: superheated droplets burst when their bubbles reach `void_fraction` of their volume, into droplets of the bubbles' spacing ([guide](docs/guide/particles.md#flash-breakup)); default `\"none\"`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesbreakup",
  "set_in": [
   "tools/dev/catalog_inputs/2d/droplets.toml"
  ],

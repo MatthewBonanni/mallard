@@ -1,8 +1,10 @@
 {
  "default": "\"none\"",
+ "description": "`\"tab\"` (O'Rourke and Amsden's Taylor analogy), `\"kh_rt\"` (Reitz's Kelvin-Helmholtz waves with Rayleigh-Taylor breakup, Beale and Reitz), or `\"none\"`. Required, unless `flash` is given (default `\"none\"` then)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesbreakup",
  "set_in": [
   "examples/droplet_breakup/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml"
