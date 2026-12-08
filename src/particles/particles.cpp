@@ -1104,13 +1104,16 @@ void Particles::couple(const ParticleView & x_stage, const State & rhs,
     });
 }
 
-void Particles::shed_children() {
-    const auto ids = id;
-    const auto shed = shedding;
-    const auto list = shed_list;
-    const auto free = shed_free;
-    const auto counts = shed_counts;
-    const auto overflow = shed_overflow;
+namespace {
+using Rows = Kokkos::View<rtype **, Kokkos::LayoutRight>;
+
+/** @brief Copy the child parcels breakup marked in shed into free slots; the parents keep the rest. */
+void shed_into_free_slots(const uint32_t capacity, const uint32_t w, const uint32_t n_prop,
+                          const Kokkos::View<uint64_t *> & ids, const Kokkos::View<uint32_t *> & cells,
+                          const Kokkos::View<double *[2]> & shed, const Kokkos::View<uint32_t *> & list,
+                          const Kokkos::View<uint32_t *> & free, const Kokkos::View<uint32_t[2]> & counts,
+                          const Kokkos::View<uint64_t> & overflow, const ParticleView & xs, const Rows & ax,
+                          const Rows & prop, const Rows & start) {
     const uint32_t last_slot = capacity - 1;
     gated::parallel_scan("particle_shed_list", capacity, KOKKOS_LAMBDA(const uint32_t s, uint32_t & m, const bool last) {
         const bool sheds = ids(s) != EMPTY && shed(s, 1) > 0.0;
@@ -1124,13 +1127,7 @@ void Particles::shed_children() {
         m += empty ? 1u : 0u;
         if (last && s == last_slot) counts(1) = m;
     });
-    const auto xs = x;
-    const auto ax = aux;
-    const auto prop = props;
-    const auto start = step_start;
-    const auto cells = cell;
-    const uint32_t w = width, n_aux = static_cast<uint32_t>(aux.extent(1)), n_prop = n_props;
-    const uint32_t n_start = static_cast<uint32_t>(step_start.extent(1));
+    const uint32_t n_aux = static_cast<uint32_t>(ax.extent(1)), n_start = static_cast<uint32_t>(start.extent(1));
     gated::parallel_for("particle_shed", capacity, KOKKOS_LAMBDA(const uint32_t m) {
         if (m >= counts(0)) return;
         if (m >= counts(1)) {
@@ -1156,6 +1153,12 @@ void Particles::shed_children() {
         ids(c) = particles::Breakup::child_id(ids(s), static_cast<double>(prop(s, 2 + particles::Breakup::CHILDREN)));
         particles::Breakup::shed(&prop(s, 2));
     });
+}
+} // namespace
+
+void Particles::shed_children() {
+    shed_into_free_slots(capacity, width, n_props, id, cell, shedding, shed_list, shed_free, shed_counts, shed_overflow,
+                         x, aux, props, step_start);
 }
 
 void Particles::remove_evaporated(const State & state, const std::function<void(const State &)> & exchange,
