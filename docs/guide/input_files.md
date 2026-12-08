@@ -235,10 +235,13 @@ variables, operators, functions, statements and loops are on the
 Inputs keep working across releases. When a key is renamed, moved or
 removed, the change goes through two steps:
 
-1. **Deprecated** (at least one minor release): the old key is still read,
-   and the run prints a warning that names the line, the new key and the
-   release that will remove the old one.
+1. **Deprecated** (at least one minor release; from 1.0, until the next
+   major release): the old key is still read, and the run prints a warning
+   that names the line, the new key and the release that will remove the old
+   one.
 2. **Removed**: the run stops with the same message.
+
+What each release keeps is on the [Compatibility](compatibility.md) page.
 
 `mallard check` lists both kinds, deprecated keys as warnings and removed
 ones as errors.

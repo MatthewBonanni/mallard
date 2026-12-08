@@ -12,6 +12,7 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 - [Code style](#code-style)
 - [Adding a feature, end to end](#adding-a-feature-end-to-end)
 - [Reproducibility](#reproducibility)
+- [Compatibility](#compatibility)
 - [Pull requests and CI](#pull-requests-and-ci)
 
 ## Reporting bugs and asking questions
@@ -207,6 +208,38 @@ fix and a `fixed` fragment; a documentation fix needs neither.
   (every study within its bounds), and a `changed` changelog fragment. The
   guarantees above still hold for the new code.
 
+## Compatibility
+
+Users keep their inputs, files, scripts, and results across releases: the
+[compatibility promises](docs/guide/compatibility.md) say what each release keeps
+(from 1.0, every 1.x keeps everything 1.0 had). A pull request that touches one of
+these interfaces follows these rules:
+
+- **Input keys and options** are renamed, moved, or removed only through a rule in
+  `src/common/input_upgrade.cpp` (deprecated first, with `since` and `removed`; from
+  1.0, `removed` is the next major release), a row of the table in
+  [Inputs from older releases](docs/guide/input_files.md#inputs-from-older-releases),
+  and a `deprecated` changelog fragment. New keys have defaults that keep what inputs
+  without them did.
+- **Commands and options** of `mallard` are renamed only with the old name kept as a
+  deprecated alias ([command-line rules](docs/design/cli.md#rules)), and removed only
+  once deprecated (from 1.0, only in a major release).
+- **File formats** change only by a new format version, keeping the reader of every
+  older one, with a fixture in `test/data/formats/` that a test reads
+  ([Formats and compatibility](docs/guide/output.md#formats-and-compatibility)).
+- **Results** that change beyond round-off, including through a changed default, need
+  a `changed` fragment naming the cases and the size of the change, and how to get the
+  old behavior back where possible. Widening a tolerance of
+  `FormatCompatTest.RestartFilesOfPastReleasesStartARun` is such a change.
+- **JSON outputs** gain members within their schema's version; a change that breaks a
+  reader increments it.
+
+`tools/dev/check_compat.py` (in `precheck.sh` and CI) fails a branch that drops an
+input key, an accepted option, a command, or a command-line option without the
+deprecation above, or a format fixture from the tests. A deliberate break (a major
+release, or a key that never had an effect) needs a maintainer's `breaking` label,
+which skips the check in CI, and the changelog entry that explains it.
+
 ## Pull requests and CI
 
 - Branch from `main` (on a fork, or a branch if you have access) and open a pull
@@ -314,11 +347,14 @@ fix and a `fixed` fragment; a documentation fix needs neither.
 
 ## Releasing
 
-A maintainer releases version X.Y.Z in three steps:
+A maintainer releases version X.Y.Z in four steps:
 
 1. A release PR folds the changelog fragments into `CHANGELOG.md`
    (`python3 tools/dev/changelog.py release X.Y.Z`) and bumps the version in
-   `CMakeLists.txt` and `CITATION.cff`; it lands like any other PR.
+   `CMakeLists.txt` and `CITATION.cff`; it lands like any other PR. The version follows
+   [semantic versioning](docs/guide/compatibility.md#versions): from 1.0, `release`
+   refuses a patch release with `added` or `deprecated` entries and a minor one with
+   `removed` entries.
 2. `gh workflow run release.yml --ref main -f version=X.Y.Z` builds and smoke-tests the
    container images, the portable binaries and the Spack package from `main`, pushes
    the images, and only then creates the tag `vX.Y.Z` and a draft release holding the
@@ -327,6 +363,10 @@ A maintainer releases version X.Y.Z in three steps:
 3. `gh release edit vX.Y.Z --draft=false --notes-file notes.md` publishes the draft with
    the release notes (`python3 tools/dev/changelog.py notes X.Y.Z > notes.md`, then
    edited), which also publishes the website.
+4. A PR adds the release's [format fixtures](test/data/formats/README.md)
+   (`test/data/formats/generate.sh <build> vX.Y.Z`, from a build of the tag) and lists
+   them in `test/format_compat_test.cpp`; from 1.0, the next release's precheck fails
+   without them.
 
 By contributing, you agree that your contributions are licensed under the
 [Apache License, Version 2.0](LICENSE).

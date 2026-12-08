@@ -161,13 +161,15 @@ TEST(InputUpgradeTest, DeprecatedKeysAreReadWithAWarningUntilTheyAreRemoved) {
     }
 }
 
-TEST(InputUpgradeTest, KeysAreDeprecatedForAtLeastOneMinorReleaseBeforeRemoval) {
+TEST(InputUpgradeTest, KeysAreDeprecatedBeforeRemovalAndFrom10RemovedOnlyInTheNextMajorRelease) {
     auto minor = [](const std::string & v) { return std::stoi(v.substr(v.find('.') + 1)); };
     auto major = [](const std::string & v) { return std::stoi(v.substr(0, v.find('.'))); };
     auto check = [&](const std::string & what, const std::string & since, const std::string & removed) {
         // Removals before the policy (0.9.0) had no deprecation period
         if (major(since) == 0 && minor(since) < 9) return;
         EXPECT_TRUE(major(removed) > major(since) || minor(removed) > minor(since)) << what;
+        // From 1.0, only a major release removes (docs/guide/compatibility.md)
+        if (major(since) >= 1) EXPECT_EQ(removed, std::to_string(major(since) + 1) + ".0.0") << what;
     };
     for (const auto & rule : input_upgrade::rules().keys) check(rule.from, rule.since, rule.removed);
     for (const auto & rule : input_upgrade::rules().options) check(rule.key, rule.since, rule.removed);

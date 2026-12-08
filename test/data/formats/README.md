@@ -29,3 +29,5 @@ the chunks of extendible HDF5 datasets shrunk to their extent.
 Each set was written by that tag's own 2D double-precision build
 (`git archive vX.Y.Z`, built with `-DMallard_ENABLE_HDF5=ON`). At a release,
 add its set with `./generate.sh <build> vX.Y.Z` and list it in the test.
+`tools/dev/check_compat.py` fails when a set is read by no test, and, from 1.0,
+when a minor release older than the newest has no set.
