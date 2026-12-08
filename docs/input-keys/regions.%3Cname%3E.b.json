@@ -5,6 +5,7 @@
  "for_types": [
   "difference"
  ],
+ "form": "table",
  "references": "regions",
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"

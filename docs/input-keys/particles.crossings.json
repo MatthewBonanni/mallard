@@ -1,7 +1,12 @@
 {
  "dims": [
-  2
+  2,
+  3
  ],
+ "for_types": [
+  "solid"
+ ],
+ "form": "array",
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ],

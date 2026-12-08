@@ -6,6 +6,7 @@
   "intersection",
   "union"
  ],
+ "form": "array",
  "references": "regions",
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"

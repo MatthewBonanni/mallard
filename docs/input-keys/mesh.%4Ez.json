@@ -10,7 +10,8 @@
  ],
  "for_types": [
   "annulus",
-  "cartesian"
+  "cartesian",
+  "cartesian_mixed"
  ],
  "set_in": [
   "examples/cbc_les/input.toml",
@@ -23,6 +24,7 @@
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
   "examples/detonation_3d/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_turbulence/hit.toml",
   "examples/flame_turbulence/input.toml",
@@ -37,6 +39,7 @@
   "examples/shock_bubble_3d/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/turbulent_inflow_duct/input.toml",

@@ -1,0 +1,11 @@
+{
+ "default": "false",
+ "dims": [
+  3
+ ],
+ "for_types": [
+  "isosurface"
+ ],
+ "set_in": [],
+ "type": "bool"
+}
