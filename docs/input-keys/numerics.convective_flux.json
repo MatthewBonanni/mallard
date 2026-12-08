@@ -21,6 +21,7 @@
   "examples/hydrogen_slab/input.toml",
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",
+  "examples/shu_osher/entropy_stable.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
   "tools/dev/catalog_inputs/2d/conjugate.toml",
