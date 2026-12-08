@@ -1,9 +1,11 @@
 {
+ "description": "`temperature` only: temperatures of the fresh and burnt gas (K)",
  "dimension": "temperature (K)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "required": true,
  "set_in": [
   "examples/flame_turbulence/les.toml"

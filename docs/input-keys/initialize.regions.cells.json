@@ -1,9 +1,11 @@
 {
  "default": "\"volume_fraction\"",
+ "description": "`volume_fraction` (default): cell averages, cut cells mixing by volume; `center`: cells whose centroid is inside take the region's state whole",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeregions",
  "set_in": [],
  "type": "string",
  "values": [

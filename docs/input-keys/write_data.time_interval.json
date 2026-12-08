@@ -1,9 +1,11 @@
 {
+ "description": "Write every this many steps / this much simulation time (exactly one). With `time_interval` the time step is shortened to land on each output time.",
  "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",

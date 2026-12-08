@@ -1,9 +1,11 @@
 {
  "default": "\"cell\"",
+ "description": "`cell` (default): the average of the cell holding each sample. `point`: the value at the sample, from the reconstruction (see below); for a filled region, the reconstruction integrated over the region (below)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",

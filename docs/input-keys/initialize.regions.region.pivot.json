@@ -1,8 +1,10 @@
 {
+ "description": "Center of `scale` and `rotate` (default the origin)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#regions",
  "set_in": [
   "examples/shock_bubble_2d/input.toml"
  ]
