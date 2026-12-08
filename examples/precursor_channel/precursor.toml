@@ -1,0 +1,102 @@
+# Precursor of examples/precursor_channel (3D build): a periodic wall-modeled
+# LES channel at Re_tau = 2000 that writes the planes the spatially developing
+# channel of input.toml reads at its inlet. Design and results:
+# docs/design/precursor_inflow.md.
+#
+# Physics as in examples/channel_wmles/lm2000.toml (walls at y = 0 and 2h,
+# box 2 pi h x 2h x pi h, bulk velocity and density 1 held by [source]
+# mass_flow, bulk Mach 0.2, Griffin-Fu-Moin wall model), on 8 cells per
+# half-height: 48 x 16 x 24 hexahedra.
+#
+# The plane probe samples the velocity (point values of the reconstruction)
+# on a 33 x 49 grid across the whole section at x = pi h every 0.05 h/U_b,
+# one file each in planes/; the planes of the spin-up (t < 40) are written
+# too, and the inlet skips them (start_time). The restart at t = 40 starts
+# input.toml (tools/setup/tile_restart.py repeats it along x).
+#
+# Run:
+#   python ../channel_wmles/wmles_channel.py init precursor.toml init.restart
+#   ../../build3d/src/mallard -i precursor.toml
+#
+# Cost: 11,200 steps of about 0.0065 h/U_b; 59 minutes on 2 CPU threads.
+
+[run]
+t_stop = 70.0
+cfl = 0.9
+
+[mesh]
+type = "cartesian"
+Nx = 48
+Ny = 16
+Nz = 24
+Lx = 6.283185307179586
+Ly = 2.0
+Lz = 3.141592653589793
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["back", "front"]
+
+[initialize]
+type = "restart"
+file = "init.restart"
+
+[[boundaries]]
+name = "bottom"
+type = "wall_isothermal"
+T = 1.0
+wall_model = { model = "gfm", exchange_distance = 0.3, edge_distance = 1.0 }
+
+[[boundaries]]
+name = "top"
+type = "wall_isothermal"
+T = 1.0
+wall_model = { model = "gfm", exchange_distance = 0.3, edge_distance = 1.0 }
+
+[source]
+mass_flow = [1.0, 0.0, 0.0]
+
+[numerics]
+riemann_solver = "HLLC"
+convective_flux = "hybrid"
+time_integrator = "SSPRK3"
+check_nan = true
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+limiter = "none"
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 17.857142857142858
+T_ref = 1.0
+rho_ref = 1.0
+mu = 2.3e-5
+Pr = 0.72
+
+[les]
+model = "sigma"
+
+[output]
+check_interval = 2000
+
+[[probes]]
+name = "inflow"
+type = "plane"
+start = [3.141592653589793, 0.0, 0.0]
+end = [3.141592653589793, 2.0, 3.141592653589793]
+n_points = [33, 49]
+fields = ["U"]
+sampling = "point"
+format = "planes"
+file = "planes"
+time_interval = 0.05
+
+[[write_data]]
+prefix = "./restart/precursor"
+format = "restart"
+time_interval = 40.0

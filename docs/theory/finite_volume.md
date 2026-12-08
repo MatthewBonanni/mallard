@@ -144,7 +144,8 @@ $$
 \end{equation}
 $$
 
-with one limiter value per variable and cell. A face side whose density or
+with one limiter value per variable and cell; the velocity's are those of
+its components in the cell's frame (below). A face side whose density or
 pressure would be non-positive takes the cell value instead.
 
 **Gradients.** Weighted least squares
@@ -206,10 +207,74 @@ $$
 
 with $K$ = `venkatakrishnan_K` (default 5) and the scale $s$ of the
 variable: $\rho_i$ for density, $p_i$ for pressure, the sound speed $a_i$
-for the velocity components. Limiting the velocity components one by one
-makes limited runs depend on the orientation of the axes
-([#459](https://github.com/MatthewBonanni/mallard/issues/459)); without a
-limiter, MUSCL does not.
+for the velocity components.
+
+**Velocity frame.** Limiting the velocity components along the axes would make
+limited runs depend on the orientation of the axes
+([#459](https://github.com/MatthewBonanni/mallard/issues/459)). Each cell
+limits them along the unit vectors $\mathbf{e}_k$ of a frame of its own, the
+rows of $\mathbf{R}_i$:
+
+$$
+\begin{equation}
+\mathbf{u}^L_f = \mathbf{u}_i + \mathbf{R}_i^T\boldsymbol{\phi}_{\mathbf{u},i}\circ\left(\mathbf{R}_i\nabla\mathbf{u}_i\,(\mathbf{x}_f - \mathbf{x}_i)\right),
+\label{eq:muscl-5}
+\end{equation}
+$$
+
+where $\boldsymbol{\phi}_{\mathbf{u},i}$ is eq. $\eqref{eq:muscl-3}$ for the
+components $\mathbf{e}_k\cdot\mathbf{u}$, with their extrema over the cell
+and its neighbors. Cells whose edges give a frame (rectangles and boxes, and
+the right triangles, prisms and Kuhn tetrahedra of split ones) keep that
+frame: on `cartesian`, `cartesian_tri`, `cartesian_prism` and
+`cartesian_tet` meshes it is the axes, and limiting is the componentwise
+limiter, bit for bit. Other cells limit in the frame of the flow, chosen at
+each stage: $\mathbf{e}_1$ is the leading eigenvector of
+
+$$
+\begin{equation}
+\mathbf{M}_i = \nabla\mathbf{u}_i\nabla\mathbf{u}_i^T + \frac{a_i^2}{2}\left(\frac{\nabla\rho_i\nabla\rho_i^T}{\rho_i^2} + \frac{\nabla p_i\nabla p_i^T}{p_i^2}\right),
+\label{eq:muscl-6}
+\end{equation}
+$$
+
+(with $\nabla\mathbf{u}$ the matrix of rows $\nabla u_k$) the direction in
+which the velocity, or the density and pressure, change most: the normal of
+a shock or contact, the velocity jump of a shear layer. It is taken where
+that direction is clear, where the change across the cell is not small,
+$\lambda_1 h_i^2 > 10^{-2}(|\mathbf{u}_i|^2 + a_i^2)$, and $\lambda_2 \le
+\lambda_1/4$; elsewhere the cell keeps a frame of its geometry, of the frames
+made of one face normal and, in 3D, the part of another face normal along
+that face, the one best aligned with the lines between its vertices (the
+largest $\sum_l L_l\sum_k(\mathbf{d}_l\cdot\mathbf{e}_k)^8$ over the lines of
+length $L_l$ and direction $\mathbf{d}_l$). In 3D the flow sets no direction
+across $\mathbf{e}_1$, so the two components across it share one limiter:
+at each face the increment across $\mathbf{e}_1$ stays within the range of
+the neighbors' velocities along its own direction. Every choice moves with
+the mesh and the flow: a limited run rotated or reflected together with its
+mesh, initial and boundary states gives the rotated solution to round-off.
+The face values of the velocity stay within the extrema of its components in
+the cell's frame, which on skewed cells need not be those of its $x$, $y$
+and $z$ components. On the Sod problem on unstructured triangles (h =
+0.005), the L1 error of the density is 1.815e-3 (Venkatakrishnan) and
+1.613e-3 (Barth-Jespersen) at any orientation, against 1.833e-3 and 1.618e-3
+when limiting along the axes with the tube along $x$ and up to 1.938e-3 and
+1.710e-3 at other angles. Several geometric frames of exactly regular cells
+(equilateral triangles, regular tetrahedra) score the same; they take the
+first in a fixed order, the same on every rank, but a rotated copy of such
+a mesh picks by round-off.
+
+![The largest difference between a limited run on a jittered quadrilateral mesh and the same run with mesh, state and boundaries rotated, against the angle of rotation: about 1e-4 when limiting along the axes, round-off in the cells' frames](../images/theory/limiter-frames-light.svg#gh-light-mode-only)
+![The largest difference between a limited run on a jittered quadrilateral mesh and the same run with mesh, state and boundaries rotated, against the angle of rotation: about 1e-4 when limiting along the axes, round-off in the cells' frames](../images/theory/limiter-frames-dark.svg#gh-dark-mode-only)
+
+*Largest difference (density, momentum and energy, relative to their
+largest values) between a run on a jittered 12 x 10 quadrilateral mesh and
+the same run rotated about the origin, after six SSPRK3 steps of a blast
+with gravity (the case of `test/invariance_test.cpp`;
+`tools/docs/limiter_frames.py`). Limiting along the axes (Mallard 0.11.0)
+departs from the rotated solution by about 1e-4 at every angle but
+multiples of 90°; limiting in the cells' frames, like the unlimited scheme,
+stays at round-off.*
 
 ![The Barth-Jespersen and Venkatakrishnan limiter values of one face against the ratio of the neighbors' range to the face increment, and the reconstruction of a smooth wave and a jump in 18 cells with each limiter](../images/theory/limiters-light.svg#gh-light-mode-only)
 ![The Barth-Jespersen and Venkatakrishnan limiter values of one face against the ratio of the neighbors' range to the face increment, and the reconstruction of a smooth wave and a jump in 18 cells with each limiter](../images/theory/limiters-dark.svg#gh-dark-mode-only)
@@ -308,8 +373,50 @@ lower 3D bound removes growing modes of the linearized scheme on
 near-degenerate stencils ([TENO-E details](../numerics/teno_e.md#3d-stability);
 why the constant bounds the reconstruction error:
 [design notes](../design/lebesgue_stencils.md)).
-Cells whose central stencil reaches a curved wall fit at most degree
-`curved_wall_degree` (3).
+
+**Wall constraints.** A stencil without mirror images is one-sided at a
+curved wall, and one-sided fits of degree 4 and 5 grow in time there. The
+central fit of a cell on a curved symmetry face or wall at rest therefore
+takes the wall condition itself, as a constraint of the least-squares
+problem ([Ollivier-Gooch & Van Altena 2002](../references.md#ollivier-gooch-van-altena-2002)):
+no flow through the wall at the face's quadrature points $\boldsymbol{\xi}_q$,
+
+$$
+\begin{equation}
+\mathbf{n}_q\cdot\mathbf{m}(\boldsymbol{\xi}_q) = \sum_{d=1}^{D} n_{q,d}\left(\overline{m}_{i,d} + \boldsymbol{\psi}_q^\mathsf{T}\mathbf{a}_d\right) = 0,
+\label{eq:wall-constraints}
+\end{equation}
+$$
+
+with $\mathbf{m}$ the momentum (the velocity for gas mixtures, which fit
+$\mathbf{W}$), $\mathbf{a}_d$ the coefficients of its component $d$ and
+$\boldsymbol{\psi}_q = \boldsymbol{\psi}(\boldsymbol{\xi}_q)$. Minimizing the
+residual of eq. $\eqref{eq:teno-e-2}$ under these constraints corrects the
+unconstrained coefficients $\mathbf{a}^0_d$ by the normal momentum $r_q$ they
+leave at the wall,
+
+$$
+\begin{equation}
+\mathbf{a}_d = \mathbf{a}^0_d - \sum_q \mathbf{g}_{q,d}\,r_q, \qquad
+\mathbf{g}_{q,d} = \sum_{q'} \mathbf{M}\boldsymbol{\psi}_{q'}\,n_{q',d}\,S^{+}_{q'q}, \qquad
+S_{qq'} = (\mathbf{n}_q\cdot\mathbf{n}_{q'})\,\boldsymbol{\psi}_q^\mathsf{T}\mathbf{M}\boldsymbol{\psi}_{q'},
+\label{eq:wall-constraints-2}
+\end{equation}
+$$
+
+where $\mathbf{M} = (\mathbf{A}^\mathsf{T}\mathbf{A})^{-1} = \mathbf{P}\mathbf{P}^\mathsf{T}$
+and $\mathbf{S}^{+}$ is the pseudo-inverse of $\mathbf{S}$ (eigenvalues
+below $10^{-6}$ of the largest left out: the many quadrature points of
+a curved 3D face make $\mathbf{S}$ nearly singular). The gains $\mathbf{g}$ are
+computed once, at start-up; the stencils and $\mathbf{P}$ are unchanged.
+Density, energy and species are not constrained, and the momentum of a flow
+that satisfies eq. $\eqref{eq:wall-constraints}$ is fitted as accurately as
+before: the constrained fits keep the full degree and the design order at
+curved walls ([validation](../design/curved_boundaries.md#steady-vortex-between-circular-walls)). Cells whose central stencil reaches a curved wall that the
+constraints do not cover (moving walls, or `curved_wall_constraints = false`),
+or two curved walls facing each other (a gap a stencil spans, one-sided at
+both walls), fit at most degree `curved_wall_degree` (3), without
+constraints.
 
 **Smooth and troubled cells.** Each cell's troubled-cell measure is the
 variance of the relative density jumps over its central stencil (mixtures:

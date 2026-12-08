@@ -572,7 +572,7 @@ void Solver::device_step_body() {
         const uint32_t any = n_probes + (reduced ? 1 : 0);
         flush_chemistry_if(&probe_due.data()[any], 1);
         device_if(&probe_due.data()[any], [&] {
-            const auto [cell_W, transport, all_gradients] = probes.staged_needs(wall_model_on);
+            const auto [cell_W, transport, all_gradients] = probes.staged_needs(wall_model_on || polynomial_viscous);
             if (cell_W) {
                 update_cell_W();
                 if (is_mixture() && transport) update_transport();
@@ -689,6 +689,9 @@ void Solver::device_step_body() {
             output_arrays_to_host();
             if (triggers_on_device()) copy_to_pinned(pinned_mirrors, h_trigger_states, trigger_states);
         });
+        for (uint32_t k = 0; k < n_writers; k++) {
+            if (writer_particles[k] >= 0) device_if(&output_due.data()[k], [&] { stage_particle_snapshot(k); });
+        }
         for (uint32_t k = 0; k < n_writers; k++) {
             if (!data_writers[k]->moving_subset()) continue;
             device_if(&output_due.data()[k], [&] { data_writers[k]->stage_subset(output_time()); });
@@ -1225,7 +1228,7 @@ void Solver::begin_device_steps() {
         trigger_conditions = kexpr::ProgramTable<>(triggers.conditions());
         // trigger_values' monitor columns in monitor_results, as write_integral_row and write_force_row order them
         std::vector<TriggerSource> sources;
-        uint32_t v = 4;
+        uint32_t v = static_cast<uint32_t>(Triggers::built_in().size());
         const uint32_t n_forces = static_cast<uint32_t>(force_monitors.size());
         if (integral_monitor.interval > 0) {
             const uint32_t at = static_cast<uint32_t>(monitor_offsets[n_forces]);
@@ -1295,7 +1298,7 @@ void Solver::begin_device_steps() {
         const size_t first_probe = monitored_steps().size() - value_probes.size();
         std::vector<ConvergenceSource> sources;
         for (const size_t source : convergence.sources()) {
-            ConvergenceSource src{static_cast<uint32_t>(4 + source), NO_SOURCE, NO_SOURCE};
+            ConvergenceSource src{static_cast<uint32_t>(Triggers::built_in().size() + source), NO_SOURCE, NO_SOURCE};
             if (source < first_probe) {
                 size_t monitor = force_monitors.size(), first = n_integrals;
                 for (size_t k = 0; k < force_monitors.size() && source >= n_integrals; k++) {
@@ -1365,6 +1368,8 @@ step_queue::Horizon Solver::step_horizon() const {
         h.at_time(pause_time - precision_tol(1e-9, 1e-5) * Kokkos::abs(pause_time));
     }
     if (!triggers.empty() && !triggers_on_device()) h.at_step(step + 1);
+    // The device reads the residuals the host computed at the last row
+    if (triggers_on_device() && triggers_read_residuals()) h.at_multiple(step, check_interval);
     // The host takes up the next landing time once a step reaches it
     if (const rtype landing = next_landing_time(); landing < std::numeric_limits<rtype>::infinity()) {
         h.at_time(landing - precision_tol(1e-9, 1e-5) * Kokkos::abs(landing));
@@ -1377,7 +1382,7 @@ step_queue::Horizon Solver::step_horizon() const {
         for (const auto & writer : data_writers) writer->due_limits(step, h.step_limit, h.t_limit);
     }
     probes.due_limits(step, h.step_limit, h.t_limit);
-    if (particles) particles->probe_limits(step, h.step_limit);
+    if (particles) particles->probe_limits(step, h.step_limit, h.t_limit);
     if (!statistics_on_device()) statistics.due_limits(step, h.step_limit);
     // The chemistry balancing's window ends after a step the host takes
     const uint64_t window = reacting ? cell_chemistry.steps_to_balance_window() : 0;

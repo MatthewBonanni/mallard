@@ -294,8 +294,6 @@ SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh
             const uint32_t n_parts = per_copy ? std::max<uint32_t>(1, static_cast<uint32_t>(r.copies().size())) : 1;
             parts.assign(n_parts, Part{});
             double integral = 0.0;
-            std::shared_ptr<const region::SolutionLevels> levels;
-            if (r.solution()) levels = std::make_shared<region::SolutionLevels>(*mesh, r.conditions(), species, fields);
             for (uint32_t k = 0; k < n_parts; k++) {
                 std::vector<double> fractions = r.solution()  ? std::vector<double>(mesh->n_cells, 0.0)
                                                 : n_parts > 1 ? region::cell_fractions(*mesh, r.copy(k))
@@ -312,8 +310,8 @@ SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh
                 parts[k].scale = total && part > 0.0 ? 1.0 / part : 1.0;
                 if (moves) {
                     Moving m;
-                    m.fractions = n_parts > 1 ? std::make_unique<region::MovingFractions>(*mesh, r.copy(k), levels)
-                                              : std::make_unique<region::MovingFractions>(*mesh, r, levels);
+                    m.fractions = n_parts > 1 ? regions.moving(*mesh, r.copy(k), species, fields)
+                                              : regions.moving(*mesh, r, species, fields);
                     m.row = static_cast<uint32_t>(parts[k].row);
                     if (total) m.integral = parts[k].integral = n_totals++;
                     moving.push_back(std::move(m));
