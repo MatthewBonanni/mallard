@@ -232,10 +232,11 @@ struct VorticityGradientFunctor {
         rtype q_c[3], g[3][N_DIM] = {};
         for (uint8_t v = 0; v < 3; v++) q_c[v] = vorticity(c, v);
         const PeriodicMaps & periodic = stencil.faces.periodic;
+        const LSQVertexGradientFunctor::Fit fit = stencil.cell_fit(c);
         for (uint32_t k = stencil.offsets_cells_of_cell(c); k < stencil.offsets_cells_of_cell(c + 1); k++) {
             const uint32_t j = stencil.cells_of_cell(k);
             rtype w[N_DIM];
-            FOR_I_DIM w[i] = stencil.weights.cells(k, i);
+            stencil.cell_weight(c, fit, k, w);
             rtype q_j[3];
             for (uint8_t v = 0; v < 3; v++) q_j[v] = vorticity(j, v);
             if (periodic.rotated()) periodic.rotate(stencil.cells_of_cell_shift(k), q_j);
@@ -376,9 +377,12 @@ struct GradientNormFunctor {
     void operator()(const uint32_t c) const {
         double g[N_DIM] = {};
         const double q_c = static_cast<double>(field(c, in));
+        const LSQVertexGradientFunctor::Fit fit = stencil.cell_fit(c);
         for (uint32_t k = stencil.offsets_cells_of_cell(c); k < stencil.offsets_cells_of_cell(c + 1); k++) {
             const double dq = static_cast<double>(field(stencil.cells_of_cell(k), in)) - q_c;
-            FOR_I_DIM g[i] += static_cast<double>(stencil.weights.cells(k, i)) * dq;
+            rtype w[N_DIM];
+            stencil.cell_weight(c, fit, k, w);
+            FOR_I_DIM g[i] += static_cast<double>(w[i]) * dq;
         }
         stencil.for_each_image(c, [&](const uint32_t j, const uint32_t k) {
             const double dq = static_cast<double>(field(j, in)) - q_c;
@@ -402,14 +406,19 @@ struct FlameIndexFunctor {
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
         double g[2][N_DIM] = {};
-        for (uint32_t n = 0; n < 2; n++) {
-            const double q_c = static_cast<double>(field(c, n + 1));
-            for (uint32_t k = stencil.offsets_cells_of_cell(c); k < stencil.offsets_cells_of_cell(c + 1); k++) {
-                const double dq = static_cast<double>(field(stencil.cells_of_cell(k), n + 1)) - q_c;
-                FOR_I_DIM g[n][i] += static_cast<double>(stencil.weights.cells(k, i)) * dq;
+        const double q_c[2] = {static_cast<double>(field(c, 1)), static_cast<double>(field(c, 2))};
+        const LSQVertexGradientFunctor::Fit fit = stencil.cell_fit(c);
+        for (uint32_t k = stencil.offsets_cells_of_cell(c); k < stencil.offsets_cells_of_cell(c + 1); k++) {
+            rtype w[N_DIM];
+            stencil.cell_weight(c, fit, k, w);
+            for (uint32_t n = 0; n < 2; n++) {
+                const double dq = static_cast<double>(field(stencil.cells_of_cell(k), n + 1)) - q_c[n];
+                FOR_I_DIM g[n][i] += static_cast<double>(w[i]) * dq;
             }
+        }
+        for (uint32_t n = 0; n < 2; n++) {
             stencil.for_each_image(c, [&](const uint32_t j, const uint32_t k) {
-                const double dq = static_cast<double>(field(j, n + 1)) - q_c;
+                const double dq = static_cast<double>(field(j, n + 1)) - q_c[n];
                 FOR_I_DIM g[n][i] += static_cast<double>(stencil.weights.images(k, i)) * dq;
             });
         }

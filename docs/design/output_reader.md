@@ -308,8 +308,8 @@ gradient of a discontinuity depends on the method, and they differ at order one.
 
 ### Buffers only for their readers
 
-The vertex gradient's weights (`make_vertex_gradient`) take about as much
-memory as the gradients they fill. `Solver::init_vertex_gradient` builds them
+The vertex gradient's weights (`make_vertex_gradient`), or the cells' fits
+they come from, take about as much memory as the gradients they fill. `Solver::init_vertex_gradient` builds them
 once every writer, probe and model is set up, and only if one of them reads
 them: the right-hand side's viscous fluxes and upwind sensor in runs that step,
 the velocity gradients of schemes without cell gradients (TENO's come from its

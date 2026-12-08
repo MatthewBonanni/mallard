@@ -188,6 +188,8 @@ The opt-in `C_reg = 1e-10` cheapens trace fuel burning out in hot gas. After 100
 
 Device memory: the reconstruction's work memory and the transport properties of a mixture share one allocation, since a step never needs both at once ([#552](https://github.com/MatthewBonanni/mallard/issues/552)). An A100-80GB holds 4% more cells of the two-step flame at TENO5, 9% with MUSCL and 18% with GRI-Mech 3.0; `mallard check --memory` counts it under faces and gradients.
 
+The vertex gradient (viscous fluxes, the hybrid flux's sensor, MUSCL on tetrahedra, LES, mixture transport) keeps each cell's least-squares fit and recomputes the weights of the cell's vertex neighbors in its kernels, instead of storing a weight for every neighbor, wherever that takes less memory; results are bitwise unchanged ([#552](https://github.com/MatthewBonanni/mallard/issues/552)). In 3D it saves 400 bytes per hexahedron and about 1.4 kB per tetrahedron: an A100-80GB holds 8% more cells of a viscous TENO5 case on hexahedra, 38% more on tetrahedra, 24% more of the propane flame with MUSCL, and 2-4% more in 2D ([measurements](../design/performance.md#vertex-gradient-weights-from-each-cells-fit-552)).
+
 ### Chemistry load balancing {#chemistry-load-balancing}
 
 `[chemistry] load_balance = true` ([#255](https://github.com/MatthewBonanni/mallard/pull/255)) moves the integration of cells from ranks with more chemistry work than the mean to ranks with less, in every call; results stay bitwise the same. Time per step on A100s, with the share of the step spent waiting for the slowest rank's chemistry:

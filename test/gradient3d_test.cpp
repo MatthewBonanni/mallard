@@ -362,6 +362,56 @@ TEST_P(ExtrapolationColumn3D, GradientsMatchThoseOfAPeriodicColumn) {
     }
 }
 
+TEST_P(MeshTypes3D, VertexFitFromCellFitsGivesTheStoredWeightsGradientsBitwise) {
+    // Periodic along x (shifted neighbors), images across the extrapolation sides along y, ghosts of
+    // Dirichlet states on the z faces
+    Input input = parse_toml("[mesh]\ntype = \"" + GetParam() + "\"\nNx = 4\nNy = 3\nNz = 5\nLx = 0.8\nLy = 0.6\n" +
+                             periodic_sides("x"));
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(input);
+    mesh->copy_host_to_device();
+    auto field = [](const uint8_t i, const rtype * x) {
+        return C[i] + std::sin(3.0_r * x[0] + i) * std::cos(2.0_r * x[1]) + x[2] * x[2] * (1.0_r - 0.5_r * x[2]);
+    };
+    std::vector<int32_t> face_bc(mesh->n_faces, -1);
+    for (uint32_t f = 0; f < mesh->n_faces; f++) {
+        if (mesh->h_cells_of_face(f, 1) >= 0) continue;
+        face_bc[f] = std::abs(mesh->h_face_normals(f, 2)) > 0.5_r * mesh->h_face_area(f) ? 1 : 0;
+    }
+    BoundaryCondition extrapolation, dirichlet;
+    extrapolation.type = BoundaryType::OUTLET_EXTRAPOLATION;
+    dirichlet.type = BoundaryType::DIRICHLET;
+    BoundaryData bd = make_boundary_data(*mesh, face_bc, {extrapolation, dirichlet}, 1.4_r);
+    auto h_index = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), bd.face_state_index);
+    auto h_state = Kokkos::create_mirror_view(bd.face_state);
+    for (uint32_t f = 0; f < mesh->n_faces; f++) {
+        const rtype x[3] = {mesh->h_face_coords(f, 0), mesh->h_face_coords(f, 1), mesh->h_face_coords(f, 2)};
+        if (h_index(f) >= 0) FOR_I_CONSERVATIVE h_state(h_index(f), i) = field(i, x);
+    }
+    Kokkos::deep_copy(bd.face_state, h_state);
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
+    auto h_W = Kokkos::create_mirror_view(W);
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        const rtype x[3] = {mesh->h_cell_coords(c, 0), mesh->h_cell_coords(c, 1), mesh->h_cell_coords(c, 2)};
+        FOR_I_CONSERVATIVE h_W(c, i) = field(i, x);
+    }
+    Kokkos::deep_copy(W, h_W);
+    expect_cell_fits_reproduce_stored_weights(*mesh, bd, W);
+}
+
+TEST(Gradient3D, VertexFitKeepsCellFitsOnAPeriodicHexahedralBox) {
+    // 26 vertex neighbors per cell: 78 weights against a fit of 28 doubles
+    Input input = parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 1.0\n" +
+                             periodic_sides("xyz"));
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(input);
+    mesh->copy_host_to_device();
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::OUTLET_EXTRAPOLATION);
+    const LSQVertexGradientFunctor g = make_vertex_gradient(make_gradient(*mesh, bd, {}, {}), *mesh);
+    EXPECT_EQ(g.weights.cells.span(), 0u);
+    EXPECT_EQ(g.weights.fits.extent(0), mesh->n_cells);
+}
+
 INSTANTIATE_TEST_SUITE_P(Gradient3D, MeshTypes3D,
                          ::testing::Values("cartesian", "cartesian_tet", "cartesian_prism",
                                            "cartesian_pyramid", "cartesian_mixed"));

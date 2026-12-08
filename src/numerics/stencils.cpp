@@ -288,7 +288,7 @@ void build_muscl(const MUSCL & muscl, const Mesh & mesh, const BoundaryData & bo
     });
     auto h_flags = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), flags);
     auto h_face_fit = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_fit);
-    auto w_cells = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), g.weights.cells);
+    auto w_cells = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), vertex_cell_weights(g));
     auto w_faces = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), g.weights.faces);
     auto w_images = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), g.weights.images);
     auto ghost_offsets = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), g.weights.ghost_offsets);

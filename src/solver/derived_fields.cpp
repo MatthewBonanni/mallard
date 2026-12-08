@@ -336,11 +336,14 @@ void scalar_gradients(const Settings & settings, const Kokkos::View<rtype **, Ko
     gated::parallel_for("derived_scalar_gradients", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
         const LSQGradientFunctor & f = s.faces;
         rtype g[N_SCALARS][N_DIM] = {};
+        const LSQVertexGradientFunctor::Fit fit = s.cell_fit(c);
         for (uint32_t k = s.offsets_cells_of_cell(c); k < s.offsets_cells_of_cell(c + 1); k++) {
             const uint32_t j = s.cells_of_cell(k);
+            rtype w[N_DIM];
+            s.cell_weight(c, fit, k, w);
             for (uint32_t v = 0; v < N_SCALARS; v++) {
                 const rtype dq = values(j, v) - values(c, v);
-                FOR_I_DIM g[v][i] += s.weights.cells(k, i) * dq;
+                FOR_I_DIM g[v][i] += w[i] * dq;
             }
         }
         s.for_each_image(c, [&](const uint32_t j, const uint32_t k) {

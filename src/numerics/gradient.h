@@ -280,7 +280,18 @@ void cholesky_solve(const T L[N][N], T * x) {
  *        ghost_faces and BoundaryData::image_neighbors.
  */
 struct VertexGradientWeights {
+    /** @brief Linear and quadratic monomials of the fit. */
+    static constexpr uint8_t NB = N_DIM + N_DIM * (N_DIM + 1) / 2;
+    /**
+     * @brief Entries of a cell's fit: its scale (0 for the linear fit), then the first N_DIM rows of the inverse
+     *        normal matrix of the quadratic fit, or the Cholesky factor (lower triangle) of the linear one.
+     */
+    static constexpr uint8_t N_FIT = 1 + N_DIM * NB;
+
+    /** @brief The weights of the cells' vertex neighbors, or empty where fits holds the cells' fits instead. */
     Kokkos::View<rtype *[N_DIM]> cells;
+    /** @brief Each cell's fit, from which cell_weight() recomputes the weights of its vertex neighbors. */
+    Kokkos::View<double *[N_FIT]> fits;
     Kokkos::View<rtype *[N_DIM]> faces;
     Kokkos::View<rtype *[N_DIM]> images;
     /** @brief The boundary faces whose ghosts enter each cell's stencil, in faces_of_cell order (CSR). */
@@ -317,7 +328,8 @@ struct LSQVertexGradientFunctor {
     // so that the quadratic fits the cells' averages rather than point values
     Kokkos::View<rtype *[3]> covariance;
 
-    static constexpr uint8_t NB = N_DIM + N_DIM * (N_DIM + 1) / 2;  // Linear and quadratic monomials
+    static constexpr uint8_t NB = VertexGradientWeights::NB;
+    static constexpr uint8_t N_FIT = VertexGradientWeights::N_FIT;
 
     /**
      * @brief Calls f(j, k) for every image neighbor j of cell i_cell, k
@@ -348,6 +360,15 @@ struct LSQVertexGradientFunctor {
         }
     }
 
+    /** @brief Offset of vertex neighbor k (index into cells_of_cell) of cell i_cell from the cell. */
+    KOKKOS_INLINE_FUNCTION
+    void cell_offset(const uint32_t i_cell, const uint32_t k, rtype * dx) const {
+        rtype x[N_DIM];
+        FOR_I_DIM x[i] = faces.cell_coords(cells_of_cell(k), i);
+        faces.periodic.forward(cells_of_cell_shift(k), x, dx);
+        FOR_I_DIM dx[i] = dx[i] - faces.cell_coords(i_cell, i);
+    }
+
     /**
      * @brief Offset of every stencil point of cell i_cell, passed to
      *        f(offset, kind, index into cells_of_cell, weights.ghost_faces or
@@ -357,10 +378,8 @@ struct LSQVertexGradientFunctor {
     KOKKOS_INLINE_FUNCTION
     void for_each_point(const uint32_t i_cell, F && f) const {
         for (uint32_t k = offsets_cells_of_cell(i_cell); k < offsets_cells_of_cell(i_cell + 1); k++) {
-            rtype x[N_DIM], dx[N_DIM];
-            FOR_I_DIM x[i] = faces.cell_coords(cells_of_cell(k), i);
-            faces.periodic.forward(cells_of_cell_shift(k), x, dx);
-            FOR_I_DIM dx[i] = dx[i] - faces.cell_coords(i_cell, i);
+            rtype dx[N_DIM];
+            cell_offset(i_cell, k, dx);
             f(dx, StencilPoint::CELL, k);
         }
         for_each_image(i_cell, [&](const uint32_t j, const uint32_t k) {
@@ -379,8 +398,123 @@ struct LSQVertexGradientFunctor {
         });
     }
 
+    /** @brief The mean of (x - x_i)_a (x - x_i)_b over neighbor point k, minus that over cell i (2D). */
+    KOKKOS_INLINE_FUNCTION
+    double moment_offset(const uint32_t i_cell, const StencilPoint kind, const uint32_t k, const uint8_t m) const {
+        if constexpr (N_DIM == 2) {
+            if (covariance.extent(0) == 0) return 0.0;
+            const double C_i = double(covariance(i_cell, m));
+            if (kind == StencilPoint::CELL) return double(covariance(cells_of_cell(k), m)) - C_i;
+            if (kind == StencilPoint::IMAGE) return double(covariance(faces.boundaries.image_neighbors(k), m)) - C_i;
+            const uint32_t f = weights.ghost_faces(k);
+            // A prescribed state is a point value at the face; other ghosts mirror cell i
+            if (faces.boundaries.bcs(faces.boundaries.face_bc(f)).ghost_at_face()) {
+                return -C_i;
+            }
+            double n[2] = {double(faces.face_normals(f, 0)), double(faces.face_normals(f, 1))};
+            const double len = Kokkos::sqrt(n[0] * n[0] + n[1] * n[1]);
+            n[0] /= len;
+            n[1] /= len;
+            const double R[2][2] = {{1.0 - 2.0 * n[0] * n[0], -2.0 * n[0] * n[1]},
+                                    {-2.0 * n[0] * n[1], 1.0 - 2.0 * n[1] * n[1]}};
+            const double C[2][2] = {{C_i, double(covariance(i_cell, 1))},
+                                    {double(covariance(i_cell, 1)), double(covariance(i_cell, 2))}};
+            const uint8_t a = (m == 2) ? 1 : 0, b = (m == 0) ? 0 : 1;
+            double mirrored = 0.0;
+            for (uint8_t p = 0; p < 2; p++) {
+                for (uint8_t q = 0; q < 2; q++) mirrored += R[a][p] * C[p][q] * R[b][q];
+            }
+            return mirrored - double(covariance(i_cell, m));
+        } else {
+            (void)i_cell;
+            (void)kind;
+            (void)k;
+            (void)m;
+            return 0.0;
+        }
+    }
+
+    /** @brief The fit's monomials of offset dx (in units of 1 / scale) of stencil point k of cell i_cell. */
+    KOKKOS_INLINE_FUNCTION
+    void monomials(const uint32_t i_cell, const double * dx, const double scale, double * phi, const StencilPoint kind,
+                   const uint32_t k) const {
+        FOR_I_DIM phi[i] = dx[i] * scale;
+        uint8_t m = N_DIM;
+        for (uint8_t r = 0; r < N_DIM; r++) {
+            for (uint8_t c = r; c < N_DIM; c++) {
+                phi[m] = phi[r] * phi[c];
+                if (covariance.extent(0) > 0) phi[m] += moment_offset(i_cell, kind, k, m - N_DIM) * scale * scale;
+                m++;
+            }
+        }
+    }
+
+    /** @brief dx_r in double, returning the inverse squared distance: the point's weight in the fit. */
+    KOKKOS_INLINE_FUNCTION
+    static double widen(const rtype * dx_r, double * dx) {
+        FOR_I_DIM dx[i] = double(dx_r[i]);
+        double d2 = 0.0;
+        FOR_I_DIM d2 += dx[i] * dx[i];
+        return 1.0 / d2;
+    }
+
+    /** @brief The weight of stencil point k of cell i_cell at offset dx_r, from the cell's fit (N_FIT entries). */
+    KOKKOS_INLINE_FUNCTION
+    void fit_weight(const uint32_t i_cell, const double * fit, const rtype * dx_r, const StencilPoint kind,
+                    const uint32_t k, rtype * weight) const {
+        double dx[N_DIM];
+        const double w = widen(dx_r, dx);
+        const double scale = fit[0];
+        double c[N_DIM];
+        if (scale > 0.0) {
+            double phi[NB];
+            monomials(i_cell, dx, scale, phi, kind, k);
+            FOR_I_DIM {
+                double g = 0.0;
+                for (uint8_t p = 0; p < NB; p++) g += fit[1 + i * NB + p] * phi[p];
+                c[i] = w * scale * g;
+            }
+        } else {
+            double L[N_DIM][N_DIM];
+            uint8_t e = 1;
+            for (uint8_t p = 0; p < N_DIM; p++) {
+                for (uint8_t q = 0; q <= p; q++) L[p][q] = fit[e++];
+            }
+            FOR_I_DIM c[i] = w * dx[i];
+            cholesky_solve<N_DIM>(L, c);
+        }
+        FOR_I_DIM weight[i] = static_cast<rtype>(c[i]);
+    }
+
+    /** @brief A cell's row of weights.fits, loaded once for the cell_weight() of each of its neighbors. */
+    struct Fit {
+        double entries[N_FIT];
+    };
+
+    /** @brief Cell i_cell's fit; zeros, unread, where the weights are stored. */
+    KOKKOS_INLINE_FUNCTION
+    Fit cell_fit(const uint32_t i_cell) const {
+        Fit fit{};
+        if (weights.fits.extent(0) > 0) {
+            for (uint8_t e = 0; e < N_FIT; e++) fit.entries[e] = weights.fits(i_cell, e);
+        }
+        return fit;
+    }
+
+    /** @brief The weight of vertex neighbor k (index into cells_of_cell) of cell i_cell, whose fit is fit. */
+    KOKKOS_INLINE_FUNCTION
+    void cell_weight(const uint32_t i_cell, const Fit & fit, const uint32_t k, rtype * weight) const {
+        if (weights.fits.extent(0) == 0) {
+            FOR_I_DIM weight[i] = weights.cells(k, i);
+            return;
+        }
+        rtype dx[N_DIM];
+        cell_offset(i_cell, k, dx);
+        fit_weight(i_cell, fit.entries, dx, StencilPoint::CELL, k, weight);
+    }
+
     /**
-     * @brief Compute the weights of cell i_cell, in double: the normal equations
+     * @brief Compute the fit of cell i_cell and the weights it stores, in double: the normal equations
      *        of the quadratic fit are too ill conditioned for single precision.
      */
     KOKKOS_INLINE_FUNCTION
@@ -388,62 +522,12 @@ struct LSQVertexGradientFunctor {
         double A[NB][NB] = {}, M[N_DIM][N_DIM] = {};
         double scale = 0.0;  // Inverse length that keeps the monomials of order one
         uint16_t n_points = 0;
-        // The mean of (x - x_i)_a (x - x_i)_b over neighbor point k, minus that over cell i
-        auto moment_offset = [&](StencilPoint kind, uint32_t k, uint8_t m) {
-            if constexpr (N_DIM == 2) {
-                if (covariance.extent(0) == 0) return 0.0;
-                const double C_i = double(covariance(i_cell, m));
-                if (kind == StencilPoint::CELL) return double(covariance(cells_of_cell(k), m)) - C_i;
-                if (kind == StencilPoint::IMAGE) return double(covariance(faces.boundaries.image_neighbors(k), m)) - C_i;
-                const uint32_t f = weights.ghost_faces(k);
-                // A prescribed state is a point value at the face; other ghosts mirror cell i
-                if (faces.boundaries.bcs(faces.boundaries.face_bc(f)).ghost_at_face()) {
-                    return -C_i;
-                }
-                double n[2] = {double(faces.face_normals(f, 0)), double(faces.face_normals(f, 1))};
-                const double len = Kokkos::sqrt(n[0] * n[0] + n[1] * n[1]);
-                n[0] /= len;
-                n[1] /= len;
-                const double R[2][2] = {{1.0 - 2.0 * n[0] * n[0], -2.0 * n[0] * n[1]},
-                                        {-2.0 * n[0] * n[1], 1.0 - 2.0 * n[1] * n[1]}};
-                const double C[2][2] = {{C_i, double(covariance(i_cell, 1))},
-                                        {double(covariance(i_cell, 1)), double(covariance(i_cell, 2))}};
-                const uint8_t a = (m == 2) ? 1 : 0, b = (m == 0) ? 0 : 1;
-                double mirrored = 0.0;
-                for (uint8_t p = 0; p < 2; p++) {
-                    for (uint8_t q = 0; q < 2; q++) mirrored += R[a][p] * C[p][q] * R[b][q];
-                }
-                return mirrored - double(covariance(i_cell, m));
-            } else {
-                (void)kind;
-                (void)k;
-                (void)m;
-                return 0.0;
-            }
-        };
-        auto monomials = [&](const double * dx, double * phi, StencilPoint kind, uint32_t k) {
-            FOR_I_DIM phi[i] = dx[i] * scale;
-            uint8_t m = N_DIM;
-            for (uint8_t r = 0; r < N_DIM; r++) {
-                for (uint8_t c = r; c < N_DIM; c++) {
-                    phi[m] = phi[r] * phi[c];
-                    if (covariance.extent(0) > 0) phi[m] += moment_offset(kind, k, m - N_DIM) * scale * scale;
-                    m++;
-                }
-            }
-        };
-        auto widen = [](const rtype * dx_r, double * dx) {
-            FOR_I_DIM dx[i] = double(dx_r[i]);
-            double d2 = 0.0;
-            FOR_I_DIM d2 += dx[i] * dx[i];
-            return 1.0 / d2;
-        };
         for_each_point(i_cell, [&](const rtype * dx_r, StencilPoint kind, uint32_t k) {
             double dx[N_DIM];
             const double w = widen(dx_r, dx);
             if (n_points++ == 0) scale = Kokkos::sqrt(w);
             double phi[NB];
-            monomials(dx, phi, kind, k);
+            monomials(i_cell, dx, scale, phi, kind, k);
             for (uint8_t p = 0; p < NB; p++) {
                 for (uint8_t q = p; q < NB; q++) A[p][q] += w * phi[p] * phi[q];
             }
@@ -451,36 +535,35 @@ struct LSQVertexGradientFunctor {
                 for (uint8_t q = p; q < N_DIM; q++) M[p][q] += w * dx[p] * dx[q];
             }
         });
-        double L[NB][NB], L_lin[N_DIM][N_DIM];
+        double L[NB][NB], L_lin[N_DIM][N_DIM] = {};
         const bool fit_quadratic = quadratic && n_points >= NB && cholesky<NB>(A, L);
         if (!fit_quadratic) cholesky<N_DIM>(M, L_lin);
-        // The gradient takes the first N_DIM rows of A^-1 alone: solved for once, not once per point
-        double G[N_DIM][NB] = {};
+        double fit[N_FIT] = {};
         if (fit_quadratic) {
+            // The gradient takes the first N_DIM rows of A^-1 alone: solved for once, not once per point
+            fit[0] = scale;
             FOR_I_DIM {
-                G[i][i] = 1.0;
-                cholesky_solve<NB>(L, G[i]);
+                double * G = fit + 1 + i * NB;
+                G[i] = 1.0;
+                cholesky_solve<NB>(L, G);
+            }
+        } else {
+            uint8_t e = 1;
+            for (uint8_t p = 0; p < N_DIM; p++) {
+                for (uint8_t q = 0; q <= p; q++) fit[e++] = L_lin[p][q];
             }
         }
+        const bool fits = weights.fits.extent(0) > 0;
+        if (fits) {
+            for (uint8_t e = 0; e < N_FIT; e++) weights.fits(i_cell, e) = fit[e];
+        }
         for_each_point(i_cell, [&](const rtype * dx_r, StencilPoint kind, uint32_t k) {
-            double dx[N_DIM];
-            const double w = widen(dx_r, dx);
-            double c[N_DIM];
-            if (fit_quadratic) {
-                double phi[NB];
-                monomials(dx, phi, kind, k);
-                FOR_I_DIM {
-                    double g = 0.0;
-                    for (uint8_t p = 0; p < NB; p++) g += G[i][p] * phi[p];
-                    c[i] = w * scale * g;
-                }
-            } else {
-                FOR_I_DIM c[i] = w * dx[i];
-                cholesky_solve<N_DIM>(L_lin, c);
-            }
+            if (fits && kind == StencilPoint::CELL) return;
             const auto & out = kind == StencilPoint::CELL ? weights.cells
                              : kind == StencilPoint::FACE ? weights.faces : weights.images;
-            FOR_I_DIM out(k, i) = static_cast<rtype>(c[i]);
+            rtype weight[N_DIM];
+            fit_weight(i_cell, fit, dx_r, kind, k, weight);
+            FOR_I_DIM out(k, i) = weight[i];
         });
     }
 
@@ -490,14 +573,16 @@ struct LSQVertexGradientFunctor {
         FOR_I_CONSERVATIVE W_i[i] = faces.W(i_cell, i);
         rtype g[N_CONSERVATIVE][N_DIM] = {};
         const bool rotated = faces.periodic.rotated();
+        const Fit fit = cell_fit(i_cell);
         for (uint32_t k = offsets_cells_of_cell(i_cell); k < offsets_cells_of_cell(i_cell + 1); k++) {
             const uint32_t j = cells_of_cell(k);
-            rtype W_j[N_CONSERVATIVE];
+            rtype W_j[N_CONSERVATIVE], w[N_DIM];
             FOR_I_CONSERVATIVE W_j[i] = faces.W(j, i);
             if (rotated) faces.periodic.rotate_state(cells_of_cell_shift(k), W_j);
+            cell_weight(i_cell, fit, k, w);
             FOR_I_CONSERVATIVE {
                 const rtype dW = W_j[i] - W_i[i];
-                for (uint8_t d = 0; d < N_DIM; d++) g[i][d] += weights.cells(k, d) * dW;
+                for (uint8_t d = 0; d < N_DIM; d++) g[i][d] += w[d] * dW;
             }
         }
         for_each_image(i_cell, [&](const uint32_t j, const uint32_t k) {
@@ -529,6 +614,13 @@ inline LSQGradientFunctor make_gradient(const Mesh & mesh, const BoundaryData & 
                               boundaries, W, gradients};
 }
 
+/** @brief How LSQVertexGradientFunctor keeps the weights of the cells' vertex neighbors. */
+enum class VertexWeights : uint8_t {
+    SMALLER,     ///< Whichever of the two takes less memory
+    PER_POINT,   ///< The weights themselves
+    PER_CELL,    ///< Each cell's fit, from which the kernels recompute them
+};
+
 /**
  * @brief LSQVertexGradientFunctor over the given gradient functor's mesh,
  *        boundaries, states and gradients, with its weights computed for a
@@ -536,12 +628,24 @@ inline LSQGradientFunctor make_gradient(const Mesh & mesh, const BoundaryData & 
  */
 inline LSQVertexGradientFunctor make_vertex_gradient(const LSQGradientFunctor & faces, const Mesh & mesh,
                                                      bool quadratic = true,
-                                                     uint32_t n_cells = std::numeric_limits<uint32_t>::max()) {
+                                                     uint32_t n_cells = std::numeric_limits<uint32_t>::max(),
+                                                     VertexWeights storage = VertexWeights::SMALLER) {
     n_cells = std::min(n_cells, mesh.n_cells);
     const VertexNeighbors & neighbors = mesh.vertex_neighbors();
+    const size_t n_points = neighbors.h_offsets(n_cells);
+    if (storage == VertexWeights::SMALLER) {
+        const size_t per_point = n_points * N_DIM * sizeof(rtype);
+        const size_t per_cell = size_t(n_cells) * VertexGradientWeights::N_FIT * sizeof(double);
+        storage = per_cell < per_point ? VertexWeights::PER_CELL : VertexWeights::PER_POINT;
+    }
+    const bool per_cell = storage == VertexWeights::PER_CELL;
     LSQVertexGradientFunctor functor{faces, neighbors.offsets, neighbors.cells, neighbors.shift,
-                                     {Kokkos::View<rtype *[N_DIM]>("vertex_gradient_weights_cells",
-                                                                   neighbors.h_offsets(n_cells)),
+                                     {per_cell ? Kokkos::View<rtype *[N_DIM]>()
+                                               : Kokkos::View<rtype *[N_DIM]>("vertex_gradient_weights_cells",
+                                                                              n_points),
+                                      per_cell ? Kokkos::View<double *[VertexGradientWeights::N_FIT]>(
+                                                     "vertex_gradient_weights_fits", n_cells)
+                                               : Kokkos::View<double *[VertexGradientWeights::N_FIT]>(),
                                       {},
                                       Kokkos::View<rtype *[N_DIM]>("vertex_gradient_weights_images",
                                                                    faces.boundaries.image_neighbors.extent(0)),
@@ -572,6 +676,28 @@ inline LSQVertexGradientFunctor make_vertex_gradient(const LSQGradientFunctor & 
     gated::parallel_for("vertex_gradient_weights", n_cells,
                          KOKKOS_LAMBDA(const uint32_t i_cell) { functor.compute_weights(i_cell); });
     return functor;
+}
+
+/**
+ * @brief The weights of the vertex neighbors of the gradient's cells, aligned with its cells_of_cell: the stored
+ *        ones, or computed from the cells' fits into a new View.
+ */
+inline Kokkos::View<rtype *[N_DIM]> vertex_cell_weights(const LSQVertexGradientFunctor & gradient) {
+    if (gradient.weights.fits.extent(0) == 0) return gradient.weights.cells;
+    const LSQVertexGradientFunctor g = gradient;
+    const uint32_t n_cells = static_cast<uint32_t>(g.weights.fits.extent(0));
+    uint32_t n_points = 0;
+    Kokkos::deep_copy(n_points, Kokkos::subview(g.offsets_cells_of_cell, n_cells));
+    Kokkos::View<rtype *[N_DIM]> weights("vertex_gradient_weights_cells", n_points);
+    gated::parallel_for("vertex_cell_weights", n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+        const LSQVertexGradientFunctor::Fit fit = g.cell_fit(c);
+        for (uint32_t k = g.offsets_cells_of_cell(c); k < g.offsets_cells_of_cell(c + 1); k++) {
+            rtype w[N_DIM];
+            g.cell_weight(c, fit, k, w);
+            FOR_I_DIM weights(k, i) = w[i];
+        }
+    });
+    return weights;
 }
 
 #endif // GRADIENT_H
