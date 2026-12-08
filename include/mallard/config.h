@@ -246,6 +246,38 @@ class MeshTransformRotate : public Table {
         MeshTransformRotate & axis(const Value & v) { put("axis", v); return *this; }
 };
 
+/** @brief [output.mixture.fuel]: the keys of this table the case sets.
+ */
+class OutputMixtureFuel : public Table {
+    public:
+        OutputMixtureFuel() : Table("output.mixture.fuel") {}
+        /** @brief 2D.
+         */
+        OutputMixtureFuel & X(const Value & v) { put("X", v); return *this; }
+        /** @brief 2D.
+         */
+        OutputMixtureFuel & Y(std::string_view species, const Value & v) { put(std::string("Y" ".") + std::string(species), v); return *this; }
+        /** @brief 2D.
+         */
+        OutputMixtureFuel & balance(const Value & v) { put("balance", v); return *this; }
+};
+
+/** @brief [output.mixture.oxidizer]: the keys of this table the case sets.
+ */
+class OutputMixtureOxidizer : public Table {
+    public:
+        OutputMixtureOxidizer() : Table("output.mixture.oxidizer") {}
+        /** @brief 2D.
+         */
+        OutputMixtureOxidizer & X(std::string_view species, const Value & v) { put(std::string("X" ".") + std::string(species), v); return *this; }
+        /** @brief 2D.
+         */
+        OutputMixtureOxidizer & Y(const Value & v) { put("Y", v); return *this; }
+        /** @brief 2D.
+         */
+        OutputMixtureOxidizer & balance(const Value & v) { put("balance", v); return *this; }
+};
+
 /** @brief [output.mixture.progress]: the keys of this table the case sets.
  */
 class OutputMixtureProgress : public Table {
@@ -897,32 +929,32 @@ class InitializeTurbulence : public Table {
         InitializeTurbulence & file(std::string_view v) { put("file", v); return *this; }
         /** @brief u', the rms of one velocity component: the field's kinetic energy is (d / 2) u'^2 in d dimensions
          *        (required for the models; for `table`, default 0: the table's own values). Velocity (m s^-1), a number in
-         *        SI units or a quantity with its unit; required; 2D.
+         *        SI units or a quantity with its unit; required.
          */
         InitializeTurbulence & intensity(Quantity v) { put("intensity", v); return *this; }
         /** @brief Largest wavenumber (default π / Δ, Δ the mean cell size: (bounding-box volume / cells)^(1/d)). M^-1, a
-         *        number in SI units or a quantity with its unit; 2D.
+         *        number in SI units or a quantity with its unit.
          */
         InitializeTurbulence & k_max(Quantity v) { put("k_max", v); return *this; }
-        /** @brief (`von_karman_pao`) η of the dissipation range exp(-2 (k η)^2) (default 0: none). 2D.
+        /** @brief (`von_karman_pao`) η of the dissipation range exp(-2 (k η)^2) (default 0: none).
          */
         InitializeTurbulence & kolmogorov_scale(const Value & v) { put("kolmogorov_scale", v); return *this; }
         /** @brief (models) The integral length scale L = C ∫E/k dk / ∫E dk, C = 3π/4 in 3D and 2 in 2D (required). Length
-         *        (m), a number in SI units or a quantity with its unit; required; 2D.
+         *        (m), a number in SI units or a quantity with its unit; required.
          */
         InitializeTurbulence & length_scale(Quantity v) { put("length_scale", v); return *this; }
-        /** @brief Fourier modes per wavenumber shell, at most (default 32). 2D.
+        /** @brief Fourier modes per wavenumber shell, at most (default 32).
          */
         InitializeTurbulence & modes_per_shell(std::int64_t v) { put("modes_per_shell", v); return *this; }
         /** @brief Size of the periodic box the modes fit, per direction (default: the mesh's bounding box). Length (m), a
-         *        number in SI units or a quantity with its unit; 2D.
+         *        number in SI units or a quantity with its unit.
          */
         InitializeTurbulence & period(const std::vector<Quantity> & v) { put("period", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief Integer seed of the modes' wavevectors, directions and phases (default 1). 2D.
+        /** @brief Integer seed of the modes' wavevectors, directions and phases (default 1).
          */
         InitializeTurbulence & seed(std::int64_t v) { put("seed", v); return *this; }
         /** @brief `von_karman_pao` (default), `passot_pouquet`, or `table` (a CSV `file`). One of passot_pouquet, table,
-         *        von_karman_pao; 2D.
+         *        von_karman_pao.
          */
         InitializeTurbulence & spectrum(std::string_view v) { put("spectrum", v); return *this; }
 };
@@ -1274,26 +1306,28 @@ class OutputMixture : public Table {
         OutputMixture() : Table("output.mixture") {}
         /** @brief The two streams of Bilger's mixture fraction, both or neither: a composition (`{X = {CH4 = 1}}`, `{Y =
          *        {...}}`, numbers) or the name of a `[[boundaries]]` entry whose uniform `X` or `Y` they take
-         *        (`"fuel_inlet"`). 3D.
+         *        (`"fuel_inlet"`).
          */
+        OutputMixture & fuel(const OutputMixtureFuel & t) { put("fuel", t); return *this; }
+        /** @brief fuel as a value (a region's name, an inline table). */
         OutputMixture & fuel(const Value & v) { put("fuel", v); return *this; }
         /** @brief The species of the flame index. Default: with the streams, the most abundant species of the fuel stream
          *        with C or H, and of the oxidizer stream with O and neither C nor H (`CH4` and `O2` of methane and air).
-         *        3D.
          */
         OutputMixture & fuel_species(std::string_view v) { put("fuel_species", v); return *this; }
         /** @brief The two streams of Bilger's mixture fraction, both or neither: a composition (`{X = {CH4 = 1}}`, `{Y =
          *        {...}}`, numbers) or the name of a `[[boundaries]]` entry whose uniform `X` or `Y` they take
-         *        (`"fuel_inlet"`). 3D.
+         *        (`"fuel_inlet"`).
          */
+        OutputMixture & oxidizer(const OutputMixtureOxidizer & t) { put("oxidizer", t); return *this; }
+        /** @brief oxidizer as a value (a region's name, an inline table). */
         OutputMixture & oxidizer(const Value & v) { put("oxidizer", v); return *this; }
         /** @brief The species of the flame index. Default: with the streams, the most abundant species of the fuel stream
          *        with C or H, and of the oxidizer stream with O and neither C nor H (`CH4` and `O2` of methane and air).
-         *        3D.
          */
         OutputMixture & oxidizer_species(std::string_view v) { put("oxidizer_species", v); return *this; }
         /** @brief `{species = [...], burnt = ...}`: c = the sum of the species' mass fractions divided by `burnt` (default
-         *        1: the raw sum); or `{T_unburnt = ..., T_burnt = ...}`: c = (T - T_unburnt) / (T_burnt - T_unburnt). 3D.
+         *        1: the raw sum); or `{T_unburnt = ..., T_burnt = ...}`: c = (T - T_unburnt) / (T_burnt - T_unburnt).
          */
         OutputMixture & progress(const OutputMixtureProgress & t) { put("progress", t); return *this; }
         /** @brief progress as a value (a region's name, an inline table). */
@@ -1448,11 +1482,11 @@ class ParticlesLiquid : public Table {
          */
         ParticlesLiquid & antoine(const Value & v) { put("antoine", v); return *this; }
         /** @brief Pressure of the boiling point, default 101325 Pa. Pressure (kg m^-1 s^-2), a number in SI units or a
-         *        quantity with its unit; 2D.
+         *        quantity with its unit.
          */
         ParticlesLiquid & boiling_pressure(Quantity v) { put("boiling_pressure", v); return *this; }
         /** @brief Boiling temperature at `boiling_pressure`. Required without `fluid` (with it, from the saturation curve).
-         *        Temperature (K), a number in SI units or a quantity with its unit; 2D.
+         *        Temperature (K), a number in SI units or a quantity with its unit.
          */
         ParticlesLiquid & boiling_temperature(Quantity v) { put("boiling_temperature", v); return *this; }
         /** @brief The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions
@@ -1478,14 +1512,14 @@ class ParticlesLiquid : public Table {
          *        `"n-dodecane"`, `"n-heptane"`, `"n-hexane"`, `"n-octane"`, `"n-pentane"`, `"nitrogen"`, `"oxygen"`,
          *        `"propane"`, `"toluene"` or `"water"`; needs a build with `Mallard_ENABLE_COOLPROP`. Default none: the
          *        properties below are required. One of ammonia, ethanol, methane, methanol, n-decane, n-dodecane,
-         *        n-heptane, n-hexane, n-octane, n-pentane, nitrogen, oxygen, propane, toluene, water; 2D.
+         *        n-heptane, n-hexane, n-octane, n-pentane, nitrogen, oxygen, propane, toluene, water.
          */
         ParticlesLiquid & fluid(std::string_view v) { put("fluid", v); return *this; }
         /** @brief Latent heat of vaporization at the boiling point; at other temperatures Kirchhoff's law. Required without
          *        `fluid`. Squared velocity (m^2 s^-2), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesLiquid & latent_heat(Quantity v) { put("latent_heat", v); return *this; }
-        /** @brief The vapor species of the mechanism. Required. 2D.
+        /** @brief The vapor species of the mechanism. Required.
          */
         ParticlesLiquid & species(std::string_view v) { put("species", v); return *this; }
         /** @brief Liquid specific heat, constant; the Kirchhoff latent heat it gives must stay positive up to
@@ -1498,7 +1532,7 @@ class ParticlesLiquid : public Table {
          *        number in SI units or a quantity with its unit; 2D.
          */
         ParticlesLiquid & surface_tension(Quantity v) { put("surface_tension", v); return *this; }
-        /** @brief With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2, default 1e-6. 2D.
+        /** @brief With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2, default 1e-6.
          */
         ParticlesLiquid & tolerance(double v) { put("tolerance", v); return *this; }
         /** @brief The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions
@@ -1792,38 +1826,42 @@ class StatisticsConditional : public Table {
     public:
         StatisticsConditional() : Table("") {}
         /** @brief Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and
-         *        at most 1048576 in all (default 50). 3D.
+         *        at most 1048576 in all (default 50).
          */
         StatisticsConditional & bins(const Value & v) { put("bins", v); return *this; }
-        /** @brief Variables whose conditional mean and variance to keep: any of the `[statistics]` fields (default none:
-         *        the PDF only). 3D.
+        /** @brief Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with
+         *        `particles` the particle's own variables of `on` (default none: the PDF only).
          */
         StatisticsConditional & fields(const Value & v) { put("fields", v); return *this; }
         /** @brief Output CSV file, default `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); entries
-         *        need files of their own. 3D.
+         *        need files of their own.
          */
         StatisticsConditional & file(std::string_view v) { put("file", v); return *this; }
-        /** @brief Sampling, default those of `[statistics]`. 3D.
+        /** @brief Sampling, default those of `[statistics]`.
          */
         StatisticsConditional & interval(std::int64_t v) { put("interval", v); return *this; }
-        /** @brief One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields. Required.
-         *        Required; 3D.
+        /** @brief One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with
+         *        `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required. Required.
          */
         StatisticsConditional & on(std::string_view v) { put("on", v); return *this; }
+        /** @brief `true`: the samples are the particles, at the fields of their cells, instead of the cells (default
+         *        `false`).
+         */
+        StatisticsConditional & particles(bool v) { put("particles", v); return *this; }
         /** @brief `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default `[0.0, 1.0]`
          *        for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The upper end
-         *        falls in the last bin. 3D.
+         *        falls in the last bin.
          */
         StatisticsConditional & range(const Value & v) { put("range", v); return *this; }
         /** @brief A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction
-         *        in it (default the whole mesh). 3D.
+         *        in it (default the whole mesh).
          */
         StatisticsConditional & region(const Value & v) { put("region", v); return *this; }
-        /** @brief Sampling, default those of `[statistics]`. Time (s), a number in SI units or a quantity with its unit;
-         *        3D.
+        /** @brief Sampling, default those of `[statistics]`. Time (s), a number in SI units or a quantity with its unit.
          */
         StatisticsConditional & t_start(Quantity v) { put("t_start", v); return *this; }
-        /** @brief `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments. One of mass, volume; 3D.
+        /** @brief `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`, `"number"`
+         *        (default: the particles of each parcel) or `"mass"` (their mass). One of mass, number, volume.
          */
         StatisticsConditional & weight(std::string_view v) { put("weight", v); return *this; }
 };
@@ -1926,6 +1964,60 @@ class StatisticsSpectra : public Table {
          *        2D.
          */
         StatisticsSpectra & t_start(Quantity v) { put("t_start", v); return *this; }
+};
+
+/** @brief [write_data.region]: the keys of this table its parent's setter takes.
+ */
+class WriteDataRegion : public Table {
+    public:
+        WriteDataRegion() : Table("") {}
+        /** @brief 3D.
+         */
+        WriteDataRegion & bounds(const Value & v) { put("bounds", v); return *this; }
+        /** @brief 3D.
+         */
+        WriteDataRegion & edge(const Value & v) { put("edge", v); return *this; }
+        /** @brief Required; 3D.
+         */
+        WriteDataRegion & field(std::string_view v) { put("field", v); return *this; }
+        /** @brief 3D.
+         */
+        WriteDataRegion & filled(const Value & v) { put("filled", v); return *this; }
+        /** @brief Default false; 3D.
+         */
+        WriteDataRegion & flip(bool v) { put("flip", v); return *this; }
+        /** @brief Required; 3D.
+         */
+        WriteDataRegion & normal(const Value & v) { put("normal", v); return *this; }
+        /** @brief 3D.
+         */
+        WriteDataRegion & pivot(const Value & v) { put("pivot", v); return *this; }
+        /** @brief Length (m), a number in SI units or a quantity with its unit; required; 3D.
+         */
+        WriteDataRegion & point(const std::vector<Quantity> & v) { put("point", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
+        /** @brief 3D.
+         */
+        WriteDataRegion & repeat(const Value & v) { put("repeat", v); return *this; }
+        /** @brief 3D.
+         */
+        WriteDataRegion & resolution(const Value & v) { put("resolution", v); return *this; }
+        /** @brief 3D.
+         */
+        WriteDataRegion & rotate(const Value & v) { put("rotate", v); return *this; }
+        /** @brief 3D.
+         */
+        WriteDataRegion & scale(const Value & v) { put("scale", v); return *this; }
+        /** @brief 3D.
+         */
+        WriteDataRegion & translate(const Value & v) { put("translate", v); return *this; }
+        /** @brief One of annulus, boundary, box, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+         *        half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
+         *        union, where; required; 3D.
+         */
+        WriteDataRegion & type(std::string_view v) { put("type", v); return *this; }
+        /** @brief 3D.
+         */
+        WriteDataRegion & value(const Value & v) { put("value", v); return *this; }
 };
 
 /** @brief [[boundaries]]: the keys of this array of tables the case sets in its element index (index = its length appends
@@ -2668,7 +2760,7 @@ class Particles : public Table {
         Particles & lattice(const ParticlesLattice & t) { put("lattice", t); return *this; }
         /** @brief lattice as a value (a region's name, an inline table). */
         Particles & lattice(const Value & v) { put("lattice", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         Particles & liquid(const ParticlesLiquid & t) { put("liquid", t); return *this; }
         /** @brief liquid as a value (a region's name, an inline table). */
@@ -2705,7 +2797,7 @@ class Particles : public Table {
         Particles & trajectories(const std::vector<ParticlesTrajectories> & items) { for (std::size_t i = 0; i < items.size(); i++) put("trajectories" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief `"tracer"`: massless particles moving with the gas velocity of the reconstruction polynomial at their
          *        position; `"solid"`: spheres that drag, gravity and the other `forces` accelerate (Solid particles), for
-         *        a viscous single gas. Required. One of droplet, solid, tracer; required; 2D.
+         *        a viscous single gas. Required. One of droplet, solid, tracer; required.
          */
         Particles & type(std::string_view v) { put("type", v); return *this; }
         /** @brief Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed.
@@ -3302,7 +3394,7 @@ class WriteData : public Table {
          *        the cells' coincident nodes one point, the average of their polynomials there. On meshes with curved
          *        cells, the nodes of curved cells lie on their exact shape, a welded point where its lowest-numbered cell
          *        places it; isosurfaces, cut planes, and shapes are cut from the curved cells' straight versions. `"C0"`
-         *        is an error on other regions and in restart files. Default: `"discontinuous"`. One of discontinuous, C0.
+         *        is an error on other regions and in restart files. Default: `"discontinuous"`. One of C0, discontinuous.
          */
         WriteData & continuity(std::string_view v) { put("continuity", v); return *this; }
         /** @brief (`vtkhdf`, `vtu`, `xdmf`) Any of `RHO`, `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, `U_X`, `U_Y`, (3D)
@@ -3382,6 +3474,8 @@ class WriteData : public Table {
          *        `fields` as point values, any other variable as the value of each sample's cell; `"domain"` is the whole
          *        mesh. Every region is written at the end of the run too. Not for `xdmf`.
          */
+        WriteData & region(const WriteDataRegion & t) { put("region", t); return *this; }
+        /** @brief region as a value (a region's name, an inline table). */
         WriteData & region(const Value & v) { put("region", v); return *this; }
         /** @brief (`vtkhdf`, `vtu`) Instead of `region`: a list of regions, each written as `region` writes it, to
          *        `PREFIX_<name>` (a named region or zone) or `PREFIX_<index>` (inline, from 0).
