@@ -22,6 +22,7 @@
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #include "comm.h"
@@ -29,6 +30,7 @@
 #include "expression.h"
 #include "log.h"
 #include "mesh.h"
+#include "region_motion.h"
 #include "region_surface.h"
 #include "units.h"
 
@@ -2018,7 +2020,111 @@ std::vector<std::pair<std::string, const Region *>> Regions::used() const {
     return out;
 }
 
+namespace {
+
+/** @brief The bytes of what MovingFractions reads of a filled region, which the same definition gives anywhere. */
+std::string definition(const Region & r) {
+    std::string out;
+    auto put = [&](const auto v) {
+        if constexpr (std::is_enum_v<decltype(v)>) {
+            const auto u = static_cast<std::underlying_type_t<decltype(v)>>(v);
+            out.append(reinterpret_cast<const char *>(&u), sizeof(u));
+        } else {
+            out.append(reinterpret_cast<const char *>(&v), sizeof(v));
+        }
+    };
+    auto put_all = [&](const auto & values) {
+        put(values.size());
+        for (const auto & v : values) put(v);
+    };
+    auto put_text = [&](const std::string & text) {
+        put(text.size());
+        out += text;
+    };
+    auto put_programs = [&](const std::vector<kexpr::Program> & programs) {
+        put(programs.size());
+        for (const kexpr::Program & p : programs) {
+            put(p.code().size());
+            for (const kexpr::Instr & i : p.code()) {
+                put(i.value);
+                put(i.index);
+                put(i.op);
+            }
+        }
+    };
+    put(r.dimension());
+    put(r.root());
+    put(r.edge());
+    put(r.bounded());
+    put(r.solution());
+    put(r.filled().size());
+    for (const Filled & f : r.filled()) {
+        put(f.kind);
+        put(f.first);
+        put(f.count);
+        put(f.zones.size());
+        for (const std::string & z : f.zones) put_text(z);
+        put_all(f.parts);
+        put(f.cells);
+    }
+    put(r.nodes().size());
+    for (const Node & n : r.nodes()) {
+        put(n.kind);
+        put(n.first);
+        put(n.count);
+        for (const double v : n.m) put(v);
+        for (const double v : n.d) put(v);
+        put(n.scale);
+        for (const double v : n.p) put(v);
+    }
+    put_all(r.vertices());
+    put_programs(r.programs());
+    put_programs(r.times());
+    put(r.motions().size());
+    for (const Motion & m : r.motions()) {
+        put(m.node);
+        put(m.first);
+        put(m.count);
+        for (const int32_t v : m.program) put(v);
+        for (const double v : m.factor) put(v);
+    }
+    put(r.steps().size());
+    for (const Step & s : r.steps()) {
+        put(s.kind);
+        for (const double v : s.L) put(v);
+        for (const double v : s.o) put(v);
+        put(s.s);
+        for (const double v : s.axis) put(v);
+        for (const double v : s.c) put(v);
+        for (const int32_t v : s.program) put(v);
+    }
+    put(r.conditions().size());
+    for (const Condition & c : r.conditions()) {
+        put_text(c.level);
+        put_text(c.key);
+        put_text(c.text);
+        put(c.line);
+        put_text(c.field);
+        put(c.value);
+    }
+    return out;
+}
+
+} // namespace
+
 const Region & Regions::get(const Input & value, const std::string & where) { return entry(value, where).region; }
+
+std::shared_ptr<const MovingFractions> Regions::moving(const Mesh & mesh, const Region & region,
+                                                       const std::vector<std::string> & species,
+                                                       const CellFields & fields) {
+    std::shared_ptr<const MovingFractions> & shared = m_moving[{&mesh, definition(region)}];
+    if (!shared) {
+        std::shared_ptr<const SolutionLevels> levels;
+        if (region.solution()) levels = std::make_shared<SolutionLevels>(mesh, region.conditions(), species, fields);
+        shared = std::make_shared<MovingFractions>(mesh, region, levels);
+    }
+    return shared;
+}
 
 const std::vector<double> & Regions::fractions(const Input & value, const std::string & where) {
     Entry & e = entry(value, where);

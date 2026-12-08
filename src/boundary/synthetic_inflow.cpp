@@ -143,6 +143,7 @@ std::string stress_names() {
 } // namespace
 
 InletProfile::InletProfile(const Input & boundary, const std::string & where) {
+    if (boundary.contains("precursor")) return;  // the precursor's planes give the velocity
     const Input * turbulence = turbulent(boundary) ? &boundary.at("turbulence") : nullptr;
     if (turbulence && !turbulence->is_table()) throw InputError(where + ".turbulence must be a table.");
     const std::vector<std::string> variables = BoundaryValue::variables(boundary);
@@ -256,6 +257,7 @@ void InletProfile::read_profile(const Input & boundary, const std::string & wher
 
 std::array<double, N_DIM> InletProfile::velocity(const FacePoint & x, const Point & n_in) const {
     std::array<double, N_DIM> v{};
+    if (u.empty()) return v;
     if (speed) {
         const double s = u[0].at(x, 0.0);
         const Point d = directed ? direction.at(x, 0.0) : n_in;

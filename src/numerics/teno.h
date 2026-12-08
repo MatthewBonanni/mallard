@@ -40,6 +40,7 @@ constexpr uint8_t MAX_NK = n_dof(MAX_DEGREE);     // non-constant dofs
 constexpr uint8_t NK_SMALL = n_dof(2);            // degree-2 dofs
 constexpr uint8_t MAX_FACES = (N_DIM == 2) ? 4 : 6;
 constexpr uint8_t MAX_FACE_QUAD = (N_DIM == 2) ? 4 : 9;
+constexpr uint32_t MAX_WALL_POINTS = uint32_t(MAX_FACES) * MAX_FACE_QUAD;  // wall points per cell
 
 /**
  * @brief Relative widening of the neighbor range in bound-preserving scaling:
@@ -342,6 +343,36 @@ struct BlockStencils {
                           offsets_faces_of_cell.data(), faces_of_cell.data(), on_lattice ? lattice.data() : nullptr,
                           on_lattice ? position(c) : static_cast<int32_t>(c)};
     }
+};
+
+/**
+ * @brief One-sided least-squares fits of the cells whose central stencils
+ *        mirror cells across a wall, for the viscous gradients
+ *        (TENO::wall_fits): the stencil's own cells alone, without the
+ *        mirror images, whose odd reflection of the velocity (and of the
+ *        temperature of isothermal walls) is smooth only where the wall's
+ *        second derivatives vanish, plus the wall's condition at the
+ *        quadrature points of the walls the stencil mirrored across. Each fit
+ *        is in TENO's frame of the cell, monomials of (x - x_c) / h minus
+ *        their means mean(fit, l): the fit with the wall points (wall_pinv,
+ *        and wall_sum, the sum of its columns of the wall points) serves the
+ *        velocity, as V = rho (u - u_w), which vanishes there, and isothermal
+ *        walls' energy, as rho (E - e_w); the fit without them (free_pinv),
+ *        the density and adiabatic walls' energy.
+ */
+struct WallFits {
+    Kokkos::View<uint32_t *> cells;     // (fit): the cell
+    Kokkos::View<int32_t *> bc;         // (fit): its wall's condition (BoundaryData::bcs)
+    Kokkos::View<rtype *> scale;        // (fit): h
+    Kokkos::View<uint16_t *> size;      // (fit): stencil entries
+    Kokkos::View<uint32_t **> entries;  // (fit, s): the stencil's cells
+    Kokkos::View<int8_t **> turns;      // (fit, s): its entry_rotations row (-1: none), on rotational meshes
+    Kokkos::View<rtype **> mean;        // (fit, l)
+    Kokkos::View<rtype ***> free_pinv;  // (fit, l, s)
+    Kokkos::View<rtype ***> wall_pinv;  // (fit, l, s)
+    Kokkos::View<rtype **> wall_sum;    // (fit, l)
+
+    uint32_t n_fits() const { return static_cast<uint32_t>(cells.extent(0)); }
 };
 
 /** @brief The block of each of cells [0, n_blocks): its index in blocks. */

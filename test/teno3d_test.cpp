@@ -548,12 +548,13 @@ void expect_same_tables(const TENO & a, const TENO & b, const std::string & what
 
 /** @brief A TENO whose setup options are set before init(). */
 template <typename F>
-std::unique_ptr<TENO> make_teno_with(std::shared_ptr<Mesh> mesh, const BoundaryData & bd, int order, F && options) {
+std::unique_ptr<TENO> make_teno_with(std::shared_ptr<Mesh> mesh, const BoundaryData & bd, int order, F && options,
+                                     const std::string & extra = "") {
     auto teno = std::make_unique<TENO>();
     teno->set_mesh(mesh);
     teno->set_boundaries(bd);
     options(*teno);
-    teno->init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
+    teno->init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n" + extra));
     return teno;
 }
 
@@ -763,7 +764,8 @@ TEST(TENO3DSetup, CentralStencilsThatReachACurvedWallFitTheWallDegree) {
     // 5. Pyramids at order 6 start from 208 entries, other cells from 110. The
     // Lebesgue search grows stencils past their start: here 87 at order 5 and
     // 28 at order 6 reached a curved-wall cell only there, at full degree (#1202).
-    // They now stop short of it at full degree or fit the wall degree.
+    // They now stop short of it at full degree or fit the wall degree (without
+    // the wall constraints, which keep the full degree at symmetry walls).
     auto mesh = make_mesh_3d("cartesian_pyramid", 6, 6, 6);
     mesh->apply_curved(curved::surfaces_of_mesh(*mesh, parse_toml("[mesh]\n[[mesh.curved]]\nzone = \"left\"\ntype = \"box\"\n"
                                                                   "filled = false\ncenter = [0.5, 0.5, 0.5]\nsize = [1.0, 1.0, 1.0]\n")));
@@ -778,7 +780,8 @@ TEST(TENO3DSetup, CentralStencilsThatReachACurvedWallFitTheWallDegree) {
         const size_t nk = teno::n_dof(uint8_t(order - 1));
         uint32_t reaching = 0;
         // Unshared, the central slots are the candidates in order of distance
-        auto teno = make_teno_with(mesh, bd, order, [](TENO & t) { t.share_tables = false; });
+        auto teno = make_teno_with(mesh, bd, order, [](TENO & t) { t.share_tables = false; },
+                                   "curved_wall_constraints = false\n");
         teno->for_each_stencil([&](const uint32_t c, const TENO::CellStencils & st) {
             bool reaches = false, full = false;
             for (size_t s = 0; s < st.central; s++) {
@@ -1420,16 +1423,18 @@ TEST(TENO3DSetup, BlockCellsReadTheirStencilsByOffsetsAndGiveTheUnstructuredPath
                 teno->block_path = block_path;
                 teno->init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
                 teno->smooth_gradients = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("gradients", mesh->n_cells);
-                teno->polynomials =
-                    Kokkos::View<rtype **[2][N_CONSERVATIVE]>("polynomials", (mesh->n_cells + 1) / 2, teno->n_dof_large);
+                teno->face_point_gradients = {Kokkos::View<rtype **[2][N_CONSERVATIVE]>(
+                                             "point_gradients", mesh->n_faces,
+                                             FacePointGradients::n_slots(teno->n_face_quadrature_points())),
+                                         1.0_r, 1.4_r};
                 Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, teno->n_face_quadrature_points());
                 teno->calc_face_values(W, face_W);
                 auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
                 auto g = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->smooth_gradients);
-                auto p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->polynomials);
+                auto p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->face_point_gradients.values);
                 std::vector<rtype> out(h.data(), h.data() + h.span());
                 out.insert(out.end(), g.data(), g.data() + g.span());
-                // NaN marks troubled cells' polynomials, so compare their bits
+                // NaN marks troubled cells' sides, so compare their bits
                 std::vector<uint8_t> polynomial_bits(reinterpret_cast<const uint8_t *>(p.data()),
                                                      reinterpret_cast<const uint8_t *>(p.data() + p.span()));
                 return std::make_tuple(out, polynomial_bits, teno->n_block_cells);

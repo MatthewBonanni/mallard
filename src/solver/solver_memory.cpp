@@ -76,6 +76,10 @@ void Solver::allocate_memory() {
     if (positivity_limiter) positivity_kappa = Kokkos::View<rtype *>("positivity_kappa", mesh->n_cells);
     if (hybrid_flux) {
         cell_upwind = Kokkos::View<rtype *>("cell_upwind", mesh->n_cells);
+        if (dynamic_cast<const TENO *>(face_reconstruction.get()) != nullptr) {
+            sensor_gradients = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("sensor_gradients", mesh->n_owned());
+            if (halo.active()) sensor_halo = State("hybrid_sensor_halo", mesh->n_cells, 0);
+        }
         allocate_viscous_gradients();
     }
     allocate_stage_scratch();
@@ -90,6 +94,9 @@ void Solver::allocate_memory() {
         T_seed = Kokkos::View<rtype *>("T_seed", mesh->n_cells);
         h_T_seed = pinned_mirrors(T_seed);
         if (double_flux) frozen_thermo = Kokkos::View<rtype *[2]>("frozen_thermo", mesh->n_cells);
+        if (hybrid_flux && hybrid_two_point == TwoPointFlux::PEP && !double_flux) {
+            cell_epsilon = Kokkos::View<rtype **, Kokkos::LayoutRight>("cell_epsilon", mesh->n_cells, n_species);
+        }
         if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
             cell_molar_mass = Kokkos::View<rtype *>("cell_molar_mass", mesh->n_cells);
             teno->set_mixture(Kokkos::subview(cell_scalars, Kokkos::ALL(), n_species), cell_molar_mass);

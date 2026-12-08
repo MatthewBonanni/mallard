@@ -130,17 +130,36 @@ operations, so the geometry does not depend on the partition.
   there (`curved_mirrors = false`). Curved far fields and inflows keep their
   mirror images: one-sided far fields made the order-5 cylinder's drag noisy
   (high-frequency rms 2.5e-3 against 6e-5).
-- **Degree cap near curved walls.** One-sided central fits of degree 4 and 5
-  grow in time at curved walls: in the vortex, the density error of orders 5
-  and 6 grows exponentially from `t ~ 2` to `6` at every resolution, with
-  Lebesgue bounds of 4 or 2, wall-normal-stretched (deeper) stencils, or degree
-  4 alike. Cells whose central stencil reaches a curved wall (one of its first
-  `ns` candidates has a one-sided wall face) fit degree
-  `curved_wall_degree = 3` from that degree's stencil size: stable, with the
-  error drifting linearly in time as at orders 3 and 4. Orders 5 and 6 are
-  then fourth order at the walls and of their order elsewhere. Design order
-  at the walls needs a boundary-constrained reconstruction (the wall
-  condition imposed at the wall's quadrature points), left for later.
+- **Wall constraints instead of a degree cap.** Unconstrained one-sided
+  central fits of degree 4 and 5 grow in time at curved walls: in the vortex,
+  the density error of orders 5 and 6 grows exponentially from `t ~ 2` to `6`
+  at every resolution, with Lebesgue bounds of 4 or 2, wall-normal-stretched
+  (deeper) stencils, or degree 4 alike. Capping the cells whose central
+  stencil reaches a curved wall at degree 3 is stable, but leaves orders 5
+  and 6 fourth order at the walls. The central fits of the cells on curved
+  symmetry faces and walls at rest instead impose no flow through the wall
+  at its quadrature points, as constraints of the least-squares fit
+  ([Ollivier-Gooch & Van Altena 2002](../references.md#ollivier-gooch-van-altena-2002);
+  [theory](../theory/finite_volume.md#teno-e)): the fits of the full degree
+  are then stable, and orders 5 and 6 reach their order at the walls
+  (`curved_wall_constraints`, default true). The correction is a
+  precomputed gain per wall point and coefficient applied to the
+  unconstrained coefficients, so stencils, pseudo-inverses and the cache
+  layout are unchanged; with the constraints off, results are bitwise those
+  of the cap. Moving curved walls (a nonzero wall velocity, which the
+  constraint would have to carry) keep the cap, `curved_wall_degree = 3`.
+- **Stencils spanning a gap keep the cap.** The constraints act on the cells
+  at the wall; a stencil that reaches two walls facing each other (cells
+  whose outward wall normals point apart) is one-sided at both, and its
+  fits there are unconstrained. In the 3D vortex between coaxial cylinders
+  (hexahedra, `M = 0.8`, to `t = 6`) with 4 cells across the gap, every
+  order-6 stencil spans it, and fitting them at full degree grew (drift
+  8.8e-2, against 2.2e-3 capped). Such stencils fit `curved_wall_degree`,
+  and their wall cells take no constraints: on that mesh orders 5 and 6
+  are bitwise those of the cap. With 8 cells across, 24 of 4096 order-6
+  stencils span the gap, and the drift is 6.7e-5 (2.6e-4 capped, 1.2e-5
+  with the spanning stencils constrained only at their own wall). In 2D no
+  stencil of orders 5 and 6 spans the vortex's gap from 6 cells across.
 
 ## Validation
 
@@ -151,29 +170,47 @@ the annulus `1 <= r <= 1.384` (`M` at the inner wall), an exact steady Euler
 solution, with slip walls (`symmetry`) on both circles and no other boundary.
 Quadrilateral O-grids of `n_r x 16 n_r` cells (triangles: each split in two),
 HLLC, SSPRK3, CFL 0.4, from the exact cell averages to `t = 12`. Density
-error against the exact averages at `t = 12`, A100.
+error against the exact averages at `t = 12`: with the wall constraints (the
+default) on 2 CPU threads, and with the degree cap instead
+(`curved_wall_constraints = false`, bitwise the results before the
+constraints) and with straight walls on an A100.
 
 Subsonic (`M = 0.5`), quadrilaterals:
 
 | Order | Walls | L1, n_r = 8 / 16 / 32 / 64 | L1 rate (last) | Linf, n_r = 64 | Linf rate |
 |---|---|---|---|---|---|
 | 3 | straight | 1.8e-2 / 9.0e-3 / 4.4e-3 / 2.5e-5 | erratic | 5.9e-4 | - |
-| 3 | curved | 3.9e-5 / 3.5e-6 / 3.4e-7 / 4.2e-8 | 3.03 | 3.6e-7 | 2.86 |
+| 3 | curved, cap | 3.9e-5 / 3.5e-6 / 3.4e-7 / 4.2e-8 | 3.03 | 3.6e-7 | 2.86 |
+| 3 | curved | 1.1e-5 / 1.8e-6 / 2.7e-7 / 3.7e-8 | 2.85 | 1.2e-7 | 2.85 |
 | 4 | straight | 1.0e-1 / 6.9e-2 / 7.9e-2 / 7.8e-2 | 0.0 | 6.2e-1 | - |
-| 4 | curved | 1.3e-5 / 1.1e-6 / 1.0e-8 / 3.5e-10 | 4.89 | 8.2e-9 | 3.99 |
+| 4 | curved, cap | 1.3e-5 / 1.1e-6 / 1.0e-8 / 3.5e-10 | 4.89 | 8.2e-9 | 3.99 |
+| 4 | curved | 2.9e-6 / 1.7e-7 / 6.0e-9 / 2.1e-10 | 4.81 | 3.6e-9 | 3.86 |
 | 5 | straight | 6.6e-2 / 7.2e-2 / 6.7e-2 / 4.8e-2 | 0.5 | 5.2e-1 | - |
-| 5 | curved | 1.3e-5 / 2.8e-7 / 9.5e-9 / 3.2e-10 | 4.90 | 7.4e-9 | 3.95 |
+| 5 | curved, cap | 1.3e-5 / 2.8e-7 / 9.5e-9 / 3.2e-10 | 4.90 | 7.4e-9 | 3.95 |
+| 5 | curved | 1.9e-6 / 4.8e-8 / 8.6e-10 / 1.8e-11 | 5.60 | 4.3e-10 | 4.98 |
 | 6 | straight | 1.1e-1 / 7.3e-2 / 4.3e-2 / 2.0e-2 | 1.1 | 3.8e-1 | - |
-| 6 | curved | 1.3e-5 / 1.6e-6 / 1.2e-8 / 3.8e-10 | 4.92 | 7.3e-9 | 3.65 |
+| 6 | curved, cap | 1.3e-5 / 1.6e-6 / 1.2e-8 / 3.8e-10 | 4.92 | 7.3e-9 | 3.65 |
+| 6 | curved | 1.1e-6 / 2.3e-8 / 2.1e-10 / 1.8e-12 | 6.85 | 6.1e-11 | 5.89 |
 
-Triangles, curved walls (straight walls do not converge, L1 2e-2 to 6e-2 at
-`n_r = 64`): L1 rates 3.45, 4.38, 4.91, 4.91 for orders 3-6 (Linf 2.95,
-3.94, 3.94, 3.96), L1 at `n_r = 64` 9.4e-9, 1.8e-10, 1.0e-10, 9.9e-11.
+Orders 5 and 6 now converge at their order at the walls (Linf), with Linf
+errors at `n_r = 64` 17 and 120 times lower than with the cap; orders 3
+and 4, never capped, gain from the walls' condition too. With full-degree
+fits at the walls and no constraints (`curved_wall_degree = 5` and
+`curved_wall_constraints = false`) the error grows exponentially; the
+constraints keep it flat:
+
+![TENO-E wall constraints in the vortex between circular walls](../images/theory/curved_wall_constraints-light.svg#gh-light-mode-only)
+![TENO-E wall constraints in the vortex between circular walls](../images/theory/curved_wall_constraints-dark.svg#gh-dark-mode-only)
+
+With the cap (`curved_wall_constraints = false`), triangles, curved walls
+(straight walls do not converge, L1 2e-2 to 6e-2 at `n_r = 64`): L1 rates
+3.45, 4.38, 4.91, 4.91 for orders 3-6 (Linf 2.95, 3.94, 3.94, 3.96), L1 at
+`n_r = 64` 9.4e-9, 1.8e-10, 1.0e-10, 9.9e-11.
 
 Supersonic (`M = 2.25`, quadrilaterals): straight walls shed waves at every
-node and do not converge (L1 0.05 to 0.26). Curved: L1 rates 3.64, 4.86, 5.00,
-5.57 for orders 3-6 (Linf 2.80, 3.99, 4.07, 4.18), L1 at `n_r = 64` 7.7e-6,
-1.5e-7, 1.0e-7, 1.0e-7.
+node and do not converge (L1 0.05 to 0.26). Curved, with the cap: L1 rates
+3.64, 4.86, 5.00, 5.57 for orders 3-6 (Linf 2.80, 3.99, 4.07, 4.18), L1 at
+`n_r = 64` 7.7e-6, 1.5e-7, 1.0e-7, 1.0e-7.
 
 The same circles projected by closest-point iterations (`--geometry
 curved_general`: the inner wall an `implicit` circle, the outer one an
@@ -259,7 +296,8 @@ the sphere's facets are mirror planes of their own, beyond that limit.
 
 ## Limitations
 
-- Orders 5 and 6 are fourth order at curved walls (degree cap, above).
+- Orders 5 and 6 are fourth order at moving curved walls, and in cells whose
+  stencils span a gap between curved walls (above).
 - A face that spans a crease of a region's surface (a box's edge, where the
   members of a union meet) is curved onto one side of it; zones should meet
   at creases.
