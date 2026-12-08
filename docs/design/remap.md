@@ -16,7 +16,7 @@ rank count on either side.
 - **Any rank count, any partition**, and results that do not depend on them,
   bit for bit.
 - Every variable of the restart file: the flow, the species of a mixture,
-  temperature seeds and `[statistics]` averages.
+  temperature seeds and `[statistics]` averages; and its Lagrangian particles.
 
 ## Method
 
@@ -60,8 +60,12 @@ use it: a source cell wholly inside one target cell (its intersection's volume
 its own to `1e-12`) contributes its measure and average alone, which its
 polynomial integrates to by construction. Coarsening a nested refinement, as
 `mallard post convergence` does against the finest run, then fits and
-integrates no polynomial at all. The report's counts of cells at a lower
-degree or limited are over the fitted cells.
+integrates no polynomial at all. A target cell that one whole source cell
+alone meets (the same cell, on another partition or rank count) takes that
+cell's averages unchanged rather than their integral over its measure, which
+would round them: a remap onto the source's own mesh is the identity, bit for
+bit. The report's counts of cells at a lower degree or limited are over the
+fitted cells.
 
 The fit is unlimited: it is TENO's central polynomial, without the weighting
 of the candidate stencils, which buys nothing for a one-time projection.
@@ -125,6 +129,23 @@ the lower id). The terminal output reports how many cells were partly or wholly
 uncovered. Conservation then holds only over the common part. Curved
 boundary geometry (`apply_curved`) is not used: cells are their straight
 sided polytopes.
+
+### Particles
+
+The restart file's particles are not remapped but relocated: each keeps every
+value the file holds for it (position, velocity, energy, mass, diameter,
+weight, quantities) and goes to the cell of the target mesh that contains its
+position, found by `locate_points` as seeds are (a point on a face goes to the
+lowest global id, so the owner does not depend on the partition). The file's
+source cell ids are not used. A particle no target cell contains is dropped and
+counted as lost, so the count of live and removed particles still accounts for
+every id, and the run log warns (`W-PARTICLES-OUTSIDE`). Particle count and
+liquid mass are then kept exactly wherever the target covers the particles
+(`DropletTest.ARemapOntoAFinerMeshKeepsEveryDropletAndTheLiquidMass`), and a
+remap onto the source's own mesh on another rank count continues the run bit
+for bit, the gas included
+(`DropletTest.ARemapOnTheSameMeshAndAnotherRankCountContinuesExactly`).
+Injectors continue their counts as after a restart.
 
 ## Accuracy and cost
 

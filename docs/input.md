@@ -1617,8 +1617,8 @@ Lagrangian particles: massless tracers, solid spheres or evaporating droplets
 ([Particles](guide/particles.md); equations in the theory manual's
 [Lagrangian particles](theory/particles.md)). Restart files carry them and their
 quantities: a run restarted from a file with particles continues them and does
-not seed; a file without particles (or a `remap` start) seeds them from these
-keys.
+not seed (a `remap` start relocates them onto its mesh, dropping those outside
+it); a file without particles seeds them from these keys.
 
 | Key | Description |
 |---|---|

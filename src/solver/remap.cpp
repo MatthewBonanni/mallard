@@ -479,7 +479,8 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
     }
     const comm::Received<double> received = comm::exchange(std::move(send));
 
-    // Intersect them with the owned source cells: (index, source global id, measure, integrals)
+    // Intersect them with the owned source cells: (index, source global id, whole, measure, integrals), averages
+    // in place of the integrals for a source cell wholly inside the target
     struct Request {
         int rank;
         size_t at;
@@ -491,7 +492,7 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
             requests.push_back({rank, size_t(received.offsets[size_t(rank)]) + i});
         }
     }
-    const size_t R = 3 + n_vars;
+    const size_t R = 4 + n_vars;
     std::vector<std::vector<double>> results(requests.size());
     auto target_region = [&](const size_t q, Box & box) {
         const double * p = received.data.data() + requests[q].at;
@@ -502,10 +503,11 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
         }
         return overlap::region(nodes);
     };
-    auto add = [&](const size_t q, const uint32_t c, const std::vector<double> & integrals) {
+    auto add = [&](const size_t q, const uint32_t c, const bool whole, const std::vector<double> & integrals) {
         auto & out = results[q];
         out.push_back(received.data[requests[q].at]);
         out.push_back(double(mesh->h_global_cell(c)));
+        out.push_back(whole ? 1.0 : 0.0);
         out.insert(out.end(), integrals.begin(), integrals.end());
     };
     // Source cells wholly inside a target cell give their own measure and averages, which their polynomials
@@ -531,10 +533,8 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
                                      continue;
                                  }
                                  integrals[0] = measure[c];
-                                 for (uint32_t v = 0; v < n_vars; v++) {
-                                     integrals[1 + v] = values[v][c] * measure[c];
-                                 }
-                                 add(q, c, integrals);
+                                 for (uint32_t v = 0; v < n_vars; v++) integrals[1 + v] = values[v][c];
+                                 add(q, c, true, integrals);
                              }
                          });
     std::vector<uint8_t> need(n_owned, 0);
@@ -554,7 +554,7 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
                                  pieces.clear();
                                  overlap::intersect(region.simplices, regions[c], pieces);
                                  integrate(c, pieces, integrals.data());
-                                 if (integrals[0] > 0.0) add(q, c, integrals);
+                                 if (integrals[0] > 0.0) add(q, c, false, integrals);
                              }
                          });
     std::vector<std::vector<double>> reply(static_cast<size_t>(n_ranks));
@@ -579,14 +579,22 @@ std::vector<std::vector<double>> Source::to(const Mesh & target, uint32_t n, Rep
         std::sort(list.begin(), list.end());
         std::fill(sums.begin(), sums.end(), 0.0);
         for (const auto & [gid, at] : list) {
-            for (size_t k = 0; k <= n_vars; k++) sums[k] += answers.data[at + k];
+            const double * p = &answers.data[at];
+            const double m = p[1];
+            sums[0] += m;
+            for (uint32_t v = 0; v < n_vars; v++) sums[1 + v] += p[0] != 0.0 ? p[2 + v] * m : p[2 + v];
         }
         const double covered = sums[0] / target_measure[t];
         if (!(covered > 1e-9)) {
             missed.push_back(t);
             continue;
         }
-        for (uint32_t v = 0; v < n_vars; v++) out[v][t] = sums[1 + v] / sums[0];
+        // A target that one whole source cell alone meets (the same cell of another partition, say) takes its
+        // averages as they are: their integral over its measure would round them
+        const bool copy = list.size() == 1 && answers.data[list[0].second] != 0.0;
+        for (uint32_t v = 0; v < n_vars; v++) {
+            out[v][t] = copy ? answers.data[list[0].second + 2 + v] : sums[1 + v] / sums[0];
+        }
         if (t < n_counted && covered < 1.0 - precision_tol<double>(1e-9, 1e-5)) {
             local.n_partial++;
             local.max_uncovered = std::max(local.max_uncovered, 1.0 - covered);
