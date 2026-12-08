@@ -111,7 +111,11 @@ gradients over face or vertex neighbors (`gradient.h`), the limiters and the
 viscous face gradients are written in those terms already, and run on
 polyhedra unchanged, as do the boundary conditions and the periodic seams.
 A polyhedron has more neighbors than a hexahedron (a whole block of the
-checkerboard below has 24 face neighbors), which only enlarges its fit.
+checkerboard below has 24 face neighbors), which only enlarges its fit. The
+one exception is the limiter's per-cell frame, which compares the cell's face
+normals with its edges and keeps the neighbor velocities in arrays sized for a
+hexahedron: a polyhedron with more faces or vertices keeps the axes and never
+takes the flow's frame, as every cell did before frames existed.
 
 TENO-E needs more of a cell: its moments over a reference element, stencil
 candidates by sector, quadrature of its faces as triangles or bilinear

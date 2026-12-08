@@ -555,13 +555,15 @@ void velocity_to_frame(const rtype (*R)[N_DIM], rtype * W) {
  *        face-neighbor fit g = fma(w_k, W_j - W_i, g) summed over the slots,
  *        and the extrema of W over the cell and its face neighbors (including
  *        ghosts), each neighbor's state read once, and their velocities in U
- *        if not null (velocity_extrema). Returns the number of slots.
+ *        if not null and the cell has at most teno::MAX_FACES faces
+ *        (velocity_extrema). Returns the number of slots.
  */
 KOKKOS_INLINE_FUNCTION
 uint32_t muscl_table_pass(const LSQGradientFunctor & m, const MUSCLTables & tables, const uint32_t c, const rtype * W_i,
                           rtype (*g)[N_DIM], rtype * W_min, rtype * W_max, rtype (*U)[N_DIM] = nullptr) {
     const uint32_t k0 = m.offsets_faces_of_cell(c);
     const uint32_t n = m.offsets_faces_of_cell(c + 1) - k0;
+    if (n > teno::MAX_FACES) U = nullptr;
     const teno::BlockShape o = tables.block.shape_at(c, tables.block.shape_of(c));
     const rtype * w = tables.weights_of(c);
     FOR_I_CONSERVATIVE {
@@ -836,17 +838,21 @@ struct LimiterFunctor {
      *        direction of a line between two of the cell's vertices: the cell
      *        is a rectangle or box, or a right triangle, prism or Kuhn
      *        tetrahedron of one, and keeps this frame (MUSCL::flow_cells).
+     *        Polyhedra with more faces or vertices than a hexahedron keep the
+     *        axes, and so never take the flow's frame.
      */
     KOKKOS_INLINE_FUNCTION
     bool frame_of(const uint32_t i_cell, const MUSCLVertices & vertices, rtype (*R)[N_DIM]) const {
         const uint32_t k0 = neighbors.offsets_faces_of_cell(i_cell);
         const uint32_t n = neighbors.offsets_faces_of_cell(i_cell + 1) - k0;
-        rtype normals[MAX_FACES][N_DIM];
-        for (uint32_t k = 0; k < n; k++) face_normal(i_cell, neighbors.faces_of_cell(k0 + k), normals[k]);
         constexpr uint32_t MAX_VERTICES = (N_DIM == 2) ? 4 : 8;
         constexpr uint32_t MAX_LINES = MAX_VERTICES * (MAX_VERTICES - 1) / 2;
         const uint32_t v0 = vertices.offsets(i_cell);
         const uint32_t n_vertices = vertices.offsets(i_cell + 1) - v0;
+        FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) R[i][j] = (i == j) ? 1.0_r : 0.0_r;
+        if (n > MAX_FACES || n_vertices > MAX_VERTICES) return true;
+        rtype normals[MAX_FACES][N_DIM];
+        for (uint32_t k = 0; k < n; k++) face_normal(i_cell, neighbors.faces_of_cell(k0 + k), normals[k]);
         rtype lines[MAX_LINES][N_DIM], lengths[MAX_LINES];
         uint32_t n_lines = 0;
         for (uint32_t a = 0; a < n_vertices; a++) {
@@ -858,7 +864,6 @@ struct LimiterFunctor {
                 n_lines++;
             }
         }
-        FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) R[i][j] = (i == j) ? 1.0_r : 0.0_r;
         rtype best = -1.0_r;
         for (uint32_t g = 0; g < n; g++) {
             for (uint32_t h = 0; h < ((N_DIM == 2) ? 1 : n); h++) {
@@ -1000,7 +1005,7 @@ struct LimiterFunctor {
             n = muscl_table_pass(neighbors, tables, i_cell, W_i, grad, W_min, W_max, U);
             if (frame) {
                 flow = flow_frame(i_cell, W_i, grad, R);
-                velocity_extrema(frame, W_i, U, n, W_min, W_max);
+                if (n <= MAX_FACES) velocity_extrema(frame, W_i, U, n, W_min, W_max);
             }
         } else {
             FOR_I_CONSERVATIVE for (uint8_t d = 0; d < N_DIM; d++) grad[i][d] = neighbors.gradients(i_cell, i, d);
@@ -1272,7 +1277,7 @@ struct MUSCLCellFunctor {
         bool flow = false;
         if (frame) {
             flow = limiter.flow_frame(c, W_i, g, R);
-            velocity_extrema(frame, W_i, U, n, W_min, W_max);
+            if (n <= LimiterFunctor::MAX_FACES) velocity_extrema(frame, W_i, U, n, W_min, W_max);
             FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) limiter.frames(c, i, j) = R[i][j];
         }
         const rtype * r = face.tables.offsets_of(c);

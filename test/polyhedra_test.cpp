@@ -20,11 +20,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <span>
 #include <sstream>
 #include <string>
 #include <vector>
 
+#include "face_reconstruction.h"
 #include "mesh.h"
 #include "mesh_file.h"
 #include "periodic_fixtures.h"
@@ -171,6 +173,30 @@ TEST(PolyhedraTest, OpenFoamCheckerboardMeshHasExactGeometry) {
         EXPECT_EQ(n_polyhedra, 32u);
         EXPECT_NEAR(total, 1.0, roundoff(1e-13));
     }
+}
+
+TEST(PolyhedraTest, LimiterFramesOfPolyhedraAreTheAxesAndNeverTheFlows) {
+    // The frames of edges hold at most a hexahedron's faces and vertices; warped hexahedra take frames of the flow
+    const std::string dir = case_dir("frames");
+    write_checkerboard_polymesh(dir, 4, 0.04);
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init_file(dir);
+    auto muscl = std::make_unique<MUSCL>();
+    muscl->set_mesh(mesh);
+    muscl->set_boundaries(make_uniform_boundaries(*mesh, BoundaryType::OUTLET_EXTRAPOLATION));
+    muscl->init(parse_toml("type = \"MUSCL\"\nlimiter = \"barth_jespersen\"\n"));
+    ASSERT_GT(muscl->flow_cells.extent(0), 0u);
+    const auto flow = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), muscl->flow_cells);
+    const auto frames = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), muscl->setup_frames);
+    uint32_t n_polyhedra = 0;
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        if (mesh->h_cell_type(c) != CellType::POLYHEDRON) continue;
+        n_polyhedra++;
+        EXPECT_EQ(flow(c), 0) << "cell " << c;
+        if (frames.extent(0) == 0) continue;
+        FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) EXPECT_EQ(frames(c, i, j), (i == j) ? 1.0_r : 0.0_r) << "cell " << c;
+    }
+    EXPECT_GT(n_polyhedra, 0u);
 }
 
 TEST(PolyhedraTest, UniformFlowStaysExactAndMassMomentumAndEnergyAreConserved) {
