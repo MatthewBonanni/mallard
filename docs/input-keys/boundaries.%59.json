@@ -1,13 +1,16 @@
 {
+ "description": "(inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in [`[initialize]`](#initialize)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#boundaries",
  "form": "named",
  "set_in": [
   "examples/shock_bubble_3d/input.toml",
   "examples/triple_flame/input.toml",
   "examples/triple_flame/tfles/input.toml",
   "examples/triple_flame/thick/input.toml"
- ]
+ ],
+ "when": "type = \"inlet_state\", \"inlet_stagnation\" or \"inlet_mass_flow\""
 }

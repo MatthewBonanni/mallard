@@ -1,9 +1,11 @@
 {
+ "description": "Boiling temperature at `boiling_pressure`. Required without `fluid` (with it, from the saturation curve)",
  "dimension": "temperature (K)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particlesliquid",
  "set_in": [
   "examples/methane_spray/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml"

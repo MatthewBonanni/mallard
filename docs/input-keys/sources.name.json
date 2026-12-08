@@ -1,8 +1,10 @@
 {
+ "description": "Name in the terminal output",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sources",
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/hot_gas_regions/input.toml",

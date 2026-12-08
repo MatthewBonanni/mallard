@@ -1,8 +1,10 @@
 {
  "default": "0.65",
+ "description": "Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1 disables the Riemann solver)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#numericshybrid",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

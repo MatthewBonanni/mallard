@@ -1,8 +1,10 @@
 {
+ "description": "The [region](docs/input.md#regions) (required), with an optional smooth `edge`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeregions",
  "form": "table",
  "set_in": [
   "examples/shock_bubble_2d/input.toml",

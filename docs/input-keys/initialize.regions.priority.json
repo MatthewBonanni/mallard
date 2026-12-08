@@ -1,9 +1,11 @@
 {
  "default": "0",
+ "description": "Integer: higher priorities go on top, equal ones in the order listed (default 0)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeregions",
  "set_in": [],
  "type": "integer"
 }
