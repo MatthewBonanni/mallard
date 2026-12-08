@@ -336,7 +336,10 @@ TEST(RunCtlProcessTest, RunsAreFoundByIdAcknowledgeRequestsAndRecordThem) {
     EXPECT_EQ(record["pid"].number > 0, true);
     EXPECT_EQ(record["directory"].string, fs::absolute(dir).string());
     const std::string id = record["run_id"].string;
-    EXPECT_EQ(read_text("registry/" + id + ".json"), read_text(dir + "/mallard.run.json"));
+    // The registry's copy is written after the run directory's
+    const std::string entry = "registry/" + id + ".json", own = dir + "/mallard.run.json";
+    EXPECT_TRUE(wait_until([&] { return read_text(entry) == read_text(own); }))
+        << read_text(entry) << "\n" << read_text(own);
 
     // By its ID, from anywhere the registry is
     const json::Value status = control(id, "status");
