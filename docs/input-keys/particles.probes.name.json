@@ -5,6 +5,7 @@
  "required": true,
  "set_in": [
   "examples/flash_boiling/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"

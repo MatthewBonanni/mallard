@@ -1161,6 +1161,51 @@ order in space where the velocity and pressure the droplet reads are of the
 reconstruction's order: reconstructing the species to the droplet's position
 would need their gradients at every stage.
 
+## Statistics of the particles on the gas
+
+`[[statistics.conditional]]` with `particles = true` samples the particles
+in place of the cells ([guide](../guide/statistics.md#droplets-and-sprays)).
+A sample at time $t_n$ gives particle $p$ the weight $\Delta t_n\,w_p\,f_c$,
+where $\Delta t_n$ is the time since the previous sample, $w_p$ the particles
+of its parcel (or their mass $w_p m_p$), and $f_c$ the fraction of the
+region in the particle's cell $c$; the particle falls in the bin $b$ of its
+values of the conditioning variables $\eta$ (the mixture fraction $Z$ of its
+cell, its diameter, ...). Over the samples, the particles' PDF of $\eta$ and
+the conditional mean of a variable $\phi$ are
+
+$$
+P_p(\eta_b) = \frac{W_b}{W\,\Delta\eta},
+\qquad
+\langle \phi \mid \eta_b \rangle_p = \frac{1}{W_b}\sum_n \Delta t_n \sum_{p \in b} w_p f_c\,\phi_p,
+\qquad
+W_b = \sum_n \Delta t_n \sum_{p \in b} w_p f_c,
+$$
+
+with $W$ the total weight, outside the ranges included, and $\Delta\eta$ the
+bin's width; the conditional variance is accumulated by Chan et al.'s
+pairwise update as for the cells. When $\eta$ are fields of the gas, the
+cells are binned in the same samples by their volume,
+$V_b = \sum_n \Delta t_n \sum_{c \in b} f_c V_c$, and
+
+$$
+\langle n \mid \eta_b \rangle = \frac{W_b}{V_b}
+$$
+
+is the number of particles (or their mass) per volume of the gas in the bin:
+the conditional mean of the number density, which is
+$\langle n \mid \eta \rangle = N\,P_p(\eta) / (V\,P_V(\eta))$ with $N$ and $V$
+the time integrals of the particles and the volume and $P_V$ the volume PDF
+of the cells. For droplets $\phi$ may be the evaporation rate
+$\dot m_p$ of the film models above, in the gas of the cell (without the
+limit to the step's mass), and $\langle \dot m \mid Z \rangle_p \langle n
+\mid Z \rangle$ by number is the vapor released per volume and time at the
+mixture fraction $Z$: where the fuel enters the gas relative to the
+stoichiometric mixture, the measure of spray-flame structure of
+[Réveillon & Vervisch (2005)](../references.md#reveillon-vervisch-2005). The
+sums of a sample are exact in fixed point, as for the cells, so the
+statistics are the same bit for bit on any number of ranks and continue
+bitwise across restarts.
+
 ## Injection
 
 `[[particles.injectors]]` add particles during the run

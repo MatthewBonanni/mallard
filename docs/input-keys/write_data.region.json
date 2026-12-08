@@ -3,9 +3,12 @@
   2,
   3
  ],
+ "form": "table",
  "set_in": [
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
-  "examples/sedov_3d/input.toml"
+  "examples/droplet_turbulence/input.toml",
+  "examples/sedov_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml"
  ]
 }

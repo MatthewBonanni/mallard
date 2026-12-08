@@ -5,9 +5,11 @@
  ],
  "form": "named",
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/flash_boiling/input.toml",
   "examples/hydrogen_slab/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/reactive_shock_tube/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",

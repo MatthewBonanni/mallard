@@ -1,7 +1,8 @@
 {
  "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
  "set_in": [],
  "type": "array"

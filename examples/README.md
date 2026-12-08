@@ -14,6 +14,10 @@ website's [Examples](https://matthewbonanni.github.io/mallard/docs/examples/) pa
 validates (`validation`, read by the [feature matrix](../docs/guide/features.md)); the run times below name the
 hardware they were measured on.
 
+An example with a `validate.toml` is a validation case: `mallard validate <case>` runs it, post-processes it
+and compares each of its numbers with the reference within the tolerance the file states, PASS or FAIL
+([Validation cases](../docs/guide/validation.md)); `mallard validate --list` lists them.
+
 ## Shocks and compressible flow
 
 | Case | What it shows | Cells | Run time |
@@ -113,6 +117,7 @@ references do not publish.
 | `particle_wake` | Solid particles of Stokes numbers 0 (tracers), 0.25, 1 and 4 seeded upstream of the developed Karman vortex street of a cylinder at Re = 100 (`flow.toml` runs the flow, `input.toml` seeds 134,000 particles from its restart file, `run_particle_wake.py` runs each Stokes number): tracers wrap into the vortices, while St = 1 empties the vortex cores and the recirculation and gathers the particles on the braids between them (preferential concentration): 20 to 54 particles in the cores against about 1,100 tracers. `animate_particle_wake.py` renders the animation of all four | 245,760 quads | the flow about 15 minutes, then about 30 minutes per Stokes number, on one A100 |
 | `droplet_turbulence` | 216,000 evaporating water droplets (`[particles.liquid] fluid = "water"`, CoolProp's saturated properties; two-way coupled) of 15 µm in decaying isotropic turbulence of air at 800 K (3D build, `-DMallard_ENABLE_COOLPROP=ON`): the droplets gather between the vortices (St<sub>η</sub> = 1.7) as they evaporate. `droplet_turbulence.py` computes an isolated droplet, the well-mixed closed box and its exact end state with Cantera and CoolProp: the mean gas temperature follows the well-mixed box within 7.4 K (1.5%) and ends 1.7 K above the end state of all-evaporated adiabatic mixing (451.1 K), while droplets left in the vapor-rich clusters evaporate more slowly than in the well-mixed box | 512,000 hexahedra (all on the structured fast path) | 91,412 steps: 3.3 hours on one A100 |
 | `flash_boiling` | A 50 µm water droplet released 40 K superheated into nitrogen at 5 kPa and the boiling temperature there (`flash_boiling = "adachi"`, the default): flash boiling halves its superheat in 0.49 ms, against 21 ms at its heating rate alone (`flash_boiling = "none"`). `check_flash_boiling.py` computes the latent heat with Cantera and integrates the model's equations with SciPy: the mass follows the energy balance `M / M0 = exp(-c (T0 - T) / L)` within 3e-9, the superheat halves and falls to a tenth within 0.4% of the model's times, and the droplet ends at the adiabatic flash fraction, 6.748% of its mass | 16 quads | 20,000 steps: 3 s on one CPU thread |
+| `methane_spray` | Liquid methane droplets (`[particles] type = "droplet"`, `[particles.liquid] species = "CH4"`, two-way coupled) of 60 µm evaporating in air at 1400 K, which autoignites around them within 0.2 ms (BFER two-step chemistry): `[[statistics.conditional]]` with `particles = true` bins the droplets on the mixture fraction of their gas (their PDF, `NUMBER_DENSITY`, ⟨d \| Z⟩, ⟨ṁ \| Z⟩ and ⟨T<sub>P</sub> \| Z⟩) beside the gas's own ⟨T \| Z⟩ and ⟨HRR \| Z⟩: the droplets evaporate fastest at Z = 0.11, beside the flame, and gather in their rich vapor where the heat release vanishes. `tools/docs/particle_evaporation.py spray_conditional` plots both | 1,728 quads | 4,610 steps: about 3 minutes on two CPU threads |
 
 ## Large-eddy simulation
 
