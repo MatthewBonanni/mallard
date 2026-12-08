@@ -355,7 +355,8 @@ void Solver::setup_from_input() {
                         {.chemistry = reacting,
                          .regions = used_regions.get(),
                          .distributed = is_distributed(),
-                         .nccl = halo.uses_nccl()});
+                         .nccl = halo.uses_nccl(),
+                         .particles = particles.get()});
         init_sources(*used_regions);
         init_sponges(*used_regions);
         init_mesh_fields();
