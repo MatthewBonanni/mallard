@@ -436,8 +436,9 @@ TEST(ConjugateTest, CurvedInterfaceIsCurvedOnBothSides) {
     const std::string run = "n_steps = 1\ncfl = 0.8\n";
     const double gas = M_PI * (R_MID * R_MID - R_IN * R_IN), ring = M_PI * (R_OUT * R_OUT - R_MID * R_MID);
     const auto projected = annulus_areas(annulus_case(linear, run, ANNULUS_CIRCLES));
-    EXPECT_NEAR(projected[0], gas, 1e-12 * gas);
-    EXPECT_NEAR(projected[1], ring, 1e-12 * ring);
+    const double roundoff = std::max(1e-12, 100.0 * double(std::numeric_limits<rtype>::epsilon()));
+    EXPECT_NEAR(projected[0], gas, roundoff * gas);
+    EXPECT_NEAR(projected[1], ring, roundoff * ring);
     // Cubic lines through the circle: the areas within the cubic's own error, 1e-7 here
     const std::string cubic = write_temp_shared("mallard_cht_annulus_48_3.msh", annulus(48, 2, 3));
     const auto from_file = annulus_areas(annulus_case(cubic, run));
