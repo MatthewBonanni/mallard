@@ -1,7 +1,11 @@
 {
  "default": "0.0002",
+ "defaults_by_dim": {
+  "2": "0.0"
+ },
  "dimension": "time (s)",
  "dims": [
+  2,
   3
  ],
  "set_in": [],

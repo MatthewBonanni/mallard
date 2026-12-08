@@ -334,6 +334,54 @@ TEST(RegionMotionTest, MovingFractionsAreTheFractionsOfTheRegionWhereItIs) {
     }
 }
 
+TEST(RegionMotionTest, KeysOfOneDefinitionShareFractionsPlacedOncePerTime) {
+    const auto mesh = unit_mesh();
+    const std::string center = N_DIM == 2 ? "[\"0.3 + 0.2 * t\", 0.5]" : "[\"0.3 + 0.2 * t\", 0.5, \"0.5 - 0.1 * t\"]";
+    const std::string heater = ball(center, 0.2) + "}";
+    const Input input = parse_toml("[regions]\nheater = " + heater + "\nrow = " + ball(center, 0.1) +
+                                   ", repeat = {count = 2, translate = " + point(0.3, 0.0, 0.0) + "}}\n" +
+                                   "[a]\nregion = \"heater\"\n[b]\nregion = \"heater\"\n[c]\nregion = " + heater +
+                                   "\n[d]\nregion = " + ball(center, 0.25) + "}\n[e]\nregion = \"row\"\n");
+    region::Regions regions(input, *mesh);
+    auto of = [&](const region::Region & r) { return regions.moving(*mesh, r, {}, region::CellFields{}); };
+    auto at = [&](const std::string & key) { return of(regions.get(input.at(key).at("region"), key + ".region")); };
+    const auto a = at("a"), b = at("b"), c = at("c"), d = at("d");
+    EXPECT_EQ(a.get(), b.get());  // one name
+    EXPECT_EQ(a.get(), c.get());  // its definition inline
+    EXPECT_NE(a.get(), d.get());
+    const region::Region & row = regions.get(input.at("e").at("region"), "e.region");
+    EXPECT_EQ(of(row.copy(1)).get(), of(row.copy(1)).get());
+    EXPECT_NE(of(row.copy(0)).get(), of(row.copy(1)).get());
+
+    // A second consumer at the time keeps what the first placed: every kernel returns at once
+    const double t = static_cast<double>(static_cast<rtype>(0.7));
+    a->update(t);
+    const std::vector<double> placed = host(*a);
+    Kokkos::deep_copy(a->fractions(), -1.0);
+    b->update(t);
+    for (const double f : host(*b)) ASSERT_EQ(f, -1.0);
+    // Placed anew at another time and back, bitwise those of its own fractions
+    const region::Region & r = regions.get(input.at("a").at("region"), "a.region");
+    const region::MovingFractions own(*mesh, r);
+    for (const double s : {0.0, t}) {
+        b->update(s);
+        own.update(s);
+        const std::vector<double> got = host(*b), expected = host(own);
+        for (size_t k = 0; k < got.size(); k++) ASSERT_EQ(got[k], expected[k]) << "t " << s << " cell " << k;
+    }
+    EXPECT_EQ(host(*b), placed);
+
+    // Fractions of the solution change with it at one time: each update places them
+    const auto fields = gas_with_pressure(*mesh, [](const double * x) { return 1.0 + x[0]; });
+    const region::Region where = read("{type = \"where\", condition = \"P < 1.5\"}");
+    const auto solution = regions.moving(*mesh, where, {}, fields);
+    solution->update(t);
+    const std::vector<double> before = host(*solution);
+    Kokkos::deep_copy(solution->fractions(), -1.0);
+    solution->update(t);
+    EXPECT_EQ(host(*solution), before);
+}
+
 #if N_DIM == 2
 TEST(RegionMotionTest, MovingFractionsFollowCurvedWalls) {
     // A disk crossing the curved outer wall of an annulus: its cones there, through their interpolants

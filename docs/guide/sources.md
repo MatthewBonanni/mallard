@@ -16,8 +16,9 @@ gravity = [0.0, -9.81]          # adds rho g to momentum, rho u.g to energy
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
-[`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
-[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles).
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
+[`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les)
+and 1 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -35,6 +36,7 @@ mass_flow = [1.0, 0.0, 0.0]
 
 *Used in:*
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
 [`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles).
 
@@ -284,6 +286,7 @@ T = 1.0
 *Used in:*
 [`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet),
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step).
 
 `[[sponges]]` add `-strength (U - U_ref)` to the conservative variables (and
