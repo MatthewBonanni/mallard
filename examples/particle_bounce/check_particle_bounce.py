@@ -11,8 +11,10 @@ gravity and 0 across it. trajectory() steps from bounce to bounce, finding the
 next time a coordinate reaches a wall by bisection, and applies the wall's
 restitution coefficients there ([[particles.walls]]; 1 elsewhere). Mallard
 locates each bounce within its step, exactly for drag in gas at rest under
-gravity: a particle farther than 1e-6 from its exact position fails. Exits 1
-on any failure.
+gravity. The metrics are the largest distance of a particle from its exact
+position (position) and the particles that stuck in one and not the other
+(stuck_mismatches); exits 1 if one is beyond its tolerance in validate.toml
+(`mallard validate particle_bounce` runs the case and this script).
 """
 import argparse
 import math
@@ -21,6 +23,9 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / ".." / ".." / "tools"))
+from mallard import validate  # noqa: E402
+
 NAMES = {(1, 0): "bottom", (1, 1): "top", (0, 0): "left", (0, 1): "right"}
 
 
@@ -103,23 +108,20 @@ def main():
     g_eff = [g * (1.0 - rho / p["density"]) for g in p["gravity"]]
     box = [(0.0, mesh["Lx"]), (0.0, mesh["Ly"])]
     rows = {int(r["id"]): r for r in read_particles(args.prefix)}
-    failed = 0
+    worst, mismatches = 0.0, 0
     for k, seed in enumerate(p["points"]):
         exact = trajectory(seed, p["velocity"], cfg["run"]["t_stop"], tau, g_eff, box, walls_of(cfg))
         if exact is None or k not in rows:
             ok = exact is None and k not in rows
-            print(f"  particle {k}: {'stuck, as exact' if ok else 'FAIL: stuck in one and not the other'}")
-            failed += not ok
+            print(f"  particle {k}: {'stuck, as exact' if ok else 'stuck in one and not the other'}")
+            mismatches += not ok
             continue
         r = rows[k]
         err = math.hypot(r["x"] - exact[0][0], r["y"] - exact[0][1])
-        ok = err < 1e-6
-        failed += not ok
+        worst = max(worst, err)
         print(f"  particle {k}: ({r['x']:.5f}, {r['y']:.5f}), exact ({exact[0][0]:.5f}, {exact[0][1]:.5f}) after "
-              f"{exact[2]} bounces: {err:.1e} off{'' if ok else '  FAIL'}")
-    print(f"{len(p['points']) - failed} of {len(p['points'])} particles within 1e-6 of the exact trajectories")
-    return 1 if failed else 0
-
+              f"{exact[2]} bounces: {err:.1e} off")
+    return validate.verdict(HERE, {"position": worst, "stuck_mismatches": mismatches})
 
 if __name__ == "__main__":
     sys.exit(main())
