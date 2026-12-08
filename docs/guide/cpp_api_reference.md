@@ -950,10 +950,10 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 
 | Class | Table | Setters |
 |---|---|---|
-| `config::RegionRepeatRotate()` | its parent's setter | `angle`, `axis` |
+| `config::RegionRepeatRotate()` | its parent's setter | `angle`, `axes`, `axis` |
 | `config::RegionRepeat()` | its parent's setter | `count`, `pivot`, `rotate`, `translate` |
 | `config::RegionRotate()` | its parent's setter | `angle`, `axes`, `axis` |
-| `config::Region()` | its parent's setter | `a`, `axis`, `b`, `base`, `base_radius`, `center`, `condition`, `edge`, `f`, `field`, `file`, `filled`, `flip`, `inner_radius`, `length`, `major_radius`, `minor_radius`, `normal`, `of`, `pivot`, `point`, `radius`, `reference`, `regions`, `repeat`, `resolution`, `rotate`, `scale`, `semi_axes`, `size`, `top_radius`, `translate`, `type`, `units`, `value`, `vertices` |
+| `config::Region()` | its parent's setter | `a`, `axis`, `b`, `base`, `base_radius`, `bounds`, `center`, `condition`, `edge`, `f`, `field`, `file`, `filled`, `flip`, `inner_radius`, `length`, `major_radius`, `minor_radius`, `normal`, `of`, `pivot`, `point`, `radius`, `reference`, `regions`, `repeat`, `resolution`, `rotate`, `scale`, `semi_axes`, `size`, `top_radius`, `translate`, `type`, `units`, `value`, `vertices` |
 | `config::Regions(NAME)` | `[regions.NAME]` | those of `Region` |
 | `config::BoundariesDataScale()` | its parent's setter | `density`, `length`, `temperature`, `velocity` |
 | `config::BoundariesDataUnits()` | its parent's setter | `n_m` |
@@ -963,6 +963,8 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::LesCombustionFuel()` | `[les.combustion.fuel]` | `X`, `Y`, `balance` |
 | `config::LesCombustionOxidizer()` | `[les.combustion.oxidizer]` | `X`, `Y`, `balance` |
 | `config::MeshTransformRotate()` | `[mesh.transform.rotate]` | `angle`, `axis` |
+| `config::OutputMixtureFuel()` | `[output.mixture.fuel]` | `X`, `Y`, `balance` |
+| `config::OutputMixtureOxidizer()` | `[output.mixture.oxidizer]` | `X`, `Y`, `balance` |
 | `config::OutputMixtureProgress()` | `[output.mixture.progress]` | `T_burnt`, `T_unburnt`, `species` |
 | `config::ParticlesInjectorsDiameter()` | its parent's setter | `basis`, `diameters`, `distribution`, `exponent`, `max`, `median`, `min`, `pdf`, `sigma`, `size`, `spread` |
 | `config::ParticlesQuantitiesWinding()` | its parent's setter | `point` |
@@ -991,7 +993,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::ParticlesQuantities()` | its parent's setter | `first_time`, `integral`, `max`, `min`, `name`, `while_`, `winding` |
 | `config::ParticlesTrajectories()` | its parent's setter | `fields`, `file`, `fraction`, `interval`, `name`, `region`, `time_interval` |
 | `config::ParticlesWalls()` | its parent's setter | `interaction`, `restitution`, `tangential_restitution`, `zones` |
-| `config::StatisticsConditional()` | its parent's setter | `bins`, `fields`, `file`, `interval`, `on`, `range`, `region`, `t_start`, `weight` |
+| `config::StatisticsConditional()` | its parent's setter | `bins`, `fields`, `file`, `interval`, `on`, `particles`, `range`, `region`, `t_start`, `weight` |
 | `config::StatisticsConvergence()` | `[statistics.convergence]` | `batches`, `confidence`, `file`, `min_samples`, `signals`, `tolerance`, `variance_tolerance` |
 | `config::StatisticsPhase()` | `[statistics.phase]` | `bins`, `fields`, `interval`, `level`, `period`, `probe`, `t_reference`, `t_start`, `variable` |
 | `config::StatisticsSpectra()` | `[statistics.spectra]` | `average`, `directions`, `fields`, `file`, `interval`, `products`, `t_start` |

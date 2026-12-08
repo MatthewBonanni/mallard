@@ -1,7 +1,8 @@
 {
  "default": "\"schiller_naumann\"",
  "dims": [
-  2
+  2,
+  3
  ],
  "for_types": [
   "droplet",
@@ -22,6 +23,7 @@
   }
  },
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
   "examples/particle_cloud/input.toml",

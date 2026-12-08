@@ -1,9 +1,11 @@
 {
  "default": "false",
  "dims": [
-  2
+  2,
+  3
  ],
  "for_types": [
+  "box",
   "disk"
  ],
  "set_in": [],
