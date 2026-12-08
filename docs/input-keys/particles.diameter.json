@@ -1,7 +1,8 @@
 {
  "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
  "for_types": [
   "droplet",
@@ -12,6 +13,8 @@
   "droplet"
  ],
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
   "examples/particle_cloud/input.toml",
@@ -19,6 +22,7 @@
   "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
+  "tools/dev/catalog_inputs/2d/named_liquid.toml",
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ],
  "type": "number"

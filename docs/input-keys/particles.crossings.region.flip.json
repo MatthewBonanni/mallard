@@ -3,6 +3,9 @@
  "dims": [
   2
  ],
+ "for_types": [
+  "boundary"
+ ],
  "set_in": [],
  "type": "bool"
 }

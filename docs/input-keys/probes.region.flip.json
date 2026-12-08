@@ -6,7 +6,8 @@
  "for_types": [
   "circle",
   "difference",
-  "isosurface"
+  "isosurface",
+  "rectangle"
  ],
  "set_in": [
   "examples/hot_gas_regions/input.toml"

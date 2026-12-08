@@ -1,9 +1,11 @@
 {
  "dims": [
-  2
+  2,
+  3
  ],
  "references": "species",
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml"
