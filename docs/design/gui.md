@@ -292,7 +292,7 @@ once in the code that reads them, exported by `mallard list keys --format json`)
 - **Arrays of tables** (`[[boundaries]]`, `[[probes]]`, `[[write_data]]`) are
   lists of elements with a discriminator (`type`) and per-variant keys; the
   catalog must say which keys belong to which variant, or the GUI ends up
-  hard-coding them, as the website's builder does today.
+  hard-coding them.
 - **Roles of string keys**: which strings are files (mesh, mechanism, restart,
   data tables) and of what kind, so the GUI offers file pickers, previews and
   transfers for them.
@@ -308,22 +308,6 @@ once in the code that reads them, exported by `mallard list keys --format json`)
   renamed keys.
 - **Starting points**: `mallard list templates` and `mallard new`, the same
   templates as the command line.
-
-### The website's input builder
-
-The builder (`content/assets/builder.js` in `MatthewBonanni/mallard-website`,
-[website #62](https://github.com/MatthewBonanni/mallard-website/issues/62))
-is about 370 lines of plain JavaScript that runs in the browser with no solver.
-It reads the committed catalog (`input-keys.json`) but hard-codes the form: the
-sections, the zones of each built-in mesh and the fields of each boundary
-condition (`BC_FIELDS`). Decision: **share the contract, not the code.** Both
-read the same exported catalog (#1256), and the catalog carries what both
-hard-code today (variants, roles, order, basic or expert), so the builder can
-drop `BC_FIELDS` too. The stacks differ (static plain JavaScript against trame
-and Vue with a solver behind it), and the GUI's form depends on asking a live
-`mallard` what applies, which the website cannot do. If the two form generators
-later turn out to duplicate real logic, a shared Vue component is possible:
-trame hosts custom Vue components.
 
 ### The case tree
 
@@ -1231,11 +1215,6 @@ Filed, each part of #346.
 | `mallard-python` wheels with the CPU `mallard` executables (extends #792) | [#1321](https://github.com/MatthewBonanni/mallard/issues/1321) |
 | Portable binaries per architecture and backend, against the MPICH and Open MPI ABIs | [#1322](https://github.com/MatthewBonanni/mallard/issues/1322) |
 | `release-manifest.json` of artifacts, digests and interface versions | [#1323](https://github.com/MatthewBonanni/mallard/issues/1323) |
-
-**Website**: the builder generated from the exported catalog, without its
-hard-coded boundary fields:
-[mallard-website #85](https://github.com/MatthewBonanni/mallard-website/issues/85)
-(supersedes website #62).
 
 **Later**: `mallard gui`, a thin launcher, once the GUI exists. **GUI repository**
 (once created): the MVP above, the viewer image and the compatibility matrix.

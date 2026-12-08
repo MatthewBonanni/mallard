@@ -215,7 +215,7 @@ t_stop = 0.2       # and/or n_steps, t_wall_stop
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 65 more.
+and 66 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -268,7 +268,7 @@ order = 5          # TENO: 3 to 6
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 64 more.
+and 65 more.
 
 !!! note "Defaults"
     Without a [preset](#presets) or this table Mallard runs the `high_order`
@@ -291,7 +291,11 @@ over two.*
 | `TENO` | 3–6 | TENO-E (Liang, Shyy & Fu 2025): high order in smooth regions, essentially non-oscillatory at shocks. Order 5 is the usual choice |
 
 **MUSCL** keys: `limiter` (`venkatakrishnan`, the default; `barth_jespersen`;
-`none`) and `venkatakrishnan_K` (default 5; larger is less limiting).
+`none`) and `venkatakrishnan_K` (default 5; larger is less limiting). The
+limiters bound the velocity along the axes of a frame of each cell, set by
+its edges on structured cells and by the flow elsewhere, so a limited run
+does not depend on how the mesh is oriented
+([theory](../theory/finite_volume.md#muscl)).
 
 **TENO-E** reconstructs each cell from a large central stencil where the flow
 is smooth, and switches per characteristic variable to the smoothest of its
@@ -518,7 +522,7 @@ riemann_solver = "HLLC"   # default
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 65 more.
+and 66 more.
 
 | `riemann_solver` | Use |
 |---|---|

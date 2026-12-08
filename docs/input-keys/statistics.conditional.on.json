@@ -1,10 +1,12 @@
 {
  "dims": [
+  2,
   3
  ],
  "required": true,
  "set_in": [
-  "examples/flame_turbulence/input.toml"
+  "examples/flame_turbulence/input.toml",
+  "examples/methane_spray/input.toml"
  ],
  "type": "string"
 }

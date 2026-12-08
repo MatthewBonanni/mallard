@@ -12,8 +12,9 @@ the d^2 law and Abramzon and Sirignano's model against the wet-bulb temperatures
 and d^2 rates of its film, computed here with Cantera's thermodynamics and
 mixture-averaged transport of the same mechanism, as test/particles_evaporation_test.cpp
 does (droplet_evaporation); and the vapor of two-way coupled droplets in a
-sheared stream of hot air (droplet_vapor_field). Needs Cantera and the restart
-reader (tools/mallard/restart.py).
+sheared stream of hot air (droplet_vapor_field); and the droplet statistics on
+the mixture fraction of examples/methane_spray (spray_conditional, about 5 min).
+Needs Cantera and the restart reader (tools/mallard/restart.py).
 """
 import argparse
 import csv
@@ -384,7 +385,71 @@ def droplet_vapor_field(P, args):
     return fig
 
 
-GUIDE_RUNS = {"droplet_evaporation": droplet_evaporation, "droplet_vapor_field": droplet_vapor_field}
+SPRAY = ROOT / "examples" / "methane_spray" / "input.toml"
+Z_ST = 0.233 / (0.233 + 4.0)  # methane in air: 4 kg of O2 per kg of CH4, Y_O2 = 0.233
+
+
+def csv_columns(path):
+    """The columns of a CSV file of Mallard's (comment lines skipped), by header name."""
+    rows = list(csv.DictReader(line for line in open(path) if not line.startswith("#")))
+    return {k: np.array([float(r[k]) for r in rows]) for k in rows[0]}
+
+
+@functools.cache
+def spray_run(binary):
+    """examples/methane_spray: the droplets' and the gas's statistics on the mixture fraction."""
+    work = Path(tempfile.mkdtemp())
+    text = SPRAY.read_text().replace("../../mechanisms", str(ROOT / "mechanisms"))
+    run(binary, text, work)
+    return csv_columns(work / "droplets.csv"), csv_columns(work / "gas.csv")
+
+
+def spray_conditional(P, args):
+    drops, gas = spray_run(args.mallard)
+    Z = drops["MIXTURE_FRACTION"]
+    width = Z[1] - Z[0]
+    cmap = plt.get_cmap("viridis")
+    c_drop, c_gas, c_third = (cmap(x) for x in ((0.2, 0.55, 0.8) if P["name"] == "light" else (0.45, 0.68, 0.92)))
+    fig, axes = plt.subplots(1, 3, figsize=(13.2, 3.9), gridspec_kw=dict(wspace=0.5))
+    a, b, c = axes
+    a.bar(Z, drops["PDF"], width=0.9 * width, color=c_drop, label="droplets (by number)")
+    a.plot(gas["MIXTURE_FRACTION"], gas["PDF"], color=c_gas, lw=2.0, marker="o", ms=3.5, label="gas (by volume)")
+    a.set_yscale("log")
+    a.set_ylabel(r"$P(Z)$")
+    a.legend(loc="upper right", fontsize=10)
+    a.set_title("where the droplets are", fontsize=12)
+    live = drops["PDF"] > 0
+    um = 1e6
+    b.fill_between(Z[live], (drops["MEAN_D_P"] - drops["RMS_D_P"])[live] * um,
+                   (drops["MEAN_D_P"] + drops["RMS_D_P"])[live] * um, color=c_drop, alpha=0.25, lw=0)
+    b.plot(Z[live], drops["MEAN_D_P"][live] * um, color=c_drop, lw=2.2)
+    b.set_ylabel(r"$\langle d \,|\, Z \rangle$ (µm)", color=c_drop)
+    rate = b.twinx()
+    rate.plot(Z[live], drops["MEAN_MDOT_P"][live] * 1e9, color=c_gas, lw=2.0, ls="--")
+    rate.set_ylabel(r"$\langle \dot m \,|\, Z \rangle$ (µg/s)", color=c_gas)
+    rate.spines["right"].set_visible(True)
+    rate.set_ylim(bottom=0)
+    b.set_title("their size and evaporation rate", fontsize=12)
+    c.bar(Z, drops["NUMBER_DENSITY"] * 1e-9, width=0.9 * width, color=c_drop)
+    c.set_ylabel(r"$\langle n \,|\, Z \rangle$ (droplets/mm$^3$)", color=c_drop)
+    hrr = c.twinx()
+    hrr.plot(gas["MIXTURE_FRACTION"], gas["MEAN_HRR"] / 1e9, color=c_third, lw=2.0)
+    hrr.set_ylabel(r"$\langle \dot\omega_T \,|\, Z \rangle$ of the gas (GW/m$^3$)", color=c_third)
+    hrr.spines["right"].set_visible(True)
+    hrr.set_ylim(bottom=0)
+    c.set_title("their number per volume, and the flame", fontsize=12)
+    for ax in axes:
+        ax.axvline(Z_ST, color=P["muted"], lw=1.0, ls=":")
+        ax.set_xlabel(r"mixture fraction $Z$")
+        ax.set_xlim(0, Z[live][-1] + width)
+    b.text(Z_ST, 0.04, r" $Z_{st}$", transform=b.get_xaxis_transform(), ha="left", va="bottom", fontsize=11,
+           color=P["muted"])
+    return fig
+
+
+GUIDE_RUNS = {"droplet_evaporation": droplet_evaporation, "droplet_vapor_field": droplet_vapor_field,
+              "spray_conditional": spray_conditional}
+CM_MATH = {"spray_conditional"}
 THEORY_FIGURES = {"droplet_transfer_numbers": droplet_transfer_numbers}
 
 
@@ -397,7 +462,8 @@ def figures(mallard=None, names=None):
     if args.mallard:
         for name, draw in GUIDE_RUNS.items():
             if want(name):
-                figstyle.save(name, lambda P, draw=draw: draw(P, args))
+                figstyle.save(name, lambda P, draw=draw: draw(P, args),
+                              rc={"mathtext.fontset": "cm", "svg.fonttype": "path"} if name in CM_MATH else None)
 
 
 def main():
