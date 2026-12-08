@@ -2,6 +2,11 @@
  "dims": [
   2
  ],
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
  "set_in": [
   "examples/hydrogen_slab/input.toml",
   "examples/source_regions/input.toml"
