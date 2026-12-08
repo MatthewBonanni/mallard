@@ -4,6 +4,8 @@
   2,
   3
  ],
- "set_in": [],
+ "set_in": [
+  "examples/droplet_turbulence/input.toml"
+ ],
  "type": "bool"
 }
