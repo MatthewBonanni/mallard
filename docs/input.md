@@ -887,6 +887,8 @@ A `[[boundaries]]` entry named `solid_interface` is optional: it must then be `t
 
 ### `[[materials]]`
 
+The solid materials `[[solids]]` name: density, specific heat and conductivity, in SI units.
+
 | Key | Description |
 |---|---|
 | `name` | Name the `[[solids]]` refer to it by |
