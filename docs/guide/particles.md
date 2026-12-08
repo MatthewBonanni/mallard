@@ -1512,7 +1512,8 @@ For $St < 0.5$, where the DNS finds $c_1$ independent of the Reynolds
 number, the run agrees with it within 0.03 on average. The peak, 0.55 at
 $St \approx 0.5$ against 0.72 at $St = 0.7$, and the clustering of heavier
 particles are lower: in the DNS they grow with $Re_\lambda$, and this run's
-$Re_\lambda$ of 13 to 17 has almost no inertial range. Clustering at
+$Re_\lambda$ of 13 to 17 has almost no inertial range ($48^3$ cells give
+the same $c_1$ within 0.04, so the mesh is not the cause). Clustering at
 $St \gtrsim 1$ needs the Reynolds numbers of the DNS, and so meshes that
 resolve $\eta$ at them ($256^3$ at $Re_\lambda = 100$).
 

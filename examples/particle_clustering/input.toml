@@ -40,7 +40,10 @@
 # the DNS's clustering grows with Re_lambda (c1 at St = 3 from 0.22 at 88 to
 # 0.34 at 597), and this run's Re_lambda of 13 to 17 has almost no inertial
 # range. The most clustered particles sample 0.66 of the box's mean enstrophy
-# (St = 0.06: 0.86; St = 2.4: 0.89). The Reynolds numbers of the DNS need
+# (St = 0.06: 0.86; St = 2.4: 0.89). On 48^3 cells the same run gives c1
+# within 0.04 of these (peak 0.57), at Stokes numbers 5% lower: the clustering
+# is converged on the mesh, and its deficit at St >= 0.7 is the Reynolds
+# number's, not the resolution's. The Reynolds numbers of the DNS need
 # 256^3 cells at Re_lambda0 = 100 (cells of at most 1.2 eta, as in
 # examples/isotropic_turbulence).
 #
