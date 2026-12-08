@@ -2,5 +2,9 @@
  "dims": [
   2
  ],
- "set_in": []
+ "required": true,
+ "set_in": [
+  "examples/cad_regions/input.toml"
+ ],
+ "type": "bool"
 }

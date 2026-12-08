@@ -34,6 +34,13 @@ def boundaries(t):
     return t.get("boundaries", [])
 
 
+def surface_file(v):
+    """Whether a value holds a region from an STL or OBJ file."""
+    if isinstance(v, dict):
+        return v.get("type") in ("stl", "obj") or any(surface_file(e) for e in v.values())
+    return isinstance(v, list) and any(surface_file(e) for e in v)
+
+
 def bc_type(name):
     return lambda t: any(b.get("type") == name for b in boundaries(t))
 
@@ -60,6 +67,7 @@ RULES = {
         (lambda t: any("turbulence" in b for b in boundaries(t)), None),
     ("boundary_conditions.md", "### Precursor inflow (`precursor`)"):
         (lambda t: any("precursor" in b for b in boundaries(t)), None),
+    ("geometry.md", "### Regions from CAD surfaces"): (surface_file, None),
     ("initialization.md", "## Uniform state"): (lambda t: t.get("initialize", {}).get("type") == "constant", None),
     ("initialization.md", "## Expressions"): (lambda t: t.get("initialize", {}).get("type") == "analytical", None),
     ("initialization.md", "## Regions"): (lambda t: "regions" in t.get("initialize", {}), None),

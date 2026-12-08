@@ -248,11 +248,14 @@ void regions_section(report::Text & text, const CheckReport & r) {
             lo += (i ? ", " : "(") + logging::real(g.box[0][i]);
             hi += (i ? ", " : "(") + logging::real(g.box[1][i]);
         }
-        boxes.push_back({Status::OK, {g.name, lo + ")", hi + ")"}});
+        const bool own = std::isfinite(g.own_measure);
+        boxes.push_back({Status::OK, {g.name, lo + ")", hi + ")", logging::real(own ? g.own_measure : g.measure),
+                                      measure_units(g), own ? "own" : "in the domain"}});
     }
     if (!boxes.empty()) {
-        text.note("Regions from surface files (STL, OBJ): their bounding box, placed and in meters.");
-        text.table({"region", "from (m)", "to (m)"}, boxes);
+        text.note("Regions from surface files (STL, OBJ): their bounding box, placed and in meters, and their measure: "
+                  "a filled region's own volume (2D: area), a surface's area (2D: length) in the domain.");
+        text.table({"region", "from (m)", "to (m)", {"measure", Kind::VALUE}, {"units", Kind::UNITS}, "of"}, boxes);
     }
     if (!r.view_file.empty()) text.line("Case view (every region and zone, for ParaView): " + r.view_file);
     if (!r.view_images.empty()) {

@@ -5,6 +5,7 @@
  ],
  "form": "table",
  "set_in": [
+  "examples/cad_regions/input.toml",
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
   "examples/droplet_turbulence/input.toml",

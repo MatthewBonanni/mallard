@@ -4,6 +4,7 @@
  ],
  "form": "table",
  "set_in": [
+  "examples/cad_regions/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"
  ]

@@ -1,0 +1,4 @@
+# This example's card on the website's Examples page; its title, results, cells and run
+# time come from examples/README.md, its settings from the input file.
+build = "2d"
+demonstrates = ["regions from STL files", "units stated in the file", "open surfaces as surface regions", "particle injector in a CAD region", "exact energy balance of a closed box"]

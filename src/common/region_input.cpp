@@ -1292,27 +1292,37 @@ class Parser {
             const char * const docs = "docs/guide/geometry.md#regions-from-cad-surfaces";
             const std::string example = "e.g. {type = \"" + type + "\", file = \"body." + type + "\", units = \"mm\"}";
             if (!t.contains("file")) fail(where, line_of(t, "type"), "needs file, the path of the " + type + " file", example, docs);
-            if (!t.contains("units")) {
+            const std::string file = find_value<std::string>(t, "file");
+            const ::region::surface::Where at{where, line_of(t, "file")};
+            const auto meters = [](const std::string & unit) {
+                try {
+                    const Quantity q = parse_quantity("1 " + unit);
+                    if (q.has_unit && !q.absolute && q.dimension.same_as(dim::length)) return q.value;
+                } catch (const UnitError &) {
+                }
+                return 0.0;
+            };
+            std::string stated = ::region::surface::stated_units(file, type, at);
+            if (!(meters(stated) > 0.0)) stated.clear();
+            if (!t.contains("units") && stated.empty()) {
                 fail(where, line_of(t, "type"),
-                     "needs units, the unit of length of the file's coordinates, which " + type + " files do not state",
+                     "needs units, the unit of length of the file's coordinates, which " + file + " does not state",
                      example + "; the unit is \"m\", \"mm\", \"in\", ... as the CAD tool exported it", docs);
             }
-            const std::string file = find_value<std::string>(t, "file");
-            const std::string units = find_value<std::string>(t, "units");
-            double factor = 0.0;
-            try {
-                const Quantity q = parse_quantity("1 " + units);
-                if (q.has_unit && !q.absolute && q.dimension.same_as(dim::length)) factor = q.value;
-            } catch (const UnitError &) {
-            }
+            const std::string units = t.contains("units") ? find_value<std::string>(t, "units") : stated;
+            const double factor = meters(units);
             if (!(factor > 0.0)) {
                 fail(where + ".units", line_of(t, "units"), "\"" + units + "\" is not a unit of length",
                      "Give the unit of the file's coordinates: \"m\", \"cm\", \"mm\", \"um\", \"in\" or \"ft\"", docs);
             }
+            if (!stated.empty() && meters(stated) != factor) {
+                fail(where + ".units", line_of(t, "units"),
+                     "is \"" + units + "\", but " + file + " states its units are \"" + stated + "\"",
+                     "Remove units to take the file's, or correct the units the file states", docs);
+            }
             uint64_t bits = 0;
             std::memcpy(&bits, &factor, sizeof bits);
             const std::string id = type + "\n" + file + "\n" + std::to_string(bits);
-            const ::region::surface::Where at{where, line_of(t, "file")};
             auto it = surfaces.find(id);
             if (it == surfaces.end()) {
                 ::region::surface::Packed packed = ::region::surface::pack(::region::surface::read(file, type, factor, at), file, at);

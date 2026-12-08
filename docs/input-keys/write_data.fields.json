@@ -8,6 +8,7 @@
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",
   "examples/average_outlet/local.toml",
+  "examples/cad_regions/input.toml",
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",

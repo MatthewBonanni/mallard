@@ -24,6 +24,7 @@
 
 #include "check.h"
 #include "comm.h"
+#include "gmsh_fixtures.h"
 #include "mpi_compare.h"
 #include "particle_injection.h"
 #include "particles.h"
@@ -459,6 +460,47 @@ TEST(ParticleInjectionTest, ARegionInjectorFillsItsShapeUniformly) {
             u.push_back(r.x[i] / length[i]);
         }
         // At the 0.1% level: three axes, and the disk's three checks above
+        EXPECT_LT(ks_distance(u, [](double x) { return std::clamp(x, 0.0, 1.0); }),
+                  1.95 / std::sqrt(static_cast<double>(u.size())));
+    }
+}
+
+TEST(ParticleInjectionTest, ARegionFromAnStlFileFillsItsSolid) {
+    // A box in millimeters, moved by translate: its tracers in gas at rest lie inside the placed box in meters,
+    // uniformly along each axis (2D: its section z = 0, a rectangle)
+    const double lo[3] = {300.0, 200.0, N_DIM == 3 ? 100.0 : -100.0}, hi[3] = {700.0, 500.0, N_DIM == 3 ? 400.0 : 100.0};
+    const double shift[3] = {0.05, 0.1, 0.0};
+    const int faces[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    std::ostringstream stl;
+    stl << "solid box\n";
+    for (const auto & f : faces) {
+        for (const int t : {0, 1}) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (const int c : {f[0], f[1 + t], f[2 + t]}) {
+                stl << "vertex " << ((c & 1) ? hi[0] : lo[0]) << " " << ((c & 2) ? hi[1] : lo[1]) << " "
+                    << ((c & 4) ? hi[2] : lo[2]) << "\n";
+            }
+            stl << "endloop\nendfacet\n";
+        }
+    }
+    stl << "endsolid box\n";
+    const std::string path = write_temp_shared("injector_box_mm.stl", stl.str());
+    const std::string keys = "[[particles.injectors]]\nname = \"cloud\"\nregion = {type = \"stl\", file = \"" + path +
+                             "\", units = \"mm\", translate = " + numbers(shift[0], shift[1], shift[2]) +
+                             "}\ncount = 2000\n";
+    Solver solver;
+    solver.init(parse_toml(box(0.0, "n_steps = 1\ndt = 0.005\n", keys)));
+    solver.run();
+    const std::vector<particles::Record> records = solver.get_particles()->gather();
+    ASSERT_EQ(records.size(), 2000u);
+    for (size_t i = 0; i < N_DIM; i++) {
+        const double a = 1e-3 * lo[i] + shift[i], b = 1e-3 * hi[i] + shift[i];
+        std::vector<double> u;
+        for (const auto & r : records) {
+            ASSERT_GE(r.x[i], a - ROUND_OFF);
+            ASSERT_LE(r.x[i], b + ROUND_OFF);
+            u.push_back((r.x[i] - a) / (b - a));
+        }
         EXPECT_LT(ks_distance(u, [](double x) { return std::clamp(x, 0.0, 1.0); }),
                   1.95 / std::sqrt(static_cast<double>(u.size())));
     }

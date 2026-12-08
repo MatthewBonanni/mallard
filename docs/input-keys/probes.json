@@ -5,6 +5,7 @@
  ],
  "form": "array",
  "set_in": [
+  "examples/cad_regions/input.toml",
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/hot_gas_regions/input.toml",

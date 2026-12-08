@@ -5,6 +5,7 @@
  ],
  "form": "table",
  "set_in": [
+  "examples/cad_regions/input.toml",
   "examples/hot_gas_regions/input.toml",
   "examples/hydrogen_slab/input.toml",
   "examples/moving_heaters/input.toml",

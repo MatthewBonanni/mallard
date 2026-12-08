@@ -6,6 +6,7 @@
  ],
  "set_in": [
   "examples/autoignition_2d/input.toml",
+  "examples/cad_regions/input.toml",
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_inlet/input.toml",

@@ -1,0 +1,3 @@
+- Regions from STL and OBJ files take their units from the file when it states them (`UNITS=mm` in a binary STL header, `units: mm` on an ASCII STL `solid` line, `# units = mm` in an OBJ file's leading comments); `units` is required otherwise, and one that disagrees with the file is an error.
+- `mallard check` lists each STL or OBJ region's measure beside its bounding box: a closed surface's own volume (2D: area), an open one's area (2D: length) in the domain.
+- Example `cad_regions`: a heated nozzle from a binary STL file in millimeters, with tracers injected in its walls and a probe of the mass flux through an open baffle from an ASCII STL file.
