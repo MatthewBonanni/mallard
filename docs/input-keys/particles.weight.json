@@ -4,6 +4,7 @@
   2
  ],
  "set_in": [
+  "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml"
  ],

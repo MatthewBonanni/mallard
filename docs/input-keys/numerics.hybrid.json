@@ -6,6 +6,7 @@
  "form": "table",
  "set_in": [
   "examples/hydrogen_slab/input.toml",
+  "examples/shu_osher/entropy_stable.toml",
   "examples/sod/hybrid.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ]
