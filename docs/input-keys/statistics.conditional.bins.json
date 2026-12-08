@@ -1,8 +1,14 @@
 {
  "default": "[50]",
+ "defaults_by_dim": {
+  "2": "50"
+ },
  "dims": [
+  2,
   3
  ],
- "set_in": [],
- "type": "array"
+ "set_in": [
+  "examples/methane_spray/input.toml"
+ ],
+ "type": "array|integer"
 }
