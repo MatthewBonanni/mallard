@@ -1,0 +1,25 @@
+# This example as a validation case: `mallard validate particle_bounce` runs it, post-processes it and compares
+# each metric with its reference (docs/guide/validation.md).
+[[case]]
+name = "particle_bounce"
+title = "Particles bouncing in a box"
+validates = "particle walls with restitution coefficients ([[particles.walls]]): each bounce located within its step"
+reference = "the exact trajectories of particles with Stokes drag in gas at rest under gravity, bounce to bounce"
+reference_kind = "exact"
+tags = ["particles"]
+dim = 2
+cost = "seconds on one CPU thread"
+cpu_minutes = 0.1
+docs = ["examples/README.md"]
+run = ["input.toml"]
+post = [["check_particle_bounce.py", "bounce"]]
+
+[[case.metric]]
+name = "position"
+quantity = "largest distance of a particle from its exact position at the end"
+max = 1e-6
+
+[[case.metric]]
+name = "stuck_mismatches"
+quantity = "particles that stuck to a wall in the run and not in the exact solution, or the other way around"
+max = 0

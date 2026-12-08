@@ -25,7 +25,7 @@ interval = 10
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
 [`turbulent_inflow_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#turbulent-inflow-duct),
 [`forced_isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#forced-isotropic-turbulence)
-and 4 more.
+and 5 more.
 
 `[statistics]` keeps running time averages and covariances per cell, on the
 device, without communication: bitwise the same on any number of ranks, and
@@ -287,6 +287,7 @@ weight = "mass"                  # density-weighted (Favre); default "volume"
 ```
 
 *Used in:*
+[`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence).
 
 Use these for flame DNS and LES: the PDF of the mixture fraction (Bilger) or
@@ -353,6 +354,83 @@ the mixture fraction, in a layer of hydrogen in nitrogen igniting in hot air,
 averaged over 0.1 to 0.3 ms: heat is released lean of the stoichiometric
 mixture fraction (0.51), where the mixture is hottest
 (`tools/docs/runs.py conditional`).*
+
+### Droplets and sprays
+
+```toml
+[[statistics.conditional]]
+on = "MIXTURE_FRACTION"            # of the gas in each droplet's cell
+particles = true                   # the samples are the droplets
+fields = ["D_P", "MDOT_P"]         # diameter and evaporation rate
+weight = "number"                  # droplets (parcels by their weight); or "mass"
+bins = 25
+range = [0.0, 0.5]
+```
+
+For spray flames: the PDF of the mixture fraction the droplets see, and their
+diameter, temperature, mass and evaporation rate on it, the statistics that
+tell where droplets evaporate and burn (in the lean or rich mixture, near or
+away from the stoichiometric one) and that spray combustion models are built
+from ([Réveillon & Vervisch 2005](../references.md#reveillon-vervisch-2005)).
+With `particles = true` an entry samples the [particles](particles.md)
+instead of the cells. Each sample adds every particle, weighted by the
+particles of its parcel (or their mass) times its cell's fraction in `region`
+and the time since the previous sample, to the bin of its values of `on`.
+A variable of `on` or `fields` is one of the particle's own, else a field of
+its cell:
+
+| Variable | Meaning | Particles |
+|---|---|---|
+| `D_P` | Diameter | Solid particles and droplets |
+| `T_P` | Temperature | With heat transfer, and droplets |
+| `M_P` | Mass of one particle | Solid particles and droplets |
+| `MDOT_P` | Evaporation rate, the mass a droplet loses per time (negative: condensation) | Droplets |
+| `V_X`, `V_Y`, `V_Z` | Velocity | Solid particles and droplets |
+| any `[statistics]` field | Its value in the particle's cell: `MIXTURE_FRACTION`, `T`, `Y_<species>`, `HRR`, ... | Every type |
+
+| Key | Default | Meaning |
+|---|---|---|
+| `particles` | `false` | Sample the particles: each is a sample, at the gas values of its cell |
+| `weight` | `"number"` with `particles` | `"number"`: the particles of each parcel (its `weight`); `"mass"`: their mass |
+
+The other keys are those of the cell entries above. When every variable of
+`on` is a cell field, the cells are binned too, by volume, and the file gets a
+column after `PDF`: `NUMBER_DENSITY`, the particles per volume of the gas in
+the bin (by `"mass"`, `MASS_DENSITY`, their mass per volume), averaged over
+the samples as the ratio of the time integrals. That is the conditional mean of
+the dispersed-phase field `PARTICLE_NUMBER_DENSITY` without deposition
+(`deposition_width = 0`), from the particles themselves.
+
+- `PDF` is that of the droplets, not of the gas: where it is high and the
+  cells' PDF (a cell entry on the same `on`) is low, the droplets gather.
+  `NUMBER_DENSITY` is their ratio, scaled.
+- `MDOT_P` is the rate of the droplet's film model in the gas of its cell, as
+  [evaporation](particles.md#evaporating-droplets) computes it, without the
+  limit that lets a droplet vanish within a step; the mean of `MDOT_P` by
+  `"number"` times `NUMBER_DENSITY` is the vapor released per volume and time
+  in the bin.
+- Gas fields are the averages of the particle's cell, as the droplets see the
+  composition: resolve the vapor around the droplets, or `on` is that of the
+  smeared cell.
+- A bin no particle reached holds `nan` means and a `NUMBER_DENSITY` of 0 if
+  some cell reached it, `nan` if none did.
+- Particle entries sample on the device as cell entries do, exact (fixed
+  point) and bitwise the same on any number of ranks, with and without step
+  graphs, and across restarts; `mallard post average` has no particles, and
+  refuses them.
+
+![Droplet statistics on the mixture fraction in an evaporating methane spray: droplet and gas PDFs, the droplets' mean diameter and evaporation rate, and their number per volume](../images/guide/spray_conditional-light.svg#gh-light-mode-only)
+![Droplet statistics on the mixture fraction in an evaporating methane spray: droplet and gas PDFs, the droplets' mean diameter and evaporation rate, and their number per volume](../images/guide/spray_conditional-dark.svg#gh-dark-mode-only)
+
+*The example `methane_spray` (480 parcels of liquid methane at 60 µm in air at
+1400 K, which autoignites around them), averaged over the droplets' 0.7 ms
+life. Left: most of the gas is lean, while the droplets sit in their own
+vapor, mostly at Z = 0.15 to 0.35. Middle: ⟨d | Z⟩ (± its RMS) falls from
+59 µm in the air to 14 µm in the richest bins, and the evaporation rate
+peaks at 245 µg/s at Z = 0.11, beside the flame. Right: the droplets'
+number per volume grows with Z, where the gas's heat release (peak
+1.1 GW/m³ at Z = 0.06, near Z<sub>st</sub>) has vanished
+(`tools/docs/particle_evaporation.py spray_conditional`).*
 
 ## Convergence: `[statistics.convergence]`
 
