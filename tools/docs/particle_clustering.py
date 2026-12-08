@@ -75,7 +75,7 @@ def draw(P):
     w = np.array(data["vorticity"])
     for i, s in enumerate(data["slab"]):
         ax = fig.add_subplot(gs[0, i])
-        ax.imshow(w, origin="lower", extent=(0, L, 0, L), cmap="Greys" if P["name"] == "light" else "Greys_r",
+        ax.imshow(w, origin="lower", extent=(0, L, 0, L), cmap="gray_r" if P["name"] == "light" else "gray",
                   norm=Normalize(0, 3), interpolation="bicubic")
         ax.scatter(s["x"], s["y"], s=2.5, color=P["flame"], linewidths=0)
         figstyle.bare(ax)
