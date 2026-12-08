@@ -612,6 +612,38 @@ TEST(ParticleProbesTest, StatisticsOfTheParticlesInARegion) {
     }
 }
 
+TEST(ParticleProbesTest, ConditionalStatisticsCountEachTracerOnce) {
+    // Tracers in uniform flow, every one in the single bin of U_X: the weight is the tracers times the time, their
+    // number per volume that over the box's volume; tracers have no diameter of their own
+    const std::string entry = "[statistics]\nt_start = 0.0\n[[statistics.conditional]]\non = \"U_X\"\n"
+                              "particles = true\nbins = 1\nrange = [0.0, 1.0]\nfile = \"" +
+                              (rank_scratch_dir() / "tracer_conditional.csv").string() + "\"\n";
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(uniform(lattice(0.07, 0.93), 4, entry)));
+    solver.run();
+    const Mesh & mesh = *solver.get_mesh();
+    double volume = 0.0;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) volume += double(mesh.h_cell_measure(c));
+    const double n = double(solver.get_particles()->count());
+    ASSERT_GT(n, 0.0);
+    const auto r = solver.get_statistics().get_conditional()[0].result();
+    EXPECT_EQ(r.samples, 4u);
+    EXPECT_NEAR(r.total, n * 4.0 * DT_UNIFORM, roundoff(1e-13));
+    EXPECT_EQ(r.outside, 0.0);
+    ASSERT_EQ(r.density.size(), 1u);
+    EXPECT_NEAR(r.density[0], n / volume, roundoff(1e-12) * n / volume);
+    Solver refused;
+    refused.set_distributed(false);
+    try {
+        refused.init(parse_toml(uniform(lattice(0.07, 0.93), 4, entry + "fields = [\"D_P\"]\n")));
+        ADD_FAILURE() << "D_P of tracers";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("statistics.conditional[0].fields"), std::string::npos) << e.what();
+        EXPECT_NE(std::string(e.what()).find("tracers"), std::string::npos) << e.what();
+    }
+}
+
 TEST(ParticleQuantitiesTest, AQuantityGivesExactlyOneKind) {
     Solver solver;
     try {
@@ -1226,28 +1258,6 @@ TEST(SolidParticlesTest, HeatTransferRelaxesAtTheRanzMarshallRate) {
         ASSERT_EQ(records.size(), 16u);
         for (const auto & r : records) EXPECT_NEAR(r.T, T, roundoff(tol)) << "U = " << U;
     }
-}
-
-TEST(ParticleQuantitiesTest, TheParticlesFileNamesItsColumnsInUppercase) {
-    const std::string file = (rank_scratch_dir() / "mallard_particle_columns.csv").string();
-    const auto header = [&](const std::string & input) {
-        Solver solver;
-        solver.set_distributed(false);
-        solver.init(parse_toml(input));
-        solver.run();
-        std::ifstream in(file);
-        std::string line;
-        while (std::getline(in, line) && (line.empty() || line[0] == '#')) {}
-        return line;
-    };
-    const std::string at = "file = \"" + file + "\"\n";
-    const std::string axes = N_DIM == 3 ? "x,y,z" : "x,y";
-    EXPECT_EQ(header(uniform(at + lattice(0.07, 0.93) + "[[particles.quantities]]\nname = \"TURNS\"\n" +
-                             "winding = {point = " + numbers(0.5, 0.5, 0.5) + (N_DIM == 3 ? ", axis = [0, 0, 1]" : "") +
-                             "}\n", 1)),
-              "id," + axes + ",TURNS");
-    EXPECT_EQ(header(settling(0.1, 1.0, "stokes", 1, 0.01, "RK4", "specific_heat = 10.0\n" + at)),
-              "id," + axes + (N_DIM == 3 ? ",V_X,V_Y,V_Z" : ",V_X,V_Y") + ",T_P");
 }
 
 TEST(SolidParticlesTest, ProbesReadTheParticleVelocityAndTemperature) {

@@ -16,8 +16,8 @@
 
 #include "common.h"
 #include "boundary.h"
-#include "face_reconstruction.h"
 #include "physics.h"
+#include "face_point_gradients.h"
 #include "flux_functor.h"
 #include "view_entries.h"
 #include "wall_exchange.h"
@@ -102,101 +102,6 @@ rtype face_fraction(const Kokkos::View<rtype *[N_DIM]> & face_coords, const Kokk
 }
 
 /**
- * @brief The cells' central reconstruction polynomials (TENO::polynomials):
- *        gradients of the conservative variables at points, for viscous face
- *        gradients of the polynomials' order.
- */
-struct CellPolynomials {
-    Kokkos::View<rtype **[2][N_CONSERVATIVE]> coefficients;  // (c / 2, l, c % 2, var), unscaled frame
-    Kokkos::View<rtype *[N_DIM]> cell_coords;
-    uint8_t degree = 0;
-
-    KOKKOS_INLINE_FUNCTION
-    bool on() const { return coefficients.extent(0) > 0; }
-
-    /** @brief Whether cell c has a polynomial (it is not troubled). */
-    KOKKOS_INLINE_FUNCTION
-    bool smooth(const int32_t c) const {
-        return !Kokkos::isnan(coefficients(static_cast<uint32_t>(c) >> 1, 0, static_cast<uint32_t>(c) & 1u, 0));
-    }
-
-    /** @brief dU[v][d] = d U_v / d x_d of cell c's polynomial, of degree DEG, at x (in the cell's frame). */
-    template <uint8_t DEG>
-    KOKKOS_INLINE_FUNCTION void gradient(const int32_t c, const rtype * x, rtype dU[N_CONSERVATIVE][N_DIM]) const {
-        rtype p[N_DIM][DEG + 1];
-        FOR_I_DIM {
-            const rtype r = x[i] - cell_coords(c, i);
-            p[i][0] = 1.0_r;
-            for (uint8_t k = 1; k <= DEG; k++) p[i][k] = p[i][k - 1] * r;
-        }
-        FOR_I_CONSERVATIVE for (uint8_t j = 0; j < N_DIM; j++) dU[i][j] = 0.0_r;
-        const uint32_t row = static_cast<uint32_t>(c) >> 1, lane = static_cast<uint32_t>(c) & 1u;
-        uint8_t l = 0;
-        auto add = [&](const uint8_t * e) {
-            rtype dphi[N_DIM];
-            FOR_I_DIM {
-                rtype m = e[i] == 0 ? 0.0_r : static_cast<rtype>(e[i]) * p[i][e[i] - 1];
-                for (uint8_t j = 0; j < N_DIM; j++) {
-                    if (j != i) m *= p[j][e[j]];
-                }
-                dphi[i] = m;
-            }
-            FOR_I_CONSERVATIVE {
-                const rtype b = coefficients(row, l, lane, i);
-                for (uint8_t j = 0; j < N_DIM; j++) dU[i][j] += b * dphi[j];
-            }
-            l++;
-        };
-        for (uint8_t d = 1; d <= DEG; d++) {
-            if constexpr (N_DIM == 2) {
-                for (uint8_t b = 0; b <= d; b++) {
-                    const uint8_t e[3] = {static_cast<uint8_t>(d - b), b, 0};
-                    add(e);
-                }
-            } else {
-                for (int a = d; a >= 0; a--) {
-                    for (int b = d - a; b >= 0; b--) {
-                        const uint8_t e[3] = {static_cast<uint8_t>(a), static_cast<uint8_t>(b),
-                                              static_cast<uint8_t>(d - a - b)};
-                        add(e);
-                    }
-                }
-            }
-        }
-    }
-};
-
-/**
- * @brief The face quadrature points of the reconstruction, at which the face
- *        values are: on straight 2D faces the Gauss points between the face's
- *        nodes, else the faces' own points (3D, curved 2D faces).
- */
-struct FacePoints {
-    Kokkos::View<rtype **> gauss;                // 2D: (q, 0) on [-1, 1]
-    FaceNodes face_nodes;
-    NodeCoords node_coords;
-    Kokkos::View<rtype *[N_DIM]> face_coords;
-    Kokkos::View<rtype ***> face_quad_points;    // (face, q, dim), or empty
-    Kokkos::View<rtype *[4]> face_rule;          // 3D: planar faces' points (planar_face_point)
-
-    /** @brief Point q of face f, in its cell 0's frame. */
-    KOKKOS_INLINE_FUNCTION
-    void point(const uint32_t f, const uint8_t q, rtype * x) const {
-        if (face_quad_points.extent(0) > 0) {
-            FOR_I_DIM x[i] = face_quad_points(f, q, i);
-            return;
-        }
-        if constexpr (N_DIM == 3) {
-            planar_face_point(planar_face(face_nodes, node_coords, f), face_rule, q, x);
-        } else {
-            const uint32_t a = face_nodes(f, 0), b = face_nodes(f, 1);
-            const rtype s = 0.5_r * gauss(q, 0);
-            FOR_I_DIM x[i] = face_coords(f, i) + s * (node_coords(b, i) - node_coords(a, i));
-        }
-    }
-};
-
-/**
  * @brief Integrates the viscous stress and heat flux over every face (one-point
  *        rule) and adds them to face_flux (see ConvectiveFluxFunctor).
  *
@@ -234,15 +139,15 @@ struct ViscousFluxFunctor {
     Kokkos::View<rtype *[3]> sgs;         // LES: (cell, [mu_t, lambda_t, -]), else empty
     bool sgs_only = false;                // LES budget: the SGS stress and heat flux alone
     WallModelFlux wall_model = {};        // wall-modeled LES: the modeled walls' flux, else empty
-    // viscous_gradients = "reconstruction": the cells' polynomials, and the face values and quadrature they
-    // are evaluated with (ConvectiveFluxFunctor's); interior faces between smooth cells then integrate
-    // the flux over the face points
-    CellPolynomials polynomials = {};
-    FacePoints points = {};
-    Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_solution = {};
+    // viscous_gradients = "reconstruction": the values and gradients of the cells' polynomials at the face
+    // points, and the face quadrature (ConvectiveFluxFunctor's); faces of smooth cells then integrate the flux
+    // over the face points
+    FacePointGradients point_gradients = {};
+    Kokkos::View<uint8_t *> fitted_walls = {};  // (face): 1 on wall faces whose cell has a wall fit (TENO::wall_fits)
     Kokkos::View<rtype *> quad_weights = {};
     FaceWeights<> face_weights = {};
     Kokkos::View<rtype ***> quad_normals = {};
+    Kokkos::View<rtype *> planar_area = {};  // axisymmetric: the faces' planar lengths, as face_weights carry r
     rtype jump_damping = 4.0_r / 3.0_r;
 
     static constexpr uint8_t NQ = N_DIM + 1;  // [u, T]
@@ -323,24 +228,45 @@ struct ViscousFluxFunctor {
         out[N_DIM + 1] = A * energy;
     }
 
-    /** @brief u, T and their gradients of face state W (face_solution) with conservative gradients dU. */
-    KOKKOS_INLINE_FUNCTION
-    void point_state(const rtype * W_q, const rtype dU[N_CONSERVATIVE][N_DIM], rtype * q, rtype g[NQ][N_DIM]) const {
-        const rtype rho = W_q[0];
-        const rtype * u = W_q + 1;
-        const rtype T = W_q[N_DIM + 1] / (rho * physics.R);
-        for (uint8_t k = 0; k < N_DIM; k++) q[k] = u[k];
-        q[N_DIM] = T;
-        const rtype u2 = dot<N_DIM>(u, u);
-        FOR_I_DIM {
-            rtype dp = dU[N_DIM + 1][i] - 0.5_r * u2 * dU[0][i];
-            for (uint8_t k = 0; k < N_DIM; k++) {
-                g[k][i] = (dU[1 + k][i] - u[k] * dU[0][i]) / rho;
-                dp -= rho * u[k] * g[k][i];
-            }
-            dp *= physics.gamma - 1.0_r;
-            g[N_DIM][i] = (dp - physics.R * T * dU[0][i]) / (rho * physics.R);
+    /**
+     * @brief Integrates point_flux(q, n, total, r) over the quadrature points
+     *        of face i_face (n the unit normal at point q, total the weighted
+     *        sum it adds to, r its radius in axisymmetric runs, else 0) and
+     *        adds the result times the face area to out.
+     */
+    template <typename PointFlux>
+    KOKKOS_INLINE_FUNCTION void integrate_points(const uint32_t i_face, PointFlux && point_flux, rtype * out) const {
+        rtype n_face[N_DIM], n_vec[N_DIM];
+        FOR_I_DIM n_vec[i] = normals(i_face, i);
+        unit<N_DIM>(n_vec, n_face);
+        uint8_t n_quad;
+        if constexpr (N_DIM == 2) {
+            n_quad = static_cast<uint8_t>(quad_weights.extent(0));
+        } else {
+            n_quad = static_cast<uint8_t>(face_weights.extent(1));
         }
+        rtype total[N_CONSERVATIVE] = {};
+        for (uint8_t q = 0; q < n_quad; q++) {
+            rtype w_q, r = 0.0_r;
+            if constexpr (N_DIM == 2) {
+                w_q = face_weights.extent(0) ? face_weights(i_face, q) : quad_weights(q);
+                if (axisymmetric) {
+                    // Weights r_q w_q (Solver::init_axisymmetric_weights), zero on the axis
+                    if (w_q == 0.0_r) continue;
+                    r = w_q / quad_weights(q);
+                }
+            } else {
+                w_q = face_weights(i_face, q);
+                if (w_q == 0.0_r) continue;
+            }
+            rtype n_q[N_DIM], point[N_CONSERVATIVE] = {};
+            const rtype * n = quad_normal(quad_normals, i_face, q, n_face, n_q);
+            point_flux(q, n, point, r);
+            FOR_I_CONSERVATIVE total[i] += w_q * point[i];
+        }
+        // Weights sum to 2, on curved faces to twice their area over face_area
+        const rtype scale = 0.5_r * (axisymmetric ? planar_area(i_face) : face_area(i_face));
+        FOR_I_CONSERVATIVE out[i] += scale * total[i];
     }
 
     /**
@@ -349,8 +275,8 @@ struct ViscousFluxFunctor {
      *        gradients plus the jump of their values over the distance of the
      *        cell centers along the normal, by jump_damping (Nishikawa 2010).
      */
-    template <uint8_t DEG>
-    KOKKOS_INLINE_FUNCTION void polynomial_flux(const uint32_t i_face, rtype * out) const {
+    KOKKOS_INLINE_FUNCTION
+    void polynomial_flux(const uint32_t i_face, rtype * out) const {
         const int32_t c0 = cells_of_face(i_face, 0), c1 = cells_of_face(i_face, 1);
         rtype n_face[N_DIM], n_vec[N_DIM];
         FOR_I_DIM n_vec[i] = normals(i_face, i);
@@ -367,37 +293,14 @@ struct ViscousFluxFunctor {
             mu_t = 0.5_r * (sgs(c0, 0) + sgs(c1, 0));
             kappa_t = 0.5_r * (sgs(c0, 1) + sgs(c1, 1));
         }
-        uint8_t n_quad;
-        if constexpr (N_DIM == 2) {
-            n_quad = static_cast<uint8_t>(quad_weights.extent(0));
-        } else {
-            n_quad = static_cast<uint8_t>(face_weights.extent(1));
-        }
-        rtype total[N_CONSERVATIVE] = {};
-        for (uint8_t q = 0; q < n_quad; q++) {
-            rtype w_q;
-            if constexpr (N_DIM == 2) {
-                w_q = face_weights.extent(0) ? face_weights(i_face, q) : quad_weights(q);
-            } else {
-                w_q = face_weights(i_face, q);
-                if (w_q == 0.0_r) continue;
-            }
-            rtype n_q[N_DIM];
-            const rtype * n = quad_normal(quad_normals, i_face, q, n_face, n_q);
-            rtype x[N_DIM], x_1[N_DIM];
-            points.point(i_face, q, x);
-            periodic.backward(s, x, x_1);
-            // One side at a time, so that a single set of conservative gradients is live
-            auto side = [&](const uint8_t k, rtype * q_k, rtype g_k[NQ][N_DIM]) {
-                rtype dU[N_CONSERVATIVE][N_DIM], W_k[N_CONSERVATIVE];
-                polynomials.gradient<DEG>(k ? c1 : c0, k ? x_1 : x, dU);
-                if (k && periodic.rotated()) periodic.rotate_gradients(s, dU, N_CONSERVATIVE, 1);
-                FOR_I_CONSERVATIVE W_k[i] = face_solution(i_face, q, k, i);
-                point_state(W_k, dU, q_k, g_k);
-            };
+        integrate_points(i_face, [&](const uint8_t q, const rtype * n, rtype * point, const rtype r) {
             rtype qa[NQ], ga[NQ][N_DIM], qb[NQ], gb[NQ][N_DIM], q_f[NQ], g_f[NQ][N_DIM];
-            side(0, qa, ga);
-            side(1, qb, gb);
+            point_gradients.load(i_face, q, 0, qa, ga);
+            point_gradients.load(i_face, q, 1, qb, gb);
+            if (periodic.rotated()) {
+                periodic.rotate(s, qb);
+                periodic.rotate_gradients(s, gb, NQ, 0);
+            }
             for (uint8_t k = 0; k < NQ; k++) {
                 q_f[k] = 0.5_r * (qa[k] + qb[k]);
                 const rtype jump = (qb[k] - qa[k]) * inv_d;
@@ -411,13 +314,81 @@ struct ViscousFluxFunctor {
                 kappa += kappa_t;
             }
             rtype tau_n[N_DIM];
-            viscous_traction(mu, g_f, n, tau_n);
-            total[N_DIM + 1] += w_q * (dot<N_DIM>(q_f, tau_n) + kappa * dot<N_DIM>(g_f[N_DIM], n));
-            FOR_I_DIM total[1 + i] += w_q * tau_n[i];
-        }
-        // Weights sum to 2, on curved faces to twice their area over face_area
-        const rtype scale = 0.5_r * face_area(i_face);
-        FOR_I_CONSERVATIVE out[i] += scale * total[i];
+            viscous_traction(mu, g_f, n, tau_n, axisymmetric ? hoop_divergence(r, q_f, g_f) : 0.0_r);
+            point[N_DIM + 1] = dot<N_DIM>(q_f, tau_n) + kappa * dot<N_DIM>(g_f[N_DIM], n);
+            FOR_I_DIM point[1 + i] = tau_n[i];
+        }, out);
+    }
+
+    /**
+     * @brief Flux of wall face i_face (condition bc) whose cell has a wall fit
+     *        (TENO::wall_fits): at each quadrature point the fit's gradients
+     *        plus the jump from its values to the wall's (velocity, and the
+     *        temperature of isothermal walls) over twice the distance of the
+     *        cell center from the wall, by jump_damping, as an interior face
+     *        to the cell's mirror image would see it.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void polynomial_wall_flux(const uint32_t i_face, const BoundaryCondition & bc, rtype * out) const {
+        const int32_t c0 = cells_of_face(i_face, 0);
+        rtype n_face[N_DIM], n_vec[N_DIM];
+        FOR_I_DIM n_vec[i] = normals(i_face, i);
+        unit<N_DIM>(n_vec, n_face);
+        rtype dn = 0.0_r;
+        FOR_I_DIM dn += (face_coords(i_face, i) - cell_coords(c0, i)) * n_face[i];
+        const rtype inv_d = jump_damping / (2.0_r * Kokkos::fabs(dn));
+        const bool isothermal = bc.type == BoundaryType::WALL_ISOTHERMAL;
+        const uint8_t n_set = isothermal ? NQ : N_DIM;
+        const rtype heat_flux = bc.type == BoundaryType::WALL_HEAT_FLUX ? bc.data[N_DIM + 1] : 0.0_r;
+        integrate_points(i_face, [&](const uint8_t q, const rtype * n, rtype * point, const rtype r) {
+            rtype qa[NQ], g_f[NQ][N_DIM], q_f[NQ];
+            point_gradients.load(i_face, q, 0, qa, g_f);
+            for (uint8_t k = 0; k < N_DIM; k++) q_f[k] = bc.data[1 + k];
+            q_f[N_DIM] = isothermal ? bc.data[0] : qa[N_DIM];
+            for (uint8_t k = 0; k < n_set; k++) {
+                const rtype jump = (q_f[k] - qa[k]) * inv_d;
+                FOR_I_DIM g_f[k][i] += jump * n[i];
+            }
+            rtype mu = physics.viscosity(q_f[N_DIM]);
+            rtype kappa = physics.conductivity(mu);
+            if (sgs_only) mu = kappa = 0.0_r;
+            rtype tau_n[N_DIM];
+            viscous_traction(mu, g_f, n, tau_n, axisymmetric ? hoop_divergence(r, q_f, g_f) : 0.0_r);
+            point[N_DIM + 1] = dot<N_DIM>(q_f, tau_n) + (isothermal ? kappa * dot<N_DIM>(g_f[N_DIM], n) : heat_flux);
+            FOR_I_DIM point[1 + i] = tau_n[i];
+        }, out);
+    }
+
+    /**
+     * @brief Flux of symmetry face i_face from its cell's polynomial: the
+     *        normal stress alone at each quadrature point, which does no work.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void polynomial_symmetry_flux(const uint32_t i_face, rtype * out) const {
+        integrate_points(i_face, [&](const uint8_t q, const rtype * n, rtype * point, const rtype r) {
+            rtype qa[NQ], ga[NQ][N_DIM];
+            point_gradients.load(i_face, q, 0, qa, ga);
+            rtype mu = physics.viscosity(qa[N_DIM]);
+            if (sgs_only) mu = 0.0_r;
+            rtype tau_n[N_DIM];
+            viscous_traction(mu, ga, n, tau_n, axisymmetric ? hoop_divergence(r, qa, ga) : 0.0_r);
+            const rtype tau_nn = dot<N_DIM>(tau_n, n);
+            FOR_I_DIM point[1 + i] = tau_nn * n[i];
+        }, out);
+    }
+
+    /**
+     * @brief Adds the polynomial flux of wall face i_face (polynomial_wall_flux) to out, if the face has one:
+     *        a wall of a fitted cell whose point data are usable.
+     */
+    KOKKOS_INLINE_FUNCTION
+    bool fitted_wall_flux(const uint32_t i_face, rtype * out) const {
+        if (!point_gradients.on() || cells_of_face(i_face, 1) >= 0 || !point_gradients.usable(i_face, 0)) return false;
+        if (fitted_walls.extent(0) == 0 || !fitted_walls(i_face)) return false;
+        const BoundaryCondition & bc = boundaries.bcs(boundaries.face_bc(i_face));
+        if (!bc.is_wall()) return false;
+        polynomial_wall_flux(i_face, bc, out);
+        return true;
     }
 
     KOKKOS_INLINE_FUNCTION
@@ -439,13 +410,20 @@ struct ViscousFluxFunctor {
                 return;
             }
         }
-        if (c1 >= 0 && polynomials.on() && polynomials.smooth(c0) && polynomials.smooth(c1)) {
-            switch (polynomials.degree) {
-                case 3: polynomial_flux<3>(i_face, out); break;
-                case 4: polynomial_flux<4>(i_face, out); break;
-                default: polynomial_flux<5>(i_face, out); break;
+        if (point_gradients.on() && point_gradients.usable(i_face, 0)) {
+            if (c1 >= 0) {
+                if (point_gradients.usable(i_face, 1)) {
+                    polynomial_flux(i_face, out);
+                    return;
+                }
+            } else {
+                if (fitted_wall_flux(i_face, out)) return;
+                const BoundaryCondition & bc = boundaries.bcs(boundaries.face_bc(i_face));
+                if (bc.type == BoundaryType::SYMMETRY) {
+                    polynomial_symmetry_flux(i_face, out);
+                    return;
+                }
             }
-            return;
         }
         rtype n[N_DIM];
         rtype n_vec[N_DIM];
