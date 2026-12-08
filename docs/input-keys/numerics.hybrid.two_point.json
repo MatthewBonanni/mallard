@@ -1,5 +1,8 @@
 {
  "default": "\"keep\"",
+ "defaults_by_dim": {
+  "2": "\"ranocha\""
+ },
  "dims": [
   2
  ],
