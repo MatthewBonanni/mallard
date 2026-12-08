@@ -7,6 +7,9 @@
    "t"
   ]
  },
+ "for_types": [
+  "rectangle"
+ ],
  "set_in": [
   "examples/hydrogen_slab/input.toml"
  ]

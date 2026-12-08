@@ -1,0 +1,16 @@
+{
+ "dims": [
+  3
+ ],
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "for_types": [
+  "box"
+ ],
+ "set_in": [
+  "examples/droplet_turbulence/input.toml"
+ ]
+}

@@ -1,6 +1,24 @@
 {
+ "alternatives": [
+  {
+   "keys": [
+    [
+     "X"
+    ],
+    [
+     "Y"
+    ]
+   ],
+   "required": true
+  }
+ ],
  "dims": [
+  2,
   3
  ],
- "set_in": []
+ "form": "table",
+ "references": "boundaries",
+ "set_in": [
+  "examples/methane_spray/input.toml"
+ ]
 }

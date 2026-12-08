@@ -2,10 +2,10 @@
 
 mallard.open reads every file Mallard writes or reads through the solver's own reader (libmallard2d/3d, a build
 with -DMallard_ENABLE_PYTHON=ON); mallard.info, mallard.diff, mallard.report, mallard.pack and mallard.post run
-the mallard executable. The modules vtkhdf, vtu, h5, tables, stencils and restart are the h5py and numpy readers
-the example, documentation and setup scripts in tools/ still use. mallard.Case, mallard.Session and mallard.Solver
-run cases in this process through the solver bindings (a build with -DMallard_ENABLE_PYTHON_BINDINGS=ON), loaded
-only when used.
+the mallard executable; mallard.validate is the runner of `mallard validate`. The modules vtkhdf, vtu, h5,
+tables, stencils and restart are the h5py and numpy readers the example, documentation and setup scripts in
+tools/ still use. mallard.Case, mallard.Session and mallard.Solver run cases in this process through the solver
+bindings (a build with -DMallard_ENABLE_PYTHON_BINDINGS=ON), loaded only when used.
 """
 from . import post
 from ._version import __version__

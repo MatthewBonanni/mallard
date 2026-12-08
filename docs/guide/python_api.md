@@ -254,6 +254,35 @@ Options: `quantity`, `time`, `average`, `order`, `safety_factor`, `sizes`, `fiel
 (`mallard post convergence --help`). A quantity that diverges is a result, not an error (exit status 1
 with a report): each quantity's verdict says so.
 
+## `mallard.validate`
+
+### `mallard.validate.verdict(directory, metrics)`
+
+Reports the metrics a case's script measured: {name: value}, or {name: (value, reference)} for a
+reference the script computes (an exact solution of the input's parameters). Under `mallard validate`,
+hands them to the runner and returns 0; run by hand, compares them with the tolerances of DIRECTORY's
+validate.toml (the full variant of the case that names them), prints each, and returns 1 if one fails.
+
+### `mallard.validate.cases(root=None)`
+
+Every case of the validate.toml files under ROOT (default: the data directory), in the order of their
+names. Raises CaseError for a malformed file or a name used twice.
+
+### `mallard.validate.load(path)`
+
+The cases of a validate.toml, each a dict: name, title, validates, reference, reference_kind, tags, dim,
+ranks, docs, directory, full (runs, scripts, metrics, cost) and reduced (the same, or None). Raises CaseError
+when the file is not as docs/guide/validation.md describes.
+
+### `mallard.validate.compare(m, value, reference=None)`
+
+Whether a metric's value is within its tolerance, and the reference it was compared with (the case's,
+else the script's). A NaN never passes; abs and rel need a reference.
+
+### `mallard.validate.CaseError`
+
+A validate.toml that does not describe its cases as docs/guide/validation.md says.
+
 ## Running cases
 
 ### `mallard.Case`
@@ -706,6 +735,8 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.NumericsHybrid()` | `[numerics.hybrid]` | `central`, `dilatation_scale`, `dissipation`, `sensor_threshold`, `two_point`, `upwind_floor` |
 | `config.Output()` | `[output]` | `async_`, `check_interval`, `divergence_report`, `hash_mesh`, `health`, `heartbeat_interval`, `io_threads`, `mixture`, `reference`, `report`, `run_log`, `stall_steps`, `steady_residual`, `write_stencils` |
 | `config.OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
+| `config.OutputMixtureFuel()` | `[output.mixture.fuel]` | `X`, `Y`, `balance` |
+| `config.OutputMixtureOxidizer()` | `[output.mixture.oxidizer]` | `X`, `Y`, `balance` |
 | `config.OutputMixtureProgress()` | `[output.mixture.progress]` | `T_burnt`, `T_unburnt`, `species` |
 | `config.Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
 | `config.Particles()` | `[particles]` | `capacity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `specific_heat`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
@@ -724,17 +755,17 @@ Typed configs: a class per table of the input, generated from the key catalog by
 | `config.Physics()` | `[physics]` | `C_Z`, `C_chi`, `Pr`, `T_mu_ref`, `T_ref`, `axisymmetric`, `gamma`, `gas`, `lewis`, `mechanism`, `mu`, `p_ref`, `phase`, `rho_ref`, `soret`, `sutherland_S`, `table`, `transport`, `type`, `units`, `variance`, `viscosity_exponent`, `viscosity_model` |
 | `config.Probes(index)` | `[[probes]]` | `average`, `boundary`, `boundary_type`, `continuity`, `copies`, `end`, `fields`, `file`, `format`, `interval`, `moment_center`, `n_points`, `name`, `pivot`, `point`, `reductions`, `reductions_file`, `reference`, `region`, `rotate`, `samples`, `sampling`, `scale`, `spectra`, `start`, `time_interval`, `translate`, `type` |
 | `config.Radiation()` | `[radiation]` | `T_ambient`, `model`, `species` |
-| `config.Region()` | `A region (docs/input.md#regions)` | `a`, `axis`, `b`, `base`, `base_radius`, `center`, `condition`, `edge`, `f`, `field`, `file`, `filled`, `flip`, `inner_radius`, `length`, `major_radius`, `minor_radius`, `normal`, `of`, `pivot`, `point`, `radius`, `reference`, `regions`, `repeat`, `resolution`, `rotate`, `scale`, `semi_axes`, `size`, `top_radius`, `translate`, `type`, `units`, `value`, `vertices` |
+| `config.Region()` | `A region (docs/input.md#regions)` | `a`, `axis`, `b`, `base`, `base_radius`, `bounds`, `center`, `condition`, `edge`, `f`, `field`, `file`, `filled`, `flip`, `inner_radius`, `length`, `major_radius`, `minor_radius`, `normal`, `of`, `pivot`, `point`, `radius`, `reference`, `regions`, `repeat`, `resolution`, `rotate`, `scale`, `semi_axes`, `size`, `top_radius`, `translate`, `type`, `units`, `value`, `vertices` |
 | `config.RegionRepeat()` | `[region.repeat]` | `count`, `pivot`, `rotate`, `translate` |
-| `config.RegionRepeatRotate()` | `[region.repeat.rotate]` | `angle`, `axis` |
+| `config.RegionRepeatRotate()` | `[region.repeat.rotate]` | `angle`, `axes`, `axis` |
 | `config.RegionRotate()` | `[region.rotate]` | `angle`, `axes`, `axis` |
-| `config.Regions(name)` | `[regions.NAME]` | `a`, `axis`, `b`, `base`, `base_radius`, `center`, `condition`, `edge`, `f`, `field`, `file`, `filled`, `flip`, `inner_radius`, `length`, `major_radius`, `minor_radius`, `normal`, `of`, `pivot`, `point`, `radius`, `reference`, `regions`, `repeat`, `resolution`, `rotate`, `scale`, `semi_axes`, `size`, `top_radius`, `translate`, `type`, `units`, `value`, `vertices` |
+| `config.Regions(name)` | `[regions.NAME]` | `a`, `axis`, `b`, `base`, `base_radius`, `bounds`, `center`, `condition`, `edge`, `f`, `field`, `file`, `filled`, `flip`, `inner_radius`, `length`, `major_radius`, `minor_radius`, `normal`, `of`, `pivot`, `point`, `radius`, `reference`, `regions`, `repeat`, `resolution`, `rotate`, `scale`, `semi_axes`, `size`, `top_radius`, `translate`, `type`, `units`, `value`, `vertices` |
 | `config.Run()` | `[run]` | `cfl`, `control_file_interval`, `control_socket`, `cuda_graphs`, `dt`, `keep_last_good`, `n_steps`, `step_queue`, `t_stop`, `t_wall_stop` |
 | `config.Source()` | `[source]` | `gravity`, `mass_flow`, `rho`, `rhoE`, `rhoY`, `rhou`, `time_dependent` |
 | `config.Sources(index)` | `[[sources]]` | `name`, `region`, `rho`, `rhoE`, `rhoY`, `rhou`, `total` |
 | `config.Sponges(index)` | `[[sponges]]` | `T`, `X`, `Y`, `balance`, `p`, `region`, `strength`, `u` |
 | `config.Statistics()` | `[statistics]` | `batch`, `conditional`, `confidence`, `convergence`, `fields`, `interval`, `phase`, `products`, `reset`, `spectra`, `t_start` |
-| `config.StatisticsConditional()` | `[[statistics.conditional]]` | `bins`, `fields`, `file`, `interval`, `on`, `range`, `region`, `t_start`, `weight` |
+| `config.StatisticsConditional()` | `[[statistics.conditional]]` | `bins`, `fields`, `file`, `interval`, `on`, `particles`, `range`, `region`, `t_start`, `weight` |
 | `config.StatisticsConvergence()` | `[statistics.convergence]` | `batches`, `confidence`, `file`, `min_samples`, `signals`, `tolerance`, `variance_tolerance` |
 | `config.StatisticsPhase()` | `[statistics.phase]` | `bins`, `fields`, `interval`, `level`, `period`, `probe`, `t_reference`, `t_start`, `variable` |
 | `config.StatisticsSpectra()` | `[statistics.spectra]` | `average`, `directions`, `fields`, `file`, `interval`, `products`, `t_start` |
