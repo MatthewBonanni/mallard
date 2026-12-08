@@ -181,6 +181,7 @@ TEST(PolyhedraTest, LimiterFramesOfPolyhedraAreTheAxesAndNeverTheFlows) {
     write_checkerboard_polymesh(dir, 4, 0.04);
     auto mesh = std::make_shared<Mesh>();
     mesh->init_file(dir);
+    mesh->copy_host_to_device();
     auto muscl = std::make_unique<MUSCL>();
     muscl->set_mesh(mesh);
     muscl->set_boundaries(make_uniform_boundaries(*mesh, BoundaryType::OUTLET_EXTRAPOLATION));

@@ -1034,7 +1034,8 @@ struct LimiterFunctor {
         gradient_to_frame(frame, grad);
         velocity_to_frame(frame, W_i);
         rtype phi[N_CONSERVATIVE];
-        limit(i_cell, W_i, W_min, W_max, grad, table ? tables.offsets_of(i_cell) : nullptr, phi, flow ? U : nullptr, n);
+        limit(i_cell, W_i, W_min, W_max, grad, table ? tables.offsets_of(i_cell) : nullptr, phi,
+              (flow && n <= MAX_FACES) ? U : nullptr, n);
         FOR_I_CONSERVATIVE limiters(i_cell, i) = phi[i];
     }
 
@@ -1289,7 +1290,7 @@ struct MUSCLCellFunctor {
             }
             velocity_to_frame(frame, W_r);
             gradient_to_frame(frame, g_r);
-            limiter.limit(c, W_r, W_min, W_max, g_r, r, phi, flow ? U : nullptr, n);
+            limiter.limit(c, W_r, W_min, W_max, g_r, r, phi, (flow && n <= LimiterFunctor::MAX_FACES) ? U : nullptr, n);
         } else {
             limiter.limit(c, W_i, W_min, W_max, g, r, phi);
         }
