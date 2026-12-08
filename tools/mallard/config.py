@@ -1772,7 +1772,7 @@ class Boundaries(Table):
         nscbc: A key of the input.
         origin: A key of the input.
         p: Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
-        precursor: 3D.
+        precursor: A key of the input.
         profile: 2D.
         q: Heat flux (kg s^-3), a number in SI units or a quantity with its unit; required; 2D.
         rho: 2D.
@@ -2531,7 +2531,7 @@ class Probes(Table):
         'type': ('type', 'value', None),
     }
 
-    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, continuity: Literal['discontinuous', 'C0'] | str | None = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'planes', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: ProbesRegion | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: float | str | tuple | None = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'plane', 'point', 'points', 'polyline'] | str | None = None):
+    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, continuity: Literal['C0', 'discontinuous'] | str | None = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'planes', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: ProbesRegion | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: float | str | tuple | None = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'plane', 'point', 'points', 'polyline'] | str | None = None):
         r"""
         average: `true`: write the running time averages of the samples instead (columns `MEAN_<variable>`),
             sampled on the `[statistics]` schedule (below); default `false`.
@@ -2544,7 +2544,7 @@ class Probes(Table):
             polynomials' degree, as the C0 snapshots show it, continuous from cell to cell; the sampling block
             records `"continuity": "C0"`. Implies `sampling = "point"`; `"cell"` is an error, as are fields with no
             value at a point (statistics, fluxes, `RHOY_*`), boundary probes, and regions that move or follow the
-            solution. On curved cells, the nodes and samples lie on their exact shape. One of discontinuous, C0.
+            solution. On curved cells, the nodes and samples lie on their exact shape. One of C0, discontinuous.
         copies: `"combined"` (default): a region with `repeat` is one region; `"each"`: one probe per copy,
             `<name>_copy<k>`, each writing its reductions to `reductions_file` with `_copy<k>` before the extension
             (Arrays of copies). One of combined, each.

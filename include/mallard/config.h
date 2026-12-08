@@ -2076,7 +2076,7 @@ class Boundaries : public Table {
         /** @brief Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
          */
         Boundaries & p(Quantity v) { put("p", v); return *this; }
-        /** @brief 3D.
+        /** @brief A key of the input.
          */
         Boundaries & precursor(const BoundariesPrecursor & t) { put("precursor", t); return *this; }
         /** @brief precursor as a value (a region's name, an inline table). */
@@ -2967,7 +2967,7 @@ class Probes : public Table {
          *        degree, as the C0 snapshots show it, continuous from cell to cell; the sampling block records
          *        `"continuity": "C0"`. Implies `sampling = "point"`; `"cell"` is an error, as are fields with no value at
          *        a point (statistics, fluxes, `RHOY_*`), boundary probes, and regions that move or follow the solution. On
-         *        curved cells, the nodes and samples lie on their exact shape. One of discontinuous, C0.
+         *        curved cells, the nodes and samples lie on their exact shape. One of C0, discontinuous.
          */
         Probes & continuity(std::string_view v) { put("continuity", v); return *this; }
         /** @brief `"combined"` (default): a region with `repeat` is one region; `"each"`: one probe per copy,
