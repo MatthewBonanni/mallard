@@ -1,7 +1,9 @@
 {
+ "description": "(mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeregions",
  "set_in": []
 }
