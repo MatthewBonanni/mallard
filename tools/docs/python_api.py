@@ -40,6 +40,7 @@ SECTIONS = [
                                               "run_files", "run_record"]),
     ("Commands", "commands", "mallard.", ["info", "diff", "report", "pack", "command", "CommandError"]),
     ("`mallard.post`", "post", "mallard.post.", ["extract", "derive", "average", "convergence"]),
+    ("`mallard.validate`", "validate", "mallard.validate.", ["verdict", "cases", "load", "compare", "CaseError"]),
     ("Running cases", "_solver", "mallard.", ["Case", "Session", "Solver", "DeviceArray", "Error"]),
 ]
 
@@ -216,7 +217,7 @@ def all_names():
 def coverage():
     """Names of __all__ the reference leaves out, and names it documents that __all__ does not have."""
     exported = set(all_names())
-    documented = {n for _, module, _, names in SECTIONS if module != "post" for n in names}
+    documented = {n for _, _, prefix, names in SECTIONS if prefix == "mallard." for n in names}
     missing = sorted(exported - documented - set(MODULES))
     stale = sorted(documented - exported)
     post = ast.parse((PACKAGE / "post.py").read_text())

@@ -2,6 +2,14 @@
  "dims": [
   2
  ],
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "for_types": [
+  "disk"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ]
