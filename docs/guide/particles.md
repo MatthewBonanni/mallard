@@ -1488,11 +1488,12 @@ In practice:
   (never) included. Sort more often (5 to 10) when particles cross a cell in a
   few steps, less often when they barely move:
 
-  ```toml
-  [particles]
-  type = "tracer"
-  sort_interval = 10
-  ```
+    ```toml
+    [particles]
+    type = "tracer"
+    sort_interval = 10
+    ```
+
 - **Several ranks.** Particles that change rank go through the host at every
   step, which takes distributed runs with particles out of CUDA graphs. On one
   GPU, steps with particles are graphed.
