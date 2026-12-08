@@ -1480,6 +1480,19 @@ In practice:
   of particles costs memory and time.
 - **Linear fits.** With `FO`, `MUSCL` or troubled TENO cells, the cells
   holding particles (only those) compute a least-squares gradient each stage.
+- **Sorting.** Every `sort_interval` steps (default 20) each rank moves its
+  particles into its first slots, ordered by the cell holding them, and so
+  along the mesh's [cell numbering](performance.md#cell-numbering): neighboring
+  particles then read neighboring cells' data and polynomials, and the empty
+  slots gather at the end. Results are bitwise the same with any interval, 0
+  (never) included. Sort more often (5 to 10) when particles cross a cell in a
+  few steps, less often when they barely move:
+
+  ```toml
+  [particles]
+  type = "tracer"
+  sort_interval = 10
+  ```
 - **Several ranks.** Particles that change rank go through the host at every
   step, which takes distributed runs with particles out of CUDA graphs. On one
   GPU, steps with particles are graphed.

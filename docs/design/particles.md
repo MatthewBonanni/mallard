@@ -42,8 +42,9 @@ integrated block).
 
 Removing and inserting never moves a live particle: free slots are found by a
 prefix sum over `id == EMPTY`, and the *k*-th incoming particle takes the
-*k*-th free slot. Slot order never enters a result: particles do not interact
-in this layer, and output sorts by id.
+*k*-th free slot. Only the periodic [sort by cell](#sorting-by-cell-540) moves
+them. Slot order never enters a result: particles do not interact in this
+layer, and output sorts by id.
 
 The default capacity is the global particle count, so that every rank can hold
 every particle and migration never runs out of slots: the seeds plus, for each
@@ -188,6 +189,45 @@ order of kernels. Its stages read the polynomial of its start cell, which is
 owned, and the flow is bitwise independent of the rank count, so trajectories
 are too (tested on 2 and 3 ranks). Counters of removed particles are integer
 atomics.
+
+## Sorting by cell (#540)
+
+Particles enter the free slots wherever they are and then move through the
+mesh, so after a while consecutive slots hold particles of unrelated cells:
+the stage kernels gather the cell data, polynomials and TENO tables of
+scattered cells, deposition groups its slots by cell from scratch, and the
+empty slots are spread among the live ones. Every `[particles] sort_interval`
+steps (default 20; 0 never), after relocation, migration and injection,
+`Particles::sort` moves the live particles into the first slots ordered by
+local cell, and within a cell by id. Local cells follow the rank's locality
+numbering (#478: Hilbert curve or structured blocks), so the particle order
+inherits it, and particles of neighboring cells share cache lines of cell
+data.
+
+`particles::CellSort` is a counting sort: integer atomic counts per cell, an
+exclusive scan of the counts into each cell's range of new slots, a scatter of
+the slots into their cells' ranges by atomic decrements, and then a sort of
+each cell's range by id (insertion below 17 slots, heapsort above). The
+scatter's order within a cell depends on the schedule; the sort by id removes
+that, so the permutation is a function of the cells and ids alone, and the
+same on every backend and thread count. Each array a slot carries from one
+step to the next (`x`, `aux`, `props`, `id`, `cell`, the injected particles'
+`at_gas` flags, and the crossings' start positions and ids) is then gathered
+into one scratch buffer, of the widest array's bytes per slot, and copied
+back, so the Views keep their allocations and the step graph's pointers stay
+valid; empty slots get `EMPTY` ids and zeros. Arrays a step rewrites before
+reading (stage scratch, `step_start`, deposition values, droplet work memory)
+are left alone. Every kernel has a size fixed at setup and nothing is read
+back to the host, so the sort runs inside the step graph under a conditional
+node set from the device step counter, and in the host's step through
+`Particles::sort_due`.
+
+Results are bitwise the same with and without sorting, on any rank count and
+with step graphs or without (`ParticleSortTest`), because nothing depends on
+the slot order: each particle's update reads only its own slot and the flow,
+deposition and probe sums are exact, and output sorts by id (snapshot rows
+come in slot order, as they come in rank order). The sort costs about two
+passes over the particle arrays.
 
 ## Injection (#759)
 
@@ -634,9 +674,10 @@ each output.
 - **Of #759:** injection from data (a file of particles, or another run's
   exits), moving injection regions, rates as expressions of time, arrays of
   injectors (#501), per-injector dispersion, and the case view's glyphs.
-- **Compaction**: kernels run over every slot; dense packing of the live
-  particles (or sorting them by cell, for memory locality) matters at the
-  scale of #291, with parcel splitting and merging.
+- **Shorter kernels**: kernels run over every slot; with the live particles
+  first after a sort (#540) they could run over the live count instead, which
+  needs that count on the device for the launch sizes of the step graph.
+  Parcel splitting and merging (#291).
 - **Particle fields in the registry** (#502) and Lagrangian statistics (#764).
 - **Further models** (#757 follow-ups): thermophoresis, the Basset force,
   splashing, drag and heat transfer of solid particles in mixtures,
