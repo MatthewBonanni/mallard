@@ -2,6 +2,23 @@
  "dims": [
   2
  ],
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "RHO",
+   "U_X",
+   "U_Y",
+   "P",
+   "T",
+   "MACH",
+   "H",
+   "VORTICITY",
+   "Q_CRITERION"
+  ]
+ },
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"

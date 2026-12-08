@@ -1,6 +1,7 @@
 {
  "dims": [
-  2
+  2,
+  3
  ],
  "expression": {
   "variables": [
@@ -8,6 +9,7 @@
   ]
  },
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"
  ]

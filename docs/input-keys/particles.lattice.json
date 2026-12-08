@@ -1,9 +1,12 @@
 {
  "dims": [
-  2
+  2,
+  3
  ],
  "form": "table",
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",

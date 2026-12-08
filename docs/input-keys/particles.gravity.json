@@ -1,7 +1,8 @@
 {
  "dimension": "acceleration (m s^-2)",
  "dims": [
-  2
+  2,
+  3
  ],
  "set_in": [
   "examples/particle_bounce/input.toml",
