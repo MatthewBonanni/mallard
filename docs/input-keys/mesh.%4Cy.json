@@ -45,6 +45,7 @@
   "examples/hydrogen_slab/input.toml",
   "examples/isotropic_turbulence/input.toml",
   "examples/methane_spray/input.toml",
+  "examples/moving_heat_source/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/noh_axisymmetric/input.toml",
   "examples/particle_bounce/input.toml",
