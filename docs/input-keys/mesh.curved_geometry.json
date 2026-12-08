@@ -7,6 +7,7 @@
  "for_types": [
   "annulus",
   "cartesian",
+  "cartesian_mixed",
   "cartesian_tri",
   "file",
   "wedge"

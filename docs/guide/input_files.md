@@ -760,9 +760,8 @@ composition (never required; `references = "species"`).
 tutorial, and of the inputs of `tools/dev/catalog_inputs/` for the keys none of
 them sets, in 2D and 3D, into [`docs/input-keys/`](../input-keys/), one file per
 key named by its path (percent-encoded outside lowercase letters, digits, `_`, `.`
-and `-`), which the website's input builder reads; `for_types`, `required_for`
-and `alternatives` merge over the inputs, so the catalog states the types the
-inputs cover. CI checks that it is up to
+and `-`); `for_types`, `required_for` and `alternatives` merge over the inputs,
+so the catalog states the types the inputs cover. CI checks that it is up to
 date, and `tools/dev/input_catalog.py docs`
 that every key this reference documents is in it and that the defaults it states
 match it.

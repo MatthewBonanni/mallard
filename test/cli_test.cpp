@@ -1354,7 +1354,7 @@ TEST(CliTest, ExpressionEvalIsTheSolversEvaluatorBitForBit) {
 
 TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     SKIP_UNDER_MPI();
-    // A failure names the output that is not JSON (a CI failure under the MPI launcher could not be reproduced)
+    // A failure names the output that is not JSON
     const auto parsed = [](const Result & r) {
         try {
             return json::parse(r.out);

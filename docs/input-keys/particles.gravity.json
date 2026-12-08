@@ -1,9 +1,11 @@
 {
  "dimension": "acceleration (m s^-2)",
  "dims": [
-  2
+  2,
+  3
  ],
  "for_types": [
+  "droplet",
   "solid"
  ],
  "set_in": [

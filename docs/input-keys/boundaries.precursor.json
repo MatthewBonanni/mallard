@@ -1,7 +1,12 @@
 {
  "dims": [
+  2,
   3
  ],
+ "for_types": [
+  "inlet_state"
+ ],
+ "form": "table",
  "set_in": [
   "examples/precursor_channel/input.toml"
  ]

@@ -2,6 +2,11 @@
  "dims": [
   3
  ],
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
  "set_in": [
   "tools/dev/catalog_inputs/3d/regions.toml"
  ]

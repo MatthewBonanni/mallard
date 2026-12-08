@@ -15,6 +15,7 @@
   "examples/isotropic_turbulence/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "examples/vortex_ring_3d/coarse.toml",
