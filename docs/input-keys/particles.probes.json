@@ -4,6 +4,7 @@
  ],
  "form": "array",
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",

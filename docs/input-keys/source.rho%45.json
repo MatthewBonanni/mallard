@@ -23,6 +23,7 @@
   ]
  },
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/heated_duct/closed.toml",
   "examples/heated_duct/closed_upt.toml",
   "examples/heated_duct/input.toml"

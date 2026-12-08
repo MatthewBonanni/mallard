@@ -2195,7 +2195,9 @@ ExampleOutcome run_example(const ExampleCase & c, const int depth) {
     o.t = solver.get_time();
     o.rejected = solver.get_rejected_steps();
     o.queued = solver.get_queued_steps();
-    o.host_steps = migrates_particles(solver);
+    // The host writes [[particles.crossings]] after every step, so none runs ahead of it
+    o.host_steps = migrates_particles(solver) ||
+                   (solver.get_particles() && !solver.get_particles()->crossing_files().empty());
     std::ifstream in(log);
     for (std::string line; std::getline(in, line);) {
         const json::Value v = json::parse(line);

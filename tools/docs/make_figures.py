@@ -18,6 +18,7 @@ Each module's figures are drawn by one call below, in alphabetical order.
 import argparse
 import sys
 
+import ash_plume
 import axisymmetric_curved
 import boundary_coordinates
 import boundary_data
@@ -77,6 +78,7 @@ def main():
     ap.add_argument("--mallard3d", help="3D Mallard executable, for the 3D region, probe and mesh-field figures")
     ap.add_argument("--mpirun", default="mpirun")
     args = ap.parse_args()
+    ash_plume.figures()
     axisymmetric_curved.figures()
     boundary_coordinates.figures(args.mallard, args.mallard3d)
     boundary_data.figures()

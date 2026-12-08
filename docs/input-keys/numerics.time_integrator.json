@@ -5,6 +5,7 @@
   3
  ],
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/autoignition_2d/input.toml",
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",

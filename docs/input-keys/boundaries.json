@@ -5,6 +5,7 @@
  ],
  "form": "array",
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/average_outlet/input.toml",
   "examples/average_outlet/local.toml",
   "examples/channel_inflow_retau180/input.toml",
