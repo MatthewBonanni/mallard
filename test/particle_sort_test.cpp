@@ -197,7 +197,7 @@ TEST(ParticleSortTest, SortingByCellLeavesEveryResultBitwiseTheSame) {
 }
 
 TEST(ParticleSortTest, ADefaultIntervalSortsAtItsMultiplesOnly) {
-    // 20 steps by default: in order after step 20, out of it again 3 steps later
+    // 10 steps by default: in order after step 10, out of it again 3 steps later
     const auto run = [](uint64_t n_steps) {
         std::string input = channel(0, (rank_scratch_dir() / ("default_" + std::to_string(n_steps))).string(),
                                     "step_queue = 0\n");
@@ -206,10 +206,10 @@ TEST(ParticleSortTest, ADefaultIntervalSortsAtItsMultiplesOnly) {
         Solver solver;
         solver.set_distributed(false);
         solver.init(parse_toml(input));
-        EXPECT_EQ(solver.get_particles()->get_sort_interval(), 20u);
+        EXPECT_EQ(solver.get_particles()->get_sort_interval(), 10u);
         solver.run();
         return solver.get_particles()->in_cell_order();
     };
-    EXPECT_TRUE(run(20));
-    EXPECT_FALSE(run(23));
+    EXPECT_TRUE(run(10));
+    EXPECT_FALSE(run(13));
 }

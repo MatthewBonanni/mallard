@@ -1480,7 +1480,7 @@ In practice:
   of particles costs memory and time.
 - **Linear fits.** With `FO`, `MUSCL` or troubled TENO cells, the cells
   holding particles (only those) compute a least-squares gradient each stage.
-- **Sorting.** Every `sort_interval` steps (default 20) each rank moves its
+- **Sorting.** At the start and every `sort_interval` steps (default 10) each rank moves its
   particles into its first slots, ordered by the cell holding them, and so
   along the mesh's [cell numbering](performance.md#cell-numbering): neighboring
   particles then read neighboring cells' data and polynomials, and the empty

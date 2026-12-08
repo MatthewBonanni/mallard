@@ -196,8 +196,9 @@ Particles enter the free slots wherever they are and then move through the
 mesh, so after a while consecutive slots hold particles of unrelated cells:
 the stage kernels gather the cell data, polynomials and TENO tables of
 scattered cells, deposition groups its slots by cell from scratch, and the
-empty slots are spread among the live ones. Every `[particles] sort_interval`
-steps (default 20; 0 never), after relocation, migration and injection,
+empty slots are spread among the live ones. At setup, and every
+`[particles] sort_interval` steps (default 10; 0 never) after relocation,
+migration and injection,
 `Particles::sort` moves the live particles into the first slots ordered by
 local cell, and within a cell by id. Local cells follow the rank's locality
 numbering (#478: Hilbert curve or structured blocks), so the particle order
@@ -228,6 +229,24 @@ the slot order: each particle's update reads only its own slot and the flow,
 deposition and probe sums are exact, and output sorts by id (snapshot rows
 come in slot order, as they come in rank order). The sort costs about two
 passes over the particle arrays.
+
+**Measured (CPU, 2 threads, 2D build, 40 steps).** Particles released at once
+at random positions over the whole domain, the case that scatters slots most;
+milliseconds per step of time stepping, less the same run without particles:
+
+| Case | never | every step | every 20 steps |
+|---|---|---|---|
+| 1e6 tracers, 512^2 cells, TENO4, RK4 | 1,340-1,560 | 610-730 | 980-1,230 |
+| 5e5 two-way solid spheres, 256^2 cells, deposition width | 908 | 781 | 857 |
+
+Sorting every step costs nothing measurable: the particles' share of the step
+falls by 2.2x for tracers, whose polynomial evaluations gather cell data, and
+by 14% for solid spheres, whose drag and deposition are arithmetic. With an
+interval the gain comes after the first sort (step 20 of 40 above, which halves
+it); in the tracer case the particles crossed under a tenth of a cell per
+step, so order barely decayed between sorts. The default of 10 sorts early
+and costs little where particles move a cell per step; the step graph then
+holds the sort's dozen or so small kernels once per 10 steps.
 
 ## Injection (#759)
 

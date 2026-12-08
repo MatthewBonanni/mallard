@@ -495,7 +495,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
     start.first_quantity = is_droplet ? N_DIM + particles::Droplet::N_VALUES
                                     : is_solid ? 2 * N_DIM + (heated ? 1 : 0)
                                                : N_DIM;
-    sort_interval = find_value_or<uint64_t>(table, "sort_interval", 20);
+    sort_interval = find_value_or<uint64_t>(table, "sort_interval", 10);
     quantities.init(table, regions, start.first_quantity, R > 0.0 || is_droplet);
     probes.init(table, regions, quantities);
     return start;
@@ -880,6 +880,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         const size_t bytes = std::max({size_t(width) * sizeof(rtype), size_t(n_aux) * sizeof(rtype),
                                        size_t(n_props) * sizeof(rtype), 3 * sizeof(double), sizeof(uint64_t)});
         cell_sort.init(mesh->n_cells, capacity, bytes);
+        sort();
     }
 }
 
