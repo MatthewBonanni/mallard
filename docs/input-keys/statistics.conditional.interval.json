@@ -2,6 +2,7 @@
  "default": "10",
  "description": "Sampling, default those of `[statistics]`",
  "dims": [
+  2,
   3
  ],
  "docs": "docs/input.md#statisticsconditional",

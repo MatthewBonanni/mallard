@@ -553,6 +553,29 @@ constexpr Option REACTOR_OPTIONS[] = {
     KOKKOS,
 };
 
+constexpr Option VALIDATE_OPTIONS[] = {
+    {"--list", "", "",
+     "List the cases instead of running them (those named, else every one): what each validates, its "
+     "reference, its metrics with their tolerances, its cost and whether it has a reduced variant."},
+    {"--all", "", "", "Every case."},
+    {"--tag", "", "TAG", "The cases with this tag (reacting, particles, ...); give it again for more tags."},
+    {"--dim", "", "2|3", "Only the 2D or the 3D cases. Default: both."},
+    {"--reduced", "", "",
+     "Run each case's reduced variant, sized for a CPU, with its own tolerances; a case without one runs as it "
+     "is, if it runs on a CPU. Default: the full cases."},
+    {"--ranks", "", "N", "Run the cases on N MPI ranks (mpirun -n N). Default: each case's own, 1 for most."},
+    {"--launcher", "", "COMMAND",
+     "Run the cases under this command, split at spaces (\"srun -n 4\"), instead of mpirun -n N. Default: "
+     "mpirun -n N for a case on more than one rank, else none."},
+    {"--output", "", "DIR",
+     "Run each case in DIR/CASE, a copy of its directory, with its log and report. Default: validation, in "
+     "the current directory."},
+    {"--format", "", "text|json",
+     "text: each metric with its value, reference, tolerance and verdict; json: the reports as one JSON object "
+     "(schema mallard-validate; mallard-validate-list for --list). Default: text."},
+    KOKKOS,
+};
+
 constexpr Option TEST_OPTIONS[] = {
     {"--dim", "", "2|3", "Run only the 2D or the 3D suite. Default: every suite there is."},
     {"--gtest_filter", "", "=PATTERN", "Tests by name: --gtest_filter='Sod*:MPI*-*Slow*'."},
@@ -584,6 +607,7 @@ constexpr std::string_view OPTIONAL_INPUT[] = {"[INPUT]"};
 constexpr std::string_view INPUT_ARGUMENT[] = {"INPUT"};
 constexpr std::string_view KEYS_ARGUMENTS[] = {"[SECTION]", "[INPUT]"};
 constexpr std::string_view COMPLETION_ARGUMENTS[] = {"bash|zsh|fish"};
+constexpr std::string_view VALIDATE_ARGUMENTS[] = {"[CASE...]"};
 
 constexpr Option VERSION_OPTIONS[] = {
     {"--format", "", "text|json",
@@ -1580,6 +1604,36 @@ constexpr Command COMMANDS[] = {
                        "2  usage error",
         .dim = Case::front_end,
         .run = front_end::test_main,
+    },
+    {
+        .name = "validate",
+        .group = "Maintain",
+        .summary = "Rerun validation cases and compare each published number with its reference",
+        .synopsis = "mallard validate --list [CASE...] [--format text|json]\n"
+                    "mallard validate CASE... | --all | --tag TAG [--reduced] [--ranks N] [--output DIR] "
+                    "[Kokkos options]",
+        .description =
+            "Runs validation cases, each in a copy of its directory: the runs, the scripts that post-process them, "
+            "and the comparison of every metric with its reference (an exact solution, theory, an experiment, DNS, "
+            "another code or Cantera) within its tolerance. Prints each metric's value, reference, tolerance and "
+            "PASS or FAIL, and writes the report, OUTPUT/CASE/validate.json and validate.html: the metrics, every "
+            "command with its exit status and time, and the provenance (the version and commit of this mallard, "
+            "its build, the devices, ranks and threads, and the run time).\n"
+            "\n"
+            "A case is a [[case]] of a validate.toml in its directory (examples/<case>/validate.toml): its runs, its "
+            "scripts and its metrics with their tolerances, as data, the one source of every number the docs "
+            "publish (docs/guide/validation.md). Runs Python (python3, or MALLARD_PYTHON) with numpy, on the "
+            "runner of Mallard's tools, tools/mallard/validate.py.",
+        .options = VALIDATE_OPTIONS,
+        .arguments = VALIDATE_ARGUMENTS,
+        .examples = "$ mallard validate --list\n"
+                    "$ mallard validate heated_wall --kokkos-num-threads=2\n"
+                    "$ mallard validate --tag particles --reduced --output /tmp/validation",
+        .exit_status = "0  every metric of every case passed\n"
+                       "1  a metric failed, a case could not run or was skipped (its solver is not installed)\n"
+                       "2  usage error, or a case that does not exist",
+        .dim = Case::front_end,
+        .run = validate_main,
     },
     {
         .name = "completion",

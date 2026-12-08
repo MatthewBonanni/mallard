@@ -1,8 +1,12 @@
 {
  "description": "The two streams of Bilger's mixture fraction, both or neither: a composition (`{X = {CH4 = 1}}`, `{Y = {...}}`, numbers) or the name of a `[[boundaries]]` entry whose uniform `X` or `Y` they take (`\"fuel_inlet\"`)",
  "dims": [
+  2,
   3
  ],
  "docs": "docs/input.md#outputmixture",
- "set_in": []
+ "form": "table",
+ "set_in": [
+  "examples/methane_spray/input.toml"
+ ]
 }

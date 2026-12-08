@@ -2,7 +2,8 @@
  "default": "[]",
  "description": "Forces besides drag and gravity (`\"solid\"`): any of `\"pressure_gradient\"` (in place of the buoyancy), `\"added_mass\"`, `\"saffman_lift\"`, default none",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particles",
  "set_in": [

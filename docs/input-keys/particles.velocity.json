@@ -2,10 +2,12 @@
  "description": "Velocity of every seeded particle (`\"solid\"`, `\"droplet\"`), default the gas velocity at its seed",
  "dimension": "velocity (m s^-1)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particles",
  "set_in": [
+  "examples/methane_spray/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_settling/input.toml",

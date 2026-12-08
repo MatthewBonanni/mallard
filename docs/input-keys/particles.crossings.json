@@ -1,9 +1,11 @@
 {
  "description": "The particles leaving through a boundary zone, once each, or crossing a surface, at each crossing ([Particle crossings](docs/guide/particles.md#particle-crossings)): per row `step`, `t` (of the crossing), `id`, the crossing point `x`, `y`, (`z`), for a surface `DIRECTION`, then the fields. At most 8 entries.",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particlescrossings",
+ "form": "array",
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ],

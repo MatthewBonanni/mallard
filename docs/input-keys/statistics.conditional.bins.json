@@ -1,10 +1,16 @@
 {
  "default": "[50]",
+ "defaults_by_dim": {
+  "2": "50"
+ },
  "description": "Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and at most 1048576 in all (default 50)",
  "dims": [
+  2,
   3
  ],
  "docs": "docs/input.md#statisticsconditional",
- "set_in": [],
- "type": "array"
+ "set_in": [
+  "examples/methane_spray/input.toml"
+ ],
+ "type": "array|integer"
 }

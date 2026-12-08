@@ -1,11 +1,12 @@
 {
- "default": "\"particle_probe_cloud.csv\"",
+ "default": "\"particle_probe_box.csv\"",
  "defaults_by_dim": {
   "2": "\"particle_probe_core.csv\""
  },
  "description": "Its CSV file, default `particle_probe_<name>.csv`",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particlesprobes",
  "set_in": [],

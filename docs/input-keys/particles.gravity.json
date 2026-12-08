@@ -2,7 +2,8 @@
  "description": "Gravity on the particles (`\"solid\"`), default `[source] gravity`, else none",
  "dimension": "acceleration (m s^-2)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particles",
  "set_in": [

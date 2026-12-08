@@ -1,8 +1,12 @@
 {
  "default": "0.0002",
+ "defaults_by_dim": {
+  "2": "0.0"
+ },
  "description": "Sampling, default those of `[statistics]`",
  "dimension": "time (s)",
  "dims": [
+  2,
   3
  ],
  "docs": "docs/input.md#statisticsconditional",

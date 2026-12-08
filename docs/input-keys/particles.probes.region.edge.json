@@ -1,7 +1,8 @@
 {
  "description": "(outermost filled region of primitives) Width [m] of a smooth edge (default 0: sharp; below)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
  "set_in": []

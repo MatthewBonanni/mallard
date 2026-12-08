@@ -8,7 +8,8 @@
  "docs": "docs/input.md#statisticsconditional",
  "form": "array",
  "set_in": [
-  "examples/flame_turbulence/input.toml"
+  "examples/flame_turbulence/input.toml",
+  "examples/methane_spray/input.toml"
  ],
  "type": "array"
 }
