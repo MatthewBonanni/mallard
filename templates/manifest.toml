@@ -356,6 +356,19 @@ quick = ["run.t_stop = 0.5", "write_data.time_interval = 0.5"]
 # ------------------------------------------------------------ turbulence
 
 [[templates]]
+name = "particle_clustering"
+group = "turbulence"
+summary = "Inertial particles of eight Stokes numbers clustering in decaying isotropic turbulence, against DNS"
+source = "examples/particle_clustering"
+files = ["input.toml", "particle_clustering.py", "reference/ireland2016_c1.csv"]
+dim = 3
+cost = "262,144 cells, 44 minutes on two CPU threads"
+post = ["particle_clustering.py . --plot clustering.png"]
+results = "clustering.csv and clustering.png, the clustering exponent c1 against the Stokes number beside DNS"
+packages = ["numpy", "scipy", "matplotlib"]
+quick = ["mesh.Nx = 16", "mesh.Ny = 16", "mesh.Nz = 16", "run.t_stop = 1.0", "write_data.time_interval = 0.5"]
+
+[[templates]]
 name = "taylor_green_3d"
 group = "turbulence"
 summary = "Taylor-Green vortex at Re = 1600: transition and decay, against DNS"

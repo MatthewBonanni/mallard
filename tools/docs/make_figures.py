@@ -42,6 +42,7 @@ import limiter_frames
 import limiters
 import liquid_library
 import mesh_fields
+import particle_clustering
 import particle_coupling
 import particle_evaporation
 import particle_injection
@@ -96,6 +97,7 @@ def main():
     limiter_frames.figures()
     limiters.figures()
     liquid_library.figures()
+    particle_clustering.figures()
     particle_coupling.figures(args.mallard)
     particle_evaporation.figures(args.mallard)
     particle_injection.figures(args.mallard)

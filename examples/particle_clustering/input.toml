@@ -1,0 +1,166 @@
+# Inertial particles clustering in decaying isotropic turbulence (3D build):
+# preferential concentration in low-vorticity regions, at eight Stokes numbers,
+# against the DNS of Ireland, Bragg & Collins (J. Fluid Mech. 796, 2016, 617).
+# One-way coupled heavy spheres with Stokes drag and no gravity, as in the DNS.
+#
+# Flow. Periodic box [0, 2 pi]^3, 64^3 hexahedra, TENO5. A random solenoidal
+# velocity of spectrum E(k) ~ k^4 exp(-2 (k / k0)^2), k0 = 4 (Passot-Pouquet:
+# length_scale = sqrt(2 pi) / k0), u' = 0.1732 per component (turbulent Mach
+# number 0.3), rho0 = 1, p0 = 1 / gamma (mean sound speed 1), mu constant for
+# Re_lambda0 = u' lambda0 / nu = 35 with lambda0 = 2 / k0; the flow of
+# examples/isotropic_turbulence at a lower Reynolds and Mach number. tau =
+# lambda0 / u' = 2.887 is the initial eddy turnover time; the run ends at
+# t / tau = 4. Over t / tau = 2 to 4, Re_lambda falls from 17 to 13, the
+# Kolmogorov scale eta grows from 0.049 to 0.065 (cells of 2.0 to 1.5 eta) and
+# tau_eta from 0.95 to 1.69; the scheme's own dissipation is at most 11% of the
+# viscous one.
+#
+# Particles. Eight injectors release 50,000 particles each at t = 0, uniformly
+# in the box at the gas velocity, of density 1000 and diameters giving
+# tau_p = rho_p d^2 / (18 mu) = 0.1, 0.2, 0.4, 0.6, 0.9, 1.3, 2 and 4
+# (d / eta < 0.2). Their Stokes number St = tau_p / tau_eta falls as the
+# turbulence decays, so the classes cover St = 0.06 to 4 over the run.
+#
+# Run (from this directory):
+#   mallard -i input.toml
+#   python particle_clustering.py . --plot clustering.png
+# The restart snapshots (every tau / 2) carry the particles. For each class and
+# snapshot, particle_clustering.py computes eta and tau_eta from the viscous
+# dissipation of integrals.csv, the radial distribution function g(r) of the
+# particles in the periodic box, the exponent c1 of g = c0 (eta / r)^c1 fitted
+# over 0.75 <= r / eta <= 2.75 as the DNS does, and the enstrophy at the
+# particles over its box mean.
+#
+# Result (t / tau = 2 to 4, 37 class-snapshots against the DNS at
+# Re_lambda = 88, reference/ireland2016_c1.csv): for St < 0.5, where the DNS
+# finds c1 independent of Re_lambda from 88 to 597, c1 is within 0.03 of it on
+# average (0.21 against 0.16 at St = 0.12, 0.54 against 0.52 at St = 0.36).
+# The clustering peaks at St = 0.4 to 0.6 with c1 = 0.55 (DNS: 0.72 at
+# St = 0.7) and is weaker above, by 0.31 on average for 1 <= St <= 3: there
+# the DNS's clustering grows with Re_lambda (c1 at St = 3 from 0.22 at 88 to
+# 0.34 at 597), and this run's Re_lambda of 13 to 17 has almost no inertial
+# range. The most clustered particles sample 0.66 of the box's mean enstrophy
+# (St = 0.06: 0.86; St = 2.4: 0.89). The Reynolds numbers of the DNS need
+# 256^3 cells at Re_lambda0 = 100 (cells of at most 1.2 eta, as in
+# examples/isotropic_turbulence).
+#
+# Cost: 529 steps, 44 minutes on two CPU threads of a busy machine.
+
+[run]
+t_stop = 11.547005383792516
+cfl = 1.0
+
+[mesh]
+type = "cartesian"
+Nx = 64
+Ny = 64
+Nz = 64
+Lx = 6.283185307179586
+Ly = 6.283185307179586
+Lz = 6.283185307179586
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[[periodic]]
+zones = ["back", "front"]
+
+[regions]
+box = {type = "box", center = [3.141592653589793, 3.141592653589793, 3.141592653589793], size = [6.283185307179586, 6.283185307179586, 6.283185307179586]}
+
+[initialize]
+type = "constant"
+u = [0.0, 0.0, 0.0]
+p = 0.7142857142857143
+T = 0.7142857142857143
+
+[initialize.turbulence]
+spectrum = "passot_pouquet"
+intensity = 0.17320508075688773
+length_scale = 0.6266570686577501
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+check_nan = true
+
+[numerics.face_reconstruction]
+type = "TENO"
+order = 5
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 0.7142857142857143
+T_ref = 0.7142857142857143
+rho_ref = 1.0
+mu = 0.0024743582965269678
+Pr = 0.7
+
+[particles]
+type = "solid"
+density = 1000.0
+drag = "stokes"
+
+[[particles.injectors]]
+name = "tau_0_1"
+region = "box"
+count = 50000
+diameter = 2.1104134509e-03
+
+[[particles.injectors]]
+name = "tau_0_2"
+region = "box"
+count = 50000
+diameter = 2.9845753245e-03
+
+[[particles.injectors]]
+name = "tau_0_4"
+region = "box"
+count = 50000
+diameter = 4.2208269018e-03
+
+[[particles.injectors]]
+name = "tau_0_6"
+region = "box"
+count = 50000
+diameter = 5.1694361010e-03
+
+[[particles.injectors]]
+name = "tau_0_9"
+region = "box"
+count = 50000
+diameter = 6.3312403527e-03
+
+[[particles.injectors]]
+name = "tau_1_3"
+region = "box"
+count = 50000
+diameter = 7.6092039097e-03
+
+[[particles.injectors]]
+name = "tau_2_0"
+region = "box"
+count = 50000
+diameter = 9.4380558737e-03
+
+[[particles.injectors]]
+name = "tau_4_0"
+region = "box"
+count = 50000
+diameter = 1.3347426619e-02
+
+[integrals]
+interval = 5
+
+[output]
+check_interval = 50
+
+[[write_data]]
+prefix = "./restart/clustering"
+format = "restart"
+time_interval = 1.4433756729740643
