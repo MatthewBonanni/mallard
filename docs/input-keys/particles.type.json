@@ -1,8 +1,10 @@
 {
+ "description": "`\"tracer\"`: massless particles moving with the gas velocity of the reconstruction polynomial at their position; `\"solid\"`: spheres that drag, gravity and the other `forces` accelerate ([Solid particles](docs/guide/particles.md#solid-particles)), for a viscous single gas. Required",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "required": true,
  "set_in": [
   "examples/cad_regions/input.toml",

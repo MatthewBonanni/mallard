@@ -1,8 +1,10 @@
 {
+ "description": "A [region](docs/input.md#regions), or the name of one in [`[regions]`](#named-regions-regions): the values are multiplied by each cell's volume fraction of it. It must fill space (a volume; an area in 2D)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sources",
  "form": "table",
  "set_in": [
   "examples/cad_regions/input.toml",

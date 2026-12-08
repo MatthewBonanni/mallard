@@ -1,7 +1,9 @@
 {
+ "description": "Its name: letters, digits and `_`, unique. Required",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "required": true,
  "set_in": [
   "examples/cad_regions/input.toml",

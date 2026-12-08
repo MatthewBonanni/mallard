@@ -1,8 +1,10 @@
 {
+ "description": "Probe name",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "required": true,
  "set_in": [
   "examples/cad_regions/input.toml",

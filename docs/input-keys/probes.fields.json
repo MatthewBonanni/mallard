@@ -1,8 +1,10 @@
 {
+ "description": "Any of the `[statistics]` fields, `U` and `RHOU` for all components, `Y_*` and `RHOY_*` for every species; and the averages `[statistics]` keeps (`MEAN_<A>`, `MEAN_U`, `COV_<A>_<B>`, `PHASE_<bin>_<A>`), each sample's the value of its cell in both `sampling` modes",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "required": true,
  "set_in": [
   "examples/cad_regions/input.toml",

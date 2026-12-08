@@ -1,8 +1,10 @@
 {
+ "description": "A divergence-free random velocity of a prescribed energy spectrum E(k), added to the base state of any `type`; the same table, as `turbulence = {...}` in a `[[initialize.regions]]` entry, adds it inside a region: see [Initialization: synthetic turbulence](docs/guide/initialization.md#synthetic-turbulence).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeturbulence",
  "form": "table",
  "set_in": [
   "examples/droplet_turbulence/input.toml",

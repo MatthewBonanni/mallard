@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "`true`: the values are integrated rates over the region (kg/s, N, W; per unit depth in 2D, per radian in axisymmetric runs), spread over it in proportion to the volume fraction, so that their integral is exact on any mesh (for a moving region, at each stage); they may then depend on `t` and `copy` only",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sources",
  "set_in": [
   "examples/cad_regions/input.toml",
   "examples/moving_heaters/input.toml",
