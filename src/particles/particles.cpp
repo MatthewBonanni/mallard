@@ -1367,7 +1367,7 @@ void Particles::conditional_values(const Kokkos::View<int32_t *> & codes, const 
                 rtype * Ys = &Y(s, 0);
                 for (uint32_t k = 0; k < n_species; k++) Ys[k] = sampler.rhoY(c, k) / W[0];
                 own[particles::COND_MDOT] =
-                    drop.transfer(W, G, Ys, v, Kokkos::fmin(Tp, drop.liquid.critical_temperature), M, &scratch(s, 0)).mdot;
+                    drop.transfer(W, G, Ys, y, v, Kokkos::fmin(Tp, drop.liquid.critical_temperature), M, &scratch(s, 0)).mdot;
             }
         } else if (inertia) {
             const double d = static_cast<double>(prop(s, 0));
