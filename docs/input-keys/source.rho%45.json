@@ -1,8 +1,10 @@
 {
+ "description": "Expressions (default none) for the mass, momentum and energy sources, as in `[[sources]]` without a region (they read the same variables)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#source",
  "expression": {
   "variables": [
    "x",

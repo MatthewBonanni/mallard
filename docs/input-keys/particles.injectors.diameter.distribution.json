@@ -1,7 +1,9 @@
 {
+ "description": "`\"rosin_rammler\"` (`size` X, `spread` q: 1 - F = exp(-(d/X)^q)), `\"log_normal\"` (`median`, `sigma` of ln d), `\"nukiyama_tanasawa\"` (`size` X, `spread` q, `exponent` p: f ~ d^p exp(-(d/X)^q)), `\"uniform\"` (`min`, `max`) or `\"table\"` (`diameters` and `pdf`, linear between them). Required",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "required": true,
  "set_in": [
   "examples/ash_plume/input.toml",

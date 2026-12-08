@@ -1,10 +1,12 @@
 {
  "default": "1.0",
+ "description": "Domain size; the domain is `[0, Lx] x [0, Ly]` (default 1)",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/autoignition_2d/input.toml",

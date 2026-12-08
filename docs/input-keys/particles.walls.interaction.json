@@ -1,8 +1,10 @@
 {
  "default": "\"rebound\"",
+ "description": "`\"rebound\"` or `\"stick\"` (removed, counted as deposited), default `\"rebound\"`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particleswalls",
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/particle_bounce/input.toml",

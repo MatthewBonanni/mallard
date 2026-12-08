@@ -1,8 +1,10 @@
 {
+ "description": "CFL number in the usual unstructured convention ([Blazek](docs/references.md#blazek-2015) eqs. 6.20-6.21; see [time step](docs/numerics/overview.md)): on a uniform 2D grid of spacing h, `dt = cfl * h / (abs(u) + abs(v) + 2a)`. Measured stability limits for smooth flow are 1.26-1.6 with SSPRK3 and 1.39-1.8 with RK4, depending on reconstruction and cell type ([table](docs/numerics/overview.md#time-step)): use at most 1.2 (SSPRK3) or 1.35 (RK4), and 1.0 with SSPRK3 as a robust default, shocks included (but 0.25 for the Noh problem's infinite-strength shock with `bound_preserving`); with `[chemistry]` the splitting error may call for less (detonations: about 0.35 with Strang splitting, 1.0 with `coupling = \"simpler\"`). Mallard 0.5 and earlier inputs give the same time step with half their `cfl`. Exactly one of `cfl` and `dt` is required, except that with a [numerics preset](docs/guide/numerics.md#presets) (also the default `high_order`, which applies when the input sets neither `[numerics] preset` nor `[numerics.face_reconstruction]`) and neither of them the preset sets `cfl`.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#run",
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/autoignition_2d/input.toml",
@@ -93,6 +95,7 @@
   "examples/vortex_ring_3d/input.toml",
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",

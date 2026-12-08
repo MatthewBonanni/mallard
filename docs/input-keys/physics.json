@@ -1,8 +1,10 @@
 {
+ "description": "Gas mixtures (`gas = \"mixture\"`) react when the input has a `[chemistry]` table; every Riemann solver and face reconstruction works (`RHLL` for strong shocks prone to the carbuncle, e.g. blunt-body detonations). With `type = \"navier_stokes\"` they are viscous, heat conducting and diffusing: species diffuse along mole-fraction gradients with a correction velocity (so the diffusive mass fluxes sum to zero) and carry their enthalpy, and the time step includes the largest of `4/3 mu / rho`, `lambda / (rho cv)` and the species' diffusion coefficients. Walls are no-slip and non-catalytic: no species crosses them, so their species, Soret and enthalpy diffusion fluxes vanish. `wall_adiabatic` conducts no heat, `wall_heat_flux` the given `q`, and `wall_isothermal` `lambda dT/dn` from the boundary cell to the wall temperature `T`, with the mean of the cell's conductivity and that at `T` (and the cell's composition). Species thermodynamics are NASA-7, NASA-9 or constant-cp polynomials from the file, evaluated in double precision in every build. Each species is transported (`rho Y_k`) with mass-flux upwinding, so mass fractions stay in [0, 1] and sum to one; all mass fractions share one stencil and one limiter per cell (MUSCL), or the stencils TENO chose for the contact field (TENO, which reconstructs the flow in primitive variables for mixtures and also flags cells by jumps of the molar mass). The scheme is conservative: at contacts between gases of different `cp / cv` (e.g. cold hydrogen and hot air) the pressure is perturbed at the percent level on coarse meshes; `double_flux` (in `[numerics]`) removes that.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "form": "table",
  "set_in": [
   "examples/ash_plume/input.toml",
@@ -95,6 +97,7 @@
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",

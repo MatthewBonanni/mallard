@@ -1,9 +1,11 @@
 {
+ "description": "(`navier_stokes`) Dynamic viscosity, or its value at `T_mu_ref` for Sutherland's law or the power law",
  "dimension": "dynamic viscosity (kg m^-1 s^-1)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "required": true,
  "set_in": [
   "examples/ash_plume/input.toml",

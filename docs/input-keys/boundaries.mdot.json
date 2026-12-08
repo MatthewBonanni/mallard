@@ -1,8 +1,10 @@
 {
+ "description": "(`inlet_mass_flow`) Total mass flow through the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux`",
  "dimension": "mass flow (kg s^-1)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundaries",
  "expression": {
   "variables": [
    "x",
@@ -20,5 +22,6 @@
   "examples/channel_inlet_data/input.toml",
   "examples/heated_duct/closed.toml"
  ],
- "type": "number"
+ "type": "number",
+ "when": "type = \"inlet_mass_flow\""
 }

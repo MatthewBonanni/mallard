@@ -1,8 +1,10 @@
 {
+ "description": "The discretization: reconstruction, Riemann solver, convective flux and time integrator.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numerics",
  "form": "table",
  "set_in": [
   "examples/ash_plume/input.toml",
@@ -95,6 +97,7 @@
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",

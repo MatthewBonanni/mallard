@@ -1,7 +1,9 @@
 {
+ "description": "`\"number\"` (the PDF of the particles' diameters) or `\"mass\"` (of their mass). Required",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "required": true,
  "set_in": [
   "examples/ash_plume/input.toml",

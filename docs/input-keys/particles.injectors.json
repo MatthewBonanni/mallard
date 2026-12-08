@@ -1,7 +1,10 @@
 {
+ "description": "Particles seeded at random, at a point, on boundary zones or in a filled region, at once or continuously ([Injectors](docs/guide/particles.md#injectors)), at most 8. Give exactly one of `point` and `region`, and of `count`, `mass`, `rate` and `mass_flow`; solid particles take at most one of `velocity` and `speed`. Keys marked *expression* take a number or an [expression](docs/guide/expressions.md) of `x`, `y`, `z`, `t`, evaluated for each parcel where and when it enters ([Settings that vary](docs/guide/particles.md#injectors)).",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "form": "array",
  "set_in": [
   "examples/ash_plume/input.toml",

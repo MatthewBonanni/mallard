@@ -1,9 +1,11 @@
 {
  "default": "0.0",
+ "description": "Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0",
  "dimension": "angle (rad)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "expression": {
   "variables": [
    "x",

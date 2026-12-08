@@ -1,8 +1,10 @@
 {
+ "description": "(`vtkhdf`, with `[particles]`) The [particles](docs/guide/output.md#particle-snapshots) at each snapshot, with their positions and `ID`: variables of particle expressions (`RHO`, `U`, `P`, `T` of the gas at each particle; `V`, `T_P`, `D_P`), `M_P` of droplets, and names of `[[particles.quantities]]`; vectors by name (`U`, `V`), with 3 components. Default none. With `region`, the particles in it, a volume of primitives that does not move. An entry needs `fields` or `particle_fields`, or both",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "required": true,
  "set_in": [
   "examples/ash_plume/input.toml",

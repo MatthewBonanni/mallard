@@ -1,9 +1,11 @@
 {
  "default": "1",
+ "description": "Print a progress row every this many steps (default 1)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/autoignition_2d/input.toml",

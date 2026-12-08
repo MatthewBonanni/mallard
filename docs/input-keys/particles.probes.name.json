@@ -1,10 +1,14 @@
 {
+ "description": "Its name. Required",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesprobes",
  "required": true,
  "set_in": [
   "examples/ash_plume/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",

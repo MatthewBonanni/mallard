@@ -1,9 +1,11 @@
 {
  "default": "1",
+ "description": "Every this many steps, default 1",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#integrals",
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/cbc_les/input.toml",

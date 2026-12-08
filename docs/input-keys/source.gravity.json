@@ -1,9 +1,11 @@
 {
+ "description": "`[g_x, g_y]` (`[g_x, g_y, g_z]` in 3D); adds `rho g` to the momentum and `rho u . g` to the energy equation",
  "dimension": "acceleration (m s^-2)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#source",
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/poiseuille_pipe/input.toml"

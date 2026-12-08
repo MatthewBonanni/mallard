@@ -1,9 +1,11 @@
 {
+ "description": "Stop at this simulation time (the last step is shortened to land on it). Default none: no simulated-time limit. At least one of `t_stop`, `n_steps` and `t_wall_stop` is required, and each given must be positive",
  "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#run",
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/autoignition_2d/input.toml",
