@@ -1,9 +1,11 @@
 {
+ "description": "Size of the periodic box the modes fit, per direction (default: the mesh's bounding box)",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeturbulence",
  "set_in": [],
  "type": "array"
 }
