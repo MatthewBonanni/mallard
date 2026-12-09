@@ -58,6 +58,7 @@ set(MALLARD_TEST_SOURCES
     tfles_test.cpp
     check_test.cpp
     gas_models_test.cpp
+    restart_changes_test.cpp
     stencils_test.cpp
     lebesgue_test.cpp
     run_report_test.cpp
