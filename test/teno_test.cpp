@@ -1471,11 +1471,11 @@ class TENOLattice : public ::testing::TestWithParam<LatticeCase> {};
 
 TEST_P(TENOLattice, LongWavesOfTheLinearizedSchemeGrowAtTheRecordedRate) {
     // Largest real part of the Bloch symbol of the scheme linearized at rest
-    // (HLLC), over wavevectors up to 0.12 cycles per block. Orders 3 and 5 are
-    // neutral to the noise of the finite differences. Order 4 is a known
-    // failure on triangles (#1136): with the default 18-entry stencils the
-    // Riemann solver's jump term feeds long acoustic waves. A fix brings its
-    // rates under the bound of orders 3 and 5; then give order 4 that bound
+    // (HLLC), over wavevectors up to 0.12 cycles per block: neutral to the
+    // noise of the finite differences. Unweighted, the order-4 fits of the
+    // default 18-entry stencils fed long acoustic waves through the Riemann
+    // solver's jump term, at 1.2e-5 (cartesian_tri) and 9.4e-7 (crossed
+    // squares) sound speeds over the block size (#1136)
     if (sizeof(rtype) == sizeof(float)) {
         GTEST_SKIP() << "finite differences of the right-hand side need double precision";
     }
@@ -1493,7 +1493,7 @@ TEST_P(TENOLattice, LongWavesOfTheLinearizedSchemeGrowAtTheRecordedRate) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Triangles, TENOLattice,
-                         ::testing::Values(LatticeCase{"cartesian_tri", 3, -1.0, 1e-7}, LatticeCase{"cartesian_tri", 4, 1.0e-5, 1.5e-5},
+                         ::testing::Values(LatticeCase{"cartesian_tri", 3, -1.0, 1e-7}, LatticeCase{"cartesian_tri", 4, -1.0, 1e-7},
                                            LatticeCase{"cartesian_tri", 5, -1.0, 1e-7}, LatticeCase{"crossed_squares", 3, -1.0, 1e-7},
-                                           LatticeCase{"crossed_squares", 4, 0.8e-6, 1.3e-6},
+                                           LatticeCase{"crossed_squares", 4, -1.0, 1e-7},
                                            LatticeCase{"crossed_squares", 5, -1.0, 1e-7}));
