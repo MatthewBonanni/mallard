@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -548,6 +549,9 @@ TEST(RunCtlProcessTest, ASessionLaunchesARunThatOutlivesItAndControlsIt) {
     }
     EXPECT_TRUE(wait_until([&] { return state_of(dir) == "ended"; })) << read_text(dir + "/mallard.out");
     EXPECT_EQ(record_of(dir)["outcome"].string, "stopped");
+    // The run records "ended" before its process exits; its last files must not vanish under the scratch cleanup
+    const auto pid = static_cast<pid_t>(record_of(dir)["pid"].number);
+    EXPECT_TRUE(wait_until([&] { return kill(pid, 0) != 0 && errno == ESRCH; })) << "process " << pid << " still runs";
 }
 
 #endif
