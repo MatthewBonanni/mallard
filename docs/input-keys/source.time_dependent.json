@@ -1,6 +1,8 @@
 {
+ "description": "Ignored, with a warning: expressions of `t` are re-evaluated at every stage on the device, others once (Mallard 0.8 and earlier evaluated every expression once unless this was `true`)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#source",
  "set_in": []
 }
