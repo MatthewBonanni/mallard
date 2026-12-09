@@ -629,34 +629,36 @@ laminar speed within 1% and is `F` times thicker.
   of the `Sz = 0` flames that propagate (`SL > 0`): the flame that sets the
   largest thickening is the one the mesh must resolve. A key given still
   overrides; tables without the fields still require both keys.
-- **Validation.** `examples/premixed_flame/fpi`: the stoichiometric H2/air
-  flame (300 K, 1 atm) from chemtab's FPI table of `h2o2.yaml`'s unity-Lewis
-  flames, in the flame's frame for five flame times. Unity Lewis on both
-  sides means the 1D equation of `C` with the table's source and
-  diffusivity is Cantera's, so its speed is Cantera's grid-converged flame
-  speed (1.63701 m/s, Richardson-extrapolated; the same in the mass and
-  molar flux bases):
 
-  | Cells per `delta_T` | 10 | 20 | 40 |
-  |---|---|---|---|
-  | `S_c` (heat release against Cantera's) | +1.17% | +0.17% | -0.03% |
-  | `S_d` (front drift, fresh-gas velocity) | +0.49% | -0.41% | -0.57% |
+**Validation.** `examples/premixed_flame/fpi`: the stoichiometric H2/air
+flame (300 K, 1 atm) from chemtab's FPI table of `h2o2.yaml`'s unity-Lewis
+flames, in the flame's frame for five flame times. Unity Lewis on both
+sides means the 1D equation of `C` with the table's source and
+diffusivity is Cantera's, so its speed is Cantera's grid-converged flame
+speed (1.63701 m/s, Richardson-extrapolated; the same in the mass and
+molar flux bases):
 
-  The table's own `SL` at this `Z` is 1.0% above Cantera's: chemtab refines
-  its flames with `ratio = 3, slope = 0.05, curve = 0.1`. A diagnostic table
-  of the same flames on `slope = curve = 0.01` has `SL` within 0.2% of
-  Cantera's and moves the 20-cell speeds by 0.3% (`S_c`) and 0.4% (`S_d`):
-  the run converges to the flame of the table's source, not to the table's
-  `SL` column, which only sets thickened-flame defaults. A table of 201
-  `Lambda` levels at tolerance 3e-3 (196 MB) changes the 20-cell `S_c` by
-  0.3% and `S_d` by 0.02%.
-- **Tests** (`test/flamelet_table_test.cpp`, `test/flamelet_les_test.cpp`,
-  `test/cli_test.cpp`): the fpi fixture (`fixture_fpv`'s fields under the
-  `fpi` tag, with `flame`, `flammability`, `SL` and `DELTA_L`) is read with
-  its model data and reproduces the progress variable as the fpv one does;
-  each malformed `flame`, `flammability`, `SL` and `DELTA_L` is refused with
-  its message; a thickened flame takes `s_L` and `delta_L` from the table,
-  a key overrides them, and without the fields `delta_L` is required.
+| Cells per `delta_T` | 10 | 20 | 40 |
+|---|---|---|---|
+| `S_c` (heat release against Cantera's) | +1.17% | +0.17% | -0.03% |
+| `S_d` (front drift, fresh-gas velocity) | +0.49% | -0.41% | -0.57% |
+
+The table's own `SL` at this `Z` is 1.0% above Cantera's: chemtab refines
+its flames with `ratio = 3, slope = 0.05, curve = 0.1`. A diagnostic table
+of the same flames on `slope = curve = 0.01` has `SL` within 0.2% of
+Cantera's and moves the 20-cell speeds by 0.3% (`S_c`) and 0.4% (`S_d`):
+the run converges to the flame of the table's source, not to the table's
+`SL` column, which only sets thickened-flame defaults. A table of 201
+`Lambda` levels at tolerance 3e-3 (196 MB) changes the 20-cell `S_c` by
+0.3% and `S_d` by 0.02%.
+
+**Tests** (`test/flamelet_table_test.cpp`, `test/flamelet_les_test.cpp`,
+`test/cli_test.cpp`): the fpi fixture (`fixture_fpv`'s fields under the
+`fpi` tag, with `flame`, `flammability`, `SL` and `DELTA_L`) is read with
+its model data and reproduces the progress variable as the fpv one does;
+each malformed `flame`, `flammability`, `SL` and `DELTA_L` is refused with
+its message; a thickened flame takes `s_L` and `delta_L` from the table,
+a key overrides them, and without the fields `delta_L` is required.
 
 ## 6. Interaction with the existing models
 
@@ -778,8 +780,8 @@ Each must fail under a plausible bug (CONTRIBUTING.md).
 5. **FPI** (built, 5.9): the `fpi` tag, free premixed flames from chemtab's
    `premixed_cantera` source, the flame speed and thickness of the table as the
    defaults of thickening with TFLES; the laminar flame against Cantera. Still
-   to come: Volvo or the premixed jet, and the shared case against finite-rate
-   + TFLES.
+   to come: Volvo or the premixed jet, and the shared case against
+   finite-rate chemistry with TFLES.
 6. **Heat loss, pressure and slow chemistry**: the generator side exists for
    the axes: chemtab writes the heat-loss axis `H_NORM` (`source.heat_loss`,
    `heat_loss_method`) and the pressure axis `P` as optional axes of its models
