@@ -384,7 +384,7 @@ hydrostatic atmosphere are not damped and do not converge under
 refinement; with it they converge at second order. In the
 $Re_\tau = 180$ channel (MUSCL, HLLC) the wall shear is 7% low with the
 correction and 23% low without it; Sod and Shu-Osher stay within 10% in L1,
-without overshoots ([numerical methods](overview.md#low-mach-correction)).
+without overshoots ([numerical studies](overview.md#low-mach-correction)).
 
 ### Dynamic efficiency
 
@@ -450,7 +450,7 @@ number of ranks, threads or GPUs and after restarts:
 
 - each face's fluxes are stored once and every cell sums its faces in a
   fixed order, without atomics
-  ([numerical methods](overview.md#discretization));
+  ([theory](../theory/finite_volume.md#semi-discrete-equations));
 - sums that feed the solution (the dynamic model constants, the thickened
   flame's $\beta$, the mass-flow force, the transverse fits of characteristic
   boundaries) add every term exactly in integers of $2^{-1074}$, over MPI or
