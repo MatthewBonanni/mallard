@@ -75,7 +75,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 **[Input and output](https://matthewbonanni.github.io/mallard/docs/guide/input_files/)**
 
 - TOML input with units (`p = "1 atm"`); errors name the key, the line, and the fix
-- [Command-line tools](https://matthewbonanni.github.io/mallard/docs/guide/cli/): `check`, `ctl`, `diff`, `info`, `input resolve`, `new`, `pack`, `post` (statistics, convergence, derived fields, flames), `session` (JSON-RPC for programs), and `table check`
+- [Command-line tools](https://matthewbonanni.github.io/mallard/docs/guide/cli/): `check`, `ctl`, `diff`, `info`, `input resolve`, `new`, `pack`, `post` (statistics, signals, convergence, derived fields, flames), `session` (JSON-RPC for programs), and `table check`
 - [Campaigns](https://matthewbonanni.github.io/mallard/docs/guide/campaigns/): parameter sweeps and sampled designs, mesh and time-step refinement studies with GCI, continuation from the nearest finished point, and one table of quantities of interest, on a workstation or through Slurm, PBS, or Kubernetes
 - [Triggers](https://matthewbonanni.github.io/mallard/docs/guide/running/#triggers) on probes, forces, and reductions over regions (`max(T, "domain") > 2500`)
 - A self-contained [run report](https://matthewbonanni.github.io/mallard/docs/guide/output/#run-report-reporthtml) per run and a [divergence report](https://matthewbonanni.github.io/mallard/docs/guide/running/#the-divergence-report) on failure
