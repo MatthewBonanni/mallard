@@ -1,9 +1,11 @@
 {
+ "description": "`constant`: `p` and `T`; `analytical`: exactly two of the three, as expressions in `x`, `y`, `z`",
  "dimension": "pressure (kg m^-1 s^-2)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initialize",
  "expression": {
   "variables": [
    "x",
@@ -18,6 +20,7 @@
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
   "examples/double_mach/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/forced_inlet/input.toml",
@@ -28,6 +31,7 @@
   "examples/heated_wall/input.toml",
   "examples/hot_gas_regions/input.toml",
   "examples/hydrogen_slab/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/noh_axisymmetric/input.toml",
   "examples/particle_bounce/input.toml",
@@ -47,6 +51,7 @@
   "examples/sedov_3d/input.toml",
   "examples/sedov_axisymmetric/input.toml",
   "examples/shock_bubble_2d/input.toml",
+  "examples/shu_osher/entropy_stable.toml",
   "examples/shu_osher/input.toml",
   "examples/sod/input.toml",
   "examples/source_regions/input.toml",
@@ -54,6 +59,7 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/tracer_vortex/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
@@ -62,6 +68,7 @@
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",

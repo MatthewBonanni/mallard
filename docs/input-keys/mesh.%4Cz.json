@@ -1,10 +1,12 @@
 {
  "default": "1.0",
+ "description": "(3D) Cells along and length of the axis (default 16 and 1)",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",
@@ -16,6 +18,7 @@
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
   "examples/detonation_3d/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_turbulence/hit.toml",
   "examples/flame_turbulence/input.toml",
@@ -30,6 +33,7 @@
   "examples/shock_bubble_3d/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/turbulent_inflow_duct/input.toml",

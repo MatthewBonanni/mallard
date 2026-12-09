@@ -1,0 +1,8 @@
+{
+ "description": "(`cut_plane` of `[[write_data]]`) `[[lo...], [hi...]]` [m]: keeps the part of the plane inside that box",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": []
+}

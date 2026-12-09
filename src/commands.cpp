@@ -484,6 +484,47 @@ constexpr Option FLAME_OPTIONS[] = {
     KOKKOS,
 };
 
+constexpr Option SIGNAL_OPTIONS[] = {
+    {"--column", "", "NAME",
+     "The column to analyze, as the file's header names it (U_Y, INTEGRAL_P, F_Y_PRESSURE), or with --reference "
+     "the force coefficient CD or CL. Required."},
+    {"--point", "", "K",
+     "In a probe file of several samples (one row per sample at each time), the K-th row of each time, from 0: "
+     "the value of its point, face or cell column. Default: the one row of each time."},
+    {"--times", "", "T1:T2",
+     "Only the rows with T1 <= t <= T2, in the file's time units; either may be left out (T1:). Default: every "
+     "row. Rows a restarted run appended replace those of the same and later times."},
+    {"--window", "", "hann|rectangular", "The window of each segment of the spectrum. Default: hann."},
+    {"--segment", "", "T",
+     "The length of each segment of Welch's spectrum, in time units: its bin width is 1 / T. Default: the whole "
+     "signal, one segment."},
+    {"--overlap", "", "F", "The fraction by which successive segments overlap, from 0 to below 1. Default: 0.5."},
+    {"--detrend", "", "constant|linear|none",
+     "What each segment has removed before its window: its mean, its least-squares line, or nothing. Default: "
+     "constant."},
+    {"--strouhal", "", "L,U", "Add Strouhal numbers St = f L / U to the spectrum and its peak. Default: none."},
+    {"--max-lag", "", "T",
+     "The autocorrelation up to lag T, in time units. Default: up to Sokal's window, where the integrated "
+     "autocorrelation time stops."},
+    {"--batches", "", "B", "The batches of the batch-means confidence intervals. Default: 20."},
+    {"--confidence", "", "C", "The confidence level of the intervals. Default: 0.95."},
+    {"--tolerance", "", "TOL",
+     "Report whether the mean is converged: its interval at most TOL times its magnitude, with batches of at "
+     "least 10 autocorrelation times, as [statistics.convergence] tolerance. Default: none."},
+    {"--variance-tolerance", "", "TOL",
+     "With --tolerance, also the variance's interval at most TOL times the variance. Default: none."},
+    {"--reference", "", "TABLE",
+     "For a [[forces]] file, the reference of the coefficients CD and CL, an inline TOML table: {rho, u, length} "
+     "in 2D (forces per unit depth), {rho, u, area} in 3D; u is the free-stream velocity, along which CD is, "
+     "and CL is across it (u turned by +90 degrees in 2D), or along lift = [x, y, z]. Default: none."},
+    {"--output", "-o", "DIR",
+     "Also write DIR/statistics.csv, DIR/autocorrelation.csv and DIR/spectrum.csv, each with a units line. "
+     "Default: none."},
+    {"--format", "", "text|json",
+     "text: sections and tables, with the units of every quantity; json: everything as one JSON object, the "
+     "spectrum and autocorrelation included, for scripts. Default: text."},
+};
+
 constexpr Option CONVERGENCE_OPTIONS[] = {
     {"--quantity", "", "NAMES",
      "The quantities to study, separated by commas: TABLE:COLUMN (integrals:rho2, forces_wall:F_x), a column "
@@ -541,13 +582,38 @@ constexpr Option TABLE_CHECK_OPTIONS[] = {
 constexpr Option RESOLVE_OPTIONS[] = {
     {"--restart", "", "FILE", "The input of the run as started from this restart file."},
     {"--format", "", "toml|json", "toml (default), or JSON: the resolved input as text, the numerics preset as run "
-                                  "blocks record it, the Preset row of mallard check, and complete, missing and "
-                                  "diagnostics as mallard list keys gives them (also of an input with errors)."},
+                                  "blocks record it, the Preset row of mallard check, the variables of each key "
+                                  "that takes an expression, by its path (those of its entry's data apart), and "
+                                  "complete, missing and diagnostics as mallard list keys gives them (also of an "
+                                  "input with errors)."},
     KOKKOS,
 };
 
 constexpr Option REACTOR_OPTIONS[] = {
     {"-i", "", "FILE", "The input file, with a [reactor] table, or a [benchmark] table too. Required."},
+    KOKKOS,
+};
+
+constexpr Option VALIDATE_OPTIONS[] = {
+    {"--list", "", "",
+     "List the cases instead of running them (those named, else every one): what each validates, its "
+     "reference, its metrics with their tolerances, its cost and whether it has a reduced variant."},
+    {"--all", "", "", "Every case."},
+    {"--tag", "", "TAG", "The cases with this tag (reacting, particles, ...); give it again for more tags."},
+    {"--dim", "", "2|3", "Only the 2D or the 3D cases. Default: both."},
+    {"--reduced", "", "",
+     "Run each case's reduced variant, sized for a CPU, with its own tolerances; a case without one runs as it "
+     "is, if it runs on a CPU. Default: the full cases."},
+    {"--ranks", "", "N", "Run the cases on N MPI ranks (mpirun -n N). Default: each case's own, 1 for most."},
+    {"--launcher", "", "COMMAND",
+     "Run the cases under this command, split at spaces (\"srun -n 4\"), instead of mpirun -n N. Default: "
+     "mpirun -n N for a case on more than one rank, else none."},
+    {"--output", "", "DIR",
+     "Run each case in DIR/CASE, a copy of its directory, with its log and report. Default: validation, in "
+     "the current directory."},
+    {"--format", "", "text|json",
+     "text: each metric with its value, reference, tolerance and verdict; json: the reports as one JSON object "
+     "(schema mallard-validate; mallard-validate-list for --list). Default: text."},
     KOKKOS,
 };
 
@@ -582,6 +648,7 @@ constexpr std::string_view OPTIONAL_INPUT[] = {"[INPUT]"};
 constexpr std::string_view INPUT_ARGUMENT[] = {"INPUT"};
 constexpr std::string_view KEYS_ARGUMENTS[] = {"[SECTION]", "[INPUT]"};
 constexpr std::string_view COMPLETION_ARGUMENTS[] = {"bash|zsh|fish"};
+constexpr std::string_view VALIDATE_ARGUMENTS[] = {"[CASE...]"};
 
 constexpr Option VERSION_OPTIONS[] = {
     {"--format", "", "text|json",
@@ -1388,8 +1455,9 @@ constexpr Command COMMANDS[] = {
             "\n"
             "The averages are a snapshot of the last step, OUTPUT/NAME.vtkhdf, as a run writes its "
             "[statistics]. --homogeneous averages them further over directions in which the flow is statistically "
-            "uniform and writes a CSV profile (the kept coordinates, N_CELLS, then the columns), which synthetic "
-            "inflow profile reads; --statistics does that to the [statistics] fields one snapshot already holds. "
+            "uniform and writes a CSV profile (the kept coordinates, N_CELLS, then the columns, described by a "
+            "# mallard-profile comment under the header: coordinates, units, source), which synthetic inflow profile "
+            "and [[boundaries.data]] read; --statistics does that to the [statistics] fields one snapshot already holds. "
             "The states are read one at a time, so memory does not grow with the number of snapshots.\n"
             "\n"
             "FILE, the case and the choice of snapshots are as for mallard post extract: the case comes from -i, "
@@ -1449,6 +1517,43 @@ constexpr Command COMMANDS[] = {
                        "2  usage error",
         .dim = Case::output_case,
         .run = flame_main,
+    },
+    {
+        .name = "post signal",
+        .group = "Post",
+        .summary = "Spectrum, autocorrelation and window statistics of a column of a probe, force or integral file",
+        .synopsis = "mallard post signal FILE --column NAME [--point K] [--times T1:T2] [--segment T] "
+                    "[--strouhal L,U] [-o DIR]\n"
+                    "mallard post signal FORCES.csv --column CD|CL --reference TABLE",
+        .description =
+            "Analyzes a column of a CSV file a run wrote ([[probes]], [[forces]], [integrals], and the tables of "
+            "mallard post extract) after the run, by the run's own code, so that the run and a later analysis "
+            "agree: MSER-5's end of the initial transient, then, from it on, the mean, RMS and variance with "
+            "their batch-means confidence intervals and whether they are converged, as [statistics.convergence] "
+            "computes them; the autocorrelation and Sokal's integrated autocorrelation time; and Welch's power "
+            "spectral density, as the probes' time spectra compute it, with its peak, refined by a parabola "
+            "through the logarithms of its largest bins, and the peak's amplitude, from the power within 2 bins "
+            "of it. Without an accepted transient (a signal still drifting), every sample is analyzed, with a "
+            "warning.\n"
+            "\n"
+            "Each quantity has the units of the file's units line, composed: the variance in the column's "
+            "squared, the PSD in its squared per frequency; a nondimensional run's units are 1. The spectrum "
+            "needs samples equally spaced in time (a probe's time_interval); other signals (forces, written "
+            "every interval steps) get the statistics and the autocorrelation alone. A probe file of several samples needs --point; a [[forces]] file "
+            "with --reference also has the coefficients CD and CL. It reads the file where it is and runs on "
+            "one rank.",
+        .options = SIGNAL_OPTIONS,
+        .arguments = FILE_ARGUMENTS,
+        .examples = "$ mallard post signal solut/probe_wake_point.csv --column U_Y --times 60: --strouhal 1,0.2\n"
+                    "$ mallard post signal solut/probe_wake_arc_reductions.csv --column MEAN_P --tolerance 0.01\n"
+                    "$ mallard post signal solut/probe_line.csv --column P --point 12 --segment 20 -o line_12\n"
+                    "$ mallard post signal solut/forces_cylinder.csv --column CD --times 60: \\\n"
+                    "      --reference '{rho = 1, u = [0.2, 0], length = 1}' --format json | jq .statistics",
+        .exit_status = "0  analyzed\n"
+                       "1  the file cannot be read, has no such column or point, or holds too few samples\n"
+                       "2  usage error",
+        .dim = Case::file,
+        .run = signal_main,
     },
     {
         .name = "post convergence",
@@ -1580,6 +1685,36 @@ constexpr Command COMMANDS[] = {
         .run = front_end::test_main,
     },
     {
+        .name = "validate",
+        .group = "Maintain",
+        .summary = "Rerun validation cases and compare each published number with its reference",
+        .synopsis = "mallard validate --list [CASE...] [--format text|json]\n"
+                    "mallard validate CASE... | --all | --tag TAG [--reduced] [--ranks N] [--output DIR] "
+                    "[Kokkos options]",
+        .description =
+            "Runs validation cases, each in a copy of its directory: the runs, the scripts that post-process them, "
+            "and the comparison of every metric with its reference (an exact solution, theory, an experiment, DNS, "
+            "another code or Cantera) within its tolerance. Prints each metric's value, reference, tolerance and "
+            "PASS or FAIL, and writes the report, OUTPUT/CASE/validate.json and validate.html: the metrics, every "
+            "command with its exit status and time, and the provenance (the version and commit of this mallard, "
+            "its build, the devices, ranks and threads, and the run time).\n"
+            "\n"
+            "A case is a [[case]] of a validate.toml in its directory (examples/<case>/validate.toml): its runs, its "
+            "scripts and its metrics with their tolerances, as data, the one source of every number the docs "
+            "publish (docs/guide/validation.md). Runs Python (python3, or MALLARD_PYTHON) with numpy, on the "
+            "runner of Mallard's tools, tools/mallard/validate.py.",
+        .options = VALIDATE_OPTIONS,
+        .arguments = VALIDATE_ARGUMENTS,
+        .examples = "$ mallard validate --list\n"
+                    "$ mallard validate heated_wall --kokkos-num-threads=2\n"
+                    "$ mallard validate --tag particles --reduced --output /tmp/validation",
+        .exit_status = "0  every metric of every case passed\n"
+                       "1  a metric failed, a case could not run or was skipped (its solver is not installed)\n"
+                       "2  usage error, or a case that does not exist",
+        .dim = Case::front_end,
+        .run = validate_main,
+    },
+    {
         .name = "completion",
         .group = "Maintain",
         .summary = "Print the shell completion script for bash, zsh or fish",
@@ -1706,6 +1841,7 @@ std::string capabilities_json() {
                                  .raw("convergence", entry(interfaces::CONVERGENCE))
                                  .raw("pack", entry(interfaces::PACK))
                                  .raw("gas_models", entry(interfaces::GAS_MODELS))
+                                 .raw("signal", entry(interfaces::SIGNAL))
                                  .raw("expressions", entry(interfaces::EXPRESSIONS))
                                  .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
                                  .raw("table_check", entry(interfaces::TABLE_CHECK))

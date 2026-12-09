@@ -144,4 +144,5 @@ of it.
   ([curved boundaries](../guide/meshes.md#curved-boundaries)).
 
 Next: [Supersonic flow over a cone](cone.md), in 3D; or measure this wake further, with regions, fluxes and
-phase averages, in [Measuring a flow](measuring.md).
+phase averages, in [Measuring a flow](measuring.md), or with tracer particles in
+[Tracers in a cylinder wake](tracers.md).

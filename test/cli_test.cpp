@@ -1339,7 +1339,7 @@ TEST(CliTest, ExpressionEvalIsTheSolversEvaluatorBitForBit) {
 
 TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
     SKIP_UNDER_MPI();
-    // A failure names the output that is not JSON (a CI failure under the MPI launcher could not be reproduced)
+    // A failure names the output that is not JSON
     const auto parsed = [](const Result & r) {
         try {
             return json::parse(r.out);
@@ -1482,6 +1482,35 @@ TEST(CliTest, InputResolveNeedsNoMesh) {
     EXPECT_TRUE(contains(v["preset_summary"].string, "second_order")) << described.out;
     EXPECT_TRUE(v["complete"].boolean);
     EXPECT_TRUE(v["missing"].array.empty()) << described.out;
+}
+
+TEST(CliTest, InputResolveGivesEachEntryTheVariablesOfItsOwnData) {
+    SKIP_UNDER_MPI();
+    const bool three = Mallard_DIM == 3;
+    std::ofstream("jet.csv") << "y, T\n0.0, 300.0\n1.0, 350.0\n";
+    std::ostringstream text;
+    text << "[run]\nn_steps = 1\n[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\n" << (three ? "Nz = 2\n" : "")
+         << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 300.0\nrho_ref = 1.0\n"
+         << "[initialize]\np = 1.0\nT = 300.0\nu = " << (three ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]") << "\n"
+         << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << (three ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]")
+         << "\np = 1.0\nT = \"jet_T\"\n"
+         << "[[boundaries.data]]\nname = \"jet\"\nfile = \"jet.csv\"\n"
+         << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = 1.0\n";
+    for (const char * side : {"bottom", "top", "back", "front"}) {
+        if (three || (std::string(side) != "back" && std::string(side) != "front")) {
+            text << "[[boundaries]]\nname = \"" << side << "\"\ntype = \"symmetry\"\n";
+        }
+    }
+    std::ofstream("data.toml") << text.str();
+    const Result r = run({"input", "resolve", "data.toml", "--format", "json"}, true);
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value expressions = json::parse(r.out)["expressions"];
+    ASSERT_TRUE(expressions.has("boundaries[0].T")) << r.out;
+    ASSERT_EQ(expressions["boundaries[0].T"]["case_variables"].array.size(), 1u) << r.out;
+    EXPECT_EQ(expressions["boundaries[0].T"]["case_variables"].array[0].string, "jet_T");
+    EXPECT_EQ(expressions["boundaries[0].T"]["variables"].array[0].string, "x");
+    ASSERT_TRUE(expressions.has("boundaries[1].p")) << r.out;
+    EXPECT_FALSE(expressions["boundaries[1].p"].has("case_variables")) << r.out;
 }
 
 TEST(CliTest, KeyCatalogHasNoValueStandingForOffOrAutomatic) {
