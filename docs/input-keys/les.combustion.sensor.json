@@ -1,9 +1,11 @@
 {
  "default": "\"temperature\"",
+ "description": "`progress` (the default and only sensor with `gas = \"flamelet\"`): the sensor $\\Omega$ above of the table's normalized progress variable, $c = \\Lambda$ (`C_NORM`), with `delta_L` and `s_L`; the table is looked up at zero subgrid variance ([guide](docs/guide/flamelet.md#thickened-flames)). `temperature` (default with mixtures): the sensor $\\Omega$ above, with `delta_L`, `s_L`, `T_unburnt`, `T_burnt`. `reaction`: for non-premixed and partially premixed flames, the consumption rate of `sensor_species` over the largest rate `omega_max(Z)` of the premixed flame of the cell's Bilger mixture fraction $Z$, ramped from 0 at 1% to 1 at 5% of it, zeroed where the flame is not premixed (Takeno's flame index of `sensor_species` and the oxidizer stream's most abundant species with O and without C or H is not positive), filtered by two passes of the volume average over the cell and its vertex neighbors and doubled (clipped at 1); $F$ and $E$ take `s_L(Z)` and `delta_L(Z)`; 0 (no thickening) where $Z$ is outside the table (the flammability limits). [Guide](docs/guide/les.md#non-premixed-and-partially-premixed-flames)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "set_in": [
   "examples/triple_flame/tfles/input.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
