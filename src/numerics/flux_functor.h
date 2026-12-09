@@ -147,6 +147,19 @@ struct CentralStates {
         }
         if (periodic.rotated()) periodic.rotate(face_shift(i_face), W_1 + 1);
     }
+
+    /**
+     * @brief Gas mixtures: the reconstructed states' density in W_0 and W_1. The mean of the
+     *        cells' densities is a second-order central interpolation, which over- and undershoots
+     *        at contacts between gases of very different densities (an under-resolved H2-air
+     *        contact diverges); the kinetic energy that the cells' values keep comes from their
+     *        velocity and pressure alone.
+     */
+    KOKKOS_INLINE_FUNCTION
+    static void reconstructed_density(const rtype * W_l, const rtype * W_r, rtype * W_0, rtype * W_1) {
+        W_0[0] = W_l[0];
+        W_1[0] = W_r[0];
+    }
 };
 
 /**

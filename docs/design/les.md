@@ -718,7 +718,11 @@ takes its cell's frozen surrogates on both sides). They enter only the energy fl
 kinetic energy still changes by exactly the pressure work
 (`HybridFlux.MixtureCellAverageCentralFluxChangesKineticEnergyOnlyByThePressureWork`, with and
 without double flux); a pressure-equilibrium-preserving energy flux (#293) changes only the
-energy flux and keeps this identity.
+energy flux and keeps this identity. The mass flux takes the reconstructed states' density, not
+the cells': the mean of the cells' densities, a second-order central interpolation, over- and
+undershoots at an under-resolved contact between light and heavy gases until the run diverges
+(the H2 slab of `MixtureTest.DoubleFluxWithPressureEquilibriumCentralFluxKeepsContactsUniform`,
+all boundary cells between symmetry planes), and the identity holds for any mass flux.
 
 **Shocks** (`examples/sod` and `examples/shu_osher`, TENO5 on 200 cells, the examples'
 Riemann solvers; L1 density error against the exact solution and against TENO5 on 3,200
