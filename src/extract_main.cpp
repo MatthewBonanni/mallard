@@ -79,7 +79,14 @@ std::string list_text(const std::vector<std::string> & items) {
     return out;
 }
 
-std::string seconds(double t) { return format("%.9g", t); }
+// The fewest digits (at most 9) that give back the run's own time: 0.02, not 0.0199999996, in single precision
+std::string seconds(double t) {
+    for (int digits = 1; digits < 9; digits++) {
+        const std::string text = format("%.*g", digits, t);
+        if (static_cast<rtype>(std::stod(text)) == static_cast<rtype>(t)) return text;
+    }
+    return format("%.9g", t);
+}
 
 std::string units_text(const std::string & units) {
     if (units.empty()) return "not recorded";
