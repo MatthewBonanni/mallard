@@ -82,23 +82,24 @@
    unknown field or region) is an input error of the condition. Inputs
    without such calls add no probe.
 
-9. **The run's limits stay limits.** `[run] t_stop`, `n_steps` and
-   `t_wall_stop` are not built-in triggers (#544 proposed them as such, one
-   code path shown as triggers in the resolved input). They share with the
-   triggers everything a user sees: steps land on `t_stop` and on a
-   condition's times through the same `next_target_time` and step horizons,
-   a trigger's `stop` ends the run through the same `finish_run`, a trigger's
-   `set` changes the limits through the same `apply_setting` as `mallard ctl
-   set`, and `mallard check` judges conditions against `t_stop`
-   (`W-TRIGGER-NEVER`). What would remain to unify is three comparisons in
-   `stop_reason`, and doing it would change every run: the resolved input,
-   which every output file's run block holds, would gain a `[[triggers]]`
-   entry; every run would evaluate trigger kernels and, on a distributed
-   mesh, broadcast their outcome; `t_stop` is reached within a relative
-   round-off while a landing rounds up to the next `rtype`; `t_wall_stop` is
-   acted on after the next step so that every rank stops at the same one,
-   with its own outcome (`wall_time_limit`). A user who wants a stop as a
-   trigger writes one (`when = "wall > 3600"`, `do = "stop"`).
+9. **The run's limits are built-in triggers.** `[run] n_steps`, `t_stop`
+   and `t_wall_stop` are triggers whose condition compares the step, `t` or
+   the wall time with the limit and whose action is `stop`. `Triggers` owns
+   them (`Triggers::Limits`) next to the `[[triggers]]` entries: it reads
+   them, decides whether one holds (`reached`, called by `stop_reason`), gives
+   `mallard ctl set` and a trigger's `set` their path (`set_limit`) and lists
+   them with the entries that stop (`stop_conditions`). They keep the limits'
+   semantics, which a `[[triggers]]` condition does not have, so that every
+   run stops at the same step with the same state as before: `t_stop` holds
+   within a relative round-off of it and a step lands on `t_stop` itself
+   (not the next `rtype`), with the step horizon at `t_stop_reached`;
+   `t_wall_stop` is requested of every rank and acted on after the next step,
+   with its own outcome (`wall_time_limit`). They are evaluated on the host
+   with the comparisons the limits always took: no kexpr program, no device
+   kernel, no broadcast. They are not `[[triggers]]` entries anywhere a user
+   sees them: the resolved input keeps the `[run]` keys (so output files'
+   run blocks do not change), and restart files and the trigger lines of
+   `mallard ctl status` hold no state for them, since they have none.
 
 ## Measurements
 
