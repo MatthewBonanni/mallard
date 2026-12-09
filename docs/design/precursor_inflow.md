@@ -96,19 +96,40 @@ jumps.
 
 ### Choices
 
-- **Velocity only.** The characteristic inlet's target is a velocity; its
-  pressure and temperature are the inlet's own (the incoming waves relax to
-  them). A low-Mach precursor's density and temperature fluctuations are
-  small; a hot or reacting precursor's would need per-face temperature
-  targets, a later extension of the same files (they hold any probe fields).
+- **Velocity, and temperature or density.** The characteristic inlet's
+  target is a velocity; its pressure is the inlet's own (the incoming acoustic
+  wave relaxes to it). `fields = ["U", "T"]` (or `"RHO"`) loads one more
+  component and a second kernel writes the face's target into
+  `BoundaryData::char_thermo`, which the ghost state reads in place of the
+  condition's temperature (the relaxed temperature of subsonic inflow, the
+  density of supersonic inflow and of the time step's wave speed) when the
+  condition carries the option bit `FACE_T` or `FACE_RHO`. Conditions without
+  it take the same branches as before, so existing inputs are unchanged bit
+  for bit. A density target is a temperature `T = p / (R rho)` at the inlet's
+  pressure and gas constant, evaluated in the kernel from the condition, so a
+  pressure that varies in time stays consistent. Only `char_thermo` at the
+  stage is needed: the LODI relation's own target derivative is the normal
+  velocity's. `mean_scale` stays the velocity's: a temperature's level is not
+  a bulk velocity. Gas mixtures are excluded: their ghost thermodynamics
+  (`bc_thermo`) are those of the condition's own temperature.
 - **Bilinear in space, linear in time.** Second order in both and exact for
   linear fields. The plane grid is the user's: sampled as finely as the finer
   of the two meshes, bilinear interpolation onto the inlet's face centers
   loses little; the time spacing should be a fraction of the shortest resolved
   time (a cell's crossing time).
-- **Normal axes.** The plane and the inlet are normal to the same coordinate
-  axis, as the synthetic inflow's inlet is. `translate` moves the plane in
-  the inlet's plane; a rotated inlet would rotate the velocity too.
+- **Oblique inlets.** The planes are normal to a coordinate axis (the plane
+  probe's grid); the inlet need not be. `rotate` and `pivot` (with
+  `translate`) are the rigid motion `x = R (q - pivot) + pivot + translate`
+  carrying the planes onto the inlet, read as the probes' and regions'
+  `rotate` is. Each face's center goes back to `q = R^T (x - translate - pivot)
+  + pivot` at setup, where its normal must be the planes' axis, so its
+  bilinear corner and fractions stay host-computed once; the kernel turns the
+  interpolated velocity by `R`. Without `rotate` `R` is the identity, applied
+  exactly at setup and skipped in the kernel.
+- **Records larger than device memory** are not read: a streaming reader
+  must load planes from the host while step graphs replay with the time only
+  on the device, which needs a host-side window ahead of the device's time.
+  That is a change of its own ([#1812](https://github.com/MatthewBonanni/mallard/issues/1812)).
 
 ## Validation
 
@@ -130,6 +151,16 @@ jumps.
   bit on 2 to 4 ranks, with and without step graphs.
 - **Restarts.** 40 steps equal 20 + 20 from a restart, bitwise, across a loop
   with a blend.
+- **Oblique inlets.** On a box turned off every axis (and moved), an inlet
+  with the same `rotate` and `translate` reads the planes at its faces carried
+  back and gets their velocity turned, to round-off; without `rotate` it is
+  rejected. A run on that box with `fields = ["U", "T"]` matches the serial
+  run bit for bit on 2 to 4 ranks, with and without step graphs.
+- **Temperature and density.** The targets of `fields = ["U", "T"]` and
+  `["U", "RHO"]` are the record's mean plus `fluctuation_scale` times its
+  fluctuation, to round-off, and `mean_scale` leaves them alone; in a run the
+  planes' temperature (density) fills the cells at the inlet, which keep the
+  inlet's own without `fields`.
 - **Errors.** No `nscbc`, a `u` given, no planes, a blend over half the
   record, faces outside the planes, an uneven record, plane corners that
   share no coordinate, and `format = "planes"` on another probe type.

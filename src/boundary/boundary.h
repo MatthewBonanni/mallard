@@ -78,7 +78,8 @@ static const std::unordered_map<BoundaryType, std::string> BOUNDARY_NAMES = {
  * passed to the Riemann solver (and used for gradient reconstruction).
  * The meaning of data depends on type:
  * - INLET_STATE: data = W = [rho, u, p] of the inflow state; with NSCBC the
- *   target state, whose velocity is per face (BoundaryData::char_target)
+ *   target state, whose velocity is per face (BoundaryData::char_target), and
+ *   with FACE_T or FACE_RHO its temperature or density (BoundaryData::char_thermo)
  * - FARFIELD: data = W = [rho, u, p] of the free stream
  * - PARTITION: faces towards cells of other ranks, at the edge of the halo. The
  *   interior state is copied; nothing an owned cell uses depends on it.
@@ -114,6 +115,8 @@ struct BoundaryCondition {
     enum Option : uint8_t {
         NSCBC = 1,    // characteristic (non-reflecting) treatment: the inlets, OUTLET_PRESSURE
         AVERAGE = 2,  // OUTLET_PRESSURE: the area-averaged pressure is the target
+        FACE_T = 4,   // INLET_STATE with NSCBC: the target temperature is per face (BoundaryData::char_thermo)
+        FACE_RHO = 8, // INLET_STATE with NSCBC: the target density is per face (BoundaryData::char_thermo)
     };
 
     /**
@@ -330,6 +333,8 @@ struct BoundaryData {
     Kokkos::View<rtype *[2]> char_state;         // [p, u_n] of the face, whose p - rho c u_n is the incoming acoustic wave
     Kokkos::View<rtype *[N_DIM]> char_target;    // Inlets: target velocity of the face at the current stage
     Kokkos::View<rtype *[N_DIM]> char_target_next;  // Inlets: target velocity at the end of the step, for d(w-)/dt
+    // Inlets with FACE_T or FACE_RHO: the face's target temperature or density at the current stage (empty without)
+    Kokkos::View<rtype *> char_thermo;
     Kokkos::View<uint32_t *> char_offsets;       // CSR of char_neighbors
     Kokkos::View<uint32_t *> char_neighbors;     // Characteristic faces of the same orientation sharing an edge (3D) or node (2D)
     Kokkos::View<rtype *[N_DIM]> char_neighbor_dx;  // Center of each neighbor relative to the face, across periodic seams too
@@ -603,6 +608,24 @@ struct BoundaryData {
         }
     }
 
+    /** @brief Target density of characteristic inlet_state face k: the condition's, or from the face's own. */
+    KOKKOS_INLINE_FUNCTION
+    rtype target_rho(const BoundaryCondition & bc, const int32_t k) const {
+        using C = BoundaryCondition;
+        if (bc.has(C::FACE_RHO)) return char_thermo(k);
+        if (bc.has(C::FACE_T)) return bc.data[0] * bc.relax[C::T_TARGET] / char_thermo(k);
+        return bc.data[0];
+    }
+
+    /** @brief Target temperature of characteristic inlet_state face k, as target_rho. */
+    KOKKOS_INLINE_FUNCTION
+    rtype target_T(const BoundaryCondition & bc, const int32_t k) const {
+        using C = BoundaryCondition;
+        if (bc.has(C::FACE_T)) return char_thermo(k);
+        if (bc.has(C::FACE_RHO)) return bc.data[0] * bc.relax[C::T_TARGET] / char_thermo(k);
+        return bc.relax[C::T_TARGET];
+    }
+
     /** @brief Where the entropy of a characteristic ghost state comes from. */
     enum class GhostEntropy : uint8_t { INTERIOR, EXTERIOR, TARGET };
 
@@ -637,7 +660,7 @@ struct BoundaryData {
             return GhostEntropy::INTERIOR;
         }
         if (bc.type == BoundaryType::INLET_STATE && u_n <= -c) {
-            W_g[0] = bc.data[0];
+            W_g[0] = target_rho(bc, k);
             FOR_I_DIM W_g[1 + i] = char_target(k, i);
             W_g[E] = bc.data[E];
             return GhostEntropy::TARGET;
@@ -676,8 +699,8 @@ struct BoundaryData {
             return GhostEntropy::TARGET;
         }
         // Inflow: temperature and tangential velocity relax toward the target, at the target's gas constant
-        const rtype T_t = bc.relax[Relax::T_TARGET];
-        const rtype R_t = bc.data[E] / (bc.data[0] * T_t);
+        const rtype R_t = bc.data[E] / (bc.data[0] * bc.relax[Relax::T_TARGET]);
+        const rtype T_t = target_T(bc, k);
         const rtype hc_u = char_depth(k) * c / (-u_n);
         const rtype a_T = (bc.relax[Relax::TEMPERATURE] < 0.0_r)
                               ? 1.0_r : Kokkos::fmin(1.0_r, hc_u * bc.relax[Relax::TEMPERATURE]);
@@ -764,7 +787,7 @@ struct BoundaryData {
         rtype W_g[N_DIM + 2];
         if (bc.type == BoundaryType::INLET_STATE && bc.is_characteristic()) {
             const int32_t k = face_char(i_face);
-            W_g[0] = bc.data[0];
+            W_g[0] = target_rho(bc, k);
             FOR_I_DIM W_g[1 + i] = char_target(k, i);
             W_g[E] = bc.data[E];
         } else if (bc.is_transmissive() || bc.type == BoundaryType::PARTITION) {
