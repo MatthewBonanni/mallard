@@ -1,8 +1,10 @@
 {
  "default": "\"optically_thin\"",
+ "description": "`optically_thin` (the default and only choice)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#radiation",
  "models": {
   "optically_thin": {
    "cite": "Barlow et al. 2001",

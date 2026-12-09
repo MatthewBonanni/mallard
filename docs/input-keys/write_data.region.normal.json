@@ -1,7 +1,9 @@
 {
+ "description": "Normal of a 3D flat surface or curve, or of a `half_space`",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#regions",
  "for_types": [
   "cut_plane"
  ],

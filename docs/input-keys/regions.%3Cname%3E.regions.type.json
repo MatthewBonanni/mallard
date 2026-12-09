@@ -1,7 +1,9 @@
 {
+ "description": "The kind of region: a primitive, a boolean, `boundary` or `interior`, or `where` or `isosurface` (table above)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"

@@ -1,7 +1,9 @@
 {
+ "description": "(3D) The axis of `rotate`, through `pivot`, and its angle, in degrees unless given a unit",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#regions",
  "set_in": [
   "tools/dev/catalog_inputs/3d/regions.toml"
  ]

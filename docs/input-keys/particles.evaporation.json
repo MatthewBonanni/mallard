@@ -1,9 +1,11 @@
 {
  "default": "\"abramzon_sirignano\"",
+ "description": "Evaporation model of droplets: `\"abramzon_sirignano\"` or `\"d2_law\"`, default `\"abramzon_sirignano\"`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "for_types": [
   "droplet"
  ],

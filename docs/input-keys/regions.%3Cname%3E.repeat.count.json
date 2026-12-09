@@ -1,8 +1,10 @@
 {
+ "description": "Copies of `repeat`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#regions",
  "required": true,
  "set_in": [
   "examples/moving_heaters/input.toml",

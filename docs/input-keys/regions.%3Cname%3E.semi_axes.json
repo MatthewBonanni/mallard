@@ -1,8 +1,10 @@
 {
+ "description": "Semi-axes [m] of an `ellipsoid` or `ellipse`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#regions",
  "for_types": [
   "ellipse",
   "ellipsoid"

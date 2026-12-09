@@ -757,6 +757,19 @@ optional. Beside these, setup records:
 Keys whose names the input chooses are listed by a placeholder: `regions.<name>`
 for named regions and `X.<species>`, `Y.<species>` for the species of a
 composition (never required; `references = "species"`).
+
+A `[[boundaries]]` entry's keys are those its `type` takes (the guide's
+[support matrix](boundary_conditions.md#support-matrix)), and `corners` and
+`toward` are 3D keys: a case whose boundaries are all `farfield` lists neither
+`direction` nor `wall_model`. A key that applies only to some types, or only
+under a condition, says when in `when` (`"type = \"wall_adiabatic\",
+\"wall_isothermal\" or \"wall_heat_flux\""` for `wall_model`, `"an expression
+of the entry reads n or n_m"` for `walls`). A key that takes an expression lists
+the variables it may read, `"expression": {"variables": ["x", "y", "z", "t"]}`,
+with those the case defines (its species, its data's `<name>_<column>`) apart
+in `case_variables`; `mallard input resolve --format json` gives them key by
+key (`"expressions": {"boundaries[0].T": {...}}`), each with only its own
+entry's data.
 `tools/dev/input_catalog.py build` merges the catalogs of every example and
 tutorial, and of the inputs of `tools/dev/catalog_inputs/` for the keys none of
 them sets, in 2D and 3D, into [`docs/input-keys/`](../input-keys/), one file per
@@ -765,7 +778,15 @@ and `-`); `for_types`, `required_for`, `alternatives` and `models` merge over th
 inputs, so the catalog states the types the inputs cover. CI checks that it is up to
 date, and `tools/dev/input_catalog.py docs`
 that every key this reference documents is in it and that the defaults it states
-match it.
+match it. Each key of `docs/input-keys/` also has a `description`, the text of
+its row in the [input reference](../input.md) (Markdown, its links as paths of
+the repository), and `docs`, the reference's section, `"docs/input.md#mesh"`; a
+table has the first paragraph of its section, and a key the reference documents
+once for several tables takes that row (every region's keys those of
+[Regions](../input.md#regions), a species of `X` the row of `X`,
+`[initialize.mesh]` the rows of `[mesh]`). The reference is their one source:
+`input_catalog.py docs` fails on a key it does not describe and on a description
+that is not its row's, and `input_catalog.py docs --write` rewrites them.
 
 `mallard list keys` shows that catalog as tables, one per input table, with
 each key's type, units, default (`unset: ...` for a key with none) and accepted values, and each table's form:

@@ -501,6 +501,7 @@ std::set<std::string> anchors_of(const std::filesystem::path & page) {
     std::set<std::string> anchors;
     std::map<std::string, int> seen;
     const std::regex id("<a id=\"([^\"]+)\">");
+    const std::regex attr("\\{#([A-Za-z0-9_-]+)\\}\\s*$");
     bool fenced = false;
     for (std::string line; std::getline(file, line);) {
         for (std::sregex_iterator it(line.begin(), line.end(), id), end; it != end; ++it) anchors.insert((*it)[1]);
@@ -508,6 +509,10 @@ std::set<std::string> anchors_of(const std::filesystem::path & page) {
         if (fenced || line.empty() || line[0] != '#') continue;
         const size_t text = line.find_first_not_of('#');
         if (text == std::string::npos || line[text] != ' ') continue;
+        if (std::smatch m; std::regex_search(line, m, attr)) {
+            anchors.insert(m[1]);
+            continue;
+        }
         std::string slug;
         for (const char c : line.substr(text + 1)) {
             const auto u = static_cast<unsigned char>(c);

@@ -1,8 +1,10 @@
 {
  "default": "\"forces_top.csv\"",
+ "description": "Output file, default `forces_<zone>.csv`",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#forces",
  "path": {
   "extensions": [
    ".csv"

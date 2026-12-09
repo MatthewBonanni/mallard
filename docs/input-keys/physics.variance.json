@@ -1,9 +1,11 @@
 {
  "default": "\"algebraic\"",
+ "description": "(`flamelet`, with `[les]` only) Closure of the subgrid variance of `Z` in the table lookups: `algebraic` (default without `[les.combustion]`), `min(C_Z Delta^2 |grad Z|^2, Z (1 - Z))` (Pierce & Moin 1998) with the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2` (output `Y_Z2`), with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero variance, the table's `SZ = 0` slice (default, and the only choice, with `[les.combustion]`: the thickened flame is resolved); see [LES of flamelets](docs/guide/flamelet.md#les)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "for_types": [
   "navier_stokes"
  ],

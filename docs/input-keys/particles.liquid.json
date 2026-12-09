@@ -1,8 +1,10 @@
 {
+ "description": "The liquid of droplets (`type = \"droplet\"`), whose vapor is a species of the mechanism ([Evaporating droplets](docs/guide/particles.md#evaporating-droplets)): a fluid of the library by name, whose properties are tables of the temperature ([Named liquids](docs/guide/particles.md#named-liquids)), or one given property by property. A key given with `fluid` replaces that table with its constant. Its enthalpy is the vapor's at the boiling point less `latent_heat`, plus the integral of `specific_heat` from `boiling_temperature`.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particlesliquid",
  "for_types": [
   "droplet"
  ],

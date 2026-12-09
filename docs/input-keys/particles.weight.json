@@ -1,9 +1,11 @@
 {
+ "description": "Particles per parcel (`\"solid\"`, `\"droplet\"`; per meter of depth in 2D), default 1",
  "dimension": "m^-1",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "for_types": [
   "droplet",
   "solid"

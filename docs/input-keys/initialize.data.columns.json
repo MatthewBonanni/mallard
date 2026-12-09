@@ -1,7 +1,9 @@
 {
+ "description": "Names of the value columns to read (default: every column but the coordinates)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializedata",
  "for_types": [
   "table"
  ],

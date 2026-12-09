@@ -1,9 +1,11 @@
 {
  "default": "0.72",
+ "description": "(`navier_stokes`) Prandtl number, default 0.72",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "for_types": [
   "navier_stokes"
  ],
