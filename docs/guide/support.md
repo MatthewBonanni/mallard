@@ -73,12 +73,12 @@ durations of `main`'s newest passed run, or [`test_times.json`](../../tools/dev/
 
 | | Tested with |
 |---|---|
-| Kokkos | 5.2.2, the submodule; Spack builds use the Kokkos 5 of Spack's package repository |
+| Kokkos | 5.2.2, fetched and built with Mallard; Spack builds use the Kokkos 5 of Spack's package repository |
 | C++ compilers | GCC 15.2 (Ubuntu 26.04's: most Linux jobs, the containers, the host compiler of nvcc); GCC 15 built by Spack (`ubi8-spack`, `ubi9-spack`); GCC 16.2 (`gcc-16`, `gcc-16-arm64`; Homebrew's on macOS, `macos-gcc`); Clang 22 (Ubuntu 26.04's: `clang-22`, `clang-22-arm64`, fuzzing); Clang 23 (apt.llvm.org's: `clang-23`, `clang-23-arm64`); Apple Clang 21 (Xcode 26: `macos`, `macos-3d`) |
 | CMake | 4.2.3, the oldest supported (`gcc-16`, `gcc-16-arm64`; Ubuntu 26.04's, in the CUDA, HIP and SYCL builds and the containers); 4.4 (the runners'); Spack's in the UBI jobs |
 | Device compilers | nvcc 13.4 and 13.5 through Kokkos' `nvcc_wrapper` (12.9 and 13.2 in GPU CI); ROCm 10.1 `hipcc`; oneAPI 2026.2 `icpx` |
 | MPI | Open MPI 5.0 (Ubuntu 26.04's): CPU jobs, containers, release Spack job; Open MPI built by Spack: `ubi8-spack`, `ubi9-spack`; HPC-X's Open MPI (NVIDIA HPC SDK), CUDA-aware: GPU CI |
-| HDF5, CGNS | Ubuntu 26.04's HDF5 1.14 (serial and parallel) and CGNS; Debian 13's in `gcc-16-arm64`; Spack's in the UBI jobs; CGNS 4.5.0 built by Mallard (`USE_SYSTEM_CGNS=OFF`) in the containers and GPU CI, there with a parallel HDF5 1.14.6 built with HPC-X's Open MPI |
+| HDF5, CGNS | Ubuntu 26.04's HDF5 1.14 (serial and parallel) and CGNS; Debian 13's in `gcc-16-arm64`; Spack's in the UBI jobs; CGNS 4.5.0 fetched and built by Mallard in the containers and GPU CI, there with a parallel HDF5 1.14.6 built with HPC-X's Open MPI |
 | Precision | Double everywhere; single in `float`, `float-3d`, `clang-22`, `gcc-16-arm64`, `clang-22-arm64` and GPU CI |
 
 ## Not tested

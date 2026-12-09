@@ -38,14 +38,19 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 [Installation](docs/installation.md) covers building in full. For development:
 
 ```sh
-git clone --recursive https://github.com/MatthewBonanni/mallard.git
+git clone https://github.com/MatthewBonanni/mallard.git
 cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
     -DKokkos_ENABLE_THREADS=ON -DMallard_WARNINGS_AS_ERRORS=ON
 cmake --build build -j
 ./build/src/mallard test
 ```
 
+- The first configure downloads Kokkos and the other libraries into the build
+  directory ([Dependencies](docs/installation.md#dependencies)); their versions are
+  pinned in `cmake/dependencies.cmake` to full commit hashes, the one place to update
+  one. [Working on Kokkos](docs/installation.md#working-on-kokkos) covers building
+  against a local Kokkos checkout and carrying a Kokkos patch.
 - Build 3D in a separate directory with `-DMallard_DIM=3`; code that is not
   dimension specific must build and pass in both.
 - Run a subset while iterating: `./build/src/mallard test --gtest_filter='TENO*'`.

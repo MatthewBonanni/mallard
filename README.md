@@ -96,8 +96,8 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 | From source with CMake | Development: unreleased changes, tests, and modifying Mallard | |
 
 ```sh
-git clone --recursive https://github.com/MatthewBonanni/mallard.git && cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_THREADS=ON
+git clone https://github.com/MatthewBonanni/mallard.git && cd mallard
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_THREADS=ON
 cmake --build build -j
 ```
 
