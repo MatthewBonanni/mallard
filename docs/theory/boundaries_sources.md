@@ -28,7 +28,7 @@ $u_n = \mathbf{u}^L\cdot\mathbf{n}$, the exterior states $\mathbf{W}^b = [\rho, 
 - `outlet_pressure`: subsonic ($u_n < a^L$): $[\rho^L p_b/p^L,\ \mathbf{u}^L,\ p_b]$, keeping $T$; supersonic: $\mathbf{W}^L$;
 - `outlet_pressure` with `average`: as `outlet_pressure` with $p^L + \Delta p$, $\Delta p$ the target minus the area average of the adjacent cells' pressure, updated at every stage (and $p \ge 10^{-3}p^L$);
 - `outlet_extrapolation`: the image-face state, below;
-- `outlet_pressure` with `nscbc`, `inlet_state` with `nscbc`: eq. $\eqref{eq:characteristic-boundaries-3}$.
+- `outlet_pressure`, `inlet_state`, `inlet_stagnation` and `inlet_mass_flow` with `nscbc`: eq. $\eqref{eq:characteristic-boundaries-3}$.
 
 $\mathbf{u}_w$ is the wall velocity and $T_w$ the wall temperature. Under
 gravity or in a [rotating frame](#rotating-frame), walls and symmetry planes
@@ -109,7 +109,7 @@ take a slip wall's exterior state and the model's stress and heat flux
 
 ## Characteristic boundaries
 
-`outlet_pressure` with `nscbc` and `inlet_state` with `nscbc` are the non-reflecting boundaries of
+`outlet_pressure`, `inlet_state`, `inlet_stagnation` and `inlet_mass_flow` with `nscbc` are the non-reflecting boundaries of
 [Poinsot & Lele 1992](../references.md#poinsot-lele-1992) in a weak,
 finite-volume form (`src/numerics/characteristic.h`;
 [design notes](../design/nscbc.md)). Each face keeps its own pressure and
@@ -126,14 +126,18 @@ $$
 \frac{\mathrm{d}w^-}{\mathrm{d}t} =
 \begin{cases}
 -K\,(p_f - p_t) - \beta\,\mathcal{T}^- & \text{outlets}, \\
-K\,Z\,(u_{n,f} - u_{n,t}) - Z\,\dfrac{\mathrm{d}u_{n,t}}{\mathrm{d}t} - \beta\,\mathcal{T}^- & \text{inlets},
+K\,Z\,(u_{n,f} - u_{n,t}) - Z\,\dfrac{\mathrm{d}u_{n,t}}{\mathrm{d}t} - \beta\,\mathcal{T}^- & \text{\texttt{inlet\_state}}, \\
+K\,Z\,(u_{n,f} + G R T / p_f) - \beta\,\mathcal{T}^- & \text{\texttt{inlet\_mass\_flow}}, \\
+-K\,(p_f - p_s(u_{n,f})) - \beta\,\mathcal{T}^- & \text{\texttt{inlet\_stagnation}},
 \end{cases} \qquad
 K = \min\left(\frac{\sigma}{L}\,c\,(1 - M^2),\ \frac{1}{\Delta t}\right),
 \label{eq:characteristic-boundaries-1}
 \end{equation}
 $$
 
-with $p_t$, $u_{n,t}$ the targets, $L$ = `L` the domain length,
+with $p_t$, $u_{n,t}$ the targets, $G$ the target mass flux at temperature
+$T$, $p_s(u_{n,f})$ the pressure on the isentrope of ($T_0$, $p_0$) at the
+face's speed along the inlet's direction, $L$ = `L` the domain length,
 $\sigma$ = `sigma` (default 0.25), $M = \lvert\mathbf{u}\rvert/c$, and then
 $p_f = \tfrac12(w^+ + w^-)$, $u_{n,f} = (w^+ - w^-)/(2Z)$. A target that
 varies in time (synthetic turbulence) carries its own incoming wave,
@@ -185,8 +189,11 @@ $$
 with $2d$ twice the distance from the boundary cell's centroid to the face,
 $\sigma_T$ = `sigma_T` and $\sigma_t$ = `sigma_t` (imposed exactly,
 $a = 1$, by default), and $\rho^b = p^b/(R_t T^b)$ at the target's gas
-constant. Supersonic outflow takes $\mathbf{W}^L$, supersonic inflow the
-target. The low-Mach correction applies at characteristic faces, and
+constant. `inlet_stagnation` and `inlet_mass_flow` instead flow along their
+direction $\mathbf{d}$ at $V = u_n^b / (\mathbf{d}\cdot\mathbf{n})$, at the
+temperature $T$ (mass flow) or that of $h(T) = h(T_0) - V^2/2$
+(stagnation). Supersonic outflow takes $\mathbf{W}^L$, supersonic inflow at
+`inlet_state` the target. The low-Mach correction applies at characteristic faces, and
 MUSCL boundary cells there reconstruct without the zero-gradient ghosts
 ([Finite-volume discretization and reconstruction](finite_volume.md#muscl)). An inlet's target velocity is per
 face and may carry synthetic turbulence ([Large-eddy simulation](les.md#synthetic-inflow-turbulence))

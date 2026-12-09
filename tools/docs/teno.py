@@ -1,8 +1,10 @@
 """Figures of the TENO-E implementation reference (docs/numerics/teno_e.md),
 drawn into docs/images/theory/: the Lebesgue-bound growth of a central
 stencil on a mixed mesh, the stencil selection at a discontinuity, and the
-growth rates of the 3D stability study (teno_3d_stability, from the tables of
-the page's "3D stability" section, measured on the linearized operator).
+growth rates of the 3D stability study and of the order-4 fit weights
+(teno_3d_stability, teno_fit_weights, from the tables of the page's
+"3D stability" section, measured on the linearized operator and by the
+verification manual's studies).
 
 Both come from a small Python model of Mallard's 2D setup and selection
 (src/numerics/teno.cpp): the zero-mean monomial basis in the cell-scaled
@@ -209,7 +211,12 @@ class Cell:
     def fit(self, stencil, deg):
         n = len(exponents(deg))
         A = np.array([self.mesh.means(c, self.x0, self.h, deg)[:n] for c in stencil]) - self.mean0[:n]
-        return pseudo_inverse(A)
+        if deg != 3 or self.r != 3:
+            return pseudo_inverse(A)
+        # Order 4 weights each row by the inverse centroid distance
+        w = 1.0 / np.hypot(A[:, 0], A[:, 1])
+        P = pseudo_inverse(A * w[:, None])
+        return None if P is None else P * w
 
     def lebesgue(self, P):
         c = self.psi_faces @ P
@@ -421,7 +428,50 @@ def stability(P):
     return fig
 
 
-FIGURES = {"teno_lebesgue": lebesgue, "teno_selection": selection, "teno_3d_stability": stability}
+# ------------------------------------------------------------------- order-4 fit weights
+# From the tables of docs/numerics/teno_e.md, "3D stability" (#1136): the largest growth rate of the
+# order-4 lattices with unweighted and weighted fits (None: below 1e-9), and the change of order 4's
+# errors on the finer mesh of the verification studies (face values, advection), weighted against unweighted
+WEIGHT_RATES = [("cartesian_tri", 1.24e-5, 5.8e-8), ("squares split in four", 9.4e-7, 2.3e-8),
+                ("Kuhn tetrahedra", 1.20e-5, 2.1e-7), ("graded hexahedra, β = 0.6", 7.5e-7, None)]
+WEIGHT_ACCURACY = [("quadrilaterals", -9.0, -14.6), ("triangles", -10.1, -16.4), ("hexahedra", -19.0, -11.9),
+                   ("tetrahedra", -11.7, -1.1), ("prisms", -14.0, -31.6), ("pyramids", -17.2, -21.3),
+                   ("mixed", -15.6, -19.2)]
+
+
+def fit_weights(P):
+    fig, (a, b) = plt.subplots(1, 2, figsize=(12, 4.4), gridspec_kw=dict(width_ratios=[1.1, 1], wspace=0.6))
+    y = np.arange(len(WEIGHT_RATES))[::-1]
+    floor = 1e-10
+    for yi, (_, unweighted, weighted) in zip(y, WEIGHT_RATES):
+        a.barh(yi + 0.19, unweighted, height=0.36, left=floor, color=P["red"])
+        a.barh(yi - 0.19, weighted if weighted is not None else 1e-9, height=0.36, left=floor, color=P["teal"],
+               alpha=1.0 if weighted is not None else 0.45, hatch=None if weighted is not None else "//")
+    a.axvline(1e-7, color=P["muted"], lw=0.9, ls="--")
+    a.set_ylim(-1.0, len(WEIGHT_RATES) - 0.5)
+    label(a, 1.2e-7, -0.75, "orders 3 and 5", P, size=10.5, color=P["muted"], ha="left")
+    from matplotlib.patches import Patch
+    handles = [Patch(color=P["red"], label="unweighted"), Patch(color=P["teal"], label="weighted"),
+               Patch(facecolor=P["teal"], alpha=0.45, hatch="//", label="weighted, below this value")]
+    a.set_yticks(y, [c[0] for c in WEIGHT_RATES], fontsize=11)
+    a.set_xscale("log")
+    a.set_xlim(floor, 1e-4)
+    a.set_xlabel("largest growth rate, order 4 (sound speed / block size)")
+    a.legend(handles=handles, loc="lower left", bbox_to_anchor=(-0.02, 1.0), ncol=2, fontsize=10.5)
+
+    y = np.arange(len(WEIGHT_ACCURACY))[::-1]
+    b.barh(y + 0.19, [c[1] for c in WEIGHT_ACCURACY], height=0.36, color=P["blue"], label="face values")
+    b.barh(y - 0.19, [c[2] for c in WEIGHT_ACCURACY], height=0.36, color=P["flame"], label="advection")
+    b.axvline(0.0, color=P["line"], lw=0.9)
+    b.set_yticks(y, [c[0] for c in WEIGHT_ACCURACY], fontsize=11)
+    b.set_xlim(-35, 5)
+    b.set_xlabel("error change, weighted vs unweighted (%), finer mesh")
+    b.legend(loc="lower left", bbox_to_anchor=(-0.02, 1.0), ncol=2, fontsize=10.5)
+    return fig
+
+
+FIGURES = {"teno_lebesgue": lebesgue, "teno_selection": selection, "teno_3d_stability": stability,
+           "teno_fit_weights": fit_weights}
 
 
 def figures(names=None):
