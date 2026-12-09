@@ -804,6 +804,14 @@ jobs:
           expect 'mallard test --gtest_fi' '--gtest_filter=?'
           bash -c ". $share/bash-completion/completions/mallard; COMP_WORDS=(mallard new ''); COMP_CWORD=2; _mallard
                    printf '%s\n' \"\${COMPREPLY[@]}\"" | grep -qx cylinder
+      # The channel reference data (Moser, Kim & Mansour) that channel_les compares with; the
+      # files never change, so neither does the key, and main downloads them once
+      - name: Restore the channel reference data
+        id: mkm
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/mallard/mkm
+          key: mkm/v1
       - name: Run the tutorials
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: tutorials/ci.sh ${{ runner.temp }}/mallard/bin/mallard ${{ runner.temp }}/tutorials
@@ -820,6 +828,16 @@ jobs:
       - name: Run the case templates
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: templates/ci.sh ${{ runner.temp }}/mallard/bin/mallard ${{ runner.temp }}/templates
+      - name: Check the channel reference data
+        id: mkm-files
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.mkm.outputs.cache-hit != 'true' }}
+        run: test -s ~/.cache/mallard/mkm/chan180.means && test -s ~/.cache/mallard/mkm/chan180.reystress && echo complete=true >> "$GITHUB_OUTPUT" || true
+      - name: Save the channel reference data
+        if: ${{ !cancelled() && steps.mkm-files.outputs.complete == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/mallard/mkm
+          key: mkm/v1
       - name: Report the job's result
         if: always()
         env:

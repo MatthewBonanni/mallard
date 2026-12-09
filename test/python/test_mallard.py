@@ -104,6 +104,33 @@ def test_triangles_cover_each_cell_once(run):
     np.testing.assert_allclose(cell_area, [np.ptp(c[:, 0]) * np.ptp(c[:, 1]) for c in corners], rtol=1e-12)
 
 
+def lagrange_nodes(vtk_type, p):
+    """The nodes of a straight-sided Lagrange triangle (unit right triangle) or quadrilateral (unit square) of order p,
+    in VTK's order: corners, edge nodes edge by edge (triangle 0-1, 1-2, 2-0; quadrilateral 0-1, 1-2, 3-2, 0-3), interior."""
+    t = np.arange(1, p) / p
+    if vtk_type == 69:
+        corners = [(0, 0), (1, 0), (0, 1)]
+        edges = [np.c_[t, 0 * t], np.c_[1 - t, t], np.c_[0 * t, 1 - t]]
+        interior = [(i / p, j / p) for j in range(1, p) for i in range(1, p - j)]
+    else:
+        corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        edges = [np.c_[t, 0 * t], np.c_[1 + 0 * t, t], np.c_[t, 1 + 0 * t], np.c_[0 * t, t]]
+        interior = [(i / p, j / p) for j in range(1, p) for i in range(1, p)]
+    xy = np.vstack([corners, *edges, np.reshape(interior, (-1, 2))])
+    return np.c_[xy, np.zeros(len(xy))]
+
+
+@pytest.mark.parametrize("vtk_type, p, area", [(69, 2, 0.5), (69, 3, 0.5), (69, 4, 0.5), (70, 2, 1.0), (70, 3, 1.0)])
+def test_triangles_of_lagrange_cells_fan_their_outline(vtk_type, p, area):
+    points = lagrange_nodes(vtk_type, p)
+    g = mallard.reader.Geometry(points, np.array([0, len(points)]), np.arange(len(points)), np.array([vtk_type]))
+    triangles, cell = g.triangles()
+    q = points[triangles]
+    signed = 0.5 * np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])[:, 2]
+    assert np.all(cell == 0) and np.all(signed >= -1e-14)
+    np.testing.assert_allclose(signed.sum(), area, rtol=1e-12)
+
+
 def test_restart_files(run):
     f = mallard.open(run / "snapshots_000001.restart")
     assert f.kind == "restart" and f.snapshots[0].step == 1
