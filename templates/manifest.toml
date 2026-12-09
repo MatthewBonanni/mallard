@@ -449,3 +449,26 @@ packages = ["numpy", "scipy", "matplotlib"]
 results = "figures/, the mesh, profiles and spectra against Moser, Kim & Mansour (docs/tutorials/channel_les.md)"
 quick = ["run.t_stop = 0.5", "statistics.t_start = 0.2", "statistics.interval = 1",
          "integrals.interval = 1", "forces.interval = 1", "write_data.time_interval = 0.25"]
+
+[[templates]]
+name = "tracers"
+group = "tutorials"
+summary = "Tracer pathlines in a cylinder wake: streaklines, residence time in the recirculation, Lagrangian statistics"
+source = "tutorials/tracers"
+files = ["input.toml", "flow.toml"]
+dim = 2
+threads = 2
+cost = "13,000 cells, the flow about 3 minutes and the tracers about 8 on 2 CPU threads"
+mesh = ["gmsh {data}/tutorials/cylinder/cylinder.geo -2 -o cylinder.msh"]
+mesh_creates = "cylinder.msh"
+quick_mesh = ["gmsh {data}/tutorials/cylinder/cylinder.geo -2 -setnumber n_theta 48 -setnumber n_ring 8 -setnumber dn0 0.02 -setnumber h_wake 0.3 -o cylinder.msh"]
+init = ["{mallard} -i flow.toml --kokkos-num-threads=2",
+        "cp \"$(ls solut/flow_*.restart | tail -n 1)\" flow.restart"]
+init_creates = "flow.restart"
+quick_init = ["{mallard} -i flow.toml --set t_stop=4 --kokkos-num-threads=2",
+              "cp \"$(ls solut/flow_*.restart | tail -n 1)\" flow.restart"]
+post = ["{data}/tutorials/tracers/plot_tracers.py . --out figures"]
+quick_post = ["{data}/tutorials/tracers/plot_tracers.py . --t-start 4 --out figures"]
+packages = ["numpy", "scipy", "matplotlib"]
+results = "figures/, the streaklines and pathlines, the bubble's washout and residence times, and the tracers against the gas (docs/tutorials/tracers.md)"
+quick = ["run.t_stop = 8.0", "statistics.t_start = 0.0", "probes.time_interval = 4.0", "write_data.time_interval = 4.0"]

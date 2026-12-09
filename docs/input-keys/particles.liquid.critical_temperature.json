@@ -1,8 +1,11 @@
 {
+ "description": "Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999 of the critical temperature, and the saturation pressure there)",
  "dimension": "temperature (K)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesliquid",
  "set_in": [
   "examples/methane_spray/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml"

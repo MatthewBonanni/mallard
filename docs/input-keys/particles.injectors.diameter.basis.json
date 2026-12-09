@@ -1,7 +1,9 @@
 {
+ "description": "`\"number\"` (the PDF of the particles' diameters) or `\"mass\"` (of their mass). Required",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",

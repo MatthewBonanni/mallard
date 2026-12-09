@@ -1,8 +1,10 @@
 {
+ "description": "An action or a list of them: `\"stop\"` (restart and final output, exit status 0), `\"checkpoint\"` (a restart), `\"write <prefix>\"` (that `[[write_data]]` entry now), `\"start statistics\"` (the `[statistics]` averages start then; `t_start` must not be set), `\"stop statistics\"` (they keep their values from then on), `\"log <message>\"` (a line of the log, `{<name>}` replaced by that value), `\"set <key>=<value> ...\"` (as `mallard ctl set`). Required",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#triggers",
  "required": true,
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",
