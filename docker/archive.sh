@@ -81,7 +81,7 @@ mpi=(-DMPI_SKIP_COMPILER_WRAPPER=ON -DMPI_C_HEADER_DIR="$mpi_inc" -DMPI_CXX_HEAD
 # Parallel HDF5 from the submodule, installed on its own first: CGNS (built from source) finds it there
 hdf5="$out/hdf5"
 cmake -S "$src/src/external/hdf5" -B "$out/build-hdf5" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$hdf5" \
-    "${mpi[@]}" -DHDF5_ENABLE_PARALLEL=ON -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF \
+    "${mpi[@]}" -DHDF5_ENABLE_PARALLEL=ON -DHDF5_ENABLE_ZLIB_SUPPORT=ON -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF \
     -DHDF5_BUILD_TOOLS=OFF -DHDF5_BUILD_EXAMPLES=OFF -DHDF5_BUILD_CPP_LIB=OFF -DHDF5_BUILD_FORTRAN=OFF \
     -DHDF5_BUILD_JAVA=OFF -DHDF5_BUILD_UTILS=OFF
 cmake --build "$out/build-hdf5" --parallel "${JOBS:-$(nproc)}"
