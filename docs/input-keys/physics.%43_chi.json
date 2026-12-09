@@ -1,9 +1,11 @@
 {
  "default": "2.0",
+ "description": "(`flamelet`, `variance = \"transported\"`) The constant of the subgrid dissipation rate `chi_sgs = C_chi (D + D_t) Zvar / Delta^2`, positive, default 2",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "for_types": [
   "navier_stokes"
  ],

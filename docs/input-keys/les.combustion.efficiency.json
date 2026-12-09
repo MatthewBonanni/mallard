@@ -3,10 +3,12 @@
  "defaults_by_dim": {
   "2": "\"charlette\""
  },
+ "description": "`dynamic` (default with `sensor = \"temperature\"` and `\"progress\"`; not available with `reaction`): `E = F^beta`, `beta` in [0, 1] from the dynamic procedure, no constant; turbulent flame speed within 8% of two DNS at `Delta = 0.4-1.6 delta_L`. `charlette` (default with `sensor = \"reaction\"`): Charlette's efficiency function of a subgrid velocity `u'` (the default until #294; doubles the flame speed at `Delta = 1.6 delta_L`). `none`: `E = 1`. Comparison in the [design notes](docs/design/les.md), section 8.3",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "models": {
   "charlette": {
    "cite": "Charlette, Meneveau & Veynante 2002",

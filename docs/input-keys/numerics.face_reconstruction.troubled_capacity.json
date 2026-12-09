@@ -3,10 +3,12 @@
  "defaults_by_dim": {
   "3": "0.125"
  },
+ "description": "(`TENO`) Fraction of the reconstructed cells that the troubled-cell passes take at a time, which sizes their scratch; more troubled cells are done in further rounds. Below 1, every round recomputes its cells' central coefficients, so results do not depend on which cells share a round. Default 0.125 in 3D (1 in 2D)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "for_types": [
   "TENO"
  ],

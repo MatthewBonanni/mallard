@@ -1,7 +1,9 @@
 {
+ "description": "(`isosurface`) The variable of `where` and the value [its units] of the surface",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#regions",
  "for_types": [
   "isosurface"
  ],

@@ -1,9 +1,11 @@
 {
  "default": "\"divergence_report\"",
+ "description": "Prefix of the [divergence report](docs/guide/running.md#the-divergence-report) a run that diverges writes: `PREFIX.txt`, `PREFIX.json` and the snapshot of the failure's neighborhood `PREFIX_neighborhood_<step>.vtkhdf` (`.vtu` without HDF5); the report is printed and in the run record either way. `\"\"` writes no files. Default `\"divergence_report\"`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "path": {
   "io": "output",
   "kind": "prefix"

@@ -1,8 +1,10 @@
 {
  "default": "100",
+ "description": "(3D) Cells along and length of the axis (default 16 and 1)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#mesh",
  "for_types": [
   "cartesian"
  ],

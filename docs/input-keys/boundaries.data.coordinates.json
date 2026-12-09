@@ -1,7 +1,9 @@
 {
+ "description": "Names of the coordinate columns (default: the file's metadata, else the first column for tables, `x`, `y` (`z`) for points)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
  "for_types": [
   "points"
  ],

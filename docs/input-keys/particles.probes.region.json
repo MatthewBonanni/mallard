@@ -1,8 +1,10 @@
 {
+ "description": "A filled region of primitives that does not move, or its name, default every particle",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particlesprobes",
  "form": "table",
  "references": "regions",
  "set_in": [

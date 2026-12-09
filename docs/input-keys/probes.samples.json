@@ -1,9 +1,11 @@
 {
  "default": "true",
+ "description": "`false` writes only the reductions (default `true`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [],
  "type": "bool"
 }

@@ -1,9 +1,11 @@
 {
  "default": "0.0",
+ "description": "(inlets, `gas = \"flamelet\"`) Mixture fraction and progress variable of the inflow; `C = \"burnt\"` takes the table's burnt value at `Z`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#boundaries",
  "for_types": [
   "inlet_state"
  ],
@@ -15,5 +17,6 @@
   "tools/dev/catalog_inputs/3d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/3d/flamelet_transported.toml"
  ],
- "type": "number"
+ "type": "number",
+ "when": "type = \"inlet_state\", \"inlet_stagnation\" or \"inlet_mass_flow\""
 }

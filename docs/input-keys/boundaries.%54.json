@@ -1,9 +1,11 @@
 {
+ "description": "Temperature [K]: of the inflow (`inlet_state`, `inlet_mass_flow`), free stream (`farfield`) or wall (`wall_isothermal`)",
  "dimension": "temperature (K)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#boundaries",
  "expression": {
   "variables": [
    "x",
@@ -111,5 +113,6 @@
   "tools/dev/catalog_inputs/3d/mesh_file.toml",
   "tutorials/wedge/input.toml"
  ],
- "type": "number"
+ "type": "number",
+ "when": "type = \"wall_isothermal\", \"inlet_state\", \"inlet_mass_flow\" or \"farfield\""
 }

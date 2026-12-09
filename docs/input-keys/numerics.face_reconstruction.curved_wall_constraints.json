@@ -1,9 +1,11 @@
 {
  "default": "true",
+ "description": "(`TENO`) Impose no flow through curved symmetry faces and walls at rest in the central fits of the cells on them (boundary-constrained least squares), default true: their stencils keep the full degree, and orders 5 and 6 their order at the walls ([theory](docs/theory/finite_volume.md#teno-e)); ignored with `curved_mirrors`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "for_types": [
   "TENO"
  ],

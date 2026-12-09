@@ -1,9 +1,11 @@
 {
  "default": "3",
+ "description": "(`TENO`) Largest degree of the central polynomials of cells whose stencils reach a curved wall or symmetry face without mirror images that `curved_wall_constraints` does not cover (moving walls, or with it off), or two such walls facing each other (a gap the stencil spans), default 3: one-sided fits of degree 4 and 5 grow in time there unconstrained, so orders 5 and 6 are fourth order at such walls and of their order elsewhere",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "for_types": [
   "TENO"
  ],

@@ -1,9 +1,11 @@
 {
  "default": "\"auto\"",
+ "description": "How each rank numbers its cells in memory: `auto` (default), which counts the cache lines that blocks of cells read, over the vertex layers the reconstruction reads around each cell (one; TENO of order p: (p - 1) / 2), in both orders and takes `hilbert` when it needs a tenth fewer, else `input`, then numbers the cells of structured blocks first; `hilbert` (along a Hilbert curve, owned cells and each halo layer separately) or `input` (the mesh's order). With several ranks, every order puts the owned cells within those vertex layers of another rank's cells after the other owned cells; see [cell numbering](docs/guide/performance.md#cell-numbering). Results, restart and output files do not depend on it",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "for_types": [
   "annulus",
   "cartesian",
