@@ -1414,16 +1414,20 @@ double talbot_velocity(double d, double k_p, double nu, double k, double lambda,
     return -2.0 * C_s * nu * (K + C_t * Kn) / ((1.0 + 3.0 * C_m * Kn) * (1.0 + 2.0 * K + 2.0 * C_t * Kn)) * grad_T_over_T;
 }
 
+/** @brief The height of a cell center of the 12-cell box, where the particle of conduction_layer() starts. */
+constexpr double SEED_Y = 5.5 / 12.0;
+
 /**
  * @brief Gas at rest between isothermal walls at T = 1 (bottom) and 2 (top), p = 1 and T = 1 + y, which heat
- *        conduction keeps, and one particle at (0.5, 0.5) of density 4 and diameter 0.03 (Stokes relaxation time
+ *        conduction keeps, and one particle at (0.5, SEED_Y), a cell center (the forces read the cell's
+ *        gradients), of density 4 and diameter 0.03 (Stokes relaxation time
  *        0.02), conductivity 0.1, with the [particles] keys, for 40 steps of 0.01.
  */
 std::string conduction_layer(const std::string & keys) {
     const std::string walls = "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = 1.0\n"
                               "[[boundaries]]\nname = \"top\"\ntype = \"wall_isothermal\"\nT = 2.0\n";
     std::string input = box(12, vec("0.0", "0.0", "0.0"), "x", walls, "n_steps = 40\ndt = 0.01\n",
-                            "points = [" + numbers(0.5, 0.5, 0.25) + "]\nconductivity = 0.1\n");
+                            "points = [" + numbers(0.5, SEED_Y, 0.25) + "]\nconductivity = 0.1\n");
     input.replace(input.find("rho = \"1.0\""), 11, "rho = \"1.0 / (1.0 + y)\"");
     return solid(input, 4.0, 0.03, "stokes", keys);
 }
@@ -1468,18 +1472,26 @@ TEST(ParticleForcesTest, ThermophoreticVelocityOfTalbotAndItsFreeMolecularLimit)
 
 TEST(SolidParticlesTest, ThermophoresisDrivesParticlesTowardTheColdWall) {
     // In the conduction layer the particle reaches Talbot et al.'s velocity at its height y in about 0.02:
-    // nu = mu (1 + y), grad T / T = 1 / (1 + y), lambda = nu sqrt(pi / (2 (1 + y))), k = mu c_p / Pr
-    Solver solver;
-    solver.set_distributed(false);
-    solver.init(parse_toml(conduction_layer("forces = [\"thermophoresis\"]\n")));
-    solver.run();
-    const std::vector<particles::Record> records = solver.get_particles()->gather();
-    ASSERT_EQ(records.size(), 1u);
-    const double y = records[0].x[1], T = 1.0 + y, nu = MU * T, k = MU * 3.5 / 0.72;
+    // nu = mu (1 + y), grad T / T = 1 / (1 + y), lambda = nu sqrt(pi / (2 (1 + y))), k = mu c_p / Pr. It slips
+    // by that velocity through the gas, which the start drives at about 3% of it: the slip is the velocity less
+    // that of the same particle without thermophoresis (which follows the gas)
+    const auto record = [](const std::string & keys) {
+        std::string input = conduction_layer(keys);
+        if (keys.empty()) input.erase(input.find("conductivity = 0.1\n"), 19);
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(input));
+        solver.run();
+        const std::vector<particles::Record> records = solver.get_particles()->gather();
+        EXPECT_EQ(records.size(), 1u);
+        return records.at(0);
+    };
+    const particles::Record drifting = record("forces = [\"thermophoresis\"]\n"), carried = record("");
+    const double y = drifting.x[1], T = 1.0 + y, nu = MU * T, k = MU * 3.5 / 0.72;
     const double v_t = talbot_velocity(0.03, 0.1, nu, k, nu * std::sqrt(std::numbers::pi / (2.0 * T)), 1.0 / T);
-    EXPECT_NEAR(records[0].v[1], v_t, 1e-3 * std::abs(v_t));
-    EXPECT_LT(y, 0.5);
-    EXPECT_NEAR(records[0].v[0], 0.0, 1e-3 * std::abs(v_t));
+    EXPECT_NEAR(drifting.v[1] - carried.v[1], v_t, 5e-3 * std::abs(v_t));
+    EXPECT_LT(y, SEED_Y);
+    EXPECT_NEAR(drifting.v[0], 0.0, roundoff(1e-12));
 }
 
 TEST(SolidParticlesTest, ThermophoresisNeedsTheParticleConductivity) {
