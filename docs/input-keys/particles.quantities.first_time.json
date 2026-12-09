@@ -1,6 +1,8 @@
 {
+ "description": "Condition: the first step start's `t` at which it holds, `nan` until then",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesquantities",
  "set_in": []
 }

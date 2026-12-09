@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "(2D) `true` for flows symmetric about the x axis without swirl (default `false`); see below",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "set_in": [
   "examples/noh_axisymmetric/input.toml",
   "examples/poiseuille_pipe/input.toml",

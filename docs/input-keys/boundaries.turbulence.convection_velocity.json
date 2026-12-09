@@ -1,6 +1,8 @@
 {
+ "description": "`U_c` of Taylor's hypothesis (default the area-averaged mean inflow speed); with a `u` of `t`, that of `t = 0`, so set it when the mean starts at rest or varies widely",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#synthetic-turbulence-boundariesturbulence",
  "set_in": []
 }

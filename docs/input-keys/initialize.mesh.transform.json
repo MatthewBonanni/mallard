@@ -1,7 +1,9 @@
 {
+ "description": "`[mesh.transform]` maps the nodes of a mesh file as it is read, `x -> R (S x) + t`: scale first, then rotate about the origin, then translate. Boundary zones, high-order nodes and cell types are unchanged; mirroring scales (negative factors) are allowed. `[[periodic]]` translations, `[[mesh.curved]]` surfaces, regions, probes and every other coordinate in the input refer to the transformed mesh. `mallard mesh convert input.toml mesh.h5` writes the transformed mesh.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#meshtransform",
  "set_in": []
 }
