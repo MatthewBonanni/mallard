@@ -181,7 +181,7 @@ Against the precursor's plane:
 - **Recovery.** Within 7% by `3h`, 5% by `6h` and 2% by `9h`, spectra
   included: the eddies are the precursor's, and need only to fill in what
   the inlet's cells filtered. With synthetic turbulence the same quantities
-  take about `17h` ([synthetic_inflow.md](synthetic_inflow.md#spatially-developing-channel-at-re_tau--180-dns)),
+  take about `17h` ([synthetic_inflow.md](synthetic_inflow.md#spatially-developing-channel-at-re_tau-180-dns)),
   on a DNS where the cascade must also form.
 - **Statistical uncertainty.** The main run averages over 20 `h/U_b`, the
   precursor over 30: the differences of 1-5% downstream are of the size of

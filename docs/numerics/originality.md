@@ -90,7 +90,9 @@ Bounds of 5 to 7 do not remove the growing modes. Lowering the bound kept
 the measured convergence rates of every cell type and order
 ([3D stability](teno_e.md#3d-stability)). Pyramids at orders 4 and 6
 also start from larger stencils, without which pyramid lattices grow at any
-bound.
+bound, and order 4 weights its fits by the inverse centroid distance, which
+lowers the slow growth of long waves on triangle and tetrahedral lattices 40
+to 200 times.
 
 ### Ranking metric
 

@@ -1,7 +1,9 @@
 {
+ "description": "The condition of each boundary zone of the solids other than `solid_interface`: their faces on the mesh file's boundary zones. A zone that bounds both flow and solid cells takes a `[[boundaries]]` entry for the flow's faces and a `[[solid_boundaries]]` entry for the solids'.",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#solid_boundaries",
  "form": "array",
  "set_in": [
   "tools/dev/catalog_inputs/2d/conjugate.toml"

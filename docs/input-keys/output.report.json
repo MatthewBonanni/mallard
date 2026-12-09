@@ -1,9 +1,11 @@
 {
  "default": "\"report.html\"",
+ "description": "The [run report](docs/guide/output.md#run-report-reporthtml): one self-contained HTML page of the run (outcome, identity, configuration, health, plots of the monitors, cost, output index, divergence), built from the run's records and written at the first progress row, after each restart file and at the end, also of a run that stops, diverges or fails. Works with `run_log = \"\"` too. `\"\"` writes none. Default `\"report.html\"`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "set_in": [],
  "type": "string"
 }
