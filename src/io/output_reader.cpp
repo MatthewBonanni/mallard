@@ -20,6 +20,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
+#include <type_traits>
 
 #include "common_io.h"
 #include "compression.h"
@@ -395,70 +396,132 @@ struct VtkXml {
         return piece.count(key) ? std::stoull(piece.at(key)) : 0;
     }
 
-    /** @brief The bytes of an appended array. */
-    std::vector<char> bytes(const XmlArray & x) const {
+    /** @brief The bytes of each value of an array. */
+    size_t value_size(const XmlArray & x) const {
+        if (x.type == "Float64" || x.type == "Int64") return 8;
+        if (x.type == "Float32" || x.type == "Int32") return 4;
+        if (x.type == "UInt8") return 1;
+        fail(path, "array " + x.name + " has type " + x.type + ", which Mallard does not write");
+    }
+
+    /** @brief An appended array, positioned past its header: its size, and its compressed blocks. */
+    struct Data {
+        std::ifstream in;
+        uint64_t bytes = 0, block = 0, last = 0;
+        std::vector<uint64_t> packed;  // zlib: the compressed size of each block
+    };
+
+    Data data(const XmlArray & x) const {
         if (appended == 0) fail(path, "has no appended data (Mallard writes appended raw data only)");
-        std::ifstream in(path, std::ios::binary);
-        in.seekg(static_cast<std::streamoff>(appended + x.offset));
+        Data d;
+        d.in.open(path, std::ios::binary);
+        d.in.seekg(static_cast<std::streamoff>(appended + x.offset));
         auto word = [&]() {
             uint64_t v = 0;
             if (uint64_header) {
-                in.read(reinterpret_cast<char *>(&v), 8);
+                d.in.read(reinterpret_cast<char *>(&v), 8);
             } else {
                 uint32_t w = 0;
-                in.read(reinterpret_cast<char *>(&w), 4);
+                d.in.read(reinterpret_cast<char *>(&w), 4);
                 v = w;
             }
             return v;
         };
-        std::vector<char> out;
         if (!zlib) {
-            out.resize(word());
-            in.read(out.data(), static_cast<std::streamsize>(out.size()));
+            d.bytes = word();
         } else {
             if (!compression::have_zlib()) fail(path, "is compressed, which needs a build with zlib (Mallard_ENABLE_ZLIB=ON)");
-            const uint64_t n_blocks = word(), block = word(), last = word();
-            std::vector<uint64_t> sizes(n_blocks);
-            for (auto & s : sizes) s = word();
-            std::vector<char> packed;
-            for (uint64_t b = 0; b < n_blocks; b++) {
-                const uint64_t n = (b + 1 == n_blocks && last > 0) ? last : block;
-                packed.resize(sizes[b]);
-                in.read(packed.data(), static_cast<std::streamsize>(packed.size()));
-                const size_t at = out.size();
-                out.resize(at + n);
-                compression::inflate(packed.data(), packed.size(), out.data() + at, n);
-            }
+            const uint64_t n_blocks = word();
+            d.block = word();
+            d.last = word();
+            d.packed.resize(n_blocks);
+            for (auto & s : d.packed) s = word();
+            d.bytes = n_blocks == 0 ? 0 : (n_blocks - 1) * d.block + (d.last > 0 ? d.last : d.block);
         }
-        if (!in.good()) fail(path, "is truncated");
-        return out;
+        if (!d.in.good()) fail(path, "is truncated");
+        return d;
+    }
+
+    /** @brief The number of values of an appended array. */
+    uint64_t count(const XmlArray & x) const { return data(x).bytes / value_size(x); }
+
+    /**
+     * @brief Appends an appended array's values to out, converted to T, through
+     *        a buffer of 1 MiB or one compressed block: never a second copy of
+     *        the array, so that a read peaks at what it returns.
+     */
+    template <typename T>
+    void append(const XmlArray & x, std::vector<T> & out) const {
+        const size_t size = value_size(x);
+        Data d = data(x);
+        out.reserve(out.size() + d.bytes / size);
+        auto convert = [&](const char * raw, size_t n) {
+            const size_t at = out.size();
+            out.resize(at + n);
+            auto as = [&](auto sample) {
+                using S = decltype(sample);
+                for (size_t i = 0; i < n; i++) {
+                    S v;
+                    std::memcpy(&v, raw + i * sizeof(S), sizeof(S));
+                    out[at + i] = static_cast<T>(v);
+                }
+            };
+            if (x.type == "Float64") {
+                as(double{});
+            } else if (x.type == "Float32") {
+                as(float{});
+            } else if (x.type == "Int64") {
+                as(int64_t{});
+            } else if (x.type == "Int32") {
+                as(int32_t{});
+            } else {
+                as(uint8_t{});
+            }
+        };
+        std::vector<char> raw;
+        if (!zlib) {
+            const uint64_t n = d.bytes / size;
+            if constexpr (std::is_same_v<T, double>) {
+                if (x.type == "Float64") {
+                    const size_t at = out.size();
+                    out.resize(at + n);
+                    d.in.read(reinterpret_cast<char *>(out.data() + at), static_cast<std::streamsize>(n * size));
+                    if (!d.in.good()) fail(path, "is truncated");
+                    return;
+                }
+            }
+            const uint64_t chunk = std::max<uint64_t>(1, (uint64_t{1} << 20) / size);
+            raw.resize(std::min(n, chunk) * size);
+            for (uint64_t done = 0; done < n;) {
+                const uint64_t m = std::min(chunk, n - done);
+                d.in.read(raw.data(), static_cast<std::streamsize>(m * size));
+                if (!d.in.good()) fail(path, "is truncated");
+                convert(raw.data(), m);
+                done += m;
+            }
+            return;
+        }
+        // Values may straddle blocks: the bytes after the last whole value move to the front
+        std::vector<char> packed;
+        size_t have = 0;
+        for (size_t b = 0; b < d.packed.size(); b++) {
+            const uint64_t n = (b + 1 == d.packed.size() && d.last > 0) ? d.last : d.block;
+            packed.resize(d.packed[b]);
+            d.in.read(packed.data(), static_cast<std::streamsize>(packed.size()));
+            if (!d.in.good()) fail(path, "is truncated");
+            raw.resize(have + n);
+            compression::inflate(packed.data(), packed.size(), raw.data() + have, n);
+            have += n;
+            const size_t whole = have / size;
+            convert(raw.data(), whole);
+            std::memmove(raw.data(), raw.data() + whole * size, have - whole * size);
+            have -= whole * size;
+        }
     }
 
     std::vector<double> values(const XmlArray & x) const {
-        const std::vector<char> raw = bytes(x);
         std::vector<double> out;
-        auto convert = [&](auto sample) {
-            using T = decltype(sample);
-            out.resize(raw.size() / sizeof(T));
-            for (size_t i = 0; i < out.size(); i++) {
-                T v;
-                std::memcpy(&v, raw.data() + i * sizeof(T), sizeof(T));
-                out[i] = static_cast<double>(v);
-            }
-        };
-        if (x.type == "Float64") {
-            convert(double{});
-        } else if (x.type == "Float32") {
-            convert(float{});
-        } else if (x.type == "Int64") {
-            convert(int64_t{});
-        } else if (x.type == "Int32") {
-            convert(int32_t{});
-        } else if (x.type == "UInt8") {
-            convert(uint8_t{});
-        } else {
-            fail(path, "array " + x.name + " has type " + x.type + ", which Mallard does not write");
-        }
+        append(x, out);
         return out;
     }
 };
@@ -511,8 +574,10 @@ void read_vtu_mesh(MeshSummary & m, const VtkXml & x) {
     m.n_points += x.piece_count("NumberOfPoints");
     m.n_cells += x.piece_count("NumberOfCells");
     if (const XmlArray * types = x.find("Cells", "types")) {
+        std::vector<uint8_t> t;
+        x.append(*types, t);
         std::map<int64_t, uint64_t> codes;
-        for (const double t : x.values(*types)) codes[static_cast<int64_t>(t)]++;
+        for (const uint8_t code : t) codes[code]++;
         count_codes(m, codes, [](int64_t t) { return vtk_type_name(static_cast<int>(t)); });
     }
     if (const XmlArray * points = x.find("Points", "")) {
@@ -581,20 +646,31 @@ Contents open_pvtu(const std::string & path) {
     return c;
 }
 
-std::vector<double> read_vtu_field(const std::string & file, const std::string & field) {
-    if (ends_with(file, ".pvtu")) {
-        std::vector<double> out;
-        for (const auto & piece : pvtu_pieces(file, read_bytes(file))) {
-            const std::vector<double> v = read_vtu_field(piece, field);
-            out.insert(out.end(), v.begin(), v.end());
-        }
+/** @brief The pieces of a VTU or PVTU file. */
+std::vector<VtkXml> vtu_pieces(const std::string & file) {
+    std::vector<VtkXml> out;
+    if (!ends_with(file, ".pvtu")) {
+        out.emplace_back(file);
         return out;
     }
-    const VtkXml x(file);
-    const XmlArray * a = x.find("CellData", field);
-    if (!a) a = x.find("PointData", field);
-    if (!a) fail(file, "has no field " + field);
-    return x.values(*a);
+    for (const auto & piece : pvtu_pieces(file, read_bytes(file))) out.emplace_back(piece);
+    return out;
+}
+
+std::vector<double> read_vtu_field(const std::string & file, const std::string & field) {
+    const std::vector<VtkXml> pieces = vtu_pieces(file);
+    auto array = [&](const VtkXml & x) -> const XmlArray & {
+        const XmlArray * a = x.find("CellData", field);
+        if (!a) a = x.find("PointData", field);
+        if (!a) fail(x.path, "has no field " + field);
+        return *a;
+    };
+    uint64_t n = 0;
+    for (const auto & x : pieces) n += x.count(array(x));
+    std::vector<double> out;
+    out.reserve(n);
+    for (const auto & x : pieces) x.append(array(x), out);
+    return out;
 }
 
 /** @brief The VTK type of a cell of a mesh file by its corner count. */
@@ -633,42 +709,45 @@ std::vector<uint8_t> poly_types(const std::string & kind, const std::vector<uint
     return out;
 }
 
-template <typename T>
-std::vector<T> integers(const std::vector<double> & v) {
-    std::vector<T> out(v.size());
-    for (size_t i = 0; i < v.size(); i++) out[i] = static_cast<T>(v[i]);
-    return out;
-}
-
 Geometry read_vtu_geometry(const std::string & file) {
+    const std::vector<VtkXml> pieces = vtu_pieces(file);
     Geometry g;
-    if (ends_with(file, ".pvtu")) {
-        for (const auto & piece : pvtu_pieces(file, read_bytes(file))) {
-            const Geometry p = read_vtu_geometry(piece);
-            const uint64_t shift = g.points.size() / 3;
-            g.points.insert(g.points.end(), p.points.begin(), p.points.end());
-            const std::vector<uint64_t> ends(p.offsets.begin() + 1, p.offsets.end());
-            append_cells(g, p.connectivity, ends, shift, p.types);
+    if (pieces.size() == 1 && pieces.front().type != "UnstructuredGrid") {
+        const VtkXml & x = pieces.front();
+        if (const XmlArray * points = x.find("Points", "")) x.append(*points, g.points);
+        auto ids = [&](const char * kind, const char * name) {
+            std::vector<uint64_t> out;
+            if (const XmlArray * a = x.find(kind, name)) x.append(*a, out);
+            return out;
+        };
+        for (const char * kind : {"Verts", "Lines", "Polys"}) {
+            std::vector<uint64_t> ends = ids(kind, "offsets");
+            std::vector<uint64_t> starts{0};
+            starts.insert(starts.end(), ends.begin(), ends.end());
+            append_cells(g, ids(kind, "connectivity"), ends, 0, poly_types(kind, starts));
         }
         return g;
     }
-    const VtkXml x(file);
-    if (const XmlArray * points = x.find("Points", "")) g.points = x.values(*points);
-    auto ids = [&](const char * section, const char * name) {
-        const XmlArray * a = x.find(section, name);
-        return a ? integers<uint64_t>(x.values(*a)) : std::vector<uint64_t>{};
+    // Every piece is appended in place, its point ids shifted past the points before it
+    auto reserve = [&](auto & v, const char * section, const char * name) {
+        uint64_t n = v.size();
+        for (const auto & x : pieces) {
+            if (const XmlArray * a = x.find(section, name)) n += x.count(*a);
+        }
+        v.reserve(n);
     };
-    if (x.type == "UnstructuredGrid") {
-        const XmlArray * types = x.find("Cells", "types");
-        append_cells(g, ids("Cells", "connectivity"), ids("Cells", "offsets"), 0,
-                     types ? integers<uint8_t>(x.values(*types)) : std::vector<uint8_t>{});
-        return g;
-    }
-    for (const char * kind : {"Verts", "Lines", "Polys"}) {
-        std::vector<uint64_t> ends = ids(kind, "offsets");
-        std::vector<uint64_t> starts{0};
-        starts.insert(starts.end(), ends.begin(), ends.end());
-        append_cells(g, ids(kind, "connectivity"), ends, 0, poly_types(kind, starts));
+    reserve(g.points, "Points", "");
+    reserve(g.connectivity, "Cells", "connectivity");
+    reserve(g.offsets, "Cells", "offsets");
+    reserve(g.types, "Cells", "types");
+    for (const auto & x : pieces) {
+        const uint64_t shift = g.points.size() / 3, base = g.connectivity.size(), first = g.offsets.size();
+        if (const XmlArray * points = x.find("Points", "")) x.append(*points, g.points);
+        if (const XmlArray * a = x.find("Cells", "connectivity")) x.append(*a, g.connectivity);
+        for (size_t i = base; i < g.connectivity.size(); i++) g.connectivity[i] += shift;
+        if (const XmlArray * a = x.find("Cells", "offsets")) x.append(*a, g.offsets);
+        for (size_t i = first; i < g.offsets.size(); i++) g.offsets[i] += base;
+        if (const XmlArray * a = x.find("Cells", "types")) x.append(*a, g.types);
     }
     return g;
 }

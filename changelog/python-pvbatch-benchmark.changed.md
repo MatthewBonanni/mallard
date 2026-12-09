@@ -1,0 +1,1 @@
+- VTU and PVTU reads (`mallard.open(...).read`, `geometry`, `mallard info` and `diff`) convert each array straight into what they return, through a buffer of 1 MiB or one compressed block, and append each PVTU piece in place: a read peaks at what it returns instead of up to three copies of each array. Values are unchanged.
