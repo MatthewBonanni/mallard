@@ -1,9 +1,11 @@
 {
  "default": "0.9",
+ "description": "Turbulent Schmidt number, default 0.9",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#les",
  "set_in": [],
  "type": "number"
 }

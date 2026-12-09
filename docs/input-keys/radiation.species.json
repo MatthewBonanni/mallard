@@ -1,6 +1,8 @@
 {
+ "description": "Radiating species, any of `H2O`, `CO2`, `CO`, `CH4`; default all four that the mechanism has (listing one it lacks is an error)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#radiation",
  "set_in": []
 }
