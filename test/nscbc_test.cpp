@@ -536,6 +536,119 @@ TEST(NSCBCTest, SteppedInletHoldsItsTarget) {
     EXPECT_LT(stepped_inlet_error(run(stepped_inlet_input())), 0.2 * 0.1);
 }
 
+namespace {
+
+// The inflow of the inlet tests: rho = 1, c = 1 (T = P0 with R = 1), at Mach M
+constexpr double GAMMA = 1.4;
+
+std::string stagnation_inlet(double M) {
+    std::ostringstream s;
+    s.precision(17);
+    const double ratio = 1.0 + 0.5 * (GAMMA - 1.0) * M * M;
+    s << "type = \"inlet_stagnation\"\np0 = " << P0 * std::pow(ratio, GAMMA / (GAMMA - 1.0)) << "\nT0 = " << P0 * ratio
+      << "\n";
+    return s.str();
+}
+
+std::string mass_flow_inlet(double M) {
+    std::ostringstream s;
+    s.precision(17);
+    s << "type = \"inlet_mass_flow\"\nmass_flux = " << M << "\nT = " << P0 << "\n";
+    return s.str();
+}
+
+/**
+ * @brief A left-running Gaussian pulse (w- = p' - u' = 2e-3 at its peak) in a
+ *        uniform flow at u = 0.1 through [0, 1] x [0, 0.01], from x = 0.5 into
+ *        the inlet on the left, reached at t = 0.5 / 0.9; returns the largest
+ *        w+ = p' + u' of the reflected pulse, centered at x = 0.5 at the end.
+ */
+double inlet_reflection(const std::string & inlet) {
+    std::ostringstream s;
+    s.precision(17);
+    const std::string pulse = "1e-3 * exp(-((x - 0.5) / 0.05)^2)";
+    s << "[run]\nt_stop = " << 0.5 / 0.9 + 0.5 / 1.1 << "\ncfl = 0.2\n" << mesh_input("cartesian", 200, 2, 1.0, 0.01, 200)
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + " << pulse << "\"\nu = [\"0.1 - " << pulse
+      << "\", \"0.0\"]\np = \"" << P0 << " + " << pulse << "\"\n"
+      << "[[boundaries]]\nname = \"left\"\n" << inlet
+      << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = " << P0 << "\nnscbc = { L = 1.0, sigma = 0.0 }\n"
+      << "[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n" << GAS << "[output]\ncheck_interval = 1000000\n";
+    const Result r = run(s.str());
+    double reflected = 0.0;
+    for (uint32_t c = 0; c < r.mesh->n_owned(); c++) {
+        const double x = double(r.mesh->h_cell_coords(c, 0));
+        if (x < 0.2 || x > 0.8) continue;
+        const double w = double(r.solver->h_primitives(c, N_DIM)) - P0 + double(r.solver->h_primitives(c, 0)) - 0.1;
+        reflected = std::max(reflected, std::abs(w));
+    }
+    return reflected / (2.0 * EPS);
+}
+
+/**
+ * @brief The steady state of [0, 1] x [0, 0.04] (symmetry sides) or [0, 1] x
+ *        [0, 0.08] (periodic) between an inlet on the left and outlet_pressure
+ *        at P0 on the right, from a uniform flow at u = 0.1: the uniform flow
+ *        at P0 whose inflow the inlet sets.
+ */
+Result inlet_duct(const std::string & inlet, double t_stop, bool periodic = false) {
+    std::ostringstream s;
+    s.precision(17);
+    s << "[run]\nt_stop = " << t_stop << "\ncfl = 0.5\n" << mesh_input("cartesian", 50, periodic ? 4 : 2, 1.0, periodic ? 0.08 : 0.04, 50)
+      << "[initialize]\ntype = \"constant\"\nT = " << P0 << "\nu = [0.1, 0.0]\np = " << P0 << "\n"
+      << "[[boundaries]]\nname = \"left\"\n" << inlet
+      << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = " << P0 << "\n"
+      << (periodic ? "[[periodic]]\nzones = [\"bottom\", \"top\"]\ntranslation = [0.0, 0.08]\n"
+                   : "[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n"
+                     "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n")
+      << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n" << GAS << "[output]\ncheck_interval = 1000000\n";
+    return run(s.str());
+}
+
+/** @brief Largest relative deviation over the cells of the duct from rho = 1, (u, v) = M d, p = P0. */
+double duct_error(const Result & r, double M, double dx = 1.0, double dy = 0.0) {
+    double err = 0.0;
+    for (uint32_t c = 0; c < r.mesh->n_owned(); c++) {
+        const double rho = double(r.solver->h_conservatives(c, 0));
+        err = std::max({err, std::abs(rho - 1.0), std::abs(double(r.solver->h_primitives(c, 0)) - M * dx) / M,
+                        std::abs(double(r.solver->h_primitives(c, 1)) - M * dy) / M,
+                        std::abs(double(r.solver->h_primitives(c, N_DIM)) - P0) / P0});
+    }
+    return err;
+}
+
+} // namespace
+
+TEST(NSCBCTest, StagnationAndMassFlowInletsLetAPulseLeave) {
+    // A fixed p0 reflects w+ = -(1 - M) / (1 + M) w-, a fixed mass flux at
+    // fixed T (1 - gamma M) / (1 + gamma M) w-: 82% and 75% at M = 0.1
+    const std::string nscbc = "nscbc = { L = 1.0, sigma = 0.0 }\n";
+    for (const std::string & inlet : {stagnation_inlet(0.1), mass_flow_inlet(0.1)}) {
+        SCOPED_TRACE(inlet);
+        EXPECT_GT(inlet_reflection(inlet), 0.65);
+        EXPECT_LT(inlet_reflection(inlet + nscbc), tol(0.01, 0.05));
+    }
+}
+
+TEST(NSCBCTest, StagnationAndMassFlowInletsHoldTheirTargets) {
+    // Started at a third of the inflow, the relaxation of the incoming wave
+    // must bring the mass flux (or the stagnation pressure) to the target. A
+    // velocity error du moves p0 by only rho u du, so the stagnation inlet
+    // corrects its velocity at about K M, and runs longer
+    const double M = 0.3;
+    const std::string nscbc = "nscbc = { L = 1.0, sigma = 1.0 }\n";
+    EXPECT_LT(duct_error(inlet_duct(mass_flow_inlet(M) + nscbc, 40.0), M), tol(1e-6, 1e-3));
+    EXPECT_LT(duct_error(inlet_duct(stagnation_inlet(M) + nscbc, 100.0), M), tol(1e-5, 1e-3));
+    // A direction off the normal, between periodic sides: the uniform flow along it
+    const double norm = std::sqrt(1.25);
+    EXPECT_LT(duct_error(inlet_duct(stagnation_inlet(M) + "direction = [1.0, 0.5]\n" + nscbc, 100.0, true), M,
+                         1.0 / norm, 0.5 / norm),
+              tol(1e-5, 1e-3));
+}
+
 TEST(NSCBCTest, InvalidCharacteristicInputIsRejected) {
     const std::string mesh = mesh_input("cartesian", 20, 2, 1.0, 0.1, 20);
     std::ostringstream base;
@@ -547,6 +660,16 @@ TEST(NSCBCTest, InvalidCharacteristicInputIsRejected) {
         EXPECT_THROW(solver.init(parse_toml(pulse_input(base.str() + extra, mesh, "type = \"FO\"\n"))),
                      std::runtime_error)
             << extra;
+    }
+    // The stagnation and mass-flow inlets impose their temperature and direction
+    for (const std::string & inlet : {stagnation_inlet(0.1), mass_flow_inlet(0.1)}) {
+        for (const std::string & key : {"sigma_T", "sigma_t"}) {
+            Solver solver;
+            EXPECT_THROW(solver.init(parse_toml(pulse_input(inlet + "nscbc = { L = 1.0, " + key + " = 1.0 }\n", mesh,
+                                                            "type = \"FO\"\n"))),
+                         std::runtime_error)
+                << inlet << key;
+        }
     }
     Solver solver;
     EXPECT_THROW(solver.init(parse_toml(pulse_input(outlet(0.25), mesh, "type = \"FO\"\n") +
