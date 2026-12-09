@@ -1,8 +1,10 @@
 {
+ "description": "Output path prefix; directories are created as needed",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "path": {
   "io": "output",
   "kind": "prefix"

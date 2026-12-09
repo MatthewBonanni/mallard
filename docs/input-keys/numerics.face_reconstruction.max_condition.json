@@ -1,9 +1,11 @@
 {
  "default": "100000000.0",
+ "description": "(`TENO`) Stencils grow until the least-squares system's condition estimate is below this, default 1e8",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "for_types": [
   "TENO"
  ],

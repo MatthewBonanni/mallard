@@ -3,10 +3,12 @@
  "defaults_by_dim": {
   "2": "0.5"
  },
+ "description": "Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#les",
  "set_in": [
   "examples/triple_flame/tfles/input.toml"
  ],

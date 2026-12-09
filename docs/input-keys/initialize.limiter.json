@@ -1,9 +1,11 @@
 {
  "default": "\"bounds\"",
+ "description": "`bounds` (default): each polynomial stays within the averages of its cell and vertex neighbors (one factor for the density and the species); `none` keeps the full order, for smooth fields",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#type--remap",
  "for_types": [
   "remap"
  ],

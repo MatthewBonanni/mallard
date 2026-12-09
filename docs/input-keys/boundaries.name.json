@@ -1,12 +1,15 @@
 {
+ "description": "The boundary zone of the mesh the entry applies to (required)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#boundaries",
  "for_types": [
   "dirichlet",
   "farfield",
   "inlet_mass_flow",
+  "inlet_stagnation",
   "inlet_state",
   "outlet_extrapolation",
   "outlet_pressure",
@@ -21,6 +24,7 @@
   "dirichlet",
   "farfield",
   "inlet_mass_flow",
+  "inlet_stagnation",
   "inlet_state",
   "outlet_extrapolation",
   "outlet_pressure",
@@ -97,6 +101,7 @@
   "examples/viscous_shock_tube/input.toml",
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",

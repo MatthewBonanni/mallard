@@ -1,7 +1,9 @@
 {
+ "description": "Default none (everywhere `strength` is nonzero). A [region](docs/input.md#regions), or the name of one in [`[regions]`](#named-regions-regions): `strength` is multiplied by each cell's volume fraction of it, so its `edge` ramps the layer up smoothly. It must fill space (a volume; an area in 2D)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sponges",
  "set_in": []
 }

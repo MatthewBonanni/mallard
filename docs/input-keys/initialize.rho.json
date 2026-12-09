@@ -1,8 +1,10 @@
 {
+ "description": "`constant`: `p` and `T`; `analytical`: exactly two of the three, as expressions in `x`, `y`, `z`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initialize",
  "expression": {
   "variables": [
    "x",

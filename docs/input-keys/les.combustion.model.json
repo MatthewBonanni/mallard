@@ -1,8 +1,10 @@
 {
+ "description": "`tfles` (required)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "models": {
   "pasr": {
    "cite": "Sabelnikov & Fureby 2013",

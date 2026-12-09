@@ -1,9 +1,11 @@
 {
  "default": "true",
+ "description": "`false` ignores high-order nodes and `[[mesh.curved]]`: straight-sided faces everywhere ([curved boundaries](docs/input.md#curved-boundaries-meshcurved)). Default `true`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "for_types": [
   "annulus",
   "cartesian",

@@ -1,8 +1,10 @@
 {
+ "description": "(filled regions and flat surfaces) `false`: the region's boundary instead (default `true`; below)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#regions",
  "for_types": [
   "rectangle"
  ],

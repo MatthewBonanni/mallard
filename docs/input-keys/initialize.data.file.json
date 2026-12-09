@@ -1,8 +1,10 @@
 {
+ "description": "CSV file: a header of column names, rows of numbers, `#` comments (required)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializedata",
  "for_types": [
   "table"
  ],

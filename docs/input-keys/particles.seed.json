@@ -1,8 +1,10 @@
 {
  "default": "0",
+ "description": "Seed of the injectors' random numbers, default 0",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particles",
  "for_types": [
   "solid"
  ],

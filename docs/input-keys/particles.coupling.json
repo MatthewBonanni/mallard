@@ -1,9 +1,11 @@
 {
  "default": "\"one-way\"",
+ "description": "`\"one-way\"` (the particles feel the gas) or `\"two-way\"` (the gas feels the mass, momentum and energy they exchange, `\"solid\"` and `\"droplet\"`) ([Two-way coupling](docs/guide/particles.md#two-way-coupling)), default `\"one-way\"`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "for_types": [
   "droplet",
   "solid",
