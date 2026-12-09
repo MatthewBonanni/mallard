@@ -1,7 +1,9 @@
 {
+ "description": "Wall or symmetry boundary zones. Required",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particleswalls",
  "references": "zones",
  "required": true,
  "set_in": [

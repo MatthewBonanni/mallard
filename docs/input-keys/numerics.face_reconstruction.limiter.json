@@ -1,9 +1,11 @@
 {
  "default": "\"venkatakrishnan\"",
+ "description": "(`MUSCL`) `venkatakrishnan` (default), `barth_jespersen` or `none`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "for_types": [
   "MUSCL"
  ],

@@ -329,6 +329,27 @@ std::set<std::string> & recorded_case_variables() {
     return names;
 }
 
+/** @brief The variables of the expressions of each key of each entry, by path without the key's own indices. */
+std::map<std::string, std::vector<std::string>> & recorded_entry_expressions() {
+    static std::map<std::string, std::vector<std::string>> expressions;
+    return expressions;
+}
+
+std::map<std::string, std::string> & recorded_when() {
+    static std::map<std::string, std::string> when;
+    return when;
+}
+
+/** @brief A key path without the indices of its last part: boundaries[name = "inlet"].u for ...u[0]. */
+std::string without_last_indices(std::string path) {
+    while (!path.empty() && path.back() == ']') {
+        const size_t open = path.rfind('[');
+        if (open == std::string::npos) break;
+        path.erase(open);
+    }
+    return path;
+}
+
 std::map<std::string, Dimension> & recorded_dimensions() {
     static std::map<std::string, Dimension> dimensions;
     return dimensions;
@@ -438,23 +459,47 @@ Input in_plain_units(const Input & v, const Dimension & dimension) {
 struct Resolver {
     std::map<std::string, std::vector<std::string>> options;
     std::map<std::string, Dimension> dimensions;
-    std::map<std::string, std::vector<std::string>> expressions;
+    std::map<std::string, std::vector<std::string>> expressions, entry_expressions;
     std::set<std::string> case_variables;
+    std::map<std::string, std::string> when;
     std::vector<KeyRecord> keys;
 
-    Input value(const Input & v, const std::string & path, const Dimension & dimension) {
-        if (v.is_table()) return table(v, path);
+    /** @brief named: the path with entries that have a name selected by it (boundaries[name = "inlet"]), as setup
+     *         names keys in its messages and records. */
+    Input value(const Input & v, const std::string & path, const std::string & named, const Dimension & dimension) {
+        if (v.is_table()) return table(v, path, named);
         if (!v.is_array()) return in_plain_units(v, dimension);
         Input::array_type items;
         const auto & array = v.as_array();
         for (size_t i = 0; i < array.size(); i++) {
-            items.push_back(value(array[i], path + "[" + std::to_string(i) + "]", dimension));
+            const Input & item = array[i];
+            const auto & entries = item.is_table() ? item.as_table().entries() : Input::table_type{};
+            const auto name = entries.find("name");
+            const std::string index = "[" + std::to_string(i) + "]";
+            items.push_back(value(item, path + index,
+                                  named + (name != entries.end() && name->second.is_string()
+                                               ? "[name = \"" + name->second.as_string() + "\"]"
+                                               : index),
+                                  dimension));
         }
         return Input(std::move(items));
     }
 
+    /** @brief The variables of the expressions a key takes: its entry's, else every entry's of its path. */
+    void add_expression(KeyRecord & record, const std::string & named) {
+        const std::vector<std::string> * variables = nullptr;
+        for (const auto & [map, path] : {std::pair{&entry_expressions, named}, std::pair{&entry_expressions, record.path},
+                                         std::pair{&expressions, catalog_path(record.path)}}) {
+            if (const auto e = map->find(path); !variables && e != map->end()) variables = &e->second;
+        }
+        if (!variables) return;
+        for (const std::string & name : *variables) {
+            (case_variables.count(name) ? record.case_variables : record.expression).push_back(name);
+        }
+    }
+
     /** @brief The keys of the table that setup looked up (all, if it iterated it), absent ones at their defaults. */
-    Input table(const Input & v, const std::string & path) {
+    Input table(const Input & v, const std::string & path, const std::string & named) {
         const auto & entries = v.as_table().entries();
         const auto & made = v.as_table().lookups_made();
         std::set<std::string> looked_up = made.keys;
@@ -471,16 +516,13 @@ struct Resolver {
             const auto d = dimensions.find(catalog);
             if (d != dimensions.end() && record.use.dimension.same_as(dim::none)) record.use.dimension = d->second;
             if (const auto o = options.find(catalog); o != options.end()) record.values = o->second;
-            if (const auto e = expressions.find(catalog); e != expressions.end()) {
-                for (const std::string & name : e->second) {
-                    (case_variables.count(name) ? record.case_variables : record.expression).push_back(name);
-                }
-            }
+            if (const auto w = when.find(catalog); w != when.end()) record.when = w->second;
+            add_expression(record, join(named, key));
             std::optional<Input> resolved;
             if (const auto entry = entries.find(key); entry != entries.end()) {
                 record.set = true;
                 record.iterated = entry->second.is_table() && entry->second.as_table().lookups_made().all;
-                resolved = value(entry->second, record.path, record.use.dimension);
+                resolved = value(entry->second, record.path, join(named, key), record.use.dimension);
                 if (!resolved->is_table() && !table_array(*resolved)) record.value = inline_text(*resolved);
             } else if (!record.use.type.empty() && !record.use.required && !record.use.fallback.empty()) {
                 resolved = parse_input_string("v = " + record.use.fallback).as_table().entries().at("v");
@@ -528,10 +570,17 @@ void record_alternatives(const std::string & table, std::vector<std::vector<std:
 
 void record_expression(const std::string & key, const std::vector<std::string> & variables) {
     std::lock_guard<std::mutex> lock(options_mutex());
-    std::vector<std::string> & recorded = recorded_expressions()[catalog_path(key)];
-    for (const std::string & v : variables) {
-        if (!v.empty() && std::find(recorded.begin(), recorded.end(), v) == recorded.end()) recorded.push_back(v);
+    for (std::vector<std::string> * recorded :
+         {&recorded_expressions()[catalog_path(key)], &recorded_entry_expressions()[without_last_indices(key)]}) {
+        for (const std::string & v : variables) {
+            if (!v.empty() && std::find(recorded->begin(), recorded->end(), v) == recorded->end()) recorded->push_back(v);
+        }
     }
+}
+
+void record_when(const std::string & key, const std::string & when) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_when()[catalog_path(key)] = when;
 }
 
 void record_case_variables(const std::vector<std::string> & names) {
@@ -553,10 +602,12 @@ ResolvedInput resolve_input(const Input & input) {
         r.options = recorded_options();
         r.dimensions = recorded_dimensions();
         r.expressions = recorded_expressions();
+        r.entry_expressions = recorded_entry_expressions();
         r.case_variables = recorded_case_variables();
+        r.when = recorded_when();
     }
     ResolvedInput resolved;
-    write_table(r.table(input, ""), "", resolved.toml);
+    write_table(r.table(input, "", ""), "", resolved.toml);
     if (!resolved.toml.empty() && resolved.toml.front() == '\n') resolved.toml.erase(0, 1);
     resolved.keys = std::move(r.keys);
     return resolved;
@@ -624,6 +675,7 @@ std::string key_catalog(const ResolvedInput & resolved) {
         KeyUse use;
         std::vector<std::string> values;
         std::vector<std::string> expression, case_variables;
+        std::string when;
         bool set = false;
         std::set<std::string> types, required_types;  // the values of its table's type it was read under
         bool untyped = false;                         // read in a table without a type
@@ -648,10 +700,13 @@ std::string key_catalog(const ResolvedInput & resolved) {
             if (!value.empty() && record.use.required) entry.required_types.insert(value);
         }
         if (!record.values.empty()) entry.values = record.values;
-        if (!record.expression.empty() || !record.case_variables.empty()) {
-            entry.expression = record.expression;
-            entry.case_variables = record.case_variables;
+        for (const auto & [from, to] : {std::pair{&record.expression, &entry.expression},
+                                         std::pair{&record.case_variables, &entry.case_variables}}) {
+            for (const std::string & v : *from) {
+                if (std::find(to->begin(), to->end(), v) == to->end()) to->push_back(v);
+            }
         }
+        if (!record.when.empty()) entry.when = record.when;
         entry.set = entry.set || record.set;
     }
     std::map<std::string, KeyFacts> facts;
@@ -722,6 +777,7 @@ std::string key_catalog(const ResolvedInput & resolved) {
             if (!entry.case_variables.empty()) out += ", \"case_variables\": " + list(entry.case_variables);
             out += "}";
         }
+        if (!entry.when.empty()) out += ", \"when\": " + json_string(entry.when);
         out += "}";
     }
     return out + "\n}\n";

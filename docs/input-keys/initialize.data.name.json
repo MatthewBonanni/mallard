@@ -1,8 +1,10 @@
 {
+ "description": "Prefix of the variables (required)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializedata",
  "for_types": [
   "table"
  ],

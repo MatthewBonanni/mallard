@@ -1,8 +1,10 @@
 {
+ "description": "(generated meshes) Clustering of the nodes toward both ends of each direction, `[beta_x, beta_y]` (`[beta_x, beta_y, beta_z]` in 3D), below (default uniform)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "for_types": [
   "cartesian"
  ],

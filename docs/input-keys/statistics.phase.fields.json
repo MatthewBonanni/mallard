@@ -1,8 +1,10 @@
 {
  "default": "[]",
+ "description": "Variables to average: any of the `[statistics]` fields",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#statisticsphase",
  "references": "fields",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml",

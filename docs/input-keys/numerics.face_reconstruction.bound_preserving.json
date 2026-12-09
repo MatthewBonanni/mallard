@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "(`TENO`) Scale troubled-cell polynomials to keep density and pressure within the neighbors' range, and (planar single gas) turn `[numerics] positivity_limiter` on by default, default false",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "for_types": [
   "TENO"
  ],

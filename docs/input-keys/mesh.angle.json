@@ -1,10 +1,12 @@
 {
  "default": "360.0",
+ "description": "Sector angle in degrees, in (0, 360] (default 360, the full annulus)",
  "dimension": "angle (rad)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "for_types": [
   "annulus"
  ],

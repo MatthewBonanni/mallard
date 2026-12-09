@@ -1,9 +1,11 @@
 {
  "default": "0.01",
+ "description": "(`TENO`) Variance at which the adaptive cutoff reaches its largest value (most dissipative), default 1e-2",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "for_types": [
   "TENO"
  ],

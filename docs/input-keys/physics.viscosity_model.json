@@ -1,9 +1,11 @@
 {
  "default": "\"constant\"",
+ "description": "(`navier_stokes`) `constant` (default), `sutherland` or `power_law` (`mu (T / T_mu_ref)^viscosity_exponent`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "for_types": [
   "navier_stokes"
  ],

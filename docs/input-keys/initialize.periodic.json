@@ -1,7 +1,9 @@
 {
+ "description": "The source mesh's periodic zone pairs, as `[[periodic]]` (default: the run's `[[periodic]]`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#type--remap",
  "set_in": []
 }

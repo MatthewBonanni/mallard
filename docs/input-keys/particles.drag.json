@@ -1,9 +1,11 @@
 {
  "default": "\"schiller_naumann\"",
+ "description": "`\"stokes\"`, `\"schiller_naumann\"` or `\"singh\"` (`\"solid\"`; [drag laws](docs/guide/particles.md#drag-laws)), default `\"schiller_naumann\"`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "for_types": [
   "droplet",
   "solid"

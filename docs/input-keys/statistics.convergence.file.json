@@ -1,9 +1,11 @@
 {
  "default": "\"convergence.csv\"",
+ "description": "Output CSV (`step, t` and the values, with units), default `convergence.csv`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsconvergence",
  "path": {
   "extensions": [
    ".csv"
