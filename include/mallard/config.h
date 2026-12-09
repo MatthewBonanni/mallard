@@ -238,10 +238,10 @@ class LesCombustionOxidizer : public Table {
 class MeshTransformRotate : public Table {
     public:
         MeshTransformRotate() : Table("mesh.transform.rotate") {}
-        /** @brief 3D.
+        /** @brief (3D) The angle of `rotate`, in degrees unless given a unit. 3D.
          */
         MeshTransformRotate & angle(const Value & v) { put("angle", v); return *this; }
-        /** @brief 3D.
+        /** @brief (3D) The axis of `rotate`, through the origin. 3D.
          */
         MeshTransformRotate & axis(const Value & v) { put("axis", v); return *this; }
 };
@@ -283,13 +283,15 @@ class OutputMixtureOxidizer : public Table {
 class OutputMixtureProgress : public Table {
     public:
         OutputMixtureProgress() : Table("output.mixture.progress") {}
-        /** @brief Temperature (K), a number in SI units or a quantity with its unit; required; 3D.
+        /** @brief Temperatures of the unburnt and burnt gas, from which the progress variable is the reduced temperature.
+         *        Temperature (K), a number in SI units or a quantity with its unit; required; 3D.
          */
         OutputMixtureProgress & T_burnt(Quantity v) { put("T_burnt", v); return *this; }
-        /** @brief Temperature (K), a number in SI units or a quantity with its unit; required; 3D.
+        /** @brief Temperatures of the unburnt and burnt gas, from which the progress variable is the reduced temperature.
+         *        Temperature (K), a number in SI units or a quantity with its unit; required; 3D.
          */
         OutputMixtureProgress & T_unburnt(Quantity v) { put("T_unburnt", v); return *this; }
-        /** @brief 3D.
+        /** @brief The species whose mass fractions sum to the progress variable. 3D.
          */
         OutputMixtureProgress & species(const Value & v) { put("species", v); return *this; }
 };
@@ -343,37 +345,47 @@ class ParticlesCrossingsRegion : public Table {
 class ParticlesInjectorsDiameter : public Table {
     public:
         ParticlesInjectorsDiameter() : Table("") {}
-        /** @brief One of mass, number; required; 2D.
+        /** @brief `"number"` (the PDF of the particles' diameters) or `"mass"` (of their mass). Required. One of mass,
+         *        number; required; 2D.
          */
         ParticlesInjectorsDiameter & basis(std::string_view v) { put("basis", v); return *this; }
-        /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
+        /** @brief (`table`) Diameters, increasing, and the PDF at each. Length (m), a number in SI units or a quantity with
+         *        its unit; required; 2D.
          */
         ParticlesInjectorsDiameter & diameters(const std::vector<Quantity> & v) { put("diameters", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief One of log_normal, nukiyama_tanasawa, rosin_rammler, table, uniform; required; 2D.
+        /** @brief `"rosin_rammler"` (`size` X, `spread` q: 1 - F = exp(-(d/X)^q)), `"log_normal"` (`median`, `sigma` of ln
+         *        d), `"nukiyama_tanasawa"` (`size` X, `spread` q, `exponent` p: f ~ d^p exp(-(d/X)^q)), `"uniform"`
+         *        (`min`, `max`) or `"table"` (`diameters` and `pdf`, linear between them). Required. One of log_normal,
+         *        nukiyama_tanasawa, rosin_rammler, table, uniform; required; 2D.
          */
         ParticlesInjectorsDiameter & distribution(std::string_view v) { put("distribution", v); return *this; }
-        /** @brief Required; 2D.
+        /** @brief (`nukiyama_tanasawa`) Exponent p. Required; 2D.
          */
         ParticlesInjectorsDiameter & exponent(const Value & v) { put("exponent", v); return *this; }
-        /** @brief Length (m), a number in SI units or a quantity with its unit; 2D.
+        /** @brief Diameters it is clipped to, default the 1e-9 and 1 - 1e-9 quantiles of the distribution in its basis (the
+         *        support of `"uniform"` and `"table"`). Length (m), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesInjectorsDiameter & max(const Value & v) { put("max", v); return *this; }
-        /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
+        /** @brief (`log_normal`) Median diameter and the standard deviation of ln d. Length (m), a number in SI units or a
+         *        quantity with its unit; required; 2D.
          */
         ParticlesInjectorsDiameter & median(const Value & v) { put("median", v); return *this; }
-        /** @brief Length (m), a number in SI units or a quantity with its unit; 2D.
+        /** @brief Diameters it is clipped to, default the 1e-9 and 1 - 1e-9 quantiles of the distribution in its basis (the
+         *        support of `"uniform"` and `"table"`). Length (m), a number in SI units or a quantity with its unit; 2D.
          */
         ParticlesInjectorsDiameter & min(const Value & v) { put("min", v); return *this; }
-        /** @brief M^-1, a number in SI units or a quantity with its unit; required; 2D.
+        /** @brief (`table`) Diameters, increasing, and the PDF at each. M^-1, a number in SI units or a quantity with its
+         *        unit; required; 2D.
          */
         ParticlesInjectorsDiameter & pdf(const std::vector<Quantity> & v) { put("pdf", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief Required; 2D.
+        /** @brief (`log_normal`) Median diameter and the standard deviation of ln d. Required; 2D.
          */
         ParticlesInjectorsDiameter & sigma(const Value & v) { put("sigma", v); return *this; }
-        /** @brief Length (m), a number in SI units or a quantity with its unit; required; 2D.
+        /** @brief (`rosin_rammler`, `nukiyama_tanasawa`) Size X and spread q. Length (m), a number in SI units or a
+         *        quantity with its unit; required; 2D.
          */
         ParticlesInjectorsDiameter & size(const Value & v) { put("size", v); return *this; }
-        /** @brief Required; 2D.
+        /** @brief (`rosin_rammler`, `nukiyama_tanasawa`) Size X and spread q. Required; 2D.
          */
         ParticlesInjectorsDiameter & spread(const Value & v) { put("spread", v); return *this; }
 };
@@ -428,42 +440,45 @@ class ParticlesInjectorsRegion : public Table {
 class ParticlesProbesRegion : public Table {
     public:
         ParticlesProbesRegion() : Table("") {}
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         ParticlesProbesRegion & center(const Value & v) { put("center", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         ParticlesProbesRegion & edge(const Value & v) { put("edge", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         ParticlesProbesRegion & filled(const Value & v) { put("filled", v); return *this; }
-        /** @brief Default false; 2D.
+        /** @brief Default false.
          */
         ParticlesProbesRegion & flip(bool v) { put("flip", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         ParticlesProbesRegion & pivot(const Value & v) { put("pivot", v); return *this; }
         /** @brief 2D.
          */
         ParticlesProbesRegion & radius(const Value & v) { put("radius", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         ParticlesProbesRegion & repeat(const Value & v) { put("repeat", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         ParticlesProbesRegion & resolution(const Value & v) { put("resolution", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         ParticlesProbesRegion & rotate(const Value & v) { put("rotate", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         ParticlesProbesRegion & scale(const Value & v) { put("scale", v); return *this; }
-        /** @brief 2D.
+        /** @brief 3D.
+         */
+        ParticlesProbesRegion & size(const Value & v) { put("size", v); return *this; }
+        /** @brief A key of the input.
          */
         ParticlesProbesRegion & translate(const Value & v) { put("translate", v); return *this; }
-        /** @brief One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
+        /** @brief One of annulus, boundary, box, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
          *        half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-         *        union, where; required; 2D.
+         *        union, where; required.
          */
         ParticlesProbesRegion & type(std::string_view v) { put("type", v); return *this; }
 };
@@ -860,26 +875,25 @@ class InitializeMesh : public Table {
 class InitializeRegions : public Table {
     public:
         InitializeRegions() : Table("") {}
-        /** @brief Required.
+        /** @brief (`gas = "flamelet"`) Mixture fraction and progress variable inside, as in `[initialize]`; unset keeps
+         *        those below. Required.
          */
         InitializeRegions & C(std::string_view v) { put("C", v); return *this; }
         /** @brief Values inside: numbers, quantities with units, or expressions. At most two of `rho`, `p`, `T`; one alone
          *        keeps the pressure below (else its temperature). Unset keys keep the state below.
          */
         InitializeRegions & T(const Value & v) { put("T", v); return *this; }
-        /** @brief (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below; `Z` and `C`
-         *        with `gas = "flamelet"`.
+        /** @brief (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below.
          */
         InitializeRegions & X(const Value & v) { put("X", v); return *this; }
-        /** @brief (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below; `Z` and `C`
-         *        with `gas = "flamelet"`.
+        /** @brief (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below.
          */
         InitializeRegions & Y(const Value & v) { put("Y", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief (`gas = "flamelet"`) Mixture fraction and progress variable inside, as in `[initialize]`; unset keeps
+         *        those below.
          */
         InitializeRegions & Z(const Value & v) { put("Z", v); return *this; }
-        /** @brief (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below; `Z` and `C`
-         *        with `gas = "flamelet"`.
+        /** @brief (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below.
          */
         InitializeRegions & balance(const Value & v) { put("balance", v); return *this; }
         /** @brief `volume_fraction` (default): cell averages, cut cells mixing by volume; `center`: cells whose centroid is
@@ -1090,12 +1104,15 @@ class MeshCurved : public Table {
         /** @brief 2D.
          */
         MeshCurved & translate(const Value & v) { put("translate", v); return *this; }
-        /** @brief One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-         *        half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-         *        union, where; required; 2D.
+        /** @brief The surface (2D: curve) the zone lies on: a filled region with `filled = false` (its whole boundary),
+         *        `{type = "boundary", of = ...}` of one, or in 2D a `circle` or `ellipse`. A filled region without `filled
+         *        = false` is an error. Before 0.9.0: `shape` (where `"sphere"` and `"cylinder"` meant their surfaces),
+         *        removed in 0.10.0; `mallard input upgrade` rewrites it. One of annulus, boundary, circle, cone, cylinder,
+         *        difference, disk, ellipse, ellipsoid, frustum, half_space, implicit, interior, intersection, isosurface,
+         *        obj, polygon, rectangle, sphere, stl, torus, union, where; required; 2D.
          */
         MeshCurved & type(std::string_view v) { put("type", v); return *this; }
-        /** @brief Required; 2D.
+        /** @brief Boundary zone to curve. Required; 2D.
          */
         MeshCurved & zone(std::string_view v) { put("zone", v); return *this; }
 };
@@ -1461,13 +1478,13 @@ class ParticlesInjectors : public Table {
 class ParticlesLattice : public Table {
     public:
         ParticlesLattice() : Table("particles.lattice") {}
-        /** @brief Opposite corners. Required. Length (m), a number in SI units or a quantity with its unit; required; 2D.
+        /** @brief Opposite corners. Required. Length (m), a number in SI units or a quantity with its unit; required.
          */
         ParticlesLattice & hi(const std::vector<Quantity> & v) { put("hi", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief Opposite corners. Required. Length (m), a number in SI units or a quantity with its unit; required; 2D.
+        /** @brief Opposite corners. Required. Length (m), a number in SI units or a quantity with its unit; required.
          */
         ParticlesLattice & lo(const std::vector<Quantity> & v) { put("lo", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief Points per direction (one: the middle of `lo` and `hi`). Required. Required; 2D.
+        /** @brief Points per direction (one: the middle of `lo` and `hi`). Required. Required.
          */
         ParticlesLattice & n(const Value & v) { put("n", v); return *this; }
 };
@@ -1478,7 +1495,7 @@ class ParticlesLiquid : public Table {
     public:
         ParticlesLiquid() : Table("particles.liquid") {}
         /** @brief `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the fluid's table,
-         *        or else Clausius-Clapeyron through the boiling point with `latent_heat`. 2D.
+         *        or else Clausius-Clapeyron through the boiling point with `latent_heat`.
          */
         ParticlesLiquid & antoine(const Value & v) { put("antoine", v); return *this; }
         /** @brief Pressure of the boiling point, default 101325 Pa. Pressure (kg m^-1 s^-2), a number in SI units or a
@@ -1491,21 +1508,21 @@ class ParticlesLiquid : public Table {
         ParticlesLiquid & boiling_temperature(Quantity v) { put("boiling_temperature", v); return *this; }
         /** @brief The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions
          *        (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Thermal conductivity (kg m
-         *        s^-3 K^-1), a number in SI units or a quantity with its unit; 2D.
+         *        s^-3 K^-1), a number in SI units or a quantity with its unit.
          */
         ParticlesLiquid & conductivity(Quantity v) { put("conductivity", v); return *this; }
         /** @brief Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999
          *        of the critical temperature, and the saturation pressure there). Pressure (kg m^-1 s^-2), a number in SI
-         *        units or a quantity with its unit; 2D.
+         *        units or a quantity with its unit.
          */
         ParticlesLiquid & critical_pressure(Quantity v) { put("critical_pressure", v); return *this; }
         /** @brief Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999
          *        of the critical temperature, and the saturation pressure there). Temperature (K), a number in SI units or
-         *        a quantity with its unit; 2D.
+         *        a quantity with its unit.
          */
         ParticlesLiquid & critical_temperature(Quantity v) { put("critical_temperature", v); return *this; }
         /** @brief Liquid density, constant. Required without `fluid`. Density (kg m^-3), a number in SI units or a quantity
-         *        with its unit; 2D.
+         *        with its unit.
          */
         ParticlesLiquid & density(Quantity v) { put("density", v); return *this; }
         /** @brief A fluid of the liquid library: `"ammonia"`, `"ethanol"`, `"methane"`, `"methanol"`, `"n-decane"`,
@@ -1516,7 +1533,7 @@ class ParticlesLiquid : public Table {
          */
         ParticlesLiquid & fluid(std::string_view v) { put("fluid", v); return *this; }
         /** @brief Latent heat of vaporization at the boiling point; at other temperatures Kirchhoff's law. Required without
-         *        `fluid`. Squared velocity (m^2 s^-2), a number in SI units or a quantity with its unit; 2D.
+         *        `fluid`. Squared velocity (m^2 s^-2), a number in SI units or a quantity with its unit.
          */
         ParticlesLiquid & latent_heat(Quantity v) { put("latent_heat", v); return *this; }
         /** @brief The vapor species of the mechanism. Required.
@@ -1524,12 +1541,12 @@ class ParticlesLiquid : public Table {
         ParticlesLiquid & species(std::string_view v) { put("species", v); return *this; }
         /** @brief Liquid specific heat, constant; the Kirchhoff latent heat it gives must stay positive up to
          *        `critical_temperature`. Required without `fluid`. Specific heat (m^2 s^-2 K^-1), a number in SI units or
-         *        a quantity with its unit; 2D.
+         *        a quantity with its unit.
          */
         ParticlesLiquid & specific_heat(Quantity v) { put("specific_heat", v); return *this; }
         /** @brief The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions
          *        (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Surface tension (kg s^-2), a
-         *        number in SI units or a quantity with its unit; 2D.
+         *        number in SI units or a quantity with its unit.
          */
         ParticlesLiquid & surface_tension(Quantity v) { put("surface_tension", v); return *this; }
         /** @brief With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2, default 1e-6.
@@ -1537,7 +1554,7 @@ class ParticlesLiquid : public Table {
         ParticlesLiquid & tolerance(double v) { put("tolerance", v); return *this; }
         /** @brief The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions
          *        (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`). Dynamic viscosity (kg m^-1
-         *        s^-1), a number in SI units or a quantity with its unit; 2D.
+         *        s^-1), a number in SI units or a quantity with its unit.
          */
         ParticlesLiquid & viscosity(Quantity v) { put("viscosity", v); return *this; }
 };
@@ -1548,19 +1565,19 @@ class ParticlesProbes : public Table {
     public:
         ParticlesProbes() : Table("") {}
         /** @brief Expressions as in `[[particles.quantities]]`, the quantities among their variables, default none (the
-         *        count only). 2D.
+         *        count only).
          */
         ParticlesProbes & fields(const Value & v) { put("fields", v); return *this; }
-        /** @brief Its CSV file, default `particle_probe_<name>.csv`. 2D.
+        /** @brief Its CSV file, default `particle_probe_<name>.csv`.
          */
         ParticlesProbes & file(std::string_view v) { put("file", v); return *this; }
-        /** @brief Steps between rows, default 1. 2D.
+        /** @brief Steps between rows, default 1.
          */
         ParticlesProbes & interval(std::int64_t v) { put("interval", v); return *this; }
-        /** @brief Its name. Required. Required; 2D.
+        /** @brief Its name. Required. Required.
          */
         ParticlesProbes & name(std::string_view v) { put("name", v); return *this; }
-        /** @brief A filled region of primitives that does not move, or its name, default every particle. 2D.
+        /** @brief A filled region of primitives that does not move, or its name, default every particle.
          */
         ParticlesProbes & region(const ParticlesProbesRegion & t) { put("region", t); return *this; }
         /** @brief region as a value (a region's name, an inline table). */
@@ -2026,43 +2043,60 @@ class WriteDataRegion : public Table {
 class Boundaries : public Table {
     public:
         explicit Boundaries(std::size_t element) : Table("boundaries[" + std::to_string(element) + "]") {}
-        /** @brief Default 0.0.
+        /** @brief (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"` takes
+         *        the table's burnt value at `Z`.
          */
         Boundaries & C(double v) { put("C", v); return *this; }
-        /** @brief Temperature (K), a number in SI units or a quantity with its unit; required.
+        /** @brief Temperature [K]: of the inflow (`inlet_state`, `inlet_mass_flow`), free stream (`farfield`) or wall
+         *        (`wall_isothermal`). Temperature (K), a number in SI units or a quantity with its unit; required.
          */
         Boundaries & T(Quantity v) { put("T", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief (`inlet_stagnation`) Stagnation pressure [Pa] and temperature [K]. Temperature (K), a number in SI units
+         *        or a quantity with its unit; required; 2D.
+         */
+        Boundaries & T0(Quantity v) { put("T0", v); return *this; }
+        /** @brief (inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in
+         *        [`[initialize]`](#initialize).
          */
         Boundaries & X(std::string_view species, const Value & v) { put(std::string("X" ".") + std::string(species), v); return *this; }
-        /** @brief A key of the input.
+        /** @brief (inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in
+         *        [`[initialize]`](#initialize).
          */
         Boundaries & Y(std::string_view species, const Value & v) { put(std::string("Y" ".") + std::string(species), v); return *this; }
-        /** @brief Default 0.0.
+        /** @brief (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"` takes
+         *        the table's burnt value at `Z`.
          */
         Boundaries & Z(double v) { put("Z", v); return *this; }
-        /** @brief Default false.
+        /** @brief (`outlet_pressure`) `true`: shift the pressure of subsonic faces so that its area average over the
+         *        boundary is `p`, which may then depend on `t` only (default `false`; not with `nscbc` or mixtures).
          */
         Boundaries & average(bool v) { put("average", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief (inlets, mixtures) Species taking `1 - sum` of the listed fractions.
          */
         Boundaries & balance(const Value & v) { put("balance", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief found from the patch's outline, where it turns by more than 30 degrees; 3D: the four corners of the patch
+         *        [m], where `(u, v)` is (0, 0), (1, 0), (1, 1) and (0, 1), each moved to the nearest node of the outline;
+         *        `[]` for a patch without corners (a disk). 3D.
          */
         Boundaries & corners(const Value & v) { put("corners", v); return *this; }
         /** @brief A key of the input.
          */
         Boundaries & data(const std::vector<BoundariesData> & items) { for (std::size_t i = 0; i < items.size(); i++) put("data" "[" + std::to_string(i) + "]", items[i]); return *this; }
-        /** @brief A key of the input.
+        /** @brief Flow direction of inlets, or direction of a wall's speed `u`: `N_DIM` numbers or expressions, normalized
+         *        at each face (default the inward normal; not with a vector `u` or `mass_flux`).
          */
         Boundaries & direction(const Value & v) { put("direction", v); return *this; }
-        /** @brief Mass flux (kg m^-2 s^-1), a number in SI units or a quantity with its unit; 2D.
+        /** @brief (`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the flow's
+         *        direction; not with `mdot`. Mass flux (kg m^-2 s^-1), a number in SI units or a quantity with its unit;
+         *        2D.
          */
         Boundaries & mass_flux(Quantity v) { put("mass_flux", v); return *this; }
-        /** @brief Mass flow (kg s^-1), a number in SI units or a quantity with its unit; 2D.
+        /** @brief (`inlet_mass_flow`) Total mass flow through the entry's faces [kg/s; per unit depth in 2D, per radian in
+         *        axisymmetric runs], a number or an expression of `t`; not with `mass_flux`. Mass flow (kg s^-1), a number
+         *        in SI units or a quantity with its unit; 2D.
          */
         Boundaries & mdot(Quantity v) { put("mdot", v); return *this; }
-        /** @brief Required.
+        /** @brief The boundary zone of the mesh the entry applies to (required). Required.
          */
         Boundaries & name(std::string_view v) { put("name", v); return *this; }
         /** @brief A key of the input.
@@ -2070,27 +2104,40 @@ class Boundaries : public Table {
         Boundaries & nscbc(const BoundariesNscbc & t) { put("nscbc", t); return *this; }
         /** @brief nscbc as a value (a region's name, an inline table). */
         Boundaries & nscbc(const Value & v) { put("nscbc", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief from the coordinate axes (guide); A point [m] where `u` starts: `(u, v)` is (0, 0) at the corner of a
+         *        four-sided patch nearest to it, `u` is 0 at the face of a ring or a disk nearest to it, or at the end of
+         *        a 2D boundary nearest to it, at any distance; a point as near to two of them (within 1% of the patch's
+         *        size) is an error. Not with four `corners`.
          */
         Boundaries & origin(const Value & v) { put("origin", v); return *this; }
-        /** @brief Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
+        /** @brief Pressure [Pa]: of the inflow (`inlet_state`), free stream (`farfield`), exterior (`dirichlet`), or
+         *        imposed at an outlet (`outlet_pressure`). Pressure (kg m^-1 s^-2), a number in SI units or a quantity
+         *        with its unit; required.
          */
         Boundaries & p(Quantity v) { put("p", v); return *this; }
+        /** @brief (`inlet_stagnation`) Stagnation pressure [Pa] and temperature [K]. Pressure (kg m^-1 s^-2), a number in
+         *        SI units or a quantity with its unit; required; 2D.
+         */
+        Boundaries & p0(Quantity v) { put("p0", v); return *this; }
         /** @brief A key of the input.
          */
         Boundaries & precursor(const BoundariesPrecursor & t) { put("precursor", t); return *this; }
         /** @brief precursor as a value (a region's name, an inline table). */
         Boundaries & precursor(const Value & v) { put("precursor", v); return *this; }
-        /** @brief 2D.
+        /** @brief (`inlet_mass_flow`, with `mdot`) Shape of the mass flux along the inlet, an expression of `x`, `y`, `z`,
+         *        `t`, non-negative, rescaled to `mdot` at every stage (default uniform). 2D.
          */
         Boundaries & profile(const Value & v) { put("profile", v); return *this; }
-        /** @brief Heat flux (kg s^-3), a number in SI units or a quantity with its unit; required; 2D.
+        /** @brief (`wall_heat_flux`) Heat flux into the fluid [W/m^2]. Heat flux (kg s^-3), a number in SI units or a
+         *        quantity with its unit; required; 2D.
          */
         Boundaries & q(Quantity v) { put("q", v); return *this; }
-        /** @brief 2D.
+        /** @brief (`dirichlet`) Exterior density [kg/m^3]. 2D.
          */
         Boundaries & rho(const Value & v) { put("rho", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief from the coordinate axes; 3D, with `origin`: a point [m] `u` grows toward: along the side to the corner
+         *        next to the origin's that is nearest to it, or around a ring or a disk the way that reaches it sooner.
+         *        3D.
          */
         Boundaries & toward(const Value & v) { put("toward", v); return *this; }
         /** @brief A key of the input.
@@ -2098,11 +2145,13 @@ class Boundaries : public Table {
         Boundaries & turbulence(const BoundariesTurbulence & t) { put("turbulence", t); return *this; }
         /** @brief turbulence as a value (a region's name, an inline table). */
         Boundaries & turbulence(const Value & v) { put("turbulence", v); return *this; }
-        /** @brief One of dirichlet, farfield, inlet_mass_flow, inlet_stagnation, inlet_state, outlet_extrapolation,
-         *        outlet_pressure, symmetry, wall_adiabatic, wall_heat_flux, wall_isothermal; required.
+        /** @brief The condition, one of the types above (required). One of dirichlet, farfield, inlet_mass_flow,
+         *        inlet_stagnation, inlet_state, outlet_extrapolation, outlet_pressure, symmetry, wall_adiabatic,
+         *        wall_heat_flux, wall_isothermal; required.
          */
         Boundaries & type(std::string_view v) { put("type", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief Velocity [m/s]: the inflow (`inlet_state`), free-stream (`farfield`), exterior (`dirichlet`) or wall
+         *        velocity, a vector or (walls, `inlet_state`) a speed along `direction`.
          */
         Boundaries & u(const Value & v) { put("u", v); return *this; }
         /** @brief A key of the input.
@@ -2110,10 +2159,12 @@ class Boundaries : public Table {
         Boundaries & wall_model(const BoundariesWallModel & t) { put("wall_model", t); return *this; }
         /** @brief wall_model as a value (a region's name, an inline table). */
         Boundaries & wall_model(const Value & v) { put("wall_model", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief the faces of every `wall_adiabatic`, `wall_isothermal` and `wall_heat_flux` entry; Zones `n` and `n_m`
+         *        measure the distance from, of any type (a non-empty list).
          */
         Boundaries & walls(const Value & v) { put("walls", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief An expression of `x`, `y`, `z`: the entry takes the faces of the zone whose centers satisfy it, so that
+         *        several entries share a zone. Not of `t`, the local coordinates or the data.
          */
         Boundaries & where(std::string_view v) { put("where", v); return *this; }
 };
@@ -2304,7 +2355,7 @@ class Initialize : public Table {
          *        factor for the density and the species); `none` keeps the full order, for smooth fields.
          */
         Initialize & limiter(std::string_view v) { put("limiter", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief The source run's `[mesh]` table (a generated mesh or a mesh file).
          */
         Initialize & mesh(const InitializeMesh & t) { put("mesh", t); return *this; }
         /** @brief mesh as a value (a region's name, an inline table). */
@@ -2318,7 +2369,7 @@ class Initialize : public Table {
          *        Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
          */
         Initialize & p(Quantity v) { put("p", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief The source mesh's periodic zone pairs, as `[[periodic]]` (default: the run's `[[periodic]]`).
          */
         Initialize & periodic(const Value & v) { put("periodic", v); return *this; }
         /** @brief A key of the input.
@@ -2477,7 +2528,8 @@ class Mesh : public Table {
         /** @brief Required.
          */
         Mesh & curved(const std::vector<MeshCurved> & items) { for (std::size_t i = 0; i < items.size(); i++) put("curved" "[" + std::to_string(i) + "]", items[i]); return *this; }
-        /** @brief Default true.
+        /** @brief `false` ignores high-order nodes and `[[mesh.curved]]`: straight-sided faces everywhere (curved
+         *        boundaries). Default `true`.
          */
         Mesh & curved_geometry(bool v) { put("curved_geometry", v); return *this; }
         /** @brief (`file`) Mallard HDF5 mesh (`.h5` or `.hdf5`, see below), ASCII Gmsh mesh (format 2.2 or 4.1), CGNS file
@@ -2492,7 +2544,8 @@ class Mesh : public Table {
         /** @brief Radii (default 1 and 2). Length (m), a number in SI units or a quantity with its unit.
          */
         Mesh & r_outer(Quantity v) { put("r_outer", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief (generated meshes) Clustering of the nodes toward both ends of each direction, `[beta_x, beta_y]`
+         *        (`[beta_x, beta_y, beta_z]` in 3D), below (default uniform).
          */
         Mesh & stretching(const Value & v) { put("stretching", v); return *this; }
         /** @brief A key of the input.
@@ -2708,54 +2761,53 @@ class Particles : public Table {
     public:
         Particles() : Table("particles") {}
         /** @brief Particles each rank can hold, default the number seeded (or restored from the restart file) plus those
-         *        the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`). 2D.
+         *        the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`).
          */
         Particles & capacity(std::int64_t v) { put("capacity", v); return *this; }
         /** @brief `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they
-         *        exchange, `"solid"` and `"droplet"`) (Two-way coupling), default `"one-way"`. One of one-way, two-way;
-         *        2D.
+         *        exchange, `"solid"` and `"droplet"`) (Two-way coupling), default `"one-way"`. One of one-way, two-way.
          */
         Particles & coupling(std::string_view v) { put("coupling", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         Particles & crossings(const std::vector<ParticlesCrossings> & items) { for (std::size_t i = 0; i < items.size(); i++) put("crossings" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles. Density (kg
-         *        m^-3), a number in SI units or a quantity with its unit; required; 2D.
+         *        m^-3), a number in SI units or a quantity with its unit; required.
          */
         Particles & density(Quantity v) { put("density", v); return *this; }
         /** @brief Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over
          *        (`"solid"`, `"droplet"`), default 0 (each particle's own cell). Length (m), a number in SI units or a
-         *        quantity with its unit; 2D.
+         *        quantity with its unit.
          */
         Particles & deposition_width(Quantity v) { put("deposition_width", v); return *this; }
         /** @brief Sphere diameter (`"solid"`): of the seeded particles, and of injected ones by default; initial diameter
          *        (`"droplet"`). Required for droplets, and for solid particles with seeds or with an injector that gives
-         *        none. Length (m), a number in SI units or a quantity with its unit; required; 2D.
+         *        none. Length (m), a number in SI units or a quantity with its unit; required.
          */
         Particles & diameter(Quantity v) { put("diameter", v); return *this; }
         /** @brief `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; drag laws), default `"schiller_naumann"`. One
-         *        of schiller_naumann, singh, stokes; 2D.
+         *        of schiller_naumann, singh, stokes.
          */
         Particles & drag(std::string_view v) { put("drag", v); return *this; }
         /** @brief Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default `"abramzon_sirignano"`. One
-         *        of abramzon_sirignano, d2_law; 2D.
+         *        of abramzon_sirignano, d2_law.
          */
         Particles & evaporation(std::string_view v) { put("evaporation", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         Particles & fluxes(const std::vector<ParticlesFluxes> & items) { for (std::size_t i = 0; i < items.size(); i++) put("fluxes" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy),
-         *        `"added_mass"`, `"saffman_lift"`, default none. One of added_mass, pressure_gradient, saffman_lift; 2D.
+         *        `"added_mass"`, `"saffman_lift"`, default none. One of added_mass, pressure_gradient, saffman_lift.
          */
         Particles & forces(const Value & v) { put("forces", v); return *this; }
         /** @brief Gravity on the particles (`"solid"`), default `[source] gravity`, else none. Acceleration (m s^-2), a
-         *        number in SI units or a quantity with its unit; 2D.
+         *        number in SI units or a quantity with its unit.
          */
         Particles & gravity(const std::vector<Quantity> & v) { put("gravity", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         Particles & injectors(const std::vector<ParticlesInjectors> & items) { for (std::size_t i = 0; i < items.size(); i++) put("injectors" "[" + std::to_string(i) + "]", items[i]); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         Particles & lattice(const ParticlesLattice & t) { put("lattice", t); return *this; }
         /** @brief lattice as a value (a region's name, an inline table). */
@@ -2766,17 +2818,17 @@ class Particles : public Table {
         /** @brief liquid as a value (a region's name, an inline table). */
         Particles & liquid(const Value & v) { put("liquid", v); return *this; }
         /** @brief Droplets below this diameter are removed, their remains given to the gas with two-way coupling, default
-         *        `diameter / 100`. Length (m), a number in SI units or a quantity with its unit; 2D.
+         *        `diameter / 100`. Length (m), a number in SI units or a quantity with its unit.
          */
         Particles & minimum_diameter(Quantity v) { put("minimum_diameter", v); return *this; }
         /** @brief Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none. Length (m), a number in SI units
-         *        or a quantity with its unit; required; 2D.
+         *        or a quantity with its unit; required.
          */
         Particles & points(const std::vector<Quantity> & v) { put("points", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         Particles & probes(const std::vector<ParticlesProbes> & items) { for (std::size_t i = 0; i < items.size(); i++) put("probes" "[" + std::to_string(i) + "]", items[i]); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         Particles & quantities(const std::vector<ParticlesQuantities> & items) { for (std::size_t i = 0; i < items.size(); i++) put("quantities" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief Seed of the injectors' random numbers, default 0. 2D.
@@ -2784,15 +2836,15 @@ class Particles : public Table {
         Particles & seed(std::int64_t v) { put("seed", v); return *this; }
         /** @brief Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas
          *        (Ranz-Marshall), default none (no heat transfer). Specific heat (m^2 s^-2 K^-1), a number in SI units or
-         *        a quantity with its unit; 2D.
+         *        a quantity with its unit.
          */
         Particles & specific_heat(Quantity v) { put("specific_heat", v); return *this; }
         /** @brief Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its
          *        seed; `"droplet"`, below the liquid's `critical_temperature`, required). Temperature (K), a number in SI
-         *        units or a quantity with its unit; 2D.
+         *        units or a quantity with its unit.
          */
         Particles & temperature(Quantity v) { put("temperature", v); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         Particles & trajectories(const std::vector<ParticlesTrajectories> & items) { for (std::size_t i = 0; i < items.size(); i++) put("trajectories" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief `"tracer"`: massless particles moving with the gas velocity of the reconstruction polynomial at their
@@ -2801,14 +2853,14 @@ class Particles : public Table {
          */
         Particles & type(std::string_view v) { put("type", v); return *this; }
         /** @brief Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed.
-         *        Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
+         *        Velocity (m s^-1), a number in SI units or a quantity with its unit.
          */
         Particles & velocity(const std::vector<Quantity> & v) { put("velocity", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief 2D.
+        /** @brief A key of the input.
          */
         Particles & walls(const std::vector<ParticlesWalls> & items) { for (std::size_t i = 0; i < items.size(); i++) put("walls" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1. M^-1, a number in SI
-         *        units or a quantity with its unit; 2D.
+         *        units or a quantity with its unit.
          */
         Particles & weight(Quantity v) { put("weight", v); return *this; }
 };
@@ -2975,7 +3027,7 @@ class Probes : public Table {
          *        (Arrays of copies). One of combined, each.
          */
         Probes & copies(std::string_view v) { put("copies", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief (`line`, or without `type`) The ends of the line [m].
          */
         Probes & end(const Value & v) { put("end", v); return *this; }
         /** @brief Any of the `[statistics]` fields, `U` and `RHOU` for all components, `Y_*` and `RHOY_*` for every
@@ -3001,7 +3053,7 @@ class Probes : public Table {
          *        quantity with its unit; 2D.
          */
         Probes & moment_center(const std::vector<Quantity> & v) { put("moment_center", Value(std::vector<Value>(v.begin(), v.end()))); return *this; }
-        /** @brief Default 0.
+        /** @brief Samples of a curve, `[n_u, n_v]` of a `surface`, or a grid of samples of a region (below).
          */
         Probes & n_points(std::int64_t v) { put("n_points", v); return *this; }
         /** @brief Probe name. Required.
@@ -3012,7 +3064,7 @@ class Probes : public Table {
          *        both about `pivot` (default the origin), then translated.
          */
         Probes & pivot(const Value & v) { put("pivot", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief (`point`, `cut_plane`, or without `type`) The point [m].
          */
         Probes & point(const Value & v) { put("point", v); return *this; }
         /** @brief Any of `integral`, `mean`, `favre`, `min`, `max`, `rms`, and for boundary probes `moment` (below);
@@ -3057,7 +3109,7 @@ class Probes : public Table {
         /** @brief Time spectra of the samples or reductions (table below); default none.
          */
         Probes & spectra(const Value & v) { put("spectra", v); return *this; }
-        /** @brief A key of the input.
+        /** @brief (`line`, or without `type`) The ends of the line [m].
          */
         Probes & start(const Value & v) { put("start", v); return *this; }
         /** @brief Every this many steps (default 1) / this much simulation time; with `time_interval` the time step is
@@ -3185,7 +3237,7 @@ class Source : public Table {
          *        region (they read the same variables).
          */
         Source & rhoE(const Value & v) { put("rhoE", v); return *this; }
-        /** @brief 2D.
+        /** @brief (mixtures) Table of species partial-density sources, as in `[[sources]]`. 2D.
          */
         Source & rhoY(const Value & v) { put("rhoY", v); return *this; }
         /** @brief Expressions (default none) for the mass, momentum and energy sources, as in `[[sources]]` without a
