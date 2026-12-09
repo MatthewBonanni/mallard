@@ -82,6 +82,24 @@
    unknown field or region) is an input error of the condition. Inputs
    without such calls add no probe.
 
+9. **The run's limits stay limits.** `[run] t_stop`, `n_steps` and
+   `t_wall_stop` are not built-in triggers (#544 proposed them as such, one
+   code path shown as triggers in the resolved input). They share with the
+   triggers everything a user sees: steps land on `t_stop` and on a
+   condition's times through the same `next_target_time` and step horizons,
+   a trigger's `stop` ends the run through the same `finish_run`, a trigger's
+   `set` changes the limits through the same `apply_setting` as `mallard ctl
+   set`, and `mallard check` judges conditions against `t_stop`
+   (`W-TRIGGER-NEVER`). What would remain to unify is three comparisons in
+   `stop_reason`, and doing it would change every run: the resolved input,
+   which every output file's run block holds, would gain a `[[triggers]]`
+   entry; every run would evaluate trigger kernels and, on a distributed
+   mesh, broadcast their outcome; `t_stop` is reached within a relative
+   round-off while a landing rounds up to the next `rtype`; `t_wall_stop` is
+   acted on after the next step so that every rank stops at the same one,
+   with its own outcome (`wall_time_limit`). A user who wants a stop as a
+   trigger writes one (`when = "wall > 3600"`, `do = "stop"`).
+
 ## Measurements
 
 A 2D case (38,400 triangles, MUSCL, 400 steps, a 50-point and a 400-point
@@ -91,13 +109,7 @@ change; stepping time over three alternating runs on 2 threads of a loaded
 machine was 4.52 s (`main`) and 4.59 s (this change), within the run-to-run
 spread of 4.15-5.06 s.
 
-## Not done (#772)
+## Not done
 
-- `[run] t_stop`, `n_steps` and `t_wall_stop` as built-in triggers (one code
-  path, shown as triggers in the resolved input); they already share the
-  landing of steps on times with the triggers. Open: showing them in the
-  resolved input changes `mallard input resolve` for every existing input,
-  and evaluating them as triggers adds the trigger kernels (and, on a
-  distributed mesh, the host's broadcast) to every run; both need a decision.
 - Particle counts, run-health values and a steady-state test
   (`change(q, over = ...)`) in conditions (#1550).
