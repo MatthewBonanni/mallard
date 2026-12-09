@@ -1,9 +1,11 @@
 {
  "default": "0.0",
+ "description": "Times it injects between, default 0 and for ever (`count` and `mass`: `start` only)",
  "dimension": "time (s)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "set_in": [
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],

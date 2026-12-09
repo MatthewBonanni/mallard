@@ -1,9 +1,11 @@
 {
+ "description": "Stop after this many seconds of wall time. Default none: no wall-clock limit",
  "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#run",
  "set_in": [],
  "type": "number",
  "unset": "no wall-clock limit"

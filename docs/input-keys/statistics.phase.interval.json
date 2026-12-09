@@ -1,8 +1,10 @@
 {
  "default": "1",
+ "description": "Sampling, default those of `[statistics]`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#statisticsphase",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],
