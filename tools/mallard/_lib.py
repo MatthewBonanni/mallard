@@ -55,13 +55,15 @@ def _search_dirs():
     # An install tree: PREFIX/share/mallard/tools/mallard
     prefix = os.path.join(here, "..", "..", "..", "..")
     dirs += [os.path.join(prefix, "lib"), os.path.join(prefix, "lib64")]
+    # A wheel's own libraries: mallard/lib
+    dirs.append(os.path.join(here, "lib"))
     return [os.path.normpath(d) for d in dirs]
 
 
 @functools.lru_cache(maxsize=None)
 def libraries():
     """The libraries found, 2D first: MALLARD_LIBRARY (paths separated by os.pathsep), else next to the
-    mallard executable and in the install tree this package belongs to."""
+    mallard executable, in the install tree this package belongs to, and in the package (a wheel's)."""
     if os.environ.get("MALLARD_LIBRARY"):
         paths = os.environ["MALLARD_LIBRARY"].split(os.pathsep)
     else:
@@ -74,8 +76,9 @@ def libraries():
                     break
     libs = sorted((Library(p) for p in paths if p), key=lambda lib: lib.dim)
     if not libs:
-        raise RuntimeError("no libmallard2d or libmallard3d found: build Mallard with -DMallard_ENABLE_PYTHON=ON, "
-                           "and put its mallard on PATH or set MALLARD_LIBRARY to the library's path")
+        raise RuntimeError("no libmallard2d or libmallard3d found: pip install mallard-python, or build Mallard "
+                           "with -DMallard_ENABLE_PYTHON=ON and put its mallard on PATH or set MALLARD_LIBRARY "
+                           "to the library's path")
     return libs
 
 

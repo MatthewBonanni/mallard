@@ -7,7 +7,8 @@ anything ParaView is not the right tool for. It does not reimplement the
 formats: `mallard.open` goes through the solver's own reader, compiled into a
 library, `libmallard2d` or `libmallard3d`, so the package reads a file exactly
 as `mallard info` does, and `mallard.post.extract` runs `mallard post extract`
-itself. Its only dependency is numpy.
+itself. Its only dependency is numpy; xarray is optional, for
+[`File.to_xarray()`](#xarray).
 
 ```python
 import mallard
@@ -22,8 +23,23 @@ program instead, see the [C++ API](cpp_api.md).
 
 ## Installing
 
+To read output on a machine without Mallard (a laptop, a notebook server),
+install it from PyPI, in Python 3.10 or newer:
+
+```bash
+pip install mallard-python              # or: uv pip install mallard-python
+pip install "mallard-python[xarray]"    # with xarray, for File.to_xarray()
+```
+
+The wheel carries `libmallard2d` and `libmallard3d` (HDF5 and zlib included),
+so it reads every file Mallard writes with nothing else installed, on Linux
+(x86-64 and arm64, glibc 2.28 and newer) and macOS 14 and newer (Apple
+silicon). It holds no solver: the [commands](#running-commands) need a
+`mallard` executable on `PATH`, and the library next to that executable, of
+the same release, takes precedence over the wheel's.
+
 Every installer but the [portable binaries](../installation.md#portable-binaries)
-installs the package with Mallard, so `import mallard` works after its usual
+also installs the package with Mallard, so `import mallard` works after its usual
 command:
 
 | Installer | Command | Opt out |
@@ -56,7 +72,7 @@ variables say where they are otherwise:
 | Variable | Default | What |
 |---|---|---|
 | `MALLARD_EXECUTABLE` | `mallard` on `PATH` | The executable the commands run, and next to which the library is looked for |
-| `MALLARD_LIBRARY` | next to the executable, then in `../lib` | The library, or both libraries separated by `:` |
+| `MALLARD_LIBRARY` | next to the executable, then in `../lib`, then the wheel's | The library, or both libraries separated by `:` |
 
 The package is versioned with Mallard (`mallard.__version__`), and a build
 checks that they match. Use the package of the same checkout or install as the
@@ -185,6 +201,28 @@ m = mallard.open("cylinder.msh")   # a mesh file: m.geometry(), m.mesh["boundary
 
 A mesh file is read by the library of its dimension: `mallard.open(path, dim=3)`,
 or each library found in turn. Output files are read by either.
+
+### xarray
+
+`f.to_xarray()` gives the file as an [xarray](https://docs.xarray.dev)
+`Dataset` (with `pip install "mallard-python[xarray]"`): one variable per
+field, over the dimensions `time` and `cell` (`point` for probe files), plus
+`component` (`x`, `y`, `z`) for vectors, with the `units` and `long_name` the
+file records as CF attributes. The coordinate `time` holds the snapshots'
+times and `step` their steps; a table's columns are variables over `row`.
+`fields=["RHO", "U"]` keeps some fields.
+
+```python
+ds = mallard.open("solut/sod.vtkhdf").to_xarray()
+ds["RHO"]                          # (time: 11, cell: 800), units 'kg m-3', long_name 'density'
+ds["RHO"].sel(time=0.1, method="nearest")
+ds["RHO"].mean("time")             # the mean over the snapshots, cell by cell
+```
+
+The values are those of `read_all`, without a copy, so the memory pitfall
+below applies. The cells carry no coordinates: place them with
+`f.geometry().vertex_averages()`. Mesh files hold no values, and raise
+`ValueError`.
 
 ## Probes, monitors and statistics
 

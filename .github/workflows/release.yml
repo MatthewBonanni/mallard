@@ -1,14 +1,16 @@
 # Distribution of a release: the container images (CPU for amd64 and arm64, CUDA), the
 # portable binaries (CPU, x86_64 and aarch64, MPICH and Open MPI) and the Spack package, each smoke-tested by running examples and comparing them with
-# reference solutions (docker/smoke/run.sh). A release is dispatched on main once the
+# reference solutions (docker/smoke/run.sh), and the wheels of the Python package mallard-python, each read the
+# format fixtures in a Python without Mallard. A release is dispatched on main once the
 # release PR has landed, and creates the tag v<version> only after every image and the
 # Spack package pass, so a broken build leaves no tag behind:
 #   gh workflow run release.yml --ref main -f version=X.Y.Z
 # It pushes the images to ghcr.io/matthewbonanni/mallard:
 #   <version>, latest            CPU (OpenMP + MPI), amd64 and arm64
 #   <version>-cuda, cuda         NVIDIA GPUs (CUDA + OpenMP + MPI), sm_80, 86, 89 and 90
-# and a draft GitHub release v<version> holding the portable binaries, their .sha256 files and
-# release-manifest.json (tools/dev/release_manifest.py), which the maintainer publishes.
+# a draft GitHub release v<version> holding the portable binaries, their .sha256 files and
+# release-manifest.json (tools/dev/release_manifest.py), which the maintainer publishes, and the wheels
+# on PyPI (mallard-python, with the repository secret PYPI_API_TOKEN, a token of that PyPI project).
 # To test a branch, run it without a version; it pushes nothing unless asked:
 #   gh workflow run release.yml --ref <branch>
 name: Release
@@ -188,6 +190,68 @@ jobs:
             out/*.tar.gz.sha256
             out/*.tar.gz.json
 
+  # The wheels of the Python package, mallard-python (docker/wheel.sh): manylinux_2_28 for x86_64 and
+  # aarch64, built with GCC 16 on glibc 2.28, and macOS 14 and newer on arm64. Each is installed with xarray
+  # into the oldest Python the package supports, with no Mallard, which reads the format fixtures through it
+  wheel:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: manylinux_2_28_x86_64, runner: ubuntu-26.04 }
+          - { platform: manylinux_2_28_aarch64, runner: ubuntu-26.04-arm }
+          - { platform: macosx_14_0_arm64, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    name: wheel (${{ matrix.platform }})
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11 src/external/hdf5
+      - name: Build (manylinux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/src" "quay.io/pypa/manylinux_2_28_$(uname -m)" bash -c '
+            set -e
+            dnf install -y -q gcc-toolset-16-gcc-c++ zlib-devel
+            source /opt/rh/gcc-toolset-16/enable
+            git config --global --add safe.directory "*"
+            /opt/python/cp312-cp312/bin/python -m pip install -q build
+            PYTHON=/opt/python/cp312-cp312/bin/python JOBS=$(nproc) /src/docker/wheel.sh /src /src/out'
+          sudo chown -R "$(id -u)" out
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/build" && "$RUNNER_TEMP/build/bin/pip" install -q build
+          PYTHON="$RUNNER_TEMP/build/bin/python" JOBS=$(sysctl -n hw.ncpu) docker/wheel.sh . out
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Smoke test
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/pip" install -q "$(echo out/*.whl)[xarray]"
+          cd "$RUNNER_TEMP" && env -u MALLARD_EXECUTABLE -u MALLARD_LIBRARY PATH=/usr/bin:/bin \
+            smoke/bin/python - "$GITHUB_WORKSPACE/test/data/formats" << 'EOF'
+          import os, shutil, sys
+          import mallard
+          assert shutil.which("mallard") is None
+          libraries = mallard._lib.libraries()
+          assert [lib.dim for lib in libraries] == [2, 3]
+          print(mallard.__version__, [(lib.path, lib.version) for lib in libraries])
+          d = os.path.join(sys.argv[1], "v0.10.0")
+          ds = mallard.open(os.path.join(d, "snapshots_series.vtkhdf")).to_xarray()
+          assert ds["U"].dims == ("time", "cell", "component") and ds["RHO"].attrs["units"] == "kg m-3"
+          print(ds)
+          for name in ["snapshots_vtu.pvd", "snapshots_xdmf.xmf", "snapshots_000001.restart", "snapshots_probe.h5",
+                       "snapshots_forces.csv"]:
+              print(mallard.open(os.path.join(d, name)))
+          assert mallard.open(os.path.join(d, "mesh.h5"), dim=2).geometry().n_cells > 0
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.platform }}
+          path: out/*.whl
+
   # spack install of this checkout (CPU: OpenMP, MPI, HDF5, CGNS, zlib, 2D and 3D) with
   # the package in spack/, then its standalone test and the smoke test
   spack:
@@ -269,9 +333,10 @@ jobs:
           eval "$(spack -e "$RUNNER_TEMP/env" load --sh mallard)"
           docker/smoke/run.sh "$(spack -e "$RUNNER_TEMP/env" location -i mallard)"
 
-  # The version's image tags, once every image and the Spack package pass, then the git tag
+  # The version's image tags, once every image, wheel and the Spack package pass, then the git tag, the draft
+  # GitHub release and the wheels on PyPI
   publish:
-    needs: [meta, cpu, cuda, archive, spack]
+    needs: [meta, cpu, cuda, archive, wheel, spack]
     if: inputs.version != '' || inputs.push
     runs-on: ubuntu-26.04
     permissions:
@@ -316,3 +381,17 @@ jobs:
           cat assets/release-manifest.json
           gh release create "v$V" --draft --verify-tag --title "Mallard $V" --notes "Draft: notes to come" \
             assets/*.tar.gz assets/*.tar.gz.sha256 assets/release-manifest.json
+      - uses: actions/download-artifact@v4
+        if: env.RELEASE == 'true'
+        with:
+          pattern: wheel-*
+          path: wheels
+          merge-multiple: true
+      # Only once the tag exists: a version uploaded to PyPI can never be uploaded again
+      - name: Publish the wheels on PyPI
+        if: env.RELEASE == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: wheels
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          attestations: false

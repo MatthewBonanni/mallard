@@ -6,6 +6,7 @@ import gc
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 
 import numpy as np
@@ -128,6 +129,38 @@ def test_mesh_files():
     g = f.geometry()
     assert f.kind == "mesh" and g.n_cells == f.mesh["cells"]
     assert np.all(g.points[:, 2] == 0) and g.offsets[-1] == g.connectivity.size
+
+
+def test_to_xarray_gives_each_field_its_dimensions_and_cf_attributes(run):
+    pytest.importorskip("xarray")
+    f = mallard.open(run / "snapshots_series.vtkhdf")
+    ds = f.to_xarray()
+    assert list(ds.data_vars) == list(f.fields)
+    assert ds["RHO"].dims == ("time", "cell") and ds["RHO"].attrs == {"units": "kg m-3", "long_name": "density"}
+    assert ds["U"].dims == ("time", "cell", "component") and list(ds["component"].values) == ["x", "y", "z"]
+    np.testing.assert_array_equal(ds["time"], f.times)
+    assert ds["time"].attrs["units"] == "s" and list(ds["step"].values) == [0, 1]
+    np.testing.assert_array_equal(ds["U"].isel(time=0), f.read("U", 0))
+    np.testing.assert_array_equal(ds["RHO"].sel(time=f.times[-1]), f.read("RHO"))
+    assert ds.attrs["kind"] == "snapshot" and list(f.to_xarray(["P"]).data_vars) == ["P"]
+
+
+def test_to_xarray_of_probes_tables_and_meshes(run):
+    pytest.importorskip("xarray")
+    probe = mallard.open(run / "snapshots_probe.h5")
+    assert probe.to_xarray()["RHO"].dims == ("time", "point")
+    table = mallard.open(run / "snapshots_probe.csv")
+    ds = table.to_xarray()
+    assert ds["RHO"].dims == ("row",) and "time" not in ds.coords
+    np.testing.assert_array_equal(ds["RHO"], table.read_all("RHO"))
+    with pytest.raises(ValueError, match="mesh file"):
+        mallard.open(os.path.join(FORMATS, "v0.8.0", "mesh.h5"), dim=2).to_xarray()
+
+
+def test_to_xarray_without_xarray_names_the_extra(run, monkeypatch):
+    monkeypatch.setitem(sys.modules, "xarray", None)
+    with pytest.raises(ImportError, match=r"mallard-python\[xarray\]"):
+        mallard.open(run / "snapshots_series.vtkhdf").to_xarray()
 
 
 def test_reads_view_the_readers_memory(run):
