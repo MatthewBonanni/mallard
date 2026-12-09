@@ -17,14 +17,17 @@ at the start or continuously ([Seeding](#seeding)), with size distributions.
 [Snapshots](#particle-snapshots) write every particle, with the mesh or
 alone, [crossings](#particle-crossings) record the particles leaving
 through a boundary or crossing a surface, [fluxes](#particle-fluxes) count
-them per interval, and [trajectories](#particle-trajectories)
-follow a subset of them through the run. Sprays follow in later releases
+them per interval, [trajectories](#particle-trajectories)
+follow a subset of them through the run, and
+[Lagrangian statistics](#lagrangian-statistics) give their velocity
+autocorrelation and the dispersion of pairs. Sprays follow in later releases
 ([#291](https://github.com/MatthewBonanni/mallard/issues/291)).
 
 - [Which particles?](#which-particles)
 - [Tracers](#tracers-particles), [seeding](#seeding), [restarts](#restarts) and [boundaries](#boundaries)
 - [Solid particles](#solid-particles): [drag](#drag-laws), [stiff particles](#stiff-particles), [walls](#walls)
 - [Per-particle quantities](#per-particle-quantities) and [particle probes](#particle-probes)
+- [Lagrangian statistics](#lagrangian-statistics): velocity autocorrelation and pair dispersion
 - [Accuracy](#accuracy), [performance](#performance) and a [checklist](#checklist)
 
 The models are in the theory manual's
@@ -97,12 +100,12 @@ time_interval = 0.1
 ```
 
 *Used in:*
+[`tracer_statistics`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-statistics),
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
 [`particle_settling`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-settling),
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
-[`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
-[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 5 more.
+[`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge)
+and 6 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -1442,6 +1445,88 @@ their vortex (dots: seeds) as they heat toward the gas temperature.*
 - A restart from an earlier restart file than the last appends the outputs
   after it again; take the rows of the last `# mallard-run` block for those
   steps.
+
+## Lagrangian statistics
+
+```toml
+[[particles.autocorrelation]]  # <v'(t0) v'(t0 + tau)> of every particle
+name = "hit"
+start = 2.0
+interval = 10
+
+[[particles.pairs]]            # the pairs 0.9 to 1.1 mm apart at t0
+name = "near"
+separation = [0.9e-3, 1.1e-3]
+start = 2.0
+interval = 10
+```
+
+*Used in:*
+[`tracer_statistics`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-statistics).
+
+Statistics along the particles' paths, for the time and length scales of
+turbulence as tracers see them. Each entry takes its **origin** `t0` at its
+first row at or after `start` (by default its first row): the particles in
+the domain then are its members. Every `interval` steps after it, it writes a
+row to its CSV file over the members still in the domain, from the origin's
+row on (`TAU` = 0):
+
+- **`[[particles.autocorrelation]]`**: the Lagrangian velocity covariance
+  between the origin and `t`, per direction, $C_{ii}(\tau) =
+  \langle v_i(t_0)\, v_i(t_0 + \tau) \rangle - \langle v_i(t_0) \rangle
+  \langle v_i(t_0 + \tau) \rangle$, and the coefficient $\rho(\tau) =
+  \sum_i C_{ii}(\tau) / \sum_i C_{ii}(0)$: columns `step`, `t`, `TAU`, `COUNT`,
+  `C_XX`, `C_YY`, (`C_ZZ`), `RHO`. Its integral is the Lagrangian integral
+  time scale $T_L = \int_0^\infty \rho\, d\tau$. The velocity is the gas's
+  at the particle for tracers, their own for solid particles and droplets.
+- **`[[particles.pairs]]`**: the members between `separation = [min, max]`
+  apart at the origin form its pairs; each row has the mean squared
+  separation $R^2 = \langle |\mathbf r|^2 \rangle$, the mean squared change
+  of separation since the origin $\langle |\mathbf r - \mathbf r_0|^2
+  \rangle$, which grows as $\tau^2$ (Batchelor) and then as $\tau^3$
+  (Richardson) in turbulence, and the components: columns `step`, `t`,
+  `TAU`, `COUNT` (pairs with both particles in the domain), `R2`, `DR2`,
+  `R2_X`, `R2_Y`, (`R2_Z`).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `name` | required | The entry's name |
+| `separation` | required (`pairs`) | `[min, max]`: the separation band of the pairs at the origin |
+| `start` | the first row | The origin is the first row at or after this time |
+| `interval` | 1 | Steps between rows |
+| `file` | `particle_autocorrelation_<name>.csv`, `particle_pairs_<name>.csv` | Its CSV file |
+
+Separations are taken across periodic sides, to the nearest image: in a
+periodic box they are right up to half its length. The rows are sums over the
+members in the order of their ids, the same on any number of ranks, bit for
+bit. Restart files carry each origin (the members, their velocities at the
+origin and the pairs' separations), so a restarted run continues the rows
+exactly; a restarted run appends to the file, after its `# mallard-run` line.
+
+![Velocity autocorrelation coefficient and pair dispersion of tracers in solid-body rotation against their exact values](../images/guide/particle_lagrangian-light.svg#gh-light-mode-only)
+![Velocity autocorrelation coefficient and pair dispersion of tracers in solid-body rotation against their exact values](../images/guide/particle_lagrangian-dark.svg#gh-dark-mode-only)
+
+*The [`tracer_statistics`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-statistics)
+example (a Mallard run, markers every 20th row): 121 tracers turning with gas in
+solid-body rotation at $\Omega$ over one turn. Every velocity and separation
+turns by $\Omega\tau$, so $\rho = \cos\Omega\tau$, the 220 pairs of
+neighbors keep $R^2 = R_0^2$, and $\langle |\mathbf r - \mathbf r_0|^2 \rangle
+= 2 R_0^2 (1 - \cos\Omega\tau)$ (lines).*
+
+**Pitfalls.**
+
+- Each row gathers the members' positions and velocities to every rank, and
+  the origin every particle's: the cost is that of
+  [trajectories](#particle-trajectories) of the members. Sample every 10 to
+  100 steps, and a band that selects thousands to millions of pairs, not all
+  of them.
+- Rows sample on the host, as [probes](#particle-probes) do: a GPU run's step
+  graphs stop at each row.
+- Statistics of one origin converge in the number of members only: in
+  stationary turbulence, average entries of several `start` times.
+- Particles that enter after the origin (injectors) are not members; those
+  that leave drop out of `COUNT`.
+- Pairs across rotational periodic sides are an error.
 
 ## Accuracy
 

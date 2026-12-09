@@ -1,0 +1,84 @@
+# Lagrangian statistics of tracers in solid-body rotation (2D build): the
+# velocity autocorrelation and the dispersion of pairs against their exact
+# values.
+#
+# Gas in solid-body rotation, u = Omega (-y, x) with Omega = 0.2, fills the
+# annulus 0.2 < r < 1 between slip walls; the pressure p0 + rho Omega^2 r^2 / 2
+# balances it, so the flow is steady. A lattice of 11 x 11 tracers 0.025 apart
+# turns rigidly with it: every velocity and every separation turns by
+# Omega tau, so the velocity autocorrelation coefficient is
+# RHO = cos(Omega tau), the pairs of neighbors keep their separation,
+# R2 = 0.025^2, and DR2 = <|r - r0|^2> = 2 R2 (1 - cos(Omega tau)).
+# check_tracer_statistics.py compares the rows with these.
+#
+# Run (5,500 steps: about a minute on two CPU threads):
+#   ../../build/src/mallard -i input.toml
+#   python check_tracer_statistics.py
+#
+# Result: over one turn (t = 31.4) RHO is within 3e-4 of cos(Omega tau),
+# DR2 / R2(0) within 3e-4 of 2 (1 - cos(Omega tau)) and R2 within 6e-5 of its
+# value at the origin; the difference is the flow's, whose rotation is not
+# exactly steady at this resolution.
+
+[run]
+t_stop = 31.5
+cfl = 0.8
+
+[mesh]
+type = "annulus"
+Ntheta = 128
+Nr = 32
+r_inner = 0.2
+r_outer = 1.0
+
+[initialize]
+type = "analytical"
+rho = "1.0"
+u = ["-0.2 * y", "0.2 * x"]
+p = "1 / 1.4 + 0.02 * (x^2 + y^2)"
+
+[[boundaries]]
+name = "inner"
+type = "symmetry"
+
+[[boundaries]]
+name = "outer"
+type = "symmetry"
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "RK4"
+
+[numerics.face_reconstruction]
+type = "TENO"
+order = 5
+
+[physics]
+type = "euler"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+
+[particles]
+type = "tracer"
+
+[particles.lattice]
+lo = [0.3, 0.3]
+hi = [0.55, 0.55]
+n = [11, 11]
+
+# particle_autocorrelation_rotation.csv: C_XX, C_YY and RHO against TAU
+[[particles.autocorrelation]]
+name = "rotation"
+interval = 10
+
+# particle_pairs_neighbors.csv: the 220 pairs of lattice neighbors
+[[particles.pairs]]
+name = "neighbors"
+separation = [0.02, 0.03]
+interval = 10
+
+[output]
+check_interval = 200
