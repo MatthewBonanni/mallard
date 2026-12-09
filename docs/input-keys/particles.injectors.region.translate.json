@@ -1,6 +1,8 @@
 {
+ "description": "A displacement",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "set_in": []
 }
