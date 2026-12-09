@@ -482,7 +482,7 @@ the point lies farthest until it is inside a cell, the visibility walk of
 point location in triangulations (Lawson 1977; Devillers, Pion &
 Teillaud 2002), on every cell type and across periodic seams. The state
 there is the containing cell's average plus its gradient times the offset
-([theory](../theory/wall_models.md#exchange-point)). The halo is deepened
+([theory](../theory/boundaries_sources.md#exchange-point)). The halo is deepened
 until each point's cell and its gradient stencil are local, so the time
 loop needs no new communication and the wall flux is the same on any rank
 count ([wall-model design](../design/wall_model.md)).
