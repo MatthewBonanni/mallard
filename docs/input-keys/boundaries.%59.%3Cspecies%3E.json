@@ -1,7 +1,9 @@
 {
+ "description": "(inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in [`[initialize]`](#initialize)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#boundaries",
  "references": "species",
  "set_in": [
   "examples/shock_bubble_3d/input.toml"

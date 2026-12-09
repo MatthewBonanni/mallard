@@ -1,7 +1,9 @@
 {
+ "description": "Rescale the data to these scales, as in [`[[initialize.data]]`](#initializedata) (default none)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
  "for_types": [
   "table"
  ],

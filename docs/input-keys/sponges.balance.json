@@ -1,7 +1,9 @@
 {
+ "description": "(mixtures) Reference composition, numbers or expressions as in `[initialize]`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#sponges",
  "references": "species",
  "required": true,
  "set_in": [

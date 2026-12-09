@@ -1,7 +1,9 @@
 {
+ "description": "Boundary zone name",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#forces",
  "references": "zones",
  "required": true,
  "set_in": [

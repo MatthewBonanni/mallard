@@ -1,9 +1,11 @@
 {
  "default": "0.0",
+ "description": "(`von_karman_pao`) \u03b7 of the dissipation range exp(-2 (k \u03b7)^2) (default 0: none)",
  "dimension": "length (m)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializeturbulence",
  "set_in": [],
  "type": "number"
 }

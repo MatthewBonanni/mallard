@@ -1,9 +1,11 @@
 {
  "default": "110.4",
+ "description": "(`sutherland`) Reference temperature (default 273.15) and Sutherland temperature (default 110.4)",
  "dimension": "temperature (K)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#physics",
  "for_types": [
   "navier_stokes"
  ],
