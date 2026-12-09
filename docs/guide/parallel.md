@@ -134,7 +134,7 @@ A volume region's VTU (`region = ...`) likewise holds each rank's own cells of i
 
 Restart files have the same layout whatever the number of ranks, cells in global order, and each rank reads only its cells by global id. A run can therefore restart on a different number of ranks, or serially from a parallel run and vice versa: a run written at step 50 on 3 ranks and continued to step 100 on 2 ranks ends with a restart file identical to that of an uninterrupted serial run.
 
-### Particles {#particles}
+### Particles
 
 A restart file's particles weigh the partition: each particle counts as `particle_weight` cells (default 0.1, the cost measured on CPUs) in the cell that holds it, so a dense spray is spread over several ranks instead of crowding the rank whose piece holds the nozzle. Every partitioner takes the weights (`graph` as dKaMinPar's node weights). A cell weighs at most 1/32 of the average rank's weight, which keeps every piece nonempty. Results are bitwise those of an unweighted or serial run, so a restart is a rebalance that changes no bit: checkpoint a spray once it has developed and restart it ([Restarts](#restarts)).
 
