@@ -1,7 +1,9 @@
 {
+ "description": "(mixtures) Reference composition, numbers or expressions as in `[initialize]`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#sponges",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml"
