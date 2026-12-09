@@ -738,7 +738,7 @@ TEST(PrecursorInflowTest, PlaneTemperatureOrDensityEntersTheDomain) {
         double T = 0.0, rho = 0.0;
         uint32_t n = 0;
         for (uint32_t i = 0; i < s.get_mesh()->n_cells; i++) {
-            if (!(s.get_mesh()->h_cell_coords(i, 0) < 0.1)) continue;
+            if (!(s.get_mesh()->h_cell_coords(i, 0) < rtype(0.1))) continue;
             T += double(s.h_primitives(i, N_DIM + 1));
             rho += double(s.h_conservatives(i, 0));
             n++;
