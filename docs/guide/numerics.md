@@ -268,7 +268,7 @@ order = 5          # TENO: 3 to 6
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 64 more.
+and 65 more.
 
 !!! note "Defaults"
     Without a [preset](#presets) or this table Mallard runs the `high_order`
@@ -522,7 +522,7 @@ riemann_solver = "HLLC"   # default
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 65 more.
+and 66 more.
 
 | `riemann_solver` | Use |
 |---|---|
@@ -545,6 +545,7 @@ time_integrator = "RK4"
 ```
 
 *Used in:*
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les).
 
 | `[numerics]` key | Default | Meaning |

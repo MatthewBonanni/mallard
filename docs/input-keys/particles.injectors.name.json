@@ -6,6 +6,7 @@
  "docs": "docs/input.md#particlesinjectors",
  "required": true,
  "set_in": [
+  "examples/couette_dispersion/input.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],

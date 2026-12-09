@@ -669,6 +669,9 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
             if (!(p.end > p.start)) throw invalid(e, "end", where, "must be after start");
         }
 
+        p.dispersed = find_value_or<bool>(e, "subgrid_dispersion", defaults.dispersed);
+        info.dispersed = p.dispersed;
+
         // What
         const auto forbid = [&](const char * key, const std::string & why) {
             if (contains_optional(e, key)) throw invalid(e, key, where, why, std::string("Remove ") + key);
@@ -1132,6 +1135,7 @@ void Injectors::inject(const rtype * t_now, const InjectionTarget & target) {
     const auto initial = target.initial_aux;
     const auto props = target.props;
     const uint32_t w = target.width, n_aux = static_cast<uint32_t>(target.aux.extent(1)), first_q = target.first_quantity;
+    const uint32_t dispersion = target.dispersion;
     const bool solid = target.solid, heated = target.heated;
     const Solid sphere = target.sphere;
     const auto settle = target.at_gas;
@@ -1179,6 +1183,10 @@ void Injectors::inject(const rtype * t_now, const InjectionTarget & target) {
             props(s, 1) = weight;
         }
         for (uint32_t q = first_q; q < w; q++) values[q] = 0.0_r;
+        if (dispersion > 0) {
+            FOR_I_DIM values[dispersion + i] = 0.0_r;
+            values[dispersion + N_DIM] = spec.dispersed ? 1.0_r : 0.0_r;
+        }
         for (uint32_t q = 0; q < n_aux; q++) aux(s, q) = initial(q);
         cells(s) = sm.cell_of(e);
         ids(s) = info(FIRST_ID) + k;
@@ -1238,6 +1246,7 @@ std::vector<std::string> Injectors::summary() const {
                 text += ", D10 " + logging::real(info.mean_diameter) + ", D32 " + logging::real(info.sauter_diameter);
             }
         }
+        if (info.dispersed) text += ", subgrid dispersion";
         for (const auto & [key, expression] : info.expressions) text += ", " + key + " = \"" + expression + "\"";
         lines.push_back(text);
     }

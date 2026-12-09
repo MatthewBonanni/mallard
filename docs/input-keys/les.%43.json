@@ -10,6 +10,7 @@
  ],
  "docs": "docs/input.md#les",
  "set_in": [
+  "examples/couette_dispersion/input.toml",
   "examples/triple_flame/tfles/input.toml"
  ],
  "type": "number"

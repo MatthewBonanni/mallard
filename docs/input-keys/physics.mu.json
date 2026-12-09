@@ -19,6 +19,7 @@
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
+  "examples/couette_dispersion/input.toml",
   "examples/flame_turbulence/hit.toml",
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/heated_wall/input.toml",

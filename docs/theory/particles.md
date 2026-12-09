@@ -60,6 +60,79 @@ $$
 
 Its trajectory is a pathline of the flow: in a steady flow, a streamline.
 
+### Subgrid dispersion
+
+In an LES, $\mathbf{u}$ is the filtered velocity, and a tracer that moves with
+it alone misses the subgrid eddies. With `subgrid_dispersion`, a tracer moves
+with $\mathbf{u} + \mathbf{u}'$, its subgrid velocity $\mathbf{u}'$ an
+Ornstein-Uhlenbeck process, the simplest Langevin model
+([Pope 2000](../references.md#pope-2000), §12.3), in each component:
+
+$$
+\begin{equation}
+\mathrm{d}u'_i = -\frac{u'_i}{T}\,\mathrm{d}t + \sqrt{\frac{2\sigma^2}{T}}\,\mathrm{d}W_i,
+\qquad
+\sigma^2 = \frac{2}{3}k,
+\qquad
+T = \frac{\nu_t}{Sc_t\,\sigma^2},
+\label{eq:subgrid-dispersion}
+\end{equation}
+$$
+
+with $W_i$ independent Wiener processes. Its variance $\sigma^2$ is that of
+isotropic subgrid turbulence of kinetic energy
+$k = (\nu_t / (C_k \Delta))^2$, from the eddy viscosity $\nu_t$ of the cell
+and its filter width $\Delta$ (those of `[les]`) and $C_k = 0.094$, the
+constant of $\nu_t = C_k \Delta \sqrt{k}$ for a Kolmogorov spectrum cut at
+$\Delta$ with Lilly's Smagorinsky constant ([Pope 2000](../references.md#pope-2000), §13.4). Its time scale
+$T = 3 C_k \Delta / (2 Sc_t \sqrt{k})$ makes the long-time diffusivity of a
+cloud, $\sigma^2 T$ ([Taylor 1922](../references.md#taylor-1922)), the subgrid
+diffusivity $\nu_t / Sc_t$ that `[les]` gives the resolved scalars, so that
+tracers seeded with a scalar spread as it does. Over a time $t$ from
+$\mathbf{u}' = 0$, the variance of a tracer's displacement per component is
+
+$$
+\begin{equation}
+\langle x'^2 \rangle = \sigma^2 T^2 \left( \frac{2t}{T} - 3 + 4 e^{-t/T} - e^{-2t/T} \right),
+\label{eq:subgrid-variance}
+\end{equation}
+$$
+
+ballistic, $\frac{2}{3} \sigma^2 t^3 / T$, for $t \ll T$, and diffusive,
+$2 (\nu_t / Sc_t) t$, for $t \gg T$.
+
+Over each step $h$, Mallard samples the new $\mathbf{u}'$ and the
+displacement it adds jointly from their exact Gaussian distribution given
+the step's start ([Gillespie 1996](../references.md#gillespie-1996)), with
+$a = e^{-h/T}$:
+
+$$
+\begin{aligned}
+u'_i(t + h) &= a\,u'_i + \sigma\sqrt{1 - a^2}\;z_i, \\
+\delta x_i &= T (1 - a)\,u'_i + T \tanh\frac{h}{2T}\;\sigma\sqrt{1 - a^2}\;z_i + \sigma T \sqrt{r}\;z'_i, \\
+r &= \frac{2h}{T} - 3 + 4a - a^2 - \frac{(1 - a)^3}{1 + a},
+\end{aligned}
+$$
+
+$z_i$, $z'_i$ independent standard normal numbers ($r$ from its series
+$\tau^3/6 - \tau^5/60 + 17\tau^7/10080$, $\tau = h/T$, below $\tau = 0.05$, where
+the closed form cancels). The statistics of eq. $\eqref{eq:subgrid-variance}$
+therefore hold whatever $h / T$, with $\nu_t$ and $\Delta$ of the tracer's
+cell at the step's start. The integrator advances
+$\mathbf{u}'$ and the position with these increments as constant rates
+$\delta x_i / h$ and $(u'_i(t+h) - u'_i) / h$ over its stages, which every
+Runge-Kutta method integrates exactly. The normal numbers are Box-Muller
+transforms of the counter-based uniforms of the injectors
+([Injection](#injection)), keyed by `seed`, the tracer's id and the count of
+steps taken, which restart files carry, so they do not depend on the ranks,
+the thread schedule or a restart.
+
+The model is that of homogeneous turbulence: with $k$ varying in space it
+lacks the drift of [Thomson (1987)](../references.md#thomson-1987)'s
+well-mixed condition, so tracers gather slowly where $\nu_t$ is low. Inertial
+particles, which see the subgrid velocity along their own paths, are not
+covered.
+
 ### Solid particles
 
 A solid particle has a velocity $\mathbf{v}$ of its own, set by the forces

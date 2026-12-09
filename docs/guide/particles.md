@@ -98,11 +98,11 @@ time_interval = 0.1
 
 *Used in:*
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`particle_settling`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-settling),
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
-[`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
-[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 5 more.
+[`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge)
+and 6 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -120,7 +120,8 @@ bitwise the same on any number of ranks.
 | `lattice` | none | A table `lo`, `hi`, `n`: a lattice of `n[d]` points per direction from `lo` to `hi` (one point along a direction: its middle) ([Seeding](#seeding)) |
 | `injectors` | none | Particles at random in a region, on boundary zones or at a point, at the start or continuously ([Injectors](#injectors)) |
 | `capacity` | the number of particles, and those the [injectors](#injectors) emit over the run | Particles a rank can hold |
-| `seed` | 0 | Seed of the injectors' random numbers |
+| `seed` | 0 | Seed of the injectors' and the subgrid dispersion's random numbers |
+| `subgrid_dispersion` | `false` | The seeds, and the injectors by default, move with a subgrid velocity besides the resolved one ([Subgrid dispersion](#subgrid-dispersion)) |
 
 ### Seeding
 
@@ -241,6 +242,70 @@ missing from a [snapshot](#particle-snapshots), or the count of a
   step, so such runs are not captured in CUDA graphs yet (single-rank runs
   are).
 - SIMPLER chemistry coupling is refused for now.
+
+## Subgrid dispersion
+
+```toml
+[les]                         # an explicit subgrid model drives it
+
+[particles]
+type = "tracer"
+
+[[particles.injectors]]
+name = "fuel"
+region = "fuel_inlet"
+rate = 2e5
+subgrid_dispersion = true
+
+[[particles.injectors]]
+name = "fuel_resolved"        # the same tracers, without the model, at a tenth of the rate
+region = "fuel_inlet"
+rate = 2e4
+```
+
+In an LES, tracers that move with the filtered velocity alone miss the
+subgrid eddies, and a cloud of them spreads more slowly than the scalar it
+follows. `subgrid_dispersion = true` adds to each tracer a random subgrid
+velocity $\mathbf{u}'$ of the subgrid kinetic energy of the eddy viscosity of
+`[les]`: a Langevin (Ornstein-Uhlenbeck) process of variance $2k/3$ per
+component, $k = (\nu_t / (C_k \Delta))^2$, whose time scale makes a cloud
+spread, over times beyond it, with the LES's own subgrid diffusivity
+$\nu_t / Sc_t$ ([`[les]`](../input.md#les) `Sc_t`), as the resolved scalars
+do ([theory](../theory/particles.md#subgrid-dispersion)). Where the eddy
+viscosity vanishes (laminar regions, walls of the wall-adapting models) the
+tracers follow the resolved flow.
+
+The setting is per injector (default `[particles] subgrid_dispersion`, which
+also sets the seeds'), so two populations released together, one with and
+one without, measure the model's effect in a single run; the comparison
+population needs fewer tracers. Tracers without it move bit for bit as in a
+run without the model. A tracer starts with no subgrid velocity, which
+reaches its equilibrium over the model's time scale (about $0.16 \Delta /
+\sqrt{k}$ for $Sc_t = 0.9$). The random numbers depend only on `seed`, the
+tracer's id and the step, so runs are bitwise the same on any number of ranks,
+with or without CUDA graphs, and across restarts, which carry each tracer's
+subgrid velocity.
+
+![LES of Couette flow: a cloud of tracers released by the centerline, and two plumes from one nozzle, with and without subgrid dispersion; the cloud's variance across the flow against the model's exact variance](../images/guide/particle_dispersion-light.svg#gh-light-mode-only)
+![LES of Couette flow: a cloud of tracers released by the centerline, and two plumes from one nozzle, with and without subgrid dispersion; the cloud's variance across the flow against the model's exact variance](../images/guide/particle_dispersion-dark.svg#gh-dark-mode-only)
+
+*[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion): LES of
+Couette flow (walls at ∓0.2, Smagorinsky), whose eddy viscosity is uniform.
+Left: the tracers at t = 12. Right: the variance across the flow of the 4000
+tracers of the cloud (probe `STD_y` squared) against the exact variance of
+the model's process started at rest, $\sigma^2 T^2 (2t/T - 3 + 4e^{-t/T} -
+e^{-2t/T})$ ($T = 1.27$): from its $t^3$ start to the diffusion $2 D t$
+it tends to, within the sampling error of 4000 tracers (2.2%) throughout.*
+
+**Pitfalls.**
+
+- Tracers only, for now: inertial particles need the subgrid velocity seen
+  along their own paths (crossing trajectories), which is not modeled yet.
+- The model is homogeneous: it has no drift term for gradients of $k$, so
+  over long times tracers gather slightly where the eddy viscosity is low,
+  as a random walk with a varying diffusivity does.
+- It needs an explicit subgrid model (`[les]`); implicit LES has no eddy
+  viscosity to drive it.
 
 ## Solid particles
 
@@ -990,9 +1055,10 @@ sends every particle along `direction`.*
 | `diameter` | `[particles] diameter` | A diameter or a size distribution |
 | `weight` | `[particles] weight` | Particles per parcel |
 | `temperature` | `[particles] temperature`, else the gas temperature where each enters | With heat transfer |
+| `subgrid_dispersion` | `[particles] subgrid_dispersion` | Its tracers move with a subgrid velocity besides the resolved one ([Subgrid dispersion](#subgrid-dispersion)) |
 
-Every key but `name`, `point`, `region`, `count`, `mass`, `start` and `end`
-may be an expression ([Settings that vary](#injectors)).
+Every key but `name`, `point`, `region`, `count`, `mass`, `start`, `end` and
+`subgrid_dispersion` may be an expression ([Settings that vary](#injectors)).
 
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-light.svg#gh-light-mode-only)
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-dark.svg#gh-dark-mode-only)
@@ -1182,11 +1248,11 @@ interval = 100
 
 *Used in:*
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
 [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex),
-[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step),
-[`particle_wake`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-wake)
-and 2 more.
+[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step)
+and 3 more.
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field

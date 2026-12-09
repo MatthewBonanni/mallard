@@ -19,6 +19,7 @@
   "examples/average_outlet/local.toml",
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
+  "examples/couette_dispersion/input.toml",
   "examples/double_mach/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/explosion_3d/input.toml",

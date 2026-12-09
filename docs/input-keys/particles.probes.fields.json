@@ -6,6 +6,7 @@
  ],
  "docs": "docs/input.md#particlesprobes",
  "set_in": [
+  "examples/couette_dispersion/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
