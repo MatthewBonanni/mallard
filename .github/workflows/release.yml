@@ -10,7 +10,7 @@
 #   <version>-cuda, cuda         NVIDIA GPUs (CUDA + OpenMP + MPI), sm_80, 86, 89 and 90
 # a draft GitHub release v<version> holding the portable binaries, their .sha256 files and
 # release-manifest.json (tools/dev/release_manifest.py), which the maintainer publishes, and the wheels
-# on PyPI (mallard-python, with the repository secret PYPI_API_TOKEN, a token of that PyPI project).
+# on PyPI (mallard-python, by trusted publishing: PyPI trusts this repository's release.yml, no token).
 # To test a branch, run it without a version; it pushes nothing unless asked:
 #   gh workflow run release.yml --ref <branch>
 name: Release
@@ -342,6 +342,7 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write  # PyPI trusted publishing
     steps:
       - name: Tag the images
         env:
@@ -393,5 +394,4 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: wheels
-          password: ${{ secrets.PYPI_API_TOKEN }}
           attestations: false
