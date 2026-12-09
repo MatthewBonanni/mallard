@@ -2,7 +2,7 @@
 #
 #   docker build -f docker/Dockerfile -t mallard .
 #
-# from a checkout with the Kokkos and toml11 submodules.
+# from a checkout with the Kokkos submodule.
 FROM ubuntu:26.04 AS build
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         build-essential cmake git ca-certificates libopenmpi-dev openmpi-bin libhdf5-openmpi-dev zlib1g-dev libtbb-dev \
