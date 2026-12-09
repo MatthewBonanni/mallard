@@ -85,8 +85,8 @@ where = "x >= 1/6"
 | [`wall_isothermal`](#wall_isothermal) | wall | `T` | `wall_model` | Wall at temperature `T` |
 | [`wall_heat_flux`](#wall_heat_flux) | wall | `q` | `wall_model` | Wall with heat flux `q` into the fluid |
 | [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence` or `precursor` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
-| [`inlet_stagnation`](#inlet_stagnation) | inlet | `p0`, `T0` | composition | Subsonic inflow from a plenum: the mass flow follows from the flow |
-| [`inlet_mass_flow`](#inlet_mass_flow) | inlet | `mass_flux` or `mdot`, `T` | composition | Subsonic inflow at a fixed mass flow, whatever the inlet density |
+| [`inlet_stagnation`](#inlet_stagnation) | inlet | `p0`, `T0` | `nscbc`, composition | Subsonic inflow from a plenum: the mass flow follows from the flow |
+| [`inlet_mass_flow`](#inlet_mass_flow) | inlet | `mass_flux` or `mdot`, `T` | `nscbc`, composition | Subsonic inflow at a fixed mass flow, whatever the inlet density |
 | [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average` or `nscbc` | Subsonic outlet at pressure `p` |
 | [`outlet_extrapolation`](#outlet_extrapolation) | outlet | — | — | Transmissive: supersonic outflow, or waves leaving a box |
 | [`farfield`](#farfield) | far field | `u`, `p`, `T` | — | Free stream around a body: inflow, outflow and tangential flow |
@@ -113,8 +113,8 @@ may be an expression of x, y, z, t, as a vector or a speed along `direction`
 | `wall_isothermal` | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
 | `wall_heat_flux` | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
 | `inlet_state` | ✓ | — | ✓ | ✓ | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `inlet_stagnation` | — | — | — | — | — | ✓ | — | `nscbc`, `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `inlet_mass_flow` | — | — | — | — | — | ✓ | — | `nscbc`, `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_stagnation` | ✓ | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_mass_flow` | ✓ | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `outlet_pressure` | ✓ | ✓ | — | — | — | — | — | `average` with `nscbc`, backflow, convective outflow: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `outlet_extrapolation` | — | — | — | — | — | — | — | |
 | `farfield` | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
@@ -131,7 +131,9 @@ Choosing:
 - **Ducts and combustors:** `inlet_state` and `outlet_pressure` with `nscbc`
   keep acoustic waves from reflecting into the domain (`flame_outflow`,
   `volvo_bluff_body`); without `nscbc` they are simpler but reflect them (97–99%
-  of a pulse at `outlet_pressure`, about 1% with `nscbc`).
+  of a pulse at `outlet_pressure`, about 1% with `nscbc`). `inlet_mass_flow`
+  and `inlet_stagnation` take `nscbc` too, for a combustor fed at a given mass
+  flow or from a plenum.
 - **Nozzles, ducts and intakes fed from a reservoir:** `inlet_stagnation`, so
   that the mass flow (and choking) is part of the solution; `inlet_mass_flow`
   where the mass flow is given (combustors, jets).
@@ -895,6 +897,7 @@ Mixtures use their own `h(T)` and `s(T, p)`, not a constant `gamma`.
 | `p0`, `T0` | required | Stagnation pressure and temperature |
 | `direction` | inward normal | Flow direction (numbers or expressions of x, y, z, t); must point into the domain at every face and time |
 | `X` / `Y`, `balance` | required for mixtures | Composition |
+| `nscbc` | none | [Non-reflecting treatment](#nscbc-characteristic-boundaries): the stagnation pressure relaxes toward `p0` ([below](#stagnation-and-mass-flow-inlets-with-nscbc)) |
 
 ![Nozzle: Mach number, pressure and stagnation pressure against the quasi-one-dimensional solution](../images/guide/nozzle_validation-light.svg#gh-light-mode-only)
 ![Nozzle: Mach number, pressure and stagnation pressure against the quasi-one-dimensional solution](../images/guide/nozzle_validation-dark.svg#gh-dark-mode-only)
@@ -914,10 +917,10 @@ Pitfalls:
 - **Reversed flow:** where the interior pressure exceeds `p0` (a start-up
   transient, a back pressure above `p0`), the inlet sees the reservoir at rest
   and lets the flow out against `p0`; it does not hold a mass flow.
-- It reflects acoustic waves like `inlet_state` (the mass flow follows them);
-  pair it with an `nscbc` outlet or a sponge where reflections matter.
+- It reflects acoustic waves: a fixed `p0` sends back `(1 - M) / (1 + M)` of
+  a wave (82% at M = 0.1). Add `nscbc` where reflections matter.
 
-**Not supported (yet):** `nscbc` and `turbulence`, planned in
+**Not supported (yet):** `turbulence`, planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565).
 
 Design notes: [inlets](../design/inlets.md).
@@ -960,6 +963,7 @@ fixes the velocity instead, and its mass flow drifts with the inlet density).
 | `T` | required | Inflow temperature |
 | `direction` | inward normal | Flow direction (numbers or expressions of x, y, z, t); must point into the domain at every face and time; not with a `mass_flux` vector |
 | `X` / `Y`, `balance` | required for mixtures | Composition |
+| `nscbc` | none | [Non-reflecting treatment](#nscbc-characteristic-boundaries): the mass flux relaxes toward its target ([below](#stagnation-and-mass-flow-inlets-with-nscbc)) |
 
 ![A closed duct fed through a mass-flow inlet and heated: the mass in the duct grows by exactly mdot t, while inlet_state's drifts](../images/guide/mass_flow_held-light.svg#gh-light-mode-only)
 ![A closed duct fed through a mass-flow inlet and heated: the mass in the duct grows by exactly mdot t, while inlet_state's drifts](../images/guide/mass_flow_held-dark.svg#gh-dark-mode-only)
@@ -1009,12 +1013,62 @@ Pitfalls:
 - A `profile` of `t` moves the flow across the inlet, not its total: the
   total is `mdot`, renormalized at every stage. For a total that changes in
   time, make `mdot` an expression of `t`.
-- Like `inlet_state`, it reflects acoustic waves (it holds the mass flux, not
-  the velocity or the pressure); pair it with an `nscbc` outlet or a sponge
-  where reflections matter.
+- It reflects acoustic waves: a fixed mass flux sends back
+  `(1 - gamma M) / (1 + gamma M)` of a wave (75% at M = 0.1). Add `nscbc`
+  where reflections matter; the mass entering then follows the waves and
+  equals `mdot t` only on average.
 
-**Not supported (yet):** `nscbc` and `turbulence`, planned in
+**Not supported (yet):** `turbulence`, planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565).
+
+### Stagnation and mass-flow inlets with `nscbc`
+
+```toml
+[[boundaries]]
+name = "inlet"
+type = "inlet_mass_flow"     # or inlet_stagnation with p0, T0
+mdot = 0.02
+T = 300.0
+nscbc = { L = 0.2 }          # a length of the domain [m]; sigma = 0.25 by default
+```
+
+An [`nscbc`](#nscbc-characteristic-boundaries) table makes either inlet
+partially non-reflecting, as it does `inlet_state`: an acoustic wave reaching
+the inlet leaves the domain through it, and the inlet holds its target on
+average, at the rate `K = sigma c (1 - M^2) / L`. Use it for combustor LES
+fed at a given mass flow or from a plenum, where acoustic waves of the flame
+or of the outlet must not bounce back from the inlet.
+
+- **`inlet_mass_flow`**: the incoming wave relaxes the normal velocity toward
+  the one that carries the target mass flux at the face's density. The face
+  takes the temperature `T`, the `direction` and the composition.
+- **`inlet_stagnation`**: the incoming wave relaxes the face's pressure
+  toward the pressure of the isentrope through (`T0`, `p0`) at its speed, so
+  that the stagnation pressure relaxes toward `p0`. The face takes the
+  `direction`, the composition, and the temperature of `T0` at its speed, so
+  its total enthalpy is exactly that of `T0`.
+
+The keys are those of [`nscbc`](#nscbc-characteristic-boundaries) but
+`sigma_T` and `sigma_t` (temperature and direction are imposed). In a duct
+started at a third of its inflow, either inlet reaches its target to 1e-6
+or better. A pulse leaving through the inlet at M = 0.1 reflects 0.2% with
+`sigma = 0`, against 74 to 80% without `nscbc`
+([validation](../design/nscbc.md#stagnation-and-mass-flow-inlets)).
+
+Pitfalls:
+
+- **The mass flow is held on average.** Waves leaving through the inlet move
+  its mass flux, as they move an `nscbc` outlet's pressure; over times long
+  against `1 / K` the mass flux is the target. A closed duct no longer gains
+  exactly `mdot t`.
+- **The stagnation inlet corrects its speed slowly.** A velocity error `du`
+  moves the stagnation pressure by only `rho u du`, so the inlet's speed
+  settles at about `K M`, not `K`: at low Mach numbers, raise `sigma` or
+  shorten `L` if the mass flow must settle quickly.
+- **Subsonic inflow only.** Neither inlet imposes a supersonic state; use
+  `inlet_state` for supersonic inflow.
+- **`sigma`.** As for outlets, `sigma = 0` lets the mean drift; large values
+  approach the inlet without `nscbc`, and reflect.
 
 ## Outlets
 
@@ -1265,14 +1319,16 @@ nscbc = { L = 0.1 }        # a length of the domain [m]; sigma = 0.25 by default
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel)
 and 4 more.
 
-`nscbc` makes `outlet_pressure` and `inlet_state` Navier–Stokes
-characteristic boundary conditions, partially non-reflecting (Poinsot & Lele
-1992, with the transverse terms of Lodato et al. 2008): outgoing waves leave,
-and the incoming acoustic wave relaxes toward the type's target, the pressure
-`p` at an outlet and the normal velocity `u` at an inlet. Inlets impose
-temperature and tangential velocity (or relax them with `sigma_T`,
-`sigma_t`). Supersonic inflow imposes the target state; supersonic outflow
-takes the interior's.
+`nscbc` makes `outlet_pressure` and the inlets Navier–Stokes characteristic
+boundary conditions, partially non-reflecting (Poinsot & Lele 1992, with the
+transverse terms of Lodato et al. 2008): outgoing waves leave, and the
+incoming acoustic wave relaxes toward the type's target: the pressure `p` at
+an outlet, the normal velocity `u` of `inlet_state`, the stagnation pressure
+`p0` of `inlet_stagnation` and the mass flux of `inlet_mass_flow`
+([above](#stagnation-and-mass-flow-inlets-with-nscbc)). `inlet_state`
+imposes temperature and tangential velocity (or relaxes them with
+`sigma_T`, `sigma_t`); supersonic inflow there imposes the target state.
+Supersonic outflow takes the interior's.
 
 ![Waves at a characteristic outlet and inlet: outgoing waves leave, incoming ones relax toward the targets](../images/guide/characteristic-light.svg#gh-light-mode-only)
 ![Waves at a characteristic outlet and inlet: outgoing waves leave, incoming ones relax toward the targets](../images/guide/characteristic-dark.svg#gh-dark-mode-only)
@@ -1283,8 +1339,8 @@ takes the interior's.
 |---|---|---|
 | `L` | required | A length of the domain, setting the relaxation rate `K = sigma c (1 - M^2) / L` |
 | `sigma` | 0.25 | Relaxation coefficient; 0 lets the mean drift, large values approach a fixed pressure (velocity) |
-| `beta` | local Mach (outlet); 0 (inlet) | Weight of the transverse terms, 0 to 1 |
-| `sigma_T`, `sigma_t` | imposed | Inlets only: relax temperature and tangential velocity instead of imposing them |
+| `beta` | local Mach (outlet); 0 (inlets) | Weight of the transverse terms, 0 to 1 |
+| `sigma_T`, `sigma_t` | imposed | `inlet_state` only: relax temperature and tangential velocity instead of imposing them |
 
 The table may also be a sub-table:
 
@@ -1318,8 +1374,8 @@ Pitfalls:
 - **Viscous terms** treat characteristic faces like `outlet_extrapolation`
   (zero normal gradients).
 
-**Not supported (yet):** `nscbc` on `inlet_stagnation`, `inlet_mass_flow` and
-walls, and together with `average`, planned in
+**Not supported (yet):** `nscbc` on walls, and together with `average`,
+planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565).
 
 Design notes: [characteristic boundaries and sponges](../design/nscbc.md);
