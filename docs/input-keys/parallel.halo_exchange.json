@@ -1,8 +1,10 @@
 {
  "default": "\"mpi\"",
+ "description": "`nccl` (NCCL operations on the GPU's stream: no host synchronization per exchange; default when built with `Mallard_ENABLE_NCCL`) or `mpi` (nonblocking MPI; the default otherwise). Results are the same bit for bit",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#parallel",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"
  ],

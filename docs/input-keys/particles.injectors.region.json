@@ -1,7 +1,9 @@
 {
+ "description": "Boundary zones (a zone name, injecting uniformly over their faces by area), or a filled region of shapes or of the mesh that does not move (uniformly in its volume), inline or a name",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
