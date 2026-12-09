@@ -1,9 +1,11 @@
 {
+ "description": "`temperature` and `progress` only: laminar flame speed (m/s)",
  "dimension": "velocity (m s^-1)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "required": true,
  "set_in": [
   "examples/flame_turbulence/les.toml",

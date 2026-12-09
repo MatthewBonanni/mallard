@@ -1,7 +1,9 @@
 {
+ "description": "(`restart`, with `compression = \"zlib\"`) Cells per compressed chunk (default 65536); a rank reading some cells decompresses only the chunks that hold them",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "set_in": []
 }

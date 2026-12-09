@@ -1,6 +1,9 @@
 {
+ "description": "Copies of the region (after its transforms), whose union it becomes: `{count = N, translate = [...]}` (copy `j` translated `j` times) or `{count = N, rotate = ..., pivot = [...]}` (rotated `j` times, `rotate` as above but an angle about an axis; `pivot` default the origin), or a list of them, which repeats the copies of the levels before it (copy `k` numbered with the first level listed fastest). Regions of primitives only; default none. [Arrays of copies](docs/guide/geometry.md#arrays-of-copies)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#regions",
  "set_in": []
 }

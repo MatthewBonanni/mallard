@@ -290,8 +290,8 @@ TEST(SessionTest, CaseKeysGiveTheTablesACaseDoesNotSetTheirTypeAndForm) {
     ASSERT_EQ(session.status, 0) << session.err;
     const std::vector<json::Value> list = messages(session.out);
     const json::Value keys = response(list, 1)["result"]["keys"], general = response(list, 2)["result"]["keys"];
-    ASSERT_TRUE(keys.has("boundaries.turbulence")) << json::dump(keys);
-    EXPECT_FALSE(keys["boundaries.turbulence"]["set"].boolean);
+    ASSERT_TRUE(keys.has("boundaries.data")) << json::dump(keys);
+    EXPECT_FALSE(keys["boundaries.data"]["set"].boolean);
     size_t unset = 0;
     for (const std::string & key : keys.keys()) {
         const json::Value * form = general.has(key) ? general[key].find("form") : nullptr;

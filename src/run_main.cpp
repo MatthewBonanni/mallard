@@ -98,7 +98,21 @@ std::string resolved_text(Solver & solver, const Input & parsed, const std::stri
     if (!as_json) return resolved.toml;
     const numerics_preset::Resolution & preset = solver.get_numerics_preset();
     json::Object out;
+    json::Object expressions;
+    for (const KeyRecord & key : resolved.keys) {
+        if (key.expression.empty() && key.case_variables.empty()) continue;
+        const auto list = [](const std::vector<std::string> & names) {
+            std::string text = "[";
+            for (size_t i = 0; i < names.size(); i++) text += (i ? ", " : "") + json::quote(names[i]);
+            return text + "]";
+        };
+        json::Object e;
+        e.raw("variables", list(key.expression));
+        if (!key.case_variables.empty()) e.raw("case_variables", list(key.case_variables));
+        expressions.raw(key.path, e.str());
+    }
     out.add("version", 1).add("resolved", resolved.toml).raw("preset", preset.json(resolved));
+    out.raw("expressions", expressions.str());
     if (preset.name.empty()) {
         out.raw("preset_summary", "null");
     } else {
