@@ -663,7 +663,7 @@ TEST(NSCBCTest, InvalidCharacteristicInputIsRejected) {
     }
     // The stagnation and mass-flow inlets impose their temperature and direction
     for (const std::string & inlet : {stagnation_inlet(0.1), mass_flow_inlet(0.1)}) {
-        for (const std::string & key : {"sigma_T", "sigma_t"}) {
+        for (const char * key : {"sigma_T", "sigma_t"}) {
             Solver solver;
             EXPECT_THROW(solver.init(parse_toml(pulse_input(inlet + "nscbc = { L = 1.0, " + key + " = 1.0 }\n", mesh,
                                                             "type = \"FO\"\n"))),
