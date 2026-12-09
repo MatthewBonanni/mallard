@@ -10,7 +10,7 @@
     profiles.py show FILE.csv [--plot OUT.png]
 
 A profile file is a CSV file whose comment line "# mallard-profile {...}"
-before the header describes it: the defaults of its entry's keys
+above or under the header describes it: the defaults of its entry's keys
 (coordinates, at, units, reference) and where it comes from (source, and the
 transforms that made it). See docs/guide/boundary_conditions.md#profile-files-metadata-and-rescaling.
 
@@ -83,7 +83,7 @@ def read(path):
             if not text:
                 continue
             if text.startswith("#"):
-                if header is None and text.startswith(PREFIX.strip()) and not metadata:
+                if not rows and text.startswith(PREFIX.strip()) and not metadata:
                     metadata = json.loads(text[len(PREFIX):])
                 continue
             items = [item.strip().strip("\"'") for item in (text.split(",") if "," in text else text.split())]

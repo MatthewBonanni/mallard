@@ -3,7 +3,8 @@
 Mallard is an explicit, cell-centered finite volume method: each face flux is
 an approximate Riemann solver applied to states reconstructed on both sides,
 and Runge–Kutta schemes advance the cell averages. This page is about choosing
-the options; [Numerical methods](../numerics/overview.md) has the formulation.
+the options; the [theory manual](../theory/index.md) has the formulation and
+[Numerical studies](../numerics/overview.md) the measurements.
 
 ## Presets
 
@@ -233,7 +234,7 @@ At least one stop condition is required; the first one reached ends the run.
 `cfl` is the usual unstructured CFL number: on a uniform 2D grid of spacing h,
 `dt = cfl * h / (|u| + |v| + 2a)` (viscous, diffusive and source limits
 included). Boundary faces count the wave speed of their exterior state too
-(the inflow state of `inlet_state`, `dirichlet` and the other inlets, or the
+(the inflow state of `inlet_state` and `dirichlet`, or the
 target of an `inlet_state` with `nscbc`), so a fast jet entering a domain at rest runs from the first
 step at the requested `cfl`.
 
@@ -654,5 +655,5 @@ Lax-Friedrichs fluxes per face. On 80,000 triangles (2 CPU threads) that is
 ## See also
 
 - [Input reference: `[numerics]`](../input.md#numerics), [`[numerics.face_reconstruction]`](../input.md#numericsface_reconstruction)
-- [Numerical methods](../numerics/overview.md) and [TENO-E details](../numerics/teno_e.md)
+- [Theory manual](../theory/index.md), [Numerical studies](../numerics/overview.md) and [TENO-E details](../numerics/teno_e.md)
 - [Verification: order of accuracy](https://matthewbonanni.github.io/mallard/validation/#accuracy), [shocks](https://matthewbonanni.github.io/mallard/validation/#shocks)
