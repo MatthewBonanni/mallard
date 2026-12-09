@@ -1,8 +1,10 @@
 {
  "default": "10",
+ "description": "Steps between sorts of each rank's particles by the cell holding them, which keeps the particles of a cell, and of the cells near it, together in memory ([Performance](docs/guide/particles.md#performance)); 0 never sorts. Results are bitwise the same with any value. Default 10",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particles",
  "set_in": [],
  "type": "integer"
 }
