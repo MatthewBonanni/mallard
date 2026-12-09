@@ -15,6 +15,7 @@
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",
+  "examples/tracer_statistics/input.toml",
   "examples/tracer_vortex/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml",

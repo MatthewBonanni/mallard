@@ -1,0 +1,13 @@
+{
+ "description": "`[min, max]`: the pairs are the particles between `min` and `max` apart at the origin, across periodic sides. Required",
+ "dimension": "length (m)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlespairs",
+ "required": true,
+ "set_in": [
+  "examples/tracer_statistics/input.toml"
+ ],
+ "type": "array"
+}

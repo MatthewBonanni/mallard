@@ -1,0 +1,12 @@
+{
+ "default": "1",
+ "description": "Steps between rows, default 1",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlespairs",
+ "set_in": [
+  "examples/tracer_statistics/input.toml"
+ ],
+ "type": "integer"
+}
