@@ -1401,6 +1401,100 @@ TEST(SolidParticlesTest, SaffmanLiftPushesALeadingParticleTowardTheSlowerGas) {
     EXPECT_NEAR(records[0].v[1], a * t, 1e-3 * std::abs(a * t));
 }
 
+namespace {
+
+/**
+ * @brief Talbot et al.'s thermophoretic velocity, the terminal velocity under Stokes drag, of a sphere of
+ *        diameter d and conductivity k_p in gas of kinematic viscosity nu, conductivity k, mean free path
+ *        lambda and grad T / T: -2 C_s nu (K + C_t Kn) / ((1 + 3 C_m Kn)(1 + 2 K + 2 C_t Kn)) grad T / T with
+ *        K = k / k_p, Kn = 2 lambda / d.
+ */
+double talbot_velocity(double d, double k_p, double nu, double k, double lambda, double grad_T_over_T) {
+    const double C_s = 1.17, C_t = 2.18, C_m = 1.14, K = k / k_p, Kn = 2.0 * lambda / d;
+    return -2.0 * C_s * nu * (K + C_t * Kn) / ((1.0 + 3.0 * C_m * Kn) * (1.0 + 2.0 * K + 2.0 * C_t * Kn)) * grad_T_over_T;
+}
+
+/**
+ * @brief Gas at rest between isothermal walls at T = 1 (bottom) and 2 (top), p = 1 and T = 1 + y, which heat
+ *        conduction keeps, and one particle at (0.5, 0.5) of density 4 and diameter 0.03 (Stokes relaxation time
+ *        0.02), conductivity 0.1, with the [particles] keys, for 40 steps of 0.01.
+ */
+std::string conduction_layer(const std::string & keys) {
+    const std::string walls = "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = 1.0\n"
+                              "[[boundaries]]\nname = \"top\"\ntype = \"wall_isothermal\"\nT = 2.0\n";
+    std::string input = box(12, vec("0.0", "0.0", "0.0"), "x", walls, "n_steps = 40\ndt = 0.01\n",
+                            "points = [" + numbers(0.5, 0.5, 0.25) + "]\nconductivity = 0.1\n");
+    input.replace(input.find("rho = \"1.0\""), 11, "rho = \"1.0 / (1.0 + y)\"");
+    return solid(input, 4.0, 0.03, "stokes", keys);
+}
+
+} // namespace
+
+TEST(ParticleForcesTest, ThermophoreticVelocityOfTalbotAndItsFreeMolecularLimit) {
+    // The equilibrium slip tau a of particles::Solid::response in gas at rest with grad T / T = grad p / p -
+    // grad rho / rho along y, against Talbot et al.'s velocity (Stokes drag), across Kn; with Singh et al.'s
+    // drag at Kn = 1e4, Waldmann's free-molecular -3 / (4 (1 + pi / 8)) nu grad T / T = -0.538 nu grad T / T,
+    // which Talbot's fit meets within 3%
+    const double rho = 0.8, p = 1.2, mu = 0.01, gamma = 1.4, k_p = 0.1, drho = -0.3, dp = 0.2;
+    particles::Solid solid;
+    solid.gas = Euler::from_reference(static_cast<rtype>(gamma), 1.0_r, 1.0_r, 1.0_r);
+    solid.gas.viscosity_model = ViscosityModel::CONSTANT;
+    solid.gas.mu_ref = static_cast<rtype>(mu);
+    solid.density = 2.0_r;
+    solid.thermophoresis = true;
+    solid.conductivity = static_cast<rtype>(k_p);
+    rtype W[N_CONSERVATIVE] = {}, G[N_CONSERVATIVE * N_DIM] = {}, v[N_DIM] = {};
+    W[0] = static_cast<rtype>(rho);
+    W[N_DIM + 1] = static_cast<rtype>(p);
+    G[1] = static_cast<rtype>(drho);
+    G[(N_DIM + 1) * N_DIM + 1] = static_cast<rtype>(dp);
+    const double nu = mu / rho, k = static_cast<double>(solid.gas.conductivity(static_cast<rtype>(mu)));
+    const double lambda = nu * std::sqrt(std::numbers::pi * rho / (2.0 * p)), grad = dp / p - drho / rho;
+    const auto slip = [&](double d) {
+        solid.diameter = static_cast<rtype>(d);
+        const particles::Solid::Response r = solid.response(W, G, v, static_cast<rtype>(p / rho));
+        EXPECT_EQ(r.a[0], 0.0_r);
+        return static_cast<double>(r.tau * r.a[1]);
+    };
+    for (const double Kn : {0.01, 0.3, 3.0}) {
+        const double d = 2.0 * lambda / Kn, v_t = talbot_velocity(d, k_p, nu, k, lambda, grad);
+        EXPECT_NEAR(slip(d), v_t, roundoff(1e-13) * std::abs(v_t)) << Kn;
+        EXPECT_LT(v_t, 0.0);  // toward the colder gas
+    }
+    solid.drag = particles::Drag::SINGH;
+    const double waldmann = -0.75 / (1.0 + std::numbers::pi / 8.0) * nu * grad;
+    EXPECT_NEAR(slip(lambda / 1e4) / waldmann, 1.0, 0.03);
+}
+
+TEST(SolidParticlesTest, ThermophoresisDrivesParticlesTowardTheColdWall) {
+    // In the conduction layer the particle reaches Talbot et al.'s velocity at its height y in about 0.02:
+    // nu = mu (1 + y), grad T / T = 1 / (1 + y), lambda = nu sqrt(pi / (2 (1 + y))), k = mu c_p / Pr
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(conduction_layer("forces = [\"thermophoresis\"]\n")));
+    solver.run();
+    const std::vector<particles::Record> records = solver.get_particles()->gather();
+    ASSERT_EQ(records.size(), 1u);
+    const double y = records[0].x[1], T = 1.0 + y, nu = MU * T, k = MU * 3.5 / 0.72;
+    const double v_t = talbot_velocity(0.03, 0.1, nu, k, nu * std::sqrt(std::numbers::pi / (2.0 * T)), 1.0 / T);
+    EXPECT_NEAR(records[0].v[1], v_t, 1e-3 * std::abs(v_t));
+    EXPECT_LT(y, 0.5);
+    EXPECT_NEAR(records[0].v[0], 0.0, 1e-3 * std::abs(v_t));
+}
+
+TEST(SolidParticlesTest, ThermophoresisNeedsTheParticleConductivity) {
+    std::string input = conduction_layer("forces = [\"thermophoresis\"]\n");
+    input.erase(input.find("conductivity = 0.1\n"), 19);
+    Solver solver;
+    solver.set_distributed(false);
+    try {
+        solver.init(parse_toml(input));
+        ADD_FAILURE() << "no error without conductivity";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("particles.conductivity"), std::string::npos) << e.what();
+    }
+}
+
 TEST(ParticleDragTest, SinghReducesToItsLimits) {
     const double gamma = 1.4, C0 = 24.0 / (9.4 * 9.4);
     const auto C_D = [&](double Re, double M, double Kn, double Tp_T = 1.0) {

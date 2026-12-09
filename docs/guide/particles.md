@@ -295,9 +295,29 @@ through shear, `forces` adds the forces of
 | `"pressure_gradient"` | `-grad p / rho_p` in place of the buoyancy `-g rho / rho_p` (equal in a gas at rest) | the gas accelerates: `rho / rho_p` is not small and the flow has strong pressure gradients (shocks, nozzles, vortex cores) |
 | `"added_mass"` | half the displaced gas mass, accelerated with the gas: `rho_p` becomes `rho_p + rho / 2` in `tau` and the inertia, and `(rho g - grad p) / 2` is added to the force | `rho / rho_p` is not small (bubbles, light particles in dense gas) |
 | `"saffman_lift"` | the shear lift of [Saffman (1965)](../references.md#saffman-1965), `1.615 (6 / (pi d)) sqrt(rho mu / abs(w)) (u - v) x w` per volume, `w` the vorticity | particles slip through shear layers and boundary layers |
+| `"thermophoresis"` | the force of [Talbot et al. (1980)](../references.md#talbot-1980) down the temperature gradient, from the particle's thermal `conductivity` | particles below a few µm cross strong temperature gradients: soot and dust near cooled or heated walls, where it can outweigh settling |
 
 The gradients come from the cell's least-squares gradient. The Basset history
 force is not included.
+
+```toml
+[particles]
+type = "solid"
+diameter = 0.5e-6
+density = 1800.0
+forces = ["thermophoresis"]
+conductivity = 0.2   # W/(m K), of the particle material
+drag = "singh"       # slip at the surface, for particles near the mean free path
+```
+
+Thermophoresis drives particles toward colder gas, at about
+`0.55 nu grad T / T` (`nu = mu / rho`) for particles much smaller than the
+mean free path whatever their material. Larger particles drift at a speed
+that depends on their conductivity: up to `1.2 nu grad T / T` for poor
+conductors, far less for metals. Pair it with `drag = "singh"` for particles near the mean free path
+(below about 1 µm in air at 1 bar): Stokes and Schiller-Naumann drag have no
+slip correction there and give a thermophoretic velocity too small. It is for
+solid particles; droplets refuse it.
 
 **Heat transfer.** With `specific_heat`, each particle carries a temperature
 $T_p$, which convection relaxes toward the gas temperature at the rate of the
@@ -317,7 +337,8 @@ small) and, unless coupled two-way, does not heat the gas. Particle expressions 
 | `density` | required | Material density `rho_p` |
 | `drag` | `"schiller_naumann"` | `"stokes"`, `"schiller_naumann"` or `"singh"` |
 | `gravity` | `[source] gravity`, else none | Gravity on the particles |
-| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"` |
+| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"`, `"thermophoresis"` |
+| `conductivity` | required with `"thermophoresis"` | Particle thermal conductivity `k_p` |
 | `specific_heat` | none (no heat transfer) | Particle specific heat `c_p`: tracks the particle temperature |
 | `velocity` | the gas velocity at each seed | Velocity of every seeded particle |
 | `temperature` | the gas temperature at each seed | Temperature of every seeded particle (with `specific_heat`) |
@@ -453,6 +474,10 @@ rough or small particles, 0 for a particle that slides along the wall; each
 bounce keeps $e_n^2$ of the normal kinetic energy. `e_t` below 1 models friction at the impact. A
 zone that is not a wall or symmetry boundary, and `[[particles.walls]]` with
 tracers, are errors.
+
+There is no splash model, and liquid wall films are out of scope: a droplet
+that reaches a wall rebounds or sticks like a solid particle, and a stuck one
+is removed and counted as deposited.
 
 ![Particles thrown sideways in a closed box: Mallard's trajectories against the exact ones, bouncing off the floor with e_n = 0.8 and off the right wall elastically](../images/guide/particle_bounce-light.svg#gh-light-mode-only)
 ![Particles thrown sideways in a closed box: Mallard's trajectories against the exact ones, bouncing off the floor with e_n = 0.8 and off the right wall elastically](../images/guide/particle_bounce-dark.svg#gh-dark-mode-only)
