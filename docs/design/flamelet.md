@@ -1,4 +1,4 @@
-# Tabulated chemistry: flamelets, FPV and FGM
+# Tabulated chemistry: flamelets, FPV and FPI
 
 Status: proposed (#631). [Stage](#11-stages) 1 is this design, the table
 format ([table_format.md](table_format.md), the contract with table
@@ -8,8 +8,12 @@ tables. Tables come from an external generator,
 inspired by FPVgen (IhmeGroup/FPVgen) and credited in its README, whose
 joint design with the table format is chemtab's `docs/design.md` (#1582). The [open questions](#12-open-questions) of the first draft are
 resolved. Stage 2 couples the tables to the solver; its laminar part is built
-([section 5.5](#55-stage-2-as-built)); the LES closures and the counterflow
-validation are next.
+([section 5.5](#55-stage-2-as-built)), the LES closures of stage 3 are built
+([5.6](#56-stage-3-as-built-les-with-the-algebraic-variance),
+[5.7](#57-stage-3-as-built-the-transported-second-moment)), and so is the
+`fpi` model of stage 5 for premixed flames
+([5.9](#59-stage-5-as-built-fpi-premixed-flames)); the counterflow validation
+waits for the generator's table.
 
 Mallard's reacting flows today carry every species of a mechanism and integrate
 finite-rate chemistry in each cell ([chemistry.md](chemistry.md)); in LES the
@@ -25,15 +29,16 @@ than non-reacting LES.
 ## Goals
 
 - **One framework, four models.** Flamelet/progress variable (FPV) for
-  non-premixed and lifted flames (#287), flamelet-generated manifolds (FGM,
-  FPI) for premixed and partially premixed flames, steady laminar flamelets
+  non-premixed and lifted flames (#287), flame prolongation of ILDM (FPI,
+  premixed flamelets) for premixed and partially premixed flames, steady laminar flamelets
   (SLFM), and heat loss and slow chemistry (NOx, #280) through further table
   axes and unsteady flamelets. They differ in how the table is generated and in
   which control variables are transported, not in the solver.
 - **Table generation outside Mallard.** The generator,
   [chemtab](https://github.com/MatthewBonanni/chemtab), solves the flamelets,
   integrates the presumed PDFs and writes the table. It will
-  grow to FGM/FPI, heat loss, several streams and other thermodynamics.
+  grow to several streams, unsteady flamelets and other thermodynamics; it
+  already writes FPV and FPI tables, with optional heat-loss and pressure axes.
   Mallard's side is the format and the reader.
 - **A generic, versioned table format with provenance**
   ([table_format.md](table_format.md)): N axes of named control variables,
@@ -66,7 +71,7 @@ than non-reacting LES.
 
 | # | Decision | Main alternatives | Why |
 |---|---|---|---|
-| 1 | Tables generated offline by an external generator, chemtab, inspired by FPVgen, which solves the flamelets (steady flamelets in mixture-fraction space with arclength continuation, or Cantera's 1D flames; free flames for FGM) | A generator in Mallard's `tools/`; FlameMaster; a flamelet solver in Mallard | Generation is a separate product with its own users, tests and release cycle, and it will cover more models than Mallard reads. Mallard keeps only the contract |
+| 1 | Tables generated offline by an external generator, chemtab, inspired by FPVgen, which solves the flamelets (steady flamelets in mixture-fraction space with arclength continuation, or Cantera's 1D flames; free premixed flames for FPI) | A generator in Mallard's `tools/`; FlameMaster; a flamelet solver in Mallard | Generation is a separate product with its own users, tests and release cycle, and it will cover more models than Mallard reads. Mallard keeps only the contract |
 | 2 | Presumed PDFs integrated by the generator: beta in Z, exact for piecewise-linear profiles through the incomplete beta function; delta in the progress parameter | Quadrature of the PDF (singular at 0 and 1); copies of the laminar flamelet along the variance axis, as FPVgen does today | Exact, no quadrature parameter, no singularity; the variance axis then means what it says |
 | 3 | FPV tables indexed by the normalized mean progress variable `Lambda` (FPVgen's), in place of the flamelet label `C_st = C(Z_st)`, between the bounds `C_MIN`, `C_MAX` of `C` on `(Z, Sz)`, stored as fields of their own | `C_st` axis with a search for `C_st(C)` per lookup; `C` axis on a different grid per `(Z, Sz)` | One lookup path, no iteration on the device; `C` is reproduced exactly (section 4.3) |
 | 4 | Mallard's table format in HDF5 ([table_format.md](table_format.md)): tags, species, axes and pressure as root attributes, axes with declared quantities and transforms, one unfiltered dataset per field on its own subset of the axes, model data and provenance as groups; Mallard packs its own node-major lookup records from the fields it reads | A custom binary format (magic line, JSON header, raw values); netCDF; CSV; CharLES^X's HDF5 layout (FPVgen's output); one node-major `/values` dataset of every field, the file being the lookup layout | Standard, self-describing, readable with h5py alone; generic over models; fields on fewer axes (bounds), any number of species at no solver cost, and a device layout private to Mallard. HDF5 is optional in Mallard, but most CI jobs, the GPU suites, the containers and Spack have it, and it builds from its submodule |
@@ -83,7 +88,7 @@ than non-reacting LES.
 |---|---|---|---|---|
 | SLFM | steady counterflow, stable branch | `Z`, `Zvar` (+ `chi` from a closure) | `Z`, `Sz`, `chi_st` | none |
 | FPV | steady counterflow S-curve (stable, unstable) | `Z`, `Zvar`, `C` | `Z`, `Sz`, `Lambda` | `omega_C` |
-| FGM | free premixed flames over equivalence ratio | `Z`, `Zvar`, `C` (or `Lambda`) | `Z`, `Sz`, `Lambda` | `omega_C` |
+| FPI | free premixed flames over equivalence ratio | `Z`, `Zvar`, `C` | `Z`, `Sz`, `Lambda` | `omega_C` |
 | + heat loss | burner-stabilized or radiating flamelets | + enthalpy `h` | + `h_defect` | |
 | + slow species | unsteady flamelets, or a transported `Y_NO` with tabulated production and consumption | + `Y_NO` | as the base model | split source (Ihme & Pitsch 2008c) |
 
@@ -178,9 +183,9 @@ at the `Lambda` of the largest source:
 ![Temperature at Lambda = 1 and source of C at Lambda = 0.7 of the sample table against the mean mixture fraction, at 5 normalized variances](../images/guide/flamelet_variance-light.svg#gh-light-mode-only)
 ![Temperature at Lambda = 1 and source of C at Lambda = 0.7 of the sample table against the mean mixture fraction, at 5 normalized variances](../images/guide/flamelet_variance-dark.svg#gh-dark-mode-only)
 
-Later models (FGM/FPI from free premixed flames, heat-loss axes, several
-streams, other thermodynamics) are added to the generator first, and to the
-format as new tags ([table_format.md](table_format.md#8-versioning-and-new-models)).
+Later models and axes (FPI from free premixed flames, heat-loss and pressure
+axes, several streams, other thermodynamics) are added to the generator first,
+and to the format as new tags and optional axes ([table_format.md](table_format.md#8-versioning-and-new-models)).
 
 ## 3. Table format (decision 4)
 
@@ -205,8 +210,8 @@ The specification is [table_format.md](table_format.md). In short:
   fields with units, and a species block (`Y_k` fields). A **model tag**
   (`fpv`) sets the axes, their transforms and the model's fields. A
   **thermodynamics tag** (`saghafian2015`) sets the fields the equation of
-  state reads. FGM/FPI, heat loss, pressure, several streams and other
-  thermodynamics are new tags, axes and transforms in the same format. Mallard
+  state reads. FPI (the tag `fpi`), heat loss, pressure, several streams and other
+  thermodynamics are new tags, optional axes and transforms in the same format. Mallard
   refuses tags it does not support, by name, and checks the declared
   transforms against its map instead of interpreting them.
 - Provenance (generator and version, creation time, mechanism SHA-256,
@@ -559,7 +564,7 @@ uniform mesh because the discrete diffusion of `Z^2` is `2 |grad Z|^2` there.
 ### 5.8 Thickened flames (TFLES) with the table
 
 `[les.combustion]` `model = "tfles"` with the flamelet gas: the flame of the
-table is thickened until the mesh resolves it, the use FPV/FGM tables get on
+table is thickened until the mesh resolves it, the use FPV/FPI tables get on
 meshes that do not resolve the laminar flame (Kuenne et al. 2011). Decisions:
 
 - **Thickening as for finite-rate chemistry**, with no flamelet-specific
@@ -603,6 +608,56 @@ diffusivity) and `C` follows `dC/dt = (E / F) k C^2 (1 - C)` with Charlette's
 saturated `E = F^0.5`; a reaction-diffusion front thickened by `F = 3` keeps its
 laminar speed within 1% and is `F` times thicker.
 
+### 5.9 Stage 5 as built: FPI (premixed flames)
+
+- **Model, not a new gas.** `fpi` is a second model tag of the table format
+  ([table_format.md §5.2](table_format.md)) with `fpv`'s axes, fields and
+  transform: one premixed flame per `Z` instead of one diffusion flamelet per
+  `Lambda`, mapped on the same `(Z, Sz, Lambda)`. The flamelet gas, its
+  lookup, transported scalars, boundaries and outputs are unchanged; the
+  reader accepts both tags wherever the FPV map is read, and the run log
+  names the model. A table's optional axes (`P`, `H_NORM`) stay optional axes
+  of `fpv` and `fpi`, never separate models.
+- **What the reader checks.** `/model_data` adds `flame` (`free` or
+  `burner`) and `flammability` (two increasing mixture fractions in (0, 1));
+  the optional fields `SL` (m/s, non-negative) and `DELTA_L` (m, positive)
+  live on `(Z, Sz)` and are checked like the required ones when present.
+  `mallard table check` reports `flame` and `flammability` (additive JSON
+  keys, null for `fpv`; the schema version is unchanged).
+- **Thickened flames take the table's flame.** With the progress sensor,
+  `delta_L` and `s_L` default to the thinnest `DELTA_L` and the fastest `SL`
+  of the `Sz = 0` flames that propagate (`SL > 0`): the flame that sets the
+  largest thickening is the one the mesh must resolve. A key given still
+  overrides; tables without the fields still require both keys.
+- **Validation.** `examples/premixed_flame/fpi`: the stoichiometric H2/air
+  flame (300 K, 1 atm) from chemtab's FPI table of `h2o2.yaml`'s unity-Lewis
+  flames, in the flame's frame for five flame times. Unity Lewis on both
+  sides means the 1D equation of `C` with the table's source and
+  diffusivity is Cantera's, so its speed is Cantera's grid-converged flame
+  speed (1.63701 m/s, Richardson-extrapolated; the same in the mass and
+  molar flux bases):
+
+  | Cells per `delta_T` | 10 | 20 | 40 |
+  |---|---|---|---|
+  | `S_c` (heat release against Cantera's) | +1.17% | +0.17% | -0.03% |
+  | `S_d` (front drift, fresh-gas velocity) | +0.49% | -0.41% | -0.57% |
+
+  The table's own `SL` at this `Z` is 1.0% above Cantera's: chemtab refines
+  its flames with `ratio = 3, slope = 0.05, curve = 0.1`. A diagnostic table
+  of the same flames on `slope = curve = 0.01` has `SL` within 0.2% of
+  Cantera's and moves the 20-cell speeds by 0.3% (`S_c`) and 0.4% (`S_d`):
+  the run converges to the flame of the table's source, not to the table's
+  `SL` column, which only sets thickened-flame defaults. A table of 201
+  `Lambda` levels at tolerance 3e-3 (196 MB) changes the 20-cell `S_c` by
+  0.3% and `S_d` by 0.02%.
+- **Tests** (`test/flamelet_table_test.cpp`, `test/flamelet_les_test.cpp`,
+  `test/cli_test.cpp`): the fpi fixture (`fixture_fpv`'s fields under the
+  `fpi` tag, with `flame`, `flammability`, `SL` and `DELTA_L`) is read with
+  its model data and reproduces the progress variable as the fpv one does;
+  each malformed `flame`, `flammability`, `SL` and `DELTA_L` is refused with
+  its message; a thickened flame takes `s_L` and `delta_L` from the table,
+  a key overrides them, and without the fields `delta_L` is required.
+
 ## 6. Interaction with the existing models
 
 - **Finite-rate chemistry:** exclusive. `gas = "flamelet"` loads no mechanism
@@ -633,7 +688,7 @@ laminar speed within 1% and is `F` times thicker.
 ```toml
 [physics]
 gas = "flamelet"
-table = "h2_fpv.h5"          # relative to the directory the run starts in
+table = "h2_fpv.h5"          # an fpv or fpi table, relative to the directory the run starts in
 variance = "algebraic"       # with [les] only; or "transported" (C_chi = 2)
 C_Z = 0.1                    # algebraic variance constant
 
@@ -647,7 +702,9 @@ C = 0.0
 `model` and `thermodynamics` come from the table's header; the solver checks
 that the table's pressure matches the run's reference pressure within 10% and
 warns otherwise (flamelet tables are generated at one pressure; the
-pressure-dependent table axis is a stage-6 option).
+pressure-dependent table axis is a stage-6 option). The model, `fpv` for
+non-premixed or `fpi` for premixed flames, is the table's, not a key: both
+share the axes, fields and lookup.
 
 ## 8. Performance
 
@@ -698,8 +755,9 @@ Each must fail under a plausible bug (CONTRIBUTING.md).
 | 2D laminar counterflow, `examples/counterflow_diffusion` | FPV | Cantera (as `counterflow_reference.py --match`), Mallard finite-rate on the same mesh | `T_max`, flame position and `Y_OH` peak within 2% of Cantera; same extinction strain within 5% |
 | Sandia flame D (Barlow & Frank 1998) | FPV, SLFM | TNF data: mean and rms `Z`, `T`, `Y_k` profiles at x/D = 7.5 to 45 | within the scatter of the TNF FPV results (Ihme & Pitsch 2008b) |
 | Cabra lifted H2/N2 flame (Cabra et al. 2002) | FPV | lift-off height, centerline and radial `Z`, `T` | lift-off within 20% of the measured height; the methane variant against Ihme & See (2010) |
-| Premixed jet or Volvo rig (#197, #278) | FGM | Volvo (Sjunnesson et al.), as les.md section 8.3 | mean velocity and `T` profiles; comparison with TFLES |
-| Shared case: flame in decaying turbulence (`examples/flame_turbulence`) | FGM vs finite-rate + TFLES | each other, DNS | turbulent consumption speed within 10% |
+| 1D laminar premixed H2/air flame, `examples/premixed_flame/fpi` | FPI | Cantera's unity-Lewis flame speed, and the table's `SL` | Cantera's grid-converged flame speed within 1% at 20 cells per thermal thickness ([5.9](#59-stage-5-as-built-fpi-premixed-flames)) |
+| Premixed jet or Volvo rig (#197, #278) | FPI | Volvo (Sjunnesson et al.), as les.md section 8.3 | mean velocity and `T` profiles; comparison with TFLES |
+| Shared case: flame in decaying turbulence (`examples/flame_turbulence`) | FPI vs finite-rate + TFLES | each other, DNS | turbulent consumption speed within 10% |
 
 ## 11. Stages
 
@@ -713,16 +771,23 @@ Each must fail under a plausible bug (CONTRIBUTING.md).
    inlet values, derived fields; the 2D counterflow against Cantera and
    Mallard's finite-rate run, with a table from the generator. Device code: GPU
    CI.
-3. **LES closures**: algebraic and transported variance, SGS scalar fluxes;
-   Sandia flame D.
+3. **LES closures** (built, 5.6 and 5.7): algebraic and transported variance,
+   SGS scalar fluxes; Sandia flame D still to come.
 4. **Unstable branch and lifted flames**: the low-strain end of the unstable
    branch, preheated streams; the Cabra flame.
-5. **FGM**: the `fgm` tag (free premixed flamelets, from the generator), optional
-   thickening with TFLES; Volvo or the premixed jet; the shared case against
-   finite-rate + TFLES.
-6. **Heat loss and slow chemistry**: an enthalpy-defect axis, radiation; `Y_NO`
-   with tabulated production and consumption, unsteady flamelets (#280);
-   pressure axis.
+5. **FPI** (built, 5.9): the `fpi` tag, free premixed flames from chemtab's
+   `premixed_cantera` source, the flame speed and thickness of the table as the
+   defaults of thickening with TFLES; the laminar flame against Cantera. Still
+   to come: Volvo or the premixed jet, and the shared case against finite-rate
+   + TFLES.
+6. **Heat loss, pressure and slow chemistry**: the generator side exists for
+   the axes: chemtab writes the heat-loss axis `H_NORM` (`source.heat_loss`,
+   `heat_loss_method`) and the pressure axis `P` as optional axes of its models
+   (#1659, #1660). Mallard's part is solver work only: read the extra axes,
+   transport enthalpy and map it to `H_NORM` between the table's bounds, look
+   up on `P`, then radiation. Unsteady flamelets (radiating flamelets,
+   chemtab#50; `Y_NO` with tabulated production and consumption, chemtab#60,
+   #280) are open in the generator too.
 
 Importers of CharLES^X and FlameMaster tables, if wanted, belong in
 chemtab, which writes this format.

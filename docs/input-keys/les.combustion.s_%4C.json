@@ -1,5 +1,5 @@
 {
- "description": "`temperature` and `progress` only: laminar flame speed (m/s)",
+ "description": "`temperature` and `progress` only: laminar flame speed (m/s); with `progress` and an `fpi` table holding `SL`, unset means its fastest flame, else required",
  "dimension": "velocity (m s^-1)",
  "dims": [
   2,

@@ -17,10 +17,31 @@
 #include "common.h"
 #include "diagnostic_code.h"
 #include "log.h"
+#include "units.h"
 
 namespace flamelet {
 
 namespace {
+
+/**
+ * @brief The fastest SL and the thinnest DELTA_L at Sz = 0 over the Z nodes where a flame propagates (SL > 0);
+ *        empty unless the table has both fields and a flame.
+ */
+std::optional<std::array<double, 2>> table_laminar_flame(const Table & table) {
+    const Table::Field * speed = table.field("SL");
+    const Table::Field * thickness = table.field("DELTA_L");
+    if (speed == nullptr || thickness == nullptr) return std::nullopt;
+    const uint64_t n_Z = table.axes()[0].nodes.size(), n_Sz = table.axes()[1].nodes.size();
+    std::optional<std::array<double, 2>> flame;
+    for (uint64_t i = 0; i < n_Z; i++) {
+        const double s_L = speed->value(i * n_Sz), delta_L = thickness->value(i * n_Sz);
+        if (!(s_L > 0.0)) continue;
+        if (!flame) flame = std::array<double, 2>{s_L, delta_L};
+        (*flame)[0] = std::max((*flame)[0], s_L);
+        (*flame)[1] = std::min((*flame)[1], delta_L);
+    }
+    return flame;
+}
 
 /** @brief The device gas of a table that meets the fpv / saghafian2015 contract: its records of the solver's fields and the bounds of C. */
 Gas<Kokkos::HostSpace> make_gas(const Table & table) {
@@ -33,7 +54,14 @@ Gas<Kokkos::HostSpace> make_gas(const Table & table) {
 
 FlameletModel::FlameletModel(const Table & table, const bool viscous) :
     host_gas(make_gas(table)), m_viscous(viscous), m_tags(table.model() + ", " + table.thermodynamics()),
-    m_mechanism(table.mechanism()), m_pressure(table.pressure()) {
+    m_mechanism(table.mechanism()), m_pressure(table.pressure()), m_laminar_flame(table_laminar_flame(table)) {
+    if (table.model() == "fpi") {
+        m_premixed = (table.flame().empty() ? std::string() : table.flame() + " ") + "premixed flames";
+        if (table.flammability()[1] > 0.0) {
+            m_premixed += ", Z from " + logging::real(table.flammability()[0]) + " to " +
+                          logging::real(table.flammability()[1]);
+        }
+    }
     gas.fpv = {on_device(host_gas.fpv.table), on_device(host_gas.fpv.bounds)};
     m_table = table.generator() + ", " + std::to_string(table.axes()[0].nodes.size()) + " x " +
               std::to_string(table.axes()[1].nodes.size()) + " x " + std::to_string(table.axes()[2].nodes.size()) +
@@ -124,7 +152,9 @@ FlameletModel FlameletModel::from_input(const Input & input) {
     const Table table = [&] {
         try {
             Table t = Table::read(file);
-            if (t.model() != "fpv") throw std::runtime_error(file + ": its model is \"" + t.model() + "\", not \"fpv\"");
+            if (t.model() != "fpv" && t.model() != "fpi") {
+                throw std::runtime_error(file + ": its model is \"" + t.model() + "\", not \"fpv\" or \"fpi\"");
+            }
             return t;
         } catch (const InputError &) {
             throw;
@@ -192,8 +222,14 @@ void FlameletModel::outputs(const double rho, const double Z, const double C, co
 
 report::Summary FlameletModel::summary() const {
     report::Summary s;
-    s.setting("Gas", "flamelet/progress variable (" + m_tags + ")");
+    s.setting("Gas", std::string(m_premixed.empty() ? "flamelet/progress variable" : "flame prolongation of ILDM") +
+                         " (" + m_tags + ")");
     s.setting("Table", m_file + " (" + m_table + (host_gas.fpv.table.single ? ", float32" : "") + ")");
+    if (!m_premixed.empty()) s.setting("Flames", m_premixed);
+    if (m_laminar_flame) {
+        s.quantity("Table s_L", logging::real((*m_laminar_flame)[0]), units::column("m/s"), "the fastest flame");
+        s.quantity("Table delta_L", logging::real((*m_laminar_flame)[1]), units::column("m"), "the thinnest flame");
+    }
     s.setting("Mechanism", m_mechanism);
     if (m_viscous) s.setting("Transport", "from the table, unity Lewis number");
     if (m_variance == Variance::ALGEBRAIC) {

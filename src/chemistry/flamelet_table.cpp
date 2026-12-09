@@ -55,23 +55,37 @@ struct Contract {
     const char * tag;
     std::vector<AxisNeed> axes;  // in order, each from 0, units "1"; empty: any
     std::vector<Need> fields;
+    std::vector<Need> optional = {};  // read and checked when present
 };
 
-const Contract & fpv_contract() {
-    static const Contract c{"fpv",
-                            {{"Z", "Z", "identity", "", true},
-                             {"SZ", "ZVAR", "normalized-variance", "Z", false},
-                             {"LAMBDA", "C", "bounds", "", true}},
-                            {{"C_MIN", "1", Bound::NON_NEGATIVE, 2},
-                             {"C_MAX", "1", Bound::NON_NEGATIVE, 2},
-                             {"OMEGA_C", "kg m-3 s-1", Bound::ANY},
-                             {"RHO0", "kg m-3", Bound::POSITIVE}}};
-    return c;
+const std::vector<AxisNeed> & progress_axes() {
+    static const std::vector<AxisNeed> a = {{"Z", "Z", "identity", "", true},
+                                            {"SZ", "ZVAR", "normalized-variance", "Z", false},
+                                            {"LAMBDA", "C", "bounds", "", true}};
+    return a;
+}
+
+const std::vector<Need> & progress_fields() {
+    static const std::vector<Need> f = {{"C_MIN", "1", Bound::NON_NEGATIVE, 2},
+                                        {"C_MAX", "1", Bound::NON_NEGATIVE, 2},
+                                        {"OMEGA_C", "kg m-3 s-1", Bound::ANY},
+                                        {"RHO0", "kg m-3", Bound::POSITIVE}};
+    return f;
 }
 
 const std::vector<const Contract *> & model_contracts() {
-    static const std::vector<const Contract *> m = {&fpv_contract()};
+    static const Contract fpv{"fpv", progress_axes(), progress_fields()};
+    static const Contract fpi{"fpi",
+                              progress_axes(),
+                              progress_fields(),
+                              {{"SL", "m s-1", Bound::NON_NEGATIVE, 2}, {"DELTA_L", "m", Bound::POSITIVE, 2}}};
+    static const std::vector<const Contract *> m = {&fpv, &fpi};
     return m;
+}
+
+const std::vector<std::string> & premixed_flames() {
+    static const std::vector<std::string> f = {"free", "burner"};
+    return f;
 }
 
 const std::vector<const Contract *> & thermo_contracts() {
@@ -315,8 +329,10 @@ void Table::check_contract() const {
     needs.insert(needs.end(), thermo.fields.begin(), thermo.fields.end());
     needs.insert(needs.end(), transport_fields().begin(), transport_fields().end());
     for (const auto & s : m_species) needs.push_back({"Y_" + s, "1", Bound::FRACTION});
-    for (const Need & need : optional_fields()) {
-        if (field(need.name) != nullptr) needs.push_back(need);
+    for (const std::vector<Need> * optional : {&optional_fields(), &model.optional}) {
+        for (const Need & need : *optional) {
+            if (field(need.name) != nullptr) needs.push_back(need);
+        }
     }
     for (const Need & need : needs) {
         const Field * f = field(need.name);
@@ -401,6 +417,18 @@ struct Reader {
         if ((c != H5T_INTEGER && c != H5T_FLOAT) || H5Sget_simple_extent_npoints(space) != 1) missing(name, on);
         double v = 0.0;
         if (H5Aread(a, H5T_NATIVE_DOUBLE, &v) < 0) missing(name, on);
+        return v;
+    }
+
+    /** The numbers of a one-dimensional integer or floating-point attribute. */
+    std::vector<double> numbers(const hid_t object, const std::string & name, const std::string & on) const {
+        const Handle a = attribute(object, name, on);
+        const Handle type(H5Aget_type(a), H5Tclose, "H5Aget_type");
+        const Handle space(H5Aget_space(a), H5Sclose, "H5Aget_space");
+        const H5T_class_t c = H5Tget_class(type);
+        if ((c != H5T_INTEGER && c != H5T_FLOAT) || H5Sget_simple_extent_ndims(space) > 1) missing(name, on);
+        std::vector<double> v(points(space, "attribute \"" + name + "\" on " + on));
+        if (!v.empty() && H5Aread(a, H5T_NATIVE_DOUBLE, v.data()) < 0) missing(name, on);
         return v;
     }
 
@@ -571,7 +599,20 @@ Table Table::read(const std::string & file) {
             fail(file, "its attribute \"transport\" on /model_data is \"" + t.m_transport + "\", which is not a transport "
                        "model of the format (" + list(transport_models()) + ")");
         }
-        if (t.m_model == "fpv") {
+        if (t.m_model == "fpi") {
+            t.m_flame = r.text(model_data, "flame", "/model_data");
+            if (std::find(premixed_flames().begin(), premixed_flames().end(), t.m_flame) == premixed_flames().end()) {
+                fail(file, "its attribute \"flame\" on /model_data is \"" + t.m_flame + "\", which is not a premixed "
+                           "flame of the format (" + list(premixed_flames()) + ")");
+            }
+            const std::vector<double> limits = r.numbers(model_data, "flammability", "/model_data");
+            if (limits.size() != 2 || !(0.0 < limits[0] && limits[0] < limits[1] && limits[1] < 1.0)) {
+                fail(file, "its attribute \"flammability\" on /model_data is not two increasing mixture fractions in "
+                           "(0, 1)");
+            }
+            t.m_flammability = {limits[0], limits[1]};
+        }
+        if (t.m_model == "fpv" || t.m_model == "fpi") {
             const double Z_st = r.number(model_data, "stoichiometric_mixture_fraction", "/model_data");
             if (!(Z_st > 0.0 && Z_st < 1.0)) r.missing("stoichiometric_mixture_fraction", "/model_data");
             const Handle weights = r.group(model_data, "progress_variable", "/model_data/progress_variable");
@@ -614,7 +655,8 @@ Table Table::read(const std::string & file) {
 
         // The fields Mallard reads: the contract's, the optional ones, the species block and the bounds of the axes
         std::unordered_set<std::string> wanted;
-        for (const std::vector<Need> * needs : {&model.fields, &thermo.fields, &transport_fields(), &optional_fields()}) {
+        for (const std::vector<Need> * needs :
+             {&model.fields, &model.optional, &thermo.fields, &transport_fields(), &optional_fields()}) {
             for (const Need & n : *needs) wanted.insert(n.name);
         }
         for (const auto & s : t.m_species) wanted.insert("Y_" + s);
@@ -728,7 +770,9 @@ std::string transport_warning(const Table & table, const std::string & file) {
 
 void Table::require_fpv() const {
     check_contract();
-    if (m_model != "fpv") fail(m_where, "its model is \"" + m_model + "\", not \"fpv\"");
+    if (m_model != "fpv" && m_model != "fpi") {
+        fail(m_where, "its model is \"" + m_model + "\", where the FPV map reads \"fpv\" and \"fpi\"");
+    }
 }
 
 } // namespace flamelet
