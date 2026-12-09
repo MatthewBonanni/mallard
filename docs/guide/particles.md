@@ -872,7 +872,8 @@ Where:
 - `point`: every particle at a nozzle;
 - `region` a boundary zone (or several, `{type = "zones", ...}`): uniformly
   over the zone's faces, by area, with the velocity along the inward normal
-  unless `direction` is given;
+  unless `direction` is given; `weighting = "mass_flux"` weighs the faces by
+  the gas's mass flux into the domain instead (below);
 - `region` a filled region of shapes (a sphere, a box, their booleans) or of
   the mesh (`"domain"`, a cell zone), inline or by name: uniformly in its
   volume.
@@ -987,12 +988,35 @@ sends every particle along `direction`.*
 | `velocity`, `speed` | the gas velocity where each enters | The particles' velocity, or their speed along `direction` (solid particles; at most one) |
 | `direction` | the inward normal of a zone | Direction of the velocity with `speed` |
 | `cone_angle` | 0 | Half angle of the cone of velocities, degrees |
+| `weighting` | `"area"` | How a boundary zone's faces share the parcels: `"area"`, or `"mass_flux"`, by the gas's inflow through each |
 | `diameter` | `[particles] diameter` | A diameter or a size distribution |
 | `weight` | `[particles] weight` | Particles per parcel |
 | `temperature` | `[particles] temperature`, else the gas temperature where each enters | With heat transfer |
 
-Every key but `name`, `point`, `region`, `count`, `mass`, `start` and `end`
-may be an expression ([Settings that vary](#injectors)).
+Every key but `name`, `point`, `region`, `count`, `mass`, `start`, `end` and
+`weighting` may be an expression ([Settings that vary](#injectors)).
+
+**Seeding with the flow.** Tracers that mark a stream (the fuel, for its
+residence time) enter where its mass enters: on an inlet whose velocity or
+density varies across it (a boundary layer, a profile, a turbulent inflow),
+`weighting = "mass_flux"` gives each face a share of the parcels in proportion
+to $\rho\,\mathbf{u}\cdot\mathbf{n}_{in}\,A$ of the gas there, recomputed
+at every step, so the parcels follow an inflow that changes in time:
+
+```toml
+[[particles.injectors]]
+name = "fuel"
+region = "fuel_inlet"
+rate = 2e5
+weighting = "mass_flux"
+```
+
+Faces where the gas leaves get none; where no gas enters through any of the
+injector's faces, they share the parcels by area. The mass flux is that of
+the cell next to each face, the cell average, so a face's share is that of
+its cell's row of the profile. The parcels are still uniform within each face, and `rate`
+stays the number of parcels per second: a flux-weighted average over the
+inlet is the plain average over these parcels.
 
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-light.svg#gh-light-mode-only)
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-dark.svg#gh-dark-mode-only)

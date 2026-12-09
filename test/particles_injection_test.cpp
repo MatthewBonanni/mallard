@@ -376,6 +376,97 @@ TEST(ParticleInjectionTest, AZoneInjectorSpreadsByAreaAlongItsInwardNormal) {
     }
 }
 
+namespace {
+
+/**
+ * @brief box() with the inlet's gas at u = 1 but the domain's starting at u_x = y - 0.25, which leaves through the
+ *        inlet's faces below y = 0.25.
+ */
+std::string sheared(const std::string & run, const std::string & particles) {
+    std::string input = box(1.0, run, particles);
+    const size_t a = input.find("[initialize]"), b = input.find("[numerics]");
+    return input.replace(a, b - a, "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\np = \"1.0\"\nu = [\"y - 0.25\", \"0.0\"" +
+                                       std::string(N_DIM == 3 ? ", \"0.0\"" : "") + "]\n");
+}
+
+/** @brief Inlet faces by y: 16 rows. */
+constexpr uint32_t ROWS = 16;
+
+/** @brief The particles in each row of inlet faces. */
+std::vector<double> rows_of(const std::vector<particles::Record> & records) {
+    std::vector<double> n(ROWS, 0.0);
+    for (const auto & r : records) n[std::min(ROWS - 1, static_cast<uint32_t>(r.x[1] * ROWS))] += 1.0;
+    return n;
+}
+
+} // namespace
+
+TEST(ParticleInjectionTest, AZoneInjectorWeightedByMassFluxFollowsTheInflow) {
+    // Each inlet face takes parcels in proportion to rho u . n_in of its cell (u_x = y - 0.25 at the cell's
+    // center, rho = 1), none where the gas leaves: each row's count within 5 standard deviations of its share
+    const uint32_t N = 20000;
+    const std::string keys = "[[particles.injectors]]\nname = \"fuel\"\nregion = \"left\"\ncount = " +
+                             std::to_string(N) + "\nweighting = \"mass_flux\"\n";
+    Solver solver;
+    solver.init(parse_toml(sheared("n_steps = 1\ndt = 1e-4\n", keys)));
+    solver.run();
+    const std::vector<particles::Record> records = solver.get_particles()->gather();
+    ASSERT_EQ(records.size(), N);
+    const std::vector<double> n = rows_of(records);
+    double total = 0.0;
+    for (uint32_t k = 0; k < ROWS; k++) total += std::max(0.0, (k + 0.5) / ROWS - 0.25);
+    for (uint32_t k = 0; k < ROWS; k++) {
+        const double share = std::max(0.0, (k + 0.5) / ROWS - 0.25) / total;
+        const double expected = N * share, sigma = std::sqrt(N * share * (1.0 - share));
+        if (share == 0.0) {
+            EXPECT_EQ(n[k], 0.0) << "row " << k;
+        } else {
+            EXPECT_NEAR(n[k], expected, 5.0 * sigma) << "row " << k;
+        }
+    }
+    // Area weighting, the default, is uniform
+    Solver by_area;
+    by_area.init(parse_toml(sheared("n_steps = 1\ndt = 1e-4\n", keys.substr(0, keys.find("weighting")))));
+    by_area.run();
+    EXPECT_NEAR(rows_of(by_area.get_particles()->gather())[0], N / double(ROWS), 5.0 * std::sqrt(N / double(ROWS)));
+}
+
+TEST(ParticleInjectionTest, MassFluxWeightsFollowTheFlowAndAreBitwiseIndependentOfRanksAndStepGraphs) {
+    // The gas entering at u = 1 replaces the outflow below y = 0.25: parcels released at the start avoid those
+    // faces, those of a rate from t = 0.2 on, drawn from the weights of their steps, do not
+    const std::string keys = "[[particles.injectors]]\nname = \"early\"\nregion = \"left\"\ncount = 2000\n"
+                             "weighting = \"mass_flux\"\n"
+                             "[[particles.injectors]]\nname = \"fuel\"\nregion = \"left\"\nrate = 4e4\nstart = 0.2\n"
+                             "weighting = \"mass_flux\"\n";
+    const std::string input = sheared("n_steps = 50\ndt = 0.005\n", keys);
+    std::vector<std::vector<particles::Record>> runs;
+    const auto keep = [&](const Solver & s) { runs.push_back(s.get_particles()->gather()); };
+    if (comm::size() == 1) {
+        expect_matches_serial_with_and_without_step_graphs(input, keep);
+    } else {
+        expect_matches_serial(input, keep);
+    }
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input));
+    serial.run();
+    const std::vector<particles::Record> reference = serial.get_particles()->gather();
+    for (const auto & run : runs) expect_same_particles(run, reference);
+    ASSERT_GE(reference.size(), 3900u);
+    double early_low = 0.0, fuel = 0.0, fuel_low = 0.0;
+    for (const auto & r : reference) {
+        const bool low = r.x[1] < 0.2;
+        if (r.id < 2000) {
+            early_low += low ? 1.0 : 0.0;
+        } else {
+            fuel += 1.0;
+            fuel_low += low ? 1.0 : 0.0;
+        }
+    }
+    EXPECT_EQ(early_low, 0.0);
+    EXPECT_GT(fuel_low, 0.1 * fuel);
+}
+
 TEST(ParticleInjectionTest, VelocitiesFillTheirCone) {
     // Heavy spheres in gas at rest keep their directions: within 30 degrees of the axis, uniformly in angle (2D)
     // or solid angle (3D), and symmetric about it
@@ -726,6 +817,14 @@ TEST(ParticleInjectionTest, InjectorInputErrors) {
                         "[[particles.injectors]]\nname = \"a\"\nregion = {type = \"boundary\", of = {type = \"sphere\", center = " +
                             numbers(0.5, 0.5, 0.25) + ", radius = 0.1}}\nrate = 1.0\n"))
                   .find("boundary zones, or a filled region"),
+              std::string::npos);
+    EXPECT_NE(error(box(1.0, "n_steps = 1\ndt = 0.005\n", "[[particles.injectors]]\nname = \"a\"\n" + point +
+                                                               "rate = 1.0\nweighting = \"mass_flux\"\n"))
+                  .find("weighs the faces of boundary zones"),
+              std::string::npos);
+    EXPECT_NE(error(box(1.0, "n_steps = 1\ndt = 0.005\n", "[[particles.injectors]]\nname = \"a\"\nregion = \"left\"\n"
+                                                           "rate = 1.0\nweighting = \"flux\"\n"))
+                  .find("weighting"),
               std::string::npos);
 }
 

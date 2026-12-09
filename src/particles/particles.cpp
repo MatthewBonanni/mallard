@@ -1905,9 +1905,13 @@ particles::InjectionTarget Particles::injection_target() const {
     return target;
 }
 
-void Particles::inject(const rtype t_now) { injectors.inject(t_now, injection_target()); }
+void Particles::inject(const rtype t_now, const StateView & flow, const bool use_nccl) {
+    injectors.inject(t_now, injection_target(), flow, use_nccl);
+}
 
-void Particles::inject(const rtype * t_now) { injectors.inject(t_now, injection_target()); }
+void Particles::inject(const rtype * t_now, const StateView & flow, const bool use_nccl) {
+    injectors.inject(t_now, injection_target(), flow, use_nccl);
+}
 
 void Particles::check_capacity() const {
     injectors.check_values();
