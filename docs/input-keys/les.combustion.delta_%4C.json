@@ -1,9 +1,11 @@
 {
+ "description": "`temperature` and `progress` only: laminar thermal thickness `(T_b - T_u) / max dT/dx` of the flame (m), e.g. from Cantera",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "required": true,
  "set_in": [
   "examples/flame_turbulence/les.toml",

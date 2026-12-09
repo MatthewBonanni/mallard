@@ -1,9 +1,11 @@
 {
  "default": "100",
+ "description": "Number of quads in x and y (default 100)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "set_in": [
   "examples/riemann_2d_quads/remap.toml",
   "examples/taylor_green_3d/remap.toml"

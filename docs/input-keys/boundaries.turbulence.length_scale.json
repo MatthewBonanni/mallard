@@ -1,7 +1,9 @@
 {
+ "description": "Integral length scales: a number, `[L_x, L_y, L_z]` (along each direction, for all components), or one such list per velocity component. The one along the inlet normal sets the integral time scale `L / U_c`",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#synthetic-turbulence-boundariesturbulence",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/turbulent_inflow_duct/input.toml"
