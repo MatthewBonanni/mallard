@@ -182,7 +182,7 @@ Read off the curves (interpolated between the measured meshes):
       (Mach 1 in a Mach 0.2 flow);
     - it undershoots where shocks start from a corner on quads (the density by a
       third in the first steps of the 2D Riemann problem);
-    - it grows acoustic modes on graded hexahedra (from 5% cell-to-cell grading).
+    - it grows acoustic modes on graded hexahedra (from 11% cell-to-cell grading).
 
     Order 5 passes all of these ([robustness study](../design/teno4_robustness.md)).
     For smooth flow, setting `order = 4` under
