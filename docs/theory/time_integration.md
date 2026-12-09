@@ -6,7 +6,7 @@ with explicit Runge-Kutta methods and a global time step from per-cell
 spectral radii. Chemistry is split from this step
 ([Chemistry and radiation](chemistry_radiation.md#coupling-with-the-flow)). Usage:
 [Numerics](../guide/numerics.md); measured stability and accuracy limits:
-[Numerical methods](../numerics/overview.md#time-step).
+[Numerical studies](../numerics/overview.md#time-step).
 
 ## Right-hand side
 
@@ -75,6 +75,22 @@ step, at its first stage.
 - **CK45**, the five-stage, fourth-order 2N-storage method of
     [Carpenter & Kennedy 1994](../references.md#carpenter-kennedy-1994).
 
+`SSPRK54` and `RDPK3Sp35` share one implementation of Ketcheson's 3S\* form
+([Ketcheson 2008](../references.md#ketcheson-2008), [2010](../references.md#ketcheson-2010)),
+written for the deviations from U<sup>n</sup>:
+`S += delta_i (Y_{i-1} - U^n)`, `Y_i = U^n + gamma1_i (Y_{i-1} - U^n) + gamma2_i S + beta_i dt L(Y_{i-1})`.
+A steady state then stays bitwise steady (weights that round to a sum of
+$1 - 2^{-54}$ change the carbuncle behavior, [Numerical studies](../numerics/overview.md#stationary-shocks-on-cell-faces)),
+and one fused kernel per stage updates every register. For SSPRK54 the
+coefficients come from Spiteri and Ruuth's Shu–Osher form re-solved to 50
+digits (the fourth-order conditions hold to 1e-50, and their 15-digit values
+agree to 1e-15); its equal ratios $\alpha/\beta = 1.508$ make $\delta_4$ and $\gamma_3$
+vanish, so U<sup>n</sup>, the solution and `S = alpha_52 (Y_2 - U^n)` suffice.
+`CK45` is the 2N form `D = A_i D + dt L(U)`, `U += B_i D`, with the RHS kept
+apart from D. All run inside the step's
+CUDA graph (dt read on the device), with SIMPLER and Strang splitting, and
+take bitwise the same steps on any number of ranks.
+
 Applied to $\mathrm{d}u/\mathrm{d}t = \lambda u$, each method advances
 $u^{n+1} = R(\lambda\Delta t)\,u^n$ with a polynomial $R$; the step is
 stable where $\lvert R\rvert \le 1$. The five-stage methods reach about
@@ -95,6 +111,12 @@ have a non-positive density or pressure
 averages is enforced only by bound-preserving TENO's flux limiter (planar
 single-gas runs, $\mathrm{CFL} \le 0.5$, SSP integrators), which bounds each
 forward-Euler stage.
+
+**Relaxation Runge–Kutta** ([Ranocha et al. 2020](../references.md#ranocha-2020)),
+which rescales each step so that the total entropy changes as the spatial
+discretization prescribes, is deferred until Mallard has entropy-stable
+fluxes (#288): with the current upwind fluxes there is no entropy estimate
+for it to preserve.
 
 ## Time step
 
@@ -140,6 +162,27 @@ projected areas: on a uniform grid of spacing $h$, eq. $\eqref{eq:time-step-1}$ 
 $\Delta t = \mathrm{CFL}\,h/(\lvert u\rvert + \lvert v\rvert + 2a)$ in 2D
 and $\mathrm{CFL}\,h/(\lvert u\rvert + \lvert v\rvert + \lvert w\rvert + 3a)$
 in 3D. Mixtures use the frozen sound speed $a = \sqrt{\gamma p/\rho}$.
+
+## Error-controlled steps
+
+`[numerics.error_control]` with `RDPK3Sp35` sizes the steps by the embedded
+error estimate, as in [Ranocha et al. 2022](../references.md#ranocha-2022)
+(`src/numerics/step_control.cpp`):
+with `w` the largest over owned cells and conservative variables of
+`|e| / (abs_tol + rel_tol max(|U^n|, |U^{n+1}|))` and `eps = 1 / w`,
+`dt_{n+1} = kappa(eps_{n+1}^{b1/k} eps_n^{b2/k} eps_{n-1}^{b3/k}) dt_n`
+(`k` = 3, `beta` = (0.64, -0.31, 0.04)), with the limiter
+`kappa(x) = 1 + atan(x - 1)` of [Söderlind & Wang 2006](../references.md#soderlind-wang-2006);
+a step is accepted if `kappa >= 0.81` and otherwise restored to U<sup>n</sup>
+and retried. The maximum norm, unlike Ranocha et al.'s weighted L2 norm, is
+independent of the rank and thread counts, so steps stay bitwise
+reproducible. The controller runs on the device in both the captured step and
+the kernel-by-kernel path (a rejected graph is simply relaunched); restart
+files carry its step proposal and error history, so restarts are exact.
+Its cost and behavior: [Numerical studies](../numerics/overview.md#error-controlled-steps).
+
+Not available with `[chemistry]` (a rejection would have to undo the
+chemistry substeps) or `double_flux`.
 
 ## Splitting within a step
 
