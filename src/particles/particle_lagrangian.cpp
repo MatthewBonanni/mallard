@@ -401,7 +401,7 @@ void LagrangianStatistics::sample(const uint64_t step, const double t, const Lag
     for (Entry & e : entries) {
         if (step % e.interval != 0) continue;
         if (!e.started) {
-            const double tol = precision_tol(1e-9, 1e-5) * (e.start ? std::abs(*e.start) : 0.0);
+            const double tol = static_cast<double>(precision_tol(1e-9, 1e-5)) * (e.start ? std::abs(*e.start) : 0.0);
             if (e.start && t < *e.start - tol) continue;
             take_origin(e, t, local, distributed);
         }
