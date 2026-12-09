@@ -1150,6 +1150,11 @@ class Parser {
         /** @brief The frame of a flat region (3D) at center with rows e1, e2 and normal (e1: reference, projected). */
         static Frame plane_frame(const Input & t, const std::string & where, const Frame & frame, const Vec & center,
                                  const Vec & n) {
+            return frame.then(plane_basis(t, where, n), center);
+        }
+
+        /** @brief Rows: the plane's first axis (reference, or the axis least aligned with n), its second, and n. */
+        static std::array<double, 9> plane_basis(const Input & t, const std::string & where, const Vec & n) {
             Vec a = {0.0, 0.0, 0.0};
             if (t.contains("reference")) {
                 a = vec(t, "reference", where, std::nullopt, dim::none);
@@ -1165,7 +1170,7 @@ class Parser {
             if (!(length > 1e-12)) fail(where + ".reference", line_of(t, "reference"), "must not be parallel to the normal", "", "docs/input.md#regions");
             for (double & v : a) v /= length;
             const Vec e2 = cross(n, a);
-            return frame.then({a[0], a[1], a[2], e2[0], e2[1], e2[2], n[0], n[1], n[2]}, center);
+            return {a[0], a[1], a[2], e2[0], e2[1], e2[2], n[0], n[1], n[2]};
         }
 
         Parsed curve(const Input & t, const std::string & where, const std::string & type, const Frame & frame) {
@@ -1176,17 +1181,19 @@ class Parser {
             p.text = type;
             Frame f = frame;
             Piece piece;
+            Motion motion;
             if (N_DIM == 3) {
-                f = plane_frame(t, where, frame, vec(t, "center", where), direction(t, "normal", where));
+                f = moved(frame, plane_basis(t, where, direction(t, "normal", where)), t, "center", where);
                 Node plane;
                 plane.kind = Kind::HALF_SPACE;
                 piece.carriers.push_back(place_node(node_of(plane, f), where));
             } else {
-                f = frame.then({1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0}, vec(t, "center", where));
+                f = moved(frame, {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0}, t, "center", where);
             }
             if (type == "circle") {
                 ring.kind = N_DIM == 2 ? Kind::SPHERE : Kind::CYLINDER;
-                ring.p[0] = positive(t, "radius", where);
+                ring.p[0] = size(t, "radius", where, motion, 0);
+                if (!(ring.p[0] > 0.0)) throw InputError(where + ".radius must be positive.");
                 ring.p[2] = INF;
             } else {
                 ring.kind = Kind::ELLIPSOID;
@@ -1200,7 +1207,7 @@ class Parser {
                 ring.p[2] = N_DIM == 2 ? 1.0 : INF;
                 ring.p[3] = std::min(ring.p[0], ring.p[1]);
             }
-            piece.carriers.push_back(place_node(node_of(ring, f), where));
+            piece.carriers.push_back(place_node(node_of(ring, f, motion), where));
             if (N_DIM == 2) p.bounds = static_cast<int32_t>(piece.carriers[0]);
             p.pieces = {piece};
             return p;
@@ -1209,6 +1216,7 @@ class Parser {
         Parsed flat(const Input & t, const std::string & where, const std::string & type, const Frame & frame) {
             Node mask;
             Frame f;
+            Motion motion;
             if (type == "polygon") {
                 if (!t.contains("vertices") || !t.at("vertices").is_array() || t.at("vertices").as_array().size() < 3) {
                     fail(where, line_of(t, "type"), "needs vertices = [[x, y, z], ...] (at least 3, in one plane)", "", "docs/input.md#regions");
@@ -1244,7 +1252,7 @@ class Parser {
                     vertices.push_back(local.M[3] * x[0] + local.M[4] * x[1] + local.M[5] * x[2] + local.d[1]);
                 }
             } else {
-                f = plane_frame(t, where, frame, vec(t, "center", where), direction(t, "normal", where));
+                f = moved(frame, plane_basis(t, where, direction(t, "normal", where)), t, "center", where);
                 if (type == "rectangle") {
                     mask.kind = Kind::BOX;
                     if (!t.contains("size") || !t.at("size").is_array() || t.at("size").as_array().size() != 2) {
@@ -1258,10 +1266,11 @@ class Parser {
                     mask.p[2] = INF;
                 } else {
                     mask.kind = Kind::CYLINDER;
-                    mask.p[0] = positive(t, "radius", where);
+                    mask.p[0] = size(t, "radius", where, motion, 0);
+                    if (!(mask.p[0] > 0.0)) throw InputError(where + ".radius must be positive.");
                     // A disk may have a hole (inner_radius, default 0); an annulus must
                     if (type == "annulus" || t.contains("inner_radius")) {
-                        mask.p[1] = number(t, "inner_radius", where);
+                        mask.p[1] = size(t, "inner_radius", where, motion, 1);
                         if (mask.p[1] < 0.0 || mask.p[1] >= mask.p[0] || (type == "annulus" && mask.p[1] == 0.0)) {
                             fail(where + ".inner_radius", line_of(t, "inner_radius"),
                                  type == "annulus" ? "must be in (0, radius)" : "must be in [0, radius)", "",
@@ -1275,7 +1284,7 @@ class Parser {
             plane.kind = Kind::HALF_SPACE;
             Piece piece;
             piece.carriers = {place_node(node_of(plane, f), where)};
-            piece.inside = {place_node(node_of(mask, f), where)};
+            piece.inside = {place_node(node_of(mask, f, motion), where)};
             Parsed p;
             p.dimension = 2;
             p.flat = true;
@@ -1864,14 +1873,6 @@ Definition parse(const Input & value, const std::string & where, const Input * n
         d.summary += ", wrapped across periodic boundaries (" + std::to_string(wraps.size()) + " images)";
     }
     if (value.is_string()) d.name = value.as_string();
-    if (d.dimension < N_DIM && Region(Definition(d)).moving()) {
-        throw InputError(Diagnostic{.key = where,
-                                    .line = line_of(value),
-                                    .message = "moves (it has expressions of t), and moving surfaces, curves and "
-                                               "points are not supported yet: only filled regions move",
-                                    .fix = "Give a fixed region, or a filled one",
-                                    .docs = "docs/guide/geometry.md#moving-regions"});
-    }
     const bool named = value.is_string() && names && names->as_table().entries().contains(value.as_string());
     const Input * table = value.is_table() ? &value : named ? &names->at(value.as_string()) : nullptr;
     const std::string key = named ? "regions." + value.as_string() : where;
@@ -1972,12 +1973,6 @@ bool conditions_read_gradients(const Input & input) {
         if (conditions_read_gradients(v)) return true;
     }
     return false;
-}
-
-void require_fixed(const Region & region, const Input & value, const std::string & where, const std::string & what) {
-    if (!region.moving()) return;
-    fail(where, line_of(value), "moves (it has expressions of t), and " + what + " of moving regions are not supported yet",
-         "Give a fixed region", "docs/guide/geometry.md#moving-regions");
 }
 
 Regions::Regions(const Input & input, const Mesh & mesh) : Regions(input, MeshRegions(mesh)) { m_mesh = &mesh; }

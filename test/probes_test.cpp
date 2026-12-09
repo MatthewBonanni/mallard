@@ -2460,6 +2460,39 @@ TEST(ProbesTest, MovingRegionsMeasureWhereTheyAreAtEachWriteAndCopiesReportEach)
     }
 }
 
+TEST(ProbesTest, ProbesOfMovingSurfacesAndCurvesSampleThemWhereTheyAreAtEachWrite) {
+    // A circle (3D: a sphere's surface) sweeping x at 1e5 over four steps of 1e-6, through rho = 1 + 0.5 x, which
+    // barely changes: at each write its length (area) is exact and the mean of the point values on it is rho at
+    // its center then; the time average is rho at the mean center, x = 0.55
+    const std::string dir = fresh_dir("region_moving_surface");
+    const double r = 0.15;
+    const std::string shell = N_DIM == 2 ? "{type = \"circle\", center = [\"0.3 + 1e5 * t\", 0.5], radius = 0.15}"
+                                         : "{type = \"sphere\", center = [\"0.3 + 1e5 * t\", 0.5, 0.5], radius = 0.15, "
+                                           "filled = false}";
+    auto probe = [&](const std::string & name, const std::string & keys) {
+        return "[[probes]]\nname = \"" + name + "\"\nregion = " + shell + "\nfields = [\"RHO\"]\nsampling = \"point\"\n"
+               "reductions = [\"integral\", \"mean\"]\nreductions_file = \"" + dir + "/" + name + ".csv\"\n" + keys;
+    };
+    const std::string probes = "[statistics]\ninterval = 1\n" + probe("shell", "") +
+                               probe("mean_shell", "average = true\ninterval = 4\n");
+    Solver solver;
+    solver.init(parse_toml(box_case(32, "1.0 + 0.5 * x", "type = \"MUSCL\"\n", probes, "n_steps = 4\ndt = 1.0e-6\n")));
+    run(solver);
+    if (!comm::is_root()) return;
+    const char * measure = N_DIM == 2 ? "LENGTH" : "AREA";
+    const double exact = N_DIM == 2 ? 2.0 * std::numbers::pi * r : 4.0 * std::numbers::pi * r * r;
+    const auto rows = read_csv(dir + "/shell.csv");
+    ASSERT_EQ(rows.size(), 5u);
+    for (const auto & row : rows) {
+        EXPECT_NEAR(row.at(measure), exact, rounding_or(1e-9) * exact) << "t " << row.at("t");
+        EXPECT_NEAR(row.at("MEAN_RHO"), 1.0 + 0.5 * (0.3 + 1e5 * row.at("t")), rounding_or(1e-5)) << "t " << row.at("t");
+    }
+    const auto mean = read_csv(dir + "/mean_shell.csv");
+    ASSERT_EQ(mean.size(), 1u);
+    EXPECT_NEAR(mean[0].at(measure), exact, rounding_or(1e-9) * exact);
+    EXPECT_NEAR(mean[0].at("MEAN_MEAN_RHO"), 1.0 + 0.5 * 0.55, rounding_or(1e-5));
+}
+
 TEST(ProbesTest, RegionsOfTheSolutionCoveringNoCellMeasureZero) {
     // rho > 2 holds in no cell of a uniform flow: at each write the measure and integral are zero,
     // and the extremes those of no cell
@@ -2802,6 +2835,11 @@ TEST(ProbesTest, RejectsPointSamplingAndGridsOfMovingAndSolutionRegionsAndUnknow
                                ", radius = 0.2}\n";
     EXPECT_NE(error_of(moving + "sampling = \"point\"\n").find("moving region"), std::string::npos);
     EXPECT_NE(error_of(moving + "n_points = " + numbers3("4", "4", "4") + "\n").find("moving region"), std::string::npos);
+    const std::string shell = "region = {type = \"sphere\", center = " +
+                              std::string(N_DIM == 2 ? "[\"0.5 + t\", 0.5]" : "[\"0.5 + t\", 0.5, 0.5]") +
+                              ", radius = 0.2, filled = false}\n";
+    const std::string grid = error_of(shell + "n_points = " + (N_DIM == 2 ? std::string("8") : "[4, 4]") + "\n");
+    EXPECT_NE(grid.find("moves"), std::string::npos) << grid;
     const std::string solution = "region = {type = \"where\", condition = \"P > 0.5\"}\n";
     EXPECT_NE(error_of(solution + "sampling = \"point\"\n").find("defined by the solution"), std::string::npos);
     EXPECT_NE(error_of(solution + "n_points = " + numbers3("4", "4", "4") + "\n").find("defined by the solution"),

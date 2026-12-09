@@ -2064,9 +2064,10 @@ Centers, `point`, `base`, sizes (`radius`, `inner_radius`, `length`, `size`,
 `base_radius`, `top_radius`, `major_radius`, `minor_radius`), `translate`,
 `rotate` angles, `scale` and an implicit `f` may be expressions of `t` (time,
 s): the region moves, placed where it is at each stage
-([Moving regions](guide/geometry.md#moving-regions)). Filled regions alone
-move, in `[[sources]]`, `[[sponges]]`, `[[probes]]` and `[[write_data]]`;
-elsewhere, and for surfaces, curves and points, a moving region is an error. On a mesh with
+([Moving regions](guide/geometry.md#moving-regions)). Filled regions move in
+`[[sources]]`, `[[sponges]]`, `[[probes]]` and `[[write_data]]`, and surfaces,
+curves and points in `[[probes]]` and `[[write_data]]`, extracted where they
+are at each write; elsewhere a moving region is an error. On a mesh with
 `[[periodic]]` boundaries, a region that crosses one wraps into the domain
 ([Periodic boundaries](guide/geometry.md#periodic-boundaries)).
 

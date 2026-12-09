@@ -1,0 +1,1 @@
+- Surfaces, curves and points that move (expressions of `t`) in `[[probes]]` and `[[write_data]]`: extracted where they are at each write and averaging sample, sampled as cell averages or point values, averaged per cell they cross, and written as snapshots of their elements at each write; they were errors before.
