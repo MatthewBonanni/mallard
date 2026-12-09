@@ -185,7 +185,7 @@ python tools/setup/profiles.py transform bl.csv bl_50mm.csv --scale length=0.05 
 python tools/setup/profiles.py show bl.csv [--plot bl.png]
 ```
 
-Writes and checks the [profile files](../docs/guide/boundary_conditions.md#profile-files-metadata-and-rescaling) that `[[boundaries.data]]`, `[[initialize.data]]` and `turbulence.profile` read, with their `# mallard-profile` metadata. `law` writes an analytic profile in the wall distance `n_m` (read at the inlet's `n_m`): the power law, the developed laminar channel or pipe, or Spalding's law of the wall. `describe` adds the metadata to any CSV file (a measurement, `mallard post average` output); `transform` rescales a described file as the input's `scale` does and records the step in its `transforms`; `show` prints the metadata and the columns' ranges, flags what the solver would reject, and plots the columns.
+Writes and checks the [profile files](../docs/guide/boundary_conditions.md#profile-files-metadata-and-rescaling) that `[[boundaries.data]]`, `[[initialize.data]]` and `turbulence.profile` read, with their `# mallard-profile` metadata. `law` writes an analytic profile in the wall distance `n_m` (read at the inlet's `n_m`): the power law, the developed laminar channel or pipe, or Spalding's law of the wall. `describe` adds or replaces the metadata of any CSV file (a measurement; `mallard post average --homogeneous` writes its own); `transform` rescales a described file as the input's `scale` does and records the step in its `transforms`; `show` prints the metadata and the columns' ranges, flags what the solver would reject, and plots the columns.
 
 ### `wmles_channel.py`: wall-modeled channel
 

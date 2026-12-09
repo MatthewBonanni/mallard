@@ -35,8 +35,8 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
         {T::WALL_ISOTHERMAL, {"T"}, {"u", "direction"}, wall},
         {T::WALL_HEAT_FLUX, {"q"}, {"u", "direction"}, wall},
         {T::INLET_STATE, {"u", "p", "T"}, {"direction"}, {"nscbc", "turbulence", "precursor", "composition", "u-field"}},
-        {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"composition"}},
-        {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"composition"}},
+        {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"nscbc", "composition"}},
+        {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"nscbc", "composition"}},
         {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc"}},
         {T::OUTLET_EXTRAPOLATION, {}, {}, {}},
         {T::FARFIELD, {"u", "p", "T"}, {}, {"u-field"}},
@@ -112,13 +112,19 @@ void read_nscbc(const Input & entry, const std::string & where, BoundaryConditio
     const Input & table = entry.at("nscbc");
     const std::string tw = where + ".nscbc";
     if (!table.is_table()) fail(entry, where, "nscbc", "must be a table", "Write nscbc = { L = ... }", anchor);
-    const bool inlet = bc.type == BoundaryType::INLET_STATE;
+    const bool inlet = bc.prescribes_composition();
     for (const char * key : {"sigma_T", "sigma_t"}) {
-        if (!inlet && table.as_table().entries().contains(key)) {
-            fail(table, tw, key, std::string("doesn't apply to an outlet's nscbc: it relaxes an inlet's ") +
-                                     (key[6] == 'T' ? "temperature" : "tangential velocity"),
-                 "Remove it", anchor);
+        if (bc.type == BoundaryType::INLET_STATE || !table.as_table().entries().contains(key)) continue;
+        const std::string what = key[6] == 'T' ? "temperature" : "tangential velocity";
+        if (!inlet) {
+            fail(table, tw, key, "doesn't apply to an outlet's nscbc: it relaxes an inlet's " + what, "Remove it",
+                 anchor);
         }
+        fail(table, tw, key,
+             "doesn't apply to the nscbc of `" + BOUNDARY_NAMES.at(bc.type) + "`, which imposes its " + what +
+                 (key[6] == 'T' ? (bc.type == BoundaryType::INLET_STAGNATION ? " (from T0 and the inflow speed)" : "")
+                                : " (along direction)"),
+             "Remove it; inlet_state's nscbc relaxes the " + what + " toward a target", anchor);
     }
     if (!table.contains("L")) {
         fail(table, tw, "L", "missing; nscbc needs L, a length of the domain",
@@ -145,7 +151,7 @@ void read_nscbc(const Input & entry, const std::string & where, BoundaryConditio
             fail(table, tw, "beta", "must be in [0, 1]", "", anchor);
         }
     }
-    if (inlet) {
+    if (bc.type == BoundaryType::INLET_STATE) {
         bc.relax[Relax::TEMPERATURE] = rate("sigma_T", -1.0_r);
         bc.relax[Relax::TANGENTIAL] = rate("sigma_t", -1.0_r);
     }
