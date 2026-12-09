@@ -673,6 +673,17 @@ inline std::vector<rtype> as_real_vector(const Input & v, const std::string & ke
     return out;
 }
 
+inline std::vector<double> find_double_vector(const Input & v, const std::string & key, const Dimension & dimension) {
+    const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
+                                               input_detail::real_use("array", dimension, "", true));
+    const std::string name = input_detail::path_of(v, key);
+    if (!value) throw missing_key(v, name);
+    if (!value->is_array()) throw input_detail::wrong_type(*value, name, "an array of numbers", 0, 0);
+    std::vector<double> out;
+    for (const auto & item : value->as_array()) out.push_back(as_double(item, name, dimension));
+    return out;
+}
+
 inline std::vector<rtype> find_real_vector(const Input & v, const std::string & key, const Dimension & dimension) {
     const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
                                                input_detail::real_use("array", dimension, "", true));

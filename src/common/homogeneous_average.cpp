@@ -126,6 +126,7 @@ std::string Profile::csv() const {
     out += "N_CELLS";
     for (const auto & n : names) out += "," + n;
     out += "\n";
+    if (!metadata.empty()) out += "# mallard-profile " + metadata + "\n";
     char buffer[32];
     for (size_t r = 0; r < rows(); r++) {
         for (size_t d = 0; d < axes.size(); d++) {
