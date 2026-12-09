@@ -1,6 +1,8 @@
 {
+ "description": "Random seed, a non-negative integer (default 1); inlets also differ by their position in `[[boundaries]]`",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#synthetic-turbulence-boundariesturbulence",
  "set_in": []
 }

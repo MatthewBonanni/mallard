@@ -1,9 +1,11 @@
 {
  "default": "0.5",
+ "description": "`charlette` only: exponent of the efficiency, default 0.5",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "set_in": [],
  "type": "number"
 }

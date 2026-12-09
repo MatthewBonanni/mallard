@@ -1,7 +1,9 @@
 {
+ "description": "Steps between outputs; give it or `time_interval`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlestrajectories",
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ],

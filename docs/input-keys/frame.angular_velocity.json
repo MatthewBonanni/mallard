@@ -1,9 +1,11 @@
 {
+ "description": "Angular velocity (rad/s): in 2D a number, about the z axis (counterclockwise for positive values); in 3D `[w_x, w_y, w_z]`, right-handed about its direction. Required",
  "dimension": "rate (s^-1)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#frame",
  "required": true,
  "set_in": [
   "examples/taylor_couette_rotating/input.toml",

@@ -1,10 +1,12 @@
 {
  "default": "1e-12",
+ "description": "concentration [kmol/m\u00b3] below which reaction orders 0 < n < 1 follow a regularized law (default `1e-12`). Larger values (e.g. `1e-10`) make trace fuel burning out in hot gas much cheaper to integrate (`flame_3d`: chemistry 20 to 11.5 ms per step) but change results: after 100 steps of `flame_3d`, T by up to 0.54 K, Y by up to 3e-5, the integrated heat release by 0.08%",
  "dimension": "concentration (m^-3 mol)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#chemistry",
  "set_in": [],
  "type": "number",
  "unit": "kmol/m^3"
