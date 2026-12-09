@@ -30,6 +30,7 @@
 #include "gmsh_fixtures.h"
 #include "input.h"
 #include "mechanism.h"
+#include "mixture_entropy_flux.h"
 #include "solver.h"
 #include "test_fixtures.h"
 #include "thermo.h"
@@ -179,8 +180,8 @@ TEST(GouasmiFlux, DissipationDissipatesEntropyAndBlendsWithTheRiemannSolver) {
     EXPECT_LT(r.mass, tol(1e-12, 1e-4) * r.mass_scale);
     // Half the Riemann solver's flux, its upwinded species included, and half
     // the entropy-conservative one: the species still add up to the mass
-    auto half = run(mixture_box("two_point = \"gouasmi\"\nupwind_floor = 0.5\n"));
-    const Rates h = rates(*half);
+    auto blended = run(mixture_box("two_point = \"gouasmi\"\nupwind_floor = 0.5\n"));
+    const Rates h = rates(*blended);
     EXPECT_LT(h.mass, tol(1e-12, 1e-4) * h.mass_scale);
     EXPECT_GT(std::abs(h.entropy), 1e-6 * h.scale);
 }
@@ -267,4 +268,13 @@ TEST(GouasmiFlux, CapturesTheShockTubeWithTheCompressionSensor) {
     // Riemann solver's with the first-order entropy-stable dissipation
     EXPECT_LT(hybrid, 1.25 * keep);
     EXPECT_LT(es, 3.5 * riemann);
+}
+
+TEST(GouasmiFlux, LogMeanOfTraceDensitiesStaysFinite) {
+    // Trace species reach densities whose squares underflow, which turned the
+    // log mean's series test into 0 / 0 (single precision diverged)
+    const rtype a = static_cast<rtype>(1e3) * std::numeric_limits<rtype>::min();
+    EXPECT_NEAR(double(riemann::ln_mean_or_zero(a, 2.0_r * a) / a), 1.0 / std::log(2.0), tol(1e-12, 1e-5));
+    EXPECT_NEAR(double(riemann::ln_mean_or_zero(a, a) / a), 1.0, tol(1e-12, 1e-5));
+    EXPECT_EQ(riemann::ln_mean_or_zero(0.0_r, 1.0_r), 0.0_r);
 }

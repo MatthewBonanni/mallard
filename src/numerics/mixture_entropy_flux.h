@@ -25,9 +25,18 @@
 
 namespace riemann {
 
-/** @brief ln_mean(x, y), zero when either is not positive (a species absent from a side). */
+/**
+ * @brief ln_mean(x, y), zero when either is not positive (a species absent
+ *        from a side). Scaled by the larger, since the squares in
+ *        inv_ln_mean's series test underflow for trace densities (to 0 / 0 in
+ *        single precision below 1e-19).
+ */
 KOKKOS_INLINE_FUNCTION
-rtype ln_mean_or_zero(const rtype x, const rtype y) { return (x > 0.0_r && y > 0.0_r) ? ln_mean(x, y) : 0.0_r; }
+rtype ln_mean_or_zero(const rtype x, const rtype y) {
+    if (!(x > 0.0_r && y > 0.0_r)) return 0.0_r;
+    const rtype m = Kokkos::fmax(x, y);
+    return m * ln_mean(x / m, y / m);
+}
 
 /**
  * @brief The mean of a species' internal energy over 1 / T between two states,
