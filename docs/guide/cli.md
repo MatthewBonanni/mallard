@@ -54,6 +54,7 @@ A few things hold for every command:
 | Grid convergence | `mallard post convergence --format json` | `mallard-convergence` |
 | Pack manifest | `manifest.json` of `mallard pack` | `mallard-pack` |
 | Gas models | `mallard list models [INPUT] --format json` ([Gas models](thermochemistry.md#gas-models); JSON Schema [`docs/schemas/gas-models.schema.json`](../schemas/gas-models.schema.json)) | `mallard-gas-models` |
+| Case templates | `mallard list templates --format json` (JSON Schema [`docs/schemas/templates.schema.json`](../schemas/templates.schema.json)) | `mallard-templates` |
 | Signal analysis | `mallard post signal --format json` | `mallard-signal` |
 | Table check | `mallard table check FILE --format json` ([Tabulated chemistry](flamelet.md#checking-a-table-mallard-table-check)) | `mallard-table-check` |
 | Expression functions | `mallard list expressions --format json` | `mallard-expressions` |

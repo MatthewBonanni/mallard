@@ -12,5 +12,10 @@
   "examples/hydrogen_slab/input.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "keep",
+  "pep",
+  "ranocha"
+ ]
 }

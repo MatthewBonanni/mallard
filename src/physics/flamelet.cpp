@@ -79,6 +79,7 @@ FlameletModel FlameletModel::from_input(const Input & input) {
     if (les) {
         // A thickened flame resolves the flame on the mesh: its lookups are at zero subgrid variance
         const bool thickened = input.at("les").contains("combustion");
+        record_options("physics.variance", {"algebraic", "none", "transported"});
         const std::string name = thickened && !physics.contains("variance")
                                      ? "none"
                                      : find_value_or<std::string>(physics, "variance", "algebraic");

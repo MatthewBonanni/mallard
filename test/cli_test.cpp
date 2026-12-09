@@ -1553,6 +1553,38 @@ TEST(CliTest, ListTemplatesIsWhatNewListShowedWhichStillWorks) {
     EXPECT_TRUE(contains(old.err, "use mallard list templates")) << old.err;
 }
 
+// The JSON a front end creates cases from lists every template of the text listing, in its group, with the
+// dimension and summary the text shows and a source directory that exists.
+TEST(CliTest, ListTemplatesJsonIsTheTextListing) {
+    SKIP_UNDER_MPI();
+    const Result text = run({"list", "templates"});
+    ASSERT_EQ(text.status, 0) << text.err;
+    const Result listed = run({"list", "templates", "--format", "json"});
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value v = json::parse(listed.out);
+    EXPECT_EQ(v["schema"].string, interfaces::TEMPLATES.name);
+    EXPECT_EQ(v["version"].number, interfaces::TEMPLATES.version);
+    std::vector<std::string> groups;
+    for (const json::Value & g : v["groups"].array) {
+        groups.push_back(g["name"].string);
+        EXPECT_TRUE(contains(text.out, "\n" + g["title"].string + "\n")) << g["title"].string;
+    }
+    const std::regex row("\n  \\S+ +[23]D  ");
+    const auto rows = std::distance(std::sregex_iterator(text.out.begin(), text.out.end(), row), std::sregex_iterator());
+    ASSERT_GT(rows, 0);
+    EXPECT_EQ(v["templates"].array.size(), static_cast<size_t>(rows));
+    for (const json::Value & t : v["templates"].array) {
+        const std::string & name = t["name"].string;
+        EXPECT_NE(std::find(groups.begin(), groups.end(), t["group"].string), groups.end()) << name;
+        const std::string dim = t["dim"].number == 3 ? "3D  " : "2D  ";
+        EXPECT_TRUE(std::regex_search(text.out, std::regex("\n  " + name + " +" + dim))) << name;
+        EXPECT_TRUE(contains(text.out, dim + t["summary"].string + "\n")) << name;
+        EXPECT_TRUE(std::filesystem::is_directory(source_dir() + "/" + t["source"].string)) << name;
+        EXPECT_FALSE(t["files"].array.empty()) << name;
+    }
+    EXPECT_EQ(run({"list", "templates", "--format", "yaml"}).status, 2);
+}
+
 namespace {
 
 /** @brief The largest |B - A| over the cells of a field of two files, and its cell, from the reader. */

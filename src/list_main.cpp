@@ -436,7 +436,10 @@ int list_models_main(const cli::Args & args) {
     return 0;
 }
 
-int list_templates_main(const cli::Args &) { return case_template::new_case({}, true, false, false); }
+int list_templates_main(const cli::Args & args) {
+    if (const int e = format_error(args, "list templates")) return e;
+    return case_template::list_templates(json_format(args));
+}
 
 json::Value general_key_catalog() {
     for (const std::filesystem::path & dir : data_dirs()) {

@@ -667,6 +667,7 @@ void Solver::read_numerics() {
     hybrid_dilatation_scale = find_real_or(hybrid_input, "dilatation_scale", dim::none, hybrid_dilatation_scale);
     static const std::map<std::string, HybridDissipation> dissipations = {
         {"riemann", HybridDissipation::RIEMANN}, {"entropy_stable", HybridDissipation::ENTROPY_STABLE}};
+    record_options("numerics.hybrid.dissipation", {"entropy_stable", "riemann"});
     const std::string dissipation = find_value_or<std::string>(hybrid_input, "dissipation", "riemann");
     if (!dissipations.contains(dissipation)) {
         throw not_accepted(hybrid_input, "numerics.hybrid.dissipation", dissipation, {"entropy_stable", "riemann"});
@@ -675,6 +676,7 @@ void Solver::read_numerics() {
     const bool entropy_stable = hybrid_dissipation == HybridDissipation::ENTROPY_STABLE;
     static const std::map<std::string, TwoPointFlux> two_point_fluxes = {
         {"keep", TwoPointFlux::KEEP}, {"ranocha", TwoPointFlux::RANOCHA}, {"pep", TwoPointFlux::PEP}};
+    record_options("numerics.hybrid.two_point", {"keep", "pep", "ranocha"});
     const std::string two_point =
         find_value_or<std::string>(hybrid_input, "two_point", entropy_stable ? "ranocha" : "keep");
     if (!two_point_fluxes.contains(two_point)) {
@@ -701,6 +703,7 @@ void Solver::read_numerics() {
     // TENO's states make KEEP add kinetic energy (docs/design/les.md, section 4.4); the
     // entropy-conservative flux conserves entropy on the cells' values only
     const bool cell_default = teno || hybrid_two_point == TwoPointFlux::RANOCHA;
+    record_options("numerics.hybrid.central", {"cell_averages", "reconstructed"});
     const std::string central =
         find_value_or<std::string>(hybrid_input, "central", cell_default ? "cell_averages" : "reconstructed");
     if (!central_fluxes.contains(central)) {

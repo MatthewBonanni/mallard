@@ -706,9 +706,10 @@ Request read_request(const Input & input) {
         throw InputError("initialize.degree must be between 0 and " + std::to_string(MAX_DEGREE) + ".");
     }
     r.options.degree = static_cast<uint8_t>(degree);
+    record_options("initialize.limiter", {"bounds", "none"});
     const std::string limiter = find_value_or<std::string>(init, "limiter", "bounds");
     if (limiter != "bounds" && limiter != "none") {
-        throw InputError("initialize.limiter = \"" + limiter + "\" is not one of: bounds, none.");
+        throw not_accepted(init, "initialize.limiter", limiter, {"bounds", "none"});
     }
     r.options.limit = limiter == "bounds";
     r.source_input.as_table()["mesh"] = init.at("mesh");

@@ -8,5 +8,9 @@
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "cell_averages",
+  "reconstructed"
+ ]
 }
