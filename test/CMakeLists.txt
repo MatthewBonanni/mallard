@@ -54,6 +54,7 @@ set(MALLARD_TEST_SOURCES
     remap_test.cpp
     les_test.cpp
     entropy_flux_test.cpp
+    mixture_entropy_flux_test.cpp
     numerics_preset_test.cpp
     tfles_test.cpp
     check_test.cpp
