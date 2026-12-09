@@ -1,9 +1,11 @@
 {
  "default": "\"discontinuous\"",
+ "description": "(`vtkhdf`, `vtu`, `xdmf`; the whole mesh, a volume region, an `isosurface`, a `cut_plane`, a shape with `filled = false`, or a boundary zone) `\"discontinuous\"` (default): each element from its own cell's reconstruction, as written so far. `\"C0\"`: the [C0 projection](docs/guide/output.md#continuous-surfaces): the reconstruction's polynomials averaged over the cells sharing each mesh node (and, with TENO, points inside the crossed edges, for the polynomials' degree), across periodic boundaries too, the surface cut from that continuous field (a shape's from its exact distance, a bounded cut plane clipped to its box), watertight with shared vertices, the fields of the reconstruction as point data there, a `NORMAL` per vertex, cell fields as cell data, and the file labeled `continuity = \"C0\"`. Of the whole mesh and volume regions, the fields of the reconstruction as point data at the mesh nodes ([continuous volumes](docs/guide/output.md#continuous-volumes)), the mass fractions `Y_*` among them (from the species' reconstruction; in TENO's troubled cells its stencils chosen once per cell, an approximation where the step's faces choose differently; they can leave [0, 1] slightly), cell fields as cell data. Of a boundary zone, the average of its faces' boundary states at each node they share ([continuous boundary zones](docs/guide/output.md#continuous-boundary-zones)), a no-slip wall's velocity zero there. With TENO, the [high-order view](docs/guide/output.md#continuous-volumes) welded: the cells' coincident nodes one point, the average of their polynomials there. On meshes with curved cells, the nodes of curved cells lie on their exact shape, a welded point where its lowest-numbered cell places it; isosurfaces, cut planes, and shapes are cut from the curved cells' straight versions. `\"C0\"` is an error on other regions and in restart files. Default: `\"discontinuous\"`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "set_in": [],
  "type": "string",
  "values": [

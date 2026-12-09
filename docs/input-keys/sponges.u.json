@@ -1,8 +1,10 @@
 {
+ "description": "Reference state: numbers or expressions in `x`, `y`, `z` (`u` has one per component)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sponges",
  "expression": {
   "variables": [
    "x",

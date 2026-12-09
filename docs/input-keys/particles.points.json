@@ -1,9 +1,11 @@
 {
+ "description": "Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "required": true,
  "set_in": [
   "examples/particle_bounce/input.toml",

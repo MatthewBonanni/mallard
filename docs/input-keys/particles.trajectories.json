@@ -1,8 +1,10 @@
 {
+ "description": "A subset of the particles at the start and every `interval` or `time_interval` ([Particle trajectories](docs/guide/particles.md#particle-trajectories)): per row `step`, `t`, `id`, the position `x`, `y`, (`z`), then the fields, sorted by step and id. At most 8 entries.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particlestrajectories",
  "form": "array",
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"

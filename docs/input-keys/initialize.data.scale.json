@@ -1,7 +1,9 @@
 {
+ "description": "Rescale the data to these scales: `length`, `velocity`, `density`, `temperature`, e.g. `{length = 0.02, velocity = 15}`; each column by its dimension (velocities by the velocity ratio, Reynolds stresses by its square, pressures as `rho U^2`), so every column needs a unit (`\"1\"` if dimensionless). Default none",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializedata",
  "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/profile_files.toml"

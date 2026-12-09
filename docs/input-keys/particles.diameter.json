@@ -1,9 +1,11 @@
 {
+ "description": "Sphere diameter (`\"solid\"`): of the seeded particles, and of injected ones by default; initial diameter (`\"droplet\"`). Required for droplets, and for solid particles with seeds or with an injector that gives none",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "required": true,
  "set_in": [
   "examples/droplet_turbulence/input.toml",

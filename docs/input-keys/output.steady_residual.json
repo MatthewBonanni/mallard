@@ -1,8 +1,10 @@
 {
+ "description": "A run to a steady state: the residual (the change of the state over a step relative to the state, [`health.residuals`](docs/guide/output.md#run-health)) at which it is converged, a `converged` event of the run log at the first progress row where every residual is at or below it, and `W-HEALTH-STALL` when it stops falling ([run health events](docs/guide/output.md#run-health-events)). Needs `health`; the run goes on to its stop. Default none",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/steady.toml",

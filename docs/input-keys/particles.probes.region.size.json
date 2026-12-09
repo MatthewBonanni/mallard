@@ -1,7 +1,9 @@
 {
+ "description": "Edge lengths [m] of a `box` or `rectangle`",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#regions",
  "expression": {
   "variables": [
    "t"

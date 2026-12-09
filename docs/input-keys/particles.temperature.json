@@ -1,9 +1,11 @@
 {
+ "description": "Temperature of every seeded particle (`\"solid\"` with `specific_heat`, default the gas temperature at its seed; `\"droplet\"`, below the liquid's `critical_temperature`, required)",
  "dimension": "temperature (K)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/methane_spray/input.toml",

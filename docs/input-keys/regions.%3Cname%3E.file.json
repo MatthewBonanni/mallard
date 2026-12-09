@@ -1,7 +1,9 @@
 {
+ "description": "(`stl`, `obj`) The surface file and the unit of length of its coordinates (both required)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"

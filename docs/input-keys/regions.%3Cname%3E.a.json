@@ -1,7 +1,9 @@
 {
+ "description": "(`difference`) The region and what is taken out of it",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"
  ]

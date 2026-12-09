@@ -1,9 +1,11 @@
 {
  "default": "\"schiller_naumann\"",
+ "description": "`\"stokes\"`, `\"schiller_naumann\"` or `\"singh\"` (`\"solid\"`; [drag laws](docs/guide/particles.md#drag-laws)), default `\"schiller_naumann\"`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/particle_bounce/input.toml",
