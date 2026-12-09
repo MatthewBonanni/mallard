@@ -155,6 +155,7 @@ void Solver::init_solution() {
 
 void Solver::init_solution_restart() {
     const std::string file = restart_file(input);
+    restart_reached = true;
     // Restart files hold cells in global order, so any number of ranks can read
     // them; each rank reads only its local cells
     const bool distributed = mesh->n_global_cells > 0;

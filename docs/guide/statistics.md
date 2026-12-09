@@ -156,9 +156,14 @@ averaged directions together,
 
 adding the dispersive part (the spatial variation of the time means); Favre
 columns are weighted by volume times `MEAN_RHO`. The CSV, `average/average.csv`,
-holds the kept coordinates, `N_CELLS`, then each column, and is the `profile`
+holds the kept coordinates, `N_CELLS`, then each column. Under its header, a
+comment `# mallard-profile {...}` describes it as a
+[profile file](boundary_conditions.md#profile-files-metadata-and-rescaling):
+its coordinates, the unit of each column (none in a nondimensional case) and
+the command and snapshots that made it. So it is, as written, the `profile` of
 [synthetic turbulence](boundary_conditions.md#synthetic-turbulence-turbulence)
-reads. `--statistics` does the same to the `MEAN_`, `COV_` (and
+or a `[[boundaries.data]]` or `[[initialize.data]]` file that `scale`
+rescales to another inlet. `--statistics` does the same to the `MEAN_`, `COV_` (and
 `FAVRE_`) fields a snapshot of a run's `[statistics]` holds, pairing
 `COV_<a>_<b>` with `MEAN_<a>` and `MEAN_<b>` where both are there.
 
@@ -520,6 +525,9 @@ histories, so a continued run keeps them.
   detected, not at `T_STATIONARY`: what came before was not kept.
 - Costs nothing on the device: the analysis runs on the host each time a
   signal has a new sample, on every rank alike.
+- After a run, [`mallard post signal`](output.md#spectra-and-statistics-of-a-column-mallard-post-signal)
+  gives the same transient, intervals and verdict for any column of a probe,
+  force or integral file, signals or not.
 
 ## See also
 
