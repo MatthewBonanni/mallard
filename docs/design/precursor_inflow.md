@@ -121,8 +121,8 @@ jumps.
   probe's grid); the inlet need not be. `rotate` and `pivot` (with
   `translate`) are the rigid motion `x = R (q - pivot) + pivot + translate`
   carrying the planes onto the inlet, read as the probes' and regions'
-  `rotate` is. Each face's center goes back to `q = R^T (x - translate - pivot)
-  + pivot` at setup, where its normal must be the planes' axis, so its
+  `rotate` is. Each face's center goes back to
+  `q = R^T (x - translate - pivot) + pivot` at setup, where its normal must be the planes' axis, so its
   bilinear corner and fractions stay host-computed once; the kernel turns the
   interpolated velocity by `R`. Without `rotate` `R` is the identity, applied
   exactly at setup and skipped in the kernel.
