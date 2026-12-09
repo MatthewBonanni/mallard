@@ -1,8 +1,10 @@
 {
+ "description": "A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`\"solid\"`), default `[particles] diameter`",
  "dimension": "length (m)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "expression": {
   "variables": [
    "x",

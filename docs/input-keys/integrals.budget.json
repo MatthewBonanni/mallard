@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "`true` adds the kinetic-energy budget (planar runs): `KE_RATE_CONVECTIVE`, `KE_RATE_VISCOUS` and `KE_RATE_SGS`, the rates of change of the resolved kinetic energy `sum V rho |u|^2 / 2` caused by the convective, molecular viscous and SGS fluxes of the current state (each `sum V (u . R_m - |u|^2 / 2 R_rho)` over that part `R` of the right-hand side), `PRESSURE_WORK`, the rate a scheme without numerical dissipation would give (the two-point pressure flux `mean(p) n` of the cell values on interior faces, so `sum over faces mean(p) (u_1 - u_0) . n A`, plus the boundary faces' own fluxes), and `EPS_NUMERICAL = PRESSURE_WORK - KE_RATE_CONVECTIVE`, the scheme's dissipation of kinetic energy on interior faces (the convective terms of the exact equations change the kinetic energy only by the pressure work and the boundary fluxes). `PRESSURE_WORK` is the discrete counterpart of `PRESSURE_DILATATION`; unlike the latter it does not carry the gradients' discretization error, which matters where `p div u` is large (flames: thermal expansion at atmospheric pressure, several orders above the dissipation). `-KE_RATE_VISCOUS` and `-KE_RATE_SGS` are the molecular and SGS dissipation. Costs one extra right-hand side per row and leaves the solution unchanged. Default `false`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#integrals",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_les/input.toml",

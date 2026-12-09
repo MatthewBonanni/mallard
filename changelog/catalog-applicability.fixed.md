@@ -1,0 +1,1 @@
+- `mallard list keys input.toml` and `mallard check --catalog` list a `[[boundaries]]` entry's keys only if its type takes them, and `corners` and `toward` only in 3D: a case whose boundaries are all `farfield` no longer lists `direction` or `wall_model` (#1604).

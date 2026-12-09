@@ -1,7 +1,9 @@
 {
+ "description": "Vector lanes integrating one cell: 1 for one thread per cell (cells ordered by their last cost), a power of 2 up to 32 for a team per cell on GPUs; default 0, automatic: a warp per cell on GPUs from 16 species (8 warps, 16 from 512 species, for cells whose last call took 16 or more sub-steps), else one thread",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#chemistry",
  "set_in": []
 }
