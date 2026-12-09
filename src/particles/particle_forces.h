@@ -252,7 +252,7 @@ struct Solid {
     /**
      * @brief The relaxation time of the velocity and the acceleration by the other forces (tau_T unset) of a
      *        sphere of diameter d, at velocity v and temperature Tp, in gas W of temperature T_gas, viscosity
-     *        mu, conductivity k_gas and heat capacity ratio gamma, with gradients G.
+     *        mu, conductivity k_gas, and heat capacity ratio gamma, with gradients G.
      */
     KOKKOS_INLINE_FUNCTION Response motion(const rtype * W, const rtype * G, const rtype * v, const rtype Tp,
                                            const rtype T_gas, const rtype mu, const rtype k_gas, const rtype gamma,

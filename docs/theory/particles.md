@@ -65,8 +65,8 @@ Its trajectory is a pathline of the flow: in a steady flow, a streamline.
 A solid particle has a velocity $\mathbf{v}$ of its own, set by the forces
 on it. Of the Maxey-Riley equation for a small sphere in a nonuniform flow
 ([Maxey & Riley 1983](../references.md#maxey-riley-1983)), Mallard keeps the
-drag, gravity and buoyancy always, and adds the pressure-gradient,
-added-mass, Saffman lift and thermophoretic forces on request (`forces`). Per unit particle
+drag, gravity, and buoyancy always, and adds the pressure-gradient,
+added-mass, Saffman lift, and thermophoretic forces on request (`forces`). Per unit particle
 volume $V_p = \pi d^3 / 6$,
 
 $$
