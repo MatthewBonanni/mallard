@@ -1,8 +1,10 @@
 {
  "default": "[\"x\", \"y\"]",
+ "description": "Homogeneous directions, default all periodic directions of the mesh",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#statisticsspectra",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],
