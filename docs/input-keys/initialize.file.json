@@ -1,8 +1,10 @@
 {
+ "description": "(`restart`) Restart file to resume from. Restart files list their variables by name (format version 2, 3 when they also hold the weights of `[statistics]` averages or the snapshot counts of `time_interval` writers, 4 when they also hold the state of characteristic boundary faces, 5 when compressed, or 6 when they also hold averaged `[statistics.spectra]`) and are read by name; files of version 1 (Mallard 0.3 and earlier) are still read, and files of a newer version are rejected ([compatibility](docs/guide/output.md#formats-and-compatibility))",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initialize",
  "required": true,
  "set_in": [
   "examples/autoignition_2d/input.toml",

@@ -1,6 +1,8 @@
 {
+ "description": "When the run outlasts the record: the overlap over which its end fades into its start, keeping the variance of the fluctuations; 0 jumps. Default: the plane spacing (at most half the record)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
  "set_in": []
 }
