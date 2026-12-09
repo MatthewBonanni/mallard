@@ -1,7 +1,9 @@
 {
+ "description": "`reaction` only, required: CSV file of premixed flames against the mixture fraction, columns `Z` (increasing), `s_L` (m/s), `delta_L` (m), `omega_max` (kg/m^3/s, the largest consumption rate of `sensor_species`); other columns are ignored. Linear in `Z`. Built by `tools/setup/flame_table.py`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#lescombustion",
  "path": {
   "extensions": [
    ".csv"

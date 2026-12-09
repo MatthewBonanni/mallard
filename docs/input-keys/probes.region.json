@@ -1,8 +1,10 @@
 {
+ "description": "Instead of `type`: a [region](docs/input.md#regions), or the name of one in [`[regions]`](#named-regions-regions) or of the mesh, whose cells the probe reduces (below): weighted by `f V` for a filled region, or with `sampling = \"point\"` the reconstruction integrated over each cell's part inside; a surface, curve or points at its quadrature points (with `sampling`, and fluxes through surfaces, 2D curves); a 3D surface with `n_points` on a grid of samples, and a filled region with `n_points` samples at the nodes of a grid inside it too (below). Default none",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "form": "table",
  "references": "regions",
  "set_in": [

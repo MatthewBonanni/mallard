@@ -1,8 +1,10 @@
 {
+ "description": "(`TENO`) Fixed TENO cutoff, positive; adaptive (1e-10 to 1e-6) if omitted",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "for_types": [
   "TENO"
  ],

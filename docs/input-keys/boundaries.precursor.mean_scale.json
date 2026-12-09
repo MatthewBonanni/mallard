@@ -1,8 +1,10 @@
 {
  "default": "1.0",
+ "description": "Factor on the record's time mean at each point (default 1)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
  "set_in": [],
  "type": "number"
 }

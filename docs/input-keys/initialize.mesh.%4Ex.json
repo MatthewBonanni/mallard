@@ -1,9 +1,11 @@
 {
  "default": "100",
+ "description": "Number of quads in x and y (default 100)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "for_types": [
   "cartesian"
  ],

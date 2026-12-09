@@ -3,11 +3,13 @@
  "defaults_by_dim": {
   "2": "5.000000000000001e-07"
  },
+ "description": "Droplets below this diameter are removed, their remains given to the gas with two-way coupling, default `diameter / 100`",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particles",
  "for_types": [
   "droplet"
  ],

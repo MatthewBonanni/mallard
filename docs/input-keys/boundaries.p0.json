@@ -1,0 +1,32 @@
+{
+ "description": "(`inlet_stagnation`) Stagnation pressure [Pa] and temperature [K]",
+ "dimension": "pressure (kg m^-1 s^-2)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#boundaries",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "n",
+   "n_m",
+   "u",
+   "u_m"
+  ]
+ },
+ "for_types": [
+  "inlet_stagnation"
+ ],
+ "required": true,
+ "required_for": [
+  "inlet_stagnation"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml"
+ ],
+ "type": "number",
+ "when": "type = \"inlet_stagnation\""
+}

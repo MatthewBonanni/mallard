@@ -1,7 +1,9 @@
 {
+ "description": "Follow the particles seeded inside this filled region of shapes (by name or inline) that does not move, default every particle",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlestrajectories",
  "form": "table",
  "references": "regions",
  "set_in": [

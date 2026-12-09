@@ -1,9 +1,11 @@
 {
  "default": "\"strang\"",
+ "description": "`strang` (default) or `simpler`; `simpler` does not combine with `fuse_half_steps`, `numerics.double_flux` or `numerics.convective_flux = \"hybrid\"` (SIMPLER's flow integrator amplifies non-dissipative operators such as the hybrid flux's central part; see the [design notes](docs/design/chemistry.md#simpler-balanced-splitting-option))",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#chemistry",
  "models": {
   "simpler": {
    "cite": "Wu, Ma & Ihme 2019",

@@ -1,7 +1,9 @@
 {
+ "description": "`{rho, u = [...], p}`: free stream of `CF` and `CP`. Default: `[output] reference`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": []
 }

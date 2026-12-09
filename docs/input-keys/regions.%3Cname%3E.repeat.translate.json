@@ -1,8 +1,10 @@
 {
+ "description": "Translation of each copy of `repeat` from the one before",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#regions",
  "set_in": [
   "examples/moving_heaters/input.toml",
   "tools/dev/catalog_inputs/2d/regions.toml"
