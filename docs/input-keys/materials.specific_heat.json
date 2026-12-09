@@ -1,8 +1,10 @@
 {
+ "description": "Specific heat (J/(kg K))",
  "dimension": "specific heat (m^2 s^-2 K^-1)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#materials",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/conjugate.toml"

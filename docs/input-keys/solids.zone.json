@@ -1,7 +1,9 @@
 {
+ "description": "A cell zone of the mesh file (Gmsh physical group of cells, Fluent cell zone, CGNS family, OpenFOAM `cellZone`); every zone not listed is flow, of which there must be some",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#solids",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/conjugate.toml"

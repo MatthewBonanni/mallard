@@ -1,13 +1,16 @@
 {
+ "description": "Stop after this many steps. Default none: no step limit",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#run",
  "set_in": [
   "examples/taylor_green_3d/scaling.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
   "tools/dev/catalog_inputs/2d/conjugate.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",

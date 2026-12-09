@@ -1,8 +1,10 @@
 {
  "default": "2000",
+ "description": "... or after this many iterations. Default 2000",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#solid",
  "set_in": [
   "tools/dev/catalog_inputs/2d/conjugate.toml"
  ],

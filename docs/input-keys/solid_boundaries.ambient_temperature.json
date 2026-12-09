@@ -1,8 +1,10 @@
 {
+ "description": "(`convective`) `h` (W/(m^2 K)) and `T_inf` (K) of the heat flux `h (T_inf - T_wall)` into the solid",
  "dimension": "temperature (K)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#solid_boundaries",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/conjugate.toml"

@@ -1,8 +1,10 @@
 {
  "default": "0",
+ "description": "Instead, exactly this many iterations each step, without reading the residual on the host, so that device steps and CUDA graphs can capture the step (undistributed runs). Default 0 (stop on `tolerance`)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#solid",
  "set_in": [
   "tools/dev/catalog_inputs/2d/conjugate.toml"
  ],

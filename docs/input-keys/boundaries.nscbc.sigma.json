@@ -1,8 +1,10 @@
 {
+ "description": "Relaxation coefficient (default 0.25; 0 is perfectly non-reflecting but lets the mean drift, large values approach a fixed pressure or velocity)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#characteristic-boundaries-nscbc",
  "set_in": [
   "examples/forced_inlet/input.toml"
  ],
