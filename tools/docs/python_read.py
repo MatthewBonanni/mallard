@@ -15,6 +15,9 @@ DATA = Path(__file__).resolve().parent / "python_read.json"
 OUT = Path(__file__).resolve().parents[2] / "docs" / "images" / "design"
 CASES = {"tut2d": "2D, 115k triangles", "big2d": "2D, 1M quadrilaterals", "big3d": "3D, 1M hexahedra"}
 FILES = {"vtkhdf.vtkhdf": "VTKHDF", "xdmf.xmf": "XDMF", "pvtu.pvd": "PVTU"}
+# Metric (index in the rows of summarize.py), axis label, limits and ticks: one log axis per row of panels
+AXES = [(1, "whole script (s)", 0.1, 20.0, [0.1, 0.3, 1, 3, 10]),
+        (2, "peak memory (MB)", 20.0, 2000.0, [30, 100, 300, 1000])]
 TASKS = {"field": "Read a field", "probe": "Time series at a point", "average": "Time average"}
 
 
@@ -27,13 +30,16 @@ def figure(rows):
         fig, axes = figstyle.plt.subplots(2, 3, figsize=(13, 8.6), sharey=True)
         colors = {"mallard": P["teal"], "pvbatch": P["flame"]}
         for j, task in enumerate(TASKS):
-            for i, (metric, unit) in enumerate([(1, "whole script (s)"), (2, "peak memory (MB)")]):
+            for i, (metric, unit, lo, hi, ticks) in enumerate(AXES):
                 ax = axes[i, j]
                 for k, tool in enumerate(("mallard", "pvbatch")):
-                    v = [by[c, f, task][tool][metric] if (c, f, task) in by else np.nan for c, f in labels]
-                    ax.barh(y + (0.2 if k == 0 else -0.2), v, height=0.38, color=colors[tool],
+                    v = np.array([by[c, f, task][tool][metric] if (c, f, task) in by else np.nan for c, f in labels])
+                    ax.barh(y + (0.2 if k == 0 else -0.2), v - lo, left=lo, height=0.38, color=colors[tool],
                             label="mallard package" if tool == "mallard" else "ParaView pvbatch")
                 ax.set_xscale("log")
+                ax.set_xlim(lo, hi)
+                ax.set_xticks(ticks, [f"{t:g}" for t in ticks])
+                ax.xaxis.set_minor_formatter(figstyle.plt.NullFormatter())
                 ax.set_xlabel(unit)
                 ax.grid(axis="x", color=P["faint"], lw=0.8)
                 ax.set_axisbelow(True)
