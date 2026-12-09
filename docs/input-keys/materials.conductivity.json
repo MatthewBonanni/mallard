@@ -1,8 +1,10 @@
 {
+ "description": "Thermal conductivity (W/(m K))",
  "dimension": "thermal conductivity (kg m s^-3 K^-1)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#materials",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/conjugate.toml"

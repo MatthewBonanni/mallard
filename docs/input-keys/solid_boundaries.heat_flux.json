@@ -1,8 +1,10 @@
 {
+ "description": "(`heat_flux`) Heat flux into the solid (W/m^2)",
  "dimension": "heat flux (kg s^-3)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#solid_boundaries",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/conjugate.toml"
