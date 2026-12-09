@@ -1,8 +1,10 @@
 {
+ "description": "The source run's `[mesh]` table (a generated mesh or a mesh file)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#type--remap",
  "form": "table",
  "set_in": [
   "examples/riemann_2d_quads/remap.toml",

@@ -1,9 +1,11 @@
 {
  "default": "100",
+ "description": "Number of quads in x and y (default 100)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#mesh",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",
@@ -66,6 +68,7 @@
   "examples/sedov_axisymmetric/input.toml",
   "examples/shock_bubble_2d/input.toml",
   "examples/shock_bubble_3d/input.toml",
+  "examples/shu_osher/entropy_stable.toml",
   "examples/shu_osher/input.toml",
   "examples/sod/input.toml",
   "examples/source_regions/input.toml",
