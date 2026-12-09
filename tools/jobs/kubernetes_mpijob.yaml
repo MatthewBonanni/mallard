@@ -1,8 +1,8 @@
 # Mallard on several GPU nodes with the Kubeflow MPI Operator (v2beta1): a launcher runs
 # mpirun, which starts the ranks in the workers over SSH; halos go between GPUs with NCCL.
-# The volume of pvc.yaml must be ReadWriteMany. The workers run sshd as root.
+# The volume of kubernetes_pvc.yaml must be ReadWriteMany. The workers run sshd as root.
 #
-#   kubectl apply -f pvc.yaml -f mpijob.yaml
+#   kubectl apply -f kubernetes_pvc.yaml -f kubernetes_mpijob.yaml
 #   kubectl logs -f job/mallard-mpi-launcher
 apiVersion: kubeflow.org/v2beta1
 kind: MPIJob
@@ -25,14 +25,13 @@ spec:
             - name: launcher
               image: ghcr.io/matthewbonanni/mallard:cuda
               env:
-                - {name: CASE, value: /data/examples/riemann_2d}
+                - {name: CASE, value: /work/case}             # <the case directory on the volume>
                 - {name: RANKS, value: "8"}             # workers x slotsPerWorker
                 - {name: OMP_NUM_THREADS, value: "8"}
               command: [bash, -c]
               args:
                 - |
                   set -eu
-                  [ -d /data/examples ] || cp -r "$MALLARD_SHARE/examples" "$MALLARD_SHARE/mechanisms" /data
                   cd "$CASE"
                   # The newest complete restart file, or the input's [initialize] in the first pod
                   exec mpirun -n "$RANKS" --bind-to none -x OMP_NUM_THREADS mallard -i input.toml --restart latest
@@ -44,10 +43,10 @@ spec:
               resources:
                 requests: {cpu: "1", memory: 2Gi}
               volumeMounts:
-                - {name: data, mountPath: /data}
+                - {name: work, mountPath: /work}
           volumes:
-            - name: data
-              persistentVolumeClaim: {claimName: mallard-data}
+            - name: work
+              persistentVolumeClaim: {claimName: mallard-work}
     Worker:
       replicas: 2
       template:
@@ -61,10 +60,10 @@ spec:
                 requests: {nvidia.com/gpu: "4", cpu: "32", memory: 128Gi}
                 limits: {nvidia.com/gpu: "4", memory: 128Gi}
               volumeMounts:
-                - {name: data, mountPath: /data}
+                - {name: work, mountPath: /work}
                 - {name: dshm, mountPath: /dev/shm}
           volumes:
-            - name: data
-              persistentVolumeClaim: {claimName: mallard-data}
+            - name: work
+              persistentVolumeClaim: {claimName: mallard-work}
             - name: dshm
               emptyDir: {medium: Memory, sizeLimit: 32Gi}
