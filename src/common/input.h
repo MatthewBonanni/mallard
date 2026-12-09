@@ -66,6 +66,7 @@ class InputTable : public std::map<K, V> {
             std::set<K> keys;
             std::map<K, KeyUse> uses;
             std::set<K> optional;
+            std::set<K> not_applicable;
             bool all = false;
             bool inspected = false;  // its entries were read without lookups (entries())
         };
@@ -123,9 +124,21 @@ class InputTable : public std::map<K, V> {
             lookups->inspected = lookups->inspected || more.inspected;
         }
         void record_use(const K & k, KeyUse use) const {
+            if (lookups->not_applicable.contains(k)) return;
             note(k);
             if (lookups->optional.contains(k)) use.required = false;
             lookups->uses[k] = std::move(use);
+        }
+        /**
+         * @brief Keys that don't apply to this table (those of other types of a [[boundaries]] entry): their
+         *        lookups, made and to come, are not recorded, so the key catalog leaves them out.
+         */
+        void not_applicable(const std::vector<K> & keys) const {
+            for (const K & k : keys) {
+                lookups->not_applicable.insert(k);
+                lookups->keys.erase(k);
+                lookups->uses.erase(k);
+            }
         }
         void forget_lookups() { lookups = std::make_shared<Lookups>(); }
         /** @brief Where the table is in its input file ("boundaries[2]"), empty for the root or a table the program made. */
@@ -133,7 +146,9 @@ class InputTable : public std::map<K, V> {
         void set_path(std::string path) { path_ = std::move(path); }
 
     private:
-        void note(const K & k) const { lookups->keys.insert(k); }
+        void note(const K & k) const {
+            if (!lookups->not_applicable.contains(k)) lookups->keys.insert(k);
+        }
 
         std::shared_ptr<Lookups> lookups = std::make_shared<Lookups>();
         std::string path_;
@@ -306,6 +321,9 @@ void record_expression(const std::string & key, const std::vector<std::string> &
 /** @brief Record variables of expressions that the case defines (of its species, of its data), not every case has. */
 void record_case_variables(const std::vector<std::string> & names);
 
+/** @brief Record when a key applies, where setup reads it only then ("3D", "type = \"farfield\""), by its path. */
+void record_when(const std::string & key, const std::string & when);
+
 /** @brief A key setup looked up, as the accessors recorded it, and the value the run used. */
 struct KeyRecord {
     std::string path;                 // "boundaries[0].p"
@@ -313,6 +331,7 @@ struct KeyRecord {
     std::vector<std::string> values;  // accepted values, if a closed set
     std::vector<std::string> expression;      // the variables of an expression it takes, if it takes one
     std::vector<std::string> case_variables;  // those of them the case defines (record_case_variables)
+    std::string when;                 // when it applies (record_when), or empty
     bool set = false;                 // in the input, or written into it by the program (a preset, --restart)
     bool by_name = true;              // looked up by its name, not only read by iterating its table
     bool iterated = false;            // a table whose entries setup iterated
@@ -651,6 +670,17 @@ inline std::vector<rtype> as_real_vector(const Input & v, const std::string & ke
     if (!v.is_array()) throw input_detail::wrong_type(v, key, "an array of numbers", 0, 0);
     std::vector<rtype> out;
     for (const auto & item : v.as_array()) out.push_back(as_real(item, key, dimension));
+    return out;
+}
+
+inline std::vector<double> find_double_vector(const Input & v, const std::string & key, const Dimension & dimension) {
+    const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
+                                               input_detail::real_use("array", dimension, "", true));
+    const std::string name = input_detail::path_of(v, key);
+    if (!value) throw missing_key(v, name);
+    if (!value->is_array()) throw input_detail::wrong_type(*value, name, "an array of numbers", 0, 0);
+    std::vector<double> out;
+    for (const auto & item : value->as_array()) out.push_back(as_double(item, name, dimension));
     return out;
 }
 

@@ -1,6 +1,8 @@
 {
+ "description": "A face at `x` reads the planes at `x - translate` (default zero)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
  "set_in": []
 }

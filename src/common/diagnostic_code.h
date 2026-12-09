@@ -51,6 +51,8 @@ inline constexpr const char * TABLE_TRANSPORT = "W-TABLE-TRANSPORT";  // a flame
 inline constexpr const char * SIZING_FIXED = "W-SIZING-FIXED";  // the memory that does not scale with the cells
 inline constexpr const char * SIZING_PARTS = "W-SIZING-PARTS";  // no partition fits
 inline constexpr const char * TRIGGER_NEVER = "W-TRIGGER-NEVER";  // a trigger that cannot fire before the run ends
+inline constexpr const char * RESTART_INCOMPATIBLE = "E-RESTART-INCOMPATIBLE";  // a change a restart file cannot take
+inline constexpr const char * RESTART_RESETS = "W-RESTART-RESETS";  // a change that resets state of the restart file
 inline constexpr const char * OUTPUT_SIZE = "W-OUTPUT-SIZE";  // a snapshot's high-order view above the size worth warning of
 inline constexpr const char * ENV_GPU_AWARE_MPI = "E-ENV-GPU-AWARE-MPI";  // built for it, the MPI library has none
 inline constexpr const char * ENV_HOST_STAGING = "W-ENV-HOST-STAGING";    // device halos go through host memory
@@ -102,6 +104,7 @@ inline constexpr const char * INPUT_UPGRADE = "E-INPUT-UPGRADE";
 inline constexpr const char * EXTRACT = "E-EXTRACT";
 inline constexpr const char * CONVERGENCE = "E-CONVERGENCE";
 inline constexpr const char * PACK = "E-PACK";
+inline constexpr const char * SIGNAL = "E-SIGNAL";
 inline constexpr const char * TABLE = "E-TABLE";  // mallard table check refused the table, or cannot read it
 inline constexpr const char * OPTION_DEPRECATED = "W-OPTION-DEPRECATED";
 
@@ -128,7 +131,7 @@ inline constexpr auto ALL = std::to_array<Entry>({
     {WALL_MODEL_EXCHANGE, CHECK_PAGE}, {DNS_ETA, CHECK_PAGE}, {PARTICLE_SIZE, CHECK_PAGE},
     {PARTICLE_VOLUME_FRACTION, CHECK_PAGE}, {PARAVIEW_VERSION, CHECK_PAGE}, {TABLE_PRESSURE, CHECK_PAGE},
     {TABLE_TRANSPORT, CHECK_PAGE}, {SIZING_FIXED, CHECK_PAGE}, {SIZING_PARTS, CHECK_PAGE}, {TRIGGER_NEVER, CHECK_PAGE},
-    {OUTPUT_SIZE, CHECK_PAGE},
+    {OUTPUT_SIZE, CHECK_PAGE}, {RESTART_INCOMPATIBLE, CHECK_PAGE}, {RESTART_RESETS, CHECK_PAGE},
     {ENV_GPU_AWARE_MPI, CHECK_PAGE}, {ENV_HOST_STAGING, CHECK_PAGE}, {ENV_PLACEMENT, CHECK_PAGE},
     {ENV_THREAD_BINDING, CHECK_PAGE},
     {RUN, RUN_PAGE}, {DIVERGED, RUN_PAGE}, {HEALTH_MARGIN, RUN_PAGE},
@@ -141,7 +144,7 @@ inline constexpr auto ALL = std::to_array<Entry>({
     {PACK_RERUN, RUN_PAGE}, {CONVERGENCE_NONFINITE, RUN_PAGE},
     {USAGE, RUN_PAGE}, {DIMENSION, RUN_PAGE}, {EXECUTABLE, RUN_PAGE}, {ONE_RANK, RUN_PAGE}, {INFO, RUN_PAGE},
     {LIST, RUN_PAGE}, {DIFF, RUN_PAGE}, {MESH_CONVERT, RUN_PAGE}, {INPUT_UPGRADE, RUN_PAGE}, {EXTRACT, RUN_PAGE},
-    {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {TABLE, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
+    {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {SIGNAL, RUN_PAGE}, {TABLE, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
 });
 
 /** @brief The warning of each mesh-quality metric, in MeshQuality's order. */

@@ -1,6 +1,8 @@
 {
+ "description": "(mixtures) Table of species partial-density sources, as in `[[sources]]`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#source",
  "set_in": []
 }

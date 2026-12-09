@@ -1,13 +1,16 @@
 {
+ "description": "Boundary faces follow the true curved geometry where the mesh file has high-order boundary elements, or where `[[mesh.curved]]` projects a zone onto the surface of a [region](docs/input.md#regions) (any mesh: generated, linear Gmsh, HDF5). Curved faces get quadrature points on the curve or surface with their own normals and Jacobians, and the cells touching them their exact volumes, centroids and TENO moments; in 3D the faces sharing an edge with a curved face (side faces of prism layers, symmetry planes meeting the wall) are blended from their edges. This brings orders 3 to 6 to their design accuracy at curved walls (guide: [curved boundaries](docs/guide/meshes.md#curved-boundaries)), also in [axisymmetric runs](docs/input.md#axisymmetric-flows).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#curved-boundaries-meshcurved",
  "form": "array",
  "required": true,
  "set_in": [
   "examples/taylor_couette_rotating/inertial.toml",
-  "examples/taylor_couette_rotating/input.toml"
+  "examples/taylor_couette_rotating/input.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml"
  ],
  "type": "array"
 }
