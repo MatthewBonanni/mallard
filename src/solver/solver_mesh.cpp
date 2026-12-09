@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
@@ -109,6 +110,21 @@ MeshSetup describe_mesh(const Mesh & mesh) {
 
 } // namespace
 
+std::vector<double> Solver::restart_particle_cells() const {
+    if (!Particles::configured(input) || find_value_or<std::string>(input, "initialize", "type", "constant") != "restart" ||
+        !input.at("initialize").contains("file")) {
+        return {};
+    }
+    const std::string file = find_value<std::string>(input, "initialize", "file");
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return {};
+    RestartHeader header = read_restart_header(in, file);
+    for (auto & [name, values] : header.arrays) {
+        if (name == "PARTICLE_CELL") return std::move(values);
+    }
+    return {};
+}
+
 void Solver::init_mesh() {
     const std::string type = find_value_or<std::string>(input, "mesh", "type", "file");
     curved::Surfaces surfaces;
@@ -131,9 +147,15 @@ void Solver::init_mesh() {
         // halo_too_shallow) reads it again; it keeps the partition
         DistributedMesh setup(read_mesh_block(input), Mesh::periodic_pairs(input));
         if (!block_owners) {
-            block_owners = partitioner == "graph"         ? partition_graph(setup, comm::size())
-                         : partitioner == "multijagged" ? partition_multijagged(setup, comm::size())
-                                                        : partition_hilbert(setup, comm::size());
+            // A restart's particles weigh their cells, so that a dense spray spreads over the ranks
+            const std::vector<double> particle_cells = restart_particle_cells();
+            const std::vector<uint64_t> weights = particle_weights(setup, comm::size(), particle_cells, particle_weight);
+            block_owners = partitioner == "graph"         ? partition_graph(setup, comm::size(), weights)
+                         : partitioner == "multijagged" ? partition_multijagged(setup, comm::size(), weights)
+                                                        : partition_hilbert(setup, comm::size(), weights);
+            particles_per_rank = particle_cells.empty()
+                                   ? std::vector<uint64_t>{}
+                                   : particles_per_part(setup, *block_owners, comm::size(), particle_cells);
         }
         setup.distribute(*block_owners);
         surfaces = curved::surfaces_of_block(setup.mesh_block(), input);
@@ -169,15 +191,31 @@ void Solver::init_mesh() {
         const uint64_t min_owned = comm::allreduce(n_owned, comm::Op::MIN);
         const uint64_t max_owned = comm::allreduce(n_owned, comm::Op::MAX);
         const uint64_t max_halo = comm::allreduce(n_halo, comm::Op::MAX);
-        mesh_setup.partition = MeshSetup::Partition{.partitioner = partitioner == "graph"         ? "graph (KaMinPar)"
-                                                                   : partitioner == "multijagged" ? "multi-jagged"
-                                                                                                  : "Hilbert curve",
+        std::string described = partitioner == "graph"         ? "graph (KaMinPar)"
+                              : partitioner == "multijagged" ? "multi-jagged"
+                                                             : "Hilbert curve";
+        if (!particles_per_rank.empty() && particle_weight > 0.0) {
+            described += ", weighted by particles (" + logging::real(particle_weight) + " cell each)";
+        }
+        mesh_setup.partition = MeshSetup::Partition{.partitioner = described,
                                                     .exchange = halo.uses_nccl() ? "NCCL" : "MPI",
                                                     .ranks = comm::size(),
                                                     .halo_layers = halo_layers,
                                                     .owned_min = min_owned,
                                                     .owned_max = max_owned,
                                                     .halo_max = max_halo};
+        if (!particles_per_rank.empty()) {
+            MeshSetup::Partition & p = *mesh_setup.partition;
+            const auto [fewest, most] = std::minmax_element(particles_per_rank.begin(), particles_per_rank.end());
+            p.particles_min = *fewest;
+            p.particles_max = *most;
+            for (const uint64_t n : particles_per_rank) p.particles += n;
+            // Unweighted runs report the work at the default cost
+            p.particle_weight = particle_weight > 0.0 ? particle_weight : DEFAULT_PARTICLE_WEIGHT;
+            const double work = double(n_owned) + p.particle_weight * double(particles_per_rank[size_t(comm::rank())]);
+            const double total = double(n_cells_global) + p.particle_weight * double(p.particles);
+            p.work_imbalance = comm::allreduce(work, comm::Op::MAX) * comm::size() / total;
+        }
     }
     {
         const CellOrderChoice & choice = mesh->cell_order_choice;

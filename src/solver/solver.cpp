@@ -422,6 +422,14 @@ void Solver::read_mesh_keys() {
     if (partitioner != "graph" && partitioner != "hilbert" && partitioner != "multijagged") {
         throw not_accepted(input.at("parallel"), "parallel.partitioner", partitioner, {"graph", "hilbert", "multijagged"});
     }
+    particle_weight = find_value_or<double>(input, "parallel", "particle_weight", DEFAULT_PARTICLE_WEIGHT);
+    if (!(particle_weight >= 0.0) || particle_weight > 1e6) {
+        throw InputError(Diagnostic{.key = "parallel.particle_weight",
+                                    .line = line_of(input.at("parallel"), "particle_weight"),
+                                    .message = "must be between 0 and 1e6",
+                                    .fix = "Give the cost of a particle relative to a cell; 0 weighs cells alone",
+                                    .docs = "docs/guide/parallel.md#particles"});
+    }
     const std::string exchange =
         find_value_or<std::string>(input, "parallel", "halo_exchange", comm::nccl_available() ? "nccl" : "mpi");
     record_options("parallel.halo_exchange", {"nccl", "mpi"});
