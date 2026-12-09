@@ -93,6 +93,7 @@ static const std::unordered_map<BoundaryType, std::string> BOUNDARY_NAMES = {
  *   normal), p0]
  * - INLET_MASS_FLOW: data = [T, flow direction (as INLET_STAGNATION), mass
  *   flux rho u . -n]; its faces' flux is the physical flux of the ghost state
+ *   (without NSCBC)
  *
  * Characteristic conditions (option NSCBC) also use relax, indexed by Relax.
  * Their exterior state for the Riemann solver is BoundaryData::characteristic_W;
@@ -111,7 +112,7 @@ struct BoundaryCondition {
 
     /** @brief Options, as bits of options: each composes with the subtypes that take it. */
     enum Option : uint8_t {
-        NSCBC = 1,    // characteristic (non-reflecting) treatment: INLET_STATE, OUTLET_PRESSURE
+        NSCBC = 1,    // characteristic (non-reflecting) treatment: the inlets, OUTLET_PRESSURE
         AVERAGE = 2,  // OUTLET_PRESSURE: the area-averaged pressure is the target
     };
 
@@ -169,14 +170,14 @@ struct BoundaryCondition {
      *        ghost's mass flux is the face's exactly.
      */
     KOKKOS_INLINE_FUNCTION
-    bool flux_of_ghost() const { return type == BoundaryType::INLET_MASS_FLOW; }
+    bool flux_of_ghost() const { return type == BoundaryType::INLET_MASS_FLOW && !is_characteristic(); }
 
     /** @brief Whether the ghost state is a value at the face (not a mirror of the cell) for gradients. */
     KOKKOS_INLINE_FUNCTION
     bool ghost_at_face() const {
-        return type == BoundaryType::DIRICHLET || (type == BoundaryType::INLET_STATE && !is_characteristic()) ||
-               type == BoundaryType::FARFIELD || type == BoundaryType::INLET_STAGNATION ||
-               type == BoundaryType::INLET_MASS_FLOW;
+        if (is_characteristic()) return false;
+        return type == BoundaryType::DIRICHLET || type == BoundaryType::INLET_STATE || type == BoundaryType::FARFIELD ||
+               type == BoundaryType::INLET_STAGNATION || type == BoundaryType::INLET_MASS_FLOW;
     }
 
     /** @brief Whether the exterior state is transmissive away from the Riemann solver (image faces). */
@@ -409,8 +410,32 @@ struct BoundaryData {
     /** @brief Whether condition i_bc is a mixture inlet whose state follows from the interior's. */
     KOKKOS_INLINE_FUNCTION
     bool mixture_inflow(const int32_t i_bc) const {
-        return mixture && (bcs(i_bc).type == BoundaryType::INLET_STAGNATION ||
-                           bcs(i_bc).type == BoundaryType::INLET_MASS_FLOW);
+        return mixture && !bcs(i_bc).is_characteristic() &&
+               (bcs(i_bc).type == BoundaryType::INLET_STAGNATION || bcs(i_bc).type == BoundaryType::INLET_MASS_FLOW);
+    }
+
+    /** @brief Gas constant of the gas condition i_bc admits (stagnation and mass-flow inlets). */
+    KOKKOS_INLINE_FUNCTION
+    double inflow_gas_constant(const int32_t i_bc) const {
+        return mixture ? mixture_gas.gas_constant(BoundaryComposition{bc_Y, i_bc}) : double(R);
+    }
+
+    /**
+     * @brief Temperature T and pressure p of the inflow of a stagnation inlet
+     *        i_bc at speed V (squared), on the isentrope through its (T0, p0)
+     *        with the gas constant R_b of its gas.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void stagnation_at_speed(const int32_t i_bc, const double R_b, const double V2, double & T, double & p) const {
+        constexpr uint8_t E = N_DIM + 1;
+        const BoundaryCondition & bc = bcs(i_bc);
+        if (mixture) {
+            const inflow::ThermallyPerfectGas<Mixture, BoundaryComposition> isentrope{mixture_gas, {bc_Y, i_bc}, R_b};
+            inflow::isentrope_at_speed(isentrope, double(bc.data[0]), double(bc.data[E]), V2, T, p);
+        } else {
+            inflow::isentrope_at_speed(inflow::PerfectGas{double(gamma), R_b}, double(bc.data[0]), double(bc.data[E]),
+                                       V2, T, p);
+        }
     }
 
     /**
@@ -496,7 +521,16 @@ struct BoundaryData {
         if (!characteristic) return;
         const GhostEntropy entropy = characteristic_W(i_face, W_i, W_e, n, th_i[0], W_g);
         const rtype * th_src = (entropy == GhostEntropy::INTERIOR) ? th_i : th_e;
-        if (entropy == GhostEntropy::TARGET) {
+        if (entropy == GhostEntropy::TARGET && bc.type == BoundaryType::INLET_STAGNATION) {
+            // At the temperature of the ghost's speed
+            const BoundaryComposition y{bc_Y, i_bc};
+            const double R_b = mixture_gas.gas_constant(y);
+            const double T_g = double(W_g[N_DIM + 1]) / (double(W_g[0]) * R_b);
+            double e, cv;
+            mixture_gas.e_cv(T_g, y, e, cv);
+            th_g[0] = static_cast<rtype>((cv + R_b) / cv);
+            th_g[1] = static_cast<rtype>(e - cv * T_g);
+        } else if (entropy == GhostEntropy::TARGET) {
             th_g[0] = bc_thermo(i_bc, 0);
             th_g[1] = bc_thermo(i_bc, 1);
         } else {
@@ -579,7 +613,8 @@ struct BoundaryData {
      *        face (from char_state, advanced by the LODI relation each step), and
      *        the incoming convective waves of the transmissive state W_e;
      *        inlets relax their temperature and tangential velocity toward the
-     *        target.
+     *        target. Stagnation and mass-flow inlets impose the flow direction
+     *        and the temperature of the ghost's speed (from T0) or their own.
      * @param gamma_l Ratio of specific heats of W_l.
      * @return The source of the ghost's entropy (and composition): the
      *         interior (outflow), W_e (backflow at outlets) or the target
@@ -592,7 +627,7 @@ struct BoundaryData {
         constexpr uint8_t E = N_DIM + 1;
         const BoundaryCondition & bc = bcs(face_bc(i_face));
         const int32_t k = face_char(i_face);
-        const bool inlet = bc.type == BoundaryType::INLET_STATE;
+        const bool inlet = bc.prescribes_composition();
         const rtype rho = W_l[0], p = W_l[E];
         const rtype c2 = gamma_l * p / rho;
         const rtype c = Kokkos::sqrt(c2);
@@ -601,7 +636,7 @@ struct BoundaryData {
             for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = W_l[i];
             return GhostEntropy::INTERIOR;
         }
-        if (inlet && u_n <= -c) {
+        if (bc.type == BoundaryType::INLET_STATE && u_n <= -c) {
             W_g[0] = bc.data[0];
             FOR_I_DIM W_g[1 + i] = char_target(k, i);
             W_g[E] = bc.data[E];
@@ -625,6 +660,20 @@ struct BoundaryData {
             W_g[0] = W_e[0] * Kokkos::pow(p_g / W_e[E], 1.0_r / gamma_l);
             FOR_I_DIM W_g[1 + i] = W_e[1 + i] + (u_n_g - u_n_e) * n[i];
             return GhostEntropy::EXTERIOR;
+        }
+        if (bc.type != BoundaryType::INLET_STATE) {
+            // Along the inlet's direction at the ghost's normal velocity, at its temperature
+            const int32_t i_bc = face_bc(i_face);
+            rtype dir[N_DIM], d2 = 0.0_r;
+            FOR_I_DIM d2 += bc.data[1 + i] * bc.data[1 + i];
+            FOR_I_DIM dir[i] = (d2 > 0.0_r) ? bc.data[1 + i] : -n[i];
+            const rtype V = u_n_g / Kokkos::fmin(dot<N_DIM>(dir, n), -1e-6_r);
+            const double R_b = inflow_gas_constant(i_bc);
+            double T_g = double(bc.data[0]), p_s;
+            if (bc.type == BoundaryType::INLET_STAGNATION) stagnation_at_speed(i_bc, R_b, double(V * V), T_g, p_s);
+            W_g[0] = static_cast<rtype>(double(p_g) / (R_b * T_g));
+            FOR_I_DIM W_g[1 + i] = V * dir[i];
+            return GhostEntropy::TARGET;
         }
         // Inflow: temperature and tangential velocity relax toward the target, at the target's gas constant
         const rtype T_t = bc.relax[Relax::T_TARGET];
