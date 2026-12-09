@@ -49,6 +49,7 @@ import particle_output
 import particles
 import polyhedra
 import post_flame
+import post_signal
 import precursor_inflow
 import pressure_equilibrium
 import probes
@@ -104,6 +105,7 @@ def main():
     particles.figures(args.mallard)
     polyhedra.figures()
     post_flame.figures()
+    post_signal.figures()
     precursor_inflow.figures()
     pressure_equilibrium.figures()
     rotating_frame.figures()

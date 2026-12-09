@@ -50,6 +50,10 @@ constexpr double LEBESGUE_SLACK = 1.25;
 // every stencil within the Lebesgue bound below about 2.5 times the monomials
 // of degree r + 1, a threshold found by von Neumann analysis (#236)
 constexpr double PYRAMID_ODD_FACTOR = 2.5;
+// The scheme degree whose central fits weight each entry by the inverse distance of its
+// centroid: unweighted, the face jump of degree 3 is slightly anti-dissipative for long
+// acoustic waves on lattices of triangles and tetrahedra, which then grow (#1136)
+constexpr uint8_t WEIGHTED_FIT_DEGREE = 3;
 // A cell with no full-rank central stencil up to the 3D cap searches on to this
 // factor times it. Physical distance takes the r + 1 cell layers that degree r
 // needs along the coarsest axis only from about the square of the spacing ratio
@@ -78,6 +82,22 @@ inline uint16_t pyramid_start(const uint8_t r, const uint16_t ns) {
     if (r % 2 == 0) return ns;
     const auto n = static_cast<uint16_t>(std::ceil(PYRAMID_ODD_FACTOR * teno::n_dof(static_cast<uint8_t>(r + 1))));
     return n > ns ? n : ns;
+}
+
+/**
+ * @brief Weight of a central-fit entry in a fit of WEIGHTED_FIT_DEGREE: the inverse
+ *        distance between its centroid and the cell's, in cell sizes.
+ * @param means Means of the monomials, the entry's from index first on; the first N_DIM are the linear ones.
+ * @param mean0 The cell's own means.
+ */
+template <class Means>
+KOKKOS_INLINE_FUNCTION double fit_weight(const Means & means, const size_t first, const double * mean0) {
+    double d2 = 0.0;
+    for (int l = 0; l < N_DIM; l++) {
+        const double d = means[first + size_t(l)] - mean0[l];
+        d2 += d * d;
+    }
+    return 1.0 / Kokkos::sqrt(d2);
 }
 
 /**

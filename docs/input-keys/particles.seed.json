@@ -1,8 +1,10 @@
 {
  "default": "0",
+ "description": "Seed of the injectors' random numbers, default 0",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particles",
  "set_in": [
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
