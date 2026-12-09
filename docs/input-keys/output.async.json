@@ -1,9 +1,11 @@
 {
  "default": "true",
+ "description": "`true` (default) writes the `[[write_data]]` files on background threads while the run continues; `false` writes them before the run goes on. When a file is due, its values are copied out (on several ranks, regrouped where the file needs it) and the run goes on; a writer's next file first waits for its previous one. The files are the same as without `async`, byte for byte. VTKHDF and HDF5 output on several ranks stays synchronous: parallel HDF5 calls MPI, which only the main thread does. The run waits for every file before it ends, also when it stops on an error",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "set_in": [],
  "type": "bool"
 }

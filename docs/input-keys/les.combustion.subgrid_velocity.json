@@ -1,9 +1,11 @@
 {
  "default": "\"colin\"",
+ "description": "`charlette` only: the `u'` of the efficiency: `colin` (default), `u' = 2 Delta^3 abs(lap(curl u))`; or `eddy_viscosity`, `u' = C_u nu_t / Delta` from the SGS model. Colin's operator overpredicts `u'` 5-8 times on meshes with `Delta >= 0.4 delta_L` and the flame speed by 2x at `Delta = 1.6 delta_L`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "models": {
   "colin": {
    "cite": "Colin et al. 2000",

@@ -1,7 +1,9 @@
 {
+ "description": "Axis of a `cylinder`, `cone` or `torus` (default z in 2D)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "for_types": [
   "cone",
   "cylinder",

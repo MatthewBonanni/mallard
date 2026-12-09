@@ -1,9 +1,11 @@
 {
  "default": "0.0",
+ "description": "(`flamelet`) Mixture fraction in [0, 1] and progress variable within the table's range at `Z`, both default 0; numbers (`constant`) or expressions (`analytical`); `C = \"burnt\"` takes the table's burnt value at `Z`. No `X`, `Y` or `balance`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initialize",
  "for_types": [
   "constant"
  ],

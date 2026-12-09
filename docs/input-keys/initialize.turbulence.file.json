@@ -1,7 +1,9 @@
 {
+ "description": "(`table`) CSV file of columns `k` (1/m) and `E` (m^3/s^2), k increasing; E is linear between rows and zero outside",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializeturbulence",
  "path": {
   "extensions": [
    ".csv"

@@ -1,8 +1,10 @@
 {
+ "description": "Instead of a type: a boundary zone name, or a list of them; each face is a sample (below)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "references": "zones",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"
