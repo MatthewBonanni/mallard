@@ -1,13 +1,15 @@
 {
  "default": "\"discontinuous\"",
+ "description": "`\"discontinuous\"` (default): point values from the polynomial of the cell holding each sample. `\"C0\"`: values of the [C0 projection](docs/guide/probes.md#continuous-values), the reconstruction averaged over the cells sharing each mesh node (with TENO, each node of the welded high-order view) and interpolated across each cell at the polynomials' degree, as the C0 snapshots show it, continuous from cell to cell; the sampling block records `\"continuity\": \"C0\"`. Implies `sampling = \"point\"`; `\"cell\"` is an error, as are fields with no value at a point (statistics, fluxes, `RHOY_*`), boundary probes, and regions that move or follow the solution. On curved cells, the nodes and samples lie on their exact shape",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [],
  "type": "string",
  "values": [
-  "discontinuous",
-  "C0"
+  "C0",
+  "discontinuous"
  ]
 }

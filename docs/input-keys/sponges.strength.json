@@ -1,8 +1,10 @@
 {
+ "description": "Damping rate (1/s): a number or an expression in `x`, `y`, `z`, zero outside the layer, e.g. `\"x > 4 ? 20 * ((x - 4) / 1)^2 : 0\"` (a gradual ramp reflects less than a step)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sponges",
  "expression": {
   "variables": [
    "x",
