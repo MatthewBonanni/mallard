@@ -107,51 +107,56 @@ class Region(Table):
     def __init__(self, *, a: Region | dict | Inline | str | None = None, axis: object = None, b: Region | dict | Inline | str | None = None, base: object = None, base_radius: object = None, bounds: object = None, center: object = None, condition: str | None = None, edge: object = None, f: str | Expression | None = None, field: str | None = None, file: str | None = None, filled: object = None, flip: bool | None = None, inner_radius: object = None, length: object = None, major_radius: object = None, minor_radius: object = None, normal: object = None, of: Region | dict | Inline | str | None = None, pivot: object = None, point: object = None, radius: object = None, reference: object = None, regions: list | None = None, repeat: RegionRepeat | dict | Inline | str | None = None, resolution: object = None, rotate: RegionRotate | dict | Inline | str | None = None, scale: object = None, semi_axes: object = None, size: object = None, top_radius: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'box', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, units: str | None = None, value: object = None, vertices: object = None):
         r"""
         a: A key of the region types difference. 2D.
-        axis: A key of the region types cylinder, cone, frustum, torus. 2D.
+        axis: Axis of a `cylinder`, `cone` or `torus` (default z in 2D). 2D.
         b: A key of the region types difference. 2D.
         base: A key of the region types cone, frustum. 2D.
         base_radius: A key of the region types cone, frustum. 2D.
-        bounds: A key of a region (docs/input.md#regions). 3D.
-        center: A key of the region types sphere, disk, ellipsoid, cylinder, annulus, box, rectangle, circle,
-            ellipse, torus.
-        condition: A key of the region types where. Required; 2D.
-        edge: A key of a region (docs/input.md#regions).
-        f: A key of the region types implicit. Required; 2D.
+        bounds: (`cut_plane` of `[[write_data]]`) `[[lo...], [hi...]]` [m]: keeps the part of the plane inside
+            that box. 3D.
+        center: Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`,
+            `circle`, `ellipse` or `torus`.
+        condition: (`where`) Comparisons of expressions of the solution that hold inside. Required; 2D.
+        edge: (outermost filled region of primitives) Width [m] of a smooth edge (default 0: sharp; below).
+        f: (`implicit`) Expression in `x`, `y`, `z` that is negative inside. Required; 2D.
         field: A key of the region types isosurface. Required.
         file: A key of the region types stl, obj. Required; 2D.
-        filled: A key of a region (docs/input.md#regions).
-        flip: A key of a region (docs/input.md#regions).
-        inner_radius: A key of the region types cylinder, annulus.
-        length: A key of the region types cylinder, cone, frustum. 2D.
+        filled: (filled regions and flat surfaces) `false`: the region's boundary instead (default `true`;
+            below).
+        flip: (surfaces and curves) `true` reverses the side they face (below).
+        inner_radius: Inner radius [m] of a `cylinder` (default 0: solid) or `annulus`.
+        length: Length [m] of a `cylinder` (default infinite) or `cone` along its axis. 2D.
         major_radius: A key of the region types torus. 2D.
         minor_radius: A key of the region types torus. 2D.
-        normal: A key of the region types annulus, rectangle, disk, circle, ellipse, half_space.
-        of: A key of the region types boundary, interior. 2D.
+        normal: Normal of a 3D flat surface or curve, or of a `half_space`.
+        of: (`boundary`, `interior`) The region whose boundary or interior it is, a table or a name. 2D.
         pivot: Center of `scale` and `rotate` (default the origin).
-        point: A key of the region types half_space.
-        radius: A key of the region types sphere, disk, cylinder, annulus, circle.
-        reference: A key of the region types rectangle, circle, ellipse. 3D.
-        regions: A key of the region types union, intersection, difference. 2D.
+        point: A point [m] of a `half_space`'s plane (default the origin).
+        radius: Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`.
+        reference: (3D flat surfaces and curves) A vector not along `normal` giving the first in-plane axis
+            (below). 3D.
+        regions: (`union`, `intersection`, `difference`) The regions combined, tables or names. 2D.
         repeat: Copies of the region (after its transforms), whose union it becomes: `{count = N, translate =
             [...]}` (copy `j` translated `j` times) or `{count = N, rotate = ..., pivot = [...]}` (rotated `j`
             times, `rotate` as above but an angle about an axis; `pivot` default the origin), or a list of them,
             which repeats the copies of the levels before it (copy `k` numbered with the first level listed
             fastest). Regions of primitives only; default none. Arrays of copies.
-        resolution: A key of a region (docs/input.md#regions).
+        resolution: (extracted surfaces and curves) Halvings of each cell's triangles (tetrahedra) where they
+            cross it (below).
         rotate: 3D: `{axis = [...], angle = degrees}` or `{axes = [[...], [...], [...]]}` (the region's x, y, z
             axes in world coordinates, orthonormal and right-handed); 2D: an angle in degrees, counterclockwise;
             about `pivot`.
         scale: A number, or one factor per axis; about `pivot`.
-        semi_axes: A key of the region types ellipsoid.
-        size: A key of the region types box, rectangle.
+        semi_axes: Semi-axes [m] of an `ellipsoid` or `ellipse`.
+        size: Edge lengths [m] of a `box` or `rectangle`.
         top_radius: A key of the region types cone, frustum. 2D.
         translate: A displacement.
-        type: A key of a region (docs/input.md#regions). One of annulus, boundary, box, circle, cone, cylinder,
-            difference, disk, ellipse, ellipsoid, frustum, half_space, implicit, interior, intersection, isosurface,
-            obj, polygon, rectangle, sphere, stl, torus, union, where; required.
+        type: The kind of region: a primitive, a boolean, `boundary` or `interior`, or `where` or `isosurface`
+            (table above). One of annulus, boundary, box, circle, cone, cylinder, difference, disk, ellipse,
+            ellipsoid, frustum, half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle,
+            sphere, stl, torus, union, where; required.
         units: A key of the region types stl, obj. Required; 2D.
         value: A key of the region types isosurface.
-        vertices: A key of the region types polygon.
+        vertices: Vertices [m] of a `polygon`.
         """
         super().__init__("", {'a': a, 'axis': axis, 'b': b, 'base': base, 'base_radius': base_radius, 'bounds': bounds, 'center': center, 'condition': condition, 'edge': edge, 'f': f, 'field': field, 'file': file, 'filled': filled, 'flip': flip, 'inner_radius': inner_radius, 'length': length, 'major_radius': major_radius, 'minor_radius': minor_radius, 'normal': normal, 'of': of, 'pivot': pivot, 'point': point, 'radius': radius, 'reference': reference, 'regions': regions, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'semi_axes': semi_axes, 'size': size, 'top_radius': top_radius, 'translate': translate, 'type': type, 'units': units, 'value': value, 'vertices': vertices})
 
@@ -288,8 +293,8 @@ class MeshTransformRotate(Table):
 
     def __init__(self, *, angle: object = None, axis: object = None):
         r"""
-        angle: 3D.
-        axis: 3D.
+        angle: (3D) The angle of `rotate`, in degrees unless given a unit. 3D.
+        axis: (3D) The axis of `rotate`, through the origin. 3D.
         """
         super().__init__('mesh.transform.rotate', {'angle': angle, 'axis': axis})
 
@@ -335,9 +340,11 @@ class OutputMixtureProgress(Table):
 
     def __init__(self, *, T_burnt: float | str | tuple | None = None, T_unburnt: float | str | tuple | None = None, species: object = None):
         r"""
-        T_burnt: Temperature (K), a number in SI units or a quantity with its unit; required; 3D.
-        T_unburnt: Temperature (K), a number in SI units or a quantity with its unit; required; 3D.
-        species: 3D.
+        T_burnt: Temperatures of the unburnt and burnt gas, from which the progress variable is the reduced
+            temperature. Temperature (K), a number in SI units or a quantity with its unit; required; 3D.
+        T_unburnt: Temperatures of the unburnt and burnt gas, from which the progress variable is the reduced
+            temperature. Temperature (K), a number in SI units or a quantity with its unit; required; 3D.
+        species: The species whose mass fractions sum to the progress variable. 3D.
         """
         super().__init__('output.mixture.progress', {'T_burnt': T_burnt, 'T_unburnt': T_unburnt, 'species': species})
 
@@ -359,17 +366,29 @@ class ParticlesInjectorsDiameter(Table):
 
     def __init__(self, *, basis: Literal['mass', 'number'] | str | None = None, diameters: list | None = None, distribution: Literal['log_normal', 'nukiyama_tanasawa', 'rosin_rammler', 'table', 'uniform'] | str | None = None, exponent: object = None, max: float | str | tuple | Expression | None = None, median: float | str | tuple | Expression | None = None, min: float | str | tuple | Expression | None = None, pdf: list | None = None, sigma: object = None, size: float | str | tuple | Expression | None = None, spread: object = None):
         r"""
-        basis: One of mass, number; required; 2D.
-        diameters: Length (m), a number in SI units or a quantity with its unit; required; 2D.
-        distribution: One of log_normal, nukiyama_tanasawa, rosin_rammler, table, uniform; required; 2D.
-        exponent: Required; 2D.
-        max: Length (m), a number in SI units or a quantity with its unit; 2D.
-        median: Length (m), a number in SI units or a quantity with its unit; required; 2D.
-        min: Length (m), a number in SI units or a quantity with its unit; 2D.
-        pdf: M^-1, a number in SI units or a quantity with its unit; required; 2D.
-        sigma: Required; 2D.
-        size: Length (m), a number in SI units or a quantity with its unit; required; 2D.
-        spread: Required; 2D.
+        basis: `"number"` (the PDF of the particles' diameters) or `"mass"` (of their mass). Required. One of
+            mass, number; required; 2D.
+        diameters: (`table`) Diameters, increasing, and the PDF at each. Length (m), a number in SI units or a
+            quantity with its unit; required; 2D.
+        distribution: `"rosin_rammler"` (`size` X, `spread` q: 1 - F = exp(-(d/X)^q)), `"log_normal"` (`median`,
+            `sigma` of ln d), `"nukiyama_tanasawa"` (`size` X, `spread` q, `exponent` p: f ~ d^p exp(-(d/X)^q)),
+            `"uniform"` (`min`, `max`) or `"table"` (`diameters` and `pdf`, linear between them). Required. One of
+            log_normal, nukiyama_tanasawa, rosin_rammler, table, uniform; required; 2D.
+        exponent: (`nukiyama_tanasawa`) Exponent p. Required; 2D.
+        max: Diameters it is clipped to, default the 1e-9 and 1 - 1e-9 quantiles of the distribution in its
+            basis (the support of `"uniform"` and `"table"`). Length (m), a number in SI units or a quantity with
+            its unit; 2D.
+        median: (`log_normal`) Median diameter and the standard deviation of ln d. Length (m), a number in SI
+            units or a quantity with its unit; required; 2D.
+        min: Diameters it is clipped to, default the 1e-9 and 1 - 1e-9 quantiles of the distribution in its
+            basis (the support of `"uniform"` and `"table"`). Length (m), a number in SI units or a quantity with
+            its unit; 2D.
+        pdf: (`table`) Diameters, increasing, and the PDF at each. M^-1, a number in SI units or a quantity with
+            its unit; required; 2D.
+        sigma: (`log_normal`) Median diameter and the standard deviation of ln d. Required; 2D.
+        size: (`rosin_rammler`, `nukiyama_tanasawa`) Size X and spread q. Length (m), a number in SI units or a
+            quantity with its unit; required; 2D.
+        spread: (`rosin_rammler`, `nukiyama_tanasawa`) Size X and spread q. Required; 2D.
         """
         super().__init__("", {'basis': basis, 'diameters': diameters, 'distribution': distribution, 'exponent': exponent, 'max': max, 'median': median, 'min': min, 'pdf': pdf, 'sigma': sigma, 'size': size, 'spread': spread})
 
@@ -643,16 +662,15 @@ class InitializeRegions(Table):
 
     def __init__(self, *, C: str | Expression | None = None, T: object = None, X: object = None, Y: object = None, Z: object = None, balance: object = None, cells: Literal['center', 'volume_fraction'] | str | None = None, name: str | None = None, p: object = None, priority: int | None = None, region: Region | dict | Inline | str | None = None, rho: object = None, turbulence: InitializeRegionsTurbulence | dict | Inline | str | None = None, u: object = None):
         r"""
-        C: Required.
+        C: (`gas = "flamelet"`) Mixture fraction and progress variable inside, as in `[initialize]`; unset keeps
+            those below. Required.
         T: Values inside: numbers, quantities with units, or expressions. At most two of `rho`, `p`, `T`; one
             alone keeps the pressure below (else its temperature). Unset keys keep the state below.
-        X: (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below; `Z` and
-            `C` with `gas = "flamelet"`.
-        Y: (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below; `Z` and
-            `C` with `gas = "flamelet"`.
-        Z: A key of the input.
-        balance: (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below; `Z`
-            and `C` with `gas = "flamelet"`.
+        X: (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below.
+        Y: (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below.
+        Z: (`gas = "flamelet"`) Mixture fraction and progress variable inside, as in `[initialize]`; unset keeps
+            those below.
+        balance: (mixtures) The composition inside, as in `[initialize]`; unset keeps the composition below.
         cells: `volume_fraction` (default): cell averages, cut cells mixing by volume; `center`: cells whose
             centroid is inside take the region's state whole. One of center, volume_fraction.
         name: Name in the terminal output; without it, the entry's place, e.g. `initialize.regions[0]`.
@@ -813,10 +831,13 @@ class MeshCurved(Table):
         rotate: 2D.
         scale: 2D.
         translate: 2D.
-        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-            union, where; required; 2D.
-        zone: Required; 2D.
+        type: The surface (2D: curve) the zone lies on: a filled region with `filled = false` (its whole
+            boundary), `{type = "boundary", of = ...}` of one, or in 2D a `circle` or `ellipse`. A filled region
+            without `filled = false` is an error. Before 0.9.0: `shape` (where `"sphere"` and `"cylinder"` meant
+            their surfaces), removed in 0.10.0; `mallard input upgrade` rewrites it. One of annulus, boundary,
+            circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum, half_space, implicit, interior,
+            intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus, union, where; required; 2D.
+        zone: Boundary zone to curve. Required; 2D.
         """
         super().__init__("", {'center': center, 'edge': edge, 'filled': filled, 'flip': flip, 'inner_radius': inner_radius, 'length': length, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type, 'zone': zone})
 
@@ -1435,6 +1456,7 @@ class Boundaries(Table):
     _keys = {
         'C': ('C', 'value', None),
         'T': ('T', 'quantity', None),
+        'T0': ('T0', 'quantity', None),
         'X': ('X', 'map', None),
         'Y': ('Y', 'map', None),
         'Z': ('Z', 'value', None),
@@ -1449,6 +1471,7 @@ class Boundaries(Table):
         'nscbc': ('nscbc', 'table', 'BoundariesNscbc'),
         'origin': ('origin', 'value', None),
         'p': ('p', 'quantity', None),
+        'p0': ('p0', 'quantity', None),
         'precursor': ('precursor', 'table', 'BoundariesPrecursor'),
         'profile': ('profile', 'value', None),
         'q': ('q', 'quantity', None),
@@ -1462,38 +1485,68 @@ class Boundaries(Table):
         'where': ('where', 'value', None),
     }
 
-    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | Expression | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, mass_flux: float | str | tuple | Expression | None = None, mdot: float | str | tuple | Expression | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | Expression | None = None, precursor: BoundariesPrecursor | dict | Inline | str | None = None, profile: object = None, q: float | str | tuple | Expression | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | Expression | None = None):
+    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | Expression | None = None, T0: float | str | tuple | Expression | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, mass_flux: float | str | tuple | Expression | None = None, mdot: float | str | tuple | Expression | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | Expression | None = None, p0: float | str | tuple | Expression | None = None, precursor: BoundariesPrecursor | dict | Inline | str | None = None, profile: object = None, q: float | str | tuple | Expression | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | Expression | None = None):
         r"""
-        C: Default 0.0.
-        T: Temperature (K), a number in SI units or a quantity with its unit; required.
-        X: A key of the input.
-        Y: A key of the input.
-        Z: Default 0.0.
-        average: Default false.
-        balance: A key of the input.
-        corners: A key of the input.
+        C: (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"`
+            takes the table's burnt value at `Z`.
+        T: Temperature [K]: of the inflow (`inlet_state`, `inlet_mass_flow`), free stream (`farfield`) or wall
+            (`wall_isothermal`). Temperature (K), a number in SI units or a quantity with its unit; required.
+        T0: (`inlet_stagnation`) Stagnation pressure [Pa] and temperature [K]. Temperature (K), a number in SI
+            units or a quantity with its unit; required; 2D.
+        X: (inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in
+            [`[initialize]`](#initialize).
+        Y: (inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in
+            [`[initialize]`](#initialize).
+        Z: (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"`
+            takes the table's burnt value at `Z`.
+        average: (`outlet_pressure`) `true`: shift the pressure of subsonic faces so that its area average over
+            the boundary is `p`, which may then depend on `t` only (default `false`; not with `nscbc` or mixtures).
+        balance: (inlets, mixtures) Species taking `1 - sum` of the listed fractions.
+        corners: found from the patch's outline, where it turns by more than 30 degrees; 3D: the four corners of
+            the patch [m], where `(u, v)` is (0, 0), (1, 0), (1, 1) and (0, 1), each moved to the nearest node of
+            the outline; `[]` for a patch without corners (a disk). 3D.
         data: A key of the input.
-        direction: A key of the input.
-        mass_flux: Mass flux (kg m^-2 s^-1), a number in SI units or a quantity with its unit; 2D.
-        mdot: Mass flow (kg s^-1), a number in SI units or a quantity with its unit; 2D.
-        name: Required.
+        direction: Flow direction of inlets, or direction of a wall's speed `u`: `N_DIM` numbers or expressions,
+            normalized at each face (default the inward normal; not with a vector `u` or `mass_flux`).
+        mass_flux: (`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the
+            flow's direction; not with `mdot`. Mass flux (kg m^-2 s^-1), a number in SI units or a quantity with its
+            unit; 2D.
+        mdot: (`inlet_mass_flow`) Total mass flow through the entry's faces [kg/s; per unit depth in 2D, per
+            radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux`. Mass flow (kg
+            s^-1), a number in SI units or a quantity with its unit; 2D.
+        name: The boundary zone of the mesh the entry applies to (required). Required.
         nscbc: A key of the input.
-        origin: A key of the input.
-        p: Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
+        origin: from the coordinate axes (guide); A point [m] where `u` starts: `(u, v)` is (0, 0) at the corner
+            of a four-sided patch nearest to it, `u` is 0 at the face of a ring or a disk nearest to it, or at the
+            end of a 2D boundary nearest to it, at any distance; a point as near to two of them (within 1% of the
+            patch's size) is an error. Not with four `corners`.
+        p: Pressure [Pa]: of the inflow (`inlet_state`), free stream (`farfield`), exterior (`dirichlet`), or
+            imposed at an outlet (`outlet_pressure`). Pressure (kg m^-1 s^-2), a number in SI units or a quantity
+            with its unit; required.
+        p0: (`inlet_stagnation`) Stagnation pressure [Pa] and temperature [K]. Pressure (kg m^-1 s^-2), a number
+            in SI units or a quantity with its unit; required; 2D.
         precursor: A key of the input.
-        profile: 2D.
-        q: Heat flux (kg s^-3), a number in SI units or a quantity with its unit; required; 2D.
-        rho: 2D.
-        toward: A key of the input.
+        profile: (`inlet_mass_flow`, with `mdot`) Shape of the mass flux along the inlet, an expression of `x`,
+            `y`, `z`, `t`, non-negative, rescaled to `mdot` at every stage (default uniform). 2D.
+        q: (`wall_heat_flux`) Heat flux into the fluid [W/m^2]. Heat flux (kg s^-3), a number in SI units or a
+            quantity with its unit; required; 2D.
+        rho: (`dirichlet`) Exterior density [kg/m^3]. 2D.
+        toward: from the coordinate axes; 3D, with `origin`: a point [m] `u` grows toward: along the side to the
+            corner next to the origin's that is nearest to it, or around a ring or a disk the way that reaches it
+            sooner. 3D.
         turbulence: A key of the input.
-        type: One of dirichlet, farfield, inlet_mass_flow, inlet_stagnation, inlet_state, outlet_extrapolation,
-            outlet_pressure, symmetry, wall_adiabatic, wall_heat_flux, wall_isothermal; required.
-        u: A key of the input.
+        type: The condition, one of the types above (required). One of dirichlet, farfield, inlet_mass_flow,
+            inlet_stagnation, inlet_state, outlet_extrapolation, outlet_pressure, symmetry, wall_adiabatic,
+            wall_heat_flux, wall_isothermal; required.
+        u: Velocity [m/s]: the inflow (`inlet_state`), free-stream (`farfield`), exterior (`dirichlet`) or wall
+            velocity, a vector or (walls, `inlet_state`) a speed along `direction`.
         wall_model: A key of the input.
-        walls: A key of the input.
-        where: A key of the input.
+        walls: the faces of every `wall_adiabatic`, `wall_isothermal` and `wall_heat_flux` entry; Zones `n` and
+            `n_m` measure the distance from, of any type (a non-empty list).
+        where: An expression of `x`, `y`, `z`: the entry takes the faces of the zone whose centers satisfy it,
+            so that several entries share a zone. Not of `t`, the local coordinates or the data.
         """
-        super().__init__(f"boundaries[{index}]", {'C': C, 'T': T, 'X': X, 'Y': Y, 'Z': Z, 'average': average, 'balance': balance, 'corners': corners, 'data': data, 'direction': direction, 'mass_flux': mass_flux, 'mdot': mdot, 'name': name, 'nscbc': nscbc, 'origin': origin, 'p': p, 'precursor': precursor, 'profile': profile, 'q': q, 'rho': rho, 'toward': toward, 'turbulence': turbulence, 'type': type, 'u': u, 'wall_model': wall_model, 'walls': walls, 'where': where})
+        super().__init__(f"boundaries[{index}]", {'C': C, 'T': T, 'T0': T0, 'X': X, 'Y': Y, 'Z': Z, 'average': average, 'balance': balance, 'corners': corners, 'data': data, 'direction': direction, 'mass_flux': mass_flux, 'mdot': mdot, 'name': name, 'nscbc': nscbc, 'origin': origin, 'p': p, 'p0': p0, 'precursor': precursor, 'profile': profile, 'q': q, 'rho': rho, 'toward': toward, 'turbulence': turbulence, 'type': type, 'u': u, 'wall_model': wall_model, 'walls': walls, 'where': where})
 
 class Check(Table):
     """[check]: the keys of this table the case sets."""
@@ -1678,14 +1731,14 @@ class Initialize(Table):
             (compatibility). Required.
         limiter: `bounds` (default): each polynomial stays within the averages of its cell and vertex neighbors
             (one factor for the density and the species); `none` keeps the full order, for smooth fields.
-        mesh: A key of the input.
+        mesh: The source run's `[mesh]` table (a generated mesh or a mesh file).
         n_subdivisions: (`analytical`, and any state with regions or turbulence) Resolution of the cell
             averages. 2D: each cell's triangles are split into `n_subdivisions`² sub-triangles (default 4). 3D: each
             of the cell's tetrahedra is split into `n_subdivisions`³ sub-tetrahedra, each with a 14-point degree-5
             rule (default 1).
         p: `constant`: `p` and `T`; `analytical`: exactly two of the three, as expressions in `x`, `y`, `z`.
             Pressure (kg m^-1 s^-2), a number in SI units or a quantity with its unit; required.
-        periodic: A key of the input.
+        periodic: The source mesh's periodic zone pairs, as `[[periodic]]` (default: the run's `[[periodic]]`).
         regions: A key of the input.
         rho: `constant`: `p` and `T`; `analytical`: exactly two of the three, as expressions in `x`, `y`, `z`.
         turbulence: A key of the input.
@@ -1822,14 +1875,16 @@ class Mesh(Table):
             owned cells within those vertex layers of another rank's cells after the other owned cells; see cell
             numbering. Results, restart and output files do not depend on it. One of auto, hilbert, input.
         curved: Required.
-        curved_geometry: Default true.
+        curved_geometry: `false` ignores high-order nodes and `[[mesh.curved]]`: straight-sided faces everywhere
+            (curved boundaries). Default `true`.
         filename: (`file`) Mallard HDF5 mesh (`.h5` or `.hdf5`, see below), ASCII Gmsh mesh (format 2.2 or 4.1),
             CGNS file (`.cgns`), ANSYS Fluent mesh or case file (`.msh`, `.cas`; ASCII or binary), or OpenFOAM
             polyMesh (a directory: the case, its `constant/polyMesh`, or anything between), of triangles and/or
             quadrilaterals (2D), or tetrahedra, pyramids, prisms and/or hexahedra (3D); see mesh files below.
         r_inner: Radii (default 1 and 2). Length (m), a number in SI units or a quantity with its unit.
         r_outer: Radii (default 1 and 2). Length (m), a number in SI units or a quantity with its unit.
-        stretching: A key of the input.
+        stretching: (generated meshes) Clustering of the nodes toward both ends of each direction, `[beta_x,
+            beta_y]` (`[beta_x, beta_y, beta_z]` in 3D), below (default uniform).
         transform: A key of the input.
         type: `file` (the default), `cartesian` (quads), `cartesian_tri` (each quad split into two triangles
             along its bottom-left to top-right diagonal), `wedge` (quads over an 8 degree compression ramp starting
@@ -2257,7 +2312,7 @@ class Probes(Table):
         copies: `"combined"` (default): a region with `repeat` is one region; `"each"`: one probe per copy,
             `<name>_copy<k>`, each writing its reductions to `reductions_file` with `_copy<k>` before the extension
             (Arrays of copies). One of combined, each.
-        end: A key of the input.
+        end: (`line`, or without `type`) The ends of the line [m].
         fields: Any of the `[statistics]` fields, `U` and `RHOU` for all components, `Y_*` and `RHOY_*` for
             every species; and the averages `[statistics]` keeps (`MEAN_<A>`, `MEAN_U`, `COV_<A>_<B>`,
             `PHASE_<bin>_<A>`), each sample's the value of its cell in both `sampling` modes. Required.
@@ -2271,12 +2326,12 @@ class Probes(Table):
             step is shortened to land on each output time, as for `[[write_data]]`.
         moment_center: Point about which `moment` takes the moments, default the origin. Length (m), a number in
             SI units or a quantity with its unit; 2D.
-        n_points: Default 0.
+        n_points: Samples of a curve, `[n_u, n_v]` of a `surface`, or a grid of samples of a region (below).
         name: Probe name. Required.
         pivot: Transform of the geometry, as for regions: scaled (a factor, or one per axis), then rotated (2D:
             `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...],
             [...]]}`), both about `pivot` (default the origin), then translated.
-        point: A key of the input.
+        point: (`point`, `cut_plane`, or without `type`) The point [m].
         reductions: Any of `integral`, `mean`, `favre`, `min`, `max`, `rms`, and for boundary probes `moment`
             (below); default none, and `["integral", "mean", "min", "max"]` with `region`. One of favre, integral,
             max, mean, min, moment, rms.
@@ -2299,7 +2354,7 @@ class Probes(Table):
             `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...],
             [...]]}`), both about `pivot` (default the origin), then translated.
         spectra: Time spectra of the samples or reductions (table below); default none.
-        start: A key of the input.
+        start: (`line`, or without `type`) The ends of the line [m].
         time_interval: Every this many steps (default 1) / this much simulation time; with `time_interval` the
             time step is shortened to land on each output time, as for `[[write_data]]`. Time (s), a number in SI
             units or a quantity with its unit.
@@ -2417,7 +2472,7 @@ class Source(Table):
             region (they read the same variables).
         rhoE: Expressions (default none) for the mass, momentum and energy sources, as in `[[sources]]` without
             a region (they read the same variables).
-        rhoY: 2D.
+        rhoY: (mixtures) Table of species partial-density sources, as in `[[sources]]`. 2D.
         rhou: Expressions (default none) for the mass, momentum and energy sources, as in `[[sources]]` without
             a region (they read the same variables).
         time_dependent: Ignored, with a warning: expressions of `t` are re-evaluated at every stage on the

@@ -1,8 +1,10 @@
 {
+ "description": "(`mixture`) Phase of the file to use; default the first",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "for_types": [
   "euler",
   "navier_stokes"

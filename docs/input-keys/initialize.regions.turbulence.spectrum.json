@@ -1,8 +1,10 @@
 {
  "default": "\"von_karman_pao\"",
+ "description": "`von_karman_pao` (default), `passot_pouquet`, or `table` (a CSV `file`)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializeturbulence",
  "models": {
   "passot_pouquet": {
    "cite": "Passot & Pouquet 1987",

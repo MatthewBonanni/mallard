@@ -1,9 +1,11 @@
 {
  "default": "\"mallard.jsonl\"",
+ "description": "The machine-readable run record, one JSON record per line: a start record with the run block, a progress record per progress row, an output record per file written, warnings and errors, and an end record ([format](docs/guide/output.md#run-record-mallardjsonl)). Appended to when the run starts from a restart file. `\"\"` writes none. Default `\"mallard.jsonl\"`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "path": {
   "extensions": [
    ".jsonl"

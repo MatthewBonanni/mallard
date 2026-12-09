@@ -1,7 +1,9 @@
 {
+ "description": "(3D flat surfaces and curves) A vector not along `normal` giving the first in-plane axis (below)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#regions",
  "for_types": [
   "circle",
   "ellipse",

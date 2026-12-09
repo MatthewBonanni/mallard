@@ -1,8 +1,10 @@
 {
+ "description": "Path of an HDF5 file of every cell's reconstruction stencils as the run builds them, written once at the setup ([layout](docs/guide/output.md#mesh-and-stencil-fields)). Needs HDF5. Default none: no stencil file",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "path": {
   "io": "output",
   "kind": "file"

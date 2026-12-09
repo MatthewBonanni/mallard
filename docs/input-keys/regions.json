@@ -1,8 +1,10 @@
 {
+ "description": "Each key of `[regions]` (equivalently a table `[regions.<name>]`) names a region, which any `region` key, and any part of a boolean, may give by its name instead of a table. A named region is read, and its volume fractions computed, once for all the keys that name it. A name that is not defined is an error listing the defined ones and the regions of the mesh, a named region whose parts name it again (directly or through others) is an error naming the cycle, and a named region nothing uses is an unused key. `edge` belongs to the outermost region: a named region with `edge` may not be a part of a boolean.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#named-regions-regions",
  "form": "named",
  "set_in": [
   "examples/hot_gas_regions/input.toml",

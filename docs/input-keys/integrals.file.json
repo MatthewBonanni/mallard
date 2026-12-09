@@ -1,9 +1,11 @@
 {
  "default": "\"integrals.csv\"",
+ "description": "Output file, default `integrals.csv`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#integrals",
  "path": {
   "extensions": [
    ".csv"

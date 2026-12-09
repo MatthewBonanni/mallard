@@ -1,7 +1,9 @@
 {
+ "description": "`reaction` only, required: the streams of the mixture fraction, as in [`[output.mixture]`](#outputmixture): a composition or the name of a `[[boundaries]]` entry of uniform composition; those the table was built with",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#lescombustion",
  "references": "species",
  "set_in": [
   "examples/triple_flame/tfles/input.toml"

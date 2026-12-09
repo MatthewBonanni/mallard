@@ -1,7 +1,9 @@
 {
+ "description": "(`union`, `intersection`, `difference`) The regions combined, tables or names",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "for_types": [
   "difference"
  ],
