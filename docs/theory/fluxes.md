@@ -6,7 +6,7 @@ large-eddy simulation, their extension to gas mixtures, the species fluxes,
 and the discrete viscous and diffusive fluxes. Face states come from
 [Finite-volume discretization and reconstruction](finite_volume.md). Usage: [Numerics](../guide/numerics.md);
 the carbuncle and stationary-shock studies:
-[Numerical methods](../numerics/overview.md#stationary-shocks-on-cell-faces).
+[Numerical studies](../numerics/overview.md#stationary-shocks-on-cell-faces).
 
 All solvers take the reconstructed states as
 $\mathbf{W} = [\rho, \mathbf{u}, p]$ on each side and a unit normal
@@ -657,6 +657,17 @@ The value of $\alpha$ was chosen by measuring both effects:
 The stiffness panels are the 2D boxes (quadrilaterals and triangles: square,
 aspect ratio 10, and stretched); the data and how they were measured are in
 `tools/docs/jump_damping.py`.
+
+The polynomials are those of the conservative variables; $\nabla \mathbf{u}$
+and $\nabla T$ follow from them and the face values by the chain rule, and the
+stress and heat flux are integrated with the convective flux's Gauss rule.
+Faces next to a troubled cell or a cell whose polynomial is inadmissible at a
+face point (its face values are then its mean) keep the
+least-squares gradients of [Face values and gradients](#face-values-and-gradients).
+The operator is stiffer than the compact one (1D symbol up to $8.2/h^2$
+against $4/h^2$). Each cell's coefficients are stored once per stage (in the
+unscaled frame, $N_k \times (d + 2)$ values per cell), and the halo cells next
+to partition faces receive theirs from their owners.
 
 ### Single gas
 

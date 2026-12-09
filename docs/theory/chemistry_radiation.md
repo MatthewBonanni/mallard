@@ -5,7 +5,7 @@ stiff integrator that advances them, how they are coupled to the flow by
 operator splitting, and the optically thin radiation model. Chemistry needs
 a gas mixture ([Thermodynamics and transport of mixtures](thermodynamics_transport.md)) and a `[chemistry]`
 table. Usage: [Thermochemistry](../guide/thermochemistry.md); measured
-splitting errors: [Numerical methods](../numerics/overview.md#time-step).
+splitting errors: [Numerical studies](../numerics/overview.md#time-step).
 
 ## Finite-rate kinetics
 
