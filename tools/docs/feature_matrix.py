@@ -183,6 +183,7 @@ OTHER_GUARDS = [
     ("src/solver/probes.cpp", "is not supported for a moving region"),
     ("src/common/region_input.cpp", "only filled regions move"),
     ("src/particles/particles.cpp", "are not available for droplets yet"),
+    ("src/particles/particle_lagrangian.cpp", "separations across rotational periodic sides are not supported"),
     ("src/solver/solver.cpp", "is not available yet with chemistry.coupling"),
     ("src/solver/solver.cpp", "is not available for flamelet gases yet"),
     ("src/solver/solver.cpp", "is not available for gas mixtures yet"),

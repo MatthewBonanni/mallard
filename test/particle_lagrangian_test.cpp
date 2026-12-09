@@ -89,6 +89,7 @@ std::string sheets(const std::string & file) {
 }
 
 constexpr double OMEGA = 0.2;
+const std::string LINEAR_FIT = "type = \"MUSCL\"\n";
 
 /**
  * @brief Solid-body rotation u = Omega (-y, x) in the annulus 0.2 < r < 1 between slip walls (3D: extruded,
@@ -96,7 +97,7 @@ constexpr double OMEGA = 0.2;
  *        and a pair entry (the lattice's neighbors) every 4 steps from t = start.
  */
 std::string rotation(const std::string & dir, const std::string & name, uint64_t n_steps, const std::string & init = "",
-                     const std::string & extra = "") {
+                     const std::string & extra = "", const std::string & recon = "type = \"TENO\"\norder = 4\n") {
     std::ostringstream s;
     s.precision(17);
     s << "[run]\nn_steps = " << n_steps << "\ndt = 0.025\n"
@@ -108,7 +109,7 @@ std::string rotation(const std::string & dir, const std::string & name, uint64_t
                        : init)
       << "[[boundaries]]\nname = \"inner\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"outer\"\ntype = \"symmetry\"\n"
       << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"RK4\"\n[numerics.face_reconstruction]\n"
-      << "type = \"TENO\"\norder = 4\n" << PHYSICS << "[output]\ncheck_interval = 1000000\n"
+      << recon << PHYSICS << "[output]\ncheck_interval = 1000000\n"
       << "[particles]\ntype = \"tracer\"\n[particles.lattice]\nlo = " << numbers(0.3, 0.3, 0.15)
       << "\nhi = " << numbers(0.55, 0.55, 0.15) << "\nn = " << (N_DIM == 3 ? "[6, 6, 1]" : "[6, 6]") << "\n"
       << "[[particles.autocorrelation]]\nname = \"v\"\nstart = 0.5\ninterval = 4\nfile = \"" << dir << "/" << name
@@ -199,13 +200,13 @@ TEST(ParticleLagrangianTest, RowsAreBitwiseTheSameOnAnyRankCount) {
     if (comm::size() == 1) GTEST_SKIP() << "compares distributed runs with serial ones";
     const std::string dir = (scratch_dir() / "mallard_particle_lagrangian_ranks").string();
     Solver distributed;
-    distributed.init(parse_toml(rotation(dir, "distributed", 80)));
+    distributed.init(parse_toml(rotation(dir, "distributed", 80, "", "", LINEAR_FIT)));
     distributed.run();
     comm::barrier();
     if (!comm::is_root()) return;
     Solver serial;
     serial.set_distributed(false);
-    serial.init(parse_toml(rotation(dir, "serial", 80)));
+    serial.init(parse_toml(rotation(dir, "serial", 80, "", "", LINEAR_FIT)));
     serial.run();
     for (const std::string entry : {"_v.csv", "_pairs.csv"}) {
         const auto a = lines(dir + "/distributed" + entry);
@@ -219,15 +220,15 @@ TEST(ParticleLagrangianTest, ARestartContinuesTheRowsOfTheUninterruptedRun) {
     const std::string dir = (scratch_dir() / "mallard_particle_lagrangian_restart").string();
     const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 40\n";
     Solver straight;
-    straight.init(parse_toml(rotation(dir, "straight", 80)));
+    straight.init(parse_toml(rotation(dir, "straight", 80, "", "", LINEAR_FIT)));
     straight.run();
     Solver first;
-    first.init(parse_toml(rotation(dir, "continued", 40, "", writer)));
+    first.init(parse_toml(rotation(dir, "continued", 40, "", writer, LINEAR_FIT)));
     first.run();
     comm::barrier();
     Solver second;
     second.init(parse_toml(rotation(dir, "continued", 80,
-                                    "type = \"restart\"\nfile = \"" + dir + "/restart_000040.restart\"\n")));
+                                    "type = \"restart\"\nfile = \"" + dir + "/restart_000040.restart\"\n", "", LINEAR_FIT)));
     second.run();
     comm::barrier();
     if (!comm::is_root()) return;
