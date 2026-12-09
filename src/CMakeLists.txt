@@ -116,6 +116,7 @@ add_library(MallardCore STATIC
     solver/solver_mesh_fields.cpp
     solver/check_report.cpp
     solver/cost_model.cpp
+    solver/restart_changes.cpp
     solver/run_report.cpp
     solver/solver_resolution.cpp
     solver/solver_chemistry.cpp
@@ -444,6 +445,7 @@ endif()
 add_library(MallardCommands STATIC check_environment.cpp cli.cpp commands.cpp completion.cpp front_end.cpp install_verify.cpp run_main.cpp reactor_main.cpp mesh_convert.cpp info_main.cpp list_main.cpp expression_main.cpp diff_main.cpp extract_main.cpp convergence_main.cpp pack_main.cpp table_main.cpp validate_main.cpp session/session.cpp session/methods.cpp session/run_ctl.cpp)
 target_link_libraries(MallardCommands PUBLIC MallardCore)
 mallard_target_warnings(MallardCommands)
+target_sources(MallardCommands PRIVATE signal_main.cpp)
 
 add_executable(mallard main.cpp)
 target_link_libraries(mallard PRIVATE MallardCommands)

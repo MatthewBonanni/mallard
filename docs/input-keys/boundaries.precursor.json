@@ -1,8 +1,13 @@
 {
+ "description": "An `inlet_state` with `nscbc` and a `precursor` table takes its target velocity from the planes a precursor run wrote with a `[[probes]]` entry of `type = \"plane\"` and `format = \"planes\"`: loaded at setup, interpolated bilinearly to the faces and linearly in time at every stage, and looped over when the run outlasts them. The inlet takes no `u`. The planes and the inlet are normal to the same axis, the planes evenly spaced in time. Runs are bitwise the same on any number of ranks and across restarts. See the [guide](docs/guide/boundary_conditions.md#precursor-inflow-precursor).",
  "dims": [
+  2,
   3
  ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
+ "form": "table",
  "set_in": [
   "examples/precursor_channel/input.toml"
- ]
+ ],
+ "when": "type = \"inlet_state\""
 }

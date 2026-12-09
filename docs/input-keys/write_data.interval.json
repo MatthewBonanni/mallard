@@ -1,8 +1,10 @@
 {
+ "description": "Write every this many steps / this much simulation time (exactly one). With `time_interval` the time step is shortened to land on each output time.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_les/input.toml",

@@ -1104,6 +1104,8 @@ class Solver {
         /** @brief The largest part of the whole mesh on n ranks, as the run's partitioner would make it (serial). */
         PartSize check_part(const DistributedMesh & whole, int n_ranks, int ranks_per_node = 0) const;
         void check_settings(CheckReport & report) const;
+        /** @brief What a start from a restart file does with each key the case changes (restart_changes.h). */
+        void check_restart(CheckReport & report, const Input & case_input, const std::string & resolved) const;
         /** @brief The frame of each [[boundaries]] entry's local coordinates, for the case view. Collective. */
         void check_frames(CheckReport & r) const;
         /** @brief Each [[write_data]] entry's projected size per snapshot, with its high-order view's (collective). */
@@ -1526,8 +1528,9 @@ class Solver {
         Kokkos::DefaultExecutionSpace comm_space;      // high priority: exchanges and the work around them
 
         Input input;
-        bool check_only = false;      // within check()
-        bool collect_errors = false;  // within check() and read_keys(): see independently
+        bool check_only = false;       // within check()
+        bool collect_errors = false;   // within check() and read_keys(): see independently
+        bool restart_reached = false;  // check(): the setup got to the restart file, so restart_variables() holds
         SetupCache * setup_cache = nullptr;  // mallard session's stages of earlier setups (setup_cache.h), if any
         // With a setup cache, what the checks of the same setup share: the mesh's quality, its view without outlines
         mutable std::optional<MeshQuality> kept_quality;

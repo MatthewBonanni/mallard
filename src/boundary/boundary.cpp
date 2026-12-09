@@ -35,8 +35,8 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
         {T::WALL_ISOTHERMAL, {"T"}, {"u", "direction", "frame"}, wall},
         {T::WALL_HEAT_FLUX, {"q"}, {"u", "direction", "frame"}, wall},
         {T::INLET_STATE, {"u", "p", "T"}, {"direction", "frame"}, {"nscbc", "turbulence", "precursor", "composition", "u-field"}},
-        {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"composition"}},
-        {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"composition"}},
+        {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"nscbc", "composition"}},
+        {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"nscbc", "composition"}},
         {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc"}},
         {T::OUTLET_EXTRAPOLATION, {}, {}, {}},
         {T::FARFIELD, {"u", "p", "T"}, {"frame"}, {"u-field"}},
@@ -71,10 +71,10 @@ std::string guide(const std::string & anchor) { return "docs/guide/boundary_cond
                       .docs = guide(anchor)});
 }
 
-std::string quoted(const std::vector<std::string> & names) {
+std::string quoted(const std::vector<std::string> & names, const std::string & quote = "`") {
     std::string text;
     for (size_t i = 0; i < names.size(); i++) {
-        text += (i == 0 ? "" : (i + 1 == names.size() ? " or " : ", ")) + ("`" + names[i] + "`");
+        text += (i == 0 ? "" : (i + 1 == names.size() ? " or " : ", ")) + (quote + names[i] + quote);
     }
     return text;
 }
@@ -112,13 +112,19 @@ void read_nscbc(const Input & entry, const std::string & where, BoundaryConditio
     const Input & table = entry.at("nscbc");
     const std::string tw = where + ".nscbc";
     if (!table.is_table()) fail(entry, where, "nscbc", "must be a table", "Write nscbc = { L = ... }", anchor);
-    const bool inlet = bc.type == BoundaryType::INLET_STATE;
+    const bool inlet = bc.prescribes_composition();
     for (const char * key : {"sigma_T", "sigma_t"}) {
-        if (!inlet && table.as_table().entries().contains(key)) {
-            fail(table, tw, key, std::string("doesn't apply to an outlet's nscbc: it relaxes an inlet's ") +
-                                     (key[6] == 'T' ? "temperature" : "tangential velocity"),
-                 "Remove it", anchor);
+        if (bc.type == BoundaryType::INLET_STATE || !table.as_table().entries().contains(key)) continue;
+        const std::string what = key[6] == 'T' ? "temperature" : "tangential velocity";
+        if (!inlet) {
+            fail(table, tw, key, "doesn't apply to an outlet's nscbc: it relaxes an inlet's " + what, "Remove it",
+                 anchor);
         }
+        fail(table, tw, key,
+             "doesn't apply to the nscbc of `" + BOUNDARY_NAMES.at(bc.type) + "`, which imposes its " + what +
+                 (key[6] == 'T' ? (bc.type == BoundaryType::INLET_STAGNATION ? " (from T0 and the inflow speed)" : "")
+                                : " (along direction)"),
+             "Remove it; inlet_state's nscbc relaxes the " + what + " toward a target", anchor);
     }
     if (!table.contains("L")) {
         fail(table, tw, "L", "missing; nscbc needs L, a length of the domain",
@@ -145,7 +151,7 @@ void read_nscbc(const Input & entry, const std::string & where, BoundaryConditio
             fail(table, tw, "beta", "must be in [0, 1]", "", anchor);
         }
     }
-    if (inlet) {
+    if (bc.type == BoundaryType::INLET_STATE) {
         bc.relax[Relax::TEMPERATURE] = rate("sigma_T", -1.0_r);
         bc.relax[Relax::TANGENTIAL] = rate("sigma_t", -1.0_r);
     }
@@ -178,12 +184,22 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
     for (const auto & o : subtype.options) {
         for (const auto & k : boundary_option_keys(o)) taken.push_back(k);
     }
+    std::vector<std::string> not_taken;
     for (const auto & [key, owners] : key_owners()) {
-        if (!present(key) || std::find(taken.begin(), taken.end(), key) != taken.end()) continue;
+        std::vector<std::string> types;
+        for (const std::string & o : owners) types.push_back("\"" + o + "\"");
+        record_when("boundaries." + key, "type = " + quoted(types, ""));
+        if (std::find(taken.begin(), taken.end(), key) != taken.end()) {
+            input.as_table().contains(key);
+            continue;
+        }
+        not_taken.push_back(key);
+        if (!present(key)) continue;
         std::string message = "`" + key + "` doesn't apply to `" + type_str + "`";
         if (key == "nscbc" || key == "turbulence") message += " (not supported yet: " + PLANNED + ")";
         fail(input, where, key, message, "Use " + quoted(owners) + ", or remove " + key, anchor);
     }
+    input.as_table().not_applicable(not_taken);
     for (const auto & r : subtype.required) {
         if (r == "u" && bc.type == BoundaryType::INLET_STATE && present("turbulence") &&
             input.at("turbulence").is_table() && input.at("turbulence").as_table().entries().contains("profile")) {

@@ -1,9 +1,11 @@
 {
  "default": "[]",
+ "description": "Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on` (default none: the PDF only)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsconditional",
  "set_in": [
   "examples/flame_turbulence/input.toml",
   "examples/methane_spray/input.toml"
