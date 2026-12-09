@@ -1,8 +1,10 @@
 {
+ "description": "Table `point`, `axis` (3D only): the signed turns about the axis through the point",
  "dimension": "length (m)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesquantities",
  "required": true,
  "set_in": [
   "examples/tracer_vortex/input.toml"

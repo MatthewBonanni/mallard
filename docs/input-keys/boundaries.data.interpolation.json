@@ -1,8 +1,10 @@
 {
  "default": "\"linear\"",
+ "description": "(tables) `linear` (default) or `cubic` (4-point Lagrange per axis)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
  "set_in": [
   "examples/channel_inlet_data/input.toml"
  ],
