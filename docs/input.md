@@ -671,6 +671,7 @@ of the case's types, and the key catalog says which types take each key
 | `mdot` | (`inlet_mass_flow`) Total mass flow through the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux` |
 | `profile` | (`inlet_mass_flow`, with `mdot`) Shape of the mass flux along the inlet, an expression of `x`, `y`, `z`, `t`, non-negative, rescaled to `mdot` at every stage (default uniform) |
 | `direction` | Flow direction of inlets, or direction of a wall's speed `u`: `N_DIM` numbers or expressions, normalized at each face (default the inward normal; not with a vector `u` or `mass_flux`) |
+| `frame` | (walls, `inlet_state` and `farfield`, with [`[frame]`](#frame)) The frame of `u`: `relative` (default, the rotating frame) or `absolute`, the laboratory frame (a wall with no `u` is then at rest in the laboratory); not with `nscbc` |
 | `X` or `Y` | (inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in [`[initialize]`](#initialize) |
 | `balance` | (inlets, mixtures) Species taking `1 - sum` of the listed fractions |
 | `Z`, `C` | (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"` takes the table's burnt value at `Z` |
