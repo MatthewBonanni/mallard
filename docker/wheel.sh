@@ -39,7 +39,7 @@ cmake --build "$out/build-hdf5" --parallel "$jobs"
 cmake --install "$out/build-hdf5"
 
 stage="$out/package"
-rm -rf "$stage" && mkdir -p "$stage/mallard/lib"
+rm -rf "$stage" && mkdir -p "$stage/mallard"
 cp "$src/tools/pyproject.toml" "$stage/"
 cp "$src"/tools/mallard/*.py "$stage/mallard/"
 for dim in 2 3; do
@@ -47,9 +47,9 @@ for dim in 2 3; do
         -DMallard_ENABLE_TESTS=OFF -DMallard_ENABLE_MPI=OFF -DMallard_ENABLE_HDF5=ON -DHDF5_ROOT="$hdf5" \
         -DHDF5_USE_STATIC_LIBRARIES=ON -DMallard_ENABLE_ZLIB=ON -DMallard_INSTALL_COMPLETION=OFF "$@"
     cmake --build "$out/build-$dim" --parallel "$jobs" --target MallardLibrary
-    cp "$out/build-$dim/src/libmallard${dim}d.$suffix" "$stage/mallard/lib/"
+    cp "$out/build-$dim/src/libmallard${dim}d.$suffix" "$stage/mallard/"
 done
-if [ "$suffix" = so ]; then strip --strip-unneeded "$stage"/mallard/lib/*; else strip -x "$stage"/mallard/lib/*; fi
+if [ "$suffix" = so ]; then strip --strip-unneeded "$stage"/mallard/*.so; else strip -x "$stage"/mallard/*.dylib; fi
 
 rm -rf "$out/dist" && "$python" -m build --wheel --outdir "$out/dist" "$stage"
 # setuptools tags a wheel without extension modules py3-none-any, pure: tag it with the platform of its
@@ -85,7 +85,7 @@ EOF
 if [ "$suffix" = so ]; then
     auditwheel repair --plat "manylinux_2_28_$arch" --wheel-dir "$out" "$out"/dist/*.whl
 else
-    otool -L "$stage"/mallard/lib/* |
+    otool -L "$stage"/mallard/*.dylib |
         awk '!/:$/ && $1 !~ /^(\/usr\/lib|\/System|@rpath\/libmallard)/ { print; bad = 1 } END { exit bad }' ||
         { echo "wheel.sh: the libraries need libraries macOS does not provide" >&2; exit 1; }
     mv "$out"/dist/*.whl "$out/"

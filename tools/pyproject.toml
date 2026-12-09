@@ -5,6 +5,22 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mallard-python"
 description = "Mallard's output as numpy arrays and its commands as functions, through the solver's own reader"
+readme = { content-type = "text/markdown", text = """
+The Python package of [Mallard](https://github.com/MatthewBonanni/mallard), an unstructured high-order
+finite-volume solver for compressible flows: every file Mallard writes or reads as numpy arrays, through the
+solver's own reader, and its commands as functions.
+
+```python
+import mallard
+
+f = mallard.open("solut/flow.vtkhdf")
+rho = f.read_all("RHO")    # every snapshot
+ds = f.to_xarray()         # with pip install "mallard-python[xarray]"
+```
+
+The wheels carry the reader libraries, so they read output without a Mallard install; the commands run a
+`mallard` executable on `PATH`. Guide: [Python](https://github.com/MatthewBonanni/mallard/blob/main/docs/guide/python.md).
+""" }
 license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = ["numpy"]
@@ -25,7 +41,7 @@ packages = ["mallard"]
 
 # A wheel's libmallard2d and libmallard3d (docker/wheel.sh)
 [tool.setuptools.package-data]
-mallard = ["lib/*"]
+mallard = ["*.so", "*.dylib"]
 
 [tool.setuptools.dynamic]
 version = { attr = "mallard._version.__version__" }

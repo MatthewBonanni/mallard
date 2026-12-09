@@ -55,8 +55,8 @@ def _search_dirs():
     # An install tree: PREFIX/share/mallard/tools/mallard
     prefix = os.path.join(here, "..", "..", "..", "..")
     dirs += [os.path.join(prefix, "lib"), os.path.join(prefix, "lib64")]
-    # A wheel's own libraries: mallard/lib
-    dirs.append(os.path.join(here, "lib"))
+    # A wheel's own libraries, in the package
+    dirs.append(here)
     return [os.path.normpath(d) for d in dirs]
 
 

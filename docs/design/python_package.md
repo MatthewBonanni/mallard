@@ -52,7 +52,7 @@ when called, and says which extra to install.
 The post-processing layer ships as wheels on PyPI
 ([#792](https://github.com/MatthewBonanni/mallard/issues/792)), built by
 `docker/wheel.sh` in `release.yml` and uploaded once the release is tagged:
-the package with `libmallard2d` and `libmallard3d` in `mallard/lib`, built
+the package with `libmallard2d` and `libmallard3d` beside its modules, built
 Serial without MPI, with HDF5 (from the submodule, with its deflate filter)
 and zlib linked in, so that the libraries need nothing but the C and C++
 runtimes. With no extension module, one wheel per platform serves every
