@@ -16,6 +16,7 @@ input file and the Python scripts that set it up and draw its figures, and
 | `post_processing/` | [From run to figure](../docs/tutorials/post_processing.md) (2D, the cylinder's Gmsh script): `mallard info`, `mallard post extract` and `mallard post convergence` on a steady wake at Re = 40 on three meshes, figures with the Python package |
 | `cluster/` | [Running on a cluster](../docs/tutorials/cluster.md): a coarse double Mach reflection through the job scripts, stopped and resumed |
 | `airfoil/` | [Laminar airfoil](../docs/tutorials/airfoil.md) (2D, Gmsh): NACA 0012 drag and lift against the High-Order CFD Workshop |
+| `tracers/` | [Tracers in a cylinder wake](../docs/tutorials/tracers.md) (2D, the cylinder's Gmsh mesh): tracers seeded in the developed wake, pathlines, streaklines, the residence time in the recirculation, and Lagrangian statistics |
 | `campaign/` | [Campaigns](../docs/tutorials/campaigns.md) (2D, the cylinder's input and Gmsh script): a Reynolds sweep against Williamson's Strouhal curve and a mesh study with the GCI, as two campaign files |
 
 `ci.sh` runs every tutorial at reduced size on two MPI ranks, as CI does, with the steps in each

@@ -1,1 +1,1 @@
-- Tutorial 11, Campaigns: a Reynolds sweep of the cylinder against Williamson's Strouhal curve and a mesh study with the GCI, as two campaign files; and the Campaigns page of the user guide ([#438](https://github.com/MatthewBonanni/mallard/issues/438)).
+- Tutorial 12, Campaigns: a Reynolds sweep of the cylinder against Williamson's Strouhal curve and a mesh study with the GCI, as two campaign files; and the Campaigns page of the user guide ([#438](https://github.com/MatthewBonanni/mallard/issues/438)).
