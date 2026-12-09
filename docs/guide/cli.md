@@ -1620,10 +1620,11 @@ written as CSV.
 The averages are a snapshot of the last step, OUTPUT/NAME.vtkhdf, as a run
 writes its [statistics]. --homogeneous averages them further over directions in
 which the flow is statistically uniform and writes a CSV profile (the kept
-coordinates, N_CELLS, then the columns), which synthetic inflow profile reads;
---statistics does that to the [statistics] fields one snapshot already holds.
-The states are read one at a time, so memory does not grow with the number of
-snapshots.
+coordinates, N_CELLS, then the columns, described by a # mallard-profile comment
+under the header: coordinates, units, source), which synthetic inflow profile
+and [[boundaries.data]] read; --statistics does that to the [statistics] fields
+one snapshot already holds. The states are read one at a time, so memory does
+not grow with the number of snapshots.
 
 FILE, the case and the choice of snapshots are as for mallard post extract: the
 case comes from -i, else from FILE's run block, and its mesh must be the file's;

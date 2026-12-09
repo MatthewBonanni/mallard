@@ -606,7 +606,7 @@ Pitfalls:
 
 A profile file may describe itself, so that it is read correctly without
 repeating its description in every input: a comment line `# mallard-profile`
-before its header holds a JSON object whose keys are the defaults of the
+above or under its header holds a JSON object whose keys are the defaults of the
 entry's keys, and a record of where the data come from.
 
 ```
@@ -626,10 +626,15 @@ d,u,uu
 
 With it, the entry needs only its name and file, and `turbulence = {profile
 = "bl.csv", ...}` reads a described precursor profile at the wall distance of
-any inlet. [`tools/setup/profiles.py`](../../tools/README.md#profilespy-profile-files-for-inlets)
+any inlet. `mallard post average --homogeneous` describes the profiles it
+writes, under their header (where CSV readers that take the first line as the
+header skip it): their coordinates, the SI unit of each column and the
+snapshots they average, so that a precursor's statistics rescale with `scale`
+as they are ([Statistics](statistics.md#averages-of-saved-snapshots-mallard-post-average)).
+[`tools/setup/profiles.py`](../../tools/README.md#profilespy-profile-files-for-inlets)
 writes described files from analytic laws (power law, laminar channel or
-pipe, Spalding's law of the wall), adds the metadata to a measured table or a
-`mallard post average` profile, rescales a file and checks one.
+pipe, Spalding's law of the wall), adds the metadata to a measured table,
+rescales a file and checks one.
 
 **Rescaling.** `scale` gives new scales, and every column is multiplied by
 the ratio of each scale to the data's `reference` (the entry's, else the
@@ -1352,7 +1357,7 @@ bitwise the same on any number of ranks and across restarts.
 | Key | Default | Meaning |
 |---|---|---|
 | `reynolds_stress` | required (or `profile`) | `[R_xx, R_yy, R_zz, R_xy, R_xz, R_yz]` (2D: `[R_xx, R_yy, R_xy]`), numbers or expressions |
-| `profile` | — | Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the name of a `[[boundaries.data]]` entry with the columns `MEAN_U_*` and `COV_U_*_U_*`, or a CSV of plane averages (`mallard post average --homogeneous`) |
+| `profile` | — | Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the name of a `[[boundaries.data]]` entry with the columns `MEAN_U_*` and `COV_U_*_U_*`, or a CSV of plane averages (`mallard post average --homogeneous`, which describes its coordinates and units) |
 | `length_scale` | required | Integral length: one number, one per direction, or one list per component |
 | `convection_velocity` | mean inflow speed (at `t = 0`) | `U_c` of Taylor's hypothesis |
 | `seed` | 1 | Random seed |
@@ -1390,9 +1395,13 @@ covariance in either order, zero if missing) that `mallard post average
 --statistics --homogeneous` writes. It names a [`[[boundaries.data]]`](#profiles-from-data)
 entry of the inlet, read like any other: in the wall distance of a turned
 inlet, in millimeters, rescaled to another thickness and velocity. Or it names
-the file itself, read as such an entry with its defaults (the first column is
-the coordinate, named `x`, `y`, `z` (`X`, `Y`, `Z`, as `post average` writes
-them) or like a local coordinate, with linear interpolation):
+the file itself, read as such an entry with its defaults (the coordinates of
+its metadata, else its first column, named `x`, `y`, `z` (`X`, `Y`, `Z`) or
+like a local coordinate, with linear interpolation). `post average` records
+each column's unit, so the entry may rescale a precursor's statistics with
+`scale` and the precursor's own scales as `reference`, e.g. `reference =
+{length = 1.0, velocity = 1.0}` for a channel of half height 1 m and bulk
+velocity 1 m/s:
 
 ```toml
 [boundaries.turbulence]
