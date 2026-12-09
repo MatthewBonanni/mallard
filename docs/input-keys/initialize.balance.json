@@ -1,8 +1,10 @@
 {
+ "description": "(mixtures, `analytical`) Species taking `1 - sum` of the listed fractions; without it the listed fractions are normalized",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initialize",
  "set_in": [
   "examples/flame_outflow/input.toml"
  ],

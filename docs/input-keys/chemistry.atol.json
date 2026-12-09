@@ -1,9 +1,11 @@
 {
  "default": "1e-10",
+ "description": "Absolute tolerance on the mass fractions (default `1e-10`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#chemistry",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/detonation_1d/input.toml",

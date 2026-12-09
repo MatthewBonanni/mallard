@@ -1,7 +1,9 @@
 {
+ "description": "Mixtures: table of species partial-density sources, e.g. `{H2 = \"1e-3\"}`; the mass source `rho` is their sum (and `rho` itself is not allowed)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sources",
  "set_in": []
 }
