@@ -1,8 +1,10 @@
 {
  "default": "6.0",
+ "description": "Resolution of the generator's grid on the inlet: points per smallest integral length (default 6, at least 2)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#synthetic-turbulence-boundariesturbulence",
  "set_in": [],
  "type": "number"
 }

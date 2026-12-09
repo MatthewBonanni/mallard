@@ -1,8 +1,10 @@
 {
+ "description": "The precursor's time at the run's `t = 0`; the planes before it are not read. Default: the first plane's time",
  "dimension": "time (s)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
  "set_in": [
   "examples/precursor_channel/input.toml"
  ],

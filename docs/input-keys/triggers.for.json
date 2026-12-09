@@ -1,10 +1,12 @@
 {
  "default": "0.0",
+ "description": "Simulated time the condition must hold before it fires, default 0",
  "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#triggers",
  "set_in": [],
  "type": "number"
 }
