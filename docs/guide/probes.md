@@ -41,7 +41,7 @@ interval = 10
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
 [`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
 [`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
-and 8 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 ```toml
 # Wake survey: high-order point values on an arc, a VTK series for ParaView,
@@ -753,7 +753,7 @@ interval = 10        # default 1
 [`sphere_axisymmetric`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-axisymmetric),
 [`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder),
 [`sphere_re300`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-re300)
-and 4 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Writes `step, t` and the pressure and viscous force components of the fluid
 on the zone, per unit depth in 2D (per radian in axisymmetric runs). Divide by
@@ -776,7 +776,7 @@ budget = true        # kinetic-energy budget (LES), default false
 [`taylor_green_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-green-3d),
 [`isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#isotropic-turbulence),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180)
-and 7 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Writes `integrals.csv` with the volume integrals of the kinetic energy,
 enstrophy, squared dilatation and pressure dilatation, and of `|u|^2`,
