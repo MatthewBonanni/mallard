@@ -168,7 +168,7 @@ For tab completion, add `source <(mallard completion bash)` (or the [zsh or fish
 
 ## From source
 
-Mallard needs a C++20 compiler (GCC 15, Clang 22 or Apple Clang 21 or newer; [if yours is older](#if-your-compiler-is-too-old)), CMake 4.2 or newer, and git. It depends on [Kokkos](https://github.com/kokkos/kokkos) (5.x) and [toml11](https://github.com/ToruNiina/toml11), both included in this repository as submodules; CMake fetches yaml-cpp.
+Mallard needs a C++20 compiler (GCC 15, Clang 22 or Apple Clang 21 or newer; [if yours is older](#if-your-compiler-is-too-old)), CMake 4.2 or newer, and git. It depends on [Kokkos](https://github.com/kokkos/kokkos) (5.x), included in this repository as a submodule; CMake fetches yaml-cpp and [toml11](https://github.com/ToruNiina/toml11), or uses an installed toml11 4.x (found through `CMAKE_PREFIX_PATH` or `toml11_ROOT`).
 
 ```sh
 git clone --recursive https://github.com/MatthewBonanni/mallard.git

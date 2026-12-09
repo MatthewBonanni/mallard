@@ -17,8 +17,8 @@ IS_DARWIN = sys.platform == "darwin"
 
 
 def _submodules(pkg):
-    # Kokkos and HDF5 come from Spack; only the header-only toml11 is vendored
-    return ["src/external/toml11"]
+    # Kokkos and HDF5 come from Spack; releases before 0.12 vendor the header-only toml11
+    return [] if pkg.spec.satisfies("@0.12:") else ["src/external/toml11"]
 
 
 class Mallard(CMakePackage, CudaPackage, ROCmPackage):
@@ -125,6 +125,7 @@ class Mallard(CMakePackage, CudaPackage, ROCmPackage):
         depends_on(f"kokkos amdgpu_target={_target}", when=f"+rocm amdgpu_target={_target}")
 
     depends_on("yaml-cpp@0.8:")
+    depends_on("toml11@4:", when="@0.12:")
     depends_on("mpi", when="+mpi")
     depends_on("nccl", when="+nccl")
     depends_on("kaminpar@3.7.3: +distributed+64bit_node_ids+64bit_edge_ids+pic", when="+kaminpar")
