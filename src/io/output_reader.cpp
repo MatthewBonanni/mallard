@@ -578,7 +578,7 @@ void read_vtu_mesh(MeshSummary & m, const VtkXml & x) {
         x.append(*types, t);
         std::map<int64_t, uint64_t> codes;
         for (const uint8_t code : t) codes[code]++;
-        count_codes(m, codes, [](int64_t t) { return vtk_type_name(static_cast<int>(t)); });
+        count_codes(m, codes, [](int64_t code) { return vtk_type_name(static_cast<int>(code)); });
     }
     if (const XmlArray * points = x.find("Points", "")) {
         MeshSummary piece;
