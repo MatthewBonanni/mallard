@@ -1,8 +1,10 @@
 {
+ "description": "Velocity [m/s]: the inflow (`inlet_state`), free-stream (`farfield`), exterior (`dirichlet`) or wall velocity, a vector or (walls, `inlet_state`) a speed along `direction`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#boundaries",
  "expression": {
   "variables": [
    "x",
@@ -86,5 +88,6 @@
   "tools/dev/catalog_inputs/3d/mesh_file.toml",
   "tutorials/cluster/input.toml",
   "tutorials/wedge/input.toml"
- ]
+ ],
+ "when": "type = \"wall_adiabatic\", \"wall_isothermal\", \"wall_heat_flux\", \"inlet_state\", \"farfield\" or \"dirichlet\""
 }
