@@ -2840,6 +2840,9 @@ TEST(ProbesTest, RejectsPointSamplingAndGridsOfMovingAndSolutionRegionsAndUnknow
                               ", radius = 0.2, filled = false}\n";
     const std::string grid = error_of(shell + "n_points = " + (N_DIM == 2 ? std::string("8") : "[4, 4]") + "\n");
     EXPECT_NE(grid.find("moves"), std::string::npos) << grid;
+    const std::string clipped = error_of("region = {type = \"intersection\", regions = [{type = \"isosurface\", field = "
+                                         "\"P\", value = 0.5}, " + moving.substr(9, moving.size() - 10) + "]}\n");
+    EXPECT_NE(clipped.find("both moves"), std::string::npos) << clipped;
     const std::string solution = "region = {type = \"where\", condition = \"P > 0.5\"}\n";
     EXPECT_NE(error_of(solution + "sampling = \"point\"\n").find("defined by the solution"), std::string::npos);
     EXPECT_NE(error_of(solution + "n_points = " + numbers3("4", "4", "4") + "\n").find("defined by the solution"),

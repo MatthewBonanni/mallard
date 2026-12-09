@@ -757,8 +757,9 @@ A [snapshot](output.md#snapshots-of-regions) of a moving filled region
 (`[[write_data]]`) holds the cells it covers at each write, and one of a moving
 surface, curve or points its elements where it is then, each snapshot a mesh
 of its own. Probes of `n_points` on a moving surface, `sampling = "point"`
-and `n_points` grids of moving filled regions, and `continuity = "C0"` of
-moving regions are errors for now
+and `n_points` grids of moving filled regions, `continuity = "C0"` of
+moving regions, and surfaces and curves that both move and follow the
+solution (an isosurface clipped by a moving region) are errors for now
 ([#747](https://github.com/MatthewBonanni/mallard/issues/747)).
 
 ### Regions defined by the solution

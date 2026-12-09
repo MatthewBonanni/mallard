@@ -1873,6 +1873,14 @@ Definition parse(const Input & value, const std::string & where, const Input * n
         d.summary += ", wrapped across periodic boundaries (" + std::to_string(wraps.size()) + " images)";
     }
     if (value.is_string()) d.name = value.as_string();
+    if (const Region r{Definition(d)}; d.dimension < N_DIM && r.moving() && r.solution()) {
+        throw InputError(Diagnostic{.key = where,
+                                    .line = line_of(value),
+                                    .message = "is a surface, curve or points that both moves (it has expressions of "
+                                               "t) and follows the solution, which is not supported yet",
+                                    .fix = "Give a fixed region with the solution's, or a moving one without",
+                                    .docs = "docs/guide/geometry.md#moving-regions"});
+    }
     const bool named = value.is_string() && names && names->as_table().entries().contains(value.as_string());
     const Input * table = value.is_table() ? &value : named ? &names->at(value.as_string()) : nullptr;
     const std::string key = named ? "regions." + value.as_string() : where;
