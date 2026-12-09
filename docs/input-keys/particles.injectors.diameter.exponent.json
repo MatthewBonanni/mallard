@@ -1,7 +1,9 @@
 {
+ "description": "(`nukiyama_tanasawa`) Exponent p",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "expression": {
   "variables": [
    "x",
