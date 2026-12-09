@@ -1,9 +1,11 @@
 {
  "default": "5.0",
+ "description": "Cells across the thickened flame, default 5",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#lescombustion",
  "set_in": [],
  "type": "number"
 }

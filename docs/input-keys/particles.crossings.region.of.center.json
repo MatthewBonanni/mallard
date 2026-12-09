@@ -1,0 +1,15 @@
+{
+ "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/solid_particles.toml"
+ ]
+}

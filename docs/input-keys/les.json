@@ -1,8 +1,10 @@
 {
+ "description": "Large-eddy simulation with an explicit subgrid-scale (SGS) model (`navier_stokes` only, single gases, mixtures and the flamelet gas, planar runs). The model's eddy viscosity `mu_t = rho nu_t` is added to the molecular viscosity, with `cp mu_t / Pr_t` added to the conductivity and `mu_t / Sc_t` to every species' diffusivity (mixtures: in the mixture-averaged form, so the diffusive fluxes still sum to zero; the flamelet gas: `mu_t / Sc_t` to `Z` and `C` and `mu_t / Pr_t` to the conduction of enthalpy, with the subgrid variance of `Z` in its lookups, [guide](docs/guide/flamelet.md#les)). Wall faces keep the molecular fluxes. The eddy viscosity of each cell comes from its least-squares velocity gradient `g_ij = du_i/dx_j`, with the filter width `Delta` of the cell (`filter_width`); the time step includes it. Design, choices and validation: the [LES guide](docs/guide/les.md) ([design notes](docs/design/les.md)).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#les",
  "form": "table",
  "set_in": [
   "examples/cbc_les/input.toml",
@@ -13,6 +15,8 @@
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
   "examples/flame_turbulence/les.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/triple_flame/tfles/input.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",

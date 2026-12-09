@@ -349,7 +349,8 @@ void Solver::setup_from_input() {
                         {.chemistry = reacting,
                          .regions = used_regions.get(),
                          .distributed = is_distributed(),
-                         .nccl = halo.uses_nccl()});
+                         .nccl = halo.uses_nccl(),
+                         .particles = particles.get()});
         init_sources(*used_regions);
         init_sponges(*used_regions);
         init_mesh_fields();
@@ -672,19 +673,28 @@ void Solver::read_numerics() {
     }
     hybrid_dissipation = dissipations.at(dissipation);
     const bool entropy_stable = hybrid_dissipation == HybridDissipation::ENTROPY_STABLE;
-    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {{"keep", TwoPointFlux::KEEP},
-                                                                         {"ranocha", TwoPointFlux::RANOCHA}};
+    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {
+        {"keep", TwoPointFlux::KEEP}, {"ranocha", TwoPointFlux::RANOCHA}, {"pep", TwoPointFlux::PEP}};
     const std::string two_point =
         find_value_or<std::string>(hybrid_input, "two_point", entropy_stable ? "ranocha" : "keep");
     if (!two_point_fluxes.contains(two_point)) {
-        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "ranocha"});
+        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "pep", "ranocha"});
     }
     hybrid_two_point = two_point_fluxes.at(two_point);
     if (hybrid_two_point == TwoPointFlux::RANOCHA && is_mixture()) {
         throw InputError({.key = "numerics.hybrid.two_point",
                           .line = line_of(hybrid_input, "two_point"),
                           .message = "\"ranocha\" is for a single gas: its entropy is the perfect gas's",
-                          .fix = "Use two_point = \"keep\" with a gas mixture"});
+                          .fix = "Use two_point = \"pep\" or \"keep\" with a gas mixture"});
+    }
+    if (hybrid_two_point == TwoPointFlux::PEP && (reacting || mixture.tabulated())) {
+        // docs/design/les.md, section 4.5: flame fronts expand hot gas into dense fresh gas, where the
+        // pressure-equilibrium-preserving flux undershoots density and overshoots temperature by thousands of K
+        throw InputError({.key = "numerics.hybrid.two_point",
+                          .line = line_of(hybrid_input, "two_point"),
+                          .message = "\"pep\" is for contacts without combustion: at flame fronts it overshoots the "
+                                     "temperature (4900 K against a 1766 K burnt gas on 2 mm cells)",
+                          .fix = "Use two_point = \"keep\" with [chemistry] or a flamelet gas"});
     }
     static const std::map<std::string, CentralFlux> central_fluxes = {
         {"reconstructed", CentralFlux::RECONSTRUCTED}, {"cell_averages", CentralFlux::CELL_AVERAGES}};
@@ -809,8 +819,10 @@ void Solver::read_viscous_gradients(const TENO * teno) {
     auto unavailable = [&](const std::string & why, const std::string & fix) {
         return viscous_gradients_unavailable(input, why, fix);
     };
-    if (is_mixture()) throw unavailable("is not available for gas mixtures yet", "Use gas = \"perfect\"");
-    if (!physics.is_viscous()) {
+    if (is_mixture() && mixture.tabulated()) {
+        throw unavailable("is not available for flamelet gases yet", "Use gas = \"mixture\" or \"perfect\"");
+    }
+    if (!is_viscous()) {
         throw unavailable("has no effect without viscosity", "Set type = \"navier_stokes\" in [physics]");
     }
     if (teno == nullptr) {
@@ -822,11 +834,6 @@ void Solver::read_viscous_gradients(const TENO * teno) {
                           "least-squares ones",
                           "Set order = 4 or more in [numerics.face_reconstruction]");
     }
-    if (axisymmetric) throw unavailable("is not available for axisymmetric runs yet", "Use a planar run");
-    if (LES::in_input(input)) throw unavailable("is not available with LES yet", "Remove [les]");
-    if (hybrid_flux) {
-        throw unavailable("is not available with the hybrid convective flux yet", "Set convective_flux = \"riemann\"");
-    }
 }
 
 void Solver::init_viscous_gradients() const {
@@ -834,10 +841,6 @@ void Solver::init_viscous_gradients() const {
     if (mesh->curved_geometry) {
         throw viscous_gradients_unavailable(input, "is not available on curved meshes yet",
                                             "Use a mesh with straight faces");
-    }
-    if (mesh->is_rotational()) {
-        throw viscous_gradients_unavailable(input, "is not available with rotational periodicity yet",
-                                            "Use translational periodicity");
     }
 }
 

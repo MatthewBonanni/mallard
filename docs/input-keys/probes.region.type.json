@@ -1,10 +1,13 @@
 {
+ "description": "The kind of region: a primitive, a boolean, `boundary` or `interior`, or `where` or `isosurface` (table above)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "required": true,
  "set_in": [
   "examples/hot_gas_regions/input.toml",
+  "examples/hydrogen_slab/input.toml",
   "examples/source_regions/input.toml"
  ],
  "type": "string",

@@ -1,15 +1,18 @@
 {
  "default": "\"perfect\"",
+ "description": "`perfect` (default): a calorically perfect gas set by the keys above; `mixture`: a thermally perfect mixture of the species of a mechanism (no `gamma`, `p_ref`, `T_ref`, `rho_ref`); `flamelet`: tabulated chemistry from a flamelet table, transporting the mixture fraction `Z` and progress variable `C` ([Tabulated chemistry](docs/guide/flamelet.md); no `gamma`, `p_ref`, `T_ref`, `rho_ref`, `mechanism`, `transport`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/detonation_1d/input.toml",
   "examples/detonation_2d/input.toml",
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
   "examples/flame_outflow/input.toml",
@@ -17,6 +20,8 @@
   "examples/flame_turbulence/les.toml",
   "examples/flame_vortex/input.toml",
   "examples/flame_vortex_quenching/input.toml",
+  "examples/hydrogen_slab/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/premixed_flame/ch4/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/reactive_shock_tube/input.toml",

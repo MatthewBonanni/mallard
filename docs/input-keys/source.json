@@ -1,8 +1,10 @@
 {
+ "description": "Optional source terms, added per unit volume.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#source",
  "form": "table",
  "set_in": [
   "examples/channel_les/input.toml",
@@ -15,6 +17,7 @@
   "examples/heated_duct/closed.toml",
   "examples/heated_duct/closed_upt.toml",
   "examples/heated_duct/input.toml",
-  "examples/poiseuille_pipe/input.toml"
+  "examples/poiseuille_pipe/input.toml",
+  "examples/precursor_channel/precursor.toml"
  ]
 }

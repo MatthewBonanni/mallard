@@ -1,14 +1,19 @@
 {
+ "description": "Any of the `[statistics]` fields, `U` and `RHOU` for all components, `Y_*` and `RHOY_*` for every species; and the averages `[statistics]` keeps (`MEAN_<A>`, `MEAN_U`, `COV_<A>_<B>`, `PHASE_<bin>_<A>`), each sample's the value of its cell in both `sampling` modes",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "required": true,
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/hot_gas_regions/input.toml",
+  "examples/hydrogen_slab/input.toml",
   "examples/moving_heaters/input.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/pulsed_jet/input.toml",
   "examples/shock_bubble_3d/input.toml",
   "examples/source_regions/input.toml",

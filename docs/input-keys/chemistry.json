@@ -1,8 +1,10 @@
 {
+ "description": "Finite-rate chemistry of gas mixtures (`gas = \"mixture\"` with a mechanism that has reactions); with `gas = \"flamelet\"` only `enabled` applies. By default each step is Strang split: every owned cell that needs it is advanced as an adiabatic, constant-volume reactor over `dt / 2`, then the flow takes its step, then the reactors take another `dt / 2` (by default, `fuse_half_steps`, the second half step is fused with the next step's first). With `coupling = \"simpler\"` (SIMPLER balanced splitting, [Wu, Ma & Ihme 2019](https://doi.org/10.1016/j.cpc.2019.04.016)) each step evaluates the flow's right-hand side `T(U^n)` once, advances every owned cell over `dt` under its chemistry plus that constant source, then lets the flow correct over the second half of the step with `T(U) - T(U^n)`: steady states of chemistry and transport stay exactly steady at any `dt` (see the [thermochemistry guide](docs/guide/thermochemistry.md#finite-rate-chemistry)). The integrator is RODAS, an adaptive Rosenbrock method with the analytical Jacobian, or a variable-order BDF, in double precision in every build.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#chemistry",
  "form": "table",
  "set_in": [
   "examples/autoignition_2d/input.toml",
@@ -10,6 +12,7 @@
   "examples/detonation_2d/input.toml",
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
   "examples/flame_outflow/input.toml",
@@ -17,6 +20,7 @@
   "examples/flame_turbulence/les.toml",
   "examples/flame_vortex/input.toml",
   "examples/flame_vortex_quenching/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/premixed_flame/ch4/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/reactive_shock_tube/input.toml",

@@ -215,6 +215,45 @@ TEST(CheckKeys, KeysWithNoDefaultSayWhatLeavingThemOutMeans) {
     EXPECT_FALSE(catalog["run.t_stop"].has("default"));
 }
 
+namespace {
+
+/** @brief The key catalog of the input phase of box() with every boundary of this type, with these keys. */
+json::Value boundary_catalog(const std::string & type_and_keys) {
+    std::string input = box();
+    const std::string symmetry = "type = \"symmetry\"";
+    for (size_t at = input.find(symmetry); at != std::string::npos; at = input.find(symmetry, at + 1)) {
+        input.replace(at, symmetry.size(), type_and_keys);
+    }
+    Solver solver;
+    solver.read_keys(parse_input_string(input));
+    return json::parse(key_catalog(resolve_input(solver.resolved_input())));
+}
+
+} // namespace
+
+TEST(CheckKeys, ABoundaryListsTheKeysOfItsTypeAndDimensionOnly) {
+    const json::Value farfield = boundary_catalog(std::string("type = \"farfield\"\np = 1.0\nT = 1.0\nu = ") +
+                                                  (N_DIM == 3 ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]"));
+    for (const char * key : {"boundaries.direction", "boundaries.wall_model", "boundaries.q", "boundaries.mdot"}) {
+        EXPECT_FALSE(farfield.has(key)) << key;
+    }
+    for (const char * key : {"boundaries.u", "boundaries.p", "boundaries.T", "boundaries.walls", "boundaries.origin"}) {
+        EXPECT_TRUE(farfield.has(key)) << key;
+    }
+    EXPECT_EQ(farfield.has("boundaries.corners"), N_DIM == 3);
+    EXPECT_EQ(farfield.has("boundaries.toward"), N_DIM == 3);
+
+    const json::Value wall = boundary_catalog("type = \"wall_isothermal\"\nT = 1.0");
+    for (const char * key : {"boundaries.direction", "boundaries.wall_model", "boundaries.u", "boundaries.T"}) {
+        EXPECT_TRUE(wall.has(key)) << key;
+    }
+    EXPECT_FALSE(wall.has("boundaries.p"));
+    EXPECT_EQ(wall.has("boundaries.corners"), N_DIM == 3);
+    EXPECT_EQ(wall["boundaries.wall_model"]["when"].string,
+              "type = \"wall_adiabatic\", \"wall_isothermal\" or \"wall_heat_flux\"");
+    EXPECT_NE(wall["boundaries.walls"]["when"].string.find("reads n"), std::string::npos);
+}
+
 TEST(CheckKeys, TheCatalogGivesEachTablesForm) {
     const Input input = parse_input_string("[[b]]\nx = 1\n[[b]]\nx = 2\n[t]\nn = 1\n[X]\nH2 = 1.0\nO2 = 2.0\n"
                                            "[f]\na = 1\n[regions.box]\ntype = \"box\"\n");
@@ -237,6 +276,22 @@ TEST(CheckKeys, TheCatalogGivesEachTablesForm) {
         EXPECT_EQ(catalog[key]["form"].string, form) << key;
     }
     EXPECT_FALSE(catalog["b.x"].has("form"));
+}
+
+TEST(CheckKeys, WriteDataOfABoundaryOrProbeTypeRecordsNoProbeGeometryKeys) {
+    const std::string start = N_DIM == 3 ? "[0.1, 0.5, 0.1]" : "[0.1, 0.5]";
+    const std::string end = N_DIM == 3 ? "[1.9, 0.5, 0.1]" : "[1.9, 0.5]";
+    const std::string entries =
+        "[[write_data]]\nprefix = \"wall/w\"\nformat = \"vtu\"\nfields = [\"P\"]\ninterval = 5\nregion = \"bottom\"\n"
+        "[[write_data]]\nprefix = \"line/l\"\nformat = \"vtu\"\nfields = [\"P\"]\ninterval = 5\n"
+        "region = {type = \"line\", start = " + start + ", end = " + end + ", n_points = 5}\n";
+    Solver solver;
+    solver.init(parse_input_string(box("1.0", "t_stop = 0.5\ncfl = 0.8\n", entries)));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    ASSERT_TRUE(catalog.has("write_data.region"));
+    for (const char * k : {"type", "point", "start", "end", "boundary", "boundary_type", "reference"}) {
+        EXPECT_FALSE(catalog.has(std::string("write_data.") + k)) << k;
+    }
 }
 
 TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {

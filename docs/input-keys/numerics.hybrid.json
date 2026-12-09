@@ -1,10 +1,14 @@
 {
+ "description": "The shock sensor and central flux of `convective_flux = \"hybrid\"`.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericshybrid",
  "form": "table",
  "set_in": [
+  "examples/hydrogen_slab/input.toml",
+  "examples/shu_osher/entropy_stable.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ]
 }

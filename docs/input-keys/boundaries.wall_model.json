@@ -1,13 +1,18 @@
 {
+ "description": "A wall (`navier_stokes`, single gas, not axisymmetric) with a `wall_model` table (each wall its own, with its own model and parameters) takes its shear stress and heat flux from a wall model fed by the LES state at an exchange point a height `h` above each wall face, along its normal (wall-modeled LES; Kawai & Larsson's exchange point, which avoids the log-layer mismatch of the first cell). The state there is the containing cell's value plus its gradient times the offset, on any cell type; the rest of the LES sees a slip wall. Results do not depend on the number of ranks (the halo deepens until every exchange point's cell is local) and restarts are exact. `[[forces]]` of a modeled zone report the modeled stress and add a column `Q`, the heat flux into the fluid. See [docs/design/wall_model.md](docs/design/wall_model.md).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#wall-models-wall_model",
  "form": "table",
  "set_in": [
   "examples/channel_wmles/lm2000.toml",
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
-  "examples/channel_wmles/tl_m3.0.toml"
- ]
+  "examples/channel_wmles/tl_m3.0.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml"
+ ],
+ "when": "type = \"wall_adiabatic\", \"wall_isothermal\" or \"wall_heat_flux\""
 }

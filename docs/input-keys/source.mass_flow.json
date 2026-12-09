@@ -1,9 +1,11 @@
 {
+ "description": "`[m_x, m_y]` (`[m_x, m_y, m_z]` in 3D): hold the volume average of `rho u` along this vector at its magnitude with a uniform body force `f` per unit volume along it (constant mass flow, e.g. a periodic channel). At every Runge-Kutta stage `f` cancels the rate of change of that average from all other terms (one global sum, exact, so the same on any number of ranks) and closes any remaining gap within the time step, so a flow started at the target stays there to rounding. The energy gains the force's work `f . u`.",
  "dimension": "mass flux (kg m^-2 s^-1)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#source",
  "set_in": [
   "examples/channel_les/input.toml",
   "examples/channel_les/input_590.toml",
@@ -11,7 +13,8 @@
   "examples/channel_wmles/lm2000.toml",
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
-  "examples/channel_wmles/tl_m3.0.toml"
+  "examples/channel_wmles/tl_m3.0.toml",
+  "examples/precursor_channel/precursor.toml"
  ],
  "type": "array"
 }

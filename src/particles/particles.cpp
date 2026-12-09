@@ -504,6 +504,8 @@ void Particles::read(const Input & input, region::Regions & regions, const Euler
     read_settings(input, regions, gas, mixture);
     const Input & table = input.at("particles");
     wall_entries(table);
+    crossing_entries(table, regions);
+    trajectory_entries(table, regions);
     seed_points(table, contains_optional(table, "injectors"));
     find_optional<uint64_t>(table, "capacity", "room for every particle on every rank");
 }
@@ -865,6 +867,14 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     Kokkos::deep_copy(aux, h_aux);
     Kokkos::deep_copy(props, h_props);
     Kokkos::deep_copy(n_removed, h_removed);
+    // Fluxes weigh parcels by one weight and mass, which injectors, droplets and restarts of them vary
+    uniform_parcels = is_solid && !is_droplet && !injects();
+    for (uint64_t k = 0; uniform_parcels && k < n_local; k++) {
+        uniform_parcels = h_props(k, 0) == solid.diameter && h_props(k, 1) == weight;
+    }
+    if (distributed) uniform_parcels = comm::allreduce(uniform_parcels ? 1 : 0, comm::Op::MIN) == 1;
+    init_crossings(input, table, regions);
+    init_trajectories(input, table, regions, points);
 }
 
 void Particles::evaluate_gas(const ParticleView & x_stage, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
@@ -1280,6 +1290,107 @@ void Particles::read_walls(const Input & table, Kokkos::View<uint8_t *>::host_mi
     Kokkos::deep_copy(restitution, h_restitution);
 }
 
+const std::vector<particles::ConditionalVariable> & particles::conditional_variables() {
+    static const std::vector<ConditionalVariable> variables = [] {
+        std::vector<ConditionalVariable> v = {{"D_P", dim::length},
+                                              {"T_P", dim::temperature},
+                                              {"M_P", dim::of(1, 0, 0)},
+                                              {"MDOT_P", dim::mass_flow}};
+        for (uint32_t i = 0; i < N_DIM; i++) v.push_back({std::string("V_") + "XYZ"[i], dim::velocity});
+        return v;
+    }();
+    return variables;
+}
+
+int32_t Particles::conditional_variable(const std::string & name, const std::string & key) {
+    const auto & variables = particles::conditional_variables();
+    const auto it = std::find_if(variables.begin(), variables.end(), [&](const auto & v) { return v.name == name; });
+    if (it == variables.end()) return -1;
+    const int32_t k = static_cast<int32_t>(it - variables.begin());
+    const auto refuse = [&](const std::string & why) {
+        throw InputError({.key = key, .message = name + " " + why, .docs = "docs/guide/statistics.md#droplets-and-sprays"});
+    };
+    if (!is_solid) refuse("is a property of solid particles and droplets; tracers have the gas's values (U_X, ...).");
+    if (k == particles::COND_T && !heated && !is_droplet) refuse("needs heat transfer (a particle temperature).");
+    if (k == particles::COND_MDOT) {
+        if (!is_droplet) refuse("is the evaporation rate of droplets ([particles] type = \"droplet\").");
+        if (!cell_fractions.is_allocated()) {
+            cell_fractions = Kokkos::View<rtype **, Kokkos::LayoutRight>("particle_cell_fractions", capacity,
+                                                                         droplet.gas.n_species);
+        }
+    }
+    return k;
+}
+
+void Particles::conditional_values(const Kokkos::View<int32_t *> & codes, const CellSampler & sampler,
+                                   const Kokkos::View<double *> & fraction, const bool by_mass,
+                                   const Kokkos::View<double **, Kokkos::LayoutRight> & values,
+                                   const Kokkos::View<double *> & weights) const {
+    const auto ids = id;
+    const auto xs = x;
+    const auto cells = cell;
+    const auto prop = props;
+    const auto Y = cell_fractions;
+    const auto scratch = work;
+    const uint32_t w = width, n_columns = static_cast<uint32_t>(codes.extent(0));
+    const uint32_t n_species = is_droplet ? droplet.gas.n_species : 0;
+    const bool inertia = is_solid, heat = heated, drops = is_droplet, evaporation = cell_fractions.is_allocated();
+    const bool fractions = fraction.extent(0) > 0;
+    const particles::Solid sphere = solid;
+    const particles::Droplet drop = droplet;
+    const double rho_solid = is_solid ? static_cast<double>(solid.density) : 0.0;
+    gated::parallel_for("particle_conditional_values", capacity, KOKKOS_LAMBDA(const uint32_t s) {
+        if (ids(s) == EMPTY) {
+            weights(s) = 0.0;
+            for (uint32_t j = 0; j < n_columns; j++) values(s, j) = 0.0;
+            return;
+        }
+        const double nan = Kokkos::Experimental::quiet_NaN_v<double>;
+        const uint32_t c = cells(s);
+        const rtype * y = xs.data() + size_t(w) * s;
+        double own[particles::COND_V + N_DIM];
+        rtype v[N_DIM];
+        if (drops) {
+            const double M = static_cast<double>(y[N_DIM + particles::Droplet::MASS]);
+            const double Tp = drop.temperature(y + N_DIM);
+            drop.velocity(y + N_DIM, v);
+            own[particles::COND_D] = drop.diameter_of(M, Tp);
+            own[particles::COND_T] = Tp;
+            own[particles::COND_M] = M;
+            own[particles::COND_MDOT] = 0.0;
+            if (evaporation && M > 0.0 && M >= drop.minimum_mass) {
+                rtype W[N_CONSERVATIVE], G[N_CONSERVATIVE * N_DIM] = {};
+                W[0] = sampler(c, CellSampler::RHO);
+                for (int32_t i = 0; i <= N_DIM; i++) W[1 + i] = sampler(c, CellSampler::FIRST_PRIMITIVE + i);
+                rtype * Ys = &Y(s, 0);
+                for (uint32_t k = 0; k < n_species; k++) Ys[k] = sampler.rhoY(c, k) / W[0];
+                own[particles::COND_MDOT] =
+                    drop.transfer(W, G, Ys, v, Kokkos::fmin(Tp, drop.liquid.critical_temperature), M, &scratch(s, 0)).mdot;
+            }
+        } else if (inertia) {
+            const double d = static_cast<double>(prop(s, 0));
+            FOR_I_DIM v[i] = y[N_DIM + i];
+            own[particles::COND_D] = d;
+            own[particles::COND_T] = heat ? static_cast<double>(sphere.temperature(y + N_DIM)) : nan;
+            own[particles::COND_M] = rho_solid * Kokkos::numbers::pi_v<double> / 6.0 * d * d * d;
+            own[particles::COND_MDOT] = nan;
+        } else {
+            // Tracers have none of their own (conditional_variable refuses them)
+            for (uint32_t k = 0; k < particles::COND_V; k++) own[k] = nan;
+            FOR_I_DIM v[i] = 0.0_r;
+        }
+        FOR_I_DIM own[particles::COND_V + i] = static_cast<double>(v[i]);
+        double parcel_weight = inertia ? static_cast<double>(prop(s, 1)) : 1.0;
+        if (by_mass) parcel_weight *= own[particles::COND_M];
+        if (fractions) parcel_weight *= fraction(c);
+        weights(s) = parcel_weight;
+        for (uint32_t j = 0; j < n_columns; j++) {
+            const int32_t code = codes(j);
+            values(s, j) = code >= 0 ? static_cast<double>(sampler(c, code)) : own[-1 - code];
+        }
+    });
+}
+
 void Particles::write_probes(const uint64_t step, const double t) {
     if (probes.empty() || !probes.due(step)) return;
     const uint32_t n = probes.n_fields();
@@ -1346,6 +1457,10 @@ void Particles::write_probes(const uint64_t step, const double t) {
 
 void Particles::relocate() {
     if (capacity == 0) return;
+    detect_crossings();
+    const auto exits = exit_mask;
+    const auto recorded = events;
+    const auto starts = crossing_start;
     const Walker w = walker;
     const auto ids = id;
     const auto start = cell;
@@ -1391,6 +1506,11 @@ void Particles::relocate() {
                 }
                 continue;
             }
+            if (exits.extent(0) > 0 && action != particles::LOST && exits(static_cast<uint32_t>(face))) {
+                const double x0[3] = {starts(s, 0), starts(s, 1), starts(s, 2)};
+                particles::record_exit(recorded, w, exits(static_cast<uint32_t>(face)), ids(s), s, c,
+                                       static_cast<uint32_t>(face), p, x0);
+            }
             Kokkos::atomic_inc(&removed(action == particles::EXIT ? 0 : action == particles::STICK ? 2 : 1));
             ids(s) = EMPTY;
             return;
@@ -1399,6 +1519,8 @@ void Particles::relocate() {
         if (inertia) FOR_I_DIM pos(wd * s + N_DIM + i) = v[i];
         start(s) = c;
     });
+    evaluate_crossings();
+    remember_positions();
 }
 
 void Particles::migrate() {
@@ -1496,6 +1618,7 @@ void Particles::migrate() {
         const auto removed = n_removed;
         gated::parallel_for("particle_lost", 1, KOKKOS_LAMBDA(const int) { removed(1) += lost; });
     }
+    remember_positions();
 }
 
 particles::Validity Particles::validity(const double limit) const {
@@ -1741,6 +1864,26 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
     }
     for (const auto & q : quantities.summary()) lines.emplace_back("Particle quantity", q);
     for (const auto & p : probes.summary()) lines.emplace_back("Particle probe", p);
+    for (const auto & c : crossings) {
+        std::string fields;
+        for (const auto & f : c.fields) fields += ", " + f.name;
+        const std::string what = (c.exits ? "leaving through " : "crossing ") + c.region;
+        if (c.interval > 0) {
+            lines.emplace_back("Particle fluxes", c.name + ": " + what + ", every " + std::to_string(c.interval) +
+                                                      " steps -> " + c.file);
+        } else {
+            lines.emplace_back("Particle crossings", c.name + ": " + what + fields + " -> " + c.file);
+        }
+    }
+    for (const auto & tr : trajectories) {
+        std::string line = tr.name + ": ";
+        line += tr.clock.interval > 0 ? "every " + std::to_string(tr.clock.interval) + " steps"
+                                      : "every " + logging::real(static_cast<double>(tr.clock.time_interval));
+        if (tr.fraction < 1.0) line += ", fraction " + logging::real(tr.fraction);
+        if (!tr.region.empty()) line += ", seeded in " + tr.region;
+        for (const auto & f : snapshots[tr.snapshot].fields) line += ", " + f.name;
+        lines.emplace_back("Particle trajectories", line + " -> " + tr.file);
+    }
     for (const auto & j : injectors.summary()) lines.emplace_back("Particle injector", j);
     return lines;
 }

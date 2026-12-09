@@ -15,7 +15,10 @@ statistics of the particles in a region. With
 Particles enter at points, on a lattice, at random in a region or on inlets,
 at the start or continuously ([Seeding](#seeding)), with size distributions.
 [Snapshots](#particle-snapshots) write every particle, with the mesh or
-alone. Sprays follow in later releases
+alone, [crossings](#particle-crossings) record the particles leaving
+through a boundary or crossing a surface, [fluxes](#particle-fluxes) count
+them per interval, and [trajectories](#particle-trajectories)
+follow a subset of them through the run. Sprays follow in later releases
 ([#291](https://github.com/MatthewBonanni/mallard/issues/291)).
 
 - [Which particles?](#which-particles)
@@ -99,7 +102,7 @@ time_interval = 0.1
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 4 more.
+and 5 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -807,6 +810,19 @@ the coupling deposits them (over `deposition_width`):
 
 They are written by `[[write_data]]` and listed by `mallard list fields`.
 
+For sprays, [`[[statistics.conditional]]` with `particles = true`](statistics.md#droplets-and-sprays)
+gives the droplets' PDF of the mixture fraction (or of any gas field or
+their own diameter), their mean diameter, temperature, mass and evaporation
+rate `MDOT_P` on it, and their number per volume of the gas in each bin:
+
+```toml
+[[statistics.conditional]]
+on = "MIXTURE_FRACTION"
+particles = true
+fields = ["D_P", "MDOT_P"]
+range = [0.0, 0.5]
+```
+
 ## Injectors
 
 ```toml
@@ -1170,7 +1186,7 @@ interval = 100
 [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex),
 [`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step),
 [`particle_wake`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-wake)
-and 1 more.
+and 2 more.
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field
@@ -1239,6 +1255,193 @@ example at `t` = 0, 3 and 6, over the gas speed of a mesh snapshot at the same
 times (a Mallard run): the heavy particles seeded in one vortex are flung out
 of it into the strain between the vortices and heat from 0.4 toward the gas's
 1/1.4.*
+
+## Particle crossings
+
+```toml
+[[particles.crossings]]        # each particle leaving through the outlet, once
+name = "outlet"
+region = "outlet"
+fields = ["V", "RESIDENCE"]
+
+[[particles.crossings]]        # each crossing of the plane x = 0.2, either way
+name = "station"
+region = {type = "boundary", of = {type = "half_space", point = [0.2, 0, 0], normal = [-1, 0, 0]}}
+```
+
+A `[[particles.crossings]]` entry writes a row to its CSV file
+(`particle_crossings_<name>.csv`) for each particle that leaves through a
+boundary zone, or that crosses a surface: `step`, `t`, `id`, the point where
+it crossed (`x`, `y`, `z`), for a surface its `DIRECTION` (`1` out of the
+region the surface bounds, `-1` into it), then the `fields`.
+
+- **A boundary zone** (`region = "outlet"`): inlets, outlets and far-field
+  boundaries remove the particles that reach them, and walls of
+  [`[[particles.walls]]`](#solid-particles) that catch them; each is
+  recorded once, as it is removed, where its path met the boundary.
+- **A surface** (a curve in 2D): the boundary of a region of shapes,
+  `{type = "boundary", of = ...}`, a closed surface or, from a `half_space`,
+  a plane; an `intersection` or `difference` clips it (at most 2 regions per
+  piece, 8 pieces in all), e.g. the boundary of a sphere in a half space is a
+  cap and a disk. A particle is recorded at every crossing, either way.
+
+The crossing point lies on the particle's straight path through the step and
+`t` is the step's time at that fraction of the path. The `fields` take the
+variables of [snapshots](#particle-snapshots): the particle's velocity,
+temperature and quantities at the end of the step, and the gas at its last
+stage. Rows are sorted by step, then by id, so the files are bitwise the same
+on any number of ranks and with or without step graphs. A restarted run
+appends to them, after the run's `# mallard-run` line.
+
+![Crossings of the circle bounding the core probe's disk in the particle_vortex example: 20 particles leave the core, and the seeds inside less the net crossings out match the probe's count at every sample](../images/guide/particle_crossings-light.svg#gh-light-mode-only)
+![Crossings of the circle bounding the core probe's disk in the particle_vortex example: 20 particles leave the core, and the seeds inside less the net crossings out match the probe's count at every sample](../images/guide/particle_crossings-dark.svg#gh-dark-mode-only)
+
+*The [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
+example with crossings of the boundary of its probe's disk,
+`region = {type = "boundary", of = {type = "disk", center = [0.25, 0.25], radius = 0.1}}`
+(a Mallard run). Left: the seeds and the crossing points, all out of the disk.
+Right: the 21 seeds inside less the net crossings out, by `t` of the rows,
+against the probe `core`'s count at its samples.*
+
+**Pitfalls.**
+
+- The host writes the crossings after every step, so a run with crossings
+  takes one step per step graph launch (GPU runs lose some of the graphs'
+  speed).
+- Each particle is recorded at most once per surface piece per step: a path
+  that crosses the same piece twice within a step (a grazing pass) is not.
+- Surfaces are not repeated across periodic boundaries, and a particle
+  crossing one in the step it wraps around a periodic boundary is found from
+  its unwrapped path.
+- A restart from an earlier restart file than the last appends the steps after
+  it again; take the rows of the last `# mallard-run` block for those steps.
+- The events of a step are held on the device: up to `capacity` per surface
+  piece, plus `capacity` for the boundary zones.
+
+## Particle fluxes
+
+Particle mass flux through a plane, every 100 steps:
+
+```toml
+[[particles.fluxes]]
+name = "station"
+region = {type = "boundary", of = {type = "half_space", point = [0.2, 0, 0], normal = [1, 0, 0]}}
+interval = 100
+```
+
+Deposition rate on a wall that catches the particles:
+
+```toml
+[[particles.walls]]
+zones = ["plate"]
+interaction = "stick"
+
+[[particles.fluxes]]
+name = "deposition"
+region = "plate"
+interval = 100
+```
+
+A `[[particles.fluxes]]` entry counts the particles that cross a surface or
+leave through a boundary zone, as [`[[particles.crossings]]`](#particle-crossings)
+finds them, and writes one row per `interval` steps to its CSV file
+(`particle_fluxes_<name>.csv`) instead of a row per crossing:
+
+| Column | Meaning |
+|---|---|
+| `step`, `t` | The step and time of the row |
+| `t_start` | The time of the previous row (0, or the restart's time, for the first): the row counts the crossings in (`t_start`, `t`] |
+| `PARCELS_OUT`, `PARCELS_IN`, `PARCELS_NET` | Parcels crossing out of the region the surface bounds, into it, and out less in; through a boundary zone, those leaving (`in` is 0) |
+| `PARTICLES_OUT`, `PARTICLES_IN`, `PARTICLES_NET` | Solid particles of one weight and diameter only: parcels times `weight`, the physical particles (per unit depth in 2D) |
+| `MASS_OUT`, `MASS_IN`, `MASS_NET` | Solid particles of one weight and diameter only: particles times the mass of one, `density * pi * diameter^3 / 6` |
+| `MASS_RATE` | Solid particles of one weight and diameter only: `MASS_NET / (t - t_start)`, the mass flux through the surface over the interval |
+
+A half space is the side its `normal` points away from: the plane above
+bounds `x < 0.2`, so `out` counts the particles crossing it toward `+x`,
+downstream, and `MASS_RATE` is the mass flux in that direction. Tracers are massless and get the parcel counts
+only, and so do particles whose parcels differ in weight or diameter (from
+[injectors](#injectors), or droplets), until fluxes weigh each parcel. The counts are integers summed on the device, so the rows are bitwise
+the same on any number of ranks and with or without step graphs, and no
+per-crossing rows are written or held: a run with millions of crossings
+writes one small row per interval. Steps decided on the device stop at the
+rows, as for [probes](#particle-probes).
+
+![Fluxes through the circle bounding the core probe's disk in the particle_vortex example: parcels out and in per interval, and the seeds inside less the summed net flux, which equals the probe's count at every row](../images/guide/particle_fluxes-light.svg#gh-light-mode-only)
+![Fluxes through the circle bounding the core probe's disk in the particle_vortex example: parcels out and in per interval, and the seeds inside less the summed net flux, which equals the probe's count at every row](../images/guide/particle_fluxes-dark.svg#gh-dark-mode-only)
+
+*The [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
+example with fluxes through the boundary of its probe's disk every 50 steps,
+the probe's interval (a Mallard run). Left: the parcels out of and into the
+disk per row (20 out, none in) and their mass. Right: the 21 seeds inside
+less the summed `PARCELS_NET`, against the probe `core`'s count at the same
+steps: equal at every row.*
+
+**Pitfalls.**
+
+- A closed surface counts every crossing either way, so a particle orbiting
+  near it adds to both `out` and `in`; `net` is what changes the count inside.
+- A restart starts a new interval at its time: write restarts at multiples of
+  `interval` to keep the rows of a straight run.
+- The last row is at the last multiple of `interval`: the crossings after it
+  are not written.
+- The limits and the second-order location of
+  [`[[particles.crossings]]`](#particle-crossings) apply: a grazing pass
+  through a surface within one step is not counted.
+
+## Particle trajectories
+
+```toml
+[[particles.trajectories]]     # 1 % of the particles, every 10 steps
+name = "sample"
+interval = 10
+fraction = 0.01
+fields = ["V", "T_P"]
+
+[[particles.trajectories]]     # the particles seeded near the nozzle
+name = "nozzle"
+time_interval = 1e-4
+region = {type = "sphere", center = [0, 0, 0], radius = 0.01}
+```
+
+A `[[particles.trajectories]]` entry appends a row to its CSV file
+(`particle_trajectories_<name>.csv`) for each particle it follows, at the
+start and every `interval` steps or `time_interval` of simulated time: `step`,
+`t`, `id`, the position `x`, `y`, (`z`), then the `fields`, the variables of
+[snapshots](#particle-snapshots). Plot a pathline by selecting the rows of one
+`id`.
+
+It follows every particle unless a subset is given; both together keep the
+particles in both:
+
+- **`fraction`**: the share of the particles, chosen by a hash of their ids,
+  so the same particles on any number of ranks, and those of a smaller
+  fraction are among those of a larger one.
+- **`region`**: the particles seeded inside a region of shapes, wherever they
+  go afterwards.
+
+Rows are sorted by step, then by id, so the files are bitwise the same on any
+number of ranks and with or without step graphs. A restarted run appends to
+them, after the run's `# mallard-run` line, from its first output after the
+restart.
+
+![Trajectories of 15 of the 81 particles of the particle_vortex example, colored by their temperature: they spiral out of the vortex core, heating toward the gas temperature](../images/guide/particle_trajectories-light.svg#gh-light-mode-only)
+![Trajectories of 15 of the 81 particles of the particle_vortex example, colored by their temperature: they spiral out of the vortex core, heating toward the gas temperature](../images/guide/particle_trajectories-dark.svg#gh-dark-mode-only)
+
+*Trajectories (`interval = 10`, `fraction = 0.25`, `fields = ["T_P"]`) of the
+[`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
+example, one pathline per `id` of the CSV file, colored by `T_P` (a Mallard
+run): the hash of the ids chose 15 of the 81 particles, which spiral out of
+their vortex (dots: seeds) as they heat toward the gas temperature.*
+
+**Pitfalls.**
+
+- Each output gathers the subset's rows on rank 0: follow a fraction of a
+  large cloud, and use [snapshots](#particle-snapshots) for all of it.
+- The subset is chosen from the seed points of `[particles]`: a restart with
+  other seeds follows the particles of the new seeds' ids and points.
+- A restart from an earlier restart file than the last appends the outputs
+  after it again; take the rows of the last `# mallard-run` block for those
+  steps.
 
 ## Accuracy
 

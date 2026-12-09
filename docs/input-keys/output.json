@@ -1,8 +1,10 @@
 {
+ "description": "The run's terminal output, run record, run report and output files' writing.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "form": "table",
  "set_in": [
   "examples/autoignition_2d/input.toml",
@@ -24,6 +26,7 @@
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
   "examples/double_mach/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/explosion_3d/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
@@ -40,7 +43,9 @@
   "examples/heated_duct/input.toml",
   "examples/heated_wall/input.toml",
   "examples/hot_gas_regions/input.toml",
+  "examples/hydrogen_slab/input.toml",
   "examples/isotropic_turbulence/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/noh_axisymmetric/input.toml",
   "examples/particle_bounce/input.toml",
@@ -50,6 +55,8 @@
   "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",
   "examples/poiseuille_pipe/input.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/premixed_flame/ch4/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/pulsed_jet/input.toml",
@@ -64,6 +71,7 @@
   "examples/sedov_axisymmetric/input.toml",
   "examples/shock_bubble_2d/input.toml",
   "examples/shock_bubble_3d/input.toml",
+  "examples/shu_osher/entropy_stable.toml",
   "examples/shu_osher/input.toml",
   "examples/sod/input.toml",
   "examples/source_regions/input.toml",
@@ -71,6 +79,7 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/tracer_vortex/input.toml",
