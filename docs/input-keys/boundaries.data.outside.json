@@ -1,8 +1,10 @@
 {
  "default": "\"hold\"",
+ "description": "(tables) Faces beyond a coordinate column's range: `hold` (default), the column's end values; `error`, an input error saying how many",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
  "set_in": [
   "tools/dev/catalog_inputs/2d/profile_files.toml"
  ],

@@ -1,7 +1,10 @@
 {
+ "description": "A boundary zone (by name) particles leave through, or a surface (a curve in 2D) of regions of shapes that does not move: the boundary of a filled region, clipped to at most 2 others (`intersection`, `difference`), at most 8 pieces over every entry. Required",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlescrossings",
+ "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ]

@@ -1,7 +1,9 @@
 {
+ "description": "A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction in it (default the whole mesh)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsconditional",
  "set_in": []
 }

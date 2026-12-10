@@ -3,7 +3,8 @@
 Mallard is an explicit, cell-centered finite volume method: each face flux is
 an approximate Riemann solver applied to states reconstructed on both sides,
 and Runge–Kutta schemes advance the cell averages. This page is about choosing
-the options; [Numerical methods](../numerics/overview.md) has the formulation.
+the options; the [theory manual](../theory/index.md) has the formulation and
+[Numerical studies](../numerics/overview.md) the measurements.
 
 ## Presets
 
@@ -182,7 +183,7 @@ Read off the curves (interpolated between the measured meshes):
       (Mach 1 in a Mach 0.2 flow);
     - it undershoots where shocks start from a corner on quads (the density by a
       third in the first steps of the 2D Riemann problem);
-    - it grows acoustic modes on graded hexahedra (from 5% cell-to-cell grading).
+    - it grows acoustic modes on graded hexahedra (from 11% cell-to-cell grading).
 
     Order 5 passes all of these ([robustness study](../design/teno4_robustness.md)).
     For smooth flow, setting `order = 4` under
@@ -233,7 +234,7 @@ At least one stop condition is required; the first one reached ends the run.
 `cfl` is the usual unstructured CFL number: on a uniform 2D grid of spacing h,
 `dt = cfl * h / (|u| + |v| + 2a)` (viscous, diffusive and source limits
 included). Boundary faces count the wave speed of their exterior state too
-(the inflow state of `inlet_state`, `dirichlet` and the other inlets, or the
+(the inflow state of `inlet_state` and `dirichlet`, or the
 target of an `inlet_state` with `nscbc`), so a fast jet entering a domain at rest runs from the first
 step at the requested `cfl`.
 
@@ -427,8 +428,8 @@ solution, converges with `reconstruction` at least at the face gradients'
 order, `order - 1`, and in practice at about `order` (4 for TENO4 and TENO5, 6
 for TENO6); least squares gives second order, and stalls on hexahedra:
 
-![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-shear-wave-light.svg#gh-light-mode-only)
-![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-shear-wave-dark.svg#gh-dark-mode-only)
+![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-shear-wave-light.svg#gh-light-mode-only)
+![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-shear-wave-dark.svg#gh-dark-mode-only)
 
 The viscous residual of a manufactured solution (velocity, temperature and
 density all varying) at its exact cell averages divides the face gradients'
@@ -436,8 +437,8 @@ error by h: design order `order - 2` with `reconstruction` (higher on
 symmetric meshes), 1 with least squares, which does not converge on
 tetrahedra:
 
-![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-residual-light.svg#gh-light-mode-only)
-![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-residual-dark.svg#gh-dark-mode-only)
+![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-residual-light.svg#gh-light-mode-only)
+![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-residual-dark.svg#gh-dark-mode-only)
 
 Finest-pair orders (design in parentheses), least squares with TENO5:
 
@@ -654,5 +655,5 @@ Lax-Friedrichs fluxes per face. On 80,000 triangles (2 CPU threads) that is
 ## See also
 
 - [Input reference: `[numerics]`](../input.md#numerics), [`[numerics.face_reconstruction]`](../input.md#numericsface_reconstruction)
-- [Numerical methods](../numerics/overview.md) and [TENO-E details](../numerics/teno_e.md)
+- [Theory manual](../theory/index.md), [Numerical studies](../numerics/overview.md) and [TENO-E details](../numerics/teno_e.md)
 - [Verification: order of accuracy](https://matthewbonanni.github.io/mallard/validation/#accuracy), [shocks](https://matthewbonanni.github.io/mallard/validation/#shocks)
