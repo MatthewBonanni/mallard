@@ -129,6 +129,11 @@ std::string build_block() {
 #else
     constexpr bool hdf5_parallel = false;
 #endif
+#ifdef Mallard_HAS_COOLPROP
+    constexpr bool coolprop = true;
+#else
+    constexpr bool coolprop = false;
+#endif
 #ifdef Mallard_HAS_KAMINPAR
     constexpr bool kaminpar = true;
 #else
@@ -164,6 +169,7 @@ std::string build_block() {
         .add("nccl", nccl)
         .add("hdf5", hdf5)
         .add("hdf5_parallel", hdf5_parallel)
+        .add("coolprop", coolprop)
         .add("kaminpar", kaminpar)
         .add("cgns", cgns)
         .add("zlib", zlib)
