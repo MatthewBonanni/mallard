@@ -1,10 +1,12 @@
 {
  "default": "0.0",
+ "description": "u', the rms of one velocity component: the field's kinetic energy is (d / 2) u'^2 in d dimensions (required for the models; for `table`, default 0: the table's own values)",
  "dimension": "velocity (m s^-1)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeturbulence",
  "required": true,
  "set_in": [
   "examples/droplet_turbulence/input.toml",

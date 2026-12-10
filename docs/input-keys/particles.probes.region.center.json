@@ -1,13 +1,17 @@
 {
+ "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#regions",
  "expression": {
   "variables": [
    "t"
   ]
  },
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"
  ]

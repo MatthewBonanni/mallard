@@ -13,15 +13,13 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 <table><tr><td>
 
-**What's new in 0.11.0**
+**What's new in 0.12.0**
 
-- [Structured fast path](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path): structured blocks found in any mesh; 13.7M TENO5 hexahedra on one A100-80GB instead of 2.1M
-- [Multi-GPU scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green): 99.4–100% weak-scaling efficiency on one node, 97.9% across two (with further improvements to come)
-- [Particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/): evaporating droplets, two-way coupling, deposition, and CoolProp liquids
-- [Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/): FPV tables from [chemtab](https://github.com/MatthewBonanni/chemtab), with LES and thickened flames
-- [High-order view](https://matthewbonanni.github.io/mallard/docs/guide/output/#high-order-view): snapshots as VTK Lagrange cells of the reconstruction polynomials
-- [C++](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/) and [Python](https://matthewbonanni.github.io/mallard/docs/guide/python/) APIs
-- [Desktop GUI](https://github.com/MatthewBonanni/mallard-gui), in progress
+- [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack install mallard` from Spack's built-in packages; Kokkos, HDF5 and toml11 no longer bundled
+- [Sessions and remote control](https://matthewbonanni.github.io/mallard/docs/guide/session/): `mallard session` (JSON-RPC) and `mallard ctl` for the GUI and scripts
+- [Continuous output](https://matthewbonanni.github.io/mallard/docs/guide/output/#continuous-volumes): `continuity = "C0"` snapshots, surfaces and probes, also on curved meshes
+- [Positivity limiter](https://matthewbonanni.github.io/mallard/docs/guide/numerics/#positivity-limiter) for any reconstruction, and entropy-stable hybrid fluxes
+- [Rotating frames](https://matthewbonanni.github.io/mallard/docs/guide/sources/#rotating-frame), non-reflecting inlets, and particle crossings, fluxes and trajectories
 
 </td></tr></table>
 
@@ -75,7 +73,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 **[Input and output](https://matthewbonanni.github.io/mallard/docs/guide/input_files/)**
 
 - TOML input with units (`p = "1 atm"`); errors name the key, the line, and the fix
-- [Command-line tools](https://matthewbonanni.github.io/mallard/docs/guide/cli/): `check`, `ctl`, `diff`, `info`, `input resolve`, `new`, `pack`, `post` (statistics, convergence, derived fields, flames), `session` (JSON-RPC for programs), and `table check`
+- [Command-line tools](https://matthewbonanni.github.io/mallard/docs/guide/cli/): `check`, `ctl`, `diff`, `info`, `input resolve`, `new`, `pack`, `post` (statistics, signals, convergence, derived fields, flames), `session` (JSON-RPC for programs), and `table check`
 - [Triggers](https://matthewbonanni.github.io/mallard/docs/guide/running/#triggers) on probes, forces, and reductions over regions (`max(T, "domain") > 2500`)
 - A self-contained [run report](https://matthewbonanni.github.io/mallard/docs/guide/output/#run-report-reporthtml) per run and a [divergence report](https://matthewbonanni.github.io/mallard/docs/guide/running/#the-divergence-report) on failure
 - VTKHDF output for ParaView; probes, statistics, spectra, PDFs, and [derived fields](https://matthewbonanni.github.io/mallard/docs/guide/output/#derived-fields)
@@ -86,34 +84,42 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 - 1,600+ tests; a [verification manual](https://matthewbonanni.github.io/mallard/docs/verification/) of measured convergence orders
 - CPU and GPU CI before every merge; a [performance dashboard](https://matthewbonanni.github.io/mallard/docs/dashboard/)
 
-## Installing
+## Get started
 
-| | Best for | Limits |
-|---|---|---|
-| Container: `ghcr.io/matthewbonanni/mallard` (CPU) or `:cuda` (NVIDIA) | Trying Mallard; Docker or Apptainer users; Kubernetes, multi-node included | The image's own MPI |
-| Portable Linux binaries (MPICH or Open MPI) | Linux CPU runs with no compiling: unpack and run | CPU only; built for a generic CPU target |
-| [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack repo add` this repository, then `spack install mallard` | Clusters, workstations, and GPUs: a native build with your compilers, MPI, and GPUs | Slow for changing Mallard: each edit rebuilds through Spack |
-| From source with CMake | Development: unreleased changes, tests, and modifying Mallard | |
+**1. Install it.** Pick the line for your machine:
 
-```sh
-git clone --recursive https://github.com/MatthewBonanni/mallard.git && cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_THREADS=ON
-cmake --build build -j
-```
+| Your machine | Install |
+|---|---|
+| Cluster, supercomputer, or workstation (Linux or macOS), CPUs or GPUs | `spack install mallard` with [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): built for your compilers, MPI, and GPUs (`+cuda cuda_arch=80` for an A100) |
+| Linux, with no compiler | A [portable binary](https://matthewbonanni.github.io/mallard/docs/installation/#portable-binaries): download, unpack, and run |
+| Docker or Apptainer | The [container](https://matthewbonanni.github.io/mallard/docs/installation/#container) `ghcr.io/matthewbonanni/mallard` (`:cuda` for NVIDIA GPUs) |
 
-- [Installation](https://matthewbonanni.github.io/mallard/docs/installation/): GPU and MPI builds, every CMake option, and [supported platforms](https://matthewbonanni.github.io/mallard/docs/installation/#supported-platforms)
-- [Feature matrix](https://matthewbonanni.github.io/mallard/docs/guide/features/): which features combine
+Check the install with `mallard install verify`. The [installation guide](https://matthewbonanni.github.io/mallard/docs/installation/) has a copy-paste quick start for each, and covers building from source and every option.
 
-## Running
+**2. Run a case.**
 
 ```sh
 mallard new cylinder && cd cylinder
 mallard check input.toml
-mallard -i input.toml --kokkos-num-threads=8
+mallard -i input.toml
 ```
 
-- Open `report.html` first; `mallard ctl <run-dir> status|stop` steers a running case
-- [Tutorials](https://matthewbonanni.github.io/mallard/docs/tutorials/), [examples](https://matthewbonanni.github.io/mallard/docs/examples/), the [user guide](https://matthewbonanni.github.io/mallard/docs/guide/input_files/), and [every input key](https://matthewbonanni.github.io/mallard/docs/input/)
+Open `report.html` in the run directory to follow it. Next: the [tutorials](https://matthewbonanni.github.io/mallard/docs/tutorials/), the [examples](https://matthewbonanni.github.io/mallard/docs/examples/), and the [user guide](https://matthewbonanni.github.io/mallard/docs/guide/input_files/).
+
+## Desktop app
+
+Prefer a GUI? [Mallard's desktop app](https://github.com/MatthewBonanni/mallard-gui) sets up, runs, and analyzes simulations, on your machine or on a cluster over SSH, for macOS, Linux, and Windows[^windows]: [download it](https://github.com/MatthewBonanni/mallard-gui/releases).
+
+| | |
+|---|---|
+| ![Case setup](https://raw.githubusercontent.com/MatthewBonanni/mallard-gui/main/docs/images/case-setup.png) | ![Results](https://raw.githubusercontent.com/MatthewBonanni/mallard-gui/main/docs/images/results.png) |
+
+- Case setup with a property inspector, presets, and `mallard check` on every edit; the mesh, boundaries, regions, and probes with drag handles
+- Cost and memory estimates before a run; live plots, health alerts, and changes to a running case
+- Results where the run is: snapshots, probes, statistics, spectra, force coefficients, and run comparison
+- Remote runs on Slurm, PBS, LSF, and Kubernetes, with Mallard installed there for you
+
+[^windows]: On Windows, the app runs simulations only on a remote machine with a [supported operating system](https://matthewbonanni.github.io/mallard/docs/installation/#supported-platforms); local runs are not supported.
 
 ## Contributing
 

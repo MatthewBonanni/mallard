@@ -1,8 +1,10 @@
 {
+ "description": "(`log_normal`) Median diameter and the standard deviation of ln d",
  "dimension": "length (m)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "expression": {
   "variables": [
    "x",

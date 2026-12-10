@@ -1,7 +1,9 @@
 {
+ "description": "(`vtkhdf`, `vtu`, `xdmf`, with `compression = \"zlib\"`) Error bound of lossy compression: each cell value is rounded to the fewest mantissa bits that keep it within this relative error of itself (\\|x\u2032 \u2212 x\\| \u2264 `relative_error` \u00b7 \\|x\\|; zeros, subnormals, infinities and NaNs are kept), and the zeroed trailing bits compress well. The mesh stays exact. Restart files are always lossless",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "set_in": []
 }

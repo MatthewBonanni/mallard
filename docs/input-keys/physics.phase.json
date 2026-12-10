@@ -1,8 +1,10 @@
 {
+ "description": "(`mixture`) Phase of the file to use; default the first",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/droplet_turbulence/input.toml",
