@@ -20,7 +20,6 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 - [Continuous output](https://matthewbonanni.github.io/mallard/docs/guide/output/#continuous-volumes): `continuity = "C0"` snapshots, surfaces and probes, also on curved meshes
 - [Positivity limiter](https://matthewbonanni.github.io/mallard/docs/guide/numerics/#positivity-limiter) for any reconstruction, and entropy-stable hybrid fluxes
 - [Rotating frames](https://matthewbonanni.github.io/mallard/docs/guide/sources/#rotating-frame), non-reflecting inlets, and particle crossings, fluxes and trajectories
-- [Desktop GUI](https://github.com/MatthewBonanni/mallard-gui), in progress
 
 </td></tr></table>
 
@@ -106,6 +105,19 @@ mallard -i input.toml
 ```
 
 Open `report.html` in the run directory to follow it. Next: the [tutorials](https://matthewbonanni.github.io/mallard/docs/tutorials/), the [examples](https://matthewbonanni.github.io/mallard/docs/examples/), and the [user guide](https://matthewbonanni.github.io/mallard/docs/guide/input_files/).
+
+## Desktop app
+
+Prefer a GUI? [Mallard's desktop app](https://github.com/MatthewBonanni/mallard-gui) sets up, runs, and analyzes cases, on your machine or on a cluster over SSH, for macOS, Linux, and Windows (which runs Mallard on a remote machine): [download it](https://github.com/MatthewBonanni/mallard-gui/releases).
+
+| | |
+|---|---|
+| ![Case setup](https://raw.githubusercontent.com/MatthewBonanni/mallard-gui/main/docs/images/case-setup.png) | ![Results](https://raw.githubusercontent.com/MatthewBonanni/mallard-gui/main/docs/images/results.png) |
+
+- Case setup with a property inspector, presets, and `mallard check` on every edit; the mesh, boundaries, regions, and probes with drag handles
+- Cost and memory estimates before a run; live plots, health alerts, and changes to a running case
+- Results where the run is: snapshots, probes, statistics, spectra, force coefficients, and run comparison
+- Remote runs on Slurm, PBS, LSF, and Kubernetes, with Mallard installed there for you
 
 ## Contributing
 
