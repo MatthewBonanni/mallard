@@ -166,7 +166,7 @@ const std::string VORTICAL =
                  "\"0.3 * sin(6.283185307179586 * x)\"]\n";
 
 // A threshold of 1 never selects the Riemann solver
-const std::string CENTRAL = "convective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n";
+const std::string CENTRAL = "convective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\ncontact_threshold = 0.0\n";
 
 /** @brief sum_c V_c v(U_c) . dU_c/dt of the solver's state, the rate of the entropy -rho s / (gamma - 1), and its scale. */
 std::pair<double, double> entropy_rate(Solver & solver) {
@@ -485,7 +485,7 @@ TEST(EntropyStableDissipation, CapturesSodsShockWithoutOscillations) {
     const auto [es_error, es_max] = sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\n");
     // Without dissipation the shock oscillates
     const auto [ec_error, ec_max] = sod("convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\n"
-                                        "sensor_threshold = 1.0\n");
+                                        "sensor_threshold = 1.0\ncontact_threshold = 0.0\n");
     // The central fluxes differ too: Ranocha's is a little less accurate at the contact than KEEP
     EXPECT_LT(es_error, 1.4 * riemann_error);
     EXPECT_LT(es_max, 1.01);
