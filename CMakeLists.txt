@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.2)
-project(Mallard VERSION 0.11.0 LANGUAGES CXX)
+project(Mallard VERSION 0.12.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 
 set(mallard_compiler_minimums GNU 15 Clang 22 AppleClang 21)
@@ -17,6 +17,10 @@ endif()
 
 find_package(Git QUIET)
 include(GNUInstallDirs)
+include(cmake/dependencies.cmake)
+if(EXISTS ${PROJECT_SOURCE_DIR}/src/external)
+    message(WARNING "src/external is left over from the submodules of Mallard 0.11 and older, and unused: delete it.")
+endif()
 
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE "Release")
@@ -139,13 +143,6 @@ if(${PROJECT_NAME}_ENABLE_MPI)
     endif()
     option(${PROJECT_NAME}_ENABLE_KAMINPAR "Graph partitioning with dKaMinPar (needs oneTBB)" OFF)
     if(${PROJECT_NAME}_ENABLE_KAMINPAR)
-        include(FetchContent)
-        FetchContent_Declare(KaMinPar
-            GIT_REPOSITORY https://github.com/KaHIP/KaMinPar.git
-            GIT_TAG v3.7.3
-            EXCLUDE_FROM_ALL
-            SYSTEM
-            FIND_PACKAGE_ARGS 3.7.3 CONFIG)
         set(KAMINPAR_BUILD_DISTRIBUTED ON CACHE BOOL "" FORCE)
         set(KAMINPAR_BUILD_APPS OFF CACHE BOOL "" FORCE)
         set(KAMINPAR_BUILD_IO OFF CACHE BOOL "" FORCE)
@@ -166,19 +163,31 @@ endif()
 
 # HDF5 mesh files (parallel HDF5 when MPI is on and the library supports it)
 option(${PROJECT_NAME}_ENABLE_HDF5 "HDF5 mesh files and mallard mesh convert" OFF)
-option(USE_SYSTEM_HDF5 "Use system-installed HDF5" ON)
 if(${PROJECT_NAME}_ENABLE_HDF5)
-    if(USE_SYSTEM_HDF5)
-        if(${PROJECT_NAME}_ENABLE_MPI)
-            set(HDF5_PREFER_PARALLEL TRUE)
-        endif()
-        find_package(HDF5 REQUIRED COMPONENTS C)
-        message(STATUS "Mallard: HDF5 ${HDF5_VERSION} (parallel: ${HDF5_IS_PARALLEL})")
-    else()
-        message(STATUS "Using external HDF5 from submodule")
-        set(HDF5_ENABLE_PARALLEL ${${PROJECT_NAME}_ENABLE_MPI} CACHE BOOL "" FORCE)
-        add_subdirectory(src/external/hdf5 ${CMAKE_BINARY_DIR}/external/hdf5 SYSTEM)
+    if(${PROJECT_NAME}_ENABLE_MPI)
+        set(HDF5_PREFER_PARALLEL TRUE)
+    endif()
+    # A built HDF5: its static C library alone, without the options leaking into the other libraries
+    block(PROPAGATE HDF5_FOUND HDF5_VERSION HDF5_IS_PARALLEL HDF5_C_LIBRARIES HDF5_C_INCLUDE_DIRS
+                    HDF5_C_DEFINITIONS hdf5_SOURCE_DIR)
+        set(HDF5_ENABLE_PARALLEL ${${PROJECT_NAME}_ENABLE_MPI})
+        set(HDF5_ENABLE_ZLIB_SUPPORT ${${PROJECT_NAME}_ENABLE_ZLIB})
+        set(BUILD_SHARED_LIBS OFF)
+        set(BUILD_STATIC_LIBS ON)
+        set(BUILD_TESTING OFF)
+        foreach(part TOOLS EXAMPLES HL_LIB CPP_LIB FORTRAN JAVA UTILS DOC)
+            set(HDF5_BUILD_${part} OFF)
+        endforeach()
+        FetchContent_MakeAvailable(HDF5)
+    endblock()
+    if(hdf5_SOURCE_DIR)
         set(HDF5_C_LIBRARIES hdf5-static)
+        set(HDF5_C_INCLUDE_DIRS "")
+        set(HDF5_C_DEFINITIONS "")
+        set(HDF5_IS_PARALLEL ${${PROJECT_NAME}_ENABLE_MPI})
+        message(STATUS "Mallard: HDF5 2.2.0 (built from source, parallel: ${HDF5_IS_PARALLEL})")
+    else()
+        message(STATUS "Mallard: HDF5 ${HDF5_VERSION} (parallel: ${HDF5_IS_PARALLEL})")
     endif()
 endif()
 
@@ -193,25 +202,30 @@ find_package(Threads REQUIRED)
 
 # CGNS mesh files (the CGNS library, HDF5-based)
 option(${PROJECT_NAME}_ENABLE_CGNS "Read CGNS mesh files" OFF)
-option(USE_SYSTEM_CGNS "Use system-installed CGNS" ON)
 if(${PROJECT_NAME}_ENABLE_CGNS)
-    if(USE_SYSTEM_CGNS)
-        find_package(CGNS CONFIG QUIET)
+    set(CGNS_ENABLE_HDF5 ON CACHE BOOL "" FORCE)
+    set(CGNS_ENABLE_FORTRAN OFF CACHE BOOL "" FORCE)
+    set(CGNS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    set(CGNS_BUILD_CGNSTOOLS OFF CACHE BOOL "" FORCE)
+    set(CGNS_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+    set(CGNS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(cgns)
+    if(cgns_SOURCE_DIR)
+        # A parallel HDF5's headers include mpi.h
+        if(${PROJECT_NAME}_ENABLE_MPI)
+            target_link_libraries(cgns_static PUBLIC MPI::MPI_CXX)
+        endif()
+        set(MALLARD_CGNS_LIBRARY cgns_static)
+        message(STATUS "Mallard: CGNS v4.5.0 (built from source)")
+    else()
         if(TARGET CGNS::cgns_shared)
             set(MALLARD_CGNS_LIBRARY CGNS::cgns_shared)
-        elseif(TARGET CGNS::cgns_static)
-            set(MALLARD_CGNS_LIBRARY CGNS::cgns_static)
         else()
-            find_path(CGNS_INCLUDE_DIR cgnslib.h HINTS ENV CGNS_ROOT PATH_SUFFIXES include REQUIRED)
-            find_library(CGNS_LIBRARY cgns HINTS ENV CGNS_ROOT PATH_SUFFIXES lib lib64 REQUIRED)
-            add_library(mallard_cgns INTERFACE)
-            target_include_directories(mallard_cgns SYSTEM INTERFACE ${CGNS_INCLUDE_DIR})
-            target_link_libraries(mallard_cgns INTERFACE ${CGNS_LIBRARY})
-            set(MALLARD_CGNS_LIBRARY mallard_cgns)
+            set(MALLARD_CGNS_LIBRARY CGNS::cgns_static)
         endif()
         # Ubuntu's CGNS package links HDF5's CMake target hdf5-shared, but its HDF5
         # package installs no CMake package that would define it
-        if(MALLARD_CGNS_LIBRARY MATCHES "^CGNS::" AND NOT TARGET hdf5-shared)
+        if(NOT TARGET hdf5-shared)
             get_target_property(_cgns_links ${MALLARD_CGNS_LIBRARY} INTERFACE_LINK_LIBRARIES)
             if(_cgns_links MATCHES "hdf5-shared")
                 find_package(HDF5 REQUIRED COMPONENTS C)
@@ -219,27 +233,7 @@ if(${PROJECT_NAME}_ENABLE_CGNS)
                 target_link_libraries(hdf5-shared INTERFACE ${HDF5_C_LIBRARIES})
             endif()
         endif()
-        message(STATUS "Mallard: CGNS ${MALLARD_CGNS_LIBRARY} ${CGNS_VERSION}${CGNS_LIBRARY}")
-    else()
-        include(FetchContent)
-        FetchContent_Declare(cgns
-            GIT_REPOSITORY https://github.com/CGNS/CGNS.git
-            GIT_TAG v4.5.0
-            EXCLUDE_FROM_ALL
-            SYSTEM)
-        set(CGNS_ENABLE_HDF5 ON CACHE BOOL "" FORCE)
-        set(CGNS_ENABLE_FORTRAN OFF CACHE BOOL "" FORCE)
-        set(CGNS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
-        set(CGNS_BUILD_CGNSTOOLS OFF CACHE BOOL "" FORCE)
-        set(CGNS_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-        set(CGNS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-        FetchContent_MakeAvailable(cgns)
-        # A parallel HDF5's headers include mpi.h
-        if(${PROJECT_NAME}_ENABLE_MPI)
-            target_link_libraries(cgns_static PUBLIC MPI::MPI_CXX)
-        endif()
-        set(MALLARD_CGNS_LIBRARY cgns_static)
-        message(STATUS "Mallard: CGNS v4.5.0 (built from source)")
+        message(STATUS "Mallard: CGNS ${MALLARD_CGNS_LIBRARY} ${CGNS_VERSION}")
     endif()
 endif()
 
@@ -327,21 +321,43 @@ if(${PROJECT_NAME}_ENABLE_COOLPROP)
     target_link_libraries(mallard_coolprop INTERFACE ${COOLPROP_LIBRARY} ${CMAKE_DL_LIBS})
 endif()
 
-# Add Kokkos dependency
-option(USE_SYSTEM_KOKKOS "Use system-installed Kokkos" ON)
-if(USE_SYSTEM_KOKKOS)
-    find_package(Kokkos 5 REQUIRED)
-else()
-    add_subdirectory(src/external/kokkos ${CMAKE_BINARY_DIR}/external/kokkos SYSTEM)
+# Kokkos: the pinned release, built with the backend options given here (Kokkos_ENABLE_*,
+# Kokkos_ARCH_*), or an installed one with FETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS
+FetchContent_MakeAvailable(Kokkos)
+if(NOT kokkos_SOURCE_DIR)
+    if(Kokkos_VERSION VERSION_LESS 5)
+        message(FATAL_ERROR "Mallard needs Kokkos 5; the one in ${Kokkos_DIR} is ${Kokkos_VERSION}.")
+    endif()
+    if(Kokkos_CXX_STANDARD LESS 20)
+        message(FATAL_ERROR "Mallard needs a Kokkos built for C++20; the one in ${Kokkos_DIR} is C++${Kokkos_CXX_STANDARD}.")
+    endif()
+    # The backends and architectures asked for here must be the installed Kokkos's
+    get_cmake_property(cached CACHE_VARIABLES)
+    list(FILTER cached INCLUDE REGEX "^Kokkos_(ENABLE|ARCH)_[A-Z0-9_]+$")
+    set(kokkos_backends CUDA HIP SYCL OPENMP OPENMPTARGET OPENACC THREADS HPX SERIAL)
+    foreach(var IN LISTS cached)
+        string(REGEX REPLACE "^Kokkos_(ENABLE|ARCH)_" "" item ${var})
+        if(NOT $CACHE{${var}} OR (var MATCHES "^Kokkos_ENABLE_" AND NOT item IN_LIST kokkos_backends))
+            continue()
+        endif()
+        if(var MATCHES "^Kokkos_ENABLE_" AND NOT item IN_LIST Kokkos_DEVICES)
+            message(FATAL_ERROR "${var}=ON, but the Kokkos in ${Kokkos_DIR} has the backends ${Kokkos_DEVICES}: "
+                                "build Kokkos with ${item}, or configure Mallard without ${var}.")
+        elseif(var MATCHES "^Kokkos_ARCH_" AND NOT item IN_LIST Kokkos_ARCH)
+            message(FATAL_ERROR "${var}=ON, but the Kokkos in ${Kokkos_DIR} is built for ${Kokkos_ARCH}: "
+                                "build Kokkos for ${item}, or configure Mallard without ${var}.")
+        endif()
+    endforeach()
+    message(STATUS "Mallard: Kokkos ${Kokkos_VERSION} in ${Kokkos_DIR} (${Kokkos_DEVICES})")
 endif()
 # Kokkos compiles device code with nvcc either through nvcc_wrapper as the compiler or
 # through its launcher around the host compiler (-DCMAKE_CXX_COMPILER=g++), which CMake
 # identifies as the host compiler either way; Kokkos' own compiler id tells nvcc apart
-if(USE_SYSTEM_KOKKOS)
-    set(mallard_kokkos_compiler_id "${Kokkos_CXX_COMPILER_ID}")
-else()
-    get_directory_property(mallard_kokkos_compiler_id DIRECTORY src/external/kokkos
+if(kokkos_SOURCE_DIR)
+    get_directory_property(mallard_kokkos_compiler_id DIRECTORY ${kokkos_SOURCE_DIR}
                            DEFINITION KOKKOS_CXX_COMPILER_ID)
+else()
+    set(mallard_kokkos_compiler_id "${Kokkos_CXX_COMPILER_ID}")
 endif()
 if(Kokkos_ENABLE_CUDA AND mallard_kokkos_compiler_id STREQUAL "NVIDIA")
     set(mallard_nvcc TRUE)
@@ -404,7 +420,6 @@ function(mallard_check_no_contraction)
         list(APPEND globs ${PROJECT_SOURCE_DIR}/test/*.cpp)
     endif()
     file(GLOB_RECURSE candidates ${globs})
-    list(FILTER candidates EXCLUDE REGEX "/src/external/")
     foreach(source IN LISTS candidates)
         file(STRINGS ${source} uses REGEX "riemann::")
         if(uses AND NOT source IN_LIST all_sources)
@@ -415,30 +430,19 @@ function(mallard_check_no_contraction)
 endfunction()
 
 # Cantera YAML mechanism files
-option(USE_SYSTEM_YAML_CPP "Use system-installed yaml-cpp" OFF)
-if(USE_SYSTEM_YAML_CPP)
-    find_package(yaml-cpp 0.8 REQUIRED)
-else()
-    include(FetchContent)
-    FetchContent_Declare(yaml-cpp
-        GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
-        GIT_TAG yaml-cpp-0.9.0
-        EXCLUDE_FROM_ALL
-        SYSTEM)
-    set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-    set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
-    set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(yaml-cpp)
-    # yaml-cpp has no device code, and nvcc cannot compile its bundled dragonbox:
-    # Kokkos' nvcc_wrapper passes it to the host compiler
-    if(Kokkos_ENABLE_CUDA AND CMAKE_CXX_COMPILER MATCHES "nvcc_wrapper")
-        target_compile_options(yaml-cpp PRIVATE --host-only)
-    endif()
+set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(yaml-cpp)
+# yaml-cpp has no device code, and nvcc cannot compile its bundled dragonbox:
+# Kokkos' nvcc_wrapper passes it to the host compiler
+if(yaml-cpp_SOURCE_DIR AND Kokkos_ENABLE_CUDA AND CMAKE_CXX_COMPILER MATCHES "nvcc_wrapper")
+    target_compile_options(yaml-cpp PRIVATE --host-only)
 endif()
 
-# Include other external libraries
-include_directories(SYSTEM "${CMAKE_SOURCE_DIR}/src/external/toml11/include")
+# TOML input files
+FetchContent_MakeAvailable(toml11)
 
 if(DEFINED ${PROJECT_NAME}_EXECUTABLE_SUFFIX)
     message(WARNING "Mallard_EXECUTABLE_SUFFIX is gone: the executables are mallard${Mallard_DIM}d and "
@@ -541,9 +545,10 @@ if(${PROJECT_NAME}_ENABLE_TESTS AND ${PROJECT_NAME}_INSTALL_TESTS)
     install(TARGETS mallard-test RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} OPTIONAL)
     install(DIRECTORY test/data DESTINATION ${CMAKE_INSTALL_DATADIR}/mallard/test)
 endif()
-# Case templates (mallard new) and what they are made from: bin/../share/mallard.
+# Case templates (mallard new), what they are made from, and the validation cases (mallard validate):
+# bin/../share/mallard.
 # Examples keep their relative paths to ../../mechanisms
-install(DIRECTORY templates examples mechanisms tools tutorials
+install(DIRECTORY templates examples mechanisms tools tutorials validation
     DESTINATION ${CMAKE_INSTALL_DATADIR}/mallard
     USE_SOURCE_PERMISSIONS
     PATTERN __pycache__ EXCLUDE

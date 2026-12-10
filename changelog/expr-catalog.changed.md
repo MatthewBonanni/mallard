@@ -1,1 +1,0 @@
-- Errors in the expressions of a `dirichlet` boundary's `rho`, `u`, `p` and `where` and of a source's `rhou` and `rhoY` name the key by its input path (`boundaries[name = "inlet"].rho`, `sources[0].rhoY.CH4`), not the zone or field name alone.

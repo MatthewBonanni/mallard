@@ -1,1 +1,0 @@
-- `mechanisms/c3h8_2step.yaml`: the fuel step is tuned to FFCM-2's laminar flame at phi = 0.65, 288 K (s_L = 0.167 m/s, thermal thickness 0.587 mm) instead of GRI-Mech 3.0's (0.209 m/s, 27% faster than FFCM-2, which is validated for propane); the `flame_3d` performance case takes the new flame's s_L and delta_L.
