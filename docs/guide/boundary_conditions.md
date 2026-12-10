@@ -1609,5 +1609,5 @@ the replacement. `mallard input upgrade old.toml > new.toml` rewrites them, keep
 ## See also
 
 - [Input reference: `[[boundaries]]`](../input.md#boundaries), [`[boundaries.turbulence]`](../input.md#synthetic-turbulence-boundariesturbulence), [`[boundaries.precursor]`](../input.md#precursor-inflow-boundariesprecursor)
-- [Numerical methods: boundary conditions](../numerics/overview.md#boundary-conditions)
+- [Theory: boundary conditions and sources](../theory/boundaries_sources.md)
 - Design notes: [characteristic boundaries and sponges](../design/nscbc.md), [inlets](../design/inlets.md), [synthetic inflow](../design/synthetic_inflow.md)
