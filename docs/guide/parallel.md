@@ -17,7 +17,7 @@ With CUDA or HIP, each process runs on one GPU; `--kokkos-device-id=N` picks whi
 Build with MPI enabled; this needs an MPI implementation such as Open MPI or MPICH:
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
       -DKokkos_ENABLE_THREADS=ON -DMallard_ENABLE_MPI=ON
 cmake --build build -j
 ```
