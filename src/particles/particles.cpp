@@ -20,6 +20,7 @@
 #include <type_traits>
 
 #include "comm.h"
+#include "diagnostic_code.h"
 #include "distribution.h"
 #include "face_reconstruction.h"
 #include "gated.h"
@@ -404,6 +405,25 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
     return drop;
 }
 
+/**
+ * @brief The owned cell of mesh that contains each particle at positions x (N_DIM per particle), -1 where another
+ *        rank owns it or no cell of the mesh does; outside lists the particles no cell contains (collective).
+ */
+std::vector<int32_t> relocated_cells(const Mesh & mesh, const std::vector<double> & x, std::vector<size_t> & outside) {
+    std::vector<Point> points(x.size() / N_DIM);
+    for (size_t k = 0; k < points.size(); k++) {
+        for (size_t d = 0; d < N_DIM; d++) points[k][d] = x[N_DIM * k + d];
+    }
+    std::vector<uint8_t> contained;
+    std::vector<int32_t> cells = locate_points(mesh, points, &contained);
+    for (size_t k = 0; k < points.size(); k++) {
+        if (contained[k]) continue;
+        cells[k] = -1;
+        outside.push_back(k);
+    }
+    return cells;
+}
+
 } // namespace
 
 Particles::Start Particles::read_settings(const Input & input, region::Regions & regions, const Euler * gas,
@@ -512,7 +532,8 @@ void Particles::read(const Input & input, region::Regions & regions, const Euler
 }
 
 void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, const BoundaryData & boundaries,
-                     const Distribution * distribution, const RestartArrays * restart, region::Regions & regions,
+                     const Distribution * distribution, const RestartArrays * restart, const bool relocate,
+                     region::Regions & regions,
                      const Euler * gas, const MixtureModel * mixture, Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars,
                      const double t_begin, const double t_end) {
     mesh = std::move(mesh_in);
@@ -699,11 +720,29 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                                          " is inconsistent.");
             }
         }
+        // Particles of another mesh go to the cells of this one that contain them; those outside it are lost
+        std::vector<size_t> outside;
+        const std::vector<int32_t> relocated = relocate ? relocated_cells(*mesh, *restored_x, outside) : std::vector<int32_t>{};
+        if (!outside.empty()) {
+            std::string at;
+            for (size_t d = 0; d < N_DIM; d++) at += (d ? ", " : "") + logging::real((*restored_x)[N_DIM * outside[0] + d]);
+            logging::warning(diagnostic_code::PARTICLES_OUTSIDE,
+                             logging::count(outside.size(), "particle") + " of the restart file's " +
+                                 std::to_string(n_restored) + " are outside the mesh and counted as lost (the first, id " +
+                                 std::to_string(static_cast<uint64_t>((*restored_id)[outside[0]])) + ", at (" + at + "))");
+        }
         for (uint64_t k = 0; k < n_restored; k++) {
-            const auto local = local_of_global.find(static_cast<uint64_t>((*restored_cell)[k]));
-            if (local == local_of_global.end()) continue;
+            uint32_t c = 0;
+            if (relocate) {
+                if (relocated[k] < 0) continue;
+                c = static_cast<uint32_t>(relocated[k]);
+            } else {
+                const auto local = local_of_global.find(static_cast<uint64_t>((*restored_cell)[k]));
+                if (local == local_of_global.end()) continue;
+                c = local->second;
+            }
             new_ids.push_back(static_cast<uint64_t>((*restored_id)[k]));
-            new_cells.push_back(local->second);
+            new_cells.push_back(c);
             Point p{};
             for (size_t d = 0; d < N_DIM; d++) p[d] = (*restored_x)[N_DIM * k + d];
             const size_t at = new_values.size();
@@ -739,6 +778,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         }
         if (!distributed || comm::is_root()) {
             for (size_t k = 0; k < restored_removed->size(); k++) removed_before[k] = static_cast<uint64_t>((*restored_removed)[k]);
+            removed_before[1] += outside.size();  // lost
         }
         n_global = n_restored;
         uint64_t first_id = n_seeded;

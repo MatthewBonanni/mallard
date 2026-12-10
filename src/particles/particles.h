@@ -242,6 +242,8 @@ class Particles {
          * @param distribution The distribution of a distributed run, else null.
          * @param restart The arrays of the restart file the run starts from, or
          *        null; the particles are seeded when it holds none.
+         * @param relocate Whether the file was written on another mesh: each particle goes to the cell that
+         *        contains its position, and particles outside the mesh are counted as lost.
          * @param regions The regions expressions and probes read.
          * @param gas The single gas (the temperature at a particle, the drag on solid particles), or null for a mixture.
          * @param mixture The gas mixture, or null for a single gas.
@@ -250,8 +252,8 @@ class Particles {
          *        default capacity holds every particle the injectors emit in between.
          */
         void init(const Input & input, std::shared_ptr<const Mesh> mesh, const BoundaryData & boundaries,
-                  const Distribution * distribution, const RestartArrays * restart, region::Regions & regions,
-                  const Euler * gas, const MixtureModel * mixture = nullptr,
+                  const Distribution * distribution, const RestartArrays * restart, bool relocate,
+                  region::Regions & regions, const Euler * gas, const MixtureModel * mixture = nullptr,
                   Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars = {}, double t_begin = 0.0,
                   double t_end = std::numeric_limits<double>::infinity());
 

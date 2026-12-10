@@ -136,7 +136,7 @@ Particles enter the run in these ways, which combine freely:
 | On a regular lattice | [`[particles.lattice]`](#tracers-particles) | At the start |
 | At random in a region, on boundary zones or at a point | [`[[particles.injectors]]`](#injectors) with `count`, or `mass` (solid particles) | All at once, at the start (or at its `start`) |
 | At random in a region, on boundary zones or at a nozzle, continuously | [`[[particles.injectors]]`](#injectors) with `rate` or `mass_flow` | Every step from `start` to `end` |
-| From a restart file | [`[initialize] type = "restart"`](#restarts) | The file's particles continue; a file without particles, or a `remap` start, seeds them as above |
+| From a restart file | [`[initialize] type = "restart"` or `"remap"`](#restarts) | The file's particles continue (relocated onto the mesh by a `remap`); a file without particles seeds them as above |
 
 1000 tracers at random in a disk at the start:
 
@@ -217,8 +217,19 @@ that has released its particles does not release them again, and a rate
 continues its count. A restart file written without particles (by a run without
 `[particles]`) seeds them, which adds tracers to a developed flow: run the
 flow to its statistically steady state, then restart from it with
-`[particles]`. A `remap` start seeds them too. In both, `count` injectors
-whose `start` has passed release their particles at the restart's time.
+`[particles]`; its `count` injectors whose `start` has passed release their
+particles at the restart's time.
+
+A [`remap` start](initialization.md#remap-from-another-mesh), from a restart
+file of another mesh, carries the particles over too: each goes to the cell of
+the new mesh that contains its position, with its position, velocity,
+temperature, mass, diameter, weight and quantities unchanged, so a spray run
+continues on a refined mesh with every droplet and all of its liquid. Where the
+meshes cover different domains, particles outside the new mesh are dropped,
+counted as lost and reported (`W-PARTICLES-OUTSIDE`, with the first one's id and
+position). A particle on a face goes to the cell with the lowest global id, so
+every rank count relocates the same particles into the same cells, and a remap
+onto the source's own mesh continues the run bit for bit.
 
 ### Boundaries
 
