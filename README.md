@@ -13,14 +13,13 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 <table><tr><td>
 
-**What's new in 0.11.0**
+**What's new in 0.12.0**
 
-- [Structured fast path](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path): structured blocks found in any mesh; 13.7M TENO5 hexahedra on one A100-80GB instead of 2.1M
-- [Multi-GPU scaling](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#scaling-3d-taylor-green): 99.4–100% weak-scaling efficiency on one node, 97.9% across two (with further improvements to come)
-- [Particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/): evaporating droplets, two-way coupling, deposition, and CoolProp liquids
-- [Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/): FPV tables from [chemtab](https://github.com/MatthewBonanni/chemtab), with LES and thickened flames
-- [High-order view](https://matthewbonanni.github.io/mallard/docs/guide/output/#high-order-view): snapshots as VTK Lagrange cells of the reconstruction polynomials
-- [C++](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/) and [Python](https://matthewbonanni.github.io/mallard/docs/guide/python/) APIs
+- [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack install mallard` from Spack's built-in packages; Kokkos, HDF5 and toml11 no longer bundled
+- [Sessions and remote control](https://matthewbonanni.github.io/mallard/docs/guide/session/): `mallard session` (JSON-RPC) and `mallard ctl` for the GUI and scripts
+- [Continuous output](https://matthewbonanni.github.io/mallard/docs/guide/output/#continuous-volumes): `continuity = "C0"` snapshots, surfaces and probes, also on curved meshes
+- [Positivity limiter](https://matthewbonanni.github.io/mallard/docs/guide/numerics/#positivity-limiter) for any reconstruction, and entropy-stable hybrid fluxes
+- [Rotating frames](https://matthewbonanni.github.io/mallard/docs/guide/sources/#rotating-frame), non-reflecting inlets, and particle crossings, fluxes and trajectories
 - [Desktop GUI](https://github.com/MatthewBonanni/mallard-gui), in progress
 
 </td></tr></table>
@@ -76,7 +75,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 **[Input and output](https://matthewbonanni.github.io/mallard/docs/guide/input_files/)**
 
 - TOML input with units (`p = "1 atm"`); errors name the key, the line, and the fix
-- [Command-line tools](https://matthewbonanni.github.io/mallard/docs/guide/cli/): `check`, `ctl`, `diff`, `info`, `input resolve`, `new`, `pack`, `post` (statistics, convergence, derived fields, flames), `session` (JSON-RPC for programs), and `table check`
+- [Command-line tools](https://matthewbonanni.github.io/mallard/docs/guide/cli/): `check`, `ctl`, `diff`, `info`, `input resolve`, `new`, `pack`, `post` (statistics, signals, convergence, derived fields, flames), `session` (JSON-RPC for programs), and `table check`
 - [Triggers](https://matthewbonanni.github.io/mallard/docs/guide/running/#triggers) on probes, forces, and reductions over regions (`max(T, "domain") > 2500`)
 - A self-contained [run report](https://matthewbonanni.github.io/mallard/docs/guide/output/#run-report-reporthtml) per run and a [divergence report](https://matthewbonanni.github.io/mallard/docs/guide/running/#the-divergence-report) on failure
 - VTKHDF output for ParaView; probes, statistics, spectra, PDFs, and [derived fields](https://matthewbonanni.github.io/mallard/docs/guide/output/#derived-fields)
@@ -93,12 +92,12 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 |---|---|---|
 | Container: `ghcr.io/matthewbonanni/mallard` (CPU) or `:cuda` (NVIDIA) | Trying Mallard; Docker or Apptainer users; Kubernetes, multi-node included | The image's own MPI |
 | Portable Linux binaries (MPICH or Open MPI) | Linux CPU runs with no compiling: unpack and run | CPU only; built for a generic CPU target |
-| [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack repo add` this repository, then `spack install mallard` | Clusters, workstations, and GPUs: a native build with your compilers, MPI, and GPUs | Slow for changing Mallard: each edit rebuilds through Spack |
+| [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack install mallard` | Clusters, workstations, and GPUs: a native build with your compilers, MPI, and GPUs | Slow for changing Mallard: each edit rebuilds through Spack |
 | From source with CMake | Development: unreleased changes, tests, and modifying Mallard | |
 
 ```sh
-git clone --recursive https://github.com/MatthewBonanni/mallard.git && cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_THREADS=ON
+git clone https://github.com/MatthewBonanni/mallard.git && cd mallard
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_THREADS=ON
 cmake --build build -j
 ```
 
