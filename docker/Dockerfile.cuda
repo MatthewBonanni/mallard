@@ -3,7 +3,7 @@
 #
 #   docker build -f docker/Dockerfile.cuda -t mallard:cuda .
 #
-# from a checkout with the Kokkos and toml11 submodules (NCCL comes with the CUDA
+# from a checkout with the Kokkos submodule (NCCL comes with the CUDA
 # images). CUDA_ARCHS lists the GPU compute capabilities to build for, lowest first
 # (80 A100, 86 RTX 30xx/A40, 89 L40S/RTX 40xx, 90 H100): one fat binary with machine
 # code for each, and PTX of the lowest for newer GPUs.

@@ -432,8 +432,17 @@ else()
     endif()
 endif()
 
-# Include other external libraries
-include_directories(SYSTEM "${CMAKE_SOURCE_DIR}/src/external/toml11/include")
+# TOML input files: an installed toml11 4.x, or else v4.4.0 fetched at configure time
+include(FetchContent)
+FetchContent_Declare(toml11
+    GIT_REPOSITORY https://github.com/ToruNiina/toml11.git
+    GIT_TAG v4.4.0
+    GIT_SHALLOW TRUE
+    GIT_SUBMODULES ""
+    EXCLUDE_FROM_ALL
+    SYSTEM
+    FIND_PACKAGE_ARGS 4 CONFIG)
+FetchContent_MakeAvailable(toml11)
 
 if(DEFINED ${PROJECT_NAME}_EXECUTABLE_SUFFIX)
     message(WARNING "Mallard_EXECUTABLE_SUFFIX is gone: the executables are mallard${Mallard_DIM}d and "
