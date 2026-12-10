@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
   "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="461.86pt" height="289.887063pt" viewBox="0 0 461.86 289.887063" xmlns="http://www.w3.org/2000/svg" version="1.1">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="598.4016pt" height="289.887063pt" viewBox="0 0 598.4016 289.887063" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <metadata>
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
@@ -21,8 +21,8 @@
  <g id="figure_1">
   <g id="patch_1">
    <path d="M -0 289.887063 
-L 461.86 289.887063 
-L 461.86 0 
+L 598.4016 289.887063 
+L 598.4016 0 
 L -0 0 
 L -0 289.887063 
 z
@@ -927,14 +927,14 @@ L 450.64 252.228
    </g>
    <g id="legend_1">
     <g id="line2d_17">
-     <path d="M 66.1456 97.983319 
-L 77.1456 97.983319 
-L 88.1456 97.983319 
+     <path d="M 469.0216 109.625719 
+L 480.0216 109.625719 
+L 491.0216 109.625719 
 " style="fill: none; stroke: #5fcfc1; stroke-width: 2.2; stroke-linecap: square"/>
     </g>
     <g id="text_15">
      <!-- sensor $\Omega(\Lambda)$ -->
-     <g style="fill: #ece4e7" transform="translate(96.9456 101.833319)">
+     <g style="fill: #ece4e7" transform="translate(499.8216 113.475719)">
       <text>
        <tspan x="0" y="-0.65625" style="font-size: 11px; font-family: 'Helvetica'; fill: #ece4e7">s</tspan>
        <tspan x="5.5" y="-0.65625" style="font-size: 11px; font-family: 'Helvetica'; fill: #ece4e7">e</tspan>
@@ -951,14 +951,14 @@ L 88.1456 97.983319
      </g>
     </g>
     <g id="line2d_18">
-     <path d="M 66.1456 115.032459 
-L 77.1456 115.032459 
-L 88.1456 115.032459 
+     <path d="M 469.0216 126.674859 
+L 480.0216 126.674859 
+L 491.0216 126.674859 
 " style="fill: none; stroke-dasharray: 5.92,2.56; stroke-dashoffset: 0; stroke: #7fb0ea; stroke-width: 1.6"/>
     </g>
     <g id="text_16">
      <!-- $\dot\omega_C / \max$, Z = 0.15 -->
-     <g style="fill: #ece4e7" transform="translate(96.9456 118.882459)">
+     <g style="fill: #ece4e7" transform="translate(499.8216 130.524859)">
       <text>
        <tspan x="8.398438" y="-1.640625" style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #ece4e7">̇</tspan>
        <tspan x="14.993945" y="-0.40625" style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #ece4e7">/</tspan>
@@ -981,14 +981,14 @@ L 88.1456 115.032459
      </g>
     </g>
     <g id="line2d_19">
-     <path d="M 66.1456 132.0816 
-L 77.1456 132.0816 
-L 88.1456 132.0816 
+     <path d="M 469.0216 143.724 
+L 480.0216 143.724 
+L 491.0216 143.724 
 " style="fill: none; stroke-dasharray: 5.92,2.56; stroke-dashoffset: 0; stroke: #f2a04d; stroke-width: 1.6"/>
     </g>
     <g id="text_17">
      <!-- $\dot\omega_C / \max$, $Z_{st}$ -->
-     <g style="fill: #ece4e7" transform="translate(96.9456 135.9316)">
+     <g style="fill: #ece4e7" transform="translate(499.8216 147.574)">
       <text>
        <tspan x="8.398438" y="-1.640625" style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #ece4e7">̇</tspan>
        <tspan x="14.993945" y="-0.40625" style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #ece4e7">/</tspan>
@@ -1006,14 +1006,14 @@ L 88.1456 132.0816
      </g>
     </g>
     <g id="line2d_20">
-     <path d="M 66.1456 149.130741 
-L 77.1456 149.130741 
-L 88.1456 149.130741 
+     <path d="M 469.0216 160.773141 
+L 480.0216 160.773141 
+L 491.0216 160.773141 
 " style="fill: none; stroke-dasharray: 5.92,2.56; stroke-dashoffset: 0; stroke: #d79bcb; stroke-width: 1.6"/>
     </g>
     <g id="text_18">
      <!-- $\dot\omega_C / \max$, Z = 0.5 -->
-     <g style="fill: #ece4e7" transform="translate(96.9456 152.980741)">
+     <g style="fill: #ece4e7" transform="translate(499.8216 164.623141)">
       <text>
        <tspan x="8.398438" y="-1.640625" style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #ece4e7">̇</tspan>
        <tspan x="14.993945" y="-0.40625" style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #ece4e7">/</tspan>

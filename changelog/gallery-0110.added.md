@@ -1,3 +1,0 @@
-- Example `droplet_turbulence`: 216,000 evaporating water droplets (`fluid = "water"`, two-way coupled) in decaying isotropic turbulence of hot air, with `droplet_turbulence.py` comparing the droplets and the gas with an isolated droplet, the well-mixed box and the exact end state, computed with Cantera and CoolProp.
-- `examples/counterflow_diffusion/flamelet.toml`: the counterflow flame with an FPV flamelet table from chemtab, strained until it goes out, against the table's S-curve (`flamelet_setup.py`, `animate_counterflow_flamelet.py`).
-- `examples/taylor_green_3d/mixed.toml`: the Taylor-Green vortex on hexahedra, pyramids and prisms with fourth-order TENO-E, against the same scheme on hexahedra and the spectral DNS (`animate_tgv_mixed.py`).

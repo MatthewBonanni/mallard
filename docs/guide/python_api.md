@@ -273,6 +273,19 @@ reference the script computes (an exact solution of the input's parameters). Und
 hands them to the runner and returns 0; run by hand, compares them with the tolerances of DIRECTORY's
 validate.toml (the full variant of the case that names them), prints each, and returns 1 if one fails.
 
+### `mallard.validate.run(directory, text=None, input='input.toml', log='log.txt')`
+
+Runs mallard -i INPUT in DIRECTORY (made if missing), first writing TEXT to it if given, for a case's
+script that makes its own runs (resolutions, variants). Under `mallard validate` the run takes its launcher
+and Kokkos options; by hand, set them in MALLARD_VALIDATE_LAUNCHER ("mpirun -n 2") and
+MALLARD_VALIDATE_KOKKOS ("--kokkos-num-threads=4"). A run that finished with the same input is not run
+again. Returns the directory; raises RuntimeError, with the log's last error, if the run fails.
+
+### `mallard.validate.figures()`
+
+The directory a case's script draws its figures in (made if missing): `figures` in the current directory,
+the case's directory under `mallard validate`. Its PNG and SVG files go into the report.
+
 ### `mallard.validate.cases(root=None)`
 
 Every case of the validate.toml files under ROOT (default: the data directory), in the order of their

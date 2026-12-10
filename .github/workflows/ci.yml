@@ -346,8 +346,6 @@ jobs:
     steps:
       - &checkout
         uses: actions/checkout@v4
-        with:
-          submodules: true
       - &report-running
         name: Report the job as running
         env:
@@ -456,7 +454,7 @@ jobs:
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          -DUSE_SYSTEM_KOKKOS=OFF -DMallard_WARNINGS_AS_ERRORS=ON ${{ matrix.backend.flags }}
+          -DMallard_WARNINGS_AS_ERRORS=ON ${{ matrix.backend.flags }}
       # The statistics count this build only. On main, the cache it saves keeps only what this
       # build used (a hit renews an entry), so it holds one tree and stays small
       - &build
@@ -728,8 +726,6 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - name: Report the job as running
         env:
           GH_TOKEN: ${{ github.token }}
@@ -765,7 +761,7 @@ jobs:
           for dim in 2 3; do
             cmake -S . -B build-$dim -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-              -DUSE_SYSTEM_KOKKOS=OFF -DMallard_WARNINGS_AS_ERRORS=ON -DKokkos_ENABLE_SERIAL=ON \
+              -DMallard_WARNINGS_AS_ERRORS=ON -DKokkos_ENABLE_SERIAL=ON \
               -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_COOLPROP=ON -DMallard_DIM=$dim
             cmake --build build-$dim -j $(nproc) --target mallard MallardLibrary
           done
@@ -865,7 +861,7 @@ jobs:
       STATUS_NAME: ${{ matrix.toolchain.name }}-${{ matrix.dim }}d-${{ matrix.shard }}of${{ needs.device.outputs.cuda_shards }}
     steps:
       # Without git in the image, checkout downloads the sources through the REST API:
-      # enough for the install script; the checkout after it clones with submodules
+      # enough for the install script; the checkout after it clones with git
       - &cuda-checkout-tools
         uses: actions/checkout@v4
       - &cuda-install
@@ -876,8 +872,6 @@ jobs:
           git cmake make curl jq libopenmpi-dev openmpi-bin ca-certificates python3-dev
       - &cuda-checkout
         uses: actions/checkout@v4
-        with:
-          submodules: true
       - &cuda-report-running
         name: Report the job as running
         env:
@@ -896,9 +890,9 @@ jobs:
       - &cuda-configure
         name: Configure
         run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DKokkos_ENABLE_CUDA=ON ${{ matrix.toolchain.arch }} -DKokkos_ENABLE_OPENMP=ON
-          -DCMAKE_CXX_COMPILER=$PWD/src/external/kokkos/bin/nvcc_wrapper
+          -DCMAKE_CXX_COMPILER=g++
           -DCUDAToolkit_ROOT=/usr/local/cuda
           -DMallard_ENABLE_MPI=ON -DMallard_GPU_AWARE_MPI=ON -DMallard_WARNINGS_AS_ERRORS=ON
           -DMallard_DIM=${{ matrix.dim }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DMallard_ENABLE_PYTHON_BINDINGS=ON
@@ -1027,7 +1021,7 @@ jobs:
       LAUNCHER: ${{ matrix.toolchain.launcher }}
     steps:
       # Without git in the image, checkout downloads the sources through the REST API:
-      # enough for the install script; the checkout after it clones with submodules
+      # enough for the install script; the checkout after it clones with git
       - uses: actions/checkout@v4
       # g++ and gfortran keep GCC at Ubuntu's default: libopenmpi-dev alone pulls in GCC 16's
       # gfortran and C compiler but not its libstdc++ headers, and hipcc and icpx use the
@@ -1056,8 +1050,6 @@ jobs:
           # In a container job, a PATH in GITHUB_ENV is replaced by the image's PATH
           echo "$PATH" | tr ':' '\n' | grep '^/opt/intel/' >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - name: Report the job as running
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1075,7 +1067,7 @@ jobs:
           restore-keys: ccache/${{ matrix.toolchain.name }}-${{ matrix.dim }}d/
       - name: Configure
         run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DKokkos_ENABLE_SERIAL=ON ${{ matrix.toolchain.flags }}
           -DCMAKE_CXX_COMPILER_LAUNCHER="$LAUNCHER"
           -DMallard_ENABLE_MPI=ON -DMallard_GPU_AWARE_MPI=ON -DMallard_WARNINGS_AS_ERRORS=ON
@@ -1144,8 +1136,6 @@ jobs:
           chown ci:ci /opt /opt/spack-opt /opt/env
           echo /opt/spack/bin >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - name: Report the job as running
         shell: bash -e {0}
         env:

@@ -1,5 +1,5 @@
 # Distribution of a release: the container images (CPU for amd64 and arm64, CUDA), the
-# portable binaries (CPU, x86_64 and aarch64, MPICH and Open MPI) and the Spack package, each smoke-tested by running examples and comparing them with
+# portable binaries (CPU, x86_64 and aarch64, MPICH and Open MPI), the source archive and the Spack package, each smoke-tested by running examples and comparing them with
 # reference solutions (docker/smoke/run.sh). A release is dispatched on main once the
 # release PR has landed, and creates the tag v<version> only after every image and the
 # Spack package pass, so a broken build leaves no tag behind:
@@ -7,7 +7,8 @@
 # It pushes the images to ghcr.io/matthewbonanni/mallard:
 #   <version>, latest            CPU (OpenMP + MPI), amd64 and arm64
 #   <version>-cuda, cuda         NVIDIA GPUs (CUDA + OpenMP + MPI), sm_80, 86, 89 and 90
-# and a draft GitHub release v<version> holding the portable binaries, their .sha256 files and
+# and a draft GitHub release v<version> holding the portable binaries, the source archive
+# mallard-<version>-src.tar.gz (with the sources of every dependency, for offline builds), their .sha256 files and
 # release-manifest.json (tools/dev/release_manifest.py), which the maintainer publishes.
 # To test a branch, run it without a version; it pushes nothing unless asked:
 #   gh workflow run release.yml --ref <branch>
@@ -70,7 +71,6 @@ jobs:
     name: cpu (${{ matrix.arch }})
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11
       # The images report git describe, which the tag created at the end gives
       - name: Tag the checkout
         if: env.RELEASE == 'true'
@@ -108,7 +108,6 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11
       - name: Tag the checkout
         if: env.RELEASE == 'true'
         run: git tag "v${{ needs.meta.outputs.version }}"
@@ -155,7 +154,6 @@ jobs:
     name: archive (cpu, ${{ matrix.arch }}, ${{ matrix.mpi }})
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11 src/external/hdf5
       - name: Tag the checkout
         if: env.RELEASE == 'true'
         run: git tag "v${{ needs.meta.outputs.version }}"
@@ -188,6 +186,39 @@ jobs:
             out/*.tar.gz.sha256
             out/*.tar.gz.json
 
+  # The source archive (tools/dev/source_archive.sh), built and its Sod case run in a container
+  # without network access, as on a machine that cannot download the dependencies
+  source:
+    needs: meta
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag the checkout
+        if: env.RELEASE == 'true'
+        run: git tag "v${{ needs.meta.outputs.version }}"
+      - name: Archive
+        run: tools/dev/source_archive.sh "${{ needs.meta.outputs.version }}" out
+      - name: Build offline
+        run: |
+          docker build -t offline - << 'EOF'
+          FROM ubuntu:26.04
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential cmake zlib1g-dev
+          EOF
+          docker run --rm --network none -v "$PWD/out:/out:ro" offline bash -c '
+            set -e
+            mkdir /t && tar -C /t -xzf /out/mallard-*-src.tar.gz && cd /t/mallard-*
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_OPENMP=ON -DMallard_ENABLE_HDF5=ON \
+              -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+            cmake --build build -j "$(nproc)"
+            build/src/mallard test --gtest_filter="SolverRegression.*:IOTest.*:OutputReaderTest.*:FlameletTableTest.*"
+            cd examples/sod && OMP_NUM_THREADS=2 ../../build/src/mallard -i input.toml'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-source
+          path: |
+            out/*-src.tar.gz
+            out/*-src.tar.gz.sha256
+
   # spack install of this checkout (CPU: OpenMP, MPI, HDF5, CGNS, zlib, 2D and 3D) with
   # the package in spack/, then its standalone test and the smoke test
   spack:
@@ -195,7 +226,6 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/toml11
       - name: Tag the checkout
         if: env.RELEASE == 'true'
         run: git tag "v${{ needs.meta.outputs.version }}"
@@ -271,7 +301,7 @@ jobs:
 
   # The version's image tags, once every image and the Spack package pass, then the git tag
   publish:
-    needs: [meta, cpu, cuda, archive, spack]
+    needs: [meta, cpu, cuda, archive, source, spack]
     if: inputs.version != '' || inputs.push
     runs-on: ubuntu-26.04
     permissions:
