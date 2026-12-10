@@ -271,12 +271,16 @@ jobs:
           (mkdir tool && cd tool && "$UV_TOOL_BIN_DIR/mallard" new sod && cd sod && "$UV_TOOL_BIN_DIR/mallard" -i input.toml > /dev/null)
           if [ "$(uname -m)" = x86_64 ]; then
             python -c 'import mallard_solver as s; assert s.bin_dir().endswith("bin-x86-64-v3"), s.bin_dir()'
-            cd examples/taylor_green_3d
-            run() { mallard -i coarse.toml --set mesh.Nx=32 --set mesh.Ny=32 --set mesh.Nz=32 --set run.n_steps=60 > /dev/null; }
-            TIMEFORMAT='%R'
+            cd examples/taylor_green_3d && sed 's/^\(N[xyz]\) = 16$/\1 = 32/' coarse.toml > bench.toml
+            export OMP_PROC_BIND=spread OMP_PLACES=threads TIMEFORMAT='%R'
+            run() { mallard -i bench.toml --set n_steps=60 > bench.log 2>&1 || { cat bench.log; exit 1; }; }
+            step() { sed -n 's/^ *wall time per step *\([0-9.]*\) *ms.*/\1/p' bench.log; }
             for i in 1 2 3; do
-              base=$( { time MALLARD_CPU=baseline run; } 2>&1 ) && v3=$( { time run; } 2>&1 )
-              echo "Taylor-Green 32^3, 60 steps, 2 threads: x86-64 ${base} s, x86-64-v3 ${v3} s"
+              base=$( { time MALLARD_CPU=baseline run; } 2>&1 )
+              base_step=$(step)
+              v3=$( { time run; } 2>&1 )
+              v3_step=$(step)
+              echo "Taylor-Green 32^3, 60 steps, 2 threads: x86-64 ${base} s (${base_step} ms/step), x86-64-v3 ${v3} s (${v3_step} ms/step)"
             done
           fi
       - uses: actions/upload-artifact@v4
