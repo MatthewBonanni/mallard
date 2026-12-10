@@ -2225,6 +2225,7 @@ Used when Mallard runs on several MPI ranks (`mpirun -n N mallard -i input.toml`
 | Key | Description |
 |---|---|
 | `partitioner` | `multijagged` (default: cells split into equal slabs along x, each slab along y, and in 3D along z, with the number of pieces per axis that leaves the least area between the blocks of the mesh's bounding box; a box of cuboid cells gets cuboid parts), `hilbert` (cells split along a Hilbert curve of their centroids) or `graph` (dKaMinPar on the cell connectivity, minimizing the faces between ranks; needs a build with `Mallard_ENABLE_KAMINPAR`). Results are the same bit for bit |
+| `particle_weight` | The cost of a particle relative to a cell in the partition of a run that restarts from a file with particles (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a tenth of a cell's step): each particle adds this many cells' weight to its cell, up to 1/32 of the average rank's weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are the same bit for bit ([details](guide/parallel.md#particles)) |
 | `halo_exchange` | `nccl` (NCCL operations on the GPU's stream: no host synchronization per exchange; default when built with `Mallard_ENABLE_NCCL`) or `mpi` (nonblocking MPI; the default otherwise). Results are the same bit for bit |
 
 ## `[output]`

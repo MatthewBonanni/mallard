@@ -1044,6 +1044,8 @@ class Solver {
         /** @brief Mixtures: the temperature and composition of an entry, or an error for an unsupported type. */
         void read_mixture_boundary(const Input & bound, BoundaryEntry & entry) const;
         void init_mesh();
+        /** @brief The cells (global ids) of the particles of the restart file the run starts from, if any. */
+        std::vector<double> restart_particle_cells() const;
         /**
          * @brief Curved meshes: halo cells take their owners' centroids, volumes and (axisymmetric) measures and
          *        covariances. A curved cell's rule sums over its faces as the local mesh orients them, which
@@ -1420,6 +1422,10 @@ class Solver {
         std::optional<TENO::Carried> carried_tables;    // for the next init_numerics (drop_unread_halo)
         bool keep_unread_halo = false;                  // set_keep_unread_halo
         std::string partitioner;
+        /** @brief The cost of a particle's step in cells' steps, measured on CPUs. */
+        static constexpr double DEFAULT_PARTICLE_WEIGHT = 0.1;
+        double particle_weight = DEFAULT_PARTICLE_WEIGHT;  // [parallel]: partition weight of a restart file's particle
+        std::vector<uint64_t> particles_per_rank;  // a restart file's, as the partition places them
         bool nccl_exchange = false;  // [parallel] halo_exchange = "nccl"
         Distribution distribution;
         HaloExchange halo;
