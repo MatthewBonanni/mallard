@@ -166,7 +166,8 @@ that adds or changes behavior includes:
       `docs/design/`, and new references in [docs/references.md](docs/references.md);
     - figures drawn by a script in `tools/docs/` as a light/dark SVG pair
       (`python tools/docs/make_figures.py --mallard build/src/mallard`), never
-      hand-edited images;
+      hand-edited images; `figstyle.save` refuses a figure whose legend touches
+      its lines, markers, bars, histograms or filled areas;
     - a new output field in the units table of `src/io/field_units.cpp` (or the
       derived-field catalog `src/solver/derived_catalog.h`), and in the output
       guide's field table (`python tools/docs/fields.py --mallard build/src/mallard`).
