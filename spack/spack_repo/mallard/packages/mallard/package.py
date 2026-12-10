@@ -231,20 +231,22 @@ class CMakeBuilder(cmake.CMakeBuilder):
     def cmake_args(self):
         spec = self.spec
         args = [
-            self.define("USE_SYSTEM_KOKKOS", True),
             self.define("Kokkos_ROOT", spec["kokkos"].prefix),
-            self.define("USE_SYSTEM_YAML_CPP", True),
             self.define("Mallard_USE_DOUBLE", spec.satisfies("precision=double")),
             self.define_from_variant("Mallard_ENABLE_MPI", "mpi"),
             self.define_from_variant("Mallard_ENABLE_HDF5", "hdf5"),
-            self.define("USE_SYSTEM_HDF5", True),
             self.define_from_variant("Mallard_ENABLE_CGNS", "cgns"),
-            self.define("USE_SYSTEM_CGNS", True),
             self.define_from_variant("Mallard_ENABLE_ZLIB", "zlib"),
             self.define("Mallard_ENABLE_TESTS", self.pkg.run_tests),
             self.define_from_variant("Mallard_ENABLE_PYTHON", "python"),
             self.define_from_variant("Mallard_ENABLE_COOLPROP", "coolprop"),
         ]
+        if spec.satisfies("@:0.11"):
+            # Before 0.12, Kokkos and HDF5 were submodules, used unless these said otherwise
+            args += [
+                self.define(f"USE_SYSTEM_{name}", True)
+                for name in ("KOKKOS", "YAML_CPP", "HDF5", "CGNS")
+            ]
         if spec.satisfies("+coolprop"):
             args.append(self.define("Mallard_COOLPROP_ROOT", spec["coolprop"].prefix))
         if spec.satisfies("+python"):
@@ -261,8 +263,8 @@ class CMakeBuilder(cmake.CMakeBuilder):
             spec.satisfies("%cxx=clang") or spec.satisfies("%cxx=rocmcc")
         ):
             args.append(self.define("CMAKE_CXX_COMPILER", spec["hip"].hipcc))
-        # Every FetchContent dependency comes from Spack: find_package() resolves it, and the
-        # build fails rather than download one
+        # Every FetchContent dependency comes from Spack: find_package() resolves it (Kokkos
+        # included, which only ALWAYS searches for), and the build fails rather than download one
         args += [
             self.define("FETCHCONTENT_TRY_FIND_PACKAGE_MODE", "ALWAYS"),
             self.define("FETCHCONTENT_FULLY_DISCONNECTED", True),

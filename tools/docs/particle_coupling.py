@@ -97,7 +97,7 @@ def particle_cloud_coupling(P, args):
     a.set_ylabel("mean fall velocity of the cloud")
     a.set_xlim(0, 2)
     a.set_ylim(0, None)
-    a.legend(fontsize=10, loc="upper left")
+    a.legend(fontsize=10, loc="center right", bbox_to_anchor=(1.0, 0.6))
     a.set_title("81 parcels, mass loading 1", fontsize=12)
     _, (pts, conn, offs, types, arrays), x = cloud_run(args.mallard, "two-way")
     u = np.asarray(arrays["U"], dtype=float).reshape(len(offs), -1)[:, 1]

@@ -33,7 +33,7 @@ IZE = re.compile(r"\b(" + "|".join(IZE_STEMS) + r")is(e|es|ed|ing|ation|ations|e
 YSE = re.compile(r"\b(analy|paraly|cataly)s(e|ed|ing)\b", re.IGNORECASE)
 OUR_ETC = re.compile(r"\b(" + "|".join(BRITISH) + r")s?\b", re.IGNORECASE)
 
-EXCLUDED_PREFIXES = ("src/external/", "licenses/", "mechanisms/", "test/data/")
+EXCLUDED_PREFIXES = ("licenses/", "mechanisms/", "test/data/")
 EXCLUDED_SUFFIXES = (".svg", ".png", ".jpg", ".pdf", ".h5", ".cgns", ".msh", ".vtu", ".vtkhdf")
 ALLOWED = [
     (re.compile(r"^src/mesh/read_openfoam\.cpp$|^test/(fuzz/|mesh_import_test|mesh_file_formats_test)|^docs/input\.md$"), "neighbour"),

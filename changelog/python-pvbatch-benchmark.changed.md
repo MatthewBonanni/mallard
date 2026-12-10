@@ -1,0 +1,1 @@
+- VTU and PVTU reads (the Python package's `read` and `geometry`, `mallard info`, `diff`, `extract` and `convergence`) convert each array straight into the result, through a buffer of 1 MiB or one compressed block, and append PVTU pieces in place: a 1M-hexahedron PVTU snapshot's geometry, `RHO` and `U` peak at 170 MB instead of 296 MB. Values are unchanged.
