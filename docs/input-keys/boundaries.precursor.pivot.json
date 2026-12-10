@@ -1,0 +1,8 @@
+{
+ "description": "The center of `rotate` (default zero)",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
+ "set_in": []
+}

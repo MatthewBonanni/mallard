@@ -422,6 +422,46 @@ Vec3 Transform::point(const Vec3 & x) const { return add(vector(x), t); }
 
 Vec3 Transform::vector(const Vec3 & v) const { return {dot(A[0], v), dot(A[1], v), dot(A[2], v)}; }
 
+std::array<Vec3, 3> read_rotation(const Input & v, const std::string & rkey) {
+    std::array<Vec3, 3> R = Transform().A;
+    Vec3 axis = {0.0, 0.0, 1.0};
+    double angle = 0.0;
+    if (N_DIM == 3 && v.is_table() && v.contains("axes")) {
+        // The rotated x, y, z axes in world coordinates: the columns of R
+        const Input & axes = v.at("axes");
+        if (!axes.is_array() || axes.as_array().size() != 3) throw InputError(rkey + ".axes must list 3 axes.");
+        for (size_t j = 0; j < 3; j++) {
+            const Vec3 e = as_vector(axes.as_array()[j], rkey + ".axes", dim::none);
+            for (size_t i = 0; i < 3; i++) R[i][j] = e[i];
+        }
+        for (size_t i = 0; i < 3; i++) {
+            for (size_t j = 0; j < 3; j++) {
+                const double d = R[0][i] * R[0][j] + R[1][i] * R[1][j] + R[2][i] * R[2][j];
+                if (std::fabs(d - (i == j ? 1.0 : 0.0)) > 1e-9) throw InputError(rkey + ".axes must be orthonormal.");
+            }
+        }
+        const Vec3 x = {R[0][0], R[1][0], R[2][0]}, y = {R[0][1], R[1][1], R[2][1]}, z = {R[0][2], R[1][2], R[2][2]};
+        if (dot(cross(x, y), z) < 0.0) throw InputError(rkey + ".axes must be right-handed.");
+    } else {
+        if (N_DIM == 2 && !v.is_table()) {
+            angle = as_double(v, rkey, dim::angle_degrees) * DEG;
+        } else {
+            if (!v.is_table()) {
+                throw InputError(rkey + " must be a table {axis = [...], angle = degrees} or {axes = [...]}.");
+            }
+            angle = read_number(v, "angle", rkey, dim::angle_degrees) * DEG;
+            if (N_DIM == 3) axis = unit(read_vector(v, "axis", rkey, dim::none), rkey + ".axis");
+        }
+        // Rodrigues: R = cos I + sin [axis]x + (1 - cos) axis axis^T
+        const double c = std::cos(angle), sn = std::sin(angle);
+        const Vec3 & k = axis;
+        R = {Vec3{c + k[0] * k[0] * (1 - c), k[0] * k[1] * (1 - c) - k[2] * sn, k[0] * k[2] * (1 - c) + k[1] * sn},
+             Vec3{k[1] * k[0] * (1 - c) + k[2] * sn, c + k[1] * k[1] * (1 - c), k[1] * k[2] * (1 - c) - k[0] * sn},
+             Vec3{k[2] * k[0] * (1 - c) - k[1] * sn, k[2] * k[1] * (1 - c) + k[0] * sn, c + k[2] * k[2] * (1 - c)}};
+    }
+    return R;
+}
+
 Transform Transform::read(const Input & entry, const std::string & key) {
     Transform T;
     Vec3 s = {1.0, 1.0, 1.0};
@@ -438,45 +478,7 @@ Transform Transform::read(const Input & entry, const std::string & key) {
         }
     }
     std::array<Vec3, 3> R = T.A;
-    if (entry.contains("rotate")) {
-        const Input & v = entry.at("rotate");
-        Vec3 axis = {0.0, 0.0, 1.0};
-        double angle = 0.0;
-        const std::string rkey = key + ".rotate";
-        if (N_DIM == 3 && v.is_table() && v.contains("axes")) {
-            // The rotated x, y, z axes in world coordinates: the columns of R
-            const Input & axes = v.at("axes");
-            if (!axes.is_array() || axes.as_array().size() != 3) throw InputError(rkey + ".axes must list 3 axes.");
-            for (size_t j = 0; j < 3; j++) {
-                const Vec3 e = as_vector(axes.as_array()[j], rkey + ".axes", dim::none);
-                for (size_t i = 0; i < 3; i++) R[i][j] = e[i];
-            }
-            for (size_t i = 0; i < 3; i++) {
-                for (size_t j = 0; j < 3; j++) {
-                    const double d = R[0][i] * R[0][j] + R[1][i] * R[1][j] + R[2][i] * R[2][j];
-                    if (std::fabs(d - (i == j ? 1.0 : 0.0)) > 1e-9) throw InputError(rkey + ".axes must be orthonormal.");
-                }
-            }
-            const Vec3 x = {R[0][0], R[1][0], R[2][0]}, y = {R[0][1], R[1][1], R[2][1]}, z = {R[0][2], R[1][2], R[2][2]};
-            if (dot(cross(x, y), z) < 0.0) throw InputError(rkey + ".axes must be right-handed.");
-        } else {
-            if (N_DIM == 2 && !v.is_table()) {
-                angle = as_double(v, rkey, dim::angle_degrees) * DEG;
-            } else {
-                if (!v.is_table()) {
-                    throw InputError(rkey + " must be a table {axis = [...], angle = degrees} or {axes = [...]}.");
-                }
-                angle = read_number(v, "angle", rkey, dim::angle_degrees) * DEG;
-                if (N_DIM == 3) axis = unit(read_vector(v, "axis", rkey, dim::none), rkey + ".axis");
-            }
-            // Rodrigues: R = cos I + sin [axis]x + (1 - cos) axis axis^T
-            const double c = std::cos(angle), sn = std::sin(angle);
-            const Vec3 & k = axis;
-            R = {Vec3{c + k[0] * k[0] * (1 - c), k[0] * k[1] * (1 - c) - k[2] * sn, k[0] * k[2] * (1 - c) + k[1] * sn},
-                 Vec3{k[1] * k[0] * (1 - c) + k[2] * sn, c + k[1] * k[1] * (1 - c), k[1] * k[2] * (1 - c) - k[0] * sn},
-                 Vec3{k[2] * k[0] * (1 - c) - k[1] * sn, k[2] * k[1] * (1 - c) + k[0] * sn, c + k[2] * k[2] * (1 - c)}};
-        }
-    }
+    if (entry.contains("rotate")) R = read_rotation(entry.at("rotate"), key + ".rotate");
     for (size_t i = 0; i < 3; i++) {
         for (size_t j = 0; j < 3; j++) T.A[i][j] = R[i][j] * s[j];
     }

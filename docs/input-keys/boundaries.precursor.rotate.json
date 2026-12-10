@@ -1,0 +1,8 @@
+{
+ "description": "Turns the planes onto an inlet normal to no axis: the planes' point `q` lands at `R (q - pivot) + pivot + translate` and their velocity turns by `R`. 2D: an angle in degrees, counterclockwise; 3D: `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
+ "set_in": []
+}
