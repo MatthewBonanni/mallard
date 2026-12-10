@@ -108,7 +108,7 @@ Open `report.html` in the run directory to follow it. Next: the [tutorials](http
 
 ## Desktop app
 
-Prefer a GUI? [Mallard's desktop app](https://github.com/MatthewBonanni/mallard-gui) sets up, runs, and analyzes cases, on your machine or on a cluster over SSH, for macOS, Linux, and Windows (which runs Mallard on a remote machine): [download it](https://github.com/MatthewBonanni/mallard-gui/releases).
+Prefer a GUI? [Mallard's desktop app](https://github.com/MatthewBonanni/mallard-gui) sets up, runs, and analyzes cases, on your machine or on a cluster over SSH, for macOS, Linux, and Windows[^windows]: [download it](https://github.com/MatthewBonanni/mallard-gui/releases).
 
 | | |
 |---|---|
@@ -118,6 +118,8 @@ Prefer a GUI? [Mallard's desktop app](https://github.com/MatthewBonanni/mallard-
 - Cost and memory estimates before a run; live plots, health alerts, and changes to a running case
 - Results where the run is: snapshots, probes, statistics, spectra, force coefficients, and run comparison
 - Remote runs on Slurm, PBS, LSF, and Kubernetes, with Mallard installed there for you
+
+[^windows]: On Windows, the app runs cases only on a remote machine with a [supported system](https://matthewbonanni.github.io/mallard/docs/installation/#supported-platforms); local runs are not supported.
 
 ## Contributing
 
