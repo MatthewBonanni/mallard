@@ -66,6 +66,7 @@ durations of `main`'s newest passed run, or [`test_times.json`](../../tools/dev/
 | CPU image: OpenMP, MPI, dKaMinPar, HDF5, CGNS, zlib, 2D and 3D | x86-64 and arm64 CPU | Run | Examples compared with reference solutions (`docker/smoke`); also through Apptainer on x86-64 | release | `release.yml/cpu` |
 | CUDA image: sm_80, 86, 89 and 90, OpenMP host, MPI, NCCL, HDF5, CGNS, zlib, 2D and 3D | | Compile | Libraries resolve and the executables start (no GPU) | release | `release.yml/cuda` |
 | Portable binaries: OpenMP, MPICH or Open MPI ABI, HDF5, CGNS, zlib, 2D and 3D, built with GCC 16 on glibc 2.28 (manylinux_2_28) | x86-64 and arm64 CPU | Run | Unpacked on Ubuntu 26.04: examples compared with reference solutions (`docker/smoke`), and Sod on two ranks of Ubuntu's MPICH or Open MPI in place of the archive's | release | `release.yml/archive` |
+| Source archive: the repository and every pinned dependency's sources (`external/`), OpenMP, HDF5, 2D | x86-64 CPU | Run | Built on Ubuntu 26.04 with no network access; tests of the solver, output and tables, and Sod | release | `release.yml/source` |
 | Wheels of the Python package `mallard-python`: the reader libraries (Serial, HDF5, zlib), 2D and 3D, manylinux_2_28 (GCC 16) and macOS 14 | x86-64 and arm64 Linux, arm64 macOS | Run | Installed with xarray into Python 3.10 without Mallard: the format fixtures read, through `to_xarray` too | release | `release.yml/wheel` |
 | Spack `mallard@main`: OpenMP, MPI, HDF5, CGNS, zlib, 2D and 3D, with Ubuntu's GCC, CMake and Open MPI | x86-64 CPU | Run | `spack test run` and the container smoke test | release | `release.yml/spack` |
 | Spack `+cuda`, `+rocm`, `+cuda +nccl`, `~mpi precision=single` | | Concretized only | | release | `release.yml/spack` |
@@ -74,12 +75,12 @@ durations of `main`'s newest passed run, or [`test_times.json`](../../tools/dev/
 
 | | Tested with |
 |---|---|
-| Kokkos | 5.2.2, the submodule; Spack builds use the Kokkos 5 of Spack's package repository |
+| Kokkos | 5.2.2, fetched and built with Mallard; Spack builds use the Kokkos 5 of Spack's package repository |
 | C++ compilers | GCC 15.2 (Ubuntu 26.04's: most Linux jobs, the containers, the host compiler of nvcc); GCC 15 built by Spack (`ubi8-spack`, `ubi9-spack`); GCC 16.2 (`gcc-16`, `gcc-16-arm64`; Homebrew's on macOS, `macos-gcc`); Clang 22 (Ubuntu 26.04's: `clang-22`, `clang-22-arm64`, fuzzing); Clang 23 (apt.llvm.org's: `clang-23`, `clang-23-arm64`); Apple Clang 21 (Xcode 26: `macos`, `macos-3d`) |
 | CMake | 4.2.3, the oldest supported (`gcc-16`, `gcc-16-arm64`; Ubuntu 26.04's, in the CUDA, HIP and SYCL builds and the containers); 4.4 (the runners'); Spack's in the UBI jobs |
 | Device compilers | nvcc 13.4 and 13.5 through Kokkos' `nvcc_wrapper` (12.9 and 13.2 in GPU CI); ROCm 10.1 `hipcc`; oneAPI 2026.2 `icpx` |
 | MPI | Open MPI 5.0 (Ubuntu 26.04's): CPU jobs, containers, release Spack job; Open MPI built by Spack: `ubi8-spack`, `ubi9-spack`; HPC-X's Open MPI (NVIDIA HPC SDK), CUDA-aware: GPU CI |
-| HDF5, CGNS | Ubuntu 26.04's HDF5 1.14 (serial and parallel) and CGNS; Debian 13's in `gcc-16-arm64`; Spack's in the UBI jobs; CGNS 4.5.0 built by Mallard (`USE_SYSTEM_CGNS=OFF`) in the containers and GPU CI, there with a parallel HDF5 1.14.6 built with HPC-X's Open MPI |
+| HDF5, CGNS | Ubuntu 26.04's HDF5 1.14 (serial and parallel) and CGNS; Debian 13's in `gcc-16-arm64`; Spack's in the UBI jobs; CGNS 4.5.0 fetched and built by Mallard in the containers and GPU CI, there with a parallel HDF5 1.14.6 built with HPC-X's Open MPI |
 | Precision | Double everywhere; single in `float`, `float-3d`, `clang-22`, `gcc-16-arm64`, `clang-22-arm64` and GPU CI |
 
 ## Not tested

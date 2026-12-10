@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the wheel of the Python package, mallard-python, for one platform, for the release: tools/mallard with
-# libmallard2d and libmallard3d (Serial, no MPI; HDF5 from the submodule, with its deflate filter, linked in), so
+# libmallard2d and libmallard3d (Serial, no MPI; HDF5, with its deflate filter, linked in), so
 # that `pip install mallard-python` reads every output file without a build of Mallard:
 #
 #   wheel.sh SOURCE OUTDIR
@@ -29,23 +29,27 @@ case "$(uname -s)" in
     *) echo "wheel.sh: $(uname -s): Linux or macOS" >&2; exit 2 ;;
 esac
 
-# Serial HDF5, static and position independent, so that the libraries carry it
-hdf5="$out/hdf5"
-cmake -S "$src/src/external/hdf5" -B "$out/build-hdf5" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$hdf5" \
-    -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_TESTING=OFF \
-    -DHDF5_ENABLE_ZLIB_SUPPORT=ON -DHDF5_BUILD_TOOLS=OFF -DHDF5_BUILD_EXAMPLES=OFF -DHDF5_BUILD_CPP_LIB=OFF \
-    -DHDF5_BUILD_HL_LIB=OFF -DHDF5_BUILD_FORTRAN=OFF -DHDF5_BUILD_JAVA=OFF -DHDF5_BUILD_UTILS=OFF
-cmake --build "$out/build-hdf5" --parallel "$jobs"
-cmake --install "$out/build-hdf5"
+# The pinned sources of the libraries the reader links (cmake/dependencies.cmake), downloaded once for both
+# builds, or taken from SOURCE/external (a release source archive) to build offline. Naming each source tree
+# keeps installed libraries out of the wheel; HDF5 is built static, with its deflate filter, into each library
+deps=()
+for name in kokkos hdf5 toml11 yaml-cpp; do
+    dir="$src/external/$name"
+    if [ ! -f "$dir/CMakeLists.txt" ]; then
+        dir="$out/external/$name"
+        [ -f "$dir/CMakeLists.txt" ] || cmake -DDESTINATION="$out/external" -DNAMES="$name" -P "$src/cmake/dependencies.cmake"
+    fi
+    deps+=("-DFETCHCONTENT_SOURCE_DIR_$(tr a-z A-Z <<< "$name")=$dir")
+done
 
 stage="$out/package"
 rm -rf "$stage" && mkdir -p "$stage/mallard"
 cp "$src/tools/pyproject.toml" "$stage/"
 cp "$src"/tools/mallard/*.py "$stage/mallard/"
 for dim in 2 3; do
-    cmake -S "$src" -B "$out/build-$dim" -DCMAKE_BUILD_TYPE=Release -DMallard_DIM="$dim" -DUSE_SYSTEM_KOKKOS=OFF \
-        -DMallard_ENABLE_TESTS=OFF -DMallard_ENABLE_MPI=OFF -DMallard_ENABLE_HDF5=ON -DHDF5_ROOT="$hdf5" \
-        -DHDF5_USE_STATIC_LIBRARIES=ON -DMallard_ENABLE_ZLIB=ON -DMallard_INSTALL_COMPLETION=OFF "$@"
+    cmake -S "$src" -B "$out/build-$dim" -DCMAKE_BUILD_TYPE=Release -DMallard_DIM="$dim" "${deps[@]}" \
+        -DMallard_ENABLE_TESTS=OFF -DMallard_ENABLE_MPI=OFF -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_ZLIB=ON \
+        -DMallard_INSTALL_COMPLETION=OFF "$@"
     cmake --build "$out/build-$dim" --parallel "$jobs" --target MallardLibrary
     cp "$out/build-$dim/src/libmallard${dim}d.$suffix" "$stage/mallard/"
 done
