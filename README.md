@@ -90,8 +90,8 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 | You want | Install |
 |---|---|
-| Everything: solver, Python API, and the desktop GUI in your browser (Linux or macOS) | `uv tool install "mallard-solver[gui]"` (`"mallard-solver[gui,cuda]"` for NVIDIA GPUs) |
 | The solver on your machine (Linux or macOS), with no compiler | `uv tool install mallard-solver` ([PyPI](https://matthewbonanni.github.io/mallard/docs/installation/#pypi), one node) |
+| Everything: solver, Python API, and the desktop GUI in your browser (Linux or macOS) | `uv tool install "mallard-solver[gui]"` (`"mallard-solver[gui,cuda]"` for NVIDIA GPUs) |
 | The solver on a cluster, supercomputer, or workstation, CPUs or GPUs | `spack install mallard` with [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): built for your compilers, MPI, and GPUs (`+cuda cuda_arch=80` for an A100) |
 | The solver on Linux with no root, compiler, or Python | A [portable binary](https://matthewbonanni.github.io/mallard/docs/installation/#portable-binaries): download, unpack, and run |
 | The solver in Docker or Apptainer | The [container](https://matthewbonanni.github.io/mallard/docs/installation/#container) `ghcr.io/matthewbonanni/mallard` (`:cuda` for NVIDIA GPUs) |

@@ -2,16 +2,7 @@
 
 ## Quick start
 
-Most people need one command. **What do you want?** [Everything](#everything): the solver, Python API, and desktop GUI. [The solver](#the-solver) alone, on your machine or a cluster. [The desktop app](#the-desktop-app) alone. [The Python API](#the-python-api) alone, to read results.
-
-### Everything
-
-The solver, the Python API, and the desktop GUI in your browser, on Linux or macOS (Apple silicon), with no compiler, with [uv](https://docs.astral.sh/uv/getting-started/installation/):
-
-```sh
-uv tool install "mallard-solver[gui]"      # NVIDIA GPUs: "mallard-solver[gui,cuda]"
-mallard install verify && mallard-gui
-```
+Most people need one command. **What do you want?** [The solver](#the-solver), on your machine or a cluster. [Everything](#everything): the solver, Python API, and desktop GUI. [The desktop app](#the-desktop-app) alone. [The Python API](#the-python-api) alone, to read results.
 
 ### The solver
 
@@ -61,6 +52,15 @@ or with Docker (Linux, macOS, WSL on Windows), running the Sod shock tube in the
 ```sh
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/matthewbonanni/mallard \
     bash -c 'cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms . && cd examples/sod && mallard -i input.toml'
+```
+
+### Everything
+
+The solver, the Python API, and the desktop GUI in your browser, on Linux or macOS (Apple silicon), with no compiler, with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+
+```sh
+uv tool install "mallard-solver[gui]"      # NVIDIA GPUs: "mallard-solver[gui,cuda]"
+mallard install verify && mallard-gui
 ```
 
 ### The desktop app
