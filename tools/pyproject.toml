@@ -38,12 +38,10 @@ dev = ["pytest"]
 
 [tool.setuptools]
 packages = ["mallard"]
-# The commands of a wheel that carries the solvers (docker/wheel.sh)
-py-modules = ["_mallard_launcher"]
 
-# A wheel's libmallard2d and libmallard3d, solvers and share/mallard (docker/wheel.sh)
+# A wheel's libmallard2d and libmallard3d (docker/wheel.sh)
 [tool.setuptools.package-data]
-mallard = ["*.so", "*.dylib", "_solver/**/*"]
+mallard = ["*.so", "*.dylib"]
 
 [tool.setuptools.dynamic]
 version = { attr = "mallard._version.__version__" }

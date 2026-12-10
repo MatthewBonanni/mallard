@@ -23,24 +23,33 @@ program instead, see the [C++ API](cpp_api.md).
 
 ## Installing
 
-The quickest install of Mallard itself is from PyPI, in Python 3.10 or newer:
-the wheels carry the solvers with the package, so one command installs
-`mallard`, `mallard2d` and `mallard3d` and `import mallard`:
+From PyPI, in Python 3.10 or newer, either of two distributions installs the
+package:
 
 ```bash
-uv pip install mallard-python              # or: pip install mallard-python
-uv pip install "mallard-python[xarray]"    # with xarray, for File.to_xarray()
+uv pip install mallard-solver    # Mallard: the solvers, mallard, and this package
+uv pip install mallard-python    # this package alone, to read output
+uv pip install "mallard-python[xarray]"   # with xarray, for File.to_xarray()
+```
+
+(`pip install` works as well.) Both are wheels for Linux (x86-64 and arm64,
+glibc 2.28 and newer) and macOS 14 and newer (Apple silicon), and need no
+compiler. `mallard-python` carries `libmallard2d` and `libmallard3d` (HDF5
+and zlib included), so it reads every file Mallard writes with nothing else
+installed. `mallard-solver` adds the solvers and the commands `mallard`,
+`mallard2d` and `mallard3d`, so the quickest way to run a case is
+
+```bash
+uv pip install mallard-solver
 mallard new sod && cd sod && mallard -i input.toml
 ```
 
-The wheels are for Linux (x86-64 and arm64, glibc 2.28 and newer) and macOS 14
-and newer (Apple silicon), and need no compiler. Their solvers run on one node:
-CPU only (OpenMP on Linux, Kokkos' Threads on macOS), without MPI, with HDF5,
-CGNS and zlib. On x86-64 they carry a second build of the solvers for
-x86-64-v3 (AVX2 and FMA, most x86-64 CPUs since 2015), which the
-commands run where the CPU has it; `MALLARD_CPU=baseline` runs the generic
-one. For several nodes or GPUs, use the [container, the portable binaries or
-Spack](../installation.md). The wheel also carries Mallard's examples,
+Its solvers run on one node: CPU only (OpenMP on Linux, Kokkos' Threads on
+macOS), without MPI, with HDF5, CGNS and zlib. On x86-64 they are built twice,
+and the commands run the x86-64-v3 build (AVX2 and FMA, most x86-64 CPUs since
+2015) where the CPU has it; `MALLARD_CPU=baseline` runs the generic one. For
+several nodes or GPUs, use the [container, the portable binaries or
+Spack](../installation.md). `mallard-solver` also carries Mallard's examples,
 mechanisms and templates, the directory the other installs call
 `MALLARD_SHARE`; [`mallard.share()`](python_api.md) gives it:
 
@@ -49,9 +58,8 @@ export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
 cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms .
 ```
 
-When a `mallard` of another install comes first on `PATH`, the package runs
-that one, and reads with the library next to it (of the same release), not
-the wheel's.
+The [commands](#running-commands) run the `mallard` first on `PATH`, and read
+with the library next to it, of the same release, before the wheel's.
 
 Every installer but the [portable binaries](../installation.md#portable-binaries)
 also installs the package with Mallard, so `import mallard` works after its usual

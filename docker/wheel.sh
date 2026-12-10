@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# Builds the wheel of the Python package, mallard-python, for one platform, for the release: tools/mallard, the
-# solvers mallard2d and mallard3d with the commands mallard, mallard2d and mallard3d that run them, the reader
-# libraries libmallard2d and libmallard3d, and the examples, mechanisms and templates (share/mallard), so that
-# `pip install mallard-python` runs cases and reads their output without a build of Mallard:
+# Builds the wheels of the release for one platform, from one build of Mallard (2D and 3D):
 #
 #   wheel.sh SOURCE OUTDIR
 #
-#   OUTDIR/mallard_python-<version>-py3-none-<platform>.whl
+#   OUTDIR/mallard_python-<version>-py3-none-<platform>.whl   the Python package, tools/mallard, with the
+#       reader libraries libmallard2d and libmallard3d: `pip install mallard-python` reads every output file
+#   OUTDIR/mallard_solver-<version>-py3-none-<platform>.whl   the solvers mallard2d and mallard3d, the commands
+#       mallard, mallard2d and mallard3d that run them (tools/solver), and share/mallard (examples, mechanisms,
+#       templates); it depends on mallard-python of its version: `pip install mallard-solver` runs cases
 #
 # The solvers run on one node: CPU, without MPI, with OpenMP on Linux and Kokkos' Threads on macOS (Apple Clang
-# has no OpenMP); Kokkos, HDF5 (with its deflate filter) and CGNS are linked in, the pinned releases of
-# cmake/dependencies.cmake. On x86-64 the wheel carries the solvers twice, built for x86-64 and for x86-64-v3
-# (AVX2, FMA), and the commands run the second where the CPU has its features (tools/_mallard_launcher.py).
-# The wheel holds no extension module, so one wheel serves every Python 3.10+ of its platform. On Linux it is
+# has no OpenMP). Kokkos, HDF5 (with its deflate filter) and CGNS, the pinned releases of
+# cmake/dependencies.cmake, are linked in. On x86-64 the solvers are built twice, for x86-64 and x86-64-v3 (AVX2,
+# FMA), and the commands run the second where the CPU has its features.
+# Neither wheel holds an extension module, so each serves every Python 3.10+ of its platform. On Linux they are
 # built in a manylinux_2_28 container (release.yml names it), whose auditwheel checks the binaries against the
-# manylinux_2_28 policy, carries the OpenMP runtime and tags the wheel; on macOS against the system's zlib and
+# manylinux_2_28 policy, carries the OpenMP runtime and tags the wheels; on macOS against the system's zlib and
 # libc++, for MACOSX_DEPLOYMENT_TARGET (default 14.0). PYTHON is a Python with build (and on Linux, auditwheel on
 # PATH); JOBS the build's parallelism. Extra arguments go to Mallard's cmake.
 set -euo pipefail
@@ -38,31 +39,40 @@ targets=(baseline)
 [ "$platform" = linux_x86_64 ] && targets+=(x86-64-v3)
 
 # The pinned sources of the libraries Mallard links (cmake/dependencies.cmake), downloaded once for every
-# build, or taken from SOURCE/external (a release source archive) to build offline. Naming each source tree
-# and never looking for installed packages keeps the system's libraries out of the wheel
-deps=(-DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=NEVER)
+# build, or taken from SOURCE/external (a release source archive) to build offline. Installed packages are never
+# used, but for the HDF5 built here, which keeps the system's libraries out of the wheel
+deps=(-DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local")
 for name in kokkos hdf5 cgns toml11 yaml-cpp; do
     dir="$src/external/$name"
     if [ ! -f "$dir/CMakeLists.txt" ]; then
         dir="$out/external/$name"
         [ -f "$dir/CMakeLists.txt" ] || cmake -DDESTINATION="$out/external" -DNAMES="$name" -P "$src/cmake/dependencies.cmake"
     fi
-    deps+=("-DFETCHCONTENT_SOURCE_DIR_$(tr a-z A-Z <<< "$name")=$dir")
+    [ "$name" = hdf5 ] && { hdf5_src=$dir; continue; }
+    deps+=("-DFETCHCONTENT_SOURCE_DIR_$(tr a-z A-Z <<< "$name")=$dir" "-DCMAKE_DISABLE_FIND_PACKAGE_$name=ON")
 done
+# HDF5, static (position independent, for the reader libraries) with its deflate filter, installed on its own
+# first: CGNS, built with Mallard, finds it there, as Mallard does
+hdf5="$out/hdf5"
+cmake -S "$hdf5_src" -B "$out/build-hdf5" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$hdf5" \
+    -DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local" -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_TESTING=OFF -DHDF5_ENABLE_ZLIB_SUPPORT=ON \
+    -DHDF5_BUILD_TOOLS=OFF -DHDF5_BUILD_EXAMPLES=OFF -DHDF5_BUILD_HL_LIB=OFF -DHDF5_BUILD_CPP_LIB=OFF \
+    -DHDF5_BUILD_FORTRAN=OFF -DHDF5_BUILD_JAVA=OFF -DHDF5_BUILD_UTILS=OFF -DHDF5_BUILD_DOC=OFF > /dev/null
+cmake --build "$out/build-hdf5" --parallel "$jobs" > /dev/null
+cmake --install "$out/build-hdf5" > /dev/null
+deps+=(-DHDF5_ROOT="$hdf5" -DHDF5_USE_STATIC_LIBRARIES=ON)
 
-stage="$out/package"
-solver="$stage/mallard/_solver"
-rm -rf "$stage" && mkdir -p "$solver"
-cp "$src/tools/pyproject.toml" "$src/tools/_mallard_launcher.py" "$stage/"
-cp "$src"/tools/mallard/*.py "$stage/mallard/"
-cat >> "$stage/pyproject.toml" << 'EOF'
-
-# The solvers of a wheel (docker/wheel.sh)
-[project.scripts]
-mallard = "_mallard_launcher:mallard"
-mallard2d = "_mallard_launcher:mallard2d"
-mallard3d = "_mallard_launcher:mallard3d"
-EOF
+python_stage="$out/python"
+solver_stage="$out/solver"
+solver="$solver_stage/mallard_solver"
+rm -rf "$python_stage" "$solver_stage" && mkdir -p "$python_stage/mallard" "$solver"
+cp "$src/tools/pyproject.toml" "$python_stage/"
+cp "$src"/tools/mallard/*.py "$python_stage/mallard/"
+cp "$src/tools/solver/pyproject.toml" "$solver_stage/"
+cp "$src"/tools/solver/mallard_solver/*.py "$src/tools/mallard/_version.py" "$solver/"
+version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$src/tools/mallard/_version.py")
+echo "mallard-python==$version" > "$solver_stage/requirements.txt"
 for target in "${targets[@]}"; do
     flags=()
     bin="$solver/bin"
@@ -80,7 +90,7 @@ for target in "${targets[@]}"; do
             # Installed, for share/mallard as cmake --install lays it out: the solvers find it in bin/../share
             cmake --build "$build" --parallel "$jobs"
             rm -rf "$out/install" && cmake --install "$build" --prefix "$out/install" > /dev/null
-            cp "$build/src/libmallard${dim}d.$suffix" "$stage/mallard/"
+            cp "$build/src/libmallard${dim}d.$suffix" "$python_stage/mallard/"
             rm -rf "$solver/share" && mkdir -p "$solver/share" && cp -R "$out/install/share/mallard" "$solver/share/"
         else
             cmake --build "$build" --parallel "$jobs" --target mallard
@@ -89,19 +99,18 @@ for target in "${targets[@]}"; do
     done
 done
 if [ "$suffix" = so ]; then
-    strip --strip-unneeded "$stage"/mallard/*.so "$solver"/bin*/*
+    strip --strip-unneeded "$python_stage"/mallard/*.so "$solver"/bin*/*
 else
-    strip -x "$stage"/mallard/*.dylib && strip "$solver"/bin*/*
+    strip -x "$python_stage"/mallard/*.dylib && strip "$solver"/bin*/*
 fi
 
-rm -rf "$out/dist" && "$python" -m build --wheel --outdir "$out/dist" "$stage"
 # setuptools tags a wheel without extension modules py3-none-any, pure: tag it with the platform of its
-# binaries, which belong in platlib. Zip entries lose their permissions unless given: the solvers stay executable
-"$python" - "$out/dist" "$platform" << 'EOF'
+# binaries, which belong in platlib. Each entry keeps its permissions: the solvers stay executable
+retag() {
+    "$python" - "$1" "$platform" << 'EOF'
 import base64, hashlib, pathlib, sys, zipfile
 
-dist, platform = pathlib.Path(sys.argv[1]), sys.argv[2]
-(pure,) = dist.glob("*-py3-none-any.whl")
+pure, platform = pathlib.Path(sys.argv[1]), sys.argv[2]
 files, modes = {}, {}
 with zipfile.ZipFile(pure) as z:
     for info in z.infolist():
@@ -119,20 +128,29 @@ def digest(data):
 
 files[record] = "".join(f"{n},{digest(d)},{len(d)}\n" for n, d in files.items() if n != record).encode()
 files[record] += f"{record},,\n".encode()
-target = dist / pure.name.replace("-py3-none-any.whl", f"-py3-none-{platform}.whl")
+target = pure.with_name(pure.name.replace("-py3-none-any.whl", f"-py3-none-{platform}.whl"))
 with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for name, data in files.items():
         info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
         info.compress_type = zipfile.ZIP_DEFLATED
-        info.external_attr = modes.get(name, 0o644 << 16)
+        info.external_attr = modes[name] or 0o644 << 16
         z.writestr(info, data)
 pure.unlink()
 EOF
+}
+
+rm -rf "$out/dist" "$out"/*.whl && mkdir "$out/dist"
+for stage in "$python_stage" "$solver_stage"; do
+    "$python" -m build --wheel --outdir "$out/dist" "$stage"
+done
+for pure in "$out"/dist/*-py3-none-any.whl; do retag "$pure"; done
 
 if [ "$suffix" = so ]; then
-    auditwheel repair --plat "manylinux_2_28_$arch" --wheel-dir "$out" "$out"/dist/*.whl
+    for wheel in "$out"/dist/*.whl; do
+        auditwheel repair --plat "manylinux_2_28_$arch" --wheel-dir "$out" "$wheel"
+    done
 else
-    otool -L "$stage"/mallard/*.dylib "$solver"/bin/* |
+    otool -L "$python_stage"/mallard/*.dylib "$solver"/bin*/* |
         awk '!/:$/ && $1 !~ /^(\/usr\/lib|\/System|@rpath\/libmallard)/ { print; bad = 1 } END { exit bad }' ||
         { echo "wheel.sh: the binaries need libraries macOS does not provide" >&2; exit 1; }
     mv "$out"/dist/*.whl "$out/"

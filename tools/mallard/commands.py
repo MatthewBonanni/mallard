@@ -107,18 +107,22 @@ def pack(path, verify=False, **options):
 
 def share():
     """The directory of Mallard's examples, mechanisms and templates, which installs call `MALLARD_SHARE`:
-    `MALLARD_SHARE` when set, else the wheel's (`pip install mallard-python`), else that of the install tree or
-    checkout this package belongs to. Raises `RuntimeError` when there is none. In a shell:
+    `MALLARD_SHARE` when set, else that of the solvers of `pip install mallard-solver`, else that of the install
+    tree or checkout this package belongs to. Raises `RuntimeError` when there is none. In a shell:
 
     ```sh
     export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
     ```"""
     if os.environ.get("MALLARD_SHARE"):
         return os.environ["MALLARD_SHARE"]
-    here = os.path.dirname(os.path.abspath(__file__))
-    # A wheel's, beside its solvers; PREFIX/share/mallard/tools/mallard; a checkout's tools/mallard
-    for d in [os.path.join(here, "_solver", "share", "mallard"), os.path.join(here, "..", "..")]:
-        if os.path.isdir(os.path.join(d, "examples")) and os.path.isdir(os.path.join(d, "mechanisms")):
-            return os.path.normpath(d)
-    raise RuntimeError("no examples or mechanisms beside this mallard package: pip install mallard-python, or "
-                       "set MALLARD_SHARE to the share/mallard directory of a Mallard install")
+    try:
+        import mallard_solver
+        return mallard_solver.SHARE
+    except ImportError:
+        pass
+    # PREFIX/share/mallard/tools/mallard, or a checkout's tools/mallard
+    d = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    if os.path.isdir(os.path.join(d, "examples")) and os.path.isdir(os.path.join(d, "mechanisms")):
+        return d
+    raise RuntimeError("no examples or mechanisms found: pip install mallard-solver, or set MALLARD_SHARE to the "
+                       "share/mallard directory of a Mallard install")
