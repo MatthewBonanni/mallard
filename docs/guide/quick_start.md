@@ -4,8 +4,8 @@ Build Mallard on a CPU and run your first case in three commands (GCC 15, Clang 
 or newer, CMake 4.2 or newer and git are all it needs; see [supported platforms](../installation.md#supported-platforms)):
 
 ```bash
-git clone --recursive https://github.com/MatthewBonanni/mallard.git && cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_THREADS=ON && cmake --build build -j
+git clone https://github.com/MatthewBonanni/mallard.git && cd mallard
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_THREADS=ON && cmake --build build -j
 cd examples/sod && ../../build/src/mallard -i input.toml
 ```
 
