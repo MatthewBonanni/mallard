@@ -87,12 +87,21 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 ## Installing
 
+Try it with one command: with [Docker](https://docs.docker.com/get-started/get-docker/) (Linux, macOS, or WSL on Windows), this runs the Sod shock tube in the current directory, nothing to build or install:
+
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/matthewbonanni/mallard \
+    bash -c 'cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms . && cd examples/sod && mallard -i input.toml'
+```
+
 | | Best for | Limits |
 |---|---|---|
-| Container: `ghcr.io/matthewbonanni/mallard` (CPU) or `:cuda` (NVIDIA) | Trying Mallard; Docker or Apptainer users; Kubernetes, multi-node included | The image's own MPI |
-| Portable Linux binaries (MPICH or Open MPI) | Linux CPU runs with no compiling: unpack and run | CPU only; built for a generic CPU target |
+| [Container](https://matthewbonanni.github.io/mallard/docs/installation/#container): `ghcr.io/matthewbonanni/mallard` (CPU) or `:cuda` (NVIDIA) | Trying Mallard; Docker or Apptainer users; Kubernetes, multi-node included | The image's own MPI |
+| [Portable Linux binaries](https://matthewbonanni.github.io/mallard/docs/installation/#portable-binaries) (MPICH or Open MPI) | Linux CPU runs with no compiling: download, unpack, and run | CPU only; built for a generic CPU target |
 | [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack install mallard` | Clusters, workstations, and GPUs: a native build with your compilers, MPI, and GPUs | Slow for changing Mallard: each edit rebuilds through Spack |
-| From source with CMake | Development: unreleased changes, tests, and modifying Mallard | |
+| [From source](https://matthewbonanni.github.io/mallard/docs/installation/#from-source) with CMake | Development: unreleased changes, tests, and modifying Mallard | |
+
+From source, CMake fetches every dependency it does not find:
 
 ```sh
 git clone https://github.com/MatthewBonanni/mallard.git && cd mallard
