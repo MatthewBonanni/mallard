@@ -103,3 +103,22 @@ def pack(path, verify=False, **options):
     manifest and the run's own hashes. Problems are a result, not an error: the report's `result` (`"ok"` or
     `"differs"`), `exit_status` and `problems` (each `path` and `problem`) give the verdict."""
     return command("pack", path, verify=verify, verdicts=(1,) if verify else (), **options)
+
+
+def share():
+    """The directory of Mallard's examples, mechanisms and templates, which installs call `MALLARD_SHARE`:
+    `MALLARD_SHARE` when set, else the wheel's (`pip install mallard-python`), else that of the install tree or
+    checkout this package belongs to. Raises `RuntimeError` when there is none. In a shell:
+
+    ```sh
+    export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
+    ```"""
+    if os.environ.get("MALLARD_SHARE"):
+        return os.environ["MALLARD_SHARE"]
+    here = os.path.dirname(os.path.abspath(__file__))
+    # A wheel's, beside its solvers; PREFIX/share/mallard/tools/mallard; a checkout's tools/mallard
+    for d in [os.path.join(here, "_solver", "share", "mallard"), os.path.join(here, "..", "..")]:
+        if os.path.isdir(os.path.join(d, "examples")) and os.path.isdir(os.path.join(d, "mechanisms")):
+            return os.path.normpath(d)
+    raise RuntimeError("no examples or mechanisms beside this mallard package: pip install mallard-python, or "
+                       "set MALLARD_SHARE to the share/mallard directory of a Mallard install")

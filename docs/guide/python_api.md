@@ -219,6 +219,16 @@ option).
 - `stdout`, `stderr`: what it printed.
 - `result`: the JSON it printed, parsed, or `None`.
 
+### `mallard.share()`
+
+The directory of Mallard's examples, mechanisms and templates, which installs call `MALLARD_SHARE`:
+`MALLARD_SHARE` when set, else the wheel's (`pip install mallard-python`), else that of the install tree or
+checkout this package belongs to. Raises `RuntimeError` when there is none. In a shell:
+
+```sh
+export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
+```
+
 ## `mallard.post`
 
 ### `mallard.post.extract(files, **options)`

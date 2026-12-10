@@ -23,20 +23,35 @@ program instead, see the [C++ API](cpp_api.md).
 
 ## Installing
 
-To read output on a machine without Mallard (a laptop, a notebook server),
-install it from PyPI, in Python 3.10 or newer:
+The quickest install of Mallard itself is from PyPI, in Python 3.10 or newer:
+the wheels carry the solvers with the package, so one command installs
+`mallard`, `mallard2d` and `mallard3d` and `import mallard`:
 
 ```bash
-pip install mallard-python              # or: uv pip install mallard-python
-pip install "mallard-python[xarray]"    # with xarray, for File.to_xarray()
+uv pip install mallard-python              # or: pip install mallard-python
+uv pip install "mallard-python[xarray]"    # with xarray, for File.to_xarray()
+mallard new sod && cd sod && mallard -i input.toml
 ```
 
-The wheel carries `libmallard2d` and `libmallard3d` (HDF5 and zlib included),
-so it reads every file Mallard writes with nothing else installed, on Linux
-(x86-64 and arm64, glibc 2.28 and newer) and macOS 14 and newer (Apple
-silicon). It holds no solver: the [commands](#running-commands) need a
-`mallard` executable on `PATH`, and the library next to that executable, of
-the same release, takes precedence over the wheel's.
+The wheels are for Linux (x86-64 and arm64, glibc 2.28 and newer) and macOS 14
+and newer (Apple silicon), and need no compiler. Their solvers run on one node:
+CPU only (OpenMP on Linux, Kokkos' Threads on macOS), without MPI, with HDF5,
+CGNS and zlib. On x86-64 they carry a second build of the solvers for
+x86-64-v3 (AVX2 and FMA, most x86-64 CPUs since 2015), which the
+commands run where the CPU has it; `MALLARD_CPU=baseline` runs the generic
+one. For several nodes or GPUs, use the [container, the portable binaries or
+Spack](../installation.md). The wheel also carries Mallard's examples,
+mechanisms and templates, the directory the other installs call
+`MALLARD_SHARE`; [`mallard.share()`](python_api.md) gives it:
+
+```bash
+export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
+cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms .
+```
+
+When a `mallard` of another install comes first on `PATH`, the package runs
+that one, and reads with the library next to it (of the same release), not
+the wheel's.
 
 Every installer but the [portable binaries](../installation.md#portable-binaries)
 also installs the package with Mallard, so `import mallard` works after its usual

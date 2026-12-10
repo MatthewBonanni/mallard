@@ -1,7 +1,7 @@
 # Distribution of a release: the container images (CPU for amd64 and arm64, CUDA), the
 # portable binaries (CPU, x86_64 and aarch64, MPICH and Open MPI), the source archive and the Spack package, each smoke-tested by running examples and comparing them with
-# reference solutions (docker/smoke/run.sh), and the wheels of the Python package mallard-python, each read the
-# format fixtures in a Python without Mallard. A release is dispatched on main once the
+# reference solutions (docker/smoke/run.sh), and the wheels of the Python package mallard-python, with the
+# solvers, each installed into a Python without Mallard to read the format fixtures and run cases. A release is dispatched on main once the
 # release PR has landed, and creates the tag v<version> only after every image and the
 # Spack package pass, so a broken build leaves no tag behind:
 #   gh workflow run release.yml --ref main -f version=X.Y.Z
@@ -188,9 +188,11 @@ jobs:
             out/*.tar.gz.sha256
             out/*.tar.gz.json
 
-  # The wheels of the Python package, mallard-python (docker/wheel.sh): manylinux_2_28 for x86_64 and
-  # aarch64, built with GCC 16 on glibc 2.28, and macOS 14 and newer on arm64. Each is installed with xarray
-  # into the oldest Python the package supports, with no Mallard, which reads the format fixtures through it
+  # The wheels of the Python package, mallard-python (docker/wheel.sh), with the solvers: manylinux_2_28 for
+  # x86_64 and aarch64, built with GCC 16 on glibc 2.28, and macOS 14 and newer on arm64. Each is installed with
+  # xarray into the oldest Python the package supports, with no Mallard, which reads the format fixtures through
+  # it, then runs the README's Sod case and mallard install verify with the commands it installs; on x86_64,
+  # Taylor-Green with the x86-64 and x86-64-v3 solvers, timed
   wheel:
     needs: meta
     strategy:
@@ -244,6 +246,34 @@ jobs:
               print(mallard.open(os.path.join(d, name)))
           assert mallard.open(os.path.join(d, "mesh.h5"), dim=2).geometry().n_cells > 0
           EOF
+      - name: Smoke test (solver)
+        run: |
+          ls -l out/*.whl
+          cd "$RUNNER_TEMP" && export PATH="$RUNNER_TEMP/smoke/bin:/usr/bin:/bin" OMP_NUM_THREADS=2
+          env -u MALLARD_EXECUTABLE -u MALLARD_LIBRARY python - << 'EOF'
+          import os, shutil, sys
+          import mallard
+          site = os.path.dirname(os.path.dirname(mallard.__file__))
+          assert shutil.which("mallard") == os.path.join(sys.prefix, "bin", "mallard"), shutil.which("mallard")
+          assert mallard.share() == os.path.join(site, "mallard", "_solver", "share", "mallard"), mallard.share()
+          EOF
+          mallard --version && mallard2d --version && mallard3d --version
+          # The README's quick start, after pip install
+          export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
+          cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms . && (cd examples/sod && mallard -i input.toml)
+          python -c 'import mallard; f = mallard.open("examples/sod/solut/sod.vtkhdf"); print(f, f.read_all("RHO").shape)'
+          mallard new cylinder runs/cylinder && mallard check runs/cylinder/input.toml
+          mallard install verify
+          if [ "$(uname -m)" = x86_64 ]; then
+            python -c 'import _mallard_launcher as l; assert l.bin_dir().endswith("bin-x86-64-v3"), l.bin_dir()'
+            cd examples/taylor_green_3d
+            run() { mallard -i coarse.toml --set mesh.Nx=32 --set mesh.Ny=32 --set mesh.Nz=32 --set run.n_steps=60 > /dev/null; }
+            TIMEFORMAT='%R'
+            for i in 1 2 3; do
+              base=$( { time MALLARD_CPU=baseline run; } 2>&1 ) && v3=$( { time run; } 2>&1 )
+              echo "Taylor-Green 32^3, 60 steps, 2 threads: x86-64 ${base} s, x86-64-v3 ${v3} s"
+            done
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.platform }}
