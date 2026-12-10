@@ -396,6 +396,7 @@ void Solver::take_step() {
         particles->migrate();
         particles->inject(t + dt);
         settle_injected_particles();
+        if (particles->sort_due(step + 1)) particles->sort();
     }
     if (double_flux) {
         cells_frozen = false;
