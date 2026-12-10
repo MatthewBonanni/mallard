@@ -76,11 +76,13 @@ The app drives a Mallard solver: install [the solver](#the-solver) too, here or 
 
 ### The Python API
 
-To read Mallard's output into numpy arrays in a Python project, where Mallard is not installed ([Python package](guide/python.md#installing)):
+To read Mallard's output into numpy arrays and script post-processing in a Python project ([Python package](guide/python.md#installing)):
 
 ```sh
 uv pip install mallard-python
 ```
+
+The wheel carries Mallard's reader library, so it needs no Mallard install. With Mallard installed (Spack, a module, a source build), it uses that install's library, found next to the `mallard` on `PATH`.
 
 Then run a case of your own: `mallard new cylinder && cd cylinder && mallard -i input.toml` ([tutorials](tutorials/index.md)).
 
