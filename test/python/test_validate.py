@@ -158,3 +158,42 @@ def test_a_metric_beyond_its_tolerance_fails_the_case(tmp_path):
 def test_an_unknown_case_is_a_usage_error():
     p = mallard_validate("no_such_case", data_dir=ROOT)
     assert p.returncode == 2 and "no case no_such_case" in p.stderr
+
+
+SCRIPT = '''
+import os, sys
+from mallard import validate
+here = os.path.dirname(os.path.abspath(__file__))
+text = open(os.path.join(here, "box.toml")).read()
+first = validate.run("runs/box", text)
+stamp = os.path.getmtime(os.path.join(first, "log.txt"))
+validate.run("runs/box", text)
+with open(os.path.join(validate.figures(), "box.png"), "wb") as f:
+    f.write(b"\\x89PNG\\r\\n\\x1a\\n")
+reran = os.path.getmtime(os.path.join(first, "log.txt")) != stamp
+sys.exit(validate.verdict(here, {"reruns": float(reran)}))
+'''
+
+
+def test_a_case_of_scripts_runs_mallard_once_per_input_and_reports_its_figures(tmp_path):
+    data = tmp_path / "data"
+    case = data / "validation" / "box"
+    case.mkdir(parents=True)
+    os.symlink(os.path.join(ROOT, "tools"), data / "tools")
+    shutil.copy(os.path.join(ROOT, "examples", "heated_wall", "input.toml"), case / "box.toml")
+    (case / "box.py").write_text(SCRIPT)
+    (case / validate.FILE).write_text(CASE.replace('"demo"', '"box"').replace('run = ["input.toml"]',
+                                      'post = [["box.py"]]') +
+                                      '[[case.metric]]\nname = "reruns"\nquantity = "reruns"\nmax = 0\n')
+    p = mallard_validate("box", "--output", str(tmp_path / "out"), "--kokkos-num-threads=2", data_dir=data)
+    assert p.returncode == 0, p.stdout + p.stderr
+    work = tmp_path / "out" / "box"
+    report = json.loads((work / validate.REPORT).read_text())
+    assert report["figures"] == ["figures/box.png"]
+    assert "data:image/png;base64" in (work / "validate.html").read_text()
+    assert '"threads":2,' in (work / "runs" / "box" / "mallard.jsonl").read_text()
+
+
+def test_run_raises_with_the_error_of_a_failed_run(tmp_path):
+    with pytest.raises(RuntimeError, match="E-INPUT"):
+        validate.run(tmp_path / "bad", "[run]\nt_stop = 1.0\n[nonsense]\nkey = 1\n")
