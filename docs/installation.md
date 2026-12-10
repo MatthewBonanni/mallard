@@ -9,6 +9,7 @@ Pick your situation, copy the commands, and check the install with `mallard inst
 ```sh
 spack install mallard                       # CPUs; for GPUs: +cuda cuda_arch=80 (A100), 90 (H100); +rocm amdgpu_target=gfx942 (MI300X)
 spack load mallard && mallard install verify
+# module users: Spack writes modulefiles once enabled, see Modules (HPC centers) below
 ```
 
 **Linux with no root and no compiler.** A [portable binary](#portable-binaries) (CPU):
@@ -19,6 +20,7 @@ a=mallard-$v-linux-$(uname -m)-cpu-$mpi.tar.gz
 curl -fL --remote-name-all https://github.com/MatthewBonanni/mallard/releases/download/v$v/$a{,.sha256}
 sha256sum -c $a.sha256 && tar -xzf $a && export PATH=$PWD/${a%.tar.gz}/bin:$PATH
 mallard install verify
+# module users (0.12.1 and newer): module use $PWD/${a%.tar.gz}/share/modulefiles && module load mallard
 ```
 
 **Apptainer or Singularity, on a cluster** ([container](#container); `:cuda` and `--nv` for NVIDIA GPUs):
@@ -213,6 +215,47 @@ spack install mallard +coolprop                          # named droplet liquids
 `spack load mallard` also puts the [Python package](guide/python.md) on `PYTHONPATH`, with Spack's Python and numpy: `python3 -c 'import mallard'` works with no other step. `spack install mallard ~python` leaves out the package, Python and numpy; the library stays, for the [C++ API](guide/cpp_api.md).
 
 For tab completion, add `source <(mallard completion bash)` (or the [zsh or fish line](guide/cli.md#shell-completion)) to the shell's startup file, after `spack load mallard`. Spack builds its own Kokkos to match. A cluster's MPI, CUDA or compilers can be registered with `spack external find` (e.g. `spack external find openmpi cuda`).
+
+## Modules (HPC centers)
+
+Where the center provides Mallard as a module (`module avail mallard`, or `module spider mallard` with Lmod), load it and check it in a short job on the partition the runs will use:
+
+```sh
+module load mallard
+srun -n 1 -c 4 mallard install verify --kokkos-num-threads=4
+```
+
+**Your own Spack install.** Spack writes no modulefiles until enabled. These write Tcl modulefiles, which Lmod and Environment Modules both read, into one directory, for every installed package (`mallard`'s load its dependencies'), and for later installs as they install:
+
+```sh
+spack config add 'modules:default:enable:[tcl]'
+spack config add 'modules:default:arch_folder:false'
+spack module tcl refresh -y
+module use $(spack location -r)/share/spack/modules
+module load mallard
+```
+
+Keep the hash in the module names (Spack's default): without it (`hash_length: 0`), two installs of one name and version stop the refresh with `Name clashes detected`, and it writes nothing.
+
+**Site admins.** Spack's [module guide](https://spack.readthedocs.io/en/latest/module_file_support.html) covers `modules.yaml`. A minimal Lmod hierarchy, in `modules.yaml`, then `spack module lmod refresh -y` and `module use <root>/Core` (the root is `$(spack location -r)/share/spack/lmod` by default). `core_compilers` names the system's compiler (`spack compilers`); Spack guesses it only from a compiler in a system directory such as `/usr/bin`, and otherwise stops with `core_compilers must be set`.:
+
+```yaml
+modules:
+  default:
+    enable: [lmod]
+    arch_folder: false
+    lmod:
+      core_compilers: [gcc@11.5.0]   # the system's compiler
+      hierarchy: [mpi]
+      hide_implicits: true
+```
+
+**Portable binaries.** From 0.12.1, each archive carries a modulefile for wherever it is unpacked; across nodes, load the site's MPI module too ([portable binaries](#portable-binaries)):
+
+```sh
+module use $PWD/mallard-<version>-linux-<arch>-cpu-<mpi>/share/modulefiles
+module load mallard
+```
 
 ## From source
 

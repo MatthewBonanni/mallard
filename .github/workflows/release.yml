@@ -137,7 +137,8 @@ jobs:
 
   # Portable binaries (docker/archive.sh) for each MPI family, built on glibc 2.28
   # (manylinux_2_28), then unpacked and smoke-tested on a newer system with nothing but
-  # Python, and run on two ranks with that system's MPI of the family in place of the archive's
+  # Python, loaded as a module with Lmod and Environment Modules, and run on two ranks with that
+  # system's MPI of the family in place of the archive's
   archive:
     needs: meta
     strategy:
@@ -173,6 +174,8 @@ jobs:
             apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-numpy python3-scipy python3-matplotlib python3-h5py > /dev/null
             mkdir /t && tar -C /t -xzf /src/out/mallard-*.tar.gz && prefix=$(echo /t/mallard-*)
             /src/docker/smoke/run.sh "$prefix"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lmod environment-modules > /dev/null
+            /src/docker/smoke/modules.sh "$prefix" $(dpkg -L lmod environment-modules | grep "/init/bash$" | sort -u)
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${{ matrix.system }} > /dev/null
             export LD_LIBRARY_PATH=/usr/lib/$(uname -m)-linux-gnu
             ldd "$prefix/bin/mallard2d" | grep "${{ matrix.soname }} => /usr/lib"

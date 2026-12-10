@@ -146,6 +146,16 @@ platform = "linux-$arch"
 glibc = "$glibc"
 mpi = "$mpi_family"
 EOF
+# Tcl, which Lmod and Environment Modules both read, with the prefix wherever the archive is unpacked:
+#   module use <archive>/share/modulefiles && module load mallard
+mkdir -p "$stage/share/modulefiles/mallard"
+cat > "$stage/share/modulefiles/mallard/$version" << EOF
+#%Module1.0
+set prefix [file dirname [file dirname [file dirname [file dirname [file normalize \$ModulesCurrentModulefile]]]]]
+module-whatis "Mallard $version, portable binaries: Linux $arch CPUs, $mpi_family"
+prepend-path PATH \$prefix/bin
+setenv MALLARD_SHARE \$prefix/share/mallard
+EOF
 
 # Every executable runs from the moved tree, with nothing on LD_LIBRARY_PATH
 moved="$out/moved/$name"
