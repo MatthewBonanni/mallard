@@ -40,8 +40,6 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - name: Install Clang, MPI and HDF5
         timeout-minutes: 25
         run: >
@@ -67,7 +65,7 @@ jobs:
               -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
               -DCMAKE_CXX_FLAGS="-fprofile-instr-generate -fcoverage-mapping" \
               -DCMAKE_EXE_LINKER_FLAGS=-fprofile-instr-generate \
-              -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_SERIAL=ON -DMallard_ENABLE_MPI=ON \
+              -DKokkos_ENABLE_SERIAL=ON -DMallard_ENABLE_MPI=ON \
               -DMallard_ENABLE_KAMINPAR=ON -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_ZLIB=ON -DMallard_DIM=$dim
             cmake --build build-$dim -j "$(nproc)"
           done

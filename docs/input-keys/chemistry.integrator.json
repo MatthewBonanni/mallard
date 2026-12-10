@@ -9,7 +9,7 @@
  "models": {
   "rosenbrock": {
    "cite": "Hairer & Wanner 1996",
-   "docs": "docs/theory/chemistry_radiation.md#stiff-integration-rodas"
+   "docs": "docs/theory/time_integration.md#stiff-integration-rodas"
   }
  },
  "set_in": [],

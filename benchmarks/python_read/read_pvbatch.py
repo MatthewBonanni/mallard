@@ -1,20 +1,28 @@
 """ParaView's side of the read benchmark (benchmarks/README.md): what read_mallard.py does, with the reader
-OpenDataFile picks. Only the arrays used are enabled, and they are taken from the reader's own output
-(GetClientSideObject), without the copy of servermanager.Fetch.
+OpenDataFile picks. Only the arrays used are enabled, and they are taken from the filters' own output
+(GetClientSideObject), without the copy of servermanager.Fetch. `probe` is ProbeLocation at the point, updated
+at each time; `average` is TemporalStatistics' average alone.
 
-Usage: pvbatch read_pvbatch.py PATH TASK [NPY]
+Usage: pvbatch read_pvbatch.py PATH TASK [--npy NPY] [--point X,Y,Z]
 """
-import sys
+import argparse
 import time
 
 import numpy as np
 from paraview import simple
 from vtkmodules.numpy_interface import dataset_adapter as dsa
 
-path, task = sys.argv[1], sys.argv[2]
+ap = argparse.ArgumentParser()
+ap.add_argument("path")
+ap.add_argument("task", choices=["open", "field", "one", "series", "probe", "average"])
+ap.add_argument("--npy")
+ap.add_argument("--point")
+args = ap.parse_args()
+task = args.task
+
 t0 = time.perf_counter()
-r = simple.OpenDataFile(path)
-rho, check = np.zeros(0), 0.0
+r = simple.OpenDataFile(args.path)
+out, check = np.zeros(0), 0.0
 if task != "open":
     for prop in ("CellArrayStatus", "CellArrays"):
         if r.GetProperty(prop) is not None:
@@ -24,9 +32,9 @@ if task != "open":
     times = [float(t) for t in tv] if hasattr(tv, "__len__") else [float(tv or 0.0)]
 
 
-def output(t):
-    r.UpdatePipeline(time=t)
-    return dsa.WrapDataObject(r.GetClientSideObject().GetOutputDataObject(0))
+def output(proxy, t=None):
+    proxy.UpdatePipeline(time=t) if t is not None else proxy.UpdatePipeline()
+    return dsa.WrapDataObject(proxy.GetClientSideObject().GetOutputDataObject(0))
 
 
 def array(a):
@@ -35,14 +43,26 @@ def array(a):
     return np.asarray(a)
 
 
-if task == "one":
-    d = output(times[-1])
-    rho, u = array(d.CellData["RHO"]), array(d.CellData["U"])
-    check = rho.sum() + u.sum() + array(d.Points).sum()
+if task == "field":
+    out = array(output(r, times[-1]).CellData["RHO"])
+    check = out.sum()
+elif task == "one":
+    d = output(r, times[-1])
+    out, u = array(d.CellData["RHO"]), array(d.CellData["U"])
+    check = out.sum() + u.sum() + array(d.Points).sum()
 elif task == "series":
     for t in times:
-        rho = array(output(t).CellData["RHO"])
-        check += rho.sum()
+        out = array(output(r, t).CellData["RHO"])
+        check += out.sum()
+elif task == "probe":
+    probe = simple.ProbeLocation(Input=r, ProbeType="Fixed Radius Point Source")
+    probe.ProbeType.Center = [float(x) for x in args.point.split(",")]
+    out = np.array([array(output(probe, t).PointData["RHO"])[0] for t in times])
+    check = out.sum()
+elif task == "average":
+    stats = simple.TemporalStatistics(Input=r, ComputeMinimum=0, ComputeMaximum=0, ComputeStandardDeviation=0)
+    out = array(output(stats).CellData["RHO_average"])
+    check = out.sum()
 print(f"READ {time.perf_counter() - t0:.4f} {check:.10e}")
-if len(sys.argv) > 3:
-    np.save(sys.argv[3], rho)
+if args.npy:
+    np.save(args.npy, out)

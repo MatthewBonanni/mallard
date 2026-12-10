@@ -9,7 +9,7 @@ TENO-E), the low-Mach correction of those states and the cell gradients of
 the viscous terms. The numerical fluxes are in [Numerical fluxes](fluxes.md) and
 the time integration in [Time integration](time_integration.md). Usage:
 [Numerics](../guide/numerics.md); measured stability and accuracy limits:
-[Numerical methods](../numerics/overview.md).
+[Numerical studies](../numerics/overview.md).
 
 ## Semi-discrete equations
 
@@ -173,6 +173,11 @@ neighbors make weakly limited MUSCL unstable, and cells on characteristic
 boundaries, whose zero-gradient ghosts would halve outgoing waves, use the
 linear fit over their vertex neighbors instead (the same fit as eq. $\eqref{eq:muscl-2}$
 over the vertex-neighbor stencil of [below](#gradients-for-the-viscous-terms)).
+A 1% acoustic pulse grows without bound in a box of generated tetrahedra
+with symmetry walls, and in a Delaunay tetrahedral mesh, with the face
+neighbors. Vertex neighbors are not used everywhere because their one-sided
+stencils at boundaries break the exact one-dimensionality of flows along
+aligned quadrilaterals.
 
 <a id="limiters"></a>**Limiters.** With $\Delta_{-} = \nabla W_i\cdot(\mathbf{x}_f - \mathbf{x}_i)$
 at each face centroid and $\Delta_{\max}$, $\Delta_{\min}$ the largest and
@@ -600,7 +605,7 @@ $\gamma$, and $M_\mathrm{cut}$ = `[numerics] low_mach_cutoff` (default 0.1;
 1 disables the correction). Density, pressure and the Riemann solver are
 unchanged, and supersonic faces ($z = 1$) are untouched. It applies at
 interior faces and at characteristic boundaries. Its motivation and
-measured effects: [Numerical methods](../numerics/overview.md#low-mach-correction).
+measured effects: [Numerical studies](../numerics/overview.md#low-mach-correction).
 
 ## Gradients for the viscous terms
 

@@ -3,8 +3,8 @@
 #
 #   docker build -f docker/Dockerfile.cuda -t mallard:cuda .
 #
-# from a checkout with the Kokkos and toml11 submodules (NCCL comes with the CUDA
-# images). CUDA_ARCHS lists the GPU compute capabilities to build for, lowest first
+# from a checkout; the build downloads Kokkos, CGNS and Mallard's other libraries (NCCL
+# comes with the CUDA images). CUDA_ARCHS lists the GPU compute capabilities to build for, lowest first
 # (80 A100, 86 RTX 30xx/A40, 89 L40S/RTX 40xx, 90 H100): one fat binary with machine
 # code for each, and PTX of the lowest for newer GPUs.
 ARG CUDA=13.5.0
@@ -35,7 +35,7 @@ RUN set -eu; \
     JOBS=${JOBS} /src/docker/build.sh /src /opt/mallard \
         -DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_$arch=ON -DKokkos_ENABLE_OPENMP=ON -DMallard_ENABLE_NCCL=ON \
         -DMallard_PYTHON_INSTALL_DIR=/usr/lib/python3/dist-packages -DMallard_ENABLE_PYTHON_BINDINGS=ON \
-        -DCMAKE_CXX_COMPILER=/src/src/external/kokkos/bin/nvcc_wrapper; \
+        -DCMAKE_CXX_COMPILER=g++; \
     for exe in mallard2d mallard3d; do \
         built=$(cuobjdump --list-elf /opt/mallard/bin/$exe | grep -o 'sm_[0-9]*' | sort -u | tr '\n' ' '); \
         echo "$exe: $built"; \
@@ -54,7 +54,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
         libgomp1 openmpi-bin libopenmpi40 libhdf5-openmpi-310 \
         python3 python3-numpy python3-scipy python3-matplotlib python3-h5py openssh-client openssh-server \
     && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
-# Mallard's executables only, not the bundled Kokkos's tools
+# Mallard's executables only, not the tools of the Kokkos built with them
 COPY --from=build /opt/mallard/bin/mallard* /opt/mallard/bin/
 COPY --from=build /opt/mallard/share /opt/mallard/share
 # The Python package mallard in the image's Python, and the reader library it loads

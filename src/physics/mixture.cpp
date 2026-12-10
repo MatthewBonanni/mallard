@@ -274,7 +274,7 @@ chemistry::ReactorOptions reactor_options(const Input & input) {
     const std::string integrator = find_value_or<std::string>(table, "integrator", "rosenbrock");
     record_options("chemistry.integrator", {"bdf", "rosenbrock"});
     record_models("chemistry.integrator",
-                  {{"rosenbrock", "docs/theory/chemistry_radiation.md#stiff-integration-rodas", "Hairer & Wanner 1996"}});
+                  {{"rosenbrock", "docs/theory/time_integration.md#stiff-integration-rodas", "Hairer & Wanner 1996"}});
     if (integrator != "rosenbrock" && integrator != "bdf") {
         throw not_accepted(table, "chemistry.integrator", integrator, {"bdf", "rosenbrock"});
     }
