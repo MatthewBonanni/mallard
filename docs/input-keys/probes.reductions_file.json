@@ -4,10 +4,12 @@
   "2": "\"probe_cylinder_reductions.csv\"",
   "3": "\"probe_x5_reductions.csv\""
  },
+ "description": "Default `probe_<name>_reductions.csv`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [],
  "type": "string"
 }

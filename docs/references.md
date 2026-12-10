@@ -1,6 +1,6 @@
 # References
 
-The numerical methods Mallard implements and the reference data it is validated against, grouped by topic. Each entry says where Mallard uses it. Techniques with no entry here (the transmissive image faces, the mirror ghost cells of TENO-E stencils, the deterministic face-flux accumulation, the stencil-driven halo depth) are Mallard's own and are described in [Numerical methods](numerics/overview.md). The design notes ([distributed memory](design/mpi.md), [chemistry](design/chemistry.md)) cite their own sources for work not yet implemented.
+The numerical methods Mallard implements and the reference data it is validated against, grouped by topic. Each entry says where Mallard uses it. Techniques with no entry here (the transmissive image faces, the mirror ghost cells of TENO-E stencils, the deterministic face-flux accumulation, the stencil-driven halo depth) are Mallard's own and are described in the [theory manual](theory/index.md). The design notes ([distributed memory](design/mpi.md), [chemistry](design/chemistry.md)) cite their own sources for work not yet implemented.
 
 ## Reconstruction
 
@@ -218,6 +218,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the default `beta` and the vortex-outflow validation of `outlet_pressure` with `nscbc`.
 - <a id="moghadam-2011"></a>M. Esmaily Moghadam, Y. Bazilevs, T.-Y. Hsia, I. E. Vignon-Clementel and A. L. Marsden, A comparison of outlet boundary treatments for prevention of backflow divergence with relevance to blood flow simulations, *Comput. Mech.* 48, 277–291 (2011). [doi:10.1007/s00466-011-0599-0](https://doi.org/10.1007/s00466-011-0599-0)
   Used in: the backflow stabilization tried, and not adopted, for `outlet_pressure` with `nscbc` (docs/design/nscbc.md).
+- <a id="odier-2019"></a>N. Odier, M. Sanjosé, L. Gicquel, T. Poinsot, S. Moreau and F. Duchaine, A characteristic inlet boundary condition for compressible, turbulent, multispecies turbomachinery flows, *Comput. Fluids* 178, 41–55 (2019). [doi:10.1016/j.compfluid.2018.09.014](https://doi.org/10.1016/j.compfluid.2018.09.014)
+  Used in: the relaxation of the stagnation pressure of `inlet_stagnation` with `nscbc` (docs/design/nscbc.md).
 - <a id="bodony-2006"></a>D. J. Bodony, Analysis of sponge zones for computational fluid mechanics, *J. Comput. Phys.* 212, 681–702 (2006). [doi:10.1016/j.jcp.2005.07.014](https://doi.org/10.1016/j.jcp.2005.07.014)
   Used in: the sponge layers (`[[sponges]]`; `src/solver/solver_sponge.cpp`).
 - <a id="mani-2012"></a>A. Mani, Analysis and optimization of numerical sponge layers as a nonreflective boundary treatment, *J. Comput. Phys.* 231, 704–716 (2012). [doi:10.1016/j.jcp.2011.10.017](https://doi.org/10.1016/j.jcp.2011.10.017)
@@ -280,7 +282,7 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="soderlind-wang-2006"></a>G. Söderlind and L. Wang, Adaptive time-stepping and computational stability, *J. Comput. Appl. Math.* 185, 225–243 (2006). [doi:10.1016/j.cam.2005.03.008](https://doi.org/10.1016/j.cam.2005.03.008)
   Used in: the step-ratio limiter `1 + atan(x - 1)` of the error controller.
 - <a id="ranocha-2020"></a>H. Ranocha, M. Sayyari, L. Dalcin, M. Parsani and D. I. Ketcheson, Relaxation Runge–Kutta methods: fully discrete explicit entropy-stable schemes for the compressible Euler and Navier–Stokes equations, *SIAM J. Sci. Comput.* 42, A612–A638 (2020). [doi:10.1137/19M1263480](https://doi.org/10.1137/19M1263480)
-  Not implemented yet: relaxation needs an entropy-stable spatial discretization (#288) to make the step entropy-conservative or -dissipative ([time step](numerics/overview.md#time-integrators)).
+  Not implemented yet: relaxation needs an entropy-stable spatial discretization (#288) to make the step entropy-conservative or -dissipative ([time integration](theory/time_integration.md#runge-kutta-methods)).
 - <a id="blazek-2015"></a>J. Blazek, *Computational Fluid Dynamics: Principles and Applications*, 3rd ed., Butterworth-Heinemann (2015). [doi:10.1016/C2013-0-19038-1](https://doi.org/10.1016/C2013-0-19038-1)
   Used in: the local time step from convective and viscous spectral radii (`Solver::calc_dt_cfl1`), and the characteristic far-field condition (`type = "farfield"`), which takes the outgoing Riemann invariant from the interior and the incoming one from the free stream.
 

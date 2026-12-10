@@ -20,8 +20,9 @@ the commands stay working.
 | 8 | [Measuring a flow](measuring.md) | Named regions, region probes, fluxes through cut planes, wall probes, a control-volume balance, phase averages, a probe's spectrum | 10 minutes, laptop | The wall force and the conservation laws |
 | 9 | [From run to figure](post_processing.md) | What a run wrote (the run report, `mallard info`), probes, fields and averages after the run (`mallard post extract`, `post derive`, `post average`), a grid convergence study (`mallard post convergence`), figures with the Python package | 16 minutes, laptop | Steady wake at Re = 40: reference computations and experiment |
 | 10 | [Laminar airfoil](airfoil.md) | A structured Gmsh C-grid, steady state by time marching, wall forces, Cp and Cf, separation | 15 minutes, one GPU | High-Order CFD Workshop case C1.3 |
+| 11 | [Tracers in a cylinder wake](tracers.md) | Tracers added to a developed flow from its restart file, pathlines and streaklines, quantities along each path, particle probes and crossings, and a residence time | 11 minutes, laptop | The gas velocity at the tracers, and the bubble's length and reverse flow |
 
-Tutorials 1 to 5 and 7 to 9 run on a laptop CPU; 8 and 9 follow on from 3. For more cases, the
+Tutorials 1 to 5, 7 to 9, and 11 run on a laptop CPU; 8, 9, and 11 follow on from 3. For more cases, the
 [examples](https://matthewbonanni.github.io/mallard/docs/examples/) are a catalog of ready-to-run inputs,
 each with what it demonstrates and how long it takes, and the
 [verification and validation](https://matthewbonanni.github.io/mallard/validation/) page shows the accuracy to expect.
@@ -35,10 +36,10 @@ the output through Mallard's own reader: every tutorial's scripts use it, and so
 The builds below make its library:
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
       -DKokkos_ENABLE_OPENMP=ON -DMallard_ENABLE_MPI=ON
 cmake --build build -j
-cmake -S . -B build-3d -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+cmake -S . -B build-3d -DCMAKE_BUILD_TYPE=Release \
       -DKokkos_ENABLE_OPENMP=ON -DMallard_ENABLE_MPI=ON -DMallard_DIM=3
 cmake --build build-3d -j
 uv venv
