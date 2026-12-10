@@ -437,7 +437,7 @@ def tfles_sensor(P, d):
     a.set_xlim(0, 1)
     a.set_ylim(0, 1.08)
     a.set_xlabel(r"normalized progress variable $\Lambda$ (C_NORM)")
-    a.legend(loc="center left", bbox_to_anchor=(0.07, 0.55), fontsize=11)
+    a.legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=11)
     a.set_title(r"Thickened-flame sensor against the table's source of C ($S_z = 0$)", loc="left")
     return fig
 
