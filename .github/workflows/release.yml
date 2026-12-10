@@ -174,8 +174,11 @@ jobs:
             apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-numpy python3-scipy python3-matplotlib python3-h5py > /dev/null
             mkdir /t && tar -C /t -xzf /src/out/mallard-*.tar.gz && prefix=$(echo /t/mallard-*)
             /src/docker/smoke/run.sh "$prefix"
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lmod environment-modules > /dev/null
-            /src/docker/smoke/modules.sh "$prefix" $(dpkg -L lmod environment-modules | grep "/init/bash$" | sort -u)
+            for m in lmod environment-modules; do
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $m > /dev/null
+              /src/docker/smoke/modules.sh "$prefix" $(dpkg -L $m | grep "/init/bash$")
+              apt-get purge -y -qq $m > /dev/null
+            done
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${{ matrix.system }} > /dev/null
             export LD_LIBRARY_PATH=/usr/lib/$(uname -m)-linux-gnu
             ldd "$prefix/bin/mallard2d" | grep "${{ matrix.soname }} => /usr/lib"
