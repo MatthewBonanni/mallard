@@ -1331,22 +1331,22 @@ L 842.456875 199.685312
    </g>
    <g id="legend_4">
     <g id="line2d_34">
-     <path d="M 734.551719 41.538169 
-L 742.151719 41.538169 
-L 749.751719 41.538169 
+     <path d="M 664.716875 41.538169 
+L 672.316875 41.538169 
+L 679.916875 41.538169 
 " style="fill: none; stroke: #7fb0ea; stroke-width: 2; stroke-linecap: square"/>
     </g>
     <g id="text_35">
-     <text style="font-size: 9.5px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="757.351719" y="44.863169" transform="rotate(-0 757.351719 44.863169)">by number (given)</text>
+     <text style="font-size: 9.5px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="687.516875" y="44.863169" transform="rotate(-0 687.516875 44.863169)">by number (given)</text>
     </g>
     <g id="line2d_35">
-     <path d="M 734.551719 55.515044 
-L 742.151719 55.515044 
-L 749.751719 55.515044 
+     <path d="M 664.716875 55.515044 
+L 672.316875 55.515044 
+L 679.916875 55.515044 
 " style="fill: none; stroke-dasharray: 5.18,2.24; stroke-dashoffset: 0; stroke: #f2a04d; stroke-width: 1.4"/>
     </g>
     <g id="text_36">
-     <text style="font-size: 9.5px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="757.351719" y="58.840044" transform="rotate(-0 757.351719 58.840044)">by mass</text>
+     <text style="font-size: 9.5px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #ece4e7" x="687.516875" y="58.840044" transform="rotate(-0 687.516875 58.840044)">by mass</text>
     </g>
    </g>
   </g>

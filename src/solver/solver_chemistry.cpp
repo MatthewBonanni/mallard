@@ -45,8 +45,8 @@ void Solver::init_chemistry() {
     const std::string coupling = find_value_or<std::string>(table, "coupling", "strang");
     record_options("chemistry.coupling", {"simpler", "strang"});
     record_models("chemistry.coupling",
-                  {{"strang", "docs/theory/chemistry_radiation.md#strang-splitting", "Strang 1968"},
-                   {"simpler", "docs/theory/chemistry_radiation.md#simpler-balanced-splitting", "Wu, Ma & Ihme 2019"}});
+                  {{"strang", "docs/theory/time_integration.md#strang-splitting", "Strang 1968"},
+                   {"simpler", "docs/theory/time_integration.md#simpler-balanced-splitting", "Wu, Ma & Ihme 2019"}});
     if (coupling != "strang" && coupling != "simpler") {
         throw InputError("chemistry.coupling = \"" + coupling + "\" is not one of: strang, simpler.");
     }

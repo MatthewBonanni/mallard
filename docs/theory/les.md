@@ -5,7 +5,8 @@ solves the filtered equations with an explicit eddy-viscosity model of the
 subgrid scales (SGS). This chapter gives the filtered equations, the four
 SGS models, the filter width, the global dynamic procedure, the two
 turbulent combustion models (thickened flame and partially stirred
-reactor) and the synthetic turbulence of characteristic inlets. The
+reactor) and the precursor inflow of characteristic inlets; their synthetic
+turbulence is in [Boundary conditions and sources](boundaries_sources.md#synthetic-inflow-turbulence). The
 low-dissipation convective flux used with LES is in
 [Numerical fluxes](fluxes.md#hybrid-central-upwind-flux). Usage:
 [Large-eddy simulation](../guide/les.md); design and validation:
@@ -333,7 +334,7 @@ by $\mathcal{E}/F$, so that the flame is $F$ times thicker and propagates at
 $\mathcal{E}s_L$; the SGS heat and species fluxes are multiplied by
 $1 - \Omega$, since the thickened flame is resolved. The rate multiplier is
 applied by integrating each cell's chemistry over $(\mathcal{E}/F)\,\tau$
-([Chemistry and radiation](chemistry_radiation.md#strang-splitting)).
+([Time integration](time_integration.md#strang-splitting)).
 
 The efficiency $\mathcal{E}$ restores the flame surface that thickening
 removes from the subgrid wrinkling. <a id="dynamic-efficiency"></a>With `efficiency = "dynamic"` (the
@@ -439,65 +440,6 @@ chemistry is fast, the rate tends to the mixing-limited
 $\kappa\dot\omega \approx \dot\omega\,\tau_c/\tau_\mathrm{mix}$. $\kappa$ is
 evaluated once per time step and applied as the rate multiplier of the
 chemistry substeps.
-
-## Synthetic inflow turbulence
-
-A characteristic inlet (`inlet_state` with `nscbc`) with a `[boundaries.turbulence]`
-table imposes a target velocity
-$\mathbf{u}^\mathrm{t} = \overline{\mathbf{u}} + \mathbf{u}'$ per face, whose
-fluctuation comes from the digital filter of
-[Klein, Sadiki & Janicka 2003](../references.md#klein-2003) with the
-Reynolds stress imposed as
-[Lund, Wu & Squires 1998](../references.md#lund-1998) propose
-(`src/boundary/synthetic_inflow.cpp`). How the target enters the flow is in
-[Boundary conditions and sources](boundaries_sources.md#characteristic-boundaries).
-
-1. **Random field.** Independent unit-variance random numbers
-    $r_j(\mathbf{k}, m)$ for each velocity component $j$ live on an auxiliary
-    uniform grid on the inlet plane, one plane per generator time step
-    $\Delta t_p$. They come from a counter-based hash of (seed, inlet,
-    component, grid point, plane index), so the field at a given time does not
-    depend on the number of ranks, on the time steps taken or on restarts.
-2. **Filter.** Each component is filtered with Gaussian kernels along the
-    two transverse directions and in time, Klein's third direction by
-    Taylor's hypothesis with the convection velocity $U_c$ (`convection_velocity`,
-    default the area-mean inflow speed). For an integral length of $n$ grid
-    spacings (or planes) the kernel is
-
-    $$
-    \begin{equation}
-    b_k = \frac{\exp\left(-\pi k^2/(2n^2)\right)}{\left(\sum_{l=-N}^{N}\exp\left(-\pi l^2/n^2\right)\right)^{1/2}}, \qquad \lvert k\rvert \le N = \lceil 2n\rceil,
-    \label{eq:synthetic-inflow-turbulence-1}
-    \end{equation}
-    $$
-
-    normalized to $\sum_k b_k^2 = 1$, so that the filtered field has unit
-    variance and the two-point correlation $\exp(-\pi r^2/(4n^2))$, whose
-    integral is $n$ spacings. The length scales $L_{j,d}$ (`length_scale`)
-    set $n$ per component and direction; the grid spacing is the smallest
-    transverse length divided by `points_per_length` (default 6), and
-    $\Delta t_p = L_\mathrm{stream}/(n_p\,U_c)$ likewise, with $n_p$ = `points_per_length` and $L_\mathrm{stream}$ the smallest streamwise length. On periodic directions
-    the grid wraps and the half width is capped at what fits in a period.
-
-3. **Interpolation.** Face centroids interpolate the filtered planes
-    bilinearly in space and linearly in time, and divide by the exact
-    standard deviation of the interpolated value (from the correlation
-    $\rho_1$ of neighboring grid points), so that every face's fluctuation
-    $\mathbf{v}$ has unit variance.
-4. **Reynolds stress.** With $\mathbf{R}$ the Reynolds stress of the inlet
-    (`reynolds_stress`, or from a `profile` of plane averages) and
-    $\mathbf{L}_R$ its lower Cholesky factor,
-
-    $$
-    \begin{equation}
-    \mathbf{u}' = \mathbf{L}_R\,\mathbf{v}, \qquad \mathbf{L}_R\mathbf{L}_R^T = \mathbf{R}.
-    \label{eq:synthetic-inflow-turbulence-2}
-    \end{equation}
-    $$
-
-5. **Zero net flux.** With `zero_net_flux = true` (the default), the area
-    mean of the normal fluctuation over the whole inlet is subtracted, so the
-    inlet's mean mass flow is not perturbed.
 
 ## Synthetic initial turbulence
 
