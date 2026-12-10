@@ -61,6 +61,34 @@ cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms .
 The [commands](#running-commands) run the `mallard` first on `PATH`, and read
 with the library next to it, of the same release, before the wheel's.
 
+### NVIDIA GPUs
+
+On Linux (x86-64 or arm64, glibc 2.28 and newer) with an NVIDIA GPU, the
+`cuda` extra adds the solvers built for it:
+
+```bash
+pip install "mallard-python[cuda]"      # or: uv pip install "mallard-python[cuda]"
+mallard -i input.toml                   # runs on the GPU
+```
+
+It installs the wheel `mallard-python-cuda13` (the package `mallard_cuda`),
+and the `mallard`, `mallard2d` and `mallard3d` commands of `mallard-python`
+then run its solvers in place of the CPU ones. They are the build of the
+[`:cuda` container](../installation.md#container): CUDA 13 with machine code
+for the A100 (sm_80), A40 and RTX 30xx (sm_86), L40S and RTX 40xx (sm_89) and
+H100 and GH200 (sm_90), and PTX that the driver compiles for newer GPUs on the
+first run. The CUDA runtime is linked in, so the wheel needs nothing from
+NVIDIA but the driver: **R580 or newer** (`nvidia-smi` prints its version).
+`pip uninstall mallard-python-cuda13` goes back to the CPU solvers.
+
+The solvers carry MPICH's library, so they run on one node as they are: one
+process on one GPU. Across GPUs and nodes, load an MPI of the MPICH family
+(MPICH, Cray MPICH, Intel MPI, MVAPICH) with `module load` and start `mallard`
+with its launcher (`srun`, `mpiexec`), as with the
+[portable binaries](../installation.md#portable-binaries). Ranks exchange
+halos through host memory: for GPU-aware MPI or NCCL, use the container,
+[Spack](../installation.md#spack) (`+cuda +nccl`) or a source build.
+
 Every installer but the [portable binaries](../installation.md#portable-binaries)
 also installs the package with Mallard, so `import mallard` works after its usual
 command:

@@ -13,7 +13,7 @@ Each needs a [supported platform](#supported-platforms): GCC 15, Clang 22 or App
 
 Each installs the solvers `mallard2d` and `mallard3d`, the `mallard` command that runs whichever a case needs (by its mesh: a generated mesh is 3D when `[mesh]` sets `Nz` or `Lz`; `mallard --dim 2|3` states it), and, under `share/mallard`, the `examples`, `mechanisms`, `tools` and `tutorials`. One command does everything: `mallard -i input.toml` runs a case, `mallard check`, `new`, `ctl` and `input upgrade` help set it up and run it, `mallard reactor` integrates 0D reactors and `mallard mesh convert` writes meshes to HDF5; `mallard --help` lists them by purpose and `mallard <command> --help` explains each ([command line](guide/cli.md)). Each also installs tab completion for bash, zsh and fish under `share/` ([shell completion](guide/cli.md#shell-completion)).
 
-Each but the portable binaries also installs the [Python package](guide/python.md) `mallard`, which reads every output file into numpy arrays and runs the commands from Python: `import mallard` works in the containers' Python and after `spack load mallard`, and a source build adds it to a Python environment with one `uv pip install` ([Python package](#python-package)). To read output where Mallard is not installed, `pip install mallard-python` installs the package alone, with its reader library ([Python](guide/python.md#installing)).
+Each but the portable binaries also installs the [Python package](guide/python.md) `mallard`, which reads every output file into numpy arrays and runs the commands from Python: `import mallard` works in the containers' Python and after `spack load mallard`, and a source build adds it to a Python environment with one `uv pip install` ([Python package](#python-package)). To read output where Mallard is not installed, `pip install mallard-python` installs the package alone, with its reader library ([Python](guide/python.md#installing)). On Linux with an NVIDIA GPU, `pip install "mallard-python[cuda]"` adds the solvers for it ([GPUs from PyPI](guide/python.md#nvidia-gpus)).
 
 ## Supported platforms
 
@@ -32,6 +32,7 @@ Mallard supports the two newest major releases of GCC and of Clang, the current 
 | Portable binaries (built on AlmaLinux 8, run on glibc 2.28 and newer) | x86-64, arm64 | GCC 16 (gcc-toolset) | manylinux's | | `release.yml/archive` |
 | Source archive, built offline on Ubuntu 26.04 | x86-64 | GCC 15 | 4.2 | | `release.yml/source` |
 | Wheels of the Python package (`pip install mallard-python`: glibc 2.28 and newer, macOS 14 and newer) | x86-64, arm64 (Linux); arm64 (macOS) | GCC 16 (gcc-toolset); Apple Clang | manylinux's; the runner's | | `release.yml/wheel` |
+| Wheels of the solvers for NVIDIA GPUs (`pip install "mallard-python[cuda]"`: glibc 2.28 and newer) | x86-64, arm64 | GCC 15 (gcc-toolset) | MPICH | CUDA 13.5 | `release.yml/wheel-cuda` |
 
 The GPU builds are compiled in CI on every change to device code; only the NVIDIA A100 also runs them ([GPU CI](guide/support.md#builds)). ROCm and oneAPI are tested on x86-64 only.
 
@@ -109,7 +110,7 @@ On Kubernetes, a `Job` runs a case on one GPU node with its files on a volume, a
 
 ## Portable binaries
 
-The portable binaries are **CPU only**: for NVIDIA or AMD GPUs, use the [`:cuda` container](#container), [Spack](#spack) or a [source build](#from-source). From 0.11.0, each release attaches portable binaries of Mallard for Linux CPUs (OpenMP and MPI, HDF5, CGNS, zlib; 2D and 3D) for x86-64 and ARM, one archive per MPI family, which unpacks anywhere and runs without installing anything, on glibc 2.28 or newer (RHEL 8, Ubuntu 20.04 and newer). Pick the archive of the cluster's MPI:
+The portable binaries are **CPU only**: for NVIDIA GPUs, use `pip install "mallard-python[cuda]"` ([Python](guide/python.md#nvidia-gpus)), the [`:cuda` container](#container), [Spack](#spack) or a [source build](#from-source); for AMD GPUs, Spack or a source build. From 0.11.0, each release attaches portable binaries of Mallard for Linux CPUs (OpenMP and MPI, HDF5, CGNS, zlib; 2D and 3D) for x86-64 and ARM, one archive per MPI family, which unpacks anywhere and runs without installing anything, on glibc 2.28 or newer (RHEL 8, Ubuntu 20.04 and newer). Pick the archive of the cluster's MPI:
 
 | Cluster's MPI | `mpirun --version` (or `mpiexec --version`) prints | Archive |
 |---|---|---|
