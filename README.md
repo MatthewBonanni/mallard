@@ -11,33 +11,6 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 *A 2D Riemann problem on 16.8M quadrilaterals; a cellular detonation in 2H2-O2-7Ar on 19.2M hexahedra; the Taylor-Green vortex at Re = 1600 on 256³ hexahedra; autoignition of stratified lean H2/air at 41 atm ([examples](https://matthewbonanni.github.io/mallard/docs/examples/)).*
 
-## Get started
-
-**1. Try it.** With [Docker](https://docs.docker.com/get-started/get-docker/) (Linux, macOS, or WSL on Windows), this runs the Sod shock tube in the current directory, with nothing to build or install:
-
-```sh
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/matthewbonanni/mallard \
-    bash -c 'cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms . && cd examples/sod && mallard -i input.toml'
-```
-
-**2. Install it.** Pick the line for your machine:
-
-| Your machine | Command |
-|---|---|
-| Laptop or workstation with Docker or Apptainer | `docker pull ghcr.io/matthewbonanni/mallard` ([container](https://matthewbonanni.github.io/mallard/docs/installation/#container); `:cuda` for NVIDIA GPUs) |
-| Linux, no Docker, no compiler | [portable binary](https://matthewbonanni.github.io/mallard/docs/installation/#portable-binaries): download, unpack, run |
-| Cluster, supercomputer, or GPUs | `spack install mallard` ([Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack); `+cuda cuda_arch=80` for an A100) |
-
-**3. Run your own case.**
-
-```sh
-mallard new cylinder && cd cylinder
-mallard check input.toml
-mallard -i input.toml
-```
-
-With the container, run them in its shell: `docker run --rm -it -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/matthewbonanni/mallard bash`. Open `report.html` in the run directory to follow a run. Next: the [tutorials](https://matthewbonanni.github.io/mallard/docs/tutorials/), the [examples](https://matthewbonanni.github.io/mallard/docs/examples/), and the [user guide](https://matthewbonanni.github.io/mallard/docs/guide/input_files/). The [installation guide](https://matthewbonanni.github.io/mallard/docs/installation/) covers GPU and MPI builds, building from source, and every option.
-
 <table><tr><td>
 
 **What's new in 0.12.0**
@@ -111,6 +84,28 @@ With the container, run them in its shell: `docker run --rm -it -u "$(id -u):$(i
 - 40 [examples](https://matthewbonanni.github.io/mallard/docs/examples/) against exact solutions, other codes, DNS, and experiments
 - 1,600+ tests; a [verification manual](https://matthewbonanni.github.io/mallard/docs/verification/) of measured convergence orders
 - CPU and GPU CI before every merge; a [performance dashboard](https://matthewbonanni.github.io/mallard/docs/dashboard/)
+
+## Get started
+
+**1. Install it.** Pick the line for your machine:
+
+| Your machine | Install |
+|---|---|
+| Cluster, supercomputer, or workstation, CPUs or GPUs | `spack install mallard` with [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): built for your compilers, MPI, and GPUs (`+cuda cuda_arch=80` for an A100) |
+| Linux, with no compiler | A [portable binary](https://matthewbonanni.github.io/mallard/docs/installation/#portable-binaries): download, unpack, and run |
+| Docker or Apptainer | The [container](https://matthewbonanni.github.io/mallard/docs/installation/#container) `ghcr.io/matthewbonanni/mallard` (`:cuda` for NVIDIA GPUs) |
+
+Check the install with `mallard install verify`. The [installation guide](https://matthewbonanni.github.io/mallard/docs/installation/) has a copy-paste quick start for each, and covers building from source and every option.
+
+**2. Run a case.**
+
+```sh
+mallard new cylinder && cd cylinder
+mallard check input.toml
+mallard -i input.toml
+```
+
+Open `report.html` in the run directory to follow it. Next: the [tutorials](https://matthewbonanni.github.io/mallard/docs/tutorials/), the [examples](https://matthewbonanni.github.io/mallard/docs/examples/), and the [user guide](https://matthewbonanni.github.io/mallard/docs/guide/input_files/).
 
 ## Contributing
 

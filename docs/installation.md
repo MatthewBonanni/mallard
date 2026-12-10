@@ -4,14 +4,7 @@
 
 Pick your situation, copy the commands, and check the install with `mallard install verify`.
 
-**Try it now, anywhere with Docker** (Linux, macOS, WSL on Windows). Runs the Sod shock tube in the current directory:
-
-```sh
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/matthewbonanni/mallard \
-    bash -c 'cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms . && cd examples/sod && mallard -i input.toml'
-```
-
-**A cluster or supercomputer, or GPUs.** [Spack](#spack) builds Mallard natively for your compilers, MPI and GPUs:
+**A cluster, supercomputer, or workstation, CPUs or GPUs.** [Spack](#spack) builds Mallard natively for your compilers, MPI and GPUs:
 
 ```sh
 git clone --depth 1 https://github.com/spack/spack.git ~/spack && . ~/spack/share/spack/setup-env.sh
@@ -19,7 +12,7 @@ spack install mallard                       # CPUs; for GPUs: +cuda cuda_arch=80
 spack load mallard && mallard install verify
 ```
 
-**Linux with no Docker, no root, and no compiler.** A [portable binary](#portable-binaries) (CPU):
+**Linux with no root and no compiler.** A [portable binary](#portable-binaries) (CPU):
 
 ```sh
 v=0.12.0 mpi=mpich   # or mpi=openmpi: match your cluster's MPI (mpirun --version)
@@ -34,6 +27,13 @@ mallard install verify
 ```sh
 apptainer pull mallard.sif docker://ghcr.io/matthewbonanni/mallard
 apptainer exec mallard.sif mallard install verify
+```
+
+**Docker** (Linux, macOS, WSL on Windows). Runs the Sod shock tube in the current directory:
+
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/matthewbonanni/mallard \
+    bash -c 'cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms . && cd examples/sod && mallard -i input.toml'
 ```
 
 **Developing Mallard.** Build [from source](#from-source); CMake fetches every library it does not find:
