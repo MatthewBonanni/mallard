@@ -1,8 +1,10 @@
 {
+ "description": "`[A, B]`: the zone names",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#periodic",
  "required": true,
  "set_in": [
   "examples/autoignition_2d/input.toml",

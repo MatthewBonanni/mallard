@@ -1,8 +1,12 @@
 {
+ "description": "Expressions as in `[[particles.quantities]]`, the quantities among their variables, default none (the count only)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesprobes",
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",

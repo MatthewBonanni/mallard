@@ -1,8 +1,10 @@
 {
  "default": "\"riemann\"",
+ "description": "The dissipation where the sensor fires (and with `upwind_floor`): `riemann` (default), the Riemann solver on the reconstructed states; or `entropy_stable`, matrix dissipation in the entropy variables added to the entropy-conservative flux on the cells' values, which makes every interior face dissipate entropy whatever the reconstruction. `entropy_stable` sets the defaults `two_point = \"ranocha\"` and `central = \"cell_averages\"` and needs them. Single gas only. [Theory](docs/theory/fluxes.md#entropy-stable-dissipation)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#numericshybrid",
  "set_in": [
   "examples/shu_osher/entropy_stable.toml"
  ],

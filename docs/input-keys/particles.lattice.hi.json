@@ -1,10 +1,14 @@
 {
+ "description": "Opposite corners. Required",
  "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particleslattice",
  "required": true,
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_settling/input.toml",

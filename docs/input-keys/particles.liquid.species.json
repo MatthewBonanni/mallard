@@ -1,8 +1,10 @@
 {
+ "description": "The vapor species of the mechanism. Required",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#particlesliquid",
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/flash_boiling/input.toml",

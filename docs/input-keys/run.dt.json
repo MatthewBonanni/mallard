@@ -1,9 +1,11 @@
 {
+ "description": "Fixed time step",
  "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#run",
  "required": true,
  "set_in": [
   "examples/flash_boiling/input.toml",
