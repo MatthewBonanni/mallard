@@ -1,19 +1,66 @@
 # Installation
 
-Four ways to install Mallard, quickest first:
+## Quick start
+
+Pick your situation, copy the commands, and check the install with `mallard install verify`.
+
+**A cluster, supercomputer, or workstation (Linux or macOS), CPUs or GPUs.** [Spack](#spack) builds Mallard natively for your compilers, MPI and GPUs. With [Spack set up](https://spack.readthedocs.io/en/latest/getting_started.html):
+
+```sh
+spack install mallard                       # CPUs; for GPUs: +cuda cuda_arch=80 (A100), 90 (H100); +rocm amdgpu_target=gfx942 (MI300X)
+spack load mallard && mallard install verify
+```
+
+**Linux with no root and no compiler.** A [portable binary](#portable-binaries) (CPU):
+
+```sh
+v=0.12.0 mpi=mpich   # or mpi=openmpi: match your cluster's MPI (mpirun --version)
+a=mallard-$v-linux-$(uname -m)-cpu-$mpi.tar.gz
+curl -fL --remote-name-all https://github.com/MatthewBonanni/mallard/releases/download/v$v/$a{,.sha256}
+sha256sum -c $a.sha256 && tar -xzf $a && export PATH=$PWD/${a%.tar.gz}/bin:$PATH
+mallard install verify
+```
+
+**Apptainer or Singularity, on a cluster** ([container](#container); `:cuda` and `--nv` for NVIDIA GPUs):
+
+```sh
+apptainer pull mallard.sif docker://ghcr.io/matthewbonanni/mallard
+apptainer exec mallard.sif mallard install verify
+```
+
+**Docker** (Linux, macOS, WSL on Windows). Runs the Sod shock tube in the current directory:
+
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/matthewbonanni/mallard \
+    bash -c 'cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms . && cd examples/sod && mallard -i input.toml'
+```
+
+**Developing Mallard.** Build [from source](#from-source); CMake fetches every library it does not find:
+
+```sh
+git clone https://github.com/MatthewBonanni/mallard.git && cd mallard
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_THREADS=ON
+cmake --build build -j && ./build/src/mallard install verify
+```
+
+Then run a case of your own: `mallard new cylinder && cd cylinder && mallard -i input.toml` ([tutorials](tutorials/index.md)).
+
+## Choosing
 
 | | Best for | Limits | Compiling |
 |---|---|---|---|
 | [Container](#container) (Docker, Apptainer, Kubernetes) | Trying Mallard; Docker or Apptainer users; Kubernetes, multi-node included | The image's own MPI | None |
-| [Portable binaries](#portable-binaries) | Linux CPU runs with no compiling: unpack and run, with an MPICH-based MPI or Open MPI | CPU only; built for a generic CPU target | None |
-| [Spack](#spack) | Clusters, workstations, and GPUs: a native build with your compilers, MPI, and GPUs | Slow for changing Mallard: each edit rebuilds through Spack (`spack develop`) | Yes, by Spack: Mallard and its dependencies |
+| [Portable binaries](#portable-binaries) | Linux CPU runs with no compiling, with an MPICH-based MPI or Open MPI | CPU only; built for a generic CPU target | None |
+| [Spack](#spack) | Clusters, workstations, and GPUs: the fastest build for your machine, with your compilers, MPI, and GPUs | Slow for changing Mallard: each edit rebuilds through Spack (`spack develop`) | Yes, by Spack |
 | [From source](#from-source) | Development: unreleased changes, tests, fuzzing, sanitizers, and modifying Mallard | | Yes, with CMake |
 
-Each needs a [supported platform](#supported-platforms): GCC 15, Clang 22 or Apple Clang 21 (Xcode 26.4) or newer, and CMake 4.2 or newer.
+Every way installs the same things:
 
-Each installs the solvers `mallard2d` and `mallard3d`, the `mallard` command that runs whichever a case needs (by its mesh: a generated mesh is 3D when `[mesh]` sets `Nz` or `Lz`; `mallard --dim 2|3` states it), and, under `share/mallard`, the `examples`, `mechanisms`, `tools` and `tutorials`. One command does everything: `mallard -i input.toml` runs a case, `mallard check`, `new`, `ctl` and `input upgrade` help set it up and run it, `mallard reactor` integrates 0D reactors and `mallard mesh convert` writes meshes to HDF5; `mallard --help` lists them by purpose and `mallard <command> --help` explains each ([command line](guide/cli.md)). Each also installs tab completion for bash, zsh and fish under `share/` ([shell completion](guide/cli.md#shell-completion)).
+- `mallard`, which runs a case (`mallard -i input.toml`) with whichever solver it needs, `mallard2d` or `mallard3d`, and sets cases up (`mallard new`, `check`, `ctl`, `input upgrade`, `reactor`, `mesh convert`; `mallard --help` lists them, see the [command line](guide/cli.md));
+- the examples, mechanisms, tools, and tutorials under `share/mallard`, with tab completion for bash, zsh, and fish ([shell completion](guide/cli.md#shell-completion));
+- except in the portable binaries, the [Python package](guide/python.md) `mallard`, which reads every output into numpy arrays ([Python package](#python-package)).
 
-Each but the portable binaries also installs the [Python package](guide/python.md) `mallard`, which reads every output file into numpy arrays and runs the commands from Python: `import mallard` works in the containers' Python and after `spack load mallard`, and a source build adds it to a Python environment with one `uv pip install` ([Python package](#python-package)).
+Each needs a [supported platform](#supported-platforms) to build on: GCC 15, Clang 22, or Apple Clang 21 (Xcode 26.4) or newer, and CMake 4.2 or newer.
 
 ## Supported platforms
 
@@ -30,6 +77,7 @@ Mallard supports the two newest major releases of GCC and of Clang, the current 
 | Intel GPUs | x86-64 | oneAPI `icpx` | 4.2 | oneAPI 2026.2 | `ci.yml/sycl` (compile) |
 | Containers (`docker/`), Spack on Ubuntu | x86-64, arm64 | GCC 15 | 4.2, 4.4 | CUDA 13.5 | `release.yml/cpu`, `release.yml/cuda`, `release.yml/spack` |
 | Portable binaries (built on AlmaLinux 8, run on glibc 2.28 and newer) | x86-64, arm64 | GCC 16 (gcc-toolset) | manylinux's | | `release.yml/archive` |
+| Source archive, built offline on Ubuntu 26.04 | x86-64 | GCC 15 | 4.2 | | `release.yml/source` |
 
 The GPU builds are compiled in CI on every change to device code; only the NVIDIA A100 also runs them ([GPU CI](guide/support.md#builds)). ROCm and oneAPI are tested on x86-64 only.
 
@@ -127,19 +175,19 @@ Each carries an MPI library of its family (MPICH; Open MPI 5, built for one node
 
 ## Spack
 
-[Spack](https://spack.io) (1.0 or newer) builds Mallard and its dependencies for your machine, with the package in this repository:
+[Spack](https://spack.io) (1.0 or newer; [getting started](https://spack.readthedocs.io/en/latest/getting_started.html)) builds Mallard and its dependencies for your machine. Mallard is in Spack's built-in packages:
 
 ```sh
-git clone --depth 1 https://github.com/spack/spack.git ~/spack && . ~/spack/share/spack/setup-env.sh
-spack repo add --path spack/spack_repo/mallard https://github.com/MatthewBonanni/mallard.git
 spack install gcc@15                  # skip if the system or a module has GCC 15 or newer
 spack install mallard %gcc@15
 spack load mallard
 ```
 
+If `spack info mallard` finds nothing, update the built-in packages: `spack repo update builtin`, or with a Spack release (1.x), whose packages predate Mallard, `spack repo update --branch develop builtin`.
+
 Spack refuses compilers older than the [minimums](#supported-platforms). `spack install gcc@15` builds GCC 15 with the system's compiler (once, about an hour); a cluster's own compiler module works instead: `module load gcc/15 && spack compiler find`, then `spack install mallard %gcc@15`. `spack compilers` lists the ones Spack knows.
 
-`spack install mallard` builds the latest release, `mallard@0.9.0` an earlier one (0.9.0 or newer), and `mallard@main` the development version. `spack repo add` also takes a local checkout's package repository, `spack repo add mallard/spack/spack_repo/mallard`; `spack repo update mallard` pulls a newer package, with newer releases. The default is OpenMP (C++ threads on macOS), MPI, HDF5, CGNS and zlib, in 2D and 3D, double precision. Other builds name their variants:
+`spack install mallard` builds the latest release, `mallard@0.9.0` an earlier one (0.9.0 or newer), and `mallard@main` the development version. A release newer than Spack's package comes from the package in this repository, added ahead of the built-in one: `spack repo add --path spack/spack_repo/mallard https://github.com/MatthewBonanni/mallard.git`, or `spack repo add mallard/spack/spack_repo/mallard` from a local checkout. The default is OpenMP (C++ threads on macOS), MPI, HDF5, CGNS and zlib, in 2D and 3D, double precision. Other builds name their variants:
 
 ```sh
 spack install mallard +cuda cuda_arch=80                 # NVIDIA A100 (90: H100)
@@ -168,12 +216,12 @@ For tab completion, add `source <(mallard completion bash)` (or the [zsh or fish
 
 ## From source
 
-Mallard needs a C++20 compiler (GCC 15, Clang 22 or Apple Clang 21 or newer; [if yours is older](#if-your-compiler-is-too-old)), CMake 4.2 or newer, and git. It depends on [Kokkos](https://github.com/kokkos/kokkos) (5.x), included in this repository as a submodule; CMake fetches yaml-cpp and [toml11](https://github.com/ToruNiina/toml11), or uses an installed toml11 4.x (found through `CMAKE_PREFIX_PATH` or `toml11_ROOT`).
+Mallard needs a C++20 compiler (GCC 15, Clang 22 or Apple Clang 21 or newer; [if yours is older](#if-your-compiler-is-too-old)), CMake 4.2 or newer, and git. CMake downloads the libraries it needs at configure time (see [Dependencies](#dependencies)), so the first configure needs network access.
 
 ```sh
-git clone --recursive https://github.com/MatthewBonanni/mallard.git
+git clone https://github.com/MatthewBonanni/mallard.git
 cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_THREADS=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_THREADS=ON
 cmake --build build -j
 ```
 
@@ -184,9 +232,9 @@ With everything (MPI with dKaMinPar, HDF5, CGNS and zlib), on Ubuntu 26.04, in 2
 ```sh
 sudo apt-get install -y build-essential cmake git libopenmpi-dev openmpi-bin libhdf5-openmpi-dev zlib1g-dev libtbb-dev
 for dim in 2 3; do
-    cmake -S . -B build-$dim -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_OPENMP=ON \
+    cmake -S . -B build-$dim -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_OPENMP=ON \
         -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_KAMINPAR=ON -DMallard_ENABLE_HDF5=ON \
-        -DMallard_ENABLE_CGNS=ON -DUSE_SYSTEM_CGNS=OFF -DMallard_ENABLE_ZLIB=ON \
+        -DMallard_ENABLE_CGNS=ON -DMallard_ENABLE_ZLIB=ON \
         -DMallard_DIM=$dim -DCMAKE_INSTALL_PREFIX=$HOME/mallard
     cmake --build build-$dim -j && cmake --install build-$dim
 done
@@ -195,14 +243,14 @@ export PATH=$HOME/mallard/bin:$PATH MALLARD_SHARE=$HOME/mallard/share/mallard
 
 For droplets of [named liquids](guide/particles.md#named-liquids), add `-DMallard_ENABLE_COOLPROP=ON`.
 
-On macOS with Homebrew, `brew install cmake open-mpi hdf5 cgns` and the same loop with `-DKokkos_ENABLE_THREADS=ON` in place of OpenMP, without dKaMinPar, and `-DUSE_SYSTEM_CGNS=ON`. `mallard test` runs the test suites of a build or an install (`mallard-test2d` and `mallard-test3d`, `--dim 2|3` for one), e.g. `mallard test --gtest_filter='Sod*'`.
+On macOS with Homebrew, `brew install cmake open-mpi hdf5 cgns` and the same loop with `-DKokkos_ENABLE_THREADS=ON` in place of OpenMP and without dKaMinPar. `mallard test` runs the test suites of a build or an install (`mallard-test2d` and `mallard-test3d`, `--dim 2|3` for one), e.g. `mallard test --gtest_filter='Sod*'`.
 
-Pick the Kokkos backend at configure time, for example `-DKokkos_ENABLE_OPENMP=ON`, or `-DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON -DCMAKE_CXX_COMPILER=$PWD/src/external/kokkos/bin/nvcc_wrapper` for NVIDIA A100 GPUs (add `-DKokkos_ENABLE_OPENMP=ON` too, so host-side setup such as TENO's precomputation runs in parallel; with MPI, `-DMallard_ENABLE_NCCL=ON` for halo exchanges with NCCL). The CUDA container is built this way, for several GPUs at once (`docker/Dockerfile.cuda`). To use an installed Kokkos instead, pass `-DUSE_SYSTEM_KOKKOS=ON -DKokkos_DIR=/path/to/kokkos`.
+Pick the Kokkos backend at configure time, for example `-DKokkos_ENABLE_OPENMP=ON`, or `-DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON -DCMAKE_CXX_COMPILER=g++` for NVIDIA A100 GPUs (the host compiler, through which Kokkos runs its `nvcc_wrapper` on the code that uses it; add `-DKokkos_ENABLE_OPENMP=ON` too, so host-side setup such as TENO's precomputation runs in parallel; with MPI, `-DMallard_ENABLE_NCCL=ON` for halo exchanges with NCCL). The CUDA container is built this way, for several GPUs at once (`docker/Dockerfile.cuda`).
 
 For AMD GPUs, build with ROCm's Clang (ROCm 10.1, with the HIP development headers and hipCUB):
 
 ```sh
-cmake -S . -B build-hip -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+cmake -S . -B build-hip -DCMAKE_BUILD_TYPE=Release \
     -DKokkos_ENABLE_HIP=ON -DKokkos_ARCH_AMD_GFX950=ON -DKokkos_ENABLE_OPENMP=ON \
     -DCMAKE_CXX_COMPILER=/opt/rocm/bin/amdclang++
 ```
@@ -211,7 +259,6 @@ cmake -S . -B build-hip -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
 
 | CMake option | Default | Description |
 |---|---|---|
-| `USE_SYSTEM_KOKKOS` | `ON` | Use an installed Kokkos instead of the submodule |
 | `Mallard_DIM` | `2` | Spatial dimension, `2` or `3`: the solver `mallard2d` or `mallard3d` (one per build; `mallard` runs either) |
 | `Mallard_USE_DOUBLE` | `ON` | Double precision (single precision otherwise) |
 | `Mallard_ENABLE_MPI` | `OFF` | Distributed memory with MPI: `mpirun -n N mallard -i input.toml` splits the mesh between ranks; no rank ever holds the whole mesh: generated meshes and HDF5 mesh files (`mallard mesh convert`) are read per rank, and mesh files of other formats by the ranks together |
@@ -220,7 +267,7 @@ cmake -S . -B build-hip -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
 | `Mallard_ENABLE_KAMINPAR` | `OFF` | With MPI: the [dKaMinPar](https://github.com/KaHIP/KaMinPar) graph partitioner for `[parallel] partitioner = "graph"` (an installed KaMinPar 3.7.3 or newer, built with `-DKAMINPAR_BUILD_DISTRIBUTED=ON -DKAMINPAR_64BIT_NODE_IDS=ON -DKAMINPAR_64BIT_EDGE_IDS=ON` and found through `CMAKE_PREFIX_PATH`, or else fetched at configure time; needs [oneTBB](https://github.com/uxlfoundation/oneTBB), found through `CMAKE_PREFIX_PATH`, e.g. built with `cmake -S oneTBB -B build -DTBB_TEST=OFF -DCMAKE_INSTALL_PREFIX=$HOME/tbb && cmake --build build -j && cmake --install build`). The default multi-jagged partitions need no library and cut box meshes at least as well. With CUDA and a fetched KaMinPar, configure with the host compiler (`-DCMAKE_CXX_COMPILER=g++`) instead of `nvcc_wrapper`: Kokkos then compiles the code that uses it through `nvcc_wrapper` itself, and dKaMinPar does not compile with nvcc |
 | `Mallard_ENABLE_HDF5` | `OFF` | HDF5 mesh files, `mallard mesh convert`, and the HDF5 outputs: `[[write_data]]` `format = "vtkhdf"` (the default) and `"xdmf"`, and `[[probes]]` `"hdf5"` and `"vtkhdf"` (parallel HDF5 with MPI, when available) |
 | `Mallard_ENABLE_ZLIB` | `OFF` | zlib compression of VTU and restart files (`[[write_data]] compression = "zlib"`; HDF5 output compresses with HDF5's own deflate filter and needs no option) |
-| `Mallard_ENABLE_CGNS` | `OFF` | CGNS mesh files, through the [CGNS library](https://cgns.github.io/) (an installed one, found through `CMAKE_PREFIX_PATH`; with `-DUSE_SYSTEM_CGNS=OFF`, v4.5.0 is fetched and built with the HDF5 of `Mallard_ENABLE_HDF5`) |
+| `Mallard_ENABLE_CGNS` | `OFF` | CGNS mesh files, through the [CGNS library](https://cgns.github.io/) (an installed one, found through `CMAKE_PREFIX_PATH`, or else v4.5.0 fetched and built with the HDF5 of `Mallard_ENABLE_HDF5`) |
 | `Mallard_ENABLE_COOLPROP` | `OFF` | [Named liquids](guide/particles.md#named-liquids) for droplets (`[particles.liquid] fluid = "water"`, ...), whose properties [CoolProp](http://www.coolprop.org) tabulates at setup. CoolProp v8.0.0 is fetched and built at build time (about 5 minutes, needs Python 3 and network access), as its own project with the host compiler: with CUDA or HIP, nvcc and hipcc never compile it (`Mallard_COOLPROP_CXX_COMPILER` picks another compiler); kernels read only the tables. `Mallard_COOLPROP_ROOT` names an installed CoolProp instead, static or shared (with `CoolPropLib.h` and `libCoolProp` under it), as the Spack variant `+coolprop` does. Liquids given property by property need no CoolProp |
 | `Mallard_ENABLE_LIBRARY` | `ON` | `libmallard2d` or `libmallard3d`, installed in `lib/`: the [C++ API](guide/cpp_api.md), with its header in `include/mallard/` and the CMake package `Mallard` in `lib/cmake/Mallard/`, and the output reader of the [Python package](guide/python.md); compiles the whole build position independent (`CMAKE_POSITION_INDEPENDENT_CODE`) |
 | `Mallard_ENABLE_PYTHON` | `ON` | Checks that the [Python package](guide/python.md)'s version is Mallard's, for `Mallard_PYTHON_INSTALL_DIR`; needs `Mallard_ENABLE_LIBRARY` |
@@ -228,9 +275,41 @@ cmake -S . -B build-hip -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
 | `Mallard_ENABLE_TESTS` | `ON` | Build the test suite, `mallard-test2d` or `mallard-test3d` (with an installed GoogleTest 1.18 or newer, or else one fetched at configure time) |
 | `Mallard_INSTALL_TESTS` | `ON` | Install the test suite and its data, so that `mallard test` checks an installed build |
 | `Mallard_INSTALL_COMPLETION` | `ON` | Install bash, zsh and fish completion under `share/`, printed by the built `mallard completion` (skipped, with a warning, where the build cannot run it) |
-| `USE_SYSTEM_YAML_CPP` | `OFF` | Use an installed yaml-cpp (0.8 or newer) instead of fetching it |
 | `Mallard_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings in Mallard's own code as errors (on in CI) |
 | `BUILD_DOCS` | `OFF` | Doxygen documentation target |
+
+### Dependencies
+
+Mallard bundles no libraries: CMake's [FetchContent](https://cmake.org/cmake/help/latest/module/FetchContent.html) provides each one at configure time, pinned in `cmake/dependencies.cmake` to the full commit hash of a release (a tag could be moved).
+
+| Library | Pinned | Needed for | An installed one |
+|---|---|---|---|
+| [Kokkos](https://github.com/kokkos/kokkos) | 5.2.2 | always | only with `FETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS` |
+| [toml11](https://github.com/ToruNiina/toml11) | 4.4.0 | always | 4.x, used when found |
+| [yaml-cpp](https://github.com/jbeder/yaml-cpp) | 0.9.0 | always | 0.8 or newer, used when found |
+| [HDF5](https://github.com/HDFGroup/hdf5) | 2.2.0 | `Mallard_ENABLE_HDF5` | used when found (parallel with MPI, when it is) |
+| [CGNS](https://github.com/CGNS/CGNS) | 4.5.0 | `Mallard_ENABLE_CGNS` | its CMake package, used when found |
+| [GoogleTest](https://github.com/google/googletest) | 1.18.0 | `Mallard_ENABLE_TESTS` | 1.18 or newer, used when found |
+| [KaMinPar](https://github.com/KaHIP/KaMinPar) | 3.7.3 | `Mallard_ENABLE_KAMINPAR` | 3.7.3 or newer, used when found |
+
+An installed library is found through `CMAKE_PREFIX_PATH` or `<Name>_ROOT` (e.g. `-DHDF5_ROOT=/opt/hdf5`); if none is found, the pinned release is downloaded into the build directory and built with Mallard. Kokkos is the exception: a default build always compiles the pinned Kokkos, with the backend and architecture options given to Mallard's configure (`Kokkos_ENABLE_*`, `Kokkos_ARCH_*`), so that an unrelated Kokkos on the system never decides which backend Mallard runs on. To build against an installed Kokkos 5 (C++20) instead, as Spack does, pass `-DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS` (which applies to every library) and `-DKokkos_ROOT=/path/to/kokkos`; configure then stops if a backend or architecture asked for is not one that Kokkos was built with. `-DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=NEVER` builds every library from its pinned release, ignoring installed ones.
+
+Offline, on a machine without network access, either:
+
+- install the libraries, and configure with `-DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS -DFETCHCONTENT_FULLY_DISCONNECTED=ON` and `CMAKE_PREFIX_PATH` naming their prefixes;
+- download their sources elsewhere with `cmake -DDESTINATION=external -P cmake/dependencies.cmake`, which puts each pinned release in `external/<name>`, and copy the repository with `external/` across: a configure takes each library missing from the system from `external/` instead of downloading it (KaMinPar and CoolProp excepted). The source archive of each release (`mallard-<version>-src.tar.gz` on the [releases page](https://github.com/MatthewBonanni/mallard/releases)) holds `external/` already;
+- or point CMake at a source tree of each with `-DFETCHCONTENT_SOURCE_DIR_<NAME>=/path/to/source` (`<NAME>` upper case: `KOKKOS`, `TOML11`, `YAML-CPP`, `HDF5`, `CGNS`, `GOOGLETEST`), which skips searching for an installed one.
+
+#### Working on Kokkos
+
+Every `Kokkos_*` option on Mallard's configure line reaches the Kokkos it builds, as on Kokkos' own (`-DKokkos_ENABLE_DEBUG_BOUNDS_CHECK=ON`, `-DKokkos_ENABLE_CUDA_CONSTEXPR=ON`, `-DKokkos_ARCH_NATIVE=ON`, ...). To build against a local Kokkos checkout, with changes of your own or a newer commit, name its source tree:
+
+```sh
+cmake -S . -B build-dev -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_THREADS=ON \
+    -DFETCHCONTENT_SOURCE_DIR_KOKKOS=$HOME/src/kokkos
+```
+
+The build compiles that tree as it is on disk, and rebuilds what an edit to it touches. To carry a Kokkos fix in Mallard until a Kokkos release has it, change the `mallard_dependency(Kokkos ...)` line of `cmake/dependencies.cmake`: either pin the commit of a fork that has the fix (its repository and full hash), or keep the pin and add `PATCH_COMMAND git apply ${CMAKE_CURRENT_LIST_DIR}/patches/kokkos-fix.patch` with the patch under `cmake/patches/`. Mallard copies and patches `Kokkos_View.hpp` and `View/Kokkos_BasicView.hpp` itself for its View offset and size checks ([design notes](design/dependencies.md)); configure stops if a pinned Kokkos's copies no longer match what those checks expect, and only warns for another Kokkos.
 
 ### Python package
 
@@ -252,3 +331,23 @@ mallard install verify --launcher "mpirun -n 2" --format json
 ```
 
 `--format json` prints the verdict as one JSON object, which installers (the GUI's one-click installs) record with the install: `schema = "mallard-install-verify"`, `version = 1`, `passed`, `mallard` (the version), `prefix`, `seconds` and `checks`, each with `name` (`environment` or `run`), `dim`, `passed`, `seconds` and `detail` (why it failed); its [JSON Schema](schemas/install-verify.schema.json) has every field. The exit status is 0 when every check passes, 1 otherwise.
+
+## Upgrading
+
+| Installed with | Upgrade | Remove |
+|---|---|---|
+| Container | `docker pull ghcr.io/matthewbonanni/mallard` (or `apptainer pull` again) | `docker rmi ghcr.io/matthewbonanni/mallard` |
+| Portable binary | Download the new version's archive as in the [quick start](#quick-start) | Delete its directory |
+| Spack | `spack repo update builtin && spack install mallard` | `spack uninstall mallard` |
+| Source | `git pull`, then `cmake --build build -j` (and `cmake --install build`) | Delete the build directory and the install prefix |
+
+Inputs written for an older release are updated with `mallard input upgrade input.toml` ([command line](guide/cli.md)).
+
+## Troubleshooting
+
+- **Configure stops on the compiler**: it is older than the [minimums](#supported-platforms); see [if your compiler is too old](#if-your-compiler-is-too-old).
+- **The first configure fails to download**: CMake fetches missing libraries; offline, use the [source archive or the other offline routes](#dependencies).
+- **`mallard: command not found`**: put the install's `bin` on `PATH` (`spack load mallard`, or `export PATH=<prefix>/bin:$PATH`).
+- **A GPU build runs on the CPU, or not at all**: `mallard check` (no input) prints the backend and devices it sees; a CUDA build needs a driver new enough for its CUDA, and the container needs `--gpus all` (Docker) or `--nv` (Apptainer).
+- **Every rank reports itself as rank 0** (a portable binary across nodes): the launcher and the MPI library do not match; load the site's MPI (`module load`) and launch with its `srun` or `mpiexec`, as in [portable binaries](#portable-binaries).
+- Anything else: run `mallard install verify --format json` and attach its output to an [issue](https://github.com/MatthewBonanni/mallard/issues).
