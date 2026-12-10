@@ -127,19 +127,20 @@ Each carries an MPI library of its family (MPICH; Open MPI 5, built for one node
 
 ## Spack
 
-[Spack](https://spack.io) (1.0 or newer) builds Mallard and its dependencies for your machine, with the package in this repository:
+[Spack](https://spack.io) (1.0 or newer) builds Mallard and its dependencies for your machine. Mallard is in Spack's built-in packages:
 
 ```sh
 git clone --depth 1 https://github.com/spack/spack.git ~/spack && . ~/spack/share/spack/setup-env.sh
-spack repo add --path spack/spack_repo/mallard https://github.com/MatthewBonanni/mallard.git
 spack install gcc@15                  # skip if the system or a module has GCC 15 or newer
 spack install mallard %gcc@15
 spack load mallard
 ```
 
+The clone above is Spack's development version, whose built-in packages include Mallard. An existing installation gets the package with `spack repo update builtin`; a Spack release (1.x) follows a release branch of the packages that predates Mallard, so there use `spack repo update --branch develop builtin`.
+
 Spack refuses compilers older than the [minimums](#supported-platforms). `spack install gcc@15` builds GCC 15 with the system's compiler (once, about an hour); a cluster's own compiler module works instead: `module load gcc/15 && spack compiler find`, then `spack install mallard %gcc@15`. `spack compilers` lists the ones Spack knows.
 
-`spack install mallard` builds the latest release, `mallard@0.9.0` an earlier one (0.9.0 or newer), and `mallard@main` the development version. `spack repo add` also takes a local checkout's package repository, `spack repo add mallard/spack/spack_repo/mallard`; `spack repo update mallard` pulls a newer package, with newer releases. The default is OpenMP (C++ threads on macOS), MPI, HDF5, CGNS and zlib, in 2D and 3D, double precision. Other builds name their variants:
+`spack install mallard` builds the latest release, `mallard@0.9.0` an earlier one (0.9.0 or newer), and `mallard@main` the development version. A release newer than Spack's package comes from the package in this repository, added ahead of the built-in one: `spack repo add --path spack/spack_repo/mallard https://github.com/MatthewBonanni/mallard.git`, or `spack repo add mallard/spack/spack_repo/mallard` from a local checkout. The default is OpenMP (C++ threads on macOS), MPI, HDF5, CGNS and zlib, in 2D and 3D, double precision. Other builds name their variants:
 
 ```sh
 spack install mallard +cuda cuda_arch=80                 # NVIDIA A100 (90: H100)
