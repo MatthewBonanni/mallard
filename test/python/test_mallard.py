@@ -163,7 +163,7 @@ def test_to_xarray_without_xarray_names_the_extra(run, monkeypatch):
         mallard.open(run / "snapshots_series.vtkhdf").to_xarray()
 
 
-def test_without_the_solver_errors_name_mallard_solver_and_pure_readers_still_work(monkeypatch):
+def test_without_mallard_errors_name_the_wheels_and_pure_readers_still_work(monkeypatch):
     from mallard import vtu
     monkeypatch.delenv("MALLARD_LIBRARY", raising=False)
     monkeypatch.delenv("MALLARD_EXECUTABLE", raising=False)
@@ -172,7 +172,7 @@ def test_without_the_solver_errors_name_mallard_solver_and_pure_readers_still_wo
     mallard._lib.libraries.cache_clear()
     try:
         d = os.path.join(FORMATS, "v0.10.0")
-        with pytest.raises(RuntimeError, match="uv pip install mallard-solver"):
+        with pytest.raises(RuntimeError, match="uv pip install mallard-python"):
             mallard.open(os.path.join(d, "snapshots_series.vtkhdf"))
         with pytest.raises(RuntimeError, match="uv pip install mallard-solver"):
             mallard.info(os.path.join(d, "snapshots_series.vtkhdf"))
