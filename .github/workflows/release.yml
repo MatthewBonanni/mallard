@@ -260,8 +260,8 @@ jobs:
           EOF
           mallard --version && mallard2d --version && mallard3d --version
           # The README's quick start, after pip install
-          export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
-          cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms . && (cd examples/sod && mallard -i input.toml)
+          MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())') && export MALLARD_SHARE
+          cp -r "$MALLARD_SHARE/examples" "$MALLARD_SHARE/mechanisms" . && (cd examples/sod && mallard -i input.toml)
           python -c 'import mallard; f = mallard.open("examples/sod/solut/sod.vtkhdf"); print(f, f.read_all("RHO").shape)'
           mallard new sod runs/sod && (cd runs/sod && mallard check input.toml > /dev/null)
           mallard install verify
@@ -275,7 +275,7 @@ jobs:
             export OMP_PROC_BIND=spread OMP_PLACES=threads TIMEFORMAT='%R'
             run() { mallard -i bench.toml --set n_steps=60 > bench.log 2>&1 || { cat bench.log; exit 1; }; }
             step() { sed -n 's/^ *wall time per step *\([0-9.]*\) *ms.*/\1/p' bench.log; }
-            for i in 1 2 3; do
+            for _ in 1 2 3; do
               base=$( { time MALLARD_CPU=baseline run; } 2>&1 )
               base_step=$(step)
               v3=$( { time run; } 2>&1 )
@@ -283,10 +283,15 @@ jobs:
               echo "Taylor-Green 32^3, 60 steps, 2 threads: x86-64 ${base} s (${base_step} ms/step), x86-64-v3 ${v3} s (${v3_step} ms/step)"
             done
           fi
+      # One artifact per distribution: each is uploaded to PyPI by its own job
       - uses: actions/upload-artifact@v4
         with:
-          name: wheel-${{ matrix.platform }}
-          path: out/*.whl
+          name: wheel-python-${{ matrix.platform }}
+          path: out/mallard_python-*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-solver-${{ matrix.platform }}
+          path: out/mallard_solver-*.whl
 
   # The source archive (tools/dev/source_archive.sh), built and its Sod case run in a container
   # without network access, as on a machine that cannot download the dependencies
@@ -401,8 +406,8 @@ jobs:
           eval "$(spack -e "$RUNNER_TEMP/env" load --sh mallard)"
           docker/smoke/run.sh "$(spack -e "$RUNNER_TEMP/env" location -i mallard)"
 
-  # The version's image tags, once every image, wheel and the Spack package pass, then the git tag, the draft
-  # GitHub release and the wheels on PyPI
+  # The version's image tags, once every image, wheel and the Spack package pass, then the git tag and the draft
+  # GitHub release
   publish:
     needs: [meta, cpu, cuda, archive, source, wheel, spack]
     if: inputs.version != '' || inputs.push
@@ -410,7 +415,6 @@ jobs:
     permissions:
       contents: write
       packages: write
-      id-token: write  # PyPI trusted publishing
     steps:
       - name: Tag the images
         env:
@@ -450,16 +454,44 @@ jobs:
           cat assets/release-manifest.json
           gh release create "v$V" --draft --verify-tag --title "Mallard $V" --notes "Draft: notes to come" \
             assets/*.tar.gz assets/*.tar.gz.sha256 assets/release-manifest.json
+
+  # The wheels on PyPI, one job per distribution, each in the GitHub environment its PyPI trusted publisher names
+  # (PyPI trusts this repository's release.yml in that environment, no token). Only once publish has created the
+  # tag: a version uploaded to PyPI can never be uploaded again. In dependency order, so that every version on
+  # PyPI resolves: mallard-solver pins mallard-python of its version (and a distribution that pins
+  # mallard-solver, such as mallard-solver-cuda13, adds its job the same way with needs: pypi-solver)
+  pypi-python:
+    needs: [publish, wheel]
+    if: inputs.version != ''
+    runs-on: ubuntu-26.04
+    environment: pypi-python
+    permissions:
+      id-token: write
+    steps:
       - uses: actions/download-artifact@v4
-        if: env.RELEASE == 'true'
         with:
-          pattern: wheel-*
+          pattern: wheel-python-*
           path: wheels
           merge-multiple: true
-      # Only once the tag exists: a version uploaded to PyPI can never be uploaded again
-      - name: Publish the wheels on PyPI
-        if: env.RELEASE == 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: wheels
+          attestations: false
+
+  pypi-solver:
+    needs: [publish, wheel, pypi-python]
+    if: inputs.version != ''
+    runs-on: ubuntu-26.04
+    environment: pypi-solver
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-solver-*
+          path: wheels
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: wheels
           attestations: false
