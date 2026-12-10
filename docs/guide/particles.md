@@ -27,6 +27,10 @@ follow a subset of them through the run. Sprays follow in later releases
 - [Per-particle quantities](#per-particle-quantities) and [particle probes](#particle-probes)
 - [Accuracy](#accuracy), [performance](#performance) and a [checklist](#checklist)
 
+The [tracers tutorial](../tutorials/tracers.md) adds tracers to a developed
+cylinder wake and measures pathlines, streaklines and a residence time step by
+step.
+
 The models are in the theory manual's
 [Lagrangian particles](../theory/particles.md), their discretization and its
 accuracy in [Numerical methods for particles](../numerics/particles.md); the

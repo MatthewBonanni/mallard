@@ -9,7 +9,7 @@ TENO-E), the low-Mach correction of those states and the cell gradients of
 the viscous terms. The numerical fluxes are in [Numerical fluxes](fluxes.md) and
 the time integration in [Time integration](time_integration.md). Usage:
 [Numerics](../guide/numerics.md); measured stability and accuracy limits:
-[Numerical methods](../numerics/overview.md).
+[Numerical studies](../numerics/overview.md).
 
 ## Semi-discrete equations
 
@@ -173,6 +173,11 @@ neighbors make weakly limited MUSCL unstable, and cells on characteristic
 boundaries, whose zero-gradient ghosts would halve outgoing waves, use the
 linear fit over their vertex neighbors instead (the same fit as eq. $\eqref{eq:muscl-2}$
 over the vertex-neighbor stencil of [below](#gradients-for-the-viscous-terms)).
+A 1% acoustic pulse grows without bound in a box of generated tetrahedra
+with symmetry walls, and in a Delaunay tetrahedral mesh, with the face
+neighbors. Vertex neighbors are not used everywhere because their one-sided
+stencils at boundaries break the exact one-dimensionality of flows along
+aligned quadrilaterals.
 
 **Limiters.** With $\Delta_{-} = \nabla W_i\cdot(\mathbf{x}_f - \mathbf{x}_i)$
 at each face centroid and $\Delta_{\max}$, $\Delta_{\min}$ the largest and
@@ -327,7 +332,12 @@ $$
 whose pseudo-inverse $\mathbf{P}$ is computed once, at start-up, by
 Householder QR after column equilibration; a stencil whose equilibrated
 $\mathbf{R}$ factor has a diagonal ratio above `max_condition` ($10^8$) is
-rejected. Cell averages of monomials are integrated exactly (polygon or
+rejected. At order 4 the rows are weighted by the inverse centroid distance
+$h_i/\lVert\mathbf{x}_s - \mathbf{x}_i\rVert$, $\mathbf{P} = (\mathbf{W}\mathbf{A})^{+}\mathbf{W}$,
+which damps the slow growth of long acoustic waves that the unweighted
+degree-3 fits leave on lattices of triangles and tetrahedra
+([TENO-E details](../numerics/teno_e.md#central-stencil)); the other orders
+fit unweighted. Cell averages of monomials are integrated exactly (polygon or
 tetrahedral decompositions, or the cone rules of curved cells; in 3D from
 central moments shifted binomially). Axisymmetric runs fit r-weighted
 averages.
@@ -595,7 +605,7 @@ $\gamma$, and $M_\mathrm{cut}$ = `[numerics] low_mach_cutoff` (default 0.1;
 1 disables the correction). Density, pressure and the Riemann solver are
 unchanged, and supersonic faces ($z = 1$) are untouched. It applies at
 interior faces and at characteristic boundaries. Its motivation and
-measured effects: [Numerical methods](../numerics/overview.md#low-mach-correction).
+measured effects: [Numerical studies](../numerics/overview.md#low-mach-correction).
 
 ## Gradients for the viscous terms
 

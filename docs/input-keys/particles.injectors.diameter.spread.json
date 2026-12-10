@@ -1,7 +1,9 @@
 {
+ "description": "(`rosin_rammler`, `nukiyama_tanasawa`) Size X and spread q",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "expression": {
   "variables": [
    "x",

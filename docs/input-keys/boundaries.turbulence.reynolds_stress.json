@@ -1,7 +1,9 @@
 {
+ "description": "`[R_xx, R_yy, R_zz, R_xy, R_xz, R_yz]` (2D: `[R_xx, R_yy, R_xy]`), numbers or expressions in `x`, `y`, `z` (not `t`, even when `u` depends on `t`), positive semidefinite",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#synthetic-turbulence-boundariesturbulence",
  "expression": {
   "variables": [
    "x",

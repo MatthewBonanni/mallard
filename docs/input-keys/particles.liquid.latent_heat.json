@@ -1,8 +1,11 @@
 {
+ "description": "Latent heat of vaporization at the boiling point; at other temperatures Kirchhoff's law. Required without `fluid`",
  "dimension": "squared velocity (m^2 s^-2)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesliquid",
  "set_in": [
   "examples/droplet_breakup/input.toml",
   "examples/flash_boiling/input.toml",

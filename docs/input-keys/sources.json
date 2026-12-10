@@ -1,8 +1,10 @@
 {
+ "description": "Source terms per unit volume (or integrated totals over a region), any number of them, added up with `[source]`. Each is evaluated on the device: entries of position alone once, entries of `t`, the solution or domain averages at every Runge-Kutta stage, in one kernel without host round trips (steps stay CUDA graphs; domain averages add an exact global sum per stage, on the device).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sources",
  "form": "array",
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",

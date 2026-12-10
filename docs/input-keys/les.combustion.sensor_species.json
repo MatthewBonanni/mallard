@@ -1,8 +1,10 @@
 {
  "default": "\"H2\"",
+ "description": "`reaction` only: the species of `omega_max` and of the flame index; default the fuel stream's most abundant species with C or H",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#lescombustion",
  "set_in": [],
  "type": "string"
 }

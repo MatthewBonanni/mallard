@@ -1,10 +1,14 @@
 {
+ "description": "Statistics of particle expressions over the particles in a region ([Particle probes](docs/guide/particles.md#particle-probes)): per row `step`, `t`, `COUNT`, and each field's `MEAN_`, `STD_`, `MIN_` and `MAX_`.",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesprobes",
  "form": "array",
  "set_in": [
   "examples/droplet_breakup/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",

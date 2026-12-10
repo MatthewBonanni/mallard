@@ -1,10 +1,14 @@
 {
  "default": "1",
+ "description": "Steps between rows, default 1",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesprobes",
  "set_in": [
   "examples/droplet_breakup/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_cloud/input.toml",
