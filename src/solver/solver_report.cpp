@@ -105,6 +105,7 @@ constexpr int HEADER_EVERY = 25;
 
 double Solver::progress() const {
     double f = 0.0;
+    const auto & [n_steps, t_stop, t_wall_stop] = triggers.limits();
     if (n_steps) f = std::max(f, static_cast<double>(step) / static_cast<double>(*n_steps));
     if (t_stop) f = std::max(f, static_cast<double>(t / *t_stop));
     if (t_wall_stop) f = std::max(f, timer.seconds() / double(*t_wall_stop));
@@ -280,13 +281,14 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
 
     SetupSection numerics{.title = "Numerics"};
     Settings & numerical = numerics.settings;
+    const Triggers::Limits & limits = triggers.limits();
     numerics.quantities = time_quantities({.use_cfl = use_cfl,
                                            .cfl = double(cfl),
                                            .dt = double(dt_fixed),
                                            .controlled = step_controller.enabled(),
-                                           .n_steps = n_steps,
-                                           .t_stop = t_stop ? std::optional(double(*t_stop)) : std::nullopt,
-                                           .wall_stop = t_wall_stop ? std::optional(double(*t_wall_stop)) : std::nullopt});
+                                           .n_steps = limits.n_steps,
+                                           .t_stop = limits.t_stop ? std::optional(double(*limits.t_stop)) : std::nullopt,
+                                           .wall_stop = limits.t_wall_stop ? std::optional(double(*limits.t_wall_stop)) : std::nullopt});
     if (!preset.name.empty()) numerical.emplace_back("Preset", preset.summary(resolved));
     numerics.add(face_reconstruction->summary());
     if (!block_path_setting.empty()) numerical.emplace_back("Structured blocks", block_path_setting);

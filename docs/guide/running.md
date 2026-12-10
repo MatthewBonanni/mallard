@@ -228,7 +228,8 @@ compared with numbers, and is false at every time to `t_stop` (`t >= 5` in a
 run to 0.5 s: milliseconds meant?).
 
 Pitfalls: a run still needs `n_steps`, `t_stop` or `t_wall_stop` in
-`[run]`, the limit if no trigger fires; `wall` is only as reproducible as
+`[run]`, the limit if no trigger fires (built-in triggers that stop the run
+as they always have; a trigger's `set` changes them); `wall` is only as reproducible as
 the machine's speed; `==` on `t` holds only for a number the condition
 compares `t` with (a landing time), so prefer `>=`.
 

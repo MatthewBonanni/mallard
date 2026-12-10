@@ -82,6 +82,25 @@
    unknown field or region) is an input error of the condition. Inputs
    without such calls add no probe.
 
+9. **The run's limits are built-in triggers.** `[run] n_steps`, `t_stop`
+   and `t_wall_stop` are triggers whose condition compares the step, `t` or
+   the wall time with the limit and whose action is `stop`. `Triggers` owns
+   them (`Triggers::Limits`) next to the `[[triggers]]` entries: it reads
+   them, decides whether one holds (`reached`, called by `stop_reason`), gives
+   `mallard ctl set` and a trigger's `set` their path (`set_limit`) and lists
+   them with the entries that stop (`stop_conditions`). They keep the limits'
+   semantics, which a `[[triggers]]` condition does not have, so that every
+   run stops at the same step with the same state as before: `t_stop` holds
+   within a relative round-off of it and a step lands on `t_stop` itself
+   (not the next `rtype`), with the step horizon at `t_stop_reached`;
+   `t_wall_stop` is requested of every rank and acted on after the next step,
+   with its own outcome (`wall_time_limit`). They are evaluated on the host
+   with the comparisons the limits always took: no kexpr program, no device
+   kernel, no broadcast. They are not `[[triggers]]` entries anywhere a user
+   sees them: the resolved input keeps the `[run]` keys (so output files'
+   run blocks do not change), and restart files and the trigger lines of
+   `mallard ctl status` hold no state for them, since they have none.
+
 ## Measurements
 
 A 2D case (38,400 triangles, MUSCL, 400 steps, a 50-point and a 400-point
@@ -91,13 +110,7 @@ change; stepping time over three alternating runs on 2 threads of a loaded
 machine was 4.52 s (`main`) and 4.59 s (this change), within the run-to-run
 spread of 4.15-5.06 s.
 
-## Not done (#772)
+## Not done
 
-- `[run] t_stop`, `n_steps` and `t_wall_stop` as built-in triggers (one code
-  path, shown as triggers in the resolved input); they already share the
-  landing of steps on times with the triggers. Open: showing them in the
-  resolved input changes `mallard input resolve` for every existing input,
-  and evaluating them as triggers adds the trigger kernels (and, on a
-  distributed mesh, the host's broadcast) to every run; both need a decision.
 - Particle counts, run-health values and a steady-state test
   (`change(q, over = ...)`) in conditions (#1550).

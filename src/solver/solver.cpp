@@ -926,20 +926,7 @@ void Solver::init_run_parameters() {
                               .fix = "Give the time step in seconds, or use cfl for one that adapts to the flow"});
         }
     }
-    n_steps = find_optional<uint64_t>(input, "run", "n_steps", "no step limit");
-    t_stop = find_real_optional(input, "run", "t_stop", dim::time, "no simulated-time limit");
-    t_wall_stop = find_real_optional(input, "run", "t_wall_stop", dim::time, "no wall-clock limit");
-    for (const auto & [key, limit, none] : {std::tuple{"n_steps", n_steps ? rtype(*n_steps) : 1.0_r, "step limit"},
-                                            {"t_stop", t_stop.value_or(1.0_r), "simulated-time limit"},
-                                            {"t_wall_stop", t_wall_stop.value_or(1.0_r), "wall-clock limit"}}) {
-        if (!(limit > 0.0_r)) {
-            throw InputError({.key = std::string("run.") + key,
-                              .line = line_of(run, key),
-                              .message = "must be positive",
-                              .fix = std::string("Leave ") + key + " out for no " + none +
-                                     " (before 0.12.0, 0 or a negative value meant that)"});
-        }
-    }
+    triggers.read_limits(input);
     cuda_graphs = find_value_or<bool>(input, "run", "cuda_graphs", true) && !cuda_graphs_off;
     keep_last_good = find_value_or<bool>(input, "run", "keep_last_good", true);
     control_socket = find_value_or<bool>(input, "run", "control_socket", true);
@@ -990,10 +977,11 @@ void Solver::init_particles(region::Regions & regions) {
     }
     // The latest the run can stop, which sizes the slots for the particles injected until then
     double t_end = std::numeric_limits<double>::infinity();
-    if (t_stop) {
-        t_end = static_cast<double>(*t_stop);
-    } else if (!use_cfl && n_steps) {
-        t_end = t_begin + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
+    const Triggers::Limits & limits = triggers.limits();
+    if (limits.t_stop) {
+        t_end = static_cast<double>(*limits.t_stop);
+    } else if (!use_cfl && limits.n_steps) {
+        t_end = t_begin + static_cast<double>(*limits.n_steps) * static_cast<double>(dt_fixed);
     }
     particles = std::make_unique<Particles>();
     particles->init(input, mesh, boundary_data, is_distributed() ? &distribution : nullptr,
