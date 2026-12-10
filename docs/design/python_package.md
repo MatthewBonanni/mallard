@@ -42,11 +42,25 @@ tests in `test/python` pin.
 ## Dependencies
 
 numpy is the only required dependency. Heavier ones are extras of the same
-distribution, installed only by those who need them: `mallard-python[mpi]` (mpi4py,
-for the bindings under MPI), and others as the bindings need them. A
-post-processing wheel of `mallard-python` without the extension comes first
-([#792](https://github.com/MatthewBonanni/mallard/issues/792)); wheels with the
-compiled extension follow with #345.
+distribution, installed only by those who need them: `mallard-python[xarray]`
+(`File.to_xarray()`), `mallard-python[mpi]` (mpi4py, for the bindings under
+MPI), and others as the bindings need them; the code that needs one imports it
+when called, and says which extra to install.
+
+## Wheels
+
+The post-processing layer ships as wheels on PyPI
+([#792](https://github.com/MatthewBonanni/mallard/issues/792)), built by
+`docker/wheel.sh` in `release.yml` and uploaded once the release is tagged:
+the package with `libmallard2d` and `libmallard3d` beside its modules, built
+Serial without MPI, with HDF5 (its pinned release, with its deflate filter)
+and zlib linked in, so that the libraries need nothing but the C and C++
+runtimes. With no extension module, one wheel per platform serves every
+Python, tagged `py3-none-<platform>`: manylinux_2_28 for x86-64 and aarch64
+(checked by auditwheel) and macOS 14 on arm64. The package looks for the
+library next to a `mallard` executable before its own, so commands and reads
+use one release when both are installed. Wheels with the compiled extension
+follow with #345, as extras of the same distribution.
 
 ## Performance
 
