@@ -1,12 +1,16 @@
 # Boundary conditions and sources
 
 This chapter gives the exterior states through which every boundary
-condition acts, the characteristic (NSCBC) boundaries, and the source terms
+condition acts, the characteristic (NSCBC) boundaries, synthetic inflow
+turbulence, the exchange point and coupling of wall models, and the source terms
 $\mathbf{S}$ of eq. (3) of [Governing equations](governing_equations.md#conservation-laws). Usage:
 [Boundary conditions](../guide/boundary_conditions.md) and
 [Sources and sponges](../guide/sources.md); design:
 [characteristic boundaries](../design/nscbc.md),
-[periodic boundaries](../design/periodic.md).
+[inlets](../design/inlets.md),
+[periodic boundaries](../design/periodic.md),
+[synthetic inflow](../design/synthetic_inflow.md),
+[wall models](../design/wall_model.md).
 
 ## Weak imposition
 
@@ -25,6 +29,8 @@ $u_n = \mathbf{u}^L\cdot\mathbf{n}$, the exterior states $\mathbf{W}^b = [\rho, 
 - `wall_isothermal` (viscous): as above, for single gases with $\rho^b = p^L/(R\,T^b)$, $T^b = \max(2T_w - T^L,\ 0.1\,T_w)$;
 - `inlet_state`, `dirichlet`: the prescribed state (`dirichlet`: per face, from expressions);
 - `farfield`: eq. $\eqref{eq:far-field}$;
+- `inlet_stagnation`: eq. $\eqref{eq:inlet-stagnation}$;
+- `inlet_mass_flow`: eq. $\eqref{eq:inlet-mass-flow}$, whose physical flux is the face's;
 - `outlet_pressure`: subsonic ($u_n < a^L$): $[\rho^L p_b/p^L,\ \mathbf{u}^L,\ p_b]$, keeping $T$; supersonic: $\mathbf{W}^L$;
 - `outlet_pressure` with `average`: as `outlet_pressure` with $p^L + \Delta p$, $\Delta p$ the target minus the area average of the adjacent cells' pressure, updated at every stage (and $p \ge 10^{-3}p^L$);
 - `outlet_extrapolation`: the image-face state, below;
@@ -38,8 +44,10 @@ $p^b = p^L + \rho^L\,\big(\mathbf{g} + \mathbf{a}_c(\mathbf{x}_f)\big)\cdot\math
 with the centrifugal acceleration $\mathbf{a}_c$ at the foot
 $\mathbf{x}_f = \mathbf{x} + \tfrac12\delta\,\mathbf{n}$ of $\mathbf{x}$ on the face plane. For gas mixtures
 the exterior state also carries the mass fractions and $(\gamma, e_0)$: the
-prescribed ones at `inlet_state` faces, the image's at transmissive faces, the
-interior's elsewhere. Walls are non-catalytic for mixtures, and an isothermal
+prescribed ones at `inlet_state` faces, the prescribed mass fractions and the
+$(\gamma, e_0)$ of the exterior temperature at `inlet_stagnation` and
+`inlet_mass_flow` faces, the image's at transmissive faces, the interior's
+elsewhere. Walls are non-catalytic for mixtures, and an isothermal
 wall keeps the interior density in its exterior state: its temperature enters
 through the viscous fluxes only.
 
@@ -63,6 +71,81 @@ $$
 
 Supersonic faces take $\mathbf{W}_\infty$ at inflow and $\mathbf{W}^L$ at
 outflow.
+
+### Stagnation and mass-flow inlets
+
+`inlet_stagnation` and `inlet_mass_flow` impose what the flow upstream sets
+and take the outgoing acoustic wave from the interior face state
+$\mathbf{W}^L$ (`src/boundary/inflow.h`; [design notes](../design/inlets.md)).
+Both flow along the unit vector $\mathbf{d}$ (`direction`, by default
+$-\mathbf{n}$), with the inlet's composition for mixtures, and $\gamma_c$ is
+the gas's $\gamma$, for mixtures the frozen ratio of the inlet's composition
+at `T0` or `T`.
+
+`inlet_stagnation` imposes the stagnation temperature $T_0$ and pressure
+$p_0$ (`T0`, `p0`). The outgoing Riemann invariant of $\mathbf{W}^L$ fixes
+the speed $V$ of the exterior state, which lies on the isentrope through
+$(T_0, p_0)$ (`inflow::stagnation_state`; for a single gas
+`inflow::perfect_stagnation_state`):
+
+$$
+\begin{equation}
+\begin{aligned}
+u_n^L + \frac{2a^L}{\gamma_c - 1} &= \min(\mathbf{d}\cdot\mathbf{n},\ 0)\,V + \frac{2a^b}{\gamma_c - 1}, \qquad a^2 = \frac{\gamma_c\,p}{\rho}\ \text{on both sides}, \\
+h(T^b) + \tfrac12 V^2 &= h(T_0), \qquad
+\ln\frac{p^b}{p_0} = \frac{s^\circ(T^b) - s^\circ(T_0)}{R}, \qquad
+\mathbf{u}^b = V\mathbf{d}, \qquad \rho^b = \frac{p^b}{R\,T^b},
+\end{aligned}
+\label{eq:inlet-stagnation}
+\end{equation}
+$$
+
+with $h$ and $s^\circ$ the mass-weighted sums of the species' $h_k$ and
+$s_k^\circ$ of eq. (1) of [Thermodynamics and transport of mixtures](thermodynamics_transport.md#species-thermodynamics) at the
+inlet's composition (the entropy of mixing cancels at fixed composition).
+Only the invariant uses the constant $\gamma_c$; it is the same function of
+both sides, so an interior state on the isentrope is a fixed point for any
+$\gamma(T)$. For a single gas, $h = c_p T$ and
+$p^b/p_0 = (T^b/T_0)^{\gamma/(\gamma - 1)}$, and the invariant is a quadratic
+in $V$, of which the larger root is taken (at least 0). For mixtures, the
+right side of the invariant rises with $T^b$, and a Newton iteration
+safeguarded by bisection finds $T^b$ in $[10^{-3}T_0,\ T_0]$ to
+$10^{-13}T_0$. An interior whose invariant is at least that of the
+stagnation state, $2a_0/(\gamma_c - 1)$ (outflow, or a pressure above
+$p_0$), sees the stagnation state at rest. Supersonic inflow
+($u_n^L \le -a^L$) keeps the interior speed, $V = \lvert\mathbf{u}^L\rvert$
+with $V^2 \le 2\left(h(T_0) - h(10^{-3}T_0)\right)$, at $T_0$, $p_0$ and
+$\mathbf{d}$; supersonic outflow ($u_n^L \ge a^L$) takes $\mathbf{W}^L$.
+
+`inlet_mass_flow` imposes the mass flux $G = -\rho\,\mathbf{u}\cdot\mathbf{n}$
+(`mass_flux`, or `mdot` divided among the inlet's faces on all ranks in
+proportion to `profile` times the face measure) and the temperature $T$
+(`T`). The pressure follows from the outgoing acoustic wave of
+$\mathbf{W}^L$, linearized about it (`inflow::mass_flow_state`):
+
+$$
+\begin{equation}
+\begin{gathered}
+p^b + Z u_n^b = p^L + Z u_n^L, \qquad Z = \sqrt{\gamma_c\,p^L\rho^L}, \qquad u_n^b = -\frac{G R T}{p^b}, \\
+p^b = \tfrac12\left(w + \sqrt{w^2 + 4 Z G R T}\right), \quad w = p^L + Z u_n^L, \qquad
+\rho^b = \frac{p^b}{R T}, \qquad \mathbf{u}^b = \frac{G}{\rho^b\,(-\mathbf{d}\cdot\mathbf{n})}\,\mathbf{d}.
+\end{gathered}
+\label{eq:inlet-mass-flow}
+\end{equation}
+$$
+
+A Riemann flux between $\mathbf{W}^L$ and $\mathbf{W}^b$ carries $G$ only
+where the two states agree, so the face's flux is the physical flux
+$\mathbf{F}_n(\mathbf{W}^b)$ ([Numerical fluxes](fluxes.md)) of the exterior state alone
+(`BoundaryCondition::flux_of_ghost`: the flux functors,
+`src/numerics/flux_functor.h` and `mixture_flux.h`, pass $\mathbf{W}^b$ as
+both sides). Its mass flux is $-G$ at every quadrature point, and species
+enter at $G Y_k$.
+
+Both exterior states are solved for the flux only: the gradients and the
+mirror cells of TENO-E stencils take the cell's own state at these faces
+(`BoundaryData::ghost_W`). With `nscbc`, both are characteristic boundaries
+instead ([below](#characteristic-boundaries)).
 
 ### Transmissive boundaries
 
@@ -105,7 +188,7 @@ The ghost states above, together with the viscous wall fluxes of
 one-sided wall gradients. In LES the wall faces carry the molecular fluxes
 only, with no SGS stress, heat or species flux. Walls with a wall model
 take a slip wall's exterior state and the model's stress and heat flux
-([Wall models](wall_models.md#coupling-to-the-les)).
+([below](#coupling-to-the-les)).
 
 ## Characteristic boundaries
 
@@ -196,11 +279,175 @@ temperature $T$ (mass flow) or that of $h(T) = h(T_0) - V^2/2$
 `inlet_state` the target. The low-Mach correction applies at characteristic faces, and
 MUSCL boundary cells there reconstruct without the zero-gradient ghosts
 ([Finite-volume discretization and reconstruction](finite_volume.md#muscl)). An inlet's target velocity is per
-face and may carry synthetic turbulence ([Large-eddy simulation](les.md#synthetic-inflow-turbulence))
+face and may carry synthetic turbulence ([below](#synthetic-inflow-turbulence))
 or a precursor's planes ([Precursor inflow](les.md#precursor-inflow)).
 
 ![Waves at characteristic boundaries](../images/theory/characteristics-light.svg#gh-light-mode-only)
 ![Waves at characteristic boundaries](../images/theory/characteristics-dark.svg#gh-dark-mode-only)
+
+## Synthetic inflow turbulence
+
+A characteristic inlet (`inlet_state` with `nscbc`) with a `[boundaries.turbulence]`
+table imposes a target velocity
+$\mathbf{u}^\mathrm{t} = \overline{\mathbf{u}} + \mathbf{u}'$ per face, whose
+fluctuation comes from the digital filter of
+[Klein, Sadiki & Janicka 2003](../references.md#klein-2003) with the
+Reynolds stress imposed as
+[Lund, Wu & Squires 1998](../references.md#lund-1998) propose
+(`src/boundary/synthetic_inflow.cpp`). How the target enters the flow is in
+[Characteristic boundaries](#characteristic-boundaries).
+
+1. **Random field.** Independent unit-variance random numbers
+    $r_j(\mathbf{k}, m)$ for each velocity component $j$ live on an auxiliary
+    uniform grid on the inlet plane, one plane per generator time step
+    $\Delta t_p$. They come from a counter-based hash of (seed, inlet,
+    component, grid point, plane index), so the field at a given time does not
+    depend on the number of ranks, on the time steps taken or on restarts.
+2. **Filter.** Each component is filtered with Gaussian kernels along the
+    two transverse directions and in time, Klein's third direction by
+    Taylor's hypothesis with the convection velocity $U_c$ (`convection_velocity`,
+    default the area-mean inflow speed). For an integral length of $n$ grid
+    spacings (or planes) the kernel is
+
+    $$
+    \begin{equation}
+    b_k = \frac{\exp\left(-\pi k^2/(2n^2)\right)}{\left(\sum_{l=-N}^{N}\exp\left(-\pi l^2/n^2\right)\right)^{1/2}}, \qquad \lvert k\rvert \le N = \lceil 2n\rceil,
+    \label{eq:synthetic-inflow-turbulence-1}
+    \end{equation}
+    $$
+
+    normalized to $\sum_k b_k^2 = 1$, so that the filtered field has unit
+    variance and the two-point correlation $\exp(-\pi r^2/(4n^2))$, whose
+    integral is $n$ spacings. The length scales $L_{j,d}$ (`length_scale`)
+    set $n$ per component and direction; the grid spacing is the smallest
+    transverse length divided by `points_per_length` (default 6), and
+    $\Delta t_p = L_\mathrm{stream}/(n_p\,U_c)$ likewise, with $n_p$ = `points_per_length` and $L_\mathrm{stream}$ the smallest streamwise length. On periodic directions
+    the grid wraps and the half width is capped at what fits in a period.
+
+3. **Interpolation.** Face centroids interpolate the filtered planes
+    bilinearly in space and linearly in time, and divide by the exact
+    standard deviation of the interpolated value (from the correlation
+    $\rho_1$ of neighboring grid points), so that every face's fluctuation
+    $\mathbf{v}$ has unit variance.
+4. **Reynolds stress.** With $\mathbf{R}$ the Reynolds stress of the inlet
+    (`reynolds_stress`, or from a `profile` of plane averages) and
+    $\mathbf{L}_R$ its lower Cholesky factor,
+
+    $$
+    \begin{equation}
+    \mathbf{u}' = \mathbf{L}_R\,\mathbf{v}, \qquad \mathbf{L}_R\mathbf{L}_R^T = \mathbf{R}.
+    \label{eq:synthetic-inflow-turbulence-2}
+    \end{equation}
+    $$
+
+5. **Zero net flux.** With `zero_net_flux = true` (the default), the area
+    mean of the normal fluctuation over the whole inlet is subtracted, so the
+    inlet's mean mass flow is not perturbed.
+
+## Modeled walls
+
+A wall with a `wall_model` table takes its shear stress and heat flux from a
+model of the inner layer ([Wall models](wall_models.md)), fed by the LES state
+at an exchange point off the wall (`src/boundary/wall_exchange.h`,
+`src/boundary/wall_exchange.cpp`).
+
+### Exchange point
+
+For a modeled wall face $f$ with centroid $\mathbf{x}_f$, inward unit
+normal $\mathbf{n} = -\mathbf{n}_f$ and wall cell $c_f$ (centroid
+$\mathbf{x}_{c_f}$), the exchange point is
+
+$$
+\begin{equation}
+\mathbf{x}_e = \mathbf{x}_f + h\,\mathbf{n},
+\label{eq:exchange-point}
+\end{equation}
+$$
+
+with $h$ = `exchange_distance`, or $h = 2 n_c\,(\mathbf{x}_{c_f} - \mathbf{x}_f)\cdot\mathbf{n}$
+with $n_c$ = `exchange_cells`: $n_c$ heights of the wall cell, which follows
+a near-wall spacing that varies along the wall. The Griffin-Fu-Moin
+model also samples an *edge point* $\mathbf{x}_f + \delta_e\,\mathbf{n}$
+with $\delta_e$ = `edge_distance` ([Wall models](wall_models.md#edge-state)).
+
+![The exchange point of a modeled wall face, the walk that locates it and the reconstruction there](../images/theory/wall_exchange-light.svg#gh-light-mode-only)
+![The exchange point of a modeled wall face, the walk that locates it and the reconstruction there](../images/theory/wall_exchange-dark.svg#gh-dark-mode-only)
+
+**Location.** At setup, each point is located by a walk through the local
+mesh: from the wall cell, the walk crosses the face of the current cell
+beyond which the point lies farthest, the largest
+$(\mathbf{x}_e - \mathbf{x}_{f'})\cdot\mathbf{n}_{f'}^\mathrm{out}$ over its
+faces $f'$, until the point is inside the cell to a tolerance of
+$10^{-10}$ (double precision; $10^{-5}$ in single) times the cell size.
+Crossing a periodic seam shifts the point into the frame of the cell
+entered. A walk that leaves the domain (a point beyond the opposite wall,
+past a concave corner, or across a thin region) is an input error naming
+the face; one that reaches the edge of the halo deepens it
+([Wall models](wall_models.md#parallel-runs-and-restarts)). The containing cell $c$ and the
+offset $\mathbf{x}_e - \mathbf{x}_c$ are stored per face.
+
+**Sampling.** At every stage, the primitive state
+$\mathbf{W} = [\rho, \mathbf{u}, p]$ at the point is reconstructed linearly
+in the containing cell from its cell average and its gradient for the
+viscous terms
+([Finite-volume discretization and reconstruction](finite_volume.md#gradients-for-the-viscous-terms)):
+
+$$
+\begin{equation}
+\mathbf{W}_e = \overline{\mathbf{W}}_c + \nabla\mathbf{W}_c\cdot(\mathbf{x}_e - \mathbf{x}_c), \qquad
+T_e = \frac{p_e}{\rho_e R},
+\label{eq:sampling}
+\end{equation}
+$$
+
+exact for linear fields on every cell type; if the reconstruction gives a
+non-positive density or pressure, the cell average is used instead. The
+model's inputs are the speed relative to the wall in the plane of the face,
+
+$$
+\begin{equation}
+\mathbf{u}_\parallel = (\mathbf{I} - \mathbf{n}\mathbf{n})(\mathbf{u}_e - \mathbf{u}_w), \qquad
+U_m = \lvert\mathbf{u}_\parallel\rvert,
+\label{eq:tangential-velocity}
+\end{equation}
+$$
+
+with $\mathbf{u}_w$ the wall's velocity, the temperature $T_m = T_e$ and the
+pressure $p = p_e$, which the models hold constant across the layer, so
+that $\rho = p/(RT)$ there.
+
+### Coupling to the LES
+
+On a modeled wall face the model's output replaces the viscous flux. The
+fluid receives the traction and heat flux
+
+$$
+\begin{equation}
+\mathbf{t}_w = -\tau_w\frac{\mathbf{u}_\parallel}{U_m}, \qquad
+\dot{E}_w = q_w + \mathbf{u}_w\cdot\mathbf{t}_w,
+\label{eq:wall-flux}
+\end{equation}
+$$
+
+per unit area of the face, opposite to the velocity relative to the wall
+and including the work of a moving wall; there is no normal viscous stress
+and no SGS flux on the face (`ViscousFluxFunctor::modeled_flux`,
+`src/numerics/viscous_flux.h`). The exterior state of the face is that of
+a slip wall ([Walls](#walls)): the normal velocity
+mirrored, the tangential velocity, density and pressure of the interior. The
+convective flux therefore carries the pressure force only, and the
+reconstruction, the gradients and the eddy viscosity of the wall cells see
+no velocity jump to the wall: with the no-slip exterior state the wall
+cell's gradient would hold the jump from the wall to a first cell in the log
+layer, a shear the LES does not resolve. The wall temperature of an
+isothermal modeled wall enters only through the model.
+
+The models are evaluated at every stage of the time integration, after the
+gradients of the viscous terms and the eddy viscosity, by one kernel over
+the modeled wall faces of the owned cells. Their inputs are instantaneous,
+not time-filtered. `[[forces]]` monitors of modeled zones report the
+modeled traction and add the integrated heat flux into the fluid
+([Probes and monitors](../guide/probes.md#wall-forces-forces)).
 
 ## Sources
 
