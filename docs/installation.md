@@ -4,10 +4,9 @@
 
 Pick your situation, copy the commands, and check the install with `mallard install verify`.
 
-**A cluster, supercomputer, or workstation, CPUs or GPUs.** [Spack](#spack) builds Mallard natively for your compilers, MPI and GPUs:
+**A cluster, supercomputer, or workstation (Linux or macOS), CPUs or GPUs.** [Spack](#spack) builds Mallard natively for your compilers, MPI and GPUs. With [Spack set up](https://spack.readthedocs.io/en/latest/getting_started.html):
 
 ```sh
-git clone --depth 1 https://github.com/spack/spack.git ~/spack && . ~/spack/share/spack/setup-env.sh
 spack install mallard                       # CPUs; for GPUs: +cuda cuda_arch=80 (A100), 90 (H100); +rocm amdgpu_target=gfx942 (MI300X)
 spack load mallard && mallard install verify
 ```
@@ -176,16 +175,15 @@ Each carries an MPI library of its family (MPICH; Open MPI 5, built for one node
 
 ## Spack
 
-[Spack](https://spack.io) (1.0 or newer) builds Mallard and its dependencies for your machine. Mallard is in Spack's built-in packages:
+[Spack](https://spack.io) (1.0 or newer; [getting started](https://spack.readthedocs.io/en/latest/getting_started.html)) builds Mallard and its dependencies for your machine. Mallard is in Spack's built-in packages:
 
 ```sh
-git clone --depth 1 https://github.com/spack/spack.git ~/spack && . ~/spack/share/spack/setup-env.sh
 spack install gcc@15                  # skip if the system or a module has GCC 15 or newer
 spack install mallard %gcc@15
 spack load mallard
 ```
 
-The clone above is Spack's development version, whose built-in packages include Mallard. An existing installation gets the package with `spack repo update builtin`; a Spack release (1.x) follows a release branch of the packages that predates Mallard, so there use `spack repo update --branch develop builtin`.
+If `spack info mallard` finds nothing, update the built-in packages: `spack repo update builtin`, or with a Spack release (1.x), whose packages predate Mallard, `spack repo update --branch develop builtin`.
 
 Spack refuses compilers older than the [minimums](#supported-platforms). `spack install gcc@15` builds GCC 15 with the system's compiler (once, about an hour); a cluster's own compiler module works instead: `module load gcc/15 && spack compiler find`, then `spack install mallard %gcc@15`. `spack compilers` lists the ones Spack knows.
 
