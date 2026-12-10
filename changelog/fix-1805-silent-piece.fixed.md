@@ -1,1 +1,0 @@
-- `mallard ctl` and the session's run control take a run that has exited for gone even before it is reaped: in a container whose init does not reap orphans, a launched run that died stayed a zombie and was waited on as if alive.
