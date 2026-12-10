@@ -200,7 +200,7 @@ target_include_directories(MallardCore PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/particles
     ${CMAKE_CURRENT_SOURCE_DIR}/solid
 )
-target_link_libraries(MallardCore PUBLIC Kokkos::kokkos Threads::Threads)
+target_link_libraries(MallardCore PUBLIC Kokkos::kokkos Threads::Threads toml11::toml11)
 
 # Kokkos computes a View's offset in the common type of its indices: all-int indices
 # wrap it past 2^31 entries, and indices all narrower than int (uint8_t, uint16_t)
