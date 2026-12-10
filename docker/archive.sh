@@ -20,8 +20,8 @@
 #            (--disable-dlopen), which runs a single process without a launcher or its install prefix.
 # Multi-node runs load the site's MPI of that family with `module load`, whose library comes first on
 # LD_LIBRARY_PATH: every executable and library finds the rest of the archive through its RUNPATH
-# ($ORIGIN/../lib), which LD_LIBRARY_PATH overrides. CGNS and Kokkos are linked in; HDF5 (parallel, from the
-# submodule) and every other library but the C and C++ runtimes of the system (and the GPU driver) are copied
+# ($ORIGIN/../lib), which LD_LIBRARY_PATH overrides. CGNS and Kokkos are linked in; HDF5 (parallel, the release
+# cmake/dependencies.cmake pins) and every other library but the C and C++ runtimes of the system (and the GPU driver) are copied
 # into lib/.
 set -euo pipefail
 
@@ -78,9 +78,10 @@ fi
 mpi=(-DMPI_SKIP_COMPILER_WRAPPER=ON -DMPI_C_HEADER_DIR="$mpi_inc" -DMPI_CXX_HEADER_DIR="$mpi_inc"
     -DMPI_C_LIB_NAMES=mpi -DMPI_CXX_LIB_NAMES=mpi -DMPI_mpi_LIBRARY="$mpi_lib/libmpi.so" -DMPI_CXX_SKIP_MPICXX=ON)
 
-# Parallel HDF5 from the submodule, installed on its own first: CGNS (built from source) finds it there
+# Parallel HDF5, installed on its own first: CGNS (built from source) finds it there
 hdf5="$out/hdf5"
-cmake -S "$src/src/external/hdf5" -B "$out/build-hdf5" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$hdf5" \
+cmake -DDESTINATION="$out/sources" -DNAMES=hdf5 -P "$src/cmake/dependencies.cmake"
+cmake -S "$out/sources/hdf5" -B "$out/build-hdf5" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$hdf5" \
     "${mpi[@]}" -DHDF5_ENABLE_PARALLEL=ON -DHDF5_ENABLE_ZLIB_SUPPORT=ON -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF \
     -DHDF5_BUILD_TOOLS=OFF -DHDF5_BUILD_EXAMPLES=OFF -DHDF5_BUILD_CPP_LIB=OFF -DHDF5_BUILD_FORTRAN=OFF \
     -DHDF5_BUILD_JAVA=OFF -DHDF5_BUILD_UTILS=OFF
@@ -92,15 +93,15 @@ export LD_LIBRARY_PATH="$hdf5/lib:$hdf5/lib64:$carried_lib${LD_LIBRARY_PATH:+:$L
 
 for dim in 2 3; do
     cmake -S "$src" -B "$out/build-$dim" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$stage" \
-        -DUSE_SYSTEM_KOKKOS=OFF -DMallard_ENABLE_TESTS=OFF -DMallard_ENABLE_PYTHON=OFF -DMallard_ENABLE_LIBRARY=OFF \
+        -DMallard_ENABLE_TESTS=OFF -DMallard_ENABLE_PYTHON=OFF -DMallard_ENABLE_LIBRARY=OFF \
         -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_HDF5=ON -DHDF5_ROOT="$hdf5" \
-        -DMallard_ENABLE_CGNS=ON -DUSE_SYSTEM_CGNS=OFF -DMallard_ENABLE_ZLIB=ON \
+        -DMallard_ENABLE_CGNS=ON -DMallard_ENABLE_ZLIB=ON \
         -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' -DCMAKE_BUILD_WITH_INSTALL_RPATH=OFF \
         "${mpi[@]}" -DMallard_DIM="$dim" "${backend[@]}" "$@"
     cmake --build "$out/build-$dim" --parallel "${JOBS:-$(nproc)}"
     cmake --install "$out/build-$dim"
 done
-# Mallard's executables only, not the bundled Kokkos's tools
+# Mallard's executables only, not the tools of the Kokkos built with them
 find "$stage/bin" -type f ! -name 'mallard*' -delete
 
 # The libraries the system provides everywhere (manylinux's policy), and the GPU driver's

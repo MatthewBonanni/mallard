@@ -39,8 +39,8 @@ and can change without touching the format.
 
 A table is an HDF5 file (any extension; `.h5` by convention), readable with
 h5py alone ([section 9](#9-reading-a-table-with-h5py)). Mallard reads it in
-builds with HDF5 (`-DMallard_ENABLE_HDF5=ON`; `-DUSE_SYSTEM_HDF5=OFF` builds
-the bundled HDF5); a build without HDF5 refuses a table with an input error
+builds with HDF5 (`-DMallard_ENABLE_HDF5=ON`, which builds HDF5
+from source when none is installed); a build without HDF5 refuses a table with an input error
 that says so.
 
 ## 2. File layout

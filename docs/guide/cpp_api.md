@@ -44,8 +44,8 @@ Build and install Mallard with MPI ([from source](../installation.md#from-source
 has the details and the options), here into `~/mallard`:
 
 ```sh
-git clone --recursive https://github.com/MatthewBonanni/mallard.git
-cmake -S mallard -B mallard/build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+git clone https://github.com/MatthewBonanni/mallard.git
+cmake -S mallard -B mallard/build -DCMAKE_BUILD_TYPE=Release \
       -DKokkos_ENABLE_THREADS=ON -DMallard_ENABLE_MPI=ON
 cmake --build mallard/build -j
 cmake --install mallard/build --prefix ~/mallard
