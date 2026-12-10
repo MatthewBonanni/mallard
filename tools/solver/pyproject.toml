@@ -12,7 +12,8 @@ readme = { content-type = "text/markdown", text = """
 compressible Euler, Navier-Stokes and reacting flows and LES, in 2D and 3D, with no compiler:
 
 ```sh
-uv pip install mallard-solver      # or: pip install mallard-solver
+uv tool install mallard-solver           # or, in an environment: pip install mallard-solver
+uv tool install "mallard-solver[gui]"    # with the desktop GUI, mallard-gui
 mallard new sod && cd sod && mallard -i input.toml
 ```
 
@@ -25,10 +26,15 @@ license = "Apache-2.0"
 requires-python = ">=3.10"
 dynamic = ["version", "dependencies"]
 
+[project.optional-dependencies]
+gui = ["mallard-gui>=0.1.0"]
+
 [project.scripts]
 mallard = "mallard_solver:mallard"
 mallard2d = "mallard_solver:mallard2d"
 mallard3d = "mallard_solver:mallard3d"
+# uv tool install puts only this distribution's commands on PATH: mallard-solver[gui] runs the GUI through it
+mallard-gui = "mallard_solver:_gui"
 
 [project.urls]
 Homepage = "https://github.com/MatthewBonanni/mallard"
