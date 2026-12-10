@@ -97,11 +97,19 @@ for target in "${targets[@]}"; do
         fi
         cp "$build/src/mallard${dim}d" "$bin/"
     done
+    # In place of the symlink of an install, which a wheel cannot hold: the commands that run the front end
+    # from the solvers' directory (mallard install verify, mallard new) find it there
+    cat > "$bin/mallard" << 'EOF'
+#!/bin/bash
+# Run as mallard, a solver is the front end that runs the solver of the case's dimension (src/front_end.h)
+exec -a mallard "${BASH_SOURCE[0]%/*}/mallard2d" "$@"
+EOF
+    chmod 755 "$bin/mallard"
 done
 if [ "$suffix" = so ]; then
-    strip --strip-unneeded "$python_stage"/mallard/*.so "$solver"/bin*/*
+    strip --strip-unneeded "$python_stage"/mallard/*.so "$solver"/bin*/mallard?d
 else
-    strip -x "$python_stage"/mallard/*.dylib && strip "$solver"/bin*/*
+    strip -x "$python_stage"/mallard/*.dylib && strip "$solver"/bin*/mallard?d
 fi
 
 # setuptools tags a wheel without extension modules py3-none-any, pure: tag it with the platform of its
@@ -150,7 +158,7 @@ if [ "$suffix" = so ]; then
         auditwheel repair --plat "manylinux_2_28_$arch" --wheel-dir "$out" "$wheel"
     done
 else
-    otool -L "$python_stage"/mallard/*.dylib "$solver"/bin*/* |
+    otool -L "$python_stage"/mallard/*.dylib "$solver"/bin*/mallard?d |
         awk '!/:$/ && $1 !~ /^(\/usr\/lib|\/System|@rpath\/libmallard)/ { print; bad = 1 } END { exit bad }' ||
         { echo "wheel.sh: the binaries need libraries macOS does not provide" >&2; exit 1; }
     mv "$out"/dist/*.whl "$out/"

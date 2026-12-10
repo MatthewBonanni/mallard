@@ -263,8 +263,12 @@ jobs:
           export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
           cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms . && (cd examples/sod && mallard -i input.toml)
           python -c 'import mallard; f = mallard.open("examples/sod/solut/sod.vtkhdf"); print(f, f.read_all("RHO").shape)'
-          mallard new cylinder runs/cylinder && mallard check runs/cylinder/input.toml
+          mallard new sod runs/sod && (cd runs/sod && mallard check input.toml > /dev/null)
           mallard install verify
+          # As the installation guide installs it: uv tool install, outside any environment
+          python -m pip install -q uv && export UV_TOOL_DIR="$RUNNER_TEMP/tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/tool-bin"
+          uv tool install -q --find-links "$GITHUB_WORKSPACE/out" "$(echo "$GITHUB_WORKSPACE"/out/mallard_solver-*.whl)"
+          (mkdir tool && cd tool && "$UV_TOOL_BIN_DIR/mallard" new sod && cd sod && "$UV_TOOL_BIN_DIR/mallard" -i input.toml > /dev/null)
           if [ "$(uname -m)" = x86_64 ]; then
             python -c 'import mallard_solver as s; assert s.bin_dir().endswith("bin-x86-64-v3"), s.bin_dir()'
             cd examples/taylor_green_3d
