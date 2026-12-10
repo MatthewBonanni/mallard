@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Builds the wheel of Mallard's solvers for NVIDIA GPUs, mallard-python-cuda13, for one Linux architecture, for
+# Builds the wheel of Mallard's solvers for NVIDIA GPUs, mallard-solver-cuda13, for one Linux architecture, for
 # the release: the portable binaries' CUDA build (docker/archive.sh cuda13 mpich), mallard2d and mallard3d with
-# every library they need but the driver's, in the package mallard_cuda, which the mallard command of
-# mallard-python runs in place of its own solvers. `pip install "mallard-python[cuda]"` installs both:
+# every library they need but the driver's, in the package mallard_cuda, which the commands of mallard-solver
+# run in place of its CPU solvers where an NVIDIA GPU can (tools/solver/mallard_solver). The extra
+# mallard-solver[cuda] installs it: `uv tool install "mallard-solver[cuda]"`.
 #
 #   wheel_cuda.sh SOURCE OUTDIR [CMAKE_ARGS...]
 #
-#   OUTDIR/mallard_python_cuda13-<version>-py3-none-manylinux_2_28_<arch>.whl
+#   OUTDIR/mallard_solver_cuda13-<version>-py3-none-manylinux_2_28_<arch>.whl
 #
 # Run it in a manylinux_2_28 container with GCC, mpich-devel, zlib-devel and the CUDA 13 toolkit's nvcc,
 # cudart and cuobjdump on PATH (release.yml installs them). Machine code for sm_80, 86, 89 and 90 and PTX of
@@ -45,7 +46,7 @@ cp -R "$tree/lib" "$stage/mallard_cuda/lib"
 cat > "$stage/mallard_cuda/__init__.py" << 'EOF'
 """Mallard's solvers for NVIDIA GPUs (CUDA 13: sm_80, 86, 89 and 90, PTX for newer GPUs; driver R580 or newer).
 
-The mallard command of mallard-python runs them in place of its own: pip install "mallard-python[cuda]".
+The commands of mallard-solver run them in place of its CPU solvers: uv tool install "mallard-solver[cuda]".
 """
 import os
 
@@ -57,28 +58,28 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mallard-python-cuda13"
+name = "mallard-solver-cuda13"
 version = "$version"
-description = "Mallard's solvers for NVIDIA GPUs (CUDA 13), run by the mallard command of mallard-python"
+description = "Mallard's solvers for NVIDIA GPUs (CUDA 13), run by the commands of mallard-solver"
 readme = { content-type = "text/markdown", text = """
 The CUDA build of [Mallard](https://github.com/MatthewBonanni/mallard)'s solvers, mallard2d and mallard3d, for
 NVIDIA GPUs from the A100 on (machine code for sm_80, 86, 89 and 90; PTX for newer GPUs), with a driver of
-R580 or newer. Install it through mallard-python, whose \`mallard\` command then runs it:
+R580 or newer. Install it through mallard-solver, whose \`mallard\` command then runs it on the GPU:
 
 \`\`\`sh
-pip install "mallard-python[cuda]"
-mallard -i input.toml
+uv tool install "mallard-solver[cuda]"      # or, in an environment: pip install "mallard-solver[cuda]"
+mallard new sod && cd sod && mallard -i input.toml
 \`\`\`
 
-Guide: [Python](https://github.com/MatthewBonanni/mallard/blob/main/docs/guide/python.md).
+Guide: [Installation](https://github.com/MatthewBonanni/mallard/blob/main/docs/installation.md).
 """ }
 license = "Apache-2.0"
 requires-python = ">=3.10"
-dependencies = ["mallard-python==$version"]
+dependencies = ["mallard-solver==$version"]
 
 [project.urls]
 Homepage = "https://github.com/MatthewBonanni/mallard"
-Documentation = "https://github.com/MatthewBonanni/mallard/blob/main/docs/guide/python.md"
+Documentation = "https://github.com/MatthewBonanni/mallard/blob/main/docs/installation.md"
 
 [tool.setuptools]
 packages = ["mallard_cuda", "mallard_cuda.bin", "mallard_cuda.lib"]
@@ -120,6 +121,6 @@ with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         info.compress_type = zipfile.ZIP_DEFLATED
         z.writestr(info, data, compresslevel=9)
 EOF
-wheel=$(echo "$out"/mallard_python_cuda13-*-manylinux_2_28_"$arch".whl)
+wheel=$(echo "$out"/mallard_solver_cuda13-*-manylinux_2_28_"$arch".whl)
 "$python" -m zipfile -l "$wheel"
 echo "wheel_cuda.sh: $wheel ($(stat -c %s "$wheel") bytes)"

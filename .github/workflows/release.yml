@@ -286,10 +286,11 @@ jobs:
           name: wheel-${{ matrix.platform }}
           path: out/*.whl
 
-  # The wheels of the solvers for NVIDIA GPUs, mallard-python-cuda13 (docker/wheel_cuda.sh): manylinux_2_28 for
+  # The wheels of the solvers for NVIDIA GPUs, mallard-solver-cuda13 (docker/wheel_cuda.sh): manylinux_2_28 for
   # x86_64 and aarch64, built with CUDA 13.5 and GCC 15 on glibc 2.28. No GPU here: the build checks the machine
-  # code for each architecture; this installs the wheel with the same run's mallard-python through its cuda extra
-  # and runs the solvers up to Kokkos' initialization, with the CUDA image's driver compatibility library
+  # code for each architecture; this installs the wheel with the same run's mallard-solver and mallard-python
+  # through the extra mallard-solver[cuda], runs the CUDA solvers up to Kokkos' initialization with the CUDA
+  # image's driver compatibility library, and checks that the commands fall back to the CPU solvers without a GPU
   wheel-cuda:
     needs: [meta, wheel]
     strategy:
@@ -332,18 +333,25 @@ jobs:
             set -e
             apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv > /dev/null
             python3 -m venv /v && /v/bin/pip install -q numpy
-            /v/bin/pip install -q --no-index --find-links /src/out "mallard-python[cuda]"
-            bin=$(cd /tmp && /v/bin/python -c "import mallard_cuda; print(mallard_cuda.BIN)")
+            /v/bin/pip install -q --no-index --find-links /src/out "mallard-solver[cuda]"
+            cd /tmp && export PATH=/v/bin:$PATH
+            bin=$(python -c "import mallard_cuda; print(mallard_cuda.BIN)")
             if ldd "$bin"/* | grep "not found" | grep -v libcuda.so; then exit 1; fi
             export LD_LIBRARY_PATH=/usr/local/cuda/compat
             "$bin/mallard2d" --version && "$bin/mallard3d" --version
             (exec -a mallard "$bin/mallard2d" --version)
-            cd /tmp && /v/bin/python -c "import mallard; print(mallard.__version__, [lib.path for lib in mallard._lib.libraries()])"'
-          ls -l out/mallard_python_cuda13-*.whl
+            # A driver but no GPU: the commands say so and run the CPU solvers
+            mallard --version 2> err && cat err && grep -q "so the CPU solvers run" err
+            python -c "import mallard; print(mallard.__version__, [lib.path for lib in mallard._lib.libraries()])"
+            # As the installation guide installs it: uv tool install, outside any environment
+            pip install -q uv && UV_TOOL_DIR=/tools UV_TOOL_BIN_DIR=/tool-bin \
+              uv tool install -q --find-links /src/out "mallard-solver[cuda]"
+            /tools/mallard-solver/bin/python -c "import mallard_cuda" && /tool-bin/mallard --version'
+          ls -l out/mallard_solver_cuda13-*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-cuda13-manylinux_2_28_${{ matrix.arch }}
-          path: out/mallard_python_cuda13-*.whl
+          path: out/mallard_solver_cuda13-*.whl
 
   # The source archive (tools/dev/source_archive.sh), built and its Sod case run in a container
   # without network access, as on a machine that cannot download the dependencies

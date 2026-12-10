@@ -25,6 +25,10 @@ license = "Apache-2.0"
 requires-python = ">=3.10"
 dynamic = ["version", "dependencies"]
 
+# The solvers for NVIDIA GPUs (docker/wheel_cuda.sh), which the commands run in place of the CPU ones
+[project.optional-dependencies]
+cuda = ["mallard-solver-cuda13"]
+
 [project.scripts]
 mallard = "mallard_solver:mallard"
 mallard2d = "mallard_solver:mallard2d"
