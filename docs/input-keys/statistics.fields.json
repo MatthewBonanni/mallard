@@ -1,9 +1,11 @@
 {
  "default": "[]",
+ "description": "Variables to average: `RHO`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, the conserved `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, for mixtures `Y_<species>` and `RHOY_<species>`, with `[chemistry]` the heat release rate `HRR` and the mass production rates `OMEGA_<species>` (evaluated at each sample from the state), and the [derived fields](docs/guide/output.md#derived-fields) of the derived and mixture groups of `mallard list fields` (`MACH`, `P0`, `ENSTROPHY`, `MIXTURE_FRACTION`, ...), computed at each sample as `[[write_data]]` writes them, with the `[output]` input they need",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statistics",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_les/input.toml",

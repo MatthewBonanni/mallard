@@ -1,8 +1,10 @@
 {
+ "description": "`[A, B]`: the zone names",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#periodic",
  "required": true,
  "set_in": [
   "examples/autoignition_2d/input.toml",
@@ -15,6 +17,7 @@
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
   "examples/flame_turbulence/hit.toml",
@@ -23,6 +26,7 @@
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/hydrogen_slab/input.toml",
   "examples/isotropic_turbulence/input.toml",
+  "examples/methane_spray/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/particle_cloud/input.toml",
   "examples/particle_settling/input.toml",
@@ -38,6 +42,7 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/taylor_green_3d/scaling.toml",
   "examples/tracer_vortex/input.toml",

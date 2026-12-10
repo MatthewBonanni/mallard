@@ -70,7 +70,7 @@ jobs:
     name: cpu (${{ matrix.arch }})
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11
+      - run: git submodule update --init --depth 1 src/external/kokkos
       # The images report git describe, which the tag created at the end gives
       - name: Tag the checkout
         if: env.RELEASE == 'true'
@@ -108,7 +108,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11
+      - run: git submodule update --init --depth 1 src/external/kokkos
       - name: Tag the checkout
         if: env.RELEASE == 'true'
         run: git tag "v${{ needs.meta.outputs.version }}"
@@ -155,7 +155,7 @@ jobs:
     name: archive (cpu, ${{ matrix.arch }}, ${{ matrix.mpi }})
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11 src/external/hdf5
+      - run: git submodule update --init --depth 1 src/external/kokkos src/external/hdf5
       - name: Tag the checkout
         if: env.RELEASE == 'true'
         run: git tag "v${{ needs.meta.outputs.version }}"
@@ -195,7 +195,6 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/toml11
       - name: Tag the checkout
         if: env.RELEASE == 'true'
         run: git tag "v${{ needs.meta.outputs.version }}"

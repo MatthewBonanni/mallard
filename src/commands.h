@@ -22,6 +22,9 @@ int run_main(const cli::Args & args);
 /** @brief `mallard install verify`: the environment check and a quick run of every solver installed, with a verdict. */
 int install_verify_main(const cli::Args & args);
 
+/** @brief `mallard validate`: runs tools/mallard/validate.py, the validation runner, with this mallard. */
+int validate_main(const cli::Args & args);
+
 /** @brief `mallard check input.toml`: sets up a case and reports on it. */
 int check_main(const cli::Args & args);
 
@@ -153,6 +156,12 @@ int flame_main(const cli::Args & args);
 
 /** @brief The work of `mallard post flame`, with MPI and Kokkos started (tests call it). */
 int post_flame(const cli::Args & args);
+
+/** @brief `mallard post signal FILE --column NAME`: spectrum, autocorrelation and statistics of a CSV column. */
+int signal_main(const cli::Args & args);
+
+/** @brief The work of `mallard post signal` (tests call it). */
+int post_signal(const cli::Args & args);
 
 /** @brief `mallard pack RUN_DIR`: one archive that reproduces a run; `--verify ARCHIVE` checks one. */
 int pack_main(const cli::Args & args);

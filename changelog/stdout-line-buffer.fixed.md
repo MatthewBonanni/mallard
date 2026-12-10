@@ -1,0 +1,1 @@
+- Under `mpirun`, a JSON report on stdout longer than 1 KiB (such as `mallard input resolve --format json` or `mallard list keys --format json`) no longer has its first part moved to stderr: stdout on a terminal writes each line of up to 1 MiB at once, with glibc too. Open MPI 5 with PMIx 6.1 or older reads 4 KiB at a time and can still move the head of a longer line.

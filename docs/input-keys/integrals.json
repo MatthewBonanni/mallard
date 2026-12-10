@@ -1,8 +1,10 @@
 {
+ "description": "Write domain integrals to a CSV file (`step, t, KINETIC_ENERGY, ENSTROPHY, DILATATION_SQUARED, PRESSURE_DILATATION, VELOCITY_SQUARED, VORTICITY_SQUARED, DENSITY_SQUARED, TEMPERATURE, TEMPERATURE_SQUARED`): the integrals of `rho |u|^2 / 2`, `rho |omega|^2 / 2`, `(div u)^2`, `p div u`, `|u|^2`, `|omega|^2`, `rho^2`, `T` and `T^2` (divided by the volume, the last ones give the mean squared velocity and vorticity and the density and temperature variances). With TENO the velocity gradients are those of the reconstruction polynomials at the cell centroids (order-consistent: on the Taylor-Green vortex at $128^3$ they match spectral derivatives of the same field to about 1%); otherwise they are the second-order least-squares gradients of the viscous fluxes, which underestimate the enstrophy of under-resolved turbulence (by about 15% in that case). For decaying turbulence such as the Taylor-Green vortex, the kinetic energy dissipation rate is `-dE/dt` and its viscous part `2 mu * ENSTROPHY / rho0`.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#integrals",
  "form": "table",
  "set_in": [
   "examples/cbc_les/input.toml",
@@ -13,6 +15,7 @@
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_turbulence/hit.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",
@@ -20,6 +23,7 @@
   "examples/isotropic_turbulence/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "examples/vortex_ring_3d/coarse.toml",

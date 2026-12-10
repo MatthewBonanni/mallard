@@ -1,8 +1,13 @@
 {
+ "description": "The vapor species of the mechanism. Required",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesliquid",
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/methane_spray/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml"
  ],

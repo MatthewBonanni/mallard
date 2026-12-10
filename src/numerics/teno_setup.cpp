@@ -420,7 +420,8 @@ struct Geometry {
     V<uint8_t *> face_shift;
     R<uint8_t *> mirror_face;      // (face): mirrors stencil entries
     R<uint8_t *> has_mirror_face;  // (cell)
-    R<uint8_t *> wall_cell;        // (cell): has a curved wall face without mirror images (empty if none)
+    R<uint8_t *> wall_cell;        // (cell): its curved wall faces without mirror images (WallCell; empty if none)
+    R<double *[3]> wall_normal;    // (cell): outward unit normal of its WALL_CONSTRAINED faces
     R<double *[6]> boxes;          // (cell): bounds of the points inside its face planes
     R<double **> moments;          // (cell, moment)
     R<double *[9]> metric;         // (reconstructed cell)
@@ -649,6 +650,20 @@ KOKKOS_INLINE_FUNCTION OutLanes out_lanes(const TableBatchT<Space> & b, const si
     return OutLanes{b.scale.lane(slot),       b.basis_mean.lane(slot),  b.large_pinv.lane(slot),
                     b.small_pinv.lane(slot),  b.large_cells.lane(slot), b.large_faces.lane(slot),
                     b.small_cells.lane(slot), b.small_faces.lane(slot)};
+}
+
+/**
+ * @brief Multiplies each row s < m of the m x n matrix M (row-major) by the fit_weight of
+ *        entry s, whose means are row s of means (nk per row): the system before the fit,
+ *        then its pseudo-inverse (P(l, s) = M(s * n + l)), weighted alike.
+ */
+template <class Rows, class Means>
+KOKKOS_INLINE_FUNCTION void weigh_rows(const Rows & M, const Means & means, const int m, const int n, const int nk,
+                                       const double * mean0) {
+    for (int s = 0; s < m; s++) {
+        const double ws = fit_weight(means, size_t(s) * size_t(nk), mean0);
+        for (int j = 0; j < n; j++) M[s * n + j] *= ws;
+    }
 }
 
 /**
@@ -987,21 +1002,18 @@ struct CellSetup {
     // (cell): known to return WIDE (Options::wide_cells); empty: none known
     Kokkos::View<const uint8_t *, Space> known_wide{};
 
-    /** @brief Whether one of the first n sorted entries is a cell at a curved wall without mirror images. */
+    /** @brief The first of the first n sorted entries that reaches a curved wall (wall_reach), or n. */
     KOKKOS_INLINE_FUNCTION
-    bool reaches_wall(const Lanes & w, const uint32_t n) const {
-        if (g.wall_cell.extent(0) == 0) return false;
-        for (uint32_t s = 0; s < n; s++) {
-            if (g.wall_cell(w.visit_cell[w.entry_ref[w.entry_order[s]] & 0xFFFFFFu])) return true;
-        }
-        return false;
+    uint32_t first_wall(const Lanes & w, const uint32_t n) const {
+        if (g.wall_cell.extent(0) == 0) return n;
+        return wall_reach(n, g.wall_cell, g.wall_normal,
+                          [&](const uint32_t s) { return w.visit_cell[w.entry_ref[w.entry_order[s]] & 0xFFFFFFu]; });
     }
 
-    /** @brief The position of the first sorted entry from s on that is a cell at a curved wall (one must follow). */
+    /** @brief Whether one of the first n sorted entries reaches a curved wall (wall_reach). */
     KOKKOS_INLINE_FUNCTION
-    uint32_t first_wall(const Lanes & w, uint32_t s) const {
-        while (!g.wall_cell(w.visit_cell[w.entry_ref[w.entry_order[s]] & 0xFFFFFFu])) s++;
-        return s;
+    bool reaches_wall(const Lanes & w, const uint32_t n) const {
+        return first_wall(w, n) < n;
     }
 
     KOKKOS_INLINE_FUNCTION
@@ -1679,6 +1691,7 @@ struct CellSetup {
         bool at_wall = wall_nk < nk && reaches_wall(w, uint32_t(n_entries) < n_full ? uint32_t(n_entries) : n_full);
         FitColumns fit;
         int nf = 0;
+        const bool weighted = r == WEIGHTED_FIT_DEGREE;
         auto build = [&](const int m) {
             for (; n_means < uint32_t(m); n_means++) {
                 double means[teno::MAX_NK];
@@ -1688,7 +1701,9 @@ struct CellSetup {
             for (int s = 0; s < m; s++) {
                 for (int j = 0; j < nf; j++) w.A[s * nf + j] = w.means[s * nk + fit.col[j]] - mean0[fit.col[j]];
             }
+            if (weighted) weigh_rows(w.A, w.means, m, nf, nk, mean0);
             const bool ok_fit = pseudo_inverse(w.A, w.X, m, nf, max_condition);
+            if (ok_fit && weighted) weigh_rows(w.X, w.means, m, nf, nk, mean0);
             if (ok_fit) widen(w.X, m, fit, nk);
             return ok_fit;
         };
@@ -1760,7 +1775,7 @@ struct CellSetup {
         // The search grows stencils past their first n_full entries, possibly to a curved-wall
         // cell: they stop short of it, or else fit the wall degree
         if (found && !at_wall && wall_nk < nk && reaches_wall(w, n_used)) {
-            found = select(first_wall(w, n_full));
+            found = select(first_wall(w, n_used));
             if (!found) {
                 at_wall = true;
                 found = select(try_max);
@@ -1955,6 +1970,18 @@ KOKKOS_FORCEINLINE_FUNCTION int pick_item(const Kokkos::Array<int, NB> count, in
     });
     item = e;
     return b;
+}
+
+/** @brief weigh_rows() over a team, on a matrix in memory the team shares. */
+template <class Member, class Means>
+KOKKOS_INLINE_FUNCTION void weigh_team_rows(const Member & tm, double * M, const Means & means, const int m, const int n,
+                                            const int nk, const double * mean0) {
+    tm.team_barrier();
+    Kokkos::parallel_for(Kokkos::TeamThreadRange(tm, m), [&](const int s) {
+        const double ws = fit_weight(means, size_t(s) * size_t(nk), mean0);
+        for (int j = 0; j < n; j++) M[s * n + j] *= ws;
+    });
+    tm.team_barrier();
 }
 
 /**
@@ -2902,6 +2929,7 @@ struct CellTeam {
         }
         FitColumns fit;
         int nf = 0;
+        const bool weighted = c.r == WEIGHTED_FIT_DEGREE;
         auto build = [&](const int m) {
             ensure_means(tm, w, base, ctl, uint32_t(m) > means_floor ? uint32_t(m) : means_floor, x0, h);
             const size_t bytes = sizeof(double) * size_t(m) * size_t(nk);
@@ -2913,11 +2941,13 @@ struct CellTeam {
                                      A_used[e] = w.means[(e / nf) * nk + l] - mean0[l];
                                  });
             tm.team_barrier();
+            if (weighted) weigh_team_rows(tm, A_used, w.means, m, nf, nk, mean0);
             Kokkos::Array<double *, 1> As = {A_used};
             Kokkos::Array<double *, 1> Xs = {X_used};
             Kokkos::Array<int, 1> ms = {m};
             Kokkos::Array<bool, 1> okq;
             okq = team_pseudo_inverse<1>(tm, As, Xs, ms, nf, c.max_condition, qr);
+            if (okq[0] && weighted) weigh_team_rows(tm, X_used, w.means, m, nf, nk, mean0);
             if (nf < nk) {
                 Kokkos::single(Kokkos::PerTeam(tm), [&]() { if (okq[0]) widen(X_used, m, fit, nk); });
                 tm.team_barrier();
@@ -2974,7 +3004,7 @@ struct CellTeam {
         if (found && !at_wall && c.wall_nk < nk && c.g.wall_cell.extent(0) > 0) {
             uint32_t n_wall = 0;
             Kokkos::single(Kokkos::PerTeam(tm), [&](uint32_t & first) {
-                first = c.reaches_wall(w, n_used) ? c.first_wall(w, n_full) : 0;
+                first = c.reaches_wall(w, n_used) ? c.first_wall(w, n_used) : 0;
             }, n_wall);
             if (n_wall > 0) {
                 found = select(n_wall);
@@ -3710,9 +3740,10 @@ class Setup3D {
             });
             if (mesh.curved_geometry && !opt.curved_mirrors && opt.curved_wall_degree < opt.degree) {
                 h.wall_cell = Geometry<HostMem>::R<uint8_t *>("teno_setup_wall_cell", n_cells);
-                for (uint32_t f = 0; f < mesh.n_faces; f++) {
-                    if (mesh.h_cells_of_face(f, 1) >= 0 || h_face_bc(f) < 0) continue;
-                    if (one_sided_face(mesh, h_bcs(h_face_bc(f)), f, false)) h.wall_cell(mesh.h_cells_of_face(f, 0)) = 1;
+                h.wall_normal = Geometry<HostMem>::R<double *[3]>("teno_setup_wall_normal", n_cells);
+                if (!mark_wall_cells(mesh, h_face_bc, h_bcs, opt.wall_constraints, h.wall_cell, h.wall_normal)) {
+                    h.wall_cell = {};
+                    h.wall_normal = {};
                 }
             }
             h.has_mirror_face = Geometry<HostMem>::R<uint8_t *>("teno_setup_has_mirror_face", n_cells);
@@ -3785,7 +3816,10 @@ class Setup3D {
             d.cell_h = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.cell_h);
             d.mirror_face = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.mirror_face);
             d.has_mirror_face = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.has_mirror_face);
-            if (h.wall_cell.extent(0)) d.wall_cell = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_cell);
+            if (h.wall_cell.extent(0)) {
+                d.wall_cell = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_cell);
+                d.wall_normal = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_normal);
+            }
             d.metric = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.metric);
             d.tet_rule = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.tet_rule);
             d.quad_points = quad_points;
@@ -4170,7 +4204,8 @@ struct Geometry2D {
     R<uint8_t *> mirror_face;       // (face): mirrors stencil entries
     R<uint32_t *> far_start;        // (face + 1): its rows of far_pieces
     R<double *[4]> far_pieces;      // the boundary behind a mirror face (boundary_behind_faces)
-    R<uint8_t *> wall_cell;         // (cell): has a curved wall face without mirror images (empty if none)
+    R<uint8_t *> wall_cell;         // (cell): its curved wall faces without mirror images (WallCell; empty if none)
+    R<double *[2]> wall_normal;     // (cell): outward unit normal of its WALL_CONSTRAINED faces
     R<double *[9]> metric;          // (reconstructed cell)
     R<double *[3]> triangle_rule;   // (q, [xi, eta, w]) on the reference triangle
     R<uint32_t *> rule_start;       // (cell + 1): curved cells' rules in rule_points (empty if none)
@@ -4851,17 +4886,18 @@ struct CellSetup2D {
         // Stencils reaching a curved wall without mirror images (one-sided there)
         // fit at most the lower degree, from that degree's stencil size
         const bool capped = g.wall_cell.extent(0) > 0 && wall_r < r;
+        // The cell itself, then its sorted entries
         auto reaches_wall = [&](const uint32_t n) {
-            bool near = g.wall_cell(i) != 0;
-            for (uint32_t k = 0; k < uint32_t(n_entries) && k < n && !near; k++) {
-                near = g.wall_cell(w.visit_cell[w.entry_visit[w.entry_order[k]]]) != 0;
-            }
-            return near;
+            const uint32_t m = 1 + (n < uint32_t(n_entries) ? n : uint32_t(n_entries));
+            return wall_reach(m, g.wall_cell, g.wall_normal, [&](const uint32_t k) {
+                return k == 0 ? i : w.visit_cell[w.entry_visit[w.entry_order[k - 1]]];
+            }) < m;
         };
         bool at_wall = capped && reaches_wall(ns);
         FitColumns fit;
         int nf = 0;
         uint32_t n_means = 0;
+        const bool weighted = r == WEIGHTED_FIT_DEGREE;
         auto build = [&](const int m) {
             for (; n_means < uint32_t(m); n_means++) {
                 double means[teno::MAX_NK];
@@ -4871,7 +4907,9 @@ struct CellSetup2D {
             for (int s = 0; s < m; s++) {
                 for (int j = 0; j < nf; j++) w.A[s * nf + j] = w.means[s * nk + fit.col[j]] - mean0[fit.col[j]];
             }
+            if (weighted) weigh_rows(w.A, w.means, m, nf, nk, mean0);
             const bool ok_fit = pseudo_inverse(w.A, w.X, m, nf, max_condition, false);
+            if (ok_fit && weighted) weigh_rows(w.X, w.means, m, nf, nk, mean0);
             // Coefficients above the fit's degree are zero
             if (ok_fit) widen(w.X, m, fit, nk);
             return ok_fit;
@@ -5209,9 +5247,10 @@ class Setup2D {
             }
             if (mesh.curved_geometry && !opt.curved_mirrors && opt.curved_wall_degree < opt.degree) {
                 h.wall_cell = Geometry2D<HostMem>::R<uint8_t *>("teno_setup_wall_cell", n_cells);
-                for (uint32_t f = 0; f < mesh.n_faces; f++) {
-                    if (mesh.h_cells_of_face(f, 1) >= 0 || h_face_bc(f) < 0) continue;
-                    if (one_sided_face(mesh, h_bcs(h_face_bc(f)), f, false)) h.wall_cell(mesh.h_cells_of_face(f, 0)) = 1;
+                h.wall_normal = Geometry2D<HostMem>::R<double *[2]>("teno_setup_wall_normal", n_cells);
+                if (!mark_wall_cells(mesh, h_face_bc, h_bcs, opt.wall_constraints, h.wall_cell, h.wall_normal)) {
+                    h.wall_cell = {};
+                    h.wall_normal = {};
                 }
             }
             const uint32_t n_rec = mesh.n_reconstructed();
@@ -5301,7 +5340,10 @@ class Setup2D {
             d.mirror_face = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.mirror_face);
             d.far_start = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.far_start);
             d.far_pieces = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.far_pieces);
-            if (h.wall_cell.extent(0)) d.wall_cell = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_cell);
+            if (h.wall_cell.extent(0)) {
+                d.wall_cell = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_cell);
+                d.wall_normal = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.wall_normal);
+            }
             d.metric = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.metric);
             d.triangle_rule = Kokkos::create_mirror_view_and_copy(DefaultMem(), h.triangle_rule);
             if (h.curved) {

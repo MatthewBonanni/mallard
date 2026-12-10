@@ -2,11 +2,12 @@
 
 A wall boundary with a `wall_model` table takes its shear stress and heat
 flux from a model of the inner layer instead of from the resolved velocity
-and temperature gradients at the wall. This chapter gives the exchange point
-that feeds the model, the two models (the equilibrium ODE model and the
-inverse-velocity-transformation model of Griffin, Fu & Moin), how their
-output replaces the wall's viscous flux, and what that implies for parallel
-runs and restarts (`src/physics/wall_model.h`,
+and temperature gradients at the wall. This chapter gives the two models
+(the equilibrium ODE model and the inverse-velocity-transformation model of
+Griffin, Fu & Moin) and what their exchange points imply for parallel runs
+and restarts; the exchange point that feeds the models and how their output
+replaces the wall's viscous flux are in
+[Boundary conditions and sources](boundaries_sources.md#modeled-walls) (`src/physics/wall_model.h`,
 `src/boundary/wall_exchange.h`, `src/boundary/wall_exchange.cpp`). Usage:
 [Large-eddy simulation](../guide/les.md#wall-models-wall_model); design and
 validation: [wall model design notes](../design/wall_model.md).
@@ -39,70 +40,10 @@ model's input:
 - $h$ should lie in the inner layer, typically at 0.1 to 0.3 $\delta$,
   where the equilibrium assumption holds.
 
-## Exchange point
-
-For a modeled wall face $f$ with centroid $\mathbf{x}_f$, inward unit
-normal $\mathbf{n} = -\mathbf{n}_f$ and wall cell $c_f$ (centroid
-$\mathbf{x}_{c_f}$), the exchange point is
-
-$$
-\begin{equation}
-\mathbf{x}_e = \mathbf{x}_f + h\,\mathbf{n},
-\label{eq:exchange-point}
-\end{equation}
-$$
-
-with $h$ = `exchange_distance`, or $h = 2 n_c\,(\mathbf{x}_{c_f} - \mathbf{x}_f)\cdot\mathbf{n}$
-with $n_c$ = `exchange_cells`: $n_c$ heights of the wall cell, which follows
-a near-wall spacing that varies along the wall. The Griffin-Fu-Moin
-model also samples an *edge point* $\mathbf{x}_f + \delta_e\,\mathbf{n}$
-with $\delta_e$ = `edge_distance` ([below](#edge-state)).
-
-![The exchange point of a modeled wall face, the walk that locates it and the reconstruction there](../images/theory/wall_exchange-light.svg#gh-light-mode-only)
-![The exchange point of a modeled wall face, the walk that locates it and the reconstruction there](../images/theory/wall_exchange-dark.svg#gh-dark-mode-only)
-
-**Location.** At setup, each point is located by a walk through the local
-mesh: from the wall cell, the walk crosses the face of the current cell
-beyond which the point lies farthest, the largest
-$(\mathbf{x}_e - \mathbf{x}_{f'})\cdot\mathbf{n}_{f'}^\mathrm{out}$ over its
-faces $f'$, until the point is inside the cell to a tolerance of
-$10^{-10}$ (double precision; $10^{-5}$ in single) times the cell size.
-Crossing a periodic seam shifts the point into the frame of the cell
-entered. A walk that leaves the domain (a point beyond the opposite wall,
-past a concave corner, or across a thin region) is an input error naming
-the face; one that reaches the edge of the halo deepens it
-([below](#parallel-runs-and-restarts)). The containing cell $c$ and the
-offset $\mathbf{x}_e - \mathbf{x}_c$ are stored per face.
-
-**Sampling.** At every stage, the primitive state
-$\mathbf{W} = [\rho, \mathbf{u}, p]$ at the point is reconstructed linearly
-in the containing cell from its cell average and its gradient for the
-viscous terms
-([Finite-volume discretization and reconstruction](finite_volume.md#gradients-for-the-viscous-terms)):
-
-$$
-\begin{equation}
-\mathbf{W}_e = \overline{\mathbf{W}}_c + \nabla\mathbf{W}_c\cdot(\mathbf{x}_e - \mathbf{x}_c), \qquad
-T_e = \frac{p_e}{\rho_e R},
-\label{eq:sampling}
-\end{equation}
-$$
-
-exact for linear fields on every cell type; if the reconstruction gives a
-non-positive density or pressure, the cell average is used instead. The
-model's inputs are the speed relative to the wall in the plane of the face,
-
-$$
-\begin{equation}
-\mathbf{u}_\parallel = (\mathbf{I} - \mathbf{n}\mathbf{n})(\mathbf{u}_e - \mathbf{u}_w), \qquad
-U_m = \lvert\mathbf{u}_\parallel\rvert,
-\label{eq:tangential-velocity}
-\end{equation}
-$$
-
-with $\mathbf{u}_w$ the wall's velocity, the temperature $T_m = T_e$ and the
-pressure $p = p_e$, which the models hold constant across the layer, so
-that $\rho = p/(RT)$ there.
+The models' inputs are the speed $U_m$ relative to the wall in the plane of
+the face, the temperature $T_m$ and the pressure $p$ at the exchange point,
+a distance $h$ along the wall normal
+([Boundary conditions and sources](boundaries_sources.md#exchange-point)).
 
 ## Equilibrium ODE model
 
@@ -300,43 +241,10 @@ with the fully converged root within $10^{-11}$.
 
 The Reynolds analogy needs the speed and temperature at the boundary-layer
 edge (in a channel, at the centerline). They are sampled like the exchange
-point $\eqref{eq:sampling}$ at the edge point, a distance `edge_distance`
+point, eq. (11) of [Boundary conditions and sources](boundaries_sources.md#exchange-point), at the edge point, a distance `edge_distance`
 along the normal: the half-height of a channel or pipe, an estimate of
 $\delta$ in a boundary layer. $U_e$ is the tangential speed relative to
 the wall there, bounded below by $U_m$.
-
-## Coupling to the LES
-
-On a modeled wall face the model's output replaces the viscous flux. The
-fluid receives the traction and heat flux
-
-$$
-\begin{equation}
-\mathbf{t}_w = -\tau_w\frac{\mathbf{u}_\parallel}{U_m}, \qquad
-\dot{E}_w = q_w + \mathbf{u}_w\cdot\mathbf{t}_w,
-\label{eq:wall-flux}
-\end{equation}
-$$
-
-per unit area of the face, opposite to the velocity relative to the wall
-and including the work of a moving wall; there is no normal viscous stress
-and no SGS flux on the face (`ViscousFluxFunctor::modeled_flux`,
-`src/numerics/viscous_flux.h`). The exterior state of the face is that of
-a slip wall ([Boundary conditions and sources](boundaries_sources.md#walls)): the normal velocity
-mirrored, the tangential velocity, density and pressure of the interior. The
-convective flux therefore carries the pressure force only, and the
-reconstruction, the gradients and the eddy viscosity of the wall cells see
-no velocity jump to the wall: with the no-slip exterior state the wall
-cell's gradient would hold the jump from the wall to a first cell in the log
-layer, a shear the LES does not resolve. The wall temperature of an
-isothermal modeled wall enters only through the model.
-
-The models are evaluated at every stage of the time integration, after the
-gradients of the viscous terms and the eddy viscosity, by one kernel over
-the modeled wall faces of the owned cells. Their inputs are instantaneous,
-not time-filtered. `[[forces]]` monitors of modeled zones report the
-modeled traction and add the integrated heat flux into the fluid
-([Probes and monitors](../guide/probes.md#wall-forces-forces)).
 
 ## Parallel runs and restarts
 

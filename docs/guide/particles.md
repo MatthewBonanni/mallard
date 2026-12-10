@@ -27,6 +27,10 @@ follow a subset of them through the run. Sprays follow in later releases
 - [Per-particle quantities](#per-particle-quantities) and [particle probes](#particle-probes)
 - [Accuracy](#accuracy), [performance](#performance) and a [checklist](#checklist)
 
+The [tracers tutorial](../tutorials/tracers.md) adds tracers to a developed
+cylinder wake and measures pathlines, streaklines and a residence time step by
+step.
+
 The models are in the theory manual's
 [Lagrangian particles](../theory/particles.md), their discretization and its
 accuracy in [Numerical methods for particles](../numerics/particles.md); the
@@ -102,7 +106,7 @@ time_interval = 0.1
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 4 more.
+and 5 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -810,6 +814,19 @@ the coupling deposits them (over `deposition_width`):
 
 They are written by `[[write_data]]` and listed by `mallard list fields`.
 
+For sprays, [`[[statistics.conditional]]` with `particles = true`](statistics.md#droplets-and-sprays)
+gives the droplets' PDF of the mixture fraction (or of any gas field or
+their own diameter), their mean diameter, temperature, mass and evaporation
+rate `MDOT_P` on it, and their number per volume of the gas in each bin:
+
+```toml
+[[statistics.conditional]]
+on = "MIXTURE_FRACTION"
+particles = true
+fields = ["D_P", "MDOT_P"]
+range = [0.0, 0.5]
+```
+
 ## Injectors
 
 ```toml
@@ -1173,7 +1190,7 @@ interval = 100
 [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex),
 [`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step),
 [`particle_wake`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-wake)
-and 1 more.
+and 2 more.
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field
