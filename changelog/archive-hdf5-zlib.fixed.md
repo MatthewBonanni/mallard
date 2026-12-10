@@ -1,1 +1,0 @@
-- The portable release archives build their HDF5 with its deflate filter, so they read and write VTKHDF and XDMF output with `compression = "zlib"`, and read such files written by other builds.
