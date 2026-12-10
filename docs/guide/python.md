@@ -299,8 +299,8 @@ Running cases needs the solver bindings: build Mallard
 step), then add the package to a Python environment with uv:
 
 ```sh
-git clone --recursive https://github.com/MatthewBonanni/mallard.git && cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_THREADS=ON \
+git clone https://github.com/MatthewBonanni/mallard.git && cd mallard
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_THREADS=ON \
       -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_PYTHON_BINDINGS=ON
 cmake --build build -j
 uv venv && source .venv/bin/activate && uv pip install -e tools
