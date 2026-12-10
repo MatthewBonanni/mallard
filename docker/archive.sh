@@ -7,7 +7,8 @@
 # VARIANT is cpu (OpenMP), cuda12, cuda13 (CUDA with an OpenMP host backend) or rocm (HIP); the container
 # brings the compilers and toolkits (release.yml names them). The archive unpacks anywhere:
 #
-#   OUTDIR/mallard-<version>-linux-<arch>-<variant>-<mpi>.tar.gz   bin/, lib/, share/ under one directory
+#   OUTDIR/mallard-<version>-linux-<arch>-<variant>-<mpi>.tar.gz   bin/, lib/, share/ under one directory, with the
+#                                                                  modulefile cmake --install puts in share/modulefiles
 #   OUTDIR/<archive>.sha256                                        for sha256sum -c
 #   OUTDIR/<archive>.json                                          its entry of release-manifest.json
 #
@@ -145,16 +146,6 @@ variant = "$variant"
 platform = "linux-$arch"
 glibc = "$glibc"
 mpi = "$mpi_family"
-EOF
-# Tcl, which Lmod and Environment Modules both read, with the prefix wherever the archive is unpacked:
-#   module use <archive>/share/modulefiles && module load mallard
-mkdir -p "$stage/share/modulefiles/mallard"
-cat > "$stage/share/modulefiles/mallard/$version" << EOF
-#%Module1.0
-set prefix [file dirname [file dirname [file dirname [file dirname [file normalize \$ModulesCurrentModulefile]]]]]
-module-whatis "Mallard $version, portable binaries: Linux $arch CPUs, $mpi_family"
-prepend-path PATH \$prefix/bin
-setenv MALLARD_SHARE \$prefix/share/mallard
 EOF
 
 # Every executable runs from the moved tree, with nothing on LD_LIBRARY_PATH
