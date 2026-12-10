@@ -207,8 +207,8 @@ struct DataView {
 /**
  * @brief The columns of a CSV file: a header of names, then rows of numbers
  *        separated by commas (or spaces); lines starting with # are comments.
- *        A comment "# mallard-profile {...}" before the header is the file's
- *        metadata.
+ *        The first comment "# mallard-profile {...}" before the first row (above
+ *        or under the header) is the file's metadata.
  */
 struct Csv {
     std::vector<std::string> names;

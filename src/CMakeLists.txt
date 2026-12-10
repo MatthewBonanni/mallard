@@ -116,6 +116,7 @@ add_library(MallardCore STATIC
     solver/solver_mesh_fields.cpp
     solver/check_report.cpp
     solver/cost_model.cpp
+    solver/restart_changes.cpp
     solver/run_report.cpp
     solver/solver_resolution.cpp
     solver/solver_chemistry.cpp
@@ -193,7 +194,7 @@ target_include_directories(MallardCore PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/parallel
     ${CMAKE_CURRENT_SOURCE_DIR}/particles
 )
-target_link_libraries(MallardCore PUBLIC Kokkos::kokkos Threads::Threads)
+target_link_libraries(MallardCore PUBLIC Kokkos::kokkos Threads::Threads toml11::toml11)
 
 # Kokkos computes a View's offset in the common type of its indices: all-int indices
 # wrap it past 2^31 entries, and indices all narrower than int (uint8_t, uint16_t)
@@ -202,11 +203,11 @@ target_link_libraries(MallardCore PUBLIC Kokkos::kokkos Threads::Threads)
 # at the same width), so offsets reach 2^32 entries (common/view_entries.h), and that
 # rejects indices all narrower than int.
 set(view_offset_patched FALSE)
-if(USE_SYSTEM_KOKKOS)
+if(kokkos_SOURCE_DIR)
+    set(Mallard_KOKKOS_VIEW_HEADER ${kokkos_SOURCE_DIR}/core/src/Kokkos_View.hpp)
+else()
     get_target_property(kokkos_includes Kokkos::kokkoscore INTERFACE_INCLUDE_DIRECTORIES)
     find_file(Mallard_KOKKOS_VIEW_HEADER Kokkos_View.hpp PATHS ${kokkos_includes} NO_DEFAULT_PATH NO_CACHE)
-else()
-    set(Mallard_KOKKOS_VIEW_HEADER ${PROJECT_SOURCE_DIR}/src/external/kokkos/core/src/Kokkos_View.hpp)
 endif()
 if(Mallard_KOKKOS_VIEW_HEADER)
     file(READ ${Mallard_KOKKOS_VIEW_HEADER} kokkos_view)
@@ -238,8 +239,8 @@ if(Mallard_KOKKOS_VIEW_HEADER)
         target_compile_definitions(MallardCore PUBLIC Mallard_UNSIGNED_VIEW_OFFSETS)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${Mallard_KOKKOS_VIEW_HEADER})
         set(view_offset_patched TRUE)
-    elseif(NOT USE_SYSTEM_KOKKOS)
-        message(FATAL_ERROR "src/CMakeLists.txt: the bundled Kokkos_View.hpp no longer computes View offsets as the "
+    elseif(kokkos_SOURCE_DIR)
+        message(FATAL_ERROR "src/CMakeLists.txt: the pinned Kokkos's Kokkos_View.hpp no longer computes View offsets as the "
                             "offset patch expects; update the patch for this Kokkos version.")
     endif()
 endif()
@@ -252,7 +253,7 @@ endif()
 # them (type, default); a toml::value copy, toml::find or toml::find_or would not
 file(GLOB_RECURSE mallard_sources CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/src/*.h ${CMAKE_SOURCE_DIR}/src/*.cpp ${CMAKE_SOURCE_DIR}/test/*.h ${CMAKE_SOURCE_DIR}/test/*.cpp)
-list(FILTER mallard_sources EXCLUDE REGEX "/src/external/|/src/common/input\\.")
+list(FILTER mallard_sources EXCLUDE REGEX "/src/common/input\\.")
 foreach(source ${mallard_sources})
     file(STRINGS ${source} toml_values REGEX "toml::(value|table)([^_a-z]|$)|toml::find(_or)?<")
     if(toml_values)
@@ -359,12 +360,12 @@ target_include_directories(MallardCore PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gener
 # else possibly signed), so a View with more entries than common/view_entries.h
 # allows would alias them. Mallard compiles against a copy of Kokkos_BasicView.hpp
 # that checks every allocation against it.
-if(USE_SYSTEM_KOKKOS)
+if(kokkos_SOURCE_DIR)
+    set(Mallard_KOKKOS_BASIC_VIEW_HEADER ${kokkos_SOURCE_DIR}/core/src/View/Kokkos_BasicView.hpp)
+else()
     get_target_property(kokkos_includes Kokkos::kokkoscore INTERFACE_INCLUDE_DIRECTORIES)
     find_file(Mallard_KOKKOS_BASIC_VIEW_HEADER View/Kokkos_BasicView.hpp PATHS ${kokkos_includes}
               NO_DEFAULT_PATH NO_CACHE)
-else()
-    set(Mallard_KOKKOS_BASIC_VIEW_HEADER ${PROJECT_SOURCE_DIR}/src/external/kokkos/core/src/View/Kokkos_BasicView.hpp)
 endif()
 set(basic_view_patched FALSE)
 if(Mallard_KOKKOS_BASIC_VIEW_HEADER)
@@ -388,11 +389,11 @@ if(Mallard_KOKKOS_BASIC_VIEW_HEADER)
     endif()
 endif()
 if(NOT basic_view_patched)
-    if(USE_SYSTEM_KOKKOS)
+    if(NOT kokkos_SOURCE_DIR)
         message(WARNING "Mallard: this Kokkos's View/Kokkos_BasicView.hpp does not allocate as the View size check "
                         "in src/CMakeLists.txt expects, so oversized Views are not rejected.")
     else()
-        message(FATAL_ERROR "src/CMakeLists.txt: the bundled Kokkos_BasicView.hpp no longer allocates as the View "
+        message(FATAL_ERROR "src/CMakeLists.txt: the pinned Kokkos's Kokkos_BasicView.hpp no longer allocates as the View "
                             "size check expects; update the check for this Kokkos version.")
     endif()
 endif()
@@ -441,9 +442,10 @@ if(Mallard_ENABLE_CGNS)
 endif()
 
 # The commands of the mallard executable (cli.h), which the test suite also runs
-add_library(MallardCommands STATIC check_environment.cpp cli.cpp commands.cpp completion.cpp front_end.cpp install_verify.cpp run_main.cpp reactor_main.cpp mesh_convert.cpp info_main.cpp list_main.cpp expression_main.cpp diff_main.cpp extract_main.cpp convergence_main.cpp pack_main.cpp table_main.cpp session/session.cpp session/methods.cpp session/run_ctl.cpp)
+add_library(MallardCommands STATIC check_environment.cpp cli.cpp commands.cpp completion.cpp front_end.cpp install_verify.cpp run_main.cpp reactor_main.cpp mesh_convert.cpp info_main.cpp list_main.cpp expression_main.cpp diff_main.cpp extract_main.cpp convergence_main.cpp pack_main.cpp table_main.cpp validate_main.cpp session/session.cpp session/methods.cpp session/run_ctl.cpp)
 target_link_libraries(MallardCommands PUBLIC MallardCore)
 mallard_target_warnings(MallardCommands)
+target_sources(MallardCommands PRIVATE signal_main.cpp)
 
 add_executable(mallard main.cpp)
 target_link_libraries(mallard PRIVATE MallardCommands)

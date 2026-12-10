@@ -1,0 +1,54 @@
+# The viscous exact solutions of the validation page: `mallard validate viscous` runs Couette flow, Stokes'
+# first problem and conduction between walls on quadrilaterals and triangles (docs/guide/validation.md).
+[[case]]
+name = "viscous"
+title = "Viscous exact solutions"
+validates = "the viscous and heat fluxes of the Navier-Stokes equations (MUSCL, HLLC) with isothermal and moving walls, on quadrilaterals and right triangles"
+reference = "exact solutions: Couette flow u = U y, Stokes' first problem u = U erfc(y / 2 sqrt(nu t)), conduction T = 1.2 - 0.4 y"
+reference_kind = "exact"
+tags = ["viscous", "verification"]
+dim = 2
+cost = "about 6 minutes on 2 CPU threads"
+cpu_minutes = 12
+docs = ["validation.md#viscous-exact-solutions"]
+post = [["viscous.py"]]
+
+[[case.metric]]
+name = "couette_quads"
+quantity = "largest velocity error of Couette flow relative to U, 16 rows of quadrilaterals"
+max = 1e-11
+
+[[case.metric]]
+name = "couette_triangles"
+quantity = "largest velocity error of Couette flow relative to U, 16 rows of triangles"
+max = 1e-6
+
+[[case.metric]]
+name = "conduction_quads"
+quantity = "largest temperature error of conduction relative to the temperature difference, quadrilaterals"
+max = 1e-11
+
+[[case.metric]]
+name = "conduction_triangles"
+quantity = "largest temperature error of conduction relative to the temperature difference, triangles"
+max = 1.2e-5
+
+[[case.metric]]
+name = "stokes_quads_128"
+quantity = "largest velocity error of Stokes' first problem relative to U, 128 rows of quadrilaterals"
+max = 1.1e-4
+
+[[case.metric]]
+name = "stokes_triangles_128"
+quantity = "largest velocity error of Stokes' first problem relative to U, 128 rows of triangles"
+max = 1.03e-4
+
+[[case.metric]]
+name = "stokes_order_quads"
+quantity = "observed order of Stokes' first problem from 64 to 128 rows, quadrilaterals"
+min = 1.9
+
+[[case.metric]]
+name = "stokes_order_triangles"
+quantity = "observed order of Stokes' first problem from 64 to 128 rows, triangles"
+min = 1.8

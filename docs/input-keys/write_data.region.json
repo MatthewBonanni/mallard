@@ -1,11 +1,16 @@
 {
+ "description": "(`vtkhdf`, `vtu`) Default none, the whole mesh. A [region](docs/input.md#regions), inline or by name, whose snapshot to write instead: a filled region (an area in 2D) writes the cells it covers, with only their nodes, and `REGION_FRACTION`, each cell's volume fraction of it (a [moving](docs/guide/geometry.md#moving-regions) one, or one [defined by the solution](docs/guide/geometry.md#regions-defined-by-the-solution), the cells it covers at each write); a boundary zone (by name), another surface, curve or points of a region (one sample at each of its [elements](docs/guide/geometry.md#surfaces-and-curves-on-a-mesh)) or a probe type as a region (`cut_plane`, `line`, ...) writes the point values a `[[probes]]` entry with `sampling = \"point\"` writes there, as one `PREFIX.vtkhdf` PolyData of every snapshot (`vtkhdf`) or `PREFIX_NNNNNN.vtp` files and `PREFIX.pvd` (`vtu`): the `[[probes]]` `fields` as point values, any other variable as the value of each sample's cell; `\"domain\"` is the whole mesh. Every region is written at the end of the run too. Not for `xdmf`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
+ "form": "table",
  "set_in": [
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",
-  "examples/sedov_3d/input.toml"
+  "examples/droplet_turbulence/input.toml",
+  "examples/sedov_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml"
  ]
 }
