@@ -423,7 +423,7 @@ void Solver::device_step_body() {
         if (L.advanced) s(T) = record.t_end;
     });
     // At the time the step reached: nothing after a rejected step
-    if (particles) particles->inject(step_time_device());
+    if (particles) particles->inject(step_time_device(), state().flow, nccl_exchange);
     settle_injected_particles();
     if (particles && particles->get_sort_interval() > 0) {
         const Kokkos::View<uint32_t> due = particle_sort_due;

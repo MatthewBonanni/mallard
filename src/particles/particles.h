@@ -495,9 +495,12 @@ class Particles {
 
         /**
          * @brief The injectors emit from time t on, releasing the count of those that start by then (the first
-         *        call only: the run's start, after start_from_gas()).
+         *        call only: the run's start, after start_from_gas()). flow is the conservative state, which
+         *        weighs the faces of injectors weighted by mass flux (summed over the ranks with NCCL if use_nccl).
          */
-        void start_injection(double t) { injectors.start(t, injection_target()); }
+        void start_injection(double t, const StateView & flow, bool use_nccl) {
+            injectors.start(t, injection_target(), flow, use_nccl);
+        }
 
         /** @brief Whether injected solid particles take the gas velocity or temperature where they enter. */
         bool injects_at_gas() const { return is_solid && injectors.at_gas(); }
@@ -513,10 +516,10 @@ class Particles {
         /**
          * @brief After an accepted step, add the particles the injectors emitted up to time t_now, into the
          *        cells of this rank that hold them (particles::Injectors). On the device only: the device-time
-         *        overload is capturable in a step graph.
+         *        overload is capturable in a step graph. flow and use_nccl as for start_injection().
          */
-        void inject(rtype t_now);
-        void inject(const rtype * t_now);
+        void inject(rtype t_now, const StateView & flow, bool use_nccl);
+        void inject(const rtype * t_now, const StateView & flow, bool use_nccl);
 
         /** @brief Throw if injected particles found no free slot on some rank (collective). */
         void check_capacity() const;

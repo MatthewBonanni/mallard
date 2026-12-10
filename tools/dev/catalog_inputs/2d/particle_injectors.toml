@@ -72,6 +72,7 @@ mass_flow = 1e-3
 speed = 0.1
 direction = [1.0, 0.2]
 cone_angle = 10.0
+weighting = "mass_flux"
 diameter = {distribution = "rosin_rammler", size = 0.01, spread = 3.0, basis = "mass", min = 0.002, max = 0.05}
 
 [[particles.injectors]]
