@@ -472,10 +472,12 @@ TEST(BreakupTest, RejectedStepsBreakNoDropletUp) {
         const char * model = c.first.c_str();
         std::string text = thrown(c, 60);
         text.replace(text.find("\"SSPRK3\""), 8, "\"RDPK3Sp35\"");
-        text += "[numerics.error_control]\ntolerance = 1e-7\n";
-        // A first step ten times too long, so that the controller rejects steps whatever the droplets do
+        // A first step at an acoustic CFL number near 11, rejected for its truncation error alone: in both precisions
+        // its estimate is some fifty times the threshold. Round-off in the still air's pressure fluxes puts estimates
+        // of order one into single precision's momentum at a tolerance of 1e-7, which would leave rejections to chance
+        text += "[numerics.error_control]\ntolerance = 1e-5\n";
         const size_t dt = text.find("dt = ");
-        text.replace(dt, text.find('\n', dt) - dt, "dt = 2e-5");
+        text.replace(dt, text.find('\n', dt) - dt, "dt = 4e-4");
         std::vector<particles::Record> runs[2];
         for (const bool device : {false, true}) {
             std::string input = text;
@@ -493,6 +495,9 @@ TEST(BreakupTest, RejectedStepsBreakNoDropletUp) {
             EXPECT_EQ(runs[1][k].m, runs[0][k].m) << model << " droplet " << k;
             EXPECT_EQ(runs[1][k].w, runs[0][k].w) << model << " droplet " << k;
         }
+        uint64_t broken = 0;
+        for (const auto & r : runs[0]) broken += r.w != WEIGHT ? 1u : 0u;
+        EXPECT_GT(broken, 0u) << model;
     }
 }
 
