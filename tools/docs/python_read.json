@@ -1,0 +1,434 @@
+[
+ {
+  "case": "tut2d",
+  "file": "vtkhdf.vtkhdf",
+  "task": "field",
+  "mallard": [
+   0.1285,
+   0.22,
+   50.65625
+  ],
+  "pvbatch": [
+   0.079,
+   7.32,
+   339.0078125
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "tut2d",
+  "file": "vtkhdf.vtkhdf",
+  "task": "probe",
+  "mallard": [
+   0.1392,
+   0.23,
+   72.0625
+  ],
+  "pvbatch": [
+   0.1607,
+   7.01,
+   390.40625
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "tut2d",
+  "file": "vtkhdf.vtkhdf",
+  "task": "average",
+  "mallard": [
+   0.1262,
+   0.21,
+   51.015625
+  ],
+  "pvbatch": [
+   0.0911,
+   6.73,
+   364.58984375
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "tut2d",
+  "file": "xdmf.xmf",
+  "task": "field",
+  "mallard": [
+   0.1321,
+   0.23,
+   54.65625
+  ],
+  "pvbatch": [
+   0.1569,
+   7.77,
+   339.875
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "tut2d",
+  "file": "xdmf.xmf",
+  "task": "probe",
+  "mallard": [
+   0.1459,
+   0.23,
+   73.3125
+  ],
+  "pvbatch": [
+   0.4972,
+   7.83,
+   399.28515625
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "tut2d",
+  "file": "xdmf.xmf",
+  "task": "average",
+  "mallard": [
+   0.1252,
+   0.21,
+   54.265625
+  ],
+  "pvbatch": [
+   0.5021,
+   8.47,
+   382.3125
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "tut2d",
+  "file": "pvtu.pvd",
+  "task": "field",
+  "mallard": [
+   0.1477,
+   0.27,
+   45.90625
+  ],
+  "pvbatch": [
+   0.0862,
+   8.61,
+   336.1171875
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "tut2d",
+  "file": "pvtu.pvd",
+  "task": "probe",
+  "mallard": [
+   0.1453,
+   0.23,
+   68.0625
+  ],
+  "pvbatch": [
+   0.2485,
+   7.14,
+   389.1640625
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "tut2d",
+  "file": "pvtu.pvd",
+  "task": "average",
+  "mallard": [
+   0.1298,
+   0.2,
+   47.15625
+  ],
+  "pvbatch": [
+   0.214,
+   7.06,
+   368.6015625
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big2d",
+  "file": "vtkhdf.vtkhdf",
+  "task": "field",
+  "mallard": [
+   0.1264,
+   0.2,
+   80.953125
+  ],
+  "pvbatch": [
+   0.0901,
+   6.82,
+   399.0859375
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big2d",
+  "file": "vtkhdf.vtkhdf",
+  "task": "probe",
+  "mallard": [
+   0.2792,
+   0.35,
+   296.109375
+  ],
+  "pvbatch": [
+   0.8628,
+   7.72,
+   639.7421875
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big2d",
+  "file": "vtkhdf.vtkhdf",
+  "task": "average",
+  "mallard": [
+   0.1283,
+   0.2,
+   88.765625
+  ],
+  "pvbatch": [
+   0.2317,
+   8.14,
+   581.43359375
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big2d",
+  "file": "xdmf.xmf",
+  "task": "field",
+  "mallard": [
+   0.1402,
+   0.22,
+   110.546875
+  ],
+  "pvbatch": [
+   0.8523,
+   8.06,
+   458.73828125
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big2d",
+  "file": "xdmf.xmf",
+  "task": "probe",
+  "mallard": [
+   0.3352,
+   0.42,
+   333.078125
+  ],
+  "pvbatch": [
+   4.3627,
+   12.04,
+   885.71875
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big2d",
+  "file": "xdmf.xmf",
+  "task": "average",
+  "mallard": [
+   0.1675,
+   0.27,
+   118.390625
+  ],
+  "pvbatch": [
+   3.9549,
+   12.5,
+   827.15625
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big2d",
+  "file": "pvtu.pvd",
+  "task": "field",
+  "mallard": [
+   0.1503,
+   0.24,
+   61.5625
+  ],
+  "pvbatch": [
+   0.2253,
+   9.11,
+   437.15625
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big2d",
+  "file": "pvtu.pvd",
+  "task": "probe",
+  "mallard": [
+   0.3257,
+   0.42,
+   293.125
+  ],
+  "pvbatch": [
+   0.7208,
+   8.6,
+   721.828125
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big2d",
+  "file": "pvtu.pvd",
+  "task": "average",
+  "mallard": [
+   0.1546,
+   0.23,
+   61.5
+  ],
+  "pvbatch": [
+   0.3862,
+   7.86,
+   695.4375
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big3d",
+  "file": "vtkhdf.vtkhdf",
+  "task": "field",
+  "mallard": [
+   0.1654,
+   0.29,
+   81.453125
+  ],
+  "pvbatch": [
+   0.1059,
+   7.88,
+   430.36328125
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big3d",
+  "file": "vtkhdf.vtkhdf",
+  "task": "probe",
+  "mallard": [
+   0.4296,
+   0.51,
+   449.125
+  ],
+  "pvbatch": [
+   1.3524,
+   8.61,
+   752.08984375
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big3d",
+  "file": "vtkhdf.vtkhdf",
+  "task": "average",
+  "mallard": [
+   0.1442,
+   0.24,
+   89.453125
+  ],
+  "pvbatch": [
+   0.2049,
+   7.4,
+   665.64453125
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big3d",
+  "file": "xdmf.xmf",
+  "task": "field",
+  "mallard": [
+   0.1467,
+   0.23,
+   117.609375
+  ],
+  "pvbatch": [
+   1.3523,
+   8.48,
+   496.77734375
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big3d",
+  "file": "xdmf.xmf",
+  "task": "probe",
+  "mallard": [
+   0.4653,
+   0.54,
+   469.515625
+  ],
+  "pvbatch": [
+   7.01,
+   13.95,
+   1122.20703125
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big3d",
+  "file": "xdmf.xmf",
+  "task": "average",
+  "mallard": [
+   0.1384,
+   0.21,
+   124.859375
+  ],
+  "pvbatch": [
+   6.6288,
+   13.47,
+   1039.78515625
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big3d",
+  "file": "pvtu.pvd",
+  "task": "field",
+  "mallard": [
+   0.1357,
+   0.22,
+   63.484375
+  ],
+  "pvbatch": [
+   0.1495,
+   6.71,
+   491.00390625
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big3d",
+  "file": "pvtu.pvd",
+  "task": "probe",
+  "mallard": [
+   0.4452,
+   0.54,
+   450.453125
+  ],
+  "pvbatch": [
+   0.8875,
+   7.73,
+   825.390625
+  ],
+  "agreement": "identical"
+ },
+ {
+  "case": "big3d",
+  "file": "pvtu.pvd",
+  "task": "average",
+  "mallard": [
+   0.1516,
+   0.23,
+   63.21875
+  ],
+  "pvbatch": [
+   0.5405,
+   7.25,
+   758.6875
+  ],
+  "agreement": "identical"
+ }
+]
