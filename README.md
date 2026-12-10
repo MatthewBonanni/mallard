@@ -119,7 +119,7 @@ Prefer a GUI? [Mallard's desktop app](https://github.com/MatthewBonanni/mallard-
 - Results where the run is: snapshots, probes, statistics, spectra, force coefficients, and run comparison
 - Remote runs on Slurm, PBS, LSF, and Kubernetes, with Mallard installed there for you
 
-[^windows]: On Windows, the app runs simulations only on a remote machine with a [supported system](https://matthewbonanni.github.io/mallard/docs/installation/#supported-platforms); local runs are not supported.
+[^windows]: On Windows, the app runs simulations only on a remote machine with a [supported operating system](https://matthewbonanni.github.io/mallard/docs/installation/#supported-platforms); local runs are not supported.
 
 ## Contributing
 
