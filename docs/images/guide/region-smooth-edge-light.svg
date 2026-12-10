@@ -861,28 +861,28 @@ L 410.798984 191.376
    <g id="legend_1">
     <g id="PathCollection_3">
      <g>
-      <use xlink:href="#mf99e69f8ec" x="61.518984" y="148.36975" style="fill: #2f6db5; fill-opacity: 0.7"/>
+      <use xlink:href="#mf99e69f8ec" x="267.061484" y="82.562375" style="fill: #2f6db5; fill-opacity: 0.7"/>
      </g>
     </g>
     <g id="text_17">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="79.518984" y="150.99475" transform="rotate(-0 79.518984 150.99475)">cells, sharp, R = 0.32</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="285.061484" y="85.187375" transform="rotate(-0 285.061484 85.187375)">cells, sharp, R = 0.32</text>
     </g>
     <g id="PathCollection_4">
      <g>
-      <use xlink:href="#me0a41997f3" x="61.518984" y="162.954125" style="fill: #d9730d; fill-opacity: 0.7"/>
+      <use xlink:href="#me0a41997f3" x="267.061484" y="97.14675" style="fill: #d9730d; fill-opacity: 0.7"/>
      </g>
     </g>
     <g id="text_18">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="79.518984" y="165.579125" transform="rotate(-0 79.518984 165.579125)">cells, edge = 0.16, R = 0.3</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="285.061484" y="99.77175" transform="rotate(-0 285.061484 99.77175)">cells, edge = 0.16, R = 0.3</text>
     </g>
     <g id="line2d_15">
-     <path d="M 51.518984 176.791625 
-L 61.518984 176.791625 
-L 71.518984 176.791625 
+     <path d="M 257.061484 110.98425 
+L 267.061484 110.98425 
+L 277.061484 110.98425 
 " style="fill: none; stroke: #1f1a1d; stroke-width: 1.6; stroke-linecap: square"/>
     </g>
     <g id="text_19">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="79.518984" y="180.291625" transform="rotate(-0 79.518984 180.291625)">smoothstep indicator</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="285.061484" y="114.48425" transform="rotate(-0 285.061484 114.48425)">smoothstep indicator</text>
     </g>
    </g>
   </g>

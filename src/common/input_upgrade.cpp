@@ -189,6 +189,19 @@ auto & entries_of(V & node) {
     }
 }
 
+/** @brief Removes a key and keeps the order of the rest; toml11 before 4.4 has no ordered_map::erase. */
+template <typename Map>
+void erase_key(Map & entries, const std::string & key) {
+    if constexpr (requires { entries.pop_back(); }) {
+        const auto it = entries.find(key);
+        if (it == entries.end()) return;
+        std::rotate(it, std::next(it), entries.end());
+        entries.pop_back();
+    } else {
+        entries.erase(key);
+    }
+}
+
 template <typename V>
 void find_keys(V & node, const Path & path, size_t k, Concrete & at, std::vector<Concrete> & out) {
     if (!node.is_table() || !entries_of(node).contains(path[k].key)) return;
@@ -463,7 +476,7 @@ std::vector<Finding> transform(V & root, const Rules & table, const std::string 
                 }
                 entries_of(*new_parent)[to.back().first] = value;
             }
-            entries_of(*at(root, parent(key))).erase(key.back().first);
+            erase_key(entries_of(*at(root, parent(key))), key.back().first);
         }
     }
     findings.insert(findings.end(), option_findings.begin(), option_findings.end());
@@ -487,7 +500,7 @@ std::vector<Finding> transform(V & root, const Rules & table, const std::string 
                 element[rule.key] = V(names);
                 array.as_array().push_back(V(element));
             }
-            entries_of(*at(root, parent(key))).erase(key.back().first);
+            erase_key(entries_of(*at(root, parent(key))), key.back().first);
         }
     }
     return findings;
