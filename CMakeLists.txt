@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.2)
-project(Mallard VERSION 0.11.0 LANGUAGES CXX)
+project(Mallard VERSION 0.12.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 
 set(mallard_compiler_minimums GNU 15 Clang 22 AppleClang 21)
@@ -533,9 +533,10 @@ if(${PROJECT_NAME}_ENABLE_TESTS AND ${PROJECT_NAME}_INSTALL_TESTS)
     install(TARGETS mallard-test RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} OPTIONAL)
     install(DIRECTORY test/data DESTINATION ${CMAKE_INSTALL_DATADIR}/mallard/test)
 endif()
-# Case templates (mallard new) and what they are made from: bin/../share/mallard.
+# Case templates (mallard new), what they are made from, and the validation cases (mallard validate):
+# bin/../share/mallard.
 # Examples keep their relative paths to ../../mechanisms
-install(DIRECTORY templates examples mechanisms tools tutorials
+install(DIRECTORY templates examples mechanisms tools tutorials validation
     DESTINATION ${CMAKE_INSTALL_DATADIR}/mallard
     USE_SOURCE_PERMISSIONS
     PATTERN __pycache__ EXCLUDE
