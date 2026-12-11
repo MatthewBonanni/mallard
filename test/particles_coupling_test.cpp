@@ -505,6 +505,26 @@ TEST(ParticleCouplingTest, DispersedPhaseFieldsOfAUniformSuspension) {
     }
 }
 
+TEST(ParticleCouplingTest, DispersedPhaseSourcesHaveNoHistoryForceBeforeTheFirstStep) {
+    // Before any step the Basset history is empty: the explicit source is the drag alone
+    const uint32_t n = 8;
+    const double tau = 0.1, density = 1000.0, weight = 50.0;
+    const double d = diameter_for(tau, density), m = sphere_mass(density, d), V = cell_volume(n);
+    const std::string input =
+        box(n, strings("0.2", "0.0", "0.0"), run(1, 0.01),
+            sphere(density, tau, weight, "velocity = " + numbers(1.0, 0.5, 0.0) + "\nforces = [\"basset_history\"]\n") +
+                every_cell(n));
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(input));
+    solver.update_particle_fields();
+    const auto f = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), solver.get_particle_fields());
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+        EXPECT_NEAR(static_cast<double>(f(c, N_DIM + 3)), weight * m * (1.0 - 0.2) / tau / V, roundoff(1e-10));
+        EXPECT_NEAR(static_cast<double>(f(c, N_DIM + 4)), weight * m * 0.5 / tau / V, roundoff(1e-10));
+    }
+}
+
 TEST(ParticleCouplingTest, TwoWayCouplingNeedsSolidParticles) {
     std::string input = box(8, strings("0.0", "0.0", "0.0"), run(1, 0.01), "points = [" + numbers(0.5, 0.5, 0.25) + "]\n");
     input.replace(input.find("type = \"solid\""), 14, "type = \"tracer\"");

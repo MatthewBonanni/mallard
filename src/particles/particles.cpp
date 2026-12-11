@@ -1152,6 +1152,9 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
     const particles::Droplet drop = droplet;
     const auto Y = scalars;
     const auto scratch = work;
+    const auto a = aux;
+    const bool history = solid.history;
+    const uint32_t history_at = quantities.n_aux();
     constexpr uint32_t MAX_START = particles::Droplet::N_START;
     static_assert(particles::Solid::TAU_T + 1 <= MAX_START);
     gated::parallel_for("particle_field_sources", capacity, KOKKOS_LAMBDA(const uint32_t s) {
@@ -1169,7 +1172,13 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
             drop.rates(Ws, G, &Y(pc(s), 0), y, 0.0_r, true, start, rate, &scratch(s, 0));
             drop.exchange(y, rate, o);
         } else {
-            sphere.rates(Ws, G, y, 0.0_r, true, start, rate);
+            // The history force from the history as the last step's start left it (none before the first step),
+            // on a copy, which the rates do not advance at that time
+            rtype h[particles::Solid::T_REF + 1];
+            const bool started = history && a(s, history_at + particles::Solid::T_REF) > 0.0_r;
+            if (started) for (uint32_t j = 0; j <= particles::Solid::T_REF; j++) h[j] = a(s, history_at + j);
+            sphere.rates(Ws, G, y, 0.0_r, true, start, rate, started ? h : nullptr,
+                         started ? h[particles::Solid::T_LAST] : 0.0_r);
             sphere.exchange(y, rate, o);
         }
         FOR_I_CONSERVATIVE values(s, i) = static_cast<double>(parcel * o[i]);
