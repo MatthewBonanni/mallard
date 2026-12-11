@@ -762,7 +762,9 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
             }
             FOR_I_DIM p.direction[i] = static_cast<rtype>(dir[i]);
             double cone_degrees = std::numeric_limits<double>::quiet_NaN();
-            if (expression_at(e, "cone_angle")) {
+            if (p.gas_velocity) {
+                cone_degrees = 0.0;
+            } else if (expression_at(e, "cone_angle")) {
                 compile(p, info, setting::CONE_ANGLE, e, "cone_angle", where, dim::angle_degrees, "0.0");
             } else {
                 cone_degrees = find_double_or(e, "cone_angle", dim::angle_degrees, 0.0);

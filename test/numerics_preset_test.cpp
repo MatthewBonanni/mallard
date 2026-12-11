@@ -296,6 +296,7 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"flame_turbulence/les.toml", "les", 3, H2_AIR_INIT, {}, ""},
     {"forced_isotropic_turbulence/input.toml", "high_order", 3, "", {}, ""},
     {"isotropic_turbulence/input.toml", "high_order", 3, "", {}, ""},
+    {"particle_clustering/input.toml", "high_order", 3, "", {}, ""},
     {"rotational_sector/annulus_3d.toml", "high_order", 3, "", {}, ""},
     {"rotational_sector/sector_3d.toml", "high_order", 3, "", {}, ""},
     {"sedov_3d/input.toml", "second_order", 3, "", {}, ""},
