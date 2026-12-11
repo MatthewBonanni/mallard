@@ -406,7 +406,8 @@ struct Solid {
      *        step (its start) writes start (n_start() values), which every
      *        stage reads: the relaxation times there decide which relaxations
      *        are exponential over the step. With the history force, history
-     *        is the particle's History and t the stage time.
+     *        is the particle's History and t the stage time; without one
+     *        (null), no history force.
      */
     KOKKOS_INLINE_FUNCTION void rates(const rtype * W, const rtype * G, const rtype * y, const rtype dt, const bool first,
                                       rtype * start, rtype * rate, rtype * history_values = nullptr,
@@ -414,8 +415,9 @@ struct Solid {
         const rtype T_gas = W[N_DIM + 1] / (W[0] * gas.R);
         const rtype Tp = heated() ? temperature(y) : T_gas;
         rtype basset[N_DIM];
-        if (history) history_integral(W, y, dt, first, t, history_values, basset);
-        const Response r = response(W, G, y, Tp, history ? basset : nullptr);
+        const bool with_history = history && history_values;
+        if (with_history) history_integral(W, y, dt, first, t, history_values, basset);
+        const Response r = response(W, G, y, Tp, with_history ? basset : nullptr);
         const rtype * u = W + 1;
         if (first) {
             FOR_I_DIM {
