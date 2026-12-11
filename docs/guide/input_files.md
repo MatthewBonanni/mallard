@@ -795,7 +795,13 @@ that is not its row's, and `input_catalog.py docs --write` rewrites them.
 `mallard list keys` shows that catalog as tables, one per input table, with
 each key's type, units, default (`unset: ...` for a key with none) and accepted values, and each table's form:
 a `table`, an `array` of tables (`[[boundaries]]`) or `named` entries under
-names the input chooses (`[regions]`, `X`), the `form` of its JSON; `mallard list keys
+names the input chooses (`[regions]`, `X`), the `form` of its JSON. Where setup describes the
+values of a key, the catalog says what each does (`value_notes`), and for
+opt-in extras whose cost buys nothing else on the same case, such as the forces
+of solid particles, rates each `cheap`, `moderate` or `expensive` with a
+one-line reason (the text tables show the rating after each value). Choices
+that trade cost for accuracy or physics, such as the face reconstruction or
+the gas model, have no rating. `mallard list keys
 input.toml` shows the catalog of one case (what `--catalog` writes, with
 whether the input sets each key, read without the mesh; an optional table the
 input does not set, as `[boundaries.turbulence]`, has the `type` and `form` of
