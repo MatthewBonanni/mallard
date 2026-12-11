@@ -163,6 +163,25 @@ def test_to_xarray_without_xarray_names_the_extra(run, monkeypatch):
         mallard.open(run / "snapshots_series.vtkhdf").to_xarray()
 
 
+def test_without_mallard_errors_name_the_wheels_and_pure_readers_still_work(monkeypatch):
+    from mallard import vtu
+    monkeypatch.delenv("MALLARD_LIBRARY", raising=False)
+    monkeypatch.delenv("MALLARD_EXECUTABLE", raising=False)
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(mallard._lib, "_search_dirs", lambda: [])
+    mallard._lib.libraries.cache_clear()
+    try:
+        d = os.path.join(FORMATS, "v0.10.0")
+        with pytest.raises(RuntimeError, match="uv pip install mallard-python"):
+            mallard.open(os.path.join(d, "snapshots_series.vtkhdf"))
+        with pytest.raises(RuntimeError, match="uv pip install mallard-solver"):
+            mallard.info(os.path.join(d, "snapshots_series.vtkhdf"))
+        points = vtu.read_vtu_cells(os.path.join(d, "snapshots_vtu_000000.vtu"))[0]
+        assert points.shape[1] == 3 and len(points) > 0
+    finally:
+        mallard._lib.libraries.cache_clear()
+
+
 def test_reads_view_the_readers_memory(run):
     def owner(a):
         while isinstance(a, np.ndarray):
