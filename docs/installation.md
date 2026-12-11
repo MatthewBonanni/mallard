@@ -9,23 +9,10 @@ Pick your situation, copy the commands, and check the install with `mallard inst
 ```sh
 spack install mallard                       # CPUs; for GPUs: +cuda cuda_arch=80 (A100), 90 (H100); +rocm amdgpu_target=gfx942 (MI300X)
 spack load mallard && mallard install verify
+# as a module of your own: see Modules (HPC) below
 ```
 
-**Linux or macOS (Apple silicon), with no compiler.** The [wheels on PyPI](#pypi) (CPU, one node), with [uv](https://docs.astral.sh/uv/getting-started/installation/):
-
-```sh
-uv tool install mallard-solver
-mallard install verify
-```
-
-**Everything (solver, Python API, desktop GUI in your browser)**, the same way:
-
-```sh
-uv tool install "mallard-solver[gui]"      # NVIDIA GPUs: "mallard-solver[gui,cuda]"
-mallard install verify && mallard-gui
-```
-
-**Linux with no root, no compiler and no Python.** A [portable binary](#portable-binaries) (CPU):
+**Linux with no root and no compiler.** A [portable binary](#portable-binaries) (CPU):
 
 ```sh
 v=0.12.0 mpi=mpich   # or mpi=openmpi: match your cluster's MPI (mpirun --version)
@@ -33,6 +20,7 @@ a=mallard-$v-linux-$(uname -m)-cpu-$mpi.tar.gz
 curl -fL --remote-name-all https://github.com/MatthewBonanni/mallard/releases/download/v$v/$a{,.sha256}
 sha256sum -c $a.sha256 && tar -xzf $a && export PATH=$PWD/${a%.tar.gz}/bin:$PATH
 mallard install verify
+# as a module (0.12.1 and newer): module use $PWD/${a%.tar.gz}/share/modulefiles && module load mallard
 ```
 
 **Apptainer or Singularity, on a cluster** ([container](#container); `:cuda` and `--nv` for NVIDIA GPUs):
@@ -63,7 +51,6 @@ Then run a case of your own: `mallard new cylinder && cd cylinder && mallard -i 
 
 | | Best for | Limits | Compiling |
 |---|---|---|---|
-| [PyPI](#pypi): `uv tool install mallard-solver` | Laptops and workstations, Linux or macOS: one command, no compiler | One node, no MPI; CPU (NVIDIA GPUs with `[cuda]`) | None |
 | [Container](#container) (Docker, Apptainer, Kubernetes) | Trying Mallard; Docker or Apptainer users; Kubernetes, multi-node included | The image's own MPI | None |
 | [Portable binaries](#portable-binaries) | Linux CPU runs with no compiling, with an MPICH-based MPI or Open MPI | CPU only; built for a generic CPU target | None |
 | [Spack](#spack) | Clusters, workstations, and GPUs: the fastest build for your machine, with your compilers, MPI, and GPUs | Slow for changing Mallard: each edit rebuilds through Spack (`spack develop`) | Yes, by Spack |
@@ -75,7 +62,7 @@ Every way installs the same things:
 - the examples, mechanisms, tools, and tutorials under `share/mallard`, with tab completion for bash, zsh, and fish ([shell completion](guide/cli.md#shell-completion));
 - except in the portable binaries, the [Python package](guide/python.md) `mallard`, which reads every output into numpy arrays ([Python package](#python-package)).
 
-`uv pip install mallard-python` installs the Python API alone, with its reader library, to read output where Mallard is not installed ([Python](guide/python.md#installing)).
+To read output where Mallard is not installed, `pip install mallard-python` installs the Python package alone, with its reader library ([Python](guide/python.md#installing)).
 
 Each needs a [supported platform](#supported-platforms) to build on: GCC 15, Clang 22, or Apple Clang 21 (Xcode 26.4) or newer, and CMake 4.2 or newer.
 
@@ -95,7 +82,7 @@ Mallard supports the two newest major releases of GCC and of Clang, the current 
 | Containers (`docker/`), Spack on Ubuntu | x86-64, arm64 | GCC 15 | 4.2, 4.4 | CUDA 13.5 | `release.yml/cpu`, `release.yml/cuda`, `release.yml/spack` |
 | Portable binaries (built on AlmaLinux 8, run on glibc 2.28 and newer) | x86-64, arm64 | GCC 16 (gcc-toolset) | manylinux's | | `release.yml/archive` |
 | Source archive, built offline on Ubuntu 26.04 | x86-64 | GCC 15 | 4.2 | | `release.yml/source` |
-| Wheels of `mallard-solver` and `mallard-python` (glibc 2.28 and newer, macOS 14 and newer) | x86-64, arm64 (Linux); arm64 (macOS) | GCC 16 (gcc-toolset); Apple Clang | manylinux's; the runner's | | `release.yml/wheel` |
+| Wheels of the Python package (`pip install mallard-python`: glibc 2.28 and newer, macOS 14 and newer) | x86-64, arm64 (Linux); arm64 (macOS) | GCC 16 (gcc-toolset); Apple Clang | manylinux's; the runner's | | `release.yml/wheel` |
 
 The GPU builds are compiled in CI on every change to device code; only the NVIDIA A100 also runs them ([GPU CI](guide/support.md#builds)). ROCm and oneAPI are tested on x86-64 only.
 
@@ -129,15 +116,6 @@ Mallard calls only the standard MPI C API, found through CMake's `find_package(M
 - Compilers older than the minimums above, `nvc++`, and vendor MPIs (Cray MPICH, Intel MPI, MVAPICH, HPE MPI, IBM Spectrum MPI).
 - Real TOSS or HPE Cray systems; the UBI jobs stand in for RHEL-based clusters.
 - GPUs other than the NVIDIA A100, and AMD or Intel GPUs at all (their builds compile only).
-
-## PyPI
-
-Two distributions on PyPI, wheels for Linux (x86-64 and arm64, glibc 2.28 and newer) and macOS 14 and newer (Apple silicon), each for every Python 3.10 or newer:
-
-- `mallard-solver`: Mallard itself. `mallard`, `mallard2d` and `mallard3d`, the examples, mechanisms and templates, and the Python package. `uv tool install mallard-solver` puts the commands on `PATH` in an environment of their own; `uv pip install mallard-solver` (or `pip install`) adds them to the current environment instead, with `import mallard`. `[gui]` adds the [desktop app](https://github.com/MatthewBonanni/mallard-gui) and its command `mallard-gui`.
-- `mallard-python`: the [Python package](guide/python.md) alone, to read output on a machine without Mallard.
-
-The solvers run on one node, CPU only: OpenMP on Linux, Kokkos' Threads on macOS, with HDF5, CGNS and zlib, and no MPI. For several nodes use the [container](#container), the [portable binaries](#portable-binaries) or [Spack](#spack), which is also the fastest build for a given machine. On x86-64 the wheel carries the solvers built twice, and runs the x86-64-v3 build (AVX2 and FMA) where the CPU has it; `MALLARD_CPU=baseline` runs the generic one. The examples are under `$(python -c 'import mallard; print(mallard.share())')`, the directory the other installs call `MALLARD_SHARE`; `mallard new` finds them by itself. `uv tool upgrade mallard-solver` upgrades. The wheels install no shell completion: `mallard completion bash` (or `zsh`, `fish`) prints it.
 
 ## Container
 
@@ -240,6 +218,60 @@ spack install mallard +coolprop                          # named droplet liquids
 `spack load mallard` also puts the [Python package](guide/python.md) on `PYTHONPATH`, with Spack's Python and numpy: `python3 -c 'import mallard'` works with no other step. `spack install mallard ~python` leaves out the package, Python and numpy; the library stays, for the [C++ API](guide/cpp_api.md).
 
 For tab completion, add `source <(mallard completion bash)` (or the [zsh or fish line](guide/cli.md#shell-completion)) to the shell's startup file, after `spack load mallard`. Spack builds its own Kokkos to match. A cluster's MPI, CUDA or compilers can be registered with `spack external find` (e.g. `spack external find openmpi cuda`).
+
+## Modules (HPC)
+
+### Your own module
+
+Sites rarely provide Mallard, so most users make their own module: it takes about a minute and needs no admin. Each way below gives a Tcl modulefile, which Lmod and Environment Modules both read.
+
+**Your own Spack install.** Spack writes no modulefiles until enabled. Then it writes one for every installed package (`mallard`'s loads its dependencies'), and for later installs as they install:
+
+```sh
+spack config add 'modules:default:enable:[tcl]'
+spack config add 'modules:default:arch_folder:false'
+spack module tcl refresh -y
+module use $(spack location -r)/share/spack/modules && module load mallard
+echo "module use $(spack location -r)/share/spack/modules" >> ~/.bashrc   # at every login
+```
+
+Keep the hash in the module names (Spack's default): without it (`hash_length: 0`), two installs of one name and version stop the refresh with `Name clashes detected`, and it writes nothing.
+
+**A portable binary** (0.12.1 and newer) carries its modulefile, for wherever it is unpacked; across nodes, load the site's MPI module too ([portable binaries](#portable-binaries)):
+
+```sh
+m=$PWD/mallard-<version>-linux-<arch>-cpu-<mpi>/share/modulefiles
+module use $m && module load mallard
+echo "module use $m" >> ~/.bashrc   # at every login
+```
+
+**A source build**: `cmake --install` (0.12.1 and newer) installs the same modulefile, so `module use <prefix>/share/modulefiles && module load mallard`. `uv tool install mallard-solver` (0.12.1) needs no module: `uv tool update-shell` puts its commands on `PATH`.
+
+Slurm jobs start with the environment they were submitted from (`--export=ALL`, the default), modules included; a job submitted from elsewhere loads it in its script, `module use <dir> && module load mallard`.
+
+### If your center provides Mallard
+
+Find it with `module avail mallard` (or `module spider mallard` with Lmod), then load it and check it in a short job on the partition the runs will use:
+
+```sh
+module load mallard
+srun -n 1 -c 4 mallard install verify --kokkos-num-threads=4
+```
+
+### Site admins
+
+Spack's [module guide](https://spack.readthedocs.io/en/latest/module_file_support.html) covers `modules.yaml`. A minimal Lmod hierarchy, then `spack module lmod refresh -y` and `module use <root>/Core` (by default `$(spack location -r)/share/spack/lmod`). `core_compilers` names the system's compiler (`spack compilers`); unset, Spack guesses it from a compiler in a system directory such as `/usr/bin`, and stops with `core_compilers must be set` when there is none:
+
+```yaml
+modules:
+  default:
+    enable: [lmod]
+    arch_folder: false
+    lmod:
+      core_compilers: [gcc@11.5.0]   # the system's compiler
+      hierarchy: [mpi]
+      hide_implicits: true
+```
 
 ## From source
 
