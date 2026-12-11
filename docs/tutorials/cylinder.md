@@ -90,7 +90,7 @@ number rising from 0.2 to about 0.3 as the flow accelerates around the cylinder.
 ## 5. Forces
 
 `forces_cylinder.csv` holds, every 20 steps, `step, t` and the force on the wall, split into pressure
-and viscous parts: `Fx_pressure, Fy_pressure, Fx_viscous, Fy_viscous`, per unit depth. Divided by the
+and viscous parts: `F_X_PRESSURE, F_Y_PRESSURE, F_X_VISCOUS, F_Y_VISCOUS`, per unit depth. Divided by the
 dynamic pressure times the diameter, ½ ρ U² D = 0.02, they give the drag and lift coefficients:
 
 ```bash
@@ -144,4 +144,5 @@ of it.
   ([curved boundaries](../guide/meshes.md#curved-boundaries)).
 
 Next: [Supersonic flow over a cone](cone.md), in 3D; or measure this wake further, with regions, fluxes and
-phase averages, in [Measuring a flow](measuring.md).
+phase averages, in [Measuring a flow](measuring.md), or with tracer particles in
+[Tracers in a cylinder wake](tracers.md).

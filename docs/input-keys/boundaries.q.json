@@ -1,11 +1,26 @@
 {
+ "description": "(`wall_heat_flux`) Heat flux into the fluid [W/m^2]",
  "dimension": "heat flux (kg s^-3)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundaries",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "n",
+   "n_m",
+   "u",
+   "u_m"
+  ]
+ },
  "required": true,
  "set_in": [
   "examples/heated_wall/input.toml"
  ],
- "type": "number"
+ "type": "number",
+ "when": "type = \"wall_heat_flux\""
 }

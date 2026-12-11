@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iomanip>
 #include <map>
 #include <memory>
@@ -26,6 +27,9 @@
 
 #include "data_paths.h"
 #include "flamelet.h"
+#ifdef Mallard_HAS_HDF5
+#include "hdf5_util.h"
+#endif
 #include "output_reader.h"
 #include "scratch.h"
 #include "solver.h"
@@ -140,9 +144,7 @@ TEST(FlameletSolverTest, ClosedReactorFollowsTheTabulatedSource) {
           << flamelet_physics("solver_reactor.h5", "euler");
     Solver solver;
     run(solver, input.str());
-    const flamelet::FlameletModel table(std::make_shared<const flamelet::Table>(
-                                            flamelet::Table::read(TABLES + "solver_reactor.h5")),
-                                        false);
+    const flamelet::FlameletModel table(flamelet::Table::read(TABLES + "solver_reactor.h5"), false);
     const double t_end = double(solver.get_time());
     const double C = C_max * (1.0 - std::exp(-t_end / tau));
     double U0[N_CONSERVATIVE], rhoY0[2], u[3] = {0.0, 0.0, 0.0};
@@ -157,6 +159,51 @@ TEST(FlameletSolverTest, ClosedReactorFollowsTheTabulatedSource) {
         EXPECT_NEAR(double(solver.h_species(c, 1)) / rho_c, C, tol(1e-6, 1e-4) * C_max);
         EXPECT_NEAR(double(solver.h_primitives(c, N_DIM + 1)), T_end, tol(1e-6, 1e-4) * T_end);
         EXPECT_NEAR(double(solver.h_primitives(c, N_DIM)), rho_c * th.R * T_end, tol(1e-6, 1e-4) * p);
+    }
+}
+
+// The closed reactor's box, uniform in Z and C and moving at a uniform velocity, with [chemistry] enabled = false:
+// C has no source, so every cell keeps its rho Z, rho C and flow state to round-off, while the
+// same box with enabled = true reacts exactly as without [chemistry]. Catches the table's omega_C applied to an
+// inert run and an explicit enabled = true that changes the reacting default.
+TEST(FlameletSolverTest, InertTablesAdvectCWithoutItsSource) {
+    const double L = 2.8e-3;
+    const auto box = [&](const std::string & chemistry) {
+        std::ostringstream input;
+        input << std::setprecision(17) << "[run]\nn_steps = 20\ncfl = 0.5\n"
+              << "[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nLx = " << L << "\nLy = " << L << "\n"
+              << (N_DIM == 3 ? "Nz = 4\nLz = " + std::to_string(L) + "\n" : std::string())
+              << periodic_sides(N_DIM == 2 ? "[\"x\", \"y\"]" : "[\"x\", \"y\", \"z\"]")
+              << "[initialize]\ntype = \"constant\"\np = 101325.0\nT = 300.0\nu = "
+              << (N_DIM == 2 ? "[30.0, 10.0]" : "[30.0, 10.0, 5.0]") << "\nZ = 0.3\nC = 0.05\n"
+              << chemistry << flamelet_physics("solver_reactor.h5", "euler");
+        return input.str();
+    };
+    const std::string inert_input = box("[chemistry]\nenabled = false\n");
+    Solver initial;
+    initial.set_distributed(false);
+    initial.init(parse_toml(inert_input));
+    initial.copy_device_to_host();
+    Solver inert;
+    run(inert, inert_input);
+    ASSERT_EQ(inert.get_step(), 20u);
+    const uint32_t n = inert.get_mesh()->n_owned();
+    for (uint32_t c = 0; c < n; c++) {
+        for (uint32_t k = 0; k < 2; k++) {
+            const double rhoY0 = double(initial.h_species(c, k));
+            EXPECT_NEAR(double(inert.h_species(c, k)), rhoY0, tol(1e-13, 1e-5) * rhoY0) << c;
+        }
+        FOR_I_CONSERVATIVE {
+            const double U0 = double(initial.h_conservatives(c, i));
+            EXPECT_NEAR(double(inert.h_conservatives(c, i)), U0, tol(1e-12, 1e-5) * std::abs(U0)) << c;
+        }
+    }
+    Solver reacting, explicit_reacting;
+    run(reacting, box(""));
+    run(explicit_reacting, box("[chemistry]\nenabled = true\n"));
+    for (uint32_t c = 0; c < n; c++) {
+        EXPECT_GT(double(reacting.h_species(c, 1)), 1.01 * double(initial.h_species(c, 1))) << c;
+        EXPECT_EQ(explicit_reacting.h_species(c, 1), reacting.h_species(c, 1)) << c;
     }
 }
 
@@ -253,6 +300,38 @@ TEST(FlameletSolverTest, PressuresFarFromTheTablesWarn) {
     EXPECT_EQ(outlet.find("initial pressure"), std::string::npos) << outlet;
 }
 
+// A table whose flamelets were computed with other than unity-Lewis transport warns W-TABLE-TRANSPORT
+// naming its transport; a unity-Lewis table does not. Catches a missing check, or one that reads the
+// wrong attribute.
+TEST(FlameletSolverTest, TablesOfOtherTransportWarn) {
+    const std::string table = (rank_scratch_dir() / "mixture_averaged.h5").string();
+    std::filesystem::copy_file(TABLES + "solver_reactor.h5", table, std::filesystem::copy_options::overwrite_existing);
+    {
+        const std::lock_guard<std::mutex> lock(h5::mutex());
+        const h5::Handle h5(H5Fopen(table.c_str(), H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, "opening " + table);
+        const h5::Handle model_data(H5Gopen2(h5, "model_data", H5P_DEFAULT), H5Gclose, "model_data");
+        h5::check(H5Adelete(model_data, "transport"), "transport");
+        h5::write_string_scalar_attribute(model_data, "transport", "mixture-averaged");
+    }
+    auto warnings = [](const std::string & file) {
+        std::string physics = flamelet_physics("solver_reactor.h5", "euler");
+        const std::string reactor = TABLES + "solver_reactor.h5";
+        physics.replace(physics.find(reactor), reactor.size(), file);
+        const std::string input = "[run]\nn_steps = 1\ncfl = 0.5\n" + strip(4, 1.0) +
+                                  "[initialize]\np = 101325.0\nT = 300.0\nu = " +
+                                  (N_DIM == 2 ? "[0.0, 0.0]" : "[0.0, 0.0, 0.0]") + "\nZ = 0.3\n" + physics;
+        Solver solver;
+        solver.set_distributed(false);
+        testing::internal::CaptureStderr();
+        solver.init(parse_toml(input));
+        return testing::internal::GetCapturedStderr();
+    };
+    EXPECT_EQ(warnings(TABLES + "solver_reactor.h5").find("W-TABLE-TRANSPORT"), std::string::npos);
+    const std::string other = warnings(table);
+    EXPECT_NE(other.find("W-TABLE-TRANSPORT"), std::string::npos) << other;
+    EXPECT_NE(other.find("\"mixture-averaged\" transport"), std::string::npos) << other;
+}
+
 // Steady conduction at rest between a heat-flux wall (q into the fluid) at x = 0 and an isothermal
 // wall at T_w, x = L, uniform Z: the flux -(kappa / cp) dh/dx = q is uniform, so h(x) = h(T_w) +
 // q cp / kappa (L - x) at the table's kappa and cp. Catches T_w taken as the conducted enthalpy,
@@ -270,9 +349,7 @@ TEST(FlameletSolverTest, WallsConductEnthalpyToTheirSteadyProfile) {
     Solver solver;
     run(solver, input.str());
     ASSERT_GT(solver.get_time(), 0.999 * t);
-    const flamelet::FlameletModel table(std::make_shared<const flamelet::Table>(
-                                            flamelet::Table::read(TABLES + "solver_mixing.h5")),
-                                        false);
+    const flamelet::FlameletModel table(flamelet::Table::read(TABLES + "solver_mixing.h5"), false);
     const flamelet::Thermo th = table.thermo(Z, 0.0);
     const double rise = q * cp / kappa * L;
     double err = 0.0;
@@ -315,9 +392,7 @@ TEST(FlameletSolverTest, StagnationInletFollowsTheTablesIsentrope) {
           << channel_initial(p, T0, Z) << flamelet_physics("solver_reactor.h5", "euler");
     Solver solver;
     run(solver, input.str());
-    const flamelet::FlameletModel table(std::make_shared<const flamelet::Table>(
-                                            flamelet::Table::read(TABLES + "solver_reactor.h5")),
-                                        false);
+    const flamelet::FlameletModel table(flamelet::Table::read(TABLES + "solver_reactor.h5"), false);
     const double C = table.burnt_progress(Z);
     const flamelet::Thermo th = table.thermo(Z, C);
     double lo = 200.0, hi = T0;
@@ -433,8 +508,8 @@ TEST(FlameletSolverTest, ThickenedFlameCombinesWithTheFlameletGas) {
 
 #endif
 
-// Inputs the flamelet gas does not take are refused with the key: catches a run that silently
-// ignores them.
+// Inputs the flamelet gas does not take (finite-rate [chemistry] keys, thickened flames of an inert table) are
+// refused with the key: catches a run that silently ignores them.
 TEST(FlameletSolverTest, InvalidFlameletInputsAreRejected) {
     const std::string base = "[run]\nn_steps = 1\ncfl = 0.5\n" + strip(4, 1.0) +
                              "[initialize]\ntype = \"constant\"\np = 1e5\nT = 300\nu = " +
@@ -442,12 +517,15 @@ TEST(FlameletSolverTest, InvalidFlameletInputsAreRejected) {
                              "\nZ = 0.5\n" + flamelet_physics("solver_mixing.h5", "euler");
     const std::string les = N_DIM == 2 ? "[les]\nmodel = \"wale\"\n" : "[les]\nmodel = \"sigma\"\n";
     const std::string tfles = "[les.combustion]\nmodel = \"tfles\"\ndelta_L = 1e-3\ns_L = 1.0\n";
+    std::string viscous = base;
+    viscous.replace(viscous.find("type = \"euler\""), 14, "type = \"navier_stokes\"");
     const auto with = [&](const std::string & keys) {
         std::string text = base;
         return text.insert(text.find("[numerics]"), keys);
     };
-    const std::vector<std::pair<std::string, std::string>> cases = {
-        {base + "[chemistry]\nintegrator = \"bdf\"\n", "chemistry"},
+    std::vector<std::pair<std::string, std::string>> cases = {
+        {base + "[chemistry]\nintegrator = \"bdf\"\n", "chemistry.integrator"},
+        {base + "[chemistry]\nenabled = false\nrtol = 1e-6\n", "chemistry.rtol"},
         {base + "[radiation]\n", "radiation"},
         {base + les + "[les.combustion]\nmodel = \"pasr\"\n", "les.combustion.model"},
         {with("variance = \"algebraic\"\n") + les + tfles, "physics.variance"},
@@ -463,6 +541,10 @@ TEST(FlameletSolverTest, InvalidFlameletInputsAreRejected) {
         {with("variance = \"transported\"\nC_chi = 0.0\n") + les, "physics.C_chi"},
         {with("C_Z = -0.1\n") + les, "physics.C_Z"},
     };
+#ifdef Mallard_HAS_HDF5
+    // Refused once the table is read and found inert, which a build without HDF5 never reaches
+    cases.emplace_back(viscous + les + "[chemistry]\nenabled = false\n" + tfles, "[les.combustion] needs");
+#endif
     for (const auto & [text, key] : cases) {
         Solver solver;
         solver.set_distributed(false);

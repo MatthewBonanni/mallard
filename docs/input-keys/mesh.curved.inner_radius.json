@@ -1,0 +1,8 @@
+{
+ "description": "Inner radius [m] of a `cylinder` (default 0: solid) or `annulus`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": []
+}

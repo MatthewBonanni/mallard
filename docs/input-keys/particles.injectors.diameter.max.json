@@ -1,0 +1,21 @@
+{
+ "description": "Diameters it is clipped to, default the 1e-9 and 1 - 1e-9 quantiles of the distribution in its basis (the support of `\"uniform\"` and `\"table\"`)",
+ "dimension": "length (m)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesinjectors",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t"
+  ]
+ },
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml"
+ ],
+ "type": "number|string"
+}

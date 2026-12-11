@@ -1,14 +1,19 @@
 {
  "default": "5",
+ "description": "(`TENO`) Order of accuracy, 3 to 6, default 5. In 3D, faces use Dunavant (triangles) or Gauss (quadrilaterals) rules exact to this order, capped at degree 5 on triangles",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "set_in": [
   "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
+  "examples/hydrogen_slab/input.toml",
   "examples/isotropic_turbulence/input.toml",
   "examples/noh_axisymmetric/input.toml",
+  "examples/particle_centrifuge/input.toml",
+  "examples/particle_cloud/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/pulsed_jet/input.toml",
   "examples/riemann_2d/input.toml",
@@ -19,11 +24,16 @@
   "examples/rotational_sector/sector.toml",
   "examples/sedov_3d/input.toml",
   "examples/sedov_axisymmetric/input.toml",
+  "examples/shu_osher/entropy_stable.toml",
   "examples/shu_osher/input.toml",
   "examples/sod/input.toml",
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
+  "examples/taylor_green_3d/scaling.toml",
   "examples/tracer_vortex/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "examples/viscous_shock_tube/input.toml",
@@ -31,7 +41,11 @@
   "examples/vortex_ring_3d/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/high_order_view.toml",
   "tools/dev/catalog_inputs/2d/profile_files.toml",
+  "tools/dev/catalog_inputs/2d/steady.toml",
+  "tools/dev/catalog_inputs/3d/rotating_frame.toml",
+  "tools/dev/catalog_inputs/3d/steady.toml",
   "tutorials/cluster/input.toml"
  ],
  "type": "integer"

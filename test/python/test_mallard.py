@@ -78,6 +78,21 @@ def test_series_of_a_directory_is_every_snapshot_in_time_order(run):
     np.testing.assert_array_equal(f.read("RHO", i), mallard.open(run / "snapshots_vtkhdf_000001.vtkhdf")["RHO"])
 
 
+def test_pure_python_listing_reads_each_snapshot_of_a_series_index_once(run):
+    from mallard.vtu import read_vtu_cells, series
+    snaps = series(str(run), "snapshots_series*.vtkhdf")
+    assert [read_vtu_cells(s)[4]["TIME"] for s in snaps] == [s.t for s in mallard.open(run / "snapshots_series.vtkhdf").snapshots]
+
+
+def test_listing_a_directory_leaves_out_high_order_views():
+    from mallard.reader import is_high_order_view
+    for name in ["flow_high_order.vtkhdf", "flow_high_order.vtkhdf.series", "flow_high_order_000010.vtkhdf",
+                 "flow_high_order.pvd", "flow_high_order_000010.vtu", "flow_high_order_000010.pvtu"]:
+        assert is_high_order_view(name) and not is_high_order_view(name, "flow_high_order*")
+    for name in ["flow.vtkhdf", "flow_000010.vtu", "high_order.vtkhdf", "flow_high_order_000010.restart"]:
+        assert not is_high_order_view(name)
+
+
 def test_triangles_cover_each_cell_once(run):
     g = mallard.open(run / "snapshots_series.vtkhdf").geometry()
     triangles, cell = g.triangles()
@@ -211,6 +226,23 @@ def test_post_average(run, tmp_path):
                                output=tmp_path / "one", threads=2, cwd=run)
     assert [s["snapshot"]["step"] for s in one["snapshots"]] == [1]
     assert one["window"]["start"] == 0 and one["snapshots"][0]["weight"] == pytest.approx(one["window"]["end"])
+
+
+def test_post_signal(tmp_path):
+    t = 0.05 * np.arange(2000)
+    path = tmp_path / "probe.csv"
+    with open(path, "w") as f:
+        f.write("step,t,U_Y\n# units: 1,s,m s-1\n")
+        for i, ti in enumerate(t):
+            f.write(f"{i},{float(ti)!r},{float(0.4 * np.sin(2 * np.pi * 0.5 * ti))!r}\n")
+    report = mallard.post.signal(path, "U_Y", segment=20, strouhal="1,2")
+    assert report["schema"] == "mallard-signal" and report["units"] == "m s-1"
+    assert report["spectrum"]["peak"]["f"] == pytest.approx(0.5, abs=1e-3)
+    assert report["spectrum"]["peak"]["St"] == pytest.approx(0.25, abs=1e-3)
+    assert report["spectrum"]["units"]["psd"] == "m2 s-1"
+    with pytest.raises(mallard.CommandError) as error:
+        mallard.post.signal(path, "U_X")
+    assert error.value.returncode == 1 and "did you mean" in error.value.stderr
 
 
 def test_report(logged_run, tmp_path):

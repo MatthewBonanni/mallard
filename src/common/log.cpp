@@ -133,8 +133,6 @@ NumberCell number_cell(std::string_view s) {
     return rest.empty() || rest == "%" || word ? NumberCell{point, i} : NumberCell{NONE, NONE};
 }
 
-size_t decimal_point(std::string_view s) { return number_cell(s).point; }
-
 void close_phase() {
     if (phase_open) {
         std::cout << "\n";
@@ -253,7 +251,18 @@ void table(const std::vector<std::string> & header, const std::vector<std::vecto
     for (const auto & row : rows) line(text(row));
 }
 
+namespace {
+PhaseObserver * phase_observer = nullptr;
+}
+
+PhaseObserver::PhaseObserver(std::function<void(std::string_view)> on_phase)
+    : function(std::move(on_phase)), outer(phase_observer) {
+    phase_observer = this;
+}
+PhaseObserver::~PhaseObserver() { phase_observer = outer; }
+
 void begin_phase(std::string_view name) {
+    if (phase_observer) phase_observer->function(name);
     if (!comm::is_root()) return;
     close_phase();
     std::string padded(name);
@@ -266,11 +275,13 @@ void end_phase(double seconds) {
     if (!comm::is_root()) return;
     // Something printed since begin_phase moved the time onto its own line
     if (!phase_open) std::cout << "  " << std::string(PHASE_WIDTH, ' ');
-    // The decimal points of the durations share a column; "2m 05s" ends where "1.23 ms" does
-    const std::string text = duration(seconds);
-    const size_t point = decimal_point(text), width = columns(text);
-    const size_t pad = point == std::string_view::npos ? (width < 10 ? 10 - width : 0) : (point < 4 ? 4 - point : 0);
-    std::cout << std::string(pad, ' ') << text << std::endl;
+    // Lines print one at a time, so each time is aligned against the widest duration() instead of the whole column;
+    // "2m 05s" ends where "1.23 ms" does
+    const std::vector<std::string> column = align_decimals({duration(seconds), "000.00 ms"});
+    const size_t width = columns(column[0]), widest = columns(column[1]);
+    std::string text = std::string(width < widest ? widest - width : 0, ' ') + column[0];
+    while (!text.empty() && text.back() == ' ') text.pop_back();
+    std::cout << text << std::endl;
     phase_open = false;
 }
 
@@ -357,21 +368,41 @@ std::string diagnostic(const bool is_error, std::string_view code, std::string_v
            " " + std::string(message) + "\n  " + paint(diagnostic_code::docs(code), Style::DIM, color);
 }
 
-void warning(std::string_view code, std::string_view message) {
+namespace {
+WarningCapture * capture = nullptr;
+
+// One write of the whole line: mpirun of Open MPI 5 (PMIx 5 and 6.1) holds back a stderr line not yet ended and
+// prepends it to the rank's next stdout data
+void write_line(std::ostream & out, const std::string & text) { out << text + "\n" << std::flush; }
+}
+
+WarningCapture::WarningCapture() : outer(capture) { capture = this; }
+WarningCapture::~WarningCapture() { capture = outer; }
+
+void warning(std::string_view code, std::string_view message) { warning(code, message, {}); }
+
+void warning(std::string_view code, std::string_view message,
+             const std::vector<std::pair<std::string, std::string>> & fields) {
     if (!comm::is_root()) return;
+    if (capture) {
+        capture->warnings.emplace_back(code, message);
+        return;
+    }
     close_phase();
     std::cout << std::flush;
-    std::cerr << diagnostic(false, code, message, color_stderr()) << std::endl;
-    run_log::write(json::Object().add("type", "warning").add("code", std::string(code)).add("message", message).add(
-                       "docs", diagnostic_code::docs(code)),
-                   true);
+    write_line(std::cerr, diagnostic(false, code, message, color_stderr()));
+    json::Object record;
+    record.add("type", "warning").add("code", std::string(code)).add("message", message).add(
+        "docs", diagnostic_code::docs(code));
+    for (const auto & [key, value] : fields) record.raw(key, value);
+    run_log::write(record, true);
 }
 
 void error(std::string_view code, std::string_view message) {
     close_phase();
     std::cout << std::flush;
     std::string prefix = comm::size() > 1 ? format("[rank %d] ", comm::rank()) : "";
-    std::cerr << prefix << diagnostic(true, code, message, color_stderr()) << std::endl;
+    write_line(std::cerr, prefix + diagnostic(true, code, message, color_stderr()));
     run_log::write(json::Object().add("type", "error").add("code", std::string(code)).add("message", message).add(
         "docs", diagnostic_code::docs(code)));
 }

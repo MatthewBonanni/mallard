@@ -2,11 +2,11 @@
 
 This chapter gives the numerical flux $\hat{\mathbf{F}}$ of eq. (2) of [Finite-volume discretization and reconstruction](finite_volume.md#semi-discrete-equations):
 the approximate Riemann solvers, the hybrid central-upwind flux of
-large-eddy simulation, their extension to gas mixtures, the species fluxes,
-and the discrete viscous and diffusive fluxes. Face states come from
+large-eddy simulation, their extension to gas mixtures, double flux, the
+species fluxes, and the discrete viscous and diffusive fluxes. Face states come from
 [Finite-volume discretization and reconstruction](finite_volume.md). Usage: [Numerics](../guide/numerics.md);
 the carbuncle and stationary-shock studies:
-[Numerical methods](../numerics/overview.md#stationary-shocks-on-cell-faces).
+[Numerical studies](../numerics/overview.md#stationary-shocks-on-cell-faces).
 
 All solvers take the reconstructed states as
 $\mathbf{W} = [\rho, \mathbf{u}, p]$ on each side and a unit normal
@@ -23,7 +23,7 @@ $$
 
 a single gas has $\rho E = p/(\gamma - 1) + \tfrac12\rho\lvert\mathbf{u}\rvert^2$
 and $a = \sqrt{\gamma p/\rho}$; mixtures use each side's frozen pair,
-eq. (5) of [Thermodynamics and transport of mixtures](thermodynamics_transport.md#frozen-surrogates) ([below](#gas-mixtures)).
+eq. $\eqref{eq:frozen-surrogates}$ ([below](#frozen-surrogates)).
 
 ## Riemann solvers
 
@@ -258,13 +258,269 @@ $$
 
 where the low-Mach correction (eq. (14) of [Finite-volume discretization and reconstruction](finite_volume.md#low-mach-correction)) applies to the Riemann flux only.
 The hybrid flux is not available with SIMPLER splitting
-([Chemistry and radiation](chemistry_radiation.md#simpler-balanced-splitting)). Its
+([Time integration](time_integration.md#simpler-balanced-splitting)). Its
 validation: [LES design notes](../design/les.md).
+
+## Entropy-conservative central flux
+
+`[numerics.hybrid] two_point = "ranocha"` replaces KEEP in
+eq. $\eqref{eq:hybrid-central-upwind-flux-3}$ by the two-point flux of
+[Ranocha 2020](../references.md#ranocha-2020-ec) (`riemann::Ranocha`), with
+the logarithmic mean $\lbrace \phi\rbrace_\ln = (\phi^R - \phi^L)/\ln(\phi^R/\phi^L)$:
+
+$$
+\begin{equation}
+\hat{\mathbf{F}}_\mathrm{EC} =
+\begin{bmatrix}
+C \\
+C\,\lbrace \mathbf{u}\rbrace  + \lbrace p\rbrace \,\mathbf{n} \\
+C\left(\dfrac{1}{(\gamma - 1)\lbrace \rho/p\rbrace_\ln} + \tfrac12\,\mathbf{u}^L\cdot\mathbf{u}^R\right) + \tfrac12\left(p^L u_n^R + p^R u_n^L\right)
+\end{bmatrix}, \qquad C = \lbrace \rho\rbrace_\ln\,\lbrace \mathbf{u}\rbrace \cdot\mathbf{n}.
+\label{eq:entropy-conservative-central-flux-1}
+\end{equation}
+$$
+
+It differs from KEEP only in the mass flux and the internal energy, so its
+momentum flux keeps Jameson's form and the kinetic energy still changes only
+by the pressure work. With the entropy $U = -\rho s/(\gamma - 1)$,
+$s = \ln(p\rho^{-\gamma})$, its entropy variables
+$\mathbf{v} = \partial U/\partial\mathbf{U} = \left[\frac{\gamma - s}{\gamma - 1} - \frac{\rho\lvert\mathbf{u}\rvert^2}{2p},\ \frac{\rho\mathbf{u}}{p},\ -\frac{\rho}{p}\right]$
+and the entropy potential $\psi = \rho u_n$, it satisfies Tadmor's condition
+([Tadmor 2003](../references.md#tadmor-2003))
+
+$$
+\begin{equation}
+[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}}_\mathrm{EC} = [\![\psi]\!], \qquad [\![\phi]\!] = \phi^R - \phi^L,
+\label{eq:entropy-conservative-central-flux-2}
+\end{equation}
+$$
+
+for any two states. Summed over the faces of the semi-discrete scheme of
+eq. (2) of [Finite-volume discretization and reconstruction](finite_volume.md#semi-discrete-equations)
+with the cells' values on both sides,
+
+$$
+\begin{equation}
+\frac{d}{dt}\sum_i V_i\, U(\mathbf{U}_i) = \sum_f A_f\left([\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}}_f - [\![\psi]\!]_f\right),
+\label{eq:entropy-conservative-central-flux-3}
+\end{equation}
+$$
+
+each term vanishes, and on a periodic mesh (or one closed by walls) the
+entropy changes only by the Riemann part, where the sensor fires. This holds
+for the cells' values only, so `ranocha` defaults to
+`central = "cell_averages"`; on reconstructed states the flux is entropy
+conservative only to the reconstruction's accuracy. KEEP satisfies
+eq. $\eqref{eq:entropy-conservative-central-flux-2}$ only on a curve of state
+pairs: elsewhere a face adds or removes entropy.
+
+![The entropy rate of a face of KEEP over the density and pressure ratios of its two states: positive above a curve through equal states, negative below](../images/theory/entropy_production-light.svg#gh-light-mode-only)
+![The entropy rate of a face of KEEP over the density and pressure ratios of its two states: positive above a curve through equal states, negative below](../images/theory/entropy_production-dark.svg#gh-dark-mode-only)
+
+*A face of KEEP adds the entropy $U$ (antidissipative) for states above the
+curve and removes it below; the entropy-conservative flux does neither, for
+any pair.*
+
+The flux also preserves pressure equilibrium: with uniform $\mathbf{u}$ and $p$,
+$C/\lbrace \rho/p\rbrace_\ln = p\,u_n$ whatever the densities, so a density
+wave or a contact is advected with $\mathbf{u}$ and $p$ uniform to round-off,
+where KEEP's arithmetic means of $\rho$ and $e$ make pressure oscillations.
+
+Near $\phi^L = \phi^R$ the logarithmic mean is $0/0$: Mallard evaluates it from
+the series in $f^2 = \left((\phi^R - \phi^L)/(\phi^R + \phi^L)\right)^2$
+([Ismail & Roe 2009](../references.md#ismail-roe-2009)) below
+$f^2 = 10^{-4}$ in double precision and $10^{-2}$ in single, with the form of
+[Ranocha et al. 2023](../references.md#ranocha-2023), where its truncation is
+below round-off, and from the logarithm above.
+
+![The relative error of the logarithmic mean against the ratio of its arguments, evaluated directly and as Mallard does, in double and single precision](../images/theory/log_mean-light.svg#gh-light-mode-only)
+![The relative error of the logarithmic mean against the ratio of its arguments, evaluated directly and as Mallard does, in double and single precision](../images/theory/log_mean-dark.svg#gh-dark-mode-only)
+
+*Evaluated directly, the logarithmic mean loses digits as its arguments
+approach each other, all of them in single precision; with the series it stays
+at round-off.*
+
+## Entropy-stable dissipation
+
+`[numerics.hybrid] dissipation = "entropy_stable"` keeps the
+entropy-conservative flux of eq. $\eqref{eq:entropy-conservative-central-flux-1}$
+on the cells' values and replaces the Riemann part of
+eq. $\eqref{eq:hybrid-central-upwind-flux-3}$ on interior faces by matrix
+dissipation in the entropy variables, scaled by the sensor
+([Fjordholm, Mishra & Tadmor 2012](../references.md#fjordholm-mishra-tadmor-2012)):
+
+$$
+\begin{equation}
+\hat{\mathbf{F}} = \hat{\mathbf{F}}_\mathrm{EC}(\mathbf{W}_L, \mathbf{W}_R) - \tfrac12\,\phi_f\,\mathbf{R}\lvert\boldsymbol{\Lambda}\rvert\mathbf{T}^{1/2}\,\mathbf{w}^{*},
+\qquad \mathbf{w} = \mathbf{T}^{1/2}\mathbf{R}^\mathsf{T}[\![\mathbf{v}]\!],
+\label{eq:entropy-stable-dissipation-1}
+\end{equation}
+$$
+
+with $\mathbf{W}_L, \mathbf{W}_R$ the two cells' values. $\mathbf{R}$ holds the
+Euler eigenvectors of the cells' mean state ($\lbrace\rho\rbrace_\ln$,
+$\lbrace\mathbf{u}\rbrace$, $\lbrace p\rbrace$), $\boldsymbol{\Lambda}$ the wave
+speeds $u_n - a, u_n, u_n + a$, and
+$\mathbf{T} = \mathrm{diag}\left(\frac{\rho}{2\gamma}, \frac{(\gamma - 1)\rho}{\gamma}, p, \frac{\rho}{2\gamma}\right)$
+(acoustic, entropy, shear and acoustic waves) the scaling of
+[Barth 1999](../references.md#barth-1999), for which
+$\mathbf{R}\mathbf{T}\mathbf{R}^\mathsf{T} = \partial\mathbf{U}/\partial\mathbf{v}$: with equal jumps
+the dissipation is Roe's, $-\tfrac12\lvert\mathbf{A}\rvert[\![\mathbf{U}]\!]$, to second order.
+$\mathbf{w}^{*}$ comes from the reconstructed states' jump $[\![\mathbf{v}]\!]^\mathrm{rec}$ at each face point:
+each wave strength $w^{\mathrm{rec}}_k$ is kept where it has the sign of the cells' $w_k$ and replaced by $w_k$
+elsewhere, and the shear waves' tangential vector likewise by its dot product with the cells'. Zeroing those
+strengths, the least that TeCNO's sign property needs, leaves the shocks undamped where TENO's states overshoot
+(Shu-Osher: a 2% density overshoot, L1 error 1.20 against 1.13).
+Then each face's term of eq. $\eqref{eq:entropy-conservative-central-flux-3}$ is
+
+$$
+\begin{equation}
+[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}} - [\![\psi]\!] = -\tfrac12\,\phi_f\sum_k \lvert\lambda_k\rvert\, w_k\, w^{*}_k \le 0,
+\label{eq:entropy-stable-dissipation-2}
+\end{equation}
+$$
+
+so the scheme is entropy stable whatever the reconstruction (MUSCL or TENO, of any order), and its
+dissipation scales with the reconstructed states' jump, high order where the flow is smooth. The sensor
+$\phi_f$ of eq. $\eqref{eq:hybrid-central-upwind-flux-2}$ sets where it acts: at shocks, and everywhere with
+`upwind_floor` > 0. Boundary faces other than walls and symmetry planes keep the Riemann solver, as with the
+default dissipation.
+
+![Density of the Shu-Osher problem on 200 cells with TENO5: the Riemann solver, the hybrid flux with Riemann and with entropy-stable dissipation, and TENO5 on 3,200 cells](../images/theory/entropy_stable_shu_osher-light.svg#gh-light-mode-only)
+![Density of the Shu-Osher problem on 200 cells with TENO5: the Riemann solver, the hybrid flux with Riemann and with entropy-stable dissipation, and TENO5 on 3,200 cells](../images/theory/entropy_stable_shu_osher-dark.svg#gh-dark-mode-only)
+
+*The Shu-Osher problem (`examples/shu_osher/entropy_stable.toml`, 200 cells, TENO5). L1 density errors
+against TENO5 on 3,200 cells: the Riemann solver 0.70, the hybrid flux with KEEP and Riemann dissipation 1.01,
+with entropy-stable dissipation 1.13. The entropy-stable flux trades some of the hybrid flux's resolution
+behind the shock for a dissipation that never produces entropy; Sod's shock tube shows no oscillations
+(L1 error 0.0066 against 0.0045).*
+
+## Pressure-equilibrium-preserving central flux
+
+`[numerics.hybrid] two_point = "pep"` replaces KEEP's internal energy flux
+$C\lbrace e\rbrace$ in eq. $\eqref{eq:hybrid-central-upwind-flux-3}$ by the
+flux of a face value of $\rho e$ (`riemann::KEEPPE`); mass, momentum,
+kinetic energy and pressure work stay KEEP's, so the kinetic energy still
+changes only by the pressure work.
+
+**One gas** (KEEP-PE, [Shima et al. 2021](../references.md#shima-2021)):
+
+$$
+\begin{equation}
+\hat F_{\rho E} = C\,\tfrac12\,\mathbf{u}^L\cdot\mathbf{u}^R + \left\lbrace \frac{p}{\gamma - 1}\right\rbrace \lbrace \mathbf{u}\rbrace\cdot\mathbf{n} + \tfrac12\left(p^L u_n^R + p^R u_n^L\right).
+\label{eq:pep-1}
+\end{equation}
+$$
+
+With uniform $p$ and $\mathbf{u}$ every face carries the same $\hat F_{\rho E}$
+whatever the densities, so a density wave or a contact moves with $p$ and
+$\mathbf{u}$ uniform to round-off. KEEP's $\lbrace\rho\rbrace\lbrace e\rbrace =
+\lbrace\rho\rbrace\lbrace p/\rho\rbrace/(\gamma - 1)$ differs from
+$p/(\gamma - 1)$ by a term second order in the density jump across the face,
+which radiates pressure waves: $\lvert p/p_0 - 1\rvert$ of 1e-3 for a density
+wave $\rho = 1 + \tfrac12\sin 2\pi x$ crossing 40 cells with first-order
+states, 4e-8 with MUSCL's. Ranocha's flux (above) preserves the equilibrium too;
+KEEP-PE gives up entropy conservation for it, and is the one that extends to
+mixtures.
+
+**With double flux**, each side's energy flux uses that cell's frozen pair
+$(\gamma, e_0)$ on both states (`MixtureDoubleFluxFunctor`), so
+$\rho e = p/(\gamma - 1) + \rho e_0$ in eq. $\eqref{eq:pep-1}$: one gas per
+side, and $p$ and $\mathbf{u}$ stay uniform to round-off across contacts
+between different gases, where KEEP leaves errors of 5e-5 to 1e-2.
+
+**Conservative mixtures** (APEC, [Terashima, Ly & Ihme 2025](../references.md#terashima-2025)).
+At a contact the change of $\rho e$ that keeps $p$ fixed is
+$\sum_k \varepsilon_k\, \delta(\rho Y_k)$, with
+
+$$
+\begin{equation}
+\varepsilon_k = \left(\frac{\partial \rho e}{\partial \rho Y_k}\right)_{p,\ \rho Y_{j\ne k}} = e_k(T) - \frac{R_k T}{\gamma - 1},
+\qquad \sum_k Y_k\,\varepsilon_k = e_0,
+\label{eq:pep-2}
+\end{equation}
+$$
+
+for a thermally perfect mixture with the cell's frozen $\gamma$
+(eq. $\eqref{eq:frozen-surrogates}$). APEC's face value
+$\rho e_f = \tfrac12\sum_{L,R}\left(\rho e + \sum_k \varepsilon_k(\rho Y_{k,f} - \rho Y_k)\right)$
+makes the internal energy flux, written with the species fluxes
+$\hat F_{\rho Y_k}$ of eq. $\eqref{eq:species-fluxes}$,
+
+$$
+\begin{equation}
+\hat F_{\rho e} = \left\lbrace \frac{p}{\gamma - 1}\right\rbrace \lbrace \mathbf{u}\rbrace\cdot\mathbf{n} + \sum_k \lbrace \varepsilon_k\rbrace\, \hat F_{\rho Y_k},
+\label{eq:pep-3}
+\end{equation}
+$$
+
+with each cell's own $\gamma$ and $\varepsilon_k$: KEEP-PE's term in
+the cells' $\gamma$, and a second kernel (`ApecEnergyFunctor`) that adds the
+composition part once the species fluxes are known, weighted by the face's
+central fraction $1 - \phi_f$. A cell's internal energy then changes by
+$\sum_k \varepsilon_k\,\delta(\rho Y_k)$ up to a face residual second order in
+the jump of $\varepsilon_k$, so the pressure errors are much smaller than
+KEEP's and converge faster, but not zero: no fully conservative flux keeps a
+thermally perfect mixture exactly in pressure equilibrium while keeping the
+bounded species fluxes of eq. $\eqref{eq:species-fluxes}$. Total energy is
+conserved to round-off.
+
+![The largest pressure and velocity errors against time of hydrogen and helium slabs advected through air, for KEEP and the pressure-equilibrium-preserving flux, conservative and with double flux](../images/theory/pressure_equilibrium-light.svg#gh-light-mode-only)
+![The largest pressure and velocity errors against time of hydrogen and helium slabs advected through air, for KEEP and the pressure-equilibrium-preserving flux, conservative and with double flux](../images/theory/pressure_equilibrium-dark.svg#gh-dark-mode-only)
+
+*A 300 K slab of hydrogen or helium in air, $p$, $\mathbf{u}$ and $T$ uniform,
+tanh edges 2 cm wide, crossing a quarter of a periodic channel of 160 cells at
+1000 m/s under the central part alone (unlimited MUSCL,
+`tools/docs/pressure_equilibrium.py`). APEC is 70 (hydrogen) and 9 (helium)
+times closer to equilibrium than KEEP; with double flux, KEEP-PE stays at
+round-off.*
+
+The pressure errors at the edges of the slab, max $\lvert p/p_0 - 1\rvert$ at
+the end of the run above, against the mesh:
+
+| Slab | KEEP, 80 cells | KEEP, 160 | APEC, 80 | APEC, 160 |
+|---|---|---|---|---|
+| H2 | 1.4 | 0.059 | 0.0029 | 0.00084 |
+| He | 0.10 | 0.049 | 0.016 | 0.0060 |
+| CO2 | diverges | diverges | 0.0017 | 0.00042 |
+
+With TENO5 and the shock sensor (the defaults), the hydrogen slab ends 44% off
+in pressure with KEEP and 0.3% with APEC (`examples/hydrogen_slab`).
+Where hot, light gas expands into dense gas across an under-resolved jump, a
+cell loses mass at the central rate $\lbrace\rho\rbrace u_n$ but internal
+energy at $\lbrace\rho e\rbrace u_n$, and overshoots in temperature (Ranocha's
+flux does too, less; KEEP does not). Flame fronts do that all the time: on a
+fresh/burnt propane-air contact with chemistry, `pep` reached 4900 K against a
+1766 K burnt gas, conserving energy to round-off. So `pep` is an input error
+with `[chemistry]` and with flamelet gases
+([LES design notes](../design/les.md#45-pressure-equilibrium-preserving-central-flux-293)).
 
 ## Gas mixtures
 
+### Frozen surrogates
+
+The numerical fluxes see a cell's thermodynamics through two surrogates, the
+frozen ratio of specific heats and an energy offset
+(`Mixture::cell_state`, `src/physics/mixture.h`):
+
+$$
+\begin{equation}
+\gamma = \frac{c_p(T)}{c_v(T)}, \qquad e_0 = e - c_v(T)\,T, \qquad
+\rho E = \frac{p}{\gamma - 1} + \rho e_0 + \tfrac12\rho\lvert\mathbf{u}\rvert^2,
+\label{eq:frozen-surrogates}
+\end{equation}
+$$
+
+so that eq. $\eqref{eq:frozen-surrogates}$ holds exactly at the cell state; $e_0 = 0$ for a
+calorically perfect gas. The sound speed of the fluxes is the frozen one,
+$a = \sqrt{\gamma p/\rho}$. Reconstructed face states carry their own
+$(\gamma, e_0)$ ([Finite-volume discretization and reconstruction](finite_volume.md#gas-mixtures)), and the Riemann
+solvers use each side's pair ([below](#mixture-riemann-solvers)).
+
+### Mixture Riemann solvers
+
 For mixtures each side carries its frozen pair $(\gamma, e_0)$ of
-eq. (5) of [Thermodynamics and transport of mixtures](thermodynamics_transport.md#frozen-surrogates), reconstructed to the face ([Finite-volume discretization and reconstruction](finite_volume.md#gas-mixtures)),
+eq. $\eqref{eq:frozen-surrogates}$, reconstructed to the face ([Finite-volume discretization and reconstruction](finite_volume.md#gas-mixtures)),
 and the physical flux uses $\rho E = p/(\gamma - 1) + \rho e_0 + \tfrac12\rho\lvert\mathbf{u}\rvert^2$
 on that side (`riemann::SideThermo`):
 
@@ -296,7 +552,7 @@ on that side (`riemann::SideThermo`):
 - The low-Mach correction uses each side's own $\gamma$ in its Mach number.
 
 With double flux, each face evaluates these fluxes twice, with each cell's
-frozen pair on both sides, as [Thermodynamics and transport of mixtures](thermodynamics_transport.md#double-flux)
+frozen pair on both sides, as [Double flux](#double-flux)
 describes.
 
 ### Species fluxes
@@ -318,16 +574,68 @@ with $Y_{k,q}^{L,R}$ the reconstructed face mass fractions of each side
 ([Finite-volume discretization and reconstruction](finite_volume.md#gas-mixtures)). Each cell writes the mass of
 every species leaving it through each of its faces, so no two threads write
 the same entry. On boundary faces the inflowing mass fractions are the
-prescribed ones (`inlet_state`, also with `nscbc`), those of the image face or image
+prescribed ones (`inlet_state`, `inlet_stagnation` and `inlet_mass_flow`, also with `nscbc`), those of the image face or image
 cell of transmissive boundaries, or the interior ones. Since the face mass
 fractions lie in $[0, 1]$ and sum to one, the species fluxes sum to the
 mass flux, and $\rho Y_k$ stays non-negative under the flow's CFL limit.
 
+## Double flux
+
+A conservative scheme for a mixture whose $\gamma$ varies across a contact
+(for example cold hydrogen against hot air) perturbs pressure and velocity
+there: the conservative update of $\rho E$ mixes cells with different
+$(\gamma, e_0)$, and eq. $\eqref{eq:frozen-surrogates}$ then returns a non-uniform pressure. The
+double-flux model ([Abgrall & Karni 2001](../references.md#abgrall-karni-2001);
+[Billet & Abgrall 2003](../references.md#billet-abgrall-2003);
+[Ma, Lv & Ihme 2017](../references.md#ma-lv-ihme-2017)),
+`[numerics] double_flux = true`, removes these oscillations at the cost of
+exact energy conservation (`src/solver/solver_mixture.cpp`,
+`src/numerics/mixture_flux.h`):
+
+1. At the start of each time step, every cell freezes its
+    $(\gamma_i^{\ast}, e_{0,i}^{\ast})$ from the true equation of state, eq. $\eqref{eq:frozen-surrogates}$.
+2. Within all the stages of the step, cell pressures come from the frozen
+    pair, $p_i = (\gamma_i^{\ast} - 1)\left(\rho E_i - \rho_i e_{0,i}^{\ast} - \tfrac12\rho_i\lvert\mathbf{u}_i\rvert^2\right)$,
+    and each face computes two numerical fluxes from the same reconstructed
+    $\mathbf{W}^L$, $\mathbf{W}^R$: $\hat{\mathbf{F}}^{(L)}$ converts both
+    sides to conservative variables with the left cell's frozen pair, and
+    $\hat{\mathbf{F}}^{(R)}$ with the right cell's. Mass and momentum use their mean, which keeps them
+    conservative; the energy of each cell uses the flux computed with its own
+    pair:
+
+    $$
+    \begin{equation}
+    \hat F_{\rho} = \tfrac12\left(\hat F^{(L)}_{\rho} + \hat F^{(R)}_{\rho}\right), \qquad
+    \hat{\mathbf{F}}_{\rho\mathbf{u}} = \tfrac12\left(\hat{\mathbf{F}}^{(L)}_{\rho\mathbf{u}} + \hat{\mathbf{F}}^{(R)}_{\rho\mathbf{u}}\right), \qquad
+    \hat F_{\rho E}\big\vert_{\text{cell } L} = \hat F^{(L)}_{\rho E}, \quad
+    \hat F_{\rho E}\big\vert_{\text{cell } R} = \hat F^{(R)}_{\rho E}.
+    \label{eq:double-flux}
+    \end{equation}
+    $$
+
+    Both fluxes estimate their wave speeds with each side's own frozen pair
+    (`riemann::SideThermo`), so their mass fluxes agree at a contact for every
+    Riemann solver. With the hybrid flux, each of the two is blended with the
+    central flux computed with the same pair ([above](#hybrid-central-upwind-flux)). The
+    species fluxes use the mean mass flux ([above](#species-fluxes)).
+
+3. After the step, $\rho E$ of each cell is reset to the true equation of
+    state at the pressure the frozen pair gives, keeping $\rho$, $\rho\mathbf{u}$
+    and the composition: $T = p/(\rho R)$ and
+    $\rho E = \rho\,e(T; Y) + \tfrac12\rho\lvert\mathbf{u}\rvert^2$.
+
+A contact between gases at uniform pressure and velocity then stays exactly
+uniform in $p$ and $\mathbf{u}$. Double flux cannot be combined with SIMPLER
+splitting, whose reaction substep within the step would leave the frozen
+thermodynamics stale ([Time integration](time_integration.md#simpler-balanced-splitting)).
+
 ## Viscous fluxes
 
-The viscous fluxes use one point per face, at its centroid
+By default the viscous fluxes use one point per face, at its centroid
 (`ViscousFluxFunctor`, `src/numerics/viscous_flux.h`;
-`MixtureViscousFluxFunctor`, `src/numerics/mixture_viscous_flux.h`).
+`MixtureViscousFluxFunctor`, `src/numerics/mixture_viscous_flux.h`), and with
+[polynomial face gradients](#polynomial-face-gradients) the convective flux's
+quadrature points.
 
 ### Face values and gradients
 
@@ -370,6 +678,68 @@ Boundary faces:
 - **outflow, far-field and characteristic faces** (and transmissive faces
     without an image): the cell's values with the normal derivatives removed;
 - **mixture `inlet_state` faces**: the cell's values and gradients.
+
+### Polynomial face gradients
+
+With `viscous_gradients = "reconstruction"`
+([Numerics](../guide/numerics.md#viscous-gradients)), a face between two cells
+TENO finds smooth takes, at each of its quadrature points $\mathbf{x}_q$, the
+values $q_L$, $q_R$ and gradients of the two cells' central polynomials there,
+
+$$
+\begin{equation}
+\nabla q_q = \tfrac12\left(\nabla q_L + \nabla q_R\right) + \alpha\,\frac{q_R - q_L}{\lvert\mathbf{d}\cdot\mathbf{n}\rvert}\,\mathbf{n},
+\qquad \alpha = \tfrac43,
+\label{eq:polynomial-face-gradients}
+\end{equation}
+$$
+
+with $\mathbf{d}$ between the cell centers
+([Nishikawa 2010](../references.md#nishikawa-2010)); wall faces of fitted cells
+take the jump to the wall value over $2\lvert\mathbf{d}\cdot\mathbf{n}\rvert$ to the
+center. On smooth data the jump is $O(h^{p})$ for polynomials of degree $p - 1$,
+so the term keeps the gradients' order $p - 1$ in general. For even degrees
+(TENO5) on triangles and tetrahedra, however, the jump over the distance is the
+leading error and its sign changes from face to face, so the residual's
+order drops from $p - 1$ to $p - 2$ there; $\alpha = 0$ restores it on triangles.
+The value of $\alpha$ was chosen by measuring both effects:
+
+- **Accuracy.** For $0.25 \le \alpha \le 2$ the observed orders do not change on
+  any cell type or degree; only the error constants do, in opposite directions
+  on different meshes. $\alpha = 4/3$ is near the minimum of the residual error
+  of TENO4 and TENO6 on quadrilaterals and of TENO4 on hexahedra. Smaller
+  values lower the interior error of TENO5 (by 1.5 to 5.6 times at
+  $\alpha = 0.75$) but raise it next to walls on triangles (1.6 times), so no
+  other constant is at least as accurate everywhere.
+- **Stability.** Without damping the operator has growing modes: eigenvalues
+  of the linearized viscous residual with real parts up to a quarter of its
+  spectral radius, on quadrilaterals, triangles, cells of aspect ratio 10 and
+  stretched cells, for TENO4 to 6. They persist up to $\alpha = 0.4$ on
+  stretched quadrilaterals and are gone from $\alpha = 0.5$ on every mesh
+  measured, 2D and 3D. The spectral radius grows about linearly with
+  $\alpha$; at $4/3$ it is up to 1.6 times the compact gradients' on periodic
+  boxes, 2.0 on hexahedra of aspect ratio 10 and 2.2 at stretched walls. With
+  the factor 2.05 on the viscous term of the time step
+  ([Time integration](time_integration.md#time-step)), SSPRK3 stays stable to
+  CFL 2.3 or more on all of them.
+
+![Observed order and error of the viscous residual against the jump damping alpha on quadrilaterals and triangles for TENO4 to 6, and the spectral radius and largest real part of the linearized viscous operator against alpha on six 2D boxes](../images/theory/jump-damping-light.svg#gh-light-mode-only)
+![Observed order and error of the viscous residual against the jump damping alpha on quadrilaterals and triangles for TENO4 to 6, and the spectral radius and largest real part of the linearized viscous operator against alpha on six 2D boxes](../images/theory/jump-damping-dark.svg#gh-dark-mode-only)
+
+The stiffness panels are the 2D boxes (quadrilaterals and triangles: square,
+aspect ratio 10, and stretched); the data and how they were measured are in
+`tools/docs/jump_damping.py`.
+
+The polynomials are those of the conservative variables; $\nabla \mathbf{u}$
+and $\nabla T$ follow from them and the face values by the chain rule, and the
+stress and heat flux are integrated with the convective flux's Gauss rule.
+Faces next to a troubled cell or a cell whose polynomial is inadmissible at a
+face point (its face values are then its mean) keep the
+least-squares gradients of [Face values and gradients](#face-values-and-gradients).
+The operator is stiffer than the compact one (1D symbol up to $8.2/h^2$
+against $4/h^2$). Each cell's coefficients are stored once per stage (in the
+unscaled frame, $N_k \times (d + 2)$ values per cell), and the halo cells next
+to partition faces receive theirs from their owners.
 
 ### Single gas
 

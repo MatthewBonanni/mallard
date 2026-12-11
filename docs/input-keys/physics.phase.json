@@ -1,11 +1,13 @@
 {
- "default": "\"\"",
+ "description": "(`mixture`) Phase of the file to use; default the first",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "set_in": [
   "examples/autoignition_2d/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
   "examples/flame_outflow/input.toml",
@@ -19,5 +21,6 @@
   "examples/triple_flame/tfles/input.toml",
   "examples/triple_flame/thick/input.toml"
  ],
- "type": "string"
+ "type": "string",
+ "unset": "the mechanism's first phase"
 }

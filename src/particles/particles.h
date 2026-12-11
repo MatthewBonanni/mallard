@@ -14,8 +14,11 @@
 #ifndef PARTICLES_H
 #define PARTICLES_H
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -27,15 +30,24 @@
 #include "common.h"
 #include "gradient.h"
 #include "input.h"
+#include "particle_cloud.h"
+#include "particle_coupling.h"
+#include "particle_crossings.h"
+#include "particle_evaporation.h"
 #include "particle_forces.h"
+#include "particle_injection.h"
 #include "particle_probes.h"
 #include "particle_quantities.h"
+#include "particle_trajectories.h"
 #include "periodic_maps.h"
 #include "pinned_mirrors.h"
 #include "state.h"
+#include "units.h"
 
+struct CellSampler;
 class FaceReconstruction;
 class Mesh;
+class MixtureModel;
 using RestartArrays = std::vector<std::pair<std::string, std::vector<double>>>;
 struct Distribution;
 
@@ -161,15 +173,45 @@ struct Walker {
 
 /**
  * @brief A particle as output reports it: its id, position, velocity (solid
- *        particles, else 0), temperature (with heat transfer, else NaN) and quantities.
+ *        particles and droplets, else 0), temperature (with heat transfer and
+ *        for droplets, else NaN), diameter (NaN for tracers), particles per
+ *        parcel (solid particles and droplets, else NaN), mass (droplets, else
+ *        NaN) and quantities.
  */
 struct Record {
     uint64_t id;
     std::array<double, N_DIM> x;
     std::array<double, N_DIM> v;
     double T;
+    double d;
+    double w;
+    double m;
     std::vector<double> q;
 };
+
+/** @brief The diameter over cell size above which mallard check warns (W-PARTICLE-SIZE). */
+inline constexpr double SIZE_LIMIT = 0.1;
+
+/** @brief The volume fraction above which mallard check warns (W-PARTICLE-VOLUME-FRACTION). */
+inline constexpr double VOLUME_FRACTION_LIMIT = 0.01;
+
+/** @brief Where the point-particle model holds: particles larger than a limit, and their largest diameter over cell size. */
+struct Validity {
+    uint64_t n_large = 0;
+    double size_ratio = 0.0;
+};
+
+/** @brief A particle's own variable, which [[statistics.conditional]] entries with particles = true read. */
+struct ConditionalVariable {
+    std::string name;
+    Dimension dimension;
+};
+
+/** @brief Their indices in conditional_variables(); the velocity's components follow COND_V. */
+enum ConditionalIndex : uint32_t { COND_D = 0, COND_T = 1, COND_M = 2, COND_MDOT = 3, COND_V = 4 };
+
+/** @brief D_P, T_P, M_P, MDOT_P, V_X, V_Y (and V_Z), by ConditionalIndex. */
+const std::vector<ConditionalVariable> & conditional_variables();
 
 } // namespace particles
 
@@ -201,10 +243,19 @@ class Particles {
          *        null; the particles are seeded when it holds none.
          * @param regions The regions expressions and probes read.
          * @param gas The single gas (the temperature at a particle, the drag on solid particles), or null for a mixture.
+         * @param mixture The gas mixture, or null for a single gas.
+         * @param gas_scalars Per cell its mass fractions, then other columns (mixtures; the gas at droplets).
+         * @param t_begin The run's start time, and t_end the latest it can stop (infinite if unknown): the
+         *        default capacity holds every particle the injectors emit in between.
          */
         void init(const Input & input, std::shared_ptr<const Mesh> mesh, const BoundaryData & boundaries,
                   const Distribution * distribution, const RestartArrays * restart, region::Regions & regions,
-                  const Euler * gas);
+                  const Euler * gas, const MixtureModel * mixture = nullptr,
+                  Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars = {}, double t_begin = 0.0,
+                  double t_end = std::numeric_limits<double>::infinity());
+
+        /** @brief Reads and checks [particles] without the mesh; init reads it again. */
+        void read(const Input & input, region::Regions & regions, const Euler * gas, const MixtureModel * mixture);
 
         /** @brief The values of the particle block of a State: width() per slot. */
         size_t n_values() const { return size_t(capacity) * width; }
@@ -225,8 +276,60 @@ class Particles {
         /** @brief Whether the right-hand side reads the stage time (set_stage_time before velocity()). */
         bool reads_time() const { return quantities.reads_time(); }
 
-        /** @brief Whether the particles are solid, with a velocity of their own. */
+        /** @brief Whether the particles are solid or droplets, with a velocity of their own. */
         bool inertial() const { return is_solid; }
+
+        /** @brief Whether the particles are evaporating droplets (type = "droplet"). */
+        bool droplets() const { return is_droplet; }
+
+        /**
+         * @brief After a step, before relocate(): remove the droplets below the minimum diameter, and with
+         *        two-way coupling give the gas state their remaining mass (as vapor), momentum and energy,
+         *        deposited as couple() deposits (capturable).
+         * @param exchange Fills the halo cells of a State from their owners.
+         */
+        void remove_evaporated(const State & state, const std::function<void(const State &)> & exchange);
+
+        /** @brief Whether the particles act on the gas (coupling = "two-way"): couple() after velocity(). */
+        bool two_way() const { return coupled; }
+
+        /**
+         * @brief Add to the gas rates rhs (per volume, owned cells) what the particles gave the gas at the stage
+         *        velocity() last evaluated: per particle the opposite of its momentum and energy change less
+         *        gravity's, times the particles per parcel, summed into the particles' cells and spread over
+         *        the deposition width (particles::Deposition); droplets also their mass, as vapor.
+         * @param x_stage The stage positions velocity() evaluated.
+         * @param exchange Fills the halo cells of a State from their owners.
+         */
+        void couple(const ParticleView & x_stage, const State & rhs, const std::function<void(const State &)> & exchange);
+
+        /** @brief What couple() last added, per owned cell, times the cell's measure. */
+        const State & coupling_sources() const { return deposition.result(); }
+
+        /**
+         * @brief The dispersed-phase cell fields a run with this input has, in the columns of fields():
+         *        PARTICLE_VOLUME_FRACTION, PARTICLE_NUMBER_DENSITY, PARTICLE_U_<axis> (solid particles and
+         *        droplets), then PARTICLE_SOURCE_<conservative> (two-way coupling) and for droplets
+         *        PARTICLE_SOURCE_RHOY_<vapor>.
+         */
+        static std::vector<std::string> field_names(const Input & input);
+
+        /**
+         * @brief The dispersed-phase fields of the current state per owned cell (field_names()): the particles'
+         *        volume and number per cell volume, their mass-weighted mean velocity, and what they give the gas
+         *        per volume and time at their present state (explicit rates), deposited as couple() deposits.
+         * @param out (cell, field), at least n_owned rows.
+         */
+        void fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstruction & reconstruction,
+                    const LSQVertexGradientFunctor & gradient, Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients,
+                    const std::function<void(const State &)> & exchange,
+                    const Kokkos::View<rtype **, Kokkos::LayoutRight> & out);
+
+        /**
+         * @brief The solid particles whose diameter is above limit times their cell's size (its measure to the power
+         *        1 / N_DIM), and the largest such ratio, on all ranks (collective).
+         */
+        particles::Validity validity(double limit) const;
 
         /** @brief Whether solid particles have yet to take the gas velocity or temperature (start_from_gas()). */
         bool starts_at_gas() const { return start_v_at_gas || start_T_at_gas; }
@@ -279,14 +382,87 @@ class Particles {
         /** @brief Whether some probe samples after this step. */
         bool probes_due(uint64_t step) const { return probes.due(step); }
 
-        /** @brief Lower step_limit to the next step after step that some probe samples. */
-        void probe_limits(uint64_t step, uint64_t & step_limit) const { probes.due_limits(step, step_limit); }
+        /**
+         * @brief Lower step_limit to the next step after step that some probe or [[particles.fluxes]] entry
+         *        samples, or to the next step with [[particles.crossings]], which the host writes after every
+         *        step, and step_limit or t_limit to the next output of [[particles.trajectories]].
+         */
+        void probe_limits(uint64_t step, uint64_t & step_limit, rtype & t_limit) const {
+            probes.due_limits(step, step_limit);
+            for (const auto & c : crossings) {
+                step_limit = std::min(step_limit, c.interval > 0 ? (step / c.interval + 1) * c.interval : step + 1);
+            }
+            for (const auto & tr : trajectories) {
+                if (tr.clock.interval > 0) {
+                    step_limit = std::min(step_limit, (step / tr.clock.interval + 1) * tr.clock.interval);
+                } else {
+                    t_limit = std::min(t_limit, tr.clock.due_time());
+                }
+            }
+        }
 
         /** @brief Evaluate and write the probes due at step, from the gas state sample() left (collective). */
         void write_probes(uint64_t step, double t);
 
         /** @brief The files of the probes. */
         std::vector<std::string> probe_files() const { return probes.files(); }
+
+        /**
+         * @brief The index of name in particles::conditional_variables(), or -1 if it is none of them; throws
+         *        InputError naming key where these particles have no such value (D_P of tracers, T_P without
+         *        heat transfer, MDOT_P but for droplets).
+         */
+        int32_t conditional_variable(const std::string & name, const std::string & key);
+
+        /**
+         * @brief For [[statistics.conditional]] with particles = true, per slot: its weight, the particles of
+         *        its parcel (by_mass: their mass) times fraction (if not empty) of its cell, 0 in empty slots;
+         *        and its values of codes, -1 - k for conditional variable k, else sampler's code of its
+         *        cell. MDOT_P is the evaporation rate in the gas of its cell (capturable).
+         */
+        void conditional_values(const Kokkos::View<int32_t *> & codes, const CellSampler & sampler,
+                                const Kokkos::View<double *> & fraction, bool by_mass,
+                                const Kokkos::View<double **, Kokkos::LayoutRight> & values,
+                                const Kokkos::View<double *> & weights) const;
+
+        /**
+         * @brief Write the crossings of the step that ended at t, of length dt, which relocate() recorded
+         *        (collective); nothing without [[particles.crossings]].
+         */
+        void write_crossings(uint64_t step, double t, double dt);
+
+        /** @brief The files of [[particles.crossings]]. */
+        std::vector<std::string> crossing_files() const;
+
+        /** @brief Whether some entry of [[particles.fluxes]] writes a row after this step. */
+        bool fluxes_due(uint64_t step) const;
+
+        /**
+         * @brief Write the rows of [[particles.fluxes]] due at step, at t: the crossings counted since each entry's
+         *        previous row (collective).
+         */
+        void write_fluxes(uint64_t step, double t);
+
+        /** @brief A restart at t: the next rows of [[particles.fluxes]] count the crossings from t. */
+        void resume_fluxes(double t);
+
+        /** @brief The files of [[particles.fluxes]]. */
+        std::vector<std::string> flux_files() const;
+
+        /** @brief Whether some entry of [[particles.trajectories]] is due after step, at t. */
+        bool trajectories_due(uint64_t step, rtype t) const;
+
+        /** @brief Whether the trajectories due read the gas at the particles: sample() before write_trajectories(). */
+        bool trajectories_read_gas(uint64_t step, rtype t) const;
+
+        /** @brief Append the trajectories due at step, at t, from the gas sample() left (collective). */
+        void write_trajectories(uint64_t step, rtype t);
+
+        /** @brief A restart at t: the trajectories continue after their outputs up to t, which the file holds. */
+        void resume_trajectories(rtype t);
+
+        /** @brief The files of [[particles.trajectories]]. */
+        std::vector<std::string> trajectory_files() const;
 
         /**
          * @brief After a step: the cell holding each particle, reflections off
@@ -297,6 +473,43 @@ class Particles {
          *        the device only, capturable in a step graph.
          */
         void relocate();
+
+        /** @brief Whether [[particles.injectors]] seed particles during the run. */
+        bool injects() const { return !injectors.empty(); }
+
+        /**
+         * @brief The injectors emit from time t on, releasing the count of those that start by then (the first
+         *        call only: the run's start, after start_from_gas()).
+         */
+        void start_injection(double t) { injectors.start(t, injection_target()); }
+
+        /** @brief Whether injected solid particles take the gas velocity or temperature where they enter. */
+        bool injects_at_gas() const { return is_solid && injectors.at_gas(); }
+
+        /**
+         * @brief Give the particles just injected without a velocity or temperature those of the gas at their
+         *        positions, from the cell states W (halo included); on the device, capturable.
+         */
+        void settle_injected(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstruction & reconstruction,
+                             const LSQVertexGradientFunctor & gradient,
+                             Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients);
+
+        /**
+         * @brief After an accepted step, add the particles the injectors emitted up to time t_now, into the
+         *        cells of this rank that hold them (particles::Injectors). On the device only: the device-time
+         *        overload is capturable in a step graph.
+         */
+        void inject(rtype t_now);
+        void inject(const rtype * t_now);
+
+        /** @brief Throw if injected particles found no free slot on some rank (collective). */
+        void check_capacity() const;
+
+        /** @brief The injectors, as mallard check reports them. */
+        const std::vector<particles::InjectorInfo> & injector_info() const { return injectors.info(); }
+
+        /** @brief Parcels rate injector j emits from t0 to t1. */
+        double injector_parcels(uint32_t j, double t0, double t1) const { return injectors.emitted(j, t0, t1); }
 
         /** @brief Send the particles that moved into halo cells to their owners (collective). */
         void migrate();
@@ -310,6 +523,9 @@ class Particles {
         /** @brief Particles that left the domain, that were lost, and that stuck to walls, on all ranks (collective). */
         std::array<uint64_t, 3> removed() const;
 
+        /** @brief Droplets removed below the minimum diameter, on all ranks (collective). */
+        uint64_t evaporated() const;
+
         /** @brief Every particle, by increasing id, on every rank (collective). */
         std::vector<particles::Record> gather() const;
 
@@ -320,14 +536,36 @@ class Particles {
          * @brief The particles as stage_output() last staged them, by
          *        increasing id, on every rank (collective): PARTICLE_ID,
          *        PARTICLE_CELL (global cell), PARTICLE_X (N_DIM per particle),
-         *        PARTICLE_V (solid particles, likewise), PARTICLE_T (with heat
-         *        transfer), PARTICLE_Q_<name> (per
-         *        quantity) and PARTICLE_REMOVED (left the domain, lost, stuck).
+         *        PARTICLE_V (solid particles and droplets, likewise), PARTICLE_T (with heat
+         *        transfer and droplets), PARTICLE_E (energies of two-way coupled solid particles and of
+         *        droplets), PARTICLE_P and PARTICLE_M (momenta and masses of droplets), PARTICLE_Q_<name> (per
+         *        quantity) and PARTICLE_REMOVED (left the domain, lost, stuck, evaporated).
          */
         RestartArrays restart_arrays() const;
 
-        /** @brief Write the positions to the file of [particles] if any, from rank 0 (collective). */
-        void write(uint64_t step, double t) const;
+        /**
+         * @brief Add a snapshot of the particles (write_data's particle_fields): of these particle variables and
+         *        quantities, a vector by its name without _X (U, V), of the particles inside region if not null.
+         * @return Its index.
+         * @throws InputError for a name that is no particle variable or quantity, naming key and line.
+         */
+        uint32_t add_snapshot(const std::vector<std::string> & names, const region::RegionView<> * region,
+                              const std::string & key, size_t line);
+
+        /** @brief The fields of snapshot k. */
+        const std::vector<ParticleField> & snapshot_fields(uint32_t k) const { return snapshots[k].fields; }
+
+        /** @brief Whether snapshot k reads the gas at the particles: sample() before stage_snapshot(). */
+        bool snapshot_reads_gas(uint32_t k) const { return snapshots[k].gas; }
+
+        /**
+         * @brief Enqueue the values of snapshot k into its pinned mirrors, from the particles and the gas sample()
+         *        left (capturable).
+         */
+        void stage_snapshot(uint32_t k);
+
+        /** @brief This rank's particles of snapshot k as stage_snapshot() last staged them, in slot order. */
+        ParticleCloud snapshot(uint32_t k) const;
 
         /** @brief Setup lines for the log. */
         std::vector<std::pair<std::string, std::string>> settings() const;
@@ -340,9 +578,48 @@ class Particles {
                           FaceReconstruction & reconstruction, const LSQVertexGradientFunctor & gradient,
                           Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients, bool gradients_current);
 
+        /** @brief Record the crossings of surfaces between the step's start and the positions before relocation. */
+        void detect_crossings();
+
+        /** @brief The fields of the crossings of this step, from the particles' slots. */
+        void evaluate_crossings();
+
+        /** @brief Keep each slot's position and id, where the next step starts (crossings of surfaces). */
+        void remember_positions();
+
     private:
-        /** @brief The values a restart file or migration carries per particle after its id and cell: block, then aux. */
-        uint32_t persistent() const { return width + quantities.n_aux(); }
+        /** @brief The velocity of the particle in slot values y (from the velocity on) into v, on the host. */
+        void host_velocity(const rtype * y, rtype * v) const;
+
+        /**
+         * @brief The values a restart file or migration carries per particle after its id and cell: block, aux, then
+         *        the properties (diameter and weight of solid particles and droplets).
+         */
+        uint32_t persistent() const { return width + quantities.n_aux() + n_props; }
+
+        /** @brief Where inject() puts new particles. */
+        particles::InjectionTarget injection_target() const;
+
+        /** @brief The velocity and temperature particles are seeded with, if given, and the first quantity column. */
+        struct Start {
+            std::array<rtype, N_DIM> v{};
+            rtype T = 0.0_r;
+            bool v_given = false, T_given = false;
+            uint32_t first_quantity = N_DIM;
+            rtype deposition_width = 0.0_r;
+        };
+        /** @brief Reads the type, the solid's or droplet's properties, the coupling, the quantities and the probes of [particles]. */
+        Start read_settings(const Input & input, region::Regions & regions, const Euler * gas, const MixtureModel * mixture);
+
+        /** @brief An entry of [[particles.walls]]. */
+        struct Wall {
+            std::string where;
+            size_t line = 0;
+            std::vector<std::string> zones;
+            bool stick = false;
+            rtype coefficients[2] = {1.0_r, 1.0_r};
+        };
+        std::vector<Wall> wall_entries(const Input & table) const;
 
         /** @brief Read [[particles.walls]] into the face actions and restitution coefficients. */
         void read_walls(const Input & table, Kokkos::View<uint8_t *>::host_mirror_type & action);
@@ -357,19 +634,118 @@ class Particles {
         bool heated = false;
         bool start_v_at_gas = false;
         bool start_T_at_gas = false;
+        bool coupled = false;
+        bool is_droplet = false;
+        rtype weight = 1.0_r;  // particles per parcel
         particles::Solid solid;
+        particles::Droplet droplet;
+        std::string vapor_name;
+        std::string liquid_tables;  // the setup log's line of a library liquid's tables
+        double minimum_diameter = 0.0;
+        Kokkos::View<rtype **, Kokkos::LayoutRight> scalars;  // (cell, k): mass fractions of the gas (mixtures)
+        Kokkos::View<double **, Kokkos::LayoutRight> work;    // (slot, species): droplets' work memory
+        Kokkos::View<rtype **, Kokkos::LayoutRight> cell_fractions;  // (slot, species): their cells' Y, for MDOT_P
+        particles::Deposition deposition;
         particles::Quantities quantities;
         particles::ParticleProbes probes;
+        particles::Injectors injectors;
+        uint32_t n_props = 0;
+        rtype default_diameter = 0.0_r;
         uint64_t n_seeded = 0;
         uint64_t n_restored = 0;
         bool distributed = false;
-        std::string file;
+
+        /** @brief Particle variables and quantities a list of names gives (snapshots, crossings). */
+        struct Resolved {
+            std::vector<ParticleField> fields;
+            std::vector<uint32_t> columns;  // the particle variable of each column
+            bool gas = false;               // some field reads the gas at the particle
+        };
+        Resolved resolve_fields(const std::vector<std::string> & names, const std::string & key, size_t line,
+                                const std::string & docs) const;
+
+        /** @brief Staging of particles (a snapshot, a trajectory's output) inside region if not null, members of bit if not NO_MEMBERSHIP. */
+        static constexpr uint32_t NO_MEMBERSHIP = UINT32_MAX;
+        uint32_t add_staging(const Resolved & resolved, const region::RegionView<> * region, uint32_t bit);
+
+        /** @brief The header of a records file: step, t, id, the position, then extra and the fields. */
+        static std::string record_header(const std::vector<ParticleField> & fields, const std::string & extra);
+
+        /** @brief A [[particles.trajectories]] entry as read without the mesh. */
+        struct TrajectoryEntry {
+            Input input;
+            std::string where;
+            particles::Trajectory trajectory;
+            const region::Region * region = nullptr;
+            Resolved fields;
+        };
+        std::vector<TrajectoryEntry> trajectory_entries(const Input & table, region::Regions & regions) const;
+
+        /**
+         * @brief Read [[particles.trajectories]], the membership of each particle by its seed point (points in id
+         *        order), and set up their files.
+         */
+        void init_trajectories(const Input & input, const Input & table, region::Regions & regions,
+                               const std::vector<std::array<double, N_DIM>> & points);
+
+        /** @brief Whether some entry of [[particles.crossings]] writes a row per crossing. */
+        bool records_crossings() const;
+
+        /** @brief The header of the files of [[particles.fluxes]]. */
+        std::string flux_header() const;
+
+        /** @brief A [[particles.crossings]] or [[particles.fluxes]] entry as read without the mesh. */
+        struct CrossingEntry {
+            Input input;
+            std::string where, name, file;
+            bool tally = false;  // [[particles.fluxes]]
+            uint64_t interval = 0;
+            Resolved fields;
+        };
+        std::vector<CrossingEntry> crossing_entries(const Input & table, region::Regions & regions) const;
+
+        /** @brief Read [[particles.crossings]] and [[particles.fluxes]] and set up their files and device events. */
+        void init_crossings(const Input & input, const Input & table, region::Regions & regions);
+
+        // [[particles.crossings]], then [[particles.fluxes]]
+        std::vector<particles::Crossing> crossings;
+        bool uniform_parcels = false;  // every parcel has the seeds' weight and diameter: fluxes write particles and mass
+        particles::CrossingEvents events;
+        std::vector<particles::Surface> surfaces;
+        Kokkos::View<uint32_t *> exit_mask;         // (face): bit e for entry e on its zone, empty without exits
+        Kokkos::View<double *[3], Kokkos::LayoutLeft> crossing_start;  // (slot): position at the step's start
+        Kokkos::View<uint64_t *> crossing_id;       // (slot): its particle then, EMPTY if none
+        Kokkos::View<uint32_t **> crossing_columns; // (entry, j): particle variable of field column j
+        Kokkos::View<uint32_t *> crossing_width;    // (entry): its columns
+        Kokkos::View<double **, Kokkos::LayoutRight> crossing_values;  // (event, column)
+
+        // [[particles.trajectories]]
+        std::vector<particles::Trajectory> trajectories;
+        Kokkos::View<uint32_t *> trajectory_members;  // (seed id): bit k for entry k
+
+        struct Snapshot {
+            std::vector<ParticleField> fields;
+            uint32_t n_columns = 0;
+            bool gas = false;
+            bool filtered = false;
+            uint32_t bit = NO_MEMBERSHIP;  // members of this trajectory only
+            region::RegionView<> region;
+            Kokkos::View<uint32_t *> variable;  // (column): its particle variable
+            Kokkos::View<uint64_t *> id;        // (slot): EMPTY outside the region
+            Kokkos::View<double **, Kokkos::LayoutRight> values;  // (slot, position then columns)
+            Kokkos::View<uint64_t *>::host_mirror_type h_id;
+            Kokkos::View<double **, Kokkos::LayoutRight>::host_mirror_type h_values;
+        };
+        std::vector<Snapshot> snapshots;
 
         ParticleView x;                     // (width slot + k): position, velocity (solid), temperature (heated), integrated quantities
         Kokkos::View<rtype **, Kokkos::LayoutRight> aux;  // (slot, k): extrema, first times
+        Kokkos::View<rtype **, Kokkos::LayoutRight> props;  // (slot, k): diameter, particles per parcel (solid)
+        Kokkos::View<rtype *> initial_aux;  // (k): aux of a new particle
+        Kokkos::View<uint8_t *> at_gas;     // (slot): particles::SETTLE_* of injected particles awaiting the gas's values
         Kokkos::View<uint64_t *> id;        // (slot), EMPTY if free
         Kokkos::View<uint32_t *> cell;      // (slot): local cell at the start of the step
-        Kokkos::View<uint64_t[3]> n_removed;  // left the domain, lost, stuck
+        Kokkos::View<uint64_t[4]> n_removed;  // left the domain, lost, stuck, evaporated
         Kokkos::View<rtype *[2]> restitution;  // (face): normal and tangential, at walls solid particles rebound off
         Kokkos::View<rtype **, Kokkos::LayoutRight> step_start;  // (slot, k): solid particles at the step's start (Solid::Start)
 
@@ -378,6 +754,7 @@ class Particles {
         Kokkos::View<rtype *[N_DIM]> offsets;
         Kokkos::View<rtype *[N_CONSERVATIVE]> W_point;
         Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> G_point;  // dW/dx at the particles, for forces that read it
+        Kokkos::View<uint8_t *> G_exact;  // (slot): 1 where G_point is the polynomial's (point_gradients)
         Kokkos::View<uint32_t *> marked;      // (cell): its gradient is needed
 
         // Staged for restart files
@@ -386,7 +763,8 @@ class Particles {
         Kokkos::View<uint32_t *>::host_mirror_type h_cell;
         ParticleView::host_mirror_type h_x;
         Kokkos::View<rtype **, Kokkos::LayoutRight>::host_mirror_type h_aux;
-        Kokkos::View<uint64_t[3]>::host_mirror_type h_removed;
+        Kokkos::View<rtype **, Kokkos::LayoutRight>::host_mirror_type h_props;
+        Kokkos::View<uint64_t[4]>::host_mirror_type h_removed;
 
         // Migration (host)
         std::vector<int> halo_owner;        // (halo cell - n_owned): owner rank, -1 if unknown

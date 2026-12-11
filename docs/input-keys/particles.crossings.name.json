@@ -1,0 +1,12 @@
+{
+ "description": "Its name. Required",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlescrossings",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/solid_particles.toml"
+ ],
+ "type": "string"
+}

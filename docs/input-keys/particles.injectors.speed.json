@@ -1,0 +1,21 @@
+{
+ "description": "Their speed (`\"solid\"`; *expression*), along `direction`, default the gas velocity where each enters",
+ "dimension": "velocity (m s^-1)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesinjectors",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t"
+  ]
+ },
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml"
+ ],
+ "type": "number|string"
+}

@@ -28,6 +28,7 @@
 #include "compression.h"
 #include "data_paths.h"
 #include "device_comm.h"
+#include "example_inputs.h"
 #include "file_hash.h"
 #include "gmsh_fixtures.h"
 #include "hdf5_output.h"
@@ -97,7 +98,7 @@ TEST(MPITest, HaloExchangeFillsEveryHaloCellFromItsOwner) {
     Solver solver;
     solver.init(parse_toml(box_input("cartesian_tri", "type = \"MUSCL\"\n", EULER,
                                      bcs("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n",
-                                         "type = \"symmetry\"\n", "type = \"symmetry\"\n"), 0)));
+                                         "type = \"symmetry\"\n", "type = \"symmetry\"\n"), 1)));
     if (!solver.is_distributed()) GTEST_SKIP() << "needs more than one rank";
     const auto & dist = solver.get_distribution();
     const uint32_t n_local = solver.get_mesh()->n_cells;
@@ -186,21 +187,25 @@ TEST(MPITest, ChemistryLoadBalancingMatchesSerialWithAndWithoutStepGraphs) {
     const std::string balanced = "[chemistry]\nload_balance = true\n";
     const std::string tfles = "[les]\nmodel = \"vreman\"\n[les.combustion]\nmodel = \"tfles\"\ndelta_L = 2e-3\n"
                               "s_L = 2.0\nT_unburnt = 300.0\nT_burnt = 2400.0\n";
-    const std::string inputs[] = {mixture_input("", "type = \"MUSCL\"\n", balanced, "euler"),
-                                  mixture_input("", "type = \"MUSCL\"\n", balanced + "fuse_half_steps = true\n",
-                                                "navier_stokes"),
-                                  mixture_input("", "type = \"MUSCL\"\n", balanced + "explicit_step = true\n",
-                                                "navier_stokes"),
-                                  mixture_input("", "type = \"MUSCL\"\n", balanced, "navier_stokes") + tfles,
-                                  mixture_input("", "type = \"MUSCL\"\n", balanced + "coupling = \"simpler\"\n",
-                                                "navier_stokes"),
-                                  mixture_input("", "type = \"MUSCL\"\n", balanced + "coupling = \"simpler\"\n",
-                                                "navier_stokes") + tfles};
-    for (const std::string & input : inputs) {
-        expect_matches_serial_with_and_without_step_graphs(input, [](const Solver & s) {
+    const std::string explicit_step = "explicit_step = true\n", simpler = "coupling = \"simpler\"\n";
+    auto input = [&](const std::string & chemistry, const std::string & type = "navier_stokes") {
+        return mixture_input("", "type = \"MUSCL\"\n", balanced + chemistry, type);
+    };
+    const std::string inputs[] = {input("", "euler"),
+                                  input("fuse_half_steps = true\n"),
+                                  input(explicit_step),
+                                  input("") + tfles,
+                                  input(explicit_step) + tfles,
+                                  input(simpler),
+                                  input(simpler) + tfles,
+                                  input(simpler + explicit_step) + tfles};
+    for (const std::string & text : inputs) {
+        const bool explicit_steps = text.find(explicit_step) != std::string::npos;
+        expect_matches_serial_with_and_without_step_graphs(text, [&](const Solver & s) {
             if (s.is_distributed()) {
                 EXPECT_GT(s.chemistry_cells_sent(), 0.0);
             }
+            EXPECT_EQ(s.chemistry_explicit_steps() > 0.0, explicit_steps);
         });
     }
 }
@@ -226,6 +231,15 @@ TEST(MPITest, MixtureWallsMatchSerial) {
         walled.insert(walled.find("[numerics]\n") + 11, "double_flux = true\n");
         expect_matches_serial(walled);
     }
+}
+
+TEST(MPITest, MixtureReconstructionGradientsMatchSerial) {
+    // Halo layer 1 reconstructs its own species polynomials and point gradients
+    const std::string input =
+        mixture_input("viscous_gradients = \"reconstruction\"\n", "type = \"TENO\"\norder = 5\n", "", "navier_stokes");
+    expect_matches_serial(input);
+    // And the LES models, from the same polynomials
+    expect_matches_serial(input + "[les]\nmodel = \"wale\"\n");
 }
 
 TEST(MPITest, MUSCLMatchesSerial) {
@@ -258,10 +272,69 @@ TEST(MPITest, TENOOnQuadsMatchesSerial) {
                                         "type = \"symmetry\"\n", "type = \"outlet_extrapolation\"\n"), 20));
 }
 
+TEST(MPITest, ReconstructionGradientsAtWallsAndSymmetryPlanesMatchSerial) {
+    // Wall fits read cells of the stencil that may be halo cells, and walls and symmetry planes take the
+    // polynomial gradients of their cells
+    for (const std::string mesh : {"cartesian", "cartesian_tri"}) {
+        std::string input = box_input(mesh, "type = \"TENO\"\norder = 5\n", NS,
+                                      bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
+                                          "type = \"wall_adiabatic\"\nu = [0.2, 0.0]\n",
+                                          "type = \"wall_isothermal\"\nT = 1.2\n"), 10);
+        input.insert(input.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+        expect_matches_serial(input);
+    }
+}
+
+TEST(MPITest, AxisymmetricReconstructionGradientsMatchSerial) {
+    // r-weighted face points and the hoop stress at the face points, with wall fits on the top wall
+    for (const std::string mesh : {"cartesian", "cartesian_tri"}) {
+        std::string input = box_input(mesh, "type = \"TENO\"\norder = 5\n", NS + "axisymmetric = true\n",
+                                      bcs("type = \"outlet_extrapolation\"\n", "type = \"outlet_extrapolation\"\n",
+                                          "type = \"wall_isothermal\"\nT = 1.2\n", "type = \"symmetry\"\n"), 10);
+        input.insert(input.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+        expect_matches_serial(input);
+    }
+}
+
 TEST(MPITest, TENOOnTrianglesMatchesSerial) {
     expect_matches_serial(box_input("cartesian_tri", "type = \"TENO\"\norder = 4\n", EULER,
                                     bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
                                         "type = \"wall_adiabatic\"\n", "type = \"outlet_extrapolation\"\n"), 15));
+}
+
+TEST(MPITest, TENOSigmaOfTheStartSnapshotMatchesSerial) {
+    // No stage has run at the start: its output has no troubled-cell measure on any rank count
+    const std::string input = box_input("cartesian_tri", "type = \"TENO\"\norder = 5\nbound_preserving = true\n", EULER,
+                                        bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
+                                            "type = \"wall_adiabatic\"\n", "type = \"outlet_extrapolation\"\n"), 4);
+    auto start_sigma = [&](const bool distributed) {
+        Input text = parse_toml(input);
+        text["mesh"]["cell_order"] = distributed ? "hilbert" : "input";
+        Solver solver;
+        solver.set_distributed(distributed);
+        std::vector<Data> sigma;
+        solver.set_output_data([&](const Mesh &, std::vector<Data> & data) {
+            for (const Data & d : data) {
+                if (d.name() == "TENO_SIGMA") sigma.push_back(d);
+            }
+        });
+        solver.init(text);
+        solver.start_run();
+        solver.copy_device_to_host();
+        EXPECT_EQ(sigma.size(), 1u);
+        const Mesh & mesh = *solver.get_mesh();
+        const uint32_t n_owned = mesh.n_owned();
+        std::vector<double> by_global(distributed ? comm::allreduce(uint64_t(n_owned), comm::Op::SUM) : n_owned, 0.0);
+        for (uint32_t c = 0; c < n_owned; c++) {
+            const uint64_t g = solver.is_distributed() ? solver.get_distribution().global_cell[c] : mesh.h_global_cell(c);
+            by_global[g] = static_cast<double>(sigma[0][c]);
+        }
+        solver.finish_run();
+        if (distributed) comm::allreduce(std::span<double>(by_global), comm::Op::SUM);
+        return by_global;
+    };
+    const std::vector<double> serial = start_sigma(false), ranks = start_sigma(true);
+    EXPECT_EQ(ranks, serial) << "on " << comm::size() << " ranks";
 }
 
 TEST(MPITest, StreamsWaitForEachOtherWhenOneRunsLate) {
@@ -354,6 +427,31 @@ TEST(MPITest, TENOStencilShapesAtWallsAndInHalosMatchSerial) {
                                   write_temp_shared("mallard_mpi_clustered_strip.msh", clustered_quads(24, 24, 0.3))));
 }
 
+TEST(MPITest, DroppingTheUnreadHaloKeepsTheFacesImagesMirrorAcrossAndChangesNoBit) {
+    // On 3 ranks the cylinder wall's stencils mirror cells across wall faces of halo cells no stencil reads
+    if (comm::size() == 1) GTEST_SKIP() << "needs several ranks";
+    const Input input = example_under_preset({"cylinder/input.toml", "high_order", 2, "",
+                                              {{{"inlet", "farfield"}, {"outlet", "farfield"}, {"walls", "farfield"},
+                                                {"cylinder", "cylinder"}}}, ""}, 3, 16);
+    std::vector<double> states[2];
+    uint32_t n_cells[2];
+    for (const bool keep : {true, false}) {
+        Solver solver;
+        solver.set_keep_unread_halo(keep);
+        solver.init(input);
+        solver.run();
+        solver.copy_device_to_host();
+        n_cells[keep] = solver.get_mesh()->n_cells;
+        for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+            for (size_t i = 0; i < solver.h_conservatives.extent(1); i++) {
+                states[keep].push_back(double(solver.h_conservatives(c, i)));
+            }
+        }
+    }
+    EXPECT_GT(comm::allreduce(uint64_t(n_cells[true] - n_cells[false]), comm::Op::SUM), 0u);
+    EXPECT_EQ(states[false], states[true]);
+}
+
 TEST(MPITest, TENOStencilShapeKeysOfReconstructedHaloCellsAreTheirOwnersKeys) {
     // A gas mixture reconstructs halo layer 1: each rank must give every cell it
     // reconstructs its owner's key, or none where the owner has none, halo cells
@@ -367,6 +465,8 @@ TEST(MPITest, TENOStencilShapeKeysOfReconstructedHaloCellsAreTheirOwnersKeys) {
                   "type = \"file\"\nfilename = \"" +
                       write_temp_shared("mallard_mpi_clustered_keys.msh", clustered_quads(nx, ny, ly)) + "\"\n");
     Solver solver;
+    // The keys are those of the halo the setup searched, before the cells no stencil reads are dropped
+    solver.set_keep_unread_halo(true);
     solver.init(parse_toml(input));
     const auto mesh = solver.get_mesh();
     const uint32_t n = mesh->n_reconstructed(), n_owned = mesh->n_owned();
@@ -538,6 +638,11 @@ TEST(MPITest, LargeEddySimulationMatchesSerialWithAndWithoutStepGraphs) {
     teno.replace(teno.find(muscl), muscl.size(), "type = \"TENO\"\norder = 3\n");
     expect_matches_serial_with_and_without_step_graphs(teno + "[les]\nmodel = \"vreman\"\ndynamic = true\n"
                                                               "gradients = \"reconstruction\"\n");
+    // Viscous gradients of the reconstruction: the models' too, with the walls' fits
+    std::string polynomial = input;
+    polynomial.replace(polynomial.find(muscl), muscl.size(), "type = \"TENO\"\norder = 5\n");
+    polynomial.insert(polynomial.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+    expect_matches_serial_with_and_without_step_graphs(polynomial + "[les]\nmodel = \"wale\"\ndynamic = true\n");
 }
 
 TEST(MPITest, StepReductionsKernelByKernelMatchSerial) {
@@ -719,6 +824,25 @@ TEST(MPITest, HybridConvectiveFluxMatchesSerial) {
     expect_matches_serial(mixture_input(hybrid + "double_flux = true\n" + cells, "type = \"MUSCL\"\n", "", "euler"));
 }
 
+TEST(MPITest, EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
+    // The central flux reads the halo cells' W, the sensor their gradients
+    std::string input = box_input("cartesian_tri", "type = \"TENO\"\norder = 3\n", EULER,
+                                  bcs("type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n",
+                                      "type = \"wall_adiabatic\"\n", "type = \"outlet_extrapolation\"\n"), 20);
+    input.replace(input.find("[numerics]\n"), 11, "[numerics]\nconvective_flux = \"hybrid\"\n");
+    expect_matches_serial_with_and_without_step_graphs(input + "[numerics.hybrid]\ntwo_point = \"ranocha\"\n");
+    // And the entropy-stable dissipation, on every face
+    expect_matches_serial_with_and_without_step_graphs(
+        input + "[numerics.hybrid]\ndissipation = \"entropy_stable\"\nupwind_floor = 0.1\n");
+}
+
+TEST(MPITest, PressureEquilibriumHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
+    // APEC's energy kernel reads the halo cells' eps_k and the faces' species slots
+    const std::string pep = "convective_flux = \"hybrid\"\n[numerics.hybrid]\ntwo_point = \"pep\"\n";
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(pep, "type = \"MUSCL\"\n", "", "euler"));
+    expect_matches_serial(mixture_input("double_flux = true\n" + pep, "type = \"MUSCL\"\n", "", "euler"));
+}
+
 TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGraphs) {
     // The transverse terms read the cells of neighboring boundary faces, which
     // may be halo cells; the incoming waves advance over the device's dt, and
@@ -737,6 +861,16 @@ TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGra
                           20) +
                 sponge);
         }
+    }
+    // Stagnation and mass-flow inlets relax toward their p0 and mass flux
+    for (const std::string & inlet : {std::string("type = \"inlet_stagnation\"\np0 = 1.07\nT0 = 1.02\ndirection = [1.0, 0.2]\n"),
+                                      std::string("type = \"inlet_mass_flow\"\nmass_flux = 0.3\nT = 1.0\n")}) {
+        expect_matches_serial_with_and_without_step_graphs(
+            box_input("cartesian_tri", "type = \"MUSCL\"\n", NS,
+                      bcs((inlet + "nscbc.L = 1.0\nnscbc.sigma = 2.0\n").c_str(),
+                          "type = \"outlet_pressure\"\np = 1.0\nnscbc.L = 1.0\n", "type = \"wall_adiabatic\"\n",
+                          "type = \"wall_adiabatic\"\n"),
+                      20));
     }
 }
 

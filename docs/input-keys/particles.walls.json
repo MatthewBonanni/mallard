@@ -1,8 +1,14 @@
 {
+ "description": "How solid particles interact with walls and symmetry planes, per boundary zone ([Solid particles](docs/guide/particles.md#solid-particles)); by default they rebound elastically.",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particleswalls",
+ "form": "array",
  "set_in": [
+  "examples/particle_bounce/input.toml",
+  "examples/particle_centrifuge/input.toml",
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ],
  "type": "array"

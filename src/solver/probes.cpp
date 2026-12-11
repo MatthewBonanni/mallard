@@ -10,17 +10,20 @@
  */
 
 #include "probes.h"
+#include "data_writer.h"
 #include "gated.h"
 #include "probe_cells.h"
 #include "probe_fluxes.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <exception>
 #include <filesystem>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <numeric>
 #include <regex>
@@ -35,11 +38,14 @@
 #include "region_mesh.h"
 #include "common_io.h"
 #include "field_units.h"
+#include "inflow_plane.h"
 #include "file_format.h"
 #include "input.h"
 #include "log.h"
 #include "provenance.h"
 #include "json.h"
+#include "lagrange.h"
+#include "node_projection.h"
 #include "region_input.h"
 #include "region_motion.h"
 #include "run_log.h"
@@ -110,9 +116,16 @@ const std::unordered_map<std::string, Reduction> REDUCTIONS = {
 /** @brief A share of a region outside the domain small enough to be the cell fractions' error: no warning. */
 constexpr double CLIPPED_SHARE = 1e-3;
 
-/** @brief The units of a filled region's volume (2D: area; axisymmetric: volume per radian) and of its surface. */
+/** @brief The units of a filled region's volume (2D: area; axisymmetric: volume per radian), for messages. */
 const char * volume_units(const bool revolved) { return N_DIM == 3 ? "m^3" : revolved ? "m^3 rad^-1" : "m^2"; }
-const char * surface_units(const bool revolved) { return N_DIM == 3 ? "m^2" : revolved ? "m^2 rad^-1" : "m"; }
+
+/** @brief The dimensions of a filled region's volume and of its surface. */
+Dimension volume_dimension(const bool revolved) {
+    return dim::of(0, N_DIM == 3 || revolved ? 3 : 2, 0, 0, 0, N_DIM == 2 && revolved ? -1 : 0);
+}
+Dimension surface_dimension(const bool revolved) {
+    return dim::of(0, N_DIM == 3 || revolved ? 2 : 1, 0, 0, 0, N_DIM == 2 && revolved ? -1 : 0);
+}
 
 /** @brief The names of a filled region's measures: volume and surface_area, or in 2D area and perimeter. */
 std::pair<const char *, const char *> measure_names(const bool revolved) {
@@ -121,17 +134,19 @@ std::pair<const char *, const char *> measure_names(const bool revolved) {
 
 /** @brief The name of the measure of g's elements: a revolved boundary's per radian is an area. */
 const char * measure_name(const probe::Geometry & g) {
-    static const char * const NAMES[] = {"count", "length", "area", "volume"};
+    static const char * const NAMES[] = {"COUNT", "LENGTH", "AREA", "VOLUME"};
     return NAMES[g.dim + (g.revolved ? 1 : 0)];
 }
 
-/** @brief The description of a sample array: a geometry one (arc_length, normal, measure) or a variable's. */
+/** @brief The description of a sample array: a geometry one (arc_length, NORMAL, AREA) or a variable's. */
 FieldDescription geometry_field(const std::string & name, const probe::Geometry & g) {
     if (name == "arc_length") return {dim::length, "arc length", "", ""};
-    if (name == "normal") return {dim::none, "unit normal", "", ""};
-    if (name == "measure") {
+    if (name == "NORMAL") return {dim::none, "unit normal", "", ""};
+    if (name == "AREA") {
         const Dimension measure = g.revolved ? dim::of(0, g.dim + 1, 0, 0, 0, -1) : dim::none.times(dim::length, g.dim);
-        return {measure, measure_name(g), "", ""};
+        std::string words = measure_name(g);
+        for (char & c : words) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return {measure, words, "", ""};
     }
     return field_units::describe(name);
 }
@@ -149,6 +164,13 @@ std::string reduction_name(Reduction r) {
         if (value == r) return name;
     }
     return "";
+}
+
+/** @brief The prefix of a reduction's columns: MEAN_ for mean. */
+std::string column_prefix(Reduction r) {
+    std::string prefix = reduction_name(r) + "_";
+    for (char & c : prefix) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return prefix;
 }
 
 /**
@@ -179,11 +201,44 @@ constexpr int32_t EXCHANGE_H = FIRST + 24;
 constexpr int32_t SPECIES_FLUX = FIRST + 32;                     // + species
 constexpr int32_t SPECIES_DIFFUSIVE_FLUX = FIRST + (1 << 16);    // + species
 constexpr int32_t SPECIES_TOTAL_FLUX = FIRST + (2 << 16);        // + species
+// Snapshots of Lagrange elements: fields of the velocity gradient and the state at each node (+ PointField)
+constexpr int32_t POINT_DERIVED = 1 << 28;
+enum PointField : int32_t {
+    VORTICITY,  // 2D: its z component
+    VORTICITY_X,
+    VORTICITY_Y,
+    VORTICITY_Z,
+    Q_CRITERION,
+    LAMBDA2,
+    SCHLIEREN,
+    DILATATION,
+    HELICITY,
+    ENSTROPHY,
+    STRAIN_RATE,
+    MACH,
+    SOUND_SPEED,
+    N_POINT_FIELDS
+};
+const char * const POINT_FIELDS[N_POINT_FIELDS] = {"VORTICITY",  "VORTICITY_X", "VORTICITY_Y", "VORTICITY_Z", "Q_CRITERION",
+                                                   "LAMBDA2",    "SCHLIEREN",   "DILATATION",  "HELICITY",    "ENSTROPHY",
+                                                   "STRAIN_RATE", "MACH",       "SOUND_SPEED"};
 
-constexpr bool on_faces(int32_t k) { return (k >= TRACTION_PRESSURE && k < SPECIES_FLUX) || k >= SPECIES_DIFFUSIVE_FLUX; }
-constexpr bool normals(int32_t k) { return k >= FIRST; }
+KOKKOS_INLINE_FUNCTION constexpr bool flux_code(int32_t k) { return k >= FIRST && k < POINT_DERIVED; }
+constexpr bool on_faces(int32_t k) {
+    return (k >= TRACTION_PRESSURE && k < SPECIES_FLUX) || (k >= SPECIES_DIFFUSIVE_FLUX && flux_code(k));
+}
+constexpr bool normals(int32_t k) { return flux_code(k); }
 KOKKOS_INLINE_FUNCTION constexpr bool diffusive(int32_t k) {
-    return k == ENERGY_DIFFUSIVE_FLUX || k == ENERGY_TOTAL_FLUX || k >= SPECIES_DIFFUSIVE_FLUX;
+    return k == ENERGY_DIFFUSIVE_FLUX || k == ENERGY_TOTAL_FLUX || (k >= SPECIES_DIFFUSIVE_FLUX && flux_code(k));
+}
+/** @brief The code of a field a Lagrange snapshot evaluates at its nodes, or -1. */
+int32_t point_code(const std::string & name) {
+    for (int32_t f = 0; f < N_POINT_FIELDS; f++) {
+        const bool exists = N_DIM == 2 ? f != VORTICITY_X && f != VORTICITY_Y && f != VORTICITY_Z && f != HELICITY
+                                       : f != VORTICITY;
+        if (exists && name == POINT_FIELDS[f]) return POINT_DERIVED + f;
+    }
+    return -1;
 }
 constexpr bool gradients(int32_t k) {
     return (k >= TRACTION_VISCOUS && k <= Q_W && k != CP) || k == U_TAU || k == Y_PLUS || diffusive(k) ||
@@ -215,6 +270,35 @@ const std::vector<std::pair<std::string, int32_t>> VECTORS = {{"MOMENTUM_FLUX", 
 } // namespace code
 
 const char * const AXES = "XYZ";
+
+/**
+ * @brief The degree of a snapshot's Lagrange elements, the polynomials' own (0: one value per element):
+ *        high_order, default on for surfaces and curves with a reconstruction of polynomials. Before the
+ *        mesh (`known` false) there is no reconstruction yet: the key is only read.
+ */
+uint32_t lagrange_degree(const Input & entry, const std::string & key, const bool surface, const uint32_t max_degree,
+                         const bool known) {
+    const char * const docs = "docs/guide/output.md#surfaces-from-the-polynomials";
+    const std::optional<bool> set = find_optional<bool>(entry, "high_order", DataWriter::HIGH_ORDER_UNSET);
+    if (!known) return 0;
+    const bool on = set.value_or(surface && max_degree > 0);
+    if (on && !surface) {
+        throw InputError(Diagnostic{.key = key + ".high_order",
+                                    .line = line_of(entry, "high_order"),
+                                    .message = "is for boundary zones, cut planes and surfaces and curves of [regions]; "
+                                               "points, lines and resampled surfaces are point samples already",
+                                    .fix = "Remove high_order",
+                                    .docs = docs});
+    }
+    if (on && max_degree == 0) {
+        throw InputError(Diagnostic{.key = key + ".high_order",
+                                    .line = line_of(entry, "high_order"),
+                                    .message = "needs the polynomials of a TENO reconstruction; this run's has none",
+                                    .fix = "Set [numerics.face_reconstruction] type = \"TENO\", or remove high_order",
+                                    .docs = docs});
+    }
+    return on ? max_degree : 0;
+}
 
 int32_t variable_code(const std::string & name, const std::vector<std::string> & species_names,
                       const std::string & key) {
@@ -270,13 +354,15 @@ std::vector<std::string> expand_variables(const std::vector<std::string> & liste
     return names;
 }
 
-/** @brief A probe's VTK PolyData: its points, cells and whether the samples are the cells. */
+/** @brief A probe's VTK PolyData, or UnstructuredGrid of Lagrange cells: its points, cells and whether the samples are the cells. */
 struct PolyLayout {
     std::vector<double> xyz;  // 3 per point
     std::vector<int64_t> connectivity, offsets;  // offsets from 0
-    const char * cells;  // Verts, Lines or Polys
+    std::vector<uint8_t> types;  // Lagrange cells: their VTK types (an UnstructuredGrid)
+    const char * cells;  // Verts, Lines or Polys; Cells of an UnstructuredGrid
     bool cell_data;
     size_t n_points() const { return xyz.size() / 3; }
+    bool grid() const { return cells == std::string("Cells"); }
 };
 
 /**
@@ -288,8 +374,10 @@ PolyLayout poly_layout(const probe::Geometry & g) {
     PolyLayout l;
     const bool polygons = !g.polygon_offsets.empty();
     const bool vertices = g.dim == 0 || g.polylines.empty();
-    l.cells = polygons ? (g.dim == 1 ? "Lines" : "Polys") : vertices ? "Verts" : "Lines";
-    l.cell_data = polygons && (!g.vertices.empty() || g.nodes.empty());
+    const bool lagrange = g.lagrange;
+    l.cells = lagrange ? "Cells" : polygons ? (g.dim == 1 ? "Lines" : "Polys") : vertices ? "Verts" : "Lines";
+    l.cell_data = !lagrange && polygons && (!g.vertices.empty() || g.nodes.empty());
+    l.types = g.cell_types;
     const std::vector<probe::Point> & points = l.cell_data ? g.vertices : g.nodes;
     l.xyz.assign(3 * points.size(), 0.0);
     for (size_t p = 0; p < points.size(); p++) {
@@ -313,13 +401,9 @@ PolyLayout poly_layout(const probe::Geometry & g) {
     return l;
 }
 
-struct GeometryArray {
-    std::string name;
-    int components;
-    std::vector<double> values;
-};
+using probe::GeometryArray;
 
-/** @brief The per-sample geometry a probe writes beside its variables: arc_length, normal, measure. */
+/** @brief The per-sample geometry a probe writes beside its variables: arc_length, NORMAL, AREA. */
 std::vector<GeometryArray> geometry_arrays(const probe::Geometry & g) {
     std::vector<GeometryArray> arrays;
     if (!g.arc_length.empty()) arrays.push_back({"arc_length", 1, g.arc_length});
@@ -328,9 +412,9 @@ std::vector<GeometryArray> geometry_arrays(const probe::Geometry & g) {
         for (size_t p = 0; p < g.normals.size(); p++) {
             for (size_t d = 0; d < N_DIM; d++) normal[3 * p + d] = g.normals[p][d];
         }
-        arrays.push_back({"normal", 3, normal});
+        arrays.push_back({"NORMAL", 3, normal});
     }
-    if (!g.node_weights.empty()) arrays.push_back({"measure", 1, g.node_weights});
+    if (!g.node_weights.empty()) arrays.push_back({"AREA", 1, g.node_weights});
     return arrays;
 }
 
@@ -341,7 +425,8 @@ std::vector<GeometryArray> geometry_arrays(const probe::Geometry & g) {
  */
 void write_vtp_file(const std::string & file, const snapshot_block::Block & block, const std::string & sampling,
                     const probe::Geometry & g, const std::vector<std::string> & names,
-                    const std::vector<double> & values, size_t n_columns) {
+                    const std::vector<double> & values, size_t n_columns,
+                    const std::vector<GeometryArray> & point_arrays = {}) {
     struct Array {
         std::string name, type;
         int components;
@@ -358,10 +443,13 @@ void write_vtp_file(const std::string & file, const snapshot_block::Block & bloc
         return a;
     };
     const PolyLayout layout = poly_layout(g);
+    const bool grid = layout.grid();
+    const size_t n_mesh_arrays = grid ? 4 : 3;
     const size_t n = g.nodes.size();
     const std::vector<int64_t> offsets(layout.offsets.begin() + 1, layout.offsets.end());
     std::vector<Array> sample_data;
     for (size_t v = 0; v < names.size(); v++) {
+        if (names[v].empty()) continue;
         std::vector<double> column(n);
         for (size_t p = 0; p < n; p++) column[p] = values[p * n_columns + v];
         sample_data.push_back(doubles(names[v], 1, column));
@@ -369,7 +457,10 @@ void write_vtp_file(const std::string & file, const snapshot_block::Block & bloc
     for (const auto & a : geometry_arrays(g)) sample_data.push_back(doubles(a.name, a.components, a.values));
     std::vector<Array> arrays = {doubles("Points", 3, layout.xyz), integers("connectivity", layout.connectivity),
                                  integers("offsets", offsets)};
+    if (grid) arrays.push_back(Array{"types", "UInt8", 1, std::vector<char>(layout.types.begin(), layout.types.end())});
+    const size_t n_sample_arrays = sample_data.size();
     for (auto & a : sample_data) arrays.push_back(std::move(a));
+    for (const auto & a : point_arrays) arrays.push_back(doubles(a.name, a.components, a.values));
 
     make_parent(file);
     std::ofstream out(partial_name(file), std::ios::binary | std::ios::trunc);
@@ -385,35 +476,52 @@ void write_vtp_file(const std::string & file, const snapshot_block::Block & bloc
     const size_t n_cells = offsets.size();
     std::vector<std::string> sample_names;
     std::vector<FieldDescription> descriptions;
-    for (size_t a = 3; a < arrays.size(); a++) {
+    for (size_t a = n_mesh_arrays; a < arrays.size(); a++) {
         sample_names.push_back(arrays[a].name);
         descriptions.push_back(geometry_field(arrays[a].name, g));
     }
+    std::string continuity_text;
+    if (!block.continuity.empty()) {
+        // A string array: its characters' codes, then a terminating 0
+        continuity_text = "      <Array type=\"String\" Name=\"CONTINUITY\" NumberOfTuples=\"1\" format=\"ascii\">";
+        for (const char c : block.continuity) continuity_text += std::to_string(int(c)) + " ";
+        continuity_text += "0</Array>\n";
+    }
+    const char * const kind = grid ? "UnstructuredGrid" : "PolyData";
     // Field data belongs to the data set, before the piece, for VTK to read it
     out << "<?xml version=\"1.0\"?>\n" << provenance::xml_comment() << "\n"
         << provenance::xml_comment(snapshot_block::NAME, block.json()) << "\n"
         << provenance::xml_comment(snapshot_block::PROBE_SAMPLING, sampling)
-        << "\n<VTKFile type=\"PolyData\" version=\"1.0\" byte_order=\"LittleEndian\" "
-           "header_type=\"UInt64\">\n  <PolyData>\n";
+        << "\n<VTKFile type=\"" << kind << "\" version=\"1.0\" byte_order=\"LittleEndian\" "
+           "header_type=\"UInt64\">\n  <" << kind << ">\n";
     out << "    <FieldData>\n      <DataArray type=\"Float64\" Name=\"TIME\" NumberOfTuples=\"1\" format=\"ascii\">"
         << std::setprecision(17) << block.time << "</DataArray>\n"
         << "      <DataArray type=\"Int64\" Name=\"STEP\" NumberOfTuples=\"1\" format=\"ascii\">" << block.step
         << "</DataArray>\n      <DataArray type=\"Int32\" Name=\"MALLARD_FORMAT_VERSION\" NumberOfTuples=\"1\" "
            "format=\"ascii\">"
         << file_format::PROBE_OUTPUT.version << "</DataArray>\n"
-        << field_units::vtk_field_data(sample_names, descriptions, "      ") << "    </FieldData>\n";
-    out << "    <Piece NumberOfPoints=\""
-        << layout.n_points() << "\" NumberOfVerts=\"" << (cells == "Verts" ? n_cells : 0) << "\" NumberOfLines=\""
-        << (cells == "Lines" ? n_cells : 0) << "\" NumberOfStrips=\"0\" NumberOfPolys=\""
-        << (cells == "Polys" ? n_cells : 0) << "\">\n";
+        << field_units::vtk_field_data(sample_names, descriptions, "      ") << continuity_text << "    </FieldData>\n";
+    if (grid) {
+        out << "    <Piece NumberOfPoints=\"" << layout.n_points() << "\" NumberOfCells=\"" << n_cells << "\">\n";
+    } else {
+        out << "    <Piece NumberOfPoints=\""
+            << layout.n_points() << "\" NumberOfVerts=\"" << (cells == "Verts" ? n_cells : 0) << "\" NumberOfLines=\""
+            << (cells == "Lines" ? n_cells : 0) << "\" NumberOfStrips=\"0\" NumberOfPolys=\""
+            << (cells == "Polys" ? n_cells : 0) << "\">\n";
+    }
     out << "      <Points>\n";
     data_array(arrays[0]);
     out << "      </Points>\n      <" << cells << ">\n";
-    data_array(arrays[1]);
-    data_array(arrays[2]);
+    for (size_t a = 1; a < n_mesh_arrays; a++) data_array(arrays[a]);
     out << "      </" << cells << ">\n      <" << data << ">\n";
-    for (size_t a = 3; a < arrays.size(); a++) data_array(arrays[a]);
-    out << "      </" << data << ">\n    </Piece>\n  </PolyData>\n  <AppendedData encoding=\"raw\">\n   _";
+    for (size_t a = n_mesh_arrays; a < n_mesh_arrays + n_sample_arrays; a++) data_array(arrays[a]);
+    out << "      </" << data << ">\n";
+    if (!point_arrays.empty()) {
+        out << "      <PointData>\n";
+        for (size_t a = n_mesh_arrays + n_sample_arrays; a < arrays.size(); a++) data_array(arrays[a]);
+        out << "      </PointData>\n";
+    }
+    out << "    </Piece>\n  </" << kind << ">\n  <AppendedData encoding=\"raw\">\n   _";
     for (const auto & a : arrays) {
         const uint64_t size = a.bytes.size();
         out.write(reinterpret_cast<const char *>(&size), sizeof(size));
@@ -533,16 +641,24 @@ struct DiffusiveColumns {
 /** @brief Device views of samples in cells (inside: index into cells of those with an offset). */
 void allocate_samples(Probes::Samples & s, const std::vector<uint32_t> & h_cells, const std::vector<uint32_t> & h_inside,
                       const std::vector<rtype> & h_offsets, uint32_t n_variables) {
-    std::vector<uint32_t> h_inside_cells;
-    for (uint32_t i : h_inside) h_inside_cells.push_back(h_cells[i]);
+    // The inside samples by cell, for point_values' by_cell
+    std::vector<size_t> by_cell(h_inside.size());
+    std::iota(by_cell.begin(), by_cell.end(), size_t(0));
+    std::stable_sort(by_cell.begin(), by_cell.end(),
+                     [&](const size_t a, const size_t b) { return h_cells[h_inside[a]] < h_cells[h_inside[b]]; });
+    std::vector<uint32_t> h_inside_cells, inside;
+    for (const size_t j : by_cell) {
+        inside.push_back(h_inside[j]);
+        h_inside_cells.push_back(h_cells[h_inside[j]]);
+    }
     s.cells = to_device(h_cells, "probe_cells");
     s.host_cells = h_cells;
-    s.inside = to_device(h_inside, "probe_inside");
+    s.inside = to_device(inside, "probe_inside");
     s.inside_cells = to_device(h_inside_cells, "probe_inside_cells");
     s.inside_offsets = Kokkos::View<rtype *[N_DIM]>("probe_offsets", h_inside.size());
     auto h_off = Kokkos::create_mirror_view(s.inside_offsets);
     for (size_t i = 0; i < h_inside.size(); i++) {
-        for (size_t d = 0; d < N_DIM; d++) h_off(i, d) = h_offsets[i * N_DIM + d];
+        for (size_t d = 0; d < N_DIM; d++) h_off(i, d) = h_offsets[by_cell[i] * N_DIM + d];
     }
     Kokkos::deep_copy(s.inside_offsets, h_off);
     std::vector<uint32_t> unique = h_cells;
@@ -552,21 +668,520 @@ void allocate_samples(Probes::Samples & s, const std::vector<uint32_t> & h_cells
     s.inside_W = Kokkos::View<rtype *[N_CONSERVATIVE]>("probe_inside_W", h_inside.size());
     s.W = Kokkos::View<rtype *[N_CONSERVATIVE]>("probe_W", h_cells.size());
     s.values = Kokkos::View<rtype **, Kokkos::LayoutRight>("probe_values", h_cells.size(), n_variables);
+    if (s.polynomial_gradients) {
+        s.inside_dW = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("probe_inside_dW", h_inside.size());
+        s.inside_exact = Kokkos::View<uint8_t *>("probe_inside_exact", h_inside.size());
+        s.dW = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("probe_dW", h_cells.size());
+        s.exact = Kokkos::View<uint8_t *>("probe_exact", h_cells.size());
+    }
 }
 
 } // namespace
+
+namespace {
+
+using lagrange::Shape;
+
+/** @brief The position of node l of a Lagrange cell of degree q: its own, or on the cell's linear map. */
+lagrange::Point piece_node(const lagrange::Piece & piece, const uint32_t q, const size_t l) {
+    if (piece.exact) return piece.points[l];
+    static std::map<std::pair<Shape, uint32_t>, std::vector<double>> cache;
+    auto [it, fresh] = cache.try_emplace({piece.shape, q});
+    if (fresh) it->second = lagrange::basis(piece.shape, 1, lagrange::reference_nodes(piece.shape, q));
+    const size_t n = piece.points.size();
+    lagrange::Point x{};
+    for (size_t k = 0; k < n; k++) {
+        for (size_t d = 0; d < 3; d++) x[d] += it->second[l * n + k] * piece.points[k][d];
+    }
+    return x;
+}
+
+/** @brief The point of a Lagrange cell of degree q at reference coordinates xi. */
+lagrange::Point piece_point(const lagrange::Piece & piece, const uint32_t q, const lagrange::Point & xi) {
+    const std::vector<double> b = lagrange::basis(piece.shape, piece.exact ? q : 1, std::span(&xi, 1));
+    lagrange::Point x{};
+    for (size_t k = 0; k < piece.points.size(); k++) {
+        for (size_t d = 0; d < 3; d++) x[d] += b[k] * piece.points[k][d];
+    }
+    return x;
+}
+
+/** @brief How far xi lies inside the reference cell of shape: its least distance to a face's plane (< 0 outside). */
+double inside(const Shape shape, const lagrange::Point & xi) {
+    double m = std::numeric_limits<double>::infinity();
+    const auto at_least = [&](const double v) { m = std::min(m, v); };
+    switch (shape) {
+        case Shape::TRIANGLE:
+        case Shape::TETRAHEDRON: {
+            double sum = 0.0;
+            for (size_t d = 0; d < N_DIM; d++) {
+                at_least(xi[d]);
+                sum += xi[d];
+            }
+            at_least(1.0 - sum);
+            break;
+        }
+        case Shape::WEDGE:
+            at_least(xi[0]);
+            at_least(xi[1]);
+            at_least(1.0 - xi[0] - xi[1]);
+            at_least(xi[2]);
+            at_least(1.0 - xi[2]);
+            break;
+        default:
+            for (size_t d = 0; d < N_DIM; d++) {
+                at_least(xi[d]);
+                at_least(1.0 - xi[d]);
+            }
+    }
+    return m;
+}
+
+/** @brief Solves J x = r by Cramer's rule. */
+template <size_t n>
+void cramer(const double (&J)[n][n], const double (&r)[n], double (&x)[n]) {
+    if constexpr (n == 2) {
+        const double det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+        x[0] = (r[0] * J[1][1] - r[1] * J[0][1]) / det;
+        x[1] = (J[0][0] * r[1] - J[1][0] * r[0]) / det;
+    } else {
+        const auto det3 = [](const double (&m)[n][n]) {
+            return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                   m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        };
+        const double det = det3(J);
+        for (size_t j = 0; j < n; j++) {
+            double m[n][n];
+            for (size_t a = 0; a < n; a++) {
+                for (size_t b = 0; b < n; b++) m[a][b] = b == j ? r[a] : J[a][b];
+            }
+            x[j] = det3(m) / det;
+        }
+    }
+}
+
+/**
+ * @brief The reference coordinates of x in a Lagrange cell of degree q: Newton's method on its map from the
+ *        reference cell's center, with a central-difference Jacobian.
+ */
+lagrange::Point reference_point(const lagrange::Piece & piece, const uint32_t q, const lagrange::Point & x) {
+    lagrange::Point xi{};
+    const std::vector<lagrange::Point> corners = lagrange::reference_nodes(piece.shape, 1);
+    for (const auto & c : corners) {
+        for (size_t d = 0; d < 3; d++) xi[d] += c[d] / static_cast<double>(corners.size());
+    }
+    double size = 0.0;
+    for (const auto & p : piece.points) {
+        for (size_t d = 0; d < N_DIM; d++) size = std::max(size, std::abs(p[d] - piece.points[0][d]));
+    }
+    constexpr double H = 1.0e-6;
+    for (int iteration = 0; iteration < 50; iteration++) {
+        const lagrange::Point f = piece_point(piece, q, xi);
+        double r[N_DIM], J[N_DIM][N_DIM];
+        for (size_t d = 0; d < N_DIM; d++) r[d] = x[d] - f[d];
+        for (size_t j = 0; j < N_DIM; j++) {
+            lagrange::Point a = xi, b = xi;
+            a[j] += H;
+            b[j] -= H;
+            const lagrange::Point fa = piece_point(piece, q, a), fb = piece_point(piece, q, b);
+            for (size_t d = 0; d < N_DIM; d++) J[d][j] = (fa[d] - fb[d]) / (2.0 * H);
+        }
+        double step[N_DIM];
+        cramer(J, r, step);
+        double change = 0.0;
+        for (size_t d = 0; d < N_DIM; d++) {
+            xi[d] += step[d];
+            change = std::max(change, std::abs(step[d]));
+        }
+        double residual = 0.0;
+        for (size_t d = 0; d < N_DIM; d++) residual = std::max(residual, std::abs(r[d]));
+        if (change < 1.0e-14 || residual <= 1.0e-15 * size) break;
+    }
+    return xi;
+}
+
+} // namespace
+
+/**
+ * @brief The C0 projection on the device: codes evaluated at the slots of the owned cells the projection packs
+ *        (the polynomial of each at a node of its Lagrange cells of the slot's key), a chunk of samples at a time,
+ *        and averaged over each group into averages. Built once; update allocates nothing and waits for nothing.
+ */
+struct Probes::Projection {
+    std::shared_ptr<NodeProjection> projection;
+    uint32_t n_columns = 0, block = 0;
+    Samples chunk;  // refilled from the arrays below
+    std::vector<uint32_t> first = {0}, unique_first = {0};  // per chunk: its first sample, its first unique cell
+    Kokkos::View<uint32_t *> cells, unique, slots;           // per sample, per chunk's cells once each, per sample
+    Kokkos::View<uint32_t *> unique_start;                   // per unique cell: its first sample
+    Kokkos::View<rtype *[N_DIM]> offsets;
+    Kokkos::View<rtype *> radius;
+    Kokkos::View<uint32_t> count, unique_count;
+    Kokkos::View<double **, Kokkos::LayoutRight> averages;   // per group
+
+    /** @brief Enqueues the codes' averages over each group (collective among neighbors; capturable). */
+    void update(const Kokkos::View<int32_t *> & codes, const ProbeFields & fields, const ProbeReference & reference) {
+        for (uint32_t j0 = 0; j0 < n_columns; j0 += block) {
+            projection->begin(std::min(block, n_columns - j0));
+            for (size_t k = 0; k + 1 < first.size(); k++) {
+                load(k);
+                chunk.evaluate(Sampling::POINT, codes, fields, reference, false);
+                const auto rows = std::make_pair(size_t(0), size_t(first[k + 1] - first[k]));
+                projection->pack(Kokkos::subview(chunk.values, rows, Kokkos::ALL), slots, first[k], j0);
+            }
+            projection->average(averages, j0);
+        }
+    }
+
+    /** @brief Chunk k's samples into chunk. */
+    void load(const size_t k) const {
+        const uint32_t a = first[k], n = first[k + 1] - first[k], u = unique_first[k], n_unique = unique_first[k + 1] - u;
+        const auto all_cells = cells, all_unique = unique, all_start = unique_start;
+        const auto uf = chunk.unique_first;
+        const bool runs = uf.extent(0) > 0;
+        const auto all_offsets = offsets;
+        const auto all_radius = radius;
+        const auto c = chunk.cells, uc = chunk.unique_cells;
+        const auto o = chunk.inside_offsets;
+        const auto r = chunk.radius;
+        const auto counted = count, unique_counted = unique_count;
+        const bool radii = r.extent(0) > 0;
+        gated::parallel_for("c0_projection_load", std::max(n, n_unique + 1), KOKKOS_LAMBDA(const uint32_t i) {
+            if (i == 0) {
+                counted() = n;
+                unique_counted() = n_unique;
+            }
+            if (i < n_unique) uc(i) = all_unique(u + i);
+            if (runs && i <= n_unique) uf(i) = i < n_unique ? all_start(u + i) - a : n;
+            if (i >= n) return;
+            c(i) = all_cells(a + i);
+            for (int d = 0; d < N_DIM; d++) o(i, d) = all_offsets(a + i, d);
+            if (radii) r(i) = all_radius(a + i);
+        });
+    }
+};
+
+/** @brief continuity = "C0" of a set of samples: each value the sum of weight times its groups' averages. */
+struct Probes::C0Samples {
+    std::shared_ptr<Projection> projection;
+    Kokkos::View<uint32_t *> first, group;  // per sample: its terms; per term: its group
+    Kokkos::View<double *> weight;
+
+    void evaluate(const Kokkos::View<rtype **, Kokkos::LayoutRight> & values, const Kokkos::View<int32_t *> & codes,
+                  const ProbeFields & fields, const ProbeReference & reference) const {
+        projection->update(codes, fields, reference);
+        const auto f = first, g = group;
+        const auto w = weight;
+        const auto averages = projection->averages;
+        const uint32_t n_vars = static_cast<uint32_t>(values.extent(1));
+        gated::parallel_for("probe_c0_values", static_cast<uint32_t>(values.extent(0)), KOKKOS_LAMBDA(const uint32_t s) {
+            for (uint32_t v = 0; v < n_vars; v++) {
+                double sum = 0.0;
+                for (uint32_t i = f(s); i < f(s + 1); i++) sum += w(i) * averages(g(i), v);
+                values(s, v) = static_cast<rtype>(sum);
+            }
+        });
+    }
+};
+
+namespace {
+
+bool mass_fraction(const int32_t code) {
+    return code >= CellSampler::FIRST_SPECIES && code < CellSampler::FIRST_PARTIAL_DENSITY;
+}
+
+/**
+ * @brief The C0 projection of degree q of the Lagrange nodes of the owned cells targets (in increasing order):
+ *        groups of their slots' keys over the local cells sharing them (every local cell a candidate with all, else
+ *        those sharing a node or periodic class with a target), each target's own slots inside it alone (interior).
+ *        on_target(t, its slots, each slot's group) for each target in turn. Collective.
+ */
+std::shared_ptr<Probes::Projection> build_projection(
+    const Mesh & mesh, const Distribution * dist, const bool nccl, const uint32_t q, const bool interior,
+    const std::vector<uint32_t> & targets, const bool all, const uint32_t n_columns, const bool gradients,
+    const uint32_t n_species,
+    const std::function<void(uint32_t, const node_projection::LagrangeSlots &, const std::vector<int64_t> &)> & on_target) {
+    using node_projection::LagrangeKey;
+    const curved::Geometry * curves = mesh.curved_geometry.get();
+    const bool classes = !mesh.h_node_key.empty() && !mesh.is_rotational();
+    const uint32_t width = node_projection::lagrange_width(mesh, q, interior);
+    const auto node_class = [&](const uint32_t n) { return classes ? mesh.h_node_key[n] : uint64_t(n); };
+    const auto group_key = [&](const node_projection::LagrangeSlots & cs, const size_t i) {
+        return classes ? node_projection::class_key(mesh, cs.keys[i], cs.local[i]) : cs.keys[i];
+    };
+    using Members = std::vector<std::pair<uint64_t, uint32_t>>;  // (global cell, slot), summed in this order
+    std::map<LagrangeKey, int64_t> by_key;
+    std::vector<Members> members;
+    std::unordered_map<uint64_t, uint8_t> target_classes;
+    std::vector<uint8_t> is_target(mesh.n_cells, 0);
+    for (const uint32_t t : targets) {
+        is_target[t] = 1;
+        const node_projection::LagrangeSlots cs = node_projection::lagrange_slots(mesh, curves, t, q, interior);
+        std::vector<int64_t> group(cs.n_slots, -1);
+        for (uint32_t i = 0; i < cs.n_slots; i++) {
+            if (i >= cs.keys.size()) {
+                group[i] = static_cast<int64_t>(members.size());
+                members.push_back({{mesh.h_global_cell(t), t * width + i}});
+                continue;
+            }
+            const auto [it, fresh] = by_key.try_emplace(group_key(cs, i), static_cast<int64_t>(members.size()));
+            if (fresh) members.emplace_back();
+            group[i] = it->second;
+        }
+        if (!all) {
+            for (uint32_t k = 0; k < mesh.h_n_nodes_of_cell(t); k++) target_classes[node_class(mesh.h_node_of_cell(t, k))] = 1;
+        }
+        on_target(t, cs, group);
+    }
+    for (uint32_t c = 0; c < mesh.n_cells; c++) {
+        bool candidate = all;
+        for (uint32_t k = 0; k < mesh.h_n_nodes_of_cell(c) && !candidate; k++) {
+            candidate = target_classes.count(node_class(mesh.h_node_of_cell(c, k))) > 0;
+        }
+        if (!candidate) continue;
+        const node_projection::LagrangeSlots cs = node_projection::lagrange_slots(mesh, curves, c, q, false);
+        for (size_t i = 0; i < cs.keys.size(); i++) {
+            const auto it = by_key.find(group_key(cs, i));
+            if (it != by_key.end()) members[size_t(it->second)].emplace_back(mesh.h_global_cell(c), c * width + uint32_t(i));
+        }
+    }
+    std::vector<uint32_t> offsets = {0}, group_slots;
+    for (Members & m : members) {
+        std::sort(m.begin(), m.end());
+        for (const auto & [g, slot] : m) group_slots.push_back(slot);
+        offsets.push_back(static_cast<uint32_t>(group_slots.size()));
+    }
+    auto out = std::make_shared<Probes::Projection>();
+    out->projection = std::make_shared<NodeProjection>(mesh, dist, nccl, width, offsets, group_slots);
+
+    // The samples: every slot of the cells packed, at a node of it, by cell then slot
+    std::vector<uint32_t> h_cells, h_slots;
+    std::vector<rtype> h_offsets, h_radius;
+    for (const uint32_t c : out->projection->packed_cells()) {
+        const node_projection::LagrangeSlots cs = node_projection::lagrange_slots(mesh, curves, c, q, interior);
+        std::vector<lagrange::Point> at(cs.n_slots);
+        std::vector<uint8_t> found(cs.n_slots, 0);
+        size_t l = 0;
+        for (const lagrange::Piece & piece : cs.pieces) {
+            const size_t m = lagrange::n_nodes(piece.shape, q);
+            for (size_t j = 0; j < m; j++, l++) {
+                const int32_t s = cs.slot[l];
+                if (s < 0 || found[size_t(s)]) continue;
+                found[size_t(s)] = 1;
+                at[size_t(s)] = piece_node(piece, q, j);
+            }
+        }
+        for (uint32_t i = 0; i < cs.n_slots; i++) {
+            // Inside a cell its own: only its samples read it
+            if (!found[i] || (i >= cs.keys.size() && !is_target[c])) continue;
+            h_cells.push_back(c);
+            h_slots.push_back(c * width + i);
+            for (size_t d = 0; d < N_DIM; d++) {
+                h_offsets.push_back(static_cast<rtype>(at[i][d] - static_cast<double>(mesh.h_cell_coords(c, d))));
+            }
+            if (mesh.axisymmetric) h_radius.push_back(static_cast<rtype>(at[i][1]));
+        }
+    }
+    Probes::Projection & p = *out;
+    constexpr size_t CHUNK = size_t(1) << 20;
+    const size_t n = h_cells.size();
+    std::vector<uint32_t> h_unique, h_unique_start;
+    for (size_t a = 0; a < n; a += CHUNK) {
+        const size_t b = std::min(n, a + CHUNK);
+        for (size_t i = a; i < b; i++) {
+            if (i == a || h_cells[i] != h_cells[i - 1]) {
+                h_unique.push_back(h_cells[i]);
+                h_unique_start.push_back(static_cast<uint32_t>(i));
+            }
+        }
+        p.first.push_back(static_cast<uint32_t>(b));
+        p.unique_first.push_back(static_cast<uint32_t>(h_unique.size()));
+    }
+    p.cells = to_device(h_cells, "c0_projection_cells");
+    p.unique = to_device(h_unique, "c0_projection_unique");
+    p.unique_start = to_device(h_unique_start, "c0_projection_unique_start");
+    p.slots = to_device(h_slots, "c0_projection_slots");
+    p.offsets = Kokkos::View<rtype *[N_DIM]>("c0_projection_offsets", n);
+    const auto h_offsets_view = Kokkos::create_mirror_view(p.offsets);
+    for (size_t i = 0; i < n; i++) {
+        for (size_t d = 0; d < N_DIM; d++) h_offsets_view(i, d) = h_offsets[i * N_DIM + d];
+    }
+    Kokkos::deep_copy(p.offsets, h_offsets_view);
+    if (mesh.axisymmetric) p.radius = to_device(h_radius, "c0_projection_radius");
+    p.count = Kokkos::View<uint32_t>("c0_projection_count");
+    p.unique_count = Kokkos::View<uint32_t>("c0_projection_unique_count");
+
+    const size_t m = std::max<size_t>(std::min(n, CHUNK), 1);
+    Probes::Samples & s = p.chunk;
+    s.polynomial_gradients = gradients;
+    std::vector<uint32_t> iota(m);
+    std::iota(iota.begin(), iota.end(), 0u);
+    s.cells = Kokkos::View<uint32_t *>("c0_chunk_cells", m);
+    s.count = p.count;
+    s.inside = to_device(iota, "c0_chunk_inside");
+    s.inside_cells = s.cells;
+    s.inside_offsets = Kokkos::View<rtype *[N_DIM]>("c0_chunk_offsets", m);
+    s.unique_cells = Kokkos::View<uint32_t *>("c0_chunk_unique", m);
+    s.unique_count = p.unique_count;
+    if (n_species > 0) {
+        s.unique_first = Kokkos::View<uint32_t *>("c0_chunk_unique_first", m + 1);
+        s.species_points = Kokkos::View<rtype **, Kokkos::LayoutRight>("c0_chunk_species", m, n_species);
+    }
+    s.inside_W = Kokkos::View<rtype *[N_CONSERVATIVE]>("c0_chunk_inside_W", m);
+    s.W = Kokkos::View<rtype *[N_CONSERVATIVE]>("c0_chunk_W", m);
+    s.values = Kokkos::View<rtype **, Kokkos::LayoutRight>("c0_chunk_values", m, n_columns);
+    if (gradients) {
+        s.inside_dW = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("c0_chunk_inside_dW", m);
+        s.inside_exact = Kokkos::View<uint8_t *>("c0_chunk_inside_exact", m);
+        s.dW = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("c0_chunk_dW", m);
+        s.exact = Kokkos::View<uint8_t *>("c0_chunk_exact", m);
+    }
+    if (mesh.axisymmetric) s.radius = Kokkos::View<rtype *>("c0_chunk_radius", m);
+    p.n_columns = n_columns;
+    p.block = out->projection->columns_per_pass(n_columns);
+    p.averages = Kokkos::View<double **, Kokkos::LayoutRight>("c0_projection_averages", out->projection->n_groups(), n_columns);
+    out->projection->reserve(p.block);
+    return out;
+}
+
+} // namespace
+
+void Probes::attach_c0(Samples & s, const Mesh & mesh, const std::vector<int32_t> & codes, const bool gradients,
+                       const uint32_t n_species) const {
+    const uint32_t q = std::max<uint32_t>(polynomial_degree, 1);
+    const size_t n = s.cells.extent(0);
+    // Each sample's point: its cell's centroid moved by its offset (its centroid where it is the cell's average)
+    std::vector<lagrange::Point> x(n);
+    for (size_t i = 0; i < n; i++) {
+        for (size_t d = 0; d < N_DIM; d++) x[i][d] = static_cast<double>(mesh.h_cell_coords(s.host_cells[i], d));
+    }
+    const auto h_inside = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), s.inside);
+    const auto h_offsets = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), s.inside_offsets);
+    for (size_t j = 0; j < h_inside.extent(0); j++) {
+        for (size_t d = 0; d < N_DIM; d++) x[h_inside(j)][d] += static_cast<double>(h_offsets(j, d));
+    }
+    std::vector<uint32_t> targets = s.host_cells;
+    std::sort(targets.begin(), targets.end());
+    targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+    struct Target {
+        std::vector<lagrange::Piece> pieces;
+        std::vector<int64_t> node_group;  // per node of its pieces in turn
+    };
+    std::map<uint32_t, Target> of;
+    auto c0 = std::make_shared<C0Samples>();
+    c0->projection = build_projection(
+        mesh, distribution_c0, nccl_c0, q, true, targets, false, static_cast<uint32_t>(codes.size()), gradients,
+        std::ranges::any_of(codes, mass_fraction) ? n_species : 0,
+        [&](const uint32_t t, const node_projection::LagrangeSlots & cs, const std::vector<int64_t> & group) {
+            Target & target = of[t];
+            target.pieces = cs.pieces;
+            for (const int32_t slot : cs.slot) target.node_group.push_back(group[size_t(slot)]);
+        });
+    // Each sample: the Lagrange basis of the piece of its cell it lies deepest in, at its reference coordinates
+    std::vector<uint32_t> h_first = {0}, h_group;
+    std::vector<double> h_weight;
+    for (size_t i = 0; i < n; i++) {
+        const Target & t = of.at(s.host_cells[i]);
+        size_t best = 0, first_node = 0, best_first = 0;
+        lagrange::Point best_xi{};
+        double depth = -std::numeric_limits<double>::infinity();
+        for (size_t pi = 0; pi < t.pieces.size(); pi++) {
+            const lagrange::Point xi = reference_point(t.pieces[pi], q, x[i]);
+            const double d = inside(t.pieces[pi].shape, xi);
+            if (d > depth) {
+                depth = d;
+                best = pi;
+                best_xi = xi;
+                best_first = first_node;
+            }
+            first_node += lagrange::n_nodes(t.pieces[pi].shape, q);
+        }
+        const std::vector<double> b = lagrange::basis(t.pieces[best].shape, q, std::span(&best_xi, 1));
+        for (size_t l = 0; l < b.size(); l++) {
+            h_group.push_back(static_cast<uint32_t>(t.node_group[best_first + l]));
+            h_weight.push_back(b[l]);
+        }
+        h_first.push_back(static_cast<uint32_t>(h_group.size()));
+    }
+    c0->first = to_device(h_first, "probe_c0_first");
+    c0->group = to_device(h_group, "probe_c0_group");
+    c0->weight = to_device(h_weight, "probe_c0_weight");
+    s.c0 = std::move(c0);
+}
+
+/**
+ * @brief Rank 0: a C0 surface's vertices, one per position (each crossing is the same bit for bit in every element
+ *        it bounds), with the point variables' values there and the unit normals, the sums of the elements' area
+ *        vectors (2D: length times normal) in element order; the elements' normals are dropped.
+ */
+void Probes::weld(Probe & p, const std::vector<double> & corners, const std::vector<size_t> & first,
+                  const std::vector<uint64_t> & order, const size_t width) {
+    probe::Geometry & g = p.geometry;
+    Probe::Continuous & k = *p.continuous;
+    const size_t m = width - 3;
+    std::map<std::array<double, 3>, uint32_t> index;
+    std::vector<probe::Point> vertices;
+    k.point_values.clear();
+    k.point_normals.clear();
+    std::vector<uint32_t> polygon_vertices;
+    for (const uint64_t i : order) {
+        for (size_t v = first[i]; v < first[i + 1]; v++) {
+            const double * row = &corners[width * v];
+            const std::array<double, 3> x = {row[0], row[1], row[2]};
+            const auto [it, added] = index.try_emplace(x, static_cast<uint32_t>(vertices.size()));
+            if (added) {
+                probe::Point y{};
+                for (size_t d = 0; d < N_DIM; d++) y[d] = row[d];
+                vertices.push_back(y);
+                k.point_values.insert(k.point_values.end(), row + 3, row + 3 + m);
+                k.point_normals.insert(k.point_normals.end(), {0.0, 0.0, 0.0});
+            }
+            polygon_vertices.push_back(it->second);
+        }
+    }
+    for (size_t e = 0; e + 1 < g.polygon_offsets.size(); e++) {
+        const uint64_t a = g.polygon_offsets[e], b = g.polygon_offsets[e + 1];
+        const probe::Point & x0 = vertices[polygon_vertices[a]];
+        const probe::Point & x1 = vertices[polygon_vertices[a + 1]];
+        std::array<double, 3> n{};
+        if constexpr (N_DIM == 2) {
+            n = {x1[1] - x0[1], x0[0] - x1[0], 0.0};
+        } else {
+            const probe::Point & x2 = vertices[polygon_vertices[a + 2]];
+            const double t[3] = {x1[0] - x0[0], x1[1] - x0[1], x1[2] - x0[2]};
+            const double u[3] = {x2[0] - x0[0], x2[1] - x0[1], x2[2] - x0[2]};
+            n = {0.5 * (t[1] * u[2] - t[2] * u[1]), 0.5 * (t[2] * u[0] - t[0] * u[2]), 0.5 * (t[0] * u[1] - t[1] * u[0])};
+        }
+        for (uint64_t v = a; v < b; v++) {
+            for (size_t d = 0; d < 3; d++) k.point_normals[3 * polygon_vertices[v] + d] += n[d];
+        }
+    }
+    for (size_t v = 0; v < vertices.size(); v++) {
+        double * n = &k.point_normals[3 * v];
+        const double norm = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (norm > 0.0) {
+            for (size_t d = 0; d < 3; d++) n[d] /= norm;
+        }
+    }
+    g.vertices = std::move(vertices);
+    g.polygon_vertices = std::move(polygon_vertices);
+    g.normals.clear();
+}
 
 void Probes::select_snapshot_elements(Probe & p, const Mesh & mesh, const region::Region & r, uint32_t n_variables) {
     select_snapshot_elements(p, mesh, region::elements(mesh, r), r.dimension(), r.summary(), n_variables);
 }
 
 void Probes::select_snapshot_elements(Probe & p, const Mesh & mesh, const region::Elements & e, const int dimension,
-                                      const std::string & summary, uint32_t n_variables) {
+                                      const std::string & summary, uint32_t n_variables,
+                                      const std::vector<double> * vertex_values) {
     // One sample per element, at its center, in the order of the elements' cells' global ids, then position;
     // rank 0 keeps the elements' polygons (segments; nothing for points), normals and measures
     constexpr size_t W = 9;  // global cell, center, direction, measure, vertex count
     probe::CellPoints set;
     std::vector<double> local, corners;
+    // From the columns, not the local vertices: a rank the surface misses sends none
+    const size_t m = vertex_values ? p.continuous->codes.extent(0) - 1 : 0;
     for (size_t k = 0; k < e.size(); k++) {
         probe::Point x;
         for (size_t d = 0; d < N_DIM; d++) x[d] = e.center[k][d];
@@ -579,8 +1194,13 @@ void Probes::select_snapshot_elements(Probe & p, const Mesh & mesh, const region
         local.push_back(double(e.offsets[k + 1] - e.offsets[k]));
         for (uint32_t v = e.offsets[k]; v < e.offsets[k + 1]; v++) {
             corners.insert(corners.end(), e.vertices[v].begin(), e.vertices[v].end());
+            if (m > 0) {
+                corners.insert(corners.end(), vertex_values->begin() + std::ptrdiff_t(v * m),
+                               vertex_values->begin() + std::ptrdiff_t((v + 1) * m));
+            }
         }
     }
+    const size_t corner_width = 3 + m;
     const bool distributed = mesh.n_global_cells > 0;
     const std::vector<double> all = distributed ? comm::gatherv(local) : local;
     const std::vector<double> all_corners = distributed ? comm::gatherv(corners) : corners;
@@ -599,6 +1219,12 @@ void Probes::select_snapshot_elements(Probe & p, const Mesh & mesh, const region
         std::vector<uint64_t> order(n);
         std::iota(order.begin(), order.end(), 0);
         std::sort(order.begin(), order.end(), [&](uint64_t a, uint64_t b) {
+            if (vertex_values && std::equal(&all[W * a], &all[W * a] + 4, &all[W * b])) {
+                // Slivers of C0 surfaces can share their cell and center: their corners order them
+                const double * c = all_corners.data();
+                return std::lexicographical_compare(c + corner_width * first[a], c + corner_width * first[a + 1],
+                                                    c + corner_width * first[b], c + corner_width * first[b + 1]);
+            }
             return std::lexicographical_compare(&all[W * a], &all[W * a] + 4, &all[W * b], &all[W * b] + 4);
         });
         set.gathered_row = order;
@@ -614,7 +1240,7 @@ void Probes::select_snapshot_elements(Probe & p, const Mesh & mesh, const region
             g.node_weights.push_back(all[W * i + 7]);
             for (size_t v = first[i]; v < first[i + 1]; v++) {
                 probe::Point y;
-                for (size_t c = 0; c < N_DIM; c++) y[c] = all_corners[3 * v + c];
+                for (size_t c = 0; c < N_DIM; c++) y[c] = all_corners[corner_width * v + c];
                 g.polygon_vertices.push_back(static_cast<uint32_t>(g.vertices.size()));
                 g.vertices.push_back(y);
             }
@@ -625,6 +1251,7 @@ void Probes::select_snapshot_elements(Probe & p, const Mesh & mesh, const region
             g.polygon_offsets.clear();
             g.polygon_vertices.clear();
         }
+        if (vertex_values) weld(p, all_corners, first, order, corner_width);
     }
     p.nodes.in_cells(mesh, set, {}, n_variables);
     if (dimension == N_DIM - 1) {
@@ -636,6 +1263,183 @@ void Probes::select_snapshot_elements(Probe & p, const Mesh & mesh, const region
         }
         p.nodes.set_normals(normals);
     }
+    if (p.lagrange_degree > 0 && dimension >= 1) lagrange_elements(p, mesh);
+}
+
+void Probes::lagrange_elements(Probe & p, const Mesh & mesh) {
+    // Rank 0 cuts each element into Lagrange cells and places their nodes, in sample order; each sample's rank
+    // takes its nodes, so the nodes and their values do not depend on the ranks
+    probe::Geometry & g = p.geometry;
+    Samples & s = p.nodes;
+    const uint32_t q = p.lagrange_degree;
+    const bool root = !s.distributed || comm::is_root();
+    std::vector<std::vector<double>> element_nodes;
+    probe::Geometry out;
+    if (root) {
+        out.dim = g.dim;
+        out.type = g.type;
+        out.revolved = g.revolved;
+        out.lagrange = true;
+        out.polygon_offsets = {0};
+        struct Rule {
+            std::vector<lagrange::Point> reference;
+            std::vector<double> linear;
+        };
+        std::map<lagrange::Shape, Rule> rules;
+        const auto rule = [&](lagrange::Shape shape) -> const Rule & {
+            Rule & r = rules[shape];
+            if (r.reference.empty()) {
+                r.reference = lagrange::reference_nodes(shape, q);
+                r.linear = lagrange::basis(shape, 1, r.reference);
+            }
+            return r;
+        };
+        const uint64_t n = s.n_global;
+        const bool segments = !g.segments.empty();
+        if ((segments ? g.segments.size() / 2 : std::max<size_t>(g.polygon_offsets.size(), 1) - 1) != n) {
+            throw std::logic_error("probe " + p.name + ": its elements are not its samples");
+        }
+        element_nodes.resize(n);
+        std::vector<probe::Point> corners;
+        for (uint64_t k = 0; k < n; k++) {
+            corners.clear();
+            if (segments) {
+                corners = {g.segments[2 * k], g.segments[2 * k + 1]};
+            } else {
+                for (uint64_t v = g.polygon_offsets[k]; v < g.polygon_offsets[k + 1]; v++) {
+                    corners.push_back(g.vertices[g.polygon_vertices[v]]);
+                }
+            }
+            // Its pieces, by their corners
+            std::vector<std::pair<lagrange::Shape, std::vector<size_t>>> pieces;
+            if (g.dim == 1) {
+                pieces.push_back({lagrange::Shape::CURVE, {0, 1}});
+            } else if (corners.size() == 4) {
+                pieces.push_back({lagrange::Shape::QUADRILATERAL, {0, 1, 2, 3}});
+            } else {
+                for (size_t j = 1; j + 1 < corners.size(); j++) pieces.push_back({lagrange::Shape::TRIANGLE, {0, j, j + 1}});
+            }
+            const double length = segments ? std::hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) : 0.0;
+            for (const auto & [shape, idx] : pieces) {
+                const Rule & r = rule(shape);
+                for (size_t l = 0; l < r.reference.size(); l++) {
+                    probe::Point x{};
+                    for (size_t d = 0; d < N_DIM; d++) {
+                        double v = 0.0;
+                        for (size_t c = 0; c < idx.size(); c++) v += r.linear[l * idx.size() + c] * corners[idx[c]][d];
+                        x[d] = v;
+                    }
+                    out.polygon_vertices.push_back(static_cast<uint32_t>(out.nodes.size()));
+                    out.nodes.push_back(x);
+                    element_nodes[k].insert(element_nodes[k].end(), x.begin(), x.end());
+                    if (!g.normals.empty()) out.normals.push_back(g.normals[k]);
+                    if (!g.arc_length.empty()) out.arc_length.push_back(g.arc_length[k] + (r.reference[l][0] - 0.5) * length);
+                }
+                out.polygon_offsets.push_back(out.polygon_vertices.size());
+                out.cell_types.push_back(lagrange::vtk_type(shape));
+            }
+        }
+    }
+    // Each sample's nodes on its rank: rows of their count then their coordinates
+    size_t width = 1;
+    for (const auto & e : element_nodes) width = std::max(width, 1 + e.size());
+    if (s.distributed) width = static_cast<size_t>(comm::allreduce(uint64_t(width), comm::Op::MAX));
+    std::vector<double> rows;
+    if (root) {
+        rows.assign(element_nodes.size() * width, 0.0);
+        for (size_t k = 0; k < element_nodes.size(); k++) {
+            rows[k * width] = double(element_nodes[k].size() / N_DIM);
+            std::copy(element_nodes[k].begin(), element_nodes[k].end(), rows.begin() + std::ptrdiff_t(k * width + 1));
+        }
+    }
+    const std::vector<double> local = s.scatter(rows, width);
+    std::vector<size_t> first = {0};
+    std::vector<probe::Point> points;
+    for (size_t i = 0; i < s.host_cells.size(); i++) {
+        const size_t m = static_cast<size_t>(local[i * width]);
+        for (size_t j = 0; j < m; j++) {
+            probe::Point x;
+            for (size_t d = 0; d < N_DIM; d++) x[d] = local[i * width + 1 + j * N_DIM + d];
+            points.push_back(x);
+        }
+        first.push_back(points.size());
+    }
+    // Rank 0's row of each node: the nodes of the samples before its sample's row, then its place
+    std::vector<uint64_t> row;
+    if (root) {
+        std::vector<uint64_t> count_of_row(element_nodes.size() + 1, 0);
+        for (size_t k = 0; k < element_nodes.size(); k++) count_of_row[s.gathered_row[k] + 1] = element_nodes[k].size() / N_DIM;
+        std::partial_sum(count_of_row.begin(), count_of_row.end(), count_of_row.begin());
+        row.reserve(out.nodes.size());
+        for (size_t k = 0; k < element_nodes.size(); k++) {
+            for (uint64_t j = 0; j < element_nodes[k].size() / N_DIM; j++) row.push_back(count_of_row[s.gathered_row[k]] + j);
+        }
+    }
+    const uint64_t n_global = s.distributed ? comm::allreduce(uint64_t(points.size()), comm::Op::SUM) : points.size();
+    s.expand(mesh, first, points, n_global, std::move(row), static_cast<uint32_t>(p.codes.extent(0)));
+    if (root) {
+        g = std::move(out);
+    } else {
+        g.nodes.clear();
+        g.normals.clear();
+        g.vertices.clear();
+        g.polygon_offsets.clear();
+        g.polygon_vertices.clear();
+        g.node_weights.clear();
+        g.arc_length.clear();
+        g.segments.clear();
+        g.cell_types.clear();
+        g.lagrange = true;
+    }
+}
+
+void Probes::Samples::expand(const Mesh & mesh, const std::vector<size_t> & first,
+                             const std::vector<probe::Point> & points, const uint64_t n_global_nodes,
+                             std::vector<uint64_t> row, const uint32_t n_variables) {
+    const auto h_inside = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), inside);
+    const auto h_faces = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), faces);
+    const auto h_normals = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), normals);
+    std::vector<uint8_t> is_inside(host_cells.size(), 0);
+    for (size_t j = 0; j < h_inside.extent(0); j++) is_inside[h_inside(j)] = 1;
+    const bool on_face = h_faces.extent(0) > 0, oriented = h_normals.extent(0) > 0;
+    std::vector<uint32_t> cells_out, inside_out, faces_out;
+    std::vector<rtype> offsets, distances, radii;
+    std::vector<probe::Point> normals_out;
+    for (size_t i = 0; i + 1 < first.size(); i++) {
+        const uint32_t c = host_cells[i];
+        for (size_t k = first[i]; k < first[i + 1]; k++) {
+            const uint32_t sample = static_cast<uint32_t>(cells_out.size());
+            cells_out.push_back(c);
+            probe::Point n{};
+            if (oriented) {
+                for (size_t d = 0; d < N_DIM; d++) n[d] = static_cast<double>(h_normals(i, d));
+                normals_out.push_back(n);
+            }
+            double dn = 0.0;
+            if (is_inside[i]) {
+                inside_out.push_back(sample);
+                for (size_t d = 0; d < N_DIM; d++) {
+                    const double r = points[k][d] - static_cast<double>(mesh.h_cell_coords(c, d));
+                    offsets.push_back(static_cast<rtype>(r));
+                    dn += r * n[d];
+                }
+            }
+            if (on_face) {
+                faces_out.push_back(h_faces(i));
+                distances.push_back(static_cast<rtype>(dn));
+            }
+            if (mesh.axisymmetric) radii.push_back(static_cast<rtype>(points[k][1]));
+        }
+    }
+    n_global = n_global_nodes;
+    gathered_row = std::move(row);
+    allocate_samples(*this, cells_out, inside_out, offsets, n_variables);
+    if (on_face) {
+        faces = to_device(faces_out, "probe_faces");
+        distance = to_device(distances, "probe_distance");
+    }
+    if (oriented) set_normals(normals_out);
+    if (mesh.axisymmetric) radius = to_device(radii, "probe_radius");
 }
 
 void Probes::select_elements(Probe & p, const Mesh & mesh, const region::Region & r, uint32_t n_variables,
@@ -944,7 +1748,10 @@ void Probes::Samples::locate(const Mesh & mesh, const std::vector<probe::Point> 
     order(mesh);
 }
 
-void Probes::set_reconstruction(const FaceReconstruction * r) { reconstruction = point_reconstruction(r); }
+void Probes::set_reconstruction(const FaceReconstruction * r) {
+    reconstruction = point_reconstruction(r);
+    polynomial_degree = r && r->get_type() == FaceReconstructionType::TENO ? static_cast<const TENO *>(r)->degree : 0;
+}
 
 std::string Probes::Probe::sampling_json() const {
     const bool point = sampling == Sampling::POINT;
@@ -952,6 +1759,7 @@ std::string Probes::Probe::sampling_json() const {
     b.add("schema", snapshot_block::PROBE_SAMPLING).add("version", snapshot_block::PROBE_SAMPLING_VERSION);
     b.add("probe", name).add("sampling", point ? "point" : "cell");
     b.raw("reconstruction", point ? reconstruction.json() : "null");
+    if (!continuity.empty()) b.add("continuity", continuity);
     std::string list = "[";
     const double window_start = average_t_last - average_weight;
     for (size_t v = 0; v < variables.size(); v++) {
@@ -1008,15 +1816,15 @@ std::string Probes::Probe::sampling_json() const {
     if (!locations.empty()) {
         for (const char * k : {"points.requested", "points.centroid", "points.distance", "points.max_distance",
                                "points.mean_distance"}) {
-            units.add(k, "m");
+            units.add(k, units::of(dim::length));
         }
     }
-    if (average) units.add("variables.average.start", "s");
+    if (average) units.add("variables.average.start", units::of(dim::time));
     if (!measures.empty()) {
         const auto [volume, surface] = measure_names(geometry.revolved);
         for (const char * part : {"region", "in_domain"}) {
-            units.add(std::string("measures.") + part + "." + volume, volume_units(geometry.revolved));
-            units.add(std::string("measures.") + part + "." + surface, surface_units(geometry.revolved));
+            units.add(std::string("measures.") + part + "." + volume, units::of(volume_dimension(geometry.revolved)));
+            units.add(std::string("measures.") + part + "." + surface, units::of(surface_dimension(geometry.revolved)));
         }
     }
     b.raw("units", units.str());
@@ -1131,6 +1939,10 @@ void Probes::Samples::set_normals(const std::vector<probe::Point> & n) {
 
 void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes, const ProbeFields & fields,
                                const ProbeReference & reference, bool need_gradients, bool diffusive) {
+    if (c0) {
+        c0->evaluate(values, codes, fields, reference);
+        return;
+    }
     const uint32_t n = static_cast<uint32_t>(cells.extent(0));
     const uint32_t n_vars = static_cast<uint32_t>(codes.extent(0));
     const uint32_t * counted = count.data();
@@ -1183,12 +1995,50 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
             const bool admissible = Wq[0] > 0.0_r && Wq[E] > 0.0_r;
             FOR_I_CONSERVATIVE in_W(j, i) = admissible ? Wq[i] : Wc(c, i);
         });
-        if (fields.reconstruction) fields.reconstruction->point_values(Wc, in_cells, in_offsets, in_W, {});
+        const bool exact_gradients = polynomial_gradients && fields.reconstruction;
+        if (exact_gradients) {
+            gated::fill(inside_exact, uint8_t(0));
+            fields.reconstruction->point_gradients(Wc, in_cells, in_offsets, in_W, inside_dW, inside_exact, true);
+        } else if (fields.reconstruction) {
+            fields.reconstruction->point_values(Wc, in_cells, in_offsets, in_W, true, true);
+        }
         const auto in = inside;
         gated::parallel_for("probe_point_W", in.extent(0), KOKKOS_LAMBDA(const uint32_t j) {
             if (counted && j >= *counted) return;
             FOR_I_CONSERVATIVE Ws(in(j), i) = in_W(j, i);
         });
+        if (species_points.extent(0) > 0) {
+            // C0 projections' samples: all inside their cells, in order, in runs of one cell each (unique_first)
+            if (!fields.species) throw std::logic_error("Probes: mass fractions at points without ScalarPointValues");
+            fields.species->prepare(fields.scalars, Wc, unique_cells, unique_count.data());
+            fields.species->evaluate(fields.scalars, unique_cells, unique_first, 0, unique_count.data(), in_offsets,
+                                     species_points);
+        }
+        if (polynomial_gradients) {
+            // The polynomial's gradients where it has them, the cell's elsewhere
+            const auto dWs = dW;
+            const auto ex = exact;
+            gated::parallel_for("probe_cell_dW", n, KOKKOS_LAMBDA(const uint32_t s) {
+                const uint32_t c = cell(s);
+                ex(s) = 0;
+                FOR_I_CONSERVATIVE for (uint8_t d = 0; d < N_DIM; d++) dWs(s, i, d) = G(c, i, d);
+            });
+            if (exact_gradients) {
+                const auto in_dW = inside_dW;
+                const auto in_exact = inside_exact;
+                // The last slot: the gradient of p / rho, which the temperature's follows at the cell's composition
+                gated::parallel_for("probe_point_dW", in.extent(0), KOKKOS_LAMBDA(const uint32_t j) {
+                    if (!in_exact(j)) return;
+                    const uint32_t s = in(j);
+                    ex(s) = 1;
+                    const rtype pv = in_W(j, E) / in_W(j, 0);
+                    for (uint8_t d = 0; d < N_DIM; d++) {
+                        for (uint8_t i = 0; i < E; i++) dWs(s, i, d) = in_dW(j, i, d);
+                        dWs(s, E, d) = (in_dW(j, E, d) - pv * in_dW(j, 0, d)) / in_W(j, 0);
+                    }
+                });
+            }
+        }
     }
 
     const Euler physics = fields.physics;
@@ -1256,6 +2106,14 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
     const ProbeReference ref = reference;
     const WallModelFunctor wall_model = fields.wall_model;
     const bool modeled = wall_model.wm.active();
+    // With viscous_gradients = "reconstruction", fitted walls take the scheme's polynomial wall flux
+    const ViscousFluxFunctor wall_flux = need_gradients && on_faces && fields.fluxes ? fields.fluxes->viscous : ViscousFluxFunctor{};
+    const bool point_gradients = polynomial_gradients && sampling == Sampling::POINT;
+    const auto dWs = dW;
+    const auto ex = exact;
+    const auto radii = radius;
+    const auto Y_points = species_points;
+    const bool point_species = sampling == Sampling::POINT && species_points.extent(0) > 0;
     gated::parallel_for("probe_values", n, KOKKOS_LAMBDA(const uint32_t s) {
         if (counted && s >= *counted) return;
         const uint32_t c = cell(s);
@@ -1282,9 +2140,18 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
             const BoundaryCondition & bc = boundaries.bcs(ibc);
             const rtype R_c = mixture ? p_c / (rho_c * T_c) : physics.R;
             rtype gu[N_DIM][N_DIM], gT[N_DIM];
+            // The polynomial's gradients at the sample, but normal to walls (below): its central polynomial
+            // there fits the walls' mirrored ghost states, and its normal derivative is less accurate there
+            // than the wall difference the viscous flux takes
+            const bool exact_here = point_gradients && ex(s);
             FOR_I_DIM {
-                for (uint8_t k = 0; k < N_DIM; k++) gu[k][i] = G(c, 1 + k, i);
-                gT[i] = (G(c, E, i) - R_c * T_c * G(c, 0, i)) / (rho_c * R_c);
+                if (exact_here) {
+                    for (uint8_t k = 0; k < N_DIM; k++) gu[k][i] = dWs(s, 1 + k, i);
+                    gT[i] = dWs(s, E, i) / R_c;
+                } else {
+                    for (uint8_t k = 0; k < N_DIM; k++) gu[k][i] = G(c, 1 + k, i);
+                    gT[i] = (G(c, E, i) - R_c * T_c * G(c, 0, i)) / (rho_c * R_c);
+                }
             }
             if (bc.is_wall()) {
                 const rtype dn = dist(s);
@@ -1306,6 +2173,16 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
             q_n = kappa * dot<N_DIM>(gT, nv);
             if (bc.type == BoundaryType::WALL_ADIABATIC) q_n = 0.0_r;
             if (bc.type == BoundaryType::WALL_HEAT_FLUX) q_n = bc.data[N_DIM + 1];
+            rtype F[N_CONSERVATIVE] = {};
+            if (wall_flux.fitted_wall_flux(face(s), F)) {
+                const rtype A = wall_flux.face_area(face(s));
+                rtype work = 0.0_r;
+                FOR_I_DIM {
+                    tau_n[i] = F[1 + i] / A;
+                    work += bc.data[1 + i] * F[1 + i];
+                }
+                q_n = (F[E] - work) / A;
+            }
         }
         // Modeled walls: the model's traction and heat flux, and its exchange point's state
         int32_t row = -1;
@@ -1335,7 +2212,51 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
         for (uint32_t v = 0; v < n_vars; v++) {
             const int32_t k = code(v);
             rtype value = 0.0_r;
-            if (k == CellSampler::RHO) {
+            if (k >= code::POINT_DERIVED) {
+                // From the gradients at the sample (the polynomial's, or the cell's) and its point values
+                derived::Tensor a{};
+                if (point_gradients) {
+                    for (uint8_t q = 0; q < N_DIM; q++) {
+                        FOR_I_DIM a.a[q][i] = dWs(s, 1 + q, i);
+                    }
+                } else {
+                    for (uint8_t q = 0; q < N_DIM; q++) {
+                        FOR_I_DIM a.a[q][i] = G(c, 1 + q, i);
+                    }
+                }
+                if (radii.extent(0) > 0) a.a[2][2] = Wf[2] / radii(s);
+                rtype w[3];
+                derived::vorticity(a, w);
+                const int32_t f = k - code::POINT_DERIVED;
+                if (f == code::VORTICITY) {
+                    value = w[2];
+                } else if (f <= code::VORTICITY_Z) {
+                    value = w[f - code::VORTICITY_X];
+                } else if (f == code::Q_CRITERION) {
+                    value = derived::q_criterion(a);
+                } else if (f == code::LAMBDA2) {
+                    value = derived::lambda2(a);
+                } else if (f == code::SCHLIEREN) {
+                    rtype g2 = 0.0_r;
+                    FOR_I_DIM {
+                        const rtype d = point_gradients ? dWs(s, 0, i) : G(c, 0, i);
+                        g2 += d * d;
+                    }
+                    value = Kokkos::sqrt(g2);
+                } else if (f == code::DILATATION) {
+                    value = derived::dilatation(a);
+                } else if (f == code::HELICITY) {
+                    value = dot<N_DIM>(Wf + 1, w);
+                } else if (f == code::ENSTROPHY) {
+                    value = derived::enstrophy(a);
+                } else if (f == code::STRAIN_RATE) {
+                    value = derived::strain_rate(a);
+                } else if (f == code::MACH) {
+                    value = Kokkos::sqrt(dot<N_DIM>(Wf + 1, Wf + 1) * Wf[0] / (g * Wf[E]));
+                } else {
+                    value = Kokkos::sqrt(g * Wf[E] / Wf[0]);
+                }
+            } else if (k == CellSampler::RHO) {
                 value = Wf[0];
             } else if (k < CellSampler::FIRST_PRIMITIVE + N_DIM + 1) {
                 value = Wf[1 + (k - CellSampler::FIRST_PRIMITIVE)];
@@ -1343,6 +2264,8 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
                 value = T;
             } else if (k == CellSampler::FIRST_PRIMITIVE + N_DIM + 2) {
                 value = h;
+            } else if (point_species && k >= CellSampler::FIRST_SPECIES && k < CellSampler::FIRST_PARTIAL_DENSITY) {
+                value = Y_points(s, k - CellSampler::FIRST_SPECIES);
             } else if (k < code::FIRST) {
                 value = sampler(c, k);
             } else if (k == code::MASS_FLUX) {
@@ -1559,12 +2482,29 @@ void Probes::init(const Input & input, const Mesh & mesh, region::Regions & regi
     statistics_variables = statistics.variables();
     average_interval = statistics.sampling_interval();
     average_start = statistics.sampling_start();
+    add_entries(input, &mesh, regions, species_names, resume, viscous, &cell_data);
+}
+
+void Probes::read(const Input & input, region::Regions & regions, const std::vector<std::string> & species_names,
+                  bool viscous) {
+    add_entries(input, nullptr, regions, species_names, false, viscous, nullptr);
+}
+
+void Probes::read_snapshot(const Input & input, region::Regions & regions,
+                           const std::vector<std::string> & species_names, bool viscous, const Input & entry,
+                           const Snapshot & snapshot) {
+    add(input, nullptr, regions, species_names, false, viscous, entry, &snapshot, nullptr);
+}
+
+void Probes::add_entries(const Input & input, const Mesh * mesh, region::Regions & regions,
+                         const std::vector<std::string> & species_names, bool resume, bool viscous,
+                         const std::vector<Data> * cell_data) {
     if (!contains_optional(input, "probes")) return;
     for (const auto & entry : find_value<std::vector<Input>>(input, "probes")) {
         const std::string copies = find_value_or<std::string>(entry, "copies", "combined");
         record_options("probes.copies", {"combined", "each"});
         if (copies == "combined") {
-            add(input, mesh, regions, species_names, resume, viscous, entry, nullptr, &cell_data);
+            add(input, mesh, regions, species_names, resume, viscous, entry, nullptr, cell_data);
             continue;
         }
         const std::string key = "probes[name = \"" + find_value_or<std::string>(entry, "name", "") + "\"].copies";
@@ -1578,7 +2518,7 @@ void Probes::init(const Input & input, const Mesh & mesh, region::Regions & regi
                                         .docs = "docs/guide/geometry.md#arrays-of-copies"});
         }
         for (size_t k = 0; k < n; k++) {
-            add(input, mesh, regions, species_names, resume, viscous, entry, nullptr, &cell_data, static_cast<int32_t>(k));
+            add(input, mesh, regions, species_names, resume, viscous, entry, nullptr, cell_data, static_cast<int32_t>(k));
         }
     }
 }
@@ -1588,14 +2528,143 @@ void Probes::add_snapshot(const Input & input, const Mesh & mesh, region::Region
                           const Input & entry, const Snapshot & snapshot, const std::vector<Data> & cell_data) {
     resumed = resume;
     distributed = mesh.n_global_cells > 0;
-    add(input, mesh, regions, species_names, resume, viscous, entry, &snapshot, &cell_data);
+    add(input, &mesh, regions, species_names, resume, viscous, entry, &snapshot, &cell_data);
 }
 
-void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regions,
+namespace {
+
+/** @brief The zones of a boundary probe: those of its region, boundary and boundary_type. */
+std::vector<std::string> boundary_zones(const Input & input, const Input & entry, const std::string & key,
+                                        std::vector<std::string> zones) {
+    for (const char * k : {"type", "point", "start", "end"}) {
+        if (entry.contains(k)) throw InputError(key + ": boundary probes take no " + k + ".");
+    }
+    if (entry.contains("boundary")) {
+        const Input & b = entry.at("boundary");
+        if (b.is_string()) {
+            zones.push_back(b.as_string());
+        } else {
+            zones = find_value<std::vector<std::string>>(entry, "boundary");
+        }
+    }
+    if (entry.contains("boundary_type")) {
+        const std::string zone_type = find_value<std::string>(entry, "boundary_type");
+        if (zone_type != "wall" && BOUNDARY_TYPES.find(zone_type) == BOUNDARY_TYPES.end()) {
+            throw InputError(key + ".boundary_type = \"" + zone_type + "\" is not wall or a boundary type.");
+        }
+        for (const auto & b : find_value_or<std::vector<Input>>(input, "boundaries", {})) {
+            const std::string t = find_value_or<std::string>(b, "type", "");
+            const auto it = BOUNDARY_TYPES.find(t);
+            const bool wall = it != BOUNDARY_TYPES.end() && BoundaryCondition{it->second}.is_wall();
+            if (t == zone_type || (zone_type == "wall" && wall)) zones.push_back(find_value<std::string>(b, "name"));
+        }
+    }
+    if (zones.empty()) throw InputError(key + ": no boundary zone selected.");
+    return zones;
+}
+
+/**
+ * @brief The carrier of a surface cut from one analytic filled region's distance alone: one piece of one
+ *        carrier of shapes, unclipped, unflipped, unrepeated and fixed; else nothing.
+ */
+std::optional<uint32_t> analytic_carrier(const region::Region & r) {
+    if (r.dimension() != N_DIM - 1 || r.moving() || r.pieces().size() != 1 || !r.copies().empty()) return std::nullopt;
+    const region::Piece & p = r.pieces()[0];
+    if (p.carriers.size() != 1 || !p.inside.empty() || !p.outside.empty() || p.flip || !p.zones.empty() || p.cells >= 0) {
+        return std::nullopt;
+    }
+    if (r.filled()[p.carriers[0]].kind != region::Filled::Kind::SHAPES) return std::nullopt;
+    return p.carriers[0];
+}
+
+struct CutPlane {
+    probe::Vec3 x = {0.0, 0.0, 0.0}, n = {0.0, 0.0, 0.0};
+    bool bounded = false;
+    std::array<probe::Vec3, 2> bounds{};
+};
+
+CutPlane read_cut_plane(const Input & g, const std::string & gkey) {
+    CutPlane c;
+    const std::vector<rtype> xv = find_real_vector(g, "point", dim::length), nv = find_real_vector(g, "normal", dim::none);
+    if (xv.size() != N_DIM || nv.size() != N_DIM) {
+        throw InputError(gkey + ": point and normal must have " + std::to_string(N_DIM) + " components.");
+    }
+    for (size_t d = 0; d < N_DIM; d++) {
+        c.x[d] = static_cast<double>(xv[d]);
+        c.n[d] = static_cast<double>(nv[d]);
+    }
+    if (!(c.n[0] * c.n[0] + c.n[1] * c.n[1] + c.n[2] * c.n[2] > 0.0)) throw InputError(gkey + ".normal must not be zero.");
+    c.bounded = g.contains("bounds");
+    if (c.bounded) {
+        const Input & b = g.at("bounds");
+        if (!b.is_array() || b.as_array().size() != 2) throw InputError(gkey + ".bounds must be [[lo...], [hi...]].");
+        for (size_t k = 0; k < 2; k++) {
+            const Input & corner = b.as_array()[k];
+            if (!corner.is_array() || corner.as_array().size() != N_DIM) {
+                throw InputError(gkey + ".bounds corners must have " + std::to_string(N_DIM) + " components.");
+            }
+            for (size_t d = 0; d < N_DIM; d++) c.bounds[k][d] = as_double(corner.as_array()[d], gkey + ".bounds", dim::length);
+        }
+    }
+    return c;
+}
+
+/** @brief The n_points of a filled region's grid. */
+std::array<uint32_t, N_DIM> volume_grid_counts(const Input & entry, const std::string & key) {
+    const Input & n = entry.at("n_points");
+    std::array<uint32_t, N_DIM> counts{};
+    bool valid = n.is_array() && n.as_array().size() == N_DIM;
+    for (size_t d = 0; valid && d < N_DIM; d++) {
+        valid = n.as_array()[d].is_integer() && n.as_array()[d].as_integer() >= 2;
+        if (valid) counts[d] = static_cast<uint32_t>(n.as_array()[d].as_integer());
+    }
+    if (!valid) {
+        throw InputError(Diagnostic{.key = key + ".n_points",
+                                    .line = line_of(entry, "n_points"),
+                                    .message = N_DIM == 3 ? "must be [n_x, n_y, n_z], each at least 2, "
+                                                            "for a filled region's grid"
+                                                          : "must be [n_x, n_y], each at least 2, for "
+                                                            "a filled region's grid",
+                                    .fix = N_DIM == 3 ? "e.g. n_points = [32, 32, 16]" : "e.g. n_points = [64, 32]",
+                                    .docs = "docs/guide/probes.md#grids-in-regions"});
+    }
+    return counts;
+}
+
+/** @brief The geometry of a surface region resampled on its n_points grid. */
+probe::Geometry surface_grid(const Input & entry, const region::Region & r, const std::string & key) {
+    const Input & n = entry.at("n_points");
+    const int64_t nu = n.is_array() && n.as_array().size() == 2 ? n.as_array()[0].as_integer() : 0;
+    const int64_t nv = nu ? n.as_array()[1].as_integer() : 0;
+    if (nu < 2 || nv < 2) {
+        throw InputError(Diagnostic{.key = key + ".n_points",
+                                    .line = line_of(entry, "n_points"),
+                                    .message = "must be [n_u, n_v], at least [2, 2], for a resampled surface",
+                                    .fix = "e.g. n_points = [32, 16]",
+                                    .docs = "docs/guide/probes.md#region-probes"});
+    }
+    probe::Geometry g = probe::grid_geometry(region::sample_grid(region::surface_patches(r, key + ".region"),
+                                                                 static_cast<uint32_t>(nu), static_cast<uint32_t>(nv)));
+    g.type = "region " + r.summary();
+    return g;
+}
+
+} // namespace
+
+void Probes::add_internal(const Input & input, const Mesh & mesh, region::Regions & regions,
+                          const std::vector<std::string> & species_names, bool viscous, const Input & entry,
+                          const std::vector<Data> & cell_data) {
+    add(input, &mesh, regions, species_names, resumed, viscous, entry, nullptr, &cell_data, -1, true);
+}
+
+void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & regions,
                  const std::vector<std::string> & species_names, bool resume, bool viscous, const Input & entry,
-                 const Snapshot * snapshot, const std::vector<Data> * cell_data, const int32_t copy) {
+                 const Snapshot * snapshot, const std::vector<Data> * cell_data, const int32_t copy,
+                 const bool internal) {
+    const bool axisymmetric = mesh_in ? mesh_in->axisymmetric : find_value_or<bool>(input, "physics", "axisymmetric", false);
     auto probe_ptr = std::make_unique<Probe>();
     Probe & p = *probe_ptr;
+    p.internal = internal;
     std::string key;
     if (snapshot) {
         p.name = snapshot->name;
@@ -1635,7 +2704,7 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
             where = r.table;
             gkey = rkey;
             for (const char * k : {"type", "point", "start", "end", "boundary", "boundary_type"}) {
-                if (entry.contains(k)) throw InputError(key + ": give region or " + k + ", not both.");
+                if (!snapshot && entry.contains(k)) throw InputError(key + ": give region or " + k + ", not both.");
             }
         } else if (snapshot) {
             if (r.kind == probe::RegionValue::Kind::ZONE) region_zones = r.zones;
@@ -1699,23 +2768,58 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
                                                                  : "docs/guide/geometry.md#regions-defined-by-the-solution"});
         }
     }
+    bool c0 = false, probe_c0 = false;
+    const auto c0_unsupported = [&](const std::string & what) {
+        throw InputError(Diagnostic{.key = key + "." + continuity::KEY,
+                                    .line = line_of(entry, continuity::KEY),
+                                    .message = "= \"" + continuity::C0 + "\" is written for isosurfaces, cut planes, "
+                                               "surfaces of shapes and boundary zones of [[write_data]] so far, not " + what,
+                                    .fix = "Remove " + continuity::KEY,
+                                    .docs = "docs/guide/output.md#continuous-surfaces"});
+    };
     if (snapshot) {
         p.sampling = Sampling::POINT;
         p.format = snapshot->format;
         p.file = snapshot->file;
+        const bool surface = elements ? elements->dimension() >= 1
+                                      : !region_zones.empty() ||
+                                            (where != &entry && find_value_or<std::string>(*where, "type", "") == "cut_plane");
+        p.lagrange_degree = lagrange_degree(entry, key, surface, polynomial_degree, mesh_in != nullptr);
+        c0 = continuity::read_c0(entry, key);
+        if (c0 && find_value_or<bool>(entry, "high_order", false)) c0_unsupported("with high_order = true");
+        if (c0) p.lagrange_degree = 0;
     } else {
     // Keys that do not apply to a region probe are not read, so its resolved input does not set them
     const bool reductions_only = region && !p.resampled;
-    const std::string sampling = find_value_or<std::string>(entry, "sampling", "cell");
+    probe_c0 = continuity::read_c0(entry, key);
+    const std::string sampling = find_value_or<std::string>(entry, "sampling", probe_c0 ? "point" : "cell");
     record_options(key + ".sampling", {"cell", "point"});
     if (sampling == "point") {
         p.sampling = Sampling::POINT;
     } else if (sampling != "cell") {
         throw InputError(key + ".sampling = \"" + sampling + "\" is not one of: cell, point.");
     }
+    if (probe_c0 && p.sampling == Sampling::CELL) {
+        throw InputError(Diagnostic{.key = key + ".sampling",
+                                    .line = line_of(entry, "sampling"),
+                                    .message = "= \"cell\" reads cell averages, and continuity = \"C0\" the C0 "
+                                               "projection at points",
+                                    .fix = "Remove sampling, or remove continuity",
+                                    .docs = "docs/guide/probes.md#continuous-values"});
+    }
     const std::string format = reductions_only ? "csv" : find_value_or<std::string>(entry, "format", "csv");
-    record_options(key + ".format", {"csv", "hdf5", "vtkhdf", "vtp"});
-    if (format == "hdf5" || format == "vtkhdf") {
+    record_options(key + ".format", {"csv", "hdf5", "vtkhdf", "vtp", "planes"});
+    if (format == "planes") {
+        if (find_value_or<std::string>(*where, "type", "") != "plane") {
+            throw InputError(Diagnostic{.key = key + ".format",
+                                        .line = line_of(entry, "format"),
+                                        .message = "= \"planes\" writes the grid of a plane probe, and this probe "
+                                                   "is not one",
+                                        .fix = "Give type = \"plane\" with start, end and n_points, or another format",
+                                        .docs = "docs/guide/probes.md#planes-for-precursor-inflows"});
+        }
+        p.format = Format::PLANES;
+    } else if (format == "hdf5" || format == "vtkhdf") {
 #ifndef Mallard_HAS_HDF5
         throw InputError(key + ".format = \"" + format + "\" needs a build with -DMallard_ENABLE_HDF5=ON.");
 #endif
@@ -1723,11 +2827,12 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
     } else if (format == "vtp") {
         p.format = Format::VTP;
     } else if (format != "csv") {
-        throw not_accepted(entry, key + ".format", format, {"csv", "hdf5", "vtkhdf", "vtp"});
+        throw not_accepted(entry, key + ".format", format, {"csv", "hdf5", "vtkhdf", "vtp", "planes"});
     }
     const char * extension = p.format == Format::CSV      ? ".csv"
                              : p.format == Format::HDF5   ? ".h5"
                              : p.format == Format::VTKHDF ? ".vtkhdf"
+                             : p.format == Format::PLANES ? ".planes"
                                                           : ".pvd";
     p.file = reductions_only ? "" : find_value_or<std::string>(entry, "file", "probe_" + p.name + extension);
     p.write_samples = (!p.from_region || p.resampled) && find_value_or<bool>(entry, "samples", true);
@@ -1782,10 +2887,19 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
     if (p.variables.empty()) throw InputError(key + ".fields is empty.");
     std::vector<int32_t> h_codes;
     for (const auto & v : p.variables) {
+        if ((p.lagrange_degree > 0 || c0 || probe_c0) && code::point_code(v) >= 0) {
+            h_codes.push_back(code::point_code(v));
+            continue;
+        }
         try {
             h_codes.push_back(variable_code(v, species_names, key + ".fields"));
         } catch (const InputError &) {
             const Data * data = cell_field(v);
+            // Fields registered with the mesh are checked then
+            if (!mesh_in) {
+                h_codes.push_back(CellSampler::RHO);
+                continue;
+            }
             if (!data) throw;
             p.cell_columns.emplace_back(static_cast<uint32_t>(h_codes.size()), data);
             h_codes.push_back(CellSampler::RHO);
@@ -1808,25 +2922,31 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
                                     .docs = "docs/guide/probes.md#time-averages"});
     }
 
-    const bool boundary = !region_zones.empty() || (where == &entry && !p.from_region &&
-                                                     (entry.contains("boundary") || entry.contains("boundary_type")));
-    const std::string type = p.from_region ? "" : find_value_or<std::string>(*where, "type", "");
+    // A [[write_data]] entry takes none of a probe's geometry keys: its region says where it samples
+    const bool own_geometry = where == &entry && !p.from_region && !snapshot;
+    const bool geometry_keys = own_geometry || where != &entry;
+    const bool boundary = !region_zones.empty() ||
+                          (own_geometry && (entry.contains("boundary") || entry.contains("boundary_type")));
+    const std::string type =
+        !geometry_keys || !contains_optional(*where, "type") ? "" : find_value<std::string>(*where, "type");
     const bool cut = type == "cut_plane";
     const bool oriented = (region && region->dimension() == N_DIM - 1) ||
                           (elements && elements->dimension() == N_DIM - 1) ||
-                          (!p.from_region && !elements &&
-                           (cut || (N_DIM == 2 && where->contains("type") && type != "point" && type != "points") ||
+                          (geometry_keys && !elements &&
+                           (cut || (N_DIM == 2 && where->contains("type") && type != "point" && type != "points" &&
+                                    type != "plane") ||
                             (N_DIM == 2 && !where->contains("type") && !where->contains("point")) ||
                             (N_DIM == 3 && (type == "rectangle" || type == "disk" || type == "sphere" ||
                                             type == "cylinder" || type == "cone" || type == "surface"))));
-    if (cut && mesh.axisymmetric && !p.reductions.empty()) {
+    if (cut && axisymmetric && !p.reductions.empty()) {
         throw InputError(key + ".reductions: cut planes take no reductions with physics.axisymmetric.");
     }
     const bool output_reference = input.contains("output") && input.at("output").is_table() &&
                                   input.at("output").contains("reference");
-    const Input * reference_table = entry.contains("reference") ? &entry.at("reference")
-                                    : output_reference            ? &input.at("output").at("reference")
-                                                                  : nullptr;
+    const bool own_reference = !snapshot && entry.contains("reference");
+    const Input * reference_table = own_reference      ? &entry.at("reference")
+                                    : output_reference ? &input.at("output").at("reference")
+                                                       : nullptr;
     for (size_t v = 0; v < p.variables.size(); v++) {
         const int32_t k = h_codes[v];
         if (code::on_faces(k) && !boundary) {
@@ -1836,7 +2956,7 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
             throw InputError(key + ".fields: " + p.variables[v] + " needs a surface (" +
                              (N_DIM == 2 ? "a curve, boundary or cut plane)." : "a boundary, cut plane or surface)."));
         }
-        if (code::normals(k) && !boundary && mesh.axisymmetric) {
+        if (code::normals(k) && !boundary && axisymmetric) {
             throw InputError(key + ".fields: " + p.variables[v] +
                              " through a cut plane or curve is not supported with physics.axisymmetric; boundary "
                              "probes give fluxes per radian.");
@@ -1850,12 +2970,40 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
                              " needs a reference = {rho, u, p}, in the probe or in [output].");
         }
     }
+    if (probe_c0) {
+        const auto unsupported = [&](const std::string & what) {
+            throw InputError(Diagnostic{.key = key + "." + continuity::KEY,
+                                        .line = line_of(entry, continuity::KEY),
+                                        .message = "= \"" + continuity::C0 + "\" is for probes of points, curves, cut "
+                                                   "planes, surfaces and fixed regions, not " + what,
+                                        .fix = "Remove " + continuity::KEY,
+                                        .docs = "docs/guide/probes.md#continuous-values"});
+        };
+        if (boundary) unsupported("boundary probes");
+        if (p.solution || (region && region->moving())) unsupported("regions that move or follow the solution");
+        for (size_t v = 0; v < p.variables.size(); v++) {
+            const int32_t k = h_codes[v];
+            const bool cell_column = std::any_of(p.cell_columns.begin(), p.cell_columns.end(),
+                                                 [&](const auto & c) { return c.first == v; });
+            if (!cell_column && (k >= code::POINT_DERIVED || k < CellSampler::FIRST_PARTIAL_DENSITY)) continue;
+            throw InputError(Diagnostic{.key = key + ".fields",
+                                        .line = line_of(entry, "fields"),
+                                        .message = "lists " + p.variables[v] + ", which has no value at a point to "
+                                                   "project, with continuity = \"" + continuity::C0 + "\"",
+                                        .fix = "Remove " + p.variables[v] + ", or write it from a probe without continuity",
+                                        .docs = "docs/guide/probes.md#continuous-values"});
+        }
+    }
     p.transport = p.gradients && !species_names.empty();
+    p.nodes.polynomial_gradients =
+        (p.lagrange_degree > 0 || probe_c0) && (p.gradients || std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) {
+            return k >= code::POINT_DERIVED && k < code::POINT_DERIVED + code::MACH;
+        }));
     p.diffusive = std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) { return code::diffusive(k); });
     if (std::find(p.reductions.begin(), p.reductions.end(), Reduction::MOMENT) != p.reductions.end()) {
         const std::string rkey = key + ".reductions";
         if (!boundary) throw InputError(rkey + ": moment is for boundary probes, whose faces carry the tractions.");
-        if (mesh.axisymmetric) throw InputError(rkey + ": moment is not supported with physics.axisymmetric.");
+        if (axisymmetric) throw InputError(rkey + ": moment is not supported with physics.axisymmetric.");
         for (const auto & [base, first] : code::VECTORS) {
             std::array<uint32_t, N_DIM> columns{};
             bool complete = true;
@@ -1883,261 +3031,211 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
     }
     if (reference_table) {
         p.reference = probe::read_reference(*reference_table,
-                                            entry.contains("reference") ? key + ".reference" : "output.reference");
+                                            own_reference ? key + ".reference" : "output.reference");
     }
 
-    if (elements && elements->solution()) {
-        // Extracted at each write from the solution then
-        auto iso = std::make_shared<Probe::Isosurface>();
-        iso->mesh = &mesh;
-        iso->region = std::make_shared<region::Region>(elements->with_root(elements->root(), elements->copies()));
-        iso->levels = std::make_shared<region::CrossedLevels>(
-            mesh, *iso->region,
-            std::make_shared<region::SolutionLevels>(mesh, elements->conditions(), species_names, cell_fields));
-        iso->extraction = std::make_shared<region::Extraction>(mesh, *iso->region);
-        iso->n_evaluated = static_cast<uint32_t>(h_codes.size());
-        p.isosurface = std::move(iso);
-        p.geometry.dim = static_cast<uint8_t>(elements->dimension());
-        p.geometry.type = "region " + elements->summary();
-    } else if (elements) {
-        select_snapshot_elements(p, mesh, *elements, static_cast<uint32_t>(h_codes.size()));
-        if (p.nodes.n_global == 0) throw InputError(gkey + " covers no part of any cell of the mesh.");
-    } else if (p.from_region) {
-        const region::Region & r = *region;
-        const uint32_t n_evaluated = static_cast<uint32_t>(h_codes.size());
-        if (r.dimension() == N_DIM && (r.moving() || r.solution())) {
-            // The owned cells it covers, with their f V, selected at each write
-            std::vector<double> weights(mesh.n_owned(), 0.0);
-            auto motion = std::make_shared<Probe::Motion>();
-            std::shared_ptr<const region::SolutionLevels> levels;
-            if (r.solution()) {
-                levels = std::make_shared<region::SolutionLevels>(mesh, r.conditions(), species_names, cell_fields);
+    if (!mesh_in) {
+        if (elements) {
+        } else if (p.from_region) {
+            if (p.resampled && region->dimension() == N_DIM) {
+                volume_grid_counts(entry, key);
+            } else if (p.resampled) {
+                p.geometry = surface_grid(entry, *region, key);
             }
-            motion->mesh = &mesh;
-            motion->fractions = std::make_shared<region::MovingFractions>(mesh, r, levels);
-            motion->distributed = mesh.n_global_cells > 0;
-            motion->n_cells = mesh.n_global_cells > 0 ? mesh.n_global_cells : mesh.n_owned();
-            for (uint32_t c = 0; c < mesh.n_owned(); c++) weights[c] = double(mesh.h_cell_measure(c));
-            motion->volumes = to_device(weights, "probe_motion_volumes");
-            motion->covered = Kokkos::View<uint32_t *>("probe_motion_cells", mesh.n_owned());
-            motion->weights = Kokkos::View<double *>("probe_motion_weights", mesh.n_owned());
-            motion->h_covered = motion->pinned(motion->covered);
-            motion->h_weights = motion->pinned(motion->weights);
-            motion->count = Kokkos::View<uint32_t>("probe_motion_count");
-            select_region(p, mesh, r, weights, n_evaluated);
-            p.quadrature.cells = motion->covered;
-            p.quadrature.count = motion->count;
-            p.motion = std::move(motion);
-            // Its own measures hold while it keeps its shape; the part in the domain is the measure of each write
-            const auto [volume, surface] = measure_names(mesh.axisymmetric);
-            const region::Measures own = r.rigid() ? region::measures(r.at(0.0), mesh.axisymmetric) : region::Measures{};
-            json::Object o;
-            o.add(volume, own.volume).add(surface, own.surface).add("tolerance", own.tolerance);
-            p.measures = json::Object().raw("region", std::isfinite(own.volume) ? o.str() : "null").raw("in_domain", "null").str();
-        } else if (r.dimension() == N_DIM) {
-            const std::vector<double> & f = copy >= 0 ? region::cell_fractions(mesh, r)
-                                                      : regions.fractions(entry.at("region"), key + ".region");
-            if (p.sampling == Sampling::POINT) {
-                // The reconstruction integrated over each cell's part inside
-                const uint32_t degree = static_cast<uint32_t>(std::max(reconstruction.order - 1, 0));
-                probe::VolumeQuadrature q = probe::volume_quadrature(mesh, r, degree, mesh.n_global_cells > 0);
-                p.quadrature.in_cells(mesh, q.points, {}, n_evaluated);
-                p.geometry.dim = static_cast<uint8_t>(r.dimension());
-                p.geometry.revolved = mesh.axisymmetric;
-                p.geometry.type = "region " + r.summary();
-                p.geometry.quad_weights = std::move(q.weights);
-                double volume = 0.0;
-                for (const double w : p.geometry.quad_weights) volume += w;
-                region_measures(p, mesh, r, f, key + ".region", &volume);
-            } else {
-                // Filled regions weigh each cell by f V
-                std::vector<double> weights(mesh.n_owned(), 0.0);
-                for (uint32_t c = 0; c < mesh.n_owned(); c++) weights[c] = f[c] * double(mesh.h_cell_measure(c));
-                select_region(p, mesh, r, weights, n_evaluated);
-                region_measures(p, mesh, r, f, key + ".region");
-            }
-            if (p.resampled) {
-                const Input & n = entry.at("n_points");
-                std::array<uint32_t, N_DIM> counts{};
-                bool valid = n.is_array() && n.as_array().size() == N_DIM;
-                for (size_t d = 0; valid && d < N_DIM; d++) {
-                    valid = n.as_array()[d].is_integer() && n.as_array()[d].as_integer() >= 2;
-                    if (valid) counts[d] = static_cast<uint32_t>(n.as_array()[d].as_integer());
-                }
-                if (!valid) {
-                    throw InputError(Diagnostic{.key = key + ".n_points",
-                                                .line = line_of(entry, "n_points"),
-                                                .message = N_DIM == 3 ? "must be [n_x, n_y, n_z], each at least 2, "
-                                                                        "for a filled region's grid"
-                                                                      : "must be [n_x, n_y], each at least 2, for "
-                                                                        "a filled region's grid",
-                                                .fix = N_DIM == 3 ? "e.g. n_points = [32, 32, 16]" : "e.g. n_points = [64, 32]",
-                                                .docs = "docs/guide/probes.md#grids-in-regions"});
-                }
-                p.geometry.nodes = probe::volume_grid(mesh, r, counts, mesh.n_global_cells > 0);
-                if (p.geometry.nodes.empty()) {
-                    throw InputError(Diagnostic{.key = key + ".n_points",
-                                                .line = line_of(entry, "n_points"),
-                                                .message = "places no node of its grid inside both the region and "
-                                                           "the mesh",
-                                                .fix = "Give more points, or a region that overlaps the domain",
-                                                .docs = "docs/guide/probes.md#grids-in-regions"});
-                }
-                p.nodes.locate(mesh, p.geometry.nodes, n_evaluated);
-            }
-        } else if (p.resampled) {
-            const Input & n = entry.at("n_points");
-            const int64_t nu = n.is_array() && n.as_array().size() == 2 ? n.as_array()[0].as_integer() : 0;
-            const int64_t nv = nu ? n.as_array()[1].as_integer() : 0;
-            if (nu < 2 || nv < 2) {
-                throw InputError(Diagnostic{.key = key + ".n_points",
-                                            .line = line_of(entry, "n_points"),
-                                            .message = "must be [n_u, n_v], at least [2, 2], for a resampled surface",
-                                            .fix = "e.g. n_points = [32, 16]",
-                                            .docs = "docs/guide/probes.md#region-probes"});
-            }
-            p.geometry = probe::grid_geometry(region::sample_grid(region::surface_patches(r, key + ".region"),
-                                                                  static_cast<uint32_t>(nu), static_cast<uint32_t>(nv)));
-            p.geometry.type = "region " + r.summary();
-            p.clipped = clip_to_mesh(p.geometry, mesh, key + ".region", line_of(entry, "region"));
-            p.nodes.locate(mesh, p.geometry.nodes, n_evaluated, p.geometry.normals);
-            if (!p.reductions.empty()) {
-                p.quadrature.locate(mesh, p.geometry.quad_points, n_evaluated, p.geometry.quad_normals);
-            }
-        } else if (r.solution()) {
+        } else if (boundary) {
+            if (!snapshot) boundary_zones(input, entry, key, region_zones);
+        } else if (cut) {
+            read_cut_plane(*where, gkey);
+        } else {
+            p.geometry = probe::make_geometry(*where, gkey);
+        }
+    } else {
+        const Mesh & mesh = *mesh_in;
+        if (elements && elements->solution()) {
             // Extracted at each write from the solution then
-            const bool normals = std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) { return code::normals(k); });
             auto iso = std::make_shared<Probe::Isosurface>();
             iso->mesh = &mesh;
-            iso->region = std::make_shared<region::Region>(r.with_root(r.root(), r.copies()));
+            iso->region = std::make_shared<region::Region>(elements->with_root(elements->root(), elements->copies()));
             iso->levels = std::make_shared<region::CrossedLevels>(
-                mesh, *iso->region, std::make_shared<region::SolutionLevels>(mesh, r.conditions(), species_names, cell_fields));
+                mesh, *iso->region,
+                std::make_shared<region::SolutionLevels>(mesh, elements->conditions(), species_names, cell_fields));
             iso->extraction = std::make_shared<region::Extraction>(mesh, *iso->region);
-            iso->n_evaluated = n_evaluated;
-            iso->per_cell = p.sampling == Sampling::CELL && !normals && !p.gradients;
-            iso->n_cells = mesh.n_global_cells > 0 ? mesh.n_global_cells : mesh.n_owned();
+            iso->n_evaluated = static_cast<uint32_t>(h_codes.size());
             p.isosurface = std::move(iso);
-            p.geometry.dim = static_cast<uint8_t>(r.dimension());
-            p.geometry.type = "region " + r.summary();
-            p.measures = json::Object().raw("region", "null").raw("in_domain", "null").str();
-        } else {
-            const bool normals = std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) { return code::normals(k); });
-            select_elements(p, mesh, r, n_evaluated, p.sampling == Sampling::CELL && !normals && !p.gradients);
-        }
-        if (p.quadrature.n_global == 0 && !p.solution) {
-            throw InputError(Diagnostic{.key = key + ".region",
-                                        .line = line_of(entry, "region"),
-                                        .message = "covers no part of any cell of the mesh",
-                                        .fix = "Move or enlarge the region so that it overlaps the domain",
-                                        .docs = "docs/guide/probes.md#region-probes"});
-        }
-    } else if (boundary) {
-        for (const char * k : {"type", "point", "start", "end"}) {
-            if (entry.contains(k)) throw InputError(key + ": boundary probes take no " + k + ".");
-        }
-        std::vector<std::string> zones = region_zones;
-        if (entry.contains("boundary")) {
-            const Input & b = entry.at("boundary");
-            if (b.is_string()) {
-                zones.push_back(b.as_string());
-            } else {
-                zones = find_value<std::vector<std::string>>(entry, "boundary");
-            }
-        }
-        if (entry.contains("boundary_type")) {
-            const std::string zone_type = find_value<std::string>(entry, "boundary_type");
-            if (zone_type != "wall" && BOUNDARY_TYPES.find(zone_type) == BOUNDARY_TYPES.end()) {
-                throw InputError(key + ".boundary_type = \"" + zone_type + "\" is not wall or a boundary type.");
-            }
-            for (const auto & b : find_value_or<std::vector<Input>>(input, "boundaries", {})) {
-                const std::string t = find_value_or<std::string>(b, "type", "");
-                const auto it = BOUNDARY_TYPES.find(t);
-                const bool wall = it != BOUNDARY_TYPES.end() && BoundaryCondition{it->second}.is_wall();
-                if (t == zone_type || (zone_type == "wall" && wall)) zones.push_back(find_value<std::string>(b, "name"));
-            }
-        }
-        if (zones.empty()) throw InputError(key + ": no boundary zone selected.");
-        for (const auto & z : zones) {
-            const auto & all = mesh.h_face_zones();
-            const bool here = std::any_of(all.begin(), all.end(), [&](const FaceZone & fz) {
-                return fz.get_name() == z && fz.get_type() == FaceZoneType::BOUNDARY;
-            });
-            if ((distributed ? comm::allreduce(uint32_t(here), comm::Op::SUM) : uint32_t(here)) == 0) {
-                throw InputError(key + ": unknown boundary zone " + z + ".");
-            }
-        }
-        probe::FaceSet set = probe::boundary_faces(mesh, zones, distributed);
-        p.nodes.on_faces(mesh, set, static_cast<uint32_t>(h_codes.size()));
-        p.geometry = std::move(set.geometry);
-        p.geometry.type = zones.size() == 1 ? "boundary " + zones[0] : "boundaries";
-    } else if (cut) {
-        const Input & g = *where;
-        probe::Vec3 x = {0.0, 0.0, 0.0}, n = {0.0, 0.0, 0.0};
-        const std::vector<rtype> xv = find_real_vector(g, "point", dim::length),
-                                 nv = find_real_vector(g, "normal", dim::none);
-        if (xv.size() != N_DIM || nv.size() != N_DIM) {
-            throw InputError(gkey + ": point and normal must have " + std::to_string(N_DIM) + " components.");
-        }
-        for (size_t d = 0; d < N_DIM; d++) {
-            x[d] = static_cast<double>(xv[d]);
-            n[d] = static_cast<double>(nv[d]);
-        }
-        if (!(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 0.0)) throw InputError(gkey + ".normal must not be zero.");
-        std::array<probe::Vec3, 2> bounds{};
-        const bool bounded = g.contains("bounds");
-        if (bounded) {
-            const Input & b = g.at("bounds");
-            if (!b.is_array() || b.as_array().size() != 2) throw InputError(gkey + ".bounds must be [[lo...], [hi...]].");
-            for (size_t k = 0; k < 2; k++) {
-                const Input & corner = b.as_array()[k];
-                if (!corner.is_array() || corner.as_array().size() != N_DIM) {
-                    throw InputError(gkey + ".bounds corners must have " + std::to_string(N_DIM) + " components.");
+            p.geometry.dim = static_cast<uint8_t>(elements->dimension());
+            p.geometry.type = "region " + elements->summary();
+        } else if (elements) {
+            select_snapshot_elements(p, mesh, *elements, static_cast<uint32_t>(h_codes.size()));
+            if (p.nodes.n_global == 0) throw InputError(gkey + " covers no part of any cell of the mesh.");
+        } else if (p.from_region) {
+            const region::Region & r = *region;
+            const uint32_t n_evaluated = static_cast<uint32_t>(h_codes.size());
+            if (r.dimension() == N_DIM && (r.moving() || r.solution())) {
+                // The owned cells it covers, with their f V, selected at each write
+                std::vector<double> weights(mesh.n_owned(), 0.0);
+                auto motion = std::make_shared<Probe::Motion>();
+                motion->mesh = &mesh;
+                motion->fractions = regions.moving(mesh, r, species_names, cell_fields);
+                motion->distributed = mesh.n_global_cells > 0;
+                motion->n_cells = mesh.n_global_cells > 0 ? mesh.n_global_cells : mesh.n_owned();
+                for (uint32_t c = 0; c < mesh.n_owned(); c++) weights[c] = double(mesh.h_cell_measure(c));
+                motion->volumes = to_device(weights, "probe_motion_volumes");
+                motion->covered = Kokkos::View<uint32_t *>("probe_motion_cells", mesh.n_owned());
+                motion->weights = Kokkos::View<double *>("probe_motion_weights", mesh.n_owned());
+                motion->h_covered = motion->pinned(motion->covered);
+                motion->h_weights = motion->pinned(motion->weights);
+                motion->count = Kokkos::View<uint32_t>("probe_motion_count");
+                select_region(p, mesh, r, weights, n_evaluated);
+                p.quadrature.cells = motion->covered;
+                p.quadrature.count = motion->count;
+                p.motion = std::move(motion);
+                // Its own measures hold while it keeps its shape; the part in the domain is the measure of each write
+                const auto [volume, surface] = measure_names(mesh.axisymmetric);
+                const region::Measures own = r.rigid() ? region::measures(r.at(0.0), mesh.axisymmetric) : region::Measures{};
+                json::Object o;
+                o.add(volume, own.volume).add(surface, own.surface).add("tolerance", own.tolerance);
+                p.measures = json::Object().raw("region", std::isfinite(own.volume) ? o.str() : "null").raw("in_domain", "null").str();
+            } else if (r.dimension() == N_DIM) {
+                const std::vector<double> & f = copy >= 0 ? region::cell_fractions(mesh, r)
+                                                          : regions.fractions(entry.at("region"), key + ".region");
+                if (p.sampling == Sampling::POINT) {
+                    // The reconstruction integrated over each cell's part inside
+                    const uint32_t degree = static_cast<uint32_t>(std::max(reconstruction.order - 1, 0));
+                    probe::VolumeQuadrature q = probe::volume_quadrature(mesh, r, degree, mesh.n_global_cells > 0);
+                    p.quadrature.in_cells(mesh, q.points, {}, n_evaluated);
+                    p.geometry.dim = static_cast<uint8_t>(r.dimension());
+                    p.geometry.revolved = mesh.axisymmetric;
+                    p.geometry.type = "region " + r.summary();
+                    p.geometry.quad_weights = std::move(q.weights);
+                    double volume = 0.0;
+                    for (const double w : p.geometry.quad_weights) volume += w;
+                    region_measures(p, mesh, r, f, key + ".region", &volume);
+                } else {
+                    // Filled regions weigh each cell by f V
+                    std::vector<double> weights(mesh.n_owned(), 0.0);
+                    for (uint32_t c = 0; c < mesh.n_owned(); c++) weights[c] = f[c] * double(mesh.h_cell_measure(c));
+                    select_region(p, mesh, r, weights, n_evaluated);
+                    region_measures(p, mesh, r, f, key + ".region");
                 }
-                for (size_t d = 0; d < N_DIM; d++) bounds[k][d] = as_double(corner.as_array()[d], gkey + ".bounds", dim::length);
+                if (p.resampled) {
+                    const std::array<uint32_t, N_DIM> counts = volume_grid_counts(entry, key);
+                    p.geometry.nodes = probe::volume_grid(mesh, r, counts, mesh.n_global_cells > 0);
+                    if (p.geometry.nodes.empty()) {
+                        throw InputError(Diagnostic{.key = key + ".n_points",
+                                                    .line = line_of(entry, "n_points"),
+                                                    .message = "places no node of its grid inside both the region and "
+                                                               "the mesh",
+                                                    .fix = "Give more points, or a region that overlaps the domain",
+                                                    .docs = "docs/guide/probes.md#grids-in-regions"});
+                    }
+                    p.nodes.locate(mesh, p.geometry.nodes, n_evaluated);
+                }
+            } else if (p.resampled) {
+                p.geometry = surface_grid(entry, r, key);
+                p.clipped = clip_to_mesh(p.geometry, mesh, key + ".region", line_of(entry, "region"));
+                p.nodes.locate(mesh, p.geometry.nodes, n_evaluated, p.geometry.normals);
+                if (!p.reductions.empty()) {
+                    p.quadrature.locate(mesh, p.geometry.quad_points, n_evaluated, p.geometry.quad_normals);
+                }
+            } else if (r.solution()) {
+                // Extracted at each write from the solution then
+                const bool normals = std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) { return code::normals(k); });
+                auto iso = std::make_shared<Probe::Isosurface>();
+                iso->mesh = &mesh;
+                iso->region = std::make_shared<region::Region>(r.with_root(r.root(), r.copies()));
+                iso->levels = std::make_shared<region::CrossedLevels>(
+                    mesh, *iso->region, std::make_shared<region::SolutionLevels>(mesh, r.conditions(), species_names, cell_fields));
+                iso->extraction = std::make_shared<region::Extraction>(mesh, *iso->region);
+                iso->n_evaluated = n_evaluated;
+                iso->per_cell = p.sampling == Sampling::CELL && !normals && !p.gradients;
+                iso->n_cells = mesh.n_global_cells > 0 ? mesh.n_global_cells : mesh.n_owned();
+                p.isosurface = std::move(iso);
+                p.geometry.dim = static_cast<uint8_t>(r.dimension());
+                p.geometry.type = "region " + r.summary();
+                p.measures = json::Object().raw("region", "null").raw("in_domain", "null").str();
+            } else {
+                const bool normals = std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) { return code::normals(k); });
+                select_elements(p, mesh, r, n_evaluated, p.sampling == Sampling::CELL && !normals && !p.gradients);
             }
-        }
-        probe::CutSet set = probe::cut_plane(mesh, x, n, mesh.n_global_cells > 0, bounded ? &bounds : nullptr);
-        const double l = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-        probe::Point unit_n;
-        for (size_t d = 0; d < N_DIM; d++) unit_n[d] = n[d] / l;
-        p.nodes.in_cells(mesh, set.nodes, {unit_n}, static_cast<uint32_t>(h_codes.size()));
-        if (!p.reductions.empty()) p.quadrature.in_cells(mesh, set.quadrature, {unit_n}, static_cast<uint32_t>(h_codes.size()));
-        p.geometry = std::move(set.geometry);
-        if (p.nodes.n_global == 0) throw InputError(gkey + ": the plane misses the mesh.");
-    } else if (probe::Geometry g = probe::make_geometry(*where, gkey); !g.curves.empty()) {
-        // One sample per cell each curve crosses
-        probe::CurveCells set = probe::curve_cells(mesh, g, mesh.n_global_cells > 0);
-        const uint32_t n_evaluated = static_cast<uint32_t>(h_codes.size());
-        p.nodes.in_cells(mesh, set.nodes, {}, n_evaluated);
-        if (!p.reductions.empty()) p.quadrature.in_cells(mesh, set.quadrature, {}, n_evaluated);
-        if (N_DIM == 2) {
-            p.nodes.set_normals(set.node_normals);
-            if (!p.reductions.empty()) p.quadrature.set_normals(set.quad_normals);
-        }
-        p.geometry = std::move(set.geometry);
-        if (p.nodes.n_global == 0) {
-            throw InputError(Diagnostic{.key = gkey,
-                                        .line = line_of(*where),
-                                        .message = "crosses no cell of the mesh",
-                                        .fix = "Move or resize it so that it crosses the domain",
-                                        .docs = "docs/guide/probes.md#samples-outside-the-domain"});
-        }
-        p.clipped = clip_curves(p.geometry, set.length, gkey);
-    } else {
-        p.geometry = std::move(g);
-        p.clipped = clip_to_mesh(p.geometry, mesh, gkey, line_of(*where));
-        p.nodes.locate(mesh, p.geometry.nodes, static_cast<uint32_t>(h_codes.size()), p.geometry.normals);
-        if (!p.reductions.empty() && p.geometry.dim > 0) {
-            p.quadrature.locate(mesh, p.geometry.quad_points, static_cast<uint32_t>(h_codes.size()),
-                                p.geometry.quad_normals);
+            if (p.quadrature.n_global == 0 && !p.solution) {
+                throw InputError(Diagnostic{.key = key + ".region",
+                                            .line = line_of(entry, "region"),
+                                            .message = "covers no part of any cell of the mesh",
+                                            .fix = "Move or enlarge the region so that it overlaps the domain",
+                                            .docs = "docs/guide/probes.md#region-probes"});
+            }
+        } else if (boundary) {
+            const std::vector<std::string> zones = snapshot ? region_zones : boundary_zones(input, entry, key, region_zones);
+            for (const auto & z : zones) {
+                const auto & all = mesh.h_face_zones();
+                const bool here = std::any_of(all.begin(), all.end(), [&](const FaceZone & fz) {
+                    return fz.get_name() == z && fz.get_type() == FaceZoneType::BOUNDARY;
+                });
+                if ((distributed ? comm::allreduce(uint32_t(here), comm::Op::SUM) : uint32_t(here)) == 0) {
+                    throw InputError(key + ": unknown boundary zone " + z + ".");
+                }
+            }
+            probe::FaceSet set = probe::boundary_faces(mesh, zones, distributed);
+            p.nodes.on_faces(mesh, set, static_cast<uint32_t>(h_codes.size()));
+            p.geometry = std::move(set.geometry);
+            p.geometry.type = zones.size() == 1 ? "boundary " + zones[0] : "boundaries";
+            if (p.lagrange_degree > 0) lagrange_elements(p, mesh);
+        } else if (cut) {
+            const auto [x, n, bounded, bounds] = read_cut_plane(*where, gkey);
+            probe::CutSet set = probe::cut_plane(mesh, x, n, mesh.n_global_cells > 0, bounded ? &bounds : nullptr);
+            const double l = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            probe::Point unit_n;
+            for (size_t d = 0; d < N_DIM; d++) unit_n[d] = n[d] / l;
+            p.nodes.in_cells(mesh, set.nodes, {unit_n}, static_cast<uint32_t>(h_codes.size()));
+            if (!p.reductions.empty()) p.quadrature.in_cells(mesh, set.quadrature, {unit_n}, static_cast<uint32_t>(h_codes.size()));
+            p.geometry = std::move(set.geometry);
+            if (p.nodes.n_global == 0) throw InputError(gkey + ": the plane misses the mesh.");
+            if (p.lagrange_degree > 0) lagrange_elements(p, mesh);
+        } else if (probe::Geometry g = probe::make_geometry(*where, gkey); !g.curves.empty()) {
+            // One sample per cell each curve crosses
+            probe::CurveCells set = probe::curve_cells(mesh, g, mesh.n_global_cells > 0);
+            const uint32_t n_evaluated = static_cast<uint32_t>(h_codes.size());
+            p.nodes.in_cells(mesh, set.nodes, {}, n_evaluated);
+            if (!p.reductions.empty()) p.quadrature.in_cells(mesh, set.quadrature, {}, n_evaluated);
+            if (N_DIM == 2) {
+                p.nodes.set_normals(set.node_normals);
+                if (!p.reductions.empty()) p.quadrature.set_normals(set.quad_normals);
+            }
+            p.geometry = std::move(set.geometry);
+            if (p.nodes.n_global == 0) {
+                throw InputError(Diagnostic{.key = gkey,
+                                            .line = line_of(*where),
+                                            .message = "crosses no cell of the mesh",
+                                            .fix = "Move or resize it so that it crosses the domain",
+                                            .docs = "docs/guide/probes.md#samples-outside-the-domain"});
+            }
+            p.clipped = clip_curves(p.geometry, set.length, gkey);
+        } else {
+            p.geometry = std::move(g);
+            p.clipped = clip_to_mesh(p.geometry, mesh, gkey, line_of(*where));
+            p.nodes.locate(mesh, p.geometry.nodes, static_cast<uint32_t>(h_codes.size()), p.geometry.normals);
+            if (!p.reductions.empty() && p.geometry.dim > 0) {
+                p.quadrature.locate(mesh, p.geometry.quad_points, static_cast<uint32_t>(h_codes.size()),
+                                    p.geometry.quad_normals);
+            }
         }
     }
 
+    if (probe_c0 && mesh_in) {
+        for (Samples * set : {&p.nodes, &p.quadrature}) {
+            if (set->n_global > 0) {
+                attach_c0(*set, *mesh_in, h_codes, p.nodes.polynomial_gradients,
+                          static_cast<uint32_t>(species_names.size()));
+            }
+        }
+        p.continuity = continuity::C0;
+        point_species_wanted = point_species_wanted || std::ranges::any_of(h_codes, mass_fraction);
+    }
     for (size_t v = 0; v < p.variables.size(); v++) {
         const int32_t k = h_codes[v];
         const bool cell_column = std::any_of(p.cell_columns.begin(), p.cell_columns.end(),
                                              [&](const auto & c) { return c.first == v; });
-        const bool species = k >= CellSampler::FIRST_SPECIES && k < code::FIRST;
+        const bool species = k >= CellSampler::FIRST_SPECIES && k < code::FIRST && !(probe_c0 && mass_fraction(k));
         if (cell_column || species || (p.sampling == Sampling::CELL && !boundary)) {
             p.value_kinds.push_back(snapshot_block::value_kind(p.variables[v]));
         } else {
@@ -2145,10 +3243,65 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
                                                              : snapshot_block::value::CELL_STATE);
         }
     }
+    if (c0) {
+        const bool iso = elements && elements->solution();
+        const std::optional<uint32_t> carrier = elements && !iso ? analytic_carrier(*elements) : std::nullopt;
+        if (!iso && !cut && !carrier && !boundary) c0_unsupported("this region");
+        auto k = std::make_shared<Probe::Continuous>();
+        std::vector<int32_t> codes;
+        if (cut) {
+            const auto [x, n, bounded, bounds] = read_cut_plane(*where, gkey);
+            k->plane = true;
+            k->bounded = bounded;
+            for (size_t d = 0; d < N_DIM; d++) {
+                k->x[d] = static_cast<double>(x[d]);
+                k->n[d] = static_cast<double>(n[d]);
+                k->lo[d] = std::min(bounds[0][d], bounds[1][d]);
+                k->hi[d] = std::max(bounds[0][d], bounds[1][d]);
+            }
+            codes.push_back(CellSampler::RHO);
+        } else if (carrier) {
+            k->surface = std::make_shared<const region::Region>(elements->with_root(elements->root(), elements->copies()));
+            k->carrier = *carrier;
+            codes.push_back(CellSampler::RHO);
+        } else if (boundary) {
+            k->zone = true;
+        } else {
+            const region::Condition & c = elements->conditions().at(0);
+            const int32_t point = code::point_code(c.field);
+            try {
+                codes.push_back(point >= 0 ? point : variable_code(c.field, species_names, key));
+            } catch (const InputError &) {
+                c0_unsupported("an isosurface of " + c.field);
+            }
+            k->value = c.value;
+        }
+        for (size_t v = 0; v < p.variables.size(); v++) {
+            const bool point = p.value_kinds[v] == snapshot_block::value::POINT_VALUE;
+            k->is_point.push_back(point ? 1 : 0);
+            if (!point) continue;
+            k->point_variables.push_back(static_cast<uint32_t>(v));
+            const int32_t pc = code::point_code(p.variables[v]);
+            codes.push_back(pc >= 0 ? pc : h_codes[v]);
+        }
+        k->gradients = std::any_of(codes.begin(), codes.end(), [](int32_t c) {
+            return c >= code::POINT_DERIVED && c < code::POINT_DERIVED + code::MACH;
+        });
+        p.continuous = k;
+        if (mesh_in && k->zone) {
+            if (comm::is_root() || !distributed) p.weld_zone();
+        } else if (mesh_in) {
+            if (iso && !region::single_level(*p.isosurface->region)) c0_unsupported("an isosurface clipped or flipped");
+            k->mesh = mesh_in;
+            k->degree = std::max<uint32_t>(polynomial_degree, 1);
+            k->summary = iso ? p.isosurface->region->summary() : carrier ? elements->summary() : "cut plane";
+            k->codes = to_device(codes, "probe_c0_codes");
+        }
+    }
     if (p.average) {
         for (auto & v : p.variables) v = "MEAN_" + v;
     }
-    const Dimension measure = geometry_field("measure", p.geometry).dimension;
+    const Dimension measure = geometry_field("AREA", p.geometry).dimension;
     std::vector<std::pair<std::string, Dimension>> reduction_columns;
     for (const Reduction r : p.reductions) {
         if (r == Reduction::MOMENT) {
@@ -2156,7 +3309,7 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
             for (const auto & vector : p.moment_vectors) {
                 const Dimension d = field_units::describe(vector.first).dimension.times(measure).times(dim::length);
                 for (size_t a = N_DIM == 2 ? 2 : 0; a < 3; a++) {
-                    reduction_columns.emplace_back("moment_" + vector.first + "_" + AXES[a], d);
+                    reduction_columns.emplace_back("MOMENT_" + vector.first + "_" + AXES[a], d);
                 }
             }
             continue;
@@ -2164,7 +3317,7 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
         for (const auto & v : p.variables) {
             const Dimension d = field_units::describe(v).dimension;
             // Integrals take the units of the measure (sums over points)
-            reduction_columns.emplace_back(reduction_name(r) + "_" + v, r == Reduction::INTEGRAL ? d.times(measure) : d);
+            reduction_columns.emplace_back(column_prefix(r) + v, r == Reduction::INTEGRAL ? d.times(measure) : d);
         }
     }
     const char * point_label = boundary ? "face" : cut ? "cell" : "point";
@@ -2185,12 +3338,20 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
                                                    static_cast<double>(p.time_interval), sampled, reduction_columns,
                                                    p.geometry.nodes.size(), point_label);
     }
+    if (!mesh_in) {
+        probes.push_back(std::move(probe_ptr));
+        return;
+    }
     p.reconstruction = reconstruction;
-    if (p.nodes.located) p.locations = p.nodes.locations(mesh);
-    if (!p.measures.empty()) {
+    if (p.nodes.located) p.locations = p.nodes.locations(*mesh_in);
+    if (!p.measures.empty() && !p.internal) {
         run_log::write(json::Object().add("type", "probe").add("probe", p.name).raw("sampling", p.sampling_json()), true);
     }
     on_root(distributed, [&] {
+        if (p.write_samples && p.format == Format::PLANES && !resume && output_files_enabled()) {
+            // A fresh run starts the directory afresh, as it does a CSV file: it holds one history
+            for (const std::string & f : inflow_plane::list(p.file)) std::filesystem::remove(f);
+        }
         if (p.write_samples && p.format == Format::CSV) {
             std::vector<std::pair<std::string, Dimension>> columns = {
                 {"step", dim::none}, {"t", dim::time}, {point_label, dim::none}};
@@ -2198,9 +3359,9 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
             if (!p.geometry.node_weights.empty()) {
                 if (!p.geometry.arc_length.empty()) columns.emplace_back("s", dim::length);
                 for (size_t d = 0; d < N_DIM && !p.geometry.normals.empty(); d++) {
-                    columns.emplace_back(std::string("n") + "xyz"[d], dim::none);
+                    columns.emplace_back(std::string("N_") + "XYZ"[d], dim::none);
                 }
-                columns.emplace_back("area", geometry_field("measure", p.geometry).dimension);
+                columns.emplace_back("AREA", geometry_field("AREA", p.geometry).dimension);
             }
             for (const auto & v : p.variables) columns.emplace_back(v, field_units::describe(v).dimension);
             p.out = open_csv(p.file, resume, columns);
@@ -2209,7 +3370,7 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
             std::vector<std::pair<std::string, Dimension>> columns = {
                 {"step", dim::none}, {"t", dim::time}, {measure_name(p.geometry), measure}};
             columns.insert(columns.end(), reduction_columns.begin(), reduction_columns.end());
-            p.out_reductions = open_csv(p.reductions_file, resume, columns);
+            p.out_reductions = p.internal ? std::make_shared<std::ofstream>() : open_csv(p.reductions_file, resume, columns);
         }
         if (p.spectra && p.spectra->needs_samples()) {
             p.out_spectra = open_csv(p.spectra->samples_file(), resume, p.spectra->sample_columns());
@@ -2253,12 +3414,12 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
             if (!p.geometry.normals.empty()) {
                 std::vector<double> normals;
                 for (const auto & x : p.geometry.normals) normals.insert(normals.end(), x.begin(), x.end());
-                h5::write_rows(file, "normals", n, N_DIM, 0, n, normals.data(), H5P_DEFAULT);
-                h5::annotate(file, "normals", geometry_field("normal", p.geometry));
+                h5::write_rows(file, "NORMAL", n, N_DIM, 0, n, normals.data(), H5P_DEFAULT);
+                h5::annotate(file, "NORMAL", geometry_field("NORMAL", p.geometry));
             }
             if (!p.geometry.node_weights.empty()) {
-                h5::write_rows(file, "area", n, 1, 0, n, p.geometry.node_weights.data(), H5P_DEFAULT);
-                h5::annotate(file, "area", geometry_field("measure", p.geometry));
+                h5::write_rows(file, "AREA", n, 1, 0, n, p.geometry.node_weights.data(), H5P_DEFAULT);
+                h5::annotate(file, "AREA", geometry_field("AREA", p.geometry));
             }
             if (!p.geometry.polygon_offsets.empty()) {
                 const auto & g = p.geometry;
@@ -2316,7 +3477,7 @@ void Probes::add(const Input & input, const Mesh & mesh, region::Regions & regio
 
 std::string Probes::set_interval(const std::string & name, uint64_t steps, bool snapshot, const bool apply) {
     for (auto & p : probes) {
-        if (p->name != name || p->snapshot != snapshot) continue;
+        if (p->name != name || p->snapshot != snapshot || p->internal) continue;
         if (p->interval == 0) return "is written every time_interval; set that instead";
         if (steps == 0) return "interval must be positive";
         if (!apply) return "";
@@ -2328,7 +3489,7 @@ std::string Probes::set_interval(const std::string & name, uint64_t steps, bool 
 
 std::string Probes::set_time_interval(const std::string & name, rtype value, rtype t, bool snapshot, const bool apply) {
     for (auto & p : probes) {
-        if (p->name != name || p->snapshot != snapshot) continue;
+        if (p->name != name || p->snapshot != snapshot || p->internal) continue;
         if (p->interval > 0) return "is written every interval steps; set that instead";
         if (!(value > 0.0_r)) return "time_interval must be positive";
         if (p->spectra) return "keeps its time_interval: its spectra need equally spaced samples";
@@ -2361,6 +3522,21 @@ void Probes::resume([[maybe_unused]] uint64_t step, rtype t) {
         for (auto & pp : probes) {
             Probe & p = *pp;
             if (!p.write_samples) continue;
+            if (p.format == Format::PLANES) {
+                // Planes after the restart belong to the run it supersedes
+                const double t_end = static_cast<double>(t) + double(tol) * double(p.time_interval);
+                for (const std::string & f : inflow_plane::list(p.file)) {
+                    if (!(inflow_plane::read(f, true).time > t_end)) continue;
+                    const std::string to = run_log::rewound_path(f, provenance::run_id());
+                    std::error_code error;
+                    std::filesystem::create_directories(std::filesystem::path(to).parent_path(), error);
+                    if (!error) std::filesystem::rename(f, to, error);
+                    if (error) {
+                        throw std::runtime_error("Could not move " + f + ", which the rewind supersedes, to " + to +
+                                                 ": " + error.message());
+                    }
+                }
+            }
             if (p.format == Format::VTP && std::filesystem::exists(p.file)) {
                 // Keep the series up to the restart time
                 std::ifstream in(p.file);
@@ -2476,16 +3652,35 @@ bool Probes::transport_due(uint64_t step, rtype t) const {
                        [&](const auto & p) { return !p->snapshot && p->transport && p->due(step, t); });
 }
 
-bool Probes::all_gradients_due(uint64_t step, rtype t, bool wall_model, bool snapshots, bool force) const {
+bool Probes::all_gradients_due(uint64_t step, rtype t, bool wall_state, bool snapshots, bool force) const {
     return std::any_of(probes.begin(), probes.end(), [&](const auto & p) {
-        return p->snapshot == snapshots && (p->diffusive || (wall_model && p->gradients)) &&
+        return p->snapshot == snapshots && (p->diffusive || (wall_state && p->gradients)) &&
                p->due_or_forced(step, t, force);
     });
 }
 
+struct Probes::NodeOutput {
+    NodeValues * nodes = nullptr;
+    const Mesh * mesh = nullptr;
+    std::vector<std::string> species_names;
+    std::shared_ptr<Projection> projection;
+    std::vector<std::string> names;  // the requested fields, in the order of codes
+    Kokkos::View<int32_t *> codes;
+    Kokkos::View<uint32_t *> node_group;  // per local node: its group, or UINT32_MAX (of no owned cell)
+    Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace> values;  // [field][local node]
+};
+
 bool Probes::any_gradients() const {
+    if (node_output && !node_output->nodes->requested.empty()) return true;
     return std::any_of(probes.begin(), probes.end(),
                        [](const auto & p) { return p->gradients || p->sampling == Sampling::POINT; });
+}
+
+bool Probes::reads(const Data & data) const {
+    return std::any_of(probes.begin(), probes.end(), [&](const auto & p) {
+        return std::any_of(p->cell_columns.begin(), p->cell_columns.end(),
+                           [&](const auto & column) { return column.second == &data; });
+    });
 }
 
 bool Probes::any_solution() const {
@@ -2611,11 +3806,15 @@ void Probes::stage(const size_t k, const uint64_t n_records, const Statistics & 
         iso.staged_count = Kokkos::View<uint32_t *, Pinned>("probe_staged_crossed_count", n_records);
         return;
     }
-    if (p.samples_nodes()) p.nodes.allocate_staging(n_records, p.nodes.values.extent(0));
-    if (p.samples_quadrature()) {
+    // Writes that need only the reductions take them from the device, and the samples' values stay there
+    const bool on_device = p.reduces_on_device();
+    p.reduced_for_triggers = reduce;
+    p.staged_reductions = {};
+    if (p.samples_nodes() && !on_device) p.nodes.allocate_staging(n_records, p.nodes.values.extent(0));
+    if (p.samples_quadrature() && !on_device) {
         p.quadrature.allocate_staging(n_records, p.motion ? p.motion->capacity : p.quadrature.values.extent(0));
     }
-    if (!reduce) return;
+    if (!reduce && !on_device) return;
     // The samples Probe::reduce sums: of point sets and boundaries, the nodes; of curves and regions, the quadrature
     // (moving regions: the cells covered at each write, weighed by their f V, or the cells their averages hold)
     auto r = std::make_shared<Probe::DeviceReduction>();
@@ -2631,7 +3830,8 @@ void Probes::stage(const size_t k, const uint64_t n_records, const Statistics & 
         throw std::logic_error("probe " + p.name + ": samples and geometry differ");
     }
     r->use_nccl = use_nccl;
-    r->summed = std::any_of(outputs.begin(), outputs.end(), [](const ProbeOutput & o) {
+    // Writes reduced on the device also take the measure, sums[0]
+    r->summed = on_device || std::any_of(outputs.begin(), outputs.end(), [](const ProbeOutput & o) {
         return o.kind != ProbeOutput::MIN && o.kind != ProbeOutput::MAX;
     });
     const bool moments = std::any_of(terms.begin(), terms.end(), [](const ProbeTerm & term) { return term.kind == ProbeTerm::MOMENT; });
@@ -2682,6 +3882,10 @@ void Probes::stage(const size_t k, const uint64_t n_records, const Statistics & 
         r->hi = Kokkos::View<double *>("probe_reduction_hi", p.variables.size());
     }
     if (p.point_value) r->point = Kokkos::View<int64_t *>("probe_reduction_point", p.variables.size());
+    if (on_device) {
+        p.staged_reductions = Kokkos::View<double **, Kokkos::LayoutRight, Kokkos::SharedHostPinnedSpace>(
+            "probe_staged_reductions", n_records, 1 + outputs.size() + r->point.extent(0));
+    }
     if (p.average) {
         using Means = Kokkos::View<double **, Kokkos::LayoutRight>;
         const uint32_t n_cols = static_cast<uint32_t>(p.n_evaluated());
@@ -2746,7 +3950,7 @@ void held_means(const Kokkos::View<const uint32_t *> & held, const Kokkos::View<
 
 } // namespace
 
-void Probes::reduce_staged(const size_t k, const uint32_t * due, double * out) const {
+void Probes::reduce_staged(const size_t k, const uint32_t * due, double * out, const uint64_t * seq) const {
     using DeviceMemory = Kokkos::DefaultExecutionSpace::memory_space;
     const Probe & p = *probes[k];
     const Probe::DeviceReduction & r = *p.device_reduction;
@@ -2825,11 +4029,19 @@ void Probes::reduce_staged(const size_t k, const uint32_t * due, double * out) c
     }
     const auto outputs = r.outputs;
     const auto sums = r.sums.sums();
+    const auto staged = seq ? p.staged_reductions : decltype(p.staged_reductions)();
     gated::parallel_for("probe_reduction_values", 1, KOKKOS_LAMBDA(const int) {
-        if (*due == 0) return;
+        double * const to = out && *due != 0 ? out : nullptr;
+        // The slot: the measure, then the values
+        double * const slot = staged.extent(0) > 0 ? &staged((*seq - 1) % staged.extent(0), 0) : nullptr;
+        if (slot) slot[0] = sums(0);
         const uint32_t n_outputs = static_cast<uint32_t>(outputs.extent(0));
-        for (uint32_t j = 0; j < n_outputs; j++) out[j] = probe_output(outputs(j), sums.data(), lo.data(), hi.data());
-        for (uint32_t v = 0; v < point.extent(0); v++) out[n_outputs + v] = Kokkos::bit_cast<double>(point(v));
+        for (uint32_t j = 0; j < n_outputs + point.extent(0); j++) {
+            const double x = j < n_outputs ? probe_output(outputs(j), sums.data(), lo.data(), hi.data())
+                                           : Kokkos::bit_cast<double>(point(j - n_outputs));
+            if (to) to[j] = x;
+            if (slot) slot[1 + j] = x;
+        }
     });
 }
 
@@ -2911,13 +4123,13 @@ void Probes::sample_staged_average(const size_t k, const uint64_t step, const rt
     sample_average(*probes[k], t, nullptr, static_cast<int64_t>(slot));
 }
 
-std::tuple<bool, bool, bool> Probes::staged_needs(bool wall_model) const {
+std::tuple<bool, bool, bool> Probes::staged_needs(bool wall_state) const {
     bool cell_W = false, transport = false, all_gradients = false;
     for (const auto & p : probes) {
         if (!p->staged) continue;
         cell_W = cell_W || p->sampling == Sampling::POINT || p->gradients;
         transport = transport || p->transport;
-        all_gradients = all_gradients || p->diffusive || (wall_model && p->gradients);
+        all_gradients = all_gradients || p->diffusive || (wall_state && p->gradients);
     }
     return {cell_W, transport, all_gradients};
 }
@@ -2965,17 +4177,19 @@ void Probes::evaluate_staged(const size_t k, const ProbeFields & fields, const u
         p.stage_crossed(seq);
         return;
     }
+    const bool on_device = p.staged_reductions.is_allocated();
     if (p.samples_nodes()) {
         p.nodes.evaluate(p.sampling, p.codes, fields, p.reference, p.gradients, p.diffusive);
         p.nodes.fill_columns(p.device_columns);
-        p.nodes.copy_to_staging(seq);
+        if (!on_device) p.nodes.copy_to_staging(seq);
     }
     if (p.samples_quadrature()) {
         p.quadrature.evaluate(p.sampling, p.codes, fields, p.reference, p.gradients);
         p.quadrature.fill_columns(p.device_columns);
-        p.quadrature.copy_to_staging(seq);
+        if (!on_device) p.quadrature.copy_to_staging(seq);
     }
     if (p.motion) p.stage_covered(seq);
+    if (on_device && !p.reduced_for_triggers) reduce_staged(k, nullptr, nullptr, seq);
 }
 
 void Probes::write_staged(const size_t k, const uint64_t step, const rtype t, const uint64_t slot) {
@@ -2986,6 +4200,8 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
                          const int64_t slot) {
     {
         if (!p.due_or_forced(step, t, force)) return;
+        // Staged and reduced on the device: the slot's reductions
+        const bool reduced = slot >= 0 && p.staged_reductions.is_allocated();
         p.step_last = step;
         if (p.time_interval > 0.0_r) p.n_written = probe_clock::written_after(p.n_written, p.time_interval, p.time_tol(), t);
         // Averages are written once they hold a sample
@@ -3000,9 +4216,13 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
         } else {
             Kokkos::Timer timer;
             if (p.motion) slot < 0 ? p.move(double(t)) : p.moved(static_cast<uint64_t>(slot));
-            if (p.isosurface) slot < 0 ? p.extract(double(t)) : p.extracted(static_cast<uint64_t>(slot));
+            if (p.continuous && !p.continuous->zone) {
+                p.extract_continuous(*fields);
+            } else if (p.isosurface) {
+                slot < 0 ? p.extract(double(t)) : p.extracted(static_cast<uint64_t>(slot));
+            }
             if (p.solution) m_region_seconds += timer.seconds();
-            if (!p.average) p.sample(fields, sampled_nodes, sampled_quad, slot);
+            if (!p.average && !reduced) p.sample(fields, sampled_nodes, sampled_quad, slot);
         }
         const std::vector<double> & nodes = p.average ? p.mean_nodes : sampled_nodes;
         const std::vector<double> & quad = p.average && !p.cell_means() ? p.mean_quadrature : sampled_quad;
@@ -3012,9 +4232,15 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
             p.last_step = step;
             p.last_t = double(t);
             p.last.clear();
-            if (!p.reductions.empty()) p.reduce(nodes, quad);
-            if (p.point_value) {
-                for (size_t v = 0; v < p.variables.size(); v++) p.last.push_back(nodes[v]);
+            if (reduced) {
+                const double * const row = &p.staged_reductions(static_cast<size_t>(slot), 0);
+                p.measure = row[0];
+                p.last.assign(row + 1, row + p.staged_reductions.extent(1));
+            } else {
+                if (!p.reductions.empty()) p.reduce(nodes, quad);
+                if (p.point_value) {
+                    for (size_t v = 0; v < p.variables.size(); v++) p.last.push_back(nodes[v]);
+                }
             }
         }
         if (p.spectra && p.spectra->takes(double(t))) {
@@ -3024,6 +4250,7 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
             }
         }
         if (!comm::is_root()) return;
+        if (p.continuous && p.continuous->zone) p.average_zone(nodes);
         if (p.write_samples) {
             if (p.format == Format::CSV) {
                 std::ostream & out = *p.out;
@@ -3046,6 +4273,8 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
                 out.flush();
             } else if (p.format == Format::HDF5) {
                 p.write_hdf5(step, t, nodes);
+            } else if (p.format == Format::PLANES) {
+                p.write_plane(step, t, nodes);
             } else {
                 const snapshot_block::Block block =
                     p.snapshot_of(step, t, p.snapshot ? snapshot_block::current_reason(force) : snapshot_block::reason::INTERVAL,
@@ -3069,7 +4298,7 @@ void Probes::write_probe(Probe & p, const uint64_t step, const rtype t, const Pr
                 }
             }
         }
-        if (!p.reductions.empty()) p.write_reductions(step, t);
+        if (!p.reductions.empty() && !p.internal) p.write_reductions(step, t);
     }
 }
 
@@ -3143,7 +4372,7 @@ std::vector<std::pair<std::string, std::vector<std::pair<std::string, Dimension>
     std::vector<std::pair<std::string, std::vector<std::pair<std::string, Dimension>>>> all;
     size_t left = RECORDED;
     for (const auto & p : probes) {
-        if (p->snapshot || p->monitored.empty() || left == 0) continue;
+        if (p->snapshot || p->internal || p->monitored.empty() || left == 0) continue;
         const size_t n = std::min(left, p->monitored.size());
         all.emplace_back(p->name, std::vector<std::pair<std::string, Dimension>>(p->monitored.begin(),
                                                                                  p->monitored.begin() + long(n)));
@@ -3156,7 +4385,7 @@ std::vector<MonitorValues> Probes::recorded() const {
     std::vector<MonitorValues> all;
     size_t left = RECORDED;
     for (const auto & p : probes) {
-        if (p->snapshot || p->monitored.empty() || left == 0) continue;
+        if (p->snapshot || p->internal || p->monitored.empty() || left == 0) continue;
         const size_t n = std::min(left, p->monitored.size());
         left -= n;
         if (p->last.size() != p->monitored.size()) continue;
@@ -3194,6 +4423,10 @@ bool Probes::Probe::samples_nodes() const {
 }
 
 bool Probes::Probe::samples_quadrature() const { return !reductions.empty() && (motion || quadrature.n_global > 0); }
+
+bool Probes::Probe::reduces_on_device() const {
+    return !reductions.empty() && !write_samples && !average && !spectra && !motion && !isosurface;
+}
 
 void Probes::Probe::sample(const ProbeFields * fields, std::vector<double> & node_values,
                            std::vector<double> & quad_values, const int64_t slot) {
@@ -3265,13 +4498,13 @@ bool Probes::averages_due(uint64_t step, rtype t) const {
            std::any_of(probes.begin(), probes.end(), [](const auto & p) { return p->average; });
 }
 
-std::tuple<bool, bool, bool> Probes::average_needs(bool wall_model) const {
+std::tuple<bool, bool, bool> Probes::average_needs(bool wall_state) const {
     bool cell_W = false, transport = false, all_gradients = false;
     for (const auto & p : probes) {
         if (!p->average) continue;
         cell_W = cell_W || p->sampling == Sampling::POINT || p->gradients || p->solution;
         transport = transport || p->transport;
-        all_gradients = all_gradients || p->diffusive || (wall_model && p->gradients);
+        all_gradients = all_gradients || p->diffusive || (wall_state && p->gradients);
     }
     return {cell_W, transport, all_gradients};
 }
@@ -3354,7 +4587,7 @@ Probes::CellAverages Probes::cell_averages(const std::string & name) const {
         if (!p.cell_means()) throw std::runtime_error("probe " + name + " keeps no time averages per cell");
         CellAverages out;
         out.measure = measure_name(p.geometry);
-        out.measure_dimension = geometry_field("measure", p.geometry).dimension;
+        out.measure_dimension = geometry_field("AREA", p.geometry).dimension;
         out.n_columns = p.n_evaluated();
         const size_t n_cells = p.n_mean_cells(), n_products = p.products.size();
         out.weights.assign(n_cells, 0.0);
@@ -3469,6 +4702,23 @@ bool Probes::statistics_due(uint64_t step, rtype t) const {
     });
 }
 
+void Probes::Probe::write_plane(const uint64_t step, const rtype t, const std::vector<double> & values) const {
+    if (!output_files_enabled()) return;
+    inflow_plane::Plane plane;
+    plane.step = step;
+    plane.time = double(t);
+    plane.grid = *geometry.plane;
+    plane.fields = variables;
+    const size_t n_cols = n_evaluated(), n = geometry.nodes.size();
+    plane.values.reserve(n * variables.size());
+    for (size_t i = 0; i < n; i++) {
+        for (size_t v = 0; v < variables.size(); v++) plane.values.push_back(values[i * n_cols + v]);
+    }
+    const uint64_t index =
+        time_interval > 0.0_r ? static_cast<uint64_t>(std::llround(double(t) / double(time_interval))) : step;
+    inflow_plane::write(inflow_plane::file_name(file, index), plane);
+}
+
 void Probes::Probe::write_hdf5([[maybe_unused]] uint64_t step, [[maybe_unused]] rtype t,
                                [[maybe_unused]] const std::vector<double> & values) const {
 #ifdef Mallard_HAS_HDF5
@@ -3497,7 +4747,9 @@ void Probes::Probe::write_hdf5([[maybe_unused]] uint64_t step, [[maybe_unused]] 
     append("step", H5T_NATIVE_UINT64, &step, 0);
     append("time", H5T_NATIVE_DOUBLE, &time, 0);
     std::vector<double> column(n);
+    const auto point_variable = [&](const size_t v) { return continuous && continuous->is_point[v]; };
     for (size_t v = 0; v < variables.size(); v++) {
+        if (point_variable(v)) continue;
         for (uint64_t i = 0; i < n; i++) column[i] = values[i * n_cols + v];
         append("fields/" + variables[v], H5T_NATIVE_DOUBLE, column.data(), n);
     }
@@ -3528,6 +4780,7 @@ snapshot_block::Block Probes::Probe::snapshot_of(uint64_t step, rtype t, const s
                                                        format == Format::VTKHDF ? "vtkhdf" : "vtp",
                                                        file_format::PROBE_OUTPUT.version, std::move(list));
     if (points) block.reconstruction = reconstruction;
+    if (continuous) block.continuity = continuity::C0;
     if (average) {
         // The probe's own averages, not the [statistics] window
         block.averaged = true;
@@ -3556,10 +4809,11 @@ void Probes::Probe::write_vtkhdf([[maybe_unused]] const snapshot_block::Block & 
     const uint64_t k = snapshot ? 0 : vtkhdf_steps, n = geometry.nodes.size();
     const size_t n_cols = n_evaluated();
     const PolyLayout layout = poly_layout(geometry);
+    const bool grid = layout.grid();  // Lagrange cells: an UnstructuredGrid, its cells at the top
     const std::string data = layout.cell_data ? "CellData" : "PointData";
     const std::vector<GeometryArray> fixed = geometry_arrays(geometry);
     // Extracted at each write: each step's geometry follows the previous ones' in the file
-    const bool changing = static_cast<bool>(isosurface);
+    const bool changing = static_cast<bool>(isosurface) || static_cast<bool>(continuous);
     const char * const kinds[4] = {"Vertices", "Lines", "Polygons", "Strips"};
     const std::string mine = layout.cells == std::string("Verts")   ? "Vertices"
                              : layout.cells == std::string("Lines") ? "Lines"
@@ -3579,7 +4833,17 @@ void Probes::Probe::write_vtkhdf([[maybe_unused]] const snapshot_block::Block & 
         const int64_t n_points = static_cast<int64_t>(layout.n_points());
         h5::write_rows<int64_t>(top, "NumberOfPoints", 1, 1, 0, 1, &n_points, H5P_DEFAULT);
         array(top, "Points", layout.n_points(), 3, layout.xyz.data());
+        if (grid) {
+            const int64_t counts[2] = {static_cast<int64_t>(layout.types.size()),
+                                       static_cast<int64_t>(layout.connectivity.size())};
+            h5::write_rows<int64_t>(top, "NumberOfCells", 1, 1, 0, 1, &counts[0], H5P_DEFAULT);
+            h5::write_rows<int64_t>(top, "NumberOfConnectivityIds", 1, 1, 0, 1, &counts[1], H5P_DEFAULT);
+            array(top, "Offsets", layout.offsets.size(), 1, layout.offsets.data());
+            array(top, "Connectivity", layout.connectivity.size(), 1, layout.connectivity.data());
+            array(top, "Types", layout.types.size(), 1, layout.types.data());
+        }
         for (const char * kind : kinds) {
+            if (grid) break;
             h5::Handle group(H5Gopen2(top, kind, H5P_DEFAULT), H5Gclose, kind);
             const std::vector<int64_t> none, zero = {0};
             const auto & o = kind == mine ? layout.offsets : zero;
@@ -3611,11 +4875,13 @@ void Probes::Probe::write_vtkhdf([[maybe_unused]] const snapshot_block::Block & 
             h5::write_strings_attribute(root, provenance::ATTRIBUTE, {provenance});
             h5::write_strings_attribute(root, snapshot_block::PROBE_SAMPLING_ATTRIBUTE, {located});
             h5::write_int_attribute(root, "version", static_cast<int>(file_format::PROBE_OUTPUT.version));
+            if (!block.continuity.empty()) h5::write_strings_attribute(root, continuity::KEY.c_str(), {block.continuity});
         }
         h5::Handle top(H5Gcreate2(created, "VTKHDF", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT), H5Gclose, "VTKHDF");
         h5::write_array_attribute(top, "Version", std::vector<int64_t>{2, 0});
-        h5::write_string_scalar_attribute(top, "Type", "PolyData");
+        h5::write_string_scalar_attribute(top, "Type", grid ? "UnstructuredGrid" : "PolyData");
         for (const char * group_name : {"Vertices", "Lines", "Polygons", "Strips", "CellData", "PointData", "FieldData"}) {
+            if (grid && std::string(group_name).find("Data") == std::string::npos) continue;
             h5::Handle group(H5Gcreate2(top, group_name, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT), H5Gclose, group_name);
         }
         return created;
@@ -3623,6 +4889,17 @@ void Probes::Probe::write_vtkhdf([[maybe_unused]] const snapshot_block::Block & 
     const auto same_geometry = [&](const std::string & mesh) {
         h5::Handle opened(H5Fopen(mesh.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose, "opening " + mesh);
         h5::Handle top(H5Gopen2(opened, "VTKHDF", H5P_DEFAULT), H5Gclose, "opening VTKHDF");
+        if ((h5::read_strings_attribute(top, "Type").at(0) == "UnstructuredGrid") != grid) return false;
+        if (grid) {
+            return h5::n_rows(top, "Points") == layout.n_points() &&
+                   h5::read_rows<double>(top, "Points", 0, layout.n_points(), 3, H5P_DEFAULT) == layout.xyz &&
+                   h5::n_rows(top, "Offsets") == layout.offsets.size() &&
+                   h5::read_rows<int64_t>(top, "Offsets", 0, layout.offsets.size(), 1, H5P_DEFAULT) == layout.offsets &&
+                   h5::n_rows(top, "Connectivity") == layout.connectivity.size() &&
+                   h5::read_rows<int64_t>(top, "Connectivity", 0, layout.connectivity.size(), 1, H5P_DEFAULT) ==
+                       layout.connectivity &&
+                   h5::read_rows<uint8_t>(top, "Types", 0, layout.types.size(), 1, H5P_DEFAULT) == layout.types;
+        }
         h5::Handle group(H5Gopen2(top, mine.c_str(), H5P_DEFAULT), H5Gclose, "opening " + mine);
         return h5::n_rows(top, "Points") == layout.n_points() &&
                h5::read_rows<double>(top, "Points", 0, layout.n_points(), 3, H5P_DEFAULT) == layout.xyz &&
@@ -3708,7 +4985,22 @@ void Probes::Probe::write_vtkhdf([[maybe_unused]] const snapshot_block::Block & 
         h5::put_rows<int64_t>(top, "NumberOfPoints", k + 1, 1, k, 1, &n_points, H5P_DEFAULT);
         h5::put_rows(top, "Points", points_before + layout.n_points(), 3, points_before, layout.n_points(),
                      layout.xyz.data(), H5P_DEFAULT);
-        for (size_t i = 0; i < 4; i++) {
+        if (grid) {
+            cells_before[0] = sum(top, "NumberOfCells");
+            ids_before[0] = sum(top, "NumberOfConnectivityIds");
+            const int64_t counts[2] = {static_cast<int64_t>(layout.types.size()),
+                                       static_cast<int64_t>(layout.connectivity.size())};
+            h5::put_rows<int64_t>(top, "NumberOfCells", k + 1, 1, k, 1, &counts[0], H5P_DEFAULT);
+            h5::put_rows<int64_t>(top, "NumberOfConnectivityIds", k + 1, 1, k, 1, &counts[1], H5P_DEFAULT);
+            const uint64_t at = static_cast<uint64_t>(cells_before[0]) + k, cells = static_cast<uint64_t>(cells_before[0]);
+            const uint64_t ids = static_cast<uint64_t>(ids_before[0]);
+            const std::vector<int64_t> & o = layout.offsets, & c = layout.connectivity;
+            h5::put_rows(top, "Offsets", at + o.size(), 1, at, o.size(), o.data(), H5P_DEFAULT);
+            h5::put_rows(top, "Connectivity", ids + c.size(), 1, ids, c.size(), c.data(), H5P_DEFAULT);
+            h5::put_rows(top, "Types", cells + layout.types.size(), 1, cells, layout.types.size(), layout.types.data(),
+                         H5P_DEFAULT);
+        }
+        for (size_t i = 0; i < 4 && !grid; i++) {
             h5::Handle group(H5Gopen2(top, kinds[i], H5P_DEFAULT), H5Gclose, kinds[i]);
             cells_before[i] = sum(group, "NumberOfCells");
             ids_before[i] = sum(group, "NumberOfConnectivityIds");
@@ -3740,12 +5032,27 @@ void Probes::Probe::write_vtkhdf([[maybe_unused]] const snapshot_block::Block & 
         }
     }
     std::vector<double> column(n);
+    const auto point_variable = [&](const size_t v) { return continuous && continuous->is_point[v]; };
     for (size_t v = 0; v < variables.size(); v++) {
+        if (point_variable(v)) continue;
         for (uint64_t i = 0; i < n; i++) column[i] = values[i * n_cols + v];
         h5::put_rows(samples, variables[v].c_str(), data_before + n, 1, data_before, n, column.data(), H5P_DEFAULT);
         if (k == 0) {
             h5::annotate(samples, variables[v], field_units::describe(variables[v]));
             h5::cell_methods(samples, variables[v], snapshot_block::cell_methods(field_of(v)));
+        }
+    }
+    const std::vector<GeometryArray> point_arrays = continuous ? continuous_point_arrays() : std::vector<GeometryArray>{};
+    if (!point_arrays.empty()) {
+        h5::Handle points(H5Gopen2(h5file, "VTKHDF/PointData", H5P_DEFAULT), H5Gclose, "opening PointData");
+        for (const auto & a : point_arrays) {
+            const uint64_t rows = a.values.size() / static_cast<size_t>(a.components);
+            h5::put_rows(points, a.name.c_str(), points_before + rows, a.components, points_before, rows,
+                         a.values.data(), H5P_DEFAULT);
+            if (k == 0) {
+                h5::annotate(points, a.name, a.name == "NORMAL" ? geometry_field(a.name, geometry)
+                                                                : field_units::describe(a.name));
+            }
         }
     }
     // A geometry the same at every snapshot keeps its offsets 0
@@ -3764,11 +5071,20 @@ void Probes::Probe::write_vtkhdf([[maybe_unused]] const snapshot_block::Block & 
     h5::put_rows(steps, "PartOffsets", k + 1, 1, k, 1, &part, H5P_DEFAULT);
     h5::put_rows(steps, "NumberOfParts", k + 1, 1, k, 1, &one, H5P_DEFAULT);
     h5::put_rows(steps, "PointOffsets", k + 1, 1, k, 1, &point_offset, H5P_DEFAULT);
-    h5::put_rows(steps, "CellOffsets", k + 1, 4, k, 1, cells_before.data(), H5P_DEFAULT);
-    h5::put_rows(steps, "ConnectivityIdOffsets", k + 1, 4, k, 1, ids_before.data(), H5P_DEFAULT);
+    const int kinds_written = grid ? 1 : 4;
+    h5::put_rows(steps, "CellOffsets", k + 1, kinds_written, k, 1, cells_before.data(), H5P_DEFAULT);
+    h5::put_rows(steps, "ConnectivityIdOffsets", k + 1, kinds_written, k, 1, ids_before.data(), H5P_DEFAULT);
     h5::Handle data_offsets(H5Gopen2(steps, (data + "Offsets").c_str(), H5P_DEFAULT), H5Gclose,
                             "opening " + data + "Offsets");
-    for (const auto & v : variables) h5::put_rows(data_offsets, v.c_str(), k + 1, 1, k, 1, &offset, H5P_DEFAULT);
+    for (size_t v = 0; v < variables.size(); v++) {
+        if (!point_variable(v)) h5::put_rows(data_offsets, variables[v].c_str(), k + 1, 1, k, 1, &offset, H5P_DEFAULT);
+    }
+    if (!point_arrays.empty()) {
+        h5::Handle point_offsets(H5Gopen2(steps, "PointDataOffsets", H5P_DEFAULT), H5Gclose, "opening PointDataOffsets");
+        for (const auto & a : point_arrays) {
+            h5::put_rows(point_offsets, a.name.c_str(), k + 1, 1, k, 1, &point_offset, H5P_DEFAULT);
+        }
+    }
     for (const auto & a : fixed) {
         h5::put_rows(data_offsets, a.name.c_str(), k + 1, 1, k, 1, changing ? &offset : zeros, H5P_DEFAULT);
     }
@@ -3776,12 +5092,82 @@ void Probes::Probe::write_vtkhdf([[maybe_unused]] const snapshot_block::Block & 
 #endif
 }
 
+void Probes::Probe::weld_zone() {
+    probe::Geometry & g = geometry;
+    Continuous & k = *continuous;
+    if (!g.segments.empty()) {
+        std::map<uint64_t, uint32_t> index;
+        g.vertices.clear();
+        g.polygon_offsets = {0};
+        g.polygon_vertices.clear();
+        for (size_t i = 0; i < g.segments.size(); i++) {
+            const auto [it, added] = index.try_emplace(g.segment_nodes[i], static_cast<uint32_t>(g.vertices.size()));
+            if (added) g.vertices.push_back(g.segments[i]);
+            g.polygon_vertices.push_back(it->second);
+            if (i % 2 == 1) g.polygon_offsets.push_back(g.polygon_vertices.size());
+        }
+    }
+    // Each vertex's normal: the sum of its faces' area vectors, normalized
+    k.point_normals.assign(3 * g.vertices.size(), 0.0);
+    for (size_t s = 0; s + 1 < g.polygon_offsets.size(); s++) {
+        for (uint64_t v = g.polygon_offsets[s]; v < g.polygon_offsets[s + 1]; v++) {
+            for (size_t d = 0; d < N_DIM; d++) k.point_normals[3 * g.polygon_vertices[v] + d] += g.normals[s][d] * g.node_weights[s];
+        }
+    }
+    for (size_t v = 0; v < g.vertices.size(); v++) {
+        double * n = &k.point_normals[3 * v];
+        const double norm = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (norm > 0.0) {
+            for (size_t d = 0; d < 3; d++) n[d] /= norm;
+        }
+    }
+    g.normals.clear();
+}
+
+void Probes::Probe::average_zone(const std::vector<double> & values) {
+    const probe::Geometry & g = geometry;
+    Continuous & k = *continuous;
+    const size_t m = k.point_variables.size(), n_cols = n_evaluated();
+    std::vector<uint32_t> count(g.vertices.size(), 0);
+    k.point_values.assign(g.vertices.size() * m, 0.0);
+    for (size_t s = 0; s + 1 < g.polygon_offsets.size(); s++) {
+        for (uint64_t i = g.polygon_offsets[s]; i < g.polygon_offsets[s + 1]; i++) {
+            const uint32_t v = g.polygon_vertices[i];
+            count[v]++;
+            for (size_t j = 0; j < m; j++) k.point_values[v * m + j] += values[s * n_cols + k.point_variables[j]];
+        }
+    }
+    for (size_t v = 0; v < count.size(); v++) {
+        for (size_t j = 0; j < m && count[v] > 0; j++) k.point_values[v * m + j] /= static_cast<double>(count[v]);
+    }
+}
+
+std::vector<probe::GeometryArray> Probes::Probe::continuous_point_arrays() const {
+    const Continuous & k = *continuous;
+    const size_t m = k.point_variables.size(), n = m > 0 ? k.point_values.size() / m : 0;
+    std::vector<GeometryArray> arrays;
+    for (size_t j = 0; j < m; j++) {
+        GeometryArray & a = arrays.emplace_back(GeometryArray{variables[k.point_variables[j]], 1, std::vector<double>(n)});
+        for (size_t i = 0; i < n; i++) a.values[i] = k.point_values[i * m + j];
+    }
+    arrays.push_back({"NORMAL", 3, k.point_normals});
+    return arrays;
+}
+
 void Probes::Probe::write_vtp(const snapshot_block::Block & block, const std::vector<double> & values) {
     const std::filesystem::path pvd(file);
     std::ostringstream piece;
-    piece << pvd.stem().string() << "_" << std::setw(6) << std::setfill('0') << block.step << ".vtp";
+    piece << pvd.stem().string() << "_" << std::setw(6) << std::setfill('0') << block.step
+          << (geometry.lagrange ? ".vtu" : ".vtp");
     last_file = (pvd.parent_path() / piece.str()).string();
-    write_vtp_file(last_file, block, sampling_json(), geometry, variables, values, n_evaluated());
+    if (continuous) {
+        std::vector<std::string> cell_variables = variables;
+        for (const uint32_t v : continuous->point_variables) cell_variables[v].clear();
+        write_vtp_file(last_file, block, sampling_json(), geometry, cell_variables, values, n_evaluated(),
+                       continuous_point_arrays());
+    } else {
+        write_vtp_file(last_file, block, sampling_json(), geometry, variables, values, n_evaluated());
+    }
     series.push_back({block.time, block.step, piece.str()});
     write_pvd_file(file, series);
 }
@@ -3884,6 +5270,136 @@ void Probes::Probe::order_covered(const uint32_t n, const uint32_t * cells, cons
         geometry.quad_weights.push_back(all[2 * i + 1]);
     }
     quadrature.gathered_row = std::move(order);
+}
+
+std::vector<double> Probes::project(const Mesh & mesh, const NodeProjection & projection,
+                                    const std::vector<uint32_t> & cells, const Kokkos::View<uint32_t *> & slots,
+                                    const std::vector<std::array<double, 3>> & points,
+                                    const Kokkos::View<int32_t *> & codes, const bool gradients,
+                                    const ProbeFields & fields, const ProbeReference & reference) {
+    // Point samples a chunk at a time, in passes of columns the projection has room for
+    constexpr size_t CHUNK = size_t(1) << 22;
+    const uint32_t n_cols = static_cast<uint32_t>(codes.extent(0));
+    Kokkos::View<double **, Kokkos::LayoutRight> averages("probe_c0_values", projection.n_groups(), n_cols);
+    const uint32_t block = projection.columns_per_pass(n_cols);
+    for (uint32_t j0 = 0; j0 < n_cols; j0 += block) {
+        projection.begin(std::min(block, n_cols - j0));
+        for (size_t first = 0; first < cells.size(); first += CHUNK) {
+            probe::CellPoints set;
+            for (size_t s = first; s < std::min(cells.size(), first + CHUNK); s++) {
+                probe::Point x{};
+                for (size_t d = 0; d < N_DIM; d++) x[d] = points[s][d];
+                set.cells.push_back(cells[s]);
+                set.points.push_back(x);
+            }
+            Samples samples;
+            samples.polynomial_gradients = gradients;
+            samples.in_cells(mesh, set, {}, n_cols);
+            samples.evaluate(Sampling::POINT, codes, fields, reference, false, false);
+            projection.pack(samples.values, slots, static_cast<uint32_t>(first), j0);
+        }
+        projection.average(averages, j0);
+    }
+    const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), averages);
+    return {h.data(), h.data() + h.size()};
+}
+
+void Probes::init_nodes(NodeValues & nodes, const Mesh & mesh, const std::vector<std::string> & species_names) {
+    node_output = std::make_shared<NodeOutput>();
+    NodeOutput & o = *node_output;
+    o.nodes = &nodes;
+    o.mesh = &mesh;
+    o.species_names = species_names;
+    nodes = NodeValues{};
+    nodes.point_field = [species_names](const std::string & name) {
+        if (code::point_code(name) >= 0) return true;
+        try {
+            return variable_code(name, species_names, "") < CellSampler::FIRST_PARTIAL_DENSITY;
+        } catch (const InputError &) {
+            return false;
+        }
+    };
+    nodes.values = [&o](const std::string & name) {
+        const size_t f = static_cast<size_t>(std::ranges::find(o.names, name) - o.names.begin());
+        if (f == o.names.size()) throw std::logic_error("C0 projection: " + name + " was not requested");
+        return static_cast<const rtype *>(o.values.data() + f * o.mesh->n_nodes);
+    };
+}
+
+void Probes::setup_nodes() {
+    NodeOutput & o = *node_output;
+    if (o.projection || o.nodes->requested.empty()) return;
+    const Mesh & mesh = *o.mesh;
+    o.names = o.nodes->requested;
+    std::vector<int32_t> codes;
+    for (const std::string & name : o.names) {
+        const int32_t pc = code::point_code(name);
+        codes.push_back(pc >= 0 ? pc : variable_code(name, o.species_names, "write_data.fields"));
+    }
+    const bool gradients = std::ranges::any_of(codes, [](int32_t c) {
+        return c >= code::POINT_DERIVED && c < code::POINT_DERIVED + code::MACH;
+    });
+    o.codes = to_device(codes, "c0_node_codes");
+    std::vector<uint32_t> owned(mesh.n_owned()), node_group(mesh.n_nodes, UINT32_MAX);
+    std::iota(owned.begin(), owned.end(), 0u);
+    const bool species = std::ranges::any_of(codes, mass_fraction);
+    point_species_wanted = point_species_wanted || species;
+    o.projection = build_projection(
+        mesh, distribution_c0, nccl_c0, 1, false, owned, true, static_cast<uint32_t>(codes.size()), gradients,
+        species ? static_cast<uint32_t>(o.species_names.size()) : 0,
+        [&](uint32_t, const node_projection::LagrangeSlots & cs, const std::vector<int64_t> & group) {
+            for (size_t i = 0; i < cs.keys.size(); i++) node_group[cs.local[i][0]] = static_cast<uint32_t>(group[i]);
+        });
+    o.node_group = to_device(node_group, "c0_node_group");
+    o.values = Kokkos::View<rtype *, Kokkos::SharedHostPinnedSpace>("c0_node_values", codes.size() * mesh.n_nodes);
+}
+
+void Probes::update_nodes(const ProbeFields & fields) {
+    setup_nodes();
+    NodeOutput & o = *node_output;
+    o.projection->update(o.codes, fields, ProbeReference{});
+    const auto group = o.node_group;
+    const auto averages = o.projection->averages;
+    const auto out = o.values;
+    const uint32_t n_fields = static_cast<uint32_t>(o.codes.extent(0)), n_nodes = o.mesh->n_nodes;
+    gated::parallel_for("c0_node_values", n_nodes, KOKKOS_LAMBDA(const uint32_t node) {
+        const uint32_t g = group(node);
+        for (uint32_t f = 0; f < n_fields; f++) out(size_t(f) * n_nodes + node) = g == UINT32_MAX ? rtype(0) : static_cast<rtype>(averages(g, f));
+    });
+}
+
+void Probes::Probe::extract_continuous(const ProbeFields & fields) {
+    Continuous & k = *continuous;
+    const Mesh & mesh = *k.mesh;
+    if (!k.layout) k.layout = std::make_shared<node_projection::Layout>(mesh, k.degree, fields.distribution, fields.nccl);
+    const node_projection::Layout & layout = *k.layout;
+    const uint32_t n_cols = static_cast<uint32_t>(k.codes.extent(0));
+    node_projection::Field field;
+    field.q = layout.q;
+    field.m = n_cols - 1;
+    field.plane = k.plane;
+    field.x0 = k.x;
+    field.n = k.n;
+    field.value = k.value;
+    if (k.surface) {
+        field.analytic = [view = k.surface->host(k.surface->filled()[k.carrier])](const std::array<double, 3> & x) {
+            return view.distance(x.data());
+        };
+    }
+    field.first = layout.first;
+    field.anchor_row = layout.anchor_row;
+    field.rows = project(mesh, *layout.projection, layout.sample_cells, layout.sample_slots, layout.sample_points,
+                         k.codes, k.gradients, fields, reference);
+    if (field.q > 1) {
+        const node_projection::EdgeSamples edges = node_projection::edges(mesh, layout, field);
+        const std::vector<double> rows = project(mesh, *edges.projection, edges.cells, edges.slots, edges.points,
+                                                 k.codes, k.gradients, fields, reference);
+        field.rows.insert(field.rows.end(), rows.begin(), rows.end());
+    }
+    node_projection::Cut cut = node_projection::cut(mesh, field);
+    if (k.bounded) cut = node_projection::clip(cut, field.m, k.lo, k.hi);
+    select_snapshot_elements(*this, mesh, cut.elements, N_DIM - 1, k.summary, static_cast<uint32_t>(codes.extent(0)),
+                             &cut.vertex_values);
 }
 
 void Probes::Probe::extract(const double t) {
@@ -4149,11 +5665,11 @@ std::vector<std::string> Probes::Probe::reduction_names() const {
     for (const Reduction r : reductions) {
         if (r == Reduction::MOMENT) {
             for (const auto & vector : moment_vectors) {
-                for (size_t a = N_DIM == 2 ? 2 : 0; a < 3; a++) names.push_back("moment_" + vector.first + "_" + AXES[a]);
+                for (size_t a = N_DIM == 2 ? 2 : 0; a < 3; a++) names.push_back("MOMENT_" + vector.first + "_" + AXES[a]);
             }
             continue;
         }
-        for (const auto & v : variables) names.push_back(reduction_name(r) + "_" + v);
+        for (const auto & v : variables) names.push_back(column_prefix(r) + v);
     }
     return names;
 }
@@ -4170,6 +5686,7 @@ std::vector<OutputSummary> Probes::summary() const {
     std::vector<OutputSummary> items;
     for (const auto & pp : probes) {
         const Probe & p = *pp;
+        if (p.internal) continue;
         std::string vars;
         for (const auto & v : p.variables) vars += (vars.empty() ? "" : ", ") + v;
         const size_t n = p.from_region && !p.resampled ? p.quadrature.n_global : p.geometry.nodes.size();
@@ -4242,6 +5759,7 @@ std::vector<case_view::Block> Probes::view_blocks() const {
 void Probes::annotate(const std::string & csv_line, [[maybe_unused]] uint64_t step) {
     if (!comm::is_root() || !output_files_enabled()) return;
     for (auto & p : probes) {
+        if (p->internal) continue;
         if (p->out) {
             *p->out << csv_line << "# " << snapshot_block::PROBE_SAMPLING << " " << p->sampling_json() << "\n"
                     << std::flush;
@@ -4289,6 +5807,7 @@ void Probes::annotate(const std::string & csv_line, [[maybe_unused]] uint64_t st
 std::vector<std::string> Probes::files() const {
     std::vector<std::string> files;
     for (const auto & p : probes) {
+        if (p->internal) continue;
         if (p->write_samples) files.push_back(p->file);
         if (!p->reductions.empty()) files.push_back(p->reductions_file);
         if (p->spectra && p->spectra->needs_samples()) files.push_back(p->spectra->samples_file());

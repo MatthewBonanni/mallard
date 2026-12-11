@@ -68,8 +68,8 @@ struct TimeSetup {
     bool use_cfl = true;
     double cfl = 0.0, dt = 0.0;  // the fixed time step, or the first one with a controller, s
     bool controlled = false;      // the step controller sets dt after the first step
-    uint64_t n_steps = 0;         // 0: no limit, as t_stop and wall_stop
-    double t_stop = 0.0, wall_stop = 0.0;  // s
+    std::optional<uint64_t> n_steps{};        // empty: no limit, as t_stop and wall_stop
+    std::optional<double> t_stop{}, wall_stop{};  // s
 };
 
 /** @brief Quantity rows of the time step and the stops. */
@@ -118,11 +118,13 @@ struct RunSummary {
     uint64_t step = 0, steps = 0;  // the last step, and those taken in this run
     double t = 0.0;
     uint64_t n_cells = 0;
-    double total = 0.0, setup = 0.0, stepping = 0.0, diagnostics = 0.0, output = 0.0;  // wall seconds
+    double total = 0.0, setup = 0.0, stepping = 0.0, capture = 0.0, diagnostics = 0.0, output = 0.0;  // wall seconds
     bool reacting = false;
     double chemistry = 0.0;
     double chemistry_slowest = 0.0, chemistry_mean = 0.0;  // per rank, 0 if not measured
     double chemistry_sent = -1.0;                          // fraction integrated on other ranks, -1 without balancing
+    double chemistry_explicit = -1.0;  // fraction advanced by an explicit step, -1 without explicit_step
+    double chemistry_marked = 0.0;     // cells whose last explicit step failed, at the end
     bool rejected_counted = false;
     uint64_t rejected = 0;
     bool writers = false;

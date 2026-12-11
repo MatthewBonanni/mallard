@@ -37,7 +37,10 @@ void set_primitives(const Kokkos::View<rtype *[N_PRIMITIVE]> & P, const uint32_t
     P(c, N_DIM + 2) = W[N_DIM + 1] / W[0] * gamma / (gamma - 1.0_r) + e0;
 }
 
-/** @brief W, the scalars [Y, gamma, e0] and (optionally) the temperature seed of each cell. */
+/**
+ * @brief W, the scalars [Y, gamma, e0], (optionally) the temperature seed and,
+ *        for the APEC central flux, eps_k = e_k(T) - R_k T / (gamma - 1) of each cell.
+ */
 struct MixtureCellFunctor {
     Mixture gas;
     StateView U;
@@ -49,6 +52,7 @@ struct MixtureCellFunctor {
     Kokkos::View<rtype *[2]> frozen;   // double flux within a step: [gamma, e0] in place of the EOS
     bool update_seed;
     Kokkos::View<rtype *[N_PRIMITIVE]> primitives;  // also set from the same state, unless empty (never with frozen)
+    Kokkos::View<rtype **, Kokkos::LayoutRight> eps;  // (cell, k), unless empty (never with double flux)
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -83,6 +87,14 @@ struct MixtureCellFunctor {
         scalars(c, gas.n_species) = gamma;
         scalars(c, gas.n_species + 1) = e0;
         if (update_seed && frozen.extent(0) == 0) T_seed(c) = T;
+        if (eps.extent(0) > 0) {
+            const double T_c = static_cast<double>(T), cp_R = static_cast<double>(gamma / (gamma - 1.0_r));
+            const chemistry::ThermoTable<>::Powers powers = gas.thermo.powers(T_c);
+            for (uint32_t k = 0; k < gas.n_species; k++) {
+                const double RT_k = chemistry::GAS_CONSTANT * gas.thermo.inv_W(k) * T_c;
+                eps(c, k) = static_cast<rtype>(RT_k * (gas.thermo.h_RT(k, powers) - cp_R));
+            }
+        }
     }
 };
 
@@ -169,6 +181,7 @@ struct MixtureTimeStepFunctor {
     BoundaryData boundaries;
     PeriodicMaps periodic;
     Kokkos::View<uint8_t *> face_shift;
+    rtype viscous_stiffness = 1.0_r;  // as TimeStepFunctor's
 
     KOKKOS_INLINE_FUNCTION
     rtype wave_speed(const int32_t c, const rtype * n) const {
@@ -201,7 +214,7 @@ struct MixtureTimeStepFunctor {
         }
         // As TimeStepFunctor, with nu_eff = max(4/3 mu / rho, lambda / (rho cv), max_k D_k)
         if (transport.extent(0) > 0) {
-            sum += 4.0_r * transport(c, NU_EFF) * sum_area2 / cell_volume(c);
+            sum += 4.0_r * viscous_stiffness * transport(c, NU_EFF) * sum_area2 / cell_volume(c);
             // Decay of u_r by the hoop stress
             if (radius_coords.extent(0) > 0) {
                 const rtype r = radius_coords(c, 1);
@@ -303,6 +316,8 @@ struct MixtureDiagnosticsFunctor {
     }
 };
 
+} // namespace
+
 /**
  * @brief A composition given as X or Y by species, each value a number or an
  *        expression in x, y, z, with an optional balance species taking
@@ -333,7 +348,8 @@ class CompositionExpressions {
                     }
                     listed.push_back(k);
                     texts.push_back(given ? quantity_or_expression(table.at(keys[k]), keys[k], dim::none) : "0");
-                    values.emplace_back(where + "." + keys[k], texts.back(), variables, shadowable);
+                    values.emplace_back(where + "." + keys[k], line_of(table, keys[k]), texts.back(), variables,
+                                        shadowable);
                 }
                 return;
             }
@@ -347,8 +363,9 @@ class CompositionExpressions {
                 const int32_t k = mixture.mechanism().species_index(species);
                 if (k < 0) throw InputError(where + "." + key + ": no species " + species + " in the mechanism.");
                 listed.push_back(k);
-                texts.push_back(quantity_or_expression(value, species, dim::none));
-                values.emplace_back(where + "." + key + "." + species, texts.back(), variables, shadowable);
+                texts.push_back(quantity_or_expression(value, where + "." + key + "." + species, dim::none));
+                values.emplace_back(where + "." + key + "." + species, line_of(value), texts.back(), variables,
+                                    shadowable);
             }
             if (table.contains("balance")) {
                 const std::string species = find_value<std::string>(table, "balance");
@@ -434,6 +451,8 @@ class CompositionExpressions {
         std::vector<Expression> values;
 };
 
+namespace {
+
 /**
  * @brief GeometricSourceFunctor (solver_rhs.cpp) for mixtures: the viscosity
  *        and velocity gradients come from the transport update.
@@ -471,7 +490,7 @@ void Solver::update_cell_states(const State & solution, const bool update_seed) 
     update_flamelet_variance(solution);
     MixtureCellFunctor functor{mixture, solution.flow, solution.species, T_seed, W_cells, cell_scalars,
                                cell_molar_mass, cells_frozen ? frozen_thermo : Kokkos::View<rtype *[2]>(),
-                               update_seed, {}};
+                               update_seed, {}, cell_epsilon};
     gated::parallel_for("mixture_cells", mesh->n_cells, functor);
 }
 
@@ -483,7 +502,7 @@ void Solver::update_cell_states_and_primitives() {
     }
     update_flamelet_variance(state());
     MixtureCellFunctor functor{mixture, conservatives, species, T_seed, W_cells, cell_scalars, cell_molar_mass,
-                               Kokkos::View<rtype *[2]>(), false, primitives};
+                               Kokkos::View<rtype *[2]>(), false, primitives, {}};
     gated::parallel_for("mixture_cells", mesh->n_cells, functor);
 }
 
@@ -494,7 +513,7 @@ void Solver::update_transport() {
     with_rotations(mesh->periodic_maps(), [&](auto rotations) {
         gated::parallel_for("mixture_gradients", n_gradient_cells(),
                              MixtureGradientFunctor<decltype(rotations)::value>{
-                                 viscous_gradient, transport_values, transport_gradients, bc_transport_values,
+                                 viscous_gradient(), transport_values, transport_gradients, bc_transport_values,
                                  mixture.n_species, cell_transport, mixture.flamelet});
     });
 }
@@ -538,6 +557,9 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
     face_reconstruction->image_point_values(W_cells, face_solution);
     // The characteristic faces read the reconstructed gamma of this stage
     scalar_reconstruction.calc(cell_scalars, W_cells, face_solution, face_thermo);
+    if (polynomial_viscous) {
+        scalar_reconstruction.point_gradients(cell_scalars, dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients);
+    }
     if (!budget_pass) update_characteristic_boundaries(t_stage);
     if (hybrid_flux) update_upwind_sensor();
 
@@ -549,6 +571,11 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
     const uint32_t n_species = mixture.n_species;
     scalar_reconstruction.species_slots(cell_scalars, face_mdot, face_reconstruction->quadrature_face.weights,
                                         flux_weights, species_slots);
+    if (cell_epsilon.extent(0) > 0) {
+        parallel_for_set("apec_energy", rhs_faces,
+                         ApecEnergyFunctor{mesh->cells_of_face, cell_upwind, boundary_data, cell_epsilon,
+                                           species_slots, face_flux, n_species});
+    }
     if (budget_pass) {
         budget_rates_of_fluxes(0);
     }
@@ -561,6 +588,12 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
                 transport_gradients, cell_transport, cell_diffusion, face_flux, species_slots, axisymmetric,
                 mesh->cell_covariance, les_coefficients, sgs_only,
                 double_flux ? face_energy_1 : Kokkos::View<rtype *>()};
+            if (polynomial_viscous) {
+                functor.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
+                functor.quad_weights = face_reconstruction->quadrature_face.weights;
+                functor.face_weights = flux_weights;
+                if (axisymmetric) functor.planar_area = mesh->face_area;
+            }
             parallel_for_set("mixture_viscous_flux", rhs_faces, functor);
         });
     };
@@ -647,6 +680,7 @@ rtype Solver::calc_dt_cfl1_mixture(const Kokkos::View<rtype> & on_device) {
                                    cell_scalars, cfl_local, mixture.n_species, cell_transport,
                                    axisymmetric ? mesh->cell_coords : Kokkos::View<rtype *[N_DIM]>(), boundary_data,
                                    mesh->periodic_maps(), mesh->face_shift};
+    if (polynomial_viscous) functor.viscous_stiffness = 2.05_r;
     gated::parallel_reduce("time_step", mesh->n_owned(), functor,
                             Kokkos::Min<rtype, Kokkos::DefaultExecutionSpace::memory_space>(
                                 on_device.data() ? on_device : dt_reduce_slot()));
@@ -673,13 +707,57 @@ std::vector<rtype> Solver::integrate_species() {
     return total;
 }
 
+void Solver::read_composition(const Input & table, const std::string & where) const {
+    CompositionExpressions(*mixture_model, table, where);
+}
+
 std::vector<std::vector<double>> Solver::composition_at_cells(const Input & table, const std::string & where,
                                                               const std::vector<uint32_t> & cells) const {
     return CompositionExpressions(*mixture_model, table, where).mass_fractions(mesh->cell_coords, cells);
 }
 
-void Solver::init_mixture_boundaries(const std::vector<Input> & input_boundaries,
-                                     const std::vector<std::array<uint32_t, 2>> & profiled_faces,
+void Solver::read_mixture_boundary(const Input & bound, BoundaryEntry & entry) const {
+    const std::string & where = entry.where_name;
+    auto unsupported = [&](const std::string & what) {
+        throw InputError(where + ": " + what + " is not yet supported with gas = \"" +
+                         (mixture_model->tabulated() ? "flamelet" : "mixture") +
+                         "\" (it is with outlet_extrapolation, symmetry, the wall_* types, inlet_state, "
+                         "inlet_stagnation, inlet_mass_flow and outlet_pressure without average).");
+    };
+    switch (entry.bc.type) {
+        case BoundaryType::OUTLET_EXTRAPOLATION:
+        case BoundaryType::SYMMETRY:
+        case BoundaryType::WALL_ADIABATIC:
+        case BoundaryType::WALL_ISOTHERMAL:
+        case BoundaryType::WALL_HEAT_FLUX:
+        case BoundaryType::OUTLET_PRESSURE:
+            if (entry.bc.has(BoundaryCondition::AVERAGE)) unsupported("average = true");
+            return;
+        case BoundaryType::INLET_STATE:
+        case BoundaryType::INLET_STAGNATION:
+        case BoundaryType::INLET_MASS_FLOW: {
+            const char * T_key = entry.bc.type == BoundaryType::INLET_STAGNATION ? "T0" : "T";
+            // The temperature and composition of the condition, or of each face where they are expressions
+            entry.T_varies = BoundaryValue::is_expression(bound.at(T_key));
+            if (!entry.T_varies) entry.T = static_cast<double>(find_real(bound, T_key, dim::temperature));
+            if (MixtureModel::composition_varies(bound)) {
+                entry.composition = std::make_shared<CompositionExpressions>(
+                    *mixture_model, bound, where, BoundaryValue::variables(bound), boundary_variable::FIRST_LOCAL);
+                if (entry.composition->burnt_progress() && entry.composition->compiled()->depends_on_time()) {
+                    throw InputError(where + ".C: \"burnt\" with Z varying in time is not supported; give C "
+                                     "as an expression of t too.");
+                }
+            } else {
+                entry.Y = mixture_model->mass_fractions(bound, where);
+            }
+            return;
+        }
+        default:
+            unsupported("type = \"" + BOUNDARY_NAMES.at(entry.bc.type) + "\"");
+    }
+}
+
+void Solver::init_mixture_boundaries(const std::vector<std::array<uint32_t, 2>> & profiled_faces,
                                      std::vector<BoundaryCondition> & bcs) {
     bc_mass_fractions.assign(bcs.size(), {});
     bc_surrogates.assign(bcs.size(), {1.4, 0.0});
@@ -695,68 +773,35 @@ void Solver::init_mixture_boundaries(const std::vector<Input> & input_boundaries
         bc_temperatures[i_bc] = T;
         mixture_model->surrogates(T, Y, bc_surrogates[i_bc][0], bc_surrogates[i_bc][1]);
     };
-    for (size_t i_bc = 0; i_bc < input_boundaries.size(); i_bc++) {
-        const Input & bound = input_boundaries[i_bc];
-        const std::string name = find_value<std::string>(bound, "name");
-        const std::string where = "boundaries[name = \"" + name + "\"]";
-        auto unsupported = [&](const std::string & what) {
-            throw InputError(where + ": " + what + " is not yet supported with gas = \"" +
-                             (mixture.tabulated() ? "flamelet" : "mixture") +
-                             "\" (it is with outlet_extrapolation, symmetry, the wall_* types, inlet_state, "
-                             "inlet_stagnation, inlet_mass_flow and outlet_pressure without average).");
-        };
-        switch (bcs[i_bc].type) {
-            case BoundaryType::OUTLET_EXTRAPOLATION:
-            case BoundaryType::SYMMETRY:
-            case BoundaryType::WALL_ADIABATIC:
-            case BoundaryType::WALL_ISOTHERMAL:
-            case BoundaryType::WALL_HEAT_FLUX:
-            case BoundaryType::OUTLET_PRESSURE:
-                if (bcs[i_bc].has(BoundaryCondition::AVERAGE)) unsupported("average = true");
-                break;
-            case BoundaryType::INLET_STATE:
-            case BoundaryType::INLET_STAGNATION:
-            case BoundaryType::INLET_MASS_FLOW: {
-                const char * T_key = bcs[i_bc].type == BoundaryType::INLET_STAGNATION ? "T0" : "T";
-                // The temperature and composition of the condition, or of each face where they are expressions
-                const bool T_varies = BoundaryValue::is_expression(bound.at(T_key));
-                const BoundaryFields * fields = boundary_fields[i_bc].get();
-                const double T_uniform = T_varies ? 0.0 : static_cast<double>(find_real(bound, T_key, dim::temperature));
-                std::shared_ptr<CompositionExpressions> composition;
-                std::vector<double> Y_uniform;
-                if (MixtureModel::composition_varies(bound)) {
-                    composition = std::make_shared<CompositionExpressions>(*mixture_model, bound, where,
-                                                                           BoundaryValue::variables(bound),
-                                                                           boundary_variable::FIRST_LOCAL);
-                    const auto programs = composition->compiled();
-                    if (programs->depends_on_time() && composition->burnt_progress()) {
-                        throw InputError(where + ".C: \"burnt\" with Z varying in time is not supported; give C "
-                                         "as an expression of t too.");
-                    }
-                    if (programs->depends_on_time()) boundary_composition[i_bc] = programs;
-                } else {
-                    Y_uniform = mixture_model->mass_fractions(bound, where);
-                    if (!T_varies) prescribe(i_bc, Y_uniform, T_uniform);
-                }
-                on_every_rank([&] {
-                    std::vector<size_t> profiled;
-                    std::vector<FacePoint> points;
-                    for (size_t k = 0; k < profiled_faces.size(); k++) {
-                        if (profiled_faces[k][0] != i_bc) continue;
-                        profiled.push_back(k);
-                        points.push_back(boundary_point(profiled_faces[k][1]));
-                    }
-                    const std::vector<std::vector<double>> Y =
-                        composition ? composition->mass_fractions(points) : std::vector<std::vector<double>>();
-                    for (size_t j = 0; j < profiled.size(); j++) {
-                        const double T = T_varies ? fields->temperature(points[j], 0.0) : T_uniform;
-                        prescribe(input_boundaries.size() + profiled[j], composition ? Y[j] : Y_uniform, T);
-                    }
-                });
-                break;
-            }
-            default:
-                unsupported("type = \"" + BOUNDARY_NAMES.at(bcs[i_bc].type) + "\"");
+    for (size_t i_bc = 0; i_bc < boundary_entries.size(); i_bc++) {
+        const BoundaryEntry & entry = boundary_entries[i_bc];
+        const BoundaryType type = bcs[i_bc].type;
+        if (type != BoundaryType::INLET_STATE && type != BoundaryType::INLET_STAGNATION &&
+            type != BoundaryType::INLET_MASS_FLOW) {
+            continue;
         }
+        const BoundaryFields * fields = boundary_fields[i_bc].get();
+        const std::shared_ptr<CompositionExpressions> & composition = entry.composition;
+        if (composition) {
+            const auto programs = composition->compiled();
+            if (programs->depends_on_time()) boundary_composition[i_bc] = programs;
+        } else if (!entry.T_varies) {
+            prescribe(i_bc, entry.Y, entry.T);
+        }
+        on_every_rank([&] {
+            std::vector<size_t> profiled;
+            std::vector<FacePoint> points;
+            for (size_t k = 0; k < profiled_faces.size(); k++) {
+                if (profiled_faces[k][0] != i_bc) continue;
+                profiled.push_back(k);
+                points.push_back(boundary_point(profiled_faces[k][1]));
+            }
+            const std::vector<std::vector<double>> Y =
+                composition ? composition->mass_fractions(points) : std::vector<std::vector<double>>();
+            for (size_t j = 0; j < profiled.size(); j++) {
+                const double T = entry.T_varies ? fields->temperature(points[j], 0.0) : entry.T;
+                prescribe(boundary_entries.size() + profiled[j], composition ? Y[j] : entry.Y, T);
+            }
+        });
     }
 }

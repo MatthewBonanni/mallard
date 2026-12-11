@@ -26,12 +26,19 @@ using report::Row;
 using report::Status;
 using Kind = report::Column::Kind;
 
-void CheckReport::error(const std::string & code, const std::string & message) {
-    diagnostics.push_back({Status::ERROR, code, message});
+void CheckReport::error(const std::string & code, const std::string & message, const Diagnostic & about) {
+    diagnostics.push_back({Status::ERROR, code, message, about.key, about.line, about.column, about.missing});
 }
 
-void CheckReport::warning(const std::string & code, const std::string & message) {
-    diagnostics.push_back({Status::WARNING, code, message});
+void CheckReport::warning(const std::string & code, const std::string & message, const Diagnostic & about) {
+    diagnostics.push_back({Status::WARNING, code, message, about.key, about.line, about.column, about.missing});
+}
+
+bool CheckReport::only_missing() const {
+    // Keys an incomplete setup did not read may be read once it completes
+    return std::all_of(diagnostics.begin(), diagnostics.end(), [&](const CheckDiagnostic & d) {
+        return d.severity != Status::ERROR || d.missing || (!setup_done && d.code == diagnostic_code::KEY_UNUSED);
+    });
 }
 
 std::vector<std::string> CheckReport::errors() const {
@@ -57,6 +64,12 @@ Status CheckReport::status() const {
 }
 
 std::string CheckDiagnostic::docs() const { return diagnostic_code::docs(code); }
+
+double check_step_seconds(const CheckReport & r, const PartSize & p, const int n) {
+    if (!(r.throughput > 0.0)) return 0.0;
+    if (r.scaling == nullptr) return static_cast<double>(r.n_cells) / (static_cast<double>(n) * r.throughput);
+    return cost_model::step_seconds(*r.scaling, 1.0 / r.throughput, cost_model::part(p, n, r.particles));
+}
 
 namespace {
 
@@ -85,6 +98,12 @@ std::pair<std::string, std::string> time_parts(const double s) {
     if (s < 59.95) return {digits3(s), "s"};
     if (s < 3597.0) return {digits3(s / 60.0), "min"};
     return {format("%.3g", s / 3600.0), "h"};
+}
+
+/** @brief A duration as text in the report's ASCII units, whatever the locale: "100 us", "4.09 ms". */
+std::string time_text(const double s) {
+    const auto [value, units] = time_parts(s);
+    return value + " " + units;
 }
 
 std::string steps(const double n) { return n >= 1000.0 ? count(static_cast<uint64_t>(std::llround(n))) : g4(n); }
@@ -132,11 +151,13 @@ void input_section(report::Text & text, const CheckReport & r) {
     rows.push_back({setup, {"setup", stopped ? "stopped on an error: see " + std::string(n_of(r, diagnostic_code::INPUT)
                                                                                         ? diagnostic_code::INPUT
                                                                                         : diagnostic_code::SETUP)
-                                             : "completed: mesh, partition, boundaries, numerics, initial state"}});
+                                             : r.geometry_only ? "completed, geometry only: mesh, partition, boundaries, regions, probes"
+                                                               : "completed: mesh, partition, boundaries, numerics, initial state"}});
     rows.push_back({n_unused ? Status::ERROR : Status::OK,
                     {"unknown or unused keys",
                      n_unused ? count(n_unused, "key") + ": see " + diagnostic_code::KEY_UNUSED
-                              : (r.setup_done ? "none: every key is used" : "none found up to the error")}});
+                     : r.geometry_only ? "not checked: a geometry-only setup reads only the keys of what it draws"
+                     : (r.setup_done ? "none: every key is used" : "none found up to the error")}});
     rows.push_back({n_deprecated ? Status::WARNING : Status::OK,
                     {"deprecated keys",
                      n_deprecated ? count(n_deprecated, "key") + ": see " + diagnostic_code::KEY_DEPRECATED : "none"}});
@@ -144,6 +165,30 @@ void input_section(report::Text & text, const CheckReport & r) {
     for (const Row & row : rows) s = report::worse(s, row.status);
     text.section("Input", s);
     text.table({"check", "result"}, rows);
+}
+
+void restart_section(report::Text & text, const CheckReport & r) {
+    const CheckRestart & s = r.restart;
+    Status status = Status::OK;
+    std::vector<Row> rows;
+    for (const restart_changes::Change & c : s.changes) {
+        const Status row = c.effect == restart_changes::Effect::INCOMPATIBLE ? Status::ERROR
+                           : c.effect == restart_changes::Effect::RESETS     ? Status::WARNING
+                                                                             : Status::OK;
+        status = report::worse(status, row);
+        rows.push_back({row, {c.key, c.restart_value.empty() ? "-" : c.restart_value,
+                              c.case_value.empty() ? "-" : c.case_value, restart_changes::name(c.effect),
+                              c.detail.empty() ? "-" : c.detail}});
+    }
+    text.section("Restart", status);
+    text.note("From " + s.file + " (step " + std::to_string(s.step) + ", t = " + g4(s.t) + ")" +
+              (s.run_id.empty() ? "" : ", written by run " + s.run_id) + ".");
+    if (!s.input_recorded) text.note("Its run block holds no resolved input: the keys it was written with are unknown.");
+    if (rows.empty()) {
+        if (s.input_recorded) text.note("The case changes no key of the input the file was written with.");
+        return;
+    }
+    text.table({"key", "restart", "case", "effect", "detail"}, rows);
 }
 
 void boundaries_section(report::Text & text, const CheckReport & r) {
@@ -227,11 +272,11 @@ void regions_section(report::Text & text, const CheckReport & r) {
             lo += (i ? ", " : "(") + logging::real(g.box[0][i]);
             hi += (i ? ", " : "(") + logging::real(g.box[1][i]);
         }
-        boxes.push_back({Status::OK, {g.name, lo + ")", hi + ")", "m"}});
+        boxes.push_back({Status::OK, {g.name, lo + ")", hi + ")"}});
     }
     if (!boxes.empty()) {
         text.note("Regions from surface files (STL, OBJ): their bounding box, placed and in meters.");
-        text.table({"region", "from", "to", {"units", Kind::UNITS}}, boxes);
+        text.table({"region", "from (m)", "to (m)"}, boxes);
     }
     if (!r.view_file.empty()) text.line("Case view (every region and zone, for ParaView): " + r.view_file);
     if (!r.view_images.empty()) {
@@ -373,6 +418,22 @@ void memory_section(report::Text & text, const CheckReport & r) {
                categories, false);
 }
 
+void output_section(report::Text & text, const CheckReport & r) {
+    if (r.outputs.empty()) return;
+    std::vector<Row> rows;
+    Status s = Status::OK;
+    for (const CheckOutput & o : r.outputs) {
+        const Status row = o.high_order_bytes > OUTPUT_SIZE_WARNING ? Status::WARNING : Status::OK;
+        s = report::worse(s, row);
+        rows.push_back({row, {o.prefix, o.format, bytes(o.bytes), o.high_order_bytes > 0.0 ? bytes(o.high_order_bytes) : "-"}});
+    }
+    text.section("Output", s);
+    text.note("Bytes of each [[write_data]] snapshot before compression, the mesh counted where each snapshot "
+              "repeats it; high-order view: its companion files of the reconstruction polynomials, written "
+              "on by default for TENO runs. See docs/guide/output.md#high-order-view.");
+    text.table({"prefix", "format", "cell values", "high-order view"}, rows);
+}
+
 void sizing_section(report::Text & text, const CheckReport & r) {
     if (r.sizing_name.empty()) return;
     const std::string unit = r.sizing_gpu ? "GPU" : "rank";
@@ -433,13 +494,12 @@ void sizing_section(report::Text & text, const CheckReport & r) {
                                  "the halo is already above that on the fewest: a coarser mesh or larger " + units +
                                      " keep more of the work local"}});
             }
-            if (r.throughput > 0.0 && r.dt > 0.0) {
+            if (r.sizing_wall_per_time > 0.0) {
                 const int n = std::max(r.min_ranks, r.halo_ranks);
-                const auto [wall, wall_units] = time_parts(double(r.n_cells) / (n * r.throughput * r.dt));
+                const auto [wall, wall_units] = time_parts(r.sizing_wall_per_time);
                 rows.push_back({Status::NONE,
                                 {"wall time per unit simulated time", wall, wall_units, "",
-                                 "on " + count(uint64_t(n), unit) + " at " + logging::si(r.throughput) +
-                                     " cells/s each"}});
+                                 "on " + count(uint64_t(n), unit) + ", by the cost model (Cost)"}});
             }
         }
     }
@@ -451,28 +511,84 @@ void sizing_section(report::Text & text, const CheckReport & r) {
     text.quantities(rows);
 }
 
+bool gpu_device(const CheckReport & r) { return r.workload.device.rfind("cpu", 0) != 0; }
+
+/** @brief Compute hours per wall hour on n ranks: GPUs, or cores (ranks times threads). */
+double hours_per_rank(const CheckReport & r) { return gpu_device(r) ? 1.0 : double(std::max(1, r.workload.threads)); }
+
+std::string scaling_basis(const CheckReport & r) {
+    const cost_model::Scaling & c = *r.scaling;
+    // Terms the fit gave no measurable weight are left out
+    return "Step time of the largest part: s " +
+           (c.beta >= 0.005 ? format("(owned + %.2f halo cells)", c.beta) : std::string("(owned cells)")) + " + " +
+           time_text(c.t0) +
+           (c.gamma >= 1.0e-8 ? " + " + time_text(c.gamma) + " per neighbor part" : "") +
+           (c.delta >= 1.0e-12 ? format(" + %.3g ns per halo cell owned on another node", c.delta * 1.0e9) : "") +
+           (c.particle >= 1.0e-12 ? format(" + %.3g ns per particle slot", c.particle * 1.0e9) : "") +
+           (c.particle_mpi >= 1.0e-8 ? " (+ " + time_text(c.particle_mpi) + " with particles on several ranks)"
+                                     : "") +
+           ", s the seconds per cell of one rank alone; " + c.basis +
+           format(", fitted to %d measured step times of %d cases (%.1f%% rms; %.1f%% on cases left out: %s). "
+                  "Ranks per node: ",
+                  c.runs, c.cases, 100.0 * c.fit_error, 100.0 * c.held_out_error, c.held_out) +
+           r.ranks_per_node_basis + ".";
+}
+
 void cost_section(report::Text & text, const CheckReport & r) {
     text.section("Cost", Status::NONE);
     if (!(r.wall_per_time > 0.0)) {
-        text.line("Not estimated: --throughput CELLS_PER_S or --steps N gives an estimate.");
+        text.line("Not estimated: " +
+                  (r.throughput_basis.empty() ? std::string("no time step at the initial state")
+                                              : r.throughput_basis) +
+                  ".");
         return;
     }
-    const std::string hours = r.device_memory ? "GPU-hours" : "rank-hours";
-    text.note("On " + count(uint64_t(r.target_ranks), "rank") + " at " + logging::si(r.throughput) +
-              " cells/s per rank (" +
-              (r.throughput_measured ? "measured over " + count(r.steps_timed, "step") : std::string("--throughput")) +
-              "), at the initial time step; " + hours + ": ranks times wall hours.");
+    const std::string hours = gpu_device(r) ? "GPU-hours" : "core-hours";
+    const double per_rank = hours_per_rank(r);
+    text.note("Throughput of one rank alone: " + logging::si(r.throughput) + " cells/s (" + r.throughput_basis + ").");
+    if (r.scaling != nullptr) {
+        text.note(scaling_basis(r));
+    } else {
+        text.note("No step-time model for " + (r.workload.hardware.empty() ? r.workload.device : r.workload.hardware) +
+                  " (fitted on A100s and Apple M CPUs): every rank keeps the single rank's throughput.");
+    }
+    text.note(format("On %s, at the initial time step: efficiency %.0f%%; wall times +-%.0f%% (one standard "
+                     "deviation of the throughput and the step-time model); %s: %s times wall hours.",
+                     count(uint64_t(r.target_ranks), "rank").c_str(), 100.0 * r.efficiency, 100.0 * r.uncertainty,
+                     hours.c_str(), gpu_device(r) ? "GPUs" : "ranks times threads"));
     std::vector<Row> rows;
     auto row = [&](const std::string & period, const double time) {
         rows.push_back({Status::NONE,
                         {period, g4(time), steps(time / r.dt), logging::duration(r.wall_per_time * time),
-                         format("%.3g", r.wall_per_time * time * r.target_ranks / 3600.0)}});
+                         format("%.3g", r.wall_per_time * time * r.target_ranks * per_rank / 3600.0)}});
     };
     row("per unit simulated time", 1.0);
     if (r.flow_through_time > 0.0) row("per flow-through time", r.flow_through_time);
     if (r.t_stop > 0.0) row("to run.t_stop", r.t_stop);
     if (r.n_steps > 0) row("for run.n_steps", double(r.n_steps) * r.dt);
     text.table({"period", "simulated time [s]", "steps", "wall time", hours}, rows, false);
+
+    if (r.scalings.size() < 2) return;
+    const bool to_stop = r.t_stop > 0.0;
+    const bool for_steps = !to_stop && r.n_steps > 0;
+    const double time = to_stop ? r.t_stop : for_steps ? double(r.n_steps) * r.dt : 1.0;
+    const std::string period = to_stop ? "to run.t_stop" : for_steps ? "for run.n_steps" : "per unit simulated time";
+    std::vector<Row> by_ranks;
+    for (const CheckScaling & c : r.scalings) {
+        const double wall = c.wall_per_time * time;
+        by_ranks.push_back({Status::NONE,
+                            {std::to_string(c.ranks) + (c.ranks == r.target_ranks ? " (--ranks)" : ""),
+                             std::to_string(c.nodes), count(c.part.owned),
+                             format("%.1f%%", 100.0 * double(c.part.halo) / double(std::max<uint64_t>(c.part.owned, 1))),
+                             std::to_string(c.part.neighbors), format("%.0f%%", 100.0 * c.efficiency),
+                             logging::duration(wall), format("%.3g", wall * c.ranks * per_rank / 3600.0)}});
+    }
+    text.blank();
+    text.note("By rank count, " + period +
+              ": the largest part the run's partitioner makes (owned cells; halo over owned; parts its halo "
+              "comes from) and its step time; efficiency: one rank's step time over ranks times this one's.");
+    text.table({"ranks", "nodes", "owned cells", "halo / owned", "neighbors", "efficiency", "wall time", hours},
+               by_ranks, false);
 }
 
 void diagnostics_section(report::Text & text, const CheckReport & r) {
@@ -638,16 +754,27 @@ std::string environment_json(const CheckEnvironment & e) {
     return o.str();
 }
 
-std::string diagnostics_json(const CheckReport & r) {
-    return array_json(r.diagnostics, [](const CheckDiagnostic & d) {
-        return json::Object()
-            .add("severity", std::string(report::status_name(d.severity)))
-            .add("code", d.code)
-            .add("message", d.message)
-            .add("docs", d.docs())
-            .str();
-    });
+std::string scaling_json(const CheckReport & r) {
+    if (r.scaling == nullptr) return "null";
+    const cost_model::Scaling & c = *r.scaling;
+    return json::Object()
+        .add("device", std::string(c.device))
+        .add("t0", c.t0)
+        .add("beta", c.beta)
+        .add("gamma", c.gamma)
+        .add("delta", c.delta)
+        .add("particle", c.particle)
+        .add("particle_mpi", c.particle_mpi)
+        .add("runs", c.runs)
+        .add("cases", c.cases)
+        .add("fit_error", c.fit_error)
+        .add("held_out_error", c.held_out_error)
+        .add("held_out", std::string(c.held_out))
+        .add("basis", std::string(c.basis))
+        .str();
 }
+
+std::string diagnostics_json(const CheckReport & r) { return ::diagnostics_json(r.diagnostics); }
 
 std::string quality_json(const CheckReport & r) {
     json::Object q;
@@ -691,6 +818,20 @@ std::string resolution_json(const CheckReport & r) {
     return resolution.str();
 }
 
+std::string outputs_json(const CheckReport & r) {
+    std::string a = "[";
+    for (const CheckOutput & o : r.outputs) {
+        if (a.size() > 1) a += ",";
+        a += json::Object()
+                 .add("prefix", o.prefix)
+                 .add("format", o.format)
+                 .add("bytes", o.bytes)
+                 .add("high_order_bytes", o.high_order_bytes)
+                 .str();
+    }
+    return a + "]";
+}
+
 } // namespace
 
 std::string check_text(const CheckReport & r, const bool color) {
@@ -698,20 +839,63 @@ std::string check_text(const CheckReport & r, const bool color) {
     overview(text, r);
     if (!environment_only(r)) {
         input_section(text, r);
+        if (r.has_restart) restart_section(text, r);
         if (r.setup_done) boundaries_section(text, r);
         regions_section(text, r);
         if (r.has_quality) quality_section(text, r);
         if (r.dt > 0.0) time_step_section(text, r);
         resolution_section(text, r);
         if (r.bytes > 0) memory_section(text, r);
+        output_section(text, r);
         sizing_section(text, r);
-        if (r.setup_done) cost_section(text, r);
+        if (r.setup_done && !r.geometry_only) cost_section(text, r);
     }
     if (r.environment.checked) environment_section(text, r);
     diagnostics_section(text, r);
     text.blank();
     text.line(result_line(r));
     return text.str();
+}
+
+std::string CheckDiagnostic::element() const {
+    const size_t open = key.find('['), close = key.find(']');
+    return open == std::string::npos || close == std::string::npos ? "" : key.substr(0, close + 1);
+}
+
+std::string diagnostics_json(const std::vector<CheckDiagnostic> & diagnostics) {
+    const auto number_or_null = [](const size_t n) { return n > 0 ? std::to_string(n) : std::string("null"); };
+    return array_json(diagnostics, [&](const CheckDiagnostic & d) {
+        return json::Object()
+            .add("severity", std::string(report::status_name(d.severity)))
+            .add("code", d.code)
+            .add("message", d.message)
+            .add("docs", d.docs())
+            .raw("key", d.key.empty() ? "null" : json::quote(d.key))
+            .raw("element", d.element().empty() ? "null" : json::quote(d.element()))
+            .raw("line", number_or_null(d.line))
+            .raw("column", number_or_null(d.column))
+            .add("missing", d.missing)
+            .str();
+    });
+}
+
+std::string case_view_json(const CheckReport & r) {
+    if (r.view_file.empty() && !r.view_frames) return "null";
+    const auto vec = [](const std::array<double, 3> & v) {
+        return "[" + json::number(v[0]) + ", " + json::number(v[1]) + ", " + json::number(v[2]) + "]";
+    };
+    std::vector<std::string> files;
+    if (!r.view_file.empty()) files.push_back(r.view_file);
+    files.insert(files.end(), r.view_images.begin(), r.view_images.end());
+    const std::string frames = array_json(r.frames, [&](const CheckFrame & f) {
+        json::Object o;
+        o.add("entry", f.entry).add("zone", f.zone);
+        if (!f.error.empty()) return o.raw("shape", "null").add("error", f.error).str();
+        o.add("shape", f.shape).raw("origin", vec(f.origin)).raw("u_direction", vec(f.u_direction));
+        o.raw("normal", vec(f.normal)).add("length", f.length);
+        return o.raw("width", N_DIM == 3 ? json::number(f.width) : "null").raw("error", "null").str();
+    });
+    return case_view::json(files, r.view_blocks, r.geometry_only, frames);
 }
 
 std::string check_json(const CheckReport & r) {
@@ -723,6 +907,27 @@ std::string check_json(const CheckReport & r) {
         .add("setup_done", r.setup_done)
         .add("dim", N_DIM);
     o.raw("environment", environment_json(r.environment));
+    if (r.has_restart) {
+        const CheckRestart & s = r.restart;
+        o.raw("restart", json::Object()
+                             .add("file", s.file)
+                             .add("step", s.step)
+                             .raw("t", json::number(s.t))
+                             .raw("run_id", s.run_id.empty() ? "null" : json::quote(s.run_id))
+                             .add("input_recorded", s.input_recorded)
+                             .raw("changes", array_json(s.changes, [](const restart_changes::Change & c) {
+                                      return json::Object()
+                                          .add("key", c.key)
+                                          .raw("restart", c.restart_value.empty() ? "null" : json::quote(c.restart_value))
+                                          .raw("case", c.case_value.empty() ? "null" : json::quote(c.case_value))
+                                          .add("effect", std::string(restart_changes::name(c.effect)))
+                                          .raw("detail", c.detail.empty() ? "null" : json::quote(c.detail))
+                                          .str();
+                                  }))
+                             .str());
+    } else {
+        o.raw("restart", "null");
+    }
     o.raw("diagnostics", diagnostics_json(r));
     o.raw("unused_keys", array_json(r.unused, [](const Diagnostic & d) {
               return json::Object()
@@ -788,8 +993,41 @@ std::string check_json(const CheckReport & r) {
                                                            : "null")
                   .str();
           }));
+    o.raw("particle_injectors", array_json(r.injectors, [](const CheckInjector & j) {
+              const auto triple = [](const std::array<double, 3> & x) {
+                  return "[" + json::number(x[0]) + ", " + json::number(x[1]) + ", " + json::number(x[2]) + "]";
+              };
+              const auto finite = [](const double x) { return std::isfinite(x) ? json::number(x) : std::string("null"); };
+              return json::Object()
+                  .add("name", j.name)
+                  .add("site", j.site)
+                  .add("where", j.where)
+                  .raw("center", triple(j.center))
+                  .raw("box", "[" + triple(j.box[0]) + ", " + triple(j.box[1]) + "]")
+                  .add("measure", j.measure)
+                  .raw("direction", j.gas_velocity           ? "\"gas\""
+                                   : j.along_normal         ? "\"inward_normal\""
+                                   : std::isfinite(j.direction[0]) ? triple(j.direction)
+                                                                  : "null")
+                  .raw("speed", finite(j.speed))
+                  .raw("cone_angle", finite(j.cone_angle))
+                  .raw("rate", finite(j.rate))
+                  .raw("count", j.count > 0 ? std::to_string(j.count) : std::string("null"))
+                  .raw("mass", finite(j.mass))
+                  .raw("mass_flow", finite(j.mass_flow))
+                  .add("start", j.start)
+                  .raw("end", finite(j.end))
+                  .raw("weight", finite(j.weight))
+                  .raw("mean_diameter", finite(j.mean_diameter))
+                  .raw("sauter_diameter", finite(j.sauter_diameter))
+                  .raw("parcels", finite(j.parcels))
+                  .str();
+          }));
     o.raw("case_view", r.view_file.empty() ? "null" : json::quote(r.view_file));
     o.raw("case_view_images", array_json(r.view_images, [](const std::string & f) { return json::quote(f); }));
+    o.add("geometry_only", r.geometry_only);
+    o.raw("view", case_view_json(r));
+    o.raw("boundary_values", r.boundary_values.empty() ? "null" : r.boundary_values);
     o.raw("initial_file", r.initial_file.empty() ? "null" : json::quote(r.initial_file));
     if (r.has_quality) {
         o.raw("mesh_quality", quality_json(r));
@@ -828,6 +1066,9 @@ std::string check_json(const CheckReport & r) {
                             .add("target_ranks", r.target_ranks)
                             .add("target_owned", r.target_owned)
                             .add("target_halo", r.target_halo)
+                            .add("target_neighbors", r.target_part.neighbors)
+                            .add("target_remote_neighbors", r.target_part.remote_neighbors)
+                            .add("target_halo_remote", r.target_part.halo_remote)
                             .add("target_bytes", r.target_bytes)
                             .add("target_bytes_peak", r.target_bytes_peak)
                             .add("device_capacity", r.device_capacity)
@@ -842,6 +1083,7 @@ std::string check_json(const CheckReport & r) {
     } else {
         o.raw("memory", "null");
     }
+    o.raw("outputs", outputs_json(r));
     if (!r.sizing_name.empty()) {
         o.raw("sizing", json::Object()
                             .add("name", r.sizing_name)
@@ -862,6 +1104,7 @@ std::string check_json(const CheckReport & r) {
                             .add("min_partitioned", r.min_partitioned)
                             .add("halo_fraction", SIZING_HALO_FRACTION)
                             .add("halo_ranks", r.halo_ranks)
+                            .add("wall_per_time", r.sizing_wall_per_time)
                             .str());
     } else {
         o.raw("sizing", "null");
@@ -874,6 +1117,36 @@ std::string check_json(const CheckReport & r) {
                           .add("throughput_measured", r.throughput_measured)
                           .add("steps_timed", r.steps_timed)
                           .add("wall_per_time", r.wall_per_time)
+                          .add("throughput_source", r.throughput_source)
+                          .add("throughput_basis", r.throughput_basis)
+                          .add("throughput_uncertainty", r.throughput_uncertainty)
+                          .add("measured_throughput", r.measured_throughput)
+                          .add("device", r.workload.device)
+                          .add("hardware", r.workload.hardware)
+                          .add("threads", r.workload.threads)
+                          .add("reconstruction", r.workload.reconstruction)
+                          .add("physics", r.workload.physics)
+                          .add("species", r.workload.species)
+                          .add("particles", r.particles)
+                          .add("ranks_per_node", r.ranks_per_node)
+                          .add("efficiency", r.efficiency)
+                          .add("uncertainty", r.uncertainty)
+                          .raw("model", scaling_json(r))
+                          .raw("scaling", array_json(r.scalings, [&](const CheckScaling & c) {
+                              return json::Object()
+                                  .add("ranks", c.ranks)
+                                  .add("nodes", c.nodes)
+                                  .add("owned", c.part.owned)
+                                  .add("halo", c.part.halo)
+                                  .add("neighbors", c.part.neighbors)
+                                  .add("remote_neighbors", c.part.remote_neighbors)
+                                  .add("halo_remote", c.part.halo_remote)
+                                  .add("step", c.step)
+                                  .add("efficiency", c.efficiency)
+                                  .add("wall_per_time", c.wall_per_time)
+                                  .add("hours_per_time", c.wall_per_time * c.ranks * hours_per_rank(r) / 3600.0)
+                                  .str();
+                          }))
                           .add("flow_through_time", r.flow_through_time)
                           .add("t_stop", r.t_stop)
                           .add("n_steps", r.n_steps)

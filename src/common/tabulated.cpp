@@ -174,7 +174,9 @@ Csv read_columns(const std::string & file, const std::string & docs) {
     while (std::getline(in, line)) {
         line_number++;
         const std::string t = trim(line);
-        if (!t.empty() && t[0] == '#' && csv.names.empty() && csv.metadata.empty()) csv.metadata = metadata_of(line);
+        if (!t.empty() && t[0] == '#' && (csv.names.empty() || csv.columns[0].empty()) && csv.metadata.empty()) {
+            csv.metadata = metadata_of(line);
+        }
         if (t.empty() || t[0] == '#') continue;
         const std::vector<std::string> items = split(line);
         if (csv.names.empty()) {
@@ -223,12 +225,19 @@ Csv read_csv(const std::string & file, const std::string & docs) {
 std::vector<std::string> read_header(const std::string & file, std::string * metadata) {
     std::ifstream in(file);
     std::string line;
+    std::vector<std::string> header;
     while (std::getline(in, line)) {
         const std::string t = trim(line);
-        if (metadata && metadata->empty() && !t.empty() && t[0] == '#') *metadata = metadata_of(line);
-        if (!t.empty() && t[0] != '#') return split(line);
+        if (t.empty()) continue;
+        if (t[0] != '#') {
+            if (!header.empty()) break;
+            header = split(line);
+            if (!metadata) break;
+            continue;
+        }
+        if (metadata && metadata->empty()) *metadata = metadata_of(line);
     }
-    return {};
+    return header;
 }
 
 Metadata parse_metadata(const std::string & text, const std::string & file, const std::string & docs) {
@@ -236,8 +245,8 @@ Metadata parse_metadata(const std::string & text, const std::string & file, cons
     if (text.empty()) return m;
     const auto error = [&](const std::string & what) {
         return InputError(Diagnostic{.message = file + ": its " + METADATA + " comment " + what,
-                                     .fix = "Correct the comment line \"# " + METADATA + " {...}\" before the "
-                                            "file's header, or remove it",
+                                     .fix = "Correct the comment line \"# " + METADATA + " {...}\" above or "
+                                            "under the file's header, or remove it",
                                      .docs = docs});
     };
     json::Value v;
@@ -506,6 +515,7 @@ Entry read_entry(const Input & e, const std::string & where, const std::string &
         fields.push_back(column(size_t(i)));
         entry.variables.push_back(name + "_" + identifier(csv.names[size_t(i)]));
     }
+    record_case_variables(entry.variables);
     if (points) {
         if (e.contains("interpolation")) {
             throw invalid(e, where + ".interpolation", "interpolation", "is for tables (type = \"table\")",
@@ -551,6 +561,7 @@ std::vector<std::string> entry_variables(const Input & e) {
     } catch (const std::exception &) {
         return {};
     }
+    record_case_variables(variables);
     return variables;
 }
 

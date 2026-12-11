@@ -1,8 +1,11 @@
 {
+ "description": "Synthetic turbulence added to the velocity inside, a table as [`[initialize.turbulence]`](#initializeturbulence): on the region's `u` if given, else on the velocity below",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeregions",
+ "form": "table",
  "set_in": [
   "examples/turbulent_hot_spot_2d/input.toml"
  ]

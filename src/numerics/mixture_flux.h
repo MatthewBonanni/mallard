@@ -65,6 +65,7 @@ struct MixtureFluxFunctor {
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
     CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W and [gamma, e0]
+    TwoPointFlux two_point = TwoPointFlux::KEEP;  // hybrid flux: KEEP, or PEP with ApecEnergyFunctor
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -82,7 +83,7 @@ struct MixtureFluxFunctor {
         const bool hybrid = upwind.extent(0) > 0;
         const rtype phi =
             hybrid ? face_upwind_fraction(upwind, boundaries, cells_of_face(i_face, 0), c1, i_face) : 1.0_r;
-        const bool cell_central = hybrid && c1 >= 0 && central_states.on();
+        const bool cell_central = hybrid && c1 >= 0 && central_states.at(i_face);
         rtype W_0[N_CONSERVATIVE], W_1[N_CONSERVATIVE], th_0[2] = {}, th_1[2] = {};
         if (cell_central) {
             central_states.load(i_face, cells_of_face(i_face, 0), c1, W_0, W_1);
@@ -126,7 +127,17 @@ struct MixtureFluxFunctor {
             }
             const riemann::SideThermo side_l{th_l[0], th_l[1]}, side_r{th_r[0], th_r[1]};
             rtype central[N_CONSERVATIVE] = {};
-            if (cell_central) {
+            if (hybrid && two_point == TwoPointFlux::PEP) {
+                if (c1 < 0) {
+                    riemann::KEEPPE::calc_flux(central, n_point, W_l, W_r, side_l, side_r);
+                } else {
+                    // APEC's pressure part, with the cells' gamma
+                    const riemann::SideThermo cell_0{cell_thermo(cells_of_face(i_face, 0), 0), 0.0_r};
+                    const riemann::SideThermo cell_1{cell_thermo(c1, 0), 0.0_r};
+                    riemann::KEEPPE::calc_flux(central, n_point, cell_central ? W_0 : W_l, cell_central ? W_1 : W_r,
+                                               cell_0, cell_1);
+                }
+            } else if (cell_central) {
                 riemann::KEEP::calc_flux(central, n_point, W_0, W_1, riemann::SideThermo{th_0[0], th_0[1]},
                                          riemann::SideThermo{th_1[0], th_1[1]});
             } else if (hybrid) {
@@ -183,6 +194,7 @@ struct MixtureDoubleFluxFunctor {
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
     CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W
+    TwoPointFlux two_point = TwoPointFlux::KEEP;  // hybrid flux: KEEP or KEEP-PE
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -203,7 +215,7 @@ struct MixtureDoubleFluxFunctor {
         unit<N_DIM>(n_vec, n_unit);
         const bool hybrid = upwind.extent(0) > 0;
         const rtype phi = hybrid ? face_upwind_fraction(upwind, boundaries, c0, c1, i_face) : 1.0_r;
-        const bool cell_central = hybrid && c1 >= 0 && central_states.on();
+        const bool cell_central = hybrid && c1 >= 0 && central_states.at(i_face);
         rtype W_0[N_CONSERVATIVE], W_1[N_CONSERVATIVE];
         if (cell_central) central_states.load(i_face, c0, c1, W_0, W_1);
 
@@ -236,8 +248,15 @@ struct MixtureDoubleFluxFunctor {
             // Each side's central flux with its own frozen thermodynamics on both sides
             rtype K_0[N_CONSERVATIVE] = {}, K_1[N_CONSERVATIVE] = {};
             if (hybrid) {
-                riemann::KEEP::calc_flux(K_0, n_point, cell_central ? W_0 : W_l, cell_central ? W_1 : W_r, th_0, th_0);
-                riemann::KEEP::calc_flux(K_1, n_point, cell_central ? W_0 : W_l, cell_central ? W_1 : W_r, th_1, th_1);
+                const rtype * W_a = cell_central ? W_0 : W_l;
+                const rtype * W_b = cell_central ? W_1 : W_r;
+                if (two_point == TwoPointFlux::PEP) {
+                    riemann::KEEPPE::calc_flux(K_0, n_point, W_a, W_b, th_0, th_0);
+                    riemann::KEEPPE::calc_flux(K_1, n_point, W_a, W_b, th_1, th_1);
+                } else {
+                    riemann::KEEP::calc_flux(K_0, n_point, W_a, W_b, th_0, th_0);
+                    riemann::KEEP::calc_flux(K_1, n_point, W_a, W_b, th_1, th_1);
+                }
             }
             if (low_mach_cutoff < 1.0_r) {
                 if (c1 >= 0) {
@@ -270,6 +289,42 @@ struct MixtureDoubleFluxFunctor {
         const rtype scale = 0.5_r * face_area(i_face);
         FOR_I_CONSERVATIVE face_flux(i_face, i) = -scale * flux[i];
         face_energy_1(i_face) = -scale * energy_1;
+    }
+};
+
+/**
+ * @brief Composition part of the APEC internal energy flux (Terashima, Ly &
+ *        Ihme, J. Comput. Phys. 524, 2025) of the hybrid flux's central part,
+ *        added to the energy flux of each interior face once the species
+ *        slots hold the face's species mass fluxes F_k:
+ *        (1 - phi) sum_k mean(eps_k) F_k, with each cell's
+ *        eps_k = e_k(T) - R_k T / (gamma - 1) (MixtureCellFunctor). With
+ *        KEEPPE's pressure part mean(p / (gamma - 1)) mean(u).n this is the
+ *        flux of APEC's face energy rho e_f = mean(p / (gamma - 1)) +
+ *        sum_k mean(eps_k) rho Y_k,f, since sum_k Y_k eps_k = e0; a cell's
+ *        internal energy then changes by sum_k eps_k d(rho Y_k), which keeps
+ *        p uniform up to the jump of eps_k across a face (docs/theory/fluxes.md).
+ */
+struct ApecEnergyFunctor {
+    Kokkos::View<int32_t *[2]> cells_of_face;
+    Kokkos::View<rtype *> upwind;
+    BoundaryData boundaries;
+    Kokkos::View<rtype **, Kokkos::LayoutRight> eps;  // (cell, k)
+    Kokkos::View<rtype ***, Kokkos::LayoutRight> slots;
+    Kokkos::View<rtype *[N_CONSERVATIVE]> face_flux;
+    uint32_t n_species;
+
+    KOKKOS_INLINE_FUNCTION
+    void operator()(const uint32_t f) const {
+        const int32_t c0 = cells_of_face(f, 0), c1 = cells_of_face(f, 1);
+        if (c1 < 0) return;
+        const rtype central = 1.0_r - face_upwind_fraction(upwind, boundaries, c0, c1, f);
+        if (central == 0.0_r) return;
+        rtype sum = 0.0_r;
+        for (uint32_t k = 0; k < n_species; k++) {
+            sum = fmadd(eps(c0, k) + eps(c1, k), slots(f, 0, k) - slots(f, 1, k), sum);
+        }
+        face_flux(f, N_DIM + 1) -= 0.5_r * central * sum;
     }
 };
 

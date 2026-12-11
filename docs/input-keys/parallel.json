@@ -1,8 +1,11 @@
 {
+ "description": "Used when Mallard runs on several MPI ranks (`mpirun -n N mallard -i input.toml`).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#parallel",
+ "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"
  ]

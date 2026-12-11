@@ -1,9 +1,11 @@
 {
  "default": "0.72",
+ "description": "(`navier_stokes`) Prandtl number, default 0.72",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#physics",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",
@@ -19,11 +21,17 @@
   "examples/flame_turbulence/hit.toml",
   "examples/heated_wall/input.toml",
   "examples/isotropic_turbulence/input.toml",
+  "examples/particle_settling/input.toml",
+  "examples/particle_settling/smoke.toml",
   "examples/poiseuille_pipe/input.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/pulsed_jet/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
+  "examples/taylor_green_3d/scaling.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "examples/viscous_shock_tube/input.toml",

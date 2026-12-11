@@ -1,0 +1,13 @@
+{
+ "description": "The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`)",
+ "dimension": "surface tension (kg s^-2)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#particlesliquid",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/droplets.toml"
+ ],
+ "type": "number"
+}

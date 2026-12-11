@@ -1,7 +1,10 @@
 {
+ "description": "Rescale the data to these scales, as in [`[[initialize.data]]`](#initializedata) (default none)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
+ "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/profile_files.toml"
  ]

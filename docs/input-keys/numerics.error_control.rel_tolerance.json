@@ -1,10 +1,12 @@
 {
- "default": "0.0001",
+ "description": "Override `tolerance` for either part; both are required without `tolerance`",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#numericserror_control",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],
- "type": "number"
+ "type": "number",
+ "unset": "tolerance"
 }

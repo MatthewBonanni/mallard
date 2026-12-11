@@ -1,9 +1,11 @@
 {
  "default": "\"venkatakrishnan\"",
+ "description": "(`MUSCL`) `venkatakrishnan` (default), `barth_jespersen` or `none`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",
@@ -15,9 +17,12 @@
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
   "examples/detonation_1d/input.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_turbulence/hit.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
