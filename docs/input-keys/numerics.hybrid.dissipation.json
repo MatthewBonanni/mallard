@@ -1,6 +1,6 @@
 {
  "default": "\"riemann\"",
- "description": "The dissipation where the sensor fires (and with `upwind_floor`): `riemann` (default), the Riemann solver on the reconstructed states; or `entropy_stable`, matrix dissipation in the entropy variables added to the entropy-conservative flux on the cells' values, which makes every interior face dissipate entropy whatever the reconstruction. `entropy_stable` sets the defaults `two_point = \"ranocha\"` and `central = \"cell_averages\"` and needs them. Single gas only. [Theory](docs/theory/fluxes.md#entropy-stable-dissipation)",
+ "description": "The dissipation where the sensor fires (and with `upwind_floor`): `riemann` (default), the Riemann solver on the reconstructed states; or `entropy_stable`, matrix dissipation in the entropy variables added to the entropy-conservative flux on the cells' values, which makes every interior face dissipate entropy whatever the reconstruction. `entropy_stable` sets the defaults `two_point = \"ranocha\"` (`gouasmi` for a gas mixture) and `central = \"cell_averages\"` and needs them. For a gas mixture the dissipation is scalar, the faster cell's `abs(u_n) + a` times `dU/dv` of the mean state, on the cells' jump in the entropy variables: entropy stable, first order where the sensor fires. [Theory](docs/theory/fluxes.md#entropy-stable-dissipation), [mixtures](docs/theory/fluxes.md#entropy-conservative-flux-of-gas-mixtures)",
  "dims": [
   2
  ],

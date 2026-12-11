@@ -2,11 +2,11 @@
 
 This chapter gives the numerical flux $\hat{\mathbf{F}}$ of eq. (2) of [Finite-volume discretization and reconstruction](finite_volume.md#semi-discrete-equations):
 the approximate Riemann solvers, the hybrid central-upwind flux of
-large-eddy simulation, their extension to gas mixtures, the species fluxes,
-and the discrete viscous and diffusive fluxes. Face states come from
+large-eddy simulation, their extension to gas mixtures, double flux, the
+species fluxes, and the discrete viscous and diffusive fluxes. Face states come from
 [Finite-volume discretization and reconstruction](finite_volume.md). Usage: [Numerics](../guide/numerics.md);
 the carbuncle and stationary-shock studies:
-[Numerical methods](../numerics/overview.md#stationary-shocks-on-cell-faces).
+[Numerical studies](../numerics/overview.md#stationary-shocks-on-cell-faces).
 
 All solvers take the reconstructed states as
 $\mathbf{W} = [\rho, \mathbf{u}, p]$ on each side and a unit normal
@@ -23,7 +23,7 @@ $$
 
 a single gas has $\rho E = p/(\gamma - 1) + \tfrac12\rho\lvert\mathbf{u}\rvert^2$
 and $a = \sqrt{\gamma p/\rho}$; mixtures use each side's frozen pair,
-eq. (5) of [Thermodynamics and transport of mixtures](thermodynamics_transport.md#frozen-surrogates) ([below](#gas-mixtures)).
+eq. $\eqref{eq:frozen-surrogates}$ ([below](#frozen-surrogates)).
 
 ## Riemann solvers
 
@@ -258,7 +258,7 @@ $$
 
 where the low-Mach correction (eq. (14) of [Finite-volume discretization and reconstruction](finite_volume.md#low-mach-correction)) applies to the Riemann flux only.
 The hybrid flux is not available with SIMPLER splitting
-([Chemistry and radiation](chemistry_radiation.md#simpler-balanced-splitting)). Its
+([Time integration](time_integration.md#simpler-balanced-splitting)). Its
 validation: [LES design notes](../design/les.md).
 
 ## Entropy-conservative central flux
@@ -442,7 +442,7 @@ $$
 $$
 
 for a thermally perfect mixture with the cell's frozen $\gamma$
-(eq. (5) of [Thermodynamics and transport of mixtures](thermodynamics_transport.md#frozen-surrogates)). APEC's face value
+(eq. $\eqref{eq:frozen-surrogates}$). APEC's face value
 $\rho e_f = \tfrac12\sum_{L,R}\left(\rho e + \sum_k \varepsilon_k(\rho Y_{k,f} - \rho Y_k)\right)$
 makes the internal energy flux, written with the species fluxes
 $\hat F_{\rho Y_k}$ of eq. $\eqref{eq:species-fluxes}$,
@@ -497,8 +497,30 @@ with `[chemistry]` and with flamelet gases
 
 ## Gas mixtures
 
+### Frozen surrogates
+
+The numerical fluxes see a cell's thermodynamics through two surrogates, the
+frozen ratio of specific heats and an energy offset
+(`Mixture::cell_state`, `src/physics/mixture.h`):
+
+$$
+\begin{equation}
+\gamma = \frac{c_p(T)}{c_v(T)}, \qquad e_0 = e - c_v(T)\,T, \qquad
+\rho E = \frac{p}{\gamma - 1} + \rho e_0 + \tfrac12\rho\lvert\mathbf{u}\rvert^2,
+\label{eq:frozen-surrogates}
+\end{equation}
+$$
+
+so that eq. $\eqref{eq:frozen-surrogates}$ holds exactly at the cell state; $e_0 = 0$ for a
+calorically perfect gas. The sound speed of the fluxes is the frozen one,
+$a = \sqrt{\gamma p/\rho}$. Reconstructed face states carry their own
+$(\gamma, e_0)$ ([Finite-volume discretization and reconstruction](finite_volume.md#gas-mixtures)), and the Riemann
+solvers use each side's pair ([below](#mixture-riemann-solvers)).
+
+### Mixture Riemann solvers
+
 For mixtures each side carries its frozen pair $(\gamma, e_0)$ of
-eq. (5) of [Thermodynamics and transport of mixtures](thermodynamics_transport.md#frozen-surrogates), reconstructed to the face ([Finite-volume discretization and reconstruction](finite_volume.md#gas-mixtures)),
+eq. $\eqref{eq:frozen-surrogates}$, reconstructed to the face ([Finite-volume discretization and reconstruction](finite_volume.md#gas-mixtures)),
 and the physical flux uses $\rho E = p/(\gamma - 1) + \rho e_0 + \tfrac12\rho\lvert\mathbf{u}\rvert^2$
 on that side (`riemann::SideThermo`):
 
@@ -530,7 +552,7 @@ on that side (`riemann::SideThermo`):
 - The low-Mach correction uses each side's own $\gamma$ in its Mach number.
 
 With double flux, each face evaluates these fluxes twice, with each cell's
-frozen pair on both sides, as [Thermodynamics and transport of mixtures](thermodynamics_transport.md#double-flux)
+frozen pair on both sides, as [Double flux](#double-flux)
 describes.
 
 ### Species fluxes
@@ -552,10 +574,134 @@ with $Y_{k,q}^{L,R}$ the reconstructed face mass fractions of each side
 ([Finite-volume discretization and reconstruction](finite_volume.md#gas-mixtures)). Each cell writes the mass of
 every species leaving it through each of its faces, so no two threads write
 the same entry. On boundary faces the inflowing mass fractions are the
-prescribed ones (`inlet_state`, also with `nscbc`), those of the image face or image
+prescribed ones (`inlet_state`, `inlet_stagnation` and `inlet_mass_flow`, also with `nscbc`), those of the image face or image
 cell of transmissive boundaries, or the interior ones. Since the face mass
 fractions lie in $[0, 1]$ and sum to one, the species fluxes sum to the
 mass flux, and $\rho Y_k$ stays non-negative under the flow's CFL limit.
+
+### Entropy-conservative flux of gas mixtures
+
+`[numerics.hybrid] two_point = "gouasmi"` makes the central part of a gas mixture entropy conservative on the
+cells' values, extending the flux of [Gouasmi et al. 2020](../references.md#gouasmi-2020) from calorically to
+thermally perfect species (`GouasmiFace`, `src/numerics/mixture_entropy_flux.h`). With $\beta = 1/T$, the
+mixture entropy $U = -\rho s$ has the entropy variables and potential
+
+$$
+\begin{equation}
+v_k = \frac{g_k}{T} - \frac{\beta\lvert\mathbf{u}\rvert^2}{2}, \qquad
+\mathbf{v}_\mathbf{m} = \beta\,\mathbf{u}, \qquad v_E = -\beta, \qquad
+\psi = p\,\beta\,u_n = \sum_k R_k\,\rho_k\,u_n,
+\label{eq:mixture-entropy-variables}
+\end{equation}
+$$
+
+with the species' Gibbs energies $g_k/T = G_k(T) + R_k\ln\rho_k + \mathrm{const}$ and
+$G_k = g_k^\circ(T)/T + R_k\ln T$, whose derivative in $\beta$ is the species' internal energy $e_k$. The flux
+
+$$
+\begin{equation}
+\hat F_{\rho Y_k} = \lbrace\rho_k\rbrace_\ln\,\lbrace u_n\rbrace, \qquad
+\hat{\mathbf{F}}_\mathbf{m} = \hat F_\rho\,\lbrace\mathbf{u}\rbrace + \tilde p\,\mathbf{n}, \qquad
+\hat F_E = \sum_k e_k^{*}\,\hat F_{\rho Y_k} + \hat F_\rho\left(\lvert\lbrace\mathbf{u}\rbrace\rvert^2 - \tfrac12\lbrace\lvert\mathbf{u}\rvert^2\rbrace\right) + \tilde p\,\lbrace u_n\rbrace,
+\label{eq:gouasmi-flux}
+\end{equation}
+$$
+
+with $\hat F_\rho = \sum_k \hat F_{\rho Y_k}$, $\tilde p = \lbrace p\beta\rbrace/\lbrace\beta\rbrace$ and the
+mean energies $e_k^{*} = [\![G_k]\!]/[\![\beta]\!]$, satisfies Tadmor's condition
+$[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}} = [\![\psi]\!]$ exactly for any two states: the log means turn
+$R_k[\![\ln\rho_k]\!]\hat F_{\rho Y_k}$ into $R_k[\![\rho_k]\!]\lbrace u_n\rbrace$, $\tilde p$ cancels the rest of
+$[\![\psi]\!]$, and $e_k^{*}$ absorbs $[\![G_k]\!]$. For constant $c_{v,k}$, $e_k^{*} = c_{v,k}/\lbrace\beta\rbrace_\ln + e_{0,k}$,
+Gouasmi et al.'s flux, which for one species is [Chandrashekar's](../references.md#chandrashekar-2013). With NASA polynomials $e_k^{*}$ is the mean of
+$e_k$ over $\beta$ between the two states. Where $\lvert[\![\beta]\!]\rvert$ falls below $10^{-5}$ of
+$\beta^L + \beta^R$ ($10^{-2}$ in single precision), $[\![G_k]\!]$ loses its digits, and the mean of the two
+$e_k$ replaces it. That mean is within $O([\![\beta]\!]^2)$, and Tadmor's condition then holds to $O([\![\beta]\!]^3)$,
+below round-off. The momentum flux keeps Jameson's form, so the kinetic energy changes only by the pressure work
+$\tilde p\,[\![u_n]\!]$.
+
+The species fluxes replace the upwinded ones in the central part: each face's mass flux at its points is
+$(1 - \phi_f)\hat F_\rho + \phi_f\hat F^\mathrm{Riemann}_\rho$, eq. $\eqref{eq:species-fluxes}$ upwinds only the
+Riemann part, and `GouasmiSpeciesFunctor` adds $(1 - \phi_f)\hat F_{\rho Y_k}$, so the species fluxes still sum to
+the mass flux. The entropy variables are singular where a species is absent ($\rho_k = 0$): its log mean, and so
+its central flux, vanishes when it is absent from either side. The central part therefore moves no gas across an
+interface between gases with no species in common; there the dissipation carries it.
+
+With `dissipation = "entropy_stable"` the Riemann part on interior faces becomes
+
+$$
+\begin{equation}
+\hat{\mathbf{F}} = \hat{\mathbf{F}}_\mathrm{EC} - \tfrac12\,\phi_f\,\lambda\,\mathbf{H}\,[\![\mathbf{v}]\!],
+\qquad \lambda = \max_{L,R}\left(\lvert u_n\rvert + a\right),
+\label{eq:gouasmi-dissipation}
+\end{equation}
+$$
+
+with the cells' jump $[\![\mathbf{v}]\!]$ and $\mathbf{H} = \partial\mathbf{U}/\partial\mathbf{v}$ at parameters of the mean
+state. These are $\lbrace\rho_k\rbrace_\ln$ for the species' densities, $\lbrace\mathbf{u}\rbrace$,
+$\lbrace\beta\rbrace$, $\lbrace e_k\rbrace$ and $\lbrace c_v\rbrace$. $\mathbf{H}[\![\mathbf{v}]\!]$ costs $O(N_s)$ without
+forming $\mathbf{H}$. For any positive parameters
+
+$$
+\begin{equation}
+[\![\mathbf{v}]\!]\cdot\mathbf{H}[\![\mathbf{v}]\!] = \sum_k \frac{R_k\,\delta\rho_k^2}{\lbrace\rho_k\rbrace_\ln} + \rho\,\beta\lvert\delta\mathbf{u}\rvert^2 + \frac{\rho\,c_v\,\delta\beta^2}{\beta^2} \ge 0,
+\label{eq:gouasmi-dissipation-sign}
+\end{equation}
+$$
+
+so every face dissipates entropy. With the log means as parameters, the species term
+$\lbrace\rho_k\rbrace_\ln R_k[\![\ln\rho_k]\!]/R_k$ is $[\![\rho_k]\!]$ exactly, finite where a species is absent, and the
+species part is local Lax-Friedrichs's. Unlike the single gas's, this dissipation is scalar and takes the cells'
+jump, first order where the sensor fires, because the species' face values exist only inside the species flux.
+
+## Double flux
+
+A conservative scheme for a mixture whose $\gamma$ varies across a contact
+(for example cold hydrogen against hot air) perturbs pressure and velocity
+there: the conservative update of $\rho E$ mixes cells with different
+$(\gamma, e_0)$, and eq. $\eqref{eq:frozen-surrogates}$ then returns a non-uniform pressure. The
+double-flux model ([Abgrall & Karni 2001](../references.md#abgrall-karni-2001);
+[Billet & Abgrall 2003](../references.md#billet-abgrall-2003);
+[Ma, Lv & Ihme 2017](../references.md#ma-lv-ihme-2017)),
+`[numerics] double_flux = true`, removes these oscillations at the cost of
+exact energy conservation (`src/solver/solver_mixture.cpp`,
+`src/numerics/mixture_flux.h`):
+
+1. At the start of each time step, every cell freezes its
+    $(\gamma_i^{\ast}, e_{0,i}^{\ast})$ from the true equation of state, eq. $\eqref{eq:frozen-surrogates}$.
+2. Within all the stages of the step, cell pressures come from the frozen
+    pair, $p_i = (\gamma_i^{\ast} - 1)\left(\rho E_i - \rho_i e_{0,i}^{\ast} - \tfrac12\rho_i\lvert\mathbf{u}_i\rvert^2\right)$,
+    and each face computes two numerical fluxes from the same reconstructed
+    $\mathbf{W}^L$, $\mathbf{W}^R$: $\hat{\mathbf{F}}^{(L)}$ converts both
+    sides to conservative variables with the left cell's frozen pair, and
+    $\hat{\mathbf{F}}^{(R)}$ with the right cell's. Mass and momentum use their mean, which keeps them
+    conservative; the energy of each cell uses the flux computed with its own
+    pair:
+
+    $$
+    \begin{equation}
+    \hat F_{\rho} = \tfrac12\left(\hat F^{(L)}_{\rho} + \hat F^{(R)}_{\rho}\right), \qquad
+    \hat{\mathbf{F}}_{\rho\mathbf{u}} = \tfrac12\left(\hat{\mathbf{F}}^{(L)}_{\rho\mathbf{u}} + \hat{\mathbf{F}}^{(R)}_{\rho\mathbf{u}}\right), \qquad
+    \hat F_{\rho E}\big\vert_{\text{cell } L} = \hat F^{(L)}_{\rho E}, \quad
+    \hat F_{\rho E}\big\vert_{\text{cell } R} = \hat F^{(R)}_{\rho E}.
+    \label{eq:double-flux}
+    \end{equation}
+    $$
+
+    Both fluxes estimate their wave speeds with each side's own frozen pair
+    (`riemann::SideThermo`), so their mass fluxes agree at a contact for every
+    Riemann solver. With the hybrid flux, each of the two is blended with the
+    central flux computed with the same pair ([above](#hybrid-central-upwind-flux)). The
+    species fluxes use the mean mass flux ([above](#species-fluxes)).
+
+3. After the step, $\rho E$ of each cell is reset to the true equation of
+    state at the pressure the frozen pair gives, keeping $\rho$, $\rho\mathbf{u}$
+    and the composition: $T = p/(\rho R)$ and
+    $\rho E = \rho\,e(T; Y) + \tfrac12\rho\lvert\mathbf{u}\rvert^2$.
+
+A contact between gases at uniform pressure and velocity then stays exactly
+uniform in $p$ and $\mathbf{u}$. Double flux cannot be combined with SIMPLER
+splitting, whose reaction substep within the step would leave the frozen
+thermodynamics stale ([Time integration](time_integration.md#simpler-balanced-splitting)).
 
 ## Viscous fluxes
 
@@ -657,6 +803,17 @@ The value of $\alpha$ was chosen by measuring both effects:
 The stiffness panels are the 2D boxes (quadrilaterals and triangles: square,
 aspect ratio 10, and stretched); the data and how they were measured are in
 `tools/docs/jump_damping.py`.
+
+The polynomials are those of the conservative variables; $\nabla \mathbf{u}$
+and $\nabla T$ follow from them and the face values by the chain rule, and the
+stress and heat flux are integrated with the convective flux's Gauss rule.
+Faces next to a troubled cell or a cell whose polynomial is inadmissible at a
+face point (its face values are then its mean) keep the
+least-squares gradients of [Face values and gradients](#face-values-and-gradients).
+The operator is stiffer than the compact one (1D symbol up to $8.2/h^2$
+against $4/h^2$). Each cell's coefficients are stored once per stage (in the
+unscaled frame, $N_k \times (d + 2)$ values per cell), and the halo cells next
+to partition faces receive theirs from their owners.
 
 ### Single gas
 
