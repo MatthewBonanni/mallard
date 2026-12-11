@@ -26,13 +26,10 @@ std::vector<Convergence::Monitored> Solver::monitored() const {
     if (integral_monitor.interval > 0) {
         for (const auto & [column, dimension] : integral_columns()) all.emplace_back("integrals_" + column, dimension);
     }
-    const Dimension area = measure_dimension().times(dim::length, -1);
     for (const auto & monitor : force_monitors) {
-        for (size_t i = 0; i < 2 * N_DIM; i++) {
-            all.emplace_back("forces_" + monitor.zone + "_F" + "xyz"[i % N_DIM] + (i < N_DIM ? "_pressure" : "_viscous"),
-                             dim::pressure.times(area));
+        for (const auto & [column, dimension] : force_columns(monitor.modeled)) {
+            all.emplace_back("forces_" + monitor.zone + "_" + column, dimension);
         }
-        if (monitor.modeled) all.emplace_back("forces_" + monitor.zone + "_Q", dim::heat_flux.times(area));
     }
     const auto names = probes.value_names();
     const auto dimensions = probes.value_dimensions();
@@ -67,6 +64,35 @@ std::vector<uint64_t> Solver::monitored_steps() const {
     return steps;
 }
 
+void Solver::add_trigger_probes(region::Regions & regions) {
+    const std::vector<Triggers::RegionReduction> regional = Triggers::region_reductions(input);
+    for (size_t k = 0; k < regional.size(); k++) {
+        const Triggers::RegionReduction & r = regional[k];
+        Input::array_type fields, reductions;
+        for (const auto & f : r.fields) fields.push_back(f);
+        for (const auto & f : r.reductions) reductions.push_back(f);
+        const Input entry(Input::table_type{{"name", Triggers::region_probe(k)},
+                                            {"region", r.region},
+                                            {"fields", fields},
+                                            {"reductions", reductions},
+                                            {"interval", 1}});
+        try {
+            probes.add_internal(input, *mesh, regions, species_names, is_viscous(), entry, data);
+        } catch (const InputError & e) {
+            const std::vector<Input> entries = find_value<std::vector<Input>>(input, "triggers");
+            std::string what = e.diagnostic.key.empty() ? e.what() : e.diagnostic.message;
+            const std::string own = "probes[name = \"" + Triggers::region_probe(k) + "\"]";
+            for (size_t at = what.find(own); at != std::string::npos; at = what.find(own)) what.replace(at, own.size(), "probe");
+            throw InputError({.key = "triggers[" + std::to_string(r.trigger) + "]." + r.key,
+                              .line = line_of(entries[r.trigger], r.key),
+                              .message = "\"" + r.call + "\": " + what,
+                              .valid = e.diagnostic.valid,
+                              .fix = e.diagnostic.fix,
+                              .docs = "docs/guide/running.md#triggers"});
+        }
+    }
+}
+
 void Solver::init_triggers() {
     const std::vector<Convergence::Monitored> all = monitored();
     convergence.init(input, all, find_value_or<std::string>(input, "initialize", "type", "") == "restart");
@@ -77,6 +103,23 @@ void Solver::init_triggers() {
     }
     for (const auto & writer : data_writers) writers.push_back(writer->get_prefix());
     triggers.init(input, monitored_names, writers, statistics.enabled());
+    const bool health = find_value_or<bool>(input, "output", "health", true);
+    if (!(health && keep_last_good)) {
+        const std::vector<Input> entries = triggers.empty() ? std::vector<Input>{}
+                                                            : find_value<std::vector<Input>>(input, "triggers");
+        for (size_t i = 0; i < triggers.size(); i++) {
+            const auto & used = triggers[i].used;
+            const auto residual = [](uint16_t v) { return v >= Triggers::RESIDUALS && v < Triggers::RESIDUALS + 3; };
+            if (std::none_of(used.begin(), used.end(), residual)) continue;
+            throw InputError({.key = "triggers[" + std::to_string(i) + "].when",
+                              .line = line_of(entries[i], "when"),
+                              .message = "reads the residuals of the progress rows, which a run with " +
+                                         std::string(health ? "[run] keep_last_good = false" : "[output] health = false") +
+                                         " does not compute",
+                              .fix = health ? "Remove keep_last_good = false" : "Remove health = false",
+                              .docs = "docs/guide/running.md#triggers"});
+        }
+    }
     for (size_t i = 0; i < triggers.size(); i++) {
         for (const auto & act : triggers[i].actions) {
             for (const auto & [key, value] : act.settings) {
@@ -113,6 +156,12 @@ void Solver::init_triggers() {
 std::vector<double> Solver::trigger_values() const {
     std::vector<double> values = {static_cast<double>(t), static_cast<double>(step), static_cast<double>(dt),
                                   timer.seconds()};
+    // Triggers::built_in's residuals, NaN at a row without them
+    for (const char * name : {"rho", "momentum", "energy"}) {
+        const auto & residuals = run_health.last.residuals;
+        const auto r = std::find_if(residuals.begin(), residuals.end(), [&](const auto & e) { return e.first == name; });
+        values.push_back(r == residuals.end() ? std::numeric_limits<double>::quiet_NaN() : r->second);
+    }
     for (const double value : monitored_values()) values.push_back(value);
     if (convergence.enabled()) {
         const MonitorValues & last = convergence.last();
@@ -140,6 +189,13 @@ rtype Solver::next_landing_time() const {
 
 bool Solver::triggers_on_device() const {
     return !triggers.empty() && triggers.fit_device() && triggers.size() <= 64;
+}
+
+bool Solver::triggers_read_residuals() const {
+    for (uint16_t v = Triggers::RESIDUALS; v < Triggers::RESIDUALS + 3; v++) {
+        if (triggers.reads(v)) return true;
+    }
+    return false;
 }
 
 bool Solver::triggers_read_probe(const size_t k) const {
@@ -300,7 +356,7 @@ void Solver::act_on_triggers() {
         const Triggers::Trigger & trigger = triggers[i];
         json::Object read;
         if (!values.empty()) {
-            for (const uint16_t v : trigger.used) read.add(triggers.variables()[v], values[v]);
+            for (const uint16_t v : trigger.used) read.add(triggers.shown(v), values[v]);
         }
         logging::event(step, double(t), "trigger", trigger.name + ": " + Triggers::describe(trigger),
                        {{"name", json::quote(trigger.name)},

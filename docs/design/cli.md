@@ -8,7 +8,7 @@ user-facing pages are in [Command line](../guide/cli.md).
 ```text
 Run       mallard -i input.toml [--restart latest] [--set k=v] | ctl | reactor
 Set up    mallard new | input upgrade | input resolve
-Inspect   mallard check [input.toml] | info <file> | list fields|species|templates|keys | diff
+Inspect   mallard check [input.toml] | info <file> | list fields|species|templates|keys | session | diff | table check
 Mesh      mallard mesh convert | extrude
 Post      mallard post extract|derive|average|convergence|render
 Share     mallard pack
@@ -26,7 +26,9 @@ Maintain  mallard test | completion | version
 | `info <file>`, `info <run-dir>` | Inspect | available; on the [output reader](output_reader.md) |
 | `info <run-dir> --html` (the run report) | Inspect | planned ([#515](https://github.com/MatthewBonanni/mallard/issues/515)) |
 | `list fields\|species\|templates\|keys` | Inspect | available (`new --list` is a deprecated alias of `list templates`) |
+| `session` (JSON-RPC on stdio for programs) | Inspect | available: case check and key listings, the same handlers as their one-shots; run control, launch, views, cuts and picks planned ([design](session.md), [#1340](https://github.com/MatthewBonanni/mallard/issues/1340)) |
 | `diff` | Inspect | available; on the [output reader](output_reader.md), `--remap` on the [remap](remap.md) |
+| `table check` | Inspect | available; on the flamelet table reader (`Table::read`) |
 | `mesh convert` | Mesh | available |
 | `mesh extrude` | Mesh | planned |
 | `post extract` | Post | available; on the [output reader](output_reader.md#mallard-post-extract) |
@@ -34,6 +36,7 @@ Maintain  mallard test | completion | version
 | `post average` | Post | available; on `post extract`'s case setup, with the in-run [statistics](../guide/statistics.md#averages-of-saved-snapshots-mallard-post-average) |
 | `post flame` | Post | available; on `post extract`'s case setup, with the run's production rates through [statistics](../guide/statistics.md); flame surfaces planned ([#942](https://github.com/MatthewBonanni/mallard/issues/942)) |
 | `post convergence` | Post | available (scalars and `--exact` norms); norms against the finest run planned |
+| `post signal` | Post | available; on the output reader's CSV tables, with the probes' [time spectra](../guide/probes.md#time-spectra) and [`[statistics.convergence]`](../guide/statistics.md#convergence-statisticsconvergence) |
 | `post render` | Post | planned ([#516](https://github.com/MatthewBonanni/mallard/issues/516)) |
 | `pack`, `pack --verify` | Share | available; on the run record (the files a run read, the output records) |
 | `test`, `completion`, `version` (`--version`) | Maintain | available |

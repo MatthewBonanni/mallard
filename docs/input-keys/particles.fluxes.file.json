@@ -1,0 +1,12 @@
+{
+ "default": "\"particle_fluxes_deposition.csv\"",
+ "description": "Its CSV file, default `particle_fluxes_<name>.csv`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesfluxes",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/solid_particles.toml"
+ ],
+ "type": "string"
+}

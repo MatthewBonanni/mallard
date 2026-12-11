@@ -1,8 +1,11 @@
 {
+ "description": "Write the force of the fluid on a boundary zone to a CSV file (`step, t, F_X_PRESSURE, F_Y_PRESSURE, F_X_VISCOUS, F_Y_VISCOUS`, per unit depth, or per radian for axisymmetric flows; in 3D `step, t, F_X_PRESSURE, F_Y_PRESSURE, F_Z_PRESSURE, F_X_VISCOUS, F_Y_VISCOUS, F_Z_VISCOUS`). Zones with a wall model report the modeled shear stress as the viscous force and add a column `Q`, the modeled heat flux into the fluid over the zone.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#forces",
+ "form": "array",
  "set_in": [
   "examples/channel_les/input.toml",
   "examples/channel_les/input_590.toml",

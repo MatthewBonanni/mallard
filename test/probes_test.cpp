@@ -52,6 +52,7 @@
 #include "solver.h"
 #include "test_fixtures.h"
 #include "test_utils.h"
+#include "verification.h"
 #include "transport.h"
 
 #ifdef Mallard_HAS_HDF5
@@ -362,19 +363,19 @@ TEST(ProbesTest, CurveReductionsAreExactForPolynomialFields) {
     ASSERT_FALSE(rows.empty());
     const auto & r = rows.front();
     const double tol = precision_tol<double>(1e-12, 1e-5);
-    EXPECT_NEAR(r.at("length"), length, tol * length);
-    EXPECT_NEAR(r.at("integral_RHO"), integral, tol * integral);
-    EXPECT_NEAR(r.at("mean_RHO"), integral / length, tol * integral / length);
-    EXPECT_NEAR(r.at("favre_RHO"), square / integral, tol * square / integral);
-    EXPECT_NEAR(r.at("rms_RHO"), std::sqrt(square / length), tol * 2.0);
-    EXPECT_NEAR(r.at("integral_P"), length, tol * length);
-    EXPECT_NEAR(r.at("min_P"), 1.0, tol);
-    EXPECT_NEAR(r.at("max_P"), 1.0, tol);
+    EXPECT_NEAR(r.at("LENGTH"), length, tol * length);
+    EXPECT_NEAR(r.at("INTEGRAL_RHO"), integral, tol * integral);
+    EXPECT_NEAR(r.at("MEAN_RHO"), integral / length, tol * integral / length);
+    EXPECT_NEAR(r.at("FAVRE_RHO"), square / integral, tol * square / integral);
+    EXPECT_NEAR(r.at("RMS_RHO"), std::sqrt(square / length), tol * 2.0);
+    EXPECT_NEAR(r.at("INTEGRAL_P"), length, tol * length);
+    EXPECT_NEAR(r.at("MIN_P"), 1.0, tol);
+    EXPECT_NEAR(r.at("MAX_P"), 1.0, tol);
     // The extrema bound the written samples
     for (const auto & row : read_csv(dir + "/poly.csv")) {
         if (row.at("step") != 0.0) continue;
-        EXPECT_GE(rtype(row.at("RHO")), rtype(r.at("min_RHO")));
-        EXPECT_LE(rtype(row.at("RHO")), rtype(r.at("max_RHO")));
+        EXPECT_GE(rtype(row.at("RHO")), rtype(r.at("MIN_RHO")));
+        EXPECT_LE(rtype(row.at("RHO")), rtype(r.at("MAX_RHO")));
     }
 }
 
@@ -403,19 +404,19 @@ TEST(ProbesTest, RegionReductionsAreFractionWeightedIntegralsOfTheCellAverages) 
     auto cell_average = [&](double xa, double ya) {
         return 1.0 + (xa + 0.025) + 2.0 * (ya + 0.025) + 0.5 * cube(xa, xa + 0.05) / 0.05;
     };
-    const std::string measure = N_DIM == 3 ? "volume" : "area";
+    const std::string measure = N_DIM == 3 ? "VOLUME" : "AREA";
     const auto rows = read_csv(dir + "/box.csv");
     ASSERT_FALSE(rows.empty());
     const auto & r = rows.front();
     const double tol = precision_tol<double>(1e-12, 1e-5);
     EXPECT_EQ(r.at("step"), 0.0);
     EXPECT_NEAR(r.at(measure), volume, tol * volume);
-    EXPECT_NEAR(r.at("integral_RHO"), integral, tol * integral);
-    EXPECT_NEAR(r.at("mean_RHO"), integral / volume, tol * integral / volume);
-    EXPECT_NEAR(r.at("min_RHO"), cell_average(x0, y0), tol);
-    EXPECT_NEAR(r.at("max_RHO"), cell_average(x1 - 0.05, y1 - 0.05), tol);
-    EXPECT_NEAR(r.at("integral_P"), volume, tol * volume);
-    EXPECT_NEAR(r.at("min_P"), 1.0, tol);
+    EXPECT_NEAR(r.at("INTEGRAL_RHO"), integral, tol * integral);
+    EXPECT_NEAR(r.at("MEAN_RHO"), integral / volume, tol * integral / volume);
+    EXPECT_NEAR(r.at("MIN_RHO"), cell_average(x0, y0), tol);
+    EXPECT_NEAR(r.at("MAX_RHO"), cell_average(x1 - 0.05, y1 - 0.05), tol);
+    EXPECT_NEAR(r.at("INTEGRAL_P"), volume, tol * volume);
+    EXPECT_NEAR(r.at("MIN_P"), 1.0, tol);
 
     const double pi = std::numbers::pi, radius = 0.27;
     const double exact = N_DIM == 2 ? pi * radius * radius : 4.0 / 3.0 * pi * radius * radius * radius;
@@ -423,9 +424,9 @@ TEST(ProbesTest, RegionReductionsAreFractionWeightedIntegralsOfTheCellAverages) 
     ASSERT_FALSE(ball_rows.empty());
     const auto & b = ball_rows.front();
     EXPECT_NEAR(b.at(measure), exact, 2e-5 * exact);
-    EXPECT_NEAR(b.at("integral_P"), b.at(measure), tol * exact);
-    EXPECT_NEAR(b.at("mean_P"), 1.0, tol);
-    EXPECT_NEAR(b.at("rms_P"), 1.0, tol);
+    EXPECT_NEAR(b.at("INTEGRAL_P"), b.at(measure), tol * exact);
+    EXPECT_NEAR(b.at("MEAN_P"), 1.0, tol);
+    EXPECT_NEAR(b.at("RMS_P"), 1.0, tol);
 }
 
 TEST(ProbesTest, RegionReductionsAreTheSameOnAnyNumberOfRanks) {
@@ -496,14 +497,16 @@ TEST(ProbesTest, RegionsOfTheMeshAreTheSameOnAnyNumberOfRanks) {
     const auto & mesh_s = *serial.get_mesh();
     double left = 0.0;
     for (uint32_t c = 0; c < mesh_s.n_cells; c++) left += mesh_s.h_cell_coords(c, 0) < 0.5_r ? double(mesh_s.h_cell_volume(c)) : 0.0;
-    EXPECT_NEAR(read_csv(dir + "/half_serial.csv")[0].at("area"), left, precision_tol<double>(1e-14, 1e-5));
-    EXPECT_NEAR(read_csv(dir + "/inside_serial.csv")[0].at("area"), 1.0, precision_tol<double>(1e-14, 1e-5));
+    EXPECT_NEAR(read_csv(dir + "/half_serial.csv")[0].at("AREA"), left, precision_tol<double>(1e-14, 1e-5));
+    EXPECT_NEAR(read_csv(dir + "/inside_serial.csv")[0].at("AREA"), 1.0, precision_tol<double>(1e-14, 1e-5));
 }
 #endif
 
 TEST(ProbesTest, SurfaceAndCurveRegionProbesWeighCellsByTheirMeasure) {
-    // A sphere's surface (2D: a circle) and, in 3D, a circle: their area or length, on any number of ranks
+    // A sphere's surface (2D: a circle) and, in 3D, a circle: their area or length, on any number of ranks; in 3D on
+    // hexahedra with warped faces, whose cells must hold every sample near them
     const std::string dir = fresh_dir("surface_region_ranks");
+    const std::string warped = N_DIM == 3 ? write_temp_shared("mallard_probe_warped.msh", jittered_periodic_mesh_3d(6, 0.2)) : "";
     const std::string shell = std::string("{type = \"sphere\", center = ") + numbers3("0.45", "0.55", "0.5") +
                               ", radius = 0.3, filled = false}";
     const std::string ring = "{type = \"circle\", center = [0.45, 0.55, 0.5], normal = [1, 1, 0], radius = 0.25}";
@@ -514,7 +517,16 @@ TEST(ProbesTest, SurfaceAndCurveRegionProbesWeighCellsByTheirMeasure) {
             probes += "[[probes]]\nname = \"" + name + "\"\nfields = [\"RHO\", \"P\"]\nregion = " + region +
                       "\nreductions_file = \"" + dir + "/" + name + "_" + suffix + ".csv\"\n";
         }
-        return box_case(10, SINE_RHO, "type = \"MUSCL\"\n", probes, "n_steps = 2\ncfl = 0.4\n");
+        std::string s = box_case(10, SINE_RHO, "type = \"MUSCL\"\n", probes, "n_steps = 2\ncfl = 0.4\n");
+        if (N_DIM == 3) {
+            const size_t at = s.find("type = \"cartesian\"");
+            s.replace(at, s.find("[initialize]") - at,
+                      "type = \"file\"\nfilename = \"" + warped + "\"\n"
+                      "[[periodic]]\nzones = [\"left\", \"right\"]\ntranslation = [1, 0, 0]\n"
+                      "[[periodic]]\nzones = [\"bottom\", \"top\"]\ntranslation = [0, 1, 0]\n"
+                      "[[periodic]]\nzones = [\"back\", \"front\"]\ntranslation = [0, 0, 1]\n");
+        }
+        return s;
     };
     Solver distributed;
     distributed.init(parse_toml(input("distributed")));
@@ -532,10 +544,50 @@ TEST(ProbesTest, SurfaceAndCurveRegionProbesWeighCellsByTheirMeasure) {
         const double exact = name == "ring" ? 2.0 * std::numbers::pi * 0.25
                              : N_DIM == 2   ? 2.0 * std::numbers::pi * 0.3
                                             : 4.0 * std::numbers::pi * 0.09;
-        const std::string measure = name == "ring" || N_DIM == 2 ? "length" : "area";
+        const std::string measure = name == "ring" || N_DIM == 2 ? "LENGTH" : "AREA";
         EXPECT_NEAR(rows[0].at(measure), exact, 1e-9 * exact) << name;
-        EXPECT_NEAR(rows[0].at("mean_P"), 1.0, 1e-3) << name;
+        EXPECT_NEAR(rows[0].at("MEAN_P"), 1.0, 1e-3) << name;
     }
+}
+
+TEST(ProbesTest, OpenSurfacesFromFilesAreTheSameOnAnyNumberOfRanks) {
+    // An open STL surface, a roof of two planes (2D: its section, a polyline): its exact area or length
+    const double z0 = N_DIM == 3 ? 0.2 : -0.5, z1 = N_DIM == 3 ? 0.8 : 0.5;
+    const double line[3][2] = {{0.15, 0.3}, {0.5, 0.75}, {0.85, 0.35}};
+    std::ostringstream stl;
+    stl.precision(17);
+    stl << "solid roof\n";
+    for (int i = 0; i < 2; i++) {
+        const double a0[3] = {line[i][0], line[i][1], z0}, b0[3] = {line[i + 1][0], line[i + 1][1], z0};
+        const double a1[3] = {line[i][0], line[i][1], z1}, b1[3] = {line[i + 1][0], line[i + 1][1], z1};
+        for (const auto & t : {std::array<const double *, 3>{a0, b0, b1}, std::array<const double *, 3>{a0, b1, a1}}) {
+            stl << "facet normal 0 0 0\nouter loop\n";
+            for (const double * x : t) stl << "vertex " << x[0] << " " << x[1] << " " << x[2] << "\n";
+            stl << "endloop\nendfacet\n";
+        }
+    }
+    stl << "endsolid roof\n";
+    const std::string path = write_temp_shared("mallard_probe_roof.stl", stl.str());
+    const std::string dir = fresh_dir("open_surface_ranks");
+    auto input = [&](const std::string & suffix) {
+        return box_case(10, SINE_RHO, "type = \"MUSCL\"\n",
+                        "[[probes]]\nname = \"roof\"\nfields = [\"RHO\", \"P\"]\nregion = {type = \"stl\", file = \"" +
+                            path + "\", units = \"m\", filled = false}\nreductions_file = \"" + dir + "/roof_" + suffix +
+                            ".csv\"\n",
+                        "n_steps = 2\ncfl = 0.4\n");
+    };
+    Solver distributed;
+    distributed.init(parse_toml(input("distributed")));
+    run(distributed);
+    Solver serial;
+    serial.set_distributed(false);
+    serial.init(parse_toml(input(serial_name("serial"))));
+    run(serial);
+    EXPECT_EQ(without_run_metadata(read_all(dir + "/roof_distributed.csv")), without_run_metadata(read_all(dir + "/roof_serial.csv")))
+        << "on " << comm::size() << " ranks";
+    const double length = std::hypot(0.35, 0.45) + std::hypot(0.35, 0.4);
+    const auto rows = read_csv(dir + "/roof_serial.csv");
+    EXPECT_NEAR(rows[0].at(N_DIM == 2 ? "LENGTH" : "AREA"), N_DIM == 2 ? length : 0.6 * length, 1e-12);
 }
 
 TEST(ProbesTest, RejectsRegionProbesWithSampleKeys) {
@@ -776,7 +828,7 @@ TEST(ProbesTest, RegionsPartlyOutsideTheDomainRecordTheShareOutside) {
     EXPECT_NE(warned.find("% of its " + std::string(volume) + " lies outside the domain"), std::string::npos) << warned;
 }
 
-const char * const MEASURE = N_DIM == 2 ? "length" : "area";
+const char * const MEASURE = N_DIM == 2 ? "LENGTH" : "AREA";
 
 } // namespace
 
@@ -808,7 +860,7 @@ TEST(ProbesTest, WallShearAndHeatFluxMatchCouetteFlow) {
             if (row.at("step") != 0.0) continue;
             n_faces++;
             // The fluid drags the wall at rest along the flow, the moving wall against it
-            const bool top = row.at("ny") > 0.0;
+            const bool top = row.at("N_Y") > 0.0;
             const double sign = top ? -1.0 : 1.0;
             EXPECT_NEAR(row.at("T"), top ? COUETTE_T1 : COUETTE_T0, tol);
             EXPECT_NEAR(row.at("U_X"), top ? COUETTE_U : 0.0, tol);
@@ -843,6 +895,102 @@ TEST(ProbesTest, WallShearAndHeatFluxMatchCouetteFlow) {
     EXPECT_GT(std::log2(e_energy[1] / e_energy[2]), 0.8) << e_energy[1] << " " << e_energy[2];
 }
 
+TEST(ProbesTest, DiffusiveFluxesOfReconstructionGradientsAreTheSchemesPolynomialFluxes) {
+    // With viscous_gradients = "reconstruction" the wall faces' diffusive energy flux is the scheme's polynomial
+    // flux at the probe's state (here the initial one, before any stage): from TENO5's wall fits it converges at
+    // third order, where least squares converges at first
+    SKIP_IN_SINGLE_PRECISION("the finest errors are near single-precision round-off");
+    const double q_bottom = -COUETTE_KAPPA * (COUETTE_T1 - COUETTE_T0) - 0.5 * COUETTE_MU * COUETTE_U * COUETTE_U;
+    const double q_top = COUETTE_KAPPA * (COUETTE_T1 - COUETTE_T0) - 0.5 * COUETTE_MU * COUETTE_U * COUETTE_U;
+    const double e_bottom = -q_bottom, e_top = -(COUETTE_MU * COUETTE_U * COUETTE_U + q_top);
+    std::vector<double> n_cells, errors;
+    for (uint32_t n : {8u, 16u}) {
+        const std::string dir = fresh_dir("couette_polynomial");
+        const std::string probe = "[[probes]]\nname = \"walls\"\nfile = \"" + dir + "/walls.csv\"\nboundary_type = \"wall\"\n"
+                                  "fields = [\"ENERGY_DIFFUSIVE_FLUX\"]\n";
+        std::string text = couette_case(n, probe);
+        text.replace(text.find("type = \"MUSCL\""), 14, "type = \"TENO\"\norder = 5");
+        text.insert(text.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+        Solver solver;
+        solver.init(parse_toml(text));
+        run(solver);
+        double error = 0.0;
+        for (const auto & row : read_csv(dir + "/walls.csv")) {
+            if (row.at("step") != 0.0) continue;
+            const double e = row.at("N_Y") > 0.0 ? e_top : e_bottom;
+            error = std::max(error, std::fabs(row.at("ENERGY_DIFFUSIVE_FLUX") - e) / std::fabs(e));
+        }
+        n_cells.push_back(n);
+        errors.push_back(error);
+    }
+    verification::expect_order({"viscous", "TENO5, reconstruction gradients", "quadrilaterals",
+                                "max wall diffusive energy flux error of surface probes, Couette flow", n_cells, errors,
+                                3.0, 2.5});
+    // Reconstructing for the probes leaves the solution bitwise as without them
+    auto final_state = [](const std::string & probe) {
+        std::string text = couette_case(8, probe, "n_steps = 4\ndt = 1.0e-3\n");
+        text.replace(text.find("type = \"MUSCL\""), 14, "type = \"TENO\"\norder = 5");
+        text.insert(text.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+        Solver solver;
+        solver.init(parse_toml(text));
+        run(solver);
+        return Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), solver.state().flow);
+    };
+    const std::string dir = fresh_dir("couette_polynomial_steps");
+    const auto with = final_state("[[probes]]\nname = \"walls\"\nfile = \"" + dir +
+                                  "/walls.csv\"\nboundary_type = \"wall\"\nfields = [\"ENERGY_DIFFUSIVE_FLUX\"]\n");
+    const auto without = final_state("");
+    ASSERT_EQ(with.extent(0), without.extent(0));
+    for (size_t i = 0; i < with.extent(0); i++) {
+        for (size_t v = 0; v < N_CONSERVATIVE; v++) EXPECT_EQ(with(i, v), without(i, v)) << "cell " << i;
+    }
+}
+
+TEST(ProbesTest, WallShearHeatFluxAndForcesOfReconstructionGradientsConverge) {
+    // With viscous_gradients = "reconstruction", fitted walls report the scheme's polynomial wall flux: TENO5's
+    // wall fits make the wall shear stress, the heat flux and the force converge at third order or more, where
+    // the least-squares wall gradients converge at first
+    SKIP_IN_SINGLE_PRECISION("the finest errors are near single-precision round-off");
+    const double q_bottom = -COUETTE_KAPPA * (COUETTE_T1 - COUETTE_T0) - 0.5 * COUETTE_MU * COUETTE_U * COUETTE_U;
+    const double q_top = COUETTE_KAPPA * (COUETTE_T1 - COUETTE_T0) - 0.5 * COUETTE_MU * COUETTE_U * COUETTE_U;
+    const double tau = COUETTE_MU * COUETTE_U;
+    std::vector<double> n_cells, e_tau, e_q, e_force;
+    for (uint32_t n : {8u, 16u}) {
+        const std::string dir = fresh_dir("couette_polynomial_walls");
+        const std::string extra = "[[probes]]\nname = \"walls\"\nfile = \"" + dir + "/walls.csv\"\nboundary_type = \"wall\"\n"
+                                  "fields = [\"TAU_W\", \"Q_W\"]\n"
+                                  "[[forces]]\nzone = \"bottom\"\nfile = \"" + dir + "/forces.csv\"\n";
+        std::string text = couette_case(n, extra);
+        text.replace(text.find("type = \"MUSCL\""), 14, "type = \"TENO\"\norder = 5");
+        text.insert(text.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+        Solver solver;
+        solver.init(parse_toml(text));
+        run(solver);
+        double error_tau = 0.0, error_q = 0.0;
+        for (const auto & row : read_csv(dir + "/walls.csv")) {
+            if (row.at("step") != 0.0) continue;
+            const bool top = row.at("N_Y") > 0.0;
+            error_tau = std::max(error_tau, std::fabs(row.at("TAU_W") - tau) / tau);
+            const double q = top ? q_top : q_bottom;
+            error_q = std::max(error_q, std::fabs(row.at("Q_W") - q) / std::fabs(q));
+        }
+        // The fluid drags the wall at rest along the flow, over a unit area
+        const auto forces = read_csv(dir + "/forces.csv");
+        ASSERT_FALSE(forces.empty());
+        n_cells.push_back(n);
+        e_tau.push_back(error_tau);
+        e_q.push_back(error_q);
+        e_force.push_back(std::fabs(forces[0].at("F_X_VISCOUS") - tau) / tau);
+    }
+    const std::string cells = "quadrilaterals";
+    verification::expect_order({"viscous", "TENO5, reconstruction gradients", cells,
+                                "max wall shear stress error of surface probes, Couette flow", n_cells, e_tau, 3.0, 2.5});
+    verification::expect_order({"viscous", "TENO5, reconstruction gradients", cells,
+                                "max wall heat flux error of surface probes, Couette flow", n_cells, e_q, 3.0, 2.5});
+    verification::expect_order({"viscous", "TENO5, reconstruction gradients", cells,
+                                "viscous wall force error, Couette flow", n_cells, e_force, 3.0, 2.5});
+}
+
 TEST(ProbesTest, BoundaryTractionsIntegrateToTheForces) {
     // Cell sampling takes the forces monitor's wall pressure and gradients;
     // axisymmetric runs integrate over a radian of the revolved wall, as
@@ -874,18 +1022,17 @@ TEST(ProbesTest, BoundaryTractionsIntegrateToTheForces) {
         std::map<double, std::map<std::string, double>> probe;
         for (const auto & row : read_csv(dir + "/top.csv")) probe[row.at("step")] = row;
         ASSERT_EQ(forces.size(), 4u);
-        const char * const axes[3] = {"x", "y", "z"};
         // [[forces]] writes 12 significant digits
         const double tol = precision_tol<double>(1e-10, 1e-5);
         for (size_t r = 0; r < forces.size(); r++) {
             const auto & row = probe.at(forces[r].at("step"));
             // A radian of the wall at r = 1 has the area of a unit length
-            EXPECT_NEAR(row.at(axisymmetric ? "area" : MEASURE), 1.0, tol);
+            EXPECT_NEAR(row.at(axisymmetric ? "AREA" : MEASURE), 1.0, tol);
             for (size_t d = 0; d < N_DIM; d++) {
-                const double Fp = forces[r].at(std::string("F") + axes[d] + "_pressure");
-                const double Fv = forces[r].at(std::string("F") + axes[d] + "_viscous");
-                EXPECT_NEAR(row.at(std::string("integral_TRACTION_PRESSURE_") + "XYZ"[d]), Fp, tol * (1.0 + std::fabs(Fp)));
-                EXPECT_NEAR(row.at(std::string("integral_TRACTION_VISCOUS_") + "XYZ"[d]), Fv, tol * 1e-2);
+                const double Fp = forces[r].at(std::string("F_") + "XYZ"[d] + "_PRESSURE");
+                const double Fv = forces[r].at(std::string("F_") + "XYZ"[d] + "_VISCOUS");
+                EXPECT_NEAR(row.at(std::string("INTEGRAL_TRACTION_PRESSURE_") + "XYZ"[d]), Fp, tol * (1.0 + std::fabs(Fp)));
+                EXPECT_NEAR(row.at(std::string("INTEGRAL_TRACTION_VISCOUS_") + "XYZ"[d]), Fv, tol * 1e-2);
             }
         }
     }
@@ -918,10 +1065,10 @@ TEST(ProbesTest, InletAndOutletFluxesHaveTheBoundaryStates) {
     for (const auto & [zone, sign] : {std::pair{"left", -1.0}, std::pair{"right", 1.0}}) {
         const auto r = read_csv(dir + "/" + zone + ".csv").front();
         EXPECT_NEAR(r.at(MEASURE), area, tol) << zone;
-        EXPECT_NEAR(r.at("integral_MASS_FLUX"), sign * mdot, tol) << zone;
-        EXPECT_NEAR(r.at("integral_MOMENTUM_FLUX_X"), sign * (0.3 * mdot + area), tol) << zone;
-        EXPECT_NEAR(r.at("integral_MOMENTUM_FLUX_Y"), 0.0, tol) << zone;
-        EXPECT_NEAR(r.at("integral_ENTHALPY_FLUX"), sign * mdot * h_t, tol) << zone;
+        EXPECT_NEAR(r.at("INTEGRAL_MASS_FLUX"), sign * mdot, tol) << zone;
+        EXPECT_NEAR(r.at("INTEGRAL_MOMENTUM_FLUX_X"), sign * (0.3 * mdot + area), tol) << zone;
+        EXPECT_NEAR(r.at("INTEGRAL_MOMENTUM_FLUX_Y"), 0.0, tol) << zone;
+        EXPECT_NEAR(r.at("INTEGRAL_ENTHALPY_FLUX"), sign * mdot * h_t, tol) << zone;
     }
 }
 
@@ -976,9 +1123,9 @@ TEST(ProbesTest, WallPolylinesFollowCurvedWallsWithTheFluidOnTheirLeft) {
                     EXPECT_GT(b.at("s"), a.at("s"));
                 }
                 // The normal points out of the fluid: outward at the outer wall, inward at the inner one
-                EXPECT_GT(turn * (a.at("nx") * a.at("x") + a.at("ny") * a.at("y")), 0.0);
+                EXPECT_GT(turn * (a.at("N_X") * a.at("x") + a.at("N_Y") * a.at("y")), 0.0);
                 EXPECT_NEAR(a.at("MASS_FLUX"), 0.0, roundoff(1e-12));
-                total += a.at("area");
+                total += a.at("AREA");
                 error[k] = std::max(error[k], std::fabs(a.at("P") - p_exact(r)));
             }
             EXPECT_NEAR(total, 2.0 * std::numbers::pi * r, 1e-3 * r) << zone;
@@ -1018,8 +1165,8 @@ TEST(ProbesTest, AxisymmetricSurfacesOnCurvedWallsMeasureTheRevolvedSpheres) {
     if (!comm::is_root()) return;
     for (const auto & [zone, r] : {std::pair{"inner", r_in}, std::pair{"outer", r_out}}) {
         const auto row = read_csv(dir + "/" + zone + ".csv").front();
-        EXPECT_NEAR(row.at("area"), 2.0 * r * r, roundoff(1e-12)) << zone;
-        EXPECT_NEAR(row.at("integral_P"), 2.0 * r * r, roundoff(1e-12)) << zone;
+        EXPECT_NEAR(row.at("AREA"), 2.0 * r * r, roundoff(1e-12)) << zone;
+        EXPECT_NEAR(row.at("INTEGRAL_P"), 2.0 * r * r, roundoff(1e-12)) << zone;
     }
 }
 #endif
@@ -1049,7 +1196,8 @@ TEST(ProbesTest, RegionsCutByCurvedWallsMeasureAndBalanceTheirPartInTheDomain) {
         "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\nu = " + u + "\np = \"" + p + "\"\n"
         "[[boundaries]]\nname = \"inner\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"outer\"\ntype = \"symmetry\"\n"
         "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
-        "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 4\ntroubled_threshold = 1.0\n" + PERFECT_GAS +
+        "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 4\ntroubled_threshold = 1.0\n"
+        "curved_wall_constraints = false\n" + PERFECT_GAS +
         "[output]\ncheck_interval = 1000000\nrun_log = \"" + dir + "/run.jsonl\"\n"
         "[regions]\ndisk = {type = \"disk\", center = [1.384, 0.0], radius = 0.3}\n"
         "[[probes]]\nname = \"disk\"\nregion = \"disk\"\nfields = [\"RHO\"]\nreductions = [\"integral\"]\n"
@@ -1065,21 +1213,21 @@ TEST(ProbesTest, RegionsCutByCurvedWallsMeasureAndBalanceTheirPartInTheDomain) {
     run(solver);
     const auto steady = comm::is_root() ? read_csv(dir + "/surface.csv").front() : std::map<std::string, double>{};
     // A uniform expansion, div u = 0.2: the net outflow is 0.2 times the area inside, which a surface around the
-    // wrong part, closed or not, misses
+    // wrong part, closed or not, misses (it crosses the walls, so the reconstruction takes no wall constraints)
     Solver expanding;
     testing::internal::CaptureStderr();
     expanding.init(parse_toml(input("[\"0.1 * x\", \"0.1 * y\"]", "1 / 1.4")));
     testing::internal::GetCapturedStderr();
     run(expanding);
     if (!comm::is_root()) return;
-    EXPECT_NEAR(read_csv(dir + "/surface.csv").front().at("integral_MASS_FLUX"), 0.2 * area, rounding_or(1e-8) * area);
+    EXPECT_NEAR(read_csv(dir + "/surface.csv").front().at("INTEGRAL_MASS_FLUX"), 0.2 * area, rounding_or(1e-8) * area);
     const auto disk = read_csv(dir + "/disk.csv").front();
     const auto & surface = steady;
-    EXPECT_NEAR(disk.at("area"), area, 1e-5 * area);
-    EXPECT_NEAR(surface.at("length"), perimeter, 1e-5 * perimeter);
+    EXPECT_NEAR(disk.at("AREA"), area, 1e-5 * area);
+    EXPECT_NEAR(surface.at("LENGTH"), perimeter, 1e-5 * perimeter);
     // The mass flow in and out across the disk's diameter
     const double through = 0.3 * (1.384 * 1.384 - 1.084 * 1.084) / 2.0;
-    EXPECT_NEAR(surface.at("integral_MASS_FLUX"), 0.0, rounding_or(1e-10) * through);
+    EXPECT_NEAR(surface.at("INTEGRAL_MASS_FLUX"), 0.0, rounding_or(1e-10) * through);
     const json::Value b = json::parse(output::open(dir + "/disk.csv").sampling);
     EXPECT_EQ(b["measures"]["region"]["area"].number, own);
     EXPECT_EQ(b["measures"]["region"]["perimeter"].number, 2.0 * pi * rho_r);
@@ -1170,9 +1318,9 @@ TEST(ProbesTest, CutPlaneIntegralsAreExactForPolynomialFields) {
     const auto r = read_csv(dir + "/cut.csv").front();
     const double tol = precision_tol<double>(1e-12, 1e-5);
     EXPECT_NEAR(r.at(MEASURE), measure, tol * measure);
-    EXPECT_NEAR(r.at("integral_RHO"), integral, tol * integral);
-    EXPECT_NEAR(r.at("favre_RHO"), square / integral, tol * square / integral);
-    EXPECT_NEAR(r.at("integral_MASS_FLUX"), flux, tol * std::fabs(integral));
+    EXPECT_NEAR(r.at("INTEGRAL_RHO"), integral, tol * integral);
+    EXPECT_NEAR(r.at("FAVRE_RHO"), square / integral, tol * square / integral);
+    EXPECT_NEAR(r.at("INTEGRAL_MASS_FLUX"), flux, tol * std::fabs(integral));
 }
 
 TEST(ProbesTest, AxisymmetricRunsKeepPerRadianIntegralsOnBoundaries) {
@@ -1240,7 +1388,7 @@ TEST(ProbesTest, ClosedSurfaceFluxesFollowTheDivergence) {
     for (const char * file : {"/closed.csv", "/region.csv"}) {
         // The region's patches are half a cell wide (here coarser than the probe's 24 x 48 grid)
         const double tol = std::string(file) == "/region.csv" ? 1e-8 : 1e-9;
-        EXPECT_NEAR(read_csv(dir + file).front().at("integral_MASS_FLUX"), expected,
+        EXPECT_NEAR(read_csv(dir + file).front().at("INTEGRAL_MASS_FLUX"), expected,
                     precision_tol<double>(tol, 1e-5) * expected)
             << file;
     }
@@ -1273,10 +1421,10 @@ TEST(ProbesTest, FluxesThroughIsosurfacesFollowTheDivergence) {
         solver.init(parse_toml(input));
         run(solver);
         const auto out = read_csv(dir + "/outward.csv").front(), in = read_csv(dir + "/inward.csv").front();
-        const std::string measure = N_DIM == 2 ? "length" : "area";
+        const std::string measure = N_DIM == 2 ? "LENGTH" : "AREA";
         area_errors.push_back(std::fabs(out.at(measure) - area) / area);
-        flux_errors.push_back(std::fabs(out.at("integral_MASS_FLUX") - flux) / flux);
-        EXPECT_EQ(in.at("integral_MASS_FLUX"), -out.at("integral_MASS_FLUX")) << n;
+        flux_errors.push_back(std::fabs(out.at("INTEGRAL_MASS_FLUX") - flux) / flux);
+        EXPECT_EQ(in.at("INTEGRAL_MASS_FLUX"), -out.at("INTEGRAL_MASS_FLUX")) << n;
         EXPECT_EQ(in.at(measure), out.at(measure)) << n;
     }
     for (size_t i = 1; i < area_errors.size(); i++) {
@@ -1355,8 +1503,8 @@ TEST(ProbesTest, RegionsOfVelocityGradientFieldsAreTheSameOnAnyNumberOfRanks) {
             << name << " on " << comm::size() << " ranks";
         const auto rows = read_csv(file + "_serial.csv");
         ASSERT_EQ(rows.size(), 3u) << name;
-        EXPECT_GT(rows.front().at(name == std::string("level") ? (N_DIM == 2 ? "length" : "area")
-                                                                : (N_DIM == 2 ? "area" : "volume")),
+        EXPECT_GT(rows.front().at(name == std::string("level") ? (N_DIM == 2 ? "LENGTH" : "AREA")
+                                                                : (N_DIM == 2 ? "AREA" : "VOLUME")),
                   0.0)
             << name;
     }
@@ -1399,8 +1547,8 @@ TEST(ProbesTest, ClosedSurfaceFluxesBalanceTheEnclosedMassMomentumAndEnergy) {
         std::vector<double> errors(balances.size(), 1.0);
         if (content.size() != 3 || flux.size() != 3) return errors;
         for (size_t b = 0; b < balances.size(); b++) {
-            auto q = [&](size_t i) { return content[i].at("integral_" + balances[b].first); };
-            auto f = [&](size_t i) { return flux[i].at("integral_" + balances[b].second); };
+            auto q = [&](size_t i) { return content[i].at("INTEGRAL_" + balances[b].first); };
+            auto f = [&](size_t i) { return flux[i].at("INTEGRAL_" + balances[b].second); };
             // Simpson's rule in time, so that the time error is far below the space error
             const double balance = (q(2) - q(0)) / (2.0 * dt) + (f(0) + 4.0 * f(1) + f(2)) / 6.0;
             errors[b] = std::fabs(balance / f(1));
@@ -1523,7 +1671,7 @@ void expect_time_averages(const std::string & every_step, const std::string & av
                           const std::vector<std::string> & columns, const std::string & key, uint64_t interval,
                           double t_start) {
     auto mean_of = [](const std::string & c) {
-        for (const char * r : {"integral_", "mean_", "max_"}) {
+        for (const char * r : {"INTEGRAL_", "MEAN_", "MAX_"}) {
             if (c.starts_with(r)) return r + ("MEAN_" + c.substr(std::string(r).size()));
         }
         return "MEAN_" + c;
@@ -1602,10 +1750,10 @@ TEST(ProbesTest, ModeledWallsTakeTheWallModelsStressHeatFluxAndExchangeState) {
         const auto & r = reduced.at(f.at("step"));
         // [[forces]] writes 12 significant digits
         for (size_t d = 0; d < N_DIM; d++) {
-            const double F = f.at(std::string("F") + "xyz"[d] + "_viscous");
-            EXPECT_NEAR(r.at(std::string("integral_TRACTION_VISCOUS_") + "XYZ"[d]), F, tol_sum * tau) << d;
+            const double F = f.at(std::string("F_") + "XYZ"[d] + "_VISCOUS");
+            EXPECT_NEAR(r.at(std::string("INTEGRAL_TRACTION_VISCOUS_") + "XYZ"[d]), F, tol_sum * tau) << d;
         }
-        EXPECT_NEAR(r.at("integral_Q_W"), f.at("Q"), tol_sum * std::fabs(f.at("Q")) + 1e-15);
+        EXPECT_NEAR(r.at("INTEGRAL_Q_W"), f.at("Q"), tol_sum * std::fabs(f.at("Q")) + 1e-15);
     }
 }
 
@@ -1647,7 +1795,7 @@ TEST(ProbesTest, SpeciesDiffusiveFluxesAreFicksLawThroughTransmissiveBoundaries)
     const auto rows = rows_at(dir + "/ends.csv_serial", 0.0);
     ASSERT_EQ(rows.size(), N_DIM == 2 ? 6u : 18u);
     for (const auto & row : rows) {
-        const double n_x = row.at("nx");
+        const double n_x = row.at("N_X");
         EXPECT_NEAR(std::fabs(n_x), 1.0, 1e-14);
         EXPECT_NEAR(row.at("SPECIES_DIFFUSIVE_FLUX_N2"), j * n_x, 1e-9 * std::fabs(j));
         EXPECT_NEAR(row.at("SPECIES_DIFFUSIVE_FLUX_N2B"), -j * n_x, 1e-9 * std::fabs(j));
@@ -1658,7 +1806,7 @@ TEST(ProbesTest, SpeciesDiffusiveFluxesAreFicksLawThroughTransmissiveBoundaries)
     }
     // What leaves through the right end enters through the left
     const auto r = rows_at(dir + "/ends_red.csv_serial", 0.0).at(0);
-    EXPECT_NEAR(r.at("integral_SPECIES_DIFFUSIVE_FLUX_N2"), 0.0, 1e-9 * std::fabs(j) * r.at(MEASURE));
+    EXPECT_NEAR(r.at("INTEGRAL_SPECIES_DIFFUSIVE_FLUX_N2"), 0.0, 1e-9 * std::fabs(j) * r.at(MEASURE));
 }
 
 TEST(ProbesTest, MomentsOfTractionsHaveTheirClosedForm) {
@@ -1698,10 +1846,10 @@ TEST(ProbesTest, MomentsOfTractionsHaveTheirClosedForm) {
     const double M[3] = {x[1] * F[2] - x[2] * F[1], x[2] * F[0] - x[0] * F[2], x[0] * F[1] - x[1] * F[0]};
     const double tol = precision_tol<double>(1e-13, 1e-5);
     for (size_t d = 0; d < N_DIM; d++) {
-        EXPECT_NEAR(r.at(std::string("integral_TRACTION_PRESSURE_") + "XYZ"[d]), F[d], tol) << d;
+        EXPECT_NEAR(r.at(std::string("INTEGRAL_TRACTION_PRESSURE_") + "XYZ"[d]), F[d], tol) << d;
     }
     for (size_t a = N_DIM == 2 ? 2 : 0; a < 3; a++) {
-        EXPECT_NEAR(r.at(std::string("moment_TRACTION_PRESSURE_") + "XYZ"[a]), M[a], tol) << a;
+        EXPECT_NEAR(r.at(std::string("MOMENT_TRACTION_PRESSURE_") + "XYZ"[a]), M[a], tol) << a;
     }
 }
 
@@ -1746,7 +1894,7 @@ TEST(ProbesTest, StatisticsAveragesAreProbeVariablesAtTheirSamplesCells) {
     // Reductions take them at their own quadrature points: after the first
     // sample the mean is the sample itself
     const auto first = rows_at(dir + "/first_reductions.csv", 1).at(0);
-    EXPECT_EQ(first.at("integral_MEAN_P"), first.at("integral_P"));
+    EXPECT_EQ(first.at("INTEGRAL_MEAN_P"), first.at("INTEGRAL_P"));
 }
 
 TEST(ProbesTest, AveragedProbesAreTimeWeightedMeansOfTheirSamples) {
@@ -1768,14 +1916,14 @@ TEST(ProbesTest, AveragedProbesAreTimeWeightedMeansOfTheirSamples) {
     if (comm::is_root()) {
         expect_time_averages(dir + "/every.csv", dir + "/averaged.csv", {"CF", "TAU_W", "Q_W"}, "face", 2, 0.005);
         expect_time_averages(dir + "/every_reductions.csv", dir + "/averaged_reductions.csv",
-                             {"integral_CF", "integral_Q_W"}, "", 2, 0.005);
+                             {"INTEGRAL_CF", "INTEGRAL_Q_W"}, "", 2, 0.005);
         // Written once they hold a sample (the first at step 4, t = 0.008): steps 4, 8, 12
         EXPECT_EQ(read_csv(dir + "/averaged_reductions.csv").size(), 3u);
         const auto last = rows_at(dir + "/averaged_reductions.csv", 12).at(0);
         // Reductions of the averaged samples: the extrema of the means
         double hi = -std::numeric_limits<double>::infinity();
         for (const auto & row : rows_at(dir + "/averaged.csv", 12)) hi = std::max(hi, row.at("MEAN_TAU_W"));
-        EXPECT_NEAR(last.at("max_MEAN_TAU_W"), hi, precision_tol<double>(0.0, 1e-6));
+        EXPECT_NEAR(last.at("MAX_MEAN_TAU_W"), hi, precision_tol<double>(0.0, 1e-6));
     }
     comm::barrier();
 }
@@ -1820,7 +1968,7 @@ TEST(ProbesTest, AveragedProbeOfMassFluxesThroughACutIsTheMeanOfItsSamples) {
     if (comm::is_root()) {
         expect_time_averages(dir + "/every.csv", dir + "/averaged.csv", {"MASS_FLUX", "P"}, "cell", 1, 0.0);
         expect_time_averages(dir + "/every_reductions.csv", dir + "/averaged_reductions.csv",
-                             {"integral_MASS_FLUX"}, "", 1, 0.0);
+                             {"INTEGRAL_MASS_FLUX"}, "", 1, 0.0);
     }
     comm::barrier();
 }
@@ -2021,7 +2169,7 @@ TEST(ProbesTest, SpectraOfAnAdvectedWavePeakAtItsFrequency) {
         "[[probes]]\nname = \"p\"\nfile = \"" + dir + "/p.csv\"\ntype = \"points\"\npoints = [" +
         numbers3("0.5", "0.1", "0.3") + ", " + numbers3("0.25", "0.6", "0.7") + "]\nfields = [\"RHO\", \"P\"]\n"
         "time_interval = 0.25\nreductions = [\"max\"]\nreductions_file = \"" + dir + "/p_reductions.csv\"\n"
-        "[probes.spectra]\nfields = [\"RHO\", \"max_RHO\"]\nlength = 10.0\nfile = \"" + dir + "/s.csv\"\n"
+        "[probes.spectra]\nfields = [\"RHO\", \"MAX_RHO\"]\nlength = 10.0\nfile = \"" + dir + "/s.csv\"\n"
         "reductions_file = \"" + dir + "/rs.csv\"\nstrouhal = {length = 2.0, velocity = 0.3}\n";
     Solver solver;
     solver.init(parse_toml(advected_wave(extra, "10.0")));
@@ -2050,8 +2198,8 @@ TEST(ProbesTest, SpectraOfAnAdvectedWavePeakAtItsFrequency) {
                                                        probe_spectra::Window::HANN, 0.25);
             for (size_t k = 0; k < psd.size(); k++) EXPECT_NEAR(psd[k], expected[k], 1e-12 * expected[3]);
         }
-        const auto reduced = column_at(read_csv(dir + "/rs.csv"), step, "PSD_max_RHO");
-        const auto expected = probe_spectra::welch(history_of(read_csv(dir + "/p_reductions.csv"), "max_RHO", 10.0, 40, false),
+        const auto reduced = column_at(read_csv(dir + "/rs.csv"), step, "PSD_MAX_RHO");
+        const auto expected = probe_spectra::welch(history_of(read_csv(dir + "/p_reductions.csv"), "MAX_RHO", 10.0, 40, false),
                                                    1, probe_spectra::Window::HANN, 0.25);
         ASSERT_EQ(reduced.size(), expected.size());
         for (size_t k = 0; k < reduced.size(); k++) EXPECT_NEAR(reduced[k], expected[k], 1e-12 * expected[3]);
@@ -2169,13 +2317,13 @@ TEST(ProbesTest, TimeAveragesOfMovingRegionsAreTheirMeanIntegralsOverTheirMeanMe
         const auto rows = read_csv(dir + "/disk.csv");
         ASSERT_EQ(rows.size(), 1u);
         const auto & row = rows.at(0);
-        const char * volume = N_DIM == 2 ? "area" : "volume";
-        EXPECT_NEAR(row.at("mean_MEAN_P"), 1.0, rounding_or(1e-9));
-        EXPECT_NEAR(row.at("integral_MEAN_P"), row.at(volume), rounding_or(1e-9) * row.at(volume));
-        EXPECT_NEAR(row.at("integral_MEAN_RHO"), row.at("mean_MEAN_RHO") * row.at(volume), 1e-12);
-        EXPECT_NEAR(row.at("mean_MEAN_RHO"), 1.0 + 0.5 * 0.55, 2e-3);
-        EXPECT_LT(row.at("max_MEAN_RHO"), 1.0 + 0.5 * (0.7 + 0.15) + 1e-2);
-        EXPECT_GT(row.at("max_MEAN_RHO"), 1.0 + 0.5 * (0.7 + 0.1));
+        const char * volume = N_DIM == 2 ? "AREA" : "VOLUME";
+        EXPECT_NEAR(row.at("MEAN_MEAN_P"), 1.0, rounding_or(1e-9));
+        EXPECT_NEAR(row.at("INTEGRAL_MEAN_P"), row.at(volume), rounding_or(1e-9) * row.at(volume));
+        EXPECT_NEAR(row.at("INTEGRAL_MEAN_RHO"), row.at("MEAN_MEAN_RHO") * row.at(volume), 1e-12);
+        EXPECT_NEAR(row.at("MEAN_MEAN_RHO"), 1.0 + 0.5 * 0.55, 2e-3);
+        EXPECT_LT(row.at("MAX_MEAN_RHO"), 1.0 + 0.5 * (0.7 + 0.15) + 1e-2);
+        EXPECT_GT(row.at("MAX_MEAN_RHO"), 1.0 + 0.5 * (0.7 + 0.1));
     }
     // The restart at step 2 holds the cells the disk covered at t = 1e-6 and 2e-6, with their means
     const Mesh & mesh = *solver.get_mesh();
@@ -2233,10 +2381,10 @@ TEST(ProbesTest, TimeAveragesOfIsosurfacesAreTheirMeanIntegralsOverTheirMeanMeas
     straight.init(parse_toml(box_case(16, SINE_RHO, teno, probes + "[[write_data]]\nprefix = \"" + dir +
                                                                "/r\"\nformat = \"restart\"\ninterval = 6\n", steps)));
     run(straight);
-    const std::string measure = N_DIM == 2 ? "length" : "area";
+    const std::string measure = N_DIM == 2 ? "LENGTH" : "AREA";
     std::vector<std::map<std::string, double>> averaged;
     if (comm::is_root()) {
-        expect_time_averages(dir + "/every.csv", dir + "/averaged.csv", {"integral_RHO", "integral_P", "integral_MASS_FLUX"},
+        expect_time_averages(dir + "/every.csv", dir + "/averaged.csv", {"INTEGRAL_RHO", "INTEGRAL_P", "INTEGRAL_MASS_FLUX"},
                              "", 1, 0.02);
         const auto every = read_csv(dir + "/every.csv");
         averaged = read_csv(dir + "/averaged.csv");
@@ -2248,15 +2396,15 @@ TEST(ProbesTest, TimeAveragesOfIsosurfacesAreTheirMeanIntegralsOverTheirMeanMeas
                 weight += row.at("t") - t_prev;
                 sum += (row.at("t") - t_prev) * row.at(measure);
                 t_prev = row.at("t");
-                lo = std::min(lo, row.at("min_MASS_FLUX"));
-                hi = std::max(hi, row.at("max_MASS_FLUX"));
+                lo = std::min(lo, row.at("MIN_MASS_FLUX"));
+                hi = std::max(hi, row.at("MAX_MASS_FLUX"));
             }
             const double tol = precision_tol<double>(1e-12, 1e-6);
             EXPECT_NEAR(mean.at(measure), sum / weight, tol * mean.at(measure)) << "step " << mean.at("step");
-            EXPECT_NEAR(mean.at("mean_MEAN_RHO") * mean.at(measure), mean.at("integral_MEAN_RHO"),
-                        tol * mean.at("integral_MEAN_RHO"));
-            EXPECT_GE(mean.at("min_MEAN_MASS_FLUX"), lo - tol);
-            EXPECT_LE(mean.at("max_MEAN_MASS_FLUX"), hi + tol);
+            EXPECT_NEAR(mean.at("MEAN_MEAN_RHO") * mean.at(measure), mean.at("INTEGRAL_MEAN_RHO"),
+                        tol * mean.at("INTEGRAL_MEAN_RHO"));
+            EXPECT_GE(mean.at("MIN_MEAN_MASS_FLUX"), lo - tol);
+            EXPECT_LE(mean.at("MAX_MEAN_MASS_FLUX"), hi + tol);
         }
         // The front moved: the measures of the samples differ
         EXPECT_NE(every.at(1).at(measure), every.at(12).at(measure));
@@ -2303,8 +2451,8 @@ TEST(ProbesTest, MovingRegionsMeasureWhereTheyAreAtEachWriteAndCopiesReportEach)
             double expected = 0.0;
             for (uint32_t c = 0; c < mesh.n_owned(); c++) expected += f[c] * double(mesh.h_cell_measure(c));
             if (mesh.n_global_cells > 0) expected = comm::allreduce(expected, comm::Op::SUM);
-            EXPECT_NEAR(row.at(volume), expected, 1e-13 * expected) << file << " t " << row.at("t");
-            EXPECT_NEAR(row.at("mean_RHO"), 1.0, 1e-12) << file;
+            EXPECT_NEAR(row.at(N_DIM == 2 ? "AREA" : "VOLUME"), expected, 1e-13 * expected) << file << " t " << row.at("t");
+            EXPECT_NEAR(row.at("MEAN_RHO"), 1.0, 1e-12) << file;
         }
         // It keeps its shape, so its own measures are those of where it starts
         const json::Value b = json::parse(output::open(file).sampling);
@@ -2326,9 +2474,9 @@ TEST(ProbesTest, RegionsOfTheSolutionCoveringNoCellMeasureZero) {
         const auto rows = read_csv(dir + "/dense.csv");
         ASSERT_EQ(rows.size(), 3u);
         for (const auto & row : rows) {
-            EXPECT_EQ(row.at(N_DIM == 2 ? "area" : "volume"), 0.0);
-            EXPECT_EQ(row.at("integral_RHO"), 0.0);
-            EXPECT_EQ(row.at("max_RHO"), -std::numeric_limits<double>::infinity());
+            EXPECT_EQ(row.at(N_DIM == 2 ? "AREA" : "VOLUME"), 0.0);
+            EXPECT_EQ(row.at("INTEGRAL_RHO"), 0.0);
+            EXPECT_EQ(row.at("MAX_RHO"), -std::numeric_limits<double>::infinity());
         }
     }
     comm::barrier();
@@ -2468,19 +2616,37 @@ TEST(ProbesTest, CurvesOnTheirCellsHaveOneSamplePerCellAndExactIntegrals) {
     EXPECT_EQ(line.size(), 11u);
     EXPECT_EQ(cells_of(line), line.size());
     double length = 0.0;
-    for (const auto & row : line) length += row.at("area");
+    for (const auto & row : line) length += row.at("AREA");
     EXPECT_NEAR(length, L, tol * L);
     const auto r = read_csv(dir + "/line_serial_reductions.csv").front();
     const double integral = L * boole([](double s) { return quadratic(0.31 + 0.37 * s, 0.42 + 0.15 * s); }, 0.0, 1.0);
-    EXPECT_NEAR(r.at("length"), L, tol * L);
-    EXPECT_NEAR(r.at("integral_RHO"), integral, tol * integral);
+    EXPECT_NEAR(r.at("LENGTH"), L, tol * L);
+    EXPECT_NEAR(r.at("INTEGRAL_RHO"), integral, tol * integral);
     // On the faces between two rows of cells: once, in one of them
     const auto face = samples("face");
     EXPECT_EQ(face.size(), 12u);
-    EXPECT_NEAR(read_csv(dir + "/face_serial_reductions.csv").front().at("length"), 0.6, tol);
+    EXPECT_NEAR(read_csv(dir + "/face_serial_reductions.csv").front().at("LENGTH"), 0.6, tol);
     const auto ring = samples("ring");
     EXPECT_EQ(cells_of(ring), ring.size());
-    EXPECT_NEAR(read_csv(dir + "/ring_serial_reductions.csv").front().at("integral_P"), 2.0 * std::numbers::pi * 0.3, tol);
+    EXPECT_NEAR(read_csv(dir + "/ring_serial_reductions.csv").front().at("INTEGRAL_P"), 2.0 * std::numbers::pi * 0.3, tol);
+}
+
+TEST(ProbesTest, CurvesOnFacesWithinRoundOffAreSampledOnceInTheCellsAbove) {
+    // y = 0.3 is a row of faces of 20 cells, whose nodes round to just above it in single precision
+    const std::string dir = fresh_dir("rounded_face");
+    const std::string probe = "[[probes]]\nname = \"face\"\nfile = \"" + dir + "/face_{}.csv\"\nfields = [\"RHO\"]\n"
+                              "start = " + numbers3("0.2", "0.3", "0.45") + "\nend = " + numbers3("0.8", "0.3", "0.45") +
+                              "\nn_points = \"cells\"\n";
+    run_both(box_case(20, "1.0 + y", TENO3, probe));
+    EXPECT_EQ(without_run_metadata(read_all(dir + "/face_distributed.csv")),
+              without_run_metadata(read_all(dir + "/face_serial.csv")));
+    size_t n = 0;
+    for (const auto & row : read_csv(dir + "/face_serial.csv")) {
+        if (row.at("step") != 0.0) continue;
+        n++;
+        EXPECT_NEAR(row.at("RHO"), 1.325, 1e-5) << "x = " << row.at("x");
+    }
+    EXPECT_EQ(n, 12u);
 }
 
 TEST(ProbesTest, PointSampledRegionsIntegrateTheReconstructionOverTheCellsTheyCut) {
@@ -2503,10 +2669,10 @@ TEST(ProbesTest, PointSampledRegionsIntegrateTheReconstructionOverTheCellsTheyCu
     const double integral = quadratic(c[0], c[1]) * volume + 0.5 * (0.5 - 0.2) * second;
     const auto r = read_csv(dir + "/ball_serial.csv").front();
     const double tol = precision_tol<double>(1e-11, 1e-5);
-    const std::string measure = N_DIM == 3 ? "volume" : "area";
+    const std::string measure = N_DIM == 3 ? "VOLUME" : "AREA";
     EXPECT_NEAR(r.at(measure), volume, tol * volume);
-    EXPECT_NEAR(r.at("integral_RHO"), integral, tol * integral);
-    EXPECT_NEAR(r.at("integral_P"), volume, tol * volume);
+    EXPECT_NEAR(r.at("INTEGRAL_RHO"), integral, tol * integral);
+    EXPECT_NEAR(r.at("INTEGRAL_P"), volume, tol * volume);
 }
 
 TEST(ProbesTest, PointSampledRegionsIntegrateToRoundOffInCurvedCellsTheyCutAtTheirCenters) {
@@ -2664,4 +2830,50 @@ TEST(ProbesTest, RejectsPointSamplingAndGridsOfMovingAndSolutionRegionsAndUnknow
     const std::string cells = error_of("start = " + numbers3("0.1", "0.1", "0.5") + "\nend = " + numbers3("0.9", "0.9", "0.5") +
                                        "\nn_points = \"faces\"\n");
     EXPECT_NE(cells.find("n_points = \"cells\""), std::string::npos) << cells;
+}
+
+// Vorticity (derived fields, statistics, resolution diagnostics) of a wall-bounded flow with viscous_gradients =
+// "reconstruction": the TENO polynomials' gradients at the centroids, through the wall cells
+TEST(ProbesTest, VorticityOfReconstructionGradientsConvergesThroughTheWallCells) {
+    const std::vector<std::string> meshes = N_DIM == 2 ? std::vector<std::string>{"cartesian", "cartesian_tri"}
+                                                       : std::vector<std::string>{"cartesian"};
+    const double k = 2.0 * 3.14159265358979323846;
+    for (const std::string & mesh : meshes) {
+        double errors[2][2] = {};
+        for (uint32_t m = 0; m < 2; m++) {
+            const uint32_t n = 8u << m;
+            const std::string dir = fresh_dir("vorticity");
+            std::string text = couette_case(n, "[[write_data]]\nprefix = \"" + dir +
+                                                   "/v\"\nformat = \"vtu\"\ninterval = 1000\nfields = [\"VORTICITY\"]\n");
+            text.replace(text.find("Nx = 4"), 6, "Nx = " + std::to_string(n));
+            text.replace(text.find("type = \"cartesian\""), 18, "type = \"" + mesh + "\"");
+            text.replace(text.find("type = \"MUSCL\""), 14, "type = \"TENO\"\norder = 5");
+            const std::string u = "\"0.5 * y\"";
+            text.replace(text.find(u), u.size(), "\"0.5 * y + 0.3 * sin(2 * pi * x) * y * (1 - y)\"");
+            const std::string v = "\"0\"";
+            text.replace(text.find(v, text.find("u = [")), v.size(), "\"0.1 * cos(2 * pi * x) * y^2 * (1 - y)^2\"");
+            text.insert(text.find("[numerics]\n") + 11, "viscous_gradients = \"reconstruction\"\n");
+            text.insert(text.find("[initialize]\n") + 13, "n_subdivisions = 6\n");
+            Solver solver;
+            solver.init(parse_toml(text));
+            solver.update_velocity_gradients();
+            solver.update_vortex_fields();
+            const auto w = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), solver.vortex_fields);
+            const Mesh & grid = *solver.get_mesh();
+            uint32_t counts[2] = {};
+            for (uint32_t c = 0; c < grid.n_owned(); c++) {
+                const double x = double(grid.h_cell_coords(c, 0)), y = double(grid.h_cell_coords(c, 1));
+                const double dvdx = -0.1 * k * std::sin(k * x) * y * y * (1 - y) * (1 - y);
+                const double dudy = 0.5 + 0.3 * std::sin(k * x) * (1 - 2 * y);
+                const uint32_t wall = (y < 1.0 / n || y > 1.0 - 1.0 / n) ? 1 : 0;
+                errors[m][wall] += std::fabs(double(w(c, N_DIM == 2 ? 0 : 2)) - (dvdx - dudy));
+                counts[wall]++;
+            }
+            for (uint32_t r = 0; r < 2; r++) errors[m][r] /= counts[r];
+        }
+        for (uint32_t r = 0; r < 2; r++) {
+            EXPECT_GT(std::log2(errors[0][r] / errors[1][r]), 3.0)
+                << mesh << (r ? " wall" : " interior") << " cells: " << errors[0][r] << " " << errors[1][r];
+        }
+    }
 }

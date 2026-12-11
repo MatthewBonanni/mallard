@@ -75,7 +75,47 @@ Interval batch_means(const double * x, uint64_t n, uint32_t b, double confidence
  *        with M >= c tau(M) (Madras and Sokal 1988); at most M = n / 2. A constant
  *        series has tau = 1.
  */
-double autocorrelation_time(const double * x, uint64_t n, double c = 5.0);
+double autocorrelation_time(const double * x, uint64_t n, double c = 5.0, uint64_t * window = nullptr);
+
+/**
+ * @brief The autocorrelations rho(k) = sum_i y_i y_{i+k} / sum_i y_i^2, y = x - mean, of the n values x at lags
+ *        k = 0 .. min(max_lag, n - 1), the sums of autocorrelation_time (1 + 2 sum rho(k) is its tau, bit for
+ *        bit); a constant series has rho(0) = 1 and the others 0.
+ */
+std::vector<double> autocorrelation(const double * x, uint64_t n, uint64_t max_lag);
+
+/** @brief Each batch spans at least this many autocorrelation times, so that the batch means are nearly independent. */
+constexpr double BATCH_TAUS = 10.0;
+
+/** @brief The statistics of a window of a series and their confidence intervals by batch means. */
+struct WindowStatistics {
+    double mean = 0.0;
+    double ci = 0.0;           // half width of the mean's interval (NaN without batches)
+    double variance = 0.0;     // the mean of (x - mean)^2
+    double variance_ci = 0.0;  // half width of the variance's interval, the batches' means of (x - mean)^2
+    uint64_t batch_size = 0;   // 0: fewer values than batches
+};
+
+/**
+ * @brief The prefix sums of x - x[0] and of its square over the n values x, s1[0] = s2[0] = 0, as a
+ *        Convergence signal's history holds them (bit for bit: this file contracts no multiply-add).
+ */
+void prefix_sums(const double * x, uint64_t n, std::vector<double> & s1, std::vector<double> & s2);
+
+/**
+ * @brief The statistics of the values [i0, end) of a series from x0, its first value, and the prefix sums s1 and
+ *        s2 of x - x0 and of its square (s1[0] = s2[0] = 0): the intervals of the latest b m values in b batches of
+ *        m = floor((end - i0) / b), t Student's t quantile with b - 1 degrees of freedom.
+ */
+WindowStatistics window_statistics(const double * s1, const double * s2, double x0, uint64_t i0, uint64_t end,
+                                   uint32_t batches, double t);
+
+/**
+ * @brief Whether a window's mean is converged, as [statistics.convergence] decides: batches of at least BATCH_TAUS
+ *        autocorrelation times tau, the mean's half width at most tolerance |mean| and, if variance_tolerance is
+ *        positive, the variance's at most variance_tolerance times the variance.
+ */
+bool converged(const WindowStatistics & w, double tau, double tolerance, double variance_tolerance);
 
 } // namespace time_series
 
@@ -88,7 +128,10 @@ double autocorrelation_time(const double * x, uint64_t n, double c = 5.0);
  *        t_stationary the latest of the latest accepted ones) and, from then on, confidence intervals on the mean
  *        and the variance (batch means; the variance as the mean of
  *        (x - mean)^2) of the samples after the transient and, once the
- *        [statistics] averages run, inside their averaging window. Its
+ *        [statistics] averages run, inside their averaging window. A
+ *        sample that is not finite (or whose prefix sums would overflow) means
+ *        the run diverged: it is counted, warned of and left out of the sums,
+ *        and its signal can no longer converge. Its
  *        values are a monitor named "convergence", read by [[triggers]];
  *        restart files carry the histories.
  */
@@ -97,6 +140,8 @@ class Convergence {
         /** @brief A monitored value the solver passes: name (as triggers name it) and dimension. */
         using Monitored = std::pair<std::string, Dimension>;
 
+        /** @brief Reads [statistics.convergence] without the monitored values; the signals it lists. */
+        std::vector<std::string> read(const Input & input);
         /** @brief Read [statistics.convergence] if any; a restarted run appends to its file. Throws InputError. */
         void init(const Input & input, const std::vector<Monitored> & monitored, bool restart);
 
@@ -113,7 +158,7 @@ class Convergence {
 
         /** @brief The latest values (named by columns(); empty name before any). */
         const MonitorValues & last() const { return values; }
-        /** @brief The value columns: stationary, t_stationary, [converged], <signal>_{mean,ci,...}. */
+        /** @brief The value columns: STATIONARY, T_STATIONARY, [CONVERGED], <signal>_{MEAN,CI,...,NONFINITE}. */
         std::vector<Monitored> columns() const;
 
         RestartAttributes attributes() const;
@@ -131,6 +176,7 @@ class Convergence {
             uint64_t n_tau = 0;       // window samples at the last autocorrelation time
             double window_tau = 0.0;  // its window's start
             double tau = 0.0;
+            uint64_t nonfinite = 0;    // samples not finite (or whose prefix sums would not be): never converged
         };
         /** @brief A signal on the device: its state and the samples of its history. */
         struct DeviceSignal {
@@ -172,7 +218,8 @@ class Convergence {
             std::vector<double> s1 = {0.0}, s2 = {0.0};  // prefix sums of x - x[0] and of its square
             uint64_t n_staged = 0;    // samples resume_staged copied
 
-            void push(double time, double value);
+            /** @brief Appends the sample, or counts it non-finite if the prefix sums would not stay finite. */
+            bool push(double time, double value);
         };
 
         void update(double window_start);

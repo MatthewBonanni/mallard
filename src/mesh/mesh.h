@@ -28,6 +28,8 @@
 #include "periodic_maps.h"
 #include "zone.h"
 
+class BoxTree;
+
 enum class MeshType {
     FROM_FILE,
     CARTESIAN,
@@ -369,6 +371,12 @@ class Mesh {
         const VertexNeighbors & vertex_neighbors() const;
 
         /**
+         * @brief Tree of every cell's node box (cell_boxes), built on first
+         *        use and dropped by release_setup_data, as vertex_neighbors.
+         */
+        const BoxTree & cell_tree() const;
+
+        /**
          * @brief Copy mesh data from host to device.
          */
         void copy_host_to_device();
@@ -570,6 +578,8 @@ class Mesh {
         CellOrderChoice cell_order_choice;
         // Structured blocks of owned cells (cell_order auto), each a contiguous range of cells
         std::vector<StructuredBlock> structured_blocks;
+        /** @brief structured_lattice of the local cells; their positions go to position. */
+        uint32_t structured_lattice(std::vector<int32_t> & position) const;
         // Global id of every local cell (empty if the local order is the global one). Distributed runs: also of
         // every local node, and the global counts (0 otherwise)
         std::vector<uint64_t> h_global_cell_id;
@@ -690,6 +700,7 @@ class Mesh {
         std::vector<CellZone> m_cell_zones;
         std::vector<FaceZone> m_face_zones;
         mutable std::optional<VertexNeighbors> m_vertex_neighbors;
+        mutable std::shared_ptr<const BoxTree> m_cell_tree;
 };
 
 #endif // MESH_H

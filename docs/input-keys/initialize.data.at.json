@@ -1,7 +1,16 @@
 {
+ "description": "One expression of `x`, `y`, `z` per coordinate, where a point reads the data (default: the file's metadata, else the coordinates, if named `x`, `y`, `z`)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#initializedata",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z"
+  ]
+ },
  "set_in": [
   "examples/shock_bubble_2d/input.toml",
   "tools/dev/catalog_inputs/2d/profile_files.toml"

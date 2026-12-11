@@ -3,9 +3,10 @@
 Status: proposed (#631). [Stage](#11-stages) 1 is this design, the table
 format ([table_format.md](table_format.md), the contract with table
 generators) and Mallard's reader and device lookup. Mallard does not generate
-tables. Tables come from an external generator library, **`<generator, name
-TBD>`**: a separate project that starts from FPVgen (IhmeGroup/FPVgen), credited
-in its README. The [open questions](#12-open-questions) of the first draft are
+tables. Tables come from an external generator,
+[chemtab](https://github.com/MatthewBonanni/chemtab): a separate project,
+inspired by FPVgen (IhmeGroup/FPVgen) and credited in its README, whose
+joint design with the table format is chemtab's `docs/design.md` (#1582). The [open questions](#12-open-questions) of the first draft are
 resolved. Stage 2 couples the tables to the solver; its laminar part is built
 ([section 5.5](#55-stage-2-as-built)); the LES closures and the counterflow
 validation are next.
@@ -29,9 +30,9 @@ than non-reacting LES.
   (SLFM), and heat loss and slow chemistry (NOx, #280) through further table
   axes and unsteady flamelets. They differ in how the table is generated and in
   which control variables are transported, not in the solver.
-- **Table generation outside Mallard.** The generator library
-  (`<generator, name TBD>`, starting from FPVgen) drives Cantera's counterflow
-  and free flames, integrates the presumed PDFs and writes the table. It will
+- **Table generation outside Mallard.** The generator,
+  [chemtab](https://github.com/MatthewBonanni/chemtab), solves the flamelets,
+  integrates the presumed PDFs and writes the table. It will
   grow to FGM/FPI, heat loss, several streams and other thermodynamics.
   Mallard's side is the format and the reader.
 - **A generic, versioned table format with provenance**
@@ -50,7 +51,7 @@ than non-reacting LES.
 ## Non-goals
 
 - Table generation in Mallard: no generator in `tools/`. Generation, its
-  tests and its validation against Cantera live in the generator library.
+  tests and its validation against Cantera live in chemtab.
 - A flamelet solver of our own, interactive flamelet models (RIF), CMC,
   transported PDFs, linear-eddy models.
 - A Strang-split or implicit update of `C`: `omega_C` is an explicit source
@@ -65,16 +66,16 @@ than non-reacting LES.
 
 | # | Decision | Main alternatives | Why |
 |---|---|---|---|
-| 1 | Tables generated offline by an external library, `<generator, name TBD>`, that starts from FPVgen and runs Cantera's 1D flames (counterflow S-curves by two-point flame control; free flames for FGM) | A generator in Mallard's `tools/`; FlameMaster; a flamelet solver in Mallard | Generation is a separate product with its own users, tests and release cycle, and it will cover more models than Mallard reads. Mallard keeps only the contract |
+| 1 | Tables generated offline by an external generator, chemtab, inspired by FPVgen, which solves the flamelets (steady flamelets in mixture-fraction space with arclength continuation, or Cantera's 1D flames; free flames for FGM) | A generator in Mallard's `tools/`; FlameMaster; a flamelet solver in Mallard | Generation is a separate product with its own users, tests and release cycle, and it will cover more models than Mallard reads. Mallard keeps only the contract |
 | 2 | Presumed PDFs integrated by the generator: beta in Z, exact for piecewise-linear profiles through the incomplete beta function; delta in the progress parameter | Quadrature of the PDF (singular at 0 and 1); copies of the laminar flamelet along the variance axis, as FPVgen does today | Exact, no quadrature parameter, no singularity; the variance axis then means what it says |
-| 3 | FPV tables indexed by the normalized mean progress variable `Lambda` (FPVgen's), in place of the flamelet label `C_st = C(Z_st)`, with `C` linear in `Lambda` (a checked part of the contract) | `C_st` axis with a search for `C_st(C)` per lookup; `C` axis on a different grid per `(Z, Sz)` | One lookup path, no iteration on the device; `C` is reproduced exactly (section 4.3) |
-| 4 | Mallard's table format in HDF5 ([table_format.md](table_format.md)): tags, species and pressure as root attributes, named axes and fields with units, model data and provenance as groups, and the values in one contiguous, unfiltered dataset, node-major with a node's fields contiguous, read into memory on CPU backends and mapped from the file to stage the copy on GPU backends | A custom binary format (magic line, JSON header, raw values); netCDF; CSV; CharLES^X's HDF5 layout (FPVgen's output today) | Standard, self-describing, readable with h5py alone; generic over models; one lookup reads 2^d short runs. HDF5 is optional in Mallard, but most CI jobs, the GPU suites, the containers and Spack have it, and it builds from its submodule |
+| 3 | FPV tables indexed by the normalized mean progress variable `Lambda` (FPVgen's), in place of the flamelet label `C_st = C(Z_st)`, between the bounds `C_MIN`, `C_MAX` of `C` on `(Z, Sz)`, stored as fields of their own | `C_st` axis with a search for `C_st(C)` per lookup; `C` axis on a different grid per `(Z, Sz)` | One lookup path, no iteration on the device; `C` is reproduced exactly (section 4.3) |
+| 4 | Mallard's table format in HDF5 ([table_format.md](table_format.md)): tags, species, axes and pressure as root attributes, axes with declared quantities and transforms, one unfiltered dataset per field on its own subset of the axes, model data and provenance as groups; Mallard packs its own node-major lookup records from the fields it reads | A custom binary format (magic line, JSON header, raw values); netCDF; CSV; CharLES^X's HDF5 layout (FPVgen's output); one node-major `/values` dataset of every field, the file being the lookup layout | Standard, self-describing, readable with h5py alone; generic over models; fields on fewer axes (bounds), any number of species at no solver cost, and a device layout private to Mallard. HDF5 is optional in Mallard, but most CI jobs, the GPU suites, the containers and Spack have it, and it builds from its submodule |
 | 5 | Own lookup (`src/chemistry/flamelet_table.h`), not `tabulated::Data` | Extend `tabulated` | Any number of axes, fixed at compile time per model so the corner loop unrolls; 64-bit offsets; weights computed once for many fields; `tabulated` serves single-field boundary and source tables |
 | 6 | A third gas model, `gas = "flamelet"`, whose `Z` and `C` live in the existing species block, with the mixture path's functors templated on the gas model | A separate scalar block in `State`; control variables beside a mechanism's species; one-way passive scalars | Reuses the species transport, halo exchange, restart and time integration unchanged; the thermodynamics comes from the table (section 5) |
 | 7 | Compressible FPV thermodynamics after Saghafian et al. (2015): tabulated `T0`, `e0`, `R`, `gamma0`, `a_gamma`, closed form `T(e)` (thermodynamics tag `saghafian2015`) | Low-Mach FPV (tabulated `T`, `rho`); a Newton solve on tabulated `cp(T)` | Consistent energy with heat release and acoustics; closed form, no iteration; fits the Riemann solvers' `(gamma, e0)` surrogate (chemistry.md, decision 3) |
 | 8 | Unity Lewis number for all control variables, `rho D = kappa / cp`, with tables generated with unity-Lewis transport by default | Differential diffusion in the table | Consistent transport and table; differential diffusion is a generator option for later studies |
 | 9 | `omega_C` an explicit source in the RHS | A Strang-split implicit update of `C` | The FPV progress source is not stiff: its time scale is the resolved flame's, not the fastest radicals' |
-| 10 | Table values in float64 or float32, lookups summed in double | float64 only | float32 halves a table's memory and lookup bandwidth at a relative error of 6e-8, for when lookups show up in profiles; float64 stays the default and is exact |
+| 10 | Table fields in float64 or float32, the file's precision deciding the lookup record's, lookups summed in double | float64 only; an input key choosing the precision | float32 halves a table's memory and lookup bandwidth at a relative error of 6e-8, for when lookups show up in profiles; float64 stays the default and is exact; a key could narrow a float64 table silently |
 
 ## 1. Models and control variables
 
@@ -93,7 +94,8 @@ for hydrogen, `Y_CO2 + Y_CO + Y_H2O + Y_H2` for hydrocarbons), `C_st` the
 flamelet parameter (`C` at the stoichiometric `Z`), and
 `Lambda = (C - C_min) / (C_max - C_min)` the normalized mean progress variable
 of decision 3, between the least and largest `C` of the table at that
-`(Z, Sz)`.
+`(Z, Sz)`. In the table they are the axes `Z`, `SZ` and `LAMBDA` and the fields
+`C_MIN`, `C_MAX`; prose and equations keep the symbols.
 
 The names are FPVgen's: `Sz` is its normalized variance axis and `Lambda` its
 normalized progress variable (its field `PROG_NORM`, plotted as Λ; FPVgen's
@@ -106,9 +108,10 @@ in generation and is not a table axis.
 
 ## 2. Table generation (external)
 
-Mallard does not generate tables. The generator library, **`<generator, name
-TBD>`**, is a separate project that starts from FPVgen (IhmeGroup/FPVgen, MIT
-License), not a GitHub fork of it, and credits FPVgen in its README. It writes
+Mallard does not generate tables. The generator,
+[chemtab](https://github.com/MatthewBonanni/chemtab), is a separate project,
+inspired by FPVgen (IhmeGroup/FPVgen, MIT License) and crediting it in its
+README, and designed with the format (its `docs/design.md`). It writes
 [Mallard's table format](table_format.md). Mallard's tests read a small
 synthetic fixture in that format and do not need the generator. Generation is
 verified in the generator's own tests, against Cantera.
@@ -142,15 +145,16 @@ What Mallard needs from the generator, for `fpv` tables:
     the generator.
 
 - **The `C_st -> Lambda` remap (decision 3).** After integration, each `(Z, Sz)`
-  column is retabulated against `Lambda`, with `C` exactly linear in `Lambda` (a checked
-  part of the format). `C` must increase with `C_st` at each `(Z, Sz)`. Where
+  column is retabulated against `Lambda`, between the column's least and largest
+  `C`, written as the fields `C_MIN` and `C_MAX` on `(Z, SZ)`. `C` must increase with `C_st` at each `(Z, Sz)`. Where
   integration breaks monotonicity, the generator follows the running maximum
   and reports how many nodes did.
-- **The fields of the contract**: `C`, `omega_C`, `rho0`, the Saghafian
-  coefficients `T0`, `e0`, `R`, `gamma0`, `a_gamma`, transport `mu`, `kappa`,
-  `cp`, and the species block. FPVgen already computes the Saghafian
-  coefficients and power-law transport for CharLES^X. The generator writes
-  them in this format, together with the provenance.
+- **The fields of the contract**: `C_MIN`, `C_MAX`, `OMEGA_C`, `RHO0`, the
+  Saghafian coefficients `T0`, `E0`, `R`, `GAMMA0`, `A_GAMMA`, transport `MU`,
+  `KAPPA`, `CP`, and the species block, with the flamelets' `transport` model
+  and the provenance. chemtab also writes Saghafian's temperature exponents
+  `A_MU`, `A_KAPPA_CP` and activation temperature `T_A`, optional fields that
+  Mallard will read after a validation of its own.
 
 `tools/docs/flamelet.py` follows these steps to draw the documentation's
 figures, and writes no table. Its sample is Cantera flamelets of H2/N2 (1:1 by
@@ -182,35 +186,58 @@ format as new tags ([table_format.md](table_format.md#8-versioning-and-new-model
 
 The specification is [table_format.md](table_format.md). In short:
 
-- An HDF5 file: the tags, species and pressure as attributes of the root,
-  each axis as a float64 dataset `/axes/<name>` with its units, and the values
-  as one dataset `/values` of shape `(n_0, ..., n_(d-1), n_fields)`, float64
-  or float32, contiguous and unfiltered, whose attributes name its axes,
-  fields and units. The data is node-major with the last axis fastest, and the
-  fields of a node are contiguous: a lookup of `n` fields in `d` dimensions
-  reads `2^d` runs of `n` values.
+- An HDF5 file: the tags, species, axes and pressure as attributes of the root,
+  each axis as a float64 dataset `/axes/<NAME>` with its units, the quantity
+  the solver enters it with and the transform from it (`identity`,
+  `normalized-variance`, `bounds`, `log`), and one dataset `/fields/<NAME>`
+  per field, float64 or float32, unfiltered, on its own subset of the axes
+  (attributes `axes`, `units`; axes attached as HDF5 dimension scales). Names
+  are all-caps, as Mallard's output fields.
+- A source is named `OMEGA_` and the name of the quantity it is the source
+  of: `OMEGA_C` for the progress variable, `OMEGA_Y_<species>` for a species,
+  mirroring its mass fraction `Y_<species>`. Species sources named
+  `OMEGA_<species>` would make `OMEGA_C` ambiguous in every mechanism with
+  atomic carbon (species `C`, as in GRI-3.0): a table could not hold both the
+  progress source and the source of `C`. The table's names differ from
+  Mallard's output here (`OMEGA_<species>`), as they already do for `T0`; the
+  two are separate namespaces.
 - The format is generic. It has N axes of named control variables, named
   fields with units, and a species block (`Y_k` fields). A **model tag**
-  (`fpv`) sets the axes and the model's fields. A **thermodynamics tag**
-  (`saghafian2015`) sets the fields the equation of state reads. FGM/FPI, heat
-  loss, several streams and other thermodynamics are new tags in the same
-  format. Mallard refuses tags it does not support, by name.
-- Provenance (generator and version, creation time, mechanism SHA-256, the
-  generator's input verbatim) is required, so that a table can be regenerated
-  from its own file.
+  (`fpv`) sets the axes, their transforms and the model's fields. A
+  **thermodynamics tag** (`saghafian2015`) sets the fields the equation of
+  state reads. FGM/FPI, heat loss, pressure, several streams and other
+  thermodynamics are new tags, axes and transforms in the same format. Mallard
+  refuses tags it does not support, by name, and checks the declared
+  transforms against its map instead of interpreting them.
+- Provenance (generator and version, creation time, mechanism SHA-256,
+  dependency versions, the generator's input verbatim) is required, so that a
+  table can be regenerated from its own file; so is the flamelets' transport
+  model, which the solver warns about unless it is unity Lewis.
 - Mallard checks the format and the contract of the table's tags at setup:
   the format and version, the required attributes, groups and datasets, the
-  axes, the units of every field it uses, physical bounds, `C` linear in `Lambda`,
-  the shape and finiteness. Its errors name the file and the problem.
-- Loading reads the values into memory (`H5Dread`) on CPU backends. On GPU
-  backends, where the host copy only stages the copy to the device, it maps
-  them from the file (`H5Dget_offset`, then `mmap`) when the dataset is
-  contiguous, unfiltered, in native byte order and aligned. Both give bitwise
-  identical values. Mapping on CPU backends would keep one copy per node in
-  the page cache instead of one per rank, but lookups on page-cache pages ran
-  about 20% slower than on the read copy, which gets transparent huge pages;
-  page-cache and shared-memory pages get none on typical kernels
-  ([table_format.md](table_format.md#2-file-layout)).
+  axes and their transforms, the axes and units of every field it uses,
+  physical bounds, `C_MAX >= C_MIN`, the shape and finiteness. Its errors name
+  the file and the problem.
+- **The file is not the lookup layout.** Mallard reads the fields it uses into
+  memory and packs its own records: the solver's ten fields node-major on all
+  axes, and the bounds of `C` on `(Z, SZ)`, in the fields' precision (float32
+  when all of them are). Species and other fields cost disk only, and the
+  record's layout (field order, padding, precision) can be tuned under GPU
+  profiling without a format change. The first layout, one node-major
+  `/values` dataset of every field read or mapped (`mmap`) as is, made the
+  writer responsible for a GPU layout it could not measure, put every species
+  in the hot record, stored `C` as a 3-D field that had to be linear in
+  `Lambda`, and widened float32 tables to float64 on the copy anyway; it was
+  replaced before its first release (#1582). Reading into memory keeps the
+  CPU finding of the first layout: lookups on page-cache pages ran about 20%
+  slower than on anonymous memory, which gets transparent huge pages. Once the
+  records and the output fields are packed, the fields as read are freed, so
+  a rank's host memory holds each value once (on host backends the packed
+  records are the device's).
+- **Each record takes its own fields' precision**, rather than one precision
+  for the table: a writer may keep the bounds of `C` in float64, where they
+  set `Lambda`, beside float32 fields, and gets float32 solver lookups without
+  widening the whole table.
 
 **Why HDF5 and not a custom format.** The first version of this design used
 a custom format (a magic line, one line of JSON, raw little-endian float64),
@@ -221,19 +248,18 @@ so that every build could read tables, HDF5 or not. HDF5 was chosen instead:
   That costs little: HDF5 is in 10 of CI's 18 backend jobs (`openmp`, `mpi`,
   `mpi-3d`, `float-3d` of the gate; `serial-3d`, `clang-22` and four arm64
   jobs), in the GPU suites (CUDA with a parallel HDF5), in the containers and
-  in Spack, and `-DUSE_SYSTEM_HDF5=OFF` builds it from its submodule wherever
-  a system HDF5 is missing. The jobs without it (`serial`, `float`, `gcc-16`,
+  in Spack, and the build fetches and builds HDF5 itself wherever a system
+  HDF5 is missing. The jobs without it (`serial`, `float`, `gcc-16`,
   `clang-23`, `clang-22-arm64`, macOS) test the refusal.
 - *Device builds.* None: tables are read on the host at setup and copied to
   the device; HDF5 never appears in device code. The CUDA, HIP and SYCL
   compile jobs build without HDF5, and the GPU suites with it.
-- *Load speed.* Equal or better: the values are one contiguous dataset, so
-  reading them is one `H5Dread` at disk speed (measurements in the PR). The metadata are a few
-  dozen attributes.
+- *Load speed.* Equal or better: each field is one contiguous dataset, so
+  reading it is one `H5Dread` at disk speed. The metadata are a few dozen
+  attributes.
 - *Gains.* A standard container that h5py, HDF5's tools (`h5dump`, `h5ls`)
   and other codes read; attributes and groups instead of a JSON parser;
-  float32 in the same version; room for more datasets (for example
-  precomputed bounds) without a new layout.
+  float32 in the same version; one dataset per field, each on its own axes.
 
 ## 4. Lookup on the device
 
@@ -259,29 +285,31 @@ and a flamelet lookup evaluates ten or more fields per cell in every stage.
 
 ### 4.2 Memory and layout
 
-The table is replicated on every rank and GPU (190 MB for the large example
-above; an A100 has 80 GB). Node-major with fields contiguous makes one lookup
-read `2^d n_fields` values in `2^d` contiguous runs; field-major would make it
+The packed records are replicated on every rank and GPU: the solver's ten
+fields, 64 MB in float64 for 200 x 20 x 200 nodes whatever the species count
+(an A100 has 80 GB). Node-major with fields contiguous makes one lookup read
+`2^d n_fields` values in `2^d` contiguous runs; field-major would make it
 `2^d n_fields` scattered reads. Neighboring threads look up different points in
-either layout. To be measured in stage 2 against a field-major layout, and
-float32 values against float64. The FPV map reads the bounds of `C` at the ends of the `Lambda` axis
-from the `2^(D-1)` nodes of the `(Z, Sz)` cell alone.
+either layout. The record is Mallard's own, so its field order, padding and
+precision can be measured and changed without touching the format. The FPV map
+reads the bounds of `C` from their own record on `(Z, Sz)`, the `2^(D-1)`
+nodes of the point's `(Z, Sz)` cell.
 
 ### 4.3 The FPV map (decision 3)
 
 The transported `(Z, Zvar, C)` is mapped to the table's `(Z, Sz, Lambda)`:
 
 1. `Sz = Zvar / (Z (1 - Z))`, clamped to [0, 1] (0 where `Z (1 - Z)` < 1e-12).
-2. `C_min` and `C_max`: the table's `C` at `(Z, Sz, Lambda = 0)` and `(Z, Sz, Lambda = 1)`.
+2. `C_min` and `C_max`: the table's fields `C_MIN` and `C_MAX`, interpolated bilinearly at `(Z, Sz)`.
 3. `Lambda = (C - C_min) / (C_max - C_min)`, clamped to [0, 1] (0 where the span
    vanishes: at `Z = 0`, `Z = 1` and `Sz = 1` every `C_st` gives the same
    state).
 
-The format requires `C` exactly linear in `Lambda` at each `(Z, Sz)` node, so the
-multilinear lookup of `C` returns the transported `C` itself (to round-off)
-wherever it lies within the bounds: the table cannot drift from the transported
-variable it is indexed by. Three lookups of one field and one of all the fields
-needed; no iteration. The `C_st` alternative needs a search (bisection or
+The table's `C` at a point is `C_MIN + Lambda (C_MAX - C_MIN)` by
+construction, so the table returns the transported `C` itself wherever it lies
+within the bounds: the table cannot drift from the transported variable it is
+indexed by. One lookup of the two bounds and one of all the fields needed; no
+iteration. The `C_st` alternative needs a search (bisection or
 Newton) for `C_st(Z, Sz, C)` per lookup, with a data-dependent iteration count
 on the device; tabulating `C` on a different grid per `(Z, Sz)` needs the same
 search in disguise.
@@ -409,8 +437,11 @@ settles four points the sections above left open:
   and the correction velocity (`Z` and `C` are not mass fractions). Conducting
   along `grad T` instead would heat a mixing layer of streams at one
   temperature by hundreds of kelvin.
-- **float32 tables** are widened to float64 when copied to the solver's
-  device view: stage 2 reads few fields per lookup and keeps one lookup path.
+- **float32 tables** stay float32 in the solver's packed records (each record
+  of `Gas`, the solver's fields and the bounds of `C`, is a
+  `flamelet::RecordView` of either precision and branches on it, uniform
+  across a launch); lookups sum in double, so they are bitwise those of the
+  same values stored as float64.
 
 Each scalar is limited on its own in reconstruction, without the mass-fraction
 coupling (major species, shared bound) of mixtures. The tests
@@ -452,7 +483,7 @@ counterflow (`examples/counterflow_diffusion`) with Cantera's
 `CounterflowDiffusionFlame` and with Mallard's finite-rate run on the same
 mesh, which needs a table made from Cantera flamelets of the same mechanism
 and transport. Mallard has no generator (section 2), and FPVgen is not used
-from Mallard. The validation waits for the generator library to provide:
+from Mallard. The validation waits for chemtab to provide:
 
 1. an `fpv` / `saghafian2015` table in this format of the S-curve of the
    example's counterflow (H2/N2 against air, `mechanisms/h2o2.yaml`, 300 K,
@@ -643,10 +674,12 @@ Each must fail under a plausible bug (CONTRIBUTING.md).
   refused with the file and the reason: truncated data, a wrong version, NaN,
   an unknown model or thermodynamics tag, wrong units, a missing field, a field
   name outside the allowed form, a `Y_` field outside the species block, wrong
-  axes or too few of them, bad provenance, `Z_st` out of range, a weight of `C`
-  that is not a number, a stream mass fraction outside [0, 1], `gamma0 <= 1`, a
-  mass fraction outside [0, 1], and `C` not linear in `Lambda`.
-- **Generation** (the generator library): beta weights against an independent
+  axes or too few of them, axis transforms other than the model's map, fields
+  on the wrong axes or with filters, bad provenance, a missing `transport`,
+  `stoichiometric_mixture_fraction` out of range, a weight of `C` that is not a
+  number, a stream mass fraction outside [0, 1], `gamma0 <= 1`, a mass fraction
+  outside [0, 1], and `C_MAX` below `C_MIN`.
+- **Generation** (chemtab): beta weights against an independent
   integration, the PDF limits, the `C_st -> Lambda` remap, and off-table flamelets
   against direct Cantera solutions. The first draft of #1222 measured, on a
   41 x 5 x 21 H2/N2 table, `T` within 4.6 K of an off-table Cantera flamelet.
@@ -674,7 +707,7 @@ Each must fail under a plausible bug (CONTRIBUTING.md).
    [table_format.md](table_format.md), `flamelet::Table` (reading and checking
    the contract), `TableView` and `FPV` (device lookup), the fixture and their
    tests. No solver change, no input key. Table generation moves to the
-   generator library.
+   generator (chemtab).
 2. **Laminar FPV in the solver**: `gas = "flamelet"` with transported `Z` and
    `C`, `saghafian2015` thermodynamics, table transport, explicit `omega_C`,
    inlet values, derived fields; the 2D counterflow against Cantera and
@@ -691,8 +724,8 @@ Each must fail under a plausible bug (CONTRIBUTING.md).
    with tabulated production and consumption, unsteady flamelets (#280);
    pressure axis.
 
-Importers of CharLES^X and FlameMaster tables, if wanted, belong in the
-generator library, which writes this format.
+Importers of CharLES^X and FlameMaster tables, if wanted, belong in
+chemtab, which writes this format.
 
 ## 12. Open questions
 
@@ -711,10 +744,11 @@ Resolved with the maintainer before stage 2:
    RHS source, because the FPV progress source is not stiff. The Strang-split
    fallback is dropped and is listed as a non-goal.
 4. **Table precision (decision 10). Resolved:** float64 by default, float32
-   allowed in the same format version. float64 is exact; float32 halves the
-   memory and bandwidth of lookups if they show up in profiles.
+   allowed in the same format version, and the file's precision is the lookup
+   record's. float64 is exact; float32 halves the memory and bandwidth of
+   lookups if they show up in profiles.
 5. **Table generation. Resolved:** outside Mallard, in a separate library
-   (`<generator, name TBD>`) that starts from FPVgen and credits it. Mallard
+   (chemtab) inspired by FPVgen and crediting it. Mallard
    specifies the format and reads it. Generation has its own users and tests
    and will cover more models than Mallard reads.
 

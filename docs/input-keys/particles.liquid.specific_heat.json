@@ -1,0 +1,14 @@
+{
+ "description": "Liquid specific heat, constant; the Kirchhoff latent heat it gives must stay positive up to `critical_temperature`. Required without `fluid`",
+ "dimension": "specific heat (m^2 s^-2 K^-1)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#particlesliquid",
+ "set_in": [
+  "examples/methane_spray/input.toml",
+  "tools/dev/catalog_inputs/2d/droplets.toml"
+ ],
+ "type": "number"
+}

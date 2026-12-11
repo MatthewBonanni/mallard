@@ -201,8 +201,8 @@ std::pair<Vec3, Vec3> circle_frame(const Input & entry, const std::string & key,
 /** @brief An expression of the curve parameter s, or of the surface parameters u and v. */
 class ParameterExpression {
     public:
-        ParameterExpression(const std::string & text, const std::string & what, bool surface = false)
-            : e(what, text, surface ? std::vector<std::string>{"u", "v"} : std::vector<std::string>{"s"}),
+        ParameterExpression(const std::string & text, const std::string & what, std::size_t line, bool surface = false)
+            : e(what, line, text, surface ? std::vector<std::string>{"u", "v"} : std::vector<std::string>{"s"}),
               two_parameters(surface) {}
         double operator()(double a, double b = 0.0) const {
             const double p[2] = {a, b};
@@ -257,13 +257,80 @@ std::pair<uint64_t, uint64_t> read_counts(const Input & entry, const std::string
     return {nu, nv};
 }
 
+/**
+ * @brief The nodes of a plane entry: a uniform grid between the corners start and end, which share
+ *        the coordinate of one axis (the normal), with n_points ([n_1, n_2] in 3D) points along the
+ *        others, ends included; translated by the transform, which may do nothing else.
+ */
+std::vector<Vec3> plane_nodes(const Input & entry, const std::string & key, const Transform & T,
+                              inflow_plane::Grid & grid) {
+    const Vec3 a = T.point(read_vector(entry, "start", key)), b = T.point(read_vector(entry, "end", key));
+    for (size_t r = 0; r < 3; r++) {
+        for (size_t c = 0; c < 3; c++) {
+            if (T.A[r][c] != (r == c ? 1.0 : 0.0)) {
+                throw InputError(Diagnostic{.key = key,
+                                            .message = "is a plane normal to a coordinate axis, which scale and "
+                                                       "rotate would tilt",
+                                            .fix = "Remove scale and rotate; translate moves the plane",
+                                            .docs = "docs/guide/probes.md#planes-for-precursor-inflows"});
+            }
+        }
+    }
+    std::vector<uint32_t> along, normal;
+    for (uint32_t d = 0; d < N_DIM; d++) (a[d] == b[d] ? normal : along).push_back(d);
+    if (normal.size() != 1) {
+        throw InputError(Diagnostic{.key = key + ".end",
+                                    .line = line_of(entry, "end"),
+                                    .message = "must share exactly one coordinate with start, the plane's position "
+                                               "along its normal axis, and differ in the others",
+                                    .fix = N_DIM == 3 ? "E.g. start = [4.0, -1.0, 0.0], end = [4.0, 1.0, 3.0] for a "
+                                                        "plane at x = 4"
+                                                      : "E.g. start = [4.0, -1.0], end = [4.0, 1.0] for a line at x = 4",
+                                    .docs = "docs/guide/probes.md#planes-for-precursor-inflows"});
+    }
+    grid.dim = N_DIM;
+    grid.normal = normal[0];
+    grid.position = a[normal[0]];
+    const std::string full = key + ".n_points";
+    std::vector<uint64_t> n;
+    if (N_DIM == 2 && entry.contains("n_points") && !entry.at("n_points").is_array()) {
+        n.push_back(read_count(entry, "n_points", key, 2));
+    } else {
+        if (!entry.contains("n_points") || !entry.at("n_points").is_array() ||
+            entry.at("n_points").as_array().size() != N_DIM - 1) {
+            throw InputError(full + (N_DIM == 3 ? " must be [n_1, n_2], the points along the plane's two axes."
+                                                : " must be the number of points along the line."));
+        }
+        for (const auto & v : entry.at("n_points").as_array()) n.push_back(static_cast<uint64_t>(v.as_integer()));
+    }
+    for (size_t d = 0; d < along.size(); d++) {
+        if (n[d] < 2 || n[d] > (1u << 20)) throw InputError(full + " must be from 2 to 2^20 along each axis.");
+        grid.axes[d] = along[d];
+        grid.n[d] = static_cast<uint32_t>(n[d]);
+        grid.lo[d] = std::min(a[along[d]], b[along[d]]);
+        grid.hi[d] = std::max(a[along[d]], b[along[d]]);
+    }
+    std::vector<Vec3> nodes;
+    for (uint32_t i0 = 0; i0 < grid.n[0]; i0++) {
+        for (uint32_t i1 = 0; i1 < grid.n[1]; i1++) {
+            Vec3 x = {0.0, 0.0, 0.0};
+            x[grid.normal] = grid.position;
+            x[grid.axes[0]] = grid.coordinate(0, i0);
+            if (N_DIM == 3) x[grid.axes[1]] = grid.coordinate(1, i1);
+            nodes.push_back(x);
+        }
+    }
+    return nodes;
+}
+
 /** @brief A parametric surface entry x(u, v) under the transform, on its grid. */
 region::Grid parametric_grid(const Input & entry, const std::string & key, const Transform & T) {
     std::vector<std::shared_ptr<ParameterExpression>> f;
     for (size_t d = 0; d < 3; d++) {
         const std::string name(1, "xyz"[d]);
         if (!entry.contains(name)) throw InputError(key + ": " + name + " (an expression of u and v) not specified.");
-        f.push_back(std::make_shared<ParameterExpression>(find_value<std::string>(entry, name), key + "." + name, true));
+        f.push_back(std::make_shared<ParameterExpression>(find_value<std::string>(entry, name), key + "." + name,
+                                                         line_of(entry, name), true));
     }
     auto range = [&](const char * name) {
         if (!entry.contains(name)) return std::pair{0.0, 1.0};
@@ -466,9 +533,11 @@ std::vector<Point> read_points(const std::string & file, const std::string & key
 }
 
 Geometry make_geometry(const Input & entry, const std::string & key) {
-    std::string type = find_value_or<std::string>(entry, "type", "");
-    record_options(key + ".type", {"point", "points", "line", "polyline", "circle", "arc", "curve"});
-    if (type.empty()) {
+    const std::optional<std::string> given =
+        find_optional<std::string>(entry, "type", "point or line, from point or start and end");
+    std::string type = given.value_or("");
+    record_options(key + ".type", {"point", "points", "line", "polyline", "circle", "arc", "curve", "plane"});
+    if (!given) {
         const bool point = entry.contains("point");
         const bool line = entry.contains("start") || entry.contains("end");
         if (point == line) throw InputError(key + ": give a type, or either point or start, end and n_points.");
@@ -572,7 +641,8 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
         for (size_t d = 0; d < N_DIM; d++) {
             const std::string name(1, "xyz"[d]);
             if (!entry.contains(name)) throw InputError(key + ": " + name + " (an expression of s) not specified.");
-            f.push_back(std::make_shared<ParameterExpression>(find_value<std::string>(entry, name), key + "." + name));
+            f.push_back(std::make_shared<ParameterExpression>(find_value<std::string>(entry, name), key + "." + name,
+                                                             line_of(entry, name)));
         }
         double s0 = 0.0, s1 = 1.0;
         if (entry.contains("s_range")) {
@@ -594,6 +664,8 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
                     },
                     linspace(s0, s1, count(2))};
         add_curve(g, {piece}, T, native);
+    } else if (type == "plane") {
+        add_points(plane_nodes(entry, key, T, g.plane.emplace()));
     } else if (N_DIM == 3 && type == "surface") {
         add_grid_nodes(g, parametric_grid(entry, key, T));
     } else if (type == "sphere" || type == "cylinder" || type == "cone" || type == "rectangle" || type == "disk") {
@@ -602,7 +674,7 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
                          " (n_points samples it on a grid). See docs/guide/probes.md#region-probes.");
     } else {
         throw InputError(key + ".type = \"" + type + "\" is not one of: point, points, line, polyline, circle, " +
-                         "arc, curve" + (N_DIM == 3 ? ", surface" : "") + ", cut_plane.");
+                         "arc, curve, plane" + (N_DIM == 3 ? ", surface" : "") + ", cut_plane.");
     }
     return g;
 }

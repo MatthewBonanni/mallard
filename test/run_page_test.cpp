@@ -143,7 +143,7 @@ TEST(RunPageTest, ARunWritesItsReportFromItsRecordsAndInfoRebuildsTheSamePage) {
     EXPECT_NE(std::find(groups.begin(), groups.end(), "Forces on bottom"), groups.end());
     EXPECT_GT(n_series, 10u);
     EXPECT_EQ(find_series(data, "min_p")->find("unit")->string, "kg m-1 s-2");
-    EXPECT_EQ(find_series(data, "Fx_pressure")->find("unit")->string, N_DIM == 2 ? "kg s-2" : "kg m s-2");
+    EXPECT_EQ(find_series(data, "F_X_PRESSURE")->find("unit")->string, N_DIM == 2 ? "kg s-2" : "kg m s-2");
 
     EXPECT_EQ(run_page::from_file(log).html(), page);
 }
@@ -302,6 +302,35 @@ TEST(RunPageTest, ARunRecordsTheCheckAtSetupAsMallardCheckMeasuresIt) {
     EXPECT_NE(html.find("<td>aspect ratio</td>"), std::string::npos);
 }
 
+// The progress rows' residuals are plotted, each on a log axis, from the records: catches residuals left out of
+// the plots, or plotted on the linear axis their decades flatten.
+TEST(RunPageTest, ResidualsArePlottedOnALogAxis) {
+    run_page::Page page;
+    page.add(json::parse(R"({"type":"start","run_id":"r"})"));
+    for (int i = 1; i <= 4; i++) {
+        const double r = std::pow(10.0, -2 * i);
+        page.add(json::parse(R"({"type":"progress","step":)" + std::to_string(i) + R"(,"t":)" + std::to_string(i) +
+                             R"(,"dt":1,"monitors":{"min_rho":1},"health":{"residuals":{"rho":)" + json::number(r) +
+                             R"(,"momentum":)" + json::number(2 * r) + R"(,"energy":)" + json::number(3 * r) + "}}}"));
+    }
+    const json::Value data = embedded_series(page.html());
+    const json::Value * group = nullptr;
+    for (const json::Value & g : data["groups"].array) {
+        if (g["title"].string == "Residuals") group = &g;
+    }
+    ASSERT_NE(group, nullptr);
+    std::vector<std::string> names;
+    for (const json::Value & s : (*group)["series"].array) {
+        names.push_back(s["name"].string);
+        EXPECT_TRUE(s.has("log") && s["log"].boolean) << s["name"].string;
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"rho", "momentum", "energy"}));
+    std::vector<double> energy;
+    for (const json::Value & v : (*find_series(data, "energy"))["y"].array) energy.push_back(v.number);
+    EXPECT_EQ(energy, (std::vector<double>{3e-2, 3e-4, 3e-6, 3e-8}));
+    EXPECT_FALSE(find_series(data, "min_rho")->has("log"));
+}
+
 TEST(RunPageTest, ProbeValuesArePlottedFromTheProgressRecordsWithTheirUnitsUpToTheCap) {
     const std::string dir = fresh_dir("report_probes");
     const std::string z = N_DIM == 3 ? ", 0.125" : "";
@@ -323,8 +352,8 @@ TEST(RunPageTest, ProbeValuesArePlottedFromTheProgressRecordsWithTheirUnitsUpToT
 
     const json::Value units = last_record(log, "start")["units"]["probes"];
     EXPECT_EQ(units["point"]["P"].string, "kg m-1 s-2");
-    EXPECT_EQ(units["a"]["integral_RHO"].string, "kg m-2");  // density times the line's length
-    EXPECT_EQ(units["a"]["mean_RHO"].string, "kg m-3");
+    EXPECT_EQ(units["a"]["INTEGRAL_RHO"].string, "kg m-2");  // density times the line's length
+    EXPECT_EQ(units["a"]["MEAN_RHO"].string, "kg m-3");
 
     const json::Value progress = last_record(log, "progress");
     const json::Value & recorded = progress["probes"];

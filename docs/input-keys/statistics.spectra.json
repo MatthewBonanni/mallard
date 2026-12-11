@@ -1,8 +1,11 @@
 {
+ "description": "Spectra and two-point correlations along homogeneous directions of a generated `cartesian` mesh (quadrilaterals or hexahedra): directions that are periodic and not stretched. At each position of the other (inhomogeneous) directions, e.g. at each y of a channel, a sample takes the discrete Fourier transform over the homogeneous directions H of every field, `a_hat(k) = sum_x a(x) exp(-i k.x) / N_H`, and of every pair the cross spectrum `a_hat conj(b_hat)` summed over the wavenumbers of all directions of H but one, `h`: the one-dimensional spectrum along `h`. With every direction homogeneous (a periodic box), also the shell spectrum, sums of the real part over `|k|` in shells of width `dk = 2 pi / L_max` around `s dk`. These and the plane means are time-averaged like the `[statistics]` means (weight `t - t_prev`); the outputs subtract the product of the averaged plane means, so they describe the fluctuations `a' = a - <a>`. The values are those of the cells (cell averages, no deconvolution).",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsspectra",
+ "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ]

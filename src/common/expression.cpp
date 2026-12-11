@@ -12,6 +12,24 @@
 #include "expression.h"
 #include "gated.h"
 
+#include <stdexcept>
+
+#include "input.h"
+
+kexpr::Program compile_expression(const std::string & key, const std::size_t line, const std::string & text,
+                                  const std::vector<std::string> & variables, const kexpr::SymbolHint hint,
+                                  const std::size_t first_shadowable) {
+    record_expression(key, variables);
+    try {
+        return kexpr::Program(key, text, variables, hint, first_shadowable);
+    } catch (const kexpr::SyntaxError & e) {
+        throw InputError(Diagnostic{.key = key,
+                                    .line = line,
+                                    .message = "\"" + text + "\": " + e.reason,
+                                    .docs = "docs/guide/expressions.md"});
+    }
+}
+
 std::vector<double> evaluate_at(const std::vector<const Expression *> & expressions,
                                 const Kokkos::View<rtype *[N_DIM]> & coords, const std::vector<uint32_t> & rows,
                                 const double t) {
@@ -36,5 +54,23 @@ std::vector<double> evaluate_at(const std::vector<const Expression *> & expressi
     if (const uint32_t stopped = table.stopped(); stopped > 0) {
         throw std::runtime_error(programs[stopped - 1]->runaway_error());
     }
+    return result;
+}
+
+std::vector<double> evaluate_points(const kexpr::Program & program, const std::vector<double> & points,
+                                    const size_t n_variables) {
+    const size_t n_points = n_variables == 0 ? 0 : points.size() / n_variables;
+    if (n_points == 0) return {};
+    const kexpr::ProgramTable<> table({&program});
+    Kokkos::View<double *> d_points("expression_points", points.size());
+    Kokkos::deep_copy(d_points, Kokkos::View<const double *, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>(
+                                    points.data(), points.size()));
+    Kokkos::View<double *> values("expression_values", n_points);
+    gated::parallel_for("evaluate_expression_points", n_points, KOKKOS_LAMBDA(const size_t k) {
+        values(k) = table(0, kexpr::ArrayVariables{d_points.data() + k * n_variables});
+    });
+    std::vector<double> result(n_points);
+    Kokkos::deep_copy(Kokkos::View<double *, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>(result.data(), n_points), values);
+    if (table.stopped() > 0) throw std::runtime_error(program.runaway_error());
     return result;
 }

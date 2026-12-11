@@ -1,9 +1,13 @@
 {
+ "description": "Gas mixtures: what the [mixture fields](docs/guide/output.md#mixture-fields) `MIXTURE_FRACTION`, `PROGRESS_VARIABLE`, `FLAME_INDEX` and `SCALAR_DISSIPATION` are relative to. Every key is optional; a field whose input is missing is an error that names the key.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#outputmixture",
+ "form": "table",
  "set_in": [
-  "examples/flame_turbulence/input.toml"
+  "examples/flame_turbulence/input.toml",
+  "examples/methane_spray/input.toml"
  ]
 }

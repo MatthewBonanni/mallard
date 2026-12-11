@@ -5,178 +5,136 @@
 ![logo_dark](./docs/images/mallard_dark.png#gh-dark-mode-only)
 ![logo_light](./docs/images/mallard_light.png#gh-light-mode-only)
 
-Mallard is a high-order unstructured finite volume solver for compressible Euler, Navier-Stokes and reacting flows, written in C++ with [Kokkos](https://github.com/kokkos/kokkos) to run on CPUs and NVIDIA and AMD GPUs.
+Mallard is a high-order unstructured finite volume solver for compressible Euler, Navier-Stokes, and reacting flows, written in C++ with [Kokkos](https://github.com/kokkos/kokkos) to run on CPUs and NVIDIA and AMD GPUs.
 
 ![Mallard simulations](./docs/images/hero.gif)
 
-*A 2D Riemann problem on 16.8M quadrilaterals; a cellular detonation in 2H2-O2-7Ar on 19.2M hexahedra, front speed within 0.2% of Chapman-Jouguet; the Taylor-Green vortex at Re = 1600 on 256³ hexahedra, peak dissipation within 0.3% of the spectral DNS; autoignition of stratified lean H2/air at 41 atm ([`examples/`](https://matthewbonanni.github.io/mallard/docs/examples/)).*
+*A 2D Riemann problem on 16.8M quadrilaterals; a cellular detonation in 2H2-O2-7Ar on 19.2M hexahedra; the Taylor-Green vortex at Re = 1600 on 256³ hexahedra; autoignition of stratified lean H2/air at 41 atm ([examples](https://matthewbonanni.github.io/mallard/docs/examples/)).*
 
 <table><tr><td>
 
-**What's new**
+**What's new in 0.12.0**
 
-- **Automatic structured fast path** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/#cell-numbering)): Mallard finds the structured blocks in any mesh, uniform, stretched or warped, reads their stencils by index and shares TENO tables between cells of the same shape; one A100-80GB runs 13.1M TENO5 cells, where 0.10.0 ran out of memory above 2M, and `teno5_3d` steps 1.41x faster
-- **[Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/)**: flamelet/progress-variable (FPV) tables, with LES and thickened flames
-- **[Lagrangian particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/)**: tracer and solid particles on the high-order reconstruction
-- **[C++ API](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/)** to run cases from your own program, and a **[Python package](https://matthewbonanni.github.io/mallard/docs/guide/python/)** for output files and post-processing
-- **[Desktop GUI](https://github.com/MatthewBonanni/mallard-gui)**, in progress: case setup, runs and results
+- [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack install mallard` from Spack's built-in packages; Kokkos, HDF5 and toml11 no longer bundled
+- [Sessions and remote control](https://matthewbonanni.github.io/mallard/docs/guide/session/): `mallard session` (JSON-RPC) and `mallard ctl` for the GUI and scripts
+- [Continuous output](https://matthewbonanni.github.io/mallard/docs/guide/output/#continuous-volumes): `continuity = "C0"` snapshots, surfaces and probes, also on curved meshes
+- [Positivity limiter](https://matthewbonanni.github.io/mallard/docs/guide/numerics/#positivity-limiter) for any reconstruction, and entropy-stable hybrid fluxes
+- [Rotating frames](https://matthewbonanni.github.io/mallard/docs/guide/sources/#rotating-frame), non-reflecting inlets, and particle crossings, fluxes and trajectories
 
 </td></tr></table>
 
 ## Features
 
-**Meshes** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/meshes/))
+**[Meshes](https://matthewbonanni.github.io/mallard/docs/guide/meshes/)**
 
-- 2D: triangles, quadrilaterals; 3D: tetrahedra, hexahedra, prisms, pyramids, mixed
-- Gmsh, CGNS, Fluent, OpenFOAM, HDF5; generated boxes and annuli
-- Translational and rotational periodicity; axisymmetry
-- Curved high-order boundaries
+- Triangles and quadrilaterals; tetrahedra, hexahedra, prisms, pyramids, and mixed
+- Gmsh, CGNS, Fluent, OpenFOAM, and HDF5; generated boxes and annuli
+- Periodicity (translational, rotational), axisymmetry, and curved high-order boundaries
 
-**Numerics** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/numerics/))
+**[Numerics](https://matthewbonanni.github.io/mallard/docs/guide/numerics/)**
 
-- [TENO-E](https://doi.org/10.1007/s10915-025-02918-w) reconstruction, orders 3–6, every cell type ([what is original](https://matthewbonanni.github.io/mallard/docs/numerics/originality/))
-- High order by default: equal accuracy at a fraction of second-order cost on smooth flow ([measured](https://matthewbonanni.github.io/mallard/docs/guide/numerics/#why-high-order))
-- Riemann solvers: Rusanov, HLL, HLLC, Roe, RHLL; low-Mach correction
-- Explicit Runge-Kutta: fixed CFL number or error-controlled steps
+- [TENO-E](https://doi.org/10.1007/s10915-025-02918-w) reconstruction, orders 3–6, on every cell type ([what is original](https://matthewbonanni.github.io/mallard/docs/numerics/originality/))
+- High order by default: equal accuracy at a fraction of second-order cost ([measured](https://matthewbonanni.github.io/mallard/docs/guide/numerics/#why-high-order))
+- Rusanov, HLL, HLLC, Roe, and RHLL Riemann solvers; explicit Runge-Kutta with fixed or error-controlled steps
 
-**Physics** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/physics/))
+**[Physics](https://matthewbonanni.github.io/mallard/docs/guide/physics/)**
 
-- Compressible Euler and Navier-Stokes
-- Thermally perfect mixtures; finite-rate chemistry from [Cantera](https://cantera.org) mechanisms
-- Detailed transport, Soret diffusion, optically thin radiation
-- Source terms and sponges as expressions over named [regions](https://matthewbonanni.github.io/mallard/docs/guide/geometry/#regions)
-- Regions: arrays of copies, moving with `t`, wrapping across periodic boundaries, solution-defined (`T > 1500`, isosurfaces)
-- Regions from watertight [STL and OBJ solids](https://matthewbonanni.github.io/mallard/docs/guide/geometry/#regions-from-cad-surfaces), in their drawing units
+- Compressible Euler and Navier-Stokes; thermally perfect mixtures from [Cantera](https://cantera.org) mechanisms
+- [Finite-rate chemistry](https://matthewbonanni.github.io/mallard/docs/guide/thermochemistry/#finite-rate-chemistry): stiff Rosenbrock or BDF integration in every cell, with Strang or SIMPLER splitting
+- [Tabulated chemistry](https://matthewbonanni.github.io/mallard/docs/guide/flamelet/): flamelet/progress-variable (FPV) tables, with LES and thickened flames
+- Detailed transport, Soret diffusion, and optically thin radiation
+- [Rotating reference frames](https://matthewbonanni.github.io/mallard/docs/guide/sources/#rotating-frame): Coriolis and centrifugal forces, for rotor and swirler sectors without mesh motion
+- Sources and sponges as expressions over [regions](https://matthewbonanni.github.io/mallard/docs/guide/geometry/#regions): moving, periodic, solution-defined, or from STL and OBJ solids
 
-**Large-eddy simulation** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/les/))
+**[Large-eddy simulation](https://matthewbonanni.github.io/mallard/docs/guide/les/)**
 
-- Sigma, WALE, Vreman, Smagorinsky models; kinetic-energy-preserving hybrid flux
-- Thickened flames with dynamic efficiency; synthetic turbulent inflow
-- Wall models: Griffin-Fu-Moin compressible, equilibrium ODE
+- Sigma, WALE, Vreman, and Smagorinsky models; kinetic-energy-preserving hybrid flux
+- Thickened flames, synthetic turbulent inflow, and wall models (Griffin-Fu-Moin, equilibrium ODE)
 
-**Particles** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/particles/))
+**[Particles](https://matthewbonanni.github.io/mallard/docs/guide/particles/)**
 
-- Lagrangian tracers on the high-order reconstructed velocity; pathlines at the scheme's spatial and integrator's temporal order
-- Solid particles: Stokes, Schiller-Naumann, Singh et al. (compressible, rarefied) drag; gravity, pressure-gradient, added-mass, Saffman lift; Ranz-Marshall heat transfer
-- Exponential integration of stiff particles; time step independent of particles
-- Wall bounces with restitution, located within the step; deposition on sticking walls
-- Path quantities: time integrals, extrema, first times, turns about an axis; particle probes over regions
-- GPUs and MPI; bitwise identical on any rank count and across restarts
+- Tracers on the high-order velocity; solid particles with compressible and rarefied drag, lift, and heat transfer
+- Evaporating droplets (d²-law, Abramzon-Sirignano) of named CoolProp liquids
+- Two-way coupling conserving momentum and energy to round-off; wall bounces and deposition
+- Injectors at points, boundaries, and regions; bitwise identical on any rank count
 
-**Boundary conditions** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/boundary_conditions/))
+**[Boundary conditions](https://matthewbonanni.github.io/mallard/docs/guide/boundary_conditions/)**
 
-- Walls, inlets, outlets, far field, symmetry; composable options: NSCBC, averaging, turbulence, wall models
-- Every value a number or an expression of x, y, z, t
-- Profiles in boundary coordinates (wall distance, position along the boundary, radius, angle)
-- Profiles from data files (tables, point clouds) in those coordinates
+- Walls, inlets, outlets, far field, and symmetry, combined with NSCBC, averaging, turbulence, or wall models
+- Any value a number, an expression of x, y, z, and t, or a profile from a data file
 
-**Performance** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/performance/))
+**[Performance](https://matthewbonanni.github.io/mallard/docs/guide/performance/)**
 
-- CPUs (OpenMP, threads), NVIDIA and AMD GPUs; single or double precision
-- MPI: GPU-aware or NCCL halo exchange overlapped with computation; multi-jagged, Hilbert-curve or graph partitioning
-- Whole time step as one CUDA graph
-- Bitwise identical on any rank count; bitwise restarts
+- CPUs (OpenMP, threads) and NVIDIA and AMD GPUs; single or double precision
+- MPI with GPU-aware or NCCL halo exchange overlapped with computation; the whole step as one CUDA graph
+- Automatic [structured fast path](https://matthewbonanni.github.io/mallard/docs/guide/performance/#structured-fast-path) on unstructured meshes; walls and irregular cells stay unstructured
+- Bitwise identical on any rank count and across restarts
 
-**Input and output** ([guide](https://matthewbonanni.github.io/mallard/docs/guide/input_files/))
+**[Input and output](https://matthewbonanni.github.io/mallard/docs/guide/input_files/)**
 
-- TOML input with units (`p = "1 atm"`); errors name the key, line and fix
-- Initial states: expressions, layered regions, tables, divergence-free synthetic turbulence of a prescribed spectrum
-- Command-line tools ([guide](https://matthewbonanni.github.io/mallard/docs/guide/cli/)):
-    - `mallard check`: pre-run checks; mesh-quality and stencil fields for ParaView; every cell's stencils in one file; `--view` for an annotated image and ParaView file of domain, boundaries, regions
-    - `mallard ctl`: steer a running job
-    - `mallard diff`: compare two solutions
-    - `mallard info`: inspect any output file
-    - `mallard new`: case templates
-    - `mallard pack`: one archive that reproduces a run; SHA-256 manifest, `--verify`
-    - `mallard post average`: means, RMS, Reynolds and Favre covariances, plane averages, PDFs, conditional statistics
-    - `mallard post convergence`: observed order, Richardson extrapolation, [grid convergence index](https://matthewbonanni.github.io/mallard/docs/guide/convergence/) across resolutions
-    - `mallard post derive`: derived fields
-    - `mallard post extract`: probes and region integrals from existing output
-    - `mallard post flame`: premixed flame position, thermal thickness, consumption and displacement speeds
-    - Tab completion: bash, zsh, fish
-- Triggers on time, probes, forces, integrals: stop, write restart or snapshot, start or stop statistics, log, change a setting; steps land exactly on tested times
-- [Run report](https://matthewbonanni.github.io/mallard/docs/guide/output/#run-report-reporthtml) `report.html` per run: outcome, configuration, health, monitor plots, cost, output; self-contained ([sample](https://matthewbonanni.github.io/mallard/docs/images/guide/run_report_sample.html))
-- [Divergence report](https://matthewbonanni.github.io/mallard/docs/guide/running/#the-divergence-report) on failure: where, when, ranked likely causes with evidence, what to try
-- VTKHDF output for ParaView
-- [Derived fields](https://matthewbonanni.github.io/mallard/docs/guide/output/#derived-fields), in the run or via `mallard post derive`: Mach number, stagnation state, entropy, Q-criterion, λ₂, enstrophy, helicity, numerical schlieren, pressure coefficient; flames: mixture fraction, progress variable, flame index, scalar dissipation
-- Probes on points, curves, surfaces, boundaries, regions
-- Statistics, spectra, phase averages, PDFs, conditional statistics (on mixture fraction or progress variable)
-- Initial-transient detection and confidence intervals (MSER-5, batch means): start statistics, stop at convergence
-- [C++ API](https://matthewbonanni.github.io/mallard/docs/guide/cpp_api/): step a case from your program, same results as `mallard -i`; CMake package (`find_package(Mallard)`)
-- [Python package](https://matthewbonanni.github.io/mallard/docs/guide/python/): output files as numpy arrays via Mallard's reader; post-processing commands as functions
+- TOML input with units (`p = "1 atm"`); errors name the key, the line, and the fix
+- [Command-line tools](https://matthewbonanni.github.io/mallard/docs/guide/cli/): `check`, `ctl`, `diff`, `info`, `input resolve`, `new`, `pack`, `post` (statistics, signals, convergence, derived fields, flames), `session` (JSON-RPC for programs), and `table check`
+- [Triggers](https://matthewbonanni.github.io/mallard/docs/guide/running/#triggers) on probes, forces, and reductions over regions (`max(T, "domain") > 2500`)
+- A self-contained [run report](https://matthewbonanni.github.io/mallard/docs/guide/output/#run-report-reporthtml) per run and a [divergence report](https://matthewbonanni.github.io/mallard/docs/guide/running/#the-divergence-report) on failure
+- VTKHDF output for ParaView; probes, statistics, spectra, PDFs, and [derived fields](https://matthewbonanni.github.io/mallard/docs/guide/output/#derived-fields)
 
-**Verification and validation** ([cases](https://matthewbonanni.github.io/mallard/validation/))
+**[Verification and validation](https://matthewbonanni.github.io/mallard/validation/)**
 
-- 40 [examples](https://matthewbonanni.github.io/mallard/docs/examples/) vs exact solutions, other codes, DNS, experiments ([verification and validation cases](https://matthewbonanni.github.io/mallard/validation/))
-- 1,600+ tests; [verification manual](https://matthewbonanni.github.io/mallard/docs/verification/) of measured convergence orders
-- CPU and GPU CI before every merge; [performance dashboard](https://matthewbonanni.github.io/mallard/docs/dashboard/)
-- Every method and reference cited in [docs/references.md](https://matthewbonanni.github.io/mallard/docs/references/)
+- 40 [examples](https://matthewbonanni.github.io/mallard/docs/examples/) against exact solutions, other codes, DNS, and experiments
+- 1,600+ tests; a [verification manual](https://matthewbonanni.github.io/mallard/docs/verification/) of measured convergence orders
+- CPU and GPU CI before every merge; a [performance dashboard](https://matthewbonanni.github.io/mallard/docs/dashboard/)
 
-## Installing
+## Get started
 
-| | Best for |
+**1. Install it.** Pick the line for your machine:
+
+| Your machine | Install |
 |---|---|
-| Container: `ghcr.io/matthewbonanni/mallard` (CPU) or `:cuda` (NVIDIA); Docker, Apptainer, Kubernetes | Trying Mallard; workstations; GPU nodes; Kubernetes |
-| Portable Linux binaries, **CPU only** (MPICH or Open MPI), each release since 0.11.0 | Linux CPU clusters; no container runtime (GPUs: container or Spack) |
-| [Spack](https://spack.io): `spack install mallard` (this repository's package) | Clusters: your compilers, MPI, GPUs |
-| From source with CMake | Development: tests, fuzzing, sanitizers, warnings as errors |
+| Cluster, supercomputer, or workstation (Linux or macOS), CPUs or GPUs | `spack install mallard` with [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): built for your compilers, MPI, and GPUs (`+cuda cuda_arch=80` for an A100) |
+| Linux, with no compiler | A [portable binary](https://matthewbonanni.github.io/mallard/docs/installation/#portable-binaries): download, unpack, and run |
+| Docker or Apptainer | The [container](https://matthewbonanni.github.io/mallard/docs/installation/#container) `ghcr.io/matthewbonanni/mallard` (`:cuda` for NVIDIA GPUs) |
 
-Quick CPU build:
+Check the install with `mallard install verify`. The [installation guide](https://matthewbonanni.github.io/mallard/docs/installation/) has a copy-paste quick start for each, and covers building from source and every option.
 
-```sh
-git clone --recursive https://github.com/MatthewBonanni/mallard.git && cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_THREADS=ON
-cmake --build build -j
-```
-
-- [Installation](https://matthewbonanni.github.io/mallard/docs/installation/): containers, portable binaries, Spack, GPU and MPI builds, every CMake option
-- [Supported platforms](https://matthewbonanni.github.io/mallard/docs/installation/#supported-platforms): GCC 15+, Clang 22+ or Xcode 26.4+; CMake 4.2+; Linux (x86-64, arm64), macOS; GPUs: CUDA 13.4, ROCm, oneAPI
-- [Feature matrix](https://matthewbonanni.github.io/mallard/docs/guide/features/): which features combine (validated, verified, implemented, rejected, untested)
-
-## Running
+**2. Run a case.**
 
 ```sh
-cd examples/riemann_2d
-mallard -i input.toml --kokkos-num-threads=8                   # installed (container, portable binaries, Spack)
-../../build/src/mallard -i input.toml --kokkos-num-threads=8   # source build
+mallard new cylinder && cd cylinder
+mallard check input.toml
+mallard -i input.toml
 ```
 
-- `mallard list templates`: ready-to-run templates; `mallard new cylinder` creates a case with mesh, run and plot scripts
-- `mallard check input.toml`: check a case before a long run
-- `mallard list fields|keys input.toml`: a case's output fields and input keys
-- `mallard ctl <run-dir> status|stop`: steer a running case
-- `mallard info solut`: what a run wrote
-- `report.html`: open first
-- `mallard test`: an install's test suites (`./build/src/mallard test` in a build tree)
+Open `report.html` in the run directory to follow it. Next: the [tutorials](https://matthewbonanni.github.io/mallard/docs/tutorials/), the [examples](https://matthewbonanni.github.io/mallard/docs/examples/), and the [user guide](https://matthewbonanni.github.io/mallard/docs/guide/input_files/).
 
-Next:
+## Desktop app
 
-- [Tutorials](https://matthewbonanni.github.io/mallard/docs/tutorials/): start here
-- [`examples/`](https://matthewbonanni.github.io/mallard/docs/examples/): complete cases
-- [User guide](https://matthewbonanni.github.io/mallard/docs/guide/input_files/): by topic
-- [`docs/input.md`](https://matthewbonanni.github.io/mallard/docs/input/): every input key
-- [Running on clusters](https://matthewbonanni.github.io/mallard/docs/guide/parallel/#running-on-clusters): MPI, job scripts
-- [`tools/`](https://matthewbonanni.github.io/mallard/docs/tools/): plotting, animation
-- [Python package](https://matthewbonanni.github.io/mallard/docs/guide/python/): your own analysis
+Prefer a GUI? [Mallard's desktop app](https://github.com/MatthewBonanni/mallard-gui) sets up, runs, and analyzes simulations, on your machine or on a cluster over SSH, for macOS, Linux, and Windows[^windows]: [download it](https://github.com/MatthewBonanni/mallard-gui/releases).
+
+| | |
+|---|---|
+| ![Case setup](https://raw.githubusercontent.com/MatthewBonanni/mallard-gui/main/docs/images/case-setup.png) | ![Results](https://raw.githubusercontent.com/MatthewBonanni/mallard-gui/main/docs/images/results.png) |
+
+- Case setup with a property inspector, presets, and `mallard check` on every edit; the mesh, boundaries, regions, and probes with drag handles
+- Cost and memory estimates before a run; live plots, health alerts, and changes to a running case
+- Results where the run is: snapshots, probes, statistics, spectra, force coefficients, and run comparison
+- Remote runs on Slurm, PBS, LSF, and Kubernetes, with Mallard installed there for you
+
+[^windows]: On Windows, the app runs simulations only on a remote machine with a [supported operating system](https://matthewbonanni.github.io/mallard/docs/installation/#supported-platforms); local runs are not supported.
 
 ## Contributing
 
-- Bug reports, questions and pull requests welcome
-- [CONTRIBUTING.md](https://matthewbonanni.github.io/mallard/docs/contributing/): building, testing, style ([Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html), warnings as errors), CI
-- Pull requests include tests, documentation, an example and a [changelog fragment](changelog/README.md) for [CHANGELOG.md](CHANGELOG.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md) applies to everyone
+- Bug reports, questions, and pull requests welcome; see [CONTRIBUTING.md](https://matthewbonanni.github.io/mallard/docs/contributing/)
+- The [Code of Conduct](CODE_OF_CONDUCT.md) applies to everyone
 
 ## Citing
 
-- Mallard: [doi:10.5281/zenodo.23112953](https://doi.org/10.5281/zenodo.23112953) or your version's Zenodo DOI; metadata in [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository")
-- The papers behind the methods you use ([docs/references.md](https://matthewbonanni.github.io/mallard/docs/references/))
+- Mallard: [doi:10.5281/zenodo.23112953](https://doi.org/10.5281/zenodo.23112953) or your version's DOI ([CITATION.cff](CITATION.cff))
+- The [papers behind the methods](https://matthewbonanni.github.io/mallard/docs/references/) you use
 
 ## License
 
-- [Apache License, Version 2.0](LICENSE); redistributions and derivative works keep the attribution in [NOTICE](NOTICE)
-- Versions 0.1.0–0.6.0: AGPL v3.0
-- Code and data derived from [Cantera](https://cantera.org): BSD 3-Clause ([licenses/Cantera-BSD-3-Clause.txt](licenses/Cantera-BSD-3-Clause.txt))
-- Expression language derived from [exprtk](https://www.partow.net/programming/exprtk/): MIT ([licenses/exprtk-MIT.txt](licenses/exprtk-MIT.txt))
+- [Apache 2.0](LICENSE), with the attribution in [NOTICE](NOTICE); versions 0.1.0–0.6.0 are AGPL v3.0
+- Parts derived from [Cantera](https://cantera.org) ([BSD 3-Clause](licenses/Cantera-BSD-3-Clause.txt)) and [exprtk](https://www.partow.net/programming/exprtk/) ([MIT](licenses/exprtk-MIT.txt))
 
 ---
 

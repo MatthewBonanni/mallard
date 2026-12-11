@@ -25,7 +25,7 @@ interval = 10
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
 [`turbulent_inflow_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#turbulent-inflow-duct),
 [`forced_isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#forced-isotropic-turbulence)
-and 4 more.
+and 5 more.
 
 `[statistics]` keeps running time averages and covariances per cell, on the
 device, without communication: bitwise the same on any number of ranks, and
@@ -82,9 +82,9 @@ monitored values, cell by cell.
 - `confidence` (default 0.95) sets the confidence. Restart files carry the
   batches, so a continued run continues them bitwise.
 - A probe's `min` and `max` of intervals that are all NaN are `inf` and
-  `-inf`, so a trigger such as `line_max_CI_MEAN_P < 0.01` holds before two
+  `-inf`, so a trigger such as `line_MAX_CI_MEAN_P < 0.01` holds before two
   batches have closed. Require a closed interval too:
-  `line_max_CI_MEAN_P < 0.01 and line_min_CI_MEAN_P < 1e300`.
+  `line_MAX_CI_MEAN_P < 0.01 and line_MIN_CI_MEAN_P < 1e300`.
 
 **Favre averages** are not computed directly. Favre means follow exactly from
 Reynolds statistics that include `RHO`: with `fields = ["RHO", "U_X", "U_Y", ...]`
@@ -156,9 +156,14 @@ averaged directions together,
 
 adding the dispersive part (the spatial variation of the time means); Favre
 columns are weighted by volume times `MEAN_RHO`. The CSV, `average/average.csv`,
-holds the kept coordinates, `n_cells`, then each column, and is the `profile`
+holds the kept coordinates, `N_CELLS`, then each column. Under its header, a
+comment `# mallard-profile {...}` describes it as a
+[profile file](boundary_conditions.md#profile-files-metadata-and-rescaling):
+its coordinates, the unit of each column (none in a nondimensional case) and
+the command and snapshots that made it. So it is, as written, the `profile` of
 [synthetic turbulence](boundary_conditions.md#synthetic-turbulence-turbulence)
-reads. `--statistics` does the same to the `MEAN_`, `COV_` (and
+or a `[[boundaries.data]]` or `[[initialize.data]]` file that `scale`
+rescales to another inlet. `--statistics` does the same to the `MEAN_`, `COV_` (and
 `FAVRE_`) fields a snapshot of a run's `[statistics]` holds, pairing
 `COV_<a>_<b>` with `MEAN_<a>` and `MEAN_<b>` where both are there.
 
@@ -170,9 +175,9 @@ own state, as `mallard post extract` places it, and the averages are over the
 region in space and time together: `average/average_reductions.csv` holds
 
 - the time-weighted mean measure of the region;
-- `integral_MEAN_<a>`, the time-weighted mean of the integral of each field
-  over it, and `integral_MEAN_<a>_<b>` of each product of `--products`;
-- `mean_MEAN_<a>`, the mean integral over the mean measure, and the
+- `INTEGRAL_MEAN_<a>`, the time-weighted mean of the integral of each field
+  over it, and `INTEGRAL_MEAN_<a>_<b>` of each product of `--products`;
+- `MEAN_MEAN_<a>`, the mean integral over the mean measure, and the
   covariances of these means, `COV_<a>_<b>` (mean integral of `a b` over the
   mean measure, less the product of the means), with `RMS_<a>`;
 - with `--favre`, `FAVRE_MEAN_<a>`, the mean integral of `RHO a` over the mean
@@ -189,7 +194,7 @@ With `--homogeneous`, a filled region gives a profile of the same averages per
 row: each cell weighs the time average of its measure in the region, so a
 row's `MEAN_<a>` is the time average of the integral of `a` over the region's
 cells in that row over the time average of their measure (a conditional
-average), and its `n_cells` counts the cells the region reached in some
+average), and its `N_CELLS` counts the cells the region reached in some
 snapshot. `--snapshot` and `--conditional` are errors with such a region: its
 averages are integrals, not fields on cells.
 
@@ -287,6 +292,7 @@ weight = "mass"                  # density-weighted (Favre); default "volume"
 ```
 
 *Used in:*
+[`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence).
 
 Use these for flame DNS and LES: the PDF of the mixture fraction (Bilger) or
@@ -354,6 +360,83 @@ averaged over 0.1 to 0.3 ms: heat is released lean of the stoichiometric
 mixture fraction (0.51), where the mixture is hottest
 (`tools/docs/runs.py conditional`).*
 
+### Droplets and sprays
+
+```toml
+[[statistics.conditional]]
+on = "MIXTURE_FRACTION"            # of the gas in each droplet's cell
+particles = true                   # the samples are the droplets
+fields = ["D_P", "MDOT_P"]         # diameter and evaporation rate
+weight = "number"                  # droplets (parcels by their weight); or "mass"
+bins = 25
+range = [0.0, 0.5]
+```
+
+For spray flames: the PDF of the mixture fraction the droplets see, and their
+diameter, temperature, mass and evaporation rate on it, the statistics that
+tell where droplets evaporate and burn (in the lean or rich mixture, near or
+away from the stoichiometric one) and that spray combustion models are built
+from ([Réveillon & Vervisch 2005](../references.md#reveillon-vervisch-2005)).
+With `particles = true` an entry samples the [particles](particles.md)
+instead of the cells. Each sample adds every particle, weighted by the
+particles of its parcel (or their mass) times its cell's fraction in `region`
+and the time since the previous sample, to the bin of its values of `on`.
+A variable of `on` or `fields` is one of the particle's own, else a field of
+its cell:
+
+| Variable | Meaning | Particles |
+|---|---|---|
+| `D_P` | Diameter | Solid particles and droplets |
+| `T_P` | Temperature | With heat transfer, and droplets |
+| `M_P` | Mass of one particle | Solid particles and droplets |
+| `MDOT_P` | Evaporation rate, the mass a droplet loses per time (negative: condensation) | Droplets |
+| `V_X`, `V_Y`, `V_Z` | Velocity | Solid particles and droplets |
+| any `[statistics]` field | Its value in the particle's cell: `MIXTURE_FRACTION`, `T`, `Y_<species>`, `HRR`, ... | Every type |
+
+| Key | Default | Meaning |
+|---|---|---|
+| `particles` | `false` | Sample the particles: each is a sample, at the gas values of its cell |
+| `weight` | `"number"` with `particles` | `"number"`: the particles of each parcel (its `weight`); `"mass"`: their mass |
+
+The other keys are those of the cell entries above. When every variable of
+`on` is a cell field, the cells are binned too, by volume, and the file gets a
+column after `PDF`: `NUMBER_DENSITY`, the particles per volume of the gas in
+the bin (by `"mass"`, `MASS_DENSITY`, their mass per volume), averaged over
+the samples as the ratio of the time integrals. That is the conditional mean of
+the dispersed-phase field `PARTICLE_NUMBER_DENSITY` without deposition
+(`deposition_width = 0`), from the particles themselves.
+
+- `PDF` is that of the droplets, not of the gas: where it is high and the
+  cells' PDF (a cell entry on the same `on`) is low, the droplets gather.
+  `NUMBER_DENSITY` is their ratio, scaled.
+- `MDOT_P` is the rate of the droplet's film model in the gas of its cell, as
+  [evaporation](particles.md#evaporating-droplets) computes it, without the
+  limit that lets a droplet vanish within a step; the mean of `MDOT_P` by
+  `"number"` times `NUMBER_DENSITY` is the vapor released per volume and time
+  in the bin.
+- Gas fields are the averages of the particle's cell, as the droplets see the
+  composition: resolve the vapor around the droplets, or `on` is that of the
+  smeared cell.
+- A bin no particle reached holds `nan` means and a `NUMBER_DENSITY` of 0 if
+  some cell reached it, `nan` if none did.
+- Particle entries sample on the device as cell entries do, exact (fixed
+  point) and bitwise the same on any number of ranks, with and without step
+  graphs, and across restarts; `mallard post average` has no particles, and
+  refuses them.
+
+![Droplet statistics on the mixture fraction in an evaporating methane spray: droplet and gas PDFs, the droplets' mean diameter and evaporation rate, and their number per volume](../images/guide/spray_conditional-light.svg#gh-light-mode-only)
+![Droplet statistics on the mixture fraction in an evaporating methane spray: droplet and gas PDFs, the droplets' mean diameter and evaporation rate, and their number per volume](../images/guide/spray_conditional-dark.svg#gh-dark-mode-only)
+
+*The example `methane_spray` (480 parcels of liquid methane at 60 µm in air at
+1400 K, which autoignites around them), averaged over the droplets' 0.7 ms
+life. Left: most of the gas is lean, while the droplets sit in their own
+vapor, mostly at Z = 0.15 to 0.35. Middle: ⟨d | Z⟩ (± its RMS) falls from
+59 µm in the air to 14 µm in the richest bins, and the evaporation rate
+peaks at 245 µg/s at Z = 0.11, beside the flame. Right: the droplets'
+number per volume grows with Z, where the gas's heat release (peak
+1.1 GW/m³ at Z = 0.06, near Z<sub>st</sub>) has vanished
+(`tools/docs/particle_evaporation.py spray_conditional`).*
+
 ## Convergence: `[statistics.convergence]`
 
 ```toml
@@ -363,17 +446,17 @@ products = ["U_X*U_X", "U_X*U_Y"]
 interval = 10
 
 [statistics.convergence]
-signals = ["wall_integral_TAU_WALL_X", "integrals_kinetic_energy"]
+signals = ["wall_INTEGRAL_TAU_WALL_X", "integrals_KINETIC_ENERGY"]
 tolerance = 0.01                    # converged at +-1% of the means
 
 [[triggers]]
 name = "developed"
-when = "convergence_stationary"     # the initial transient has ended
+when = "convergence_STATIONARY"     # the initial transient has ended
 do = "start statistics"
 
 [[triggers]]
 name = "converged"
-when = "convergence_converged"      # every interval within the tolerance
+when = "convergence_CONVERGED"      # every interval within the tolerance
 do = "stop"
 ```
 
@@ -390,17 +473,17 @@ point, with the same names), one sample each time the monitor writes one.
   first half of the series; a minimum at the end of that half means the
   signal still drifts. MSER-5 runs again each time a signal's series has
   grown by 5%. Once it has accepted a start for every signal, the run is
-  *stationary* (and stays so), from the latest start, `t_stationary`. A
+  *stationary* (and stays so), from the latest start, `T_STATIONARY`. A
   longer series can show that a slow transient lasted longer: each accepted
-  start replaces the previous one, and `t_stationary` moves with it.
+  start replaces the previous one, and `T_STATIONARY` moves with it.
 - **Confidence intervals** on the mean and on the variance of each signal, of
-  the samples after `t_stationary` (and, once the `[statistics]` averages
+  the samples after `T_STATIONARY` (and, once the `[statistics]` averages
   run, after their start, so the intervals are those of the samples the
   averages cover): non-overlapping batch means (Schmeiser 1982) with
   Student's t, which account for the samples' correlation in time; the
   variance is the mean of `(x - mean)^2`.
 - **Integrated autocorrelation time** `tau` (in samples, by Sokal's automatic
-  window) and the effective sample size `n_eff = samples / tau`: how many
+  window) and the effective sample size `N_EFF = samples / tau`: how many
   independent samples the run holds.
 - **Converged** (with `tolerance`): stationary, every interval within
   `tolerance` times the mean (and `variance_tolerance` times the variance),
@@ -418,13 +501,13 @@ point, with the same names), one sample each time the monitor writes one.
 | `file` | `convergence.csv` | Output CSV, a row each time a signal has a new sample |
 
 The values, a row of `file` and the monitor `convergence` of the run record,
-are `stationary` (0 or 1), `t_stationary`, `converged` (with `tolerance`) and,
-per signal, `<signal>_mean`, `_ci` (the half width), `_variance`,
-`_variance_ci`, `_tau`, `_n_eff` and `_samples`; they are NaN before the run
-is stationary. Triggers read them as `convergence_<value>`, e.g.
-`convergence_stationary`, `convergence_integrals_kinetic_energy_ci`: start
+are `STATIONARY` (0 or 1), `T_STATIONARY`, `CONVERGED` (with `tolerance`) and,
+per signal, `<signal>_MEAN`, `_CI` (the half width), `_VARIANCE`,
+`_VARIANCE_CI`, `_TAU`, `_N_EFF`, `_SAMPLES` and `_NONFINITE`; all but `_NONFINITE`
+are NaN before the run is stationary. Triggers read them as `convergence_<value>`, e.g.
+`convergence_STATIONARY`, `convergence_integrals_KINETIC_ENERGY_CI`: start
 the statistics or stop the run with them, as above, or with a tolerance of
-your own (`convergence_forces_cylinder_Fy_pressure_ci < 1e-3` for a mean near
+your own (`convergence_forces_cylinder_F_Y_PRESSURE_CI < 1e-3` for a mean near
 zero, where a relative tolerance means nothing). Restart files carry the
 histories, so a continued run keeps them.
 
@@ -433,10 +516,18 @@ histories, so a continued run keeps them.
   domain converge faster than any point; a point probe is the strict test.
 - Samples equally spaced in time (a probe's `time_interval`) are best: a
   sample is a sample, whatever time separates it from the last.
+- A sample that is not finite (NaN or infinite) means the run diverged:
+  `CONVERGED` is 0 from then on, `<signal>_NONFINITE` counts such samples,
+  and the first prints the warning
+  [`W-CONVERGENCE-NONFINITE`](running.md#w-convergence-nonfinite). The
+  other values leave the sample out, so they stay finite.
 - The statistics start when the trigger fires, after the transient has been
-  detected, not at `t_stationary`: what came before was not kept.
+  detected, not at `T_STATIONARY`: what came before was not kept.
 - Costs nothing on the device: the analysis runs on the host each time a
   signal has a new sample, on every rank alike.
+- After a run, [`mallard post signal`](output.md#spectra-and-statistics-of-a-column-mallard-post-signal)
+  gives the same transient, intervals and verdict for any column of a probe,
+  force or integral file, signals or not.
 
 ## See also
 

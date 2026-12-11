@@ -38,14 +38,19 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 [Installation](docs/installation.md) covers building in full. For development:
 
 ```sh
-git clone --recursive https://github.com/MatthewBonanni/mallard.git
+git clone https://github.com/MatthewBonanni/mallard.git
 cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
     -DKokkos_ENABLE_THREADS=ON -DMallard_WARNINGS_AS_ERRORS=ON
 cmake --build build -j
 ./build/src/mallard test
 ```
 
+- The first configure downloads Kokkos and the other libraries into the build
+  directory ([Dependencies](docs/installation.md#dependencies)); their versions are
+  pinned in `cmake/dependencies.cmake` to full commit hashes, the one place to update
+  one. [Working on Kokkos](docs/installation.md#working-on-kokkos) covers building
+  against a local Kokkos checkout and carrying a Kokkos patch.
 - Build 3D in a separate directory with `-DMallard_DIM=3`; code that is not
   dimension specific must build and pass in both.
 - Run a subset while iterating: `./build/src/mallard test --gtest_filter='TENO*'`.
@@ -74,9 +79,10 @@ cmake --build build -j
 
 - **Style:** the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html),
   in C++20. Match the surrounding code where the two differ.
-- **Spelling:** American, everywhere: code, comments, messages and docs (`color`, `center`, `modeling`, `initialize`). `tools/dev/check_spelling.py` enforces it in CI.
+- **Spelling:** American, everywhere: code, comments, messages, and docs (`color`, `center`, `modeling`, `initialize`). `tools/dev/check_spelling.py` enforces it in CI.
+- **Oxford comma:** always, in every list of three or more (`x, y, and z`).
 - **Comments:** Doxygen (`/** ... */`, `@brief`, `@param`, `@return`) on every public
-  interface: classes, functions and members declared in headers. Elsewhere, keep
+  interface: classes, functions, and members declared in headers. Elsewhere, keep
   comments minimal: say *why* when it is not obvious, never restate *what* the code
   does. Rationale and measurements belong in the pull request or in `docs/design/`.
 - **Warnings are errors.** CI builds with `-DMallard_WARNINGS_AS_ERRORS=ON` on GCC,
@@ -105,6 +111,12 @@ cmake --build build -j
       `uint16_t` wrap the offset, and the build rejects them.
     - Data lives in `Kokkos::View`s in the default memory space; copy to the host
       with `Kokkos::deep_copy` (or a mirror) outside the time loop, not per step.
+    - Only contiguous subviews copy between host and device. A row range of a
+      View of rank 2 or more is contiguous in `LayoutRight` but not in `LayoutLeft`,
+      the default on CUDA and HIP, so its copy works on host backends and throws on
+      GPUs. Copy the whole View, pack the rows on the device first, or declare the
+      View `LayoutRight`; `tools/dev/check_subview_copies.py` (in `precheck.sh`)
+      flags such copies.
     - A View of rank 2 or more holds at most 2^32 entries: Kokkos computes its offset
       in 32 bits, which Mallard's copy of `Kokkos_View.hpp` makes unsigned
       (`src/CMakeLists.txt`), and every allocation is checked
@@ -154,7 +166,8 @@ that adds or changes behavior includes:
       `docs/design/`, and new references in [docs/references.md](docs/references.md);
     - figures drawn by a script in `tools/docs/` as a light/dark SVG pair
       (`python tools/docs/make_figures.py --mallard build/src/mallard`), never
-      hand-edited images;
+      hand-edited images; `figstyle.save` refuses a figure whose legend touches
+      its lines, markers, bars, histograms or filled areas;
     - a new output field in the units table of `src/io/field_units.cpp` (or the
       derived-field catalog `src/solver/derived_catalog.h`), and in the output
       guide's field table (`python tools/docs/fields.py --mallard build/src/mallard`).
@@ -243,7 +256,7 @@ fix and a `fixed` fragment; a documentation fix needs neither.
   and a test that reruns the test binary passes its own `--gtest_filter` (CI sets
   `GTEST_FILTER`) and unsets `GTEST_TOTAL_SHARDS` and `GTEST_SHARD_INDEX`.
   Documentation-only changes skip the build jobs (the run takes about a minute).
-- **`main` runs everything every 3 hours** when it has changed: every supported compiler
+- **`main` runs everything nightly** when it has changed: every supported compiler
   on x86-64 and arm64, macOS, Spack on RHEL 8 and 9, every CUDA version, the tutorials and
   case templates, and the fuzzers, so a full run never holds the runners PRs need. Each
   merge runs the gate on `main` too, unless it lands a tree that already passed the gate in
@@ -261,7 +274,7 @@ fix and a `fixed` fragment; a documentation fix needs neither.
   shared headers or anything the whole suite exercises needs the full run.
 - **Only the tests a change can affect**: `-f gtest_filter=<pattern>` runs only those tests
   in the backend jobs (`-*` for none), which still build and run their other checks in full.
-  Each push to `main` maps every test to the files it depends on (`coverage.yml`,
+  Each night `main` maps every test to the files it depends on (`coverage.yml`,
   `tools/dev/test_coverage.py`), and each backend job uploads its results as JUnit XML
   (`junit-<job>`), so the tooling that dispatches CI can pick the filter.
 - **Device builds**: CUDA, HIP (ROCm) and SYCL (oneAPI), 2D and 3D, compile only,
@@ -304,22 +317,6 @@ fix and a `fixed` fragment; a documentation fix needs neither.
   When GCC or LLVM releases a new major version, one PR adds it and drops the oldest:
   the CI jobs, the minimums in `CMakeLists.txt` and the Spack package's `conflicts`, and
   the docs, together. CUDA, ROCm and oneAPI releases move the device jobs the same way.
-
-## Releasing
-
-A maintainer releases version X.Y.Z in three steps:
-
-1. A release PR folds the changelog fragments into `CHANGELOG.md`
-   (`python3 tools/dev/changelog.py release X.Y.Z`) and bumps the version in
-   `CMakeLists.txt` and `CITATION.cff`; it lands like any other PR.
-2. `gh workflow run release.yml --ref main -f version=X.Y.Z` builds and smoke-tests the
-   container images, the portable binaries and the Spack package from `main`, pushes
-   the images, and only then creates the tag `vX.Y.Z` and a draft release holding the
-   archives and `release-manifest.json`. A failed build leaves no tag: fix it on `main`
-   and dispatch again.
-3. `gh release edit vX.Y.Z --draft=false --notes-file notes.md` publishes the draft with
-   the release notes (`python3 tools/dev/changelog.py notes X.Y.Z > notes.md`, then
-   edited), which also publishes the website.
 
 By contributing, you agree that your contributions are licensed under the
 [Apache License, Version 2.0](LICENSE).

@@ -1,0 +1,15 @@
+{
+ "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
+ "dimension": "length (m)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#regions",
+ "required": true,
+ "set_in": [
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml"
+ ],
+ "type": "array"
+}

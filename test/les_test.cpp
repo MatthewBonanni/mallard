@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -283,7 +284,7 @@ TEST(LESSolver, EddyViscosityUsesTheCellVolumeAsFilterWidth) {
     // from boundaries, on cells whose edges, areas and volumes all differ
     std::ostringstream s;
     const uint32_t nx = 12, ny = 7;
-    s << "[run]\nn_steps = 0\ncfl = 0.5\n[mesh]\ntype = \"" << MESH << "\"\nNx = " << nx << "\nNy = " << ny
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"" << MESH << "\"\nNx = " << nx << "\nNy = " << ny
       << "\nLx = 1.3\nLy = 0.6\n"
       << (N_DIM == 3 ? "Nz = 5\nLz = 0.45\n" : "")
       << "[initialize]\ntype = \"analytical\"\nrho = \"2.0\"\np = \"10.0\"\n"
@@ -337,7 +338,7 @@ TEST(LESSolver, ScottiWidthUsesTheExtentsOfEachCell) {
     // the extents' ratios (0.2, 0.5), against the volume width
     auto input = [](const std::string & width) {
         std::ostringstream s;
-        s << "[run]\nn_steps = 0\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = 8\nNy = 20\nNz = 10\n"
+        s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = 8\nNy = 20\nNz = 10\n"
           << "Lx = 0.8\nLy = 0.4\nLz = 0.5\n[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n"
           << "[initialize]\ntype = \"analytical\"\nrho = \"2.0\"\np = \"10.0\"\n"
           << "u = [\"0.4 * sin(7.853981633974483 * y)\", \"0.3 * sin(12.566370614359172 * z)\", "
@@ -417,7 +418,7 @@ TEST(LESSolver, DynamicConstantIsGalileanAndScaleInvariant) {
 
 TEST(LESSolver, BudgetSplitsTheKineticEnergyRateOfTheRightHandSide) {
     const uint32_t n = N_DIM == 2 ? 32 : 24;
-    auto solver = make_solver(periodic_box("cartesian", n, "[les]\nmodel = \"wale\"\nC = 0.5\n", "", "n_steps = 0\ncfl = 0.5\n"));
+    auto solver = make_solver(periodic_box("cartesian", n, "[les]\nmodel = \"wale\"\nC = 0.5\n", "", "n_steps = 1\ncfl = 0.5\n"));
     const KineticEnergyBudget b = solver->kinetic_energy_budget();
     const auto mesh = solver->get_mesh();
 
@@ -464,7 +465,7 @@ namespace {
  */
 std::string cubic_box(const uint32_t n, const std::string & les, const std::string & teno = "") {
     std::ostringstream s;
-    s << "[run]\nn_steps = 0\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = " << n << "\nNy = " << n
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = " << n << "\nNy = " << n
       << "\nLx = 1.0\nLy = 1.0\n" << (N_DIM == 3 ? "Nz = " + std::to_string(n) + "\nLz = 1.0\n" : "")
       << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\np = \"10.0\"\n"
       << (N_DIM == 3 ? "u = [\"0.3 * x^3 - 0.5 * x * y^2 + 0.2 * z^2\", \"0.4 * y^3 + 0.6 * x^2 * z\", "
@@ -574,6 +575,94 @@ TEST(LESReconstructionGradients, TroubledCellsKeepTheLeastSquaresGradients) {
     for (uint32_t c = 0; c < polynomial->get_mesh()->n_owned(); c++) {
         FOR_I_CONSERVATIVE EXPECT_EQ(polynomial->h_conservatives(c, i), least_squares->h_conservatives(c, i)) << c;
     }
+}
+
+namespace {
+
+/**
+ * @brief A channel of n x n cells (3D: x n / 2, periodic in z) between isothermal walls at rest (y = 0) and moving
+ *        (y = 1), with a velocity that varies along and across it, TENO5, viscous_gradients = "reconstruction"
+ *        and Smagorinsky's model.
+ */
+std::string wall_channel(const uint32_t n, const std::string & mesh, const std::string & les) {
+    std::ostringstream s;
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"" << mesh << "\"\nNx = " << n << "\nNy = " << n
+      << "\nLx = 1.0\nLy = 1.0\n"
+      << (N_DIM == 3 ? "Nz = " + std::to_string(n / 2) + "\nLz = 0.5\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+      << "[[periodic]]\nzones = [\"left\", \"right\"]\n"
+      << "[initialize]\ntype = \"analytical\"\nn_subdivisions = 6\nrho = \"1.0\"\np = \"1.0\"\n"
+      << "u = [\"0.5 * y + 0.3 * sin(2 * pi * x) * y * (1 - y)\", \"0.1 * cos(2 * pi * x) * y^2 * (1 - y)^2\""
+      << (N_DIM == 3 ? ", \"0\"]\n" : "]\n")
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = 1.0\n"
+      << "[[boundaries]]\nname = \"top\"\ntype = \"wall_isothermal\"\nT = 1.0\nu = "
+      << (N_DIM == 3 ? "[0.5, 0.0, 0.0]" : "[0.5, 0.0]") << "\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\nviscous_gradients = \"reconstruction\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 5\n"
+      << "[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\nmu = 1e-3\n"
+      << "[output]\ncheck_interval = 1000000\n" << les;
+    return s.str();
+}
+
+Gradient wall_channel_gradient(const double x, const double y) {
+    const double k = 2.0 * 3.14159265358979323846;
+    Gradient g{};
+    g[0] = {0.3 * k * std::cos(k * x) * y * (1 - y), 0.5 + 0.3 * std::sin(k * x) * (1 - 2 * y), 0.0};
+    g[1] = {-0.1 * k * std::sin(k * x) * y * y * (1 - y) * (1 - y),
+            0.1 * std::cos(k * x) * 2.0 * y * (1 - y) * (1 - 2 * y), 0.0};
+    return g;
+}
+
+} // namespace
+
+// With viscous_gradients = "reconstruction" the models take the polynomials' gradients too, the wall fits'
+// in the cells whose stencils mirror across a wall: in the eddy viscosity of a state, and in the gradients
+// each right-hand side's reconstruction writes, which are the state's
+TEST(LESReconstructionGradients, ViscousReconstructionGradientsCarryTheModelsThroughTheWallCells) {
+    const std::vector<std::string> meshes = N_DIM == 2 ? std::vector<std::string>{"cartesian", "cartesian_tri"}
+                                                       : std::vector<std::string>{"cartesian"};
+    for (const std::string & mesh : meshes) {
+        double nu_t[2][2] = {};
+        for (uint32_t m = 0; m < 2; m++) {
+            const uint32_t n = 8u << m;
+            auto solver = make_solver(wall_channel(n, mesh, SMAGORINSKY));
+            const auto grid = solver->get_mesh();
+            State rhs("rhs", grid->n_cells, 0);
+            solver->calc_rhs(solver->state(), rhs, 0.0_r);
+            // A copy: on host backends a mirror view is the view itself, which the state's pass overwrites
+            const auto g = Kokkos::create_mirror(Kokkos::HostSpace(), solver->get_les_velocity_gradients());
+            Kokkos::deep_copy(g, solver->get_les_velocity_gradients());
+            solver->eddy_viscosity_of_state(grid->n_cells);
+            solver->copy_device_to_host();
+            const auto mu_t = solver->get_les_coefficients();
+            const auto of_state = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), solver->get_les_velocity_gradients());
+            double sums[2][2] = {};
+            for (uint32_t c = 0; c < grid->n_owned(); c++) {
+                const double x = double(grid->h_cell_coords(c, 0)), y = double(grid->h_cell_coords(c, 1));
+                const Gradient exact = wall_channel_gradient(x, y);
+                const double delta = std::pow(double(grid->h_cell_measure(c)), 1.0 / N_DIM);
+                const uint32_t wall = (y < 1.0 / n || y > 1.0 - 1.0 / n) ? 1 : 0;
+                sums[0][wall] += std::fabs(double(mu_t(c, 0)) / (0.2 * 0.2 * delta * delta) -
+                                           D(SGSModel::SMAGORINSKY, exact));
+                sums[1][wall] += 1.0;
+                FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) {
+                    EXPECT_NEAR(double(g(c, i, j)), double(of_state(c, i, j)), roundoff(1e-12))
+                        << mesh << " n = " << n << ", cell " << c << " at y = " << y;
+                }
+            }
+            for (uint32_t r = 0; r < 2; r++) {
+                nu_t[m][r] = comm::allreduce(sums[0][r], comm::Op::SUM) / comm::allreduce(sums[1][r], comm::Op::SUM);
+            }
+        }
+        for (uint32_t r = 0; r < 2; r++) {
+            EXPECT_GT(std::log2(nu_t[0][r] / nu_t[1][r]), 3.0)
+                << mesh << (r ? " wall" : " interior") << " cells, eddy viscosity / (C Delta)^2: " << nu_t[0][r] << " "
+                << nu_t[1][r];
+        }
+    }
+}
+
+TEST(LESReconstructionGradients, LeastSquaresContradictsViscousReconstructionGradients) {
+    EXPECT_THROW(make_solver(wall_channel(8, "cartesian", SMAGORINSKY + "gradients = \"least_squares\"\n")), InputError);
 }
 
 TEST(LESReconstructionGradients, NeedTENO) {
@@ -780,23 +869,85 @@ TEST(HybridFlux, CentralFluxChangesKineticEnergyOnlyByThePressureWork) {
     // First-order reconstruction: the face states are the cell values, so
     // KEEP's momentum flux C mean(u) + mean(p) n leaves the pressure work as
     // the whole convective kinetic-energy rate, on any mesh
+    // (also KEEP-PE's, whose mass and momentum fluxes are KEEP's)
     const uint32_t n = N_DIM == 2 ? 12 : 6;
-    const std::string box = periodic_box(MESH, n, "", "", "n_steps = 0\ncfl = 0.5\n");
-    // A threshold of 1 never selects the Riemann solver
-    auto central = make_solver(with_flux(box, "convective_flux = \"hybrid\"\n", "type = \"FO\"\n") +
-                               "[numerics.hybrid]\nsensor_threshold = 1.0\n");
+    const std::string box = periodic_box(MESH, n, "", "", "n_steps = 1\ncfl = 0.5\n");
     auto upwind = make_solver(with_flux(box, "", "type = \"FO\"\n"));
-    central->copy_device_to_host();
-    const double work = pressure_work(*central, 1.4);
-    double scale = 0.0;
-    for (uint32_t c = 0; c < central->get_mesh()->n_owned(); c++) {
-        scale += double(std::abs(central->h_conservatives(c, 1)) * central->get_mesh()->h_cell_measure(c));
+    for (const std::string two_point : {"keep", "pep"}) {
+        // A threshold of 1 never selects the Riemann solver
+        auto central = make_solver(with_flux(box, "convective_flux = \"hybrid\"\n", "type = \"FO\"\n") +
+                                   "[numerics.hybrid]\nsensor_threshold = 1.0\ntwo_point = \"" + two_point + "\"\n");
+        central->copy_device_to_host();
+        const double work = pressure_work(*central, 1.4);
+        double scale = 0.0;
+        for (uint32_t c = 0; c < central->get_mesh()->n_owned(); c++) {
+            scale += double(std::abs(central->h_conservatives(c, 1)) * central->get_mesh()->h_cell_measure(c));
+        }
+        scale = comm::allreduce(scale, comm::Op::SUM);
+        EXPECT_NEAR(central->kinetic_energy_budget().convective, work, precision_tol<double>(1e-12, 1e-5) * scale)
+            << two_point;
+        EXPECT_NEAR(central->kinetic_energy_budget().pressure_work, work, precision_tol<double>(1e-12, 1e-5) * scale)
+            << two_point;
+        // The Riemann solver dissipates on top of it
+        EXPECT_LT(upwind->kinetic_energy_budget().convective, work - 1e-3 * scale) << two_point;
     }
-    scale = comm::allreduce(scale, comm::Op::SUM);
-    EXPECT_NEAR(central->kinetic_energy_budget().convective, work, precision_tol<double>(1e-12, 1e-5) * scale);
-    EXPECT_NEAR(central->kinetic_energy_budget().pressure_work, work, precision_tol<double>(1e-12, 1e-5) * scale);
-    // The Riemann solver dissipates on top of it
-    EXPECT_LT(upwind->kinetic_energy_budget().convective, work - 1e-3 * scale);
+}
+
+namespace {
+
+/**
+ * @brief Largest relative deviations of p and u, and the relative change of
+ *        the total energy, after a density wave (rho = 1 + sin(2 pi x) / 2,
+ *        uniform p and u) crossed a periodic channel once under the central
+ *        part alone of the hybrid flux (Shima et al. 2021, section 4.1); NaN-safe.
+ */
+std::array<double, 3> density_wave(const std::string & two_point, const std::string & reconstruction) {
+    const uint32_t n = 40;
+    std::ostringstream s;
+    s << std::setprecision(17) << "[run]\nt_stop = 1.0\ncfl = 0.4\n[mesh]\ntype = \"cartesian\"\nNx = " << n
+      << "\nNy = 1\nLx = 1.0\nLy = " << 1.0 / n << "\n"
+      << (N_DIM == 3 ? "Nz = 1\nLz = " + std::to_string(1.0 / n) + "\n" : std::string()) << periodic_sides("x")
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.5 * sin(6.283185307179586 * x)\"\np = \"1.0\"\n"
+      << "u = " << (N_DIM == 2 ? "[\"1.0\", \"0.0\"]" : "[\"1.0\", \"0.0\", \"0.0\"]") << "\n"
+      << "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n"
+      << (N_DIM == 3 ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"front\"\n"
+                       "type = \"symmetry\"\n"
+                     : "")
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n"
+      << "two_point = \"" << two_point << "\"\n[numerics.face_reconstruction]\n" << reconstruction
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[output]\ncheck_interval = 1000000\n";
+    auto solver = make_solver(s.str());
+    const double E0 = double(solver->integrate_conservatives()[N_DIM + 1]);
+    solver->run();
+    std::array<double, 3> d = {0.0, 0.0, std::abs(double(solver->integrate_conservatives()[N_DIM + 1]) / E0 - 1.0)};
+    solver->update_primitives();
+    solver->copy_device_to_host();
+    for (uint32_t c = 0; c < solver->get_mesh()->n_owned(); c++) {
+        const double dp = std::abs(double(solver->h_primitives(c, N_DIM)) - 1.0);
+        const double du = std::abs(double(solver->h_primitives(c, 0)) - 1.0);
+        d[0] = std::isfinite(dp) ? std::max(d[0], dp) : std::numeric_limits<double>::infinity();
+        d[1] = std::isfinite(du) ? std::max(d[1], du) : std::numeric_limits<double>::infinity();
+    }
+    const std::array<double, 2> worst = comm::allreduce(std::array<double, 2>{d[0], d[1]}, comm::Op::MAX);
+    return {worst[0], worst[1], d[2]};
+}
+
+} // namespace
+
+TEST(HybridFlux, PressureEquilibriumCentralFluxKeepsADensityWaveInEquilibrium) {
+    // KEEP's internal energy flux mean(rho) mean(e) varies across a density
+    // wave at uniform p, so the wave radiates pressure waves (Shima et al.
+    // 2021); KEEP-PE's mean(p) / (gamma - 1) does not, and p and u stay uniform
+    for (const std::string reconstruction : {"type = \"FO\"\n", "type = \"MUSCL\"\nlimiter = \"none\"\n"}) {
+        const std::array<double, 3> keep = density_wave("keep", reconstruction);
+        const std::array<double, 3> pep = density_wave("pep", reconstruction);
+        // KEEP's defect is second order in the face jumps: O(h) with FO, O(h^2) with MUSCL
+        EXPECT_GT(keep[0], reconstruction.find("FO") != std::string::npos ? 1e-4 : 1e-9) << reconstruction;
+        EXPECT_LT(pep[0], precision_tol<double>(1e-12, 1e-5)) << reconstruction;
+        EXPECT_LT(pep[1], precision_tol<double>(1e-12, 1e-5)) << reconstruction;
+        EXPECT_LT(pep[2], precision_tol<double>(1e-13, 1e-6)) << reconstruction;
+    }
 }
 
 TEST(HybridFlux, BudgetPressureWorkMatchesTheSchemeWithOpenBoundaries) {
@@ -807,7 +958,7 @@ TEST(HybridFlux, BudgetPressureWorkMatchesTheSchemeWithOpenBoundaries) {
     // error of p div u instead
     std::ostringstream s;
     const uint32_t n = N_DIM == 2 ? 16 : 8;
-    s << "[run]\nn_steps = 0\ncfl = 0.5\n[mesh]\ntype = \"" << MESH << "\"\nNx = " << n << "\nNy = " << n
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"" << MESH << "\"\nNx = " << n << "\nNy = " << n
       << "\nLx = 1.0\nLy = 1.0\n" << (N_DIM == 3 ? "Nz = " + std::to_string(n) + "\nLz = 1.0\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n"
                                                 : std::string("[[periodic]]\nzones = [\"bottom\", \"top\"]\n"))
       << "[initialize]\ntype = \"analytical\"\nrho = \"1.0 + 0.5 * x\"\np = \"1000.0\"\n"
@@ -865,6 +1016,34 @@ TEST(HybridFlux, TENOsCentralFluxChangesKineticEnergyOnlyByThePressureWork) {
     EXPECT_GT(std::abs(reconstructed - work_r), 1e-3 * scale_r);
 }
 
+TEST(HybridFlux, ReconstructedCentralFluxAddsNoKineticEnergyAtOpenBoundaries) {
+    // Uniform flow through characteristic boundaries, a velocity step on the inlet's cells alone. In the
+    // interior the reconstructed central flux's kinetic-energy errors C du . (mean(u_rec) - mean(u)) of
+    // neighboring faces cancel (a step on an interior cell layer gives +C du^2 / 8 on one face and -C du^2 / 8 on
+    // the next); the inlet's face takes the Riemann flux, so the inner faces of its cells keep their share
+    // (C du^2 / 8 with MUSCL's one-sided gradients there), a source that inflow turbulence feeds. The cells'
+    // values there leave the pressure work alone
+    const std::string u = N_DIM == 2 ? "u = [\"x < 0.0625 ? 45.0 : 40.0\", \"0.0\"]\n"
+                                     : "u = [\"x < 0.0625 ? 45.0 : 40.0\", \"0.0\", \"0.0\"]\n";
+    std::ostringstream s;
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"cartesian\"\nNx = 16\nNy = 4\nLx = 1.0\nLy = 0.25\n"
+      << (N_DIM == 3 ? "Nz = 4\nLz = 0.25\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+      << "[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+      << "[initialize]\ntype = \"analytical\"\nrho = \"1.0\"\np = \"1.0e5\"\n" << u
+      << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << (N_DIM == 2 ? "[40.0, 0.0]" : "[40.0, 0.0, 0.0]")
+      << "\np = 1.0e5\nT = 348.4\n[boundaries.nscbc]\nL = 0.5\n"
+      << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = 1.0e5\n[boundaries.nscbc]\nL = 0.5\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n[numerics.hybrid]\nsensor_threshold = 1.0\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\nlimiter = \"none\"\n"
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1e5\nT_ref = 348.4\nrho_ref = 1.0\n[output]\ncheck_interval = 1000000\n";
+    auto solver = make_solver(s.str());
+    const KineticEnergyBudget b = solver->kinetic_energy_budget();
+    // The pressure work, p du A = -5e5 A at the step, sets the round-off
+    const double area = N_DIM == 2 ? 0.25 : 0.0625;
+    EXPECT_NEAR(double(b.pressure_work - b.convective), 0.0, precision_tol<double>(1e-10, 1e-3) * 5.0e5 * area);
+    EXPECT_LT(double(b.pressure_work), -0.5 * 5.0e5 * area);
+}
+
 TEST(HybridFlux, CellAverageCentralFluxConservesMassMomentumAndEnergy) {
     const uint32_t n = N_DIM == 2 ? 12 : 6;
     const std::string box = periodic_box(MESH, n, "", "", "n_steps = 10\ncfl = 0.5\n");
@@ -899,9 +1078,12 @@ TEST(HybridFlux, MixtureCellAverageCentralFluxChangesKineticEnergyOnlyByThePress
         const KineticEnergyBudget b = solver->kinetic_energy_budget();
         return std::array<double, 3>{double(b.convective), double(b.pressure_work), comm::allreduce(scale, comm::Op::SUM)};
     };
+    // Also with the pressure-equilibrium-preserving flux, whose composition part changes only the energy flux
     for (const std::string numerics : {"", "double_flux = true\n"}) {
-        const auto [convective, work, scale] = budget(numerics, "central = \"cell_averages\"\n");
-        EXPECT_NEAR(convective, work, precision_tol<double>(1e-12, 1e-5) * scale) << numerics;
+        for (const std::string two_point : {"", "two_point = \"pep\"\n"}) {
+            const auto [convective, work, scale] = budget(numerics, "central = \"cell_averages\"\n" + two_point);
+            EXPECT_NEAR(convective, work, precision_tol<double>(1e-12, 1e-5) * scale) << numerics << two_point;
+        }
     }
     // The reconstructed states depart by a few percent of the net pressure work, below single precision's round-off
     if constexpr (std::is_same_v<rtype, double>) {
@@ -961,7 +1143,7 @@ TEST(HybridFlux, SensorIgnoresRoundOffCompressions) {
 }
 
 TEST(HybridFlux, CentralKeyNeedsTheHybridFluxAndAKnownValue) {
-    const std::string box = periodic_box(MESH, 4, "", "", "n_steps = 0\ncfl = 0.5\n");
+    const std::string box = periodic_box(MESH, 4, "", "", "n_steps = 1\ncfl = 0.5\n");
     EXPECT_THROW(make_solver(box + "[numerics.hybrid]\ncentral = \"cell_averages\"\n"), InputError);
     EXPECT_THROW(make_solver(with_flux(box, "convective_flux = \"hybrid\"\n", "type = \"FO\"\n") +
                              "[numerics.hybrid]\ncentral = \"keep\"\n"),
@@ -1017,3 +1199,40 @@ TEST(HybridFlux, ShocksKeepTheRiemannSolver) {
 }
 
 #endif
+
+namespace {
+
+/**
+ * @brief The convective kinetic-energy rate minus the pressure work of a TENO5 box at sensor threshold T:
+ *        u = -0.1 sin(2 pi x) / (2 pi), v = a times that negated, so that every compressing cell has the
+ *        sensor value 1 / (1 + a^2) = 0.6 exactly; zero to round-off when no cell takes the Riemann solver.
+ */
+double sensor_gap(const double T) {
+    const double a = std::sqrt(1.0 / 0.6 - 1.0);
+    std::ostringstream s;
+    s.precision(17);
+    s << "[run]\nn_steps = 1\ncfl = 0.5\n[mesh]\ntype = \"" << (N_DIM == 2 ? "cartesian_tri" : "cartesian_tet")
+      << "\"\nNx = 8\nNy = 8\nLx = 1.0\nLy = 1.0\n";
+    if (N_DIM == 3) s << "Nz = 3\nLz = 1.0\n[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    s << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+      << "[initialize]\ntype = \"analytical\"\nn_subdivisions = 6\nrho = \"1\"\np = \"1\"\n"
+      << "u = [\"-0.1 * sin(2 * pi * x) / (2 * pi)\", \"" << 0.1 * a << " * sin(2 * pi * x) / (2 * pi)\""
+      << (N_DIM == 3 ? ", \"0\"" : "") << "]\n"
+      << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n"
+      << "[numerics.hybrid]\nsensor_threshold = " << T << "\ndilatation_scale = 0.0\n"
+      << "[numerics.face_reconstruction]\ntype = \"TENO\"\norder = 5\n[output]\ncheck_interval = 1000000\n";
+    auto solver = make_solver(s.str());
+    solver->copy_device_to_host();
+    return double(solver->kinetic_energy_budget().convective) - pressure_work(*solver, 1.4);
+}
+
+} // namespace
+
+TEST(HybridFlux, TENOsSensorReadsTheCentralPolynomialsGradients) {
+    // Below 0.6 every compressing cell is upwinded; just above it none is with the polynomials' gradients,
+    // while least squares' second-order errors upwind some of the simplices at 0.605 and 0.61
+    const double upwinded = sensor_gap(0.59);
+    EXPECT_GT(std::abs(upwinded), 0.0);
+    EXPECT_LT(std::abs(sensor_gap(0.605)), precision_tol<double>(1e-6, 1e-1) * std::abs(upwinded));
+}

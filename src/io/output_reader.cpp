@@ -20,11 +20,13 @@
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
+#include <type_traits>
 
 #include "common_io.h"
 #include "compression.h"
 #include "field_units.h"
 #include "file_format.h"
+#include "interfaces.h"
 #include "json.h"
 #include "log.h"
 #include "mesh_block.h"
@@ -394,70 +396,132 @@ struct VtkXml {
         return piece.count(key) ? std::stoull(piece.at(key)) : 0;
     }
 
-    /** @brief The bytes of an appended array. */
-    std::vector<char> bytes(const XmlArray & x) const {
+    /** @brief The bytes of each value of an array. */
+    size_t value_size(const XmlArray & x) const {
+        if (x.type == "Float64" || x.type == "Int64") return 8;
+        if (x.type == "Float32" || x.type == "Int32") return 4;
+        if (x.type == "UInt8") return 1;
+        fail(path, "array " + x.name + " has type " + x.type + ", which Mallard does not write");
+    }
+
+    /** @brief An appended array, positioned past its header: its size, and its compressed blocks. */
+    struct Data {
+        std::ifstream in;
+        uint64_t bytes = 0, block = 0, last = 0;
+        std::vector<uint64_t> packed;  // zlib: the compressed size of each block
+    };
+
+    Data data(const XmlArray & x) const {
         if (appended == 0) fail(path, "has no appended data (Mallard writes appended raw data only)");
-        std::ifstream in(path, std::ios::binary);
-        in.seekg(static_cast<std::streamoff>(appended + x.offset));
+        Data d;
+        d.in.open(path, std::ios::binary);
+        d.in.seekg(static_cast<std::streamoff>(appended + x.offset));
         auto word = [&]() {
             uint64_t v = 0;
             if (uint64_header) {
-                in.read(reinterpret_cast<char *>(&v), 8);
+                d.in.read(reinterpret_cast<char *>(&v), 8);
             } else {
                 uint32_t w = 0;
-                in.read(reinterpret_cast<char *>(&w), 4);
+                d.in.read(reinterpret_cast<char *>(&w), 4);
                 v = w;
             }
             return v;
         };
-        std::vector<char> out;
         if (!zlib) {
-            out.resize(word());
-            in.read(out.data(), static_cast<std::streamsize>(out.size()));
+            d.bytes = word();
         } else {
             if (!compression::have_zlib()) fail(path, "is compressed, which needs a build with zlib (Mallard_ENABLE_ZLIB=ON)");
-            const uint64_t n_blocks = word(), block = word(), last = word();
-            std::vector<uint64_t> sizes(n_blocks);
-            for (auto & s : sizes) s = word();
-            std::vector<char> packed;
-            for (uint64_t b = 0; b < n_blocks; b++) {
-                const uint64_t n = (b + 1 == n_blocks && last > 0) ? last : block;
-                packed.resize(sizes[b]);
-                in.read(packed.data(), static_cast<std::streamsize>(packed.size()));
-                const size_t at = out.size();
-                out.resize(at + n);
-                compression::inflate(packed.data(), packed.size(), out.data() + at, n);
-            }
+            const uint64_t n_blocks = word();
+            d.block = word();
+            d.last = word();
+            d.packed.resize(n_blocks);
+            for (auto & s : d.packed) s = word();
+            d.bytes = n_blocks == 0 ? 0 : (n_blocks - 1) * d.block + (d.last > 0 ? d.last : d.block);
         }
-        if (!in.good()) fail(path, "is truncated");
-        return out;
+        if (!d.in.good()) fail(path, "is truncated");
+        return d;
+    }
+
+    /** @brief The number of values of an appended array. */
+    uint64_t count(const XmlArray & x) const { return data(x).bytes / value_size(x); }
+
+    /**
+     * @brief Appends an appended array's values to out, converted to T, through
+     *        a buffer of 1 MiB or one compressed block: never a second copy of
+     *        the array, so that a read peaks at what it returns.
+     */
+    template <typename T>
+    void append(const XmlArray & x, std::vector<T> & out) const {
+        const size_t size = value_size(x);
+        Data d = data(x);
+        out.reserve(out.size() + d.bytes / size);
+        auto convert = [&](const char * raw, size_t n) {
+            const size_t at = out.size();
+            out.resize(at + n);
+            auto as = [&](auto sample) {
+                using S = decltype(sample);
+                for (size_t i = 0; i < n; i++) {
+                    S v;
+                    std::memcpy(&v, raw + i * sizeof(S), sizeof(S));
+                    out[at + i] = static_cast<T>(v);
+                }
+            };
+            if (x.type == "Float64") {
+                as(double{});
+            } else if (x.type == "Float32") {
+                as(float{});
+            } else if (x.type == "Int64") {
+                as(int64_t{});
+            } else if (x.type == "Int32") {
+                as(int32_t{});
+            } else {
+                as(uint8_t{});
+            }
+        };
+        std::vector<char> raw;
+        if (!zlib) {
+            const uint64_t n = d.bytes / size;
+            if constexpr (std::is_same_v<T, double>) {
+                if (x.type == "Float64") {
+                    const size_t at = out.size();
+                    out.resize(at + n);
+                    d.in.read(reinterpret_cast<char *>(out.data() + at), static_cast<std::streamsize>(n * size));
+                    if (!d.in.good()) fail(path, "is truncated");
+                    return;
+                }
+            }
+            const uint64_t chunk = std::max<uint64_t>(1, (uint64_t{1} << 20) / size);
+            raw.resize(std::min(n, chunk) * size);
+            for (uint64_t done = 0; done < n;) {
+                const uint64_t m = std::min(chunk, n - done);
+                d.in.read(raw.data(), static_cast<std::streamsize>(m * size));
+                if (!d.in.good()) fail(path, "is truncated");
+                convert(raw.data(), m);
+                done += m;
+            }
+            return;
+        }
+        // Values may straddle blocks: the bytes after the last whole value move to the front
+        std::vector<char> packed;
+        size_t have = 0;
+        for (size_t b = 0; b < d.packed.size(); b++) {
+            const uint64_t n = (b + 1 == d.packed.size() && d.last > 0) ? d.last : d.block;
+            packed.resize(d.packed[b]);
+            d.in.read(packed.data(), static_cast<std::streamsize>(packed.size()));
+            if (!d.in.good()) fail(path, "is truncated");
+            raw.resize(have + n);
+            compression::inflate(packed.data(), packed.size(), raw.data() + have, n);
+            have += n;
+            const size_t whole = have / size;
+            convert(raw.data(), whole);
+            std::memmove(raw.data(), raw.data() + whole * size, have - whole * size);
+            have -= whole * size;
+        }
     }
 
     std::vector<double> values(const XmlArray & x) const {
-        const std::vector<char> raw = bytes(x);
         std::vector<double> out;
-        auto convert = [&](auto sample) {
-            using T = decltype(sample);
-            out.resize(raw.size() / sizeof(T));
-            for (size_t i = 0; i < out.size(); i++) {
-                T v;
-                std::memcpy(&v, raw.data() + i * sizeof(T), sizeof(T));
-                out[i] = static_cast<double>(v);
-            }
-        };
-        if (x.type == "Float64") {
-            convert(double{});
-        } else if (x.type == "Float32") {
-            convert(float{});
-        } else if (x.type == "Int64") {
-            convert(int64_t{});
-        } else if (x.type == "Int32") {
-            convert(int32_t{});
-        } else if (x.type == "UInt8") {
-            convert(uint8_t{});
-        } else {
-            fail(path, "array " + x.name + " has type " + x.type + ", which Mallard does not write");
-        }
+        append(x, out);
         return out;
     }
 };
@@ -486,12 +550,14 @@ void read_vtk_metadata(Contents & c, const VtkXml & x, const char * data_section
     if (const auto a = inline_array(field_data, "MALLARD_FIELD_NAMES")) names = vtk_strings(*a);
     if (const auto a = inline_array(field_data, "MALLARD_FIELD_UNITS")) units = vtk_strings(*a);
     if (const auto a = inline_array(field_data, "MALLARD_FIELD_LONG_NAMES")) long_names = vtk_strings(*a);
+    // A snapshot's PointData: the nodes of its high-order view
+    const bool nodes_too = x.type == "UnstructuredGrid";
     for (const auto & a : x.arrays) {
-        if (a.section != data_section) continue;
+        if (a.section != data_section && !(nodes_too && a.section == "PointData")) continue;
         Field f;
         f.name = a.name;
         f.components = a.components;
-        f.location = std::string(data_section) == "CellData" ? "cell" : "point";
+        f.location = a.section == "CellData" ? "cell" : "point";
         for (size_t i = 0; i < names.size(); i++) {
             if (names[i] != a.name) continue;
             if (i < units.size()) f.units = units[i];
@@ -508,9 +574,11 @@ void read_vtu_mesh(MeshSummary & m, const VtkXml & x) {
     m.n_points += x.piece_count("NumberOfPoints");
     m.n_cells += x.piece_count("NumberOfCells");
     if (const XmlArray * types = x.find("Cells", "types")) {
+        std::vector<uint8_t> t;
+        x.append(*types, t);
         std::map<int64_t, uint64_t> codes;
-        for (const double t : x.values(*types)) codes[static_cast<int64_t>(t)]++;
-        count_codes(m, codes, [](int64_t t) { return vtk_type_name(static_cast<int>(t)); });
+        for (const uint8_t code : t) codes[code]++;
+        count_codes(m, codes, [](int64_t code) { return vtk_type_name(static_cast<int>(code)); });
     }
     if (const XmlArray * points = x.find("Points", "")) {
         MeshSummary piece;
@@ -578,20 +646,31 @@ Contents open_pvtu(const std::string & path) {
     return c;
 }
 
-std::vector<double> read_vtu_field(const std::string & file, const std::string & field) {
-    if (ends_with(file, ".pvtu")) {
-        std::vector<double> out;
-        for (const auto & piece : pvtu_pieces(file, read_bytes(file))) {
-            const std::vector<double> v = read_vtu_field(piece, field);
-            out.insert(out.end(), v.begin(), v.end());
-        }
+/** @brief The pieces of a VTU or PVTU file. */
+std::vector<VtkXml> vtu_pieces(const std::string & file) {
+    std::vector<VtkXml> out;
+    if (!ends_with(file, ".pvtu")) {
+        out.emplace_back(file);
         return out;
     }
-    const VtkXml x(file);
-    const XmlArray * a = x.find("CellData", field);
-    if (!a) a = x.find("PointData", field);
-    if (!a) fail(file, "has no field " + field);
-    return x.values(*a);
+    for (const auto & piece : pvtu_pieces(file, read_bytes(file))) out.emplace_back(piece);
+    return out;
+}
+
+std::vector<double> read_vtu_field(const std::string & file, const std::string & field) {
+    const std::vector<VtkXml> pieces = vtu_pieces(file);
+    auto array = [&](const VtkXml & x) -> const XmlArray & {
+        const XmlArray * a = x.find("CellData", field);
+        if (!a) a = x.find("PointData", field);
+        if (!a) fail(x.path, "has no field " + field);
+        return *a;
+    };
+    uint64_t n = 0;
+    for (const auto & x : pieces) n += x.count(array(x));
+    std::vector<double> out;
+    out.reserve(n);
+    for (const auto & x : pieces) x.append(array(x), out);
+    return out;
 }
 
 /** @brief The VTK type of a cell of a mesh file by its corner count. */
@@ -630,42 +709,45 @@ std::vector<uint8_t> poly_types(const std::string & kind, const std::vector<uint
     return out;
 }
 
-template <typename T>
-std::vector<T> integers(const std::vector<double> & v) {
-    std::vector<T> out(v.size());
-    for (size_t i = 0; i < v.size(); i++) out[i] = static_cast<T>(v[i]);
-    return out;
-}
-
 Geometry read_vtu_geometry(const std::string & file) {
+    const std::vector<VtkXml> pieces = vtu_pieces(file);
     Geometry g;
-    if (ends_with(file, ".pvtu")) {
-        for (const auto & piece : pvtu_pieces(file, read_bytes(file))) {
-            const Geometry p = read_vtu_geometry(piece);
-            const uint64_t shift = g.points.size() / 3;
-            g.points.insert(g.points.end(), p.points.begin(), p.points.end());
-            const std::vector<uint64_t> ends(p.offsets.begin() + 1, p.offsets.end());
-            append_cells(g, p.connectivity, ends, shift, p.types);
+    if (pieces.size() == 1 && pieces.front().type != "UnstructuredGrid") {
+        const VtkXml & x = pieces.front();
+        if (const XmlArray * points = x.find("Points", "")) x.append(*points, g.points);
+        auto ids = [&](const char * kind, const char * name) {
+            std::vector<uint64_t> out;
+            if (const XmlArray * a = x.find(kind, name)) x.append(*a, out);
+            return out;
+        };
+        for (const char * kind : {"Verts", "Lines", "Polys"}) {
+            std::vector<uint64_t> ends = ids(kind, "offsets");
+            std::vector<uint64_t> starts{0};
+            starts.insert(starts.end(), ends.begin(), ends.end());
+            append_cells(g, ids(kind, "connectivity"), ends, 0, poly_types(kind, starts));
         }
         return g;
     }
-    const VtkXml x(file);
-    if (const XmlArray * points = x.find("Points", "")) g.points = x.values(*points);
-    auto ids = [&](const char * section, const char * name) {
-        const XmlArray * a = x.find(section, name);
-        return a ? integers<uint64_t>(x.values(*a)) : std::vector<uint64_t>{};
+    // Every piece is appended in place, its point ids shifted past the points before it
+    auto reserve = [&](auto & v, const char * section, const char * name) {
+        uint64_t n = v.size();
+        for (const auto & x : pieces) {
+            if (const XmlArray * a = x.find(section, name)) n += x.count(*a);
+        }
+        v.reserve(n);
     };
-    if (x.type == "UnstructuredGrid") {
-        const XmlArray * types = x.find("Cells", "types");
-        append_cells(g, ids("Cells", "connectivity"), ids("Cells", "offsets"), 0,
-                     types ? integers<uint8_t>(x.values(*types)) : std::vector<uint8_t>{});
-        return g;
-    }
-    for (const char * kind : {"Verts", "Lines", "Polys"}) {
-        std::vector<uint64_t> ends = ids(kind, "offsets");
-        std::vector<uint64_t> starts{0};
-        starts.insert(starts.end(), ends.begin(), ends.end());
-        append_cells(g, ids(kind, "connectivity"), ends, 0, poly_types(kind, starts));
+    reserve(g.points, "Points", "");
+    reserve(g.connectivity, "Cells", "connectivity");
+    reserve(g.offsets, "Cells", "offsets");
+    reserve(g.types, "Cells", "types");
+    for (const auto & x : pieces) {
+        const uint64_t shift = g.points.size() / 3, base = g.connectivity.size(), first = g.offsets.size();
+        if (const XmlArray * points = x.find("Points", "")) x.append(*points, g.points);
+        if (const XmlArray * a = x.find("Cells", "connectivity")) x.append(*a, g.connectivity);
+        for (size_t i = base; i < g.connectivity.size(); i++) g.connectivity[i] += shift;
+        if (const XmlArray * a = x.find("Cells", "offsets")) x.append(*a, g.offsets);
+        for (size_t i = first; i < g.offsets.size(); i++) g.offsets[i] += base;
+        if (const XmlArray * a = x.find("Cells", "types")) x.append(*a, g.types);
     }
     return g;
 }
@@ -1072,6 +1154,11 @@ T root_scalar(hid_t file, const char * name, T fallback) {
     return value;
 }
 
+std::string root_string(hid_t file, const char * name) {
+    Handle root(H5Gopen2(file, "/", H5P_DEFAULT), H5Gclose, "opening /");
+    return string_attribute(root, name);
+}
+
 std::vector<std::string> root_strings(hid_t file, const char * name) {
     Handle root(H5Gopen2(file, "/", H5P_DEFAULT), H5Gclose, "opening /");
     return H5Aexists(root, name) > 0 ? h5::read_strings_attribute(root, name) : std::vector<std::string>{};
@@ -1081,11 +1168,35 @@ uint64_t first_count(hid_t parent, const std::string & name) {
     return exists(parent, name) ? static_cast<uint64_t>(all<int64_t>(parent, name).at(0)) : 0;
 }
 
+/** @brief The count of step k of a series whose steps have counts of their own (particles), else the only one. */
+uint64_t count_at(hid_t parent, const std::string & name, uint64_t k) {
+    if (!exists(parent, name)) return 0;
+    const std::vector<int64_t> counts = all<int64_t>(parent, name);
+    return static_cast<uint64_t>(counts.at(k < counts.size() ? k : 0));
+}
+
+/**
+ * @brief The VTKHDF group of the mesh: the file's VTKHDF group, or in a file of the mesh and its particles (a
+ *        PartitionedDataSetCollection) the mesh's block.
+ */
+Handle vtkhdf_top(hid_t file) {
+    const bool collection = [&] {
+        Handle top(H5Gopen2(file, "VTKHDF", H5P_DEFAULT), H5Gclose, "opening VTKHDF");
+        return string_attribute(top, "Type") == "PartitionedDataSetCollection" && exists(top, "mesh");
+    }();
+    const char * name = collection ? "VTKHDF/mesh" : "VTKHDF";
+    return Handle(H5Gopen2(file, name, H5P_DEFAULT), H5Gclose, std::string("opening ") + name);
+}
+
 Contents open_vtkhdf(const std::string & path) {
     const std::lock_guard<std::mutex> lock(h5::mutex());
     Handle file = open_file(path);
     if (!exists(file, "VTKHDF")) fail(path, "is an HDF5 file without a VTKHDF group");
-    Handle top(H5Gopen2(file, "VTKHDF", H5P_DEFAULT), H5Gclose, "opening VTKHDF");
+    const bool collection = [&] {
+        Handle group(H5Gopen2(file, "VTKHDF", H5P_DEFAULT), H5Gclose, "opening VTKHDF");
+        return string_attribute(group, "Type") == "PartitionedDataSetCollection" && exists(group, "mesh");
+    }();
+    Handle top = vtkhdf_top(file);
     const std::string type = string_attribute(top, "Type");
     Contents c;
     c.path = path;
@@ -1106,7 +1217,12 @@ Contents open_vtkhdf(const std::string & path) {
     } else if (type == "PolyData") {
         c.kind = Kind::probe;
         c.format = "VTKHDF";
-        if (c.version >= 0) file_format::check_version(file_format::PROBE_OUTPUT, path, c.version);
+        const bool particles = root_string(file, "content") == "particles";
+        if (c.version >= 0) {
+            file_format::check_version(particles ? file_format::PARTICLE_OUTPUT : file_format::PROBE_OUTPUT, path,
+                                       c.version);
+        }
+        if (particles) c.notes.push_back("particles: their positions and fields, each snapshot's own, with their ID");
         if (const auto s = root_strings(file, snapshot_block::PROBE_SAMPLING_ATTRIBUTE); !s.empty()) c.sampling = s[0];
         for (const char * kind : {"Vertices", "Lines", "Polygons"}) {
             const std::string group = std::string(kind) + "/NumberOfCells";
@@ -1118,10 +1234,15 @@ Contents open_vtkhdf(const std::string & path) {
         fail(path, "is a VTKHDF " + type + ", which Mallard writes only for mallard check --view");
     }
     if (c.version < 0) c.notes.push_back("no format version: not written by Mallard");
+    if (collection) c.notes.push_back("the mesh block of a file of the mesh and its particles (VTKHDF/particles)");
     Handle group(H5Gopen2(top, data.c_str(), H5P_DEFAULT), H5Gclose, "opening " + data);
     const bool series = exists(top, "Steps");
     // A series stores every snapshot's rows one after the other: a field's columns are its shape's second dimension
     group_fields(c, group, data == "CellData" ? "cell" : "point");
+    if (c.kind == Kind::snapshot && exists(top, "PointData")) {
+        Handle nodes(H5Gopen2(top, "PointData", H5P_DEFAULT), H5Gclose, "opening PointData");
+        group_fields(c, nodes, "point");
+    }
     Handle field_data(H5Gopen2(top, "FieldData", H5P_DEFAULT), H5Gclose, "opening FieldData");
     const std::vector<int64_t> recorded_steps =
         exists(field_data, "STEP") ? all<int64_t>(field_data, "STEP") : std::vector<int64_t>{};
@@ -1130,8 +1251,15 @@ Contents open_vtkhdf(const std::string & path) {
     if (series) {
         Handle steps(H5Gopen2(top, "Steps", H5P_DEFAULT), H5Gclose, "opening Steps");
         times = all<double>(steps, "Values");
+    } else if (exists(field_data, "TIME")) {
+        times = {all<double>(field_data, "TIME").at(0)};
+    } else if (c.kind == Kind::snapshot && c.fields.empty()) {
+        // The mesh file of a VTKHDF series, whose snapshots link its arrays
+        c.kind = Kind::mesh;
+        c.format = "VTKHDF mesh";
+        return c;
     } else {
-        times = {exists(field_data, "TIME") ? all<double>(field_data, "TIME").at(0) : 0.0};
+        times = {0.0};
     }
     for (size_t k = 0; k < times.size(); k++) {
         c.snapshots.push_back(snapshot_of(times[k], k < recorded_steps.size() ? recorded_steps[k] : -1, path, k,
@@ -1145,7 +1273,7 @@ Contents open_vtkhdf(const std::string & path) {
 std::vector<double> read_vtkhdf_field(const std::string & path, const std::string & field, uint64_t k) {
     const std::lock_guard<std::mutex> lock(h5::mutex());
     Handle file = open_file(path);
-    Handle top(H5Gopen2(file, "VTKHDF", H5P_DEFAULT), H5Gclose, "opening VTKHDF");
+    Handle top = vtkhdf_top(file);
     std::string data;
     for (const char * g : {"CellData", "PointData"}) {
         if (exists(top, std::string(g) + "/" + field)) data = g;
@@ -1157,12 +1285,12 @@ std::vector<double> read_vtkhdf_field(const std::string & path, const std::strin
     const uint64_t at = static_cast<uint64_t>(rows<int64_t>(top, offsets, k, 1).at(0));
     uint64_t n = 0;
     if (data == "PointData") {
-        n = first_count(top, "NumberOfPoints");
+        n = count_at(top, "NumberOfPoints", k);
     } else if (exists(top, "Types")) {
-        n = first_count(top, "NumberOfCells");
+        n = count_at(top, "NumberOfCells", k);
     } else {
         for (const char * kind : {"Vertices", "Lines", "Polygons"}) {
-            if (exists(top, kind)) n += first_count(top, std::string(kind) + "/NumberOfCells");
+            if (exists(top, kind)) n += count_at(top, std::string(kind) + "/NumberOfCells", k);
         }
     }
     const uint64_t total = dims(group, field).at(0);
@@ -1304,7 +1432,7 @@ std::vector<double> read_h5_field(const Contents & c, const std::string & field,
 Geometry read_vtkhdf_geometry(const std::string & path) {
     const std::lock_guard<std::mutex> lock(h5::mutex());
     Handle file = open_file(path);
-    Handle top(H5Gopen2(file, "VTKHDF", H5P_DEFAULT), H5Gclose, "opening VTKHDF");
+    Handle top = vtkhdf_top(file);
     Geometry g;
     if (exists(top, "Points")) g.points = all<double>(top, "Points");
     auto cells = [&](hid_t group) {
@@ -1414,7 +1542,7 @@ std::vector<Snapshot> h5_member_snapshots(const std::string & path) {
     const std::vector<std::string> blocks = root_blocks(file);
     std::vector<Snapshot> out;
     if (exists(file, "VTKHDF")) {
-        Handle top(H5Gopen2(file, "VTKHDF", H5P_DEFAULT), H5Gclose, "opening VTKHDF");
+        Handle top = vtkhdf_top(file);
         Handle field_data(H5Gopen2(top, "FieldData", H5P_DEFAULT), H5Gclose, "opening FieldData");
         const double t = exists(field_data, "TIME") ? all<double>(field_data, "TIME").at(0) : 0.0;
         const int64_t step = exists(field_data, "STEP") ? all<int64_t>(field_data, "STEP").at(0) : -1;
@@ -1634,6 +1762,7 @@ Geometry read_geometry(const Contents & file, size_t snapshot) {
         case Kind::table: fail(file.path, "is a table, which holds no geometry: its coordinates are columns");
         case Kind::mesh: {
             if (file.format == "XDMF output mesh") return read_output_mesh_geometry(file.path);
+            if (file.format == "VTKHDF mesh") return read_vtkhdf_geometry(file.path);
             const MeshBlock block = read_mesh(file.path);
             Geometry g;
             for (const auto & x : block.node_coords) {
@@ -1682,6 +1811,7 @@ std::string strings_json(const std::vector<std::string> & list) {
 
 std::string to_json(const Contents & c) {
     json::Object o;
+    o.add("schema", interfaces::FILE_INFO.name);
     o.add("path", c.path).add("kind", std::string(kind_name(c.kind))).add("format", c.format);
     o.raw("version", c.version >= 0 ? std::to_string(c.version) : "null");
     o.raw("dim", c.dim ? std::to_string(c.dim) : "null");
@@ -1727,6 +1857,10 @@ std::string to_json(const Contents & c) {
                              .raw("arrays", strings_json(arrays))
                              .add("boundary_faces", c.restart.n_faces)
                              .str());
+        const std::vector<std::string> why = restart_incompatibilities(c.restart, c.path);
+        o.add("continuable", why.empty()).raw("incompatibilities", strings_json(why));
+    } else {
+        o.raw("continuable", "null").raw("incompatibilities", "[]");
     }
     if (c.run.empty()) {
         o.raw("run", "null");

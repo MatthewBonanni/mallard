@@ -1,7 +1,21 @@
 {
+ "description": "One expression of `x`, `y`, `z` and the [local coordinates](docs/input.md#local-coordinates) per coordinate, not of `t` (default: the file's metadata, else the coordinates, if named `x`, `y`, `z` (or `X`, `Y`, `Z`) or like a local coordinate)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "n",
+   "n_m",
+   "u",
+   "u_m"
+  ]
+ },
  "set_in": [
   "examples/channel_inlet_data/input.toml"
  ],

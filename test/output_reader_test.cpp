@@ -209,9 +209,13 @@ TEST(OutputReaderTest, EverySnapshotFormatHoldsTheCellsOfTheMesh) {
     }
     std::vector<std::string> files = snapshot_files(run.dir, "000004");
     files.push_back(run.dir + "/flow.pvd");
-    if (have_hdf5()) files.insert(files.end(), {run.dir + "/flow.xmf", run.dir + "/series.vtkhdf"});
+    if (have_hdf5()) {
+        files.insert(files.end(), {run.dir + "/flow.xmf", run.dir + "/series.vtkhdf", run.dir + "/series_mesh.vtkhdf"});
+    }
     for (const std::string & name : files) {
         const output::Contents file = output::open(name);
+        // A series' mesh file is a mesh, not a snapshot without fields: mallard diff and info treat it as one
+        EXPECT_EQ(file.kind == output::Kind::mesh, name.ends_with("_mesh.vtkhdf")) << name;
         const output::Geometry g = output::read_geometry(file, file.snapshots.size() - 1);
         ASSERT_EQ(g.types.size(), run.rho.size()) << name;
         ASSERT_EQ(g.offsets.size(), run.rho.size() + 1) << name;
@@ -493,6 +497,42 @@ TEST(OutputReaderTest, PiecesOfARunOnSeveralRanksHoldEveryCellOnce) {
         std::sort(rho.begin(), rho.end());
         EXPECT_EQ(rho, expected) << name;
     }
+}
+
+TEST(OutputReaderTest, PiecesOfAPvtuFollowOneAnother) {
+    SKIP_UNDER_MPI();
+    const CaseRun run;
+    // The same snapshot twice, the second compressed where the build has zlib
+    const std::string plain = "flow_000004.vtu";
+    const std::string second = compression::have_zlib() ? "zlib/flow_000004.vtu" : plain;
+    const std::string pvtu = run.dir + "/two_pieces.pvtu";
+    {
+        std::ofstream out(pvtu);
+        out << "<?xml version=\"1.0\"?>\n<VTKFile type=\"PUnstructuredGrid\" version=\"1.0\">\n"
+            << "  <PUnstructuredGrid GhostLevel=\"0\">\n    <Piece Source=\"" << plain << "\"/>\n"
+            << "    <Piece Source=\"" << second << "\"/>\n  </PUnstructuredGrid>\n</VTKFile>\n";
+    }
+    const output::Contents piece = output::open(run.dir + "/" + plain);
+    const output::Contents file = output::open(pvtu);
+    EXPECT_EQ(file.mesh.n_cells, 2 * piece.mesh.n_cells);
+    for (const char * field : {"RHO", "U"}) {
+        const std::vector<double> once = output::read(piece, field, 0);
+        std::vector<double> twice = once;
+        twice.insert(twice.end(), once.begin(), once.end());
+        EXPECT_EQ(output::read(file, field, 0), twice) << field;
+    }
+    const output::Geometry one = output::read_geometry(piece, 0);
+    const output::Geometry both = output::read_geometry(file, 0);
+    output::Geometry expected = one;
+    const uint64_t n_points = one.points.size() / 3, n_ids = one.connectivity.size();
+    expected.points.insert(expected.points.end(), one.points.begin(), one.points.end());
+    for (const uint64_t id : one.connectivity) expected.connectivity.push_back(id + n_points);
+    for (size_t c = 1; c < one.offsets.size(); c++) expected.offsets.push_back(one.offsets[c] + n_ids);
+    expected.types.insert(expected.types.end(), one.types.begin(), one.types.end());
+    EXPECT_EQ(both.points, expected.points);
+    EXPECT_EQ(both.connectivity, expected.connectivity);
+    EXPECT_EQ(both.offsets, expected.offsets);
+    EXPECT_EQ(both.types, expected.types);
 }
 
 TEST(OutputReaderTest, RegionSnapshotsHoldTheCellsInTheRegion) {

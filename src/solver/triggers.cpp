@@ -15,12 +15,17 @@
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <regex>
 #include <sstream>
 #include <stdexcept>
 
 #include "log.h"
 
 namespace {
+
+const char * const UPPERCASE_FIX = "Monitored values became uppercase, like field names "
+                                   "(integrals_KINETIC_ENERGY, forces_<zone>_F_X_PRESSURE, <probe>_MEAN_P): "
+                                   "mallard input upgrade rewrites the old names";
 
 const std::vector<std::string> ACTIONS = {"stop",           "checkpoint",      "write <prefix>",       "start statistics",
                                           "stop statistics", "log <message>", "set <key>=<value> ..."};
@@ -78,6 +83,62 @@ std::string unknown_placeholder(const std::string & message, const std::vector<s
     return "";
 }
 
+const std::vector<std::string> REGION_REDUCTIONS = {"integral", "mean", "favre", "min", "max", "rms"};
+
+/** @brief A reduction over a region as a condition writes it: `max(T, "domain")`, at [begin, end) of its text. */
+struct RegionCall {
+    size_t begin = 0, end = 0;
+    std::string reduction, field, region;
+};
+
+std::vector<RegionCall> region_calls(const std::string & text) {
+    static const std::regex pattern(R"re(\b([A-Za-z_]\w*)\s*\(\s*([A-Za-z_]\w*)\s*,\s*(?:"([^"]*)"|'([^']*)')\s*\))re");
+    std::vector<RegionCall> calls;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), pattern); it != std::sregex_iterator(); ++it) {
+        const std::smatch & m = *it;
+        const size_t begin = static_cast<size_t>(m.position(0));
+        calls.push_back({begin, begin + static_cast<size_t>(m.length(0)), m[1].str(), m[2].str(),
+                         m[3].matched ? m[3].str() : m[4].str()});
+    }
+    return calls;
+}
+
+std::string call_text(const std::string & reduction, const std::string & field, const std::string & region) {
+    return reduction + "(" + field + ", \"" + region + "\")";
+}
+
+/** @brief The {...} of a log message, as [begin, end) of their contents. */
+std::vector<std::pair<size_t, size_t>> placeholders(const std::string & message) {
+    std::vector<std::pair<size_t, size_t>> all;
+    for (size_t open = message.find('{'); open != std::string::npos; open = message.find('{', open + 1)) {
+        const size_t close = message.find('}', open);
+        if (close == std::string::npos) break;
+        all.emplace_back(open + 1, close);
+    }
+    return all;
+}
+
+/** @brief The texts of a trigger that may read region reductions, with their key: its condition and log placeholders. */
+std::vector<std::pair<std::string, std::string>> region_texts(const Input & entry) {
+    std::vector<std::pair<std::string, std::string>> texts;
+    if (entry.contains("when") && entry.at("when").is_string()) texts.emplace_back("when", entry.at("when").as_string());
+    if (!entry.contains("do")) return texts;
+    std::vector<std::string> actions;
+    if (entry.at("do").is_string()) actions.push_back(entry.at("do").as_string());
+    if (entry.at("do").is_array()) {
+        for (const auto & a : entry.at("do").as_array()) {
+            if (a.is_string()) actions.push_back(a.as_string());
+        }
+    }
+    for (const auto & action : actions) {
+        if (trimmed(action).rfind("log ", 0) != 0) continue;
+        for (const auto & [begin, end] : placeholders(action)) texts.emplace_back("do", action.substr(begin, end - begin));
+    }
+    return texts;
+}
+
+constexpr const char * REGION_PROBE = "__trigger_region_";
+
 } // namespace
 
 std::string trigger_variable(const std::string & name) {
@@ -88,34 +149,68 @@ std::string trigger_variable(const std::string & name) {
     return out;
 }
 
+std::vector<Triggers::RegionReduction> Triggers::region_reductions(const Input & input) {
+    std::vector<RegionReduction> all;
+    if (!contains_optional(input, "triggers") || !input.at("triggers").is_array()) return all;
+    const std::vector<Input> entries = find_value<std::vector<Input>>(input, "triggers");
+    for (size_t i = 0; i < entries.size(); i++) {
+        if (!entries[i].is_table()) continue;
+        for (const auto & [key, text] : region_texts(entries[i])) {
+            for (const RegionCall & c : region_calls(text)) {
+                const std::string call = call_text(c.reduction, c.field, c.region);
+                if (std::find(REGION_REDUCTIONS.begin(), REGION_REDUCTIONS.end(), c.reduction) == REGION_REDUCTIONS.end()) {
+                    throw InputError({.key = "triggers[" + std::to_string(i) + "]." + key,
+                                      .line = line_of(entries[i], key),
+                                      .message = "\"" + call + "\": " + c.reduction + " is not a reduction over a region",
+                                      .valid = REGION_REDUCTIONS,
+                                      .suggestion = suggest_value(c.reduction, REGION_REDUCTIONS),
+                                      .docs = "docs/guide/running.md#triggers"});
+                }
+                auto it = std::find_if(all.begin(), all.end(), [&](const RegionReduction & r) { return r.region == c.region; });
+                if (it == all.end()) {
+                    all.push_back({.region = c.region, .fields = {}, .reductions = {}, .trigger = i, .key = key, .call = call});
+                    it = all.end() - 1;
+                }
+                if (std::find(it->fields.begin(), it->fields.end(), c.field) == it->fields.end()) it->fields.push_back(c.field);
+                if (std::find(it->reductions.begin(), it->reductions.end(), c.reduction) == it->reductions.end()) {
+                    it->reductions.push_back(c.reduction);
+                }
+            }
+        }
+    }
+    return all;
+}
+
 const std::vector<std::string> & Triggers::built_in() {
-    static const std::vector<std::string> names = {"t", "step", "dt", "wall"};
+    static const std::vector<std::string> names = {"t",    "step",          "dt",
+                                                   "wall", "residuals_RHO", "residuals_MOMENTUM",
+                                                   "residuals_ENERGY"};
     return names;
 }
 
-void Triggers::init(const Input & input, const std::vector<std::string> & monitored,
-                    const std::vector<std::string> & writers, bool statistics) {
-    triggers.clear();
-    names = built_in();
-    for (const auto & name : monitored) names.push_back(trigger_variable(name));
-    if (!contains_optional(input, "triggers")) return;
+std::vector<Triggers::Entry> Triggers::read(const Input & input) {
+    std::vector<Entry> out;
+    if (!contains_optional(input, "triggers")) return out;
     const std::vector<Input> entries = find_value<std::vector<Input>>(input, "triggers");
     for (size_t i = 0; i < entries.size(); i++) {
         const Input & entry = entries[i];
         const std::string where = "triggers[" + std::to_string(i) + "]";
-        const std::string name = find_value_or<std::string>(entry, "name", "trigger_" + std::to_string(i));
-        if (!is_name(name)) {
+        Entry e;
+        e.input = entry;
+        e.where = where;
+        e.name = find_value_or<std::string>(entry, "name", "trigger_" + std::to_string(i));
+        if (!is_name(e.name)) {
             throw InputError({.key = where + ".name",
                               .line = line_of(entry, "name"),
-                              .message = "\"" + name + "\" is not a name of letters, digits and _",
+                              .message = "\"" + e.name + "\" is not a name of letters, digits and _",
                               .fix = "Name the trigger with letters, digits and _ only, e.g. \"hot_spot\"",
                               .docs = "docs/guide/running.md#triggers"});
         }
-        for (const auto & other : triggers) {
-            if (other.name == name) {
+        for (const auto & other : out) {
+            if (other.name == e.name) {
                 throw InputError({.key = where + ".name",
                                   .line = line_of(entry, "name"),
-                                  .message = "two triggers are named \"" + name + "\"",
+                                  .message = "two triggers are named \"" + e.name + "\"",
                                   .fix = "Give each trigger its own name",
                                   .docs = "docs/guide/running.md#triggers"});
             }
@@ -123,46 +218,126 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
         if (!entry.contains("when")) {
             throw missing_key(entry, where + ".when", "Add when = \"...\": the condition, e.g. \"t > 0.5\"");
         }
-        const std::string when = find_value<std::string>(entry, "when");
-        std::optional<kexpr::Program> condition;
-        try {
-            condition.emplace(where + ".when", when, names);
-        } catch (const std::invalid_argument & e) {
-            Diagnostic d{.key = where + ".when",
-                         .line = line_of(entry, "when"),
-                         .message = e.what(),
-                         .fix = "Use t, step, dt, wall and the monitored values ([integrals], [[forces]] and the "
-                                "reductions of [[probes]]) named as the guide lists them",
-                         .docs = "docs/guide/running.md#triggers"};
-            const std::string what = e.what();
-            const size_t at = what.find("unknown symbol '");
-            if (at != std::string::npos) {
-                const size_t begin = at + 16, end = what.find('\'', begin);
-                d.message = "unknown name '" + what.substr(begin, end - begin) + "' in \"" + when + "\"";
-                d.valid = names;
-                d.suggestion = suggest_value(what.substr(begin, end - begin), names);
-            }
-            throw InputError(d);
-        }
+        e.when = find_value<std::string>(entry, "when");
         if (!entry.contains("do")) {
             throw missing_key(entry, where + ".do", "Add do = \"stop\" (or \"checkpoint\", \"write <prefix>\", "
                                                     "\"start statistics\", \"log <message>\", ..., or a list of them)");
         }
-        std::vector<std::string> texts;
         if (entry.at("do").is_array()) {
-            texts = find_value<std::vector<std::string>>(entry, "do");
+            e.actions = find_value<std::vector<std::string>>(entry, "do");
         } else {
-            texts = {find_value<std::string>(entry, "do")};
+            e.actions = {find_value<std::string>(entry, "do")};
         }
-        if (texts.empty()) {
+        if (e.actions.empty()) {
             throw InputError({.key = where + ".do",
                               .line = line_of(entry, "do"),
                               .message = "the list of actions is empty",
                               .valid = ACTIONS,
                               .docs = "docs/guide/running.md#triggers"});
         }
+        e.hold = static_cast<double>(find_real_or(entry, "for", dim::time, 0.0_r));
+        if (!(e.hold >= 0.0)) {
+            throw InputError({.key = where + ".for",
+                              .line = line_of(entry, "for"),
+                              .message = "the time the condition must hold is negative",
+                              .fix = "Give a duration of zero or more, e.g. for = 0.01",
+                              .docs = "docs/guide/running.md#triggers"});
+        }
+        e.repeat = find_value_or<bool>(entry, "repeat", false);
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
+void Triggers::init(const Input & input, const std::vector<std::string> & monitored,
+                    const std::vector<std::string> & writers, bool statistics) {
+    triggers.clear();
+    names = built_in();
+    for (const auto & name : monitored) names.push_back(trigger_variable(name));
+    shown_names = names;
+    visible.clear();
+    for (const auto & name : names) {
+        if (name.rfind(REGION_PROBE, 0) != 0) visible.push_back(name);
+    }
+    if (!contains_optional(input, "triggers")) return;
+    const std::vector<RegionReduction> regional = region_reductions(input);
+    const auto hidden = [&](size_t k, const std::string & reduction, const std::string & field) {
+        std::string column = reduction;
+        for (char & c : column) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return region_probe(k) + "_" + column + "_" + field;
+    };
+    for (size_t k = 0; k < regional.size(); k++) {
+        for (const auto & reduction : regional[k].reductions) {
+            for (size_t v = 0; v < names.size(); v++) {
+                const std::string prefix = hidden(k, reduction, "");
+                if (names[v].rfind(prefix, 0) == 0) {
+                    shown_names[v] = call_text(reduction, names[v].substr(prefix.size()), regional[k].region);
+                }
+            }
+        }
+    }
+    // A region reduction's text becomes the name of its internal probe's value
+    const auto resolve = [&](const std::string & text, const Input & entry, const std::string & key) {
+        std::string out;
+        size_t at = 0;
+        for (const RegionCall & c : region_calls(text)) {
+            const auto r = std::find_if(regional.begin(), regional.end(),
+                                        [&](const RegionReduction & rr) { return rr.region == c.region; });
+            const std::string name = hidden(static_cast<size_t>(r - regional.begin()), c.reduction, c.field);
+            if (std::find(names.begin(), names.end(), name) == names.end()) {
+                std::vector<std::string> calls;
+                for (size_t v = 0; v < names.size(); v++) {
+                    if (names[v].rfind(hidden(static_cast<size_t>(r - regional.begin()), c.reduction, ""), 0) == 0) {
+                        calls.push_back(shown_names[v]);
+                    }
+                }
+                throw InputError({.key = key,
+                                  .line = line_of(entry, key.substr(key.rfind('.') + 1)),
+                                  .message = "\"" + call_text(c.reduction, c.field, c.region) + "\": " + c.field +
+                                             " is not a field of one value",
+                                  .valid = calls,
+                                  .fix = "Reduce one component of a vector, e.g. " + c.reduction + "(" + c.field +
+                                         "_X, \"" + c.region + "\")",
+                                  .docs = "docs/guide/running.md#triggers"});
+            }
+            out += text.substr(at, c.begin - at) + name;
+            at = c.end;
+        }
+        return out + text.substr(at);
+    };
+    for (const Entry & r : read(input)) {
+        const Input & entry = r.input;
+        const std::string & where = r.where;
+        const std::string & name = r.name;
+        const std::string & when = r.when;
+        std::optional<kexpr::Program> condition;
+        try {
+            condition.emplace(where + ".when", resolve(when, entry, where + ".when"), names);
+        } catch (const std::invalid_argument & e) {
+            Diagnostic d{.key = where + ".when",
+                         .line = line_of(entry, "when"),
+                         .message = e.what(),
+                         .fix = "Use t, step, dt, wall, the residuals (residuals_RHO, ...) and the monitored values "
+                                "([integrals], [[forces]] and the reductions of [[probes]]) named as the guide lists them",
+                         .docs = "docs/guide/running.md#triggers"};
+            const std::string what = e.what();
+            const size_t at = what.find("unknown symbol '");
+            if (at != std::string::npos) {
+                const size_t begin = at + 16, end = what.find('\'', begin);
+                const std::string unknown = what.substr(begin, end - begin);
+                d.message = "unknown name '" + unknown + "' in \"" + when + "\"";
+                d.valid = visible;
+                d.suggestion = suggest_value(unknown, visible);
+                const std::string renamed = uppercase_name(unknown, visible);
+                if (!renamed.empty()) {
+                    d.suggestion = "\"" + renamed + "\"";
+                    d.fix = UPPERCASE_FIX;
+                }
+            }
+            throw InputError(d);
+        }
         std::vector<Act> actions;
-        for (const auto & raw : texts) {
+        for (const auto & raw : r.actions) {
             const std::string text = trimmed(raw);
             Act act;
             if (text == "stop") {
@@ -181,14 +356,25 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
             } else if (text.rfind("log ", 0) == 0) {
                 act.action = Action::LOG;
                 act.message = trimmed(text.substr(4));
-                const std::string unknown = unknown_placeholder(act.message, names);
+                std::string resolved;
+                size_t at = 0;
+                for (const auto & [begin, end] : placeholders(act.message)) {
+                    resolved += act.message.substr(at, begin - at) +
+                                resolve(act.message.substr(begin, end - begin), entry, where + ".do");
+                    at = end;
+                }
+                act.resolved = resolved + act.message.substr(at);
+                const std::string unknown = unknown_placeholder(act.resolved, names);
                 if (!unknown.empty()) {
+                    const std::string renamed = uppercase_name(unknown, visible);
                     throw InputError({.key = where + ".do",
                                       .line = line_of(entry, "do"),
                                       .message = "\"" + text + "\": {" + unknown + "} is not a name conditions read",
-                                      .valid = names,
-                                      .suggestion = suggest_value(unknown, names),
-                                      .fix = "Write {<name>} with a name of t, step, dt, wall or a monitored value",
+                                      .valid = visible,
+                                      .suggestion = renamed.empty() ? suggest_value(unknown, visible) : "\"" + renamed + "\"",
+                                      .fix = renamed.empty() ? "Write {<name>} with a name of t, step, dt, wall or a "
+                                                               "monitored value"
+                                                             : UPPERCASE_FIX,
                                       .docs = "docs/guide/running.md#triggers"});
                 }
             } else if (text.rfind("set ", 0) == 0) {
@@ -227,20 +413,12 @@ void Triggers::init(const Input & input, const std::vector<std::string> & monito
             }
             actions.push_back(act);
         }
-        const double hold = static_cast<double>(find_real_or(entry, "for", dim::time, 0.0_r));
-        if (!(hold >= 0.0)) {
-            throw InputError({.key = where + ".for",
-                              .line = line_of(entry, "for"),
-                              .message = "the time the condition must hold is negative",
-                              .fix = "Give a duration of zero or more, e.g. for = 0.01",
-                              .docs = "docs/guide/running.md#triggers"});
-        }
         std::vector<double> times = time_comparisons(*condition).first;
         Trigger trigger{.name = name,
                         .when = when,
                         .actions = actions,
-                        .repeat = find_value_or<bool>(entry, "repeat", false),
-                        .hold = hold,
+                        .repeat = r.repeat,
+                        .hold = r.hold,
                         .condition = std::move(*condition),
                         .used = {},
                         .armed = true,
@@ -312,13 +490,14 @@ std::vector<double> Triggers::landing_times() const {
 std::string Triggers::message(const Act & act, const std::vector<double> & values) const {
     std::string text;
     size_t at = 0;
-    for (size_t open = act.message.find('{'); open != std::string::npos; open = act.message.find('{', at)) {
-        const size_t close = act.message.find('}', open);
-        const auto v = std::find(names.begin(), names.end(), act.message.substr(open + 1, close - open - 1));
-        text += act.message.substr(at, open - at) + logging::real(values[static_cast<size_t>(v - names.begin())]);
+    const std::string & m = act.resolved;
+    for (size_t open = m.find('{'); open != std::string::npos; open = m.find('{', at)) {
+        const size_t close = m.find('}', open);
+        const auto v = std::find(names.begin(), names.end(), m.substr(open + 1, close - open - 1));
+        text += m.substr(at, open - at) + logging::real(values[static_cast<size_t>(v - names.begin())]);
         at = close + 1;
     }
-    return text + act.message.substr(at);
+    return text + m.substr(at);
 }
 
 bool Triggers::never_true(const size_t i, const double t0, const double t_end) const {

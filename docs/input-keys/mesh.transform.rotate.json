@@ -1,8 +1,11 @@
 {
+ "description": "2D: angle in degrees, counterclockwise. 3D: `{axis = [a_x, a_y, a_z], angle = degrees}`, right-handed about the axis through the origin",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#meshtransform",
+ "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/3d/mesh_file.toml"

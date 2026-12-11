@@ -10,13 +10,13 @@ name: CI
 # Two tiers. A branch runs the gate: the x86-64 suites of each backend, precision and
 # dimension, GCC 16 and Clang 23, and the CUDA, HIP and SYCL builds when it changes device
 # code. A push to main runs the gate again, unless its tree already passed the gate in a batch
-# (tools/dev/main_covered.sh); every 3 hours, if main has changed, main runs everything:
+# (tools/dev/main_covered.sh); nightly, if main has changed, main runs everything:
 # arm64, macOS, every compiler and CUDA version, Spack, the tutorials and the fuzzers. A
 # failure on main opens an issue. -f full=true runs everything on a branch.
 on:
-  # The full tier every 3 hours on main, if main has changed since its last full run
+  # The full tier nightly on main, if main has changed since its last full run
   schedule:
-    - cron: '17 */3 * * *'
+    - cron: '17 9 * * *'
   push:
     branches: [main]
     # Documentation alone needs no run, except the pages the tests read (the device job's
@@ -30,6 +30,7 @@ on:
       - '!.github/workflows/pages.yml'
       - 'docs/guide/boundary_conditions.md'
       - 'docs/guide/cli.md'
+      - 'docs/guide/expressions.md'
       - 'docs/guide/input_files.md'
       - 'docs/guide/output.md'
       - 'docs/guide/running.md'
@@ -45,6 +46,12 @@ on:
         description: Run the device builds (CUDA, HIP, SYCL) even without device-code changes
         type: boolean
         default: false
+      changelog:
+        description: >-
+          Require a changelog fragment; the landing tooling turns it off for a batch whose pull
+          requests are all labeled no-changelog, since a batch branch has no pull request to read
+        type: boolean
+        default: true
       only:
         description: >-
           Run only these jobs, comma-separated (backend names, tutorials, device, spack, fuzz;
@@ -114,8 +121,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
+          CHANGELOG: ${{ inputs.changelog }}
         run: |
-          if [ "$BRANCH" != main ] && gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
+          if [ "$CHANGELOG" = false ]; then
+            echo "Dispatched with changelog=false: skipped."
+          elif [ "$BRANCH" != main ] && gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
               --json labels -q '.[].labels[].name' | grep -qx no-changelog; then
             echo "Labeled no-changelog: skipped."
           else
@@ -197,7 +207,7 @@ jobs:
             echo code=false >> "$GITHUB_OUTPUT"
           elif git diff --name-only "$base" HEAD | grep -qvE '^docs/|\.md$|^CITATION\.cff$|^LICENSE$' \
               || git diff --name-only "$base" HEAD \
-              | grep -qE '^docs/(guide/(boundary_conditions|cli|input_files|output|running)\.md$|input\.md$|input-keys/)'; then
+              | grep -qE '^docs/(guide/(boundary_conditions|cli|expressions|input_files|output|running)\.md$|input\.md$|input-keys/)'; then
             echo code=true >> "$GITHUB_OUTPUT"
           else
             echo code=false >> "$GITHUB_OUTPUT"
@@ -245,8 +255,9 @@ jobs:
         run: sh tools/dev/ci_status.sh ${{ job.status }}
 
   # Every supported Linux compiler (GCC 15 and 16, Clang 22 and 23) on x86-64 and arm64,
-  # each running its suite: the default GCC 15 runs the OpenMP, MPI, single-precision, 3D
-  # and serial builds on x86-64, and each backend variant also runs once on
+  # each running its suite: the default GCC 15 runs the OpenMP, MPI, 2D single-precision, 3D
+  # and serial builds on x86-64 (Clang 22 the 3D single-precision one, for the warnings only
+  # Clang gives there), and each backend variant also runs once on
   # arm64 with one of the compilers. macOS runs the 2D and 3D suites with Apple Clang and
   # the 2D suite with Homebrew's GCC. The GCC 16 jobs build with CMake 4.2.3, the oldest
   # supported; the others with the runners' CMake. The x86-64 MPI builds check the bounds of
@@ -274,11 +285,11 @@ jobs:
           backends='[
             {"name": "openmp", "flags": "-DKokkos_ENABLE_OPENMP=ON -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_CGNS=ON -DMallard_ENABLE_ZLIB=ON", "cgns": true, "full": true, "gate": true},
             {"name": "mpi", "flags": "-DKokkos_ENABLE_SERIAL=ON -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_KAMINPAR=ON -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_ZLIB=ON -DKokkos_ENABLE_DEBUG_BOUNDS_CHECK=ON", "mpi": true, "shards": 3, "gate": true},
-            {"name": "mpi-3d", "flags": "-DKokkos_ENABLE_SERIAL=ON -DMallard_ENABLE_MPI=ON -DMallard_DIM=3 -DMallard_ENABLE_HDF5=ON -DKokkos_ENABLE_DEBUG_BOUNDS_CHECK=ON", "mpi": true, "full": true, "shards": 6, "gate": true},
+            {"name": "mpi-3d", "flags": "-DKokkos_ENABLE_SERIAL=ON -DMallard_ENABLE_MPI=ON -DMallard_DIM=3 -DMallard_ENABLE_HDF5=ON -DKokkos_ENABLE_DEBUG_BOUNDS_CHECK=ON -DMallard_ENABLE_COOLPROP=ON", "mpi": true, "full": true, "shards": 6, "gate": true},
             {"name": "serial", "flags": "-DKokkos_ENABLE_SERIAL=ON", "full": true},
             {"name": "serial-3d", "flags": "-DKokkos_ENABLE_SERIAL=ON -DMallard_DIM=3 -DMallard_ENABLE_HDF5=ON", "hdf5": true, "full": true},
             {"name": "float", "flags": "-DKokkos_ENABLE_OPENMP=ON -DMallard_USE_DOUBLE=OFF -DMallard_ENABLE_ZLIB=ON", "full": true, "concurrent": true, "gate": true},
-            {"name": "float-3d", "flags": "-DKokkos_ENABLE_OPENMP=ON -DMallard_USE_DOUBLE=OFF -DMallard_DIM=3 -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_CGNS=ON", "cgns": true, "full": true, "gate": true},
+            {"name": "float-3d", "flags": "-DKokkos_ENABLE_OPENMP=ON -DMallard_USE_DOUBLE=OFF -DMallard_DIM=3 -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_CGNS=ON -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22", "packages": "libomp-22-dev", "cgns": true, "full": true, "gate": true},
             {"name": "gcc-16", "flags": "-DKokkos_ENABLE_OPENMP=ON -DCMAKE_C_COMPILER=/usr/local/bin/gcc -DCMAKE_CXX_COMPILER=/usr/local/bin/g++", "container": "gcc:16.2.0", "cmake": "4.2.3", "gate": true},
             {"name": "clang-22", "flags": "-DKokkos_ENABLE_SERIAL=ON -DMallard_USE_DOUBLE=OFF -DMallard_ENABLE_HDF5=ON -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22", "hdf5": true},
             {"name": "clang-23", "flags": "-DKokkos_ENABLE_SERIAL=ON -DMallard_DIM=3 -DCMAKE_C_COMPILER=clang-23 -DCMAKE_CXX_COMPILER=clang++-23", "llvm": "23", "gate": true},
@@ -335,8 +346,6 @@ jobs:
     steps:
       - &checkout
         uses: actions/checkout@v4
-        with:
-          submodules: true
       - &report-running
         name: Report the job as running
         env:
@@ -416,7 +425,7 @@ jobs:
         env:
           LLVM: ${{ matrix.backend.llvm }}
         run: |
-          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
           echo "deb http://apt.llvm.org/resolute/ llvm-toolchain-resolute-$LLVM main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sh tools/dev/apt_install.sh clang-$LLVM
       # Kitware's build of the oldest CMake that Mallard supports (cmake_minimum_required)
@@ -426,7 +435,7 @@ jobs:
         env:
           VERSION: ${{ matrix.backend.cmake }}
         run: |
-          curl -fsSL "https://github.com/Kitware/CMake/releases/download/v$VERSION/cmake-$VERSION-linux-$(uname -m).tar.gz" |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "https://github.com/Kitware/CMake/releases/download/v$VERSION/cmake-$VERSION-linux-$(uname -m).tar.gz" |
             tar -xz -C /opt
           echo "/opt/cmake-$VERSION-linux-$(uname -m)/bin" >> "$GITHUB_PATH"
       # Branches restore main's latest cache. The name ends with a slash: a bare prefix
@@ -445,7 +454,7 @@ jobs:
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          -DUSE_SYSTEM_KOKKOS=OFF -DMallard_WARNINGS_AS_ERRORS=ON ${{ matrix.backend.flags }}
+          -DMallard_WARNINGS_AS_ERRORS=ON ${{ matrix.backend.flags }}
       # The statistics count this build only. On main, the cache it saves keeps only what this
       # build used (a hit renews an entry), so it holds one tree and stays small
       - &build
@@ -712,8 +721,6 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - name: Report the job as running
         env:
           GH_TOKEN: ${{ github.token }}
@@ -737,7 +744,8 @@ jobs:
           key: ccache/tutorials/${{ github.sha }}
           restore-keys: ccache/tutorials/
       # With HDF5, so that the tutorials and templates write the default VTKHDF output, and
-      # the Python package's library, which the post-processing tutorial reads it with
+      # the Python package's library, which the post-processing tutorial reads it with; with
+      # CoolProp, whose keys the key catalog's check sets up
       - name: Build (2D and 3D)
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -748,8 +756,8 @@ jobs:
           for dim in 2 3; do
             cmake -S . -B build-$dim -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-              -DUSE_SYSTEM_KOKKOS=OFF -DMallard_WARNINGS_AS_ERRORS=ON -DKokkos_ENABLE_SERIAL=ON \
-              -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_HDF5=ON -DMallard_DIM=$dim
+              -DMallard_WARNINGS_AS_ERRORS=ON -DKokkos_ENABLE_SERIAL=ON \
+              -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_COOLPROP=ON -DMallard_DIM=$dim
             cmake --build build-$dim -j $(nproc) --target mallard MallardLibrary
           done
           ccache --show-stats
@@ -762,14 +770,18 @@ jobs:
         with:
           path: ${{ github.workspace }}/.ccache
           key: ccache/tutorials/${{ github.sha }}
-      # Both dimensions in one install, run through the mallard front end
+      # Both dimensions in one install, run through the mallard front end. The checks after it
+      # are independent, so each runs whether or not the ones before it pass
       - name: Install (2D and 3D)
+        id: install
         run: for dim in 2 3; do cmake --install build-$dim --prefix ${{ runner.temp }}/mallard > /dev/null; done
       # A program built against the install with find_package(Mallard) runs a case as mallard -i does
       - name: C++ API of the install
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: examples/cpp_api/ci.sh ${{ runner.temp }}/mallard ${{ runner.temp }}/cpp_api
       # The scripts the install wrote: bash and fish complete through them, zsh parses its own
       - name: Shell completion of the install
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           export PATH=${{ runner.temp }}/mallard/bin:$PATH
           share=${{ runner.temp }}/mallard/share
@@ -789,9 +801,11 @@ jobs:
           bash -c ". $share/bash-completion/completions/mallard; COMP_WORDS=(mallard new ''); COMP_CWORD=2; _mallard
                    printf '%s\n' \"\${COMPREPLY[@]}\"" | grep -qx cylinder
       - name: Run the tutorials
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: tutorials/ci.sh ${{ runner.temp }}/mallard/bin/mallard ${{ runner.temp }}/tutorials
       # docs/input-keys/ is what setup reads from the examples and tutorials
       - name: Check the key catalog
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           python3 tools/dev/input_catalog.py build --mallard-2d build-2/src/mallard --mallard-3d build-3/src/mallard --check
           n=$(ls docs/input-keys | wc -l)
@@ -800,6 +814,7 @@ jobs:
                  python3 -c 'import json, sys; print(len(json.load(sys.stdin)["keys"]))') -eq $n
       # Every case template (mallard new --quick)
       - name: Run the case templates
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: templates/ci.sh ${{ runner.temp }}/mallard/bin/mallard ${{ runner.temp }}/templates
       - name: Report the job's result
         if: always()
@@ -841,7 +856,7 @@ jobs:
       STATUS_NAME: ${{ matrix.toolchain.name }}-${{ matrix.dim }}d-${{ matrix.shard }}of${{ needs.device.outputs.cuda_shards }}
     steps:
       # Without git in the image, checkout downloads the sources through the REST API:
-      # enough for the install script; the checkout after it clones with submodules
+      # enough for the install script; the checkout after it clones with git
       - &cuda-checkout-tools
         uses: actions/checkout@v4
       - &cuda-install
@@ -852,8 +867,6 @@ jobs:
           git cmake make curl jq libopenmpi-dev openmpi-bin ca-certificates
       - &cuda-checkout
         uses: actions/checkout@v4
-        with:
-          submodules: true
       - &cuda-report-running
         name: Report the job as running
         env:
@@ -872,9 +885,9 @@ jobs:
       - &cuda-configure
         name: Configure
         run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DKokkos_ENABLE_CUDA=ON ${{ matrix.toolchain.arch }} -DKokkos_ENABLE_OPENMP=ON
-          -DCMAKE_CXX_COMPILER=$PWD/src/external/kokkos/bin/nvcc_wrapper
+          -DCMAKE_CXX_COMPILER=g++
           -DCUDAToolkit_ROOT=/usr/local/cuda
           -DMallard_ENABLE_MPI=ON -DMallard_GPU_AWARE_MPI=ON -DMallard_WARNINGS_AS_ERRORS=ON
           -DMallard_DIM=${{ matrix.dim }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
@@ -1003,7 +1016,7 @@ jobs:
       LAUNCHER: ${{ matrix.toolchain.launcher }}
     steps:
       # Without git in the image, checkout downloads the sources through the REST API:
-      # enough for the install script; the checkout after it clones with submodules
+      # enough for the install script; the checkout after it clones with git
       - uses: actions/checkout@v4
       # g++ and gfortran keep GCC at Ubuntu's default: libopenmpi-dev alone pulls in GCC 16's
       # gfortran and C compiler but not its libstdc++ headers, and hipcc and icpx use the
@@ -1022,7 +1035,7 @@ jobs:
           ONEAPI: ${{ matrix.toolchain.oneapi }}
         run: |
           sh tools/dev/apt_install.sh --no-install-recommends gpg
-          curl -fsSL https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB |
             gpg --dearmor -o /usr/share/keyrings/oneapi-archive-keyring.gpg
           echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" \
             > /etc/apt/sources.list.d/oneAPI.list
@@ -1032,8 +1045,6 @@ jobs:
           # In a container job, a PATH in GITHUB_ENV is replaced by the image's PATH
           echo "$PATH" | tr ':' '\n' | grep '^/opt/intel/' >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - name: Report the job as running
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1051,7 +1062,7 @@ jobs:
           restore-keys: ccache/${{ matrix.toolchain.name }}-${{ matrix.dim }}d/
       - name: Configure
         run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DKokkos_ENABLE_SERIAL=ON ${{ matrix.toolchain.flags }}
           -DCMAKE_CXX_COMPILER_LAUNCHER="$LAUNCHER"
           -DMallard_ENABLE_MPI=ON -DMallard_GPU_AWARE_MPI=ON -DMallard_WARNINGS_AS_ERRORS=ON
@@ -1084,7 +1095,7 @@ jobs:
 
   # spack install of this checkout on Red Hat's Universal Base Images 8 and 9, as a user of
   # a RHEL-based cluster (TOSS 4 and 5) would: Spack builds GCC 15 with the system's GCC,
-  # then Open MPI, HDF5 and Mallard's other dependencies with GCC 15, then Mallard, running
+  # then Open MPI, HDF5, KaMinPar, and Mallard's other dependencies with GCC 15, then Mallard, running
   # its 2D and 3D suites. The Spack installs are cached across runs, so a run with the cache
   # builds only Mallard. Spack runs as a user: the suites start runs under mpirun, which
   # refuses root.
@@ -1120,8 +1131,6 @@ jobs:
           chown ci:ci /opt /opt/spack-opt /opt/env
           echo /opt/spack/bin >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - name: Report the job as running
         shell: bash -e {0}
         env:
@@ -1135,7 +1144,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /opt/spack-opt
-          key: spack-${{ matrix.name }}-${{ env.SPACK_VERSION }}-${{ env.SPACK_PACKAGES_VERSION }}-${{ hashFiles('spack/spack_repo/mallard/packages/mallard/package.py') }}
+          key: spack-${{ matrix.name }}-${{ env.SPACK_VERSION }}-${{ env.SPACK_PACKAGES_VERSION }}-${{ hashFiles('spack/spack_repo/mallard/packages/**') }}
           restore-keys: spack-${{ matrix.name }}-${{ env.SPACK_VERSION }}-${{ env.SPACK_PACKAGES_VERSION }}-
       - name: Hand the checkout and the installs to the user
         shell: bash -e {0}
@@ -1156,7 +1165,7 @@ jobs:
           spack install --fail-fast gcc@15
           cat > /opt/env/spack.yaml << EOF
           spack:
-            specs: ["mallard@main %gcc@15"]
+            specs: ["mallard@main +kaminpar %gcc@15"]
             view: false
             develop:
               mallard: {spec: mallard@=main, path: $GITHUB_WORKSPACE}

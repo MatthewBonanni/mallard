@@ -5,8 +5,9 @@ mallard reactor ignition, a sector against the full annulus (rotational
 periodicity), the mesh-import fixtures as Mallard reads them
 (through mallard mesh convert, which needs h5py and an HDF5 and CGNS build), a
 remap from quadrilaterals to triangles, the mesh quality from mallard check, the
-conditional statistics of an igniting mixing layer, the halo layers of one rank, and a
-grid-convergence study through mallard post convergence.
+conditional statistics of an igniting mixing layer, the halo layers of one rank, a
+grid-convergence study through mallard post convergence, and the residuals of a run
+settling to a steady state.
 
     python tools/docs/runs.py --mallard build/src/mallard [--mpirun mpirun] [names...]
 
@@ -808,7 +809,7 @@ format = "restart"
 time_interval = 0.05
 {PHYSICS}""", work / f"n{n}")
     report = {}
-    for key, extra in (("quantity", ["--quantity", "density_squared"]), ("field", ["--field", "RHO", "--exact", CONVERGENCE_EXACT])):
+    for key, extra in (("quantity", ["--quantity", "DENSITY_SQUARED"]), ("field", ["--field", "RHO", "--exact", CONVERGENCE_EXACT])):
         out = subprocess.run([str(args.mallard), "post", "convergence", "n16", "n32", "n64", *extra, "--format", "json"],
                              cwd=work, capture_output=True, text=True, check=True).stdout
         report[key] = json.loads(out)
@@ -842,7 +843,7 @@ def grid_convergence(P, args):
     ax.set_ylim(phi[0] - 3e-5, 1.01 + 2.6e-4)
     ax.set_xlabel(rf"$(h/h_1)^p$, observed $p$ = {p:.2f}")
     ax.set_ylabel(r"$\int\rho^2\,\mathrm{d}V$")
-    ax.set_title("density_squared: extrapolation and GCI", fontsize=13)
+    ax.set_title("DENSITY_SQUARED: extrapolation and GCI", fontsize=13)
     inset.set_xlim(-0.15, 1.9)
     inset.set_ylim(phi[-1] - 1.5 * band, 1.01 + 1.2 * band)
     inset.set_facecolor(P["bg"])
@@ -876,6 +877,58 @@ def grid_convergence(P, args):
     return fig
 
 
+@functools.cache
+def residuals_data(args):
+    """health.residuals of the progress rows of a pulse in a uniform flow leaving a box through its outlets."""
+    import json
+    work = Path(tempfile.mkdtemp())
+    run(args.mallard, f"""
+[run]
+n_steps = 3000
+cfl = 0.8
+[mesh]
+type = "cartesian"
+Nx = 48
+Ny = 48
+[initialize]
+type = "analytical"
+rho = "1.0 + 0.2 * exp(-60 * ((x - 0.35)^2 + (y - 0.5)^2))"
+u = ["0.5", "0.1"]
+p = "1.0 + 0.2 * exp(-60 * ((x - 0.35)^2 + (y - 0.5)^2))"
+[[boundaries]]
+name = "left"
+type = "outlet_extrapolation"
+[[boundaries]]
+name = "right"
+type = "outlet_extrapolation"
+[[boundaries]]
+name = "bottom"
+type = "outlet_extrapolation"
+[[boundaries]]
+name = "top"
+type = "outlet_extrapolation"
+[output]
+check_interval = 10
+{PHYSICS}""", work)
+    rows = [json.loads(line) for line in (work / "mallard.jsonl").read_text().splitlines()]
+    rows = [r for r in rows if r["type"] == "progress" and "residuals" in r.get("health", {})]
+    return [r["step"] for r in rows], {k: [r["health"]["residuals"][k] for r in rows] for k in ("rho", "momentum", "energy")}
+
+
+def residuals(P, args):
+    steps, values = residuals_data(args)
+    fig, ax = plt.subplots(figsize=(7.4, 3.8))
+    colors = {"rho": P["teal"], "momentum": P["blue"], "energy": P["plum"]}
+    for name, v in values.items():
+        ax.semilogy(steps, v, color=colors[name], label=name)
+    ax.set_xlabel("step")
+    ax.set_ylabel("residual")
+    ax.set_xlim(0, steps[-1])
+    ax.legend(loc="upper right")
+    ax.set_title("health.residuals of a pulse leaving a box", fontsize=13)
+    return fig
+
+
 class Args(tuple):
     """Hashable options, so the runs are cached between the light and dark figures."""
 
@@ -891,7 +944,7 @@ FIGURES = {"teno_stencils": teno_stencils, "sod_schemes": sod_schemes, "partitio
            "ignition": ignition, "mesh_import": mesh_import, "mesh_transform": mesh_transform,
            "remap-supermesh": remap_supermesh, "remap-fields": remap_fields, "mesh_quality": mesh_quality,
            "rotational_sector": rotational_sector, "conditional": conditional, "halo": halo,
-           "grid_convergence": grid_convergence}
+           "grid_convergence": grid_convergence, "residuals": residuals}
 
 
 def main():

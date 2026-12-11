@@ -1,8 +1,10 @@
 {
+ "description": "`[t_x, t_y]` (`[t_x, t_y, t_z]` in 3D)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#meshtransform",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/3d/mesh_file.toml"

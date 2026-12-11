@@ -10,6 +10,7 @@
 #define LOG_H
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -92,6 +93,23 @@ void begin_phase(std::string_view name);
 void end_phase(double seconds);
 
 /**
+ * @brief While one is alive, begin_phase first calls its function with the phase's name, which may throw to end
+ *        the setup there (mallard session's progress notifications and cancellation). The innermost is called.
+ */
+class PhaseObserver {
+    public:
+        explicit PhaseObserver(std::function<void(std::string_view)> on_phase);
+        ~PhaseObserver();
+        PhaseObserver(const PhaseObserver &) = delete;
+        PhaseObserver & operator=(const PhaseObserver &) = delete;
+
+    private:
+        std::function<void(std::string_view)> function;
+        PhaseObserver * outer;
+        friend void begin_phase(std::string_view name);
+};
+
+/**
  * @brief An event during the run that is not a file written (a checkpoint or stop requested, a setting
  *        changed, a divergence): a remark line between the progress rows, "  >> step 1200, t = 0.012 s:
  *        stop: STOP file"; also an event record of the run log, with the fields given as (key, JSON text)
@@ -127,6 +145,26 @@ void set_verbose(bool on);
  * @param code one of diagnostic_code::ALL
  */
 void warning(std::string_view code, std::string_view message);
+/** @brief warning() whose record also has the fields given as (key, JSON text) after its own: a run health event's
+ *         step, t and values. */
+void warning(std::string_view code, std::string_view message,
+             const std::vector<std::pair<std::string, std::string>> & fields);
+
+/**
+ * @brief While one is alive, warning collects its warnings here (code, message) instead of printing them: mallard
+ *        check reports those of the setup. The innermost collects.
+ */
+class WarningCapture {
+    public:
+        WarningCapture();
+        ~WarningCapture();
+        WarningCapture(const WarningCapture &) = delete;
+        WarningCapture & operator=(const WarningCapture &) = delete;
+        std::vector<std::pair<std::string, std::string>> warnings;
+
+    private:
+        WarningCapture * outer;
+};
 
 /**
  * @brief Error on stderr from the calling rank, as warning, prefixed with the rank in parallel runs; also a record

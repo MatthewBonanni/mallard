@@ -308,16 +308,17 @@ TEST(StagnationInletTest, OneSpeciesMixtureMatchesThePerfectGas) {
 namespace {
 
 /** @brief Steady state of a uniform duct of thermally perfect air between a stagnation inlet and p_out. */
-void expect_isentropic_duct(const std::string & reconstruction) {
+void expect_isentropic_duct(const std::string & reconstruction, const std::string & nscbc = "") {
     const double T0 = 2000.0, p0 = 2.0e5, p_e = 1.4e5;
     const std::string input =
-        "[run]\nt_stop = 0.04\ncfl = 0.5\n" + mesh_block("cartesian", 12, 1, 1.0, 0.1) +
+        "[run]\nt_stop = " + std::string(nscbc.empty() ? "0.04" : "0.2") + "\ncfl = 0.5\n" +
+        mesh_block("cartesian", 12, 1, 1.0, 0.1) +
         "[initialize]\ntype = \"constant\"\np = 1.6e5\nT = 1900.0\nu = " + zero_velocity() +
         "\nX = { N2 = 0.79, O2 = 0.21 }\n"
         "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\n" + reconstruction +
         "[output]\ncheck_interval = 1000000\n"
         "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" + H2O2 + "\"\n" +
-        duct_boundaries("type = \"inlet_stagnation\"\np0 = 2.0e5\nT0 = 2000.0\nX = { N2 = 0.79, O2 = 0.21 }\n",
+        duct_boundaries("type = \"inlet_stagnation\"\np0 = 2.0e5\nT0 = 2000.0\nX = { N2 = 0.79, O2 = 0.21 }\n" + nscbc,
                         "type = \"outlet_pressure\"\np = 1.4e5\n");
     Solver solver;
     solver.set_distributed(false);
@@ -354,6 +355,8 @@ void expect_isentropic_duct(const std::string & reconstruction) {
 
 TEST(StagnationInletTest, ThermallyPerfectDuctReachesTheIsentropicExitState) {
     expect_isentropic_duct("type = \"MUSCL\"\n");
+    // The characteristic inlet relaxes to the same state, on the true isentrope (its velocity at about K M)
+    expect_isentropic_duct("type = \"MUSCL\"\n", "nscbc = { L = 1.0, sigma = 1.0 }\n");
     // A duct one cell across has no full-rank TENO stencils in 3D
     if constexpr (N_DIM == 2) {
         expect_isentropic_duct("type = \"TENO\"\norder = 3\n");
@@ -626,7 +629,7 @@ ClosedDuct closed_heated_duct(const std::string & inlet, const std::string & sch
     };
     Solver start;
     start.set_distributed(false);
-    start.init(parse_toml("[run]\nn_steps = 0\ncfl = 0.5\n" + init + common));
+    start.init(parse_toml("[run]\nn_steps = 1\ncfl = 0.5\n" + init + common));
     start.copy_device_to_host();
     Solver solver;
     solver.set_distributed(false);
@@ -831,41 +834,52 @@ std::array<double, 3> rayleigh(double G, double T1, double Q, double p2, double 
 TEST(MassFlowInletTest, HeatedDuctMatchesRayleighFlow) {
     // Steady flow at mass flux G and 300 K through a duct heated between
     // x = 0.4 and 0.6 to a 1 bar outlet: the inlet pressure the flow needs
-    // and the exit state are those of Rayleigh flow
+    // and the exit state are those of Rayleigh flow. A characteristic inlet
+    // relaxes to the same flow, also for a gas mixture of constant cp
     const double gamma = 1.4, R = 287.0, G = 100.0, T1 = 300.0, q = 1.0e8, p2 = 1.0e5;
     const auto [p1, u2, T2] = rayleigh(G, T1, q * 0.2, p2, gamma, R);
-    const std::string input =
-        "[run]\nt_stop = 0.06\ncfl = 0.8\n" + mesh_block("cartesian", 50, 1, 1.0, 0.1) +
-        "[initialize]\ntype = \"constant\"\np = 1.0e5\nT = 300.0\nu = " + zero_velocity() + "\n" +
-        "[source]\nrhoE = \"x > 0.4 and x < 0.6 ? 1.0e8 : 0.0\"\n" +
-        "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
-        "[output]\ncheck_interval = 1000000\n" + PERFECT_GAS_AIR +
-        duct_boundaries("type = \"inlet_mass_flow\"\nT = 300.0\nmass_flux = 100.0\n", "type = \"outlet_pressure\"\np = 1.0e5\n");
-    Solver solver;
-    solver.set_distributed(false);
-    solver.init(parse_toml(input));
-    solver.run();
-    solver.update_primitives();
-    solver.copy_device_to_host();
-    const auto m = solver.get_mesh();
-    double p_in = 0.0, u_out = 0.0, T_out = 0.0, n_in = 0.0, n_out = 0.0;
-    for (uint32_t c = 0; c < m->n_cells; c++) {
-        const double x = double(m->h_cell_coords(c, 0));
-        if (x < 0.1) {
-            p_in += double(solver.h_primitives(c, N_DIM));
-            n_in += 1.0;
-        } else if (x > 0.9) {
-            u_out += double(solver.h_primitives(c, 0));
-            T_out += double(solver.h_primitives(c, N_DIM + 1));
-            n_out += 1.0;
+    const std::string nscbc = "nscbc = { L = 1.0, sigma = 1.0 }\n";
+    const std::string mixture = "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" + PERFECT_AIR +
+                                "\"\nphase = \"air\"\n";
+    for (const auto & [extra, gas] : {std::array<std::string, 2>{"", PERFECT_GAS_AIR},
+                                     std::array<std::string, 2>{nscbc, PERFECT_GAS_AIR},
+                                     std::array<std::string, 2>{nscbc + "Y = { AIR = 1.0 }\n", mixture}}) {
+        SCOPED_TRACE(extra + gas);
+        const std::string Y = gas == mixture ? "Y = { AIR = 1.0 }\n" : "";
+        const std::string input =
+            "[run]\nt_stop = 0.06\ncfl = 0.8\n" + mesh_block("cartesian", 50, 1, 1.0, 0.1) +
+            "[initialize]\ntype = \"constant\"\np = 1.0e5\nT = 300.0\nu = " + zero_velocity() + "\n" + Y +
+            "[source]\nrhoE = \"x > 0.4 and x < 0.6 ? 1.0e8 : 0.0\"\n" +
+            "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+            "[output]\ncheck_interval = 1000000\n" + gas +
+            duct_boundaries("type = \"inlet_mass_flow\"\nT = 300.0\nmass_flux = 100.0\n" + extra,
+                            "type = \"outlet_pressure\"\np = 1.0e5\n");
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(input));
+        solver.run();
+        solver.update_primitives();
+        solver.copy_device_to_host();
+        const auto m = solver.get_mesh();
+        double p_in = 0.0, u_out = 0.0, T_out = 0.0, n_in = 0.0, n_out = 0.0;
+        for (uint32_t c = 0; c < m->n_cells; c++) {
+            const double x = double(m->h_cell_coords(c, 0));
+            if (x < 0.1) {
+                p_in += double(solver.h_primitives(c, N_DIM));
+                n_in += 1.0;
+            } else if (x > 0.9) {
+                u_out += double(solver.h_primitives(c, 0));
+                T_out += double(solver.h_primitives(c, N_DIM + 1));
+                n_out += 1.0;
+            }
         }
+        RecordProperty("rayleigh", "p1 " + std::to_string(p_in / n_in) + " exact " + std::to_string(p1) + ", T2 " +
+                                       std::to_string(T_out / n_out) + " exact " + std::to_string(T2) + ", u2 " +
+                                       std::to_string(u_out / n_out) + " exact " + std::to_string(u2));
+        EXPECT_NEAR(p_in / n_in, p1, tol(1e-4, 1e-3) * p1);
+        EXPECT_NEAR(u_out / n_out, u2, tol(1e-4, 1e-3) * u2);
+        EXPECT_NEAR(T_out / n_out, T2, tol(1e-4, 1e-3) * T2);
     }
-    RecordProperty("rayleigh", "p1 " + std::to_string(p_in / n_in) + " exact " + std::to_string(p1) + ", T2 " +
-                                   std::to_string(T_out / n_out) + " exact " + std::to_string(T2) + ", u2 " +
-                                   std::to_string(u_out / n_out) + " exact " + std::to_string(u2));
-    EXPECT_NEAR(p_in / n_in, p1, tol(1e-4, 1e-3) * p1);
-    EXPECT_NEAR(u_out / n_out, u2, tol(1e-4, 1e-3) * u2);
-    EXPECT_NEAR(T_out / n_out, T2, tol(1e-4, 1e-3) * T2);
 }
 
 TEST(MassFlowInletTest, InvalidInputIsRejected) {

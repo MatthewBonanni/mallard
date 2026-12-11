@@ -10,6 +10,7 @@
  */
 
 #include "data_writer.h"
+#include "node_projection.h"
 
 #include "comm.h"
 #include "diagnostic_code.h"
@@ -134,12 +135,8 @@ class HashQueue {
 
 } // namespace
 
-void DataWriter::init(const Input & input,
-                      std::vector<Data> & data,
-                      std::shared_ptr<Mesh> mesh_in,
-                      const std::vector<std::string> & restart_variables,
-                      const CellSubset * cell_subset,
-                      const std::string & prefix_in) {
+DataWriter::Settings DataWriter::read(const Input & input) {
+    Settings out;
     if (!input.contains("prefix")) {
         throw missing_key(input, "write_data.prefix",
                           "Add prefix = \"...\": the path the files start with, e.g. \"out/flow\"");
@@ -153,33 +150,120 @@ void DataWriter::init(const Input & input,
                                                   : "specify exactly one of interval and time_interval",
                           .fix = "Use interval for every N steps, or time_interval for every T of simulated time"});
     }
-    prefix = prefix_in.empty() ? find_value<std::string>(input, "prefix") : prefix_in;
+    out.prefix = find_value<std::string>(input, "prefix");
     if (has_interval) {
-        interval = find_value<uint64_t>(input, "interval");
-        if (interval == 0) {
+        out.interval = find_value<uint64_t>(input, "interval");
+        if (out.interval == 0) {
             throw InputError({.key = "write_data.interval",
                               .line = line_of(input, "interval"),
                               .message = "must be positive",
                               .fix = "Give the number of steps between files"});
         }
     } else {
-        time_interval = find_real(input, "time_interval", dim::time);
-        if (!(time_interval > 0.0_r)) {
+        out.time_interval = find_real(input, "time_interval", dim::time);
+        if (!(out.time_interval > 0.0_r)) {
             throw InputError({.key = "write_data.time_interval",
                               .line = line_of(input, "time_interval"),
                               .message = "must be positive",
                               .fix = "Give the simulated time between files"});
         }
     }
+    if (contains_optional(input, "format")) {
+        out.format = find_option(FORMAT_TYPES, "write_data.format", find_value<std::string>(input, "format"),
+                                 line_of(input, "format"))
+                         ->second;
+    } else {
+        std::vector<std::string> names;
+        for (const auto & entry : FORMAT_TYPES) names.push_back(entry.first);
+        std::sort(names.begin(), names.end());
+        record_options("write_data.format", names);
+    }
+    const bool restart = out.format == DataFormat::RESTART;
+    if (input.contains("particle_fields")) {
+        out.particle_fields = find_value<std::vector<std::string>>(input, "particle_fields");
+        out.particles = true;
+    }
+    out.mesh_output = !out.particles || input.contains("fields");
+    record_options("write_data.particles", {"combined", "separate"});
+    const std::string layout = find_value_or<std::string>(input, "particles", "combined");
+    if (layout != "combined" && layout != "separate") {
+        throw not_accepted(input, "write_data.particles", layout, {"combined", "separate"});
+    }
+    out.combined = layout == "combined";
+    if (!restart && out.mesh_output) {
+        if (!input.contains("fields")) {
+            throw missing_key(input, "write_data.fields",
+                              "Add fields = [\"RHO\", \"U\", \"P\"], for example, or particle_fields for particles");
+        }
+        out.fields = find_value<std::vector<std::string>>(input, "fields");
+        if (out.fields.empty()) {
+            throw InputError({.key = "write_data.fields",
+                              .line = line_of(input, "fields"),
+                              .message = "is empty",
+                              .fix = "List the fields to write, e.g. [\"RHO\", \"U\", \"P\"]"});
+        }
+    }
+    if (input.contains("series")) {
+        if (input.contains("format") && out.format != DataFormat::VTKHDF) {
+            throw InputError("write_data.series is for format = \"vtkhdf\".");
+        }
+        out.series = find_value<bool>(input, "series");
+    }
+    const std::string compression_str = find_value_or<std::string>(input, "compression", "none");
+    out.compression =
+        find_option(COMPRESSION_TYPES, "write_data.compression", compression_str, line_of(input, "compression"))->second;
+    if (input.contains("chunk_cells")) {
+        if (!restart || out.compression == Compression::NONE) {
+            throw InputError("write_data.chunk_cells is for compressed restart files.");
+        }
+        out.chunk_cells = find_value<uint64_t>(input, "chunk_cells");
+        if (out.chunk_cells == 0) throw InputError("write_data.chunk_cells must be positive.");
+    }
+    if (input.contains("relative_error")) {
+        if (restart) {
+            throw InputError("write_data.relative_error: restart files are lossless.");
+        }
+        if (out.compression == Compression::NONE) {
+            throw InputError("write_data.relative_error needs compression = \"zlib\".");
+        }
+        out.relative_error = double(find_real(input, "relative_error", dim::none));
+        if (!(out.relative_error > 0.0 && out.relative_error < 1.0)) {
+            throw InputError("write_data.relative_error must be between 0 and 1.");
+        }
+    }
+    out.high_order = find_optional<bool>(input, "high_order", HIGH_ORDER_UNSET);
+    out.c0 = continuity::read_c0(input, "write_data");
+    if (out.c0 && restart) {
+        throw InputError(Diagnostic{.key = "write_data." + continuity::KEY,
+                                    .line = line_of(input, continuity::KEY),
+                                    .message = "= \"" + continuity::C0 + "\" is for snapshots; restart files hold the "
+                                               "cell averages",
+                                    .fix = "Remove " + continuity::KEY,
+                                    .docs = "docs/guide/output.md#continuous-volumes"});
+    }
+    return out;
+}
+
+void DataWriter::init(const Input & input,
+                      std::vector<Data> & data,
+                      std::shared_ptr<Mesh> mesh_in,
+                      const std::vector<std::string> & restart_variables,
+                      const CellSubset * cell_subset,
+                      const std::string & prefix_in,
+                      LagrangeView * view_in,
+                      NodeValues * nodes_in) {
+    const Settings settings = read(input);
+    prefix = prefix_in.empty() ? settings.prefix : prefix_in;
+    interval = settings.interval;
+    time_interval = settings.time_interval;
 
     this->mesh = mesh_in;
     owned_by_id = mesh->cells_by_global_id();
     std::erase_if(owned_by_id, [&](uint32_t c) { return c >= mesh->n_owned(); });
     const bool many_writers = mesh->n_global_cells > 0 && comm::size() > 1;
-    if (contains_optional(input, "format")) {
-        format = find_option(FORMAT_TYPES, "write_data.format", find_value<std::string>(input, "format"),
-                             line_of(input, "format"))
-                     ->second;
+    mesh_output = settings.mesh_output;
+    if (settings.format) {
+        format = *settings.format;
     } else if (!have_hdf5() || (many_writers && !have_parallel_hdf5())) {
         format = DataFormat::VTU;
         static bool told = false;
@@ -194,24 +278,27 @@ void DataWriter::init(const Input & input,
         format = DataFormat::VTKHDF;
     }
 
-    std::vector<std::string> variables;
+    if (settings.particles && format != DataFormat::VTKHDF) {
+        const bool chosen = settings.format.has_value();
+        throw InputError({.key = "write_data.particle_fields",
+                          .line = line_of(input, "particle_fields"),
+                          .message = chosen ? "is written as format = \"vtkhdf\" only, not \"" +
+                                                  FORMAT_NAMES.at(format) + "\""
+                                     : have_hdf5() ? "is written as VTKHDF, which needs parallel HDF5 on several ranks"
+                                                   : "is written as VTKHDF, which needs a build with HDF5",
+                          .fix = chosen ? "Set format = \"vtkhdf\", or write the particles from another [[write_data]]"
+                                 : have_hdf5() ? "Rebuild with a parallel HDF5, or run on one rank"
+                                               : "Rebuild with -DMallard_ENABLE_HDF5=ON",
+                          .docs = "docs/guide/output.md#particle-snapshots"});
+    }
+    combined = settings.combined && mesh_output && settings.particles;
+    std::vector<std::string> variables = settings.fields;
     if (format == DataFormat::RESTART) {
         if (restart_variables.empty()) {
             variables.assign(CONSERVATIVE_NAMES.begin(), CONSERVATIVE_NAMES.end());
         } else {
             variables = restart_variables;
         }
-    } else {
-        if (!input.contains("fields")) {
-            throw missing_key(input, "write_data.fields", "Add fields = [\"RHO\", \"U\", \"P\"], for example");
-        }
-        variables = find_value<std::vector<std::string>>(input, "fields");
-    }
-    if (variables.empty()) {
-        throw InputError({.key = "write_data.fields",
-                          .line = line_of(input, "fields"),
-                          .message = "is empty",
-                          .fix = "List the fields to write, e.g. [\"RHO\", \"U\", \"P\"]"});
     }
     auto unknown_variable = [&](const std::string & var, const std::string & message) {
         std::vector<std::string> names;
@@ -292,13 +379,31 @@ void DataWriter::init(const Input & input,
                               .fix = "Use format = \"vtu\", run on one rank, or rebuild against a parallel HDF5"});
         }
     }
-    one_file = format == DataFormat::VTKHDF;
-    if (input.contains("series")) {
-        if (input.contains("format") && format != DataFormat::VTKHDF) {
-            throw InputError("write_data.series is for format = \"vtkhdf\".");
+    one_file = format == DataFormat::VTKHDF && settings.series.value_or(true);
+    // The collection of the mesh and its particles is the series index
+    combined = combined && one_file;
+    if (settings.c0) {
+        if (!nodes_in) throw std::logic_error("DataWriter: continuity = \"C0\" without the projection");
+        nodes = nodes_in;
+        std::vector<Field> cell_fields;
+        for (const Field & field : fields) {
+            const bool point = std::ranges::all_of(field.components, [&](const Data * d) { return nodes_in->point_field(d->name()); });
+            (point ? node_fields : cell_fields).push_back(field);
+            for (const Data * d : point ? field.components : std::vector<const Data *>{}) {
+                if (std::ranges::find(nodes_in->requested, d->name()) == nodes_in->requested.end()) {
+                    nodes_in->requested.push_back(d->name());
+                }
+            }
         }
-        const bool series = find_value<bool>(input, "series");
-        one_file = one_file && series;
+        fields = std::move(cell_fields);
+        if (node_fields.empty()) {
+            throw InputError(Diagnostic{.key = "write_data.fields",
+                                        .line = line_of(input, "fields"),
+                                        .message = "has no field with values at the nodes for " + continuity::KEY +
+                                                   " = \"" + continuity::C0 + "\"",
+                                        .fix = "Add one of RHO, U, P, T, MACH, ... to fields, or remove " + continuity::KEY,
+                                        .docs = "docs/guide/output.md#continuous-volumes"});
+        }
     }
 
     if (cell_subset) {
@@ -325,10 +430,7 @@ void DataWriter::init(const Input & input,
         if (!subset_update) select_subset(cell_subset->cells, cell_subset->fractions);
     }
 
-    const std::string compression_str = find_value_or<std::string>(input, "compression", "none");
-    const auto compression_it =
-        find_option(COMPRESSION_TYPES, "write_data.compression", compression_str, line_of(input, "compression"));
-    compression = compression_it->second;
+    compression = settings.compression;
     if (compression != Compression::NONE) {
         const bool hdf5 = format == DataFormat::HDF5 || format == DataFormat::VTKHDF;
         if (hdf5 ? !have_hdf5_deflate() : !compression::have_zlib()) {
@@ -338,27 +440,90 @@ void DataWriter::init(const Input & input,
                                            "Mallard_ENABLE_ZLIB=ON).");
         }
     }
-    if (input.contains("chunk_cells")) {
-        if (format != DataFormat::RESTART || compression == Compression::NONE) {
-            throw InputError("write_data.chunk_cells is for compressed restart files.");
-        }
-        chunk_cells = find_value<uint64_t>(input, "chunk_cells");
-        if (chunk_cells == 0) throw InputError("write_data.chunk_cells must be positive.");
+    if (settings.chunk_cells > 0) chunk_cells = settings.chunk_cells;
+    relative_error = settings.relative_error;
+
+    const bool whole_mesh = !cell_subset && (format == DataFormat::VTU || format == DataFormat::VTKHDF);
+    if (settings.high_order.has_value() && !whole_mesh) {
+        throw InputError({.key = "write_data.high_order",
+                          .line = line_of(input, "high_order"),
+                          .message = "is for vtkhdf and vtu snapshots of the whole mesh",
+                          .fix = "Remove high_order here: restart and xdmf files and regions hold cell values",
+                          .docs = "docs/guide/output.md#high-order-view"});
     }
-    if (input.contains("relative_error")) {
-        if (format == DataFormat::RESTART) {
-            throw InputError("write_data.relative_error: restart files are lossless.");
+    const bool teno = view_in && view_in->order > 0;
+    const auto writable = [&](const Field & f) { return view_in->can_write(f.name, nodes != nullptr); };
+    const bool node_field = teno && (std::ranges::any_of(fields, writable) || std::ranges::any_of(node_fields, writable));
+    if (whole_mesh && settings.high_order.value_or(node_field)) {
+        if (!teno) {
+            throw InputError({.key = "write_data.high_order",
+                              .line = line_of(input, "high_order"),
+                              .message = "needs the polynomials of a TENO reconstruction; this run's has none",
+                              .fix = "Set [numerics.face_reconstruction] type = \"TENO\", or remove high_order",
+                              .docs = "docs/guide/output.md#high-order-view"});
         }
-        if (compression == Compression::NONE) {
-            throw InputError("write_data.relative_error needs compression = \"zlib\".");
+        if (!node_field) {
+            throw InputError({.key = "write_data.high_order",
+                              .line = line_of(input, "high_order"),
+                              .message = "needs a field with values at the nodes; none of fields has",
+                              .fix = "Add one of RHO, U, P, T, MACH, ... to fields, or remove high_order",
+                              .docs = "docs/guide/output.md#high-order-view"});
         }
-        relative_error = double(find_real(input, "relative_error", dim::none));
-        if (!(relative_error > 0.0 && relative_error < 1.0)) {
-            throw InputError("write_data.relative_error must be between 0 and 1.");
-        }
+        high_order = std::make_unique<DataWriter>();
+        high_order->init_view(*this, *view_in);
     }
 
     if (output_files_enabled()) create_parent_directories("the output", prefix);
+}
+
+void DataWriter::init_view(const DataWriter & main, LagrangeView & view_in) {
+    view = &view_in;
+    prefix = main.prefix + "_high_order";
+    interval = main.interval;
+    time_interval = main.time_interval;
+    format = main.format;
+    mesh = main.mesh;
+    owned_by_id = main.owned_by_id;
+    one_file = main.one_file;
+    compression = main.compression;
+    relative_error = main.relative_error;
+    welded = main.nodes != nullptr;
+    if (welded) view_in.welded.wanted = true;
+    std::vector<Field> all = main.fields;
+    all.insert(all.end(), main.node_fields.begin(), main.node_fields.end());
+    for (const Field & field : all) {
+        if (!view_in.can_write(field.name, welded)) {
+            fields.push_back(field);
+            continue;
+        }
+        node_fields.push_back(Field{field.name, {}, field.description});
+        if (std::ranges::find(view_in.requested, field.name) == view_in.requested.end()) {
+            view_in.requested.push_back(field.name);
+        }
+    }
+}
+
+DataWriter::Values DataWriter::capture_view(const bool expand) const {
+    Values values = capture(mesh->n_owned(), false, true);
+    if (expand && view->n_entries() != mesh->n_owned()) {
+        for (size_t f = 0; f < fields.size(); f++) {
+            const size_t n_comp = fields[f].n_vtk_components();
+            std::vector<rtype> out;
+            out.reserve(view->n_entries() * n_comp);
+            for (size_t k = 0; k + 1 < view->first_entry.size(); k++) {
+                for (uint64_t e = view->first_entry[k]; e < view->first_entry[k + 1]; e++) {
+                    out.insert(out.end(), values[f].begin() + std::ptrdiff_t(k * n_comp),
+                               values[f].begin() + std::ptrdiff_t((k + 1) * n_comp));
+                }
+            }
+            values[f] = std::move(out);
+        }
+    }
+    for (const Field & field : node_fields) {
+        const rtype * v = welded ? view->welded.values(field.name) : view->values(field.name);
+        values.emplace_back(v, v + view_points() * LagrangeView::components(field.name));
+    }
+    return values;
 }
 
 void DataWriter::stage_subset(const Kokkos::View<const rtype> & time) {
@@ -390,6 +555,7 @@ OutputSummary DataWriter::summary() const {
                                        : format == DataFormat::VTKHDF ? (one_file ? ".vtkhdf" : "_*.vtkhdf")
                                                                       : "_*.vtu");
     std::vector<std::string> parts;
+    if (!mesh_output) return particle_summary();
     if (subset) {
         parts.push_back(region_name + ", " + (subset_update ? std::string("its cells at each write") : logging::count(n_subset, "cell")));
     }
@@ -399,7 +565,16 @@ OutputSummary DataWriter::summary() const {
     if (format != DataFormat::RESTART) {
         std::string names;
         for (const auto & field : fields) names += (names.empty() ? "" : ", ") + field.name;
-        parts.push_back(names);
+        if (!names.empty()) parts.push_back(names);
+        if (nodes) {
+            names.clear();
+            for (const auto & field : node_fields) names += (names.empty() ? "" : ", ") + field.name;
+            parts.push_back("C0 at the nodes: " + names);
+        }
+    }
+    if (particles) parts.push_back("particles " + particle_summary().contents);
+    if (high_order) {
+        parts.push_back("high-order view " + high_order->index_file() + " (degree " + std::to_string(high_order->view->order) + ")");
     }
     std::string contents;
     for (const std::string & part : parts) contents += (contents.empty() ? "" : "; ") + part;
@@ -410,7 +585,51 @@ OutputSummary DataWriter::summary() const {
             .contents = contents};
 }
 
+OutputSummary DataWriter::particle_summary() const {
+    std::string contents = particles->region.empty() ? "every particle" : "the particles in " + particles->region;
+    contents += ": positions, ID";
+    for (const auto & f : particles->fields) contents += ", " + f.name;
+    if (combined) contents += ", a block of the series index (ParaView 6.0 and later)";
+    return {.kind = "particles",
+            .file = combined ? prefix + ".vtkhdf" : particles->prefix + (one_file ? ".vtkhdf" : "_*.vtkhdf"),
+            .steps = interval,
+            .seconds = interval > 0 ? 0.0 : double(time_interval),
+            .contents = contents};
+}
+
+void DataWriter::set_particles(std::vector<ParticleField> particle_fields, std::function<ParticleCloud()> capture,
+                               const std::string & region) {
+    particles = std::make_unique<ParticleOutput>();
+    particles->fields = std::move(particle_fields);
+    particles->capture = std::move(capture);
+    particles->region = region;
+    particles->prefix = prefix + "_particles";
+}
+
+std::string DataWriter::particle_index_file() const {
+    if (!particles) return "";
+    return (combined ? prefix : particles->prefix) + (one_file ? ".vtkhdf" : ".vtkhdf.series");
+}
+
+double DataWriter::snapshot_bytes() const {
+    const uint32_t n_out = subset ? static_cast<uint32_t>(subset_cells.size()) : mesh->n_owned();
+    uint64_t ids = 0;
+    for (uint32_t k = 0; k < n_out; k++) ids += mesh->h_n_nodes_of_cell(subset ? subset_cells[k] : k);
+    const bool distributed = mesh->n_global_cells > 0;
+    std::array<uint64_t, 3> counts = {n_out, view ? view_points() : ids, view ? view->n_entries() : n_out};
+    if (distributed && comm::size() > 1) counts = comm::allreduce(counts, comm::Op::SUM);
+    const double cells = double(counts[2]);
+    const double points = view ? double(counts[1]) : double(distributed ? mesh->n_global_nodes : mesh->n_nodes);
+    double values = 0.0;
+    for (const Field & field : fields) values += cells * (format == DataFormat::RESTART ? 1 : field.n_vtk_components());
+    for (const Field & field : node_fields) values += points * node_components(field);
+    const double mesh_bytes = 3.0 * points * sizeof(rtype) + double(counts[1]) * 8.0 + cells * 9.0;
+    const bool repeated = mesh_output && (format == DataFormat::VTU || (format == DataFormat::VTKHDF && !one_file));
+    return values * sizeof(rtype) + (repeated ? mesh_bytes : 0.0);
+}
+
 std::string DataWriter::index_file() const {
+    if (!mesh_output) return particle_index_file();
     switch (format) {
         case DataFormat::VTKHDF: return prefix + (one_file ? ".vtkhdf" : ".vtkhdf.series");
         case DataFormat::HDF5: return prefix + ".xmf";
@@ -420,6 +639,12 @@ std::string DataWriter::index_file() const {
 }
 
 bool DataWriter::due(uint64_t step, rtype t) const { return output_clock().due(step, t); }
+
+bool DataWriter::reads(const Data & data) const {
+    return std::any_of(fields.begin(), fields.end(), [&](const Field & field) {
+        return std::find(field.components.begin(), field.components.end(), &data) != field.components.end();
+    });
+}
 
 rtype DataWriter::due_time() const { return output_clock().due_time(); }
 
@@ -471,8 +696,12 @@ void DataWriter::start_record(uint64_t step, double t, const std::string & kind,
 }
 
 void DataWriter::hash_written() {
-    if (!in_flight) return;
-    auto w = std::move(in_flight);
+    queue_hashing(std::move(in_flight));
+    if (particles) queue_hashing(std::move(particles->in_flight));
+}
+
+void DataWriter::queue_hashing(std::unique_ptr<InFlight> w) {
+    if (!w) return;
     if (!w->hash.empty()) {
         // A shared file is complete, and has its name, once every rank is here
         const bool shared = std::ranges::any_of(w->hash, &ToHash::shared);
@@ -511,7 +740,7 @@ void DataWriter::record_hashed(bool wait) {
         t_hashing += w.seconds;
         gather_hashes(w, collective);
         logging::written(w.step, w.t, w.kind, w.path, w.reason, prefix, w.files);
-        last_record = Recorded{w.step, w.t, w.kind, w.path};
+        if (w.kind != "particles") last_record = Recorded{w.step, w.t, w.kind, w.path};
         recording.pop_front();
     }
 }
@@ -571,6 +800,7 @@ void DataWriter::finish() {
     hash_written();
     record_hashed(true);
     t_blocking += seconds_since(start);
+    if (high_order) high_order->finish();
 }
 
 void DataWriter::publish_restart(bool wait) {
@@ -634,7 +864,28 @@ DataWriter::Values DataWriter::capture(uint32_t n_cells, bool in_subset, bool by
             for (uint32_t k = 0; k < n_comp; k++) out[size_t(i) * n_comp + k] = field.value(cell ? cell[i] : i, k);
         }
     });
+    if (nodes) {
+        for (const Field & field : node_fields) {
+            const uint32_t n_comp = field.n_vtk_components();
+            std::vector<rtype> local(size_t(mesh->n_nodes) * n_comp, rtype(0));
+            for (size_t k = 0; k < field.components.size(); k++) {
+                const rtype * v = nodes->values(field.components[k]->name());
+                for (uint32_t n = 0; n < mesh->n_nodes; n++) local[size_t(n) * n_comp + k] = v[n];
+            }
+            values.push_back(std::move(local));
+        }
+    }
     return values;
+}
+
+std::vector<rtype> DataWriter::at_nodes(const Field & field, const std::vector<rtype> & local,
+                                        const std::vector<uint32_t> & at) const {
+    const uint32_t n_comp = field.n_vtk_components();
+    std::vector<rtype> out(at.size() * n_comp);
+    for (size_t i = 0; i < at.size(); i++) {
+        for (uint32_t k = 0; k < n_comp; k++) out[i * n_comp + k] = local[size_t(at[i]) * n_comp + k];
+    }
+    return out;
 }
 
 void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttributes & attributes,
@@ -653,6 +904,8 @@ void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttribut
     const bool root = comm::is_root();
     const std::string stem = snapshot_stem(interval > 0 || format == DataFormat::RESTART ? step : n_snapshots);
     const Block block = snapshot_of(step, t, force);
+    ParticleCloud cloud;
+    if (particles) cloud = particles->capture();
     if (subset_update) {
         if (!staged) {
             Kokkos::deep_copy(subset_time, t);
@@ -667,7 +920,9 @@ void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttribut
         }
         select_subset(cells, fractions);
     }
-    if (format == DataFormat::RESTART) {
+    if (!mesh_output) {
+        // Particles only
+    } else if (format == DataFormat::RESTART) {
         // Written under another name, so that no file of this name is ever incomplete
         last_file = stem + ".restart";
         start_record(step, double(t), "restart", last_file, block.reason);
@@ -701,7 +956,7 @@ void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttribut
                     write_xdmf(stem, series);
                 }
             };
-            if (!run(std::move(job), !collective)) hash_written();
+            run(std::move(job), !collective);
         }
     } else if (format == DataFormat::VTKHDF) {
         // A file per snapshot, written once; with series, an index of them as the series file
@@ -716,21 +971,22 @@ void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttribut
                 if (mesh_file) in_flight->hash.push_back({vtkhdf_mesh_file(), vtkhdf_mesh_file(), true, collective});
                 in_flight->hash.push_back({filename, filename, true, collective});
             }
-            auto job = [this, filename, block, root, mesh_file, values = capture(mesh->n_owned(), subset),
-                        list = history]() {
+            auto job = [this, filename, block, root, mesh_file,
+                        values = view ? capture_view(false) : capture(mesh->n_owned(), subset), list = history]() {
                 write_vtkhdf(filename, block, values);
                 if (root) {
                     publish_file("the VTKHDF file", filename);
                     n_bytes += file_bytes(filename) + (mesh_file ? file_bytes(vtkhdf_mesh_file()) : 0);
                     if (one_file) {
                         series_steps.push_back(vtkhdf_series::describe(filename).at(0));
-                        vtkhdf_series::write_index(prefix + ".vtkhdf", series_steps);
+                        // A collection with the particles is written once they are
+                        if (!combined) vtkhdf_series::write_index(prefix + ".vtkhdf", series_steps);
                     } else {
                         write_vtkhdf_series(list);
                     }
                 }
             };
-            if (!run(std::move(job), !collective)) hash_written();
+            run(std::move(job), !collective);
         }
     } else {
         // Distributed runs: one piece per rank and a .pvtu index
@@ -746,7 +1002,8 @@ void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttribut
             in_flight->hash.push_back({piece.str() + ".vtu", piece.str() + ".vtu"});
             if (distributed && root) in_flight->hash.push_back({filename, filename});
             auto job = [this, piece = piece.str() + ".vtu", filename, stem, block, root, distributed, n_ranks,
-                        values = capture(mesh->n_owned(), subset, true), series = history]() mutable {
+                        values = view ? capture_view(true) : capture(mesh->n_owned(), subset, true),
+                        series = history]() mutable {
                 write_vtu(partial_name(piece), block, values);
                 publish_file("the snapshot", piece);
                 n_bytes += file_bytes(piece);
@@ -756,9 +1013,11 @@ void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttribut
                 }
                 if (root) write_pvd(series);
             };
-            if (!run(std::move(job))) hash_written();
+            run(std::move(job));
         }
     }
+    if (particles) write_particle_snapshot(step, t, force, std::move(cloud));
+    if (format != DataFormat::RESTART && !pending.valid()) hash_written();
     OutputClock clock = output_clock();
     clock.written(t);
     n_written = clock.n_written;
@@ -767,6 +1026,83 @@ void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttribut
     t_last = t;
     n_files++;
     t_blocking += seconds_since(start);
+    if (high_order) high_order->write(step, t, force);
+}
+
+void DataWriter::write_particle_snapshot(const uint64_t step, const rtype t, const bool force, ParticleCloud cloud) {
+    const bool distributed = mesh->n_global_cells > 0;
+    const bool root = comm::is_root();
+    const bool collective = distributed && comm::size() > 1;
+    const std::string filename = particle_file(interval > 0 ? step : n_snapshots);
+    const Block block = particle_block(step, t, force);
+    particles->history.push_back({double(t), static_cast<int64_t>(step), filename});
+    // A collection's particles are part of the mesh's record; separate ones have their own
+    InFlight * record = in_flight.get();
+    if (!combined) {
+        particles->in_flight = std::make_unique<InFlight>();
+        record = particles->in_flight.get();
+        record->step = step;
+        record->t = double(t);
+        record->kind = "particles";
+        record->path = filename;
+        record->reason = block.reason;
+        record->chunk_bytes = file_hash::chunk_bytes();
+    }
+    if (!distributed && !root) return;
+    if (root || collective) record->hash.push_back({filename, filename, true, collective});
+    auto job = [this, filename, block, root, cloud = std::move(cloud), series = particles->history]() {
+        const auto start = std::chrono::steady_clock::now();
+        write_particles(filename, block, cloud);
+        if (root) {
+            publish_file("the particle snapshot", filename);
+            n_bytes += file_bytes(filename);
+            if (one_file) {
+                particles->series_steps.push_back(vtkhdf_series::describe(filename).at(0));
+                if (combined) {
+                    vtkhdf_series::write_collection(prefix + ".vtkhdf", file_format::VTKHDF_OUTPUT.version,
+                                                    {{MESH_BLOCK, series_steps}, {PARTICLE_BLOCK, particles->series_steps}});
+                } else {
+                    vtkhdf_series::write_index(particles->prefix + ".vtkhdf", particles->series_steps);
+                }
+            } else {
+                write_series_index(particles->prefix, series);
+            }
+        }
+        t_writing += seconds_since(start);
+    };
+    // Parallel HDF5 writes collectively through MPI, which only the main thread calls
+    run_after_pending(std::move(job), !collective);
+}
+
+std::string DataWriter::particle_file(const uint64_t number) const {
+    std::ostringstream stem;
+    stem << particles->prefix << "_" << std::setw(LEN_STEP) << std::setfill('0') << number;
+    return stem.str() + ".vtkhdf";
+}
+
+void DataWriter::run_after_pending(std::function<void()> job, const bool allow_async) {
+    if (!async || !allow_async) {
+        if (pending.valid()) pending.get();
+        job();
+        return;
+    }
+    // After the mesh of the snapshot, if it is being written
+    auto mesh_written = std::make_shared<std::future<void>>(std::move(pending));
+    pending = std::async(std::launch::async, [mesh_written, job = std::move(job)]() {
+        if (mesh_written->valid()) mesh_written->get();
+        job();
+    });
+}
+
+DataWriter::Block DataWriter::particle_block(const uint64_t step, const rtype t, const bool force) const {
+    std::vector<snapshot_block::Field> list;
+    for (const auto & field : particles->fields) {
+        const auto d = particle_field_description(field.name);
+        list.push_back({field.name, d ? d->units() : "", d ? d->long_name : "particle quantity " + field.name,
+                        "float64", 0.0, snapshot_block::value::POINT_VALUE, {}});
+    }
+    return snapshot_block::make(step, double(t), snapshot_block::current_reason(force), "vtkhdf",
+                                file_format::PARTICLE_OUTPUT.version, std::move(list));
 }
 
 DataWriter::Block DataWriter::snapshot_of(uint64_t step, rtype t, bool force) const {
@@ -783,12 +1119,19 @@ DataWriter::Block DataWriter::snapshot_of(uint64_t step, rtype t, bool force) co
         }
         list.push_back(std::move(f));
     }
+    for (const auto & field : node_fields) {
+        list.push_back({field.name, field.description.units(), field.description.long_name, stored, relative_error,
+                        snapshot_block::value::POINT_VALUE, {}});
+    }
     const int64_t version = format == DataFormat::RESTART  ? file_format::RESTART.version
                             : format == DataFormat::HDF5   ? file_format::HDF5_OUTPUT.version
-                            : format == DataFormat::VTKHDF ? file_format::VTKHDF_OUTPUT.version
+                            : format == DataFormat::VTKHDF ? VTKHDF_MESH_VERSION
                                                            : file_format::VTU_OUTPUT.version;
-    return snapshot_block::make(step, double(t), snapshot_block::current_reason(force), FORMAT_NAMES.at(format),
-                                version, std::move(list));
+    Block block = snapshot_block::make(step, double(t), snapshot_block::current_reason(force), FORMAT_NAMES.at(format),
+                                       version, std::move(list));
+    if (view) block.reconstruction = {view->method, view->reconstruction_order, {"cell_average"}};
+    if (nodes || welded) block.continuity = continuity::C0;
+    return block;
 }
 
 std::string DataWriter::cell_methods(const std::string & name) const {
@@ -804,6 +1147,7 @@ std::string DataWriter::set_interval(uint64_t steps, const bool apply) {
     if (steps == 0) return "interval must be positive";
     if (!apply) return "";
     interval = steps;
+    if (high_order) high_order->interval = steps;
     return "";
 }
 
@@ -813,6 +1157,7 @@ std::string DataWriter::set_time_interval(rtype value, rtype t, const bool apply
     if (!apply) return "";
     time_interval = value;
     n_written = static_cast<uint64_t>(std::floor(t / time_interval + precision_tol(1e-9, 1e-5))) + 1;
+    if (high_order) high_order->set_time_interval(value, t);
     return "";
 }
 
@@ -838,7 +1183,13 @@ void DataWriter::resume(uint64_t step, rtype t, const double * n_before) {
     } else {
         resume_pvd(t);
     }
-    n_snapshots = history.size();
+    if (particles) resume_particles(t);
+    n_snapshots = mesh_output ? history.size() : particles->history.size();
+    if (high_order) {
+        // Numbered with the snapshots, whose count the restart files keep
+        high_order->resume(step, t);
+        high_order->n_snapshots = std::max(n_snapshots, n_before ? static_cast<uint64_t>(*n_before) : 0);
+    }
     if (!n_before || static_cast<uint64_t>(*n_before) <= n_snapshots) return;
     // The index lost entries: never overwrite a snapshot still on disk
     n_snapshots = static_cast<uint64_t>(*n_before);
@@ -1253,15 +1604,18 @@ void DataWriter::write_restart_distributed(const std::string & filename, const B
             block.clear();
         }
         const bool root = comm::is_root();
+        std::vector<char> trailer = root ? restart_trailers(snapshot.json()) : std::vector<char>();
         if (root) {
             const int fd = ::open(filename.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0644);
             if (fd < 0) throw cannot_write("the restart file", filename);
-            ::close(fd);
+            const uint64_t size = offsets.back() + ordered.total * (sizeof(uint64_t) + W * sizeof(rtype)) + trailer.size();
+            const bool sized = ::ftruncate(fd, static_cast<off_t>(size)) == 0;
+            if (::close(fd) != 0 || !sized) throw cannot_write("the restart file", filename);
         }
         comm::barrier();
         auto job = [this, filename, root, header = std::move(header), table = std::move(table),
                     offsets = std::move(offsets), block = std::move(block), chunks, ordered,
-                    trailer = root ? restart_trailers(snapshot.json()) : std::vector<char>()]() {
+                    trailer = std::move(trailer)]() {
             const int fd = ::open(filename.c_str(), O_WRONLY);
             if (fd < 0) throw cannot_write("the restart file", filename);
             uint64_t written = 0;
@@ -1466,26 +1820,47 @@ RestartHeader read_restart_header(std::ifstream & in, const std::string & filena
     return h;
 }
 
+std::vector<std::string> restart_incompatibilities(const RestartHeader & h, const std::string & filename) {
+    std::vector<std::string> why;
+    if (h.real_size != sizeof(rtype)) {
+        why.push_back("Restart file " + filename + " was written with a different floating-point precision.");
+    }
+    const uint64_t n_vars = h.names.size();
+    if (h.version == 1 && n_vars != N_CONSERVATIVE) {
+        why.push_back("Restart file " + filename + " has " + std::to_string(n_vars) + " variables per cell (a " +
+                      std::to_string(n_vars - 2) + "D run), but Mallard was built with Mallard_DIM = " +
+                      std::to_string(N_DIM) + " (" + std::to_string(N_CONSERVATIVE) + " variables).");
+    }
+    if (h.chunk_cells > 0 && !compression::have_zlib()) {
+        why.push_back("Restart file " + filename +
+                      " is compressed, which needs a build with zlib (Mallard_ENABLE_ZLIB=ON).");
+    }
+    if (h.version > 1) {
+        const bool has_z = std::find(h.names.begin(), h.names.end(), "RHOU_Z") != h.names.end();
+        if (has_z != (N_DIM == 3)) {
+            why.push_back("Restart file " + filename + " holds a " + std::string(has_z ? "3" : "2") +
+                          "D run, but Mallard was built with Mallard_DIM = " + std::to_string(N_DIM) + ".");
+            return why;
+        }
+        for (const auto & name : CONSERVATIVE_NAMES) {
+            if (std::find(h.names.begin(), h.names.end(), name) == h.names.end()) {
+                why.push_back("Restart file " + filename + " has no variable " + name + ".");
+            }
+        }
+    }
+    return why;
+}
+
 RestartData read_restart(const std::string & filename, const std::vector<uint64_t> * cells) {
     std::ifstream in(filename, std::ios::binary);
     if (!in.good()) {
         throw cannot_read("the restart file", filename);
     }
     const RestartHeader h = read_restart_header(in, filename);
-    if (h.real_size != sizeof(rtype)) {
-        throw std::runtime_error("Restart file " + filename + " was written with a different floating-point precision.");
+    if (const std::vector<std::string> why = restart_incompatibilities(h, filename); !why.empty()) {
+        throw std::runtime_error(why.front());
     }
     const uint64_t n_vars = h.names.size(), n_faces = h.n_faces, chunk_cells = h.chunk_cells;
-    if (h.version == 1 && n_vars != N_CONSERVATIVE) {
-        throw std::runtime_error("Restart file " + filename + " has " + std::to_string(n_vars) +
-                                 " variables per cell (a " + std::to_string(n_vars - 2) +
-                                 "D run), but Mallard was built with Mallard_DIM = " + std::to_string(N_DIM) +
-                                 " (" + std::to_string(N_CONSERVATIVE) + " variables).");
-    }
-    if (chunk_cells > 0 && !compression::have_zlib()) {
-        throw std::runtime_error("Restart file " + filename +
-                                 " is compressed, which needs a build with zlib (Mallard_ENABLE_ZLIB=ON).");
-    }
     RestartData data;
     data.step = h.step;
     data.t = h.t;
@@ -1495,18 +1870,6 @@ RestartData read_restart(const std::string & filename, const std::vector<uint64_
     data.arrays = h.arrays;
     data.provenance = h.provenance;
     data.snapshot = h.snapshot;
-    if (h.version > 1) {
-        const bool has_z = std::find(data.names.begin(), data.names.end(), "RHOU_Z") != data.names.end();
-        if (has_z != (N_DIM == 3)) {
-            throw std::runtime_error("Restart file " + filename + " holds a " + std::string(has_z ? "3" : "2") +
-                                     "D run, but Mallard was built with Mallard_DIM = " + std::to_string(N_DIM) + ".");
-        }
-        for (const auto & name : CONSERVATIVE_NAMES) {
-            if (std::find(data.names.begin(), data.names.end(), name) == data.names.end()) {
-                throw std::runtime_error("Restart file " + filename + " has no variable " + name + ".");
-            }
-        }
-    }
     const std::streamoff header = static_cast<std::streamoff>(h.data_offset);
     const std::vector<uint64_t> & chunk_at = h.chunk_at;
     // Chunk c of variable v of a version 5 file, decompressed
@@ -1686,6 +2049,15 @@ void DataWriter::write_pvtu(const std::string & filename, const std::string & st
     out << "<VTKFile type=\"PUnstructuredGrid\" version=\"1.0\" byte_order=\"" << endianness()
         << "\" header_type=\"UInt64\">\n";
     out << "  <PUnstructuredGrid GhostLevel=\"0\">\n";
+    if (!node_fields.empty()) {
+        out << "    <PPointData>\n";
+        for (const auto & field : node_fields) {
+            out << "      <PDataArray type=\"" << vtk_float_type() << "\" Name=\"" << field.name << "\"";
+            if (node_components(field) > 1) out << " NumberOfComponents=\"3\"";
+            out << "/>\n";
+        }
+        out << "    </PPointData>\n";
+    }
     out << "    <PCellData>\n";
     for (const auto & field : fields) {
         out << "      <PDataArray type=\"" << vtk_float_type() << "\" Name=\"" << field.name << "\"";
@@ -1704,9 +2076,11 @@ void DataWriter::write_pvtu(const std::string & filename, const std::string & st
 std::string DataWriter::vtu_field_data(const Block & block) const {
     std::vector<std::string> names;
     std::vector<FieldDescription> descriptions;
-    for (const auto & field : fields) {
-        names.push_back(field.name);
-        descriptions.push_back(field.description);
+    for (const auto & list : {&fields, &node_fields}) {
+        for (const auto & field : *list) {
+            names.push_back(field.name);
+            descriptions.push_back(field.description);
+        }
     }
     std::ostringstream out;
     out << std::setprecision(17);
@@ -1720,6 +2094,11 @@ std::string DataWriter::vtu_field_data(const Block & block) const {
     out << "      <DataArray type=\"Int32\" Name=\"MALLARD_FORMAT_VERSION\" NumberOfTuples=\"1\" format=\"ascii\">"
         << file_format::VTU_OUTPUT.version << "</DataArray>\n";
     out << field_units::vtk_field_data(names, descriptions, "      ");
+    if (!block.continuity.empty()) {
+        out << "      <Array type=\"String\" Name=\"CONTINUITY\" NumberOfTuples=\"1\" format=\"ascii\">";
+        for (const char c : block.continuity) out << int(c) << " ";
+        out << "0</Array>\n";
+    }
     out << "    </FieldData>\n";
     return out.str();
 }
@@ -1780,13 +2159,27 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
 
     using header_t = uint64_t;
     // Distributed runs write their owned cells (of the subset); unused halo nodes are harmless
-    const uint32_t n_out = subset ? static_cast<uint32_t>(subset_cells.size()) : mesh->n_owned();
+    const uint32_t n_out = view      ? static_cast<uint32_t>(view->n_entries())
+                           : subset ? static_cast<uint32_t>(subset_cells.size())
+                                    : mesh->n_owned();
     const bool zlib = compression == Compression::ZLIB;
 
     // The mesh's arrays (points, connectivity, offsets, types): the same in
     // every snapshot, so compressed ones are kept
     std::vector<std::vector<char>> mesh_arrays;
     std::vector<std::vector<char>> & arrays = zlib ? vtu_mesh : mesh_arrays;
+    if (arrays.empty() && view) {
+        // The high-order view: every cell's nodes its own, in the cells' order; welded, the points they share
+        std::vector<int64_t> connectivity(view->n_nodes()), offsets(view->first_node.begin() + 1, view->first_node.end());
+        std::iota(connectivity.begin(), connectivity.end(), int64_t(0));
+        if (welded) std::ranges::copy(view->welded.point_of, connectivity.begin());
+        vtu_points = view_points();
+        arrays = {as_bytes(welded ? view->welded.points : view->points), as_bytes(connectivity), as_bytes(offsets),
+                  as_bytes(view->types)};
+        if (zlib) {
+            for (auto & array : arrays) array = vtu_zlib_array(array.data(), array.size(), io_threads);
+        }
+    }
     if (arrays.empty()) {
         // A subset's points are the nodes of its cells
         std::vector<int64_t> point_of(mesh->n_nodes, subset ? -1 : 0);
@@ -1817,6 +2210,20 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
         arrays = {as_bytes(points), as_bytes(connectivity), as_bytes(offsets), as_bytes(types)};
         if (zlib) {
             for (auto & array : arrays) array = vtu_zlib_array(array.data(), array.size(), io_threads);
+        }
+    }
+    if (nodes) {
+        // The points' values: of every local node, or of those of the subset's cells, in order
+        std::vector<bool> point(mesh->n_nodes, !subset);
+        for (uint32_t i = 0; subset && i < n_out; i++) {
+            for (uint32_t j = 0; j < mesh->h_n_nodes_of_cell(subset_cells[i]); j++) point[mesh->h_node_of_cell(subset_cells[i], j)] = true;
+        }
+        std::vector<uint32_t> at;
+        for (uint32_t n = 0; n < mesh->n_nodes; n++) {
+            if (point[n]) at.push_back(n);
+        }
+        for (size_t f = 0; f < node_fields.size(); f++) {
+            values[fields.size() + f] = at_nodes(node_fields[f], values[fields.size() + f], at);
         }
     }
     if (relative_error > 0.0) {
@@ -1851,6 +2258,14 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
     out << "  <UnstructuredGrid>\n";
     out << vtu_field_data(block);
     out << "    <Piece NumberOfPoints=\"" << vtu_points << "\" NumberOfCells=\"" << n_out << "\">\n";
+    if (!node_fields.empty()) {
+        out << "      <PointData>\n";
+        for (size_t f = 0; f < node_fields.size(); f++) {
+            data_array(vtk_float_type(), node_fields[f].name, node_components(node_fields[f]),
+                       appended_size(fields.size() + f, nullptr));
+        }
+        out << "      </PointData>\n";
+    }
     out << "      <CellData>\n";
     for (size_t f = 0; f < fields.size(); f++) {
         data_array(vtk_float_type(), fields[f].name, fields[f].n_vtk_components(), appended_size(f, nullptr));
@@ -1872,13 +2287,15 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
         if (!zlib) out.write(reinterpret_cast<const char *>(&n_bytes_in), sizeof(header_t));
         out.write(static_cast<const char *>(data), static_cast<std::streamsize>(n_bytes_in));
     };
-    for (size_t f = 0; f < fields.size(); f++) {
+    const auto append_field = [&](size_t f) {
         if (zlib) {
             append(field_arrays[f].data(), field_arrays[f].size());
         } else {
             append(values[f].data(), values[f].size() * sizeof(rtype));
         }
-    }
+    };
+    for (size_t f = 0; f < node_fields.size(); f++) append_field(fields.size() + f);
+    for (size_t f = 0; f < fields.size(); f++) append_field(f);
     for (const auto & array : arrays) append(array.data(), array.size());
 
     out << "\n  </AppendedData>\n";

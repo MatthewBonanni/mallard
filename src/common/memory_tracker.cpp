@@ -37,7 +37,8 @@ constexpr Rule RULES[] = {
     {"W_cells", false, C::STATE}, {"cfl_local", false, C::STATE}, {"solution", true, C::STATE},
     {"rhs_faces", false, C::MESH}, {"rhs", true, C::STATE}, {"last_good", true, C::STATE},
     {"unflushed", true, C::STATE}, {"T_seed", false, C::STATE},
-    {"cell_scalars", false, C::STATE}, {"cell_molar_mass", false, C::STATE}, {"p_max", false, C::STATE},
+    {"cell_scalars", false, C::STATE}, {"cell_epsilon", false, C::STATE}, {"cell_molar_mass", false, C::STATE},
+    {"p_max", false, C::STATE},
     {"vortex_fields", false, C::STATE}, {"derived_fields", false, C::STATE},
     {"positivity_kappa", false, C::STATE}, {"cell_upwind", false, C::STATE},
     {"frozen_thermo", false, C::STATE}, {"stage_time", false, C::STATE}, {"step_", true, C::STATE},
@@ -45,7 +46,7 @@ constexpr Rule RULES[] = {
     {"particle_", true, C::STATE},
     // Faces, gradients and reconstruction buffers
     {"face_solution", false, C::FACES}, {"face_flux", false, C::FACES}, {"face_thermo", false, C::FACES},
-    {"face_mdot", false, C::FACES}, {"face_energy_1", false, C::FACES},
+    {"face_mdot", false, C::FACES}, {"face_energy_1", false, C::FACES}, {"central_faces", false, C::FACES},
     {"gradients", false, C::FACES}, {"viscous_gradients", false, C::FACES}, {"limiters", false, C::FACES},
     {"scalar_", true, C::FACES}, {"image_point_W", false, C::FACES}, {"teno_troubled", true, C::FACES},
     {"teno_n_troubled", false, C::FACES}, {"teno_selection", false, C::FACES}, {"cell_transport", false, C::FACES},
@@ -53,6 +54,8 @@ constexpr Rule RULES[] = {
     {"transport_gradients", false, C::FACES}, {"stage_scratch", false, C::FACES},
     // TENO setup's workspace
     {"teno_batch_", true, C::SETUP},
+    // The hybrid flux's open-boundary cells, while it marks their faces
+    {"central_open_cells", false, C::SETUP},
     // The setup's geometry of every cell (freed with it)
     {"teno_setup_h", false, C::MESH}, {"teno_setup_metric", false, C::MESH}, {"teno_boxes", false, C::MESH},
     {"teno_setup_", true, C::SETUP}, {"teno_moments_rows", false, C::SETUP},
@@ -85,11 +88,13 @@ constexpr Rule RULES[] = {
     {"les_", true, C::MODELS}, {"dynamic_halo", true, C::HALO}, {"dynamic_", true, C::MODELS},
     {"tfles_halo", true, C::HALO}, {"tfles_", true, C::MODELS}, {"budget_", true, C::MODELS}, {"mass_flow_", true, C::MODELS},
     {"profile_", true, C::MODELS}, {"inflow_", true, C::MODELS}, {"wall_", true, C::MODELS}, {"expr_", true, C::MODELS},
+    {"precursor_", true, C::MODELS},
     {"region_moving_", true, C::MODELS}, {"region_motions", false, C::MODELS}, {"region_steps", false, C::MODELS},
     // Chemistry, thermodynamics and transport
     {"kinetics_", true, C::CHEMISTRY}, {"lu_", true, C::CHEMISTRY}, {"chem_work", true, C::WORK}, {"chem_", true, C::CHEMISTRY},
     {"chemistry_", true, C::CHEMISTRY}, {"thermo_", true, C::CHEMISTRY}, {"transport_", true, C::CHEMISTRY},
     {"production", false, C::CHEMISTRY}, {"hrr", false, C::CHEMISTRY}, {"radiation_", true, C::CHEMISTRY},
+    {"flamelet_", true, C::CHEMISTRY}, {"table_fields", false, C::CHEMISTRY}, {"liquid_tables", false, C::CHEMISTRY},
     // Statistics, probes and run health
     {"probe_", true, C::DIAGNOSTICS}, {"statistics_", true, C::DIAGNOSTICS}, {"spectra_", true, C::DIAGNOSTICS},
     {"ledger_", true, C::DIAGNOSTICS}, {"phase_", true, C::DIAGNOSTICS}, {"force_faces", false, C::DIAGNOSTICS},
@@ -231,6 +236,27 @@ void end_phase() {
     for (Space & space : state.spaces) {
         space.usage.phases.push_back(space.at_phase_peak);
         start_phase(space);
+    }
+}
+
+std::array<Usage, 2> counted() {
+    if (!state.active) return {};
+    return {usage(state.spaces[0]), usage(state.spaces[1])};
+}
+
+void resume(const std::array<Usage, 2> & counts) {
+    if (!state.active) return;
+    for (size_t s = 0; s < 2; s++) {
+        Space & space = state.spaces[s];
+        space.usage = counts[s];
+        if (space.usage.phases.empty()) {
+            start_phase(space);
+            continue;
+        }
+        space.at_phase_peak = space.usage.phases.back();
+        space.usage.phases.pop_back();
+        space.phase_peak = 0;
+        for (const uint64_t b : space.at_phase_peak) space.phase_peak += b;
     }
 }
 

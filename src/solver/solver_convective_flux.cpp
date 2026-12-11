@@ -106,7 +106,8 @@ struct PositivityKappaFunctor {
  *        cell averages by the largest theta in [0, 1] that keeps the partial
  *        states of both cells admissible (density and pressure above a
  *        relative floor), along which the density is linear and the pressure
- *        concave. Faces that need no limiting keep their flux bit for bit.
+ *        concave; a face flux that is not finite takes theta = 0. Faces that
+ *        need no limiting keep their flux bit for bit.
  */
 struct PositivityFluxFunctor {
     PositivityGeometry g;
@@ -159,9 +160,11 @@ struct PositivityFluxFunctor {
         riemann::physical_flux(W_0, n, g.gamma, U_l, F_l);
         riemann::physical_flux(W_1, n, g.gamma, U_r, F_r);
         rtype R_low[N_CONSERVATIVE], R_high[N_CONSERVATIVE];
+        bool finite = true;
         FOR_I_CONSERVATIVE {
             R_low[i] = -0.5_r * A * (F_l[i] + F_r[i] - alpha * (U_r[i] - U_l[i]));
             R_high[i] = face_flux(f, i);
+            finite = finite && Kokkos::isfinite(R_high[i]);
         }
         const int32_t c0 = g.cells_of_face(f, 0), c1 = g.cells_of_face(f, 1);
         rtype U_c[N_CONSERVATIVE];
@@ -179,8 +182,8 @@ struct PositivityFluxFunctor {
             theta = Kokkos::fmin(theta, side_theta(U_c, W_1, n_in, A, kappa(c1) / (A * alpha), R_high, R_low));
             FOR_I_CONSERVATIVE R_low[i] = -R_low[i];
         }
-        if (theta >= 1.0_r) return;
-        theta = Kokkos::fmax(theta, 0.0_r);
+        if (theta >= 1.0_r && finite) return;
+        theta = finite ? Kokkos::fmax(theta, 0.0_r) : 0.0_r;
         FOR_I_CONSERVATIVE face_flux(f, i) = R_low[i] + theta * (face_flux(f, i) - R_low[i]);
     }
 };
@@ -276,8 +279,41 @@ void Solver::limit_flux_positivity(StateView solution) {
 }
 
 CentralStates Solver::central_states() const {
-    if (!hybrid_flux || hybrid_central != CentralFlux::CELL_AVERAGES) return {};
-    return {W_cells, mesh->periodic_maps(), mesh->face_shift};
+    if (!hybrid_flux) return {};
+    if (hybrid_central == CentralFlux::CELL_AVERAGES) return {W_cells, mesh->periodic_maps(), mesh->face_shift, {}};
+    if (central_faces.extent(0) == 0) return {};
+    return {W_cells, mesh->periodic_maps(), mesh->face_shift, central_faces};
+}
+
+void Solver::init_central_faces() {
+    central_faces = {};
+    if (!hybrid_flux || hybrid_central != CentralFlux::RECONSTRUCTED) return;
+    // Cells with a face on a boundary that takes the Riemann flux (all but walls and symmetry planes): there the
+    // chain of the reconstructed central flux's kinetic-energy errors, which cancel between neighboring faces, is
+    // cut, and the boundary cell's inner faces keep a source (docs/design/les.md, section 4.5)
+    const auto offsets = mesh->offsets_faces_of_cell;
+    const auto faces = mesh->faces_of_cell;
+    const auto cells_of_face = mesh->cells_of_face;
+    const BoundaryData b = boundary_data;
+    Kokkos::View<uint8_t *> open_cell("central_open_cells", mesh->n_cells);
+    uint32_t n_open = 0;
+    const uint32_t n_cells = mesh->n_reconstructed();
+    gated::parallel_reduce("central_open_cells", n_cells, KOKKOS_LAMBDA(const uint32_t c, uint32_t & n) {
+        for (uint32_t k = offsets(c); k < offsets(c + 1); k++) {
+            const uint32_t f = faces(k);
+            if (cells_of_face(f, 1) >= 0) continue;
+            const BoundaryCondition & bc = b.bcs(b.face_bc(f));
+            if (!bc.is_wall() && bc.type != BoundaryType::SYMMETRY) open_cell(c) = 1;
+        }
+        n += open_cell(c);
+    }, n_open);
+    if (n_open == 0) return;
+    central_faces = Kokkos::View<uint8_t *>("central_faces", mesh->n_faces);
+    const Kokkos::View<uint8_t *> mask = central_faces;
+    gated::parallel_for("central_faces", mesh->n_faces, KOKKOS_LAMBDA(const uint32_t f) {
+        const int32_t c0 = cells_of_face(f, 0), c1 = cells_of_face(f, 1);
+        mask(f) = (c1 >= 0 && (open_cell(c0) || open_cell(c1))) ? 1 : 0;
+    });
 }
 
 template <typename T_riemann_solver>
@@ -294,7 +330,9 @@ ConvectiveFluxFunctor<T_riemann_solver> Solver::flux_functor() const {
                                                     low_mach_cutoff,
                                                     cell_upwind,
                                                     flux_normals,
-                                                    central_states()};
+                                                    central_states(),
+                                                    hybrid_two_point,
+                                                    hybrid_dissipation};
 }
 
 template <typename T_riemann_solver>
@@ -320,7 +358,8 @@ void Solver::launch_mixture_flux_functor() {
         low_mach_cutoff,
         cell_upwind,
         flux_normals,
-        central_states()};
+        central_states(),
+        hybrid_two_point};
     // Faces of owned cells, as the single-gas flux
     parallel_for_set<HeavyBounds>("mixture_flux", rhs_faces, functor);
 }
@@ -345,6 +384,7 @@ void Solver::launch_double_flux_functor() {
         low_mach_cutoff,
         cell_upwind,
         flux_normals,
-        central_states()};
+        central_states(),
+        hybrid_two_point};
     parallel_for_set<HeavyBounds>("double_flux", rhs_faces, functor);
 }

@@ -8,6 +8,7 @@
 #include "run_page.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <utility>
@@ -156,6 +157,11 @@ std::string status_span(const char * status, const std::string & word) {
 /** @brief A unit as the page shows it: "-" for a dimensionless quantity ("1"). */
 std::string shown(const std::string & unit) { return unit == "1" ? "-" : unit; }
 
+std::string uppercase(std::string s) {
+    for (char & c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
 /** @brief What a quantity of the progress record is, in words; empty if it has no description here. */
 std::string description(const std::string & name) {
     static const std::map<std::string, std::string> TEXT = {
@@ -174,30 +180,37 @@ std::string description(const std::string & name) {
         {"cells_per_second", "throughput: cell updates per second of time stepping"},
         {"memory_host", "host memory of the largest rank"},
         {"memory_device", "GPU memory in use on the fullest device"},
-        {"kinetic_energy", "kinetic energy, integral of rho |u|^2 / 2"},
-        {"enstrophy", "enstrophy, integral of rho |omega|^2 / 2"},
-        {"dilatation_squared", "integral of (div u)^2"},
-        {"pressure_dilatation", "pressure-dilatation work, integral of p div u"},
-        {"velocity_squared", "integral of |u|^2"},
-        {"vorticity_squared", "integral of |omega|^2"},
-        {"density_squared", "integral of rho^2"},
-        {"temperature", "integral of T"},
-        {"temperature_squared", "integral of T^2"},
-        {"ke_rate_convective", "kinetic energy rate of the convective fluxes"},
-        {"ke_rate_viscous", "kinetic energy rate of the viscous fluxes"},
-        {"ke_rate_sgs", "kinetic energy rate of the subgrid model"},
-        {"eps_numerical", "numerical dissipation of kinetic energy"},
-        {"pressure_work", "kinetic energy rate of the pressure work"},
-        {"les_C", "dynamic LES model coefficient"},
-        {"tf_beta", "dynamic flame efficiency coefficient"},
+        {"KINETIC_ENERGY", "kinetic energy, integral of rho |u|^2 / 2"},
+        {"ENSTROPHY", "enstrophy, integral of rho |omega|^2 / 2"},
+        {"DILATATION_SQUARED", "integral of (div u)^2"},
+        {"PRESSURE_DILATATION", "pressure-dilatation work, integral of p div u"},
+        {"VELOCITY_SQUARED", "integral of |u|^2"},
+        {"VORTICITY_SQUARED", "integral of |omega|^2"},
+        {"DENSITY_SQUARED", "integral of rho^2"},
+        {"TEMPERATURE", "integral of T"},
+        {"TEMPERATURE_SQUARED", "integral of T^2"},
+        {"KE_RATE_CONVECTIVE", "kinetic energy rate of the convective fluxes"},
+        {"KE_RATE_VISCOUS", "kinetic energy rate of the viscous fluxes"},
+        {"KE_RATE_SGS", "kinetic energy rate of the subgrid model"},
+        {"EPS_NUMERICAL", "numerical dissipation of kinetic energy"},
+        {"PRESSURE_WORK", "kinetic energy rate of the pressure work"},
+        {"LES_C", "dynamic LES model coefficient"},
+        {"TF_BETA", "dynamic flame efficiency coefficient"},
         {"Q", "heat flux of the modeled walls into the fluid"},
         {"mass", "total mass"},
         {"energy", "total energy"},
     };
+    // Run logs of releases before 0.11.0 name the integrals and forces in lowercase (Fx_pressure)
+    const std::string upper = uppercase(name);
     if (const auto it = TEXT.find(name); it != TEXT.end()) return it->second;
-    if (name.size() > 2 && name[0] == 'F' && name.find('_') == 2) {
-        return (name.ends_with("_pressure") ? std::string("pressure") : std::string("viscous")) + " force along " +
-               name[1];
+    if (const auto it = TEXT.find(upper); it != TEXT.end()) return it->second;
+    for (const char * kind : {"_PRESSURE", "_VISCOUS"}) {
+        if (!upper.ends_with(kind) || upper[0] != 'F') continue;
+        const std::string axis = upper.substr(1, upper.size() - 1 - std::string(kind).size());
+        if (axis == "X" || axis == "Y" || axis == "Z" || axis == "_X" || axis == "_Y" || axis == "_Z") {
+            return std::string(kind == std::string("_PRESSURE") ? "pressure" : "viscous") + " force along " +
+                   static_cast<char>(std::tolower(static_cast<unsigned char>(axis.back())));
+        }
     }
     if (name.starts_with("momentum_")) return "total momentum along " + name.substr(9);
     return "";
@@ -216,6 +229,10 @@ std::string group_note(const std::string & group) {
                "diverges.";
     }
     if (group == "Throughput and memory") return "The cost of each step and the memory in use.";
+    if (group == "Residuals") {
+        return "The change of the state over the step before each progress row, relative to the state, on a log axis: "
+               "a run to a steady state has converged once they reach round-off.";
+    }
     if (group == "Integrals over the domain") {
         return "The [integrals] over the domain, as integrals.csv records them; per unit depth in 2D.";
     }
@@ -237,15 +254,18 @@ std::string group_note(const std::string & group) {
 /** @brief What a plotted series is, in words: its quantity's description, or what its group makes of it. */
 std::string caption(const Series & s) {
     if (s.group == "Conservation") return "unexplained change of the " + s.name + " total, relative to its scale";
+    if (s.group == "Residuals") return "root mean square change of " + s.name + " over a step, relative to its scale";
     if (s.group == "Numerical repairs") return "times the repair " + s.name + " has acted";
     if (s.group.starts_with("Probe ")) {
         static const std::vector<std::pair<std::string, std::string>> REDUCTIONS = {
-            {"integral_", "integral"}, {"mean_", "mean"},          {"favre_", "density-weighted (Favre) mean"},
-            {"min_", "lowest value"},  {"max_", "highest value"}, {"rms_", "root mean square"}};
+            {"INTEGRAL_", "integral"}, {"MEAN_", "mean"},          {"FAVRE_", "density-weighted (Favre) mean"},
+            {"MIN_", "lowest value"},  {"MAX_", "highest value"}, {"RMS_", "root mean square"}};
+        // Lowercase before 0.11.0 (mean_P)
+        const std::string upper = uppercase(s.name);
         for (const auto & [prefix, words] : REDUCTIONS) {
-            if (s.name.starts_with(prefix)) return words + " of " + s.name.substr(prefix.size()) + " over the probe";
+            if (upper.starts_with(prefix)) return words + " of " + s.name.substr(prefix.size()) + " over the probe";
         }
-        if (s.name.starts_with("moment_")) return "moment of " + s.name.substr(7) + " about moment_center";
+        if (upper.starts_with("MOMENT_")) return "moment of " + s.name.substr(7) + " about moment_center";
         return s.name + " at the probe's point";
     }
     const std::string d = description(s.name);
@@ -404,6 +424,12 @@ void Page::progress(const json::Value & r) {
     };
     add("Time step", "dt", r.find("dt"), step, t, unit("", "dt"));
     add("Time step", "cfl", r.find("cfl"), step, t, unit("", "cfl"));
+    if (const json::Value * res = at(r, {"health", "residuals"}); res && res->type == Type::OBJECT) {
+        for (size_t i = 0; i < res->names.size(); i++) {
+            add("Residuals", res->names[i], &res->members[i], step, t, "-");
+            series("Residuals", res->names[i], "-").log = true;
+        }
+    }
     if (const json::Value * m = r.find("monitors"); m && m->type == Type::OBJECT) {
         for (size_t i = 0; i < m->names.size(); i++) {
             add("Extremes over the cells", m->names[i], &m->members[i], step, t, unit("monitors", m->names[i]));
@@ -778,8 +804,8 @@ std::string Page::text(const bool color) const {
         const double wall = number_of(end.find("wall"));
         quantity("wall time", format("%.4g", wall), "s", "the whole run");
         for (const auto & [key, name] : {std::pair{"wall_setup", "setup"}, {"wall_stepping", "time stepping"},
-                                         {"wall_chemistry", "chemistry"}, {"wall_diagnostics", "diagnostics"},
-                                         {"wall_output", "output"}}) {
+                                         {"wall_chemistry", "chemistry"}, {"wall_capture", "step graph capture"},
+                                         {"wall_diagnostics", "diagnostics"}, {"wall_output", "output"}}) {
             if (const json::Value * v = end.find(key)) {
                 quantity(name, format("%.4g", number_of(v)), "s",
                          wall > 0.0 ? format("%.1f%% of the wall time", 100.0 * number_of(v) / wall) : "");
@@ -1154,7 +1180,7 @@ std::string Page::html() const {
             data += std::string(i ? "," : "") + "{\"name\":" + json::quote(s.name) +
                     ",\"unit\":" + json::quote(s.unit) + ",\"label\":" + json::quote(label(s.name, s.unit)) +
                     ",\"title\":" + json::quote(caption(s)) +
-                    ",\"axis\":" + std::to_string(it->second) + ",\"y\":[" + ys + "]" +
+                    ",\"axis\":" + std::to_string(it->second) + (s.log ? ",\"log\":true" : "") + ",\"y\":[" + ys + "]" +
                     (band ? ",\"lo\":[" + lo + "],\"hi\":[" + hi + "]" : "") + "}";
         }
         data += "]}";
@@ -1195,6 +1221,7 @@ std::string Page::html() const {
             {"Setup", share("wall_setup")},
             {"Time stepping", share("wall_stepping")},
             {"Chemistry", end.find("wall_chemistry") ? share("wall_chemistry") : ""},
+            {"Step graph capture", end.find("wall_capture") ? share("wall_capture") : ""},
             {"Diagnostics", share("wall_diagnostics")},
             {"Output", share("wall_output")},
             {"Steps", text_of(end.find("steps"))},

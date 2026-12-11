@@ -15,6 +15,7 @@
 #include "common_typedef.h"
 #include "json.h"
 #include "provenance.h"
+#include "units.h"
 
 namespace snapshot_block {
 
@@ -140,6 +141,7 @@ std::string Block::json() const {
     if (!reconstruction.method.empty()) {
         b.raw("reconstruction", reconstruction.json());
     }
+    if (!continuity.empty()) b.add("continuity", continuity);
     std::string list = "[";
     bool any_average = false, any_phase = false;
     for (const Field & f : fields) {
@@ -156,10 +158,11 @@ std::string Block::json() const {
     }
     b.raw("fields", list + "]");
     json::Object units;
-    units.add("time", "s");
-    if (averaged) units.add("statistics.average_start", "s").add("statistics.average_end", "s");
-    if (any_average) units.add("fields.average.start", "s").add("fields.average.end", "s");
-    if (any_phase) units.add("fields.average.bin_weight", "s").add("fields.average.period", "s");
+    const std::string seconds = units::of(dim::time);
+    units.add("time", seconds);
+    if (averaged) units.add("statistics.average_start", seconds).add("statistics.average_end", seconds);
+    if (any_average) units.add("fields.average.start", seconds).add("fields.average.end", seconds);
+    if (any_phase) units.add("fields.average.bin_weight", seconds).add("fields.average.period", seconds);
     b.raw("units", units.str());
     return b.str();
 }
@@ -207,6 +210,7 @@ Block parse(std::string_view text) {
             for (const json::Value & m : fallback->array) b.reconstruction.fallback.push_back(m.string);
         }
     }
+    b.continuity = string(v, "continuity");
     if (const json::Value * fields = v.find("fields")) {
         for (const json::Value & f : fields->array) {
             Field field{string(f, "name"), string(f, "units"), string(f, "long_name"), string(f, "stored"), 0.0,

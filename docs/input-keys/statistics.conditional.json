@@ -1,11 +1,15 @@
 {
  "default": "[]",
+ "description": "PDFs of one variable, joint PDFs of two, and the conditional means and variances of fields on them, e.g. on the mixture fraction or the progress variable of a flame ([guide](docs/guide/statistics.md#conditional-statistics-and-pdfs-statisticsconditional)). Each sample adds every owned cell, weighted by its volume (or mass) times its fraction in `region` and the time since the previous sample, to the bin of its values of `on`; cells outside the ranges count in the total weight only. The per-bin sums of a sample are exact (fixed point of two 64-bit integer limbs, reduced over the ranks with NCCL in NCCL runs, else MPI), so the results are the same bit for bit on any number of ranks, and every rank holds them.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statisticsconditional",
+ "form": "array",
  "set_in": [
-  "examples/flame_turbulence/input.toml"
+  "examples/flame_turbulence/input.toml",
+  "examples/methane_spray/input.toml"
  ],
  "type": "array"
 }

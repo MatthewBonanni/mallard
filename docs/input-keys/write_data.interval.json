@@ -1,8 +1,10 @@
 {
+ "description": "Write every this many steps / this much simulation time (exactly one). With `time_interval` the time step is shortened to land on each output time.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_les/input.toml",
@@ -15,8 +17,10 @@
   "examples/sedov_3d/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
-  "examples/turbulent_inflow_duct/input.toml"
+  "examples/turbulent_inflow_duct/input.toml",
+  "tools/dev/catalog_inputs/2d/high_order_view.toml"
  ],
  "type": "integer"
 }

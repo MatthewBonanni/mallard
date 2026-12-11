@@ -24,18 +24,6 @@
 
 #ifdef Mallard_HAS_HDF5
 #include "hdf5_util.h"
-
-// GPU builds map the values: they only stage them for the copy to the device. Host builds read them
-// into memory, where lookups run on them: lookups on page-cache pages, which get no huge pages, ran
-// about 20% slower (docs/design/table_format.md, section 2)
-#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
-#define FLAMELET_MAP_VALUES
-#include <cstring>
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 #endif
 
 namespace flamelet {
@@ -49,23 +37,35 @@ namespace {
 enum class Bound { ANY, NON_NEGATIVE, POSITIVE, ABOVE_ONE, FRACTION };
 
 struct Need {
-    const char * name;
+    std::string name;
     const char * units;
     Bound bound;
+    uint32_t axes = 0;  // on the table's first `axes` axes; 0: on all of them
+};
+
+struct AxisNeed {
+    const char * name;
+    const char * quantity;
+    const char * transform;
+    const char * of;
+    bool to_one;  // the last node is exactly 1, else in (0, 1]
 };
 
 struct Contract {
     const char * tag;
-    std::vector<const char *> axes;  // in order, each from 0 to 1, units "1"; empty: any
+    std::vector<AxisNeed> axes;  // in order, each from 0, units "1"; empty: any
     std::vector<Need> fields;
 };
 
 const Contract & fpv_contract() {
     static const Contract c{"fpv",
-                            {"Z", "Sz", "Lambda"},
-                            {{"C", "1", Bound::NON_NEGATIVE},
-                             {"omega_C", "kg m-3 s-1", Bound::ANY},
-                             {"rho0", "kg m-3", Bound::POSITIVE}}};
+                            {{"Z", "Z", "identity", "", true},
+                             {"SZ", "ZVAR", "normalized-variance", "Z", false},
+                             {"LAMBDA", "C", "bounds", "", true}},
+                            {{"C_MIN", "1", Bound::NON_NEGATIVE, 2},
+                             {"C_MAX", "1", Bound::NON_NEGATIVE, 2},
+                             {"OMEGA_C", "kg m-3 s-1", Bound::ANY},
+                             {"RHO0", "kg m-3", Bound::POSITIVE}}};
     return c;
 }
 
@@ -78,18 +78,28 @@ const std::vector<const Contract *> & thermo_contracts() {
     static const Contract saghafian{"saghafian2015",
                                     {},
                                     {{"T0", "K", Bound::POSITIVE},
-                                     {"e0", "J kg-1", Bound::ANY},
+                                     {"E0", "J kg-1", Bound::ANY},
                                      {"R", "J kg-1 K-1", Bound::POSITIVE},
-                                     {"gamma0", "1", Bound::ABOVE_ONE},
-                                     {"a_gamma", "K-1", Bound::ANY}}};
+                                     {"GAMMA0", "1", Bound::ABOVE_ONE},
+                                     {"A_GAMMA", "K-1", Bound::ANY}}};
     static const std::vector<const Contract *> t = {&saghafian};
     return t;
 }
 
-const std::vector<Need> & transport() {
-    static const std::vector<Need> t = {{"mu", "Pa s", Bound::POSITIVE},
-                                        {"kappa", "W m-1 K-1", Bound::POSITIVE},
-                                        {"cp", "J kg-1 K-1", Bound::POSITIVE}};
+const std::vector<Need> & transport_fields() {
+    static const std::vector<Need> t = {{"MU", "Pa s", Bound::POSITIVE},
+                                        {"KAPPA", "W m-1 K-1", Bound::POSITIVE},
+                                        {"CP", "J kg-1 K-1", Bound::POSITIVE}};
+    return t;
+}
+
+const std::vector<Need> & optional_fields() {
+    static const std::vector<Need> o = {{"HRR", "W m-3", Bound::ANY}};
+    return o;
+}
+
+const std::vector<std::string> & transforms() {
+    static const std::vector<std::string> t = {"identity", "normalized-variance", "bounds", "log"};
     return t;
 }
 
@@ -142,27 +152,67 @@ bool is_sha256(const std::string & s) {
     }
     return true;
 }
+
+const std::vector<std::string> & transport_models() {
+    static const std::vector<std::string> t = {"unity-lewis", "mixture-averaged", "multicomponent"};
+    return t;
+}
 #endif
 
 bool is_name(const std::string & s) {
-    auto letter = [](const char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'); };
-    if (s.empty() || !letter(s[0])) return false;
+    if (s.empty() || !(s[0] >= 'A' && s[0] <= 'Z')) return false;
     for (const char ch : s) {
-        if (!(letter(ch) || (ch >= '0' && ch <= '9') || ch == '_')) return false;
+        if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')) return false;
     }
     return true;
+}
+
+/** A field name: [A-Z][A-Z0-9_]*, or Y_<k> or OMEGA_Y_<k> (with an optional _PROD or _CONS) of a species k of the block. */
+bool is_field_name(const std::string & s, const std::vector<std::string> & species) {
+    if (is_name(s)) return true;
+    auto of_species = [&](const std::string & k) {
+        return std::find(species.begin(), species.end(), k) != species.end();
+    };
+    if (s.starts_with("Y_")) return of_species(s.substr(2));
+    if (s.starts_with("OMEGA_Y_")) {
+        const std::string k = s.substr(8);
+        if (of_species(k)) return true;
+        for (const char * suffix : {"_PROD", "_CONS"}) {
+            if (k.ends_with(suffix)) return of_species(k.substr(0, k.size() - 5));
+        }
+    }
+    return false;
+}
+
+std::string list(const std::vector<std::string> & names) {
+    std::string s;
+    for (const auto & n : names) s += (s.empty() ? "" : ", ") + n;
+    return s;
+}
+
+/** The indices of a field's axes in the table's; they must be some of the table's, in its order. */
+std::vector<uint32_t> field_axes(const std::string & where, const std::string & field,
+                                 const std::vector<std::string> & axes, const std::vector<Table::Axis> & table) {
+    std::vector<uint32_t> index;
+    for (const auto & name : axes) {
+        uint32_t a = 0;
+        while (a < table.size() && table[a].name != name) a++;
+        if (a == table.size()) fail(where, "the field \"" + field + "\" is on the axis \"" + name + "\", which the table does not have");
+        if (!index.empty() && a <= index.back()) {
+            fail(where, "the axes of the field \"" + field + "\" (" + list(axes) +
+                            ") are not in the order of the table's");
+        }
+        index.push_back(a);
+    }
+    return index;
 }
 
 } // namespace
 
 Table::Table(std::string model, std::string thermodynamics, std::vector<Axis> axes, std::vector<Field> fields,
-             std::vector<double> values, const std::string & where)
+             const std::string & where)
     : m_where(where), m_model(std::move(model)), m_thermodynamics(std::move(thermodynamics)), m_axes(std::move(axes)),
       m_fields(std::move(fields)) {
-    auto v = std::make_shared<std::vector<double>>(std::move(values));
-    m_values = v->data();
-    m_n_values = v->size();
-    m_storage = std::move(v);
     finish();
 }
 
@@ -171,33 +221,71 @@ void Table::finish() {
     if (m_axes.empty()) fail(where, "no axes");
     if (m_fields.empty()) fail(where, "no fields");
     std::unordered_set<std::string> names;
-    for (const auto & f : m_fields) {
-        if (!is_name(f.name)) fail(where, "the field name \"" + f.name + "\" is not of the form [A-Za-z][A-Za-z0-9_]*");
-        if (!names.insert(f.name).second) fail(where, "the field \"" + f.name + "\" appears twice");
-    }
-    uint64_t nodes = 1;
-    for (const auto & a : m_axes) {
+    for (size_t i = 0; i < m_axes.size(); i++) {
+        const Axis & a = m_axes[i];
+        if (!is_name(a.name)) fail(where, "the axis name \"" + a.name + "\" is not of the form [A-Z][A-Z0-9_]*");
+        if (!names.insert(a.name).second) fail(where, "the axis \"" + a.name + "\" appears twice");
         if (a.nodes.size() < 2) fail(where, "the axis \"" + a.name + "\" has fewer than 2 nodes");
-        for (size_t i = 0; i < a.nodes.size(); i++) {
-            if (!std::isfinite(a.nodes[i]) || (i > 0 && !(a.nodes[i] > a.nodes[i - 1]))) {
+        for (size_t k = 0; k < a.nodes.size(); k++) {
+            if (!std::isfinite(a.nodes[k]) || (k > 0 && !(a.nodes[k] > a.nodes[k - 1]))) {
                 fail(where, "the nodes of the axis \"" + a.name + "\" are not finite and strictly increasing");
             }
         }
-        nodes *= a.nodes.size();
-        m_axis_nodes.insert(m_axis_nodes.end(), a.nodes.begin(), a.nodes.end());
+        if (a.transform.empty()) continue;
+        if (std::find(transforms().begin(), transforms().end(), a.transform) == transforms().end()) {
+            fail(where, "the axis \"" + a.name + "\" has the transform \"" + a.transform + "\" (known: " +
+                            list(transforms()) + ")");
+        }
+        if (a.transform == "normalized-variance") {
+            bool before = false;
+            for (size_t b = 0; b < i; b++) before = before || m_axes[b].name == a.of;
+            if (!before) fail(where, "the axis \"" + a.name + "\" is a normalized variance of \"" + a.of +
+                                         "\", which is not an axis before it");
+        }
     }
-    if (m_n_values != nodes * m_fields.size()) {
-        fail(where, "it holds " + std::to_string(m_n_values) + " values, where its axes and fields need " +
-                        std::to_string(nodes * m_fields.size()));
-    }
-    with_values([&](const auto * v) {
-        for (uint64_t i = 0; i < m_n_values; i++) {
-            if (!std::isfinite(v[i])) {
-                fail(where, "the value of field \"" + m_fields[i % m_fields.size()].name + "\" at node " +
-                                std::to_string(i / m_fields.size()) + " is not finite");
+    names.clear();
+    for (const auto & f : m_fields) {
+        if (!is_field_name(f.name, m_species)) {
+            fail(where, "the field name \"" + f.name + "\" is not of the form [A-Z][A-Z0-9_]*, nor Y_<species> or "
+                        "OMEGA_Y_<species> of a species of the block");
+        }
+        if (!names.insert(f.name).second) fail(where, "the field \"" + f.name + "\" appears twice");
+        uint64_t nodes = 1;
+        for (const uint32_t a : field_axes(where, f.name, f.axes, m_axes)) nodes *= m_axes[a].nodes.size();
+        if (f.size() != nodes) {
+            fail(where, "the field \"" + f.name + "\" holds " + std::to_string(f.size()) + " values, where its axes need " +
+                            std::to_string(nodes));
+        }
+        for (uint64_t i = 0; i < f.size(); i++) {
+            if (!std::isfinite(f.value(i))) {
+                fail(where, "the value of field \"" + f.name + "\" at node " + std::to_string(i) + " is not finite");
             }
         }
-    });
+    }
+    // An axis normalized between bounds: Q_MIN <= Q_MAX on the axes before it
+    for (size_t i = 0; i < m_axes.size(); i++) {
+        if (m_axes[i].transform != "bounds") continue;
+        const std::string q = m_axes[i].quantity;
+        const Field * lo = field(q + "_MIN");
+        const Field * hi = field(q + "_MAX");
+        std::vector<std::string> before;
+        for (size_t b = 0; b < i; b++) before.push_back(m_axes[b].name);
+        for (const Field * f : {lo, hi}) {
+            const std::string name = q + (f == lo ? "_MIN" : "_MAX");
+            if (f == nullptr) {
+                fail(where, "it has no field \"" + name + "\", a bound of \"" + q + "\" for the axis \"" + m_axes[i].name + "\"");
+            }
+            if (f->axes != before) {
+                fail(where, "the field \"" + name + "\" is on the axes (" + list(f->axes) + "), where the bounds of the axis \"" +
+                                m_axes[i].name + "\" are on the axes before it (" + list(before) + ")");
+            }
+        }
+        for (uint64_t k = 0; k < lo->size(); k++) {
+            if (hi->value(k) < lo->value(k)) {
+                fail(where, q + "_MAX is below " + q + "_MIN at node " + std::to_string(k) + " of (" + list(before) + ")");
+            }
+        }
+    }
 }
 
 void Table::check_contract() const {
@@ -209,59 +297,44 @@ void Table::check_contract() const {
     }
     for (size_t a = 0; a < model.axes.size(); a++) {
         const Axis & axis = m_axes[a];
-        if (axis.name != model.axes[a] || axis.units != "1" || axis.nodes.front() != 0.0 || axis.nodes.back() != 1.0) {
-            fail(where, "axis " + std::to_string(a) + " of a table of model \"" + m_model + "\" is \"" + model.axes[a] +
-                            "\", in units \"1\", from 0 to 1");
+        const AxisNeed & need = model.axes[a];
+        const double last = axis.nodes.back();
+        if (axis.name != need.name || axis.units != "1" || axis.nodes.front() != 0.0 ||
+            (need.to_one ? last != 1.0 : !(last > 0.0 && last <= 1.0))) {
+            fail(where, "axis " + std::to_string(a) + " of a table of model \"" + m_model + "\" is \"" + need.name +
+                            "\", in units \"1\", from 0 to " + (need.to_one ? "1" : "at most 1"));
+        }
+        if (axis.quantity != need.quantity || axis.transform != need.transform || axis.of != need.of) {
+            fail(where, "the axis \"" + axis.name + "\" maps \"" + axis.quantity + "\" by \"" + axis.transform + "\"" +
+                            (axis.of.empty() ? "" : " of \"" + axis.of + "\"") + ", where Mallard's map for model \"" +
+                            m_model + "\" takes \"" + need.quantity + "\" by \"" + need.transform + "\"" +
+                            (std::string(need.of).empty() ? "" : " of \"" + std::string(need.of) + "\""));
         }
     }
     std::vector<Need> needs = model.fields;
     needs.insert(needs.end(), thermo.fields.begin(), thermo.fields.end());
-    needs.insert(needs.end(), transport().begin(), transport().end());
-    std::vector<std::string> y_names;
-    for (const auto & s : m_species) y_names.push_back("Y_" + s);
-    for (const auto & y : y_names) needs.push_back({y.c_str(), "1", Bound::FRACTION});
-    // Optional fields, checked where present
-    for (const Need & need : {Need{"HRR", "W m-3", Bound::ANY}}) {
-        if (field(need.name) >= 0) needs.push_back(need);
+    needs.insert(needs.end(), transport_fields().begin(), transport_fields().end());
+    for (const auto & s : m_species) needs.push_back({"Y_" + s, "1", Bound::FRACTION});
+    for (const Need & need : optional_fields()) {
+        if (field(need.name) != nullptr) needs.push_back(need);
     }
-    const size_t n_fields = m_fields.size();
     for (const Need & need : needs) {
-        const int32_t f = field(need.name);
-        if (f < 0) fail(where, "it has no field \"" + std::string(need.name) + "\"");
-        if (m_fields[static_cast<size_t>(f)].units != need.units) {
-            fail(where, "the field \"" + std::string(need.name) + "\" is in \"" + m_fields[static_cast<size_t>(f)].units +
-                            "\", where Mallard reads \"" + need.units + "\"");
+        const Field * f = field(need.name);
+        if (f == nullptr) fail(where, "it has no field \"" + need.name + "\"");
+        if (f->units != need.units) {
+            fail(where, "the field \"" + need.name + "\" is in \"" + f->units + "\", where Mallard reads \"" + need.units + "\"");
         }
-        with_values([&](const auto * v) {
-            for (uint64_t i = static_cast<uint64_t>(f); i < m_n_values; i += n_fields) {
-                if (!within(static_cast<double>(v[i]), need.bound)) {
-                    fail(where, "the field \"" + std::string(need.name) + "\" is " + bound_text(need.bound) +
-                                    " at node " + std::to_string(i / n_fields));
-                }
+        std::vector<std::string> axes;
+        for (size_t a = 0; a < (need.axes == 0 ? m_axes.size() : need.axes); a++) axes.push_back(m_axes[a].name);
+        if (f->axes != axes) {
+            fail(where, "the field \"" + need.name + "\" is on the axes (" + list(f->axes) + "), where Mallard reads it on (" +
+                            list(axes) + ")");
+        }
+        for (uint64_t i = 0; i < f->size(); i++) {
+            if (!within(f->value(i), need.bound)) {
+                fail(where, "the field \"" + need.name + "\" is " + bound_text(need.bound) + " at node " + std::to_string(i));
             }
-        });
-    }
-    if (&model == &fpv_contract()) {
-        // C linear in Lambda at each (Z, Sz), so that the FPV map returns the transported C exactly; float32
-        // tables to their rounding
-        const size_t C = static_cast<size_t>(field("C"));
-        const std::vector<double> & Lambda = m_axes[2].nodes;
-        const size_t n_Lambda = Lambda.size(), n_zs = m_axes[0].nodes.size() * m_axes[1].nodes.size();
-        const double tolerance = m_single ? 1e-6 : 1e-9;
-        with_values([&](const auto * v) {
-            double scale = 0.0;
-            for (uint64_t i = C; i < m_n_values; i += n_fields) scale = std::max(scale, std::abs(static_cast<double>(v[i])));
-            for (size_t zs = 0; zs < n_zs; zs++) {
-                const auto * row = v + zs * n_Lambda * n_fields + C;
-                const double lo = static_cast<double>(row[0]), hi = static_cast<double>(row[(n_Lambda - 1) * n_fields]);
-                if (hi < lo) fail(where, "C decreases from Lambda = 0 to Lambda = 1 at (Z, Sz) node " + std::to_string(zs));
-                for (size_t k = 0; k < n_Lambda; k++) {
-                    if (std::abs(static_cast<double>(row[k * n_fields]) - (lo + Lambda[k] * (hi - lo))) > tolerance * scale) {
-                        fail(where, "C is not linear in Lambda at (Z, Sz) node " + std::to_string(zs));
-                    }
-                }
-            }
-        });
+        }
     }
 }
 
@@ -312,6 +385,13 @@ struct Reader {
         return Handle(H5Aopen(object, name.c_str(), H5P_DEFAULT), H5Aclose, name);
     }
 
+    /** The number of points of a dataspace; HDF5 reports a failure as a negative count. */
+    size_t points(const hid_t space, const std::string & what) const {
+        const hssize_t n = H5Sget_simple_extent_npoints(space);
+        if (n < 0) throw InputError(file + ": the size of " + what + " cannot be read; the file may be damaged");
+        return static_cast<size_t>(n);
+    }
+
     /** A number: a scalar integer or floating-point attribute. */
     double number(const hid_t object, const std::string & name, const std::string & on) const {
         const Handle a = attribute(object, name, on);
@@ -329,7 +409,7 @@ struct Reader {
         const Handle type(is_attribute ? H5Aget_type(object) : H5Dget_type(object), H5Tclose, "H5Aget_type");
         const Handle space(is_attribute ? H5Aget_space(object) : H5Dget_space(object), H5Sclose, "H5Aget_space");
         if (H5Tget_class(type) != H5T_STRING || H5Sget_simple_extent_ndims(space) > 1) missing(what);
-        const size_t n = static_cast<size_t>(H5Sget_simple_extent_npoints(space));
+        const size_t n = points(space, what);
         auto read = [&](const hid_t memory, void * buffer) {
             const herr_t status = is_attribute ? H5Aread(object, memory, buffer)
                                                : H5Dread(object, memory, H5S_ALL, H5S_ALL, H5P_DEFAULT, buffer);
@@ -388,52 +468,21 @@ struct Reader {
     }
 };
 
-#ifdef FLAMELET_MAP_VALUES
-/**
- * The values mapped from the file, with data pointing at the first; null when the dataset's layout
- * does not allow it. The first and last values must read the same through HDF5, which guards the offset.
- */
-std::shared_ptr<const void> map_values(const std::string & file, const hid_t dset, const hid_t file_type,
-                                       const hid_t native, const size_t size, const uint64_t n, const void *& data) {
-    const Handle dcpl(H5Dget_create_plist(dset), H5Pclose, "H5Dget_create_plist");
-    if (H5Pget_layout(dcpl) != H5D_CONTIGUOUS || H5Pget_nfilters(dcpl) != 0 || H5Tequal(file_type, native) <= 0) {
-        return nullptr;
-    }
-    const haddr_t offset = H5Dget_offset(dset);
-    const uint64_t bytes = n * size;
-    if (offset == HADDR_UNDEF || offset % size != 0) return nullptr;
-    const int fd = open(file.c_str(), O_RDONLY);
-    if (fd < 0) return nullptr;
-    struct stat st {};
-    if (fstat(fd, &st) != 0 || static_cast<uint64_t>(st.st_size) < offset + bytes) {
-        close(fd);
-        return nullptr;
-    }
-    const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
-    const uint64_t start = offset / page * page, length = offset - start + bytes;
-    void * p = mmap(nullptr, static_cast<size_t>(length), PROT_READ, MAP_PRIVATE, fd, static_cast<off_t>(start));
-    close(fd);
-    if (p == MAP_FAILED) return nullptr;
-    std::shared_ptr<const void> mapping(p, [length](void * q) { munmap(q, static_cast<size_t>(length)); });
-    const char * first = static_cast<const char *>(p) + (offset - start);
 
-    const Handle space(H5Dget_space(dset), H5Sclose, "H5Dget_space");
-    const int rank = H5Sget_simple_extent_ndims(space);
-    std::vector<hsize_t> dims(static_cast<size_t>(rank)), points(2 * dims.size(), 0);
-    H5Sget_simple_extent_dims(space, dims.data(), nullptr);
-    for (size_t a = 0; a < dims.size(); a++) points[dims.size() + a] = dims[a] - 1;
-    h5::check(H5Sselect_elements(space, H5S_SELECT_SET, 2, points.data()), "H5Sselect_elements");
-    const hsize_t two = 2;
-    const Handle memory(H5Screate_simple(1, &two, nullptr), H5Sclose, "H5Screate_simple");
-    char ends[16] = {};
-    if (H5Dread(dset, native, memory, space, H5P_DEFAULT, ends) < 0 || std::memcmp(ends, first, size) != 0 ||
-        std::memcmp(ends + size, first + bytes - size, size) != 0) {
-        return nullptr;
+/** The names of a group's members, in name order. */
+std::vector<std::string> member_names(const hid_t group) {
+    H5G_info_t info{};
+    h5::check(H5Gget_info(group, &info), "H5Gget_info");
+    std::vector<std::string> names;
+    for (hsize_t i = 0; i < info.nlinks; i++) {
+        const ssize_t n = H5Lget_name_by_idx(group, ".", H5_INDEX_NAME, H5_ITER_INC, i, nullptr, 0, H5P_DEFAULT);
+        if (n < 0) continue;
+        std::string name(static_cast<size_t>(n), '\0');
+        H5Lget_name_by_idx(group, ".", H5_INDEX_NAME, H5_ITER_INC, i, name.data(), static_cast<size_t>(n) + 1, H5P_DEFAULT);
+        names.push_back(std::move(name));
     }
-    data = first;
-    return mapping;
+    return names;
 }
-#endif
 
 } // namespace
 
@@ -442,7 +491,7 @@ std::shared_ptr<const void> map_values(const std::string & file, const hid_t dse
 Table Table::read(const std::string & file) {
 #ifndef Mallard_HAS_HDF5
     throw InputError(file + ": tabulated chemistry reads tables from HDF5 files, and this build has no HDF5. Rebuild "
-                            "with -DMallard_ENABLE_HDF5=ON (add -DUSE_SYSTEM_HDF5=OFF to build the bundled HDF5). See "
+                            "with -DMallard_ENABLE_HDF5=ON (which builds HDF5 from source when none is installed). See "
                             "docs/design/table_format.md.");
 #else
     if (!std::ifstream(file, std::ios::binary)) throw cannot_read("table file", file);
@@ -465,14 +514,30 @@ Table Table::read(const std::string & file) {
             fail(file, "it is a Mallard table of version " + v.str() +
                            ", which this version of Mallard does not read (it reads version 1)");
         }
+        if (H5Aexists(h5, "axes") <= 0 && H5Lexists(h5, "values", H5P_DEFAULT) > 0) {
+            fail(file, "its layout (one packed dataset /values, no attribute \"axes\" on /) predates the revision of the "
+                       "format before its first release, which stores each field as its own dataset /fields/<NAME>. "
+                       "Regenerate the table with chemtab, or with a writer updated to the current format (the "
+                       "generator's input is in its /provenance/input)");
+        }
         t.m_model = r.text(h5, "model", "/");
         t.m_thermodynamics = r.text(h5, "thermodynamics", "/");
-        supported(model_contracts(), "model", t.m_model, file);
-        supported(thermo_contracts(), "thermodynamics", t.m_thermodynamics, file);
+        const Contract & model = *supported(model_contracts(), "model", t.m_model, file);
+        const Contract & thermo = *supported(thermo_contracts(), "thermodynamics", t.m_thermodynamics, file);
+        {
+            const Handle species = r.attribute(h5, "species", "/");
+            const Handle type(H5Aget_type(species), H5Tclose, "H5Aget_type");
+            const Handle space(H5Aget_space(species), H5Sclose, "H5Aget_space");
+            if (H5Tget_class(type) != H5T_STRING && r.points(space, "the attribute \"species\" on /") == 0) {
+                fail(file, "its attribute \"species\" on / is an empty array of numbers, not of strings: h5py writes an "
+                           "empty Python list as float64. Write an empty array of strings, "
+                           "numpy.array([], dtype=h5py.string_dtype())");
+            }
+            t.m_species = r.strings(species, true, "attribute \"species\" on /");
+        }
 
-        const Handle values = r.dataset(h5, "values", "/values");
-        for (const std::string & name : r.texts(values, "axes", "/values")) {
-            if (!is_name(name)) fail(file, "the axis name \"" + name + "\" is not of the form [A-Za-z][A-Za-z0-9_]*");
+        for (const std::string & name : r.texts(h5, "axes", "/")) {
+            if (!is_name(name)) fail(file, "the axis name \"" + name + "\" is not of the form [A-Z][A-Z0-9_]*");
             Axis axis;
             axis.name = name;
             const std::string path = "/axes/" + name;
@@ -482,35 +547,33 @@ Table Table::read(const std::string & file) {
             if (H5Tget_class(type) != H5T_FLOAT || H5Sget_simple_extent_ndims(space) != 1) {
                 fail(file, "its dataset " + path + " is not one-dimensional floating point");
             }
-            axis.nodes.resize(static_cast<size_t>(H5Sget_simple_extent_npoints(space)));
+            axis.nodes.resize(r.points(space, "the dataset " + path));
             if (!axis.nodes.empty() &&
                 H5Dread(nodes, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, axis.nodes.data()) < 0) {
                 fail(file, "its dataset " + path + " cannot be read");
             }
             axis.units = r.text(nodes, "units", path);
+            axis.quantity = r.text(nodes, "quantity", path);
+            axis.transform = r.text(nodes, "transform", path);
+            if (axis.transform == "normalized-variance") axis.of = r.text(nodes, "of", path);
             t.m_axes.push_back(std::move(axis));
         }
-        const std::vector<std::string> names = r.texts(values, "fields", "/values");
-        const std::vector<std::string> units = r.texts(values, "units", "/values");
-        if (names.size() != units.size()) {
-            fail(file, "it has " + std::to_string(names.size()) + " field names and " + std::to_string(units.size()) +
-                           " units (attributes \"fields\" and \"units\" on /values)");
+        const bool pressure_axis =
+            std::any_of(t.m_axes.begin(), t.m_axes.end(), [](const Axis & a) { return a.name == "P"; });
+        if (!pressure_axis) {
+            t.m_pressure = r.number(h5, "pressure", "/");
+            if (!(t.m_pressure > 0.0)) r.missing("pressure", "/");
         }
-        for (size_t i = 0; i < names.size(); i++) t.m_fields.push_back({names[i], units[i]});
-        t.m_species = r.texts(h5, "species", "/");
-        for (const auto & f : t.m_fields) {
-            if (f.name.starts_with("Y_") &&
-                std::find(t.m_species.begin(), t.m_species.end(), f.name.substr(2)) == t.m_species.end()) {
-                fail(file, "the field \"" + f.name + "\" is not of a species in the attribute \"species\" on /");
-            }
-        }
-        t.m_pressure = r.number(h5, "pressure", "/");
-        if (!(t.m_pressure > 0.0)) r.missing("pressure", "/");
 
         const Handle model_data = r.group(h5, "model_data", "/model_data");
+        t.m_transport = r.text(model_data, "transport", "/model_data");
+        if (std::find(transport_models().begin(), transport_models().end(), t.m_transport) == transport_models().end()) {
+            fail(file, "its attribute \"transport\" on /model_data is \"" + t.m_transport + "\", which is not a transport "
+                       "model of the format (" + list(transport_models()) + ")");
+        }
         if (t.m_model == "fpv") {
-            const double Z_st = r.number(model_data, "Z_st", "/model_data");
-            if (!(Z_st > 0.0 && Z_st < 1.0)) r.missing("Z_st", "/model_data");
+            const double Z_st = r.number(model_data, "stoichiometric_mixture_fraction", "/model_data");
+            if (!(Z_st > 0.0 && Z_st < 1.0)) r.missing("stoichiometric_mixture_fraction", "/model_data");
             const Handle weights = r.group(model_data, "progress_variable", "/model_data/progress_variable");
             const std::vector<std::string> species = Reader::attribute_names(weights);
             if (species.empty()) fail(file, "its group /model_data/progress_variable has no weights");
@@ -529,9 +592,11 @@ Table Table::read(const std::string & file) {
         }
         const Handle provenance = r.group(h5, "provenance", "/provenance");
         const Handle generator = r.group(provenance, "generator", "/provenance/generator");
-        t.m_generator = r.text(generator, "name", "/provenance/generator") + " " +
-                        r.text(generator, "version", "/provenance/generator");
-        r.text(provenance, "created", "/provenance");
+        Provenance & p = t.m_provenance;
+        p.generator = r.text(generator, "name", "/provenance/generator");
+        p.generator_version = r.text(generator, "version", "/provenance/generator");
+        t.m_generator = p.generator + " " + p.generator_version;
+        p.created = r.text(provenance, "created", "/provenance");
         const Handle input = r.dataset(provenance, "input", "/provenance/input");
         if (r.strings(input, false, "dataset /provenance/input").size() != 1) r.missing("dataset /provenance/input");
         const Handle mechanism = r.group(provenance, "mechanism", "/provenance/mechanism");
@@ -539,43 +604,78 @@ Table Table::read(const std::string & file) {
         if (!is_sha256(sha)) {
             fail(file, "its attribute \"sha256\" on /provenance/mechanism is not 64 lowercase hexadecimal digits");
         }
-        t.m_mechanism = r.text(mechanism, "name", "/provenance/mechanism") + " sha256:" + sha;
-
-        const Handle space(H5Dget_space(values), H5Sclose, "H5Dget_space");
-        std::vector<hsize_t> dims(static_cast<size_t>(std::max(H5Sget_simple_extent_ndims(space), 0)));
-        H5Sget_simple_extent_dims(space, dims.data(), nullptr);
-        std::vector<hsize_t> need;
-        for (const Axis & a : t.m_axes) need.push_back(a.nodes.size());
-        need.push_back(t.m_fields.size());
-        if (dims != need) {
-            auto shape = [](const std::vector<hsize_t> & d) {
-                std::string s;
-                for (const hsize_t n : d) s += (s.empty() ? "" : ", ") + std::to_string(n);
-                return "(" + s + ")";
-            };
-            fail(file, "its values have shape " + shape(dims) + ", where its axes and fields need " + shape(need));
+        p.mechanism = r.text(mechanism, "name", "/provenance/mechanism");
+        p.mechanism_sha256 = sha;
+        t.m_mechanism = p.mechanism + " sha256:" + sha;
+        const Handle dependencies = r.group(provenance, "dependencies", "/provenance/dependencies");
+        for (const auto & name : Reader::attribute_names(dependencies)) {
+            p.dependencies.emplace_back(name, r.text(dependencies, name, "/provenance/dependencies"));
         }
-        const Handle type(H5Dget_type(values), H5Tclose, "H5Dget_type");
-        const size_t size = H5Tget_size(type);
-        if (H5Tget_class(type) != H5T_FLOAT || (size != 4 && size != 8)) fail(file, "its values are not float64 or float32");
-        t.m_single = size == 4;
-        t.m_n_values = 1;
-        for (const hsize_t n : dims) t.m_n_values *= n;
-        const hid_t native = t.m_single ? H5T_NATIVE_FLOAT : H5T_NATIVE_DOUBLE;
-#ifdef FLAMELET_MAP_VALUES
-        t.m_storage = map_values(file, values, type, native, size, t.m_n_values, t.m_values);
-#endif
-        t.m_mapped = t.m_storage != nullptr;
-        if (!t.m_mapped) {
-            auto read = [&](auto storage) {
-                if (H5Dread(values, native, H5S_ALL, H5S_ALL, H5P_DEFAULT, storage->data()) < 0) {
-                    fail(file, "its values cannot be read");
-                }
-                t.m_values = storage->data();
-                t.m_storage = std::move(storage);
-            };
-            if (t.m_single) read(std::make_shared<std::vector<float>>(t.m_n_values));
-            else read(std::make_shared<std::vector<double>>(t.m_n_values));
+
+        // The fields Mallard reads: the contract's, the optional ones, the species block and the bounds of the axes
+        std::unordered_set<std::string> wanted;
+        for (const std::vector<Need> * needs : {&model.fields, &thermo.fields, &transport_fields(), &optional_fields()}) {
+            for (const Need & n : *needs) wanted.insert(n.name);
+        }
+        for (const auto & s : t.m_species) wanted.insert("Y_" + s);
+        for (const Axis & a : t.m_axes) {
+            if (a.transform == "bounds") {
+                wanted.insert(a.quantity + "_MIN");
+                wanted.insert(a.quantity + "_MAX");
+            }
+        }
+        const Handle fields = r.group(h5, "fields", "/fields");
+        for (const std::string & name : member_names(fields)) {
+            if (!is_field_name(name, t.m_species)) {
+                fail(file, "the field name \"" + name + "\" is not of the form [A-Z][A-Z0-9_]*, nor Y_<species> or "
+                           "OMEGA_Y_<species> of a species of the block");
+            }
+            if (name.starts_with("Y_") &&
+                std::find(t.m_species.begin(), t.m_species.end(), name.substr(2)) == t.m_species.end()) {
+                fail(file, "the field \"" + name + "\" is not of a species in the attribute \"species\" on /");
+            }
+            if (!wanted.contains(name)) continue;
+            const std::string path = "/fields/" + name;
+            Field f;
+            f.name = name;
+            const Handle data = r.dataset(fields, name, path);
+            f.axes = r.texts(data, "axes", path);
+            f.units = r.text(data, "units", path);
+            const Handle type(H5Dget_type(data), H5Tclose, "H5Dget_type");
+            const size_t size = H5Tget_size(type);
+            if (H5Tget_class(type) != H5T_FLOAT || (size != 4 && size != 8)) {
+                fail(file, "its field \"" + name + "\" is not float64 or float32");
+            }
+            const Handle dcpl(H5Dget_create_plist(data), H5Pclose, "H5Dget_create_plist");
+            if (H5Pget_nfilters(dcpl) != 0) {
+                fail(file, "its field \"" + name + "\" is stored with filters (compression), which the format does not "
+                           "allow: a table must read in builds without the filter's library");
+            }
+            const Handle space(H5Dget_space(data), H5Sclose, "H5Dget_space");
+            std::vector<hsize_t> dims(static_cast<size_t>(std::max(H5Sget_simple_extent_ndims(space), 0)));
+            H5Sget_simple_extent_dims(space, dims.data(), nullptr);
+            std::vector<hsize_t> need;
+            for (const uint32_t a : field_axes(file, name, f.axes, t.m_axes)) need.push_back(t.m_axes[a].nodes.size());
+            if (dims != need) {
+                auto shape = [](const std::vector<hsize_t> & d) {
+                    std::string s;
+                    for (const hsize_t n : d) s += (s.empty() ? "" : ", ") + std::to_string(n);
+                    return "(" + s + ")";
+                };
+                fail(file, "its field \"" + name + "\" has shape " + shape(dims) + ", where its axes (" + list(f.axes) +
+                               ") need " + shape(need));
+            }
+            const size_t n = r.points(space, "the field \"" + name + "\"");
+            herr_t status = 0;
+            if (size == 4) {
+                f.values32.resize(n);
+                status = H5Dread(data, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT, f.values32.data());
+            } else {
+                f.values.resize(n);
+                status = H5Dread(data, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, f.values.data());
+            }
+            if (status < 0) fail(file, "its field \"" + name + "\" cannot be read");
+            t.m_fields.push_back(std::move(f));
         }
     }
     t.finish();
@@ -584,30 +684,51 @@ Table Table::read(const std::string & file) {
 #endif
 }
 
-int32_t Table::field(const std::string & name) const {
-    for (size_t i = 0; i < m_fields.size(); i++) {
-        if (m_fields[i].name == name) return static_cast<int32_t>(i);
+const Table::Field * Table::field(const std::string & name) const {
+    for (const Field & f : m_fields) {
+        if (f.name == name) return &f;
     }
-    return -1;
+    return nullptr;
 }
 
-void Table::require_axes(const uint32_t d) const {
-    if (m_axes.size() != d) {
-        fail(m_where, "it has " + std::to_string(m_axes.size()) + " axes, where this lookup reads " + std::to_string(d));
+bool Table::single(const std::vector<std::string> & names) const {
+    for (const auto & name : names) {
+        const Field * f = field(name);
+        if (f == nullptr || !f->single()) return false;
     }
+    return !names.empty();
 }
 
-void Table::require_value(const bool single) const {
-    if (single != m_single) {
-        fail(m_where, std::string("its values are ") + (m_single ? "float32" : "float64") + ", where this lookup reads " +
-                          (single ? "float32" : "float64"));
+std::vector<uint32_t> Table::record_axes(const std::vector<std::string> & names, const uint32_t d,
+                                         const bool single) const {
+    if (names.empty()) fail(m_where, "a lookup record needs at least one field");
+    const Field * first = field(names[0]);
+    for (const auto & name : names) {
+        const Field * f = field(name);
+        if (f == nullptr) fail(m_where, "it has no field \"" + name + "\"");
+        if (f->axes != first->axes) {
+            fail(m_where, "the fields \"" + names[0] + "\" and \"" + name + "\" are on different axes, where one lookup "
+                          "record holds fields of the same axes");
+        }
+        if (single && !f->single()) fail(m_where, "the field \"" + name + "\" is float64, where this lookup reads float32");
     }
+    if (first->axes.size() != d) {
+        fail(m_where, "the field \"" + names[0] + "\" is on " + std::to_string(first->axes.size()) +
+                          " axes, where this lookup reads " + std::to_string(d));
+    }
+    return field_axes(m_where, first->name, first->axes, m_axes);
 }
 
-uint32_t Table::fpv_field() const {
+std::string transport_warning(const Table & table, const std::string & file) {
+    if (table.transport() == "unity-lewis") return "";
+    return file + ": its flamelets were computed with \"" + table.transport() +
+           "\" transport, while the flamelet gas diffuses Z, C and enthalpy at unity Lewis number. Generate the table "
+           "with unity-lewis transport, unless differential diffusion in the flamelets is what is studied";
+}
+
+void Table::require_fpv() const {
     check_contract();
     if (m_model != "fpv") fail(m_where, "its model is \"" + m_model + "\", not \"fpv\"");
-    return static_cast<uint32_t>(field("C"));
 }
 
 } // namespace flamelet

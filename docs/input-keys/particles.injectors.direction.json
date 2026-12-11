@@ -1,0 +1,20 @@
+{
+ "description": "Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones (required elsewhere)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesinjectors",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t"
+  ]
+ },
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml"
+ ],
+ "type": "array"
+}

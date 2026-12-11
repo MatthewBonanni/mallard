@@ -18,6 +18,7 @@
 
 #include "comm.h"
 #include "diagnostic_code.h"
+#include "expression.h"
 #include "input.h"
 #include "region_input.h"
 #include "region_motion.h"
@@ -158,52 +159,42 @@ std::vector<std::pair<const Input *, std::string>> SourceTerms::tables_of(const 
     return out;
 }
 
-SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh_,
-                         const std::vector<std::string> & species, const CellFields & fields_,
-                         region::Regions & regions, const bool use_nccl) :
-    mesh(mesh_), fields(fields_), n_species(static_cast<uint32_t>(species.size())) {
-    std::vector<std::string> names(FIXED_NAMES.begin(), FIXED_NAMES.end());
+SourceTerms::Read SourceTerms::read(const Input & input, const std::vector<std::string> & species,
+                                    region::Regions & regions) {
+    Read out;
+    std::vector<std::string> & names = out.variables;
+    names.assign(FIXED_NAMES.begin(), FIXED_NAMES.end());
     if constexpr (N_DIM == 2) names[U_Z] = names[MEAN_RHOU_Z] = "";
     for (const auto & s : species) names.push_back("Y_" + identifier(s));
     for (const auto & s : species) names.push_back("X_" + identifier(s));
+    record_case_variables(std::vector<std::string>(names.begin() + static_cast<std::ptrdiff_t>(N_FIXED), names.end()));
     for (size_t i = N_FIXED; i < names.size(); i++) {
         for (size_t j = N_FIXED; j < i; j++) {
             if (names[i] == names[j]) throw InputError("sources: species " + names[i] + " are ambiguous as variables.");
         }
     }
     const uint16_t n_variables = static_cast<uint16_t>(names.size());
-    const bool mixture = n_species > 0;
-    const uint32_t n_owned = mesh->n_owned();
-
-    const std::vector<std::pair<const Input *, std::string>> entries = tables_of(input);
-    m_empty = entries.empty();
-    if (m_empty) return;
-
-    std::vector<double> measure(n_owned);
-    for (uint32_t c = 0; c < n_owned; c++) measure[c] = double(mesh->h_cell_measure(c));
-    const double volume = ordered_sum(*mesh, measure);
-
-    std::vector<Term> static_terms, dyn_terms;
-    std::vector<std::vector<double>> weight_rows;
-    int32_t n_totals = 0;
-    for (const auto & [entry, where] : entries) {
+    const bool mixture = !species.empty();
+    for (const auto & [entry, where] : tables_of(input)) {
+        Entry & e = out.entries.emplace_back();
+        e.where = where;
         const bool legacy = where == "source";
         if (!entry->is_table()) throw InputError(where + " must be a table.");
-        if (legacy && entry->contains("time_dependent")) {
-            if (!entry->at("time_dependent").is_boolean()) throw InputError("source.time_dependent must be true or false.");
-            logging::warning(diagnostic_code::KEY_IGNORED, "source.time_dependent is ignored: expressions of t are re-evaluated at every stage.");
+        if (legacy && entry->contains("time_dependent") && !entry->at("time_dependent").is_boolean()) {
+            throw InputError("source.time_dependent must be true or false.");
         }
-        const std::string label = !legacy && contains_optional(*entry, "name") ? find_value<std::string>(*entry, "name") : where;
-        const bool total = !legacy && find_value_or<bool>(*entry, "total", false);
+        e.label = !legacy && contains_optional(*entry, "name") ? find_value<std::string>(*entry, "name") : where;
+        e.total = !legacy && find_value_or<bool>(*entry, "total", false);
+        const bool total = e.total;
         // A total is integrated over the region: per unit volume times a volume
         const auto per = [total](const Dimension & d) { return total ? d.times(dim::length, 3) : d; };
-        // (column, expression, name)
-        std::vector<std::tuple<uint32_t, std::string, std::string>> values;
+        auto & values = e.values;
         if (entry->contains("rho")) {
             if (mixture) {
                 throw InputError(where + ".rho: in gas mixtures mass enters through rhoY (rho gains their sum).");
             }
-            values.emplace_back(0u, quantity_or_expression(entry->at("rho"), where + ".rho", per(dim::mass_source)), "rho");
+            values.emplace_back(0u, quantity_or_expression(entry->at("rho"), where + ".rho", per(dim::mass_source)), "rho",
+                                where + ".rho", line_of(entry->at("rho")));
         }
         if (entry->contains("rhou")) {
             const Input & v = entry->at("rhou");
@@ -213,12 +204,13 @@ SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh
             FOR_I_DIM values.emplace_back(1u + i,
                                           quantity_or_expression(v.as_array()[i], where + ".rhou",
                                                                  per(dim::momentum_source)),
-                                          "rhou_" + std::string(1, "xyz"[i]));
+                                          "rhou_" + std::string(1, "xyz"[i]), where + ".rhou[" + std::to_string(i) + "]",
+                                          line_of(v.as_array()[i]));
         }
         if (entry->contains("rhoE")) {
             values.emplace_back(uint32_t(N_DIM + 1),
                                 quantity_or_expression(entry->at("rhoE"), where + ".rhoE", per(dim::power_density)),
-                                "rhoE");
+                                "rhoE", where + ".rhoE", line_of(entry->at("rhoE")));
         }
         if (entry->contains("rhoY")) {
             if (!mixture) throw InputError(where + ".rhoY needs a gas mixture.");
@@ -228,15 +220,13 @@ SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh
                 if (k == species.end()) throw InputError(where + ".rhoY: no species " + name + " in the mechanism.");
                 values.emplace_back(uint32_t(N_CONSERVATIVE + (k - species.begin())),
                                     quantity_or_expression(value, where + ".rhoY." + name, per(dim::mass_source)),
-                                    "rhoY_" + name);
+                                    "rhoY_" + name, where + ".rhoY." + name, line_of(value));
             }
         }
         if (values.empty()) throw InputError(where + " sets none of rho, rhou, rhoE, rhoY.");
 
-        std::vector<kexpr::Program> compiled;
-        bool per_copy = false;
-        for (const auto & [column, text, name] : values) {
-            kexpr::Program p(where + "." + name, text, names, expression_unit_hint);
+        for (const auto & [column, text, name, key, line] : values) {
+            kexpr::Program p = compile_expression(key, line, text, names);
             if (total) {
                 for (uint16_t i = 0; i < n_variables; i++) {
                     if (i != TIME && i != COPY && p.uses(i)) {
@@ -245,9 +235,48 @@ SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh
                     }
                 }
             }
-            per_copy = per_copy || p.uses(COPY);
-            compiled.push_back(std::move(p));
+            e.per_copy = e.per_copy || p.uses(COPY);
+            e.programs.push_back(std::move(p));
         }
+
+        if (!legacy && entry->contains("region")) {
+            const Input & value = entry->at("region");
+            region::require_full_dimension(regions.get(value, where + ".region"), value, where + ".region");
+            e.region = &value;
+        } else if (e.per_copy) {
+            throw InputError(where + ": copy is the index of a region's copy, but there is no region.");
+        }
+    }
+    return out;
+}
+
+SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh_,
+                         const std::vector<std::string> & species, const CellFields & fields_,
+                         region::Regions & regions, const bool use_nccl) :
+    mesh(mesh_), fields(fields_), n_species(static_cast<uint32_t>(species.size())) {
+    Read read_terms = read(input, species, regions);
+    const uint16_t n_variables = static_cast<uint16_t>(read_terms.variables.size());
+    const uint32_t n_owned = mesh->n_owned();
+    m_empty = read_terms.entries.empty();
+    if (m_empty) return;
+    if (read_terms.entries.front().where == "source" && input.at("source").contains("time_dependent")) {
+        logging::warning(diagnostic_code::KEY_IGNORED,
+                         "source.time_dependent is ignored: expressions of t are re-evaluated at every stage.");
+    }
+
+    std::vector<double> measure(n_owned);
+    for (uint32_t c = 0; c < n_owned; c++) measure[c] = double(mesh->h_cell_measure(c));
+    const double volume = ordered_sum(*mesh, measure);
+
+    std::vector<Term> static_terms, dyn_terms;
+    std::vector<std::vector<double>> weight_rows;
+    int32_t n_totals = 0;
+    for (Entry & e : read_terms.entries) {
+        const std::string & where = e.where;
+        const std::string & label = e.label;
+        const bool total = e.total, per_copy = e.per_copy;
+        const auto & values = e.values;
+        std::vector<kexpr::Program> & compiled = e.programs;
 
         // The parts the terms apply to: the region, or each of its copies if they read copy
         struct Part {
@@ -257,16 +286,14 @@ SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh
         std::vector<Part> parts(1);
         std::string region_text = "everywhere";
         bool moves = false;
-        if (!legacy && entry->contains("region")) {
-            const Input & value = entry->at("region");
+        if (e.region) {
+            const Input & value = *e.region;
             const region::Region & r = regions.get(value, where + ".region");
             region::require_full_dimension(r, value, where + ".region");
             moves = r.moving() || r.solution();
             const uint32_t n_parts = per_copy ? std::max<uint32_t>(1, static_cast<uint32_t>(r.copies().size())) : 1;
             parts.assign(n_parts, Part{});
             double integral = 0.0;
-            std::shared_ptr<const region::SolutionLevels> levels;
-            if (r.solution()) levels = std::make_shared<region::SolutionLevels>(*mesh, r.conditions(), species, fields);
             for (uint32_t k = 0; k < n_parts; k++) {
                 std::vector<double> fractions = r.solution()  ? std::vector<double>(mesh->n_cells, 0.0)
                                                 : n_parts > 1 ? region::cell_fractions(*mesh, r.copy(k))
@@ -283,8 +310,8 @@ SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh
                 parts[k].scale = total && part > 0.0 ? 1.0 / part : 1.0;
                 if (moves) {
                     Moving m;
-                    m.fractions = n_parts > 1 ? std::make_unique<region::MovingFractions>(*mesh, r.copy(k), levels)
-                                              : std::make_unique<region::MovingFractions>(*mesh, r, levels);
+                    m.fractions = n_parts > 1 ? regions.moving(*mesh, r.copy(k), species, fields)
+                                              : regions.moving(*mesh, r, species, fields);
                     m.row = static_cast<uint32_t>(parts[k].row);
                     if (total) m.integral = parts[k].integral = n_totals++;
                     moving.push_back(std::move(m));
@@ -303,8 +330,6 @@ SourceTerms::SourceTerms(const Input & input, const std::shared_ptr<Mesh> & mesh
             }
             if (n_parts > 1) text << ", each of " << n_parts << " copies";
             region_text = text.str();
-        } else if (per_copy) {
-            throw InputError(where + ": copy is the index of a region's copy, but there is no region.");
         }
 
         std::string kinds;

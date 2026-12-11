@@ -1,8 +1,17 @@
 {
+ "description": "Values inside: numbers, quantities with units, or expressions. At most two of `rho`, `p`, `T`; one alone keeps the pressure below (else its temperature). Unset keys keep the state below",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializeregions",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z"
+  ]
+ },
  "set_in": [
   "examples/shock_bubble_2d/input.toml"
  ]

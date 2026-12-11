@@ -1,0 +1,17 @@
+{
+ "default": "0.0",
+ "description": "Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`\"solid\"`, `\"droplet\"`), default 0 (each particle's own cell)",
+ "dimension": "length (m)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#particles",
+ "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/methane_spray/input.toml",
+  "examples/particle_cloud/input.toml",
+  "tools/dev/catalog_inputs/2d/droplets.toml"
+ ],
+ "type": "number"
+}

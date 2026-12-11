@@ -263,6 +263,7 @@ struct State {
     std::string files;  // JSON array, or empty
     std::string input_file, input_text, resolved;
     std::string mesh;   // JSON object, or empty
+    std::string mesh_file;
     std::string preset; // JSON object or null, or empty
     std::string text;   // the block
     std::string placement = "[]";  // JSON array, one object per rank
@@ -462,6 +463,8 @@ const std::string & placement() { return state().placement; }
 
 const std::string & run_id() { return state().run_id; }
 
+std::string new_uuid() { return random_uuid(); }
+
 void set_restart_of(const std::string & id, const std::string & file, uint64_t step) {
     json::Object r;
     if (id.empty()) {
@@ -604,6 +607,12 @@ void read_large_file(const std::string & kind, const std::string & path) {
     state().reads.push_back(ReadFile::of(ReadFile::How::SIZE, kind, path));
 }
 
+std::vector<std::string> read_paths() {
+    std::vector<std::string> paths;
+    for (const ReadFile & f : state().reads) paths.push_back(f.path);
+    return paths;
+}
+
 void set_read_files() {
     namespace fs = std::filesystem;
     State & s = state();
@@ -641,7 +650,19 @@ void set_resolved(const std::string & toml) {
     rebuild();
 }
 
+std::vector<FileRead> files_read() {
+    const State & s = state();
+    std::vector<FileRead> out;
+    if (!s.mesh_file.empty()) out.push_back({"mesh", s.mesh_file});
+    for (const ReadFile & f : s.reads) {
+        const bool seen = std::any_of(out.begin(), out.end(), [&](const FileRead & r) { return r.path == f.path; });
+        if (!seen) out.push_back({f.kind, f.path});
+    }
+    return out;
+}
+
 void set_mesh(const std::string & type, const std::string & file, const std::string & hash) {
+    state().mesh_file = file;
     json::Object m;
     m.add("type", type);
     if (!file.empty()) m.add("file", file);
@@ -650,19 +671,8 @@ void set_mesh(const std::string & type, const std::string & file, const std::str
     rebuild();
 }
 
-void set_preset(const std::string & name, bool is_default,
-                const std::vector<std::tuple<std::string, std::string, bool>> & settings) {
-    if (name.empty()) {
-        state().preset = "null";
-    } else {
-        std::string list = "[";
-        for (const auto & [key, value, from_preset] : settings) {
-            if (list.size() > 1) list += ',';
-            list += json::Object().add("key", key).add("value", value).add("from_preset", from_preset).str();
-        }
-        state().preset =
-            json::Object().add("name", name).add("default", is_default).raw("settings", list + "]").str();
-    }
+void set_preset(const std::string & json) {
+    state().preset = json;
     rebuild();
 }
 

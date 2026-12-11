@@ -240,7 +240,8 @@ TEST(Curved3DSolver, GasAtRestStaysExactlyAtRest) {
     // and runs on any number of ranks match (MPI3DTest covers more ranks)
     for (bool prisms : {false, true}) {
         for (const std::string geometry : {"curved", "quadratic"}) {
-            const std::string file = write_temp("curved_shell.msh", shell_gmsh(4, 3, prisms, geometry == "quadratic"));
+            const std::string file = write_temp("curved_shell_" + geometry + (prisms ? "_prisms" : "") + ".msh",
+                                                   shell_gmsh(4, 3, prisms, geometry == "quadratic"));
             Solver solver;
             solver.init(parse_toml(shell_input(file, geometry == "curved" ? SHAPES : "", "type = \"TENO\"\norder = 3\n",
                                                REST, 10)));
@@ -319,7 +320,7 @@ std::pair<double, double> shell_wall_errors(int n, const std::string & geometry,
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, n_quad);
     teno->calc_face_values(W, face_W);
     auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
-    auto h_points = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->face_quad_points);
+    const auto h_points = teno->host_face_points();
     auto h_weights = teno->face_quad_weights.host();
     double err = 0.0, sum = 0.0, area = 0.0;
     for (uint32_t f = 0; f < mesh->n_faces; f++) {
@@ -349,6 +350,9 @@ double shell_polynomial_error(int n, const std::string & geometry, int order, bo
     }, extra, walls).first;
 }
 
+/** @brief Input of fields that cross the walls, which the wall constraints would not fit. */
+const std::string UNCONSTRAINED = "curved_wall_constraints = false\n";
+
 /** @brief A smooth state: conservatives c_k + a_k sin(x + b_k) cos(1.5 y + d_k) cos(z - b_k). */
 double smooth(size_t k, const curved::Vec3 & x) {
     const double c[5] = {1.0, 0.1, -0.05, 0.08, 2.6}, a[5] = {0.2, 0.1, 0.1, 0.1, 0.1};
@@ -362,17 +366,20 @@ TEST(Curved3DTENO, WallValuesAreExactForPolynomialsOnCurvedCells) {
     // A polynomial of the reconstruction's degree, averaged over the curved
     // cells, is reproduced at the curved walls to round-off: the curved cells'
     // moments, centroids and face points agree. On straight-sided cells the
-    // same averages miss by the geometry's error
+    // same averages miss by the geometry's error. The field crosses the walls,
+    // so the wall constraints are off
     SKIP_IN_SINGLE_PRECISION("round-off");
     for (bool prisms : {false, true}) {
         for (int order : {3, 4}) {
-            EXPECT_LT(shell_polynomial_error(4, "curved", order, prisms), 1e-11) << prisms << " " << order;
-            EXPECT_GT(shell_polynomial_error(4, "straight", order, prisms), 1e-4) << prisms << " " << order;
+            EXPECT_LT(shell_polynomial_error(4, "curved", order, prisms, -1, UNCONSTRAINED), 1e-11)
+                << prisms << " " << order;
+            EXPECT_GT(shell_polynomial_error(4, "straight", order, prisms, -1, UNCONSTRAINED), 1e-4)
+                << prisms << " " << order;
         }
     }
     // Ellipsoids, projected by closest points (whose tighter curves the cell rules integrate to
     // round-off from 8 cells per cube edge)
-    EXPECT_LT(shell_polynomial_error(8, "curved", 4, true, -1, "", ELLIPSOIDS), 1e-11);
+    EXPECT_LT(shell_polynomial_error(8, "curved", 4, true, -1, UNCONSTRAINED, ELLIPSOIDS), 1e-11);
 }
 
 TEST(Curved3DGeometry, CellRulesMatchTheDivergenceOfTheirFaces) {
@@ -423,12 +430,19 @@ TEST(Curved3DGeometry, CellRulesMatchTheDivergenceOfTheirFaces) {
 }
 
 TEST(Curved3DTENO, CellsReachingCurvedWallsFitAtMostTheWallDegree) {
-    // Order 5 fits degree 3 next to curved walls by default: cubics are still
-    // exact at the walls, quartics only with curved_wall_degree = 4
+    // Order 5 fits degree 3 next to curved walls without the wall constraints:
+    // cubics are still exact at the walls, quartics only with
+    // curved_wall_degree = 4. The constraints act on the cells at the walls,
+    // so stencils spanning the gap between two walls keep the wall degree with
+    // them too: on this shell, two cells thick, every stencil does
     SKIP_IN_SINGLE_PRECISION("round-off");
-    EXPECT_LT(shell_polynomial_error(4, "curved", 5, true, 3), 1e-11);
-    EXPECT_GT(shell_polynomial_error(4, "curved", 5, true, 4), 1e-6);
-    EXPECT_LT(shell_polynomial_error(4, "curved", 5, true, 4, "curved_wall_degree = 4\n"), 1e-11);
+    const auto at_rest = [](size_t k, const curved::Vec3 & x) { return k == 0 || k == 4 ? polynomial(k, x, 4) : 0.0; };
+    const double constrained = shell_wall_errors(4, "curved", 5, true, at_rest, "", SPHERES).first;
+    EXPECT_EQ(constrained, shell_wall_errors(4, "curved", 5, true, at_rest, UNCONSTRAINED, SPHERES).first);
+    EXPECT_GT(constrained, 1e-6);
+    EXPECT_LT(shell_polynomial_error(4, "curved", 5, true, 3, UNCONSTRAINED), 1e-11);
+    EXPECT_GT(shell_polynomial_error(4, "curved", 5, true, 4, UNCONSTRAINED), 1e-6);
+    EXPECT_LT(shell_polynomial_error(4, "curved", 5, true, 4, UNCONSTRAINED + "curved_wall_degree = 4\n"), 1e-11);
 }
 
 TEST(Curved3DTENO, WallValuesConvergeAtDesignOrderOnSpheresAndEllipsoids) {
@@ -440,8 +454,8 @@ TEST(Curved3DTENO, WallValuesConvergeAtDesignOrderOnSpheresAndEllipsoids) {
     SKIP_IN_SINGLE_PRECISION("errors reach single-precision round-off");
     for (const Walls * walls : {&SPHERES, &ELLIPSOIDS}) {
         for (int order : {3, 4}) {
-            const double e1 = shell_wall_errors(4, "curved", order, true, smooth, "", *walls).second;
-            const double e2 = shell_wall_errors(8, "curved", order, true, smooth, "", *walls).second;
+            const double e1 = shell_wall_errors(4, "curved", order, true, smooth, UNCONSTRAINED, *walls).second;
+            const double e2 = shell_wall_errors(8, "curved", order, true, smooth, UNCONSTRAINED, *walls).second;
             verification::expect_order({"curved", "TENO" + std::to_string(order) + ", curved walls (" + walls->name + ")",
                                         "prisms", "mean wall-value error", {4, 8}, {e1, e2}, double(order), order - 0.5});
         }

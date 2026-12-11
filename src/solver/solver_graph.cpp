@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -298,7 +299,10 @@ void Solver::record_step() {
         step_controller.update(dt, step_scalars.data() + STEP_DT, state(), solution_vec.back());
     }
     // After a rejected step the positions are those of its start, where they stay
-    if (particles) particles->relocate();
+    if (particles) {
+        particles->remove_evaporated(state(), [this](const State & exchanged) { halo.exchange(exchanged); });
+        particles->relocate();
+    }
     if (double_flux) {
         cells_frozen = false;
         reset_energy();
@@ -418,6 +422,9 @@ void Solver::device_step_body() {
         step_queue::end_step(in, L, record);
         if (L.advanced) s(T) = record.t_end;
     });
+    // At the time the step reached: nothing after a rejected step
+    if (particles) particles->inject(step_time_device());
+    settle_injected_particles();
     const uint32_t * const advanced = &step_loop.data()->advanced;
     run_health.ledger.end_step(step_scalars.data() + STEP_DT, advanced);
     if (reacting) {
@@ -565,7 +572,7 @@ void Solver::device_step_body() {
         const uint32_t any = n_probes + (reduced ? 1 : 0);
         flush_chemistry_if(&probe_due.data()[any], 1);
         device_if(&probe_due.data()[any], [&] {
-            const auto [cell_W, transport, all_gradients] = probes.staged_needs(wall_model_on);
+            const auto [cell_W, transport, all_gradients] = probes.staged_needs(wall_model_on || polynomial_viscous);
             if (cell_W) {
                 update_cell_W();
                 if (is_mixture() && transport) update_transport();
@@ -587,7 +594,7 @@ void Solver::device_step_body() {
                 if (averaged) {
                     probes.average_staged(staged_probes[k], sampled, &probe_clocks.data()[k].average_a);
                 } else {
-                    probes.reduce_staged(staged_probes[k], changed, out);
+                    probes.reduce_staged(staged_probes[k], changed, out, &step_loop.data()->seq);
                 }
             });
             if (reduced && averaged) device_if(changed, [&] { probes.reduce_staged(staged_probes[k], changed, out); });
@@ -660,13 +667,31 @@ void Solver::device_step_body() {
         recording_step = true;
         t_characteristic = t_inflow = -std::numeric_limits<rtype>::infinity();
         const bool solution = std::any_of(data_writers.begin(), data_writers.end(),
-                                          [](const auto & w) { return w->follows_solution(); });
+                                          [](const auto & w) { return w->follows_solution() || w->projects(); });
+        const bool projects = std::any_of(data_writers.begin(), data_writers.end(), [](const auto & w) { return w->projects(); });
         device_if(&output_due.data()[n_writers], [&] {
-            if (solution) device_if(&output_due.data()[n_writers + 1], [&] { update_cell_W(); });
+            if (high_order_output.active()) {
+                update_cell_W();
+            } else if (solution) {
+                device_if(&output_due.data()[n_writers + 1], [&] { update_cell_W(); });
+            }
             update_primitives();
+            if (high_order_output.active()) {
+                high_order_output.update(*face_reconstruction, W_cells, physics,
+                                         species_points.active() ? &species_points : nullptr, cell_scalars);
+            }
+            if (projects) {
+                device_if(&output_due.data()[n_writers + 2], [&] {
+                    ProbeFluxes fluxes;
+                    probes.update_nodes(probe_fields(fluxes));
+                });
+            }
             output_arrays_to_host();
             if (triggers_on_device()) copy_to_pinned(pinned_mirrors, h_trigger_states, trigger_states);
         });
+        for (uint32_t k = 0; k < n_writers; k++) {
+            if (writer_particles[k] >= 0) device_if(&output_due.data()[k], [&] { stage_particle_snapshot(k); });
+        }
         for (uint32_t k = 0; k < n_writers; k++) {
             if (!data_writers[k]->moving_subset()) continue;
             device_if(&output_due.data()[k], [&] { data_writers[k]->stage_subset(output_time()); });
@@ -833,7 +858,8 @@ void Solver::captured_launch(const bool gated) {
             if (capture_fault == CaptureFault::FENCE) Kokkos::fence("capture_fault");
             device_step_body();
 #ifdef KOKKOS_ENABLE_CUDA
-            if (capture_fault == CaptureFault::LEGACY_STREAM) {
+            if (capture_fault == CaptureFault::LEGACY_STREAM || capture_fault == CaptureFault::LEGACY_STREAM_ONCE) {
+                if (capture_fault == CaptureFault::LEGACY_STREAM_ONCE) capture_fault = CaptureFault::NONE;
                 // Last in the body, so that no checked call reports it before cudaStreamEndCapture
                 const uint32_t zero = 0;
                 (void)cudaMemcpy(&step_loop.data()->active, &zero, sizeof(zero), cudaMemcpyHostToDevice);
@@ -875,7 +901,7 @@ void Solver::decide_outputs() {
         step_queue::Loop & L = loop();
         step_queue::Record & record = records((L.seq - 1) % n_records);
         record.outputs = 0;
-        for (uint32_t k = 0; k < n_writers + 2; k++) due(k) = 0;
+        for (uint32_t k = 0; k < n_writers + 3; k++) due(k) = 0;
         if (!L.active || !L.advanced) return;
         bool any = false;
         for (uint32_t k = 0; k < n_writers && !any; k++) any = clocks(k).due(L.step, s(T));
@@ -889,18 +915,20 @@ void Solver::decide_outputs() {
             for (uint32_t k = 0; k < n_probe_flags; k++) probes_due(k) = 0;
             return;
         }
-        uint32_t solution = 0;
+        uint32_t solution = 0, nodes = 0;
         for (uint32_t k = 0; k < n_writers; k++) {
             due(k) = clocks(k).due(L.step, s(T));
             staged(k) = due(k);
             if (!due(k)) continue;
             clocks(k).written(s(T));
-            solution |= follows(k);
+            solution |= follows(k) != 0;
+            nodes |= follows(k) >> 1;
         }
         L.outputs_staged++;
         record.outputs = 1;
         due(n_writers) = 1;
         due(n_writers + 1) = solution;
+        due(n_writers + 2) = nodes;
     });
 }
 
@@ -1068,32 +1096,52 @@ void Solver::step_prologue() {
 void Solver::capture_step_graph() {
 #ifdef KOKKOS_ENABLE_CUDA
     Kokkos::fence("step_graph");
-    lock_arrays::copy_all();
-    cudaGraph_t graph = nullptr;
-    std::string failure;
-    try {
-        cuda_check(cudaGraphCreate(&graph, 0), "cudaGraphCreate");
-        capture_graph = graph;
-        begin_capture(graph, nullptr, 0);
-        captured_launch(gate_steps);
-        graph = static_cast<cudaGraph_t>(capture_graph);
-        end_capture(graph);
-        capture_graph = nullptr;
-        cudaGraphExec_t exec = nullptr;
-        // Without the flag, every node runs at the launch stream's priority, also those captured from comm_space
-        cuda_check(cudaGraphInstantiate(&exec, graph, cudaGraphInstantiateFlagUseNodePriority), "cudaGraphInstantiate");
-        step_graph_exec = exec;
-        cudaGraphDestroy(graph);
-    } catch (const std::exception & e) {
-        if (!abandon_capture(e) && graph) cudaGraphDestroy(graph);
-        capture_graph = nullptr;
-        failure = e.what();
-    }
+    const Kokkos::Timer capture_timer;
+    if (capture_fault == CaptureFault::SLOW) std::this_thread::sleep_for(std::chrono::seconds(1));
+    const auto capture = [&] {
+        cudaGraph_t graph = nullptr;
+        try {
+            cuda_check(cudaGraphCreate(&graph, 0), "cudaGraphCreate");
+            capture_graph = graph;
+            begin_capture(graph, nullptr, 0);
+            captured_launch(gate_steps);
+            graph = static_cast<cudaGraph_t>(capture_graph);
+            end_capture(graph);
+            capture_graph = nullptr;
+            cudaGraphExec_t exec = nullptr;
+            // Without the flag, every node runs at the launch stream's priority, also those captured from comm_space
+            cuda_check(cudaGraphInstantiate(&exec, graph, cudaGraphInstantiateFlagUseNodePriority),
+                       "cudaGraphInstantiate");
+            step_graph_exec = exec;
+            cudaGraphDestroy(graph);
+        } catch (const std::exception & e) {
+            if (!abandon_capture(e) && graph) cudaGraphDestroy(graph);
+            capture_graph = nullptr;
+            halo_current = false;
+            recording_step = false;
+            return std::string(e.what());
+        }
+        return std::string();
+    };
     // Every rank takes its steps alike: by the graph only where every rank captured it
-    if (is_distributed() && comm::allreduce(static_cast<int>(failure.empty()), comm::Op::MIN) == 0 && failure.empty()) {
-        failure = "another rank could not capture it";
-        cudaGraphExecDestroy(static_cast<cudaGraphExec_t>(step_graph_exec));
+    const auto everywhere = [&](const std::string & failure) {
+        return is_distributed() ? comm::allreduce(static_cast<int>(failure.empty()), comm::Op::MIN) > 0
+                                : failure.empty();
+    };
+    const auto drop_graph = [&] {
+        if (step_graph_exec) cudaGraphExecDestroy(static_cast<cudaGraphExec_t>(step_graph_exec));
         step_graph_exec = nullptr;
+    };
+    std::string failure = capture();
+    if (!everywhere(failure)) {
+        // A unit's first kernel launch inside the capture fails it (lock_arrays.h)
+        drop_graph();
+        lock_arrays::copy_all();
+        failure = capture();
+        if (!everywhere(failure) && failure.empty()) {
+            failure = "another rank could not capture it";
+            drop_graph();
+        }
     }
     if (!failure.empty()) {
         halo_current = false;
@@ -1102,6 +1150,7 @@ void Solver::capture_step_graph() {
         queue_depth = 1;
         logging::warning(diagnostic_code::CUDA_GRAPH, "no CUDA graph of the step (" + failure + "); steps run kernel by kernel");
     }
+    t_wall_capture += capture_timer.seconds();
 #endif
 }
 
@@ -1179,7 +1228,7 @@ void Solver::begin_device_steps() {
         trigger_conditions = kexpr::ProgramTable<>(triggers.conditions());
         // trigger_values' monitor columns in monitor_results, as write_integral_row and write_force_row order them
         std::vector<TriggerSource> sources;
-        uint32_t v = 4;
+        uint32_t v = static_cast<uint32_t>(Triggers::built_in().size());
         const uint32_t n_forces = static_cast<uint32_t>(force_monitors.size());
         if (integral_monitor.interval > 0) {
             const uint32_t at = static_cast<uint32_t>(monitor_offsets[n_forces]);
@@ -1249,7 +1298,7 @@ void Solver::begin_device_steps() {
         const size_t first_probe = monitored_steps().size() - value_probes.size();
         std::vector<ConvergenceSource> sources;
         for (const size_t source : convergence.sources()) {
-            ConvergenceSource src{static_cast<uint32_t>(4 + source), NO_SOURCE, NO_SOURCE};
+            ConvergenceSource src{static_cast<uint32_t>(Triggers::built_in().size() + source), NO_SOURCE, NO_SOURCE};
             if (source < first_probe) {
                 size_t monitor = force_monitors.size(), first = n_integrals;
                 for (size_t k = 0; k < force_monitors.size() && source >= n_integrals; k++) {
@@ -1291,11 +1340,13 @@ void Solver::begin_device_steps() {
     requests_posted(OUTPUTS - 1) = static_cast<rtype>(n_staged_outputs);
     if (staged_outputs) {
         output_clocks = Kokkos::View<OutputClock *>("step_output_clocks", data_writers.size());
-        output_due = Kokkos::View<uint32_t *>("step_output_due", data_writers.size() + 2);
+        output_due = Kokkos::View<uint32_t *>("step_output_due", data_writers.size() + 3);
         output_staged = Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace>("step_output_staged", data_writers.size());
         output_follows = Kokkos::View<uint32_t *>("step_output_follows", data_writers.size());
         const auto follows = Kokkos::create_mirror_view(output_follows);
-        for (size_t k = 0; k < data_writers.size(); k++) follows(k) = data_writers[k]->follows_solution();
+        for (size_t k = 0; k < data_writers.size(); k++) {
+            follows(k) = (data_writers[k]->follows_solution() ? 1u : 0u) | (data_writers[k]->projects() ? 2u : 0u);
+        }
         Kokkos::deep_copy(output_follows, follows);
         for (const auto & writer : data_writers) staged_time_outputs = staged_time_outputs || writer->output_clock().interval == 0;
         allocate_restart_mirrors();
@@ -1310,13 +1361,15 @@ void Solver::begin_device_steps() {
 
 step_queue::Horizon Solver::step_horizon() const {
     step_queue::Horizon h;
-    if (n_steps > 0) h.at_step(n_steps);
-    if (t_stop > 0) h.at_time(t_stop_reached());
+    if (n_steps) h.at_step(*n_steps);
+    if (t_stop) h.at_time(t_stop_reached());
     h.at_step(pause_step);
     if (pause_time < std::numeric_limits<rtype>::infinity()) {
         h.at_time(pause_time - precision_tol(1e-9, 1e-5) * Kokkos::abs(pause_time));
     }
     if (!triggers.empty() && !triggers_on_device()) h.at_step(step + 1);
+    // The device reads the residuals the host computed at the last row
+    if (triggers_on_device() && triggers_read_residuals()) h.at_multiple(step, check_interval);
     // The host takes up the next landing time once a step reaches it
     if (const rtype landing = next_landing_time(); landing < std::numeric_limits<rtype>::infinity()) {
         h.at_time(landing - precision_tol(1e-9, 1e-5) * Kokkos::abs(landing));
@@ -1329,7 +1382,7 @@ step_queue::Horizon Solver::step_horizon() const {
         for (const auto & writer : data_writers) writer->due_limits(step, h.step_limit, h.t_limit);
     }
     probes.due_limits(step, h.step_limit, h.t_limit);
-    if (particles) particles->probe_limits(step, h.step_limit);
+    if (particles) particles->probe_limits(step, h.step_limit, h.t_limit);
     if (!statistics_on_device()) statistics.due_limits(step, h.step_limit);
     // The chemistry balancing's window ends after a step the host takes
     const uint64_t window = reacting ? cell_chemistry.steps_to_balance_window() : 0;
@@ -1395,7 +1448,7 @@ void Solver::resume_device_steps() {
 void Solver::post_requests() {
     // Acted on by every rank after the step whose time-step reduction carries it
     poll_control_files();
-    if (t_wall_stop > 0 && timer.seconds() >= double(t_wall_stop)) run_control::request(run_control::WALL_TIME);
+    if (t_wall_stop && timer.seconds() >= double(*t_wall_stop)) run_control::request(run_control::WALL_TIME);
     const int pending = run_control::pending();
     for (int k = 0; k < run_control::N_REQUESTS; k++) requests_posted(k) = (pending >> k) & 1 ? rtype(-1) : rtype(0);
     // Rank 0's wall time, as the host's triggers read it: the reduction's minimum of its negative

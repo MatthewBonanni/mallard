@@ -1,0 +1,14 @@
+{
+ "default": "10000",
+ "description": "With `steady_residual`: steps within which the largest residual must halve, else `W-HEALTH-STALL`. Default `10000`",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#output",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/steady.toml",
+  "tools/dev/catalog_inputs/3d/steady.toml"
+ ],
+ "type": "integer"
+}

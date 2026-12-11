@@ -21,7 +21,7 @@ T = 1.0
 [`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct)
-and 13 more.
+and 15 more.
 
 ## Expressions
 
@@ -45,7 +45,7 @@ p = """\
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 23 more.
+and 29 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -185,7 +185,8 @@ at = ["hypot(x - 0.6, y)"]   # the distance from the bubble's center
 *Used in:*
 [`shock_bubble_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#shock-bubble-2d),
 [`mallard_logo`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard-logo),
-[`vortex_ring_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#vortex-ring-3d).
+[`vortex_ring_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#vortex-ring-3d),
+[`counterflow_diffusion`](https://matthewbonanni.github.io/mallard/docs/examples/#counterflow-diffusion).
 
 Each `[[initialize.data]]` entry reads a CSV file (a header of column names,
 then rows of numbers; lines starting with `#` are comments) and gives every
@@ -401,9 +402,9 @@ interval = 10000
 [`isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#isotropic-turbulence),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
-[`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
-[`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les)
-and 14 more.
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
+[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step)
+and 17 more.
 
 `format = "restart"` in `[[write_data]]` writes the conservative variables
 (and whatever else the run needs to continue: chemistry sub-steps, the soot
@@ -417,6 +418,7 @@ the total.
   continuing them.
 - Probes and wall forces append to their files on a restart.
 - A restart file is written as `<name>.restart.partial` (in the background with `[output] async`) and renamed to `<name>.restart` once every rank has written its part and it is flushed to storage, so a `.restart` file is always complete. A `.partial` file is what a run killed while writing left behind; resume from the newest `.restart` file instead, as `--restart latest` does.
+- `mallard info FILE.restart` says whether the build that runs it continues from the file, and if not why (another precision or dimension, missing flow variables, compression without zlib): `continuable` and `incompatibilities` in `--format json`, the session's `file.info`. Check it before copying a restart to another machine.
 - A restart on a mesh file whose contents differ from those the file was written on (the hashes in the files' [run blocks](output.md#run-block)) warns, even with as many cells; the log's *Initial state* says when the input differs from the one that wrote the file.
 
 ### Resuming from the newest restart

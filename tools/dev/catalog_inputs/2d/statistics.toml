@@ -50,6 +50,7 @@ sensor_threshold = 0.65
 upwind_floor = 0.05
 dilatation_scale = 1.0e-5
 central = "cell_averages"
+two_point = "ranocha"
 
 [numerics.error_control]
 tolerance = 1.0e-4
@@ -83,7 +84,7 @@ interval = 2
 t_start = 0.1
 
 [statistics.convergence]
-signals = ["integrals_enstrophy"]
+signals = ["integrals_ENSTROPHY"]
 confidence = 0.9
 batches = 10
 tolerance = 0.02

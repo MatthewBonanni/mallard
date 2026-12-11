@@ -77,7 +77,11 @@ uint32_t segment_length(uint64_t n, uint32_t segments) {
 
 std::vector<double> welch(const std::vector<double> & x, uint32_t segments, Window w, double dt) {
     const uint32_t m = segment_length(x.size(), segments);
-    const uint64_t shift = m / 2;
+    return welch(x, m, m / 2, segments, w, Detrend::CONSTANT, dt);
+}
+
+std::vector<double> welch(const std::vector<double> & x, uint32_t m, uint64_t shift, uint32_t segments, Window w,
+                          Detrend d, double dt) {
     const uint64_t first = x.size() - (uint64_t(segments - 1) * shift + m);
     const std::vector<double> win = window(w, m);
     double power = 0.0;
@@ -85,16 +89,29 @@ std::vector<double> welch(const std::vector<double> & x, uint32_t segments, Wind
     const double fs = 1.0 / dt;
     std::vector<double> psd(m / 2 + 1, 0.0);
     std::vector<Complex> in(m), out(m);
+    // Least squares of the line a + b (i - c), c the middle sample, whose abscissae sum to zero
+    const double c = 0.5 * static_cast<double>(m - 1);
+    double sxx = 0.0;
+    for (uint32_t i = 0; i < m; i++) sxx += (static_cast<double>(i) - c) * (static_cast<double>(i) - c);
     for (uint32_t s = 0; s < segments; s++) {
         const double * seg = x.data() + first + s * shift;
-        double mean = 0.0;
-        for (uint32_t i = 0; i < m; i++) mean += seg[i];
-        mean /= static_cast<double>(m);
-        for (uint32_t i = 0; i < m; i++) in[i] = (seg[i] - mean) * win[i];
+        double mean = 0.0, slope = 0.0;
+        if (d != Detrend::NONE) {
+            for (uint32_t i = 0; i < m; i++) mean += seg[i];
+            mean /= static_cast<double>(m);
+        }
+        if (d == Detrend::LINEAR && sxx > 0.0) {
+            for (uint32_t i = 0; i < m; i++) slope += (static_cast<double>(i) - c) * seg[i];
+            slope /= sxx;
+        }
+        for (uint32_t i = 0; i < m; i++) {
+            const double trend = d == Detrend::LINEAR ? mean + slope * (static_cast<double>(i) - c) : mean;
+            in[i] = (seg[i] - trend) * win[i];
+        }
         fft(in.data(), 1, m, out.data());
         for (size_t k = 0; k < psd.size(); k++) {
-            const double c = k == 0 || 2 * k == m ? 1.0 : 2.0;
-            psd[k] += c * std::norm(out[k]) / (fs * power * static_cast<double>(segments));
+            const double ck = k == 0 || 2 * k == m ? 1.0 : 2.0;
+            psd[k] += ck * std::norm(out[k]) / (fs * power * static_cast<double>(segments));
         }
     }
     return psd;
@@ -165,11 +182,15 @@ ProbeSpectra::ProbeSpectra(const Input & table, const std::string & key, const s
         if (names.empty()) {
             std::string list;
             for (const auto & a : accepted) list += (list.empty() ? "" : ", ") + a;
+            const std::string renamed = uppercase_name(v, accepted);
             throw InputError(Diagnostic{.key = key + ".fields",
                                         .line = line_of(table, "fields"),
                                         .message = "\"" + v + "\" is neither a variable of the probe's samples nor "
                                                    "one of its reductions",
-                                        .fix = "List one of: " + list,
+                                        .suggestion = renamed.empty() ? "" : "\"" + renamed + "\"",
+                                        .fix = renamed.empty() ? "List one of: " + list
+                                                               : "Reduction columns became uppercase, like field names: "
+                                                                 "mallard input upgrade rewrites the old names",
                                         .docs = docs});
         }
         for (const auto & n : names) {
@@ -360,8 +381,8 @@ std::string ProbeSpectra::write(uint64_t step, double t, std::ostream * samples,
             const probe_spectra::Peak p = probe_spectra::peak(psd[first_channel[j] + i], df);
             if (i == 0 || p.psd > best.psd) best = p, at = i;
         }
-        last_peaks.values.emplace_back("f_peak_" + series[j].name, best.f);
-        if (st > 0.0) last_peaks.values.emplace_back("St_peak_" + series[j].name, best.f * st);
+        last_peaks.values.emplace_back("F_PEAK_" + series[j].name, best.f);
+        if (st > 0.0) last_peaks.values.emplace_back("ST_PEAK_" + series[j].name, best.f * st);
         report += (report.empty() ? "" : "; ") + series[j].name + " peaks at f = " + logging::format("%.5g", best.f) +
                   (st > 0.0 ? logging::format(" (St = %.4g)", best.f * st) : "") +
                   (n > 1 ? " at " + point_label + " " + std::to_string(at) : "");

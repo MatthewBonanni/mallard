@@ -245,7 +245,7 @@ TEST(RunLogTest, RecordsFollowTheSchema) {
             EXPECT_EQ(key_set(r["monitors"]), (std::set<std::string>{"min_rho", "min_p", "max_mach"}));
             EXPECT_NEAR(r["monitors"]["min_rho"].number, 1.0, 1e-6);
             EXPECT_EQ(r["integrals"]["step"].number, r["step"].number);
-            EXPECT_TRUE(r["integrals"].has("kinetic_energy"));
+            EXPECT_TRUE(r["integrals"].has("KINETIC_ENERGY"));
             // Throughput and ETA from the second report on, once steps were timed
             const bool timed = r["step"].number > 0;
             EXPECT_EQ(r["wall_per_step"].type == Value::Type::NUMBER, timed);
@@ -280,9 +280,19 @@ TEST(RunLogTest, RecordsFollowTheSchema) {
 
     const Value & end = records.back();
     EXPECT_EQ(end["type"].string, "end");
-    EXPECT_EQ(key_set(end), (std::set<std::string>{"type", "outcome", "cause", "reason", "step", "t", "last_snapshot",
-                                                   "last_restart", "steps", "wall", "wall_setup", "wall_stepping",
-                                                   "wall_diagnostics", "wall_output", "cells_per_second"}));
+    std::set<std::string> end_keys{"type",          "outcome",      "cause",       "reason",
+                                   "step",          "t",            "last_snapshot", "last_restart",
+                                   "steps",         "wall",         "wall_setup",  "wall_stepping",
+                                   "wall_diagnostics", "wall_output", "cells_per_second"};
+    // Step graph captures (CUDA only, absent when step graphs are off, e.g. under compute-sanitizer)
+    if (end.find("wall_capture")) {
+#ifndef KOKKOS_ENABLE_CUDA
+        ADD_FAILURE() << "wall_capture outside a CUDA build";
+#endif
+        EXPECT_GT(end["wall_capture"].number, 0.0);
+        end_keys.insert("wall_capture");
+    }
+    EXPECT_EQ(key_set(end), end_keys);
     EXPECT_EQ(end["step"].number, 4);
     EXPECT_EQ(end["outcome"].string, "finished");
     EXPECT_EQ(end["cause"].string, "n_steps");
