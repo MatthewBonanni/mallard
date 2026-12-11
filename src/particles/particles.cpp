@@ -877,7 +877,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     init_crossings(input, table, regions);
     init_trajectories(input, table, regions, points);
     if (sort_interval > 0 && capacity > 0) {
-        const size_t bytes = std::max({size_t(width) * sizeof(rtype), size_t(n_aux) * sizeof(rtype),
+        const size_t bytes = std::max({size_t(width) * sizeof(rtype), aux.extent(1) * sizeof(rtype),
                                        size_t(n_props) * sizeof(rtype), 3 * sizeof(double), sizeof(uint64_t)});
         cell_sort.init(mesh->n_cells, capacity, bytes);
         sort();
@@ -888,7 +888,8 @@ void Particles::sort() {
     if (!cell_sort.initialized()) return;
     cell_sort.order(id, cell);
     cell_sort.apply(x.data(), width, width, 1, 0.0_r);
-    cell_sort.apply(aux.data(), quantities.n_aux(), quantities.n_aux(), 1, 0.0_r);
+    const uint32_t n_aux = static_cast<uint32_t>(aux.extent(1));
+    cell_sort.apply(aux.data(), n_aux, n_aux, 1, 0.0_r);
     cell_sort.apply(props.data(), n_props, n_props, 1, 0.0_r);
     if (at_gas.is_allocated()) cell_sort.apply(at_gas.data(), 1, 1, 1, uint8_t(0));
     if (crossing_id.is_allocated()) {
