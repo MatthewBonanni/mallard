@@ -18,6 +18,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -78,7 +79,14 @@ std::string list_text(const std::vector<std::string> & items) {
     return out;
 }
 
-std::string seconds(double t) { return format("%.9g", t); }
+// The fewest digits (at most 9) that give back the run's own time: 0.02, not 0.0199999996, in single precision
+std::string seconds(double t) {
+    for (int digits = 1; digits < 9; digits++) {
+        const std::string text = format("%.*g", digits, t);
+        if (static_cast<rtype>(std::stod(text)) == static_cast<rtype>(t)) return text;
+    }
+    return format("%.9g", t);
+}
 
 std::string units_text(const std::string & units) {
     if (units.empty()) return "not recorded";
@@ -258,6 +266,21 @@ struct Plan {
     std::vector<std::string> conditional;  // the conditional statistics files
 };
 
+/** @brief Whether a whole-mesh snapshot entry of post also writes its high-order view (--high-order), and its files. */
+void high_order_option(Input::table_type & entry, const cli::Args & args, const std::string & format, Plan & plan) {
+    const std::string value = args.value_or("--high-order", "off");
+    if (value != "on" && value != "off") throw UsageError("--high-order takes on or off, not " + value);
+    if (args.has("--region")) {
+        if (args.has("--high-order") && value == "on") throw UsageError("--high-order applies to the whole mesh, not --region");
+        return;
+    }
+    entry["high_order"] = Input(value == "on");
+    if (value == "off") return;
+    const std::string view = plan.snapshot_prefix + "_high_order";
+    plan.files.push_back(view + (format == "vtkhdf" ? ".vtkhdf.series" : ".pvd"));
+    plan.files.push_back(view + ".vtkhdf");
+}
+
 /**
  * @brief The case input of a run made to write only what is extracted: the probes chosen, written
  *        every time to the output directory, and the snapshots of --snapshot; no other output, no
@@ -363,9 +386,13 @@ Plan prepare(Input & input, const cli::Args & args, const std::string & dir) {
         entry["interval"] = Input(1);
         entry["format"] = Input(format);
         if (args.has("--region")) entry["region"] = region_value(args.value_or("--region", ""));
-        top["write_data"] = Input(Input::array_type{Input(entry)});
         plan.files.push_back(plan.snapshot_prefix + (format == "vtkhdf" ? ".vtkhdf.series" : ".pvd"));
         plan.files.push_back(plan.snapshot_prefix + ".vtkhdf");
+        high_order_option(entry, args, format, plan);
+        if (args.has("--continuity")) entry["continuity"] = Input(args.value_or("--continuity", ""));
+        top["write_data"] = Input(Input::array_type{Input(entry)});
+    } else if (args.has("--continuity")) {
+        throw UsageError("--continuity applies to --snapshot");
     }
     return plan;
 }
@@ -457,9 +484,11 @@ Plan prepare_derive(Input & input, const cli::Args & args, const std::string & d
     entry["interval"] = Input(1);
     entry["format"] = Input(format);
     if (args.has("--region")) entry["region"] = region_value(args.value_or("--region", ""));
-    top["write_data"] = Input(Input::array_type{Input(entry)});
     plan.files.push_back(plan.snapshot_prefix + (format == "vtkhdf" ? ".vtkhdf.series" : ".pvd"));
     plan.files.push_back(plan.snapshot_prefix + ".vtkhdf");
+    high_order_option(entry, args, format, plan);
+    if (args.has("--continuity")) entry["continuity"] = Input(args.value_or("--continuity", ""));
+    top["write_data"] = Input(Input::array_type{Input(entry)});
     return plan;
 }
 
@@ -1096,7 +1125,7 @@ struct RegionColumn {
 /**
  * @brief Over a --region defined by the solution, from the time averages of its probe per cell
  *        (rank 0): its mean measure, the time averages of the integrals of the fields and of the
- *        products (integral_MEAN_), the means (mean_MEAN_: mean integral over mean measure), and the
+ *        products (INTEGRAL_MEAN_), the means (MEAN_MEAN_: mean integral over mean measure), and the
  *        covariances and Favre averages of these means, as the per-cell averages name them.
  */
 std::vector<RegionColumn> region_columns(const Averages & a, const Probes::CellAverages & c) {
@@ -1116,13 +1145,13 @@ std::vector<RegionColumn> region_columns(const Averages & a, const Probes::CellA
     for (size_t k = 0; k < n_fields; k++) mean[k] = integral[k] / measure;
     std::vector<RegionColumn> out = {{c.measure, c.measure_dimension, measure}};
     for (size_t k = 0; k < n_fields; k++) {
-        out.push_back({"integral_MEAN_" + a.fields[k], d[k].times(c.measure_dimension), integral[k]});
+        out.push_back({"INTEGRAL_MEAN_" + a.fields[k], d[k].times(c.measure_dimension), integral[k]});
     }
-    for (size_t k = 0; k < n_fields; k++) out.push_back({"mean_MEAN_" + a.fields[k], d[k], mean[k]});
+    for (size_t k = 0; k < n_fields; k++) out.push_back({"MEAN_MEAN_" + a.fields[k], d[k], mean[k]});
     std::vector<double> cov(a.products.size());
     for (size_t p = 0; p < a.products.size(); p++) {
         const auto [i, j] = a.products[p];
-        out.push_back({"integral_MEAN_" + a.product(a.products[p]), d[i].times(d[j]).times(c.measure_dimension),
+        out.push_back({"INTEGRAL_MEAN_" + a.product(a.products[p]), d[i].times(d[j]).times(c.measure_dimension),
                        product[p]});
         cov[p] = product[p] / measure - mean[i] * mean[j];
     }
@@ -1294,21 +1323,57 @@ void add_rms(homogeneous::Profile & p) {
     p.values = std::move(values);
 }
 
+std::string json_strings(const std::vector<std::string> & items) {
+    std::string out = "[";
+    for (const auto & s : items) out += (out.size() > 1 ? "," : "") + json::quote(s);
+    return out + "]";
+}
+
+/** @brief Where a profile comes from, for its metadata: the command and the snapshots it averaged. */
+std::string profile_source(const std::vector<Selected> & selected, const std::string & homogeneous, const bool statistics) {
+    std::string axes;
+    for (const char d : homogeneous) axes += std::string(axes.empty() ? "" : ",") + d;
+    std::string text = std::string("mallard post average") + (statistics ? " --statistics" : "") + " --homogeneous " +
+                       axes + " of ";
+    const output::Snapshot & first = selected.front().snapshot, & last = selected.back().snapshot;
+    if (selected.size() == 1) return text + first.file + " at t = " + seconds(first.t) + " s";
+    return text + count(selected.size(), "snapshot") + ", " + first.file + " at t = " + seconds(first.t) + " s to " +
+           last.file + " at t = " + seconds(last.t) + " s";
+}
+
+/**
+ * @brief The "# mallard-profile" metadata of a profile (docs/guide/boundary_conditions.md#profile-files-metadata-and-rescaling):
+ *        its coordinates, the SI unit of each column of a case in SI units (none for a nondimensional case, so that
+ *        rescaling it is an error), and its source.
+ */
+std::string profile_metadata(const homogeneous::Profile & p, const Input & input, const std::string & source) {
+    json::Object units;
+    if (find_value_or<std::string>(input, "physics", "units", "SI") == "SI") {
+        for (const std::string & a : p.axes) units.add(a, std::string("m"));
+        units.add("N_CELLS", std::string("1"));
+        for (const std::string & name : p.names) {
+            const std::optional<FieldDescription> f = field_units::find(name);
+            if (!f || !f->non_si_units.empty()) continue;
+            units.add(name, f->dimension.same_as(dim::none) ? std::string("1") : f->dimension.symbol());
+        }
+    }
+    json::Object o;
+    o.raw("coordinates", json_strings(p.axes));
+    if (!units.empty()) o.raw("units", units.str());
+    return o.add("source", source).raw("transforms", "[]").str();
+}
+
 /** @brief Writes the profile to OUTPUT/NAME.csv (rank 0); its path. */
-std::string write_profile(const homogeneous::Profile & p, const cli::Args & args, const std::string & dir) {
+std::string write_profile(homogeneous::Profile & p, const cli::Args & args, const std::string & dir, const Input & input,
+                          const std::string & source) {
     const std::string path = under(dir, args.value_or("--name", "average") + ".csv");
+    p.metadata = profile_metadata(p, input, source);
     if (!comm::is_root()) return path;
     fs::create_directories(dir);
     std::ofstream out(path);
     out << p.csv();
     if (!out) throw std::runtime_error("cannot write " + path);
     return path;
-}
-
-std::string json_strings(const std::vector<std::string> & items) {
-    std::string out = "[";
-    for (const auto & s : items) out += (out.size() > 1 ? "," : "") + json::quote(s);
-    return out + "]";
 }
 
 std::string directions_text(const std::string & directions) {
@@ -1457,7 +1522,7 @@ int average_statistics(const cli::Args & args, const std::string & dir, const st
     homogeneous::Profile profile = homogeneous::average(centers, weights, density,
                                                         columns, a.homogeneous, a.rtol);
     add_rms(profile);
-    const std::string path = write_profile(profile, args, dir);
+    const std::string path = write_profile(profile, args, dir, input, profile_source(selected, a.homogeneous, true));
     if (!comm::is_root()) return 0;
     if (report == "json") {
         json::Object o;
@@ -1639,7 +1704,7 @@ int average(const cli::Args & args) {
             const std::vector<double> region_weights = comm::is_root() ? averages.weights : std::vector<double>{};
             profile = homogeneous::average(global_cell_centers(mesh), region_weights, density, columns, a.homogeneous, a.rtol);
             add_rms(profile);
-            profile_path = write_profile(profile, args, dir);
+            profile_path = write_profile(profile, args, dir, input, profile_source(selected, a.homogeneous, false));
         }
     } else if (a.homogeneous.empty() && !a.fields.empty()) {
         solver.write_output_of_state(false);
@@ -1683,7 +1748,7 @@ int average(const cli::Args & args) {
         profile = homogeneous::average(cell_centers(mesh), cell_weights(args, input, mesh), density, columns,
                                        a.homogeneous, a.rtol);
         add_rms(profile);
-        profile_path = write_profile(profile, args, dir);
+        profile_path = write_profile(profile, args, dir, input, profile_source(selected, a.homogeneous, false));
     }
     comm::barrier();
     std::cout.rdbuf(out);
@@ -1976,7 +2041,7 @@ FlameSummary summarize(const std::vector<FlameRow> & rows, double sense) {
 void write_flame_table(const std::vector<FlameRow> & rows, const std::string & species, const std::string & path) {
     fs::create_directories(fs::path(path).parent_path());
     std::ofstream out(path);
-    out << "step,t,x_f,delta_T,dTdx_max,S_c,S_d,u_u,T_u,T_b,rho_u,Y_" << species << "_u,Y_" << species << "_b\n"
+    out << "step,t,X_F,DELTA_T,DTDX_MAX,S_C,S_D,U_U,T_U,T_B,RHO_U,Y_" << species << "_U,Y_" << species << "_B\n"
         << field_units::csv_line({dim::none, dim::time, dim::length, dim::length, dim::of(0, -1, 0, 1), dim::velocity,
                                   dim::velocity,
                                   dim::velocity, dim::temperature, dim::temperature, dim::density, dim::none, dim::none})
@@ -2147,7 +2212,7 @@ int flame(const cli::Args & args) {
     Oxygen oxygen;
     if (chosen < 0) {
         const std::string mechanism = find_value<std::string>(input, "physics", "mechanism");
-        const std::string phase = find_value_or<std::string>(input, "physics", "phase", "");
+        const std::string phase = find_optional<std::string>(input, "physics", "phase", "the mechanism's first phase").value_or("");
         oxygen = oxygen_of(chemistry::read_mechanism(mechanism, phase), species);
     }
     double phi = std::numeric_limits<double>::quiet_NaN();
@@ -2257,20 +2322,20 @@ int flame(const cli::Args & args) {
             const FlameRow & r = rows[k];
             json::Object row;
             row.raw("snapshot", snapshot_json(files[selected[k].file], selected[k]));
-            row.add("x_f", r.x_f).add("delta_T", r.delta).add("dTdx_max", r.gradient).add("S_c", r.S_c);
-            if (std::isfinite(r.S_d)) row.add("S_d", r.S_d);
-            row.add("u_u", r.u_u).add("T_u", r.T_u).add("T_b", r.T_b).add("rho_u", r.rho_u).add("Y_u", r.Y_u).add("Y_b", r.Y_b);
+            row.add("X_F", r.x_f).add("DELTA_T", r.delta).add("DTDX_MAX", r.gradient).add("S_C", r.S_c);
+            if (std::isfinite(r.S_d)) row.add("S_D", r.S_d);
+            row.add("U_U", r.u_u).add("T_U", r.T_u).add("T_B", r.T_b).add("RHO_U", r.rho_u).add("Y_U", r.Y_u).add("Y_B", r.Y_b);
             list += (list.size() > 1 ? "," : "") + row.str();
         }
         o.raw("snapshots", list + "]");
         json::Object summary;
-        summary.add("S_c", s.S_c).add("S_c_spread", s.S_c_spread).add("S_c_from", s.S_c_from).add("S_c_samples", s.S_c_samples);
-        summary.add("delta_T", s.delta).add("dTdx_max", s.gradient);
-        if (std::isfinite(s.S_d)) summary.add("S_d", s.S_d).add("drift", s.drift);
-        summary.add("S_d_from", s.S_d_from).add("S_d_samples", s.S_d_samples);
+        summary.add("S_C", s.S_c).add("S_C_SPREAD", s.S_c_spread).add("S_C_FROM", s.S_c_from).add("S_C_SAMPLES", s.S_c_samples);
+        summary.add("DELTA_T", s.delta).add("DTDX_MAX", s.gradient);
+        if (std::isfinite(s.S_d)) summary.add("S_D", s.S_d).add("DRIFT", s.drift);
+        summary.add("S_D_FROM", s.S_d_from).add("S_D_SAMPLES", s.S_d_samples);
         if (reference) {
-            summary.add("reference", S_ref).add("S_c_error_percent", error(s.S_c));
-            if (std::isfinite(s.S_d)) summary.add("S_d_error_percent", error(s.S_d));
+            summary.add("REFERENCE", S_ref).add("S_C_ERROR_PERCENT", error(s.S_c));
+            if (std::isfinite(s.S_d)) summary.add("S_D_ERROR_PERCENT", error(s.S_d));
         }
         o.raw("summary", summary.str()).raw("written", json_strings({path}));
         std::cout << o.str() << "\n";
@@ -2302,7 +2367,7 @@ int flame(const cli::Args & args) {
                          format("%.6g", r.x_f), format("%.6g", r.delta), format("%.6g", r.gradient), format("%.6g", r.S_c),
                          std::isfinite(r.S_d) ? format("%.6g", r.S_d) : "-", format("%.6g", r.u_u)});
     }
-    logging::table({"t [s]", "step", "x_f [m]", "delta_T [m]", "max dT/dx [K/m]", "S_c [m/s]", "S_d [m/s]", "u_u [m/s]"},
+    logging::table({"t [s]", "step", "X_F [m]", "DELTA_T [m]", "DTDX_MAX [K/m]", "S_C [m/s]", "S_D [m/s]", "U_U [m/s]"},
                    table);
     if (!selected.front().step_recorded) logging::line("  *: position in the files, which record no step.");
     logging::section("Speeds");
@@ -2310,7 +2375,7 @@ int flame(const cli::Args & args) {
                             " from t = " + seconds(s.S_c_from) + " s (spread " + format("%.3g", s.S_c_spread) + " m/s)" +
                             (reference ? format(", %+.3f%% from --reference-speed", error(s.S_c)) : ""));
     if (std::isfinite(s.S_d)) {
-        item("Displacement", format("%.6g", s.S_d) + " m/s, from x_f fitted over " + count(s.S_d_samples, "snapshot") +
+        item("Displacement", format("%.6g", s.S_d) + " m/s, from X_F fitted over " + count(s.S_d_samples, "snapshot") +
                                  " from t = " + seconds(s.S_d_from) + " s (the front moves at " +
                                  format("%.4g", s.drift) + " m/s)" +
                                  (reference ? format(", %+.3f%% from --reference-speed", error(s.S_d)) : ""));
@@ -2318,7 +2383,7 @@ int flame(const cli::Args & args) {
         item("Displacement", "needs two snapshots in the last half of the series");
     }
     item("Thermal thickness", format("%.6g", s.delta) + " m, from max |dT/dx| = " + format("%.6g", s.gradient) +
-                                  " K/m: the means over the snapshots of S_c");
+                                  " K/m: the means over the snapshots of S_C");
     item("Written", path);
     return 0;
 }

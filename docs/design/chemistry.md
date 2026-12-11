@@ -475,7 +475,10 @@ After the step `rho E` is reset to the true equation of state at the pressure
 of the frozen one. There is no shock switch yet: the energy error over the
 multicomponent shock tube is 0.16% of the total energy, with an L1 pressure
 error equal to the conservative scheme's; contacts keep `p` and `u` uniform to
-1e-12 with MUSCL and TENO5 (HLLC, Roe and RHLL).
+1e-12 with MUSCL and TENO5 (HLLC, Roe and RHLL). The hybrid flux's central part keeps that
+property only with `two_point = "pep"` (KEEP's energy flux is not constant across a density
+jump even for one gas); its conservative counterpart, APEC, is in
+[les.md, section 4.5](les.md#45-pressure-equilibrium-preserving-central-flux-293).
 
 ### Species fluxes without races
 
@@ -1533,11 +1536,23 @@ Accepted cells leave the queue (a second scan of the flags) before it is
 ordered by cost and balanced across ranks, so the RODAS kernels, unchanged,
 integrate only the others, with no idle lanes for the cells that finished;
 an accepted step counts one sub-step and leaves `CHEM_H` as it was. A
-failed step negates `CHEM_H` (issue #1089), and a negative `CHEM_H` is no
+failed step negates `CHEM_H` (issue #1089; without a last sub-step,
+`-h_initial`, RODAS's first one), and a negative `CHEM_H` is no
 candidate: RODAS starts from its magnitude and keeps the sign as long as its
 proposal covers a call, so a cell that stays stiff (burnt gas) tries once,
 not every call, and tries again once its sub-steps have fallen short of a
-call (a front passing) and grown back. The
+call (a front passing) and grown back. The run's summary reports the share
+of integrations the explicit steps took and the cells marked at the end.
+
+A smaller `dt` does not clear the mark, although the stiffness bound
+`h lambda <= 2.5` may then hold. Keeping the `dt` of the failure in
+`CHEM_H` instead of RODAS's proposal was tried and rejected: with fused
+Strang half steps the calls alternate between `dt/2` and `dt`, so a
+half-step call retries every marked cell, and seeding RODAS from the
+failed call's `dt` rather than its proposal costs a sub-step in the next
+full call (burnt H2/air: 45 to 81 sub-steps over 5 steps of a
+9-cell box) and changes results. A separate per-cell `dt` would have to
+travel with restarts and the balancing. The
 explicit pass is one kernel over the queue, by one thread or the lanes of
 a team per cell like RODAS, and one scan, all on the device: no host work
 and graph-capturable. Whether a cell takes the explicit step depends only
@@ -1566,14 +1581,20 @@ The H2 flame's explicit steps take nearly half of its chemistry time off.
 burning out in hot gas); about half the cells that try the explicit step
 fail, most of them burnt gas whose fractional-order fuel consumption is
 stiff, and as each of them tries once rather than every call its chemistry
-stays within 0.5% of RODAS alone. Off by default (issue #1090: enabling it
-where it pays).
+stays within 1% of RODAS alone. Off by default (issue #1090: enabling it
+where it pays). `flame_3d`'s differences above predate the per-species
+bounds of the mass fractions ([reconstruction](#reconstruction), issue
+#1169): its 0D reactors agree to 1e-11 with and without the option, and
+the shared limiter amplified that noise; with the bounds, `explicit_step`
+moves its temperature by 1.5e-7 K.
 `ReactingTest.ExplicitStepsKeepTheIgnitionWithinTheChemistrysTolerance`
 bounds the change of a constant-volume ignition (h2o2) at 2 delays to 1e-5
 of `T`, against RODAS's own 5e-5 from Cantera;
 `ReactingTest.CellsWhoseExplicitStepFailedStopTryingIt` checks that a
 failed step leaves RODAS's state and proposal bitwise as without the option,
-with `CHEM_H` negated, and that an ignition's short sub-steps clear it.
+with `CHEM_H` negated, also in a cell's first call (there, in single
+precision, the proposal only to rounding), and that an ignition's short
+sub-steps clear it.
 
 Which cells take it, and what it saves, on two flames of V8 (phi 1, 300 K,
 1 atm, 20 cells per thermal thickness, from Cantera's) on 2 threads of an
@@ -2009,7 +2030,7 @@ CH4/air with GRI-3.0 (53 species) costs about 15x more per step and needs
 sweep (`examples/premixed_flame/flame_sweep.py`, `examples/premixed_flame/ch4` for $\phi = 1$)
 therefore runs on A100s, one 300-cell flame at 16.5 ms per step, or 5-8
 flames sharing a GPU through MPS at 13-28 ms per step each. Every flame runs
-five flame times at CFL 1 (the [time step](../numerics/overview.md#time-step)
+five flame times at CFL 1 (the [time step](../theory/time_integration.md#time-step)
 of main); `S_c` and `S_d` are taken over the last flame time:
 
 | CH4/air, phi | 0.6 | 0.8 | 1.0 | 1.2 | 1.4 |
@@ -2480,10 +2501,11 @@ example's README has the table and the profiles.
 
 Flame-wall interaction (`tools/dev/flame_wall.py`): head-on quenching of the
 stoichiometric H2/air flame (h2o2.yaml, mixture-averaged transport, 300 K,
-1 atm; Cantera: `S_L` = 2.332 m/s, `T_b` = 2379 K, thermal thickness
-`delta_T` = 329 um, `delta_L = lambda_u / (rho_u cp_u S_L)` = 19.9 um)
-against an isothermal wall at 300 K. A 1D strip of 4 um cells, started from
-Cantera's flame 0.4 mm from the wall with the fresh gas at rest and the
+1 atm; Cantera on a converged grid: `S_L` = 2.331 m/s, `T_b` = 2384 K,
+thermal thickness `delta_T` = 328 um, `delta_L = lambda_u / (rho_u cp_u S_L)`
+= 19.9 um; the runs below started from its solution at refine criteria 0.02,
+2.332 m/s, 2379 K and 329 um) against an isothermal wall at 300 K. A 1D
+strip of 4 um cells, started from Cantera's flame 0.4 mm from the wall with the fresh gas at rest and the
 burnt gas leaving through a pressure outlet; MUSCL, HLLC, SSPRK3, CFL 1.
 The wall heat flux is the solver's (the boundary cell's conduction to the
 wall), the flame position the wall distance of the largest H2 consumption

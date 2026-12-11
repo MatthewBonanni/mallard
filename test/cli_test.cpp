@@ -10,9 +10,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -33,8 +35,14 @@
 #include "comm.h"
 #include "common_typedef.h"
 #include "data_paths.h"
+#include "expression.h"
+#include "interfaces.h"
 #include "json.h"
 #include "output_reader.h"
+
+#ifdef Mallard_HAS_HDF5
+#include "hdf5_util.h"
+#endif
 
 extern char ** environ;
 
@@ -377,6 +385,21 @@ TEST(CliTest, InputUpgradeSaysWhereItLookedForTheMesh) {
 
 namespace {
 
+/** @brief Whether two JSON values are equal, member names and order included. */
+bool same(const json::Value & a, const json::Value & b) {
+    if (a.type != b.type || a.boolean != b.boolean || a.number != b.number || a.string != b.string ||
+        a.names != b.names || a.array.size() != b.array.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.array.size(); i++) {
+        if (!same(a.array[i], b.array[i])) return false;
+    }
+    for (size_t i = 0; i < a.members.size(); i++) {
+        if (!same(a.members[i], b.members[i])) return false;
+    }
+    return true;
+}
+
 /** @brief Runs a two-step case in the working directory: VTU snapshots and restart files under case/. */
 Result small_run() {
     const bool three = Mallard_DIM == 3;
@@ -645,6 +668,33 @@ TEST(CliTest, InfoOfAMeshFileReportsItsQualityAndWritesIt) {
     EXPECT_TRUE(contains(not_a_mesh.err, "--mesh-fields takes a mesh file")) << not_a_mesh.err;
 }
 
+TEST(CliTest, InfoOfAMeshFileListsItsCaseViewBlocksWithTheirZones) {
+    SKIP_UNDER_MPI();
+    const std::string mesh =
+        source_dir() + (Mallard_DIM == 3 ? "/test/data/meshes/cyl3d.msh" : "/test/data/meshes/cyl2d.msh");
+    const Result r = run({"info", "--view", "view", "--format", "json", mesh}, true);
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value view = json::parse(r.out)["view"];
+    EXPECT_EQ(view["schema"].string, interfaces::CASE_VIEW.name);
+    EXPECT_TRUE(view["geometry_only"].boolean);
+    size_t zones = 0;
+    for (const json::Value & b : view["blocks"].array) {
+        if (b["kind"].string != "boundary") continue;
+        zones++;
+        EXPECT_EQ(b["zone"].string, b["name"].string);
+        EXPECT_TRUE(b["key"].is_null());
+        EXPECT_GT(b["cells"].number, 0.0);
+    }
+    EXPECT_GT(zones, 0u);
+}
+
+TEST(CliTest, GeometryOnlyChecksRefuseTheOptionsOfTheWholeCheck) {
+    SKIP_UNDER_MPI();
+    const Result r = run({"check", "input.toml", "--geometry-only", "--initial", "state"});
+    EXPECT_EQ(r.status, 2);
+    EXPECT_TRUE(contains(r.err, "--initial needs the whole check, not --geometry-only")) << r.err;
+}
+
 namespace {
 
 /** @brief The working directory moved to dir while it lives. */
@@ -778,6 +828,45 @@ TEST(CliTest, PackReproducesARunBitForBit) {
     EXPECT_FALSE(fs::exists("changed.tar.partial"));
 }
 
+TEST(CliTest, RunSetChangesSettingsAsCtlSetDoesAndPackRepeatsThem) {
+    SKIP_UNDER_MPI();
+    fs::create_directories("set_run");
+    {
+        const InDirectory in("set_run");
+        ASSERT_EQ(small_run().status, 0);
+        const Result r =
+            run({"-i", "small.toml", "--set", "n_steps=4", "--set=write_data.1.interval=1", "--kokkos-num-threads=1"}, true);
+        ASSERT_EQ(r.status, 0) << r.err;
+        for (const char * file : {"case/restart_000001.restart", "case/restart_000003.restart", "case/restart_000004.restart"}) {
+            EXPECT_TRUE(fs::exists(file)) << file;
+        }
+        EXPECT_FALSE(fs::exists("case/restart_000005.restart"));
+        std::vector<std::string> settings;
+        std::ifstream log("mallard.jsonl");
+        for (std::string line; std::getline(log, line);) {
+            const json::Value v = json::parse(line);
+            if (v["type"].string != "event" || v["kind"].string != "set") continue;
+            EXPECT_EQ(v["source"].string, "--set");
+            settings.push_back(v["setting"].string);
+        }
+        EXPECT_EQ(settings, (std::vector<std::string>{"n_steps=4", "write_data.1.interval=1"}));
+    }
+    if (std::system("tar --version > /dev/null 2>&1") == 0) {
+        const Result packed = run({"pack", "set_run", "-o", "set_run.tar", "--format", "json"}, true);
+        ASSERT_EQ(packed.status, 0) << packed.err;
+        EXPECT_EQ(json::parse(packed.out)["rerun"]["command"].string,
+                  "mallard -i small.toml --set n_steps=4 --set write_data.1.interval=1");
+    }
+    const InDirectory in("set_run");
+    // The checks of mallard ctl set: a key it does not change, or a setting without a value, is an input error
+    const Result refused = run({"-i", "small.toml", "--set", "n_steps=3", "--set", "cfl=0.5", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(refused.status, 1);
+    EXPECT_TRUE(contains(refused.err, "error E-INPUT: --set cfl: cannot be changed while the run goes on")) << refused.err;
+    const Result bare = run({"-i", "small.toml", "--set", "n_steps", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(bare.status, 1);
+    EXPECT_TRUE(contains(bare.err, "--set expected key=value, got 'n_steps'")) << bare.err;
+}
+
 TEST(CliTest, ListFieldsGivesTheCatalogOrOneCasesFields) {
     SKIP_UNDER_MPI();
     const Result catalog = run({"list", "fields"}, true);
@@ -884,6 +973,29 @@ TEST(CliTest, OutputGuideTableIsTheFieldCatalog) {
     }
 }
 
+// An inert flamelet case is marked as the frozen flamelet model, whose keys a front end applies to switch to it.
+// Catches the listing or the marking falling back to the reacting flamelet.
+TEST(CliTest, ListModelsMarksAnInertFlameletCase) {
+    SKIP_UNDER_MPI();
+    std::ofstream("inert_flamelet_models.toml") << "[physics]\ngas = \"flamelet\"\ntable = \"t.h5\"\n"
+                                                   "[chemistry]\nenabled = false\n";
+    const Result text = run({"list", "models", "inert_flamelet_models.toml"}, true);
+    EXPECT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(contains(text.out, "frozen_flamelet *")) << text.out;
+    const Result listed = run({"list", "models", "inert_flamelet_models.toml", "--format", "json"}, true);
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value v = json::parse(listed.out);
+    EXPECT_EQ(v["current"].string, "frozen_flamelet");
+    const json::Value * frozen = nullptr;
+    for (const json::Value & m : v["models"].array) {
+        if (m["name"].string == "frozen_flamelet") frozen = &m;
+    }
+    ASSERT_NE(frozen, nullptr) << listed.out;
+    EXPECT_EQ((*frozen)["sets"]["physics.gas"].string, "\"flamelet\"");
+    EXPECT_EQ((*frozen)["sets"]["chemistry.enabled"].string, "false");
+    EXPECT_EQ((*frozen)["requires"].array.size(), 1u);
+}
+
 TEST(CliTest, ListSpeciesGivesTheMechanismsSpecies) {
     SKIP_UNDER_MPI();
     if (Mallard_DIM != 2) GTEST_SKIP() << "the mixture fixture is a 2D case";
@@ -943,6 +1055,103 @@ TEST(CliTest, ListFieldsAndSpeciesNeedNoMesh) {
     const json::Value listed = json::parse(species.out);
     for (const auto & s : listed["species"].array) names.push_back(s.string);
     EXPECT_EQ(names, (std::vector<std::string>{"H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "AR", "N2"}));
+}
+
+namespace {
+
+/**
+ * @brief A reactor input of the repository, run from anywhere and cut short:
+ *        its mechanism by absolute path, fewer cells and a shorter time (the same keys).
+ */
+std::string short_reactor_input(const fs::path & file) {
+    const std::map<std::string, std::string> shorter = {
+        {"end_time", "2.0e-6"}, {"output_interval", "1.0e-6"}, {"cells", "16"}, {"samples", "4"}, {"repeats", "1"}};
+    std::istringstream in(read_file(file));
+    std::string out;
+    for (std::string line; std::getline(in, line);) {
+        const std::string key = line.substr(0, line.find_first_of(" ="));
+        if (key == "mechanism") {
+            const size_t open = line.find('"');
+            const fs::path mechanism = line.substr(open + 1, line.rfind('"') - open - 1);
+            line = "mechanism = \"" + (file.parent_path() / mechanism).lexically_normal().string() + "\"";
+        } else if (shorter.count(key)) {
+            line = key + " = " + shorter.at(key);
+        }
+        out += line + "\n";
+    }
+    return out;
+}
+
+/** @brief The line of the input's text that starts with this text, from 1. */
+size_t line_starting(const std::string & text, const std::string & start) {
+    std::istringstream in(text);
+    size_t n = 1;
+    for (std::string line; std::getline(in, line); n++) {
+        if (line.rfind(start, 0) == 0) return n;
+    }
+    return 0;
+}
+
+} // namespace
+
+TEST(CliTest, ReactorRejectsUnusedKeysAsARunDoes) {
+    SKIP_UNDER_MPI();
+    const std::string input = short_reactor_input(source_dir() + "/examples/h2_ignition/input.toml");
+    const auto with = [&](const std::string & after, const std::string & line) {
+        std::string text = input;
+        text.insert(text.find(after) + after.size(), line);
+        std::ofstream("reactor_keys.toml") << text;
+        return text;
+    };
+    fs::remove("reactor.csv");
+    const std::string misspelled = with("[chemistry]\n", "max_step = 1000\n");
+    const Result unused = run({"reactor", "-i", "reactor_keys.toml", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(unused.status, 1);
+    EXPECT_TRUE(contains(unused.err, "E-KEY-UNUSED")) << unused.err;
+    EXPECT_TRUE(contains(unused.err, "reactor_keys.toml: keys that are unknown or unused with these settings "
+                                     "(mallard check lists them all):\n  line " +
+                                         std::to_string(line_starting(misspelled, "max_step")) +
+                                         ": chemistry.max_step (did you mean chemistry.max_steps?)"))
+        << unused.err;
+    EXPECT_FALSE(fs::exists("reactor.csv"));
+
+    const std::string benchmark = with("atol = 1.0e-10\n", "[benchmark]\ncells = 16\nsamples = 4\nrepeats = 1\n"
+                                                           "dt = [1.0e-8]\nlane = 4\noutput = \"keys.csv\"\n");
+    const Result bench = run({"reactor", "-i", "reactor_keys.toml", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(bench.status, 1);
+    EXPECT_TRUE(contains(bench.err, "line " + std::to_string(line_starting(benchmark, "lane =")) +
+                                        ": benchmark.lane (did you mean benchmark.lanes?)"))
+        << bench.err;
+
+    std::string missing = input;
+    missing.replace(missing.find("\nend_time = "), 12, "\nend_tim = ");
+    std::ofstream("reactor_keys.toml") << missing;
+    const Result stopped = run({"reactor", "-i", "reactor_keys.toml", "--kokkos-num-threads=1"}, true);
+    EXPECT_EQ(stopped.status, 1);
+    EXPECT_TRUE(contains(stopped.err, "possibly misspelled:\n  line " +
+                                          std::to_string(line_starting(missing, "end_tim =")) +
+                                          ": reactor.end_tim (did you mean reactor.end_time?)"))
+        << stopped.err;
+}
+
+TEST(CliTest, EveryReactorInputOfTheRepositoryRunsClean) {
+    SKIP_UNDER_MPI();
+    if (!fs::exists(source_dir() + "/benchmarks")) GTEST_SKIP() << "no benchmarks in an install tree";
+    size_t ran = 0;
+    for (const char * dir : {"/examples", "/benchmarks"}) {
+        for (const auto & entry : fs::recursive_directory_iterator(source_dir() + dir)) {
+            if (entry.path().extension() != ".toml" || line_starting(read_file(entry.path()), "[reactor]") == 0) continue;
+            const std::string text = short_reactor_input(entry.path());
+            const size_t open = text.find("mechanism = \"") + 13;
+            if (!fs::exists(text.substr(open, text.find('"', open) - open))) continue;  // a mechanism fetched apart
+            std::ofstream("reactor_input.toml") << text;
+            const Result r = run({"reactor", "-i", "reactor_input.toml", "--kokkos-num-threads=1"}, true);
+            EXPECT_EQ(r.status, 0) << entry.path() << "\n" << r.err;
+            EXPECT_FALSE(contains(r.err, "E-")) << entry.path() << "\n" << r.err;
+            ran++;
+        }
+    }
+    EXPECT_GE(ran, 5u);
 }
 
 TEST(CliTest, CheckWithoutAnInputChecksTheEnvironment) {
@@ -1013,6 +1222,9 @@ TEST(CliTest, VersionJsonGivesTheBuildAndTheSchemaOfEveryInterface) {
     const Result keys = run({"list", "keys", "--format", "json"}, true);
     ASSERT_EQ(keys.status, 0) << keys.err;
     expect_listed("key_catalog", json::parse(keys.out));
+    const Result functions = run({"list", "expressions", "--format", "json"}, true);
+    ASSERT_EQ(functions.status, 0) << functions.err;
+    expect_listed("expressions", json::parse(functions.out));
     ASSERT_EQ(small_run().status, 0);
     std::ifstream log("mallard.jsonl");
     std::string first;
@@ -1064,6 +1276,270 @@ TEST(CliTest, ListKeysGivesTheCatalogOrOneCasesKeys) {
     EXPECT_EQ(keys.keys(), json::parse(read_file("keys.json")).keys());
     EXPECT_TRUE(keys["physics.gamma"]["set"].boolean);
     EXPECT_FALSE(keys["run.cfl"]["set"].boolean);
+    // Keys that take expressions say of which variables, array components (u) included
+    const std::vector<std::string> xyz = {"x", "y", "z"};
+    for (const char * key : {"initialize.rho", "initialize.u", "initialize.p"}) {
+        ASSERT_TRUE(keys[key].has("expression")) << key;
+        std::vector<std::string> variables;
+        for (const json::Value & v : keys[key]["expression"]["variables"].array) variables.push_back(v.string);
+        EXPECT_EQ(variables, xyz) << key;
+    }
+    EXPECT_FALSE(keys["physics.gamma"].has("expression"));
+}
+
+TEST(CliTest, ExpressionEvalIsTheSolversEvaluatorBitForBit) {
+    SKIP_UNDER_MPI();
+    const std::string text = "1 + 0.1*sin(2*pi*x)*exp(-y) + x^3 / (1 + x*y)";
+    const Result r = run({"expression", "eval", "--key", "initialize.rho", "--expr", text, "--grid", "x=0:1:5",
+                          "--grid", "y=0:0.5:3", "--format", "json", "--kokkos-num-threads=1"},
+                         true);
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value v = json::parse(r.out);
+    EXPECT_EQ(v["schema"].string, interfaces::EXPRESSION_EVAL.name);
+    ASSERT_EQ(v["shape"].array.size(), 2u);
+    const auto & xs = v["grid"]["x"].array;
+    const auto & ys = v["grid"]["y"].array;
+    const auto & values = v["values"].array;
+    ASSERT_EQ(xs.size() * ys.size(), values.size());
+    // The values setup gets at those points (the solver's evaluate_at, on its device), bit for bit
+    Kokkos::View<rtype *[N_DIM]> coords("coords", values.size());
+    const auto h = Kokkos::create_mirror_view(coords);
+    std::vector<uint32_t> rows(values.size());
+    for (size_t i = 0; i < xs.size(); i++) {
+        for (size_t j = 0; j < ys.size(); j++) {
+            const size_t k = i * ys.size() + j;
+            rows[k] = static_cast<uint32_t>(k);
+            for (int d = 0; d < N_DIM; d++) h(k, d) = 0;
+            h(k, 0) = static_cast<rtype>(xs[i].number);
+            h(k, 1) = static_cast<rtype>(ys[j].number);
+            ASSERT_EQ(double(h(k, 0)), xs[i].number);
+            ASSERT_EQ(double(h(k, 1)), ys[j].number);
+        }
+    }
+    Kokkos::deep_copy(coords, h);
+    const Expression expression("initialize.rho", 0, text, {"x", "y", "z"});
+    const std::vector<double> expected = evaluate_at({&expression}, coords, rows);
+    for (size_t k = 0; k < values.size(); k++) {
+        EXPECT_EQ(std::memcmp(&values[k].number, &expected[k], sizeof(double)), 0)
+            << k << ": " << values[k].number << " vs " << expected[k];
+    }
+
+    // The parser's error, naming the key, instead of values
+    const Result bad = run({"expression", "eval", "--key", "initialize.rho", "--expr", "1 + w", "--format", "json"}, true);
+    EXPECT_EQ(bad.status, 1);
+    const json::Value e = json::parse(bad.out);
+    EXPECT_TRUE(e["values"].is_null());
+    EXPECT_EQ(e["error"]["key"].string, "initialize.rho");
+    EXPECT_TRUE(contains(e["error"]["message"].string, "unknown symbol 'w'")) << bad.out;
+    const Result none = run({"expression", "eval", "--key", "physics.gamma", "--expr", "1.4"}, true);
+    EXPECT_EQ(none.status, 1);
+    EXPECT_TRUE(contains(none.err, "does not take an expression")) << none.err;
+    EXPECT_EQ(run({"expression", "eval", "--key", "initialize.rho", "--expr", "x", "--grid", "w=0:1:2"}, true).status, 2);
+}
+
+TEST(CliTest, ListKeysAndCheckAnswerForAnInputStillBeingWritten) {
+    SKIP_UNDER_MPI();
+    // A failure names the output that is not JSON
+    const auto parsed = [](const Result & r) {
+        try {
+            return json::parse(r.out);
+        } catch (const std::exception & e) {
+            ADD_FAILURE() << e.what() << "\nexit status " << r.status << "\nstdout:\n" << r.out << "\nstderr:\n" << r.err;
+            return json::Value();
+        }
+    };
+    const std::string mesh = "[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 3\nLx = 1.0\nLy = 1.0\n" +
+                             std::string(Mallard_DIM == 3 ? "Nz = 3\nLz = 1.0\n" : "");
+    std::ofstream("only_mesh.toml") << mesh;
+    const Result listed = run({"list", "keys", "only_mesh.toml", "--format", "json"}, true);
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value out = parsed(listed);
+    EXPECT_TRUE(out["keys"]["mesh.Nx"]["set"].boolean);
+    EXPECT_FALSE(out["complete"].boolean);
+    std::vector<std::string> missing;
+    for (const json::Value & d : out["diagnostics"].array) {
+        if (d["severity"].string == "error" && d["missing"].boolean) missing.push_back(d["key"].string);
+    }
+    EXPECT_EQ(missing, (std::vector<std::string>{"run", "physics"})) << listed.out;
+    EXPECT_EQ(run({"check", "only_mesh.toml", "--partial"}, true).status, 0);
+    EXPECT_EQ(run({"check", "only_mesh.toml"}, true).status, 1);
+
+    // A mesh file not there yet: list keys reads no mesh, check reports it as a missing piece
+    ASSERT_EQ(small_run().status, 0);
+    std::string text = read_file("small.toml");
+    const size_t begin = text.find("type = \"cartesian\""), end = text.find("[initialize]");
+    text.replace(begin, end - begin, "type = \"file\"\nfilename = \"not_yet.msh\"\n");
+    std::ofstream("no_mesh_yet.toml") << text;
+    const Result no_mesh = run({"list", "keys", "no_mesh_yet.toml", "--format", "json"}, true);
+    ASSERT_EQ(no_mesh.status, 0) << no_mesh.err;
+    const json::Value keys = parsed(no_mesh);
+    EXPECT_TRUE(keys["complete"].boolean) << no_mesh.out;
+    EXPECT_TRUE(keys["diagnostics"].array.empty()) << no_mesh.out;
+    EXPECT_TRUE(keys["keys"].has("physics.gamma")) << no_mesh.out;
+    const Result checked = run({"check", "no_mesh_yet.toml", "--partial", "--format", "json"}, true);
+    EXPECT_EQ(checked.status, 0) << checked.out;
+    const json::Value report = parsed(checked);
+    std::vector<json::Value> errors;
+    for (const json::Value & d : report["diagnostics"].array) {
+        if (d["severity"].string == "error") errors.push_back(d);
+    }
+    ASSERT_EQ(errors.size(), 1u) << checked.out;
+    EXPECT_EQ(errors[0]["key"].string, "mesh.filename");
+    EXPECT_TRUE(errors[0]["missing"].boolean);
+    EXPECT_EQ(errors[0]["line"].number, 6.0);
+    EXPECT_EQ(errors[0]["column"].number, 12.0);
+    EXPECT_EQ(run({"check", "no_mesh_yet.toml"}, true).status, 1);
+
+    // A wrong value is an error, and the keys read so far are still listed
+    std::string wrong_input = mesh;
+    wrong_input.replace(wrong_input.find("Nx = 4"), 6, "Nx = 4.0");
+    std::ofstream("wrong.toml") << wrong_input;
+    const Result wrong = run({"list", "keys", "wrong.toml", "--format", "json"}, true);
+    EXPECT_EQ(wrong.status, 1) << wrong.out;
+    EXPECT_TRUE(parsed(wrong)["keys"].has("mesh.type")) << wrong.out;
+    const Result text_list = run({"list", "keys", "only_mesh.toml"}, true);
+    EXPECT_EQ(text_list.status, 0) << text_list.err;
+    EXPECT_TRUE(contains(text_list.out, "before it stopped at the errors below")) << text_list.out;
+    EXPECT_TRUE(contains(text_list.err, "the [physics] table is missing")) << text_list.err;
+
+    // input resolve: the same diagnostics, and no resolved input to use
+    const Result resolved = run({"input", "resolve", "only_mesh.toml", "--format", "json"}, true);
+    EXPECT_EQ(resolved.status, 1) << resolved.out;
+    const json::Value described = parsed(resolved);
+    EXPECT_FALSE(described["complete"].boolean);
+    EXPECT_EQ(described["diagnostics"].array.size(), 2u) << resolved.out;
+    EXPECT_TRUE(contains(run({"input", "resolve", "only_mesh.toml"}, true).err, "the [physics] table is missing"));
+}
+
+TEST(CliTest, InputResolveNeedsNoMesh) {
+    SKIP_UNDER_MPI();
+    const bool three = Mallard_DIM == 3;
+    fs::copy_file(source_dir() + (three ? "/test/data/meshes/cyl3d.msh" : "/test/data/meshes/cyl2d.msh"), "mesh.msh");
+    const std::string vector = three ? "[10.0, 0.0, 0.0]" : "[10.0, 0.0]";
+    std::ostringstream text;
+    text << "[run]\nn_steps = 1\n[mesh]\ntype = \"file\"\nfilename = \"mesh.msh\"\n"
+         << "[physics]\ntype = \"navier_stokes\"\ngamma = 1.4\np_ref = 101325.0\nT_ref = 300.0\nrho_ref = 1.1766\n"
+         << "mu = 1.8e-5\n[numerics]\npreset = \"second_order\"\n"
+         << "[initialize]\np = 101325.0\nT = 300.0\nu = " << vector << "\n"
+         << "[[boundaries]]\nname = \"inlet\"\ntype = \"inlet_state\"\nu = " << vector
+         << "\np = 101325.0\nT = 300.0\n"
+         << "[[boundaries]]\nname = \"outlet\"\ntype = \"outlet_pressure\"\np = 101325.0\n"
+         << "[[boundaries]]\nname = \"walls\"\ntype = \"symmetry\"\n"
+         << "[[boundaries]]\nname = \"cylinder\"\ntype = \"wall_adiabatic\"\n"
+         << (three ? "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n"
+                     "[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n"
+                   : "")
+         << "[[probes]]\nname = \"wake\"\ntype = \"point\"\npoint = " << (three ? "[1.5, 0.5, 0.15]" : "[1.5, 0.5]")
+         << "\nfields = [\"P\", \"U\"]\n"
+         << "[[probes]]\nname = \"surface\"\nboundary = \"cylinder\"\nfields = [\"P\"]\nreductions = [\"mean\"]\n"
+         << "[[forces]]\nzone = \"cylinder\"\n"
+         << "[statistics]\nfields = [\"P\"]\n"
+         << "[[write_data]]\nprefix = \"flow\"\ninterval = 1\nfields = [\"RHO\", \"P\"]\n"
+         << "[[write_data]]\nregion = \"cylinder\"\nprefix = \"wall\"\ninterval = 1\nfields = [\"P\"]\n"
+         << "[output]\nhash_mesh = false\n";
+    std::ofstream("mesh.toml") << text.str();
+    std::string absent = text.str();
+    absent.replace(absent.find("\"mesh.msh\""), 10, "\"absent.msh\"");
+    std::ofstream("absent.toml") << absent;
+    ASSERT_FALSE(fs::exists("absent.msh"));
+
+    // Without the mesh, the keys and values the setup reads with it
+    ASSERT_EQ(run({"check", "mesh.toml", "--catalog", "keys.json"}, true).status, 0);
+    const Result listed = run({"list", "keys", "absent.toml", "--format", "json"}, true);
+    ASSERT_EQ(listed.status, 0) << listed.err;
+    const json::Value with_mesh = json::parse(read_file("keys.json"));
+    const json::Value without = json::parse(listed.out)["keys"];
+    EXPECT_EQ(without.keys(), with_mesh.keys());
+    for (const std::string & key : with_mesh.keys()) {
+        if (!without.has(key)) continue;
+        // list keys gives an optional table the input does not set the type and form of the general catalog
+        json::Value listed_key = without[key];
+        if (!with_mesh[key].has("type") && !with_mesh[key].has("form")) {
+            for (size_t i = listed_key.names.size(); i-- > 0;) {
+                if (listed_key.names[i] == "type" || listed_key.names[i] == "form") {
+                    listed_key.names.erase(listed_key.names.begin() + static_cast<std::ptrdiff_t>(i));
+                    listed_key.members.erase(listed_key.members.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+            }
+        }
+        EXPECT_TRUE(same(listed_key, with_mesh[key])) << key;
+    }
+
+    const Result resolved = run({"input", "resolve", "mesh.toml"}, true);
+    ASSERT_EQ(resolved.status, 0) << resolved.err;
+    const Result resolved_absent = run({"input", "resolve", "absent.toml"}, true);
+    ASSERT_EQ(resolved_absent.status, 0) << resolved_absent.err;
+    std::string expected = resolved.out;
+    expected.replace(expected.find("\"mesh.msh\""), 10, "\"absent.msh\"");
+    EXPECT_EQ(resolved_absent.out, expected);
+    EXPECT_TRUE(contains(resolved.out, "[[probes]]")) << resolved.out;
+
+    const Result described = run({"input", "resolve", "absent.toml", "--format", "json"}, true);
+    ASSERT_EQ(described.status, 0) << described.err;
+    const json::Value v = json::parse(described.out);
+    EXPECT_EQ(v["resolved"].string, resolved_absent.out);
+    EXPECT_EQ(v["preset"]["name"].string, "second_order");
+    EXPECT_TRUE(contains(v["preset_summary"].string, "second_order")) << described.out;
+    EXPECT_TRUE(v["complete"].boolean);
+    EXPECT_TRUE(v["missing"].array.empty()) << described.out;
+}
+
+TEST(CliTest, InputResolveGivesEachEntryTheVariablesOfItsOwnData) {
+    SKIP_UNDER_MPI();
+    const bool three = Mallard_DIM == 3;
+    std::ofstream("jet.csv") << "y, T\n0.0, 300.0\n1.0, 350.0\n";
+    std::ostringstream text;
+    text << "[run]\nn_steps = 1\n[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\n" << (three ? "Nz = 2\n" : "")
+         << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 300.0\nrho_ref = 1.0\n"
+         << "[initialize]\np = 1.0\nT = 300.0\nu = " << (three ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]") << "\n"
+         << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << (three ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]")
+         << "\np = 1.0\nT = \"jet_T\"\n"
+         << "[[boundaries.data]]\nname = \"jet\"\nfile = \"jet.csv\"\n"
+         << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = 1.0\n";
+    for (const char * side : {"bottom", "top", "back", "front"}) {
+        if (three || (std::string(side) != "back" && std::string(side) != "front")) {
+            text << "[[boundaries]]\nname = \"" << side << "\"\ntype = \"symmetry\"\n";
+        }
+    }
+    std::ofstream("data.toml") << text.str();
+    const Result r = run({"input", "resolve", "data.toml", "--format", "json"}, true);
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value expressions = json::parse(r.out)["expressions"];
+    ASSERT_TRUE(expressions.has("boundaries[0].T")) << r.out;
+    ASSERT_EQ(expressions["boundaries[0].T"]["case_variables"].array.size(), 1u) << r.out;
+    EXPECT_EQ(expressions["boundaries[0].T"]["case_variables"].array[0].string, "jet_T");
+    EXPECT_EQ(expressions["boundaries[0].T"]["variables"].array[0].string, "x");
+    ASSERT_TRUE(expressions.has("boundaries[1].p")) << r.out;
+    EXPECT_FALSE(expressions["boundaries[1].p"].has("case_variables")) << r.out;
+}
+
+TEST(CliTest, KeyCatalogHasNoValueStandingForOffOrAutomatic) {
+    SKIP_UNDER_MPI();
+    const Result all = run({"list", "keys", "--format", "json"}, true);
+    ASSERT_EQ(all.status, 0) << all.err;
+    const json::Value catalog = json::parse(all.out)["keys"];
+    // A key with no default says what leaving it out means ("unset") instead of a sentinel default
+    const auto sentinel = [](const std::string & text) {
+        if (text == "\"\"" || text == "''") return true;
+        char * end = nullptr;
+        const double x = std::strtod(text.c_str(), &end);
+        return end != text.c_str() && *end == '\0' && (x < 0.0 || !std::isfinite(x) || std::abs(x) >= 1e15);
+    };
+    for (const std::string & key : catalog.keys()) {
+        const json::Value & entry = catalog[key];
+        if (const json::Value * d = entry.find("default")) {
+            EXPECT_FALSE(sentinel(d->string)) << key << " = " << d->string;
+        }
+        if (const json::Value * by_dim = entry.find("defaults_by_dim")) {
+            for (const std::string & dim : by_dim->keys()) {
+                EXPECT_FALSE(sentinel((*by_dim)[dim].string)) << key << " (" << dim << "D) = " << (*by_dim)[dim].string;
+            }
+        }
+    }
+    EXPECT_EQ(catalog["run.t_wall_stop"]["unset"].string, "no wall-clock limit");
+    const Result text = run({"list", "keys", "run"}, true);
+    ASSERT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(has_row(text.out, {"run.t_wall_stop", "number", "s", "unset: no wall-clock limit"})) << text.out;
 }
 
 TEST(CliTest, ListKeysGivesWhatEachDescribedValueDoesAndCosts) {
@@ -1513,4 +1989,87 @@ TEST(CliTest, CompletionOffersPostDeriveOnlyTheFieldsItWrites) {
     for (std::string w; in >> w;) fish_words.push_back(w.substr(1, w.size() - 2));
     std::sort(fish_words.begin(), fish_words.end());
     EXPECT_EQ(fish_words, derived);
+}
+
+// mallard table check accepts the fixture tables and reports what the reader read, in the JSON a table
+// generator's conformance tests read; refuses a damaged table with the reader's reason and status 1; and
+// warns of a table a run warns of. Catches a summary of other fields than the table's (precision, axes,
+// provenance), a refusal that exits 0 or loses its reason, and a dropped transport warning.
+TEST(CliTest, TableCheckReadsTablesAsARunDoes) {
+    SKIP_UNDER_MPI();
+    const std::string fixture = source_dir() + "/test/data/flamelet/fixture_fpv.h5";
+    const Result r = run({"table", "check", fixture, "--format", "json"});
+    const json::Value v = json::parse(r.out);
+    EXPECT_EQ(v["schema"].string, interfaces::TABLE_CHECK.name);
+    EXPECT_EQ(v["version"].number, interfaces::TABLE_CHECK.version);
+#ifndef Mallard_HAS_HDF5
+    EXPECT_EQ(r.status, 1);
+    EXPECT_FALSE(v["valid"].boolean);
+    EXPECT_TRUE(contains(v["error"].string, "this build has no HDF5")) << r.out;
+#else
+    ASSERT_EQ(r.status, 0) << r.err;
+    EXPECT_TRUE(v["valid"].boolean);
+    EXPECT_TRUE(v["error"].is_null());
+    EXPECT_TRUE(v["warnings"].array.empty());
+    const json::Value & t = v["table"];
+    EXPECT_EQ(t["model"].string, "fpv");
+    EXPECT_EQ(t["thermodynamics"].string, "saghafian2015");
+    EXPECT_EQ(t["transport"].string, "unity-lewis");
+    EXPECT_EQ(t["pressure"].number, 101325.0);
+    EXPECT_EQ(t["precision"].string, "float64");
+    ASSERT_EQ(t["axes"].array.size(), 3u);
+    const json::Value & sz = t["axes"].array[1];
+    EXPECT_EQ(sz["name"].string, "SZ");
+    EXPECT_EQ(sz["nodes"].number, 3);
+    EXPECT_EQ(sz["of"].string, "Z");
+    EXPECT_TRUE(t["axes"].array[0]["of"].is_null());
+    bool bounds = false;
+    for (const json::Value & f : t["fields"].array) {
+        if (f["name"].string != "C_MAX") continue;
+        bounds = true;
+        EXPECT_EQ(f["axes"].array.size(), 2u);
+        EXPECT_EQ(f["precision"].string, "float64");
+    }
+    EXPECT_TRUE(bounds) << r.out;
+    const json::Value & p = t["provenance"];
+    EXPECT_EQ(p["generator"]["name"].string, "mallard-test-fixture");
+    EXPECT_EQ(p["generator"]["version"].string, "3");
+    EXPECT_EQ(p["created"].string, "2026-11-29T00:00:00Z");
+    EXPECT_EQ(p["mechanism"]["sha256"].string, "0efc6c52862741a29e0c29b65d979c7d8cb409db5282bca83b9c5437b3d8c8d4");
+    EXPECT_EQ(p["dependencies"]["h5py"].string, "3.16.0");
+
+    const Result f32 = run({"table", "check", source_dir() + "/test/data/flamelet/fixture_fpv_f32.h5", "--format", "json"});
+    ASSERT_EQ(f32.status, 0) << f32.err;
+    EXPECT_EQ(json::parse(f32.out)["table"]["precision"].string, "float32");
+
+    const Result text = run({"table", "check", fixture});
+    EXPECT_EQ(text.status, 0) << text.err;
+    EXPECT_TRUE(has_row(text.out, {"SZ", "3", "0", "1", "1", "ZVAR", "normalized-variance of Z"})) << text.out;
+
+    fs::copy_file(fixture, "table_check_damaged.h5", fs::copy_options::overwrite_existing);
+    fs::resize_file("table_check_damaged.h5", fs::file_size(fixture) - 8);
+    const Result damaged = run({"table", "check", "table_check_damaged.h5", "--format", "json"});
+    EXPECT_EQ(damaged.status, 1);
+    const json::Value refused = json::parse(damaged.out);
+    EXPECT_FALSE(refused["valid"].boolean);
+    EXPECT_TRUE(refused["table"].is_null());
+    EXPECT_TRUE(contains(refused["error"].string, "table_check_damaged.h5: it is not an HDF5 file, or it is damaged"))
+        << damaged.out;
+    EXPECT_EQ(damaged.err.rfind("error E-TABLE: mallard table check: ", 0), 0u) << damaged.err;
+
+    fs::copy_file(fixture, "table_check_transport.h5", fs::copy_options::overwrite_existing);
+    {
+        const std::lock_guard<std::mutex> lock(h5::mutex());
+        const h5::Handle h5(H5Fopen("table_check_transport.h5", H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, "opening");
+        const h5::Handle model_data(H5Gopen2(h5, "model_data", H5P_DEFAULT), H5Gclose, "model_data");
+        h5::check(H5Adelete(model_data, "transport"), "transport");
+        h5::write_string_scalar_attribute(model_data, "transport", "mixture-averaged");
+    }
+    const Result other = run({"table", "check", "table_check_transport.h5", "--format", "json"});
+    EXPECT_EQ(other.status, 0) << other.err;
+    const json::Value warned = json::parse(other.out);
+    ASSERT_EQ(warned["warnings"].array.size(), 1u) << other.out;
+    EXPECT_EQ(warned["warnings"].array[0]["code"].string, "W-TABLE-TRANSPORT");
+    EXPECT_EQ(warned["table"]["transport"].string, "mixture-averaged");
+#endif
 }

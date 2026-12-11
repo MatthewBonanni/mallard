@@ -1,16 +1,23 @@
 {
+ "description": "`high_order` (TENO-E 5), `second_order` (MUSCL), `first_order`, `les` (second order) or `reacting` (second order): a validated combination of `face_reconstruction` (`type` and its `order` or `limiter`), `riemann_solver`, `convective_flux`, `time_integrator` and `[run] cfl`, each used only where the input does not set that key (a reconstruction option only when the reconstruction type is the preset's; `cfl` only when `[run]` sets neither `cfl` nor `dt`). What each chooses and why: [Numerics: presets](docs/guide/numerics.md#presets). `robust` and `accurate`, their names before 0.10, were removed in 0.11.0; `mallard input upgrade` rewrites them to `second_order` and `high_order`. Default: `high_order` when the input has no `[numerics.face_reconstruction]` table; none (the defaults below) when it has one",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numerics",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/detonation_1d/input.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
+  "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",
+  "tools/dev/catalog_inputs/2d/named_liquid.toml",
+  "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml",
   "tools/dev/catalog_inputs/2d/sector.toml",
   "tools/dev/catalog_inputs/2d/solid_particles.toml",
   "tools/dev/catalog_inputs/3d/flamelet.toml",

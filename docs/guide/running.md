@@ -9,8 +9,10 @@ A running `mallard` takes requests from signals, from `mallard ctl` and, optiona
 | `mallard ctl <run-dir> status` | Step, `t`, `dt`, CFL number, progress, wall time per step, cells per second, ETA, memory of rank 0's process (and of its GPU), the diagnostics of the last progress row, and the state of each [trigger](#triggers) |
 | `mallard ctl <run-dir> checkpoint` | As `SIGUSR1`; replies with the restart file once it is written |
 | `mallard ctl <run-dir> stop` | As `SIGTERM`; replies with the restart file once the run has ended |
-| `mallard ctl <run-dir> set <key>=<value> ...` | Change settings from the next step on: `n_steps`, `t_stop`, `t_wall_stop` (0 removes a limit; one must remain; times in seconds or with a unit, e.g. `t_wall_stop=2h`), `check_interval`, `write_data.<prefix or index>.interval` or `.time_interval` (whichever the writer has), `probes.<name>.interval` or `.time_interval`, `forces.<zone>.interval`, `integrals.interval`. Other keys are refused |
+| `mallard ctl <run-dir> set <key>=<value> ...` | Change settings from the next step on: `n_steps`, `t_stop`, `t_wall_stop` (0 removes a limit; one must remain; times in seconds or with a unit, e.g. `t_wall_stop=2h`), `check_interval`, `control_file_interval`, `write_data.<prefix or index>.interval` or `.time_interval` (whichever the writer has), `probes.<name>.interval` or `.time_interval`, `forces.<zone>.interval`, `integrals.interval`. `mallard ctl` refuses other keys, and values of the wrong type, before sending; `mallard version --format json` lists the keys under `control.settings` |
 | `STOP`, `CHECKPOINT` files | With `[run] control_file_interval`, as `stop` and `checkpoint` (and at the same step as they would act); the file is removed once seen |
+| `SET` file | With `[run] control_file_interval`, as `set`: lines of `key = value`, the keys `set` takes; the file is removed once read, and the run log is the reply |
+| `mallard -i input.toml --set <key>=<value>` | As `set`, before the first step: the same keys and checks, a refused one an error. Repeat it for several |
 
 ```bash
 $ mallard ctl runs/cylinder status
@@ -26,7 +28,46 @@ $ mallard ctl runs/cylinder stop
 stopped at step 12415, t = 0.82239; restart: restart_012415.restart
 ```
 
-Restarts on request go to the `[[write_data]]` restart writers, or to `restart_<step>.restart` in the working directory if there is none. `mallard ctl` talks to rank 0 through the Unix-domain socket `mallard.sock` in the directory the run was started from, readable and writable by its owner only, so it must run on rank 0's node (in Kubernetes: `kubectl exec`). `[run] control_socket = false` turns the socket off.
+Restarts on request go to the `[[write_data]]` restart writers, or to `restart_<step>.restart` in the working directory if there is none. On rank 0's node, `mallard ctl` talks to the run through the Unix-domain socket `mallard.sock` in the directory the run was started from, readable and writable by its owner only; from anywhere else it finds its own way to the run (below). `[run] control_socket = false` turns the socket off.
+
+### Controlling a run from anywhere
+
+`mallard ctl` takes a run directory or a run ID, and needs neither a login on rank 0's node nor control files:
+
+```bash
+$ mallard ctl 3a256c99-a024-4845-8b46-5848d430e28b stop
+stopped at step 20481, t = 1.2742; restart: solut/restart_020481.restart
+$ mallard ctl runs/cylinder checkpoint --wait accepted --format json
+{"schema":"mallard-run-control","version":2,"id":"c1a7...","route":"srun","status":"accepted",...}
+```
+
+<a id="the-endpoint-record"></a>**The endpoint record.** At start, before its setup, rank 0 writes `mallard.run.json` in the run directory: the run ID, the `mallard` executable, rank 0's host and PID, the number of ranks, the socket, the scheduler job (Slurm job and step, PBS or LSF job, or the Kubernetes pod and namespace, from `MALLARD_POD` and `MALLARD_NAMESPACE` or the pod's own), the run log, and the state: `setup`, `running` (from the first status it publishes, after the start's output), then `ended` with the outcome. A copy goes to the run registry, `$XDG_STATE_HOME/mallard/runs/<run_id>.json` (`~/.local/state/mallard/runs`, shared by a cluster's nodes with the home directory), so that the run ID alone finds the run; entries of runs ended more than 30 days ago are removed. `MALLARD_RUN_REGISTRY` names another directory, or `off`.
+
+**Routes.** `mallard ctl` tries these in order and takes the first that reaches the run:
+
+| Route | When | How |
+|---|---|---|
+| Socket | on rank 0's host | `mallard.sock` |
+| Slurm | a Slurm job, `srun` here | `srun --jobid=JOB --overlap -w NODE mallard ctl --direct DIR ...` |
+| Kubernetes | a pod, `kubectl` here | `kubectl exec -n NAMESPACE POD -- mallard ctl --direct DIR ...` |
+| SSH | a PBS or LSF job on another node | `ssh NODE mallard ctl --direct DIR ...` |
+| Signal | `stop` (`SIGUSR2`) and `checkpoint` (`SIGUSR1`) | `kill` on rank 0's host, else `scancel --signal`, `qsig -s`, `bkill -s` |
+| Control file | only with `--allow-files`, and `[run] control_file_interval` set | `STOP`, `CHECKPOINT` in the run directory |
+
+When the program of a route is not where `mallard ctl` runs (a GUI on a laptop, a run in a pod), the error names the command to run where it is (`route_hint`).
+
+**Acknowledgments.** Each request has an ID (`--id`, or a new UUID). The run answers on the socket at once (`accepted`, with the step), then once it has acted (`done`, with the restart file or each setting's result) or `refused` (with the reason). `--wait accepted` returns after the first answer; the default waits for the second. Every request is a `control` record of the run log, with its ID, action, source (`socket`, `signal`, `file`), status, step, `t` and result; for a signal or file, which carry no ID, `mallard ctl` waits for the record of that action after it sent it. `--timeout` bounds the wait (default 30 s for `accepted`, none for `done`). The JSON (`--format json`, and the session's [`run.control`](session.md#requests)) follows the schema `mallard-run-control`, version 2.
+
+**Detached runs.** `mallard -i input.toml --detach` starts the run in a session of its own, with its output in `mallard.out`, and returns once the endpoint record is written, printing the run ID, directory and PID as JSON (schema `mallard-run-launch`). The session's [`run.launch`](session.md#requests) does the same, also under `mpirun`, `mpiexec` or `srun`.
+
+Control files work from anywhere the run directory is visible (a login node, a GUI, a job script), without a process on rank 0's node. Rank 0 looks for them in the directory the run was started from every `[run] control_file_interval` steps; left out, it never does (`set control_file_interval=0` turns them off again), and `--set control_file_interval=10` turns them on without editing the input. A `SET` file holds one setting per line, `#` starting a comment; write it under another name and rename it to `SET`, so the run never reads half of it:
+
+```bash
+$ mallard -i input.toml --set control_file_interval=10 --set t_wall_stop=11h
+$ printf 't_stop = 3.0\nwrite_data.flow.time_interval = 50 ms\n' > SET.new && mv SET.new SET
+```
+
+Each setting applied, from `mallard ctl set`, a `SET` file or `--set`, is a line of the log and an `event` record of kind `set` in [`mallard.jsonl`](output.md#run-record-mallardjsonl), with its `source` (`"mallard ctl"`, `"SET file"`, `"--set"`) and the `setting` as given (`"t_stop=3.0"`). A `SET` file's refused settings are a warning ([`W-SET-REFUSED`](#w-set-refused)) of the log and the run log; the others are applied. The run block keeps the input as the run read it: [`mallard pack`](output.md#sharing-a-run-mallard-pack) repeats `--set` in its rerun command, and lists the later changes in its notes.
 
 Exit statuses are 0 at a stop condition (`n_steps`, `t_stop`, `t_wall_stop`, a [trigger](#triggers)), 1 on errors (including divergence) and 3 when stopped on request. The run record's [end record](output.md#run-record-mallardjsonl) says which, as its `outcome`, with the last snapshot and restart file written; `mallard info <run-dir>` shows it. `t_wall_stop` is reached on whichever rank gets there first, and every rank stops after the same next step.
 
@@ -53,7 +94,7 @@ do = ["checkpoint", "write flow"] # the prefix of a [[write_data]] entry
 
 [[triggers]]
 name = "settled"
-when = "t > 0.02 and abs(forces_cylinder_Fx_pressure) < 1e-3"
+when = "t > 0.02 and abs(forces_cylinder_F_X_PRESSURE) < 1e-3"
 for = 0.005                       # held this long (seconds of simulated time)
 do = "stop"
 
@@ -74,17 +115,51 @@ do = ["stop statistics", "log averages from 0 to {t} s", "set write_data.flow.ti
 **Names in `when`.** `t` (s), `step`, `dt` (the last step's, s) and `wall`
 (seconds since the solver started, rank 0's), and the latest value of every
 monitored quantity, named after its file's column with the monitor's name in
-front:
+front (columns are uppercase, like field names):
 
 | Monitor | Names |
 |---|---|
-| `[integrals]` | `integrals_<column>`, e.g. `integrals_kinetic_energy` |
-| `[[forces]]` | `forces_<zone>_<column>`, e.g. `forces_cylinder_Fx_pressure`, `forces_wall_Q` |
-| `[[probes]]` reductions | `<probe>_<reduction>_<variable>`, e.g. `combustor_max_T`, `inlet_integral_MASS_FLUX` |
+| `[integrals]` | `integrals_<column>`, e.g. `integrals_KINETIC_ENERGY` |
+| `[[forces]]` | `forces_<zone>_<column>`, e.g. `forces_cylinder_F_X_PRESSURE`, `forces_wall_Q` |
+| `[[probes]]` reductions | `<probe>_<REDUCTION>_<variable>`, e.g. `combustor_MAX_T`, `inlet_INTEGRAL_MASS_FLUX` |
 | `[[probes]]` of one point | `<probe>_<variable>`, e.g. `outlet_T` |
-| [`[statistics.convergence]`](statistics.md#convergence-statisticsconvergence) | `convergence_<column>`, e.g. `convergence_stationary`, `convergence_converged`, `convergence_integrals_kinetic_energy_ci` |
+| [`[statistics.convergence]`](statistics.md#convergence-statisticsconvergence) | `convergence_<column>`, e.g. `convergence_STATIONARY`, `convergence_CONVERGED`, `convergence_integrals_KINETIC_ENERGY_CI` |
+| [Residuals](output.md#run-health-events) of the progress rows (`health.residuals`) | `residuals_RHO`, `residuals_MOMENTUM`, `residuals_ENERGY` |
 
 Characters other than letters, digits and `_` in these names become `_`.
+
+**Residuals.** The residuals are computed at progress rows (every
+`[output] check_interval` steps), on the host, and a condition reads those of
+the last row from the step after it, so a trigger such as `when =
+"residuals_RHO < 1e-8 and residuals_MOMENTUM < 1e-8 and residuals_ENERGY <
+1e-8"` stops a steady run one step after the row that meets it. Before the
+first row with residuals they are unknown, and a condition reading them is
+false. On GPUs the steps queued ahead of the host stop at each row while a
+trigger reads them. They need `[output] health` and `[run] keep_last_good`
+(both on by default); a condition that reads them in a run with either off is
+an input error.
+
+```toml
+[[triggers]]
+name = "steady"
+when = "residuals_RHO < 1e-8 and residuals_MOMENTUM < 1e-8 and residuals_ENERGY < 1e-8"
+do = "stop"
+```
+
+**Reductions over a region.** `<reduction>(<field>, "<region>")` reduces a
+field over a region at every step without a `[[probes]]` entry:
+`max(T, "domain") > 2500`, `integral(RHO, "combustor") < 0.1`, `{mean(P,
+'inlet')}` in a log message. The reductions are those of region probes,
+`integral`, `mean`, `favre`, `min`, `max` and `rms`; the field is any field a
+probe takes, one component of a vector (`U_X`); the region is `"domain"`, a
+named region, a cell zone or a boundary zone. The run reduces the fields each
+region is read with in a probe of its own, every step and on the device as
+other probes, and writes it nowhere; the `values` of a firing name it as the
+condition does. In TOML, write the condition in single quotes (`when =
+'max(T, "domain") > 2500'`) or the region in them (`"max(T, 'domain') >
+2500"`). A probe of a large region reduced every step costs a reduction of
+its cells per step; a `[[probes]]` region probe written every n steps is the
+cheaper choice when the condition can wait for it.
 A misspelled name is an input error (also of `mallard check`) that lists
 the names the run has.
 
@@ -159,7 +234,7 @@ compares `t` with (a landing time), so prefer `>=`.
 
 ## MPI launchers and Slurm
 
-`mpirun` and `mpiexec` forward `SIGUSR1` and `SIGUSR2` to every rank, but Open MPI ends the job on `SIGTERM` and `SIGINT` without letting the ranks finish their step: send `SIGUSR2` to `mpirun` to stop, or use `mallard ctl`. Some MPI distributions start the real launcher from a wrapper that does not pass signals on: the NVIDIA HPC SDK's `mpirun` runs HPC-X's `ompi/bin/.bin/mpirun` from a script, and a signal to the wrapper ends the wrapper and leaves the run going. Signal the launcher it starts, or use `mallard ctl`. Slurm's `scancel` signals every task directly, so `scancel --signal=TERM` works, as does `#SBATCH --signal=USR2@120` for a restart two minutes before the time limit.
+`mpirun` and `mpiexec` forward `SIGUSR1` and `SIGUSR2` to every rank, but Open MPI ends the job on `SIGTERM` and `SIGINT` without letting the ranks finish their step: send `SIGUSR2` to `mpirun` to stop, or use `mallard ctl`. Some MPI distributions start the real launcher from a wrapper that does not pass signals on: the NVIDIA HPC SDK's `mpirun` runs HPC-X's `ompi/bin/.bin/mpirun` from a script, and a signal to the wrapper ends the wrapper and leaves the run going. Signal the launcher it starts, or use `mallard ctl`. Slurm's `scancel` signals every task directly, so `scancel --signal=TERM` works, as does `#SBATCH --signal=USR2@120` for a restart two minutes before the time limit. A run reads the job's end from `SLURM_JOB_END_TIME` and warns ([`W-HEALTH-JOB-TIME`](output.md#w-health-job-time)) when the job will end before the run does.
 
 ## Divergence
 
@@ -280,6 +355,7 @@ end the run with exit status 1; warnings (`W-`) do not.
 | <a id="e-run"></a>`E-RUN` | The run stopped on an error after its setup: a file it cannot write, memory it cannot allocate, a failure of a library | The message says what failed |
 | <a id="e-diverged"></a>`E-DIVERGED` | The solution diverged: cells with a non-finite value, or a non-positive density or pressure ([Divergence](#divergence)) | The [divergence report](#the-divergence-report) ranks the likely causes, each with what to try |
 | <a id="w-health-margin"></a>`W-HEALTH-MARGIN` | At a progress row, a density or pressure below 1e-3 of its mean, or a negative mass fraction: the run is close to failing there ([Run health](output.md#run-health)) | Look at the place the message gives; the remedies are those of a divergence |
+| `W-HEALTH-CFL-LIMIT`, `W-HEALTH-CFL-SPIKE`, `W-HEALTH-DT-COLLAPSE`, `W-HEALTH-REJECTED-STEPS`, `W-HEALTH-STALL`, `W-HEALTH-JOB-TIME`, `W-HEALTH-LEDGER`, `W-HEALTH-NONFINITE` | The [run health events](output.md#run-health-events): the CFL number above its limit or spiking, the stable time step collapsing, rejected steps, a steady run's residual stalling, the scheduler's job ending before the run, the conservation ledger, a monitored value that is not finite | What the table there says for each |
 | <a id="w-restart-skipped"></a>`W-RESTART-SKIPPED` | `--restart latest` passed over a restart file it cannot read, or one that is truncated | None needed: the run starts from the newest complete one |
 | <a id="w-mesh-differs"></a>`W-MESH-DIFFERS` | A restart file, or the snapshot `mallard post` reads, was written on a mesh file of other contents with as many cells | Check that the case's mesh is the run's |
 | <a id="w-snapshot-index"></a>`W-SNAPSHOT-INDEX` | A resumed run's snapshot index lists fewer snapshots than were written up to the restart time | None needed: the numbering continues after the snapshots on disk, which are never overwritten |
@@ -290,9 +366,12 @@ end the run with exit status 1; warnings (`W-`) do not.
 | <a id="w-teno-cache"></a>`W-TENO-CACHE` | TENO's stencil cache file cannot be written; the next run of the mesh builds its stencils again | Check the directory and its permissions ([Reconstruction](numerics.md#reconstruction)) |
 | <a id="w-quadrature-weights"></a>`W-QUADRATURE-WEIGHTS` | A quadrature rule with negative weights is in use, which can amplify rounding errors | Report it with the message |
 | <a id="w-signal-handlers"></a>`W-SIGNAL-HANDLERS` | A library replaced Mallard's signal handlers during setup; they are restored | None needed |
-| <a id="w-control-socket"></a>`W-CONTROL-SOCKET` | No control socket for `mallard ctl`: `mallard.sock` is not a socket, another run answers on it, or it cannot be made | Start each run in a directory of its own, or set `[run] control_socket = false` |
+| <a id="w-control-socket"></a>`W-CONTROL-SOCKET` | No control socket for `mallard ctl`: `mallard.sock` is not a socket, another run answers on it, or it cannot be made; or the endpoint record `mallard.run.json` cannot be written | Start each run in a directory of its own, or set `[run] control_socket = false` |
+| <a id="e-control"></a>`E-CONTROL` | A control request was refused (an unknown action or setting), or the run ended before acting on it | The reply's message says which; see [Controlling a run from anywhere](#controlling-a-run-from-anywhere) |
+| <a id="w-set-refused"></a>`W-SET-REFUSED` | A setting of a `SET` file was refused: a key `mallard ctl set` does not change, or a value it does not accept; the others of the file are applied | Fix the line the message names and write the file again ([Run control](#running-and-controlling-jobs)) |
 | <a id="w-run-report"></a>`W-RUN-REPORT` | `report.html` cannot be written; the run goes on without it | Check the path and its permissions; `mallard info RUN_DIR --html` builds it from `mallard.jsonl` later |
 | <a id="w-extract-averaged"></a>`W-EXTRACT-AVERAGED` | `mallard post extract` leaves out probes that average over the run's steps, which a snapshot cannot give | Use the probes' own files from the run |
+| <a id="w-convergence-nonfinite"></a>`W-CONVERGENCE-NONFINITE` | A signal of `[statistics.convergence]` had a sample that is not finite (NaN or infinite, or so large its sums overflow): the run diverged. `CONVERGED` stays 0 for the rest of the run, `<signal>_NONFINITE` counts such samples, and they are left out of the other values | Find why the monitored value is not finite: a diverging solution, a probe without a value at a write ([Convergence statistics](statistics.md#convergence-statisticsconvergence)) |
 | <a id="w-pack-rerun"></a>`W-PACK-RERUN` | `mallard pack` wrote the archive, but a rerun from it may differ from the run: a file it read is outside the run directory or named by an absolute path, a setting changed while it ran, or the run did not end | Copy the files into the run directory and use relative paths; repeat `mallard ctl` changes by hand; pack a run that ended |
 
 The other commands' errors have codes too, printed the same way: `error E-USAGE: mallard check: unknown option
@@ -312,7 +391,9 @@ command's own failure status (1, or 3 for `mallard diff`; [Command line](cli.md)
 | <a id="e-input-upgrade"></a>`E-INPUT-UPGRADE` | `mallard input upgrade` cannot open or parse the input file | Fix the file's TOML syntax at the line the message gives |
 | <a id="e-extract"></a>`E-EXTRACT` | `mallard post extract` cannot set up the case or read its output | The message names the input key or file ([Probes of existing output](probes.md#probes-of-existing-output)) |
 | <a id="e-convergence"></a>`E-CONVERGENCE` | `mallard post convergence` cannot read a run or compare the runs | The message names the run ([Grid convergence](convergence.md)) |
+| <a id="e-signal"></a>`E-SIGNAL` | `mallard post signal` cannot read the file, or it lacks the column, point or samples asked for | The message names the option and what it accepts ([Spectra and statistics of a column](output.md#spectra-and-statistics-of-a-column-mallard-post-signal)) |
 | <a id="e-pack"></a>`E-PACK` | `mallard pack` cannot write the archive, or `--verify` finds one that is not of `mallard pack` or of a newer version | The message names the file |
+| <a id="e-table"></a>`E-TABLE` | `mallard table check` refused the table, or the build has no HDF5 | The message is the reason a run would give ([Tabulated chemistry](flamelet.md#checking-a-table-mallard-table-check)) |
 | <a id="w-option-deprecated"></a>`W-OPTION-DEPRECATED` | An option that is being removed: `mallard check --quality`, `mallard info --quality`, `mallard new --list` | Use the option the message names |
 
 ## compute-sanitizer

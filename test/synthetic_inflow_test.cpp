@@ -29,6 +29,14 @@
 
 namespace {
 
+/** @brief The synthetic turbulence of an inlet entry, read and made as the solver makes it. */
+SyntheticInflow inflow_of(const Input & boundary, const std::string & where, uint64_t stream, const Mesh & mesh,
+                          const std::vector<uint32_t> & faces, const std::vector<FacePoint> & points,
+                          const std::vector<int32_t> & chars) {
+    return SyntheticInflow(SyntheticInflow::read(boundary, where), InletProfile(boundary, where), stream, mesh, faces,
+                           points, chars);
+}
+
 constexpr double U0 = 1.0;
 
 /** @brief Reynolds stress list of the input: [xx, yy, (zz,) xy(, xz, yz)]. */
@@ -86,7 +94,7 @@ Sampled sample(const std::string & boundary, Mesh & mesh, uint32_t n_t, double d
     s.faces = zone_faces(mesh, "left");
     std::vector<int32_t> chars(s.faces.size());
     for (size_t i = 0; i < chars.size(); i++) chars[i] = static_cast<int32_t>(i);
-    SyntheticInflow inflow(parse_toml(boundary), "inlet", 0, mesh, s.faces, points_of(mesh, s.faces), chars);
+    SyntheticInflow inflow = inflow_of(parse_toml(boundary), "inlet", 0, mesh, s.faces, points_of(mesh, s.faces), chars);
     Kokkos::View<rtype *[N_DIM]> target("target", s.faces.size());
     auto h_target = Kokkos::create_mirror_view(target);
     for (uint32_t k = 0; k < n_t; k++) {
@@ -304,8 +312,8 @@ TEST(SyntheticInflowTest, FluctuationsRideOnAMeanOfTime) {
     }
     for (const bool zero_net_flux : {true, false}) {
         const Input timed_input = parse_toml(inlet_with_mean(u_x, zero_net_flux));
-        SyntheticInflow steady(parse_toml(isotropic_inlet(zero_net_flux)), "steady", 0, *mesh, faces, points_of(*mesh, faces), chars);
-        SyntheticInflow timed(timed_input, "timed", 0, *mesh, faces, points_of(*mesh, faces), chars);
+        SyntheticInflow steady = inflow_of(parse_toml(isotropic_inlet(zero_net_flux)), "steady", 0, *mesh, faces, points_of(*mesh, faces), chars);
+        SyntheticInflow timed = inflow_of(timed_input, "timed", 0, *mesh, faces, points_of(*mesh, faces), chars);
         TimedInletTargets means;
         means.add(timed_input, "timed", chars, x, n_in);
         means.finish();
@@ -375,9 +383,9 @@ TEST(SyntheticInflowTest, FieldDependsOnlyOnTimeAndSeed) {
     const std::vector<uint32_t> faces = zone_faces(*mesh, "left");
     std::vector<int32_t> chars(faces.size());
     for (size_t i = 0; i < chars.size(); i++) chars[i] = static_cast<int32_t>(i);
-    SyntheticInflow a(parse_toml(isotropic_inlet(true)), "a", 0, *mesh, faces, points_of(*mesh, faces), chars);
-    SyntheticInflow b(parse_toml(isotropic_inlet(true)), "b", 0, *mesh, faces, points_of(*mesh, faces), chars);
-    SyntheticInflow c(parse_toml(isotropic_inlet(true)), "c", 1, *mesh, faces, points_of(*mesh, faces), chars);
+    SyntheticInflow a = inflow_of(parse_toml(isotropic_inlet(true)), "a", 0, *mesh, faces, points_of(*mesh, faces), chars);
+    SyntheticInflow b = inflow_of(parse_toml(isotropic_inlet(true)), "b", 0, *mesh, faces, points_of(*mesh, faces), chars);
+    SyntheticInflow c = inflow_of(parse_toml(isotropic_inlet(true)), "c", 1, *mesh, faces, points_of(*mesh, faces), chars);
     Kokkos::View<rtype *[N_DIM]> ua("ua", faces.size()), ub("ub", faces.size()), uc("uc", faces.size());
     for (double t : {0.0, 0.37, 5.0, 0.11}) a.fill(t, ua);
     b.fill(0.11, ub);
@@ -447,7 +455,7 @@ TEST(SyntheticInflowTest, InvalidInputIsRejected) {
     }
     // A value that is not a finite number in a column the profile reads is an error naming its file, line and
     // column; the columns it does not read (T, and the z columns in 2D) are not checked
-    const std::string not_finite = (scratch_dir() / "mallard_inflow_not_finite.csv").string();
+    const std::string not_finite = (rank_scratch_dir() / "mallard_inflow_not_finite.csv").string();
     {
         std::ofstream out(not_finite);
         out << "y,MEAN_U_X,MEAN_U_Y,MEAN_U_Z,COV_U_X_U_X,COV_U_Y_U_Y,COV_U_Z_U_Z,T\n"
@@ -461,7 +469,7 @@ TEST(SyntheticInflowTest, InvalidInputIsRejected) {
         EXPECT_NE(std::string(e.what()).find(not_finite + ":3: column MEAN_U_Y is \"nan\""), std::string::npos) << e.what();
     }
     // With a mean of t, each error names the key to change
-    const std::string csv = (scratch_dir() / "mallard_inflow_profile.csv").string();
+    const std::string csv = (rank_scratch_dir() / "mallard_inflow_profile.csv").string();
     {
         std::ofstream out(csv);
         out << "y,MEAN_U_X,MEAN_U_Y,MEAN_U_Z,COV_U_X_U_X,COV_U_Y_U_Y,COV_U_Z_U_Z\n"

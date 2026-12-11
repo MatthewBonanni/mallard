@@ -1,10 +1,12 @@
 {
- "default": "-1.0",
+ "description": "Absolute and relative tolerance: a step's error is the largest over cells and conservative variables (and partial densities) of `abs(e) / (abs_tolerance + rel_tolerance max(abs(U^n), abs(U^n+1)))`, which the controller keeps near 1. Default none: then `abs_tolerance` and `rel_tolerance` set them",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#numericserror_control",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],
- "type": "number"
+ "type": "number",
+ "unset": "abs_tolerance and rel_tolerance set the tolerances"
 }

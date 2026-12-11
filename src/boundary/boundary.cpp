@@ -34,9 +34,9 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
         {T::WALL_ADIABATIC, {}, {"u", "direction"}, wall},
         {T::WALL_ISOTHERMAL, {"T"}, {"u", "direction"}, wall},
         {T::WALL_HEAT_FLUX, {"q"}, {"u", "direction"}, wall},
-        {T::INLET_STATE, {"u", "p", "T"}, {"direction"}, {"nscbc", "turbulence", "composition", "u-field"}},
-        {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"composition"}},
-        {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"composition"}},
+        {T::INLET_STATE, {"u", "p", "T"}, {"direction"}, {"nscbc", "turbulence", "precursor", "composition", "u-field"}},
+        {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"nscbc", "composition"}},
+        {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"nscbc", "composition"}},
         {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc"}},
         {T::OUTLET_EXTRAPOLATION, {}, {}, {}},
         {T::FARFIELD, {"u", "p", "T"}, {}, {"u-field"}},
@@ -49,7 +49,8 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
 const std::vector<std::string> & boundary_option_keys(const std::string & option) {
     static const std::unordered_map<std::string, std::vector<std::string>> keys = {
         {"nscbc", {"nscbc"}},           {"average", {"average"}}, {"turbulence", {"turbulence"}},
-        {"wall_model", {"wall_model"}}, {"composition", {"X", "Y", "balance", "Z", "C"}}, {"u-field", {}},
+        {"precursor", {"precursor"}},   {"wall_model", {"wall_model"}},
+        {"composition", {"X", "Y", "balance", "Z", "C"}}, {"u-field", {}},
     };
     return keys.at(option);
 }
@@ -70,10 +71,10 @@ std::string guide(const std::string & anchor) { return "docs/guide/boundary_cond
                       .docs = guide(anchor)});
 }
 
-std::string quoted(const std::vector<std::string> & names) {
+std::string quoted(const std::vector<std::string> & names, const std::string & quote = "`") {
     std::string text;
     for (size_t i = 0; i < names.size(); i++) {
-        text += (i == 0 ? "" : (i + 1 == names.size() ? " or " : ", ")) + ("`" + names[i] + "`");
+        text += (i == 0 ? "" : (i + 1 == names.size() ? " or " : ", ")) + (quote + names[i] + quote);
     }
     return text;
 }
@@ -111,13 +112,19 @@ void read_nscbc(const Input & entry, const std::string & where, BoundaryConditio
     const Input & table = entry.at("nscbc");
     const std::string tw = where + ".nscbc";
     if (!table.is_table()) fail(entry, where, "nscbc", "must be a table", "Write nscbc = { L = ... }", anchor);
-    const bool inlet = bc.type == BoundaryType::INLET_STATE;
+    const bool inlet = bc.prescribes_composition();
     for (const char * key : {"sigma_T", "sigma_t"}) {
-        if (!inlet && table.as_table().entries().contains(key)) {
-            fail(table, tw, key, std::string("doesn't apply to an outlet's nscbc: it relaxes an inlet's ") +
-                                     (key[6] == 'T' ? "temperature" : "tangential velocity"),
-                 "Remove it", anchor);
+        if (bc.type == BoundaryType::INLET_STATE || !table.as_table().entries().contains(key)) continue;
+        const std::string what = key[6] == 'T' ? "temperature" : "tangential velocity";
+        if (!inlet) {
+            fail(table, tw, key, "doesn't apply to an outlet's nscbc: it relaxes an inlet's " + what, "Remove it",
+                 anchor);
         }
+        fail(table, tw, key,
+             "doesn't apply to the nscbc of `" + BOUNDARY_NAMES.at(bc.type) + "`, which imposes its " + what +
+                 (key[6] == 'T' ? (bc.type == BoundaryType::INLET_STAGNATION ? " (from T0 and the inflow speed)" : "")
+                                : " (along direction)"),
+             "Remove it; inlet_state's nscbc relaxes the " + what + " toward a target", anchor);
     }
     if (!table.contains("L")) {
         fail(table, tw, "L", "missing; nscbc needs L, a length of the domain",
@@ -136,16 +143,15 @@ void read_nscbc(const Input & entry, const std::string & where, BoundaryConditio
         return sigma / L;
     };
     bc.relax[Relax::ACOUSTIC] = contains_optional(table, "sigma") ? rate("sigma", 0.0_r) : 0.25_r / L;
-    // A turbulent inlet's incoming wave follows the target's own, which carries the target's
-    // transverse terms: by default it leaves out the face's, which would count them twice
-    bc.relax[Relax::BETA] = (inlet && InletProfile::turbulent(entry)) ? 0.0_r : -1.0_r;
+    // Transverse terms in an inlet's incoming wave hold its velocity off the target by beta T- / (K rho c)
+    bc.relax[Relax::BETA] = inlet ? 0.0_r : -1.0_r;
     if (contains_optional(table, "beta")) {
         bc.relax[Relax::BETA] = find_real(table, "beta", dim::none);
         if (!(bc.relax[Relax::BETA] >= 0.0_r && bc.relax[Relax::BETA] <= 1.0_r)) {
             fail(table, tw, "beta", "must be in [0, 1]", "", anchor);
         }
     }
-    if (inlet) {
+    if (bc.type == BoundaryType::INLET_STATE) {
         bc.relax[Relax::TEMPERATURE] = rate("sigma_T", -1.0_r);
         bc.relax[Relax::TANGENTIAL] = rate("sigma_t", -1.0_r);
     }
@@ -178,17 +184,28 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
     for (const auto & o : subtype.options) {
         for (const auto & k : boundary_option_keys(o)) taken.push_back(k);
     }
+    std::vector<std::string> not_taken;
     for (const auto & [key, owners] : key_owners()) {
-        if (!present(key) || std::find(taken.begin(), taken.end(), key) != taken.end()) continue;
+        std::vector<std::string> types;
+        for (const std::string & o : owners) types.push_back("\"" + o + "\"");
+        record_when("boundaries." + key, "type = " + quoted(types, ""));
+        if (std::find(taken.begin(), taken.end(), key) != taken.end()) {
+            input.as_table().contains(key);
+            continue;
+        }
+        not_taken.push_back(key);
+        if (!present(key)) continue;
         std::string message = "`" + key + "` doesn't apply to `" + type_str + "`";
         if (key == "nscbc" || key == "turbulence") message += " (not supported yet: " + PLANNED + ")";
         fail(input, where, key, message, "Use " + quoted(owners) + ", or remove " + key, anchor);
     }
+    input.as_table().not_applicable(not_taken);
     for (const auto & r : subtype.required) {
         if (r == "u" && bc.type == BoundaryType::INLET_STATE && present("turbulence") &&
             input.at("turbulence").is_table() && input.at("turbulence").as_table().entries().contains("profile")) {
             continue;  // the mean velocity is the profile's
         }
+        if (r == "u" && bc.type == BoundaryType::INLET_STATE && present("precursor")) continue;  // the planes'
         std::vector<std::string> alternatives;
         std::stringstream ss(r);
         std::string key;
@@ -220,6 +237,11 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
         fail(input, where, "turbulence", "`turbulence` needs `nscbc` on `inlet_state` (synthetic turbulence on "
                                          "inlets without nscbc is " + PLANNED + ")",
              "Add nscbc = { L = ... }", "synthetic-turbulence-turbulence");
+    }
+    if (present("precursor") && !bc.has(NSCBC)) {
+        fail(input, where, "precursor", "needs `nscbc` on `inlet_state`: the planes set the target velocity of the "
+                                        "characteristic inlet",
+             "Add nscbc = { L = ... }", "precursor-inflow-precursor");
     }
     if (present("profile") && !present("mdot")) {
         fail(input, where, "profile", "goes with mdot: it shapes a total flow rate across the inlet",

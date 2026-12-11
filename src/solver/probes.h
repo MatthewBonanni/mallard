@@ -44,6 +44,7 @@
 #include "data.h"
 #include "exact_sums.h"
 #include "probe_reduction.h"
+#include "scalar_reconstruction.h"
 #include "statistics.h"
 #include "wall_exchange.h"
 
@@ -58,6 +59,12 @@ class Extraction;
 struct Elements;
 }
 struct ProbeFluxes;
+struct Distribution;
+namespace node_projection {
+struct Layout;
+}
+class NodeProjection;
+struct NodeValues;
 
 /**
  * @brief The fields probes read. Point values need W of every local cell
@@ -84,6 +91,10 @@ struct ProbeFields {
     Kokkos::View<rtype *[3]> transport;                      // viscous mixtures: (cell, [mu, lambda, ...]), else empty
     WallModelFunctor wall_model = {};                        // wall-modeled runs, else empty
     const ProbeFluxes * fluxes = nullptr;                    // viscous runs (probe_fluxes.h)
+    const ScalarPointValues * species = nullptr;             // C0 projections of mass fractions (mixtures)
+    ScalarView scalars = {};                                 // mixtures: the cell scalars
+    const Distribution * distribution = nullptr;             // distributed runs: the halo's, for C0 projections
+    bool nccl = false;                                       // whose halo exchanges go through NCCL
 };
 
 /** @brief Reference state of C_f and C_p: dynamic pressure, pressure and flow direction. */
@@ -94,6 +105,13 @@ struct ProbeReference {
 };
 
 namespace probe {
+
+/** @brief An array a probe file writes beside its variables: its name, components and values. */
+struct GeometryArray {
+    std::string name;
+    int components;
+    std::vector<double> values;
+};
 
 /**
  * @brief The reference state {rho, u = [...], p} of the table ref (at key, for
@@ -184,7 +202,7 @@ class Probes {
                   const std::vector<std::string> & species_names, bool resume, bool viscous,
                   const std::vector<Data> & cell_data, const Statistics & statistics);
 
-        enum class Format { CSV, HDF5, VTP, VTKHDF };
+        enum class Format { CSV, HDF5, VTP, VTKHDF, PLANES };
         /** @brief A [[write_data]] snapshot of a region of lower dimension: point values on it. */
         struct Snapshot {
             std::string name;        // its prefix
@@ -201,6 +219,20 @@ class Probes {
         void add_snapshot(const Input & input, const Mesh & mesh, region::Regions & regions,
                           const std::vector<std::string> & species_names, bool resume, bool viscous,
                           const Input & entry, const Snapshot & snapshot, const std::vector<Data> & cell_data);
+        /** @brief Reads and checks [[probes]] without the mesh; fields registered with it are checked by init. */
+        void read(const Input & input, region::Regions & regions, const std::vector<std::string> & species_names,
+                  bool viscous);
+        /** @brief Reads and checks a snapshot entry of [[write_data]] without the mesh. */
+        void read_snapshot(const Input & input, region::Regions & regions,
+                           const std::vector<std::string> & species_names, bool viscous, const Input & entry,
+                           const Snapshot & snapshot);
+        /**
+         * @brief Adds a probe the run reads but does not write, list or record (a region reduction of a trigger's
+         *        condition), from entry, a [[probes]] table, after init.
+         */
+        void add_internal(const Input & input, const Mesh & mesh, region::Regions & regions,
+                          const std::vector<std::string> & species_names, bool viscous, const Input & entry,
+                          const std::vector<Data> & cell_data);
         /** @brief A restarted run at (step, t): next output times, and series cut back to t. */
         void resume(uint64_t step, rtype t);
 
@@ -210,7 +242,7 @@ class Probes {
          * @brief Whether the averaging probes need point values or gradients (ProbeFields::W current),
          *        transport, and, as all_gradients_due, the gradients of every cell and the wall model.
          */
-        std::tuple<bool, bool, bool> average_needs(bool wall_model) const;
+        std::tuple<bool, bool, bool> average_needs(bool wall_state) const;
         /** @brief Adds the samples at (step, t) to the time averages of the averaging probes (collective). */
         void sample_averages(uint64_t step, rtype t, const ProbeFields & fields);
         /**
@@ -264,17 +296,34 @@ class Probes {
         /** @brief Whether a probe due now samples point values (ProbeFields::W must then be current). */
         bool point_values_due(uint64_t step, rtype t) const;
         bool any_point_values() const;
+        /** @brief Whether a probe or snapshot reads the cell data array. */
+        bool reads(const Data & data) const;
         /** @brief Whether a probe due now needs the gradients (ProbeFields::W current) / mixture transport properties. */
         bool gradients_due(uint64_t step, rtype t) const;
         /**
          * @brief Whether a probe or snapshot due now (or forced) needs the gradients of every cell
-         *        and the wall model on the current state: diffusive fluxes, or, with a wall model,
-         *        any wall quantity.
+         *        and the wall model on the current state: diffusive fluxes, or, with wall_state (a wall
+         *        model, or the polynomial wall fluxes of viscous_gradients = "reconstruction"), any wall
+         *        quantity.
          */
-        bool all_gradients_due(uint64_t step, rtype t, bool wall_model, bool snapshots = false,
+        bool all_gradients_due(uint64_t step, rtype t, bool wall_state, bool snapshots = false,
                                bool force = false) const;
         bool transport_due(uint64_t step, rtype t) const;
         bool any_gradients() const;
+        /**
+         * @brief continuity = "C0" snapshots of the whole mesh and of volumes: sets nodes' point_field; once
+         *        the writers requested theirs, update_nodes fills its values.
+         */
+        void init_nodes(NodeValues & nodes, const Mesh & mesh, const std::vector<std::string> & species_names);
+        /** @brief Whether a C0 probe or projection samples mass fractions, from ProbeFields::species. */
+        bool point_species() const { return point_species_wanted; }
+        /** @brief Once the writers requested their fields: readies update_nodes (collective). */
+        void setup_nodes();
+        /**
+         * @brief Enqueues the requested fields at the mesh nodes, the C0 projection of fields (collective among
+         *        neighbors; capturable); the values hold them after a fence.
+         */
+        void update_nodes(const ProbeFields & fields);
         /** @brief Earliest output time of the time-based probes (infinity if none); with unstaged, of those the step
          *         graph does not evaluate. */
         rtype next_time(bool unstaged = false) const;
@@ -324,7 +373,7 @@ class Probes {
         /** @brief Adds staged averaging probe k's samples at (step, t) from record slot `slot` (collective). */
         void sample_staged_average(size_t k, uint64_t step, rtype t, uint64_t slot);
         /** @brief As average_needs, of the staged probes. */
-        std::tuple<bool, bool, bool> staged_needs(bool wall_model) const;
+        std::tuple<bool, bool, bool> staged_needs(bool wall_state) const;
         /**
          * @brief Enqueues staged moving probe k's covered cells at the device's time, and sets *overflow (device
          *        memory) to whether they are more than its staging holds.
@@ -335,9 +384,10 @@ class Probes {
         void evaluate_staged(size_t k, const ProbeFields & fields, const uint64_t * seq);
         /**
          * @brief Reduces staged probe k's values just evaluated on the device into out (device memory), as values()
-         *        holds them after the probe's write, if *due (device memory) is nonzero (collective).
+         *        holds them after the probe's write, if *due (device memory) is nonzero; with seq, also into record
+         *        slot (*seq - 1) % n_records of its staged_reductions, if it has them (collective).
          */
-        void reduce_staged(size_t k, const uint32_t * due, double * out) const;
+        void reduce_staged(size_t k, const uint32_t * due, double * out, const uint64_t * seq = nullptr) const;
         /** @brief Writes staged probe k at (step, t) from the values of record slot `slot` (collective). */
         void write_staged(size_t k, uint64_t step, rtype t, uint64_t slot);
 
@@ -347,7 +397,7 @@ class Probes {
         std::string set_time_interval(const std::string & name, rtype value, rtype t, bool snapshot = false,
                                       bool apply = true);
 
-        /** @brief Names of the monitored values: <probe>_<reduction>_<variable>, and <probe>_<variable> of one-point probes. */
+        /** @brief Names of the monitored values: <probe>_<REDUCTION>_<variable> (outlet_MEAN_P), and <probe>_<variable> of one-point probes. */
         std::vector<std::string> value_names() const;
         /** @brief The latest monitored values, as value_names(); NaN before a probe's first write. Rank 0 when distributed. */
         std::vector<double> values() const;
@@ -398,6 +448,14 @@ class Probes {
 
         /** @brief How point values are evaluated (before init): the face reconstruction's, or linear least squares. */
         void set_reconstruction(const FaceReconstruction * r);
+        /** @brief The halo C0 projections exchange through, in distributed runs (before init); nccl: with NCCL. */
+        void set_distribution(const Distribution * d, bool nccl) {
+            distribution_c0 = d;
+            nccl_c0 = nccl;
+        }
+        /** @brief The C0 projection of codes on the device (continuity = "C0"), and of a set of samples. */
+        struct Projection;
+        struct C0Samples;
         /** @brief The cell fields that regions defined by the solution read (before init). */
         void set_cell_fields(const region::CellFields & f) { cell_fields = f; }
         /** @brief Wall seconds spent placing regions defined by the solution, so far, and whether any probe has one. */
@@ -426,8 +484,21 @@ class Probes {
             Kokkos::View<rtype *[N_CONSERVATIVE]> inside_W;
             Kokkos::View<uint32_t *> unique_cells;  // cells of the inside samples, once each
             Kokkos::View<const uint32_t> unique_count;  // isosurfaces cut on the device: the first count() of them
+            // C0 projections of mass fractions: per unique cell its first sample (and the end), and the samples'
+            // mass fractions from ScalarPointValues
+            Kokkos::View<uint32_t *> unique_first;
+            Kokkos::View<rtype **, Kokkos::LayoutRight> species_points;
             Kokkos::View<rtype *[N_CONSERVATIVE]> W;
+            // Gradients of W at the samples from the polynomials' derivatives (polynomial_gradients): of the
+            // inside samples where the reconstruction has them (inside_exact), then of every sample, the cell's
+            // least-squares gradient where not (exact 0), the last slot of exact ones that of p / rho; and
+            // axisymmetric runs' radius of each sample
+            bool polynomial_gradients = false;
+            Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> inside_dW, dW;
+            Kokkos::View<uint8_t *> inside_exact, exact;
+            Kokkos::View<rtype *> radius;
             Kokkos::View<rtype **, Kokkos::LayoutRight> values;  // (local sample, variable)
+            std::shared_ptr<C0Samples> c0;  // continuity = "C0": the values are the C0 projection's at the samples
             // Staged probes: values of each record slot, (slot, local sample * variables)
             Kokkos::View<rtype **, Kokkos::LayoutRight, Kokkos::SharedHostPinnedSpace> staging;
 
@@ -442,6 +513,12 @@ class Probes {
             void select(const Mesh & mesh, const std::vector<uint32_t> & owned_cells, uint32_t n_variables);
             /** @brief The faces of a face set, sampled on their cell side. */
             void on_faces(const Mesh & mesh, const probe::FaceSet & set, uint32_t n_variables);
+            /**
+             * @brief Local sample i becomes the samples at points[first[i]] to points[first[i + 1]] in its cell,
+             *        with its face and normal: n_global in all, rank 0's row of each in row.
+             */
+            void expand(const Mesh & mesh, const std::vector<size_t> & first, const std::vector<probe::Point> & points,
+                        uint64_t n_global, std::vector<uint64_t> row, uint32_t n_variables);
             void evaluate(Sampling sampling, Kokkos::View<int32_t *> codes, const ProbeFields & fields,
                           const ProbeReference & reference, bool gradients, bool diffusive = false);
             /**
@@ -480,6 +557,18 @@ class Probes {
          *        point or points probes with any outside, or nothing is left.
          */
         static std::string clip_to_mesh(probe::Geometry & g, const Mesh & mesh, const std::string & key, size_t line);
+        /**
+         * @brief The values of codes at points[s] of the polynomial of cells[s], averaged over each group of
+         *        projection (sample s in slot slots(s)): rows of one value per code (collective).
+         */
+        static std::vector<double> project(const Mesh & mesh, const NodeProjection & projection,
+                                           const std::vector<uint32_t> & cells, const Kokkos::View<uint32_t *> & slots,
+                                           const std::vector<std::array<double, 3>> & points,
+                                           const Kokkos::View<int32_t *> & codes, bool gradients,
+                                           const ProbeFields & fields, const ProbeReference & reference);
+        struct NodeOutput;
+        std::shared_ptr<NodeOutput> node_output;
+        bool point_species_wanted = false;
 
         struct Probe {
             std::string name;
@@ -496,6 +585,7 @@ class Probes {
             std::vector<std::string> variables;  // written
             std::vector<std::string> value_kinds; // snapshot_block::value of each written variable
             snapshot_block::Reconstruction reconstruction;  // of the point values
+            std::string continuity;                          // "C0": the samples read the C0 projection
             std::vector<Location> locations;     // rank 0: of each located sample (node), in sample order
             std::string clipped;                 // JSON of the samples dropped outside the mesh, or empty
             std::string measures;                // filled regions: JSON of their own measures and in the domain
@@ -525,6 +615,7 @@ class Probes {
             bool from_region = false;
             bool resampled = false;  // a surface region on an n_points grid
             bool snapshot = false;   // of a [[write_data]] entry
+            bool internal = false;   // read by the run (triggers), never written or listed
             bool staged = false;     // evaluated in the step graph
             CellColumns cell_columns;
             // Staged: the device columns of cell_columns' fields
@@ -557,8 +648,13 @@ class Probes {
                 bool use_nccl = false;
             };
             std::shared_ptr<DeviceReduction> device_reduction;
+            // Reduced on the device for its writes (reduces_on_device): last of each record slot, instead of the
+            // samples' values; reduced_for_triggers: reduce_staged writes them where the triggers read theirs
+            Kokkos::View<double **, Kokkos::LayoutRight, Kokkos::SharedHostPinnedSpace> staged_reductions;
+            bool reduced_for_triggers = false;
             Samples nodes;
             Samples quadrature;  // curves with reductions; regions: the cells they cover
+            uint32_t lagrange_degree = 0;  // snapshots of surfaces and curves: elements as Lagrange cells (0: one sample each)
             std::shared_ptr<std::ofstream> out, out_reductions;
             std::unique_ptr<ProbeSpectra> spectra;
             std::shared_ptr<std::ofstream> out_spectra, out_reduction_spectra;
@@ -587,7 +683,7 @@ class Probes {
              */
             struct Motion {
                 const Mesh * mesh = nullptr;
-                std::shared_ptr<region::MovingFractions> fractions;
+                std::shared_ptr<const region::MovingFractions> fractions;
                 Kokkos::View<double *> volumes;
                 Kokkos::View<uint32_t *> covered;
                 Kokkos::View<double *> weights;
@@ -648,6 +744,39 @@ class Probes {
             void order_covered(uint32_t n, const uint32_t * cells, const double * weights);
             /** @brief The isosurface where the solution puts it at time t, and its samples (collective). */
             void extract(double t);
+            /**
+             * @brief continuity = "C0": an isosurface or cut plane of a snapshot, cut from the C0 projection of the
+             *        reconstruction; its point fields at the welded vertices, its cell fields per element.
+             */
+            struct Continuous {
+                std::shared_ptr<node_projection::Layout> layout;
+                uint32_t degree = 1;                    // of the projected field: the reconstruction's polynomials'
+                Kokkos::View<int32_t *> codes;          // the isosurface's field (a plane: unused), then point_variables'
+                std::vector<uint32_t> point_variables;  // the variables written as point data
+                std::vector<uint8_t> is_point;          // per variable
+                bool gradients = false;                 // a code reads the gradients at the nodes
+                bool plane = false;
+                std::array<double, 3> x{}, n{};         // a cut plane's point and normal
+                bool bounded = false;
+                std::array<double, 3> lo{}, hi{};       // a bounded cut plane's box
+                std::shared_ptr<const region::Region> surface;  // or a region's surface: its carrier's distance
+                uint32_t carrier = 0;
+                bool zone = false;                      // or boundary zones: the faces' boundary states averaged
+                double value = 0.0;                     // an isosurface's level
+                const Mesh * mesh = nullptr;
+                std::string summary;
+                // Rank 0: per welded vertex, the point variables' values and the unit normals
+                std::vector<double> point_values, point_normals;
+            };
+            std::shared_ptr<Continuous> continuous;
+            /** @brief Cuts the C0 surface of the current solution and selects its samples (collective). */
+            void extract_continuous(const ProbeFields & fields);
+            /** @brief Rank 0, boundary zones: the vertices shared by their faces (2D: by their segments), and NORMAL. */
+            void weld_zone();
+            /** @brief Rank 0, boundary zones: each vertex's point variables, the mean over its faces' of values. */
+            void average_zone(const std::vector<double> & values);
+            /** @brief Rank 0: the C0 surface's point data, its point variables then NORMAL. */
+            std::vector<probe::GeometryArray> continuous_point_arrays() const;
             /** @brief As extract, from the levels and values the step graph staged in record slot `slot` (collective). */
             void extracted(uint64_t slot);
             /** @brief Copies the crossed cells and their levels into record slot (*seq - 1) % n_records. */
@@ -682,6 +811,9 @@ class Probes {
             uint64_t n_evaluated() const { return codes.extent(0); }
             bool samples_nodes() const;
             bool samples_quadrature() const;
+            /** @brief Whether its writes need only last (no samples, averages, spectra or moving samples): staged,
+             *         its reductions are those of the device, and its samples' values stay there. */
+            bool reduces_on_device() const;
             /**
              * @brief Evaluates and gathers what a write needs (collective): rank 0 gets node and quadrature values.
              *        With a record slot, the slot's staged values instead.
@@ -689,6 +821,8 @@ class Probes {
             void sample(const ProbeFields * fields, std::vector<double> & nodes, std::vector<double> & quad,
                         int64_t slot = -1);
             void write_hdf5(uint64_t step, rtype t, const std::vector<double> & values) const;
+            /** @brief Format::PLANES: one plane file of the written variables, numbered by output time (or step). */
+            void write_plane(uint64_t step, rtype t, const std::vector<double> & values) const;
             /** @brief The snapshot block entry of written variable v (no units). */
             snapshot_block::Field field_of(size_t v) const {
                 snapshot_block::Field f;
@@ -710,20 +844,38 @@ class Probes {
             /** @brief Into last and measure: the reductions of the samples, by reduction then variable. */
             void reduce(const std::vector<double> & nodes, const std::vector<double> & quad);
             std::vector<double> reduction_terms;  // reused across writes
-            /** @brief Names of the reduced values in last: <reduction>_<variable>, moment_<vector>_<axis>. */
+            /** @brief Names of the reduced values in last: <REDUCTION>_<variable>, MOMENT_<vector>_<axis>. */
             std::vector<std::string> reduction_names() const;
             /** @brief Writes a row of the reductions in last. */
             void write_reductions(uint64_t step, rtype t) const;
             void write_spectra(uint64_t step, rtype t);
         };
-        /** @brief copy: with copies = "each", the index of the region's copy the probe covers (-1: all). */
-        void add(const Input & input, const Mesh & mesh, region::Regions & regions,
+        /** @brief The probes of [[probes]]; with a null mesh, read and checked only. */
+        void add_entries(const Input & input, const Mesh * mesh, region::Regions & regions,
+                         const std::vector<std::string> & species_names, bool resume, bool viscous,
+                         const std::vector<Data> * cell_data);
+        /**
+         * @brief copy: with copies = "each", the index of the region's copy the probe covers (-1: all); internal:
+         *        a probe the run reads but does not write (see add_internal).
+         */
+        void add(const Input & input, const Mesh * mesh, region::Regions & regions,
                  const std::vector<std::string> & species_names, bool resume, bool viscous, const Input & entry,
-                 const Snapshot * snapshot, const std::vector<Data> * cell_data, int32_t copy = -1);
+                 const Snapshot * snapshot, const std::vector<Data> * cell_data, int32_t copy = -1,
+                 bool internal = false);
         /** @brief A snapshot's samples of a region of lower dimension: one at each element's center. */
         static void select_snapshot_elements(Probe & p, const Mesh & mesh, const region::Region & r, uint32_t n_variables);
         static void select_snapshot_elements(Probe & p, const Mesh & mesh, const region::Elements & e, int dimension,
-                                             const std::string & summary, uint32_t n_variables);
+                                             const std::string & summary, uint32_t n_variables,
+                                             const std::vector<double> * vertex_values = nullptr);
+        /** @brief Rank 0: welds a C0 surface's gathered vertices (corners: rows of width, x then values). */
+        static void weld(Probe & p, const std::vector<double> & corners, const std::vector<size_t> & first,
+                         const std::vector<uint64_t> & order, size_t width);
+        /**
+         * @brief A snapshot's elements, one sample each, as Lagrange cells of degree p.lagrange_degree: triangles
+         *        and quadrilaterals (other polygons as triangles from their first vertex), curves in 2D, sampled at
+         *        their nodes in the element's cell (collective).
+         */
+        static void lagrange_elements(Probe & p, const Mesh & mesh);
         /**
          * @brief A filled region probe's samples: the owned cells with their weight f V.
          */
@@ -756,6 +908,12 @@ class Probes {
 
         std::vector<std::unique_ptr<Probe>> probes;
         snapshot_block::Reconstruction reconstruction{"linear_least_squares", 2, {"cell_average"}};
+        uint32_t polynomial_degree = 0;  // of the reconstruction's polynomials (TENO), 0 without
+        const Distribution * distribution_c0 = nullptr;
+        bool nccl_c0 = false;
+        /** @brief continuity = "C0" of a probe: its samples read the C0 projection of degree q (collective). */
+        void attach_c0(Samples & s, const Mesh & mesh, const std::vector<int32_t> & codes, bool gradients,
+                       uint32_t n_species) const;
         std::vector<std::string> statistics_variables;
         uint64_t average_interval = 1;
         rtype average_start = 0.0;

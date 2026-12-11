@@ -1,0 +1,116 @@
+# Liquid methane droplets evaporating and burning in hot air (2D build): the
+# spray-flame diagnostics of [[statistics.conditional]] with particles = true.
+#
+# A 2 cm x 1.5 cm box of air at 1400 K and 1 atm, periodic in x and open at the
+# top and bottom, set moving by an initial shear and cross flow. A band of
+# 480 parcels (200 droplets each) of liquid methane at 105 K and 60 um, two-way
+# coupled and evaporating by Abramzon-Sirignano, feeds methane vapor into the
+# air, which autoignites within 0.2 ms around the band (BFER two-step methane
+# chemistry). The droplets are gone by 0.67 ms.
+#
+# droplets.csv bins the droplets on the mixture fraction of the gas around
+# them: their PDF, their number per volume (NUMBER_DENSITY) and their
+# conditional diameter, evaporation rate and temperature; gas.csv bins the
+# gas on the same mixture fraction: its PDF, temperature and heat release.
+# tools/docs/particle_evaporation.py spray_conditional plots both.
+#
+# Run (from this directory):
+#   mallard -i input.toml
+[run]
+t_stop = 7.0e-4
+cfl = 0.8
+
+[mesh]
+type = "cartesian"
+Nx = 48
+Ny = 36
+Lx = 0.02
+Ly = 0.015
+
+[[periodic]]
+zones = ["left", "right"]
+
+[initialize]
+type = "analytical"
+p = "101325.0"
+T = "1400.0"
+u = ["4.0 + 3.0 * sin(2 * pi * y / 0.015)", "1.5 * sin(2 * pi * x / 0.02)"]
+X = { O2 = 0.21, N2 = 0.79 }
+
+[[boundaries]]
+name = "bottom"
+type = "outlet_pressure"
+p = 101325.0
+
+[[boundaries]]
+name = "top"
+type = "outlet_pressure"
+p = 101325.0
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+[numerics.face_reconstruction]
+type = "MUSCL"
+
+[physics]
+type = "navier_stokes"
+gas = "mixture"
+mechanism = "../../mechanisms/ch4_bfer.yaml"
+transport = "mixture_averaged"
+
+[chemistry]
+
+[output]
+check_interval = 1000
+[output.mixture]
+fuel = {Y = {CH4 = 1.0}}
+oxidizer = {X = {O2 = 0.21, N2 = 0.79}}
+
+[particles]
+type = "droplet"
+diameter = 60e-6
+temperature = 105.0
+evaporation = "abramzon_sirignano"
+coupling = "two-way"
+weight = 200.0
+velocity = [0.0, 0.0]
+deposition_width = 4e-4
+
+[particles.liquid]
+species = "CH4"
+density = 422.6
+specific_heat = 3480.0
+latent_heat = 510800.0
+boiling_temperature = 111.67
+critical_temperature = 190.56
+critical_pressure = 4.599e6
+
+[particles.lattice]
+lo = [0.001, 0.0062]
+hi = [0.019, 0.0088]
+n = [40, 12]
+
+[[particles.probes]]
+name = "all"
+fields = ["D_P"]
+interval = 200
+
+[statistics]
+t_start = 0.0
+interval = 10
+
+[[statistics.conditional]]
+on = "MIXTURE_FRACTION"
+particles = true
+bins = 40
+range = [0.0, 1.0]
+fields = ["D_P", "MDOT_P", "T_P"]
+file = "droplets.csv"
+
+[[statistics.conditional]]
+on = "MIXTURE_FRACTION"
+bins = 40
+range = [0.0, 1.0]
+fields = ["T", "HRR"]
+file = "gas.csv"

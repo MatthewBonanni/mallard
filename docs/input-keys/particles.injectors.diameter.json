@@ -1,0 +1,22 @@
+{
+ "description": "A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`\"solid\"`), default `[particles] diameter`",
+ "dimension": "length (m)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesinjectors",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t"
+  ]
+ },
+ "form": "table",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml"
+ ],
+ "type": "number|string"
+}

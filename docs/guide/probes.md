@@ -41,7 +41,7 @@ interval = 10
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
 [`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
 [`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
-and 4 more.
+and 8 more.
 
 ```toml
 # Wake survey: high-order point values on an arc, a VTK series for ParaView,
@@ -67,12 +67,13 @@ reductions = ["mean", "rms"]
 |---|---|---|
 | `name` | required | Names the files |
 | `fields` | required | `[statistics]` fields; `U`, `RHOU`, `Y_*` and `RHOY_*` expand to all components and species |
-| `type` | from the keys | `point`, `points` (`points` or `points_file`), `line`, `polyline`, `circle`, `arc`, `curve` (`x`, `y`, `z` of `s`), `cut_plane` (`point`, `normal`, optional `bounds`); 3D `surface` (`x`, `y`, `z` of `u`, `v`) |
+| `type` | from the keys | `point`, `points` (`points` or `points_file`), `line`, `polyline`, `circle`, `arc`, `curve` (`x`, `y`, `z` of `s`), `cut_plane` (`point`, `normal`, optional `bounds`), `plane` (a grid between corners `start` and `end`, [below](#planes-for-precursor-inflows)); 3D `surface` (`x`, `y`, `z` of `u`, `v`) |
 | `region` | none | Instead of `type`: a [region](geometry.md#regions) or its name, reduced over its cells ([below](#region-probes)) |
 | `n_points` | per type | Samples on a curve; `"cells"`: one per cell it crosses ([below](#curves-on-their-cells)); `[n_u, n_v]` on a surface; on a region, a grid ([below](#grids-in-regions)) |
 | `sampling` | `cell` | `cell`: the average of the cell holding each sample; `point`: the reconstruction's value at the sample (a filled region: its integral over the region, [below](#region-probes)) |
+| `continuity` | `discontinuous` | `C0`: point values of the continuous field the [C0 snapshots](output.md#continuous-surfaces) show, no jump between cells ([below](#continuous-values)) |
 | `interval` / `time_interval` | 1 step | Output times; `time_interval` shortens the step to land on them |
-| `format` | `csv` | `csv`, `hdf5` (one extensible file), `vtkhdf` (one VTKHDF file of every output, which ParaView opens as a time series) or `vtp` (one file per output and a `.pvd` series) |
+| `format` | `csv` | `csv`, `hdf5` (one extensible file), `vtkhdf` (one VTKHDF file of every output, which ParaView opens as a time series), `vtp` (one file per output and a `.pvd` series) or, for a `plane`, `planes` (one plane file per output, [below](#planes-for-precursor-inflows)) |
 | `reductions` | none (`region`: `integral`, `mean`, `min`, `max`) | `integral`, `mean`, `favre`, `min`, `max`, `rms` over the geometry; boundaries also `moment` (about `moment_center`, default the origin) |
 | `samples` | `true` | `false` writes only the reductions |
 | `spectra` | none | Time spectra of the samples or reductions ([below](#time-spectra)) |
@@ -126,6 +127,87 @@ time_interval = 0.01
 reductions = ["integral"]
 ```
 
+### Continuous values
+
+A point value reads the polynomial of the cell holding the sample, so a line
+of samples crossing a face jumps where the cells' polynomials disagree. With
+`continuity = "C0"` the probe reads the field the [C0 snapshots](output.md#continuous-surfaces)
+show instead: the reconstruction averaged over the cells sharing each mesh
+node (with TENO, also each node of the [high-order view](output.md#continuous-volumes)),
+interpolated across each cell at the polynomials' degree. The samples then
+change continuously from cell to cell, and at the snapshots' points they are
+the snapshots' values. Reductions integrate the same field.
+
+```toml
+[[probes]]
+name = "centerline"
+fields = ["RHO", "P", "VORTICITY"]
+start = [0.0, 0.01]
+end = [1.0, 0.01]
+n_points = 200
+continuity = "C0"
+```
+
+`C0` implies `sampling = "point"` (`"cell"` is an error) and allows the
+fields the snapshots project: the state, its derived fields, `VORTICITY`,
+`Q_CRITERION` and the other fields of the velocity gradient, and the mass
+fractions `Y_*`, from the species' reconstruction as the
+[C0 snapshots](output.md#continuous-volumes) take it (exact where the step
+uses one polynomial per cell, approximate in TENO's troubled cells whose
+faces chose different stencils; they sum to one but can leave [0, 1]
+slightly). Without `continuity`, `sampling = "point"` reads the cell's
+mass fractions, as before. Fields with no value at a point (statistics,
+fluxes, `RHOY_*`) are errors, as are boundary probes and regions that move
+or follow the solution. The sampling block of the file records `"continuity": "C0"`.
+On [curved cells](meshes.md#curved-boundaries) the nodes lie on the cells'
+exact shape, so the samples near a curved wall read the snapshots' values there.
+
+The projection runs on the device inside the step graph, its halo exchanged
+over NCCL where the run uses it, so the values are the same bit for bit on
+any number of ranks, threads and partitions and with or without queued steps.
+On a pyramid's base, split into two tetrahedra as in the high-order view, the
+values are continuous at the shared nodes but may jump slightly between them.
+
+### Planes for precursor inflows
+
+`type = "plane"` samples a uniform grid on a plane normal to a coordinate
+axis: `start` and `end` are opposite corners, which share the coordinate
+along the normal, and `n_points = [n_1, n_2]` (in 2D a number: the plane is a
+line) counts the points along the other two axes in ascending order, ends
+included. `translate` moves it; `scale` and `rotate` would tilt it and are
+errors. With `format = "planes"` each output is one file,
+`<file>/<n>.plane` (`file` is a directory, by default `probe_<name>.planes`;
+`n` is the output time over `time_interval`, or the step), which a
+[precursor inflow](boundary_conditions.md#precursor-inflow-precursor) reads:
+
+```toml
+[[probes]]
+name = "inflow"
+type = "plane"
+start = [3.141592653589793, 0.0, 0.0]        # x = pi, from the wall at y = 0 and z = 0
+end = [3.141592653589793, 2.0, 3.141592653589793]
+n_points = [33, 49]                          # along y, then z
+fields = ["U"]                               # what the inlet reads; more fields are kept too
+sampling = "point"                           # point values, not cell averages
+format = "planes"
+file = "planes"
+time_interval = 0.05                         # evenly spaced, as the inlet needs
+```
+
+*Used in:*
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel).
+
+A plane file is the line `mallard-inflow-plane 1`, a line of JSON (`dim`,
+`step`, `time`, the `normal` axis and its `position`, the transverse `axes`,
+`n`, `lo` and `hi` of the grid, and the `fields`), then the values as
+little-endian 64-bit floats, point by point (`i_1 n_2 + i_2`), field by field
+within a point. Each is written under a temporary name and renamed when
+complete. The values are those of a `points` probe at the same points: the
+same on any number of ranks. A directory holds one history: a fresh run
+removes the plane files already there (as it starts a CSV file afresh), and a
+restarted one moves those after its restart time to `.rewound/`
+([rewinds](output.md#complete-files)).
+
 ### Boundary data
 
 `boundary = "<zone>"` (a name or a list) or `boundary_type = "wall"` (every
@@ -160,19 +242,22 @@ In 3D the faces are polygons; ParaView colors the `.vtp` series by any variable:
 | Variable | Meaning |
 |---|---|
 | `MASS_FLUX`, `MOMENTUM_FLUX`, `ENTHALPY_FLUX`, `SPECIES_FLUX_*` | Convective fluxes through the face, positive out of the domain |
-| `TRACTION_PRESSURE`, `TRACTION_VISCOUS` | Force per unit area on the boundary; their `integral` is the `[[forces]]` force (per radian in axisymmetric runs, as `area`) |
+| `TRACTION_PRESSURE`, `TRACTION_VISCOUS` | Force per unit area on the boundary; their `integral` is the `[[forces]]` force (per radian in axisymmetric runs, as `AREA`) |
 | `TAU_W`, `TAU_W_X`, ... | Wall shear stress (magnitude, components) |
 | `CF`, `CP` | Skin friction and pressure coefficients of `reference` (the probe's, else `[output] reference`) |
 | `Q_W` | Heat flux into the fluid |
 | `U_TAU`, `Y_PLUS` | Friction velocity and first-cell `y+` |
-| `ENERGY_DIFFUSIVE_FLUX`, `SPECIES_DIFFUSIVE_FLUX_*` | The viscous flux's diffusive energy flux (conduction, viscous work, species enthalpy) and species mass fluxes, positive out of the domain |
+| `ENERGY_DIFFUSIVE_FLUX`, `SPECIES_DIFFUSIVE_FLUX_*` | The viscous flux's diffusive energy flux (conduction, viscous work, species enthalpy) and species mass fluxes, positive out of the domain (with `viscous_gradients = "reconstruction"`, the polynomial fluxes) |
 | `ENERGY_TOTAL_FLUX`, `SPECIES_TOTAL_FLUX_*` | Convective plus diffusive |
 | `WALL_MODEL_U`, `WALL_MODEL_T`, `WALL_MODEL_H` | On [modeled walls](les.md#wall-models-wall_model): the exchange point's tangential speed, temperature and height |
 
 On walls with a [wall model](les.md#wall-models-wall_model), the shear stress,
 the tractions and `Q_W` are the model's, so `integral` of
-`TRACTION_VISCOUS` and `Q_W` are the `[[forces]]` force and `Q`. The
-`moment` reduction gives the moment of each vector variable about
+`TRACTION_VISCOUS` and `Q_W` are the `[[forces]]` force and `Q`. With
+`viscous_gradients = "reconstruction"`, walls with a wall fit report the
+scheme's polynomial wall flux instead of least-squares gradients, in the
+probes and in `[[forces]]` alike ([Numerics](numerics.md#viscous-gradients)).
+The `moment` reduction gives the moment of each vector variable about
 `moment_center`, from the same faces as the forces:
 
 ```toml
@@ -216,10 +301,14 @@ cell, centroid, distance) and how: [Probe sampling](output.md#probe-sampling).
 
 Pitfalls:
 
-- Point values fall back to the linear least-squares reconstruction in cells
-  the TENO indicator flags troubled (shocks, and coarse meshes of smooth
-  fields), and to the cell average where neither gives a positive density
-  and energy. VTP and VTKHDF
+- In cells the TENO indicator flags troubled (shocks, and coarse meshes of
+  smooth fields) point values come from the polynomial the stencil selection
+  chooses for the whole cell, decided on each variable rather than on the
+  flux's characteristic ones
+  ([Troubled cells](output.md#troubled-cells)). They fall back to the linear
+  least-squares reconstruction where the polynomial gives a nonpositive
+  density or energy, and to the cell average where neither gives a positive
+  one. VTP and VTKHDF
   probe files record the method and each variable's kind of value
   ([Cell averages and point values](output.md#cell-averages-and-point-values)).
 - Mass fractions are cell averages in both modes; `T` and `H` follow the
@@ -296,7 +385,7 @@ reductions = ["integral", "mean"]
 
 The probe samples on the `[statistics]` schedule, each sample weighted by the
 time since the last, and writes `MEAN_CF`, `MEAN_Q_W`, ... every `interval`,
-with reductions of the averaged samples (`integral_MEAN_CF`). Rank 0 keeps the
+with reductions of the averaged samples (`INTEGRAL_MEAN_CF`). Rank 0 keeps the
 means in sample order, so they are the same on any number of ranks, and
 restart files carry them: a restarted run continues them bit for bit.
 `statistics.reset = true` starts them afresh. An averaging probe evaluates
@@ -331,12 +420,12 @@ writes the one-sided PSD of every listed variable at every sample point to
 `probe_<name>_spectra.csv`, with columns `step, t, point, f, St, PSD_U_Y`
 (units in the second line: `PSD_U_Y` in `m2 s-1`, velocity squared per
 frequency), at the end of the run and, with `time_interval`, at its
-multiples. Reductions are signals too: `fields = ["integral_TRACTION_PRESSURE_Y"]`
+multiples. Reductions are signals too: `fields = ["INTEGRAL_TRACTION_PRESSURE_Y"]`
 on a wall probe gives the spectrum of the lift, written to
 `probe_<name>_reductions_spectra.csv` (`step, t, f, St, PSD_...`). At each
 write the run's log reports the peak of each spectrum, and the run record
 (`mallard.jsonl`) carries it as the monitor `probe_<name>_spectra`
-(`f_peak_<variable>`, `St_peak_<variable>`):
+(`F_PEAK_<variable>`, `ST_PEAK_<variable>`):
 
 ```text
    85208 2.0000e+02  spectra  probe wake: U_Y peaks at f = 0.032942 (St = 0.1647) (bin width 0.00714)
@@ -360,7 +449,7 @@ Restart files carry the history, so a restarted run continues it bit for bit
 
 | Key | Default | Meaning |
 |---|---|---|
-| `fields` | required | Fields of the probe (`U` for its components), and reduction columns (`mean_P`, `integral_MASS_FLUX`) |
+| `fields` | required | Fields of the probe (`U` for its components), and reduction columns (`MEAN_P`, `INTEGRAL_MASS_FLUX`) |
 | `length` | required | Time spanned by the history; the bin width is `(segments + 1) / (2 length)` |
 | `t_start` | `0` | First sample |
 | `segments` | `1` | Welch segments, overlapping by half: more average out noise, at a coarser bin width |
@@ -379,6 +468,9 @@ Pitfalls:
   close tones need a longer `length`.
 - A spectrum is not written before the history is full: a run shorter than
   `t_start + length` writes none.
+- After a run, [`mallard post signal`](output.md#spectra-and-statistics-of-a-column-mallard-post-signal)
+  computes the same spectrum of any column of a probe file, with a choice of
+  segment, overlap and detrending, and its autocorrelation and statistics.
 
 ### Region probes
 
@@ -395,7 +487,8 @@ interval = 10
 *Used in:*
 [`source_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#source-regions),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
-[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions).
+[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
+[`hydrogen_slab`](https://matthewbonanni.github.io/mallard/docs/examples/#hydrogen-slab).
 
 A probe with `region` reduces the cell averages of the cells the region covers,
 each weighted by its volume times its volume fraction `f`, so a region need not
@@ -403,27 +496,26 @@ follow the mesh: `integral` is `sum f V q` (the mass in the region for `RHO`, it
 total energy and species masses for `RHOU_*`, `RHOE` and `RHOY_<species>`),
 `mean` that over `sum f V`, `favre` the density-weighted mean, `rms` the root
 mean square, and `min`, `max` the extremes over the cells with `f > 0`. Every
-sum adds its terms exactly in fixed point, each rounded to a multiple of 2^-62 n
-times the largest (n the number of terms rounded up to a power of two), so it is
-the same bit for bit on any number of ranks. The region may be one of the mesh's
+sum adds its terms exactly, in integers of 2^-1074, and rounds the total once
+to the nearest double, so it is the same bit for bit on any number of ranks. The region may be one of the mesh's
 own: `region = "domain"` gives the totals of the whole domain (the mass, for `RHO`), a cell zone those of its
 cells ([regions of the mesh](geometry.md#regions-of-the-mesh)). A surface,
 curve or set of points weighs each cell by its area, length or count in the
 cell instead of `f V` ([on a mesh](geometry.md#surfaces-and-curves-on-a-mesh)):
 `integral` is then the surface integral, `mean` the area-weighted mean,
 evaluated at the elements' quadrature points (cell averages, or point values
-with `sampling = "point"`), and the third column is `area`, `length` or
-`count`. Surfaces (2D: curves) have normals, so their fluxes (`MASS_FLUX`, ...)
+with `sampling = "point"`), and the third column is `AREA`, `LENGTH` or
+`COUNT`. Surfaces (2D: curves) have normals, so their fluxes (`MASS_FLUX`, ...)
 are variables too: a closed surface's `integral` of `MASS_FLUX` is the net
 outflow. Each output
 appends a row to `reductions_file` (default `probe_<name>_reductions.csv`):
 
 ```
-step,t,area,integral_RHO,integral_T,integral_P,mean_RHO,...,max_P
+step,t,AREA,INTEGRAL_RHO,INTEGRAL_T,INTEGRAL_P,MEAN_RHO,...,MAX_P
 ```
 
-The third column is `sum f V`: `volume` in 3D and axisymmetric runs (per
-radian), `area` in planar 2D runs (per unit depth).
+The third column is `sum f V`: `VOLUME` in 3D and axisymmetric runs (per
+radian), `AREA` in planar 2D runs (per unit depth).
 
 **Measures.** A filled region probe records the region's own volume and
 surface area (planar 2D: area and perimeter; axisymmetric: per radian, of the
@@ -618,8 +710,8 @@ $ mallard post extract solut/restart_000002.restart solut/restart_000004.restart
 == probe_box_reductions.csv ========================================= t = 0.004 s, the last
   column        value         units
   area          0.0799609423  m2
-  integral_RHO  0.079960745   kg m-1
-  mean_RHO      0.999997533   kg m-3
+  INTEGRAL_RHO  0.079960745   kg m-1
+  MEAN_RHO      0.999997533   kg m-3
   ...
 ```
 
@@ -661,7 +753,7 @@ interval = 10        # default 1
 [`sphere_axisymmetric`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-axisymmetric),
 [`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder),
 [`sphere_re300`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-re300)
-and 3 more.
+and 4 more.
 
 Writes `step, t` and the pressure and viscous force components of the fluid
 on the zone, per unit depth in 2D (per radian in axisymmetric runs). Divide by
@@ -684,7 +776,7 @@ budget = true        # kinetic-energy budget (LES), default false
 [`taylor_green_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-green-3d),
 [`isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#isotropic-turbulence),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180)
-and 6 more.
+and 7 more.
 
 Writes `integrals.csv` with the volume integrals of the kinetic energy,
 enstrophy, squared dilatation and pressure dilatation, and of `|u|^2`,

@@ -1,11 +1,26 @@
 {
+ "description": "(`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the flow's direction; not with `mdot`",
  "dimension": "mass flux (kg m^-2 s^-1)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundaries",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "n",
+   "n_m",
+   "u",
+   "u_m"
+  ]
+ },
  "set_in": [
   "examples/heated_duct/input.toml",
   "examples/pulsed_jet/input.toml"
  ],
- "type": "number"
+ "type": "number",
+ "when": "type = \"inlet_mass_flow\""
 }

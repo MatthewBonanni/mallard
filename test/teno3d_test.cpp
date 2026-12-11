@@ -36,6 +36,7 @@
 #include "solver.h"
 #include "teno_sharing.h"
 #include "curved.h"
+#include "memory_tracker.h"
 
 namespace {
 
@@ -107,7 +108,7 @@ double reconstruction_error(std::shared_ptr<Mesh> mesh, int order, double margin
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, n_quad);
     teno->calc_face_values(W, face_W);
     auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
-    auto h_points = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->face_quad_points);
+    const auto h_points = teno->host_face_points();
     auto h_weights = teno->face_quad_weights.host();
 
     double err = 0.0;
@@ -404,20 +405,21 @@ INSTANTIATE_TEST_SUITE_P(EvenOrders, TENO3DPyramidLattice,
                          ::testing::Values(std::make_pair(4, 12u), std::make_pair(6, 6u)));
 
 TEST(TENO3DKuhnLattice, LongWavesOfTheLinearizedSchemeGrowAtTheRecordedRateAtOrderFour) {
-    // Known failure (#1136): with the default 46-entry stencils the Riemann
-    // solver's jump term feeds long acoustic waves on the Kuhn lattice, up to
-    // about 0.11 cycles per block (largest at 0.08 along a face diagonal). The
-    // box's own wavevectors miss the band, hence the interpolated ones. A fix
-    // brings the rate under 1e-7, the level of the stable lattices
-    // (TENOLattice in 2D); then lower both bounds to it
+    // Unweighted, the default 46-entry stencils fed long acoustic waves on the
+    // Kuhn lattice through the Riemann solver's jump term, up to about 0.11
+    // cycles per block (largest at 0.08 along a face diagonal), at 1.2e-5 sound
+    // speeds over the block size (#1136). The box's own wavevectors miss the
+    // band, hence the interpolated ones. The weighted fit takes 58 entries and
+    // leaves 2.1e-7, still above 1e-7, the level of the stable lattices
+    // (TENOLattice in 2D); a fix of the rest lowers both bounds to it
     if (sizeof(rtype) == sizeof(float)) {
         GTEST_SKIP() << "finite differences of the right-hand side need double precision";
     }
     const uint32_t n = 6;
     const double rate = lattice_jacobian(lattice_mesh("cartesian_tet", n), n, 4).largest_long_wave_rate(0.12, 0.04, 4e6);
     std::cout << "largest growth rate of the long waves: " << rate << " sound speeds over the block size" << std::endl;
-    EXPECT_GT(rate, 0.9e-5);
-    EXPECT_LT(rate, 1.5e-5);
+    EXPECT_GT(rate, 1.5e-7);
+    EXPECT_LT(rate, 3e-7);
 }
 
 namespace {
@@ -452,7 +454,8 @@ class TENO3DGradedLattice : public ::testing::TestWithParam<GradedCase> {};
 
 TEST_P(TENO3DGradedLattice, AcousticWavesAlongTheGradingGrowAtTheRecordedRate) {
     // Known failure at orders 4 and 6 (#1232): from 5% cell-to-cell growth
-    // (beta = 0.6), a sound wave along the grading of 4 to 6 cells per
+    // (beta = 0.6; order 4 from beta = 0.9 since its fits are weighted,
+    // #1136), a sound wave along the grading of 4 to 6 cells per
     // wavelength grows. Ranked by physical distance, graded cells split the
     // equidistant shells of the lattice, each cell its own way, so neighbors
     // take different stencils. A fix brings these rates to the level of
@@ -469,8 +472,8 @@ TEST_P(TENO3DGradedLattice, AcousticWavesAlongTheGradingGrowAtTheRecordedRate) {
 }
 
 INSTANTIATE_TEST_SUITE_P(TENO, TENO3DGradedLattice,
-                         ::testing::Values(GradedCase{3, 1.5, -1.0, 1e-7}, GradedCase{5, 1.5, -1.0, 1e-7},
-                                           GradedCase{4, 0.9, 0.050, 0.064}, GradedCase{4, 1.5, 0.045, 0.057},
+                         ::testing::Values(GradedCase{3, 1.5, -1.0, 1e-7}, GradedCase{5, 1.5, -1.0, 1e-7}, GradedCase{4, 0.6, -1.0, 1e-7},
+                                           GradedCase{4, 0.9, 0.045, 0.054}, GradedCase{4, 1.5, 0.034, 0.043},
                                            GradedCase{6, 0.6, 0.050, 0.064}, GradedCase{6, 0.9, 0.041, 0.053}));
 
 TEST(TENO3DSolver, PerturbationsAtRestStayBoundedOnJitteredPrismsAtOrderSix) {
@@ -547,12 +550,13 @@ void expect_same_tables(const TENO & a, const TENO & b, const std::string & what
 
 /** @brief A TENO whose setup options are set before init(). */
 template <typename F>
-std::unique_ptr<TENO> make_teno_with(std::shared_ptr<Mesh> mesh, const BoundaryData & bd, int order, F && options) {
+std::unique_ptr<TENO> make_teno_with(std::shared_ptr<Mesh> mesh, const BoundaryData & bd, int order, F && options,
+                                     const std::string & extra = "") {
     auto teno = std::make_unique<TENO>();
     teno->set_mesh(mesh);
     teno->set_boundaries(bd);
     options(*teno);
-    teno->init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
+    teno->init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n" + extra));
     return teno;
 }
 
@@ -616,9 +620,12 @@ TEST_P(TENO3DIncremental, RebuildingTheCellsWithinReachOfMovedNodesGivesTheTable
     incremental->rebuild_cells(cells);
     auto full = make_teno(mesh, bd, order);
     expect_same_tables(*incremental, *full, "rebuilt within reach");
-    // The move changed tables beyond the moved cells: rebuilding only those is not enough
+    // The move changed tables beyond the moved cells: rebuilding only those is not enough (in single
+    // precision every shared table is rebuilt)
     changed_only->rebuild_cells(changed);
-    EXPECT_FALSE(teno_tables(*changed_only) == teno_tables(*full));
+    if (!teno::ShapeKeys::CHECKED) {
+        EXPECT_FALSE(teno_tables(*changed_only) == teno_tables(*full));
+    }
     // but a cell's scale, basis means and moments depend on its own geometry only
     const auto rows = [](const TENO & teno) {
         const auto all = teno_tables(teno);
@@ -689,12 +696,78 @@ TEST(TENO3DSetup, TablesDoNotDependOnTheBatchOrOnWhetherTheDeviceOrTheHostSetsTh
     }
 }
 
+TEST(TENO3DSetup, SharedTablesOfAStencilShapePerCellDoNotRaiseThePeakMemoryWhilePacking) {
+    // Jittered tetrahedra give every cell a shape of its own: keeping each
+    // shape's table on the device while packing held a second copy of every
+    // pseudo-inverse by the last batch (#1155)
+    const std::string file = write_temp("mallard_teno3d_peak_tets.msh", jittered_tetrahedral_mesh(4));
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"file\"\nfilename = \"" + file + "\"\n"));
+    mesh->copy_host_to_device();
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    const size_t tables = static_cast<size_t>(memory::Category::TABLES);
+    memory::Tracker tracker;
+    auto teno = make_teno_with(mesh, bd, 3, [](TENO & t) { t.setup_batch_cells = 32; });
+    const memory::Usage usage = tracker.device().peak > 0 ? tracker.device() : tracker.host();
+    EXPECT_LE(double(usage.at_peak[tables]), 1.25 * double(usage.by_category[tables]));
+}
+
+TEST(TENO3DSetup, TheSearchAloneFindsTheGatherDepthOfTheFullSetup) {
+    // Mixed cells with walls, and a periodic box whose searches meet its cells again in other periods;
+    // at order 3 the sector stencils' search goes deeper than the central one's
+    auto box = std::make_shared<Mesh>();
+    box->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 1.0\n"
+                         "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+                         "[[periodic]]\nzones = [\"back\", \"front\"]\n"));
+    box->copy_host_to_device();
+    for (const auto & mesh : {make_mesh_3d("cartesian_mixed", 4, 4, 4), box}) {
+        BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+        for (const int order : {3, 6}) {
+            for (const bool sectors : {true, false}) {
+                auto full = make_teno_with(mesh, bd, order, [&](TENO & t) { t.sector_stencils = sectors; });
+                TENO search;
+                search.set_mesh(mesh);
+                search.set_boundaries(bd);
+                search.sector_stencils = sectors;
+                search.find_gather_depth(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
+                EXPECT_EQ(search.gather_depth, full->gather_depth)
+                    << mesh->n_cells << " cells, order " << order << (sectors ? "" : ", central stencils alone");
+            }
+        }
+    }
+}
+
+TEST(TENO3DSetup, PrismsStretchedAlongTheirAxisSearchPastTheCapForAFullRankOrderSixStencil) {
+    // Order 6 needs six cell layers along the prisms' axis; at 1.3 : 1, below
+    // the ranking metric's cut-off, the nearest 257 candidates hold five (#1232).
+    // The device leaves those cells to the host, which widens the batch
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"cartesian_prism\"\nNx = 4\nNy = 4\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 1.3\n"
+                          "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+                          "[[periodic]]\nzones = [\"back\", \"front\"]\n"));
+    mesh->copy_host_to_device();
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    auto reference = make_teno(mesh, bd, 6);
+    size_t largest = 0;
+    reference->for_each_stencil([&](uint32_t, const TENO::CellStencils & st) { largest = std::max<size_t>(largest, st.central); }, false);
+    EXPECT_GT(double(largest), std::ceil(3.5 * reference->n_dof_large) + 64.0);
+    auto batched = make_teno_with(mesh, bd, 6, [](TENO & t) { t.setup_batch_cells = 64; });
+    auto host = make_teno_with(mesh, bd, 6, [](TENO & t) { t.setup_on_host = true; });
+    expect_same_tables(*reference, *batched, "batches of 64 cells");
+    expect_same_tables(*reference, *host, "host setup");
+    // A setup again on a deeper halo knows those cells and skips the sizes up to the cap
+    ASSERT_FALSE(reference->wide_cells.empty());
+    auto known = make_teno_with(mesh, bd, 6, [&](TENO & t) { t.wide_cells = reference->wide_cells; });
+    expect_same_tables(*reference, *known, "cells known to search past the cap");
+}
+
 TEST(TENO3DSetup, CentralStencilsThatReachACurvedWallFitTheWallDegree) {
     // The wall degree is 3, whose pseudo-inverse has no rows of degrees 4 and
     // 5. Pyramids at order 6 start from 208 entries, other cells from 110. The
     // Lebesgue search grows stencils past their start: here 87 at order 5 and
     // 28 at order 6 reached a curved-wall cell only there, at full degree (#1202).
-    // They now stop short of it at full degree or fit the wall degree.
+    // They now stop short of it at full degree or fit the wall degree (without
+    // the wall constraints, which keep the full degree at symmetry walls).
     auto mesh = make_mesh_3d("cartesian_pyramid", 6, 6, 6);
     mesh->apply_curved(curved::surfaces_of_mesh(*mesh, parse_toml("[mesh]\n[[mesh.curved]]\nzone = \"left\"\ntype = \"box\"\n"
                                                                   "filled = false\ncenter = [0.5, 0.5, 0.5]\nsize = [1.0, 1.0, 1.0]\n")));
@@ -709,7 +782,8 @@ TEST(TENO3DSetup, CentralStencilsThatReachACurvedWallFitTheWallDegree) {
         const size_t nk = teno::n_dof(uint8_t(order - 1));
         uint32_t reaching = 0;
         // Unshared, the central slots are the candidates in order of distance
-        auto teno = make_teno_with(mesh, bd, order, [](TENO & t) { t.share_tables = false; });
+        auto teno = make_teno_with(mesh, bd, order, [](TENO & t) { t.share_tables = false; },
+                                   "curved_wall_constraints = false\n");
         teno->for_each_stencil([&](const uint32_t c, const TENO::CellStencils & st) {
             bool reaches = false, full = false;
             for (size_t s = 0; s < st.central; s++) {
@@ -721,6 +795,67 @@ TEST(TENO3DSetup, CentralStencilsThatReachACurvedWallFitTheWallDegree) {
                                           << " with a curved-wall cell in its central stencil of " << st.central;
         }, true);
         EXPECT_GT(reaching, 0u) << "order " << order;
+    }
+}
+
+TEST(TENO3D, PointValuesOfRunsOfOneCellAreThoseOfOneFitPerPointBitForBit) {
+    // Probes hand point_values their points by cell (by_cell), and each run of a cell is fitted once: runs longer
+    // than a team's groups and across teams, a cell in two runs, troubled cells (left as they are, or given the
+    // output's troubled polynomial), m of 1 and 2
+    auto mesh = make_mesh_3d("cartesian", 6, 6, 6);
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    auto avg = cell_averages_3d(*mesh, [](double x, double y, double z, double * U) {
+        quadratic_conservatives(x, y, z, U);
+        U[0] = 1.0 + 0.01 * x * x + 0.02 * y * z - 0.01 * z + (x > 0.7 ? 0.5 : 0.0);
+    });
+    Euler euler = Euler::from_reference(GAMMA, 1.0, 1.0, 1.0);
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
+    auto h_W = Kokkos::create_mirror_view(W);
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        rtype U[N_CONSERVATIVE], Wc[N_CONSERVATIVE];
+        for (int v = 0; v < N_CONSERVATIVE; v++) U[v] = avg(c, v);
+        euler.compute_W_from_conservatives(Wc, U);
+        for (int v = 0; v < N_CONSERVATIVE; v++) h_W(c, v) = Wc[v];
+    }
+    Kokkos::deep_copy(W, h_W);
+    auto teno = make_teno(mesh, bd, 5);
+    std::vector<uint32_t> cells;
+    const uint32_t runs[] = {1, 3, 200, 2, 1, 130, 7};
+    for (uint32_t k = 0; k < mesh->n_cells; k++) cells.insert(cells.end(), runs[k % 7], (k * 37) % mesh->n_cells);
+    cells.insert(cells.end(), 5, cells.front());
+    Kokkos::View<uint32_t *> d_cells("cells", cells.size());
+    Kokkos::deep_copy(d_cells, Kokkos::View<const uint32_t *, Kokkos::HostSpace>(cells.data(), cells.size()));
+    for (const auto & run :
+         {std::pair{size_t(1), false}, std::pair{size_t(2), false}, std::pair{size_t(1), true}, std::pair{size_t(2), true}}) {
+        const size_t m = run.first;
+        const bool select_troubled = run.second;
+        const size_t n = cells.size() * m;
+        Kokkos::View<rtype *[N_DIM]> offsets("offsets", n);
+        auto h_offsets = Kokkos::create_mirror_view(offsets);
+        for (size_t p = 0; p < n; p++) {
+            for (int d = 0; d < N_DIM; d++) h_offsets(p, d) = 0.01_r * rtype((int(p) * (d + 2)) % 7 - 3);
+        }
+        Kokkos::deep_copy(offsets, h_offsets);
+        auto values = [&](const bool by_cell) {
+            Kokkos::View<rtype *[N_CONSERVATIVE]> out("out", n);
+            Kokkos::deep_copy(out, -1.0_r);
+            EXPECT_TRUE(teno->point_values(W, d_cells, offsets, out, select_troubled, by_cell));
+            return Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), out);
+        };
+        const auto runs_once = values(true);
+        const auto each = values(false);
+        size_t written = 0;
+        for (size_t p = 0; p < n; p++) {
+            written += each(p, 0) > 0.0_r;
+            for (int v = 0; v < N_CONSERVATIVE; v++) {
+                EXPECT_EQ(runs_once(p, v), each(p, v))
+                    << "m " << m << ", troubled " << select_troubled << ", point " << p << ", variable " << v;
+            }
+        }
+        EXPECT_GT(written, n / 4) << "m " << m;
+        if (!select_troubled) {
+            EXPECT_LT(written, n) << "m " << m << ": no troubled cell";
+        }
     }
 }
 
@@ -933,6 +1068,102 @@ TEST(TENO3DSetup, MirrorImagesAcrossAThinBodyStayOnTheTargetsSide) {
     for (int order : {3, 5}) EXPECT_GT(expect_images_across_their_faces(mesh, order), 0u) << "order " << order;
 }
 
+namespace {
+
+// Density 1 below x = 0.5 and 0.5 above, times a smooth wave in y and z; uniform velocity and pressure
+void step_conservatives(double x, double y, double z, double * U) {
+    const double rho = (x < 0.5 ? 1.0 : 0.5) * (1.0 + 0.2 * std::cos(2.0 * M_PI * y) * std::cos(M_PI * z));
+    U[0] = rho;
+    U[1] = 0.1 * rho;
+    U[2] = 0.0;
+    U[3] = 0.0;
+    U[4] = 1.0 / (double(GAMMA) - 1.0) + 0.005 * rho;
+}
+
+} // namespace
+
+TEST(TENO3DOutputPoints, TroubledCellsTakeTheFluxsChoiceAtTheirFacePoints) {
+    // Without characteristic variables the flux's choice is the same on every face of a cell (outside
+    // order 4), so the output polynomial of a troubled cell, from the smoothness matrix its moments
+    // give, is the flux's face values at the face points: the mean of the sectors that pass the cutoff
+    // next to the step, far from the central polynomial
+    for (const char * type : {"cartesian_mixed", "cartesian_pyramid"}) {
+        auto mesh = make_mesh_3d(type, 8, 8, 8);
+        BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+        auto avg = cell_averages_3d(*mesh, step_conservatives);
+        Euler euler = Euler::from_reference(GAMMA, 1.0, 1.0, 1.0);
+        Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
+        auto h_W = Kokkos::create_mirror_view(W);
+        for (uint32_t c = 0; c < mesh->n_cells; c++) {
+            rtype U[N_CONSERVATIVE], Wc[N_CONSERVATIVE];
+            FOR_I_CONSERVATIVE U[i] = avg(c, i);
+            euler.compute_W_from_conservatives(Wc, U);
+            FOR_I_CONSERVATIVE h_W(c, i) = Wc[i];
+        }
+        Kokkos::deep_copy(W, h_W);
+        const std::string options = "characteristic = false\nbound_preserving = false\n";
+        auto teno = make_teno(mesh, bd, 5, options);
+        auto smooth = make_teno(mesh, bd, 5, options + "troubled_threshold = 1e9\n");
+        const uint8_t n_quad = teno->n_face_quadrature_points();
+        Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, n_quad);
+        teno->calc_face_values(W, face_W);
+        auto h_face_W = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+        auto sigma = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->troubled);
+        const auto h_points = teno->host_face_points();
+        auto h_weights = teno->face_quad_weights.host();
+
+        // MAX_FACES faces of n_quad points per cell; padding points and missing faces at the centroid
+        const uint32_t m = uint32_t(teno::MAX_FACES) * n_quad;
+        std::vector<uint32_t> h_cells(mesh->n_cells);
+        Kokkos::View<rtype *[N_DIM]> off("offsets", size_t(mesh->n_cells) * m);
+        Kokkos::View<rtype *[N_CONSERVATIVE]> out("out", off.extent(0)), central("central", off.extent(0));
+        auto h_off = Kokkos::create_mirror_view(off);
+        auto h_out = Kokkos::create_mirror_view(out);
+        std::vector<std::array<int64_t, 3>> at(off.extent(0), {-1, 0, 0});
+        for (uint32_t c = 0; c < mesh->n_cells; c++) {
+            h_cells[c] = c;
+            for (uint32_t p = c * m; p < (c + 1) * m; p++) {
+                FOR_I_DIM h_off(p, i) = 0.0;
+                FOR_I_CONSERVATIVE h_out(p, i) = h_W(c, i);
+            }
+            uint32_t p = c * m;
+            for (uint32_t k = mesh->h_offsets_faces_of_cell(c); k < mesh->h_offsets_faces_of_cell(c + 1); k++) {
+                const uint32_t f = mesh->h_faces_of_cell(k);
+                for (uint8_t q = 0; q < n_quad; q++, p++) {
+                    if (double(h_weights(f, q)) == 0.0) continue;
+                    FOR_I_DIM h_off(p, i) = h_points(f, q, i) - mesh->h_cell_coords(c, i);
+                    at[p] = {int64_t(f), q, mesh->h_cells_of_face(f, 0) == int32_t(c) ? 0 : 1};
+                }
+            }
+        }
+        Kokkos::View<uint32_t *> cells("cells", mesh->n_cells);
+        Kokkos::deep_copy(cells, Kokkos::View<uint32_t *, Kokkos::HostSpace>(h_cells.data(), h_cells.size()));
+        Kokkos::deep_copy(off, h_off);
+        Kokkos::deep_copy(out, h_out);
+        Kokkos::deep_copy(central, h_out);
+        teno->point_values(W, cells, off, out, true, false);
+        smooth->point_values(W, cells, off, central, true, false);
+        auto got = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), out);
+        auto h_central = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), central);
+        uint32_t n_troubled = 0, n_sectors = 0;
+        for (uint32_t c = 0; c < mesh->n_cells; c++) {
+            if (sigma(c) < teno->sigma_threshold) continue;
+            n_troubled++;
+            double off_central = 0.0;
+            for (uint32_t p = c * m; p < (c + 1) * m; p++) {
+                if (at[p][0] < 0) continue;
+                const uint32_t f = uint32_t(at[p][0]);
+                const auto q = uint8_t(at[p][1]), side = uint8_t(at[p][2]);
+                FOR_I_CONSERVATIVE EXPECT_NEAR(got(p, i), h_face_W(f, q, side, i), roundoff(1e-12)) << type << ", cell " << c << ", variable " << int(i);
+                off_central = std::max(off_central, std::abs(double(got(p, 0)) - double(h_central(p, 0))));
+            }
+            n_sectors += off_central > 1e-3;
+        }
+        EXPECT_GT(n_troubled, 0u) << type;
+        EXPECT_GT(n_sectors, 0u) << type;
+    }
+}
+
 TEST(TENO3DTroubled, FaceValuesDoNotDependOnHowManyTroubledCellsARoundHolds) {
     // A blast (density and pressure jumps on a sphere) on mixed cells with walls:
     // rounds after the first recompute the central coefficients that the smooth
@@ -969,6 +1200,39 @@ TEST(TENO3DTroubled, FaceValuesDoNotDependOnHowManyTroubledCellsARoundHolds) {
         };
         const auto rounds = face_values(0.001_r);
         EXPECT_TRUE(rounds == face_values(1.0_r)) << "order " << order;
+    }
+}
+
+TEST(TENO3DFaces, KernelsPlacePlanarFacePointsAsTheSetupDid) {
+    // Triangles and quadrilaterals with walls, smooth and troubled cells: on a
+    // mesh without curved faces the setup's points are freed, and the kernels
+    // place each point from the face's nodes with the same roundings
+    auto mesh = make_mesh_3d("cartesian_mixed", 5, 5, 5);
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
+    auto h_W = Kokkos::create_mirror_view(W);
+    for (uint32_t c = 0; c < mesh->n_cells; c++) {
+        double r2 = 0.0;
+        for (int d = 0; d < 3; d++) r2 += std::pow(double(mesh->h_cell_coords(c, d)) - 0.3, 2);
+        h_W(c, 0) = r2 < 0.16 ? 1.0_r : 0.125_r;
+        for (int d = 0; d < 3; d++) h_W(c, 1 + d) = static_cast<rtype>(0.1 * std::sin(3.0 * double(mesh->h_cell_coords(c, d))));
+        h_W(c, 4) = r2 < 0.16 ? 1.0_r : 0.1_r;
+    }
+    Kokkos::deep_copy(W, h_W);
+    for (const int order : {3, 5, 6}) {
+        auto teno = make_teno(mesh, bd, order);
+        EXPECT_FALSE(teno->face_quad_points.is_allocated()) << "order " << order;
+        auto face_values = [&]() {
+            Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, teno->n_face_quadrature_points());
+            teno->calc_face_values(W, face_W);
+            auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+            const char * p = reinterpret_cast<const char *>(h.data());
+            return std::vector<char>(p, p + h.span() * sizeof(rtype));
+        };
+        const auto placed = face_values();
+        teno->init_face_quadrature_3d(static_cast<uint8_t>(order));
+        ASSERT_TRUE(teno->face_quad_points.is_allocated());
+        EXPECT_TRUE(placed == face_values()) << "order " << order;
     }
 }
 
@@ -1041,6 +1305,37 @@ TEST(TENO3DSetup, CellsOfAStencilShapeShareOneTableThatChangesFaceValuesOnlyByRo
             EXPECT_TRUE(std::get<0>(face_values(true, shift)) == shared) << "order " << order << ", slices of " << (1 << shift);
         }
     }
+}
+
+TEST(TENO3DSetup, AKeyedSetupComputesTheMomentsOfTheCellsItsFitsReadAndTheirFaceValuesAreTheirOwn) {
+    // On a large lattice the 27 fitted cells' stencils cover few cells, so the
+    // setup computes only their moments: every cell's face values still match
+    // those of its own tables up to round-off
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 32\nNy = 32\nNz = 32\nLx = 1.0\nLy = 1.0\nLz = 1.0\n"
+                          "[[periodic]]\nzones = [\"left\", \"right\"]\ntranslation = [1.0, 0.0, 0.0]\n"
+                          "[[periodic]]\nzones = [\"bottom\", \"top\"]\ntranslation = [0.0, 1.0, 0.0]\n"
+                          "[[periodic]]\nzones = [\"back\", \"front\"]\ntranslation = [0.0, 0.0, 1.0]\n"));
+    mesh->copy_host_to_device();
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    auto avg = cell_averages_3d(*mesh, periodic_conservatives);
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
+    Kokkos::deep_copy(W, avg);
+    auto face_values = [&](const bool share) {
+        auto teno = make_teno_with(mesh, bd, 3, [&](TENO & t) { t.share_tables = share; });
+        EXPECT_EQ(teno->n_cells_fitted, share ? 27u : mesh->n_cells);
+        Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, teno->n_face_quadrature_points());
+        teno->calc_face_values(W, face_W);
+        auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
+        return std::vector<rtype>(h.data(), h.data() + h.span());
+    };
+    const auto own = face_values(false), shared = face_values(true);
+    double largest = 0.0, difference = 0.0;
+    for (size_t k = 0; k < own.size(); k++) {
+        largest = std::max(largest, std::abs(double(own[k])));
+        difference = std::max(difference, std::abs(double(shared[k]) - double(own[k])));
+    }
+    EXPECT_LT(difference, 1e3 * double(std::numeric_limits<rtype>::epsilon()) * largest);
 }
 
 TEST(TENO3DSetup, APeriodicLatticeIsFittedOncePerFaceClassAndItsCellsTakeThoseTables) {
@@ -1130,16 +1425,18 @@ TEST(TENO3DSetup, BlockCellsReadTheirStencilsByOffsetsAndGiveTheUnstructuredPath
                 teno->block_path = block_path;
                 teno->init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
                 teno->smooth_gradients = Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("gradients", mesh->n_cells);
-                teno->polynomials =
-                    Kokkos::View<rtype **[2][N_CONSERVATIVE]>("polynomials", (mesh->n_cells + 1) / 2, teno->n_dof_large);
+                teno->face_point_gradients = {Kokkos::View<rtype **[2][N_CONSERVATIVE]>(
+                                             "point_gradients", mesh->n_faces,
+                                             FacePointGradients::n_slots(teno->n_face_quadrature_points())),
+                                         1.0_r, 1.4_r};
                 Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, teno->n_face_quadrature_points());
                 teno->calc_face_values(W, face_W);
                 auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), face_W);
                 auto g = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->smooth_gradients);
-                auto p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->polynomials);
+                auto p = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), teno->face_point_gradients.values);
                 std::vector<rtype> out(h.data(), h.data() + h.span());
                 out.insert(out.end(), g.data(), g.data() + g.span());
-                // NaN marks troubled cells' polynomials, so compare their bits
+                // NaN marks troubled cells' sides, so compare their bits
                 std::vector<uint8_t> polynomial_bits(reinterpret_cast<const uint8_t *>(p.data()),
                                                      reinterpret_cast<const uint8_t *>(p.data() + p.span()));
                 return std::make_tuple(out, polynomial_bits, teno->n_block_cells);
@@ -1148,10 +1445,8 @@ TEST(TENO3DSetup, BlockCellsReadTheirStencilsByOffsetsAndGiveTheUnstructuredPath
             const auto [block, block_polynomials, n_block] = results(true);
             const std::string at = "order " + std::to_string(order) + ", slices of " + std::to_string(1 << shift);
             EXPECT_EQ(none, 0u) << at;
-            // Every cell whose stencil stays clear of the walls; those near them read mirror images
-            const uint32_t depth = order == 3 ? 1 : 2;
-            EXPECT_GE(n_block, uint64_t(std::pow(12 - 2 * depth, 3))) << at;
-            EXPECT_LT(n_block, uint64_t(mesh->n_cells)) << at;
+            // Every cell, those near the walls with their mirror images
+            EXPECT_EQ(n_block, uint64_t(mesh->n_cells)) << at;
             EXPECT_TRUE(block == unstructured) << at;
             EXPECT_TRUE(block_polynomials == unstructured_polynomials) << at;
         }
@@ -1208,7 +1503,7 @@ TEST(TENO3DSetup, FacesShareTheirQuadratureWeightsAndGiveThePerFaceWeightsFaceVa
 
 TEST(TENO3DSetup, CellsAlongPeriodicSeamsTakeTheBlockPathAndGiveTheUnstructuredPathsFaceValuesBitwise) {
     // Periodic along x and z, symmetry walls on y: the cells along the seams read their stencils by offsets
-    // that wrap the block's index, and only the cells whose stencils reach a wall read mirror images
+    // that wrap the block's index, and the cells whose stencils reach a wall read mirror images by offsets too
     auto mesh = std::make_shared<Mesh>();
     mesh->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 12\nNy = 10\nNz = 11\n"
                           "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n"));
@@ -1246,9 +1541,71 @@ TEST(TENO3DSetup, CellsAlongPeriodicSeamsTakeTheBlockPathAndGiveTheUnstructuredP
         const auto [block, n_block] = results(true);
         const std::string at = "order " + std::to_string(order);
         EXPECT_EQ(none, 0u) << at;
-        const uint32_t depth = order == 3 ? 1 : 2;
-        EXPECT_EQ(n_block, uint64_t(12 * (10 - 2 * depth) * 11)) << at;
+        EXPECT_EQ(n_block, uint64_t(12 * 10 * 11)) << at;
         EXPECT_TRUE(block == unstructured) << at;
+    }
+}
+
+namespace {
+
+// Each cell's BlockShape slots against its packed stencil, with the mirror faces it reads (a free function: CUDA's
+// extended lambdas cannot be in a test's TestBody)
+std::pair<uint64_t, uint64_t> block_shape_mismatches(const teno::BlockStencils & block,
+                                                     const teno::PackedStencils & packed,
+                                                     const Kokkos::View<uint16_t *> & sizes, const uint32_t n_cells) {
+    uint64_t wrong = 0, images = 0;
+    Kokkos::parallel_reduce(
+        "block_shapes", n_cells,
+        KOKKOS_LAMBDA(const uint32_t c, uint64_t & w, uint64_t & m) {
+            const uint32_t k = block.shape_of(c);
+            if (k == teno::BlockStencils::NONE) {
+                w++;
+                return;
+            }
+            const auto row = packed.row(c);
+            auto compare = [&](const auto & shaped) {
+                for (uint32_t s = 0; s < sizes(c); s++) {
+                    w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
+                    m += row.face(s) >= 0;
+                }
+            };
+            const teno::BlockShape shape = block.shape_at(c, k);
+            if (k < block.n_plain) {
+                compare(packed.block_row<rtype, false, false>(c, shape));
+            } else if (k < block.n_direct) {
+                compare(packed.block_row<rtype, false, true>(c, shape));
+            } else if (k < block.n_mirrored) {
+                compare(packed.block_row<rtype, true, true>(c, shape));
+            } else {
+                compare(packed.block_row<rtype, true, false>(c, shape));
+            }
+        },
+        wrong, images);
+    return {wrong, images};
+}
+
+}  // namespace
+
+TEST(TENO3DSetup, BlockShapesNameThePackedStencilsCellsAndMirrorFaces) {
+    // Walls of every kind of BlockShape slot: the mirror images of a corner's cells, across two walls and a
+    // stretched wall layer, against the packed stencils slot by slot; a face's mirror image would also pass
+    // the face values of a planar wall's other faces, so this names the faces themselves
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 9\nNy = 8\nNz = 7\nstretching = [0.0, 2.0, 0.0]\n"
+                          "[[periodic]]\nzones = [\"back\", \"front\"]\n"));
+    mesh->copy_host_to_device();
+    BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    for (const int order : {3, 5}) {
+        TENO teno;
+        teno.set_mesh(mesh);
+        teno.set_boundaries(bd);
+        teno.init(parse_toml("type = \"TENO\"\norder = " + std::to_string(order) + "\n"));
+        EXPECT_EQ(teno.n_block_cells, uint64_t(mesh->n_cells)) << "order " << order;
+        EXPECT_LT(teno.block_stencils.n_plain, teno.n_block_shapes) << "order " << order;
+        const auto [wrong, images] =
+            block_shape_mismatches(teno.block_stencils, teno.stencil_large, teno.stencil_large_size, mesh->n_cells);
+        EXPECT_EQ(wrong, 0u) << "order " << order;
+        EXPECT_GT(images, 0u) << "order " << order;
     }
 }
 
@@ -1274,6 +1631,42 @@ TEST(TENO3DSetup, AShapeKeyedByItsCallerTakesTheTableOfItsLowestGlobalIdAndStays
     EXPECT_NE(shape[0], k);
 }
 
+TEST(TENO3DSetup, CellsOfAStructuredBlockTakeTheKeysOfTheirSearch) {
+    // Cells deep in a structured block key their search by index: the keys are the walk's
+    if (comm::size() > 1) GTEST_SKIP() << "a run on one rank";
+    auto mesh = std::make_shared<Mesh>();
+    mesh->init(parse_toml("[mesh]\ntype = \"cartesian\"\nNx = 14\nNy = 13\nNz = 12\nLx = 0.7\nLy = 0.9\nLz = 1.1\n"
+                          "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n"));
+    mesh->copy_host_to_device();
+    ASSERT_FALSE(mesh->structured_blocks.empty());
+    const BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+    const auto by_block = teno::ShapeKeys(*mesh, bd, 32, 4, 256).keys(mesh->n_reconstructed());
+    mesh->structured_blocks.clear();
+    const auto walked = teno::ShapeKeys(*mesh, bd, 32, 4, 256).keys(mesh->n_reconstructed());
+    ASSERT_EQ(by_block.size(), walked.size());
+    for (size_t c = 0; c < walked.size(); c++) EXPECT_TRUE(by_block[c] == walked[c]) << c;
+}
+
+TEST(TENO3DSetup, CellsOfABlockPeriodicEverywhereTakeTheKeysOfTheirSearchUnlessItMeetsItself) {
+    // Searches across periodic sides by index: three layers fit exactly in 7 cells, and in 6 the walk
+    // meets a cell twice, which leaves it without a key
+    if (comm::size() > 1) GTEST_SKIP() << "a run on one rank";
+    for (const char * n : {"Nx = 14\nNy = 7\nNz = 12\n", "Nx = 14\nNy = 13\nNz = 6\n"}) {
+        auto mesh = std::make_shared<Mesh>();
+        mesh->init(parse_toml(std::string("[mesh]\ntype = \"cartesian\"\n") + n +
+                              "Lx = 0.7\nLy = 0.9\nLz = 1.1\n[[periodic]]\nzones = [\"left\", \"right\"]\n"
+                              "[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n"));
+        mesh->copy_host_to_device();
+        ASSERT_FALSE(mesh->structured_blocks.empty());
+        const BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::SYMMETRY, GAMMA);
+        const auto by_block = teno::ShapeKeys(*mesh, bd, 150, 4, 256).keys(mesh->n_reconstructed());
+        mesh->structured_blocks.clear();
+        const auto walked = teno::ShapeKeys(*mesh, bd, 150, 4, 256).keys(mesh->n_reconstructed());
+        ASSERT_EQ(by_block.size(), walked.size());
+        for (size_t c = 0; c < walked.size(); c++) EXPECT_TRUE(by_block[c] == walked[c]) << n << c;
+    }
+}
+
 TEST(TENO3DSetup, StencilShapeKeysAreTheSameOnEveryBackend) {
     // A digest of the keys of a box periodic in x, with walls, of sizes that are
     // not exact in binary, against the host builds' value: GPU CI runs it on the device
@@ -1291,14 +1684,12 @@ TEST(TENO3DSetup, StencilShapeKeysAreTheSameOnEveryBackend) {
         if (k) distinct.insert({k.hash, k.check});
     }
     const auto n_keyed = std::count_if(keys.begin(), keys.end(), [](const teno::ShapeKey & k) { return bool(k); });
-    // Single precision coordinates are not exact on the keys' grid, so cells of one shape get keys of their own (#1172)
-#ifdef Mallard_USE_DOUBLE
     EXPECT_EQ(n_keyed, 1728);
     EXPECT_EQ(distinct.size(), 147u);
-    EXPECT_EQ(digest, 2977545027036466055ULL);
+    // Single precision keys are on a coarser grid (#1172)
+#ifdef Mallard_USE_DOUBLE
+    EXPECT_EQ(digest, 16533836760420377906ULL);
 #else
-    EXPECT_EQ(n_keyed, 1557);
-    EXPECT_EQ(distinct.size(), 1557u);
-    EXPECT_EQ(digest, 13203929841608398468ULL);
+    EXPECT_EQ(digest, 8925152527771295078ULL);
 #endif
 }

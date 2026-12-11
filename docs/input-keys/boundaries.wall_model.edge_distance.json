@@ -1,14 +1,18 @@
 {
+ "description": "(`gfm`) Height of the boundary-layer edge, where the edge velocity and temperature of the Reynolds analogy are sampled: a channel's half-height, an estimate of `delta`",
  "dimension": "length (m)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#wall-models-wall_model",
  "required": true,
  "set_in": [
   "examples/channel_wmles/lm2000.toml",
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
-  "examples/channel_wmles/tl_m3.0.toml"
+  "examples/channel_wmles/tl_m3.0.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml"
  ],
  "type": "number"
 }

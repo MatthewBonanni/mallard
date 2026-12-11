@@ -38,8 +38,9 @@ Mallard; their class says only whether we found them published.
 | Double flux with TENO on unstructured meshes | Original extension (narrow) | Double flux (Abgrall & Karni 2001; Billet & Abgrall 2003); with WENO on structured grids (Houim & Kuo 2011); in DG on unstructured meshes (Lv & Ihme 2014; Johnson & Kercher 2020) | The combination with high-order TENO finite volumes on mixed meshes, and wave speeds from each side's own frozen pair so both fluxes carry the same mass flux | [Double flux](#double-flux) |
 | SIMPLER splitting with an explicit integrator: stability polynomial, and the instability of non-dissipative fluxes | Original (analysis) | SIMPLER (Wu, Ma & Ihme 2019) and balanced splitting (Speth et al. 2013), analyzed with exact substeps | The composite polynomial with SSPRK3, which exceeds 1 everywhere on the imaginary axis, so a central flux is unstable at any step | [SIMPLER stability](#simpler-stability) |
 | RHLL blended toward HLL by a pressure-jump weight | Original extension (minor) | Rotated hybrid (Nishikawa & Kitamura 2008); the weight of AUSMPW+ (Kim, Kim & Rho 2001); pressure-based shock sensing in RoeM (Kim, Kim & Rho 2003); Rotated-RoeM with a Mach-number weight (Choi et al. 2024) | The blend of the rotated flux with face-normal HLL by `min(p_L/p_R, p_R/p_L)^3`, which removes the stagnation-line carbuncle on tetrahedra | [RHLL blend](#rhll-blend) |
+| Unstructured solver with an automatic structured fast path | Original extension | Zonal structured/unstructured solvers on zones the user or mesh generator designates (Cambier, Heib & Plot 2013); structure from refining a coarse unstructured mesh (Bergen & Hülsemann 2004) | Structured blocks found in any mesh from its nodes alone, numbered along their axes, one TENO table per stencil shape and TENO and MUSCL stencils read by index, with results bitwise independent of the numbering and partition | [Structured fast path](#structured-fast-path) |
 | Mirror-image stencil entries at straight boundaries | Adapted | Mirrored ghost cells in high-order unstructured stencils (Yang, Pan & Xu 2023) | Coplanar faces as one plane with several conditions, moments reflected degree by degree, images not counted toward the candidate search's limit | [Mirror images](#mirror-images) |
-| Curved boundaries for k-exact reconstruction | Adapted | Ollivier-Gooch & Van Altena 2002; Krivodonova & Berger 2006 | Quadrature area vectors shifted to sum exactly to the face's; degree cap 3 next to curved walls | [Curved boundaries](#curved-boundaries) |
+| Curved boundaries for k-exact reconstruction | Adapted | Ollivier-Gooch & Van Altena 2002; Krivodonova & Berger 2006 | Quadrature area vectors shifted to sum exactly to the face's; the wall constraints imposed through precomputed gains on the unconstrained TENO-E central fit | [Curved boundaries](#curved-boundaries) |
 | Hybrid KEEP / Riemann flux with a Ducros sensor | Standard | Kuya, Totani & Kawai 2018; Ducros et al. 1999; Bhagatwala & Lele 2009; Ma, Lv & Ihme 2017; central flux on cell values (Subbareddy & Candler 2009) | Upwind floor, the rule for wall faces, and the central flux on the cells' values under TENO's upwind part | [Hybrid flux](#hybrid-flux) |
 | Low-Mach correction | Adapted | Thornber et al. 2008; cutoff as Weiss & Smith 1995 | Cutoff Mach number | [Low-Mach correction](#low-mach-correction) |
 | Dynamic thickened-flame efficiency | Adapted | Charlette et al. 2002 (II); Wang, Boileau & Veynante 2011; Volpiani et al. 2016 | Test filter as repeated vertex-neighbor averages sized by their covariance; exact global sums | [Dynamic efficiency](#dynamic-efficiency) |
@@ -77,7 +78,9 @@ control-volume partitions of the spectral volume method (Wang 2002;
 Chen 2005), and eigenvalue analysis has been used to modify reconstructions
 until the discrete operator is stable (Zangeneh & Ollivier-Gooch 2019). We
 did not find the Lebesgue constant used to choose the size of a
-reconstruction stencil cell by cell. The bounds themselves are empirical.
+reconstruction stencil cell by cell. The bounds themselves are empirical
+([design notes](../design/lebesgue_stencils.md): the theory, how the bounds
+were chosen, and a comparison with fixed stencil sizes).
 
 **Evidence.** The largest real part of the eigenvalues of the linearized
 operator (acoustics at rest, HLLC), with the bound of 10 and of 4:
@@ -87,7 +90,9 @@ Bounds of 5 to 7 do not remove the growing modes. Lowering the bound kept
 the measured convergence rates of every cell type and order
 ([3D stability](teno_e.md#3d-stability)). Pyramids at orders 4 and 6
 also start from larger stencils, without which pyramid lattices grow at any
-bound.
+bound, and order 4 weights its fits by the inverse centroid distance, which
+lowers the slow growth of long waves on triangle and tetrahedral lattices 40
+to 200 times.
 
 ### Ranking metric
 
@@ -211,6 +216,42 @@ fluxes (RoeM, Kim, Kim & Rho 2003), and the rotated hybrid has been
 combined with RoeM through a Mach-number weight (Choi et al. 2024); the blend
 with the rotated hybrid is the only new part, and it is small.
 
+### Structured fast path
+
+Mallard is an unstructured solver with an automatic structured fast path.
+Solvers that combine structured and unstructured meshes run structured
+zones that the user or the mesh generator designates (as in elsA; Cambier,
+Heib & Plot 2013), and hierarchical hybrid grids get their structure by
+refining a coarse unstructured mesh (Bergen & Hülsemann 2004). Mallard finds
+the structure in any mesh itself, with no input: every rank labels the
+quadrilaterals or hexahedra that meet face to face (across periodic
+boundaries too) with (i, j, k) indices
+from their nodes alone, carrying each cell's frame across shared faces,
+cuts the labeled region into boxes and numbers their cells first, along
+their axes. The TENO tables of a lattice differ from cell to cell only in
+the order of their entries and at round-off; ranked on a grid of $2^{-30}$
+of their magnitude, the cells of one stencil shape read one table, that of
+the shape's cell with the lowest global id, agreed over the ranks, so
+results do not depend on the numbering, partition or rank count. TENO's
+smooth pass reads the central stencil of a block cell as the cell plus its
+block shape's offsets; only the source of the indices changes, so the result
+is bitwise that of the unstructured path; MUSCL reads the face neighbors of
+block cells the same way
+([TENO-E](teno_e.md), [structured blocks](../design/structured_blocks.md)).
+
+**Evidence.** On the meshes measured, 83-100% of the cells have their whole
+TENO5 stencil in one structured block (88% on the 96³ Taylor-Green
+performance case, 95% on the graded Volvo combustor). TENO5 tables take
+1.05 kB per hexahedron of a uniform box instead of 32.0 kB, so an A100-80GB
+holds 13.7M cells instead of 2.08M. The speedup is modest: on an A100 the
+96³ Taylor-Green vortex runs 1.4% faster at order 5 and 6.4% at order 6
+with shared basis means and moments, and reading block stencils by index adds 2.3% at order 5
+with symmetry walls (88% of the cells on the block path) and 4.4% periodic
+(100%). Meshes are bitwise the
+same by global id in every cell numbering, and shared tables on 1 and 3
+ranks are bitwise equal
+([performance](../guide/performance.md#structured-fast-path)).
+
 ## Adapted and standard items
 
 ### Mirror images
@@ -266,15 +307,19 @@ its own:
   vector so that they sum exactly to the face's area vector; every cell then
   closes, and gas at rest stays at rest to round-off (without the shift
   $\lvert\mathbf{u}\rvert$ reaches $5\times 10^{-3}$ in 20 steps);
-- stencils are one-sided at curved walls and symmetry faces, and cells
-  whose central stencil reaches such a wall fit degree
-  `curved_wall_degree = 3`: one-sided fits of degree 4 and 5 grew in time
-  there, so orders 5 and 6 are fourth order at curved walls.
+- stencils are one-sided at curved walls and symmetry faces, where
+  unconstrained fits of degree 4 and 5 grow in time; the central fits of the
+  cells on them impose no flow through the wall (Ollivier-Gooch & Van
+  Altena's constrained least squares), applied as a precomputed correction
+  of the unconstrained coefficients so the TENO-E stencils and tables are
+  unchanged. Orders 5 and 6 then keep their degree, and their order, at the
+  walls; moving curved walls cap the fits reaching them at degree 3.
 
 **Evidence.** Steady vortex between circular slip walls (quadrilaterals,
 $M = 0.5$, $n_r = 64$): with straight walls orders 3 to 6 do not converge
-(orders 4 to 6 keep L1 density errors of 2e-2 to 8e-2); with curved walls the last L1 rates are
-3.03, 4.89, 4.90 and 4.92, at errors of 4.2e-8 to 3.2e-10. Supersonic
+(orders 4 to 6 keep L1 density errors of 2e-2 to 8e-2); with curved walls and the wall
+constraints the last L1 rates are 2.85, 4.81, 5.60 and 6.85 (Linf 2.85, 3.86, 4.98 and 5.89, against
+3.95 and 3.65 for orders 5 and 6 capped at degree 3), at L1 errors of 3.7e-8 to 1.8e-12. Supersonic
 ($M = 2.25$): L1 rates 3.64 to 5.57 against no convergence with straight
 walls. The TENO wall values reach the design order on circles and ellipses
 where straight-sided cells give first order
@@ -339,7 +384,7 @@ hydrostatic atmosphere are not damped and do not converge under
 refinement; with it they converge at second order. In the
 $Re_\tau = 180$ channel (MUSCL, HLLC) the wall shear is 7% low with the
 correction and 23% low without it; Sod and Shu-Osher stay within 10% in L1,
-without overshoots ([numerical methods](overview.md#low-mach-correction)).
+without overshoots ([numerical studies](overview.md#low-mach-correction)).
 
 ### Dynamic efficiency
 
@@ -405,11 +450,11 @@ number of ranks, threads or GPUs and after restarts:
 
 - each face's fluxes are stored once and every cell sums its faces in a
   fixed order, without atomics
-  ([numerical methods](overview.md#discretization));
+  ([theory](../theory/finite_volume.md#semi-discrete-equations));
 - sums that feed the solution (the dynamic model constants, the thickened
   flame's $\beta$, the mass-flow force, the transverse fits of characteristic
-  boundaries) round every term to $2^{-b}$ of the largest, with $b$ leaving
-  room for every row in 63 bits, and add integers, over MPI or NCCL
+  boundaries) add every term exactly in integers of $2^{-1074}$, over MPI or
+  NCCL in one all-reduce, and round the total once
   (`src/parallel/exact_sums.h`);
 - stencils, faces and neighbor lists are ordered by global ids, and the
   halo is deepened until every stencil equals the serial one
@@ -427,8 +472,6 @@ performance set ([performance](../design/performance.md#cell-numbering)).
 Sums written only to output files, such as wall forces, can differ in the
 last digits.
 
-<!-- The structured fast path (#440) gets its summary row and section here once it lands. -->
-
 ### Exchange point
 
 Wall-modeled LES takes the model's input at a height of several cells, which
@@ -439,7 +482,7 @@ the point lies farthest until it is inside a cell, the visibility walk of
 point location in triangulations (Lawson 1977; Devillers, Pion &
 Teillaud 2002), on every cell type and across periodic seams. The state
 there is the containing cell's average plus its gradient times the offset
-([theory](../theory/wall_models.md#exchange-point)). The halo is deepened
+([theory](../theory/boundaries_sources.md#exchange-point)). The halo is deepened
 until each point's cell and its gradient stencil are local, so the time
 loop needs no new communication and the wall flux is the same on any rank
 count ([wall-model design](../design/wall_model.md)).
@@ -455,7 +498,9 @@ of Lee & Moser (2015).
 - R. Abgrall and S. Karni, *J. Comput. Phys.* 169, 594–623 (2001). [doi:10.1006/jcph.2000.6685](https://doi.org/10.1006/jcph.2000.6685)
 - T. J. Barth and P. O. Frederickson, AIAA Paper 90-0013 (1990). [doi:10.2514/6.1990-13](https://doi.org/10.2514/6.1990-13)
 - A. Bhagatwala and S. K. Lele, *J. Comput. Phys.* 228, 4965–4969 (2009). [doi:10.1016/j.jcp.2009.04.009](https://doi.org/10.1016/j.jcp.2009.04.009)
+- B. Bergen and F. Hülsemann, *Numer. Linear Algebra Appl.* 11, 279–291 (2004). [doi:10.1002/nla.382](https://doi.org/10.1002/nla.382)
 - G. Billet and R. Abgrall, *Comput. Fluids* 32, 1473–1495 (2003). [doi:10.1016/S0045-7930(03)00004-5](https://doi.org/10.1016/S0045-7930%2803%2900004-5)
+- L. Cambier, S. Heib and S. Plot, *Mech. Ind.* 14, 159–174 (2013). [doi:10.1051/meca/2013056](https://doi.org/10.1051/meca/2013056)
 - F. Charlette, C. Meneveau and D. Veynante, *Combust. Flame* 131, 181–197 (2002). [doi:10.1016/S0010-2180(02)00401-7](https://doi.org/10.1016/S0010-2180%2802%2900401-7)
 - Q.-Y. Chen, *J. Sci. Comput.* 29, 299–319 (2006; online 2005). [doi:10.1007/s10915-005-9009-0](https://doi.org/10.1007/s10915-005-9009-0)
 - S. Choi, D. Kim, J. Park and J. Park, *J. Comput. Phys.* 505, 112913 (2024). [doi:10.1016/j.jcp.2024.112913](https://doi.org/10.1016/j.jcp.2024.112913)

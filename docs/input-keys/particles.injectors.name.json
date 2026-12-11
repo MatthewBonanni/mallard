@@ -1,0 +1,13 @@
+{
+ "description": "Its name: letters, digits and `_`, unique. Required",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesinjectors",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml"
+ ],
+ "type": "string"
+}

@@ -26,6 +26,7 @@
 #include "common.h"
 #include "boundary_fields.h"
 #include "expression.h"
+#include "inflow_generator.h"
 
 class Mesh;
 
@@ -39,7 +40,8 @@ constexpr uint8_t N_STRESS = N_DIM * (N_DIM + 1) / 2;
  *        `[boundaries.turbulence]` table its `reynolds_stress` (numbers or
  *        expressions), or both from its `profile`: the columns `MEAN_U_*` and
  *        `COV_U_*_U_*` of a data entry (mallard post average --homogeneous
- *        writes them), read at the faces like any [[boundaries.data]].
+ *        writes them), read at the faces like any [[boundaries.data]]. With a
+ *        [boundaries.precursor] table the planes give the velocity, and this is zero.
  */
 class InletProfile {
     public:
@@ -94,18 +96,30 @@ class InletProfile {
  * field at time t does not depend on the number of ranks, on the time steps
  * taken before, or on a restart; the generator has no state to store.
  */
-class SyntheticInflow {
+class SyntheticInflow : public InflowGenerator {
     public:
+        /** @brief The [boundaries.turbulence] table of an entry, read and checked without the mesh. */
+        struct Settings {
+            std::string where;  // the table's path, for messages
+            uint64_t seed = 1;
+            bool zero_net_flux = true;
+            double points_per_length = 6.0;
+            double L[N_DIM][N_DIM];               // integral length scales: (velocity component, direction)
+            double convection_velocity = 0.0;     // 0: the area-averaged mean inflow speed
+            bool timed_mean = false;              // the mean velocity depends on t
+        };
+        static Settings read(const Input & boundary, const std::string & where);
+
         /**
-         * @param boundary The [[boundaries]] entry (with its turbulence table).
-         * @param where Its name for messages.
+         * @param settings The entry's turbulence table (read).
+         * @param profile Its mean velocity and Reynolds stress.
          * @param stream Random stream of the inlet (its index among the boundaries).
          * @param mesh Mesh.
          * @param faces The inlet's faces on this rank.
          * @param points Their points for the inlet's expressions (centers and local coordinates).
          * @param char_index Index of each face into BoundaryData::char_*.
          */
-        SyntheticInflow(const Input & boundary, const std::string & where, uint64_t stream, const Mesh & mesh,
+        SyntheticInflow(const Settings & settings, const InletProfile & profile, uint64_t stream, const Mesh & mesh,
                         const std::vector<uint32_t> & faces, const std::vector<FacePoint> & points,
                         const std::vector<int32_t> & char_index);
 
@@ -113,12 +127,12 @@ class SyntheticInflow {
          * @brief Write the target velocity (mean plus fluctuation) of the inlet's faces at time t into target(k).
          *        A mean of t is the one already in target, written there by TimedInletTargets at t.
          */
-        void fill(double t, const Kokkos::View<rtype *[N_DIM]> & target);
+        void fill(double t, const Kokkos::View<rtype *[N_DIM]> & target) override;
         /** @brief The same at the time on the device (kernels only, capturable in a step graph). */
-        void fill(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *[N_DIM]> & target);
+        void fill(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *[N_DIM]> & target) override;
 
         /** @brief One-line description for the run log. */
-        std::string summary() const { return summary_; }
+        std::string summary() const override { return summary_; }
 
         /** @brief Time between filtered planes. */
         double time_spacing() const { return dt_plane; }

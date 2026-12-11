@@ -1,12 +1,14 @@
 {
+ "description": "Relative half width of every mean at which the run is converged (adds `CONVERGED`), default none",
  "dims": [
   2,
   3
  ],
- "required": true,
+ "docs": "docs/input.md#statisticsconvergence",
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],
- "type": "number"
+ "type": "number",
+ "unset": "no convergence criterion"
 }

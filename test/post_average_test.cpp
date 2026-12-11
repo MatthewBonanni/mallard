@@ -23,6 +23,7 @@
 #include "output_reader.h"
 #include "scratch.h"
 #include "solver.h"
+#include "tabulated.h"
 #include "test_fixtures.h"
 #include "test_utils.h"
 
@@ -251,7 +252,7 @@ TEST(PostAverageTest, HomogeneousAveragesOfStatesAndOfTheRunsStatisticsAgree) {
     if (!comm::is_root()) return;
     const auto a = read_csv(states + "/average.csv"), b = read_csv(stored + "/average.csv");
     ASSERT_EQ(a.at("y").size(), 8u);
-    for (const double n : a.at("n_cells")) EXPECT_EQ(n, N_DIM == 3 ? 32.0 : 8.0);
+    for (const double n : a.at("N_CELLS")) EXPECT_EQ(n, N_DIM == 3 ? 32.0 : 8.0);
     for (const char * name : {"y", "MEAN_U_X", "COV_U_X_U_X", "COV_U_X_U_Y", "COV_P_MACH", "RMS_U_X"}) {
         ASSERT_EQ(b.at(name).size(), a.at(name).size()) << name;
         for (size_t r = 0; r < a.at(name).size(); r++) EXPECT_EQ(a.at(name)[r], b.at(name)[r]) << name << " row " << r;
@@ -274,6 +275,64 @@ TEST(PostAverageTest, HomogeneousAveragesOfStatesAndOfTheRunsStatisticsAgree) {
     }
     EXPECT_NEAR(profile_mean, domain_mean, 1e-14);
     EXPECT_NEAR(profile_second, domain_second, 1e-14);
+}
+
+TEST(PostAverageTest, HomogeneousProfilesDescribeThemselvesAsDataFiles) {
+    // The metadata under the header gives the coordinate and every column's unit, so that a data entry reads
+    // the profile as written (every unit is SI) and rescales every column by its dimension
+    const std::string run = fresh_dir("described_run");
+    run_case(run);
+    const std::string out = fresh_dir("described");
+    std::vector<std::string> words = restarts(run);
+    words.insert(words.end(), {"--fields", FIELDS, "--products", PRODUCTS, "--t-start", "1.0e-2", "--homogeneous",
+                               N_DIM == 3 ? "x,z" : "x", "-o", out});
+    ASSERT_EQ(average(words), 0);
+    const std::string file = out + "/average.csv";
+    std::string text;
+    const std::vector<std::string> header = tabulated::read_header(file, &text);
+    ASSERT_FALSE(header.empty());
+    EXPECT_EQ(header[0], "y");
+    const tabulated::Metadata m = tabulated::parse_metadata(text, file, "docs");
+    EXPECT_EQ(m.coordinates, std::vector<std::string>{"y"});
+    EXPECT_EQ(m.units.size(), header.size());
+    const std::map<std::string, std::string> units(m.units.begin(), m.units.end());
+    const std::map<std::string, std::string> expected = {
+        {"y", "m"},           {"N_CELLS", "1"},         {"MEAN_RHO", "kg/m^3"},    {"MEAN_U_X", "m/s"},
+        {"MEAN_P", "Pa"},     {"MEAN_MACH", "1"},       {"COV_U_X_U_X", "m^2/s^2"}, {"COV_RHO_U_X", "kg/(m^2 s)"},
+        {"COV_P_MACH", "Pa"}, {"RMS_U_X", "m/s"}};
+    for (const auto & [column, unit] : expected) EXPECT_EQ(units.count(column) ? units.at(column) : "none", unit) << column;
+    EXPECT_TRUE(m.source.starts_with("mallard post average --homogeneous " + std::string(N_DIM == 3 ? "x,z" : "x") +
+                                     " of 3 snapshots, " + run + "/restart_000002.restart at t = 0.02 s to "))
+        << m.source;
+
+    const auto csv = read_csv(file);
+    auto read = [&](const std::string & keys) {
+        tabulated::Data data;
+        const tabulated::Entry entry =
+            tabulated::read_entry(parse_toml("name = \"p\"\nfile = \"" + file + "\"\n" + keys), "p", "docs", data);
+        std::map<std::string, std::vector<double>> values;
+        const auto host = data.host();
+        for (const double y : csv.at("y")) {
+            const double q[tabulated::MAX_DIMS] = {y, 0.0, 0.0};
+            for (uint32_t f = 0; f < entry.variables.size(); f++) {
+                values[entry.variables[f]].push_back(host(entry.set, f, q));
+            }
+        }
+        return values;
+    };
+    const auto as_written = read("");
+    const auto scaled = read("scale = {velocity = 3.0, density = 2.0}\nreference = {velocity = 1.5, density = 1.0}\n");
+    const std::map<std::string, double> factor = {
+        {"p_MEAN_U_X", 2.0}, {"p_COV_U_X_U_X", 4.0}, {"p_MEAN_RHO", 2.0}, {"p_COV_RHO_U_X", 4.0},
+        {"p_MEAN_P", 8.0},   {"p_MEAN_MACH", 1.0}};
+    for (const auto & [variable, f] : factor) {
+        const std::vector<double> & written = csv.at(variable.substr(2));
+        ASSERT_EQ(as_written.at(variable).size(), written.size()) << variable;
+        for (size_t r = 0; r < written.size(); r++) {
+            EXPECT_DOUBLE_EQ(as_written.at(variable)[r], written[r]) << variable << " row " << r;
+            EXPECT_DOUBLE_EQ(scaled.at(variable)[r], f * written[r]) << variable << " row " << r;
+        }
+    }
 }
 
 TEST(PostAverageTest, AxisymmetricProfilesOfStatesAndOfTheRunsStatisticsAgree) {
@@ -339,8 +398,8 @@ TEST(PostAverageTest, RegionsOfTheSolutionAverageTheirIntegralsAsTheyAreInEachSn
         if (!comm::is_root()) continue;
         const auto each = read_csv(extracted + "/probe_" + name + "_reductions.csv");
         const auto mean = read_csv(averaged + "/" + name + "_reductions.csv");
-        const std::string measure = std::string(name) == "dense" ? (N_DIM == 2 ? "area" : "volume")
-                                                                 : (N_DIM == 2 ? "length" : "area");
+        const std::string measure = std::string(name) == "dense" ? (N_DIM == 2 ? "AREA" : "VOLUME")
+                                                                 : (N_DIM == 2 ? "LENGTH" : "AREA");
         ASSERT_EQ(each.at("t").size(), 3u);
         ASSERT_EQ(mean.at("t").size(), 1u);
         EXPECT_EQ(mean.at("t")[0], each.at("t")[2]);
@@ -350,16 +409,16 @@ TEST(PostAverageTest, RegionsOfTheSolutionAverageTheirIntegralsAsTheyAreInEachSn
             t_last = each.at("t")[k];
             total += w;
             m += w * each.at(measure)[k];
-            rho += w * each.at("integral_RHO")[k];
-            p += w * each.at("integral_P")[k];
+            rho += w * each.at("INTEGRAL_RHO")[k];
+            p += w * each.at("INTEGRAL_P")[k];
         }
         // The region changes between snapshots
         EXPECT_NE(each.at(measure)[0], each.at(measure)[2]);
         const double tolerance = roundoff(1e-13);
         EXPECT_NEAR(mean.at(measure)[0], m / total, tolerance * m / total);
-        EXPECT_NEAR(mean.at("integral_MEAN_RHO")[0], rho / total, tolerance * rho / total);
-        EXPECT_NEAR(mean.at("integral_MEAN_P")[0], p / total, tolerance * p / total);
-        EXPECT_NEAR(mean.at("mean_MEAN_RHO")[0], rho / m, tolerance * rho / m);
+        EXPECT_NEAR(mean.at("INTEGRAL_MEAN_RHO")[0], rho / total, tolerance * rho / total);
+        EXPECT_NEAR(mean.at("INTEGRAL_MEAN_P")[0], p / total, tolerance * p / total);
+        EXPECT_NEAR(mean.at("MEAN_MEAN_RHO")[0], rho / m, tolerance * rho / m);
     }
     // Their averages are integrals over the region, not fields on cells
     std::string errors;
@@ -377,7 +436,7 @@ TEST(PostAverageTest, RegionsOfTheSolutionAverageProductsFavreAndProfilesAsTheyA
     // measure, of RHO U_X = of RHOU_X, of RHO U_X for Favre = favre times the integral of RHO
     const std::string run = fresh_dir("moments_run");
     run_case(run);
-    const std::string measure = N_DIM == 2 ? "area" : "volume";
+    const std::string measure = N_DIM == 2 ? "AREA" : "VOLUME";
     const std::string dense = "{type = \"where\", condition = \"RHO > 1.1\"}";
     const auto extracted = [&](const std::string & name, const std::string & region) {
         const std::string dir = fresh_dir("moments_extract_" + name);
@@ -421,15 +480,15 @@ TEST(PostAverageTest, RegionsOfTheSolutionAverageProductsFavreAndProfilesAsTheyA
     if (comm::is_root()) {
         ASSERT_EQ(each.at("t").size(), 3u);
         const auto e = [&](const char * column) { return [&each, column](size_t k) { return each.at(column)[k]; }; };
-        const double m = in_time(each, e(measure.c_str())), rho = in_time(each, e("integral_RHO"));
-        const double u = in_time(each, e("integral_U_X")) / m;
-        const double uu = in_time(each, [&](size_t k) { return std::pow(each.at("rms_U_X")[k], 2) * each.at(measure)[k]; });
-        const double rho_u = in_time(each, e("integral_RHOU_X"));
-        const double favre = in_time(each, [&](size_t k) { return each.at("favre_U_X")[k] * each.at("integral_RHO")[k]; });
-        expect_near(mean.at("integral_MEAN_U_X_U_X")[0], uu, uu);
+        const double m = in_time(each, e(measure.c_str())), rho = in_time(each, e("INTEGRAL_RHO"));
+        const double u = in_time(each, e("INTEGRAL_U_X")) / m;
+        const double uu = in_time(each, [&](size_t k) { return std::pow(each.at("RMS_U_X")[k], 2) * each.at(measure)[k]; });
+        const double rho_u = in_time(each, e("INTEGRAL_RHOU_X"));
+        const double favre = in_time(each, [&](size_t k) { return each.at("FAVRE_U_X")[k] * each.at("INTEGRAL_RHO")[k]; });
+        expect_near(mean.at("INTEGRAL_MEAN_U_X_U_X")[0], uu, uu);
         expect_near(mean.at("COV_U_X_U_X")[0], uu / m - u * u, uu / m);
         expect_near(mean.at("RMS_U_X")[0], std::sqrt(uu / m - u * u), std::sqrt(uu / m));
-        expect_near(mean.at("integral_MEAN_RHO_U_X")[0], rho_u, std::abs(rho_u));
+        expect_near(mean.at("INTEGRAL_MEAN_RHO_U_X")[0], rho_u, std::abs(rho_u));
         expect_near(mean.at("COV_RHO_U_X")[0], rho_u / m - rho / m * u, std::abs(rho_u / m));
         expect_near(mean.at("FAVRE_MEAN_U_X")[0], favre / rho, std::abs(favre / rho));
         EXPECT_TRUE(mean.contains("FAVRE_COV_U_X_U_X"));
@@ -453,10 +512,10 @@ TEST(PostAverageTest, RegionsOfTheSolutionAverageProductsFavreAndProfilesAsTheyA
         }
         ASSERT_LT(row, profile.at("x").size());
         const auto e = [&](const char * column) { return [&cut, column](size_t k) { return cut.at(column)[k]; }; };
-        const double m = in_time(cut, e(measure.c_str())), rho = in_time(cut, e("integral_RHO"));
-        const double u = in_time(cut, e("integral_U_X")) / m;
-        const double uu = in_time(cut, [&](size_t k) { return std::pow(cut.at("rms_U_X")[k], 2) * cut.at(measure)[k]; }) / m;
-        const double favre = in_time(cut, [&](size_t k) { return cut.at("favre_U_X")[k] * cut.at("integral_RHO")[k]; });
+        const double m = in_time(cut, e(measure.c_str())), rho = in_time(cut, e("INTEGRAL_RHO"));
+        const double u = in_time(cut, e("INTEGRAL_U_X")) / m;
+        const double uu = in_time(cut, [&](size_t k) { return std::pow(cut.at("RMS_U_X")[k], 2) * cut.at(measure)[k]; }) / m;
+        const double favre = in_time(cut, [&](size_t k) { return cut.at("FAVRE_U_X")[k] * cut.at("INTEGRAL_RHO")[k]; });
         const double loose = 1e-10 / tolerance;
         expect_near(profile.at("MEAN_RHO")[row], rho / m, loose * rho / m);
         expect_near(profile.at("MEAN_U_X")[row], u, loose * std::abs(u));

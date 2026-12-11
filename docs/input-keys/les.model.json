@@ -3,10 +3,12 @@
  "defaults_by_dim": {
   "2": "\"wale\""
  },
+ "description": "`sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#les",
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_les/input.toml",
@@ -16,6 +18,8 @@
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
   "examples/flame_turbulence/les.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/triple_flame/tfles/input.toml"
  ],
  "type": "string",

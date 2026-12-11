@@ -5,6 +5,25 @@ thermally perfect thermodynamics, mixture-averaged (or simpler) transport,
 finite-rate chemistry and optically thin radiation. All of it is in double
 precision in every build, on CPUs and GPUs.
 
+## Gas models
+
+A case chooses one of five gas models with the keys below; `mallard list models` lists them (with
+`--format json`, schema `mallard-gas-models`, for front ends that offer the choice), and
+`mallard list models input.toml` marks the one a case chooses.
+
+| Model | Sets | Requires | Removes |
+|---|---|---|---|
+| `perfect`: perfect gas | `physics.gas = "perfect"` | | `physics.mechanism`, `physics.table`, `[chemistry]`, `[radiation]` |
+| `frozen`: frozen mixture | `physics.gas = "mixture"` | `physics.mechanism` | `physics.table`, `physics.units`, `[chemistry]` |
+| `finite_rate`: finite-rate chemistry | `physics.gas = "mixture"`, `chemistry.enabled = true` | `physics.mechanism` | `physics.table`, `physics.units` |
+| `flamelet`: flamelet table (FPV) | `physics.gas = "flamelet"` | `physics.table` | `physics.mechanism`, `physics.units`, `[chemistry]`, `[radiation]` |
+| `frozen_flamelet`: frozen flamelet table | `physics.gas = "flamelet"`, `chemistry.enabled = false` | `physics.table` | `physics.mechanism`, `physics.units`, `[chemistry]` (before setting `enabled`), `[radiation]` |
+
+A mixture with `chemistry.enabled = false` is frozen too, and a flamelet table with it is inert: its source of `C`
+is dropped ([inert flamelet runs](flamelet.md#inert-runs)). Switching a case's model this way leaves the rest of its
+input as it is: keys only the old model reads (a perfect gas's `gamma`, a mixture's compositions) are then unused,
+and `mallard check` lists them.
+
 ## Gas mixtures
 
 ```toml
@@ -24,12 +43,12 @@ X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }   # mole fractions, normalized
 ```
 
 *Used in:*
+[`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
+[`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
-[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
-[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube),
-[`detonation_1d`](https://matthewbonanni.github.io/mallard/docs/examples/#detonation-1d)
-and 12 more.
+[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition)
+and 15 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -41,9 +60,13 @@ and 12 more.
 | `soret` | `false` | `mixture_averaged`: thermal diffusion (the Soret effect) |
 
 **Mechanisms.** `mechanisms/` holds H2/O2 (`h2o2.yaml`, 10 species), GRI-Mech
-3.0 (`gri30.yaml`, 53), two-step propane and methane mechanisms for LES,
+3.0 (`gri30.yaml`, 53), FFCM-2 (`ffcm2.yaml`, 96, C0-C4; `ffcm2_9999K.yaml` has
+its thermo refitted to 9999 K for high temperatures), two-step propane and methane mechanisms for LES,
 helium-air for shock-bubble runs, air to 20,000 K (NASA-9, thermo only) and a
-100-species n-dodecane mechanism; its README lists them. Chemkin files convert
+100-species n-dodecane mechanism; its README lists them. FFCM-2
+([Zhang et al. 2023](../references.md#ffcm2-2023)) is the recommended mechanism
+for methane and the other C0-C4 fuels; GRI-Mech 3.0 is kept as the standard
+reference that earlier results are pinned to. Chemkin files convert
 with Cantera's `ck2yaml`. Species thermodynamics may be NASA-7, NASA-9 or
 constant-cp; reactions may be elementary, three-body, falloff (Lindemann,
 Troe, SRI), pressure-dependent Arrhenius (PLOG) and Chebyshev, with
@@ -66,7 +89,10 @@ balance = "N2"
 **Transport.** With `navier_stokes`, species diffuse along mole-fraction
 gradients with a correction velocity (the diffusive mass fluxes sum to zero)
 and carry their enthalpy; viscosity and conductivity follow the mixture rules
-(Wilke, Mathur), as Cantera's mixture-averaged model.
+(Wilke, Mathur), as Cantera's mixture-averaged model. The face gradients
+are least-squares ones, second order; with TENO of order 4 or more,
+`viscous_gradients = "reconstruction"` takes them from the TENO polynomials
+instead (see [Numerics: viscous gradients](numerics.md#viscous-gradients)).
 
 | `transport` | Diffusion coefficients | When |
 |---|---|---|
@@ -96,6 +122,14 @@ energy conservation (about 0.2% over a multicomponent shock tube). Use it for
 interfaces of very different gases (the `shock_bubble_3d` example), not for
 flames.
 
+With `convective_flux = "hybrid"`, `[numerics.hybrid] two_point = "pep"`
+makes the central part pressure-equilibrium preserving: conservative, it keeps
+the pressure 7-70 times closer to uniform than the default at such contacts
+(the `hydrogen_slab` example: 0.3% against 44%); with `double_flux` it keeps
+it uniform to round-off, which the default central part does not. It is
+an input error with `[chemistry]`: it overshoots the temperature at flame fronts
+([theory](../theory/fluxes.md#pressure-equilibrium-preserving-central-flux)).
+
 ## Finite-rate chemistry
 
 ```toml
@@ -107,12 +141,12 @@ atol = 1.0e-10
 ```
 
 *Used in:*
+[`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
+[`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
-[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition),
-[`reactive_shock_tube`](https://matthewbonanni.github.io/mallard/docs/examples/#reactive-shock-tube),
-[`detonation_1d`](https://matthewbonanni.github.io/mallard/docs/examples/#detonation-1d)
-and 11 more.
+[`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition)
+and 13 more.
 
 A mixture whose mechanism has reactions reacts when the input has a
 `[chemistry]` table.
@@ -263,7 +297,8 @@ A `[benchmark]` table turns the run into a chemistry benchmark: states sampled
 along the reactor's trajectory, replicated over many cells and advanced by the
 solver's chemistry kernels, which prints cells per second (see
 `benchmarks/README.md`; keys `cells`, `samples`, `dt`, `repeats`,
-`igniting_fraction`, `lanes`, `threads`, `shared`, `bin_by_cost`, `output`).
+`igniting_fraction`, `lanes`, `threads`, `shared`, `bin_by_cost`, `output`;
+`[chemistry]` `explicit_step` and `T_frozen` apply as in the solver).
 
 ## Flame speed and thickness
 
@@ -280,11 +315,11 @@ fresh gas at its colder end, and reports:
 
 | Column | Meaning |
 |---|---|
-| `x_f` | Flame position: where T is midway between the fresh temperature T_u (at the colder end) and the burnt temperature T_b: the peak temperature, or `--burnt-temperature` |
-| `delta_T` | Thermal thickness (T_b − T_u) / max \|dT/dx\| |
-| `dTdx_max` | max \|dT/dx\|, between neighbouring rows |
-| `S_c` | Consumption speed −∫ ω_k dx / (ρ_u (Y_k,u − Y_k,b)) of the deficient reactant k: in a steady flame the flame speed, in any frame |
-| `S_d` | Displacement speed: the speed of `x_f` relative to the fresh gas |
+| `X_F` | Flame position: where T is midway between the fresh temperature T_u (at the colder end) and the burnt temperature T_b: the peak temperature, or `--burnt-temperature` |
+| `DELTA_T` | Thermal thickness (T_b − T_u) / max \|dT/dx\| |
+| `DTDX_MAX` | max \|dT/dx\|, between neighbouring rows |
+| `S_C` | Consumption speed −∫ ω_k dx / (ρ_u (Y_k,u − Y_k,b)) of the deficient reactant k: in a steady flame the flame speed, in any frame |
+| `S_D` | Displacement speed: the speed of `X_F` relative to the fresh gas |
 
 ![The last profile of the premixed flame tutorial with what post flame reads from it: the fresh temperature T_u at the colder end and the peak T_b, the flame position x_f where T is midway between them, the tangent at the steepest gradient whose span from T_u to T_b is delta_T, and the consumption of H2 whose integral gives S_c](../images/guide/post_flame_profile-light.svg#gh-light-mode-only)
 ![The last profile of the premixed flame tutorial with what post flame reads from it: the fresh temperature T_u at the colder end and the peak T_b, the flame position x_f where T is midway between them, the tangent at the steepest gradient whose span from T_u to T_b is delta_T, and the consumption of H2 whose integral gives S_c](../images/guide/post_flame_profile-dark.svg#gh-dark-mode-only)
@@ -296,9 +331,9 @@ alone), else computed from each stored state by the case's `[chemistry]`
 follows from the equivalence ratio φ = (2 C + H/2) / O of the fresh gas's
 atoms: the fuel when φ ≤ 1.01 (H2 of a lean or stoichiometric H2/air flame),
 else the oxidizer (O2 of a rich one); of several, the one the flame depletes
-most relative to its fresh mass fraction. The summary averages `S_c`,
-`delta_T` and `dTdx_max` over the last third of the series and fits `x_f` over
-its last half for `S_d`; choose the
+most relative to its fresh mass fraction. The summary averages `S_C`,
+`DELTA_T` and `DTDX_MAX` over the last third of the series and fits `X_F` over
+its last half for `S_D`; choose the
 snapshots of a settled flame with `--times`. The table, with a row per
 snapshot, goes to `flame/flame.csv` (`-o`, `--name`); `--format json` gives the
 report to scripts.
@@ -309,13 +344,13 @@ report to scripts.
 *The [premixed flame tutorial](../tutorials/premixed_flame.md) at φ = 1, 300 cells, four flame times
 (`python tools/docs/post_flame.py`).*
 
-`delta_T` depends on T_b. The burnt gas of a short domain is often still below
+`DELTA_T` depends on T_b. The burnt gas of a short domain is often still below
 its adiabatic equilibrium temperature, so with the peak as T_b the thickness
 falls short of a reference flame's while the slope agrees: in the premixed
 flame tutorial the burnt gas reaches 2231 K against Cantera's 2379 K, and
-`delta_T` is 6.7% below Cantera's thickness while max |dT/dx| is within 0.6%:
-the gap is the burnt gas's, not the flame's. Compare `dTdx_max`, or give the
-reference's T_b with `--burnt-temperature` (`2379.43` there brings `delta_T`
+`DELTA_T` is 6.7% below Cantera's thickness while max |dT/dx| is within 0.6%:
+the gap is the burnt gas's, not the flame's. Compare `DTDX_MAX`, or give the
+reference's T_b with `--burnt-temperature` (`2379.43` there brings `DELTA_T`
 within 0.6% of Cantera's).
 
 On a mesh whose cells do not line up in rows normal to `--direction`, each

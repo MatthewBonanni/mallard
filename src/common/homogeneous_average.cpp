@@ -123,9 +123,10 @@ class FixedPoint {
 std::string Profile::csv() const {
     std::string out;
     for (const auto & a : axes) out += a + ",";
-    out += "n_cells";
+    out += "N_CELLS";
     for (const auto & n : names) out += "," + n;
     out += "\n";
+    if (!metadata.empty()) out += "# mallard-profile " + metadata + "\n";
     char buffer[32];
     for (size_t r = 0; r < rows(); r++) {
         for (size_t d = 0; d < axes.size(); d++) {

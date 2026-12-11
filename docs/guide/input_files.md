@@ -180,6 +180,11 @@ error E-INPUT: input.toml: line 14: boundaries.p: "300 K" has the dimension of t
 | Energy, power, force, frequency | `J`, `cal`, `W`, `N`, `lbf`, `Hz` (and `kJ`, `kcal`, `kW`, `kHz`, ...) |
 | Volume | `L` (and `mL`) |
 
+`mallard list units` lists every unit with its dimension and its SI value as
+defined (`101325/760` for `Torr`, `pi/180` for `deg`), and `--format json`
+gives the same for tools, with each dimension's exponents (schema
+`mallard-unit-catalog`, the session's `units.catalog`).
+
 **Temperatures.** `degC` and `degF` are absolute temperatures: `"20 degC"`
 is 293.15 K. They stand alone (`"20 degC/s"` is an error; use K) and are an
 error for the one key that is a temperature difference, `sutherland_S`.
@@ -202,7 +207,9 @@ in an expression that fails to parse is pointed out in the error.
 (`p_ref = T_ref = rho_ref = 1`) work as plain numbers. Say so with
 `units = "nondimensional"` in `[physics]`: the terminal output then states it
 and labels no number with an SI unit (the progress table's units row shows
-`-`), instead of calling a time of 0.2 "0.2 s". Units in the input make no
+`-`, and the units lines of the CSV files, the units metadata of snapshot
+and probe files and the run log say `1`), instead
+of calling a time of 0.2 "0.2 s". Units in the input make no
 sense then; write them only in dimensional inputs. Gas mixtures read real
 thermochemistry and are always dimensional, so `units = "nondimensional"` is
 an error with `gas = "mixture"`.
@@ -273,6 +280,22 @@ Keys and options changed so far:
 | `[[write_data]]` `variables`, `[[probes]]` `variables` | `fields`, as `[statistics]` names them ([`mallard list fields`](cli.md#mallard-list-fields)) | 0.10.0 | 0.11.0 |
 | `[numerics]` `preset = "robust"`, `"accurate"` | `"second_order"`, `"high_order"`: presets are named by their order ([presets](numerics.md#presets)) | 0.10.0 | 0.11.0 |
 
+Before 1.0, names an input gives that a release makes stricter are not
+deprecated first: the run stops with an error naming the line and the new
+form, and `mallard input upgrade` rewrites them with their references. In
+0.11.0, `[[particles.quantities]]` names became uppercase field names, like
+`RHO` and `U_X`: `name = "turns"` becomes `"TURNS"`, and so do the
+expressions of quantities and of `[[particles.probes]]` `fields` that read it.
+A name whose uppercase form is a particle variable (`"t"`, `"x"`) is listed
+for renaming by hand. The names of monitored values and output columns
+became uppercase too: `integrals_kinetic_energy` is `integrals_KINETIC_ENERGY`,
+`forces_cylinder_Fx_pressure` is `forces_cylinder_F_X_PRESSURE`, a probe's
+`outlet_mean_T` is `outlet_MEAN_T` (the probe's name stays as written) and
+`convergence_converged` is `convergence_CONVERGED`. `mallard input upgrade`
+rewrites them in `[[triggers]]` `when` and `do`, `[statistics.convergence]`
+`signals` and `[[probes]]` `spectra.fields` (`mean_P` becomes `MEAN_P`);
+the lowercase names are input errors that name the uppercase ones.
+
 A changed default is not a deprecated key, and `mallard input upgrade`
 leaves the file as it is: it only prints a note, which does not change the
 exit status of `--check`. In 0.10.0 the default without a `[numerics] preset`
@@ -300,8 +323,20 @@ error E-KEY-UNUSED: input.toml: keys that are unknown or unused with these setti
   docs/guide/input_files.md#e-key-unused
 ```
 
-When another error stops the setup first, the keys with a suggestion are
-listed under it as possible misspellings.
+When another error stops the setup first, a run lists the keys with a
+suggestion under it as possible misspellings (`mallard reactor` checks its
+input the same way). `mallard check`, `mallard list keys` and `mallard input
+resolve` then report only the keys Mallard does not know: not in the key catalog
+(`docs/input-keys/`, which `mallard list keys` lists), named like none of its
+keys, and not a species or data column of a table such as `Y` or `units`, so
+that the valid keys of the sections the setup did not reach are not reported.
+
+When the errors that stop the setup are all of independent entries (a
+`[[boundaries]]` or `[[write_data]]` entry, or zones no entry covers),
+`mallard check` sets up again without them (a failed boundary entry, or an
+uncovered zone, as a symmetry plane), until the setup ends or stops on another
+error, and reports the errors of the sections after them too. If it ends, the
+keys it did not read are reported as after a complete setup.
 
 ## Error messages
 
@@ -337,7 +372,7 @@ mallard check --format json | python3 -c "import json, sys; print(json.load(sys.
 ```
 
 ```text
-$ mallard check input.toml --ranks 4 --throughput 5e7 --memory a100-80 --mesh-fields mesh --view view
+$ mallard check input.toml --ranks 4 --memory a100-80 --mesh-fields mesh --view view
 ...
 == Check ================================================================================ ok
   Result: ok, 0 errors and 0 warnings (exit status 0)
@@ -444,15 +479,32 @@ $ mallard check input.toml --ranks 4 --throughput 5e7 --memory a100-80 --mesh-fi
                                                                                   cells, predicted peak 5.56 GB (from
                                                                                   the partitioner)
           most GPUs with halo < 10% of owned          4     GPUs                  doubling from the fewest
-          wall time per unit simulated time          21.0   s                     on 4 GPUs at 50.0M cells/s each
+          wall time per unit simulated time          30.0   s                     on 4 GPUs, by the cost model (Cost)
 
 == Cost ===================================================================================
-  On 4 ranks at 50.0M cells/s per rank (--throughput), at the initial time step; rank-hours:
-  ranks times wall hours.
-  period                   simulated time [s]  steps   wall time  rank-hours
-  per unit simulated time  1                    9,109  21.0 s     0.0233
-  per flow-through time    1.135               10,340  23.8 s     0.0265
-  to run.t_stop            0.2                  1,822   4.20 s    0.00466
+  Throughput of one rank alone: 53.5M cells/s (measured: 2D TENO-E 5, Euler on
+  A100-SXM4-80GB (teno5_2d, 2026-11-09; +-20% between cases of one key)).
+  Step time of the largest part: s (owned cells) + 1.14 ms + 37.7 ns per halo cell owned on
+  another node, s the seconds per cell of one rank alone; NVIDIA A100-SXM4-80GB, 2026-11-22,
+  fitted to 22 measured step times of 5 cases (1.9% rms; 20.1% on cases left out:
+  es-air_dyn-plain@9da4ab1 41.3%, ws64-main@9da4ab1 1.5%, ws128-main@a7a5432 5.6%,
+  ws64-main@a7a5432 1.2%, st128-main@a7a5432 2.9%). Ranks per node: 8 GPUs per node.
+  On 4 ranks, at the initial time step: efficiency 74%; wall times +-28% (one standard
+  deviation of the throughput and the step-time model); GPU-hours: GPUs times wall hours.
+  period                   simulated time [s]  steps   wall time  GPU-hours
+  per unit simulated time  1                    9,109  30.0  s    0.0334
+  per flow-through time    1.135               10,340  34.1  s    0.0379
+  to run.t_stop            0.2                  1,822   6.00 s    0.00667
+
+  By rank count, to run.t_stop: the largest part the run's partitioner makes (owned cells;
+  halo over owned; parts its halo comes from) and its step time; efficiency: one rank's step
+  time over ranks times this one's.
+  ranks         nodes  owned cells  halo / owned  neighbors  efficiency  wall time  GPU-hours
+   1            1      460,800       0.0%         0          100%        17.8  s    0.00494
+   2            1      230,400       1.7%         1           90%         9.93 s    0.00551
+   4 (--ranks)  1      115,200       6.7%         2           74%         6.00 s    0.00667
+   8            1       57,600      13.3%         2           55%         4.04 s    0.00898
+  16            2       28,800      20.7%         5           36%         3.06 s    0.0136
 
 == Diagnostics ========================================================================== ok
   None.
@@ -475,7 +527,7 @@ The report opens and closes with the result, and the exit status is 1 if there i
 | Resolution | Cell sizes, and the physical scales the case sets against them. Kolmogorov and Taylor lengths, wall units, cells across the flame, and TFLES's thickening, each with its basis and its regime's target ([Resolution](#resolution)) |
 | Memory | Kokkos allocations per rank (device memory on GPUs) of the rank with the largest peak: after setup, once the data only the setup reads is freed (what the time steps hold), and at the peak (the setup's, and the timed steps' with `--steps`), with that rank's owned and halo cells. With `--ranks N` in a serial check, a second row is scaled to the owned and halo cells of the largest part the run's partitioner would make. On a GPU, the peak as a share of the device's memory. Then the same rank by category, at the setup's peak and after setup (at the steps' peak with `--steps`), in total and per owned and halo cell; the setup's workspace and work memory sized by the device are not proportional to the cells. On GPUs, also the device memory outside Kokkos: CUDA's context and the local memory of kernels with large stacks, 1.5 GB (2D) to 2.1 GB (3D) on an A100 |
 | GPU sizing | With `--memory SIZE` or `--memory GPU` (by default the GPU's own memory in GPU builds; `Rank sizing` in CPU builds): the memory, the 5% kept free and the memory outside Kokkos per GPU, the most owned and halo cells per GPU (the fewer of those that fit in the memory and those that fit in the most entries a Kokkos View of rank 2 or more addresses, from its most entries per cell; the basis says which limits them), the fewest GPUs the mesh fits on (from the parts the run's partitioner makes, in a serial check) with the largest part's predicted peak, up to how many GPUs the halo stays below 10% of the owned cells, and the wall time per unit simulated time there. The peak is the larger of the setup's and the steady state's; a CPU build sizing a GPU leaves out of the steady state the mesh's node lists, which GPU runs free after setup and CPU builds keep (`freed after setup on GPUs`). The memory outside Kokkos is measured on the GPU with `--steps` (the step kernels reserve their local memory at their first launch), else it is the typical 1.6 GB (2D) or 2.2 GB (3D). On an A100 the prediction is within -1.0% to +3.3% of the measured peak, extrapolating CPU checks of 4 to 16 times fewer cells ([performance](../design/performance.md#8-memory-sizing-in-mallard-check-550)) |
-| Cost | With `--throughput R` (cells/s per rank, the `Throughput` of a run's summary divided by its ranks) or `--steps N` (timed over N steps after an untimed one): simulated time, steps, wall time and GPU-hours (rank-hours on CPUs) per unit simulated time, per flow-through time (domain length along the mean initial velocity over its magnitude), to `run.t_stop` and for `run.n_steps`. It assumes the throughput per rank and the initial time step hold on N ranks |
+| Cost | Wall time, compute hours (GPU-hours; on CPUs core-hours, ranks times threads) and parallel efficiency, with their uncertainty (one standard deviation). The throughput of one rank alone is, in order: `--throughput R` (cells/s of a single-rank run), `--steps N` (timed here over N steps after an untimed one, on this check's ranks), or the throughput measured on the device class (`--memory`'s GPU when nothing is timed, else this device) for the case's dimension, reconstruction and physics, else fitted to those measurements; the step time on N ranks is that of the largest part the run's partitioner makes, from its owned and halo cells, neighbors and halo on other nodes (`--ranks-per-node`), by a model fitted to measured runs ([the cost estimate](parallel.md#the-cost-estimate)). Rows: per unit simulated time, per flow-through time (domain length along the mean initial velocity over its magnitude), to `run.t_stop` and for `run.n_steps`, on `--ranks`; then, from a serial check, a row per rank count (powers of two up to four times `--ranks`, at least 8, parts of at least 1,000 cells) with its largest part, efficiency, wall time and hours. It assumes the initial time step holds |
 | Environment | What the run runs on, with or without an input: the build (dimension, precision, build type, compiler, from the same `build` block as every output file's [run block](output.md#run-block)) and the solvers installed with it; Kokkos and its execution spaces; MPI (the library, ranks, hosts, the most ranks on one host); GPU-aware MPI (built or not, whether the MPI library says it reads device memory, whether this run uses it); NCCL (built or not, whether halo exchanges use it: `[parallel] halo_exchange`, on several ranks); HDF5 (serial or parallel), CGNS, zlib and KaMinPar. Then a row per rank: host, device (GPU and memory, else the CPU), the GPU's index among those it sees, its CPUs, threads and whether OpenMP binds them. The placement checks are the run's own (`Ranks` at the start of a run on several ranks) |
 | Diagnostics | Every error, then every warning: its code, what is wrong with its numbers and the fix, then the anchor below that explains it |
 
@@ -483,11 +535,15 @@ The report opens and closes with the result, and the exit status is 1 if there i
 
 Each error and warning has a stable code that scripts can match. Errors (`E-`) make the exit status 1; warnings (`W-`) do not. A run reports the same codes, and those of its own warnings and errors ([Warnings and errors](running.md#warnings-and-errors)).
 
+The check goes on past an error where the next part of the setup does not need the part that failed: `[run]`, `[physics]` and the `[mesh]` keys are read independently, and so is each `[[boundaries]]` and `[[write_data]]` entry, so a single check reports their errors together. These reads need no mesh; what needs it (a boundary's zone, a writer's region) is checked once they all succeed, again entry by entry. Warnings printed during the setup (`W-FORMAT-VTU`, `W-KEY-IGNORED`) are part of the report.
+
+An input still being written fails on what it does not have yet: a required key or table, or its mesh file. These errors are *missing pieces* (`"missing": true` in the JSON). `--partial` makes the exit status 0 when they are the only errors, for an editor that checks the input after each change; [`mallard list keys input.toml`](#the-key-catalog) and `mallard input resolve` report the same missing pieces of the keys, without the mesh.
+
 | Code | What it means | What to do |
 |---|---|---|
-| <a id="e-input"></a>`E-INPUT` | The setup stopped on an invalid input: a syntax error, a value of the wrong type or dimension, a missing key, a zone without a condition. The message names the key and its line, what it accepts, and the docs of the key | Fix the key; the report covers only what the setup got to |
+| <a id="e-input"></a>`E-INPUT` | The setup stopped on an invalid input: a syntax error, a value of the wrong type or dimension, a missing key, a zone without a condition. The message names the key and its line, what it accepts, and the docs of the key | Fix the key; the report covers only what the setup got to, past the failed entries (see [Unknown and unused keys](#unknown-and-unused-keys)) |
 | <a id="e-setup"></a>`E-SETUP` | The setup stopped on another error: a file it cannot read, a mesh it cannot partition, memory it cannot allocate | The message says what failed |
-| <a id="e-key-unused"></a>`E-KEY-UNUSED` | A key that no setting reads: misspelled, in the wrong table, or of an option not chosen. The message gives its line and the closest key the setup looked up | Fix or remove it. A run rejects the same keys |
+| <a id="e-key-unused"></a>`E-KEY-UNUSED` | A key that no setting reads: misspelled, in the wrong table, or of an option not chosen. The message gives its line and the closest key the setup looked up. After a setup stopped by an error, only the keys Mallard does not know ([Unknown and unused keys](#unknown-and-unused-keys)) | Fix or remove it. A run rejects the same keys |
 | <a id="w-key-deprecated"></a>`W-KEY-DEPRECATED` | A key renamed or replaced in a later release, still read for now | `mallard input upgrade input.toml` rewrites it ([Inputs from older releases](#inputs-from-older-releases)) |
 | <a id="e-catalog-write"></a>`E-CATALOG-WRITE` | `--catalog FILE` cannot be written | Check the path and its permissions |
 | <a id="e-ranks"></a>`E-RANKS` | `--ranks N` in a check run under `mpirun` on another number of ranks | Check serially (memory is then scaled to N ranks) or on N ranks |
@@ -502,15 +558,23 @@ Each error and warning has a stable code that scripts can match. Errors (`E-`) m
 | <a id="e-mesh-fields"></a>`E-MESH-FIELDS` | `--mesh-fields` could not write its files, or `--cells` or `--region` selects no cell: an id beyond the mesh's cells, a region that touches none | Check the path, the ids (global, from 0) and the region ([Mesh and stencil fields](output.md#mesh-and-stencil-fields)) |
 | <a id="e-initial-write"></a>`E-INITIAL-WRITE` | `--initial PREFIX` could not write the initial state | Check the path and its permissions ([The initial state](#the-initial-state-before-a-run)) |
 | <a id="w-cfl-limit"></a>`W-CFL-LIMIT` | The CFL number at the initial state is above the time integrator's stability limit for smooth flow (1.2 for SSPRK3, 1.35 for RK4) | Lower `run.cfl`, or `run.dt` |
+| <a id="w-positivity-cfl"></a>`W-POSITIVITY-CFL` | TENO's `bound_preserving` turns the [positivity limiter](numerics.md#positivity-limiter) on, but the time step cannot give its guarantee: `cfl` above 0.5, a fixed `dt`, or an integrator other than `FE`, `SSPRK3` and `SSPRK54` | Set `run.cfl` to 0.5 or less with `SSPRK3` |
 | <a id="w-trigger-never"></a>`W-TRIGGER-NEVER` | A `[[triggers]]` entry cannot fire before `t_stop`: its `for` is longer than the run, or its condition reads only `t`, compared with numbers, and is false at every time to `t_stop` | Check the condition's numbers and their units (seconds), or `for`; raise `run.t_stop` if the run is too short ([Triggers](running.md#triggers)) |
+| <a id="e-restart-incompatible"></a>`E-RESTART-INCOMPATIBLE` | A start from a restart file whose input the case changes so that the file cannot be continued: another mesh, units, variables (species), dimension or precision, or other averages to continue ([Restarting with an edited input](#restarting-with-an-edited-input)) | Undo the change; start on another mesh with `[initialize] type = "remap"`; set `statistics.reset = true` for other averages |
+| <a id="w-restart-resets"></a>`W-RESTART-RESETS` | A start from a restart file whose input the case changes so that some state the file holds starts afresh: the averages of `statistics.reset`, an averaged probe's average, particles' added properties, characteristic boundary states, a renamed trigger's firings ([Restarting with an edited input](#restarting-with-an-edited-input)) | None needed if that is intended |
 | <a id="w-tfles-thickening"></a>`W-TFLES-THICKENING` | TFLES thickens the flame by more than 5 (`F = n_res Delta / delta_L`). Beyond that the flame's response to turbulence is unreliable | Refine the mesh where the flame goes, or lower `les.combustion.n_res` ([LES](les.md#thickened-flames-lescombustion)) |
 | <a id="w-wall-y-plus"></a>`W-WALL-Y-PLUS` | First cells of walls without a wall model above y+ 1, which DNS and wall-resolved LES need. The message gives the first-cell distance to aim for | Refine toward the walls, or model them (`wall_model`) ([Resolution](#resolution)) |
 | <a id="w-wall-spacing"></a>`W-WALL-SPACING` | Wall cells longer along the flow (x+) or wider across it (z+) than the regime needs: 15 and 8 for DNS, 150 and 40 for wall-resolved LES | Refine along the walls ([Resolution](#resolution)) |
 | <a id="w-wall-model-exchange"></a>`W-WALL-MODEL-EXCHANGE` | A wall model's exchange points reach below the log layer (y+ 30) that its law assumes | Raise `exchange_distance` or `exchange_cells` |
 | <a id="w-dns-eta"></a>`W-DNS-ETA` | A case without `[les]` (DNS) whose mean cell is more than 2 Kolmogorov lengths, over the domain or over a [region](#values-per-region). The dissipation is not resolved | Refine to the cell size the message gives, or model the small scales (`[les]`) ([Resolution](#resolution)) |
+| <a id="w-particle-size"></a>`W-PARTICLE-SIZE` | Solid particles whose diameter is more than a tenth of their cell's size (its volume to the power 1/3, area to 1/2 in 2D). The point-particle model takes the gas at a particle to be undisturbed by it ([Particles](particles.md#two-way-coupling)) | Coarsen the mesh where the particles are, or use smaller particles |
+| <a id="w-particle-volume-fraction"></a>`W-PARTICLE-VOLUME-FRACTION` | The particle volume fraction exceeds 1% in some cell at the initial state. The suspension is not dilute: collisions (four-way coupling) and the volume the particles take from the gas, which the model leaves out, matter there ([Particles](particles.md#two-way-coupling)) | Fewer or smaller particles, or a wider `deposition_width` if the concentration is a deposition artifact |
+| <a id="w-paraview-version"></a>`W-PARAVIEW-VERSION` | A `[[write_data]]` writes the mesh and its particles as blocks of one VTKHDF file (`fields` and `particle_fields`), which ParaView reads from version 6.0 ([Particle snapshots](output.md#particle-snapshots)) | Use ParaView 6.0 or later, or set `particles = "separate"` for a file of the mesh and one of the particles |
 | <a id="w-table-pressure"></a>`W-TABLE-PRESSURE` | `gas = "flamelet"`: the initial pressure, or a boundary's prescribed pressure, differs by more than 10% from the pressure the table was generated at. Its flamelets' chemistry and transport hold at that pressure | Generate the table at the run's pressure ([Tabulated chemistry](flamelet.md)) |
+| <a id="w-table-transport"></a>`W-TABLE-TRANSPORT` | `gas = "flamelet"`: the table's flamelets were computed with other than unity-Lewis transport (its `/model_data` attribute `transport`), while the flamelet gas diffuses `Z`, `C` and enthalpy at unity Lewis number | Generate the table with `unity-lewis` transport, unless differential diffusion in the flamelets is what is studied ([Tabulated chemistry](flamelet.md#transport-of-the-flamelets)) |
 | <a id="w-sizing-fixed"></a>`W-SIZING-FIXED` | With `--memory` (or a GPU's own), even the memory that does not grow with the cells does not fit in the memory per rank | Size for a larger memory |
 | <a id="w-sizing-parts"></a>`W-SIZING-PARTS` | No partition into a few thousand parts fits in the memory per rank | Size for a larger memory, or coarsen the mesh |
+| <a id="w-output-size"></a>`W-OUTPUT-SIZE` | A `[[write_data]]` entry writes a [high-order view](output.md#high-order-view) of more than 10 GB per snapshot. The message gives its size and that of the cell values | Write that entry less often, or set `high_order = false` to write the cell values alone (`mallard post derive --high-order on` can write the view later) |
 | <a id="e-env-gpu-aware-mpi"></a>`E-ENV-GPU-AWARE-MPI` | The build passes device buffers to MPI (`-DMallard_GPU_AWARE_MPI=ON`), but the MPI library says it cannot read device memory (Open MPI's `MPIX_Query_cuda_support`, `MPIX_Query_rocm_support`): the run would crash or read garbage | Load an MPI built with CUDA or ROCm support, or rebuild with `-DMallard_GPU_AWARE_MPI=OFF` ([MPI](parallel.md#mpi)) |
 | <a id="w-env-host-staging"></a>`W-ENV-HOST-STAGING` | A GPU run on several ranks whose halo exchanges copy device buffers to host memory and back: neither NCCL (`[parallel] halo_exchange = "nccl"`) nor GPU-aware MPI | Use NCCL, or rebuild with `-DMallard_ENABLE_NCCL=ON` or `-DMallard_GPU_AWARE_MPI=ON` |
 | <a id="w-env-placement"></a>`W-ENV-PLACEMENT` | Ranks placed so that they waste hardware: several ranks on a GPU, more ranks than GPUs on a node, an idle GPU while others are shared, ranks on CPUs away from their GPU's NUMA node; on CPUs, more threads than cores on a node, or pinned threads of ranks that share cores | One rank per GPU, each bound to the cores next to it ([Running on clusters](parallel.md#running-on-clusters)) |
@@ -523,23 +587,45 @@ Each error and warning has a stable code that scripts can match. Errors (`E-`) m
 | Member | Holds |
 |---|---|
 | `version`, `status` (`ok`, `warning`, `error`), `errors`, `warnings`, `input_file` (`null` without an input), `setup_done`, `dim` | The result |
-| `diagnostics` | `[{severity, code, message, docs}]`, in the order found |
+| `diagnostics` | `[{severity, code, message, docs, key, element, line, column, missing}]`, in the order found: `key` is the key path the diagnostic is about, with the element of an array of tables by index or by name (`boundaries[1].T`, `boundaries[name = "inlet"].T`), `element` that element (`boundaries[1]`), and `line` and `column` where its value (or, for a key not set, its table) is in the input, each `null` where unknown; `missing` marks a missing piece |
 | `unused_keys` | `[{key, line, suggestion}]` (`null` where unknown) |
 | `boundaries` | `[{zone, condition, faces, details, turbulence}]` |
-| `unassigned` | `[{zone, faces}]`: the zones whose faces have no condition, as the `E-INPUT` error names them (the setup stops; `--view` then draws the mesh alone) |
-| `periodic` | `[{zones, map, translation, angle, center, axis, faces, area, node_offset_max, node_offset_relative}]`, one per pair the mesh joined: `zones` (`null` for a generated mesh's sides joined without names), `map` (`translation` or `rotation`; `angle` in degrees about `axis` through `center`), the faces joined (one per face of each zone) and their `area` (2D: length), and the largest distance between a node and its partner's image, in m and over the mean face size (round-off for a periodic mesh) |
+| `particle_injectors` | `[{name, site (point, zones, region), where, center, box, measure, direction (a vector, "inward_normal", or "gas" for particles at the gas velocity), speed, cone_angle (degrees), rate, count (`null` for rate and mass_flow injectors), mass (`null` unless given), mass_flow, start, end, weight, mean_diameter, sauter_diameter, parcels}]` ([Injectors](particles.md#injectors)); `parcels` over the run, `null` when it does not end; `speed`, `direction`, `cone_angle`, `rate`, `weight` and the diameters are `null` where they are expressions |
+| `unassigned` | `[{zone, faces}]`: the zones whose faces have no condition, as the `E-INPUT` error names them (the setup stops; `--view` then draws the mesh alone); if the setup stopped at an entry before it assigned the zones, the zones no entry names |
+| `periodic` | `[{zones, map, translation, angle, center, axis, faces, area, node_offset_max, node_offset_relative}]`, one per pair the mesh joined: `zones` (`null` for a generated mesh's sides joined without names), `map` (`translation` or `rotation`; `angle` in degrees about `axis` through `center`), the faces joined (one per face of each zone) and their `area` (2D: length), and the largest distance between a node and its partner's image, in m and over the mean face size (round-off for a periodic mesh). Given whenever the setup read the mesh, also if it stopped later |
 | `regions`, `case_view`, `case_view_images`, `initial_file` | `[{name, of_mesh, dimension, measure, per_radian, cells, exact, resolution}]`; the case view's ParaView file, and its images ([The case view](#the-case-view)); the file of `--initial` ([The initial state before a run](#the-initial-state-before-a-run)) |
+| `geometry_only`, `view` | Whether `--geometry-only` set up the geometry alone; with `--view`, the case view's files, every block's metadata and each boundary's frame (`mallard-case-view`, the [session](session.md)'s `case.view`), `null` without it ([Block metadata](#block-metadata)) |
+| `boundary_values` | With `--boundary-values`: each entry's file and the range of each column (`mallard-boundary-values`; [Boundary values](#boundary-values)), else `null` |
 | `mesh_quality`, `mesh_fields_file`, `stencil_file` | By field name (`NON_ORTHOGONALITY`, ...): `{name, min, max, mean, units, limit, above_limit, histogram: {edges, counts}, worst: [{value, cell, x}]}`, the histogram over every cell in 20 equal bins from `min` to `max` (one bin if they are equal); the files of `--mesh-fields` |
 | `time_step` | `t`, `dt`, `dt_cfl1`, `cfl`, `cfl_limit`, `integrator`, `set_by` (`CFL`, `fixed`, `sponge`), `limiting_cell`, `limiting_x`, `region_cells`, `region_lo`, `region_hi` |
 | `resolution` | By id (`cell_size_min`, `u_tau`, `y_plus_max`, `eta`, `delta_over_eta_mean`, `tfles_thickening_max`, ..., and `region.<name>.<id>` [per region](#values-per-region)): `{quantity, value, units, target, status, basis, x, region}` (`region`: `null` for the domain's) |
 | `memory` | Bytes of the largest rank: `bytes`, `bytes_peak`, `local_cells`, `local_owned`, the `target_*` of `--ranks`, `device_capacity`, `outside_kokkos`, `view_entries_per_cell` and `view_max_local_cells` (0: no View limits the cells), and by category `at_setup_peak`, `steady` and `released_on_devices` (of `steady`, what GPU runs free after setup and this CPU build keeps) |
+| `outputs` | `[{prefix, format, bytes, high_order_bytes}]`, one per `[[write_data]]`: the bytes of a snapshot before compression (the mesh counted where each snapshot repeats it), and of its [high-order view](output.md#high-order-view) (0 without one) |
 | `sizing` | `name`, `gpu`, `memory`, `margin`, `outside_kokkos`, `bytes_per_cell`, `fixed_bytes`, `max_local_cells`, `limit` (`memory` or `view_entries`: what limits `max_local_cells`), `min_ranks`, `min_owned`, `min_halo`, `min_peak`, `halo_ranks`, ... |
 | `environment` | `build` and `dependencies` (the run block's), `solvers` (the dimensions installed), `ranks`, `hosts`, `ranks_per_host`, `gpu_aware_mpi` (`library`: what the MPI library says, `null` if it does not; `used`), `nccl` (`used`), `placement`: `[{rank, host, device, threads, cpus, omp_bind, gpu, gpu_index, gpu_numa, gpus_visible}]` |
-| `cost` | `cells`, `ranks`, `throughput` (cells/s per rank), `wall_per_time` (wall seconds per unit simulated time), `flow_through_time`, `t_stop`, `n_steps` |
+| `restart` | `null`, or for a start from a restart file: `{file, step, t, run_id, input_recorded, changes: [{key, restart, case, effect, detail}]}` ([Restarting with an edited input](#restarting-with-an-edited-input); JSON Schema: [`docs/schemas/check-restart.schema.json`](../schemas/check-restart.schema.json)) |
+| `cost` | `cells`, `ranks`, `throughput` (cells/s of one rank alone), `wall_per_time` (wall seconds per unit simulated time on `ranks`), `flow_through_time`, `t_stop`, `n_steps`; `throughput_source` (`option`, `steps`, `model`, or empty without an estimate), `throughput_basis`, `throughput_uncertainty`, `measured_throughput` (`--steps`: cells/s per rank on this check's ranks), the workload (`device`, `hardware`, `threads`, `reconstruction`, `physics`, `species`, `particles`), `ranks_per_node`, `efficiency`, `uncertainty` (relative, of the wall times), `model` (the step-time coefficients `t0`, `beta`, `gamma`, `delta`, `particle`, `particle_mpi`, with `runs`, `cases`, `fit_error`, `held_out_error`, `held_out` and `basis`; null without one) and `scaling`: per rank count `ranks`, `nodes`, the largest part's `owned`, `halo`, `neighbors`, `remote_neighbors` and `halo_remote`, `step` (s), `efficiency`, `wall_per_time` and `hours_per_time` |
 
 ```sh
 mallard check input.toml --format json | python3 -c "import json, sys; r = json.load(sys.stdin); print(r['status'], [d['code'] for d in r['diagnostics']])"
 ```
+
+### Restarting with an edited input
+
+`mallard check input.toml --restart FILE` (or an input with `[initialize] type = "restart"`) checks the run as
+started from FILE, and compares the case's resolved input with the one the file was written with (its run block's).
+Each key that differs is listed with both values and what a start from the file does with it:
+
+| Effect | Means | Keys |
+|---|---|---|
+| `accepted` | The run continues the file's state with the new value | Most: stop conditions, CFL, output, numerics, models without state, boundary values |
+| `resets` | The run starts, and some state the file holds starts afresh at its time (a `W-RESTART-RESETS` warning) | Any `[statistics]` key with `reset = true`; a probe with `average` or `spectra`; `[particles]` (added velocities, temperatures, quantities); a boundary's `type` (characteristic wave states); a trigger's `name` |
+| `incompatible` | The file cannot be continued (an `E-RESTART-INCOMPATIBLE` error) | `[mesh]` (except `cell_order` and curved geometry), `physics.units`, a change of the variables (species) the file holds, other `[statistics]` fields, products, batches, spectra, phase or conditional averages without `reset = true`, another dimension or precision |
+
+`[initialize]`, which the restart replaces, is left out. Values are compared as resolved, so a file named by
+another path (relative in one input, absolute in the other) counts as a change. A setup that stops on an error
+lists only the keys it got to. A file whose run block holds no resolved input (written before Mallard 0.10) lists
+no keys. The JSON report's `restart` member holds the list.
 
 ### Resolution
 
@@ -627,6 +713,19 @@ dissipation of a region is its own share of the field's (the statistics', or the
 initial state's); with the forcing's power, which only balances over the whole
 domain, it is the domain's.
 
+![A developing channel flow checked in two regions: cell size over the Kolmogorov length per cell, above 2 in the wall layers and below in the core; first-cell y+ along the bottom wall, above 1 near the inlet and below downstream; the checked rows of the domain and each region against their DNS targets](../images/guide/check_resolution-light.svg#gh-light-mode-only)
+![A developing channel flow checked in two regions: cell size over the Kolmogorov length per cell, above 2 in the wall layers and below in the core; first-cell y+ along the bottom wall, above 1 near the inlet and below downstream; the checked rows of the domain and each region against their DNS targets](../images/guide/check_resolution-dark.svg#gh-dark-mode-only)
+
+Air at 20 m/s entering a 50 mm × 10 mm channel of 80 × 48 cells, checked
+from the restart file of an earlier run that averaged the strain rate, with
+`regions` `entrance` (the first 12.5 mm) and `downstream`. Top: the
+`DELTA_OVER_ETA` of `--mesh-fields` (the line is the DNS target, 2). Bottom:
+`Y_PLUS` along the bottom wall, and the rows of the report with a target, as
+a ratio to it. The wall shear near the inlet makes the `entrance` region's
+first cells 3.5 wall units high, while the `downstream` region's pass (0.88);
+both regions miss the Kolmogorov target, the `entrance` the most, through
+their wall layers.
+
 The initial state of a turbulent case seldom has the dissipation the run will
 reach. An earlier run, on a coarser mesh or for a shorter time, gives a better
 one: average the strain rate in it, write a restart file, and give that file to
@@ -655,25 +754,48 @@ short. Without `check.statistics` the mean `eta` stands for the whole domain, so
 
 `--catalog keys.json` also writes, as JSON, every key the setup looked up for
 this input: whether the input set it, the type the setup reads it as, its
-physical dimension (see [units](#units)), its default (as TOML) or that it is
-required, and the values it accepts, by path
+physical dimension (see [units](#units)), its default (as TOML), that it is
+required, or, for a key with no default, what leaving it out means (`"unset":
+"no wall-clock limit"`: the feature is off, or the run chooses), and the values
+it accepts, by path
 (`numerics.riemann_solver`, `boundaries.type`). It is written even when the
 setup stops on an error, with the keys read up to there. The setup's accessors
-(`find_value`, `find_value_or`, `find_real_or` and `find_option` in
+(`find_value`, `find_value_or`, `find_optional`, `find_real_or` and `find_option` in
 `src/common/input.h`) record these, so the catalog is what the code does; a key
 the setup reads only when present, which it tests with `contains_optional`, is
 optional.
+A `[[boundaries]]` entry's keys are those its `type` takes (the guide's
+[support matrix](boundary_conditions.md#support-matrix)), and `corners` and
+`toward` are 3D keys: a case whose boundaries are all `farfield` lists neither
+`direction` nor `wall_model`. A key that applies only to some types, or only
+under a condition, says when in `when` (`"type = \"wall_adiabatic\",
+\"wall_isothermal\" or \"wall_heat_flux\""` for `wall_model`, `"an expression
+of the entry reads n or n_m"` for `walls`). A key that takes an expression lists
+the variables it may read, `"expression": {"variables": ["x", "y", "z", "t"]}`,
+with those the case defines (its species, its data's `<name>_<column>`) apart
+in `case_variables`; `mallard input resolve --format json` gives them key by
+key (`"expressions": {"boundaries[0].T": {...}}`), each with only its own
+entry's data.
 `tools/dev/input_catalog.py build` merges the catalogs of every example and
 tutorial, and of the inputs of `tools/dev/catalog_inputs/` for the keys none of
 them sets, in 2D and 3D, into [`docs/input-keys/`](../input-keys/), one file per
 key named by its path (percent-encoded outside lowercase letters, digits, `_`, `.`
-and `-`), which the website's input builder reads; CI checks that it is up to
-date, and `tools/dev/input_catalog.py docs`
+and `-`); CI checks that it is up to date, and `tools/dev/input_catalog.py docs`
 that every key this reference documents is in it and that the defaults it states
-match it.
+match it. Each key of `docs/input-keys/` also has a `description`, the text of
+its row in the [input reference](../input.md) (Markdown, its links as paths of
+the repository), and `docs`, the reference's section, `"docs/input.md#mesh"`; a
+table has the first paragraph of its section, and a key the reference documents
+once for several tables takes that row (every region's keys those of
+[Regions](../input.md#regions), a species of `X` the row of `X`,
+`[initialize.mesh]` the rows of `[mesh]`). The reference is their one source:
+`input_catalog.py docs` fails on a key it does not describe and on a description
+that is not its row's, and `input_catalog.py docs --write` rewrites them.
 
 `mallard list keys` shows that catalog as tables, one per input table, with
-each key's type, units, default and accepted values. Where setup describes the
+each key's type, units, default (`unset: ...` for a key with none) and accepted values, and each table's form:
+a `table`, an `array` of tables (`[[boundaries]]`) or `named` entries under
+names the input chooses (`[regions]`, `X`), the `form` of its JSON. Where setup describes the
 values of a key, the catalog says what each does (`value_notes`), and for
 opt-in extras whose cost buys nothing else on the same case, such as the forces
 of solid particles, rates each `cheap`, `moderate` or `expensive` with a
@@ -681,7 +803,16 @@ one-line reason (the text tables show the rating after each value). Choices
 that trade cost for accuracy or physics, such as the face reconstruction or
 the gas model, have no rating. `mallard list keys
 input.toml` shows the catalog of one case (what `--catalog` writes, with
-whether the input sets each key), and a section keeps one table or key path:
+whether the input sets each key, read without the mesh; an optional table the
+input does not set, as `[boundaries.turbulence]`, has the `type` and `form` of
+the general catalog), and a section keeps one table or key path.
+For an input still being written it lists the keys of the reads that
+completed, with exit status 0 when the only errors are
+[missing pieces](#diagnostics); its JSON then has `complete: false`, `missing`
+(the required keys not set) and `diagnostics` (as in
+[the report as JSON](#the-report-as-json)), which `mallard input resolve
+--format json` gives too. A mesh file not there yet is no error of either: the
+keys need no mesh, and `mallard check --partial` reports it:
 
 ```bash
 mallard list keys numerics                  # every [numerics] key there is
@@ -707,12 +838,13 @@ at a glance. It writes, without running the case:
   curved by [curved boundaries](meshes.md#curved-boundaries) are drawn on
   their curved geometry, in the ParaView file too.
 - `view/case.vtkhdf` (builds without HDF5: `view/case.vtm` with its `.vtu`
-  files) for ParaView 5.12 or later: one named block each for the mesh's cells
+  files, each named after its block with the characters Windows forbids as
+  `_` and made unique, the `.vtm` keeping the block's name) for ParaView 5.12 or later: one named block each for the mesh's cells
   (`domain`), every boundary zone and cell zone, every region the case uses
   (as [Checking regions](geometry.md#checking-regions) describes), every probe
   on points, lines or surfaces of its own, and every periodic pair (each face
-  with `side` 0, its image on the partner zone with `side` 1). Boundary zones
-  carry each face's `normal` and `area`; walls also carry `y_plus`, the first
+  with `SIDE` 0, its image on the partner zone with `SIDE` 1). Boundary zones
+  carry each face's `NORMAL` and `AREA`; walls also carry `Y_PLUS`, the first
   cell's y+ of each face as the [resolution](#resolution) report estimates it,
   once it estimates one (a viscous case with a friction velocity).
 
@@ -721,9 +853,61 @@ draws the mesh alone, its zones and periodic pairs, so that what it stopped on
 can be seen; the JSON report's `unassigned` lists the zones without a
 condition.
 
+`--geometry-only` sets up only what the view draws: the mesh, its zones, the
+boundaries' conditions, the regions, probes, snapshot regions and periodic
+pairs. It skips the numerics (TENO's and MUSCL's stencils), the initial state
+and the checks of the run (time step, resolution, mesh quality, memory, cost),
+so a preview can follow each edit of a large case: on two CPU threads, 1.3 s
+instead of 18.6 s for `examples/explosion_3d` (262,144 cells, TENO), 2.6 s
+instead of 10.8 s for `examples/pulsed_jet` (442,368 cells, TENO). Its blocks
+and images are the whole check's, byte for byte, but for what needs the
+initial state: walls' `y_plus` and regions defined by the solution are left
+out. Keys are not checked
+for use, since the keys of the numerics and the initial state go unread: run
+the whole check before the run.
+
 ```bash
 mallard check input.toml --view view
+mallard check input.toml --view view --geometry-only   # the same view, without numerics or initial state
 mallard info mesh.msh --view view   # the mesh alone: its cells, zones and periodic pairs
+```
+
+#### Block metadata
+
+Each block says which part of the input it draws, so that a script or the GUI
+can go from a block to the table that defines it without parsing its name
+(which has `/` written as `_`). The metadata is the field data of each block
+in the ParaView file, and the `view` of the JSON reports (`mallard check
+--format json`, `mallard info MESH --view DIR --format json`), schema
+`mallard-case-view`, version 1:
+
+| Member | Holds |
+|---|---|
+| `name` | The block's name in the ParaView file |
+| `kind` | `mesh` (the domain's cells), `boundary`, `cell_zone`, `region`, `probe`, `snapshot` (a `[[write_data]]` region) or `periodic` |
+| `key` | The key path of the input value it draws: `boundaries[name = "inlet"]`, `regions.heater` (a named region), `sponges[0].region`, `probes[name = "s"].region`, `probes[name = "wake"]` (a probe on points or lines of its own), `write_data[prefix = "out/near_wake"].region`; `null` for the mesh, a zone without a condition and a periodic pair |
+| `element` | The input table that holds it: `boundaries[name = "inlet"]`, `regions.heater`, `sponges[0]`, `probes[name = "s"]`, `write_data[prefix = "out/near_wake"]` |
+| `index` | The element's index in its array of tables (`[[probes]]`: 0 for the first), `null` for a table that is in none; a zone with several conditions (`where`) gives its first |
+| `zone` | Boundary and cell zones: the mesh's zone, as the mesh names it |
+| `cells` | The block's cells, over every rank: cells, faces, segments or points |
+| `condition` | Boundary zones: the type of their condition; `null` for other blocks |
+| `label` | The block's label in the images (its name if it has none) |
+
+The JSON's `view` also has `files` (the ParaView file, then the images),
+`geometry_only` and `frames`. `mallard check --view DIR --format json`'s `view`
+is the result of the [session](session.md)'s `case.view`, and its `frames` say
+where each `[[boundaries]]` entry's [local coordinates](boundary_conditions.md#local-coordinates)
+start: its `shape` (`curve` in 2D; `four-sided`, `ring` or `disk` in 3D),
+`origin` (2D: the end where u = 0; 3D: the face center nearest to u = v = 0),
+`u_direction` (the unit vector along which u grows there), `normal` (the
+inward unit normal at the origin), `length` and, in 3D, `width` (the largest u_m and v_m).
+An entry whose faces have no u (a closed curve, a zone of several pieces) has
+`shape` `null` and says why in `error`. `mallard info`'s view has no frames. In the ParaView file, each block's field data has `kind`,
+`key`, `element` and `zone` as strings (empty for `null`), `element_index`
+(-1 for `null`) and `metadata_version`.
+
+```sh
+mallard check input.toml --view view --format json | python3 -c "import json, sys; [print(b['name'], b['kind'], b['element'], b['index']) for b in json.load(sys.stdin)['view']['blocks']]"
 ```
 
 ![The case view of a 2D duct: the inlet, outlet and walls labeled with their conditions and values, a heater region, a sponge, a line, a point and a circle probe, the mesh, the domain's extent, axes and a scale bar](../images/guide/case-view-light.svg#gh-light-mode-only)
@@ -744,6 +928,35 @@ Pitfalls:
   in; a nondimensional case shows no units.
 
 Figures: [`tools/docs/case_view.py`](../../tools/docs/case_view.py).
+
+### Boundary values
+
+`--boundary-values values` writes what each `[[boundaries]]` entry prescribes
+at each of its faces, evaluated by the boundary condition itself at the
+initial time, so that a profile can be checked before the run without
+evaluating its expression elsewhere:
+
+```bash
+mallard check input.toml --boundary-values values --format json
+```
+
+`values/boundaries_<index>_<zone>.csv` has one row per face: `face` (a key
+every partition agrees on), its center (`x`, `y`, `z`), its inward unit normal
+(`n_x`, ...), the [local coordinates](boundary_conditions.md#local-coordinates)
+its expressions read (`u`, `u_m`, `n`, ...), every key the entry prescribes
+(`u`, `p`, `T`, `p0`, `T0`, `mass_flux`, `q`, by component as `u[0]`) and,
+for `inlet_state`, `farfield` and moving walls, the velocity it prescribes
+(`u_x`, ...). An `inlet_stagnation` or `inlet_mass_flow` sets its velocity
+from the state inside, so for those the file has the inflow it settles at
+once the initial pressure inside reaches it: `rho`, `u_x`, ..., `speed`,
+`rho_u_n` (the mass flux into the domain) and `p`, the cell's pressure (a
+stagnation inlet's state on its isentrope there, at rest where the pressure
+inside is above `p0`; a mass-flow inlet's density at its `T`). These are
+estimates: the transient of the first steps differs, and a cell flowing
+supersonically through a stagnation inlet keeps the state the flux makes of it. The JSON report's `boundary_values` (schema
+`mallard-boundary-values`, the result of the [session](session.md)'s
+`case.boundary_values`) names each file and gives each column's `units`,
+`estimated`, `min`, area-weighted `mean` and `max`.
 
 ### The initial state before a run
 
@@ -785,6 +998,19 @@ full.toml` runs bitwise the same as `input.toml`, and resolves to `full.toml`
 again, so comparing two resolved inputs (`diff`) shows every setting in which
 two runs differ.
 
+The setup reads every key in its input phase, before the mesh, so `mallard
+input resolve` runs that phase alone: it takes a fraction of a second on any
+mesh and needs no mesh file (without one, `--dim 2` or `--dim 3` says which
+solver reads the input). What only the mesh can show, such as a boundary zone
+the mesh lacks or a probe outside the domain, is for `mallard check`. With
+`--format json` it writes the resolved input as a string with the numerics
+preset as the run block records it (`preset`) and the Preset row of `mallard
+check` (`preset_summary`), both `null` without a preset:
+
+```sh
+mallard input resolve input.toml --format json
+```
+
 Every output file's [run block](output.md#run-block) holds the same text,
 `input.resolved`, next to the input file's own text: the results of a run carry
 the input that reproduces them. The resolved input, the key catalog above and
@@ -799,8 +1025,10 @@ Every command's options, examples and exit status: [Command line](cli.md).
 |---|---|---|
 | `mallard input upgrade old.toml` | Rewrites renamed, moved and removed keys of an input from an older release | [Inputs from older releases](#inputs-from-older-releases) |
 | `mallard input resolve input.toml` | The input as the run uses it, every key explicit | [The resolved input](#the-resolved-input) |
+| `mallard files input.toml` | The input and every file its setup reads (mesh, mechanisms, tables, probe points, restart), with sizes and, with `--sha256`, hashes: what to copy to run the case elsewhere | [Command line](cli.md#mallard-files) |
 | `mallard reactor -i input.toml` | 0D constant-volume reactor with the solver's chemistry; chemistry benchmarks | [Thermochemistry](thermochemistry.md#0d-reactors-mallard-reactor) |
 | `mallard mesh convert IN OUT.h5` | Gmsh file, or the mesh of an input file, to Mallard's HDF5 mesh format (builds with HDF5) | [Meshes](meshes.md#hdf5-meshes-for-large-runs) |
+| `mallard table check FILE` | Checks a flamelet table as a run reads it and summarizes it, as text or JSON (builds with HDF5) | [Tabulated chemistry](flamelet.md#checking-a-table-mallard-table-check) |
 | `mallard test` | The unit and regression tests: `mallard-test2d` and `mallard-test3d` (`build/test/mallard-test2d`), from a build or an install tree; `--dim 2\|3` runs one | [Installation](https://matthewbonanni.github.io/mallard/docs/installation/) |
 
 The Python scripts in `tools/` prepare meshes and restart files and post-process

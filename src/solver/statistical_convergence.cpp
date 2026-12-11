@@ -24,6 +24,7 @@
 #include "batch_means.h"
 #include "comm.h"
 #include "common_io.h"
+#include "diagnostic_code.h"
 #include "field_units.h"
 #include "log.h"
 
@@ -120,7 +121,8 @@ Interval batch_means(const double * x, uint64_t n, uint32_t b, double confidence
     return batch_interval(means, m, student_t(confidence, b - 1));
 }
 
-double autocorrelation_time(const double * x, uint64_t n, double c) {
+double autocorrelation_time(const double * x, uint64_t n, double c, uint64_t * window) {
+    if (window) *window = 0;
     if (n < 2) return 1.0;
     double mean = 0.0;
     for (uint64_t i = 0; i < n; i++) mean += x[i];
@@ -137,9 +139,75 @@ double autocorrelation_time(const double * x, uint64_t n, double c) {
         double ck = 0.0;
         for (uint64_t i = 0; i + lag < n; i++) ck += y[i] * y[i + lag];
         tau += 2.0 * ck / c0;
+        if (window) *window = lag;
         if (static_cast<double>(lag) >= c * tau) break;
     }
     return tau;
+}
+
+std::vector<double> autocorrelation(const double * x, uint64_t n, uint64_t max_lag) {
+    if (n == 0) return {};
+    std::vector<double> rho(std::min(max_lag, n - 1) + 1, 0.0);
+    rho[0] = 1.0;
+    double mean = 0.0;
+    for (uint64_t i = 0; i < n; i++) mean += x[i];
+    mean /= static_cast<double>(n);
+    std::vector<double> y(n);
+    double c0 = 0.0;
+    for (uint64_t i = 0; i < n; i++) {
+        y[i] = x[i] - mean;
+        c0 += y[i] * y[i];
+    }
+    if (c0 == 0.0) return rho;
+    for (uint64_t lag = 1; lag < rho.size(); lag++) {
+        double ck = 0.0;
+        for (uint64_t i = 0; i + lag < n; i++) ck += y[i] * y[i + lag];
+        rho[lag] = ck / c0;
+    }
+    return rho;
+}
+
+void prefix_sums(const double * x, uint64_t n, std::vector<double> & s1, std::vector<double> & s2) {
+    s1.assign(1, 0.0);
+    s2.assign(1, 0.0);
+    for (uint64_t i = 0; i < n; i++) {
+        const double v = x[i] - x[0];
+        s1.push_back(s1.back() + v);
+        s2.push_back(s2.back() + v * v);
+    }
+}
+
+WindowStatistics window_statistics(const double * s1, const double * s2, double x0, uint64_t i0, uint64_t end,
+                                   uint32_t batches, double t) {
+    const double NaN = std::numeric_limits<double>::quiet_NaN();
+    WindowStatistics w{NaN, NaN, NaN, NaN, 0};
+    const uint64_t n = end - i0;
+    if (n == 0) return w;
+    const double dn = static_cast<double>(n);
+    const double shifted = (s1[end] - s1[i0]) / dn;
+    w.mean = x0 + shifted;
+    w.variance = std::max((s2[end] - s2[i0]) / dn - shifted * shifted, 0.0);
+    const uint64_t m = n / batches;
+    w.batch_size = m;
+    if (m == 0) return w;
+    std::vector<double> means(batches), variances(batches);
+    const double dm = static_cast<double>(m);
+    uint64_t a = end - batches * m;
+    for (uint32_t j = 0; j < batches; j++, a += m) {
+        const double b1 = s1[a + m] - s1[a], b2 = s2[a + m] - s2[a];
+        means[j] = b1 / dm;
+        // The batch's mean of (x - mean)^2
+        variances[j] = (b2 - 2.0 * shifted * b1) / dm + shifted * shifted;
+    }
+    w.ci = batch_interval(means, m, t).half_width;
+    w.variance_ci = batch_interval(variances, m, t).half_width;
+    return w;
+}
+
+bool converged(const WindowStatistics & w, double tau, double tolerance, double variance_tolerance) {
+    return w.batch_size > 0 && static_cast<double>(w.batch_size) >= BATCH_TAUS * tau &&
+           w.ci <= tolerance * std::fabs(w.mean) &&
+           (variance_tolerance == 0.0 || w.variance_ci <= variance_tolerance * w.variance);
 }
 
 } // namespace time_series
@@ -150,55 +218,19 @@ const std::string DOCS = "docs/guide/statistics.md#convergence-statisticsconverg
 const std::string PREFIX = "CONVERGENCE_";
 const double NaN = std::numeric_limits<double>::quiet_NaN();
 
-/** @brief Each batch spans this many autocorrelation times, so the batch means are nearly independent. */
-constexpr double BATCH_TAUS = 10.0;
+using time_series::BATCH_TAUS;
 
 } // namespace
 
-void Convergence::init(const Input & input, const std::vector<Monitored> & monitored, bool restart) {
-    signals.clear();
-    source.clear();
-    if (!input.contains("statistics") || !input.at("statistics").contains("convergence")) return;
+std::vector<std::string> Convergence::read(const Input & input) {
+    if (!input.contains("statistics") || !input.at("statistics").contains("convergence")) return {};
     const Input & table = input.at("statistics").at("convergence");
     const std::string key = "statistics.convergence";
     if (!table.contains("signals")) {
         throw missing_key(table, key + ".signals",
-                          "List the monitored values to follow, e.g. signals = [\"integrals_kinetic_energy\"]");
+                          "List the monitored values to follow, e.g. signals = [\"integrals_KINETIC_ENERGY\"]");
     }
-    std::vector<std::string> names;
-    for (const auto & [name, dimension] : monitored) names.push_back(name);
     const auto listed = find_value<std::vector<std::string>>(table, "signals");
-    if (listed.empty()) {
-        throw InputError({.key = key + ".signals",
-                          .line = line_of(table, "signals"),
-                          .message = "the list is empty",
-                          .valid = names,
-                          .docs = DOCS});
-    }
-    for (const auto & name : listed) {
-        const auto it = std::find(names.begin(), names.end(), name);
-        if (it == names.end()) {
-            throw InputError({.key = key + ".signals",
-                              .line = line_of(table, "signals"),
-                              .message = "\"" + name + "\" is not a monitored value of the run",
-                              .valid = names,
-                              .suggestion = suggest_value(name, names),
-                              .fix = "Use a value of [integrals], [[forces]] or [[probes]], named as in [[triggers]]",
-                              .docs = DOCS});
-        }
-        const size_t index = static_cast<size_t>(it - names.begin());
-        if (std::find(source.begin(), source.end(), index) != source.end()) {
-            throw InputError({.key = key + ".signals",
-                              .line = line_of(table, "signals"),
-                              .message = "\"" + name + "\" is listed twice",
-                              .docs = DOCS});
-        }
-        source.push_back(index);
-        Signal signal;
-        signal.name = name;
-        signal.dimension = monitored[index].second;
-        signals.push_back(std::move(signal));
-    }
     confidence = find_value_or<double>(table, "confidence", 0.95);
     if (!(confidence > 0.0 && confidence < 1.0)) {
         throw InputError({.key = key + ".confidence",
@@ -223,8 +255,8 @@ void Convergence::init(const Input & input, const std::vector<Monitored> & monit
                                      " (two batches of MSER-5)",
                           .docs = DOCS});
     }
-    tolerance = table.contains("tolerance") ? find_value<double>(table, "tolerance") : 0.0;
-    variance_tolerance = find_value_or<double>(table, "variance_tolerance", 0.0);
+    tolerance = find_optional<double>(table, "tolerance", "no convergence criterion").value_or(0.0);
+    variance_tolerance = find_optional<double>(table, "variance_tolerance", "no variance criterion").value_or(0.0);
     for (const auto & [name, value] : {std::pair{"tolerance", tolerance}, {"variance_tolerance", variance_tolerance}}) {
         if (table.contains(name) && !(value > 0.0)) {
             throw InputError({.key = key + "." + name,
@@ -242,6 +274,53 @@ void Convergence::init(const Input & input, const std::vector<Monitored> & monit
                           .docs = DOCS});
     }
     file = find_value_or<std::string>(table, "file", "convergence.csv");
+    return listed;
+}
+
+void Convergence::init(const Input & input, const std::vector<Monitored> & monitored, bool restart) {
+    signals.clear();
+    source.clear();
+    if (!input.contains("statistics") || !input.at("statistics").contains("convergence")) return;
+    const std::vector<std::string> listed = read(input);
+    const Input & table = input.at("statistics").at("convergence");
+    const std::string key = "statistics.convergence";
+    std::vector<std::string> names;
+    for (const auto & [name, dimension] : monitored) names.push_back(name);
+    if (listed.empty()) {
+        throw InputError({.key = key + ".signals",
+                          .line = line_of(table, "signals"),
+                          .message = "the list is empty",
+                          .valid = names,
+                          .docs = DOCS});
+    }
+    for (const auto & name : listed) {
+        const auto it = std::find(names.begin(), names.end(), name);
+        if (it == names.end()) {
+            const std::string renamed = uppercase_name(name, names);
+            throw InputError({.key = key + ".signals",
+                              .line = line_of(table, "signals"),
+                              .message = "\"" + name + "\" is not a monitored value of the run",
+                              .valid = names,
+                              .suggestion = renamed.empty() ? suggest_value(name, names) : "\"" + renamed + "\"",
+                              .fix = renamed.empty()
+                                         ? "Use a value of [integrals], [[forces]] or [[probes]], named as in [[triggers]]"
+                                         : "Monitored values became uppercase, like field names: mallard input "
+                                           "upgrade rewrites the old names",
+                              .docs = DOCS});
+        }
+        const size_t index = static_cast<size_t>(it - names.begin());
+        if (std::find(source.begin(), source.end(), index) != source.end()) {
+            throw InputError({.key = key + ".signals",
+                              .line = line_of(table, "signals"),
+                              .message = "\"" + name + "\" is listed twice",
+                              .docs = DOCS});
+        }
+        source.push_back(index);
+        Signal signal;
+        signal.name = name;
+        signal.dimension = monitored[index].second;
+        signals.push_back(std::move(signal));
+    }
     stationary = false;
     t_stationary = 0.0;
     values = {};
@@ -266,35 +345,50 @@ void Convergence::init(const Input & input, const std::vector<Monitored> & monit
 }
 
 std::vector<Convergence::Monitored> Convergence::columns() const {
-    std::vector<Monitored> all = {{"stationary", dim::none}, {"t_stationary", dim::time}};
-    if (tolerance > 0.0) all.emplace_back("converged", dim::none);
+    std::vector<Monitored> all = {{"STATIONARY", dim::none}, {"T_STATIONARY", dim::time}};
+    if (tolerance > 0.0) all.emplace_back("CONVERGED", dim::none);
     for (const auto & s : signals) {
         const Dimension squared = s.dimension.times(s.dimension);
-        all.insert(all.end(), {{s.name + "_mean", s.dimension},
-                               {s.name + "_ci", s.dimension},
-                               {s.name + "_variance", squared},
-                               {s.name + "_variance_ci", squared},
-                               {s.name + "_tau", dim::none},
-                               {s.name + "_n_eff", dim::none},
-                               {s.name + "_samples", dim::none}});
+        all.insert(all.end(), {{s.name + "_MEAN", s.dimension},
+                               {s.name + "_CI", s.dimension},
+                               {s.name + "_VARIANCE", squared},
+                               {s.name + "_VARIANCE_CI", squared},
+                               {s.name + "_TAU", dim::none},
+                               {s.name + "_N_EFF", dim::none},
+                               {s.name + "_SAMPLES", dim::none},
+                               {s.name + "_NONFINITE", dim::none}});
     }
     return all;
 }
 
-void Convergence::Signal::push(double time, double value) {
+bool Convergence::Signal::push(double time, double value) {
+    // Sums of the values less the first, against cancellation in signals with a large mean
+    const double v = value - (x.empty() ? value : x.front());
+    const double next1 = s1.back() + v, next2 = s2.back() + v * v;
+    // Every later window is a difference of these sums: one that is not finite would be in all of them
+    if (!std::isfinite(next1) || !std::isfinite(next2)) {
+        nonfinite++;
+        return false;
+    }
     t.push_back(time);
     x.push_back(value);
-    // Sums of the values less the first, against cancellation in signals with a large mean
-    const double v = value - x.front();
-    s1.push_back(s1.back() + v);
-    s2.push_back(s2.back() + v * v);
+    s1.push_back(next1);
+    s2.push_back(next2);
+    return true;
 }
 
 void Convergence::add(uint64_t step, double t, const std::vector<std::pair<size_t, double>> & samples,
                       double window_start) {
     if (samples.empty()) return;
     staged_current = false;
-    for (const auto & [i, value] : samples) signals[i].push(t, value);
+    for (const auto & [i, value] : samples) {
+        Signal & s = signals[i];
+        if (s.push(t, value) || s.nonfinite > 1) continue;
+        logging::warning(diagnostic_code::CONVERGENCE_NONFINITE,
+                         "statistics.convergence: " + s.name + " = " + logging::format("%g", value) + " at t = " +
+                             logging::real(t) + " is not finite: the run diverged, so the convergence estimate cannot converge; " +
+                             s.name + "_NONFINITE in " + file + " counts such samples, left out of the statistics.");
+    }
     // A longer series can move the end of the transient later: each check's accepted start replaces the last
     bool checked = false, all = true;
     for (auto & s : signals) {
@@ -332,10 +426,10 @@ void Convergence::add(uint64_t step, double t, const std::vector<std::pair<size_
 
 void Convergence::update(double window_start) {
     values.values.clear();
-    values.values.emplace_back("stationary", stationary ? 1.0 : 0.0);
-    values.values.emplace_back("t_stationary", stationary ? t_stationary : NaN);
+    values.values.emplace_back("STATIONARY", stationary ? 1.0 : 0.0);
+    values.values.emplace_back("T_STATIONARY", stationary ? t_stationary : NaN);
     const size_t converged_at = values.values.size();
-    if (tolerance > 0.0) values.values.emplace_back("converged", 0.0);
+    if (tolerance > 0.0) values.values.emplace_back("CONVERGED", 0.0);
     bool converged = stationary;
     for (auto & s : signals) {
         double mean = NaN, ci = NaN, variance = NaN, variance_ci = NaN, n_eff = NaN;
@@ -346,7 +440,7 @@ void Convergence::update(double window_start) {
             begin = std::max(begin, std::upper_bound(s.t.begin(), s.t.end(), window_start));
             const uint64_t i0 = static_cast<uint64_t>(begin - s.t.begin()), end = s.x.size();
             n = end - i0;
-            converged = converged && n > 0;
+            converged = converged && n > 0 && s.nonfinite == 0;
             if (n > 0) {
                 if (s.n_tau == 0 || s.t[i0] != s.window_tau ||
                     static_cast<double>(n) >= 1.05 * static_cast<double>(s.n_tau) + 1.0) {
@@ -354,37 +448,24 @@ void Convergence::update(double window_start) {
                     s.n_tau = n;
                     s.window_tau = s.t[i0];
                 }
-                const double dn = static_cast<double>(n);
-                const double shifted = (s.s1[end] - s.s1[i0]) / dn;
-                mean = s.x.front() + shifted;
-                variance = std::max((s.s2[end] - s.s2[i0]) / dn - shifted * shifted, 0.0);
-                n_eff = dn / s.tau;
-                const uint64_t m = n / batches;
-                if (m > 0) {
-                    std::vector<double> means(batches), variances(batches);
-                    const double dm = static_cast<double>(m);
-                    uint64_t a = end - batches * m;
-                    for (uint32_t j = 0; j < batches; j++, a += m) {
-                        const double b1 = s.s1[a + m] - s.s1[a], b2 = s.s2[a + m] - s.s2[a];
-                        means[j] = b1 / dm;
-                        // The batch's mean of (x - mean)^2
-                        variances[j] = (b2 - 2.0 * shifted * b1) / dm + shifted * shifted;
-                    }
-                    ci = time_series::batch_interval(means, m, t_quantile).half_width;
-                    variance_ci = time_series::batch_interval(variances, m, t_quantile).half_width;
-                }
-                converged = converged && m > 0 && static_cast<double>(m) >= BATCH_TAUS * s.tau &&
-                            ci <= tolerance * std::fabs(mean) &&
-                            (variance_tolerance == 0.0 || variance_ci <= variance_tolerance * variance);
+                const time_series::WindowStatistics w =
+                    time_series::window_statistics(s.s1.data(), s.s2.data(), s.x.front(), i0, end, batches, t_quantile);
+                mean = w.mean;
+                ci = w.ci;
+                variance = w.variance;
+                variance_ci = w.variance_ci;
+                n_eff = static_cast<double>(n) / s.tau;
+                converged = converged && time_series::converged(w, s.tau, tolerance, variance_tolerance);
             }
         }
-        values.values.emplace_back(s.name + "_mean", mean);
-        values.values.emplace_back(s.name + "_ci", ci);
-        values.values.emplace_back(s.name + "_variance", variance);
-        values.values.emplace_back(s.name + "_variance_ci", variance_ci);
-        values.values.emplace_back(s.name + "_tau", n > 0 ? s.tau : NaN);
-        values.values.emplace_back(s.name + "_n_eff", n_eff);
-        values.values.emplace_back(s.name + "_samples", static_cast<double>(n));
+        values.values.emplace_back(s.name + "_MEAN", mean);
+        values.values.emplace_back(s.name + "_CI", ci);
+        values.values.emplace_back(s.name + "_VARIANCE", variance);
+        values.values.emplace_back(s.name + "_VARIANCE_CI", variance_ci);
+        values.values.emplace_back(s.name + "_TAU", n > 0 ? s.tau : NaN);
+        values.values.emplace_back(s.name + "_N_EFF", n_eff);
+        values.values.emplace_back(s.name + "_SAMPLES", static_cast<double>(n));
+        values.values.emplace_back(s.name + "_NONFINITE", static_cast<double>(s.nonfinite));
     }
     if (tolerance > 0.0) values.values[converged_at].second = converged ? 1.0 : 0.0;
 }
@@ -405,6 +486,7 @@ RestartAttributes Convergence::attributes() const {
         all.emplace_back(p + "N_TAU", static_cast<double>(s.n_tau));
         all.emplace_back(p + "WINDOW_TAU", s.window_tau);
         all.emplace_back(p + "TAU", s.tau);
+        all.emplace_back(p + "NONFINITE", static_cast<double>(s.nonfinite));
     }
     return all;
 }
@@ -434,14 +516,30 @@ void Convergence::restore(const RestartData & restart, const std::string & resta
     stationary = get(PREFIX + "STATIONARY") != 0.0;
     t_stationary = get(PREFIX + "T_STATIONARY");
     staged_current = false;
+    // Restart files of releases before 0.11.0 name the signals in lowercase
+    std::vector<std::string> stored;
+    const std::string check = "_NEXT_CHECK";
+    for (const auto & [name, value] : restart.attributes) {
+        if (name.starts_with(PREFIX) && name.ends_with(check) && name.size() > PREFIX.size() + check.size()) {
+            stored.push_back(name.substr(PREFIX.size(), name.size() - PREFIX.size() - check.size()));
+        }
+    }
     for (auto & s : signals) {
         s.n_staged = 0;
-        const std::string p = PREFIX + s.name + "_";
+        std::string name = s.name;
+        for (const auto & old : stored) {
+            if (uppercase_name(old, {s.name}) == s.name && std::find(stored.begin(), stored.end(), s.name) == stored.end()) {
+                name = old;
+            }
+        }
+        const std::string p = PREFIX + name + "_";
         s.next_check = static_cast<uint64_t>(get(p + "NEXT_CHECK"));
         s.truncation = {static_cast<uint64_t>(get(p + "TRUNCATION")), get(p + "ACCEPTED") != 0.0};
         s.n_tau = static_cast<uint64_t>(get(p + "N_TAU"));
         s.window_tau = get(p + "WINDOW_TAU");
         s.tau = get(p + "TAU");
+        const double * nonfinite = restart.attribute(p + "NONFINITE");
+        s.nonfinite = nonfinite ? static_cast<uint64_t>(*nonfinite) : 0;
         const std::vector<double> * t = restart.array(p + "T");
         const std::vector<double> * x = restart.array(p + "X");
         if (!t != !x || (t && t->size() != x->size())) {
@@ -566,11 +664,17 @@ void Convergence::add_staged(const uint32_t * due, double * result) {
                 if (!written(i)) continue;
                 const uint64_t n = states(i).n;
                 const double x = input(i);
+                // Signal::push
+                const double v = x - (n > 0 ? history(i, 1, 0) : x);
+                const double next1 = history(i, 2, n) + v, next2 = history(i, 3, n) + v * v;
+                if (!Kokkos::isfinite(next1) || !Kokkos::isfinite(next2)) {
+                    states(i).state.nonfinite++;
+                    continue;
+                }
                 history(i, 0, n) = t;
                 history(i, 1, n) = x;
-                const double v = x - (n > 0 ? history(i, 1, 0) : x);
-                history(i, 2, n + 1) = history(i, 2, n) + v;
-                history(i, 3, n + 1) = history(i, 3, n) + v * v;
+                history(i, 2, n + 1) = next1;
+                history(i, 3, n + 1) = next2;
                 states(i).n = n + 1;
             }
         });
@@ -724,7 +828,7 @@ void Convergence::add_staged(const uint32_t * due, double * result) {
             bool meets = false;
             Kokkos::single(Kokkos::PerTeam(team), [&](bool & ok) {
                 double mean = nan, ci = nan, variance = nan, variance_ci = nan, n_eff = nan;
-                ok = n > 0;
+                ok = n > 0 && st.nonfinite == 0;
                 if (n > 0) {
                     const double * const s1 = &history(i, 2, 0);
                     const double * const s2 = &history(i, 3, 0);
@@ -748,10 +852,10 @@ void Convergence::add_staged(const uint32_t * due, double * result) {
                         ci = batch_means::half_width(m2_b, b, t_q);
                         variance_ci = batch_means::half_width(m2_v, b, t_q);
                     }
-                    ok = mb > 0 && static_cast<double>(mb) >= BATCH_TAUS * st.tau && ci <= tol * Kokkos::fabs(mean) &&
+                    ok = ok && mb > 0 && static_cast<double>(mb) >= BATCH_TAUS * st.tau && ci <= tol * Kokkos::fabs(mean) &&
                          (variance_tol == 0.0 || variance_ci <= variance_tol * variance);
                 }
-                double * const o = result + first + 7 * i;
+                double * const o = result + first + 8 * i;
                 o[0] = mean;
                 o[1] = ci;
                 o[2] = variance;
@@ -759,6 +863,7 @@ void Convergence::add_staged(const uint32_t * due, double * result) {
                 o[4] = n > 0 ? st.tau : nan;
                 o[5] = n_eff;
                 o[6] = static_cast<double>(n);
+                o[7] = static_cast<double>(st.nonfinite);
             }, meets);
             converged = converged && meets;
         }

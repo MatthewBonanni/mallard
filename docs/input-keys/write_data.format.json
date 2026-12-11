@@ -1,9 +1,11 @@
 {
  "default": "\"vtkhdf\"",
+ "description": "Which to choose: [output](docs/guide/output.md#which-format). `vtkhdf` (default: VTK's HDF5 format, see below; ParaView 5.12+, PyVista, the [Python package](docs/guide/python.md), h5py), `vtu` (with a `.pvd` series next to it; any VTK XML reader, e.g. Tecplot, and builds without HDF5), `xdmf` (XDMF indexes over HDF5 files, see below; VisIt, meshio, ParaView of any version) or `restart`. `hdf5`, the name of `xdmf` before 0.10.0, is an error (VTKHDF is HDF5 too); `mallard input upgrade` rewrites it to `vtkhdf`. Builds without HDF5, or without parallel HDF5 on several ranks, default to `vtu` with a warning",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",
@@ -19,6 +21,8 @@
   "examples/channel_wmles/tl_m3.0.toml",
   "examples/detonation_2d/input.toml",
   "examples/detonation_3d/input.toml",
+  "examples/detonation_3d/input_2d.toml",
+  "examples/droplet_turbulence/input.toml",
   "examples/flame_turbulence/hit.toml",
   "examples/flame_turbulence/input.toml",
   "examples/flame_turbulence/les.toml",
@@ -26,18 +30,23 @@
   "examples/heated_wall/input.toml",
   "examples/hot_gas_regions/input.toml",
   "examples/isotropic_turbulence/input.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/riemann_2d_quads/coarse.toml",
   "examples/sedov_3d/input.toml",
   "examples/shock_bubble_3d/input.toml",
   "examples/taylor_green_3d/coarse.toml",
   "examples/taylor_green_3d/input.toml",
+  "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/remap.toml",
   "examples/triple_flame/input.toml",
   "examples/triple_flame/tfles/input.toml",
   "examples/triple_flame/thick/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "examples/vortex_ring_3d/coarse.toml",
-  "examples/vortex_ring_3d/input.toml"
+  "examples/vortex_ring_3d/input.toml",
+  "tools/dev/catalog_inputs/2d/high_order_view.toml",
+  "tutorials/cluster/input.toml"
  ],
  "type": "string",
  "values": [

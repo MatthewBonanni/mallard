@@ -16,15 +16,18 @@ rationale: [particles](../design/particles.md).
 
 ## Assumptions
 
-The particles are dilute, one-way coupled point particles:
+The particles are dilute point particles, one-way coupled by default:
 
-- **Dilute and one-way coupled.** The gas moves the particles; they do not
-  act on the gas or on each other (no collisions, no wakes of one particle
-  felt by another). That holds for volume fractions below about $10^{-6}$,
-  and for mass loadings small enough that the particles' momentum and
-  energy are negligible against the gas's
+- **Dilute and, by default, one-way coupled.** The gas moves the particles;
+  they do not act on each other (no collisions, no wakes of one particle felt
+  by another), nor on the gas. That holds for volume fractions below about
+  $10^{-6}$, and for mass loadings small enough that the particles' momentum
+  and energy are negligible against the gas's
   ([Elghobashi 1994](../references.md#elghobashi-1994),
   [Balachandar & Eaton 2010](../references.md#balachandar-eaton-2010)).
+  With `coupling = "two-way"` solid particles act on the gas too, which
+  extends this to volume fractions of about $10^{-3}$
+  ([Two-way coupling](#two-way-coupling)).
 - **Point particles.** Each particle is smaller than the cells and the
   smallest scales of the flow around it, so that the gas state at its center,
   the *undisturbed* flow interpolated from the resolved field, drives it,
@@ -505,7 +508,8 @@ Stokes drag without added mass, $\tau_T / \tau = 3\,(c_p / c_{p,g})\,Pr / Nu$.
 
 The temperature is a state of the particle only: it enters the drag through
 $T_p / T$ of Singh et al.'s law, and the gas temperature at the particle drives
-it, but the particle's heat does not return to the gas (one-way coupling).
+it, but the particle's heat returns to the gas only with two-way coupling
+([Two-way coupling](#two-way-coupling)).
 Left out: radiation (the particle neither emits nor absorbs, also with the
 optically thin radiation of the gas,
 [Chemistry and radiation](chemistry_radiation.md)), the variation of the gas
@@ -637,5 +641,679 @@ $$
 
 with $\mathbf{r}_\perp$ the part of $\mathbf{r}$ normal to $\mathbf{a}$, so the
 turns are unwrapped by construction. Both converge at the integrator's order.
+
+**Crossings** (`[[particles.crossings]]`) are located within the step on the
+particle's straight path from its position $\mathbf{x}_0$ at the step's start
+to its end position $\mathbf{x}_1$ before relocation, which is continuous
+across periodic faces (`Particles::detect_crossings`,
+`src/particles/particle_crossings.cpp`). A surface is the zero of a region's
+signed distance $\phi$; a particle with $\phi(\mathbf{x}_0)$ and
+$\phi(\mathbf{x}_1)$ of opposite signs crosses it at the fraction $\alpha$ of
+the step where
+
+$$
+\begin{equation}
+\phi\left(\mathbf{x}_0 + \alpha\,(\mathbf{x}_1 - \mathbf{x}_0)\right) = 0,
+\label{eq:crossing}
+\end{equation}
+$$
+
+found by the Illinois variant of regula falsi in at most 12 iterations (to
+$10^{-15}$ of the step), and is recorded at time $t_n + \alpha\,\Delta t$ if the
+point lies on the surface's piece (inside or outside each clipping region),
+with the direction of the sign change. A particle removed at a recorded
+boundary zone is recorded where its path meets the face's plane,
+$\alpha = \delta_0 / (\delta_0 - \delta_1)$ from its signed distances to the
+plane at the two ends; after a periodic face or a bounce within the step, at
+the point of the plane nearest its end position, $\alpha = 1$. The straight
+path is the chord of the trajectory over the step: a particle accelerating at
+$\mathbf{a}$ strays from it by up to $\lvert\mathbf{a}\rvert\Delta t^2 / 8$, so
+the crossing point and time are second order in the step, and a path that
+crosses a surface twice within a step (a grazing pass) is not recorded.
+
 Extrema and first times sample the accepted state at the start of every step
 ([Per-particle quantities](../guide/particles.md#per-particle-quantities)).
+
+## Two-way coupling
+
+With `coupling = "two-way"` the solid particles act on the gas
+(`src/particles/particle_coupling.cpp`, `Solid::exchange` in
+`src/particles/particle_forces.h`). The suspension is still dilute: the
+gas equations keep their form, without the volume the particles take from the
+gas or collisions between particles, and gain per-volume sources
+$\mathbf{S} = [0, \mathbf{S}_{\rho\mathbf{u}}, S_{\rho E}]$ in momentum and
+total energy, with no mass source. This regime of two-way coupling spans
+particle volume fractions from about $10^{-6}$ to $10^{-3}$
+([Elghobashi 1994](../references.md#elghobashi-1994)); above it collisions
+matter (four-way coupling), which Mallard does not model.
+
+### Source terms
+
+A computational particle, a *parcel*, stands for $w$ identical physical
+particles (`weight`; in 2D, particles per unit depth). Each gives the gas the
+opposite of its own change of momentum and energy, less the part gravity on
+the particle accounts for:
+
+$$
+\begin{equation}
+\mathbf{S}_{\rho\mathbf{u}} = -\frac{1}{V}\sum_{p} w\,m_p\left(\frac{\mathrm{d}\mathbf{v}_p}{\mathrm{d}t} - \mathbf{g}\right), \qquad
+S_{\rho E} = -\frac{1}{V}\sum_{p} w\,m_p\left(\frac{\mathrm{d}e_p}{\mathrm{d}t} - \mathbf{g}\cdot\mathbf{v}_p\right), \qquad
+e_p = c_p T_p + \tfrac12\lvert\mathbf{v}_p\rvert^2,
+\label{eq:coupling-sources}
+\end{equation}
+$$
+
+with $m_p = \rho_p \pi d^3 / 6$, $V$ the volume the source is deposited over
+(below), $\mathbf{g}$ the particles' gravity and, without heat transfer,
+$e_p = \tfrac12\lvert\mathbf{v}_p\rvert^2$. Gravity on the particles is the
+earth's force, not the gas's, so it does not act back. Everything else does,
+as the reaction to the forces of eq. $\eqref{eq:solid}$: the drag, which for
+drag alone gives the familiar
+$\mathbf{S}_{\rho\mathbf{u}} = \frac{1}{V}\sum_p w\,m_p(\mathbf{v}_p - \mathbf{u})/\tau$,
+the buoyancy or pressure-gradient force, the added mass and the lift. The
+energy source is the heat the particles take from the gas,
+$w\,\pi d\,k\,Nu\,(T_p - T)$ per particle, plus the work of those forces on
+the particle, $-w\,m_p(\mathrm{d}\mathbf{v}_p/\mathrm{d}t - \mathbf{g})\cdot\mathbf{v}_p$.
+
+### Conservation
+
+The sources are computed from the very stage rates the integrator advances
+the particles with, explicit or exponential, and every Runge-Kutta method
+updates the gas and the particles by the same linear combination of stage
+rates. Whatever the gas loses, the particles therefore gain, to round-off, at
+every stage and step (rejected steps included), however stiff the particles:
+the total momentum and energy of gas and particles change only by gravity's
+force and work on the particles.
+
+That holds for the energy only if the particle's energy is itself an
+integrated value: its kinetic energy $\tfrac12\lvert\mathbf{v}\rvert^2$ is
+quadratic in the integrated velocity, and no linear combination of stages
+reproduces it exactly. With heat transfer, two-way coupled particles
+therefore integrate $e_p$ in place of $T_p$, with the rate
+$c_p\,\mathrm{d}T_p/\mathrm{d}t + \mathbf{v}\cdot\mathrm{d}\mathbf{v}/\mathrm{d}t$,
+and read $T_p = (e_p - \tfrac12\lvert\mathbf{v}\rvert^2) / c_p$: the
+truncation error of the kinetic energy shows in $T_p$, where it is of order
+$(\delta v)^2 / c_p$, rather than in the total. Without heat transfer the
+kinetic energy is conserved to the integrator's order. Restart files carry
+$e_p$ (`PARTICLE_E`) beside $T_p$, so restarts continue bit for bit.
+
+### Deposition
+
+The sources of the particles in a stage are summed into the cells holding
+them at the step's start and, with `deposition_width` $\sigma > 0$, spread
+over a Gaussian of standard deviation $\sigma$
+(`particles::Deposition`):
+
+1. **Exact sums per cell.** Each cell sums its particles' sources exactly,
+    in integer limbs (`exact_sums.h`), and rounds each sum once to the
+    nearest double: the result does not depend on the order of the slots,
+    which differs between rank counts and migrations. The start cell is
+    always owned, so no deposit lands in a halo.
+2. **First and second moments** (with a width). Spreading from the cell
+    centers would place every particle at its cell's center, an error of half
+    a cell in the kernel's center. The cells also sum each source's first and
+    second moments about their centers, $\mathbf{m}_c = \sum_p q_p(\mathbf{x}_p - \mathbf{x}_c)$
+    and $\mathbf{M}_c = \sum_p q_p(\mathbf{x}_p - \mathbf{x}_c)(\mathbf{x}_p - \mathbf{x}_c)^T$,
+    and correct each sum by the next two terms of the Taylor series of a point
+    source about the cell center,
+    $q\,\delta(\mathbf{x} - \mathbf{x}_c - \mathbf{d}) \approx q\,\delta - \nabla\cdot(q\mathbf{d}\,\delta) + \tfrac12\nabla\nabla : (q\mathbf{d}\mathbf{d}^T\delta)$,
+    with the moment densities $\boldsymbol{\mu} = \mathbf{m} / V$ and
+    $\boldsymbol{\Pi} = \mathbf{M} / V$ and one face-averaged divergence in
+    flux form, applied once to $\boldsymbol{\Pi}$ and once to the corrected
+    first moments,
+
+    $$
+    \begin{equation}
+    \tilde{\boldsymbol{\mu}}_c = \boldsymbol{\mu}_c - \frac{1}{2 V_c}\sum_{f} \tfrac12\left(\boldsymbol{\Pi}_c + \boldsymbol{\Pi}_n\right)\mathbf{n}_f A_f,
+    \qquad
+    q_c \leftarrow q_c - \sum_{f} \tfrac12\left(\tilde{\boldsymbol{\mu}}_c + \tilde{\boldsymbol{\mu}}_n\right)\cdot\mathbf{n}_f A_f,
+    \label{eq:coupling-moments}
+    \end{equation}
+    $$
+
+    so that $q - \nabla\cdot\boldsymbol{\mu} + \tfrac12\nabla\cdot\nabla\cdot\boldsymbol{\Pi}$
+    is discretized with a Hessian built from the same divergence, on any mesh.
+    The deposit then has the particles' first and second moments: the spread
+    converges at second order in the cell size rather than first, and its
+    error does not depend on where the particles sit in their cells.
+3. **Spreading by diffusion**, following
+    [Capecelatro & Desjardins 2013](../references.md#capecelatro-desjardins-2013):
+    $\sigma^2 / 2$ of diffusion with unit diffusivity, whose continuum limit
+    is the convolution with a Gaussian of standard deviation $\sigma$, by
+    explicit steps of the face-flux Laplacian,
+
+    $$
+    \begin{equation}
+    q_c \leftarrow q_c + \Delta s \sum_{f} \frac{A_f}{\delta_f}\left(\frac{q_n}{V_n} - \frac{q_c}{V_c}\right),
+    \qquad \Delta s \le \frac{1}{2}\left(\max_c \frac{1}{V_c}\sum_f \frac{A_f}{\delta_f}\right)^{-1},
+    \label{eq:coupling-spread}
+    \end{equation}
+    $$
+
+    with $\delta_f$ the distance between the two centroids along the face
+    normal, over $\lceil \sigma^2 \max_c (\sum_f A_f / \delta_f) / V_c\rceil$
+    equal steps (about $2d\,\sigma^2 / h^2$ on a Cartesian mesh of spacing
+    $h$). The weights stay positive, so the spread deposit keeps the sign of
+    the sources. A face moves exactly the opposite amount out of one cell and
+    into the other, so the sums are conserved to round-off, and walls and
+    other boundaries have no flux, so no source leaves the domain or crosses
+    a wall.
+
+The gas receives $q_c / V_c$ in each owned cell. With $\sigma = 0$ (the
+default) each particle's source stays in its cell: a point source of the
+mesh's size, which concentrates as the mesh is refined, so coupled results do
+not converge under refinement and, with cells comparable to the particles,
+the gas a particle reads carries its own disturbance, which the
+point-particle drag does not expect. A width in physical units makes the
+deposit independent of the mesh, so it converges as the mesh is refined at
+fixed $\sigma$: the volume fraction of a single particle at $(0.4137, 0.5862)$
+against the Gaussian of $\sigma = 0.08$ has L1 errors $5.2 \times 10^{-2}$,
+$1.1 \times 10^{-2}$, $2.1 \times 10^{-3}$ and $5.3 \times 10^{-4}$ on 16, 32,
+64 and 128 cells per side (orders 2.3, 2.4 and 2.0), where the cell-center
+deposit's error did not converge. The second moments make the error
+independent of where the particle sits in its cell. With the first moments
+alone, a particle at offset $\mathbf{d}$ from its cell's center starts with
+covariance $-\mathbf{d}\mathbf{d}^T$ rather than zero, so the spread kernel's
+covariance is $\sigma^2 \mathbf{I} - \mathbf{d}\mathbf{d}^T$: still second
+order, but with a constant from $8 h^2$ at a cell's center to $34 h^2$ near a
+corner at $\sigma = 0.08$, so that a particle at a fixed position, which sits
+at a different offset on each mesh, converged unevenly (with the same
+particle, $2.1 \times 10^{-3}$ on 64 cells and $1.9 \times 10^{-3}$ on 128).
+On a uniform Cartesian mesh eq. $\eqref{eq:coupling-moments}$ gives the
+pre-spread deposit the particle's integral and first and second moments
+exactly, and the face-flux Laplacian adds exactly $2\,\Delta s$ to the second
+moment per direction and step, so the spread's covariance is $\sigma^2
+\mathbf{I}$ wherever the particle sits; what remains of the offset dependence
+is of higher order ($8.3 h^2$ to $8.7 h^2$ on 128 cells). On other meshes
+the corrections are consistent rather than exact: the second moments still
+remove the leading offset dependence, but not to round-off. Each cell adds its faces in the order
+of its neighbors' global ids, and halo values come from their owners before
+each step, so the deposit, like the particles, is bitwise independent of the
+rank count; on one rank its kernels are captured in the step graph.
+
+![The L1 error over h squared of one particle's deposit against its offset from the cell center along the cell's diagonal, on 32 and 64 cells per side: flat with the second moments, rising fourfold toward the corner with the first moments alone](../images/theory/particle_deposition_offset-light.svg#gh-light-mode-only)
+![The L1 error over h squared of one particle's deposit against its offset from the cell center along the cell's diagonal, on 32 and 64 cells per side: flat with the second moments, rising fourfold toward the corner with the first moments alone](../images/theory/particle_deposition_offset-dark.svg#gh-dark-mode-only)
+
+*The $L_1$ error of one particle's deposit ($\sigma = 0.08$, as below)
+against where it sits in its cell, along the cell's diagonal from its
+center ($d = 0$) toward a corner ($d / h = 0.5$): Mallard runs, and the
+same steps with the first moments alone (dashed, NumPy).*
+
+![Left: the volume fraction of one particle deposited over a Gaussian of width 0.08 on 16, 32, 64 and 128 cells per side, along the particle's row of cells, against the Gaussian. Right: its L1 error against the cell size, at second order](../images/theory/particle_deposition-light.svg#gh-light-mode-only)
+![Left: the volume fraction of one particle deposited over a Gaussian of width 0.08 on 16, 32, 64 and 128 cells per side, along the particle's row of cells, against the Gaussian. Right: its L1 error against the cell size, at second order](../images/theory/particle_deposition-dark.svg#gh-dark-mode-only)
+
+*The volume fraction of one particle off the cell centers, deposited with
+$\sigma = 0.08$ on Cartesian meshes of a periodic unit box (Mallard runs):
+along the particle's row of cells (left), and the $L_1$ error of the whole
+deposit against the Gaussian about the particle, relative to the particle's
+volume (right).*
+
+### Dispersed-phase fields
+
+At output the same deposition gives the fields of the dispersed phase: the
+volume fraction $\alpha = \sum_p w V_p / V$, the number density
+$n = \sum_p w / V$, the particles' mean velocity
+$\mathbf{U}_p = \sum_p w\,m_p\mathbf{v}_p / (\rho_p \sum_p w V_p)$
+(mass weighted), and with two-way coupling the sources of
+eq. $\eqref{eq:coupling-sources}$ at the written state, from the explicit
+rates of the particles there (`Particles::fields`). `mallard check` warns
+where a particle is larger than a tenth of its cell or the volume fraction
+exceeds 1%, where the point-particle and dilute assumptions fail.
+
+## Evaporating droplets
+
+`type = "droplet"` makes the particles droplets of one liquid that evaporate
+into a gas mixture whose mechanism holds the liquid's vapor
+(`particles::Droplet`, `src/particles/particle_evaporation.h`). A droplet
+moves as a solid particle, eq. $\eqref{eq:solid}$, with the liquid's density
+and its own, shrinking diameter, and the drag and forces of `[particles]`;
+the gas heats it, and it evaporates until, below `minimum_diameter`, it is
+removed.
+
+### Assumptions
+
+- **One component**, of constant density $\rho_l$ and specific heat $c_l$.
+- **Uniform temperature** $T_p$ within the droplet (infinite liquid
+  conductivity): no internal conduction or circulation.
+- **Quasi-steady gas film**: the gas around the droplet adjusts to the
+  droplet's state faster than it changes, so the transfer to a droplet in a
+  uniform stream holds at every instant. The film's properties are evaluated
+  at reference values by the 1/3 rule (below).
+- **Equilibrium at the surface**: the vapor at the surface is at the
+  saturation pressure of the surface temperature (Raoult's law of a pure
+  liquid), with no non-equilibrium (Langmuir-Knudsen) correction, which
+  matters for droplets below about 50 µm in hot gas
+  ([Miller et al. 1998](../references.md#miller-harstad-bellan-1998)).
+- **Subcritical**: the saturation curve ends at the critical point, and
+  real-fluid (supercritical) droplets are outside the model.
+- The gas composition at a droplet is its cell's average.
+
+### The liquid
+
+The liquid's enthalpy is referred to the mechanism's vapor enthalpy $h_v$
+(formation enthalpy included), through the latent heat $L_b$ at the boiling
+temperature $T_b$ at the pressure $p_b$:
+
+$$
+\begin{equation}
+h_l(T) = h_v(T_b) - L_b + c_l\,(T - T_b), \qquad L(T) = h_v(T) - h_l(T),
+\label{eq:droplet-enthalpy}
+\end{equation}
+$$
+
+so that the latent heat at any temperature follows Kirchhoff's law, and the
+liquid and the gas, whose total energy carries formation enthalpies, share one
+energy reference. The input refuses a liquid whose $L(T)$ vanishes below the
+critical temperature. The saturation pressure is Clausius-Clapeyron's through
+the boiling point, or Antoine's with `antoine`,
+
+$$
+\begin{equation}
+p_{sat}(T) = p_b \exp\left[\frac{L_b}{R_v}\left(\frac{1}{T_b} - \frac{1}{T}\right)\right]
+\quad\text{or}\quad
+\log_{10}\frac{p_{sat}}{\mathrm{Pa}} = A - \frac{B}{T/\mathrm{K} + C},
+\label{eq:droplet-saturation}
+\end{equation}
+$$
+
+with $R_v$ the vapor's gas constant, and the boiling temperature $T_b(p)$ at
+the gas pressure is its inverse, at most the critical temperature.
+
+### The surface and the film
+
+The surface is at $T_s = \min(T_p, T_b(p))$. The vapor's mole fraction there
+is $X_s = \min(p_{sat}(T_s) / p, 1)$, and its mass fraction
+
+$$
+\begin{equation}
+Y_s = \frac{X_s W_v}{X_s W_v + (1 - X_s)\,W_{dry}}, \qquad
+W_{dry} = \frac{1 - Y_v}{\sum_{k \ne v} Y_k / W_k},
+\label{eq:droplet-surface}
+\end{equation}
+$$
+
+with $W_v$ the vapor's molar mass, $Y_v$ the gas's vapor mass fraction and
+$W_{dry}$ the molar mass of the gas's other species. The film between the
+surface and the gas is evaluated at the reference state of the 1/3 rule,
+as in Abramzon & Sirignano's model,
+
+$$
+\begin{equation}
+T_f = T_s + \tfrac13\,(T - T_s), \qquad Y_{v,f} = Y_s + \tfrac13\,(Y_v - Y_s),
+\label{eq:droplet-film}
+\end{equation}
+$$
+
+the other species in the gas's proportions, with the mechanism's density
+$\rho_f$, specific heat $c_{p,f}$, viscosity $\mu_f$, conductivity $k_f$ and
+the vapor's mixture-averaged diffusivity $D_f$, and
+
+$$
+\begin{equation}
+Re_p = \frac{\rho\,\lvert\mathbf{u} - \mathbf{v}\rvert\,d}{\mu_f}, \quad
+Pr_f = \frac{\mu_f c_{p,f}}{k_f}, \quad
+Sc_f = \frac{\mu_f}{\rho_f D_f}, \quad
+Le_f = \frac{k_f}{\rho_f c_{p,f} D_f}, \quad
+Sh_0 = 2 + 0.6\,Re_p^{1/2} Sc_f^{1/3}, \quad
+Nu_0 = 2 + 0.6\,Re_p^{1/2} Pr_f^{1/3},
+\label{eq:droplet-numbers}
+\end{equation}
+$$
+
+the Sherwood and Nusselt numbers of
+[Ranz & Marshall 1952](../references.md#ranz-marshall-1952) at the film's
+properties. The drag uses the film's viscosity too, with the gas's
+$\gamma = c_p / (c_p - R)$ and $T_p$ for Singh et al.'s law.
+
+### Evaporation rate and heat transfer
+
+With Spalding's mass transfer number
+([Spalding 1953](../references.md#spalding-1953))
+
+$$
+\begin{equation}
+B_M = \frac{Y_s - Y_v}{1 - Y_s},
+\label{eq:droplet-spalding}
+\end{equation}
+$$
+
+`evaporation` chooses the rate $\dot m$ at which the droplet loses mass and
+the heat $Q$ the gas gives it:
+
+- **`d2_law`**: the classical quasi-steady droplet,
+
+    $$
+    \begin{equation}
+    \dot m = \pi d\,\rho_f D_f\,Sh_0 \ln(1 + B_M), \qquad Q = \pi d\,k_f\,Nu_0\,(T - T_s).
+    \label{eq:droplet-d2}
+    \end{equation}
+    $$
+
+    At rest ($Sh_0 = 2$) and at a constant surface state, $d^2$ falls
+    linearly in time, $d^2 = d_0^2 - K t$ with
+    $K = 8 \rho_f D_f \ln(1 + B_M) / \rho_l$.
+
+- **`abramzon_sirignano`** (default): the film model of
+    [Abramzon & Sirignano 1989](../references.md#abramzon-sirignano-1989),
+    in which the Stefan flow of the vapor thickens the film by
+    $F(B) = (1 + B)^{0.7} \ln(1 + B) / B$, and heat crosses it with its own
+    transfer number $B_T$:
+
+    $$
+    \begin{equation}
+    \begin{gathered}
+    Sh^* = 2 + \frac{Sh_0 - 2}{F(B_M)}, \qquad Nu^* = 2 + \frac{Nu_0 - 2}{F(B_T)}, \qquad
+    B_T = (1 + B_M)^{\phi} - 1, \qquad \phi = \frac{c_{p,v}}{c_{p,f}}\,\frac{Sh^*}{Nu^*}\,\frac{1}{Le_f}, \\
+    \dot m = \pi d\,\rho_f D_f\,Sh^* \ln(1 + B_M), \qquad
+    Q = \pi d\,k_f\,Nu^*\,(T - T_s)\,\frac{\ln(1 + B_T)}{B_T},
+    \end{gathered}
+    \label{eq:droplet-abramzon-sirignano}
+    \end{equation}
+    $$
+
+    with $c_{p,v}$ the vapor's specific heat at $T_f$; $B_T$ and $Nu^*$ are
+    found by eight fixed-point passes from $B_T = B_M$. The factor
+    $\ln(1 + B_T)/B_T$ is the blowing of the vapor, which reduces the heat
+    that reaches the surface. It is the usual choice for sprays in hot gas
+    ([Miller et al. 1998](../references.md#miller-harstad-bellan-1998)).
+
+A vapor-rich gas ($Y_v > Y_s$, $B_M < 0$) condenses on the droplet. The heat
+into the liquid is what the gas gives less the latent heat of what
+evaporates,
+
+$$
+\begin{equation}
+M c_l\,\frac{\mathrm{d}T_p}{\mathrm{d}t} = Q - \dot m\,L(T_s), \qquad
+\frac{\mathrm{d}M}{\mathrm{d}t} = -\dot m, \qquad M = \rho_l \frac{\pi d^3}{6},
+\label{eq:droplet-energy}
+\end{equation}
+$$
+
+so a droplet heats or cools toward its wet-bulb temperature, where the heat
+from the gas just evaporates it.
+
+![Left: the vapor mass fraction at the surface of water and Spalding's transfer number against the surface temperature at 1 atm, by Clausius-Clapeyron and Antoine. Right: Abramzon and Sirignano's film thickening, blowing factor and corrected Sherwood number against the transfer number](../images/theory/droplet_transfer_numbers-light.svg#gh-light-mode-only)
+![Left: the vapor mass fraction at the surface of water and Spalding's transfer number against the surface temperature at 1 atm, by Clausius-Clapeyron and Antoine. Right: Abramzon and Sirignano's film thickening, blowing factor and corrected Sherwood number against the transfer number](../images/theory/droplet_transfer_numbers-dark.svg#gh-dark-mode-only)
+
+*Left: water's surface vapor mass fraction $Y_s$, eq. $\eqref{eq:droplet-surface}$, and
+$B_M$, eq. $\eqref{eq:droplet-spalding}$, in dry air at 1 atm, from
+Clausius-Clapeyron through the boiling point and from Antoine's coefficients
+of water; $B_M$ diverges at the boiling point, where $Y_s \to 1$. The dotted
+lines are the wet-bulb temperatures of a droplet at rest in air at 1000 K,
+where eq. $\eqref{eq:droplet-energy}$'s heat into the liquid vanishes. Right:
+the factors of eq. $\eqref{eq:droplet-abramzon-sirignano}$: the Stefan flow
+thickens the film by $F(B)$, lowering $Sh^*$ and $Nu^*$ in a stream (here
+$Re_p = 100$, $Sc_f = 0.7$), and blowing reduces the heat reaching the surface
+by $\ln(1 + B_T)/B_T$, already by 30% at $B_T = 1$.*
+
+**Boiling.** A droplet at or above the boiling temperature at the gas
+pressure, or whose surface would be pure vapor ($Y_s \to 1$), boils: its
+surface is at $T_b(p)$, the heat it receives evaporates it, and its superheat
+relaxes to the boiling temperature on its heat-up time
+$\tau_h = \rho_l c_l d^2 / (6 k_f Nu_0)$:
+
+$$
+\begin{equation}
+Q = \pi d\,k_f\,Nu_0\,(T - T_s), \qquad
+\dot m = \frac{\max\left(Q + M c_l (T_p - T_s)/\tau_h,\; 0\right)}{L(T_s)}.
+\label{eq:droplet-boiling}
+\end{equation}
+$$
+
+Above the critical pressure the boiling temperature is the critical
+temperature, and a droplet driven past it is evaluated at it.
+
+### Sources in the gas
+
+With `coupling = "two-way"` the gas receives, besides the momentum and energy
+of eq. $\eqref{eq:coupling-sources}$, the vapor: per volume, over the deposit
+of each parcel,
+
+$$
+\begin{equation}
+S_\rho = S_{\rho Y_v} = \frac{1}{V}\sum_p w\,\dot m_p, \qquad
+\mathbf{S}_{\rho\mathbf{u}} = -\frac{1}{V}\sum_p w\left(\frac{\mathrm{d}\mathbf{P}_p}{\mathrm{d}t} - M_p\,\mathbf{g}\right), \qquad
+S_{\rho E} = -\frac{1}{V}\sum_p w\left(\frac{\mathrm{d}\mathcal{E}_p}{\mathrm{d}t} - \mathbf{g}\cdot\mathbf{P}_p\right),
+\label{eq:droplet-sources}
+\end{equation}
+$$
+
+with the droplet's momentum $\mathbf{P} = M\mathbf{v}$ and total energy
+$\mathcal{E} = M(h_l(T_p) + \tfrac12\lvert\mathbf{v}\rvert^2)$ in the gas's
+reference. The vapor enters at the droplet's velocity with the enthalpy
+$h_l(T_p) + L(T_s)$, which is the vapor's $h_v(T_s)$ for a droplet at its
+surface temperature, while the gas loses the heat $Q$ it gives: the
+energy source is $\dot m\,(h_v + \tfrac12\lvert\mathbf{v}\rvert^2) - Q$ less
+the work of the forces, per droplet. The vapor source makes the gas's mass
+and its vapor species grow by the same amount, so the other species' mass
+fractions fall with dilution. Removed droplets give the gas what they still
+carry, their mass as vapor with their momentum and energy, after the step.
+
+### Numerics
+
+**Conserved block values.** After its position a droplet's integrated
+values are its momentum $\mathbf{P}$, its energy
+$E = M(c_l(T_p - T_b) + \tfrac12\lvert\mathbf{v}\rvert^2)$ and its mass $M$,
+not $\mathbf{v}$, $T_p$ and $d$; $\mathbf{v} = \mathbf{P}/M$, $T_p$ from
+$E$ and $d$ from $M$ are derived. The rates are
+$\mathrm{d}M/\mathrm{d}t = -\dot m$,
+$\mathrm{d}\mathbf{P}/\mathrm{d}t = M\,\mathrm{d}\mathbf{v}/\mathrm{d}t - \dot m\,\mathbf{v}$
+and the matching $\mathrm{d}E/\mathrm{d}t$, and the gas receives the opposite
+of these stage rates (plus $\dot m\,h_l(T_b)$, the change of reference). Every
+Runge-Kutta method combines both linearly in the same way, so gas and droplets
+together conserve mass, every species, momentum and energy to round-off,
+whatever the integrator and the stiffness; with $\mathbf{v}$ and $T_p$
+integrated, the products $M\mathbf{v}$ and $ME$ would be conserved only to
+the integrator's order once $M$ changes. Rebounds and periodic rotations act
+on $\mathbf{P}$.
+
+**Stiff velocity and temperature.** The velocity relaxes as a solid
+particle's, explicitly for $\Delta t / \tau \le 1$ and exponentially above.
+The temperature relaxes toward its wet-bulb value on the heat-up time, which
+for small droplets is far below the gas step, and its rate
+$f(T_p) = (Q - \dot m L) / (M c_l)$ is nonlinear in $T_p$. The first stage of
+a step linearizes it, by a backward difference of $10^{-6}\,T_p$:
+$J = \partial f / \partial T_p$, and where $J < 0$ the relaxation time
+$\tau_T = -1/J$ and equilibrium $T_{eq} = T_p + \tau_T f$. With
+$\Delta t > \tau_T$ the temperature is integrated exponentially toward
+$T_{eq}$, with $\tau_T$ frozen at the step's start and $T_{eq}$ of each
+stage, exactly as the velocity: exact for $T_{eq}$ linear in time over the
+step, with the error of a frozen $\tau_T$ otherwise. The mass is integrated
+explicitly: $d^2$ falls about linearly in time, so $\dot m$ changes slowly
+until the droplet is nearly gone.
+
+**Vanishing droplets.** The evaporation rate is at most the step's starting
+mass over $\Delta t$, so no droplet's mass turns negative; a droplet capped
+this way stops heating and evaporates within the step at its temperature,
+which keeps the temperature of a vanishing droplet bounded. Below
+`minimum_diameter` (by default 1% of `diameter`) a droplet's rates are zero
+and it moves with the gas; after the step and before relocation it is
+removed (`Particles::remove_evaporated`), its remains deposited into the gas
+with the same deposition as the sources, and counted as evaporated.
+
+**Gas properties.** The film properties come from the mechanism's
+thermodynamic and transport tables on the device (`ThermoTable`,
+`TransportTable::properties`), with $n_{species}$ values of work memory per
+slot. The gas composition at the droplet is its cell's average, so it is first
+order in space where the velocity and pressure the droplet reads are of the
+reconstruction's order: reconstructing the species to the droplet's position
+would need their gradients at every stage.
+
+## Statistics of the particles on the gas
+
+`[[statistics.conditional]]` with `particles = true` samples the particles
+in place of the cells ([guide](../guide/statistics.md#droplets-and-sprays)).
+A sample at time $t_n$ gives particle $p$ the weight $\Delta t_n\,w_p\,f_c$,
+where $\Delta t_n$ is the time since the previous sample, $w_p$ the particles
+of its parcel (or their mass $w_p m_p$), and $f_c$ the fraction of the
+region in the particle's cell $c$; the particle falls in the bin $b$ of its
+values of the conditioning variables $\eta$ (the mixture fraction $Z$ of its
+cell, its diameter, ...). Over the samples, the particles' PDF of $\eta$ and
+the conditional mean of a variable $\phi$ are
+
+$$
+P_p(\eta_b) = \frac{W_b}{W\,\Delta\eta},
+\qquad
+\langle \phi \mid \eta_b \rangle_p = \frac{1}{W_b}\sum_n \Delta t_n \sum_{p \in b} w_p f_c\,\phi_p,
+\qquad
+W_b = \sum_n \Delta t_n \sum_{p \in b} w_p f_c,
+$$
+
+with $W$ the total weight, outside the ranges included, and $\Delta\eta$ the
+bin's width; the conditional variance is accumulated by Chan et al.'s
+pairwise update as for the cells. When $\eta$ are fields of the gas, the
+cells are binned in the same samples by their volume,
+$V_b = \sum_n \Delta t_n \sum_{c \in b} f_c V_c$, and
+
+$$
+\langle n \mid \eta_b \rangle = \frac{W_b}{V_b}
+$$
+
+is the number of particles (or their mass) per volume of the gas in the bin:
+the conditional mean of the number density, which is
+$\langle n \mid \eta \rangle = N\,P_p(\eta) / (V\,P_V(\eta))$ with $N$ and $V$
+the time integrals of the particles and the volume and $P_V$ the volume PDF
+of the cells. For droplets $\phi$ may be the evaporation rate
+$\dot m_p$ of the film models above, in the gas of the cell (without the
+limit to the step's mass), and $\langle \dot m \mid Z \rangle_p \langle n
+\mid Z \rangle$ by number is the vapor released per volume and time at the
+mixture fraction $Z$: where the fuel enters the gas relative to the
+stoichiometric mixture, the measure of spray-flame structure of
+[Réveillon & Vervisch (2005)](../references.md#reveillon-vervisch-2005). The
+sums of a sample are exact in fixed point, as for the cells, so the
+statistics are the same bit for bit on any number of ranks and continue
+bitwise across restarts.
+
+## Injection
+
+`[[particles.injectors]]` add particles during the run
+(`particles::Injectors`, `src/particles/particle_injection.cpp`). Each
+injector emits parcels, each of `weight` $w$ physical particles, at a rate,
+from a site, with a velocity, a diameter and (with heat transfer) a
+temperature of its own; injected solid particles carry their diameter and
+weight per particle, so the forces, heat transfer and coupling of
+eq. $\eqref{eq:solid}$ and after use each particle's own $d$ and $w$.
+Droplets are not injected yet: they are seeded.
+
+### Where, when and how many
+
+- **Site.** A `point` (a nozzle smaller than the cells), the faces of
+    boundary zones (`region` naming zones), or a filled region of the mesh
+    or of shapes (`region` as a cell zone or a primitive). Parcels are
+    distributed uniformly over the site: over a zone's faces by area, over
+    a region by volume (cells by their volume times the fraction of them the
+    region fills).
+- **Rate.** `rate` $\dot N$ parcels per second, or `mass_flow` $\dot M$, from
+    which
+    $\dot N = \dot M / (w\,\rho_p\,\tfrac{\pi}{6}\langle d^3\rangle)$ with
+    $\langle d^3\rangle$ the mean of $d^3$ over the injector's size
+    distribution by number (in 2D, both per unit depth). An injector emits
+    from `start` to `end` (for ever without it).
+- **Velocity.** A vector `velocity`, or a `speed` along a `direction` (on
+    boundary zones, by default each face's inward normal), spread uniformly
+    over a cone of half angle `cone_angle` $\theta_c$ about it: in 3D uniform
+    in solid angle, with the polar angle $\theta$ from
+    $\cos\theta = 1 - \xi_1 (1 - \cos\theta_c)$ and the azimuth
+    $2\pi\xi_2$; in 2D uniform in angle, $\theta = \theta_c(2\xi_1 - 1)$, with
+    $\xi_1, \xi_2$ uniform in $[0, 1)$. The speed is the same for all
+    particles of an injector.
+
+### Size distributions
+
+`diameter` is a number, every particle of that diameter, or a distribution of
+the probability density $f(d)$, by number or by mass (`basis`), clipped to
+`[min, max]`:
+
+$$
+\begin{equation}
+\begin{aligned}
+&\text{Rosin-Rammler:} && 1 - F(d) = e^{-(d/X)^q}, \quad f = \frac{q}{X}\left(\frac{d}{X}\right)^{q - 1} e^{-(d/X)^q}, \\
+&\text{log-normal:} && f \propto \frac{1}{d}\exp\left[-\frac{1}{2}\left(\frac{\ln(d / d_m)}{\sigma}\right)^2\right], \\
+&\text{Nukiyama-Tanasawa:} && f \propto \left(\frac{d}{X}\right)^{p} e^{-(d/X)^q}, \quad p > -1, \\
+&\text{uniform:} && f \propto 1 \text{ on } [d_{min}, d_{max}], \\
+&\text{table:} && f \text{ piecewise linear in } d \text{ through the given points},
+\end{aligned}
+\label{eq:injection-distributions}
+\end{equation}
+$$
+
+with the size $X$ (`size`) and spread $q$ (`spread`), the median $d_m$
+(`median`) and the standard deviation $\sigma$ of $\ln d$ (`sigma`), and the
+exponent $p$ (`exponent`), the forms of sprays and powders
+([Lefebvre & McDonell 2017](../references.md#lefebvre-mcdonell-2017)). A
+distribution by mass is the number distribution weighted by $d^3$, so it is
+sampled by number from $f(d)\,d^{-3}$. Without `min` and `max` a distribution
+of unbounded support is clipped to its $10^{-9}$ and $1 - 10^{-9}$ quantiles.
+`mallard check` reports each injector's mean diameter $D_{10}$ and Sauter
+mean diameter $D_{32} = \langle d^3\rangle / \langle d^2\rangle$.
+
+### Numerics
+
+**Parcels per step.** After every accepted step, each injector emits the
+parcels it owes for the part of the step within $[t_{start}, t_{end})$:
+$\dot N\,\Delta t'$ plus the fraction of a parcel carried from the previous
+step, whose whole part enters now and whose remainder is carried on (a
+parcel due but for the rounding of the step times, within a relative
+$4\epsilon$ of the time, enters now). The mean rate is therefore exact
+whatever the steps, and a step the step control rejects advances no time and
+injects nothing. A parcel enters at the end of the step in which it is due,
+at a point drawn from the site and with its injection velocity: the entry
+times are quantized to the step, so the spacing of the parcels along their
+paths, not their number, carries an error of up to one step, which vanishes
+as $\Delta t \to 0$.
+
+**Uniform points.** Each injector holds the cumulative weights of its
+elements (faces or cells) over every rank, ordered by global cell id and face
+centroid, so it is the same on any partition. A parcel draws its element by
+weight; the rank owning it places the parcel in one of the element's
+simplices (a face is a fan of segments or triangles, a cell of triangles or
+tetrahedra) drawn by measure, at barycentric weights from the spacings of
+sorted uniform numbers, which is uniform in the simplex. In a region of
+shapes, points outside the shape's signed distance are drawn again, up to
+1024 times per parcel (the mean cost is the cut cells' volume over the
+region's); a parcel that misses every time takes a point of the cell inside
+the region found at setup, and cells the region barely touches are dropped.
+
+**Diameters** are sampled by inverting the cumulative distribution of
+$f(d)$ (by number) tabulated on 4096 intervals of $\ln d$ between the clip
+bounds by the trapezoidal rule, linear in $\ln d$ within an interval. The
+moments that set the rate from `mass_flow` come from the same table, so the
+mean mass flow of the sampled parcels is the one given.
+
+**Settings of expressions.** A `rate` (or `mass_flow`) that is an
+expression of $t$ owes $\int_{t'_0}^{t'_1} \dot N(t)\,dt$ over the part of
+the step within $[t_{start}, t_{end})$, by adaptive Simpson quadrature with
+Richardson's correction: the step is split into 4 panels, and an interval is
+bisected while its two halves' Simpson estimates differ from its own by more
+than 15 times its share of the tolerance $\max(10^{-7},
+10^{-10}\,|N_{step}|)$ parcels, at most 30 times and within 2048 evaluations
+a step. The error per step is then within the tolerance for a rate with a
+bounded fourth derivative over the step, and a jump is located by bisection
+to within $\dot N_{jump}\,\Delta t / 2^{32}$ parcels, so over the run the
+count stays within one parcel of the integral; a pulse narrower than the
+initial sampling (an eighth of a step) can be missed. Every rank integrates
+the same intervals in the same order, so the counts are the same on any rank
+count. The other settings are evaluated for each parcel at its point and the
+time of the end of its step; a size distribution whose parameters are
+expressions is inverted for that parcel as the table of numbers above, by the
+trapezoidal rule on $32 \times 32$ cells of $\ln d$ (first over
+$[\ln X - 18, \ln X + 9]$ for the default bounds, then between the bounds),
+summed by blocks so that the inversion revisits one block. An invalid value
+keeps the parcel out and is reported at the next check.
+
+**Random numbers.** Draw $n$ of parcel $i$ of injector $j$ is a counter-based
+hash of (`seed`, $j$, $i$, $n$), SplitMix64's finalizer chained over the key
+([Steele, Lea & Flood 2014](../references.md#steele-2014)), uniform in
+$[0, 1)$ with 53 random bits. A parcel's numbers depend only on its count
+within its injector: not on the rank, the thread, the order of kernels or
+where the steps fall. Every rank draws every parcel's element and only its
+owner places it, so the same particles enter, with ids in order of
+injection, on any rank count; there is no generator state to save, and
+restart files carry each injector's count and carried fraction and the next
+id, so a restarted run continues the injection bit for bit. The four kernels
+of a step's injection (the counts, the local parcels, the free slots, the
+insertion of the $k$-th local parcel into the $k$-th free slot) have fixed
+sizes and are captured in the step graph. By default the capacity holds the
+seeds plus $\lceil\dot N\,(t_{end} - t_{start})\rceil + 1$ parcels per
+injector up to the end of the run; parcels that find no free slot are counted
+and reported.

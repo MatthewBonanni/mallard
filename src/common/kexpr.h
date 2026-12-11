@@ -16,7 +16,9 @@
 #define KEXPR_H
 
 #include <cstdint>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <Kokkos_Core.hpp>
@@ -427,6 +429,12 @@ struct ArrayVariables {
 /** @brief Text added to the error for an unknown symbol, from the symbol (e.g. a hint about units), or empty. */
 using SymbolHint = std::string (*)(const std::string & symbol);
 
+/** @brief An expression that does not compile: what() names it and quotes it; reason says what is wrong where. */
+struct SyntaxError : std::invalid_argument {
+    SyntaxError(const std::string & message, std::string why) : std::invalid_argument(message), reason(std::move(why)) {}
+    std::string reason;  // e.g. "unexpected end of expression at position 4"
+};
+
 class Program {
     public:
         /**
@@ -435,6 +443,7 @@ class Program {
          * @param variables Names of the variables it may read, by index.
          * @param hint Adds to the error for an unknown symbol, or null.
          * @param first_shadowable Variables from this index on may be hidden by a local variable of the same name.
+         * @throws SyntaxError if the text does not compile.
          */
         Program(const std::string & name, const std::string & text, const std::vector<std::string> & variables,
                 SymbolHint hint = nullptr, size_t first_shadowable = SIZE_MAX);
@@ -462,6 +471,20 @@ class Program {
         std::vector<bool> m_uses;
         bool m_loops = false;
 };
+
+/** @brief A function or constant of the language, from the parser's own tables. */
+struct Builtin {
+    std::string name;
+    int min_args = 0, max_args = 0;  // functions: max_args < 0 takes any number
+    double value = 0.0;              // constants
+    std::string description;
+};
+
+/** @brief The functions expressions may call. */
+std::vector<Builtin> builtin_functions();
+
+/** @brief The named constants of expressions. */
+std::vector<Builtin> builtin_constants();
 
 /**
  * @brief Programs gathered into one device array, each evaluated by its

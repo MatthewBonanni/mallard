@@ -13,14 +13,23 @@
 #include <fstream>
 #include <cmath>
 #include <limits>
+#include <iostream>
 #include <map>
+#include <memory>
 #include <numbers>
+#include <numeric>
+#include <optional>
+#include <set>
 
 #include <Kokkos_Core.hpp>
 
+#include "binding.h"
+#include "build_info.h"
 #include "check.h"
+#include "cost_model.h"
 #include "common_io.h"
 #include "distributed_mesh.h"
+#include "gated.h"
 #include "input.h"
 #include "log.h"
 #include "memory_tracker.h"
@@ -50,6 +59,11 @@ std::string bytes(const double b) { return logging::si(b) + "B"; }
 // Sizing: the device memory outside Kokkos when not measured, CUDA's context and the local memory of
 // kernels with large stacks (A100, CUDA 12.9: 1.5 GB in 2D, 2.1 GB in 3D; see docs/design/performance.md)
 constexpr uint64_t CUDA_CONTEXT_BYTES = N_DIM == 2 ? 1'600'000'000 : 2'200'000'000;
+// The cost by rank count: powers of two up to 4 times the target (at least 8), parts of at least this many cells
+constexpr uint64_t MIN_CELLS_PER_RANK = 1000;
+constexpr int MAX_SCALING_RANKS = 4096;
+// Ranks per node of a GPU run without a placement to read: the measured A100 nodes' 8
+constexpr int GPUS_PER_NODE = 8;
 
 std::string point(const std::array<double, N_DIM> & x) { return quality_point(x); }
 
@@ -57,36 +71,331 @@ std::vector<CheckPeriodic> periodic_summary(const Mesh & mesh);
 
 } // namespace
 
+void Solver::report_setup_error(CheckReport & r, const SetupError & e, const std::string & input_file) const {
+    std::string text, code = diagnostic_code::SETUP;
+    Diagnostic about;
+    try {
+        std::rethrow_exception(e.error);
+    } catch (const InputError & error) {
+        text = error_text(error);
+        code = diagnostic_code::INPUT;
+        about = error.diagnostic;
+    } catch (const std::exception & error) {
+        text = error_text(error);
+    }
+    if (about.key.empty()) about.key = key_in_text(text);
+    // A key read from its element of an array of tables ("T", "write_data.format") is completed with the element
+    if (!e.element.empty() && !about.key.empty()) {
+        const std::string array = e.element.substr(0, e.element.find('['));
+        const std::string first = about.key.substr(0, about.key.find_first_of(".["));
+        if (first == array && about.key[array.size()] == '.') {
+            about.key = e.element + about.key.substr(array.size());
+        } else if (first != array && !input.as_table().entries().count(first)) {
+            about.key = e.element + "." + about.key;
+        }
+    }
+    const std::string message = (code == diagnostic_code::INPUT && !input_file.empty() ? input_file + ": " : "") + text;
+    r.error(code, message, about);
+}
+
+void Solver::locate_diagnostics(CheckReport & r, const std::string & input_file) const {
+    for (CheckDiagnostic & d : r.diagnostics) {
+        Diagnostic about{.key = d.key, .line = d.line};
+        const bool from_text = about.key.empty();
+        if (from_text) {
+            const std::string prefix = input_file + ": ";
+            const bool named = !input_file.empty() && d.message.rfind(prefix, 0) == 0;
+            about.key = key_in_text(named ? d.message.substr(prefix.size()) : d.message);
+        }
+        if (about.key.empty() || (!locate(input, about) && from_text)) continue;
+        d.key = about.key;
+        d.line = about.line;
+        d.column = about.column;
+    }
+}
+
+namespace {
+
+/** @brief The array of tables and index of an element ("write_data", 2 of "write_data[2]" or "write_data[2].T"). */
+std::optional<std::pair<std::string, size_t>> entry_of(const std::string & key) {
+    const size_t open = key.find('['), close = key.find(']');
+    if (open == std::string::npos || close == std::string::npos || close <= open + 1 || close - open > 10) {
+        return std::nullopt;
+    }
+    for (size_t i = open + 1; i < close; i++) {
+        if (!std::isdigit(static_cast<unsigned char>(key[i]))) return std::nullopt;
+    }
+    return std::make_pair(key.substr(0, open), std::stoul(key.substr(open + 1, close - open - 1)));
+}
+
+/** @brief table.key, without recording a lookup; null if absent. */
+const Input * entry_field(const Input & table, const std::string & key) {
+    if (!table.is_table()) return nullptr;
+    const auto it = table.as_table().entries().find(key);
+    return it == table.as_table().entries().end() ? nullptr : &it->second;
+}
+
+/** @brief The zone a [[boundaries]] entry names, without recording a lookup; empty if none. */
+std::string zone_named(const Input & entry) {
+    const Input * name = entry_field(entry, "name");
+    return name && name->is_string() ? name->as_string() : "";
+}
+
+} // namespace
+
+std::vector<Diagnostic> Solver::check_past_errors(CheckReport & r, const Input & original,
+                                                  const std::string & input_file) {
+    constexpr size_t ADDED = std::numeric_limits<size_t>::max();  // an entry of the check's own
+    constexpr int MAX_SETUPS = 8;
+    Input current = original;
+    auto & root = current.as_table().entries();
+    // The index in original of each entry of current's prunable arrays
+    std::map<std::string, std::vector<size_t>> origin;
+    for (const char * name : {"boundaries", "write_data"}) {
+        const auto it = root.find(name);
+        if (it == root.end() || !it->second.is_array()) continue;
+        for (size_t i = 0; i < it->second.as_array().size(); i++) origin[name].push_back(i);
+    }
+    const auto original_key = [&](const std::string & key) -> std::optional<std::string> {
+        const auto entry = entry_of(key);
+        if (!entry || !origin.count(entry->first)) return key;
+        const std::vector<size_t> & from = origin.at(entry->first);
+        if (entry->second >= from.size() || from[entry->second] == ADDED) return std::nullopt;
+        return entry->first + "[" + std::to_string(from[entry->second]) + key.substr(key.find(']'));
+    };
+
+    std::set<std::string> zones;  // that take a condition, over every rank, once a setup read the mesh
+    bool zones_known = false;
+    const auto learn_zones = [&](const Solver & from) {
+        if (zones_known || !from.mesh_read) return;
+        for (const CheckUnassigned & zone : from.zones_not_named(Input())) zones.insert(zone.zone);
+        for (const std::string & zone : from.mesh->periodic_zones) zones.erase(zone);
+        zones_known = true;
+    };
+    learn_zones(*this);
+    const auto is_boundary_zone = [&](const std::string & name) { return zones.count(name) > 0; };
+    std::vector<std::string> pruned;  // "write_data[2]", of original
+    std::vector<SetupError> failed = setup_errors;
+    std::vector<CheckUnassigned> uncovered = unassigned_zones;
+    std::unique_ptr<Solver> last;
+    bool complete = false;
+    for (int setup = 0; setup < MAX_SETUPS && !failed.empty(); setup++) {
+        // The failed entries of each array, with the zone a boundary entry stands for (its own, or the one a
+        // wrong name most likely meant), if any
+        std::map<std::string, std::map<size_t, std::string>> drop;
+        bool prunable = true;
+        for (const SetupError & e : failed) {
+            const auto entry = entry_of(e.element);
+            if (!entry || !origin.count(entry->first) || entry->second >= origin[entry->first].size() ||
+                origin[entry->first][entry->second] == ADDED) {
+                prunable = prunable && !uncovered.empty();
+                continue;
+            }
+            std::string zone;
+            if (entry->first == "boundaries") {
+                zone = zone_named(root.at("boundaries").as_array()[entry->second]);
+                if (zones_known && !is_boundary_zone(zone)) {
+                    try {
+                        std::rethrow_exception(e.error);
+                    } catch (const InputError & error) {
+                        const std::string & meant = error.diagnostic.suggestion;
+                        zone = meant.size() > 2 && meant.find('"', 1) == meant.size() - 1
+                                   ? meant.substr(1, meant.size() - 2) : "";
+                    } catch (const std::exception &) {
+                        zone.clear();
+                    }
+                    if (!is_boundary_zone(zone)) zone.clear();
+                }
+            }
+            drop[entry->first][entry->second] = zone;
+        }
+        if (!prunable) break;
+        for (const auto & [name, entries] : drop) {
+            Input::array_type & array = root.at(name).as_array();
+            std::vector<size_t> & from = origin[name];
+            for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+                const auto & [i, zone] = *it;
+                pruned.push_back(name + "[" + std::to_string(from[i]) + "]");
+                if (zone.empty()) {
+                    array.erase(array.begin() + static_cast<std::ptrdiff_t>(i));
+                    from.erase(from.begin() + static_cast<std::ptrdiff_t>(i));
+                    continue;
+                }
+                Input plane(Input::table_type{{"name", zone}, {"type", "symmetry"}});
+                if (const Input * where = entry_field(array[i], "where")) plane.as_table()["where"] = *where;
+                array[i] = plane;
+                from[i] = ADDED;
+            }
+        }
+        if (!uncovered.empty()) {
+            if (!root.count("boundaries")) root.emplace("boundaries", Input(Input::array_type{}));
+            for (const CheckUnassigned & zone : uncovered) {
+                root.at("boundaries").as_array().push_back(
+                    Input(Input::table_type{{"name", zone.zone}, {"type", "symmetry"}}));
+                origin["boundaries"].push_back(ADDED);
+            }
+        }
+
+        auto again = std::make_unique<Solver>();
+        again->distribute = distribute;
+        again->check_only = true;
+        again->collect_errors = true;
+        again->geometry_only = geometry_only;
+        CheckReport next;
+        {
+            std::streambuf * const shown = std::cout.rdbuf(nullptr);
+            logging::WarningCapture warnings;
+            std::exception_ptr stopped;
+            try {
+                again->init(current);
+            } catch (const SetupStopped &) {
+            } catch (const std::exception &) {
+                stopped = std::current_exception();
+            }
+            std::cout.rdbuf(shown);
+            if (stopped) again->setup_errors.push_back({stopped, ""});
+            for (const SetupError & e : again->setup_errors) again->report_setup_error(next, e, input_file);
+            for (const auto & [code, message] : warnings.warnings) next.warning(code, message);
+        }
+        const std::string prefix = input_file + ": ";
+        for (CheckDiagnostic d : next.diagnostics) {
+            const bool named = !input_file.empty() && d.message.rfind(prefix, 0) == 0;
+            const std::string key = d.key.empty() ? key_in_text(named ? d.message.substr(prefix.size()) : d.message) : d.key;
+            const std::optional<std::string> at = original_key(key);
+            if (!at) continue;
+            if (*at != key) d.key = *at;
+            const bool known = std::any_of(r.diagnostics.begin(), r.diagnostics.end(), [&](const CheckDiagnostic & e) {
+                return e.code == d.code && e.message == d.message && e.key == d.key;
+            });
+            if (!known) r.diagnostics.push_back(std::move(d));
+        }
+        learn_zones(*again);
+        failed = again->setup_errors;
+        uncovered = again->unassigned_zones;
+        complete = failed.empty();
+        last = std::move(again);
+    }
+
+    const auto in_pruned = [&](const std::string & key) {
+        return std::any_of(pruned.begin(), pruned.end(), [&](const std::string & entry) {
+            return key.compare(0, entry.size(), entry) == 0 &&
+                   (key.size() == entry.size() || key[entry.size()] == '.' || key[entry.size()] == '[');
+        });
+    };
+    const Input & reached = last ? last->input : input;
+    std::vector<Diagnostic> out;
+    for (Diagnostic key : complete && !geometry_only ? unused_keys(reached) : unknown_keys(reached, catalog_keys())) {
+        const std::optional<std::string> at = original_key(key.key);
+        if (!at || in_pruned(*at)) continue;
+        key.key = *at;
+        out.push_back(std::move(key));
+    }
+    for (const Diagnostic & key : unknown_keys(input, catalog_keys())) {
+        if (in_pruned(key.key)) out.push_back(key);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Diagnostic & a, const Diagnostic & b) { return a.line < b.line; });
+    return out;
+}
+
+std::vector<CheckUnassigned> Solver::zones_not_named(const Input & case_input) const {
+    std::vector<int32_t> face_bc(mesh->n_faces, -1);
+    const auto mark = [&](const std::string & name) {
+        const FaceZone * zone = mesh->get_face_zone(name);
+        for (uint32_t i = 0; zone && i < zone->n_faces(); i++) face_bc[zone->h_faces(i)] = 0;
+    };
+    mark(PARTITION_ZONE);
+    const Input * boundaries = entry_field(case_input, "boundaries");
+    if (boundaries && boundaries->is_array()) {
+        for (const Input & entry : boundaries->as_array()) {
+            if (const std::string name = zone_named(entry); !name.empty()) mark(name);
+        }
+    }
+    return zones_without_condition(face_bc);
+}
+
+void Solver::report_setup_errors(CheckReport & r, const std::exception_ptr & stopped, const std::string & input_file) {
+    r.setup_done = !stopped && setup_errors.empty();
+    if (stopped) setup_errors.push_back({stopped, ""});
+    for (const SetupError & e : setup_errors) report_setup_error(r, e, input_file);
+}
+
+void Solver::report_keys(CheckReport & r, const std::vector<Diagnostic> & unused) {
+    setup_errors.clear();
+    for (const Diagnostic & key : unused) {
+        r.unused.push_back(key);
+        r.error(diagnostic_code::KEY_UNUSED, describe(key), key);
+    }
+    for (const auto & finding : deprecated_keys) r.warning(diagnostic_code::KEY_DEPRECATED, input_upgrade::advice(finding));
+}
+
+CheckReport Solver::read_keys(const Input & input_in, const std::string & input_file) {
+    CheckReport r;
+    r.input_file = input_file;
+    struct Restore {
+        bool * collect;
+        ~Restore() { *collect = false; }
+    } restore{&collect_errors};
+    collect_errors = true;
+    setup_errors.clear();
+    std::exception_ptr stopped;
+    input = input_in;
+    try {
+        deprecated_keys = input_upgrade::apply(input);
+        preset = numerics_preset::apply(input);
+        read_input();
+    } catch (const SetupStopped &) {
+    } catch (const std::exception &) {
+        stopped = std::current_exception();
+    }
+    report_setup_errors(r, stopped, input_file);
+    // A setup that stopped did not read the keys of the sections after the error
+    report_keys(r, r.setup_done ? unused_keys(input) : unknown_keys(input, catalog_keys()));
+    locate_diagnostics(r, input_file);
+    return r;
+}
+
 CheckReport Solver::check(const Input & input_in, const CheckOptions & options) {
     const comm::SelfScope scope = communication_scope();
     CheckReport r;
     r.input_file = options.input_file;
+    r.geometry_only = options.geometry_only;
     struct Restore {
         bool files = output_files_enabled();
         bool * check;
+        bool * collect;
+        bool * geometry;
         ~Restore() {
             set_output_files_enabled(files);
             *check = false;
+            *collect = false;
+            *geometry = false;
         }
-    } restore{output_files_enabled(), &check_only};
+    } restore{output_files_enabled(), &check_only, &collect_errors, &geometry_only};
     set_output_files_enabled(false);
     check_only = true;
+    restart_reached = false;
+    collect_errors = true;
+    geometry_only = options.geometry_only;
 
     memory::Tracker tracker;
-    try {
-        init(input_in);
-        r.setup_done = true;
-    } catch (const InputError & e) {
-        r.error(diagnostic_code::INPUT, (options.input_file.empty() ? "" : options.input_file + ": ") + error_text(e));
-    } catch (const std::exception & e) {
-        r.error(diagnostic_code::SETUP, error_text(e));
+    setup_errors.clear();
+    std::exception_ptr stopped;
+    {
+        logging::WarningCapture setup_warnings;
+        try {
+            init(input_in);
+        } catch (const SetupStopped &) {
+        } catch (const std::exception &) {
+            stopped = std::current_exception();
+        }
+        for (const auto & [code, message] : setup_warnings.warnings) r.warning(code, message);
     }
-    for (const Diagnostic & key : unused_keys(input)) {
-        if (!r.setup_done && key.suggestion.empty()) continue;
-        r.unused.push_back(key);
-        r.error(diagnostic_code::KEY_UNUSED, describe(key));
-    }
-    for (const auto & finding : deprecated_keys) r.warning(diagnostic_code::KEY_DEPRECATED, input_upgrade::advice(finding));
+    // A geometry-only setup leaves the keys of the numerics and the initial state unread
+    report_setup_errors(r, stopped, options.input_file);
+    // A geometry-only setup leaves the keys of the numerics and the initial state unread
+    report_keys(r, !r.setup_done            ? check_past_errors(r, input_in, options.input_file)
+                   : options.geometry_only ? std::vector<Diagnostic>{}
+                                           : unused_keys(input));
     const ResolvedInput resolved = resolve_input(input);
     if (r.setup_done) r.resolved = resolved.toml;
     if (!options.catalog_file.empty() && comm::is_root()) {
@@ -95,35 +404,77 @@ CheckReport Solver::check(const Input & input_in, const CheckOptions & options) 
         if (!file) r.error(diagnostic_code::CATALOG_WRITE, cannot_write("the key catalog", options.catalog_file).what());
     }
     r.unassigned = unassigned_zones;
+    if (!options.geometry_only) check_restart(r, input_in, resolved.toml);
+    if (!r.setup_done && mesh_read) {
+        if (r.unassigned.empty()) r.unassigned = zones_not_named(input);
+        r.periodic = periodic_summary(*mesh);
+    }
     if (!r.setup_done && mesh && !options.view_dir.empty()) {
         // The mesh alone, so that what the setup stopped on (a zone without a condition) can be seen
         try {
+            const std::vector<case_view::Block> blocks = mesh_view(*mesh, region::MeshRegions(*mesh)).blocks;
             const std::vector<std::string> files = case_view::write_view(
-                options.view_dir, mesh_view(*mesh, region::MeshRegions(*mesh)).blocks,
-                options.input_file.empty() ? "case view" : options.input_file);
+                options.view_dir, blocks, options.input_file.empty() ? "case view" : options.input_file);
             r.view_file = files[0];
             r.view_images.assign(files.begin() + 1, files.end());
+            r.view_blocks = case_view::describe(blocks);
         } catch (const std::exception &) {
             // A mesh read only in part draws nothing; the setup's error says why
         }
     }
-    if (!r.setup_done || !mesh) return r;
+    if (!r.setup_done || !mesh) {
+        locate_diagnostics(r, options.input_file);
+        return r;
+    }
 
-    check_memory(r, options, tracker);
+    if (!options.geometry_only) check_memory(r, options, tracker);
     r.boundaries = boundary_summary;
     r.periodic = periodic_summary(*mesh);
     r.t = static_cast<double>(t);
+    if (options.geometry_only) {
+        check_regions(r, options);
+        locate_diagnostics(r, options.input_file);
+        return r;
+    }
     check_time_step(r);
     const CheckFields resolution = check_resolution(r);
     check_mesh_quality(r, options, resolution);
     check_cost(r, options, tracker);
     check_sizing(r, options);
     check_settings(r);
+    check_outputs(r);
+    check_particles(r);
     // Regions defined by the solution are placed on the initial one
     update_cell_W();
     check_regions(r, options);
+    if (!options.boundary_values_dir.empty()) r.boundary_values = boundary_values(options.boundary_values_dir);
     check_initial(r, options);
+    locate_diagnostics(r, options.input_file);
     return r;
+}
+
+void Solver::check_restart(CheckReport & r, const Input & case_input, const std::string & resolved) const {
+    if (find_value_or<std::string>(case_input, "initialize", "type", "") != "restart") return;
+    const std::string file = find_value_or<std::string>(case_input, "initialize", "file", "");
+    if (file.empty()) return;
+    restart_changes::Restart restart;
+    try {
+        restart = restart_changes::read(file);
+    } catch (const std::exception &) {
+        return;  // the setup reports why the file does not read
+    }
+    r.has_restart = true;
+    r.restart = {restart.file, restart.step, restart.t, restart.run_id, !restart.resolved.empty(), {}};
+    const Input now = parse_input_string(resolved, "the resolved input");
+    r.restart.changes = restart_changes::classify(
+        restart, now, r.setup_done || restart_reached ? restart_variables() : std::vector<std::string>{}, r.setup_done);
+    for (const restart_changes::Change & c : r.restart.changes) {
+        if (c.effect == restart_changes::Effect::INCOMPATIBLE) {
+            r.error(diagnostic_code::RESTART_INCOMPATIBLE, c.key + ": " + c.detail + ".");
+        } else if (c.effect == restart_changes::Effect::RESETS) {
+            r.warning(diagnostic_code::RESTART_RESETS, c.key + ": " + c.detail + ".");
+        }
+    }
 }
 
 void Solver::check_initial(CheckReport & r, const CheckOptions & options) {
@@ -173,7 +524,9 @@ std::string Solver::setup_check() {
 }
 
 void Solver::check_mesh_quality(CheckReport & r, const CheckOptions & options, const CheckFields & extra) const {
-    const MeshQuality quality = mesh_quality(*mesh);
+    std::optional<MeshQuality> computed;
+    if (setup_cache && !kept_quality) kept_quality = mesh_quality(*mesh);
+    const MeshQuality & quality = setup_cache ? *kept_quality : computed.emplace(mesh_quality(*mesh));
     r.quality = summarize(*mesh, quality, options.n_worst);
     r.has_quality = true;
     for (size_t m = 0; m < MeshQuality::N_METRICS; m++) {
@@ -366,7 +719,7 @@ double predicted_peak(const CheckReport & r, const double local_cells) {
     return peak;
 }
 
-PartSize Solver::check_part(const DistributedMesh & whole, const int n_ranks) const {
+PartSize Solver::check_part(const DistributedMesh & whole, const int n_ranks, const int ranks_per_node) const {
     const std::string method = find_value_or<std::string>(input, "parallel", "partitioner", "multijagged");
     const std::vector<int> owner = method == "graph" && have_graph_partitioner() ? partition_graph(whole, n_ranks)
                                    : method == "hilbert" ? partition_hilbert(whole, n_ranks)
@@ -375,7 +728,16 @@ PartSize Solver::check_part(const DistributedMesh & whole, const int n_ranks) co
     if (const auto * teno = dynamic_cast<const TENO *>(face_reconstruction.get())) {
         for (const uint8_t depth : teno->gather_depth) layers = std::max(layers, depth + 1);
     }
-    return largest_part(whole.mesh_block(), owner, n_ranks, layers);
+    const MeshBlock & block = whole.mesh_block();
+    std::vector<uint64_t> node_keys;
+    if (!whole.block_periodic_classes().empty()) {
+        node_keys.resize(block.n_nodes());
+        std::iota(node_keys.begin(), node_keys.end(), uint64_t(0));
+        for (const auto & [node, key] : whole.block_periodic_classes()) {
+            node_keys[node - block.first_node] = key.first - block.first_node;
+        }
+    }
+    return largest_part(block, owner, n_ranks, layers, node_keys, ranks_per_node);
 }
 
 void Solver::check_memory(CheckReport & r, const CheckOptions & options, const memory::Tracker & tracker) const {
@@ -504,13 +866,15 @@ void Solver::check_sizing(CheckReport & r, const CheckOptions & options) const {
     if (comm::size() > 1) {
         // Without the whole mesh at hand: parts keep this run's halo as a fraction of their cells
         const uint64_t owned = (n_cells_global + uint64_t(n) - 1) / uint64_t(n);
-        record(n, {owned, static_cast<uint64_t>(halo_ratio * double(owned))});
+        const PartSize p{owned, static_cast<uint64_t>(halo_ratio * double(owned)), 0, 0, 0};
+        record(n, p);
+        if (r.dt > 0.0) r.sizing_wall_per_time = check_step_seconds(r, p, n) / r.dt;
         return;
     }
     r.min_partitioned = true;
     const uint64_t max_ranks = std::max<uint64_t>(1, n_cells_global / 64);
     const DistributedMesh whole(read_mesh_block(input), Mesh::periodic_pairs(input));
-    PartSize part = n == 1 ? PartSize{n_cells_global, 0} : check_part(whole, n);
+    PartSize part = n == 1 ? PartSize{n_cells_global, 0, 0, 0, 0} : check_part(whole, n, r.ranks_per_node);
     for (int tries = 0; !fits(part); tries++) {
         if (tries == 16 || uint64_t(n) >= max_ranks) {
             r.warning(diagnostic_code::SIZING_PARTS, "no partition into up to " + logging::count(uint64_t(n), "part") +
@@ -520,23 +884,25 @@ void Solver::check_sizing(CheckReport & r, const CheckOptions & options) const {
         }
         const double over = double(part.owned + part.halo) / n_max;
         n = std::max(n + 1, static_cast<int>(std::ceil(n * std::min(over, 2.0))));
-        part = check_part(whole, n);
+        part = check_part(whole, n, r.ranks_per_node);
     }
     record(n, part);
     // Halo below 10% of the owned cells: doubling the ranks while it holds
+    PartSize at = part;
     for (int m = n; uint64_t(m) <= max_ranks; m *= 2) {
-        const PartSize p = m == n ? part : check_part(whole, m);
+        const PartSize p = m == n ? part : check_part(whole, m, r.ranks_per_node);
         if (double(p.halo) >= SIZING_HALO_FRACTION * double(p.owned)) break;
         r.halo_ranks = m;
+        at = p;
     }
+    if (r.dt > 0.0) r.sizing_wall_per_time = check_step_seconds(r, at, std::max(r.min_ranks, r.halo_ranks)) / r.dt;
 }
 
 void Solver::check_cost(CheckReport & r, const CheckOptions & options, memory::Tracker & tracker) {
-    r.t_stop = static_cast<double>(t_stop);
-    r.n_steps = n_steps;
-    if (options.throughput > 0.0) {
-        r.throughput = options.throughput;
-    } else if (options.steps > 0) {
+    r.t_stop = t_stop ? static_cast<double>(*t_stop) : 0.0;
+    r.n_steps = n_steps.value_or(0);
+    double step_measured = 0.0;
+    if (options.steps > 0) {
         calc_dt();
         tracker.reset_peak();
         take_step();  // first-use allocations
@@ -548,7 +914,8 @@ void Solver::check_cost(CheckReport & r, const CheckOptions & options, memory::T
         }
         Kokkos::fence();
         const double seconds = comm::allreduce(timer_steps.seconds(), comm::Op::MAX);
-        r.throughput = static_cast<double>(n_cells_global * options.steps) / seconds / comm::size();
+        step_measured = seconds / static_cast<double>(options.steps);
+        r.measured_throughput = static_cast<double>(n_cells_global * options.steps) / seconds / comm::size();
         r.throughput_measured = true;
         r.steps_timed = options.steps;
         const memory::Usage usage = r.device_memory ? tracker.device() : tracker.host();
@@ -566,8 +933,144 @@ void Solver::check_cost(CheckReport & r, const CheckOptions & options, memory::T
             r.bytes_peak = peak;
         }
     }
-    if (r.throughput > 0.0 && r.dt > 0.0) {
-        r.wall_per_time = static_cast<double>(r.n_cells) / (r.target_ranks * r.throughput * r.dt);
+
+    // What the estimate is for: --memory's GPU when nothing is timed here, else this device
+    cost_model::Workload & w = r.workload;
+    const bool target_gpu = options.memory_gpu && options.steps == 0;
+    w.hardware = target_gpu ? options.memory_name : device_name();
+    w.device = cost_model::device_class(w.hardware, target_gpu || r.device_memory);
+    w.threads = std::max(1, Kokkos::DefaultHostExecutionSpace().concurrency());
+    w.dim = static_cast<int>(N_DIM);
+    w.reconstruction = "fo";
+    if (const auto * teno = dynamic_cast<const TENO *>(face_reconstruction.get())) {
+        w.reconstruction = "teno" + std::to_string(teno->degree + 1);
+    } else if (dynamic_cast<const MUSCL *>(face_reconstruction.get()) != nullptr) {
+        w.reconstruction = "muscl";
+    }
+    w.physics = reacting ? "reacting" : is_les() ? "les" : is_viscous() ? "ns" : "euler";
+    w.species = reacting ? static_cast<int>(mixture_model->n_species()) : 0;
+    r.particles = particles ? static_cast<double>(particles->get_capacity()) : 0.0;
+    r.scaling = cost_model::scaling(w.device);
+
+    // Ranks per node: this check's under its launcher, else the device's
+    if (options.ranks_per_node > 0) {
+        r.ranks_per_node = options.ranks_per_node;
+        r.ranks_per_node_basis = "--ranks-per-node";
+    } else if (comm::size() > 1) {
+        std::map<std::string, int> per_host;
+        for (const binding::Placement & p : binding::placements()) per_host[p.host]++;
+        int most = 0;
+        for (const auto & [host, n] : per_host) most = std::max(most, n);
+        r.ranks_per_node = comm::allreduce(most, comm::Op::MAX);
+        if (r.ranks_per_node >= comm::size()) r.ranks_per_node = 0;
+        r.ranks_per_node_basis = "as this check's ranks are placed";
+    } else if (w.device.rfind("cpu", 0) != 0) {
+        r.ranks_per_node = GPUS_PER_NODE;
+        r.ranks_per_node_basis = logging::format("%d GPUs per node", GPUS_PER_NODE);
+    } else {
+        r.ranks_per_node_basis = "every rank on one node";
+    }
+
+    // The largest part on each rank count
+    PartSize own;
+    own.owned = mesh->n_owned();
+    own.halo = mesh->n_cells - mesh->n_owned();
+    own.neighbors = static_cast<int>(distribution.neighbors.size());
+    for (size_t k = 0; k < distribution.neighbors.size(); k++) {
+        const int q = distribution.neighbors[k];
+        if (r.ranks_per_node > 0 && q / r.ranks_per_node != comm::rank() / r.ranks_per_node) {
+            own.remote_neighbors++;
+            own.halo_remote += distribution.recv_cells[k].size();
+        }
+    }
+    {
+        // The rank with the most owned and halo cells
+        const uint64_t local = own.owned + own.halo;
+        const uint64_t most = comm::allreduce(local, comm::Op::MAX);
+        const int rank = comm::allreduce(local == most ? comm::rank() : 0, comm::Op::MAX);
+        std::array<uint64_t, 5> v{};
+        if (comm::rank() == rank) {
+            v = {own.owned, own.halo, uint64_t(own.neighbors), uint64_t(own.remote_neighbors), own.halo_remote};
+        }
+        v = comm::allreduce(v, comm::Op::MAX);
+        own = {v[0], v[1], static_cast<int>(v[2]), static_cast<int>(v[3]), v[4]};
+    }
+
+    // Seconds per cell of one rank alone: --throughput, the timed steps, or the model
+    double seconds_per_cell = 0.0;
+    if (options.throughput > 0.0) {
+        seconds_per_cell = 1.0 / options.throughput;
+        r.throughput_source = "option";
+        r.throughput_basis = "--throughput";
+    } else if (step_measured > 0.0) {
+        const cost_model::Part p = cost_model::part(own, comm::size(), r.particles);
+        seconds_per_cell = r.scaling != nullptr ? cost_model::seconds_per_cell(*r.scaling, p, step_measured) : 0.0;
+        if (!(seconds_per_cell > 0.0)) {
+            seconds_per_cell = step_measured / static_cast<double>(r.scaling ? own.owned : n_cells_global / uint64_t(comm::size()));
+        }
+        r.throughput_source = "steps";
+        r.throughput_basis = logging::format("measured over %s on %s", logging::count(r.steps_timed, "step").c_str(),
+                                             logging::count(uint64_t(comm::size()), "rank").c_str());
+    } else {
+        const cost_model::Throughput modeled = cost_model::throughput(w);
+        r.throughput_basis = modeled.basis;
+        if (modeled.cells_per_second > 0.0) {
+            seconds_per_cell = 1.0 / modeled.cells_per_second;
+            r.throughput_source = "model";
+            r.throughput_uncertainty = modeled.uncertainty;
+        }
+    }
+    const bool estimate = seconds_per_cell > 0.0 && r.dt > 0.0;
+    if (estimate) {
+        r.throughput = 1.0 / seconds_per_cell;
+        const double held_out = r.scaling != nullptr ? r.scaling->held_out_error : 0.0;
+        r.uncertainty = std::sqrt(r.throughput_uncertainty * r.throughput_uncertainty + held_out * held_out);
+    } else {
+        r.throughput_source.clear();
+    }
+    {
+        std::vector<int> counts = {r.target_ranks};
+        if (estimate && comm::size() == 1) {
+            const int top = static_cast<int>(std::min<uint64_t>(
+                uint64_t(std::max(8, 4 * r.target_ranks)), std::max<uint64_t>(1, n_cells_global / MIN_CELLS_PER_RANK)));
+            for (int n = 1; n <= std::min(top, MAX_SCALING_RANKS); n *= 2) counts.push_back(n);
+        }
+        std::sort(counts.begin(), counts.end());
+        counts.erase(std::unique(counts.begin(), counts.end()), counts.end());
+        std::unique_ptr<DistributedMesh> whole;
+        const double t1 = estimate ? check_step_seconds(r, PartSize{n_cells_global, 0, 0, 0, 0}, 1) : 0.0;
+        for (const int n : counts) {
+            CheckScaling row;
+            row.ranks = n;
+            row.nodes = r.ranks_per_node > 0 ? (n + r.ranks_per_node - 1) / r.ranks_per_node : 1;
+            if (n == comm::size()) {
+                row.part = own;
+            } else if (n == 1) {
+                row.part = PartSize{n_cells_global, 0, 0, 0, 0};
+            } else if (comm::size() > 1) {
+                // Without the whole mesh at hand: this run's largest part, its halo kept as a fraction of its cells
+                row.part = own;
+                row.part.owned = (n_cells_global + uint64_t(n) - 1) / uint64_t(n);
+                const double scale = double(row.part.owned) / double(std::max<uint64_t>(1, own.owned));
+                row.part.halo = static_cast<uint64_t>(double(own.halo) * scale);
+                row.part.halo_remote = static_cast<uint64_t>(double(own.halo_remote) * scale);
+            } else {
+                if (!whole) {
+                    whole = std::make_unique<DistributedMesh>(read_mesh_block(input), Mesh::periodic_pairs(input));
+                }
+                row.part = check_part(*whole, n, r.ranks_per_node);
+            }
+            if (n == r.target_ranks) r.target_part = row.part;
+            if (!estimate) continue;
+            row.step = check_step_seconds(r, row.part, n);
+            row.efficiency = t1 / (static_cast<double>(n) * row.step);
+            row.wall_per_time = row.step / r.dt;
+            if (n == r.target_ranks) {
+                r.efficiency = row.efficiency;
+                r.wall_per_time = row.wall_per_time;
+            }
+            r.scalings.push_back(row);
+        }
     }
 
     // Flow-through time: the domain's length along the mean velocity over its magnitude
@@ -594,14 +1097,36 @@ void Solver::check_cost(CheckReport & r, const CheckOptions & options, memory::T
     r.flow_through_time = length / speed;
 }
 
+void Solver::check_outputs(CheckReport & r) const {
+    for (const auto & writer : data_writers) {
+        CheckOutput o{writer->get_prefix(), FORMAT_NAMES.at(writer->get_format()), writer->snapshot_bytes(), 0.0};
+        if (const DataWriter * view = writer->high_order_writer()) o.high_order_bytes = view->snapshot_bytes();
+        if (o.high_order_bytes > OUTPUT_SIZE_WARNING) {
+            r.warning(diagnostic_code::OUTPUT_SIZE,
+                      "[[write_data]] " + o.prefix + " writes a high-order view of " + bytes(o.high_order_bytes) +
+                          " per snapshot (the cell values: " + bytes(o.bytes) +
+                          "): write it less often, or set high_order = false to write the cell values alone");
+        }
+        r.outputs.push_back(std::move(o));
+    }
+}
+
 void Solver::check_settings(CheckReport & r) const {
     if (r.cfl > r.cfl_limit) {
         r.warning(diagnostic_code::CFL_LIMIT, logging::format("CFL %.3g at the initial state is above %.3g, the stability "
                                                          "limit of %s for smooth flow: lower run.cfl (or run.dt)",
                                                          r.cfl, r.cfl_limit, r.integrator.c_str()));
     }
+    if (positivity_limiter) {
+        const std::string unmet = positivity_unmet();
+        if (!unmet.empty()) {
+            r.warning(diagnostic_code::POSITIVITY_CFL,
+                      "bound_preserving limits the convective fluxes, but cannot keep density and pressure positive: " +
+                          unmet + ". Use SSPRK3 and cfl = 0.5 (or less)");
+        }
+    }
     const double t0 = static_cast<double>(t);
-    const double t_end = t_stop > 0 ? static_cast<double>(t_stop) : std::numeric_limits<double>::infinity();
+    const double t_end = t_stop ? static_cast<double>(*t_stop) : std::numeric_limits<double>::infinity();
     for (size_t i = 0; i < triggers.size(); i++) {
         const Triggers::Trigger & trigger = triggers[i];
         const std::string which = "triggers[" + std::to_string(i) + "] (" + trigger.name + ")";
@@ -615,6 +1140,86 @@ void Solver::check_settings(CheckReport & r) const {
                           (std::isfinite(t_end) ? " s to t_stop = " + logging::real(t_end) + " s" : " s on") +
                           ": check its numbers and their units (seconds)");
         }
+    }
+}
+
+namespace {
+
+/** @brief The largest value of a column over the first n rows. */
+double largest_in_column(const Kokkos::View<rtype **, Kokkos::LayoutRight> & v, const uint32_t n, const uint32_t column) {
+    rtype m = 0.0_r;
+    gated::parallel_reduce("largest_in_column", n, KOKKOS_LAMBDA(const uint32_t c, rtype & x) {
+        x = Kokkos::fmax(x, v(c, column));
+    }, Kokkos::Max<rtype>(m));
+    return static_cast<double>(m);
+}
+
+} // namespace
+
+void Solver::check_particles(CheckReport & r) {
+    for (const auto & writer : data_writers) {
+        if (!writer->combines_particles()) continue;
+        r.warning(diagnostic_code::PARAVIEW_VERSION,
+                  "[[write_data]] " + writer->get_prefix() + " indexes the mesh and its particles as blocks of one VTKHDF "
+                  "series, which ParaView reads from version 6.0; set particles = \"separate\" for older versions");
+    }
+    if (!particles) return;
+    for (uint32_t k = 0; k < particles->injector_info().size(); k++) {
+        const particles::InjectorInfo & info = particles->injector_info()[k];
+        CheckInjector j;
+        j.name = info.name;
+        j.site = info.site;
+        j.where = info.where;
+        j.center = info.center;
+        j.box = info.box;
+        j.measure = info.measure;
+        j.along_normal = info.along_normal;
+        j.gas_velocity = info.gas_velocity;
+        j.direction = info.direction;
+        j.speed = info.speed;
+        j.cone_angle = info.cone_angle;
+        j.rate = info.rate;
+        j.count = info.count;
+        j.mass = info.mass;
+        j.mass_flow = info.mass_flow;
+        j.start = info.start;
+        j.end = info.end;
+        j.weight = info.weight;
+        j.mean_diameter = info.mean_diameter;
+        j.sauter_diameter = info.sauter_diameter;
+        double run_end = std::numeric_limits<double>::infinity();
+        if (t_stop) {
+            run_end = static_cast<double>(*t_stop);
+        } else if (!use_cfl && n_steps) {
+            run_end = static_cast<double>(t) + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
+        }
+        const double stop = std::fmin(info.end, run_end);
+        const double from = std::fmax(info.start, static_cast<double>(t));
+        if (info.count > 0) {
+            j.parcels = info.start <= run_end ? static_cast<double>(info.count) : 0.0;
+        } else if (std::isfinite(stop)) {
+            j.parcels = stop > from ? particles->injector_parcels(k, from, stop) : 0.0;
+        }
+        r.injectors.push_back(j);
+    }
+    if (!particles->inertial()) return;
+    const particles::Validity v = particles->validity(particles::SIZE_LIMIT);
+    if (v.n_large > 0) {
+        r.warning(diagnostic_code::PARTICLE_SIZE,
+                  logging::count(v.n_large, "particle") + " of diameter above " + logging::real(particles::SIZE_LIMIT) +
+                      " of their cell's size (at most " + logging::format("%.3g", v.size_ratio) +
+                      "): the point-particle model takes the gas at a particle to be undisturbed by it; coarsen "
+                      "the mesh there or use smaller particles");
+    }
+    update_particle_fields();
+    double largest = particle_fields.is_allocated() ? largest_in_column(particle_fields, mesh->n_owned(), 0) : 0.0;
+    if (is_distributed()) largest = comm::allreduce(largest, comm::Op::MAX);
+    if (largest > particles::VOLUME_FRACTION_LIMIT) {
+        r.warning(diagnostic_code::PARTICLE_VOLUME_FRACTION,
+                  logging::format("particle volume fraction up to %.3g, above %.3g: the suspension is not dilute, so "
+                                  "collisions (four-way coupling) and the volume the particles take from the gas, which "
+                                  "the model leaves out, matter there",
+                                  largest, particles::VOLUME_FRACTION_LIMIT));
     }
 }
 
@@ -643,8 +1248,8 @@ struct OnMesh {
 
 /** @brief The elements of a surface, curve or points as cells of the block, with their direction and measure. */
 void add_elements(case_view::Block & block, const region::Elements & e) {
-    block.field(N_DIM == 3 && e.dimension == 1 ? "tangent" : "normal", 3);
-    block.field(e.dimension == 2 ? "area" : e.dimension == 1 ? "length" : "count", 1);
+    block.field(N_DIM == 3 && e.dimension == 1 ? "TANGENT" : "NORMAL", 3);
+    block.field(e.dimension == 2 ? "AREA" : e.dimension == 1 ? "LENGTH" : "COUNT", 1);
     for (size_t k = 0; k < e.size(); k++) {
         const std::vector<std::array<double, 3>> v(e.vertices.begin() + e.offsets[k], e.vertices.begin() + e.offsets[k + 1]);
         block.add_cell(v.size() == 1 ? case_view::VERTEX : v.size() == 2 ? case_view::LINE : case_view::POLYGON, v);
@@ -686,7 +1291,7 @@ OnMesh on_mesh(const Mesh & mesh, const region::Region & region, const std::stri
             m.own = region::measures(region, mesh.axisymmetric);
             m.in = region::measures_in_domain(mesh, region, f);
         }
-        auto & fraction = m.block.field("fraction", 1);
+        auto & fraction = m.block.field("FRACTION", 1);
         for (uint32_t c = 0; c < mesh.n_owned(); c++) {
             if (f[c] == 0.0) continue;
             m.measure += f[c] * double(mesh.h_cell_measure(c));
@@ -772,7 +1377,7 @@ std::vector<case_view::Block> periodic_blocks(const Mesh & mesh) {
             map += ") m";
         }
         b.label = "periodic" + (named ? " " + a + " / " + z : "") + ": " + map;
-        b.field("side", 1);
+        b.field("SIDE", 1);
     }
     if (n_directions == 0) return blocks;
     for (uint32_t f = 0; f < mesh.n_faces; f++) {
@@ -895,7 +1500,7 @@ void add_wall_y_plus(const Mesh & mesh, const std::vector<double> & face_y_plus,
         comm::allreduce(uint64_t(values.size()), comm::Op::SUM) == 0) {
         return;
     }
-    block.field("y_plus", 1).values = std::move(values);
+    block.field("Y_PLUS", 1).values = std::move(values);
 }
 
 /** @brief Boundary entry i as the view labels it: its type and the keys the input sets, "inlet_mass_flow, mdot = 0.2 kg/s". */
@@ -1027,6 +1632,59 @@ void check_surface_file(CheckReport & r, const std::string & label, const Box & 
     }
 }
 
+/**
+ * @brief The input element that holds the block's key and its index in its array of tables: the table whose
+ *        index, name or prefix the key selects it by (sponges[0].region, probes[name = "s"].region), found
+ *        without reading any key.
+ */
+void link_to_element(const Input & input, case_view::Block & b) {
+    const size_t open = b.key.find('[');
+    if (open == std::string::npos) {
+        const size_t dot = b.key.rfind('.');
+        b.element = dot == std::string::npos ? "" : b.key.substr(0, dot);
+        return;
+    }
+    const std::string array = b.key.substr(0, open);
+    const Input * node = &input;
+    for (size_t at = 0; node && at <= array.size();) {
+        const size_t dot = std::min(array.find('.', at), array.size());
+        const Input * next = nullptr;
+        if (node->is_table()) {
+            const auto & entries = node->as_table().entries();
+            const auto it = entries.find(array.substr(at, dot - at));
+            if (it != entries.end()) next = &it->second;
+        }
+        node = next;
+        at = dot + 1;
+    }
+    auto selects = [&](const std::string & element) {
+        return b.key.starts_with(element) &&
+               (b.key.size() == element.size() || b.key[element.size()] == '.' || b.key[element.size()] == '[');
+    };
+    if (node && node->is_array()) {
+        const auto & tables = node->as_array();
+        for (size_t i = 0; i < tables.size(); i++) {
+            std::vector<std::string> names = {array + "[" + std::to_string(i) + "]"};
+            for (const char * field : {"name", "prefix"}) {
+                if (!tables[i].is_table()) continue;
+                const auto & entries = tables[i].as_table().entries();
+                const auto it = entries.find(field);
+                if (it != entries.end() && it->second.is_string()) {
+                    names.push_back(array + "[" + field + " = \"" + it->second.as_string() + "\"]");
+                }
+            }
+            for (const std::string & element : names) {
+                if (!selects(element)) continue;
+                b.element = element;
+                b.index = static_cast<int64_t>(i);
+                return;
+            }
+        }
+    }
+    const size_t close = b.key.find(']', open);
+    b.element = close == std::string::npos ? b.key : b.key.substr(0, close + 1);
+}
+
 } // namespace
 
 MeshView mesh_view(const Mesh & mesh, const region::MeshRegions & automatic, const bool outlines) {
@@ -1038,6 +1696,8 @@ MeshView mesh_view(const Mesh & mesh, const region::MeshRegions & automatic, con
         if (name == "domain") v.domain = m.box;
         const bool zone = std::binary_search(automatic.boundary_zones.begin(), automatic.boundary_zones.end(), name);
         m.block.kind = name == "domain" ? case_view::Kind::MESH : zone ? case_view::Kind::BOUNDARY : case_view::Kind::CELL_ZONE;
+        if (name != "domain") m.block.zone = name;
+        if (name != "domain") m.block.zone = name;
         if (zone && mesh.curved_geometry) follow_curved_faces(mesh, m.block);
         v.regions.push_back(entry(mesh, name, region, m, true));
         v.blocks.push_back(std::move(m.block));
@@ -1051,7 +1711,8 @@ void Solver::check_regions(CheckReport & r, const CheckOptions & options) const 
     // The mesh's own regions: the domain, its boundary zones and cell zones; its periodic pairs
     const region::MeshRegions & automatic = used_regions->automatic();
     const bool drawn = !options.view_dir.empty();
-    MeshView view = mesh_view(*mesh, automatic, drawn);
+    if (setup_cache && !drawn && !kept_view) kept_view = mesh_view(*mesh, automatic, false);
+    MeshView view = setup_cache && !drawn ? *kept_view : mesh_view(*mesh, automatic, drawn);
     r.regions = view.regions;
     std::vector<case_view::Block> & blocks = view.blocks;
     const Box & domain = view.domain;
@@ -1063,6 +1724,8 @@ void Solver::check_regions(CheckReport & r, const CheckOptions & options) const 
             if (block_name(boundary_summary[i].zone) != b.name) continue;
             if (b.condition.empty()) {
                 b.condition = boundary_summary[i].condition;
+                b.key = "boundaries[name = \"" + boundary_summary[i].zone + "\"]";
+                b.key = "boundaries[name = \"" + boundary_summary[i].zone + "\"]";
                 if (drawn) add_wall_y_plus(*mesh, r.face_y_plus, boundary_summary[i].zone, b);
             }
             conditions += (conditions.empty() ? "" : "; ") + condition_text(resolved, i, boundary_summary[i]);
@@ -1070,16 +1733,27 @@ void Solver::check_regions(CheckReport & r, const CheckOptions & options) const 
         if (!conditions.empty()) b.label = b.name + ": " + conditions;
     }
     const std::vector<std::string> mesh_names = automatic.names();
+    const Input * names = region::named_regions(input);
+    auto link_input = [&](case_view::Block & b, const std::string & label) {
+        if (names && names->is_table() && names->as_table().entries().contains(label)) {
+            b.key = b.element = "regions." + label;
+        } else {
+            b.key = label;
+            link_to_element(input, b);
+        }
+    };
     for (const auto & [label, region] : used_regions->used()) {
         if (std::find(mesh_names.begin(), mesh_names.end(), label) != mesh_names.end()) continue;
         const case_view::Kind kind = label.starts_with("probes[")       ? case_view::Kind::PROBE
                                      : label.starts_with("write_data[") ? case_view::Kind::SNAPSHOT
                                                                         : case_view::Kind::REGION;
         if (region->solution()) {
+            if (options.geometry_only) continue;
             const auto levels =
                 std::make_shared<const region::SolutionLevels>(*mesh, region->conditions(), species_names, cell_fields());
             OnMesh m = on_mesh(*mesh, *region, block_name(label), false, false, levels, static_cast<double>(t));
             m.block.kind = kind;
+            link_input(m.block, label);
             CheckRegion g = entry(*mesh, label, *region, m, false);
             g.resolution = 0;
             g.solution = true;
@@ -1089,6 +1763,7 @@ void Solver::check_regions(CheckReport & r, const CheckOptions & options) const 
         }
         OnMesh m = on_mesh(*mesh, *region, block_name(label), region->dimension() == N_DIM, drawn);
         m.block.kind = kind;
+        link_input(m.block, label);
         CheckRegion g = entry(*mesh, label, *region, m, false);
         g.from_file = std::any_of(region->nodes().begin(), region->nodes().end(),
                                   [](const region::Node & n) { return n.kind == region::Kind::TRIANGLES; });
@@ -1108,30 +1783,40 @@ void Solver::check_regions(CheckReport & r, const CheckOptions & options) const 
         }
         blocks.push_back(std::move(m.block));
     }
-    for (case_view::Block & b : probes.view_blocks()) blocks.push_back(std::move(b));
+    for (case_view::Block & b : probes.view_blocks()) {
+        link_input(b, b.name);
+        blocks.push_back(std::move(b));
+    }
+    for (case_view::Block & b : blocks) {
+        if (b.kind == case_view::Kind::BOUNDARY && !b.key.empty()) link_to_element(input, b);
+    }
     if (!options.view_dir.empty()) {
         const std::string title = options.input_file.empty() ? "case view" : options.input_file;
         const std::vector<std::string> files = case_view::write_view(options.view_dir, blocks, title);
         r.view_file = files[0];
         r.view_images.assign(files.begin() + 1, files.end());
+        r.view_blocks = case_view::describe(blocks);
+        check_frames(r);
+    } else if (options.view_frames) {
+        r.view_frames = true;
+        check_frames(r);
     }
 }
 
-std::string set_memory_target(const std::string & text, CheckOptions & options) {
+std::span<const MemoryGpu> memory_gpus() {
     // Memory as the driver reports it (cudaGetDeviceProperties, hipGetDeviceProperties; measured on the A100-80GB)
-    struct Gpu {
-        const char * key;
-        const char * name;
-        uint64_t bytes;
-    };
-    static constexpr Gpu GPUS[] = {
+    static constexpr MemoryGpu GPUS[] = {
         {"a100-40", "A100-40GB", 42'298'834'944},  {"a100-80", "A100-80GB", 85'093'171'200},
         {"h100-80", "H100-80GB", 85'093'171'200},  {"h200", "H200", 150'754'820'096},
         {"mi250x", "MI250X (one GCD)", 68'702'699'520}, {"mi300x", "MI300X", 206'141'652'992},
     };
+    return GPUS;
+}
+
+std::string set_memory_target(const std::string & text, CheckOptions & options) {
     std::string lower = text;
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) { return std::tolower(ch); });
-    for (const Gpu & gpu : GPUS) {
+    for (const MemoryGpu & gpu : memory_gpus()) {
         if (lower != gpu.key) continue;
         options.memory = gpu.bytes;
         options.memory_name = gpu.name;
@@ -1139,7 +1824,7 @@ std::string set_memory_target(const std::string & text, CheckOptions & options) 
         return "";
     }
     std::string list;
-    for (const Gpu & gpu : GPUS) list += std::string(list.empty() ? "" : ", ") + gpu.key;
+    for (const MemoryGpu & gpu : memory_gpus()) list += std::string(list.empty() ? "" : ", ") + gpu.key;
     const std::string error = "--memory takes a size with its unit (40GB, 512MiB) or a GPU (" + list + "), not " + text;
     size_t used = 0;
     double value = 0.0;

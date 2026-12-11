@@ -1,0 +1,39 @@
+{
+ "description": "The surface (2D: curve) the zone lies on: a filled [region](docs/input.md#regions) with `filled = false` (its whole boundary), `{type = \"boundary\", of = ...}` of one, or in 2D a `circle` or `ellipse`. A filled region without `filled = false` is an error. Before 0.9.0: `shape` (where `\"sphere\"` and `\"cylinder\"` meant their surfaces), removed in 0.10.0; `mallard input upgrade` rewrites it",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#curved-boundaries-meshcurved",
+ "required": true,
+ "set_in": [
+  "examples/taylor_couette_rotating/inertial.toml",
+  "examples/taylor_couette_rotating/input.toml",
+  "tools/dev/catalog_inputs/2d/curved_stagnation.toml"
+ ],
+ "type": "string",
+ "values": [
+  "annulus",
+  "boundary",
+  "circle",
+  "cone",
+  "cylinder",
+  "difference",
+  "disk",
+  "ellipse",
+  "ellipsoid",
+  "frustum",
+  "half_space",
+  "implicit",
+  "interior",
+  "intersection",
+  "isosurface",
+  "obj",
+  "polygon",
+  "rectangle",
+  "sphere",
+  "stl",
+  "torus",
+  "union",
+  "where"
+ ]
+}

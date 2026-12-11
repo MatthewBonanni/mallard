@@ -31,7 +31,7 @@ Ly = 1.0
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 48 more.
+and 54 more.
 
 ![The three generated 2D meshes: quadrilaterals, triangles split along the bottom-left to top-right diagonal, and the 8 degree compression ramp](../images/guide/mesh_types_2d-light.svg#gh-light-mode-only)
 ![The three generated 2D meshes: quadrilaterals, triangles split along the bottom-left to top-right diagonal, and the 8 degree compression ramp](../images/guide/mesh_types_2d-dark.svg#gh-dark-mode-only)
@@ -124,7 +124,7 @@ zones = ["left", "right"]     # joined; the mesh gives the translation, [Lx, 0]
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
 [`vortex_ring_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#vortex-ring-3d)
-and 16 more.
+and 22 more.
 
 Periodic boundaries join two zones into interior faces: every scheme sees the
 seam as the inside of the domain, and the zones disappear from
@@ -226,7 +226,7 @@ filename = "cylinder.msh"
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`nozzle`](https://matthewbonanni.github.io/mallard/docs/examples/#nozzle),
 [`mallard_logo`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard-logo)
-and 6 more.
+and 8 more.
 
 Mallard reads ASCII Gmsh meshes, format 2.2 or 4.1, of linear triangles and
 quadrilaterals (2D) or tetrahedra, pyramids, prisms and hexahedra (3D).
@@ -370,7 +370,8 @@ filled = false
 ```
 
 *Used in:*
-[`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid).
+[`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
+[`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating).
 
 Boundary faces can follow the true geometry instead of straight edges or flat
 facets. Curved faces get quadrature points on the curve with their own normals,
@@ -450,9 +451,12 @@ Pitfalls:
   there.
 - `edge` (smooth region edges) is an error here: the surface is sharp.
 - Not with `[physics] axisymmetric = true` yet.
-- At curved walls TENO-E uses one-sided stencils of limited degree
-  (`curved_wall_degree`, default 3), so orders 5 and 6 are fourth order there;
-  see [Numerics](numerics.md#teno-e-options).
+- At curved walls TENO-E uses one-sided stencils whose central fits impose
+  no flow through the wall (`curved_wall_constraints`), so orders 5 and 6
+  keep their order there. Moving curved walls are not constrained, and fits
+  reaching them stay at degree `curved_wall_degree` (default 3): fourth
+  order there. So do stencils that span a gap between two curved walls
+  (a gap only a few cells across); see [Numerics](numerics.md#teno-e-options).
 - Before 0.9.0 the key `type` was `shape`, and `"sphere"` and `"cylinder"`
   meant their surfaces. `shape` was removed in 0.10.0, and `mallard input
   upgrade` rewrites it (adding `filled = false` to spheres and cylinders) ([inputs from older releases](input_files.md#inputs-from-older-releases)).

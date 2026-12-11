@@ -7,6 +7,7 @@
 
 #include "input.h"
 
+#include "build_info.h"
 #include "common_io.h"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <map>
@@ -163,13 +165,16 @@ toml::detail::parse_value<InputConfig>(location & loc, context<InputConfig> & ct
 
 namespace {
 
-void forget_lookups(Input & v) {
+/** @brief Forget the lookups parsing made, and give every table its path. */
+void forget_lookups(Input & v, const std::string & path = "") {
     if (v.is_table()) {
         auto & table = v.as_table();
+        table.set_path(path);
+        for (auto & entry : table.entries()) forget_lookups(entry.second, path.empty() ? entry.first : path + "." + entry.first);
         table.forget_lookups();
-        for (auto & entry : table.entries()) forget_lookups(entry.second);
     } else if (v.is_array()) {
-        for (auto & item : v.as_array()) forget_lookups(item);
+        auto & array = v.as_array();
+        for (size_t i = 0; i < array.size(); i++) forget_lookups(array[i], path + "[" + std::to_string(i) + "]");
     }
 }
 
@@ -209,7 +214,8 @@ std::string without_indices(const std::string & path) {
 
 std::string join(const std::string & table, const std::string & key) { return table.empty() ? key : table + "." + key; }
 
-/** @brief A key path as the catalog lists it: no array indices, and regions.<name> for every named region. */
+} // namespace
+
 std::string catalog_path(const std::string & path) {
     std::string out = without_indices(path);
     const std::string prefix = "regions.";
@@ -217,6 +223,8 @@ std::string catalog_path(const std::string & path) {
     const size_t end = out.find('.', prefix.size());
     return prefix + "<name>" + (end == std::string::npos ? "" : out.substr(end));
 }
+
+namespace {
 
 using Lookups = std::multimap<std::string, std::string>;  // key -> path of the table it was looked up in
 
@@ -287,6 +295,37 @@ std::map<std::string, std::vector<std::string>> & recorded_options() {
 std::map<std::string, std::map<std::string, OptionNote>> & recorded_notes() {
     static std::map<std::string, std::map<std::string, OptionNote>> notes;
     return notes;
+}
+
+std::map<std::string, std::vector<std::string>> & recorded_expressions() {
+    static std::map<std::string, std::vector<std::string>> expressions;
+    return expressions;
+}
+
+std::set<std::string> & recorded_case_variables() {
+    static std::set<std::string> names;
+    return names;
+}
+
+/** @brief The variables of the expressions of each key of each entry, by path without the key's own indices. */
+std::map<std::string, std::vector<std::string>> & recorded_entry_expressions() {
+    static std::map<std::string, std::vector<std::string>> expressions;
+    return expressions;
+}
+
+std::map<std::string, std::string> & recorded_when() {
+    static std::map<std::string, std::string> when;
+    return when;
+}
+
+/** @brief A key path without the indices of its last part: boundaries[name = "inlet"].u for ...u[0]. */
+std::string without_last_indices(std::string path) {
+    while (!path.empty() && path.back() == ']') {
+        const size_t open = path.rfind('[');
+        if (open == std::string::npos) break;
+        path.erase(open);
+    }
+    return path;
 }
 
 std::map<std::string, Dimension> & recorded_dimensions() {
@@ -387,21 +426,47 @@ struct Resolver {
     std::map<std::string, std::vector<std::string>> options;
     std::map<std::string, std::map<std::string, OptionNote>> notes;
     std::map<std::string, Dimension> dimensions;
+    std::map<std::string, std::vector<std::string>> expressions, entry_expressions;
+    std::set<std::string> case_variables;
+    std::map<std::string, std::string> when;
     std::vector<KeyRecord> keys;
 
-    Input value(const Input & v, const std::string & path, const Dimension & dimension) {
-        if (v.is_table()) return table(v, path);
+    /** @brief named: the path with entries that have a name selected by it (boundaries[name = "inlet"]), as setup
+     *         names keys in its messages and records. */
+    Input value(const Input & v, const std::string & path, const std::string & named, const Dimension & dimension) {
+        if (v.is_table()) return table(v, path, named);
         if (!v.is_array()) return in_plain_units(v, dimension);
         Input::array_type items;
         const auto & array = v.as_array();
         for (size_t i = 0; i < array.size(); i++) {
-            items.push_back(value(array[i], path + "[" + std::to_string(i) + "]", dimension));
+            const Input & item = array[i];
+            const auto & entries = item.is_table() ? item.as_table().entries() : Input::table_type{};
+            const auto name = entries.find("name");
+            const std::string index = "[" + std::to_string(i) + "]";
+            items.push_back(value(item, path + index,
+                                  named + (name != entries.end() && name->second.is_string()
+                                               ? "[name = \"" + name->second.as_string() + "\"]"
+                                               : index),
+                                  dimension));
         }
         return Input(std::move(items));
     }
 
+    /** @brief The variables of the expressions a key takes: its entry's, else every entry's of its path. */
+    void add_expression(KeyRecord & record, const std::string & named) {
+        const std::vector<std::string> * variables = nullptr;
+        for (const auto & [map, path] : {std::pair{&entry_expressions, named}, std::pair{&entry_expressions, record.path},
+                                         std::pair{&expressions, catalog_path(record.path)}}) {
+            if (const auto e = map->find(path); !variables && e != map->end()) variables = &e->second;
+        }
+        if (!variables) return;
+        for (const std::string & name : *variables) {
+            (case_variables.count(name) ? record.case_variables : record.expression).push_back(name);
+        }
+    }
+
     /** @brief The keys of the table that setup looked up (all, if it iterated it), absent ones at their defaults. */
-    Input table(const Input & v, const std::string & path) {
+    Input table(const Input & v, const std::string & path, const std::string & named) {
         const auto & entries = v.as_table().entries();
         const auto & made = v.as_table().lookups_made();
         std::set<std::string> looked_up = made.keys;
@@ -419,10 +484,13 @@ struct Resolver {
             if (d != dimensions.end() && record.use.dimension.same_as(dim::none)) record.use.dimension = d->second;
             if (const auto o = options.find(catalog); o != options.end()) record.values = o->second;
             if (const auto n = notes.find(catalog); n != notes.end()) record.notes = n->second;
+            if (const auto w = when.find(catalog); w != when.end()) record.when = w->second;
+            add_expression(record, join(named, key));
             std::optional<Input> resolved;
             if (const auto entry = entries.find(key); entry != entries.end()) {
                 record.set = true;
-                resolved = value(entry->second, record.path, record.use.dimension);
+                record.iterated = entry->second.is_table() && entry->second.as_table().lookups_made().all;
+                resolved = value(entry->second, record.path, join(named, key), record.use.dimension);
                 if (!resolved->is_table() && !table_array(*resolved)) record.value = inline_text(*resolved);
             } else if (!record.use.type.empty() && !record.use.required && !record.use.fallback.empty()) {
                 resolved = parse_input_string("v = " + record.use.fallback).as_table().entries().at("v");
@@ -464,6 +532,26 @@ void describe_options(const std::string & key, std::map<std::string, OptionNote>
     recorded_notes()[catalog_path(key)] = std::move(notes);
 }
 
+void record_expression(const std::string & key, const std::vector<std::string> & variables) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    for (std::vector<std::string> * recorded :
+         {&recorded_expressions()[catalog_path(key)], &recorded_entry_expressions()[without_last_indices(key)]}) {
+        for (const std::string & v : variables) {
+            if (!v.empty() && std::find(recorded->begin(), recorded->end(), v) == recorded->end()) recorded->push_back(v);
+        }
+    }
+}
+
+void record_when(const std::string & key, const std::string & when) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_when()[catalog_path(key)] = when;
+}
+
+void record_case_variables(const std::vector<std::string> & names) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_case_variables().insert(names.begin(), names.end());
+}
+
 const KeyRecord * ResolvedInput::find(const std::string & path) const {
     for (const auto & key : keys) {
         if (key.path == path) return &key;
@@ -478,21 +566,68 @@ ResolvedInput resolve_input(const Input & input) {
         r.options = recorded_options();
         r.notes = recorded_notes();
         r.dimensions = recorded_dimensions();
+        r.expressions = recorded_expressions();
+        r.entry_expressions = recorded_entry_expressions();
+        r.case_variables = recorded_case_variables();
+        r.when = recorded_when();
     }
     ResolvedInput resolved;
-    write_table(r.table(input, ""), "", resolved.toml);
+    write_table(r.table(input, "", ""), "", resolved.toml);
     if (!resolved.toml.empty() && resolved.toml.front() == '\n') resolved.toml.erase(0, 1);
     resolved.keys = std::move(r.keys);
     return resolved;
 }
+
+namespace {
+
+/**
+ * @brief Each table's form, from the paths of the keys read in it: "array" (of tables, [[boundaries]]),
+ *        "named" (entries under names of the input's choosing: setup iterates it and reads no key it lacks, as
+ *        X, or the catalog names its entries <name>, as [regions]) or "table".
+ */
+std::map<std::string, std::string> section_forms(const std::vector<KeyRecord> & records) {
+    std::map<std::string, std::string> forms;
+    std::map<std::string, bool> named;  // by table path, with indices
+    for (const KeyRecord & record : records) {
+        const std::string & path = record.path;
+        for (size_t i = 0; i < path.size(); i++) {
+            if (path[i] == '[' && path.find("].", i) == path.find(']', i)) forms[catalog_path(path.substr(0, i))] = "array";
+            if (path[i] == '.' && path[i - 1] != ']') forms.emplace(catalog_path(path.substr(0, i)), "table");
+        }
+        if (record.iterated) named.emplace(path, true);
+    }
+    for (const KeyRecord & record : records) {
+        const size_t dot = record.path.rfind('.');
+        if (dot == std::string::npos) continue;
+        if (const auto table = named.find(record.path.substr(0, dot)); table != named.end() && !record.set) {
+            table->second = false;
+        }
+    }
+    std::map<std::string, bool> all_named;  // by catalog path: named in every instance
+    for (const auto & [path, is_named] : named) {
+        const auto [it, added] = all_named.emplace(catalog_path(path), is_named);
+        if (!added) it->second = it->second && is_named;
+    }
+    for (auto & [path, form] : forms) {
+        const auto all = all_named.find(path);
+        // The catalog's own <name> (regions.<name>) marks a table read by the names its entries are given
+        if (form == "table" && ((all != all_named.end() && all->second) || forms.count(path + ".<name>"))) form = "named";
+    }
+    return forms;
+}
+
+} // namespace
 
 std::string key_catalog(const ResolvedInput & resolved) {
     struct Entry {
         KeyUse use;
         std::vector<std::string> values;
         std::map<std::string, OptionNote> notes;
+        std::vector<std::string> expression, case_variables;
+        std::string when;
         bool set = false;
     };
+    const std::map<std::string, std::string> forms = section_forms(resolved.keys);
     std::map<std::string, Entry> keys;
     for (const auto & record : resolved.keys) {
         if (!record.by_name) continue;
@@ -500,6 +635,13 @@ std::string key_catalog(const ResolvedInput & resolved) {
         if (!record.use.type.empty()) entry.use = record.use;
         if (!record.values.empty()) entry.values = record.values;
         if (!record.notes.empty()) entry.notes = record.notes;
+        for (const auto & [from, to] : {std::pair{&record.expression, &entry.expression},
+                                         std::pair{&record.case_variables, &entry.case_variables}}) {
+            for (const std::string & v : *from) {
+                if (std::find(to->begin(), to->end(), v) == to->end()) to->push_back(v);
+            }
+        }
+        if (!record.when.empty()) entry.when = record.when;
         entry.set = entry.set || record.set;
     }
     std::string out = "{\n";
@@ -513,13 +655,15 @@ std::string key_catalog(const ResolvedInput & resolved) {
             out += ", \"type\": " + json_string(entry.use.type);
             if (!d.same_as(dim::none)) out += ", \"dimension\": " + json_string(d.describe());
             if (std::string(d.plain_unit) != "SI") out += ", \"unit\": " + json_string(d.plain_unit);
-            // An optional key without a fallback has a default the run sets (e.g. from the mesh)
             if (entry.use.required) {
                 out += ", \"required\": true";
             } else if (!entry.use.fallback.empty()) {
                 out += ", \"default\": " + json_string(entry.use.fallback);
+            } else if (!entry.use.unset.empty()) {
+                out += ", \"unset\": " + json_string(entry.use.unset);
             }
         }
+        if (const auto form = forms.find(path); form != forms.end()) out += ", \"form\": " + json_string(form->second);
         if (!entry.values.empty()) {
             out += ", \"values\": [";
             for (size_t i = 0; i < entry.values.size(); i++) out += (i ? ", " : "") + json_string(entry.values[i]);
@@ -540,6 +684,17 @@ std::string key_catalog(const ResolvedInput & resolved) {
             }
             out += "}";
         }
+        if (!entry.expression.empty() || !entry.case_variables.empty()) {
+            const auto list = [](const std::vector<std::string> & names) {
+                std::string text = "[";
+                for (size_t i = 0; i < names.size(); i++) text += (i ? ", " : "") + json_string(names[i]);
+                return text + "]";
+            };
+            out += ", \"expression\": {\"variables\": " + list(entry.expression);
+            if (!entry.case_variables.empty()) out += ", \"case_variables\": " + list(entry.case_variables);
+            out += "}";
+        }
+        if (!entry.when.empty()) out += ", \"when\": " + json_string(entry.when);
         out += "}";
     }
     return out + "\n}\n";
@@ -610,6 +765,11 @@ Input parse_input_string(const std::string & text, const std::string & name) {
     return input;
 }
 
+Input unrecorded(Input value) {
+    forget_lookups(value);
+    return value;
+}
+
 std::vector<Diagnostic> unused_keys(const Input & input) {
     Lookups lookups;
     collect_lookups(input, "", lookups);
@@ -617,6 +777,130 @@ std::vector<Diagnostic> unused_keys(const Input & input) {
     collect_unused(input, "", lookups, out);
     std::stable_sort(out.begin(), out.end(), [](const Diagnostic & a, const Diagnostic & b) { return a.line < b.line; });
     return out;
+}
+
+std::string catalog_key_of_file(const std::string & stem) {
+    std::string key;
+    for (size_t i = 0; i < stem.size(); i++) {
+        if (stem[i] == '%' && i + 2 < stem.size()) {
+            key += static_cast<char>(std::stoi(stem.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            key += stem[i];
+        }
+    }
+    return key;
+}
+
+const std::set<std::string> & catalog_keys() {
+    static const std::set<std::string> keys = [] {
+        std::set<std::string> out;
+        for (const std::filesystem::path & dir : data_dirs()) {
+            const std::filesystem::path catalog = dir / "docs" / "input-keys";
+            std::error_code ec;
+            if (!std::filesystem::is_directory(catalog, ec)) continue;
+            for (const auto & entry : std::filesystem::directory_iterator(catalog, ec)) {
+                if (entry.path().extension() == ".json") out.insert(catalog_key_of_file(entry.path().stem().string()));
+            }
+            break;
+        }
+        return out;
+    }();
+    return keys;
+}
+
+namespace {
+
+std::vector<std::string> dotted_parts(const std::string & path) {
+    std::vector<std::string> parts;
+    for (size_t start = 0; start <= path.size();) {
+        const size_t end = std::min(path.find('.', start), path.size());
+        parts.push_back(path.substr(start, end - start));
+        start = end + 1;
+    }
+    return parts;
+}
+
+/** @brief What unknown_keys knows of Mallard's keys. */
+struct Vocabulary {
+    const std::set<std::string> & catalog;
+    std::set<std::string> names;  // of every part of a catalog key, and of every key setup looked up
+    Lookups lookups;
+
+    bool known(const std::string & key) const {
+        static const std::set<std::string> free_form = {"X", "Y", "rhoY", "lewis", "units"};
+        const std::string path = catalog_path(key);
+        if (catalog.count(path)) return true;
+        const std::vector<std::string> parts = dotted_parts(path);
+        return names.count(parts.back()) ||
+               std::any_of(parts.begin(), parts.end() - 1, [](const std::string & p) { return free_form.count(p) > 0; });
+    }
+};
+
+/** @brief The unknown keys under v (at path); read: whether setup read v itself, so that its tables' lookups count. */
+void collect_unknown(const Input & v, const std::string & path, const bool read, const Vocabulary & vocabulary,
+                     std::vector<Diagnostic> & out) {
+    if (v.is_table()) {
+        const auto & table = v.as_table();
+        const auto & made = table.lookups_made();
+        for (const auto & [key, value] : table.entries()) {
+            const std::string at = join(path, key);
+            const bool looked_up = read && (made.all || made.keys.count(key));
+            if (looked_up || vocabulary.known(at)) {
+                collect_unknown(value, at, looked_up, vocabulary, out);
+                continue;
+            }
+            const auto location = value.location();
+            if (!location.is_ok()) continue;
+            Diagnostic d;
+            d.key = at;
+            d.line = location.first_line_number();
+            d.message = "unknown";
+            d.suggestion = suggest(table, path, key, vocabulary.lookups);
+            const std::string section = d.key.substr(0, d.key.find_first_of(".["));
+            d.docs = section == d.key ? "docs/input.md" : docs_of(d.key);
+            out.push_back(std::move(d));
+        }
+    } else if (v.is_array()) {
+        const auto & array = v.as_array();
+        for (size_t i = 0; i < array.size(); i++) {
+            collect_unknown(array[i], path + "[" + std::to_string(i) + "]", read, vocabulary, out);
+        }
+    }
+}
+
+} // namespace
+
+std::vector<Diagnostic> unknown_keys(const Input & input, const std::set<std::string> & catalog) {
+    if (catalog.empty()) return {};
+    Vocabulary vocabulary{catalog, {}, {}};
+    for (const std::string & key : catalog) {
+        for (const std::string & part : dotted_parts(key)) vocabulary.names.insert(part);
+    }
+    collect_lookups(input, "", vocabulary.lookups);
+    for (const auto & entry : vocabulary.lookups) vocabulary.names.insert(entry.first);
+    std::vector<Diagnostic> out;
+    collect_unknown(input, "", true, vocabulary, out);
+    std::stable_sort(out.begin(), out.end(), [](const Diagnostic & a, const Diagnostic & b) { return a.line < b.line; });
+    return out;
+}
+
+void reject_unused_keys(const Input & input) {
+    const std::vector<Diagnostic> unused = unused_keys(input);
+    if (unused.empty()) return;
+    std::string list;
+    for (const Diagnostic & key : unused) list += "\n  " + describe(key);
+    InputError error("keys that are unknown or unused with these settings (mallard check lists them all):" + list);
+    error.code = diagnostic_code::KEY_UNUSED;
+    throw error;
+}
+
+std::string possibly_misspelled(const Input & input) {
+    std::string misspelled;
+    for (const Diagnostic & key : unused_keys(input)) {
+        if (!key.suggestion.empty()) misspelled += "\n  " + describe(key);
+    }
+    return misspelled.empty() ? misspelled : "\npossibly misspelled:" + misspelled;
 }
 
 std::string describe(const Diagnostic & key) {
@@ -682,6 +966,117 @@ size_t line_of(const Input & table, const std::string & key) {
     return line_of(table);
 }
 
+namespace {
+
+/** @brief A part of a key path: a name, or the element of an array by index ([2]) or by a key's value ([name = "x"]). */
+struct PathPart {
+    std::string name{};
+    bool element = false;
+    size_t index = std::string::npos;  // npos: by field and value
+    std::string field{}, value{};
+};
+
+bool name_start(const char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
+bool name_char(const char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+/** @brief The key path of text from at, with at moved past it; empty if none starts there. */
+std::vector<PathPart> parse_path(const std::string & text, size_t & at) {
+    std::vector<PathPart> parts;
+    size_t i = at;
+    auto name = [&](size_t & j) {
+        const size_t begin = j;
+        if (j >= text.size() || !name_start(text[j])) return std::string();
+        while (j < text.size() && name_char(text[j])) j++;
+        return text.substr(begin, j - begin);
+    };
+    PathPart first;
+    first.name = name(i);
+    if (first.name.empty()) return {};
+    parts.push_back(first);
+    while (i < text.size()) {
+        if (text[i] == '.' && i + 1 < text.size() && name_start(text[i + 1])) {
+            i++;
+            parts.push_back({.name = name(i)});
+        } else if (text[i] == '[' && i + 1 < text.size() && std::isdigit(static_cast<unsigned char>(text[i + 1]))) {
+            size_t j = i + 1;
+            while (j < text.size() && std::isdigit(static_cast<unsigned char>(text[j]))) j++;
+            if (j >= text.size() || text[j] != ']') break;
+            parts.push_back({.element = true, .index = std::stoul(text.substr(i + 1, j - i - 1))});
+            i = j + 1;
+        } else if (text[i] == '[') {
+            size_t j = i + 1;
+            PathPart part{.element = true};
+            part.field = name(j);
+            if (part.field.empty() || text.compare(j, 4, " = \"") != 0) break;
+            const size_t close = text.find("\"]", j + 4);
+            if (close == std::string::npos) break;
+            part.value = text.substr(j + 4, close - j - 4);
+            parts.push_back(part);
+            i = close + 2;
+        } else {
+            break;
+        }
+    }
+    at = i;
+    return parts;
+}
+
+} // namespace
+
+std::string key_in_text(const std::string & text) {
+    size_t at = 0;
+    if (text.rfind("line ", 0) == 0) {
+        at = 5;
+        while (at < text.size() && std::isdigit(static_cast<unsigned char>(text[at]))) at++;
+        if (at == 5 || text.compare(at, 2, ": ") != 0) return "";
+        at += 2;
+    }
+    const bool bracketed = at < text.size() && text[at] == '[';
+    const size_t begin = at + bracketed;
+    size_t end = begin;
+    const std::vector<PathPart> parts = parse_path(text, end);
+    if (parts.empty()) return "";
+    const std::string key = text.substr(begin, end - begin);
+    if (bracketed) return end < text.size() && text[end] == ']' ? key : "";
+    const char next = end < text.size() ? text[end] : '\0';
+    return next == ':' || (parts.size() > 1 && (next == ' ' || next == '\0')) ? key : "";
+}
+
+bool locate(const Input & input, Diagnostic & d) {
+    size_t end = 0;
+    const std::vector<PathPart> parts = parse_path(d.key, end);
+    if (parts.empty() || end != d.key.size() || !input.is_table()) return false;
+    const auto & root = input.as_table();
+    if (!root.entries().count(parts[0].name) && !root.lookups_made().keys.contains(parts[0].name)) return false;
+    const Input * v = &input;
+    const Input * found = nullptr;
+    for (const PathPart & part : parts) {
+        const Input * next = nullptr;
+        if (part.element && v->is_array()) {
+            const auto & array = v->as_array();
+            if (part.index != std::string::npos) {
+                if (part.index < array.size()) next = &array[part.index];
+            } else {
+                for (const Input & item : array) {
+                    if (!item.is_table() || !item.as_table().entries().count(part.field)) continue;
+                    const Input & field = item.as_table().entries().at(part.field);
+                    if (field.is_string() && field.as_string() == part.value) next = &item;
+                }
+            }
+        } else if (!part.element && v->is_table() && v->as_table().entries().count(part.name)) {
+            next = &v->as_table().entries().at(part.name);
+        }
+        if (!next) break;
+        v = found = next;
+    }
+    if (!found) return true;
+    const auto location = found->location();
+    if (!location.is_ok()) return true;
+    if (d.line == 0) d.line = location.first_line_number();
+    if (d.line == location.first_line_number()) d.column = location.first_column_number();
+    return true;
+}
+
 std::string suggest_value(const std::string & value, const std::vector<std::string> & names) {
     std::string best;
     size_t best_distance = std::max<size_t>(1, value.size() / 3) + 1;
@@ -707,6 +1102,24 @@ std::string suggest_value(const std::string & value, const std::vector<std::stri
     return text;
 }
 
+std::string uppercase_name(const std::string & old, const std::vector<std::string> & names) {
+    if (std::find(names.begin(), names.end(), old) != names.end()) return "";
+    const auto key = [](const std::string & name) {
+        std::string out;
+        for (const char c : name) {
+            if (c != '_') out += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        return out;
+    };
+    std::string found;
+    for (const auto & name : names) {
+        if (key(name) != key(old)) continue;
+        if (!found.empty()) return "";
+        found = name;
+    }
+    return found;
+}
+
 InputError missing_key(const Input & table, const std::string & key, const std::string & fix) {
     Diagnostic d;
     d.key = key;
@@ -714,6 +1127,7 @@ InputError missing_key(const Input & table, const std::string & key, const std::
     const size_t dot = key.rfind('.');
     const std::string name = dot == std::string::npos ? key : key.substr(dot + 1);
     d.message = "missing; this key is required here";
+    d.missing = true;
     d.fix = !fix.empty() ? fix
             : dot == std::string::npos
                 ? "Add " + name + " = ... to the input"
@@ -846,7 +1260,7 @@ const Input * holder(const Input & v, const std::string & table, const std::stri
     const Input * outer = holder(v, table + "." + key);
     if (!outer || !outer->as_table().contains(table)) return nullptr;
     const Input & inner = outer->as_table().at(table);
-    if (!inner.is_table()) throw wrong_type(inner, table, "a table", 0, 0);
+    if (!inner.is_table()) throw wrong_type(inner, path_of(v, table), "a table", 0, 0);
     return &inner;
 }
 

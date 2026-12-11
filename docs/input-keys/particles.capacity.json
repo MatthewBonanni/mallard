@@ -1,10 +1,15 @@
 {
- "default": "0",
+ "description": "Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`)",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particles",
  "set_in": [
-  "examples/tracer_vortex/input.toml"
+  "examples/tracer_vortex/input.toml",
+  "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],
- "type": "integer"
+ "type": "integer",
+ "unset": "room for every particle on every rank"
 }

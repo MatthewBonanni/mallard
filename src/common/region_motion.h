@@ -173,7 +173,10 @@ class MovingFractions {
         /**
          * @brief fractions() at the time time() on the device (and the levels
          *        of conditions on the current solution), enqueued on the default
-         *        execution space without host work or allocation.
+         *        execution space without host work or allocation. Without
+         *        conditions, fractions() already at time() are kept: its
+         *        kernels return at once, so the consumers that share it
+         *        (Regions::moving) place it once per time.
          */
         void update(const Kokkos::View<const rtype> & time) const;
 
@@ -222,6 +225,8 @@ class MovingFractions {
         Kokkos::View<const CurvedFace *> curved_faces;
         Kokkos::View<const double *[3]> coefficients;
         Kokkos::View<rtype> host_time;
+        Kokkos::View<rtype> placed;     // the time of fractions(), NaN before the first update
+        Kokkos::View<uint8_t> current;  // whether the update under way finds fractions() at its time
         Kokkos::View<double **, Kokkos::LayoutLeft> shapes;  // (cell, leaf): the fractions of the shapes
         Kokkos::View<double *> m_fractions;
         std::shared_ptr<const SolutionLevels> m_levels;

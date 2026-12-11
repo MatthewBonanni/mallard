@@ -82,6 +82,7 @@ FEATURES = [
     Feature("wall_model", "Wall model", "Physics", lambda t: any("wall_model" in b for b in t.get("boundaries", []))),
     Feature("axisymmetric", "Axisymmetric", "Physics", lambda t: physics(t).get("axisymmetric", False)),
     Feature("particles", "Lagrangian particles", "Physics", lambda t: "particles" in t),
+    Feature("rotating_frame", "Rotating frame", "Physics", lambda t: "frame" in t),
     Feature("fo", "FO", "Reconstruction", lambda t: recon(t).get("type", "FO") == "FO"),
     Feature("muscl", "MUSCL", "Reconstruction", lambda t: recon(t).get("type") == "MUSCL"),
     Feature("teno3", "TENO3", "Reconstruction", teno(3)),
@@ -142,7 +143,7 @@ TABLES = [
 
 # Input guards that reject a pair of features: (file, part of the message, feature, feature)
 GUARDS = [
-    ("src/solver/solver.cpp", "rotational periodicity is not supported in axisymmetric runs",
+    ("src/solver/solver_mesh.cpp", "rotational periodicity is not supported in axisymmetric runs",
      "axisymmetric", "rotational"),
     ("src/solver/solver.cpp", "its thermodynamics are frozen over a step", "double_flux", "simpler"),
     ("src/solver/solver.cpp", '"hybrid" is not available with chemistry.coupling', "hybrid", "simpler"),
@@ -151,6 +152,9 @@ GUARDS = [
     ("src/solver/solver_wall_model.cpp", "axisymmetric runs are not supported", "wall_model", "axisymmetric"),
     ("src/solver/solver_step_control.cpp", "is not available with [chemistry]", "error_control", "chemistry"),
     ("src/solver/solver_step_control.cpp", "is not available with numerics.double_flux", "error_control", "double_flux"),
+    ("src/solver/solver_sources.cpp", "is not available in axisymmetric runs, which have no swirl", "rotating_frame",
+     "axisymmetric"),
+    ("src/solver/solver_sources.cpp", "is not yet available with [particles]", "rotating_frame", "particles"),
 ]
 # Input guards that make a feature need another: (file, part of the message, feature, needed feature).
 # The feature is rejected with the other choices of the needed one, and with whatever the needed one is.
@@ -175,17 +179,18 @@ OTHER_GUARDS = [
     ("src/chemistry/mechanism.cpp", "transport model"),
     ("src/chemistry/mechanism.cpp", "(NASA7, NASA9, constant-cp)"),
     ("src/mesh/read_gmsh.cpp", "parametric nodes are not supported"),
+    ("src/mesh/curved.cpp", "a curved zone on an open surface from an STL or OBJ file is not supported yet"),
     ("src/solver/probes.cpp", "is not supported for a moving region"),
     ("src/common/region_input.cpp", "only filled regions move"),
+    ("src/particles/particles.cpp", "are not available for droplets yet"),
     ("src/solver/solver.cpp", "is not available yet with chemistry.coupling"),
+    ("src/solver/solver.cpp", "is not available for flamelet gases yet"),
     ("src/solver/solver.cpp", "is not available for gas mixtures yet"),
     ("src/solver/solver.cpp", "is not available for axisymmetric runs yet"),
-    ("src/solver/solver.cpp", "is not available with LES yet"),
-    ("src/solver/solver.cpp", "is not available with the hybrid convective flux yet"),
     ("src/solver/solver.cpp", "is not available on curved meshes yet"),
-    ("src/solver/solver.cpp", "is not available with rotational periodicity yet"),
     ("src/solver/solver_mixture.cpp", "with Z varying in time is not supported"),
     ("src/particles/particles.cpp", "the drag of mixtures is not available yet"),
+    ("src/solver/solver.cpp", "\"two-way\" is not available in axisymmetric runs"),
 ]
 GUARD_WORDS = re.compile(r"not (supported|available)")
 

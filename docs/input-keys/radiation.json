@@ -1,8 +1,11 @@
 {
+ "description": "Radiative heat loss of gas mixtures in the optically thin limit (the TNF workshop model): every cell loses $q = 4\\sigma\\sum_i p_i a_i(T)\\,(T^4 - T_\\mathrm{ambient}^4)$ [W/m\u00b3], with $p_i$ the partial pressures [atm] of the radiating species and $a_i(T)$ their Planck-mean absorption coefficients (the TNF workshop's fits to RADCAL, 300-2500 K: H2O and CO2 polynomials in 1000/T, CH4 and CO in T). Each cell emits but absorbs only the background at `T_ambient`, so the model holds where the gas is optically thin (small flames, lean or diluted ones). The loss is a source of the energy equation in the flow step; it needs no `[chemistry]`.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#radiation",
+ "form": "table",
  "set_in": [
   "examples/flame_vortex_quenching/input.toml"
  ]

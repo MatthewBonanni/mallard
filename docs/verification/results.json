@@ -1,6 +1,6 @@
 {
- "commit": "3765aa8",
- "date": "2026-11-13",
+ "commit": "53dbe1d8ce",
+ "date": "2026-12-07",
  "studies": [
   {
    "section": "time",
@@ -329,13 +329,13 @@
     12.0
    ],
    "errors": [
-    0.01119129,
-    0.0008219081
+    0.009869501,
+    0.0006658865
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.767256,
+   "order": 3.889629,
    "pass": true
   },
   {
@@ -434,13 +434,13 @@
     8.0
    ],
    "errors": [
-    0.02581248,
-    0.002199724
+    0.02677559,
+    0.001942897
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.552674,
+   "order": 3.784637,
    "pass": true
   },
   {
@@ -455,13 +455,13 @@
     8.0
    ],
    "errors": [
-    0.02581248,
-    0.002199724
+    0.02677559,
+    0.001942897
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.552674,
+   "order": 3.784637,
    "pass": true
   },
   {
@@ -539,13 +539,13 @@
     12.0
    ],
    "errors": [
-    0.009429046,
-    0.0008065872
+    0.008010668,
+    0.0006940454
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.547209,
+   "order": 3.528821,
    "pass": true
   },
   {
@@ -623,13 +623,13 @@
     12.0
    ],
    "errors": [
-    0.003564194,
-    0.0002846097
+    0.003259786,
+    0.0002356827
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.646519,
+   "order": 3.78986,
    "pass": true
   },
   {
@@ -707,13 +707,13 @@
     12.0
    ],
    "errors": [
-    0.009687556,
-    0.0008219081
+    0.009511298,
+    0.0006940454
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.559084,
+   "order": 3.77654,
    "pass": true
   },
   {
@@ -770,13 +770,13 @@
     32.0
    ],
    "errors": [
-    0.0001914598,
-    1.12876e-05
+    0.0001726769,
+    1.027413e-05
    ],
    "design": 4.0,
    "min_order": 3.8,
    "max_order": null,
-   "order": 4.084231,
+   "order": 4.070987,
    "pass": true
   },
   {
@@ -854,13 +854,13 @@
     32.0
    ],
    "errors": [
-    0.0001256407,
-    7.994203e-06
+    0.0001116726,
+    7.188272e-06
    ],
    "design": 4.0,
    "min_order": 3.8,
    "max_order": null,
-   "order": 3.974206,
+   "order": 3.957486,
    "pass": true
   },
   {
@@ -1043,13 +1043,13 @@
     32.0
    ],
    "errors": [
-    0.0006109695,
-    2.872787e-05
+    0.0004915885,
+    2.453642e-05
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 4.410577,
+   "order": 4.324455,
    "pass": true
   },
   {
@@ -1169,13 +1169,13 @@
     32.0
    ],
    "errors": [
-    0.0001522301,
-    9.159427e-06
+    0.0001245755,
+    7.658291e-06
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 4.054853,
+   "order": 4.023854,
    "pass": true
   },
   {
@@ -1295,13 +1295,13 @@
     16.0
    ],
    "errors": [
-    0.01325806,
-    0.0006921194
+    0.01162791,
+    0.0006097604
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 4.259705,
+   "order": 4.253205,
    "pass": true
   },
   {
@@ -1421,13 +1421,13 @@
     16.0
    ],
    "errors": [
-    0.001661809,
-    9.911749e-05
+    0.001508085,
+    9.799324e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 4.067471,
+   "order": 3.943892,
    "pass": true
   },
   {
@@ -1505,13 +1505,13 @@
     16.0
    ],
    "errors": [
-    0.002984531,
-    0.000162771
+    0.002156044,
+    0.0001113039
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 4.196589,
+   "order": 4.27581,
    "pass": true
   },
   {
@@ -1589,13 +1589,13 @@
     16.0
    ],
    "errors": [
-    0.001212508,
-    6.342779e-05
+    0.0009481415,
+    4.9937e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 4.256735,
+   "order": 4.246921,
    "pass": true
   },
   {
@@ -1673,13 +1673,13 @@
     16.0
    ],
    "errors": [
-    0.01037095,
-    0.00072327
+    0.008608567,
+    0.0005847484
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.84187,
+   "order": 3.879885,
    "pass": true
   },
   {
@@ -1904,13 +1904,13 @@
     64.0
    ],
    "errors": [
-    2.688222e-05,
-    1.732765e-06
+    1.978065e-05,
+    1.264003e-06
    ],
    "design": 4.0,
    "min_order": 3.6,
    "max_order": null,
-   "order": 3.955504,
+   "order": 3.968018,
    "pass": true
   },
   {
@@ -1988,13 +1988,13 @@
     64.0
    ],
    "errors": [
-    1.215947e-05,
-    7.735526e-07
+    9.708358e-06,
+    6.085672e-07
    ],
    "design": 4.0,
    "min_order": 3.6,
    "max_order": null,
-   "order": 3.974437,
+   "order": 3.995739,
    "pass": true
   },
   {
@@ -2198,13 +2198,13 @@
     32.0
    ],
    "errors": [
-    0.005404057,
-    0.0002451064
+    0.004556155,
+    0.0001828164
    ],
    "design": 3.0,
    "min_order": 2.7,
    "max_order": null,
-   "order": 4.462563,
+   "order": 4.63935,
    "pass": true
   },
   {
@@ -2261,13 +2261,13 @@
     32.0
    ],
    "errors": [
-    0.007914165,
-    0.0007377102
+    0.007490284,
+    0.0006491397
    ],
    "design": 3.0,
    "min_order": 2.7,
    "max_order": null,
-   "order": 3.423311,
+   "order": 3.52842,
    "pass": true
   },
   {
@@ -2303,13 +2303,13 @@
     16.0
    ],
    "errors": [
-    0.002698569,
-    0.0004249562
+    0.0027006,
+    0.0004278372
    ],
    "design": 2.0,
    "min_order": 1.7,
    "max_order": null,
-   "order": 2.666809,
+   "order": 2.658146,
    "pass": true
   },
   {
@@ -2324,13 +2324,13 @@
     16.0
    ],
    "errors": [
-    0.0007152732,
-    8.140824e-05
+    0.0004009031,
+    4.958262e-05
    ],
    "design": 3.0,
    "min_order": 2.7,
    "max_order": null,
-   "order": 3.135248,
+   "order": 3.015347,
    "pass": true
   },
   {
@@ -2492,13 +2492,13 @@
     8.0
    ],
    "errors": [
-    0.001365178,
-    7.224297e-05
+    0.0008191348,
+    4.030338e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 4.240089,
+   "order": 4.345128,
    "pass": true
   },
   {
@@ -2513,13 +2513,13 @@
     12.0
    ],
    "errors": [
-    0.0002509141,
-    1.064263e-05
+    0.0002351865,
+    6.458133e-06
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 4.559268,
+   "order": 5.186544,
    "pass": true
   },
   {
@@ -2534,13 +2534,13 @@
     8.0
    ],
    "errors": [
-    0.0153422,
-    0.007498147
+    0.0153877,
+    0.007504264
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 1.032899,
+   "order": 1.035995,
    "pass": true
   },
   {
@@ -2555,13 +2555,13 @@
     12.0
    ],
    "errors": [
-    0.008908883,
-    0.004244199
+    0.008803264,
+    0.004275294
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 1.069752,
+   "order": 1.042015,
    "pass": true
   },
   {
@@ -2608,6 +2608,27 @@
   },
   {
    "section": "curved",
+   "method": "TENO5, curved walls, wall constraints",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "CurvedTENO.CellsReachingCurvedWallsFitAtMostTheWallDegree",
+   "n": [
+    4.0,
+    8.0
+   ],
+   "errors": [
+    0.001415528,
+    4.52698e-05
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 4.966648,
+   "pass": true
+  },
+  {
+   "section": "curved",
    "method": "TENO5, curved walls, wall degree 3",
    "cells": "quadrilaterals",
    "error": "max wall-value error",
@@ -2625,27 +2646,6 @@
    "min_order": 3.5,
    "max_order": 4.5,
    "order": 4.234867,
-   "pass": true
-  },
-  {
-   "section": "curved",
-   "method": "TENO5, curved walls, wall degree 4",
-   "cells": "quadrilaterals",
-   "error": "max wall-value error",
-   "dim": 2,
-   "test": "CurvedTENO.CellsReachingCurvedWallsFitAtMostTheWallDegree",
-   "n": [
-    4.0,
-    8.0
-   ],
-   "errors": [
-    0.0007002312,
-    9.724377e-06
-   ],
-   "design": 5.0,
-   "min_order": 4.5,
-   "max_order": null,
-   "order": 6.170082,
    "pass": true
   },
   {
@@ -2870,13 +2870,13 @@
     8.0
    ],
    "errors": [
-    0.0005678998,
-    4.265091e-05
+    0.0005531686,
+    3.978021e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.734988,
+   "order": 3.797596,
    "pass": true
   },
   {
@@ -2891,13 +2891,13 @@
     12.0
    ],
    "errors": [
-    9.560244e-05,
-    6.142606e-06
+    8.601117e-05,
+    5.478949e-06
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.960125,
+   "order": 3.972553,
    "pass": true
   },
   {
@@ -2912,13 +2912,13 @@
     8.0
    ],
    "errors": [
-    0.02315032,
-    0.01173347
+    0.02467211,
+    0.01234223
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 0.9804016,
+   "order": 0.9992779,
    "pass": true
   },
   {
@@ -2933,13 +2933,13 @@
     12.0
    ],
    "errors": [
-    0.01043429,
-    0.005508512
+    0.01082647,
+    0.005553083
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 0.9215981,
+   "order": 0.9632019,
    "pass": true
   },
   {
@@ -3591,14 +3591,14 @@
     64.0
    ],
    "errors": [
-    0.0001896075,
-    2.028988e-05,
-    1.128851e-06
+    0.0001545753,
+    1.866686e-05,
+    1.043583e-06
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 4.167834,
+   "order": 4.160862,
    "pass": true
   },
   {
@@ -3706,14 +3706,14 @@
     64.0
    ],
    "errors": [
-    7.616103e-05,
-    7.994177e-06,
-    4.585752e-07
+    7.335682e-05,
+    8.005211e-06,
+    4.565395e-07
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 4.123719,
+   "order": 4.132128,
    "pass": true
   },
   {
@@ -3821,14 +3821,14 @@
     32.0
    ],
    "errors": [
-    0.01693153,
-    0.001107912,
-    2.947936e-05
+    0.0147716,
+    0.0009946499,
+    2.959431e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 5.231995,
+   "order": 5.070797,
    "pass": true
   },
   {
@@ -3936,14 +3936,14 @@
     24.0
    ],
    "errors": [
-    0.02122773,
-    0.001459358,
-    9.228458e-05
+    0.01411503,
+    0.001798157,
+    0.0001164817
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.9831,
+   "order": 3.948344,
    "pass": true
   },
   {
@@ -4051,14 +4051,14 @@
     64.0
    ],
    "errors": [
-    0.002594104,
-    0.0001459487,
-    9.475917e-06
+    0.002180165,
+    0.0001316176,
+    8.603018e-06
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 3.945052,
+   "order": 3.935366,
    "pass": true
   },
   {
@@ -4166,14 +4166,14 @@
     64.0
    ],
    "errors": [
-    0.0009241411,
-    0.0001392685,
-    5.878778e-06
+    0.001091976,
+    7.633038e-05,
+    3.42505e-06
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 4.566209,
+   "order": 4.478061,
    "pass": true
   },
   {
@@ -4281,14 +4281,14 @@
     48.0
    ],
    "errors": [
-    0.008057371,
-    0.0004102379,
-    2.698382e-05
+    0.00704059,
+    0.0003465071,
+    2.467698e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.926295,
+   "order": 3.811648,
    "pass": true
   },
   {
@@ -4488,7 +4488,7 @@
     40.0
    ],
    "errors": [
-    2.554768e-06,
+    2.554769e-06,
     2.649333e-07,
     2.999685e-08
    ],
@@ -4512,7 +4512,7 @@
    ],
    "errors": [
     1.360431e-08,
-    8.645639e-10,
+    8.64564e-10,
     5.44782e-11
    ],
    "design": 4.0,
@@ -4587,7 +4587,7 @@
    "design": 4.0,
    "min_order": 3.7,
    "max_order": null,
-   "order": 3.982976,
+   "order": 3.982977,
    "pass": true
   },
   {
@@ -4627,13 +4627,13 @@
    ],
    "errors": [
     1.568299e-08,
-    9.984215e-10,
-    6.296291e-11
+    9.984212e-10,
+    6.296297e-11
    ],
    "design": 4.0,
    "min_order": 3.7,
    "max_order": null,
-   "order": 3.987075,
+   "order": 3.987073,
    "pass": true
   },
   {
@@ -4776,6 +4776,29 @@
   },
   {
    "section": "particles",
+   "method": "RK4, exponential",
+   "cells": "",
+   "error": "max position error, exponential integration, tau = 0.002, dt/tau = 12.5 to 3.1",
+   "dim": 3,
+   "test": "ParticleOrder.ExponentialIntegrationOfRelaxationsStifferThanTheStep",
+   "n": [
+    20.0,
+    40.0,
+    80.0
+   ],
+   "errors": [
+    2.342306e-06,
+    3.519519e-07,
+    4.716614e-08
+   ],
+   "design": 3.0,
+   "min_order": 2.6,
+   "max_order": null,
+   "order": 2.899555,
+   "pass": true
+  },
+  {
+   "section": "particles",
    "method": "RK4",
    "cells": "",
    "error": "max velocity error, Schiller-Naumann step response",
@@ -4810,7 +4833,7 @@
     40.0
    ],
    "errors": [
-    2.554768e-05,
+    2.554769e-05,
     2.649333e-06,
     2.999685e-07
    ],
@@ -4962,31 +4985,8 @@
    "section": "particles",
    "method": "RK4, exponential",
    "cells": "",
-   "error": "max position error, exponential integration, tau = 0.002, dt/tau = 12.5 to 3.1",
-   "dim": 2,
-   "test": "ParticleOrder.ExponentialIntegrationOfRelaxationsStifferThanTheStep",
-   "n": [
-    20.0,
-    40.0,
-    80.0
-   ],
-   "errors": [
-    2.342306e-06,
-    3.519519e-07,
-    4.716614e-08
-   ],
-   "design": 3.0,
-   "min_order": 2.6,
-   "max_order": null,
-   "order": 2.899555,
-   "pass": true
-  },
-  {
-   "section": "particles",
-   "method": "RK4, exponential",
-   "cells": "",
    "error": "max velocity error, exponential integration, tau = 0.002, dt/tau = 12.5 to 3.1",
-   "dim": 2,
+   "dim": 3,
    "test": "ParticleOrder.ExponentialIntegrationOfRelaxationsStifferThanTheStep",
    "n": [
     20.0,

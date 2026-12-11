@@ -555,6 +555,22 @@ TEST(InputUpgradeTest, VtkhdfOutputWithoutSeriesGetsANotice) {
     }
 }
 
+TEST(InputUpgradeTest, TenoSnapshotsWithoutHighOrderGetANotice) {
+    const std::string entry = "[[write_data]]\nprefix = \"flow\"\ninterval = 10\nseries = true\n";
+    const std::vector<std::string> notes = input_upgrade::notices(entry);
+    ASSERT_EQ(notes.size(), 1u);
+    EXPECT_NE(notes[0].find("flow_high_order"), std::string::npos) << notes[0];
+    EXPECT_NE(notes[0].find("high_order = false"), std::string::npos) << notes[0];
+    EXPECT_EQ(input_upgrade::notices("[numerics.face_reconstruction]\ntype = \"TENO\"\n" + entry + "format = \"vtu\"\n").size(),
+              1u);
+    // high_order set, a region, a format without the view, or no TENO gets none
+    for (const std::string & other :
+         {entry + "high_order = true\n", entry + "region = \"wall\"\n", entry + "format = \"xdmf\"\n",
+          "[numerics]\npreset = \"second_order\"\n" + entry, "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n" + entry}) {
+        EXPECT_TRUE(input_upgrade::notices(other).empty()) << other;
+    }
+}
+
 TEST(InputUpgradeTest, TheLesPresetsIntegratorGetsANotice) {
     const std::vector<std::string> notes = input_upgrade::notices("[run]\nt_stop = 1.0\n[numerics]\npreset = \"les\"\n");
     ASSERT_EQ(notes.size(), 1u);
@@ -565,4 +581,80 @@ TEST(InputUpgradeTest, TheLesPresetsIntegratorGetsANotice) {
     ASSERT_EQ(with_cfl.size(), 1u);
     EXPECT_NE(with_cfl[0].find("the cfl this input sets"), std::string::npos) << with_cfl[0];
     EXPECT_EQ(with_cfl[0].find("[run] cfl = 0.8"), std::string::npos) << with_cfl[0];
+}
+
+TEST(InputUpgradeTest, LowercaseParticleQuantityNamesBecomeUppercaseWithTheirReferences) {
+    const std::string text = "[particles]\ntype = \"tracer\"\n\n"
+                             "[[particles.quantities]]\nname = \"turns\"   # about the center\n"
+                             "winding = {point = [0.25, 0.25]}\n\n"
+                             "[[particles.quantities]]\nname = \"speed_max\"\nmax = \"hypot(U_X, U_Y)\"\n"
+                             "while = \"turns > 1 and in(turns) > 0\"\n\n"
+                             "[[particles.probes]]\nname = \"turns\"\nregion = \"turns\"\n"
+                             "fields = [\n    \"turns\",\n    \"speed_max / max(turns, 1)\",\n]\n";
+    const std::string expected = "[particles]\ntype = \"tracer\"\n\n"
+                                 "[[particles.quantities]]\nname = \"TURNS\"   # about the center\n"
+                                 "winding = {point = [0.25, 0.25]}\n\n"
+                                 "[[particles.quantities]]\nname = \"SPEED_MAX\"\nmax = \"hypot(U_X, U_Y)\"\n"
+                                 "while = \"TURNS > 1 and in(turns) > 0\"\n\n"
+                                 "[[particles.probes]]\nname = \"turns\"\nregion = \"turns\"\n"
+                                 "fields = [\n    \"TURNS\",\n    \"SPEED_MAX / max(TURNS, 1)\",\n]\n";
+    bool reformatted = true;
+    std::vector<Finding> findings;
+    EXPECT_EQ(upgrade(text, reformatted, findings), expected);
+    EXPECT_FALSE(reformatted);
+    ASSERT_EQ(findings.size(), 2u);
+    EXPECT_EQ(findings[0].key, "particles.quantities[0].name");
+    EXPECT_EQ(findings[0].line, 5u);
+    EXPECT_EQ(findings[0].suggestion, "TURNS");
+    EXPECT_EQ(findings[1].suggestion, "SPEED_MAX");
+    findings.clear();
+    EXPECT_EQ(upgrade(expected, reformatted, findings), expected);
+    EXPECT_TRUE(findings.empty());
+}
+
+TEST(InputUpgradeTest, AParticleQuantityWhoseUppercaseNameIsTakenIsLeftForTheUser) {
+    const std::string text = "[[particles.quantities]]\nname = \"t\"\nintegral = \"1\"\n";
+    bool reformatted = true;
+    std::vector<Finding> findings;
+    EXPECT_EQ(upgrade(text, reformatted, findings), text);
+    ASSERT_EQ(findings.size(), 1u);
+    EXPECT_NE(findings[0].message.find("by hand"), std::string::npos) << findings[0].message;
+}
+
+TEST(InputUpgradeTest, LowercaseMonitoredValuesAndReductionColumnsBecomeUppercase) {
+    const std::string text = "[[probes]]\nname = \"outlet\"\nreductions = [\"mean\"]\n"
+                             "spectra = {fields = [\"mean_P\", \"RHO\"], length = 1.0}\n\n"
+                             "[statistics.convergence]\nsignals = [\n    \"integrals_enstrophy\",  # the dissipation\n"
+                             "    \"forces_wing_Fy_viscous\",\n]\n\n"
+                             "[[triggers]]\nwhen = \"forces_wing_Fx_pressure > 1 and outlet_mean_T < max(t, 2)\"\n"
+                             "do = [\"stop\", \"log {convergence_integrals_enstrophy_n_eff} at {integrals_les_C}\"]\n\n"
+                             "[[triggers]]\nwhen = \"convergence_converged\"\ndo = \"checkpoint\"\n";
+    const std::string expected = "[[probes]]\nname = \"outlet\"\nreductions = [\"mean\"]\n"
+                                 "spectra = {fields = [\"MEAN_P\", \"RHO\"], length = 1.0}\n\n"
+                                 "[statistics.convergence]\nsignals = [\n    \"integrals_ENSTROPHY\",  # the dissipation\n"
+                                 "    \"forces_wing_F_Y_VISCOUS\",\n]\n\n"
+                                 "[[triggers]]\nwhen = \"forces_wing_F_X_PRESSURE > 1 and outlet_MEAN_T < max(t, 2)\"\n"
+                                 "do = [\"stop\", \"log {convergence_integrals_ENSTROPHY_N_EFF} at {integrals_LES_C}\"]\n\n"
+                                 "[[triggers]]\nwhen = \"convergence_CONVERGED\"\ndo = \"checkpoint\"\n";
+    bool reformatted = true;
+    std::vector<Finding> findings;
+    EXPECT_EQ(upgrade(text, reformatted, findings), expected);
+    EXPECT_FALSE(reformatted);
+    std::vector<std::string> keys;
+    for (const Finding & f : findings) keys.push_back(f.key);
+    EXPECT_EQ(keys, (std::vector<std::string>{"triggers[0].when", "triggers[1].when", "triggers[0].do",
+                                              "statistics.convergence.signals", "probes[0].spectra.fields"}));
+    EXPECT_EQ(findings[0].line, 13u);
+    EXPECT_NE(findings[0].message.find("\"outlet_mean_T\" is now \"outlet_MEAN_T\""), std::string::npos)
+        << findings[0].message;
+    findings.clear();
+    EXPECT_EQ(upgrade(expected, reformatted, findings), expected);
+    EXPECT_TRUE(findings.empty());
+}
+
+TEST(InputUpgradeTest, AReactorInputGetsANoticeOfTheUppercasePressureColumn) {
+    const std::vector<std::string> notes = input_upgrade::notices("[reactor]\nT = 1000.0\n");
+    ASSERT_EQ(notes.size(), 1u);
+    EXPECT_NE(notes[0].find("column as P"), std::string::npos) << notes[0];
+    EXPECT_TRUE(input_upgrade::notices("[run]\n[numerics]\npreset = \"high_order\"\n").empty());
 }

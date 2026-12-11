@@ -16,6 +16,7 @@
 #include <Kokkos_Core.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -34,6 +35,7 @@
 #include "example_inputs.h"
 #include "json.h"
 #include "particles.h"
+#include "run_log.h"
 #include "solver.h"
 #include "step_graph_guard.h"
 #include "test_fixtures.h"
@@ -298,6 +300,7 @@ struct Outcome {
     std::map<std::string, std::string> files;
     std::vector<std::string> log;
     std::vector<std::string> warnings;
+    double wall_stepping = 0.0, wall_capture = 0.0;  // the end record's
 };
 
 /** @brief Distributed runs with particles step on the host, which moves the particles between ranks. */
@@ -340,6 +343,8 @@ Outcome run_case(const std::string & name, const Case & c, int depth) {
             o.error = e.what();
         }
         const bool captures = c.capture_fault == Solver::CaptureFault::NONE ||
+                              c.capture_fault == Solver::CaptureFault::LEGACY_STREAM_ONCE ||
+                              c.capture_fault == Solver::CaptureFault::SLOW ||
                               c.capture_fault == Solver::CaptureFault::CONDITIONAL_NODES;
         if (depth > 0 && captures) expect_capturable(guard, solver);
         solver.copy_device_to_host();
@@ -356,6 +361,8 @@ Outcome run_case(const std::string & name, const Case & c, int depth) {
         o.rejected = solver.get_rejected_steps();
         o.queued = solver.get_queued_steps();
     }
+    // Rank 0 keeps a distributed run's log open, and NFS shows other nodes an open file's old contents
+    run_log::close();
     comm::barrier();
     if (comm::is_root()) fs::remove("STOP");
     // Messages name the run's files
@@ -373,6 +380,10 @@ Outcome run_case(const std::string & name, const Case & c, int depth) {
                 const json::Value v = json::parse(line);
                 if (v["type"].string == "progress" || v["type"].string == "event") o.log.push_back(strip(without_timing(v)));
                 if (v["type"].string == "warning") o.warnings.push_back(v["message"].string);
+                if (v["type"].string == "end") {
+                    o.wall_stepping = v["wall_stepping"].number;
+                    if (const json::Value * capture = v.find("wall_capture")) o.wall_capture = capture->number;
+                }
             }
         } else if (file.find(".csv") != std::string::npos || file.find(".restart") != std::string::npos ||
                    file.find(".vtu") != std::string::npos) {
@@ -595,7 +606,7 @@ TEST(StepQueueTest, KineticEnergyBudgetIsStagedWithoutStoppingTheDevice) {
     c.distributed = comm::size() > 1;
     const Outcome o = expect_queue_invariant("budget", c);
     if (comm::is_root()) {
-        EXPECT_NE(o.files.at("integrals.csv").find("eps_numerical"), std::string::npos);
+        EXPECT_NE(o.files.at("integrals.csv").find("EPS_NUMERICAL"), std::string::npos);
     }
     Case bare = c;
     bare.extra = "check_interval = 1000\n";
@@ -787,6 +798,43 @@ TEST(StepQueueTest, ProbesAreStagedWithoutStoppingTheDevice) {
     Case bare = c;
     bare.extra = "check_interval = 1000\n";
     EXPECT_EQ(run_case("probes", c, 3).queued, run_case("bare", bare, 3).queued);
+}
+
+TEST(StepQueueTest, ProbesOfReductionsAloneAreReducedOnTheDevice) {
+    // No samples written: the step graph reduces them and stages the reductions alone, which the host writes as it
+    // writes its own; the wall's extrema alone still take its measure
+    Case c;
+    c.run = "n_steps = 20\ncfl = 0.5\n";
+    const std::string disk = std::string("{type = \"") + (N_DIM == 2 ? "disk" : "sphere") + "\", center = " +
+                             point_of("0.4", "0.5", "0.2") + ", radius = 0.3}";
+    c.extra = "check_interval = 1000\n"
+              "[[probes]]\nname = \"line\"\ninterval = 3\nstart = " + point_of("0.1", "0.3", "0.2") +
+              "\nend = " + point_of("0.9", "0.6", "0.2") + "\nn_points = 9\nfields = [\"RHO\", \"P\"]\nsamples = false\n"
+              "sampling = \"point\"\nreductions = [\"integral\", \"mean\", \"favre\", \"rms\", \"min\", \"max\"]\n"
+              "reductions_file = \"{dir}/line.csv\"\n"
+              "[[probes]]\nname = \"wall\"\ninterval = 2\nboundary = \"bottom\"\nfields = [\"P\", \"MASS_FLUX\"]\n"
+              "samples = false\nreductions = [\"max\"]\nreductions_file = \"{dir}/wall.csv\"\n"
+              "[[probes]]\nname = \"disk\"\nregion = " + disk + "\nfields = [\"RHO\", \"T\"]\ninterval = 4\n"
+              "reductions = [\"integral\", \"mean\"]\nreductions_file = \"{dir}/disk.csv\"\n";
+    c.distributed = comm::size() > 1;
+    const Outcome o = expect_queue_invariant("reduced_probes", c);
+    if (comm::is_root()) {
+        for (const std::string file : {"line.csv", "wall.csv", "disk.csv"}) {
+            const std::string & rows = o.files.at(file);
+            EXPECT_GE(std::count(rows.begin(), rows.end(), '\n'), 5) << file;
+        }
+        // The wall's measure: its length (2D) or area (3D)
+        const std::string & rows = o.files.at("wall.csv");
+        std::istringstream row(rows.substr(rows.find("\n2,") + 1));
+        std::string step, t, measure;
+        std::getline(row, step, ',');
+        std::getline(row, t, ',');
+        std::getline(row, measure, ',');
+        EXPECT_NEAR(std::stod(measure), N_DIM == 2 ? 1.0 : 0.4, 1e-6);
+    }
+    Case bare = c;
+    bare.extra = "check_interval = 1000\n";
+    EXPECT_EQ(run_case("reduced_probes", c, 3).queued, run_case("bare", bare, 3).queued);
 }
 
 TEST(StepQueueTest, RowsOfRunsWithBoundariesOfTRunAhead) {
@@ -1075,7 +1123,7 @@ TEST(StepQueueTest, ConvergenceSamplesEveryMonitorRow) {
               "point = " + point_of("0.6", "0.5", "0.2") + "\n"
               "[[forces]]\nzone = \"bottom\"\nfile = \"{dir}/forces.csv\"\ninterval = 5\n"
               "[integrals]\nfile = \"{dir}/integrals.csv\"\ninterval = 2\n"
-              "[statistics.convergence]\nsignals = [\"integrals_kinetic_energy\", \"forces_bottom_Fy_pressure\", "
+              "[statistics.convergence]\nsignals = [\"integrals_KINETIC_ENERGY\", \"forces_bottom_F_Y_PRESSURE\", "
               "\"pt_P\"]\nmin_samples = 10\nbatches = 4\nfile = \"{dir}/convergence.csv\"\n";
     c.distributed = comm::size() > 1;
     const Outcome o = expect_queue_invariant("convergence", c);
@@ -1102,7 +1150,7 @@ TEST(StepQueueTest, TriggersOnConvergenceAreEvaluatedOnTheDevice) {
         "point = " + point_of("0.6", "0.5", "0.2") + "\n"
         "[integrals]\nfile = \"{dir}/integrals.csv\"\ninterval = 2\n"
         "[statistics]\ninterval = 2\nt_start = 1.5\nfields = [\"P\"]\n"
-        "[statistics.convergence]\nsignals = [\"integrals_kinetic_energy\", \"pt_P\"]\nmin_samples = 10\n"
+        "[statistics.convergence]\nsignals = [\"integrals_KINETIC_ENERGY\", \"pt_P\"]\nmin_samples = 10\n"
         "batches = 4\ntolerance = 0.5\nfile = \"{dir}/convergence.csv\"\n";
     c.extra = convergence;
     c.distributed = comm::size() > 1;
@@ -1121,6 +1169,55 @@ TEST(StepQueueTest, TriggersOnConvergenceAreEvaluatedOnTheDevice) {
     at_step.extra = convergence + "[[triggers]]\nname = \"values\"\nwhen = \"step == " + std::to_string(at) +
                     "\"\ndo = \"checkpoint\"\n";
     EXPECT_EQ(run_case("convergence_triggers", c, 3).queued, run_case("convergence_triggers_at_step", at_step, 3).queued);
+}
+
+// A trigger on the progress rows' residuals reads, from the step after a row, the residuals the host computed at it,
+// and the queue stops at every row for them: the run stops after the first row whose residuals are all at or below
+// the condition's, wherever the device runs ahead, and the firing records them by their names. Catches the device
+// reading stale residuals, residuals under each other's names, or a stop at another step.
+TEST(StepQueueTest, TriggersOnResidualsStopAfterTheRowThatMeetsThem) {
+    Case c;
+    c.run = "n_steps = 60\ncfl = 0.5\n";
+    c.extra = "check_interval = 5\n";
+    c.distributed = comm::size() > 1;
+    const Outcome reference = run_case("residual_triggers_reference", c, 0);
+    std::vector<std::pair<uint64_t, std::array<double, 3>>> rows;
+    // Outcome::log's lines are without_timing's: members as name:value, numbers to 17 digits
+    const auto number = [](const std::string & line, const std::string & name, const size_t from = 0) {
+        for (size_t at = line.find(name + ":", from); at != std::string::npos; at = line.find(name + ":", at + 1)) {
+            if (at > 0 && (line[at - 1] == '{' || line[at - 1] == ',')) return std::stod(line.substr(at + name.size() + 1));
+        }
+        return std::numeric_limits<double>::quiet_NaN();
+    };
+    for (const std::string & line : reference.log) {
+        const size_t r = line.find("residuals:{");
+        if (line.find("type:\"progress\"") == std::string::npos || r == std::string::npos) continue;
+        rows.push_back({uint64_t(number(line, "step")), {number(line, "rho", r), number(line, "momentum", r), number(line, "energy", r)}});
+    }
+    // Every rank reads the run's one log, so root's row alone sets the thresholds
+    const bool sets = comm::is_root() && rows.size() > 6;
+    std::vector<double> at = comm::allgatherv(sets ? std::vector<double>(rows[6].second.begin(), rows[6].second.end())
+                                                   : std::vector<double>{});
+    ASSERT_EQ(at.size(), 3u);
+    char when[256];
+    std::snprintf(when, sizeof when, "residuals_RHO <= %.17g and residuals_MOMENTUM <= %.17g and residuals_ENERGY <= %.17g",
+                  at[0], at[1], at[2]);
+    c.extra += std::string("[[triggers]]\nname = \"steady\"\nwhen = \"") + when + "\"\ndo = \"stop\"\n";
+    const Outcome o = expect_queue_invariant("residual_triggers", c);
+    if (!comm::is_root()) return;
+    const auto met = std::find_if(rows.begin(), rows.end(), [&](const auto & row) {
+        return row.second[0] <= at[0] && row.second[1] <= at[1] && row.second[2] <= at[2];
+    });
+    EXPECT_EQ(o.step, met->first + 1);
+    bool fired = false;
+    for (const std::string & line : o.log) {
+        if (line.find("kind:\"trigger\"") == std::string::npos) continue;
+        fired = true;
+        EXPECT_EQ(number(line, "residuals_RHO"), met->second[0]) << line;
+        EXPECT_EQ(number(line, "residuals_MOMENTUM"), met->second[1]) << line;
+        EXPECT_EQ(number(line, "residuals_ENERGY"), met->second[2]) << line;
+    }
+    EXPECT_TRUE(fired);
 }
 
 /**
@@ -1169,7 +1266,7 @@ TEST(StepQueueTest, ConvergenceHistoriesOutgrowingTheirDeviceMemoryStopTheQueueO
                                     "[integrals]\nfile = \"{dir}/integrals.csv\"\ninterval = 1\n"
                                     "[[probes]]\nname = \"pt\"\nfile = \"{dir}/pt.csv\"\ninterval = 7\nfields = [\"P\"]\n"
                                     "point = " + point_of("0.6", "0.5", "0.2") + "\n"
-                                    "[statistics.convergence]\nsignals = [\"integrals_kinetic_energy\", \"pt_P\"]\n"
+                                    "[statistics.convergence]\nsignals = [\"integrals_KINETIC_ENERGY\", \"pt_P\"]\n"
                                     "file = \"{dir}/convergence.csv\"\n";
     c.extra = convergence;
     c.distributed = comm::size() > 1;
@@ -1178,7 +1275,7 @@ TEST(StepQueueTest, ConvergenceHistoriesOutgrowingTheirDeviceMemoryStopTheQueueO
     ASSERT_GT(at, 0u);
     // Sokal's window (5 tau) spans more than one device chunk of 256 lags
     if (comm::is_root()) {
-        EXPECT_GT(5.0 * value_at(reference, "convergence.csv", "integrals_kinetic_energy_tau", at), 256.0);
+        EXPECT_GT(5.0 * value_at(reference, "convergence.csv", "integrals_KINETIC_ENERGY_TAU", at), 256.0);
     }
     c.extra = convergence + "[[triggers]]\nname = \"values\"\nwhen = \"" + when + "\"\ndo = \"checkpoint\"\n";
     const Outcome o = expect_queue_invariant("convergence_room", c);
@@ -1201,9 +1298,9 @@ TEST(StepQueueTest, ConvergenceHistoryStopsTheQueueAtTheSampleItsDeviceMemoryHas
         Case c;
         c.run = "n_steps = " + std::to_string(n_steps) + "\ncfl = 0.5\n";
         c.extra = "check_interval = 100000\n[integrals]\nfile = \"{dir}/integrals.csv\"\ninterval = 1\n"
-                  "[statistics.convergence]\nsignals = [\"integrals_kinetic_energy\"]\nfile = \"{dir}/convergence.csv\"\n"
+                  "[statistics.convergence]\nsignals = [\"integrals_KINETIC_ENERGY\"]\nfile = \"{dir}/convergence.csv\"\n"
                   "[[triggers]]\nname = \"never\"\ndo = \"stop\"\nwhen = \"" +
-                  std::string(convergence ? "convergence_integrals_kinetic_energy_samples < 0" : "step < 0") + "\"\n";
+                  std::string(convergence ? "convergence_integrals_KINETIC_ENERGY_SAMPLES < 0" : "step < 0") + "\"\n";
         c.distributed = comm::size() > 1;
         const std::string name = "convergence_capacity_" + std::to_string(n_steps) + (convergence ? "" : "_host");
         return run_case(name, c, 3).queued;
@@ -1224,7 +1321,7 @@ TEST(StepQueueTest, ConvergenceRestartedFromACheckpointGoesOnOnTheDevice) {
         "[[probes]]\nname = \"pt\"\nfile = \"{dir}/pt.csv\"\ninterval = 3\nfields = [\"P\"]\n"
         "point = " + point_of("0.6", "0.5", "0.2") + "\n"
         "[integrals]\nfile = \"{dir}/integrals.csv\"\ninterval = 2\n"
-        "[statistics.convergence]\nsignals = [\"integrals_kinetic_energy\", \"forces_bottom_Fy_pressure\", \"pt_P\"]\n"
+        "[statistics.convergence]\nsignals = [\"integrals_KINETIC_ENERGY\", \"forces_bottom_F_Y_PRESSURE\", \"pt_P\"]\n"
         "min_samples = 10\nbatches = 4\nfile = \"{dir}/convergence.csv\"\n";
     c.extra = convergence;
     c.distributed = comm::size() > 1;
@@ -1554,7 +1651,7 @@ TEST(StepQueueTest, TriggersAreEvaluatedWithoutStoppingTheDevice) {
     c.run = "n_steps = 40\ncfl = 0.5\n";
     c.extra = RESTARTS + "[integrals]\nfile = \"{dir}/integrals.csv\"\ninterval = 2\n"
               "[[triggers]]\nname = \"held\"\nwhen = \"t > 0.05\"\nfor = 0.04\ndo = \"checkpoint\"\n"
-              "[[triggers]]\nname = \"energy\"\nwhen = \"integrals_kinetic_energy > 0 and step % 6 < 3\"\nrepeat = true\n"
+              "[[triggers]]\nname = \"energy\"\nwhen = \"integrals_KINETIC_ENERGY > 0 and step % 6 < 3\"\nrepeat = true\n"
               "do = \"checkpoint\"\n"
               "[[triggers]]\nname = \"late\"\nwhen = \"step >= 31\"\ndo = \"stop\"\n";
     c.distributed = comm::size() > 1;
@@ -1622,7 +1719,7 @@ TEST(StepQueueTest, TriggersOfProbeReductionsAreReducedOnTheDevice) {
     c.distributed = comm::size() > 1;
     const Outcome reference = run_case("probe_reductions_reference", c, 0);
     const std::string when =
-        written_at(reference, "line", {"integral_P", "mean_P", "favre_P", "rms_P", "min_P", "max_RHO"}, "pt", "P", 18) +
+        written_at(reference, "line", {"INTEGRAL_P", "MEAN_P", "FAVRE_P", "RMS_P", "MIN_P", "MAX_RHO"}, "pt", "P", 18) +
         " and step % 3 == 1";
     c.extra = probes + "[[triggers]]\nname = \"values\"\nwhen = \"" + when + "\"\ndo = \"stop\"\n";
     const Outcome o = expect_queue_invariant("probe_reductions", c);
@@ -1630,6 +1727,52 @@ TEST(StepQueueTest, TriggersOfProbeReductionsAreReducedOnTheDevice) {
     Case at_step = c;
     at_step.extra = probes + "[[triggers]]\nname = \"values\"\nwhen = \"step == 19\"\ndo = \"stop\"\n";
     EXPECT_EQ(run_case("probe_reductions", c, 3).queued, run_case("probe_reductions_at_step", at_step, 3).queued);
+}
+
+TEST(StepQueueTest, RegionReductionsInConditionsAreReducedOnTheDeviceEveryStep) {
+    // max(P, "domain") in a condition: the run's own probe of the region, written nowhere, reduced every step on the
+    // device, so the queue stops only where the condition first holds, the step a [[probes]] of the region says
+    Case c;
+    c.run = "n_steps = 40\ncfl = 0.5\n";
+    c.distributed = comm::size() > 1;
+    c.extra = "check_interval = 1000\n" + RESTARTS +
+              "[[probes]]\nname = \"whole\"\nregion = \"domain\"\nfields = [\"P\"]\ninterval = 1\n"
+              "reductions = [\"max\"]\nreductions_file = \"{dir}/whole.csv\"\n";
+    const Outcome reference = run_case("region_triggers_reference", c, 0);
+    std::vector<double> p;
+    if (comm::is_root()) {
+        std::istringstream in(reference.files.at("whole.csv"));
+        for (std::string line; std::getline(in, line);) {
+            if (line.empty() || !std::isdigit(static_cast<unsigned char>(line[0]))) continue;
+            p.push_back(std::stod(line.substr(line.rfind(',') + 1)));
+        }
+    }
+    p = comm::allgatherv(p);
+    // The pulse decays: the first step after the fifth below every earlier one
+    size_t k = 5;
+    while (k < p.size() && !(p[k] < *std::min_element(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(k)))) k++;
+    ASSERT_LT(k, p.size() - 1);
+    const double threshold = 0.5 * (p[k] + *std::min_element(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(k)));
+    std::ostringstream trigger;
+    trigger << std::setprecision(17) << "[[triggers]]\nname = \"decayed\"\nwhen = 'max(P, \"domain\") < " << threshold
+            << "'\ndo = [\"stop\", \"log peak {max(P, 'domain')}\"]\n";
+    c.extra = "check_interval = 1000\n" + RESTARTS + trigger.str();
+    const Outcome o = expect_queue_invariant("region_triggers", c);
+    // The first row is the start's, at step 0
+    EXPECT_EQ(o.step, k);
+    for (const auto & [file, contents] : o.files) EXPECT_EQ(file.find("trigger_region"), std::string::npos) << file;
+    if (comm::is_root()) {
+        bool read = false, logged = false;
+        for (const auto & line : o.log) {
+            read = read || line.find("values:{max(P, \"domain\"):") != std::string::npos;
+            logged = logged || line.find("text:\"peak ") != std::string::npos;
+        }
+        EXPECT_TRUE(read && logged);
+    }
+    Case at_step = c;
+    at_step.extra = "check_interval = 1000\n" + RESTARTS + "[[triggers]]\nname = \"decayed\"\nwhen = \"step == " +
+                    std::to_string(k) + "\"\ndo = \"stop\"\n";
+    EXPECT_EQ(run_case("region_triggers", c, 3).queued, run_case("region_triggers_at_step", at_step, 3).queued);
 }
 
 TEST(StepQueueTest, TriggersOfAveragedAndStatisticsProbesAreReducedOnTheDevice) {
@@ -1653,17 +1796,17 @@ TEST(StepQueueTest, TriggersOfAveragedAndStatisticsProbesAreReducedOnTheDevice) 
         "start = " + point_of("0.1", "0.3", "0.2") + "\nend = " + point_of("0.9", "0.6", "0.2") + "\nn_points = 7\n"
         "reductions = [\"min\", \"max\"]\nreductions_file = \"{dir}/ci_reductions.csv\"\n";
     // Beyond +-DBL_MAX: the extrema of no interval
-    const std::string no_interval = "[[triggers]]\nname = \"no_interval\"\nwhen = \"ci_min_CI_MEAN_P > "
-                                    "1.7976931348623157e308 and ci_max_CI_MEAN_P < -1.7976931348623157e308 and "
+    const std::string no_interval = "[[triggers]]\nname = \"no_interval\"\nwhen = \"ci_MIN_CI_MEAN_P > "
+                                    "1.7976931348623157e308 and ci_MAX_CI_MEAN_P < -1.7976931348623157e308 and "
                                     "step == 3\"\ndo = \"checkpoint\"\n";
     c.extra = probes;
     c.distributed = comm::size() > 1;
     const Outcome reference = run_case("averaged_reductions_reference", c, 0);
     const std::string when = written_at(reference, "line",
-                                        {"integral_MEAN_P", "mean_MEAN_P", "favre_MEAN_P", "rms_MEAN_P", "min_MEAN_P",
-                                         "max_MEAN_RHO"},
+                                        {"INTEGRAL_MEAN_P", "MEAN_MEAN_P", "FAVRE_MEAN_P", "RMS_MEAN_P", "MIN_MEAN_P",
+                                         "MAX_MEAN_RHO"},
                                         "pt", "MEAN_P", 18) +
-                             " and " + written_at(reference, "ci", {"min_CI_MEAN_P"}, "pt", "MEAN_P", 18) +
+                             " and " + written_at(reference, "ci", {"MIN_CI_MEAN_P"}, "pt", "MEAN_P", 18) +
                              " and step % 3 == 2";
     c.extra = probes + no_interval + "[[triggers]]\nname = \"values\"\nwhen = \"" + when + "\"\ndo = \"checkpoint\"\n";
     const Outcome o = expect_queue_invariant("averaged_reductions", c);
@@ -1707,7 +1850,7 @@ TEST(StepQueueTest, TriggersOfMovingRegionProbesAreReducedOnTheDevice) {
     std::vector<double> measures;
     if (comm::is_root()) {
         for (uint64_t step = 0; step <= 60; step += 3) {
-            measures.push_back(value_at(reference, "disk_reductions.csv", N_DIM == 2 ? "area" : "volume", step));
+            measures.push_back(value_at(reference, "disk_reductions.csv", N_DIM == 2 ? "AREA" : "VOLUME", step));
         }
     }
     measures = comm::allgatherv(measures);
@@ -1717,13 +1860,13 @@ TEST(StepQueueTest, TriggersOfMovingRegionProbesAreReducedOnTheDevice) {
         if (out != 0 && measures[k] > 0.0 && measures[k - 1] > 0.0) back = 3 * k;
     }
     ASSERT_NE(back, 0u) << "the disk does not leave the box and come back";
-    const std::vector<std::string> names = {"integral_P", "mean_P", "favre_P", "rms_P", "min_P", "max_RHO"};
+    const std::vector<std::string> names = {"INTEGRAL_P", "MEAN_P", "FAVRE_P", "RMS_P", "MIN_P", "MAX_RHO"};
     const std::string when = written_at(reference, "disk", names, "pt", "P", 6) + " and " +
                              written_at(reference, "mean_disk",
-                                        {"integral_MEAN_P", "mean_MEAN_P", "favre_MEAN_P", "rms_MEAN_P", "min_MEAN_P",
-                                         "max_MEAN_RHO"},
+                                        {"INTEGRAL_MEAN_P", "MEAN_MEAN_P", "FAVRE_MEAN_P", "RMS_MEAN_P", "MIN_MEAN_P",
+                                         "MAX_MEAN_RHO"},
                                         "pt", "P", 6) +
-                             " and " + written_at(reference, "hot", {"integral_P", "max_P"}, "pt", "P", 6) +
+                             " and " + written_at(reference, "hot", {"INTEGRAL_P", "MAX_P"}, "pt", "P", 6) +
                              " and step % 3 == 2";
     const std::string when_back = written_at(reference, "disk", names, "pt", "P", back) + " and step % 3 == 2";
     const auto triggers = [&](const std::string & values, const std::string & again) {
@@ -1739,7 +1882,7 @@ TEST(StepQueueTest, TriggersOfMovingRegionProbesAreReducedOnTheDevice) {
             file << "restart_" << std::setw(6) << std::setfill('0') << step << ".restart";
             EXPECT_TRUE(o.files.count(file.str())) << file.str();
         }
-        EXPECT_NE(value_at(o, "disk_reductions.csv", "integral_RHO", 3), value_at(o, "disk_reductions.csv", "integral_RHO", 6));
+        EXPECT_NE(value_at(o, "disk_reductions.csv", "INTEGRAL_RHO", 3), value_at(o, "disk_reductions.csv", "INTEGRAL_RHO", 6));
     }
     Case at_step = c;
     at_step.extra = probes + triggers("step == 8", "step == " + std::to_string(back + 2));
@@ -1768,7 +1911,7 @@ TEST(StepQueueTest, TriggersOfTimeAveragesOfAMovingRegionAcrossTwoCellsAreReduce
     std::string triggers;
     for (uint64_t step = 3; step < 30; step += 3) {
         const std::string when =
-            written_at(reference, "dot", {"integral_MEAN_P", "mean_MEAN_P", "min_MEAN_P", "max_MEAN_P"}, "pt", "P", step) + " and step == " +
+            written_at(reference, "dot", {"INTEGRAL_MEAN_P", "MEAN_MEAN_P", "MIN_MEAN_P", "MAX_MEAN_P"}, "pt", "P", step) + " and step == " +
             std::to_string(step + 2);
         triggers += "[[triggers]]\nname = \"at_" + std::to_string(step) + "\"\nwhen = \"" + when + "\"\ndo = \"checkpoint\"\n";
     }
@@ -1808,7 +1951,7 @@ TEST(StepQueueTest, TriggersOfMovingRegionsStagedWhileTheyCoverNoCellAreReducedO
     std::vector<double> measures;
     if (comm::is_root()) {
         for (uint64_t step = 0; step <= 60; step += 2) {
-            measures.push_back(value_at(reference, "dot_reductions.csv", N_DIM == 2 ? "area" : "volume", step));
+            measures.push_back(value_at(reference, "dot_reductions.csv", N_DIM == 2 ? "AREA" : "VOLUME", step));
         }
     }
     measures = comm::allgatherv(measures);
@@ -1820,7 +1963,7 @@ TEST(StepQueueTest, TriggersOfMovingRegionsStagedWhileTheyCoverNoCellAreReducedO
     ASSERT_EQ(measures[0], 0.0) << "the dot is in the box at the start";
     ASSERT_NE(in, 0u) << "the dot does not enter the box";
     const std::string when =
-        written_at(reference, "dot", {"integral_P", "mean_P", "max_RHO"}, "pt", "P", in) + " and step % 2 == 1";
+        written_at(reference, "dot", {"INTEGRAL_P", "MEAN_P", "MAX_RHO"}, "pt", "P", in) + " and step % 2 == 1";
     c.extra = probes + "[[triggers]]\nname = \"entered\"\nwhen = \"" + when + "\"\ndo = \"stop\"\n";
     const Outcome o = expect_queue_invariant("dot_reductions", c);
     EXPECT_EQ(o.step, in + 1);
@@ -1930,7 +2073,7 @@ TEST(MPITest, GatedStepGraphsRunAsConditionalNodesDo) {
     c.distributed = true;
     const Outcome reference = run_case("gated_reference", c, 0);
     const std::string when =
-        written_at(reference, "line", {"integral_P", "mean_P", "favre_P", "rms_P", "min_P", "max_RHO"}, "pt", "P", 18) +
+        written_at(reference, "line", {"INTEGRAL_P", "MEAN_P", "FAVRE_P", "RMS_P", "MIN_P", "MAX_RHO"}, "pt", "P", 18) +
         " and step % 3 == 1";
     c.extra = probes + "[[triggers]]\nname = \"values\"\nwhen = \"" + when + "\"\ndo = \"stop\"\n";
     // Names of one length: restarts carry their run's record, with its length, in binary
@@ -1977,6 +2120,41 @@ TEST(StepQueueTest, AFailedStepGraphCaptureFallsBackToStepsKernelByKernel) {
         EXPECT_NE(fallback.warnings[0].find("no CUDA graph of the step"), std::string::npos) << fallback.warnings[0];
         EXPECT_NE(fallback.warnings[0].find(reported_by), std::string::npos) << fallback.warnings[0];
     }
+#endif
+}
+
+TEST(StepQueueTest, ACaptureThatAUnitsFirstKernelLaunchFailsIsTriedAgain) {
+#ifndef KOKKOS_ENABLE_CUDA
+    GTEST_SKIP() << "step graphs are captured in CUDA builds only";
+#else
+    if (Solver::are_cuda_graphs_off()) GTEST_SKIP() << "MALLARD_TEST_CUDA_GRAPHS=off";
+    // A unit's first kernel launch inside the capture copies its lock arrays on the legacy stream, which fails the
+    // capture at cudaStreamEndCapture: tried again after every unit's copy, the step graph is captured, unreported
+    Case c;
+    c.run = "n_steps = 12\ncfl = 0.5\n";
+    const Outcome host = run_case("first_launch_capture", c, 0);
+    c.capture_fault = Solver::CaptureFault::LEGACY_STREAM_ONCE;
+    const Outcome queued = run_case("first_launch_capture", c, 3);
+    expect_same(host, queued, "capture tried again");
+    EXPECT_GT(queued.graph_steps, 0u);
+    EXPECT_TRUE(queued.warnings.empty()) << queued.warnings[0];
+#endif
+}
+
+TEST(StepQueueTest, TheStepGraphsCaptureIsLeftOutOfTimeStepping) {
+#ifndef KOKKOS_ENABLE_CUDA
+    GTEST_SKIP() << "step graphs are captured in CUDA builds only";
+#else
+    if (Solver::are_cuda_graphs_off()) GTEST_SKIP() << "MALLARD_TEST_CUDA_GRAPHS=off";
+    // Loading device code can make a capture take longer than all the steps: the throughput leaves it out
+    Case c;
+    c.run = "n_steps = 12\ncfl = 0.5\n";
+    const Outcome quick = run_case("capture_timed", c, 3);
+    c.capture_fault = Solver::CaptureFault::SLOW;
+    const Outcome slow = run_case("capture_timed_slow", c, 3);
+    ASSERT_GT(slow.graph_steps, 0u);
+    EXPECT_GE(slow.wall_capture, 1.0);
+    EXPECT_LT(slow.wall_stepping, quick.wall_stepping + 0.5);
 #endif
 }
 

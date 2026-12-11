@@ -15,6 +15,7 @@
 #include <cctype>
 #include <filesystem>
 #include <map>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,6 +26,7 @@
 #include "memory_tracker.h"
 #include "numerics_preset.h"
 #include "provenance.h"
+#include "check.h"
 #include "solver.h"
 #include "test_fixtures.h"
 
@@ -192,7 +194,8 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"channel_inlet/input.toml", "second_order", 2, "", {}, ""},
     {"channel_inlet_data/input.toml", "second_order", 2, "", {}, ""},
     {"cylinder/input.toml", "high_order", 2, "",
-     {{"inlet", "farfield"}, {"outlet", "farfield"}, {"walls", "farfield"}, {"cylinder", "cylinder"}}, ""},
+     {{"inlet", "farfield"}, {"outlet", "farfield"}, {"walls", "farfield"}, {"cylinder", "cylinder"}},
+     "type = \"file\"\nfilename = \"cyl2d.msh\"\ntransform = {scale = 10.0, translate = [-5.0, -5.0]}\n"},
     {"detonation_1d/input.toml", "reacting", 2, DETONATION_INIT + "u = [0.0, 0.0]\n", {}, ""},
     {"detonation_2d/input.toml", "reacting", 2, DETONATION_INIT + "u = [0.0, 0.0]\n", {}, ""},
     {"detonation_3d/input_2d.toml", "reacting", 2, DETONATION_INIT + "u = [0.0, 0.0]\n", {}, ""},
@@ -207,6 +210,7 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"heated_duct/closed_upt.toml", "second_order", 2, "", {}, ""},
     {"heated_duct/input.toml", "second_order", 2, "", {}, ""},
     {"heated_wall/input.toml", "second_order", 2, "", {}, ""},
+    {"hydrogen_slab/input.toml", "high_order", 2, "", {}, ""},
     {"mallard/input.toml", "second_order", 2, "",
      {{"inlet", "inflow"}, {"outlet", "outflow"}, {"walls", "top"}, {"cylinder", "duck"}}, ""},
     {"mallard_logo/input.toml", "second_order", 2,
@@ -220,7 +224,13 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"particle_centrifuge/input.toml", "high_order", 2, "", {}, ""},
     {"particle_settling/input.toml", "second_order", 2, "", {}, ""},
     {"particle_settling/smoke.toml", "second_order", 2, "", {}, ""},
+    {"particle_step/flow.toml", "high_order", 2, "", {{"inner", "wall"}, {"outer", "inlet"}},
+     "type = \"annulus\"\nr_inner = 0.5\nr_outer = 25.0\nNtheta = 32\nNr = 8\n"},
+    {"particle_step/input.toml", "high_order", 2, "", {{"inner", "wall"}, {"outer", "inlet"}},
+     "type = \"annulus\"\nr_inner = 0.5\nr_outer = 25.0\nNtheta = 32\nNr = 8\n"},
     {"poiseuille_pipe/input.toml", "high_order", 2, "", {}, ""},
+    {"precursor_channel/input.toml", "les", 3, "type = \"constant\"\np = 17.857142857142858\nT = 1.0\nu = [1.0, 0.0, 0.0]\n", {}, ""},
+    {"precursor_channel/precursor.toml", "les", 3, "type = \"constant\"\np = 17.857142857142858\nT = 1.0\nu = [1.0, 0.0, 0.0]\n", {}, ""},
     {"pulsed_jet/input.toml", "high_order", 2, "", {}, ""},
     {"premixed_flame/input.toml", "reacting", 2, "", {}, ""},
     {"premixed_flame/ch4/input.toml", "reacting", 2, "", {}, ""},
@@ -235,10 +245,19 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"rotational_sector/sector.toml", "high_order", 2, "", {}, ""},
     {"sedov_axisymmetric/input.toml", "second_order", 2, "", {}, ""},
     {"shock_bubble_2d/input.toml", "second_order", 2, "", {}, ""},
+    {"shu_osher/entropy_stable.toml", "high_order", 2, "", {}, ""},
     {"shu_osher/input.toml", "high_order", 2, "", {}, ""},
     {"sod/input.toml", "high_order", 2, "", {}, ""},
+    {"taylor_couette_rotating/inertial.toml", "high_order", 2, "", {}, ""},
+    {"taylor_couette_rotating/input.toml", "high_order", 2, "", {}, ""},
     {"tracer_vortex/input.toml", "high_order", 2, "", {}, ""},
+    {"particle_cloud/input.toml", "high_order", 2, "", {}, ""},
     {"particle_vortex/input.toml", "high_order", 2, "", {}, ""},
+    {"methane_spray/input.toml", "reacting", 2, "", {}, ""},
+    {"particle_wake/flow.toml", "high_order", 2, "", {{"inner", "cylinder"}, {"outer", "farfield"}},
+     "type = \"annulus\"\nr_inner = 0.5\nr_outer = 25.0\nNtheta = 32\nNr = 8\n"},
+    {"particle_wake/input.toml", "high_order", 2, "", {{"inner", "cylinder"}, {"outer", "farfield"}},
+     "type = \"annulus\"\nr_inner = 0.5\nr_outer = 25.0\nNtheta = 32\nNr = 8\n"},
     {"source_regions/input.toml", "second_order", 2, "", {}, ""},
     {"hot_gas_regions/input.toml", "second_order", 2, "", {}, ""},
     {"sphere_axisymmetric/input.toml", "high_order", 2, "",
@@ -261,10 +280,15 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"counterflow_diffusion/input.toml", "reacting", 3, "",
      {{"inlet", "fuel"}, {"outlet", "oxidizer"}, {"walls", "side_y"}, {"cylinder", "sym_y"}, {"back", "sym_z"},
       {"front", "side_z"}}, ""},
+    {"counterflow_diffusion/flamelet.toml", "reacting", 3,
+     "type = \"analytical\"\np = \"101325\"\nT = \"300\"\nu = [\"0\", \"0\", \"0\"]\nZ = \"0.3\"\nC = \"burnt\"\n",
+     {{"inlet", "fuel"}, {"outlet", "oxidizer"}, {"walls", "side_y"}, {"cylinder", "sym_y"}, {"back", "sym_z"},
+      {"front", "side_z"}}, ""},
     {"detonation_3d/input.toml", "reacting", 3, DETONATION_INIT + "u = [0.0, 0.0, 0.0]\n", {}, ""},
+    {"droplet_turbulence/input.toml", "les", 3, "", {}, ""},
     {"ellipsoid/input.toml", "high_order", 3, "",
      {{"left", "inflow"}, {"right", "outflow"}, {"bottom", "symmetry_y"}, {"back", "symmetry_z"}, {"top", "lateral"},
-      {"front", "lateral"}},
+      {"front", "ellipsoid"}},
      "type = \"cartesian\"\nNx = 8\nNy = 8\nNz = 8\nLx = 2.0\nLy = 2.0\nLz = 2.0\n"},
     {"explosion_3d/input.toml", "high_order", 3, "", {}, ""},
     {"flame_turbulence/hit.toml", "les", 3, "", {}, ""},
@@ -281,11 +305,13 @@ const std::vector<ExampleCase> EXAMPLES = {
       {"back", "symmetry_z"}, {"front", "symmetry_y"}}, ""},
     {"sphere_re300/input.toml", "high_order", 3, "",
      {{"left", "inflow"}, {"right", "outflow"}, {"bottom", "lateral"}, {"top", "lateral"}, {"back", "lateral"},
-      {"front", "lateral"}},
+      {"front", "sphere"}},
      "type = \"cartesian\"\nNx = 8\nNy = 8\nNz = 8\nLx = 2.0\nLy = 2.0\nLz = 2.0\n"},
     {"taylor_green_3d/coarse.toml", "high_order", 3, "", {}, ""},
     {"taylor_green_3d/input.toml", "high_order", 3, "", {}, ""},
+    {"taylor_green_3d/mixed.toml", "high_order", 3, "", {}, ""},
     {"taylor_green_3d/remap.toml", "high_order", 3, "", {}, ""},
+    {"taylor_green_3d/scaling.toml", "high_order", 3, "", {}, ""},
     {"turbulent_inflow_duct/input.toml", "les", 3, "", {}, ""},
     {"vortex_ring_3d/coarse.toml", "high_order", 3,
      "type = \"constant\"\np = 0.7142857142857143\nT = 0.7142857142857143\nu = [0.0, 0.0, 0.0]\n", {}, ""},
@@ -304,7 +330,20 @@ const std::vector<ExampleCase> EXAMPLES = {
 std::vector<ExampleCase> examples_of_this_build() {
     std::vector<ExampleCase> list;
     for (const auto & c : EXAMPLES) {
-        if (c.dim == N_DIM) list.push_back(c);
+        if (c.dim != N_DIM) continue;
+#if !defined(Mallard_HAS_COOLPROP) || !defined(Mallard_HAS_HDF5)
+        const Input input = parse_input(example_path(c.file).string());
+#endif
+#ifndef Mallard_HAS_COOLPROP
+        if (input.contains("particles") && input.at("particles").contains("liquid") &&
+            input.at("particles").at("liquid").contains("fluid")) {
+            continue;  // a named liquid needs CoolProp
+        }
+#endif
+#ifndef Mallard_HAS_HDF5
+        if (input.contains("physics") && input.at("physics").contains("table")) continue;  // tables are HDF5
+#endif
+        list.push_back(c);
     }
     return list;
 }
@@ -356,8 +395,18 @@ INSTANTIATE_TEST_SUITE_P(Examples, ExampleUnderPreset, ::testing::ValuesIn(examp
 
 namespace {
 
-/** @brief The resolved input a run records in its provenance, and the state (and species) after the run. */
-std::pair<std::string, std::vector<double>> resolved_run(const Input & input) {
+/**
+ * @brief The resolved input a run records in its provenance, and the state (and
+ *        species) after the run, which writes its files in the directory `dir`.
+ */
+std::pair<std::string, std::vector<double>> resolved_run(const Input & input, const std::string & dir) {
+    const std::filesystem::path previous = std::filesystem::current_path();
+    std::filesystem::create_directory(dir);
+    std::filesystem::current_path(dir);
+    struct Back {
+        std::filesystem::path dir;
+        ~Back() { std::filesystem::current_path(dir); }
+    } back{previous};
     Solver solver;
     solver.init(input);
     const std::string resolved = json::parse(provenance::json())["input"]["resolved"].string;
@@ -373,12 +422,43 @@ std::pair<std::string, std::vector<double>> resolved_run(const Input & input) {
 
 } // namespace
 
-// The resolved input of every example runs bitwise as the example and resolves to
-// itself. Fails if writing out a default changes what setup does (a key whose
-// presence matters), a value is written out inexactly, or a key read is not recorded.
+// The resolved input of every example, outputs included, runs bitwise as the
+// example and resolves to itself. Fails if writing out a default changes what
+// setup does (a key whose presence matters), a value is written out inexactly, or
+// a key read is not recorded.
 TEST_P(ExampleUnderPreset, ResolvedInputRunsBitwiseTheSameAndResolvesToItself) {
-    const auto [resolved, state] = resolved_run(example_under_preset(GetParam(), 2, N_DIM == 3 ? 8 : 16));
-    const auto [again, state_again] = resolved_run(parse_toml(resolved));
+    const auto [resolved, state] = resolved_run(example_under_preset(GetParam(), 2, N_DIM == 3 ? 8 : 16, true), "example");
+    const auto [again, state_again] = resolved_run(parse_toml(resolved), "resolved");
     EXPECT_EQ(again, resolved);
     EXPECT_EQ(state_again, state);
+}
+
+namespace {
+
+/** @brief The key catalog's entries, one per key. */
+std::map<std::string, std::string> catalog_entries(const Input & input) {
+    // One line per key: "  \"path\": {...},"
+    std::istringstream lines(key_catalog(resolve_input(input)));
+    std::map<std::string, std::string> out;
+    for (std::string line; std::getline(lines, line);) {
+        if (line.size() < 4 || line[2] != '"') continue;
+        const std::string key = line.substr(3, line.find('"', 3) - 3);
+        if (line.back() == ',') line.pop_back();
+        out[key] = line;
+    }
+    return out;
+}
+
+} // namespace
+
+// The input phase of the setup reads every key the whole setup reads, so mallard input resolve and list keys
+// need no mesh. Fails if any key is read only once the mesh is there.
+TEST_P(ExampleUnderPreset, InputPhaseReadsEveryKey) {
+    const Input input = example_under_preset(GetParam(), 1, N_DIM == 3 ? 8 : 16);
+    Solver whole;
+    CheckOptions options;
+    ASSERT_TRUE(whole.check(input, options).setup_done);
+    Solver phase;
+    phase.read_keys(input);
+    EXPECT_EQ(catalog_entries(phase.resolved_input()), catalog_entries(whole.resolved_input()));
 }

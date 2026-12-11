@@ -1,8 +1,17 @@
 {
+ "description": "Seeds on a lattice, after the `points` in id order (`x` varying fastest).",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particleslattice",
+ "form": "table",
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/methane_spray/input.toml",
+  "examples/particle_cloud/input.toml",
+  "examples/particle_settling/input.toml",
+  "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"
  ]

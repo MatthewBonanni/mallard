@@ -1,9 +1,18 @@
 {
  "default": "\"schiller_naumann\"",
+ "description": "`\"stokes\"`, `\"schiller_naumann\"` or `\"singh\"` (`\"solid\"`; [drag laws](docs/guide/particles.md#drag-laws)), default `\"schiller_naumann\"`",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particles",
  "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/particle_bounce/input.toml",
+  "examples/particle_centrifuge/input.toml",
+  "examples/particle_cloud/input.toml",
+  "examples/particle_settling/input.toml",
+  "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ],
  "type": "string",

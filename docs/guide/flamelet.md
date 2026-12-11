@@ -9,8 +9,10 @@ more than a non-reacting one: six or seven values per cell instead of
 HDF5. Design and rationale: [design notes](../design/flamelet.md); the table
 format: [table_format.md](../design/table_format.md).
 
-Mallard does not generate tables: they come from a separate generator library
-that writes [Mallard's format](../design/table_format.md). Laminar runs look
+Mallard does not generate tables: they come from
+[chemtab](https://github.com/MatthewBonanni/chemtab), a separate table
+generator that writes [Mallard's format](../design/table_format.md), or any
+other program that writes it. Laminar runs look
 the table up at zero subgrid variance of `Z`; with `[les]` the variance comes
 from the resolved gradient of `Z` ([LES](#les)), or is zero with
 `variance = "none"` and with thickened flames ([thickened flames](#thickened-flames)).
@@ -43,10 +45,12 @@ C = 0.0
 
 The transported scalars are `rho Z` and `rho C`, in the species block
 (output `Y_Z`, `Y_C`, restart and probes as any species). The table's axes are
-`(Z, Sz, Lambda)`, named as in FPVgen: `Sz` the normalized variance of `Z`
-and `Lambda = (C - C_min) / (C_max - C_min)` the normalized progress variable
-at `(Z, Sz)`. Mallard finds `Lambda` from the transported `C`, exactly,
-because the format requires `C` to be linear in `Lambda`.
+`Z`, `SZ` and `LAMBDA` (written `Sz` and `Lambda` below, as in FPVgen): `Sz`
+the normalized variance of `Z` and `Lambda = (C - C_min) / (C_max - C_min)` the
+normalized progress variable at `(Z, Sz)`, between the bounds of `C` the table
+stores as its fields `C_MIN` and `C_MAX`. Mallard finds `Lambda` from the
+transported `C` with those bounds, so the table's `C` at a lookup is the
+transported `C` exactly.
 
 FPV tables hold the whole S-curve of steady counterflow flamelets, not only
 its burning flames. The S-curve has three branches: the stable (burning)
@@ -92,23 +96,131 @@ nodes of the table cell around `(Z, Sz, Lambda)`
 ![Bounds of C against Z at 3 normalized variances, with a transported state mapped to Lambda = 0.6, and the 8 corners of a table cell around a query point](../images/guide/flamelet_lookup-dark.svg#gh-dark-mode-only)
 
 - **Thermodynamics** (Saghafian et al. 2015): the table holds, per node, `T0`,
-  `e0 = e(T0)`, `R`, `gamma0` and `a_gamma`, with `gamma(T) = gamma0 +
+  `E0 = e(T0)`, `R`, `GAMMA0` and `A_GAMMA`, with `gamma(T) = gamma0 +
   a_gamma (T - T0)`. The temperature follows from the transported energy in
   closed form, `p = rho R T`, so heat release, compression and acoustics are
   consistent with the energy equation; every Riemann solver and face
   reconstruction works.
-- **Transport** (`navier_stokes`): `mu`, `kappa` and `cp` from the table;
+- **Transport** (`navier_stokes`): `MU`, `KAPPA` and `CP` from the table;
   unity Lewis number, `rho D = kappa / cp` for both scalars, and the heat
   flux `-(kappa / cp) grad h` (so that enthalpy diffuses with `Z`, as in the
   flamelets the table came from). The time step includes the largest of
   `4/3 mu / rho`, `kappa / (rho cv)` and `D`.
-- **Source**: `omega_C` from the table, an explicit source of `rho C` in the
-  RHS, scaled from the table's density `rho0` at that node to the local density
+- **Source**: `OMEGA_C` from the table, an explicit source of `rho C` in the
+  RHS, scaled from the table's density `RHO0` at that node to the local density
   by `(rho / rho0)^2` (a second-order rate). It is a pointwise kernel on the
   device, with no chemistry step.
 
 Each scalar is limited by its own slope cut in reconstruction (they are not
 mass fractions that sum to one).
+
+A table in float32 (chemtab's `precision`) is looked up in float32 on the
+device too, halving the memory and bandwidth of lookups at a relative error of
+about 6e-8; lookups still sum in double. Each lookup record takes the precision
+of its own fields: the solver's fields and the bounds of `C` may differ, for
+example float64 bounds beside float32 fields. The run log says `float32` on the
+table's line when the solver's fields are. float64, the default, is exact.
+
+### Transport of the flamelets
+
+The flamelet gas diffuses `Z`, `C` and enthalpy at unity Lewis number, so the
+table's flamelets should be computed with unity-Lewis transport too (chemtab's
+default). A table computed with another transport model (its `/model_data`
+attribute `transport`, for example `"mixture-averaged"`) is read with the
+warning `W-TABLE-TRANSPORT`: its flamelets carry differential diffusion that
+the solver's transport does not, which is a legitimate study but not a
+consistent model. `transport` must be `"unity-lewis"`, `"mixture-averaged"` or
+`"multicomponent"`; any other value is an input error.
+
+## Inert runs
+
+`[chemistry] enabled = false` (the `frozen_flamelet` model of `mallard list models`) drops the table's source of
+`C`: `Z`, `C` (and, with `variance = "transported"`, the second moment of `Z`) are advected and diffused as passive
+scalars, while the thermodynamics and transport still come from the table at each cell's `Z`, `C` and variance.
+This runs cold mixing on the table's extinguished branch (`C = 0`), or a frozen burnt state, with the same table and
+input as the reacting case. `enabled` is the only key of `[chemistry]` a flamelet table takes (default `true`, the
+reacting table); the finite-rate keys are input errors, and so is `[les.combustion]`, which thickens a flame an
+inert table does not have. The table's fields (`T_TABLE`, `HRR`, ...) are still written at each cell's state.
+
+```toml
+[physics]
+gas = "flamelet"
+table = "h2_fpv.h5"
+
+[chemistry]
+enabled = false
+```
+
+## Checking a table: mallard table check
+
+`mallard table check FILE` reads a table with the reader a run uses, so it
+refuses a table for the reasons a run would, with the same message (the checks
+of [the format](../design/table_format.md#7-what-mallard-checks)), and a table
+it accepts, a run reads. It then summarizes what it read: the tags, pressure,
+precision, species, provenance, axes, and the fields Mallard reads (it ignores
+the others). What depends on a case, the run's pressure against the table's
+(`W-TABLE-PRESSURE`), is left to `mallard check`. It exits with 0 when the
+table is read, 1 when it is refused or the build has no HDF5.
+
+```sh
+mallard table check h2_fpv.h5                        # the verdict and the summary
+mallard table check h2_fpv.h5 --format json | jq .valid
+```
+
+The reference fixture ([table format](../design/table_format.md#10-reference-fixtures)):
+
+```text
+$ mallard table check test/data/flamelet/fixture_fpv.h5
+== Table test/data/flamelet/fixture_fpv.h5 ============================================= ok
+  A Mallard table of format version 1 that this Mallard reads: it meets the format and the
+  contract of its model and thermodynamics.
+  model: fpv
+  thermodynamics: saghafian2015
+  transport: unity-lewis
+  pressure: 101325 Pa
+  precision: float64
+  species: H2, O2, H2O, N2
+  generator: mallard-test-fixture 3
+  created: 2026-11-29T00:00:00Z
+  mechanism: h2o2.yaml
+  mechanism sha256: 0efc6c52862741a29e0c29b65d979c7d8cb409db5282bca83b9c5437b3d8c8d4
+  dependencies: h5py 3.16.0, numpy 2.5.3
+
+== Axes ===================================================================================
+  axis    nodes  from  to  units  quantity  transform
+  Z       5      0     1   1      Z         identity
+  SZ      3      0     1   1      ZVAR      normalized-variance of Z
+  LAMBDA  4      0     1   1      C         bounds
+
+== Fields =================================================================================
+  The fields Mallard reads; it ignores the others.
+  field    axes           precision  units (UDUNITS-2)
+  A_GAMMA  Z, SZ, LAMBDA  float64    K-1
+  ...
+```
+
+With `--format json` the report is one JSON object, for scripts and for a
+table generator's conformance tests. Its schema is `mallard-table-check`, version 1, and it is printed for a
+refused table too. An added member keeps the version; a member removed or
+changed in meaning increments it ([Command line](cli.md)).
+
+| Member | Type | Meaning |
+|---|---|---|
+| `schema`, `version` | string, integer | `"mallard-table-check"`, `1` |
+| `file` | string | The file, as given |
+| `valid` | boolean | Whether a run reads the table |
+| `error` | string or null | Why the table is refused, as a run says it; null when `valid` |
+| `warnings` | array | `{code, message}` of each warning a run gives of the table alone (`W-TABLE-TRANSPORT`); empty if none |
+| `table` | object or null | The summary below; null unless `valid` |
+| `table.format_version` | integer | The table format's version, `1` |
+| `table.model`, `table.thermodynamics` | string | The model and thermodynamics tags |
+| `table.transport` | string | `/model_data` `transport`: `unity-lewis`, `mixture-averaged` or `multicomponent` |
+| `table.pressure` | number or null | The table's pressure in Pa; null for a table with a pressure axis `P` |
+| `table.precision` | string | `float64` or `float32` when every field read is, else `mixed` |
+| `table.species` | array of strings | The species block |
+| `table.axes[]` | object | In the table's order: `name`, `nodes` (count), `min`, `max`, `units`, `quantity`, `transform`, `of` (the axis of a `normalized-variance`, else null) |
+| `table.fields[]` | object | Each field Mallard reads, in name order: `name`, `units`, `axes` (array of axis names), `precision` (`float64` or `float32`) |
+| `table.provenance` | object | `generator` (`name`, `version`), `created`, `mechanism` (`name`, `sha256`), `dependencies` (library to version) |
 
 ## Keys
 
@@ -119,8 +231,9 @@ mass fractions that sum to one).
 | `variance` | `[physics]`, with `[les]` | Closure of the subgrid variance of `Z`: `algebraic` (default), `transported`, or `none` (zero variance; the default, and the only choice, with `[les.combustion]`) |
 | `C_Z` | `[physics]`, `variance = "algebraic"` | Constant of the algebraic variance, default 0.1, non-negative |
 | `C_chi` | `[physics]`, `variance = "transported"` | Constant of the subgrid dissipation rate, default 2, positive |
+| `enabled` | `[chemistry]` | `false` drops the table's source of `C` ([inert runs](#inert-runs)), default `true` |
 
-`C` must lie between the table's `C_min` and `C_max` at its `Z`; values
+`C` must lie between the table's `C_MIN` and `C_MAX` at its `Z`; values
 outside are clamped in lookups.
 
 ## Output
@@ -131,8 +244,8 @@ table's fields at each cell's `Z` and `C` ([[write_data]] only):
 | Field | Meaning |
 |---|---|
 | `Y_<species>` | Mass fraction of each species of the table's species block (`Y_*` selects them with `Y_Z` and `Y_C`); a species named `Z` or `C` is not written |
-| `T_TABLE` | Temperature of the tabulated flamelet state, `T0`. `T` is the temperature of the energy equation, which compression and heat loss move away from it |
-| `HRR` | Heat release rate, if the table has the optional field `HRR` (W m-3), scaled from the table's density by `(rho / rho0)^2` as the source of `C` (and by `E / F` in a thickened flame) |
+| `T_TABLE` | Temperature of the tabulated flamelet state, the table's field `T0` (not the output's stagnation temperature `T0`). `T` is the temperature of the energy equation, which compression and heat loss move away from it |
+| `HRR` | Heat release rate, if the table has the optional field `HRR` (W m-3), scaled from the table's density `RHO0` by `(rho / rho0)^2` as the source of `C` (and by `E / F` in a thickened flame) |
 | `MIXTURE_FRACTION` | `Z` |
 | `C_NORM` | The table's normalized progress variable `Lambda = (C - C_min) / (C_max - C_min)` at `(Z, Sz)`, in [0, 1] (FPVgen's Λ). `PROGRESS_VARIABLE` is the mixtures' own, defined by `[output.mixture]`, and not a field of flamelet runs |
 | `MIXTURE_FRACTION_VARIANCE` | (`[les]`, `variance` other than `none`) The subgrid variance of `Z` of each cell's lookups |
@@ -313,6 +426,7 @@ is an input error with the flamelet gas.
 ## Not yet supported
 
 These are input errors with `gas = "flamelet"`, each naming the key:
-`[les.combustion]` `model = "pasr"`, `[chemistry]`, `[radiation]`, `[output.mixture]`, the fields `ENTROPY` and the
+`[les.combustion]` `model = "pasr"` (and, with `[chemistry] enabled = false`, every `[les.combustion]`),
+`[chemistry]` keys other than `enabled`, `[radiation]`, `[output.mixture]`, the fields `ENTROPY` and the
 mixture's other derived fields, and nondimensional units. Probes and statistics
 do not sample the table fields (`T_TABLE`, `HRR`, the table's `Y_<species>`).

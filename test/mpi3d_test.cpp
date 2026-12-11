@@ -11,12 +11,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #include "data_paths.h"
 #include "gmsh_fixtures.h"
@@ -73,8 +75,22 @@ std::string box_input(const std::string & mesh, const std::string & recon, const
 TEST(MPI3DTest, TENOOnHexahedraMatchesSerial) {
     // Order 5 needs five distinct cell planes across a planar partition
     // interface; a halo that cuts the stencil search short must be deepened
-    // rather than reported as a rank-deficient stencil
-    expect_matches_serial(blast_input("cartesian", "type = \"TENO\"\norder = 5\n"));
+    // rather than reported as a rank-deficient stencil. The deep halo the searches
+    // visited is then dropped down to the cells received, with the tables carried over
+    expect_matches_serial(blast_input("cartesian", "type = \"TENO\"\norder = 5\n"), [](const Solver & solver) {
+        const Distribution & dist = solver.get_distribution();
+        uint64_t received = 0;
+        for (const auto & cells : dist.recv_cells) received += cells.size();
+        EXPECT_EQ(received, solver.get_mesh()->n_cells - solver.get_mesh()->n_owned());
+    });
+}
+
+TEST(MPI3DTest, TENOPlacesPlanarFacePointsAlikeWithAndWithoutStepGraphs) {
+    // The kernels place the quadrature points of planar faces from the faces'
+    // nodes, in the step graph too: smooth and troubled cells, triangles and
+    // quadrilaterals, the troubled cells over several rounds
+    expect_matches_serial_with_and_without_step_graphs(
+        blast_input("cartesian_mixed", "type = \"TENO\"\norder = 5\ntroubled_capacity = 0.05\n"));
 }
 
 TEST(MPI3DTest, TENOTablesCoverOnlyTheOwnedCells) {
@@ -93,30 +109,110 @@ TEST(MPI3DTest, TENOTablesCoverOnlyTheOwnedCells) {
     }
 }
 
-TEST(MPI3DTest, TENOBlockPathAcrossPeriodicSeamsMatchesSerial) {
-    // The partition cuts the box along x; the y and z seams, split across the
-    // ranks, close each rank's block on itself, and every cell away from the
-    // partition faces takes the block path. On up to 4 ranks, each rank's
-    // interior is whole slabs (48 is a multiple of the ranks) at least
-    // 2 layers + 1 = 5 cells thick, a block's least extent. The serial run
-    // numbers its cells as the input does, which leaves them all on the
-    // unstructured path
-    std::string input = blast_input("cartesian", "type = \"TENO\"\norder = 5\n");
-    const std::string generated = "Nx = 12\nNy = 12\nNz = 12\nLx = 1.0\n";
-    input.replace(input.find(generated), generated.size(), "Nx = 48\nNy = 8\nNz = 8\nLx = 6.0\ncell_order = \"auto\"\n");
-    input.erase(input.find("[[boundaries]]"), input.find("[numerics]") - input.find("[[boundaries]]"));
-    input += "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
-             "[[periodic]]\nzones = [\"back\", \"front\"]\n[parallel]\npartitioner = \"multijagged\"\n";
-    expect_matches_serial(input, [](const Solver & solver) {
-        const auto & teno = dynamic_cast<const TENO &>(solver.get_face_reconstruction());
-        EXPECT_EQ(teno.n_block_cells, solver.get_mesh()->n_interior());
-    });
+namespace {
+
+// Each owned cell's block row against its packed stencil, and how many read the lattice (a free function: CUDA's
+// extended lambdas cannot be in a test's TestBody)
+std::pair<uint64_t, uint64_t> block_row_mismatches(const TENO & teno, const uint32_t n_owned) {
+    const teno::BlockStencils block = teno.block_stencils;
+    const teno::PackedStencils packed = teno.stencil_large;
+    const auto sizes = teno.stencil_large_size;
+    uint64_t wrong = 0, on_lattice = 0;
+    Kokkos::parallel_reduce(
+        "block_rows", n_owned,
+        KOKKOS_LAMBDA(const uint32_t c, uint64_t & w, uint64_t & l) {
+            const uint32_t k = block.shape_of(c);
+            if (k == teno::BlockStencils::NONE) return;
+            l += k >= block.n_direct;
+            const auto row = packed.row(c);
+            const teno::BlockShape shape = block.shape_at(c, k);
+            auto compare = [&](const auto & shaped) {
+                for (uint32_t s = 0; s < sizes(c); s++) {
+                    w += shaped.cell(s) != row.cell(s) || shaped.face(s) != row.face(s);
+                }
+            };
+            if (k < block.n_plain) {
+                compare(packed.block_row<rtype, false, false>(c, shape));
+            } else if (k < block.n_direct) {
+                compare(packed.block_row<rtype, false, true>(c, shape));
+            } else if (k < block.n_mirrored) {
+                compare(packed.block_row<rtype, true, true>(c, shape));
+            } else {
+                compare(packed.block_row<rtype, true, false>(c, shape));
+            }
+        },
+        wrong, on_lattice);
+    return {wrong, on_lattice};
+}
+
+}  // namespace
+
+TEST(MPI3DTest, BlockPathAcrossPartitionCutsMatchesSerial) {
+    // Every owned cell takes the block path: the cells along a partition cut, its edges and corners read their
+    // stencils by offsets from their lattice positions, through the halo across the cut, near walls with their
+    // mirror images too. Multijagged cuts the box into slabs, Hilbert into staircases cut along every axis. In a
+    // periodic box the shapes stay few, one per distance from a seam along each axis, wherever the cuts are
+    for (const std::string partitioner : {"multijagged", "hilbert"}) {
+        for (const bool periodic : {true, false}) {
+            for (const std::string recon : {"type = \"TENO\"\norder = 5\n", "type = \"MUSCL\"\n"}) {
+                SCOPED_TRACE(partitioner + (periodic ? " periodic " : " bounded ") + recon);
+                std::string input = blast_input("cartesian", recon);
+                const std::string generated = "Nx = 12\nNy = 12\nNz = 12\nLx = 1.0\n";
+                input.replace(input.find(generated), generated.size(),
+                              "Nx = 24\nNy = 12\nNz = 10\nLx = 2.0\ncell_order = \"auto\"\n");
+                if (periodic) {
+                    input.erase(input.find("[[boundaries]]"), input.find("[numerics]") - input.find("[[boundaries]]"));
+                    input += "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+                             "[[periodic]]\nzones = [\"back\", \"front\"]\n";
+                }
+                input += "[parallel]\npartitioner = \"" + partitioner + "\"\n";
+                expect_matches_serial(input, [&](const Solver & solver) {
+                    const FaceReconstruction & reconstruction = solver.get_face_reconstruction();
+                    EXPECT_EQ(reconstruction.n_block_cells, solver.get_mesh()->n_owned());
+                    const auto * teno = dynamic_cast<const TENO *>(&reconstruction);
+                    const uint32_t classes = 2 * (teno ? 2 : 1) + 1;
+                    if (periodic) {
+                        EXPECT_LE(reconstruction.n_block_shapes, 2 * classes * classes * classes);
+                    }
+                    if (!teno) return;
+                    // Every block row names the packed stencil's cells and mirror faces
+                    const auto [wrong, on_lattice] = block_row_mismatches(*teno, solver.get_mesh()->n_owned());
+                    EXPECT_EQ(wrong, 0u);
+                    if (comm::size() > 1) {
+                        EXPECT_GT(on_lattice, 0u);
+                    }
+                });
+            }
+        }
+    }
 }
 
 TEST(MPI3DTest, SharedTENOTablesOnTetrahedraMatchSerial) {
     // Every rank's cells of a stencil shape read the table of the shape's cell
     // with the lowest global id, which another rank may own
     expect_matches_serial(blast_input("cartesian_tet", "type = \"TENO\"\norder = 3\n"));
+}
+
+TEST(MPI3DTest, TENOStencilsPastTheCentralStencilCapMatchSerial) {
+    // Order-6 prisms stretched 1.3 : 1 along their axis search past the central-stencil cap
+    // (#1232), on the host, in halos deepened for them, with the tables shared by default. The
+    // search alone does not see that, so the numerics are set up again on a deeper halo
+    std::string input = blast_input("cartesian_prism", "type = \"TENO\"\norder = 6\n");
+    const std::string box = "Nx = 12\nNy = 12\nNz = 12\nLx = 1.0\nLy = 1.0\nLz = 1.0\n";
+    input.replace(input.find(box), box.size(), "Nx = 4\nNy = 4\nNz = 4\nLx = 1.0\nLy = 1.0\nLz = 1.3\n");
+    input.erase(input.find("[[boundaries]]"), input.find("[numerics]") - input.find("[[boundaries]]"));
+    input += "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+             "[[periodic]]\nzones = [\"back\", \"front\"]\n";
+    expect_matches_serial(input, [](const Solver & solver) {
+        const auto & teno = dynamic_cast<const TENO &>(solver.get_face_reconstruction());
+        uint64_t largest = 0;
+        teno.for_each_stencil([&](uint32_t, const TENO::CellStencils & st) { largest = std::max<uint64_t>(largest, st.central); }, false);
+        EXPECT_GT(double(comm::allreduce(largest, comm::Op::MAX)), std::ceil(3.5 * teno.n_dof_large) + 64.0);
+        if (comm::size() > 1) {
+            const auto & phases = solver.get_setup_phases();
+            EXPECT_TRUE(std::any_of(phases.begin(), phases.end(), [](const auto & p) { return p.first.starts_with("numerics again"); }));
+        }
+    });
 }
 
 TEST(MPI3DTest, InitialRegionsAndDataMatchSerial) {
@@ -286,6 +382,12 @@ TEST(MPI3DTest, DynamicFlameEfficiencyOnTetrahedraMatchesSerial) {
       << "[les.combustion]\nmodel = \"tfles\"\ndelta_L = 3e-4\ns_L = 2.3\nT_unburnt = 300.0\nT_burnt = 2300.0\n"
       << "efficiency = \"dynamic\"\n";
     expect_matches_serial(s.str(), [](const Solver & solver) { EXPECT_GT(solver.tfles_beta(), 0.0); });
+}
+
+TEST(MPI3DTest, TENOTroubledRoundsMatchSerialWithAndWithoutStepGraphs) {
+    // At the default capacity the blast's troubled cells take several rounds,
+    // which the step graph launches whether or not they find cells
+    expect_matches_serial_with_and_without_step_graphs(blast_input("cartesian", "type = \"TENO\"\norder = 5\n"));
 }
 
 TEST(MPI3DTest, CharacteristicBoundariesMatchSerial) {

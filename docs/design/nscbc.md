@@ -1,6 +1,6 @@
 # Characteristic boundary conditions and sponge layers
 
-Status: implemented (`outlet_pressure` with `nscbc`, `inlet_state` with `nscbc`, `[[sponges]]`).
+Status: implemented (`outlet_pressure`, `inlet_state`, `inlet_stagnation` and `inlet_mass_flow` with `nscbc`, `[[sponges]]`).
 
 Flame, jet and wake simulations need open boundaries that let acoustic waves,
 vortices and flames leave without reflecting. They must also hold a mean
@@ -181,7 +181,8 @@ and sets off a transverse slosh between walls.
 [Lodato, Domingo & Vervisch (2008)](../references.md#lodato-2008) cancel them
 in the incoming wave except for a fraction `beta`, equal to the Mach number.
 [Granet et al. (2010)](../references.md#granet-2010) show this matters most
-at low Mach number. The default is the local `beta = M`; `beta = 0` drops
+at low Mach number. The default is the local `beta = M` at outlets and
+`beta = 0` at inlets ([below](#transverse-terms-at-inlets)); `beta = 0` drops
 the terms.
 
 The tangential derivatives are a least-squares fit in the plane of the face,
@@ -233,7 +234,8 @@ leaving through an outlet found three such modes:
   `beta = 0`: they only relax their pressure toward `p_t`, like an inflow at
   held pressure.
 
-**Test case.** A 3D box `[0, 2] x [0, 1]^2`:
+**Test case.** A 3D box `[0, 2] x [0, 1]^2` (measured while inlets still
+took `beta = M`):
 
 - `inlet_state` with `nscbc` at `u = 0.2` (`c = 1`), and `outlet_pressure` with `nscbc = { L = 12 }`
 - symmetry planes on the sides, or no-slip walls with cells clustered toward
@@ -319,6 +321,141 @@ The target is `u_t`, `T_t` and, for mixtures, the composition.
   and does not reflect acoustics. A relaxed composition would need the ghost
   thermodynamics `[gamma, e0]` of a blended composition at every evaluation.
   The flow block uses the target's `[gamma, e0]` on inflow faces.
+
+### Transverse terms at inlets
+
+Inlets leave the transverse terms out of their incoming wave (`beta = 0`).
+A nonzero `beta` remains available but holds the velocity off its target.
+
+The face keeps only its incoming wave; the outgoing one comes from the
+interior at every step. So whatever `-beta T-` adds to `w-` stays, and only
+the relaxation takes it back. A steady face settles where they balance:
+
+```
+K Z (u_b - u_n,t) = beta T-        (inlets)
+K (p_b - p_t)     = -beta T-       (outlets)
+```
+
+At an outlet this offset is the point of the transverse terms: the pressure
+leaves `p_t` to follow the structures crossing the boundary
+([Yoo & Im 2007](../references.md#yoo-im-2007),
+[Lodato et al. 2008](../references.md#lodato-2008)). At an inlet the same
+offset moves the normal velocity, which the inlet is there to hold.
+Characteristic inflows keep the transverse terms out of the velocity:
+
+- The subsonic inflow SI-1 of
+  [Poinsot & Lele](../references.md#poinsot-lele-1992) prescribes the time
+  derivative of the inlet velocity. The incoming wave is whatever holds it.
+- [Marchal et al. (2026)](../references.md#marchal-2026), eqs. 44-46, cancel
+  every transverse term in the velocity equations, so that the velocity
+  relaxes toward its target alone.
+
+The face's one state is its incoming wave, so a transverse term cannot move
+the pressure without moving the velocity. The interior still answers
+transverse divergence with pressure, through the outgoing wave.
+
+The offset is not small where the target varies along the inlet. Two
+streams meeting at a step in velocity (#1179) start a mixing layer at the
+step. Its displacement flow has `dv/dy = -du/dx`, of order `du / h` in the
+first cells, so `T- = rho c^2 dv/dy` grows as the mesh is refined, while `K`
+is weak by design.
+
+**Test case** (`NSCBCTest.SteppedInletHoldsItsTarget`). Two `inlet_state`
+halves on the left of `[0, 2] x [0, 1]`:
+
+- `u = 0.1` below `y = 0.5`, `u = 0.2` and a temperature 3.83 times higher
+  above, `c = 1` in the cold stream
+- `nscbc = { L = 2 }` on the inlet and on characteristic outlets elsewhere
+- `mu = 1e-3`, MUSCL, started from the step everywhere, run to t = 20
+
+The table gives the largest `|u - u_t|` in the cells next to the inlet, as a
+fraction of the step, and the largest Mach number (the inflow's is 0.10):
+
+| Cells | Fixed `inlet_state` | `beta = M` (before) | `beta = 0` (now) |
+|---|---|---|---|
+| `40 x 20` | 0.09, 0.118 | 0.49, 0.129 | 0.13, 0.119 |
+| `80 x 40` | 0.13, 0.246 | 0.74, 0.299 | 0.17, 0.239 |
+| `160 x 80` | 0.19, 0.115 | 3.47, 0.302 | 0.22, 0.112 |
+
+With `beta = M` the error grows under refinement, and on the finest mesh the
+inlet runs away: velocities three times the step. With `beta = 0` the inlet
+stays within 0.03 of the step of the fixed inlet; the rest is the viscous
+layer itself in the cells next to the step. The Mach number of 0.24 to 0.25
+on `80 x 40` is the layer rolling up downstream, with either inlet.
+
+The same holds in the case of #1179, the V11 mixing layer: its run with
+`beta = 0` on the inlet was as quiet as with a fixed `inlet_state`.
+
+Turbulent inlets had `beta = 0` before for another reason: the target's own
+incoming wave already carries the target's transverse terms
+([synthetic_inflow.md](synthetic_inflow.md)).
+
+## Stagnation and mass-flow inlets
+
+`inlet_stagnation` and `inlet_mass_flow` with `nscbc` use the face state and
+the exterior state of `inlet_state` with `nscbc`. What changes is the target
+of the incoming wave, and how the ghost gets its temperature and direction.
+
+**Incoming wave.**
+
+```
+dw-/dt = K Z (u_b + G R T / p_b) - beta T-         (inlet_mass_flow)
+dw-/dt = -K (p_b - p_s(u_b)) - beta T-             (inlet_stagnation)
+```
+
+- `G R T / p_b` is the inflow speed of the target mass flux `G` at the
+  face's density `p_b / (R T)`.
+- `p_s(u_b)` is the pressure on the isentrope through (`T0`, `p0`) at the
+  face's speed along the inlet's direction `d`, `V = u_b / (d . n)`, from
+  `h(T) = h(T0) - V^2 / 2`. The face settles where its stagnation pressure is
+  `p0`.
+- Both relax at about `K`: a change `delta` of `w-` changes the relaxation
+  term by `-K delta (1 + gamma M) / 2` (mass flow) and
+  `-K delta (1 + M / |d . n|) / 2` (stagnation).
+
+Its stagnation pressure relaxes at about `K`, but its speed does not: a
+velocity error `du` at the face's pressure moves `p0` by only `rho u du`,
+so a uniform error in the duct's speed decays at about `K M` (0.14 for
+`K = 0.9`, `M = 0.3`, as measured in the duct test). This is the inlet
+holding `p0`, as it should; the plain stagnation inlet corrects the speed
+through its reflections instead.
+
+The stagnation inlet relaxes its pressure, not its velocity, toward the
+target. In velocity form, `K Z (u_b - u_s(p_b))`, the rate would be
+`K / M` at low Mach numbers, and stiff. In pressure form it is that of an
+outlet's, as in the stagnation inlet of
+[Odier et al. (2019)](../references.md#odier-2019).
+
+**Ghost state.** The acoustic waves give the ghost's `p_g` and `u_n,g` as at
+any characteristic face. The ghost then flows along `d` at `V = u_n,g / (d . n)`,
+at the temperature `T` (mass flow) or at the `T` of `h(T) = h(T0) - V^2 / 2`
+(stagnation), and at the density `p_g / (R T)` of the inlet's gas. Gas
+mixtures take `[gamma, e0]` at that temperature. The stagnation ghost's total
+enthalpy is therefore exactly `h(T0)`, whatever the waves do; its mass flux
+follows the waves, as an outlet's pressure does. The face flux is a Riemann
+flux, as at every characteristic face, not the physical flux of the ghost
+that `inlet_mass_flow` without `nscbc` uses: that flux is what holds the mass
+flux exactly, and also what reflects.
+
+Neither inlet imposes supersonic inflow (they are subsonic conditions
+without `nscbc` too), and `sigma_T`, `sigma_t` do not apply.
+
+**Validation** (`NSCBCTest.StagnationAndMassFlowInlets*`, the inlet tests
+and `MPITest.CharacteristicBoundariesAndSpongesMatchSerial*`):
+
+- A pulse leaving through the inlet at M = 0.1 (the pulse test above, MUSCL,
+  `sigma = 0`) reflects 0.22%. Without `nscbc` the inlets reflect 80% and
+  74%, against `(1 - M) / (1 + M) = 82%` (stagnation) and
+  `(1 - gamma M) / (1 + gamma M) = 75%` (mass flow) in linear theory.
+- A duct started at a third of the inflow (M = 0.1 against a target of 0.3,
+  `sigma = 1`) reaches the uniform flow of the target: within 2e-9 for the
+  mass-flow inlet at t = 40, within 4e-7 for the stagnation inlet at t = 100,
+  and within 4e-8 with a `direction` off the normal between periodic sides.
+- With thermally perfect air, a stagnation inlet reaches the isentropic exit
+  state of the duct, and a mass-flow inlet into a heated duct reaches
+  Rayleigh flow, as without `nscbc`.
+- MPI runs are bitwise equal to serial ones, and the steps stay in the step
+  graph.
 
 ## Multicomponent and reacting flows
 
