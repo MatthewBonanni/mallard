@@ -334,8 +334,9 @@ jobs:
           ls -l out/*.whl
       - uses: actions/download-artifact@v4
         with:
-          name: wheel-manylinux_2_28_${{ matrix.arch }}
+          pattern: wheel-*-manylinux_2_28_${{ matrix.arch }}
           path: out
+          merge-multiple: true
       - name: Smoke test
         run: |
           docker run --rm -v "$PWD:/src:ro" nvidia/cuda:13.5.0-runtime-ubuntu26.04 bash -c '
@@ -345,7 +346,9 @@ jobs:
             /v/bin/pip install -q --no-index --find-links /src/out "mallard-solver[cuda]"
             cd /tmp && export PATH=/v/bin:$PATH
             bin=$(python -c "import mallard_cuda; print(mallard_cuda.BIN)")
-            if ldd "$bin"/* | grep "not found" | grep -v libcuda.so; then exit 1; fi
+            if ldd "$bin"/* | grep "not found"; then exit 1; fi
+            # No driver: the solvers still start (they load it when Kokkos first needs it)
+            "$bin/mallard2d" --version && "$bin/mallard3d" --version
             export LD_LIBRARY_PATH=/usr/local/cuda/compat
             "$bin/mallard2d" --version && "$bin/mallard3d" --version
             (exec -a mallard "$bin/mallard2d" --version)
@@ -558,6 +561,24 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: wheel-solver-*
+          path: wheels
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: wheels
+          attestations: false
+
+  pypi-solver-cuda13:
+    needs: [publish, wheel-cuda, pypi-solver]
+    if: inputs.version != ''
+    runs-on: ubuntu-26.04
+    environment: pypi-solver-cuda13
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-cuda13-*
           path: wheels
           merge-multiple: true
       - uses: pypa/gh-action-pypi-publish@release/v1

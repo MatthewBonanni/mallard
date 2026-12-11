@@ -103,6 +103,21 @@ for dim in 2 3; do
 done
 # Mallard's executables only, not the tools of the Kokkos built with them
 find "$stage/bin" -type f ! -name 'mallard*' -delete
+# The CUDA builds load the driver when they first need it (docker/cuda_driver.c), not when they start, so that
+# they run without one up to the CUDA runtime's initialization
+if [ "${variant#cuda}" != "$variant" ]; then
+    cc -O2 -shared -fPIC -I"$(dirname "$(command -v nvcc)")/../include" -o "$stage/lib/libmallard_cuda_driver.so" \
+        "$src/docker/cuda_driver.c" -ldl
+    defined=$(nm -D --defined-only "$stage/lib/libmallard_cuda_driver.so" | awk '{ print $3 }')
+    for f in "$stage"/bin/mallard2d "$stage"/bin/mallard3d; do
+        [ -f "$f" ] || continue
+        for sym in $(nm -D --undefined-only "$f" | awk '$2 ~ /^cu[A-Z]/ { sub(/@.*/, "", $2); print $2 }'); do
+            grep -qx "$sym" <<< "$defined" || { echo "archive.sh: $f calls $sym; add it to docker/cuda_driver.c" >&2; exit 1; }
+        done
+        patchelf --replace-needed libcuda.so.1 libmallard_cuda_driver.so "$f"
+    done
+    export LD_LIBRARY_PATH="$stage/lib:$LD_LIBRARY_PATH"
+fi
 
 # The libraries the system provides everywhere (manylinux's policy), and the GPU driver's
 system_lib() {
@@ -152,7 +167,7 @@ moved="$out/moved/$name"
 rm -rf "$out/moved" && mkdir -p "$out/moved" && cp -a "$stage" "$moved"
 env -u LD_LIBRARY_PATH "$moved/bin/mallard" --version
 for f in $(find "$moved/bin" -type f -perm -u+x); do
-    ! env -u LD_LIBRARY_PATH ldd "$f" 2> /dev/null | grep 'not found' | grep -v libcuda || { echo "archive.sh: $f" >&2; exit 1; }
+    ! env -u LD_LIBRARY_PATH ldd "$f" 2> /dev/null | grep 'not found' || { echo "archive.sh: $f" >&2; exit 1; }
 done
 rm -rf "$out/moved"
 

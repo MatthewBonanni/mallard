@@ -33,6 +33,7 @@ glibc=$(sed -n 's/^glibc = "\(.*\)"/\1/p' "$tree/share/mallard/archive.toml")
 for exe in mallard2d mallard3d; do
     built=" $(cuobjdump --list-elf "$tree/bin/$exe" | grep -o 'sm_[0-9]*' | sort -u | tr '\n' ' ')"
     echo "$exe:$built"
+    ! readelf -d "$tree/bin/$exe" | grep -q 'libcuda\.so' || { echo "wheel_cuda.sh: $exe needs libcuda.so at start" >&2; exit 1; }
     for cc in $archs; do
         case "$built" in *" sm_$cc "*) ;; *) echo "wheel_cuda.sh: $exe has no sm_$cc code" >&2; exit 1 ;; esac
     done
