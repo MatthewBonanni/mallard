@@ -10,8 +10,9 @@
 #   OUTDIR/mallard_solver_cuda13-<version>-py3-none-manylinux_2_28_<arch>.whl
 #
 # Run it in a manylinux_2_28 container with GCC, mpich-devel, zlib-devel and the CUDA 13 toolkit's nvcc,
-# cudart and cuobjdump on PATH (release.yml installs them). Machine code for sm_80, 86, 89 and 90 and PTX of
-# sm_80, as the :cuda image. The CUDA runtime comes with the solvers (nvcc links it in; archive.sh would copy a
+# cudart and cuobjdump on PATH (release.yml installs them). PTX of compute_80 alone, no machine code, which keeps
+# the wheel under PyPI's 100 MB per file: the driver compiles it for the GPU, from the A100 on, at the first run
+# and caches it (~/.nv/ComputeCache). The CUDA runtime comes with the solvers (nvcc links it in; archive.sh would copy a
 # shared one into lib/), so the wheel needs only the driver (R580 or newer), not NVIDIA's runtime wheels.
 # PYTHON is a Python with build; JOBS the build's parallelism.
 set -euo pipefail
@@ -21,9 +22,8 @@ out=$(mkdir -p "$2" && cd "$2" && pwd)
 shift 2
 python=${PYTHON:-python3}
 arch=$(uname -m)
-archs="80 86 89 90"
 
-JOBS=${JOBS:-3} "$src/docker/archive.sh" "$src" "$out/archive" cuda13 mpich "$@"
+CUDA_PTX_ONLY=1 JOBS=${JOBS:-3} "$src/docker/archive.sh" "$src" "$out/archive" cuda13 mpich "$@"
 tree=$(echo "$out"/archive/stage/mallard-*-cuda13-mpich)
 [ -d "$tree" ] || { echo "wheel_cuda.sh: no archive tree in $out/archive/stage" >&2; exit 1; }
 
@@ -31,12 +31,11 @@ glibc=$(sed -n 's/^glibc = "\(.*\)"/\1/p' "$tree/share/mallard/archive.toml")
 [ "$(printf '%s\n2.28\n' "$glibc" | sort -t. -k1,1n -k2,2n | tail -n 1)" = 2.28 ] ||
     { echo "wheel_cuda.sh: the solvers need glibc $glibc, newer than manylinux_2_28's" >&2; exit 1; }
 for exe in mallard2d mallard3d; do
-    built=" $(cuobjdump --list-elf "$tree/bin/$exe" | grep -o 'sm_[0-9]*' | sort -u | tr '\n' ' ')"
-    echo "$exe:$built"
+    elves=$(cuobjdump --list-elf "$tree/bin/$exe" 2>&1 | grep -c 'ELF file' || true)
+    ptx=$(cuobjdump --list-ptx "$tree/bin/$exe" 2>&1 | grep -c 'PTX file' || true)
+    echo "$exe: $ptx PTX, $elves machine code"
+    [ "$ptx" -gt 0 ] && [ "$elves" = 0 ] || { echo "wheel_cuda.sh: $exe is not PTX alone" >&2; exit 1; }
     ! readelf -d "$tree/bin/$exe" | grep -q 'libcuda\.so' || { echo "wheel_cuda.sh: $exe needs libcuda.so at start" >&2; exit 1; }
-    for cc in $archs; do
-        case "$built" in *" sm_$cc "*) ;; *) echo "wheel_cuda.sh: $exe has no sm_$cc code" >&2; exit 1 ;; esac
-    done
 done
 
 version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$src/tools/mallard/_version.py")
@@ -45,7 +44,7 @@ rm -rf "$stage" && mkdir -p "$stage/mallard_cuda/bin"
 cp "$tree/bin/mallard2d" "$tree/bin/mallard3d" "$stage/mallard_cuda/bin/"
 cp -R "$tree/lib" "$stage/mallard_cuda/lib"
 cat > "$stage/mallard_cuda/__init__.py" << 'EOF'
-"""Mallard's solvers for NVIDIA GPUs (CUDA 13: sm_80, 86, 89 and 90, PTX for newer GPUs; driver R580 or newer).
+"""Mallard's solvers for NVIDIA GPUs (CUDA 13: PTX for every GPU from the A100 on; driver R580 or newer).
 
 The commands of mallard-solver run them in place of its CPU solvers: uv tool install "mallard-solver[cuda]".
 """
@@ -64,8 +63,9 @@ version = "$version"
 description = "Mallard's solvers for NVIDIA GPUs (CUDA 13), run by the commands of mallard-solver"
 readme = { content-type = "text/markdown", text = """
 The CUDA build of [Mallard](https://github.com/MatthewBonanni/mallard)'s solvers, mallard2d and mallard3d, for
-NVIDIA GPUs from the A100 on (machine code for sm_80, 86, 89 and 90; PTX for newer GPUs), with a driver of
-R580 or newer. Install it through mallard-solver, whose \`mallard\` command then runs it on the GPU:
+NVIDIA GPUs from the A100 on, with a driver of R580 or newer. They carry PTX for every GPU from the A100 on,
+which the driver compiles at the first run and caches in ~/.nv/ComputeCache (raise CUDA_CACHE_MAXSIZE if
+needed). Install it through mallard-solver, whose \`mallard\` command then runs it on the GPU:
 
 \`\`\`sh
 uv tool install "mallard-solver[cuda]"      # or, in an environment: pip install "mallard-solver[cuda]"

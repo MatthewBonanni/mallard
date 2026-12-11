@@ -77,12 +77,16 @@ It installs the wheel `mallard-solver-cuda13` (the package `mallard_cuda`),
 and the commands `mallard`, `mallard2d` and `mallard3d` then run its solvers
 in place of the CPU ones wherever the NVIDIA driver finds a GPU; where it
 does not (a login node, `CUDA_VISIBLE_DEVICES=`), they say why and run the
-CPU solvers. The GPU solvers are the build of the
-[`:cuda` container](../installation.md#container): CUDA 13 with machine code
-for the A100 (sm_80), A40 and RTX 30xx (sm_86), L40S and RTX 40xx (sm_89) and
-H100 and GH200 (sm_90), and PTX that the driver compiles for newer GPUs on the
-first run. The CUDA runtime is linked in, so the wheel needs nothing from
-NVIDIA but the driver: **R580 or newer** (`nvidia-smi` prints its version).
+CPU solvers. The GPU solvers are CUDA 13 builds that carry PTX alone (for
+compute_80), not machine code, to keep the wheel under PyPI's size limit: they
+run on every NVIDIA GPU from the A100 on (A40 and RTX 30xx, L40S and RTX 40xx,
+H100 and GH200, and newer), and the driver compiles them for the GPU at the
+first run and caches the result in `~/.nv/ComputeCache`, so later runs start
+at once (raise `CUDA_CACHE_MAXSIZE` if the cache is too small to keep it). The
+[`:cuda` container](../installation.md#container) carries machine code for
+sm_80, 86, 89 and 90 instead. The CUDA runtime is linked in, so the wheel
+needs nothing from NVIDIA but the driver: **R580 or newer** (`nvidia-smi`
+prints its version).
 
 The GPU solvers carry MPICH's library, so they run on one node as they are:
 one process on one GPU. Across GPUs and nodes, load an MPI of the MPICH family

@@ -302,8 +302,8 @@ jobs:
           path: out/mallard_solver-*.whl
 
   # The wheels of the solvers for NVIDIA GPUs, mallard-solver-cuda13 (docker/wheel_cuda.sh): manylinux_2_28 for
-  # x86_64 and aarch64, built with CUDA 13.5 and GCC 15 on glibc 2.28. No GPU here: the build checks the machine
-  # code for each architecture; this installs the wheel with the same run's mallard-solver and mallard-python
+  # x86_64 and aarch64, built with CUDA 13.5 and GCC 15 on glibc 2.28. No GPU here: the build checks that the solvers
+  # carry PTX and no machine code; this installs the wheel with the same run's mallard-solver and mallard-python
   # through the extra mallard-solver[cuda], runs the CUDA solvers up to Kokkos' initialization with the CUDA
   # image's driver compatibility library, and checks that the commands fall back to the CPU solvers without a GPU
   wheel-cuda:
