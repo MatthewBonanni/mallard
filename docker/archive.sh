@@ -107,6 +107,7 @@ find "$stage/bin" -type f ! -name 'mallard*' -delete
 # The CUDA builds load the driver when they first need it (docker/cuda_driver.c), not when they start, so that
 # they run without one up to the CUDA runtime's initialization
 if [ "${variant#cuda}" != "$variant" ]; then
+    mkdir -p "$stage/lib"
     cc -O2 -shared -fPIC -I"$(dirname "$(command -v nvcc)")/../include" -o "$stage/lib/libmallard_cuda_driver.so" \
         "$src/docker/cuda_driver.c" -ldl
     defined=$(nm -D --defined-only "$stage/lib/libmallard_cuda_driver.so" | awk '{ print $3 }')
