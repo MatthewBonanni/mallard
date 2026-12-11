@@ -333,7 +333,9 @@ TEST(TriggersTest, TimeLimitLandsOnTStopAndHoldsWithinRoundOffOfIt) {
         solver.init(parse_toml(case_input(dir, std::string("t_stop = ") + t_stop + "\ndt = 0.01\n")));
         EXPECT_EQ(run(solver), 0);
         EXPECT_EQ(solver.get_step(), steps) << t_stop;
-        if (t_end > 0.0_r) EXPECT_EQ(solver.get_time(), t_end);
+        if (t_end > 0.0_r) {
+            EXPECT_EQ(solver.get_time(), t_end);
+        }
         EXPECT_NE(run_log(dir).find("\"outcome\":\"finished\",\"cause\":\"t_stop\""), std::string::npos) << t_stop;
     }
 }
