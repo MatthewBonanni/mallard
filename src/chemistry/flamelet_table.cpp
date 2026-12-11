@@ -83,11 +83,6 @@ const std::vector<const Contract *> & model_contracts() {
     return m;
 }
 
-const std::vector<std::string> & premixed_flames() {
-    static const std::vector<std::string> f = {"free", "burner"};
-    return f;
-}
-
 const std::vector<const Contract *> & thermo_contracts() {
     static const Contract saghafian{"saghafian2015",
                                     {},
@@ -170,6 +165,11 @@ bool is_sha256(const std::string & s) {
 const std::vector<std::string> & transport_models() {
     static const std::vector<std::string> t = {"unity-lewis", "mixture-averaged", "multicomponent"};
     return t;
+}
+
+const std::vector<std::string> & premixed_flames() {
+    static const std::vector<std::string> f = {"free", "burner"};
+    return f;
 }
 #endif
 
