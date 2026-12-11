@@ -17,8 +17,8 @@ IS_DARWIN = sys.platform == "darwin"
 
 
 def _submodules(pkg):
-    # Kokkos and HDF5 come from Spack; only the header-only toml11 is vendored
-    return ["src/external/toml11"]
+    # Kokkos and HDF5 come from Spack; releases before 0.12 vendor the header-only toml11
+    return [] if pkg.spec.satisfies("@0.12:") else ["src/external/toml11"]
 
 
 class Mallard(CMakePackage, CudaPackage, ROCmPackage):
@@ -34,6 +34,12 @@ class Mallard(CMakePackage, CudaPackage, ROCmPackage):
     license("Apache-2.0", checked_by="MatthewBonanni")
 
     version("main", branch="main", submodules=_submodules)
+    version(
+        "0.12.0",
+        tag="v0.12.0",
+        commit="17d047bc34a758f3fe12050061e04b6b73d639e9",
+        submodules=_submodules,
+    )
     version(
         "0.11.0",
         tag="v0.11.0",
@@ -125,6 +131,7 @@ class Mallard(CMakePackage, CudaPackage, ROCmPackage):
         depends_on(f"kokkos amdgpu_target={_target}", when=f"+rocm amdgpu_target={_target}")
 
     depends_on("yaml-cpp@0.8:")
+    depends_on("toml11@4:", when="@0.12:")
     depends_on("mpi", when="+mpi")
     depends_on("nccl", when="+nccl")
     depends_on("kaminpar@3.7.3: +distributed+64bit_node_ids+64bit_edge_ids+pic", when="+kaminpar")
@@ -230,20 +237,22 @@ class CMakeBuilder(cmake.CMakeBuilder):
     def cmake_args(self):
         spec = self.spec
         args = [
-            self.define("USE_SYSTEM_KOKKOS", True),
             self.define("Kokkos_ROOT", spec["kokkos"].prefix),
-            self.define("USE_SYSTEM_YAML_CPP", True),
             self.define("Mallard_USE_DOUBLE", spec.satisfies("precision=double")),
             self.define_from_variant("Mallard_ENABLE_MPI", "mpi"),
             self.define_from_variant("Mallard_ENABLE_HDF5", "hdf5"),
-            self.define("USE_SYSTEM_HDF5", True),
             self.define_from_variant("Mallard_ENABLE_CGNS", "cgns"),
-            self.define("USE_SYSTEM_CGNS", True),
             self.define_from_variant("Mallard_ENABLE_ZLIB", "zlib"),
             self.define("Mallard_ENABLE_TESTS", self.pkg.run_tests),
             self.define_from_variant("Mallard_ENABLE_PYTHON", "python"),
             self.define_from_variant("Mallard_ENABLE_COOLPROP", "coolprop"),
         ]
+        if spec.satisfies("@:0.11"):
+            # Before 0.12, Kokkos and HDF5 were submodules, used unless these said otherwise
+            args += [
+                self.define(f"USE_SYSTEM_{name}", True)
+                for name in ("KOKKOS", "YAML_CPP", "HDF5", "CGNS")
+            ]
         if spec.satisfies("+coolprop"):
             args.append(self.define("Mallard_COOLPROP_ROOT", spec["coolprop"].prefix))
         if spec.satisfies("+python"):
@@ -260,8 +269,8 @@ class CMakeBuilder(cmake.CMakeBuilder):
             spec.satisfies("%cxx=clang") or spec.satisfies("%cxx=rocmcc")
         ):
             args.append(self.define("CMAKE_CXX_COMPILER", spec["hip"].hipcc))
-        # Every FetchContent dependency comes from Spack: find_package() resolves it, and the
-        # build fails rather than download one
+        # Every FetchContent dependency comes from Spack: find_package() resolves it (Kokkos
+        # included, which only ALWAYS searches for), and the build fails rather than download one
         args += [
             self.define("FETCHCONTENT_TRY_FIND_PACKAGE_MODE", "ALWAYS"),
             self.define("FETCHCONTENT_FULLY_DISCONNECTED", True),

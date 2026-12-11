@@ -1,9 +1,11 @@
 {
  "default": "\"combined\"",
+ "description": "`\"combined\"` (default): a region with `repeat` is one region; `\"each\"`: one probe per copy, `<name>_copy<k>`, each writing its reductions to `reductions_file` with `_copy<k>` before the extension ([Arrays of copies](docs/guide/geometry.md#arrays-of-copies))",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": [
   "examples/moving_heaters/input.toml"
  ],

@@ -1,7 +1,9 @@
 {
+ "description": "`[t_x, t_y]` (`[t_x, t_y, t_z]` in 3D) with B = A + translation. Optional for opposite sides of a generated mesh (`left`/`right`, `bottom`/`top`, `back`/`front`), which are the box length apart; checked against the mesh if set",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#periodic",
  "set_in": []
 }

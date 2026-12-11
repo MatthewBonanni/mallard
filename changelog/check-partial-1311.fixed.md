@@ -1,1 +1,0 @@
-- Under `mpirun` of Open MPI 5, the last line of an error or warning (its docs link) no longer turns up at the start of the rank's next standard output, which broke `--format json` output of a command that failed: a diagnostic is written to standard error as one complete line.

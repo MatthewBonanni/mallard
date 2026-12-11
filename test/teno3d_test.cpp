@@ -405,20 +405,21 @@ INSTANTIATE_TEST_SUITE_P(EvenOrders, TENO3DPyramidLattice,
                          ::testing::Values(std::make_pair(4, 12u), std::make_pair(6, 6u)));
 
 TEST(TENO3DKuhnLattice, LongWavesOfTheLinearizedSchemeGrowAtTheRecordedRateAtOrderFour) {
-    // Known failure (#1136): with the default 46-entry stencils the Riemann
-    // solver's jump term feeds long acoustic waves on the Kuhn lattice, up to
-    // about 0.11 cycles per block (largest at 0.08 along a face diagonal). The
-    // box's own wavevectors miss the band, hence the interpolated ones. A fix
-    // brings the rate under 1e-7, the level of the stable lattices
-    // (TENOLattice in 2D); then lower both bounds to it
+    // Unweighted, the default 46-entry stencils fed long acoustic waves on the
+    // Kuhn lattice through the Riemann solver's jump term, up to about 0.11
+    // cycles per block (largest at 0.08 along a face diagonal), at 1.2e-5 sound
+    // speeds over the block size (#1136). The box's own wavevectors miss the
+    // band, hence the interpolated ones. The weighted fit takes 58 entries and
+    // leaves 2.1e-7, still above 1e-7, the level of the stable lattices
+    // (TENOLattice in 2D); a fix of the rest lowers both bounds to it
     if (sizeof(rtype) == sizeof(float)) {
         GTEST_SKIP() << "finite differences of the right-hand side need double precision";
     }
     const uint32_t n = 6;
     const double rate = lattice_jacobian(lattice_mesh("cartesian_tet", n), n, 4).largest_long_wave_rate(0.12, 0.04, 4e6);
     std::cout << "largest growth rate of the long waves: " << rate << " sound speeds over the block size" << std::endl;
-    EXPECT_GT(rate, 0.9e-5);
-    EXPECT_LT(rate, 1.5e-5);
+    EXPECT_GT(rate, 1.5e-7);
+    EXPECT_LT(rate, 3e-7);
 }
 
 namespace {
@@ -453,7 +454,8 @@ class TENO3DGradedLattice : public ::testing::TestWithParam<GradedCase> {};
 
 TEST_P(TENO3DGradedLattice, AcousticWavesAlongTheGradingGrowAtTheRecordedRate) {
     // Known failure at orders 4 and 6 (#1232): from 5% cell-to-cell growth
-    // (beta = 0.6), a sound wave along the grading of 4 to 6 cells per
+    // (beta = 0.6; order 4 from beta = 0.9 since its fits are weighted,
+    // #1136), a sound wave along the grading of 4 to 6 cells per
     // wavelength grows. Ranked by physical distance, graded cells split the
     // equidistant shells of the lattice, each cell its own way, so neighbors
     // take different stencils. A fix brings these rates to the level of
@@ -470,8 +472,8 @@ TEST_P(TENO3DGradedLattice, AcousticWavesAlongTheGradingGrowAtTheRecordedRate) {
 }
 
 INSTANTIATE_TEST_SUITE_P(TENO, TENO3DGradedLattice,
-                         ::testing::Values(GradedCase{3, 1.5, -1.0, 1e-7}, GradedCase{5, 1.5, -1.0, 1e-7},
-                                           GradedCase{4, 0.9, 0.050, 0.064}, GradedCase{4, 1.5, 0.045, 0.057},
+                         ::testing::Values(GradedCase{3, 1.5, -1.0, 1e-7}, GradedCase{5, 1.5, -1.0, 1e-7}, GradedCase{4, 0.6, -1.0, 1e-7},
+                                           GradedCase{4, 0.9, 0.045, 0.054}, GradedCase{4, 1.5, 0.034, 0.043},
                                            GradedCase{6, 0.6, 0.050, 0.064}, GradedCase{6, 0.9, 0.041, 0.053}));
 
 TEST(TENO3DSolver, PerturbationsAtRestStayBoundedOnJitteredPrismsAtOrderSix) {

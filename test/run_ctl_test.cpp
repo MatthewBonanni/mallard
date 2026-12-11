@@ -160,6 +160,20 @@ TEST(RunCtlTest, RoutesFollowTheEndpointRecord) {
               "bkill -s USR2 77");
 }
 
+TEST(RunCtlTest, AProcessIsNotAliveOnceItHasExitedThoughNotReaped) {
+#ifndef __linux__
+    GTEST_SKIP() << "zombies are told apart on Linux, where an init that does not reap leaves orphans as zombies";
+#endif
+    EXPECT_TRUE(run_ctl::pid_alive(getpid()));
+    const pid_t child = fork();
+    if (child == 0) _exit(0);
+    ASSERT_GT(child, 0);
+    siginfo_t info{};
+    ASSERT_EQ(waitid(P_PID, static_cast<id_t>(child), &info, WEXITED | WNOWAIT), 0);
+    EXPECT_FALSE(run_ctl::pid_alive(child));
+    waitpid(child, nullptr, 0);
+}
+
 #ifdef MALLARD_EXECUTABLE
 
 namespace {
