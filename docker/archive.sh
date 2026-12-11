@@ -4,8 +4,8 @@
 #
 #   archive.sh SOURCE OUTDIR VARIANT MPI [CMAKE_ARGS...]
 #
-# VARIANT is cpu (OpenMP), cuda12, cuda13 (CUDA with an OpenMP host backend) or rocm (HIP); the container
-# brings the compilers and toolkits (release.yml names them). The archive unpacks anywhere:
+# VARIANT is cpu (OpenMP), cuda12, cuda13 (CUDA with an OpenMP host backend; CUDA_PTX_ONLY=1 for PTX alone) or
+# rocm (HIP); the container brings the compilers and toolkits (release.yml names them). The archive unpacks anywhere:
 #
 #   OUTDIR/mallard-<version>-linux-<arch>-<variant>-<mpi>.tar.gz   bin/, lib/, share/ under one directory
 #   OUTDIR/<archive>.sha256                                        for sha256sum -c
@@ -34,9 +34,15 @@ arch=$(uname -m)
 case "$variant" in
     cpu) backend=(-DKokkos_ENABLE_OPENMP=ON) ;;
     cuda12 | cuda13)
-        # One fat binary: machine code for A100, A40/RTX 30xx, L40S/RTX 40xx and H100, PTX of the lowest
         backend=(-DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON)
-        export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-} -gencode=arch=compute_86,code=sm_86 -gencode=arch=compute_89,code=sm_89 -gencode=arch=compute_90,code=sm_90"
+        if [ "${CUDA_PTX_ONLY:-0}" = 1 ]; then
+            # PTX of compute_80 alone, which the driver compiles for the GPU at the first run: nvcc takes the
+            # last -arch, so this replaces Kokkos' -arch=sm_80 (machine code and PTX)
+            export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-} -arch=compute_80 -code=compute_80"
+        else
+            # One fat binary: machine code for A100, A40/RTX 30xx, L40S/RTX 40xx and H100, PTX of the lowest
+            export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-} -gencode=arch=compute_86,code=sm_86 -gencode=arch=compute_89,code=sm_89 -gencode=arch=compute_90,code=sm_90"
+        fi
         ;;
     rocm) backend=(-DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_HIP=ON -DKokkos_ARCH_AMD_GFX90A=ON -DCMAKE_CXX_COMPILER=hipcc) ;;
     *) echo "archive.sh: variant $variant: cpu, cuda12, cuda13 or rocm" >&2; exit 2 ;;
