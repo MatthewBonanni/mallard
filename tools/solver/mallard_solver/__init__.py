@@ -87,3 +87,11 @@ def mallard2d():
 
 def mallard3d():
     _run("mallard3d", "mallard3d")
+
+
+def _gui():
+    try:
+        import mallard_gui
+    except ImportError:
+        sys.exit('mallard-gui is not installed: uv tool install --reinstall "mallard-solver[gui]"')
+    sys.exit(mallard_gui.main())

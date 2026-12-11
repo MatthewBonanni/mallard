@@ -32,7 +32,9 @@ uv pip install mallard-python    # this package alone, to read output
 uv pip install "mallard-python[xarray]"   # with xarray, for File.to_xarray()
 ```
 
-(`pip install` works as well.) Both are wheels for Linux (x86-64 and arm64,
+(`pip install` works as well, in an environment; `uv tool install mallard-solver`
+installs only the commands, in an environment of their own, as the
+[installation guide](../installation.md) does.) Both are wheels for Linux (x86-64 and arm64,
 glibc 2.28 and newer) and macOS 14 and newer (Apple silicon), and need no
 compiler. `mallard-python` carries `libmallard2d` and `libmallard3d` (HDF5
 and zlib included), so it reads every file Mallard writes with nothing else
