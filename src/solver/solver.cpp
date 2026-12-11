@@ -954,11 +954,13 @@ void Solver::read_particles(region::Regions & regions) const {
 
 void Solver::init_particles(region::Regions & regions) {
     if (!Particles::configured(input)) return;
-    // A restart file's particles continue; a file without them (or a remap) seeds them from [particles]
+    // A restart file's particles continue, those of a remap's file relocated onto this mesh; a file without them
+    // seeds them from [particles]
     std::optional<RestartArrays> restart;
     double t_begin = 0.0;
-    if (find_value_or<std::string>(input, "initialize", "type", "constant") == "restart" &&
-        input.at("initialize").contains("file")) {
+    const std::string type = find_value_or<std::string>(input, "initialize", "type", "constant");
+    const bool relocate = type == "remap";
+    if ((type == "restart" || relocate) && input.at("initialize").contains("file")) {
         const std::string file = find_value<std::string>(input, "initialize", "file");
         std::ifstream in(file, std::ios::binary);
         if (in) {
@@ -976,7 +978,7 @@ void Solver::init_particles(region::Regions & regions) {
     }
     particles = std::make_unique<Particles>();
     particles->init(input, mesh, boundary_data, is_distributed() ? &distribution : nullptr,
-                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
+                    restart ? &*restart : nullptr, relocate, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
                     cell_scalars, t_begin, t_end);
     if (particles->two_way() && axisymmetric) {
         throw InputError(Diagnostic{.key = "particles.coupling",
