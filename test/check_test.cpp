@@ -294,6 +294,32 @@ TEST(CheckKeys, WriteDataOfABoundaryOrProbeTypeRecordsNoProbeGeometryKeys) {
     }
 }
 
+TEST(CheckKeys, WriteDataListsTheCompressionAndSeriesKeysOnlyWhereTheyApply) {
+    const auto catalog_of = [](const std::string & keys) {
+        const Input input = parse_input_string("[[write_data]]\nprefix = \"out/flow\"\ninterval = 5\n"
+                                               "fields = [\"P\"]\n" + keys);
+        DataWriter::read(input.at("write_data").as_array()[0]);
+        return json::parse(key_catalog(resolve_input(input)));
+    };
+    const json::Value plain = catalog_of("format = \"vtu\"\n");
+    for (const char * key : {"write_data.series", "write_data.chunk_cells", "write_data.relative_error"}) {
+        EXPECT_FALSE(plain.has(key)) << key;
+    }
+    const json::Value lossy = catalog_of("format = \"vtu\"\ncompression = \"zlib\"\n");
+    EXPECT_EQ(lossy["write_data.relative_error"]["when"].string, "compression = \"zlib\", and format is not \"restart\"");
+    EXPECT_FALSE(lossy.has("write_data.chunk_cells"));
+    const json::Value restart = catalog_of("format = \"restart\"\ncompression = \"zlib\"\n");
+    EXPECT_EQ(restart["write_data.chunk_cells"]["when"].string, "format = \"restart\" and compression = \"zlib\"");
+    EXPECT_FALSE(restart.has("write_data.relative_error"));
+    EXPECT_FALSE(restart.has("write_data.series"));
+    EXPECT_TRUE(catalog_of("").has("write_data.series"));
+    EXPECT_NE(first_error(check(box("1.0", "t_stop = 0.5\ncfl = 0.8\n",
+                                    "[[write_data]]\nprefix = \"out/flow\"\ninterval = 5\nformat = \"restart\"\n"
+                                    "relative_error = 1e-3\n")))
+                  .find("restart files are lossless"),
+              std::string::npos);
+}
+
 TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
     std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[les]\nmodel = \"vreman\"\n");
     input.replace(input.find("type = \"euler\""), 14, "type = \"navier_stokes\"\nmu = 1e-3");
@@ -314,6 +340,12 @@ TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
         N_DIM == 3 ? std::vector<std::string>{"scotti", "volume"} : std::vector<std::string>{"volume"};
     EXPECT_EQ(values("les.filter_width"), widths);
     EXPECT_EQ(values("les.gradients"), (std::vector<std::string>{"least_squares", "reconstruction"}));
+    // A single gas transports no species; the constant's default is the model's
+    EXPECT_FALSE(catalog.has("les.Sc_t"));
+    EXPECT_EQ(catalog["les.C"]["default"].string, "0.07");
+    EXPECT_EQ(catalog["les.C"]["default_by"]["key"].string, "les.model");
+    EXPECT_EQ(catalog["les.C"]["default_by"]["defaults"].keys(), models);
+    EXPECT_EQ(catalog["les.C"]["default_by"]["defaults"]["wale"].string, "0.5");
 }
 
 TEST(CheckKeys, NormalSetupRejectsUnusedKeys) {

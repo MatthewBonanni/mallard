@@ -203,29 +203,32 @@ DataWriter::Settings DataWriter::read(const Input & input) {
                               .fix = "List the fields to write, e.g. [\"RHO\", \"U\", \"P\"]"});
         }
     }
-    if (input.contains("series")) {
-        if (input.contains("format") && out.format != DataFormat::VTKHDF) {
-            throw InputError("write_data.series is for format = \"vtkhdf\".");
-        }
+    // Keys that don't apply are tested for unrecorded, so the key catalog lists them only where they apply
+    const auto & given = input.as_table().unobserved();
+    record_when("write_data.series", "format = \"vtkhdf\" (the default with HDF5)");
+    if (out.format && *out.format != DataFormat::VTKHDF) {
+        if (given.contains("series")) throw InputError("write_data.series is for format = \"vtkhdf\".");
+    } else if (contains_optional(input, "series")) {
         out.series = find_value<bool>(input, "series");
     }
     const std::string compression_str = find_value_or<std::string>(input, "compression", "none");
     out.compression =
         find_option(COMPRESSION_TYPES, "write_data.compression", compression_str, line_of(input, "compression"))->second;
-    if (input.contains("chunk_cells")) {
-        if (!restart || out.compression == Compression::NONE) {
-            throw InputError("write_data.chunk_cells is for compressed restart files.");
-        }
+    const bool compressed = out.compression != Compression::NONE;
+    record_when("write_data.chunk_cells", "format = \"restart\" and compression = \"zlib\"");
+    if (!restart || !compressed) {
+        if (given.contains("chunk_cells")) throw InputError("write_data.chunk_cells is for compressed restart files.");
+    } else if (contains_optional(input, "chunk_cells")) {
         out.chunk_cells = find_value<uint64_t>(input, "chunk_cells");
         if (out.chunk_cells == 0) throw InputError("write_data.chunk_cells must be positive.");
     }
-    if (input.contains("relative_error")) {
-        if (restart) {
-            throw InputError("write_data.relative_error: restart files are lossless.");
+    record_when("write_data.relative_error", "compression = \"zlib\", and format is not \"restart\"");
+    if (restart || !compressed) {
+        if (given.contains("relative_error")) {
+            throw InputError(restart ? "write_data.relative_error: restart files are lossless."
+                                     : "write_data.relative_error needs compression = \"zlib\".");
         }
-        if (out.compression == Compression::NONE) {
-            throw InputError("write_data.relative_error needs compression = \"zlib\".");
-        }
+    } else if (contains_optional(input, "relative_error")) {
         out.relative_error = double(find_real(input, "relative_error", dim::none));
         if (!(out.relative_error > 0.0 && out.relative_error < 1.0)) {
             throw InputError("write_data.relative_error must be between 0 and 1.");
