@@ -1,5 +1,5 @@
 {
- "description": "Thermal conductivity (W/(m K))",
+ "description": "Thermal conductivity (W/(m K)), constant",
  "dimension": "thermal conductivity (kg m s^-3 K^-1)",
  "dims": [
   2

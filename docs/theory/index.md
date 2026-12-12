@@ -48,6 +48,9 @@ accuracy of every method, from the convergence tests; the sources are in
 4. [Time integration](time_integration.md): Runge-Kutta methods, the time
     step, the order of operations within a step, Strang and SIMPLER
     splitting, and the RODAS integrator of the chemistry.
+5. [Conjugate heat transfer](conjugate_heat_transfer.md): conduction in
+    solid zones, its implicit BDF2 discretization, and the flux-continuous
+    coupling to the flow.
 
 ## Notation
 

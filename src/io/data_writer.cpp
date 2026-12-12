@@ -503,6 +503,25 @@ void DataWriter::init_view(const DataWriter & main, LagrangeView & view_in) {
     }
 }
 
+void DataWriter::add_companion(std::shared_ptr<Mesh> other, const std::vector<Data> & data, const std::string & suffix) {
+    auto w = std::make_unique<DataWriter>();
+    w->prefix = prefix + suffix;
+    w->interval = interval;
+    w->time_interval = time_interval;
+    w->format = format;
+    w->one_file = one_file;
+    w->compression = compression;
+    w->chunk_cells = chunk_cells;
+    w->relative_error = relative_error;
+    w->async = async;
+    w->io_threads = io_threads;
+    w->mesh = std::move(other);
+    w->owned_by_id = w->mesh->cells_by_global_id();
+    std::erase_if(w->owned_by_id, [&](uint32_t c) { return c >= w->mesh->n_owned(); });
+    for (const Data & d : data) w->fields.push_back(Field{d.name(), {&d}, field_units::describe(d.name())});
+    companions.push_back(std::move(w));
+}
+
 DataWriter::Values DataWriter::capture_view(const bool expand) const {
     Values values = capture(mesh->n_owned(), false, true);
     if (expand && view->n_entries() != mesh->n_owned()) {
@@ -801,6 +820,7 @@ void DataWriter::finish() {
     record_hashed(true);
     t_blocking += seconds_since(start);
     if (high_order) high_order->finish();
+    for (auto & companion : companions) companion->finish();
 }
 
 void DataWriter::publish_restart(bool wait) {
@@ -1027,6 +1047,7 @@ void DataWriter::write(uint64_t step, rtype t, bool force, const RestartAttribut
     n_files++;
     t_blocking += seconds_since(start);
     if (high_order) high_order->write(step, t, force);
+    for (auto & companion : companions) companion->write(step, t, force);
 }
 
 void DataWriter::write_particle_snapshot(const uint64_t step, const rtype t, const bool force, ParticleCloud cloud) {

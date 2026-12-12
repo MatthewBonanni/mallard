@@ -368,6 +368,9 @@ void Solver::add_data_writers(const Input & output, region::Regions & regions) {
         const std::string & file_prefix = target.prefix;
         if (target.kind == probe::RegionValue::Kind::WHOLE_MESH) {
             add_writer(nullptr, target.value ? file_prefix : "");
+            if (conjugate && mesh_fields && data_writers.back()->get_format() != DataFormat::RESTART) {
+                data_writers.back()->add_companion(conjugate->solid_mesh(), conjugate->output_data(), "_solid");
+            }
         } else if (target.kind == probe::RegionValue::Kind::VOLUME) {
             const Input & value = *target.value;
             const std::string & key = target.key;
@@ -484,6 +487,7 @@ void Solver::write_data(bool force) {
 
 void Solver::write_outputs(const bool force) {
     if (statistics.means_enabled() || statistics.get_phase().enabled()) statistics.set_snapshot_averages();
+    if (conjugate) conjugate->copy_to_host();
     // Snapshots first, so that a restart file at this step counts them
     for (auto & writer : data_writers) {
         if (writer->get_format() != DataFormat::RESTART) writer->write(step, t, force);

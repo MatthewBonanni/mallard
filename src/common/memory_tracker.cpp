@@ -89,6 +89,7 @@ constexpr Rule RULES[] = {
     {"tfles_halo", true, C::HALO}, {"tfles_", true, C::MODELS}, {"budget_", true, C::MODELS}, {"mass_flow_", true, C::MODELS},
     {"profile_", true, C::MODELS}, {"inflow_", true, C::MODELS}, {"wall_", true, C::MODELS}, {"expr_", true, C::MODELS},
     {"precursor_", true, C::MODELS},
+    {"solid_", true, C::MODELS}, {"cht_", true, C::MODELS},
     {"region_moving_", true, C::MODELS}, {"region_motions", false, C::MODELS}, {"region_steps", false, C::MODELS},
     // Chemistry, thermodynamics and transport
     {"kinetics_", true, C::CHEMISTRY}, {"lu_", true, C::CHEMISTRY}, {"chem_work", true, C::WORK}, {"chem_", true, C::CHEMISTRY},

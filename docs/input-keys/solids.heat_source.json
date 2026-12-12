@@ -1,0 +1,13 @@
+{
+ "default": "0.0",
+ "description": "Heat released per unit volume in the zone (W/m^3; negative absorbs), e.g. electrical or nuclear heating. Default 0",
+ "dimension": "power density (kg m^-1 s^-3)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#solids",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "number"
+}

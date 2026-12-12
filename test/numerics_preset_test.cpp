@@ -193,6 +193,8 @@ const std::vector<ExampleCase> EXAMPLES = {
      "type = \"constant\"\np = 4.154e6\nT = 1070.0\nu = [0.0, 0.0]\nX = { H2 = 0.04, O2 = 0.2, N2 = 0.76 }\n", {}, ""},
     {"channel_inlet/input.toml", "second_order", 2, "", {}, ""},
     {"channel_inlet_data/input.toml", "second_order", 2, "", {}, ""},
+    {"conjugate_wall/input.toml", "second_order", 2, "", {{"hot", "hot"}, {"bottom", "bottom"}, {"top", "top"}},
+     "type = \"file\"\nfilename = \"conjugate_wall.msh\"\n"},
     {"cylinder/input.toml", "high_order", 2, "",
      {{"inlet", "farfield"}, {"outlet", "farfield"}, {"walls", "farfield"}, {"cylinder", "cylinder"}},
      "type = \"file\"\nfilename = \"cyl2d.msh\"\ntransform = {scale = 10.0, translate = [-5.0, -5.0]}\n"},

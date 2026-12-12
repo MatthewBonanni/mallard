@@ -1,0 +1,98 @@
+# Conjugate wall: a 1 mm gap of air at 1 kPa between a hot plate at 500 K
+# (left) and a 2 mm ceramic tile, cooled by convection (h = 200 W/(m^2 K) to
+# 300 K) on its far side. The tile conducts better as it heats
+# (conductivity_table) and absorbs radiation that passes the thin gas, 1 MW/m^3
+# (heat_source). Gas and tile meet at the faces between them, where the gas
+# sees a wall at the temperature that makes both sides' heat fluxes agree.
+# The tile's heat capacity is scaled down 1e5 times to reach the steady state
+# in a few thousand gas steps; the steady state does not depend on it.
+#
+# Run (13 s on one CPU thread):
+#   python make_wall_mesh.py
+#   ../../build/src/mallard -i input.toml
+#   python check_conjugate_wall.py solut/wall
+#
+# Result: from t = 3 ms on, the temperature of gas and tile is the exact
+# steady solution (the gas linear, the tile from the Kirchhoff transform of
+# k(T)) within 5e-4 K of the 170 K drop: interface at 346.5 K, 3854 W/m^2
+# through the gap and 5854 W/m^2 out of the tile.
+
+[run]
+t_stop = 5.0e-3
+cfl = 0.8
+
+[mesh]
+type = "file"
+filename = "wall.msh"           # cell zones "gap" and "tile": make_wall_mesh.py
+
+[initialize]
+type = "constant"
+u = [0.0, 0.0]
+p = 1000.0
+T = 300.0
+
+[[boundaries]]
+name = "hot"
+type = "wall_isothermal"
+T = 500.0
+
+[[boundaries]]
+name = "bottom"                 # the gap's faces of the bottom zone
+type = "symmetry"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"
+
+[[materials]]
+name = "ceramic"
+density = 2500.0
+specific_heat = 800.0
+conductivity_table = [[300.0, 0.5], [600.0, 1.0]]   # [T (K), k (W/(m K))]
+
+[[solids]]
+zone = "tile"
+material = "ceramic"
+initial_temperature = 300.0
+heat_source = 1.0e6             # W/m^3 of absorbed radiation
+
+[[solid_boundaries]]
+name = "cooled"
+type = "convective"
+heat_transfer_coefficient = 200.0
+ambient_temperature = 300.0
+
+[[solid_boundaries]]
+name = "bottom"                 # the tile's faces of the bottom zone
+type = "adiabatic"
+
+[[solid_boundaries]]
+name = "top"
+type = "adiabatic"
+
+[solid]
+heat_capacity_scale = 1.0e-5
+
+[numerics]
+riemann_solver = "HLLC"
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+
+[physics]
+type = "navier_stokes"
+gamma = 1.4
+p_ref = 1000.0
+T_ref = 300.0
+rho_ref = 0.011614401858304297
+mu = 1.8e-5
+Pr = 0.72
+
+[output]
+check_interval = 10000
+
+[[write_data]]
+prefix = "./solut/wall"
+format = "vtu"
+time_interval = 1.0e-3
+fields = ["T", "P"]

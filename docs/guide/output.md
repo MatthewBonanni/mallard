@@ -54,7 +54,7 @@ fields = ["P", "T"]
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 65 more.
+and 66 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -825,6 +825,13 @@ polyline through them), the fields of the reconstruction are point data with a
 `AREA` stays cell data. Nodes on the zone's border average only the zone's
 faces. The values are the same on any number of ranks.
 
+### Solid snapshots
+
+With [conjugate heat transfer](conjugate_heat_transfer.md), every snapshot of
+the whole mesh (not restart files or regions) also writes the solids'
+temperature `T` on their own mesh as `<prefix>_solid`, in the snapshot's
+format and at its steps.
+
 ### Particle snapshots
 
 With [`[particles]`](particles.md), `particle_fields` adds the particles to a
@@ -1008,7 +1015,7 @@ check_interval = 100   # a progress row every 100 steps
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 67 more.
+and 68 more.
 
 Rank 0 prints a header (version, build, device), the setup time of each
 stage, then the Mesh, Physics (with the case's units, `physics.units`),

@@ -1,0 +1,12 @@
+{
+ "default": "1.0",
+ "description": "Multiplies every solid's `density * specific_heat`: values below 1 make the solids reach their steady state in proportionally fewer flow steps, at the cost of a transient that is no longer physical. For steady states only. Default 1",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#solid",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "number"
+}

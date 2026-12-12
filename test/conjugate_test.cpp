@@ -13,6 +13,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -81,6 +84,13 @@ std::string strip(const uint32_t nx, const bool triangles = true) {
     for (size_t k = 0; k < elements.size(); k++) s << k + 1 << " " << elements[k] << "\n";
     s << "$EndElements\n";
     return s.str();
+}
+
+/** @brief s with its first from replaced by to; from must be in s. */
+void replace_once(std::string & s, const std::string & from, const std::string & to) {
+    const size_t at = s.find(from);
+    ASSERT_NE(at, std::string::npos) << from;
+    s.replace(at, from.size(), to);
 }
 
 /** @brief The composite wall case on strip(nx), from T = 1 everywhere. */
@@ -211,6 +221,74 @@ TEST(ConjugateTest, EnergyLeavesTheGasIntoTheSolidExactly) {
     EXPECT_NEAR(solver.get_conjugate()->interface_heat(), solid, tolerance);
 }
 
+// With a source in the solid the closed box gains the source's heat, and a
+// heat capacity scaled by s stores s times the heat per degree: gas + s solid
+// = q V t to roundoff. Fails if heat_source or heat_capacity_scale is not
+// read, or the source is added to the wrong cells.
+TEST(ConjugateTest, SourceHeatsTheClosedBoxWithTheScaledHeatCapacity) {
+    const std::string mesh = write_temp_shared("mallard_cht_strip_8.msh", strip(8));
+    std::string input = composite_wall(mesh, "n_steps = 100\ncfl = 0.8\n",
+                                       "[solid]\ntime_order = 1\ntolerance = 1e-14\nmax_iterations = 500\n"
+                                       "heat_capacity_scale = 2\n");
+    replace_once(input, "type = \"wall_isothermal\"\nT = 1.5\n", "type = \"wall_adiabatic\"\n");
+    replace_once(input, "type = \"fixed_temperature\"\ntemperature = 1\n", "type = \"adiabatic\"\n");
+    replace_once(input, "initial_temperature = 1.0\n", "initial_temperature = 1.0\nheat_source = 0.4\n");
+    Solver solver;
+    ASSERT_EQ(solver.init(parse_toml(input)), 0);
+    const auto energy = [&]() {
+        solver.copy_device_to_host();
+        const Mesh & m = *solver.get_mesh();
+        double E = 0.0;
+        for (uint32_t c = 0; c < m.n_owned(); c++) E += double(solver.h_conservatives(c, N_DIM + 1)) * double(m.h_cell_volume(c));
+        if (solver.is_distributed()) E = comm::allreduce(E, comm::Op::SUM);
+        return std::array<double, 2>{E, solver.get_conjugate()->solid().heat_content()};
+    };
+    const auto before = energy();
+    solver.run();
+    const auto after = energy();
+    const Mesh & s_mesh = solver.get_conjugate()->solid().get_mesh();
+    double V = 0.0;
+    for (uint32_t c = 0; c < s_mesh.n_owned(); c++) V += double(s_mesh.h_cell_volume(c));
+    if (solver.is_distributed()) V = comm::allreduce(V, comm::Op::SUM);
+    const double source = 0.4 * V * double(solver.get_time());
+    const double gas = after[0] - before[0], solid = after[1] - before[1];
+    EXPECT_GT(source, 0.01);
+    // Single precision: the totals' roundoff over 100 steps, 5e-5 of the source
+    EXPECT_NEAR(gas + 2.0 * solid, source, std::max(1e-12, 1000.0 * double(std::numeric_limits<rtype>::epsilon())) * source);
+}
+
+// Every snapshot of the whole mesh has a companion file of the solids'
+// temperature, <prefix>_solid. Fails if the solids are not written.
+TEST(ConjugateTest, SnapshotsWriteTheSolidsTemperature) {
+    const std::string mesh = write_temp_shared("mallard_cht_strip_8.msh", strip(8));
+    const std::string dir = (scratch_dir() / "mallard_cht_snapshots").string();
+    if (comm::is_root()) std::filesystem::remove_all(dir);
+    if (comm::size() > 1) comm::barrier();
+    Solver solver;
+    ASSERT_EQ(solver.init(parse_toml(composite_wall(mesh, "n_steps = 10\ncfl = 0.8\n",
+                                                     "[[write_data]]\nprefix = \"" + dir +
+                                                         "/flow\"\nformat = \"vtu\"\ninterval = 10\nfields = [\"T\"]\n"))),
+              0);
+    solver.run();
+    uint64_t n = solver.get_conjugate()->solid().get_mesh().n_owned();
+    if (solver.is_distributed()) n = comm::allreduce(n, comm::Op::SUM);
+    // The step's file, or on several ranks its pieces
+    uint64_t cells = 0;
+    std::string text;
+    for (const auto & entry : std::filesystem::directory_iterator(dir)) {
+        const std::string name = entry.path().filename().string();
+        if (!name.starts_with("flow_solid_000010") || !name.ends_with(".vtu")) continue;
+        std::ifstream f(entry.path());
+        text.assign(std::istreambuf_iterator<char>(f), {});
+        const size_t at = text.find("NumberOfCells=\"");
+        ASSERT_NE(at, std::string::npos) << name;
+        cells += std::stoull(text.substr(at + 15));
+    }
+    ASSERT_FALSE(text.empty()) << "no flow_solid snapshot of step 10 in " << dir;
+    EXPECT_EQ(cells, n);
+    EXPECT_NE(text.find("Name=\"T\""), std::string::npos);
+}
+
 // Restart files keep the solids' temperatures and their last two steps for
 // BDF2: a run restarted halfway is the uninterrupted run bit for bit. Fails
 // if the solids restart from their initial temperature or with backward
@@ -222,6 +300,9 @@ TEST(ConjugateTest, RestartedRunIsTheUninterruptedRun) {
         std::string s = composite_wall(mesh, "n_steps = " + std::to_string(n_steps) + "\ncfl = 0.8\n",
                                        "[[write_data]]\nprefix = \"" + dir + "/" + sub +
                                            "/restart\"\nformat = \"restart\"\ninterval = 20\n");
+        // A temperature-dependent conductivity and a source, whose state is the temperature
+        replace_once(s, "conductivity = 0.5\n", "conductivity_table = [[1.0, 0.4], [1.5, 0.6]]\n");
+        replace_once(s, "initial_temperature = 1.0\n", "initial_temperature = 1.0\nheat_source = 0.05\n");
         if (restart) {
             const std::string init = "type = \"analytical\"\nrho = 1.0\nu = [0.0, 0.0]\np = 1.0\n";
             s.replace(s.find(init), init.size(),
@@ -277,4 +358,53 @@ TEST(ConjugateTest, InputMistakesAreReported) {
     std::string material = good;
     material.replace(material.find("material = \"slab\""), 17, "material = \"iron\"");
     fails(material, "material");
+    std::string table = good;
+    replace_once(table, "conductivity = 0.5\n", "conductivity_table = [[1.5, 0.4], [1.0, 0.6]]\n");
+    fails(table, "conductivity_table");
+}
+
+// Data of the theory manual's figures (tools/docs/conjugate.py), one JSON line
+// per value to $MALLARD_CHT_STUDY: the composite wall's temperature profiles
+// on its way to steady state, and the interface heat at t = 2 under time step
+// and mesh refinement.
+TEST(ConjugateTest, DISABLED_Study) {
+    const char * path = std::getenv("MALLARD_CHT_STUDY");
+    if (!path) GTEST_SKIP() << "set MALLARD_CHT_STUDY to the file to write";
+    std::ofstream out(path);
+    out.precision(10);
+    const std::string quads = write_temp_shared("mallard_cht_quads_16.msh", strip(16, false));
+    for (const double t_stop : {0.1, 0.5, 2.0, 64.0}) {
+        Solver solver;
+        ASSERT_EQ(solver.init(parse_toml(composite_wall(quads, "t_stop = " + std::to_string(t_stop) + "\ncfl = 0.8\n"))), 0);
+        solver.run();
+        solver.copy_device_to_host();
+        const Mesh & mesh = *solver.get_mesh();
+        const double R = double(solver.get_physics().R), gamma = double(solver.get_physics().gamma);
+        for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+            if (double(mesh.h_cell_coords(c, 1)) > 0.5) continue;
+            const double rho = double(solver.h_conservatives(c, 0));
+            double kinetic = 0.0;
+            for (uint8_t i = 0; i < N_DIM; i++) kinetic += std::pow(double(solver.h_conservatives(c, 1 + i)), 2);
+            const double T = (double(solver.h_conservatives(c, N_DIM + 1)) - 0.5 * kinetic / rho) / rho * (gamma - 1.0) / R;
+            out << "{\"study\": \"profile\", \"t\": " << t_stop << ", \"side\": \"gas\", \"x\": "
+                << double(mesh.h_cell_coords(c, 0)) << ", \"T\": " << T << "}\n";
+        }
+        const SolidConduction & solid = solver.get_conjugate()->solid();
+        const auto T_s = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), solid.temperature);
+        for (uint32_t c = 0; c < solid.get_mesh().n_owned(); c++) {
+            if (double(solid.get_mesh().h_cell_coords(c, 1)) > 0.5) continue;
+            out << "{\"study\": \"profile\", \"t\": " << t_stop << ", \"side\": \"solid\", \"x\": "
+                << double(solid.get_mesh().h_cell_coords(c, 0)) << ", \"T\": " << double(T_s(c)) << "}\n";
+        }
+    }
+    for (const uint32_t n : {8u, 16u, 32u, 64u, 128u}) {
+        const std::string mesh = write_temp_shared("mallard_cht_strip_" + std::to_string(n) + ".msh", strip(n));
+        out << "{\"study\": \"refinement\", \"cells\": " << n << ", \"cfl\": 0.8, \"Q\": "
+            << run_case(composite_wall(mesh, "t_stop = 2.0\ncfl = 0.8\n")).interface_heat << "}\n";
+    }
+    const std::string coarse = write_temp_shared("mallard_cht_strip_8.msh", strip(8));
+    for (const double cfl : {0.4, 0.2, 0.1, 0.05, 0.025}) {
+        out << "{\"study\": \"refinement\", \"cells\": 8, \"cfl\": " << cfl << ", \"Q\": "
+            << run_case(composite_wall(coarse, "t_stop = 2.0\ncfl = " + std::to_string(cfl) + "\n")).interface_heat << "}\n";
+    }
 }

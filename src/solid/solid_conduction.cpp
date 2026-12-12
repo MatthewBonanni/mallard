@@ -59,17 +59,50 @@ SolidConduction::SolidConduction(std::shared_ptr<Mesh> mesh_, const Distribution
     face_heat_flow = Kokkos::View<rtype *>("solid_face_heat_flow", n_faces);
     conductivity = Kokkos::View<rtype *>("solid_k", n_cells);
     heat_capacity = Kokkos::View<rtype *>("solid_rho_c_V", n_cells);
+    heat_source = Kokkos::View<rtype *>("solid_heat_source", n_owned);
+    variable_conductivity = std::any_of(materials.begin(), materials.end(),
+                                        [](const SolidMaterial & m) { return !m.conductivity_table.empty(); });
     {
         auto h_k = Kokkos::create_mirror_view(conductivity);
         auto h_C = Kokkos::create_mirror_view(heat_capacity);
+        auto h_Q = Kokkos::create_mirror_view(heat_source);
+        std::vector<std::pair<uint32_t, uint32_t>> material_rows;
+        std::vector<std::array<double, 2>> rows;
+        for (const SolidMaterial & m : materials) {
+            const uint32_t first = static_cast<uint32_t>(rows.size());
+            if (m.conductivity_table.empty()) {
+                rows.push_back({0.0, m.conductivity});
+            } else {
+                rows.insert(rows.end(), m.conductivity_table.begin(), m.conductivity_table.end());
+            }
+            material_rows.push_back({first, static_cast<uint32_t>(rows.size())});
+        }
+        if (variable_conductivity) {
+            table_rows = Kokkos::View<uint32_t *[2]>("solid_table_rows", n_cells);
+            conductivity_table = Kokkos::View<rtype *[2]>("solid_conductivity_table", rows.size());
+            auto h_rows = Kokkos::create_mirror_view(table_rows);
+            auto h_table = Kokkos::create_mirror_view(conductivity_table);
+            for (uint32_t c = 0; c < n_cells; c++) {
+                h_rows(c, 0) = material_rows.at(cell_material[c]).first;
+                h_rows(c, 1) = material_rows.at(cell_material[c]).second;
+            }
+            for (size_t i = 0; i < rows.size(); i++) {
+                h_table(i, 0) = static_cast<rtype>(rows[i][0]);
+                h_table(i, 1) = static_cast<rtype>(rows[i][1]);
+            }
+            Kokkos::deep_copy(table_rows, h_rows);
+            Kokkos::deep_copy(conductivity_table, h_table);
+        }
         for (uint32_t c = 0; c < n_cells; c++) {
             const SolidMaterial & m = materials.at(cell_material[c]);
-            h_k(c) = static_cast<rtype>(m.conductivity);
-            h_C(c) = static_cast<rtype>(m.density * m.specific_heat * settings.heat_capacity_scale *
-                                        static_cast<double>(mesh->h_cell_measure(c)));
+            h_k(c) = static_cast<rtype>(m.conductivity_table.empty() ? m.conductivity : m.conductivity_table.front()[1]);
+            const double V = static_cast<double>(mesh->h_cell_measure(c));
+            h_C(c) = static_cast<rtype>(m.density * m.specific_heat * settings.heat_capacity_scale * V);
+            if (c < n_owned) h_Q(c) = static_cast<rtype>(m.heat_source * V);
         }
         Kokkos::deep_copy(conductivity, h_k);
         Kokkos::deep_copy(heat_capacity, h_C);
+        Kokkos::deep_copy(heat_source, h_Q);
     }
 
     // Conditions of the boundary faces
@@ -113,61 +146,9 @@ SolidConduction::SolidConduction(std::shared_ptr<Mesh> mesh_, const Distribution
         Kokkos::deep_copy(conditions, h_c);
     }
 
-    // Implicit coefficients and deferred (non-orthogonal) parts of the face fluxes
     face_coefficient = Kokkos::View<rtype *>("solid_face_coefficient", n_faces);
     face_skew = Kokkos::View<rtype *[N_DIM]>("solid_face_skew", n_faces);
-    {
-        const auto cells_of_face = mesh->cells_of_face;
-        const auto normals = mesh->face_normals;
-        const auto area = mesh->face_area;
-        const auto measure = mesh->face_measure;
-        const auto xf = mesh->face_coords;
-        const auto xc = mesh->cell_coords;
-        const auto k = conductivity;
-        const auto fcond = face_condition;
-        const auto conds = conditions;
-        const auto coef = face_coefficient;
-        const auto skew = face_skew;
-        gated::parallel_for("solid_face_coefficients", n_faces, KOKKOS_LAMBDA(const uint32_t f) {
-            const int32_t c0 = cells_of_face(f, 0), c1 = cells_of_face(f, 1);
-            rtype n[N_DIM];
-            FOR_I_DIM n[i] = normals(f, i) / area(f);
-            const rtype A = measure(f);
-            coef(f) = 0.0_r;
-            FOR_I_DIM skew(f, i) = 0.0_r;
-            if (c0 < 0) return;
-            if (c1 >= 0) {
-                rtype d[N_DIM];
-                rtype d0 = 0.0_r, d1 = 0.0_r;
-                FOR_I_DIM {
-                    d[i] = xc(c1, i) - xc(c0, i);
-                    d0 += (xf(f, i) - xc(c0, i)) * n[i];
-                    d1 += (xc(c1, i) - xf(f, i)) * n[i];
-                }
-                const rtype d_n = d0 + d1;
-                // Cells on either side of the face's plane: its share of d_n, clamped away from 0 and 1
-                const rtype t = Kokkos::fmin(Kokkos::fmax(d0 / d_n, 0.05_r), 0.95_r);
-                const rtype k_f = 1.0_r / ((t / k(c0)) + (1.0_r - t) / k(c1));
-                coef(f) = k_f * A / d_n;
-                FOR_I_DIM skew(f, i) = k_f * A * (n[i] - d[i] / d_n);
-                return;
-            }
-            const int32_t row = fcond(f);
-            if (row < 0) return;
-            const SolidFaceCondition bc = conds(row);
-            rtype dx[N_DIM];
-            rtype dn = 0.0_r;
-            FOR_I_DIM {
-                dx[i] = xf(f, i) - xc(c0, i);
-                dn += dx[i] * n[i];
-            }
-            rtype a = 0.0_r;
-            if (bc.type == SolidBoundaryType::FIXED_TEMPERATURE) a = k(c0) * A / dn;
-            if (bc.type == SolidBoundaryType::CONVECTIVE) a = A / (1.0_r / bc.h + dn / k(c0));
-            coef(f) = a;
-            FOR_I_DIM skew(f, i) = a * dn * (n[i] - dx[i] / dn);
-        });
-    }
+    update_coefficients();
 
     gradient = Kokkos::View<rtype *[N_DIM]>("solid_gradient", n_cells);
     gradient_previous = Kokkos::View<rtype *[N_DIM]>("solid_gradient_previous", n_cells);
@@ -184,6 +165,80 @@ SolidConduction::SolidConduction(std::shared_ptr<Mesh> mesh_, const Distribution
     sums2 = ExactSums(2, n_owned, distributed, nccl);
 }
 
+/** @brief Implicit coefficients and deferred (non-orthogonal) parts of the face fluxes, from the cells' conductivity. */
+void SolidConduction::update_coefficients() {
+    const uint32_t n_faces = mesh->n_faces;
+    const auto cells_of_face = mesh->cells_of_face;
+    const auto normals = mesh->face_normals;
+    const auto area = mesh->face_area;
+    const auto measure = mesh->face_measure;
+    const auto xf = mesh->face_coords;
+    const auto xc = mesh->cell_coords;
+    const auto k = conductivity;
+    const auto fcond = face_condition;
+    const auto conds = conditions;
+    const auto coef = face_coefficient;
+    const auto skew = face_skew;
+    gated::parallel_for("solid_face_coefficients", n_faces, KOKKOS_LAMBDA(const uint32_t f) {
+        const int32_t c0 = cells_of_face(f, 0), c1 = cells_of_face(f, 1);
+        rtype n[N_DIM];
+        FOR_I_DIM n[i] = normals(f, i) / area(f);
+        const rtype A = measure(f);
+        coef(f) = 0.0_r;
+        FOR_I_DIM skew(f, i) = 0.0_r;
+        if (c0 < 0) return;
+        if (c1 >= 0) {
+            rtype d[N_DIM];
+            rtype d0 = 0.0_r, d1 = 0.0_r;
+            FOR_I_DIM {
+                d[i] = xc(c1, i) - xc(c0, i);
+                d0 += (xf(f, i) - xc(c0, i)) * n[i];
+                d1 += (xc(c1, i) - xf(f, i)) * n[i];
+            }
+            const rtype d_n = d0 + d1;
+            // Cells on either side of the face's plane: its share of d_n, clamped away from 0 and 1
+            const rtype t = Kokkos::fmin(Kokkos::fmax(d0 / d_n, 0.05_r), 0.95_r);
+            const rtype k_f = 1.0_r / ((t / k(c0)) + (1.0_r - t) / k(c1));
+            coef(f) = k_f * A / d_n;
+            FOR_I_DIM skew(f, i) = k_f * A * (n[i] - d[i] / d_n);
+            return;
+        }
+        const int32_t row = fcond(f);
+        if (row < 0) return;
+        const SolidFaceCondition bc = conds(row);
+        rtype dx[N_DIM];
+        rtype dn = 0.0_r;
+        FOR_I_DIM {
+            dx[i] = xf(f, i) - xc(c0, i);
+            dn += dx[i] * n[i];
+        }
+        rtype a = 0.0_r;
+        if (bc.type == SolidBoundaryType::FIXED_TEMPERATURE) a = k(c0) * A / dn;
+        if (bc.type == SolidBoundaryType::CONVECTIVE) a = A / (1.0_r / bc.h + dn / k(c0));
+        coef(f) = a;
+        FOR_I_DIM skew(f, i) = a * dn * (n[i] - dx[i] / dn);
+    });
+}
+
+void SolidConduction::update_conductivity(const Kokkos::View<rtype *> & T) {
+    const auto k = conductivity;
+    const auto rows = table_rows;
+    const auto table = conductivity_table;
+    // Linear between the rows of the cell's material, constant beyond its first and last
+    gated::parallel_for("solid_conductivity", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+        const uint32_t first = rows(c, 0), end = rows(c, 1);
+        const rtype t = T(c);
+        rtype value = t <= table(first, 0) ? table(first, 1) : table(end - 1, 1);
+        for (uint32_t i = first + 1; i < end && t > table(first, 0); i++) {
+            if (t <= table(i, 0)) {
+                value = table(i - 1, 1) + (t - table(i - 1, 0)) / (table(i, 0) - table(i - 1, 0)) * (table(i, 1) - table(i - 1, 1));
+                break;
+            }
+        }
+        k(c) = value;
+    });
+}
+
 void SolidConduction::exchange(const Kokkos::View<rtype *> & v) {
     if (!distributed) return;
     halo.exchange(Kokkos::View<rtype **>(v.data(), v.extent(0), 1));
@@ -194,7 +249,12 @@ void SolidConduction::set_temperature(const Kokkos::View<rtype *> & T_cells) {
     exchange(temperature);
     Kokkos::deep_copy(temperature_old, temperature);
     Kokkos::deep_copy(steps, 0.0_r);
+    if (variable_conductivity) update_conductivity(temperature);
     compute_gradient(temperature);
+}
+
+void SolidConduction::temperature_changed() {
+    if (variable_conductivity) update_conductivity(temperature);
 }
 
 void SolidConduction::set_temperature_gradient(const Kokkos::View<rtype *[N_DIM]> & g) { Kokkos::deep_copy(gradient, g); }
@@ -296,6 +356,7 @@ void SolidConduction::assemble(const Kokkos::View<rtype *> & T_star) {
     const auto skew = face_skew;
     const auto g = gradient;
     const auto C = heat_capacity;
+    const auto Qv = heat_source;
     const auto T = temperature, T_old = temperature_old;
     const auto qi = face_heat_flow;
     const auto diag = diagonal;
@@ -304,7 +365,7 @@ void SolidConduction::assemble(const Kokkos::View<rtype *> & T_star) {
     gated::parallel_for("solid_assemble", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
         const rtype m = C(c) / st(0);
         rtype d = st(2) * m;
-        rtype s = -m * (st(3) * T(c) + st(4) * T_old(c));
+        rtype s = -m * (st(3) * T(c) + st(4) * T_old(c)) + Qv(c);
         for (uint32_t j = offsets(c); j < offsets(c + 1); j++) {
             const uint32_t f = faces(j);
             const int32_t c0 = cells_of_face(f, 0), c1 = cells_of_face(f, 1);
@@ -467,6 +528,11 @@ void SolidConduction::advance() {
     gated::parallel_for("solid_extrapolate", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
         X(c) = T(c) + st(5) * (T(c) - T_old(c));
     });
+    // A temperature-dependent conductivity at the extrapolated temperature: a linear step
+    if (variable_conductivity) {
+        update_conductivity(X);
+        update_coefficients();
+    }
     assemble(X);
     solve();
     gated::parallel_for("solid_advance", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
@@ -474,6 +540,7 @@ void SolidConduction::advance() {
         T(c) = X(c);
     });
     exchange(temperature);
+    if (variable_conductivity) update_conductivity(temperature);
     compute_gradient(temperature);
     gated::parallel_for("solid_dt_old", 1, KOKKOS_LAMBDA(const int) { st(1) = st(0); });
 }
