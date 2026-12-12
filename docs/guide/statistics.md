@@ -534,5 +534,6 @@ histories, so a continued run keeps them.
 - [Input reference: `[statistics]`](../input.md#statistics), [`[statistics.spectra]`](../input.md#statisticsspectra), [`[statistics.phase]`](../input.md#statisticsphase), [`[[statistics.conditional]]`](../input.md#statisticsconditional)
 - [Large-eddy simulation](les.md): turbulent inflow and the dissipation budget
 - [Probes and monitors](probes.md): samples and reductions of the instantaneous solution
+- [Lagrangian statistics](particles.md#lagrangian-statistics): velocity autocorrelation and pair dispersion along particle paths
 - [Units](output.md#units) of `MEAN_`, `COV_`, `RMS_`, `FAVRE_` and `PHASE_` fields and of spectra
 - [`mallard post average`](cli.md): its options in full

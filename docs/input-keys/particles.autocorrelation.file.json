@@ -1,0 +1,10 @@
+{
+ "default": "\"particle_autocorrelation_rotation.csv\"",
+ "description": "Its CSV file, default `particle_autocorrelation_<name>.csv`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesautocorrelation",
+ "set_in": [],
+ "type": "string"
+}

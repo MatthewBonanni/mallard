@@ -36,6 +36,7 @@
 #include "particle_evaporation.h"
 #include "particle_forces.h"
 #include "particle_injection.h"
+#include "particle_lagrangian.h"
 #include "particle_probes.h"
 #include "particle_quantities.h"
 #include "particle_trajectories.h"
@@ -376,8 +377,8 @@ class Particles {
         void sample(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstruction & reconstruction,
                     const LSQVertexGradientFunctor & gradient, Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients);
 
-        /** @brief Whether some probe samples after this step. */
-        bool probes_due(uint64_t step) const { return probes.due(step); }
+        /** @brief Whether some probe, autocorrelation or pairs entry samples after this step. */
+        bool probes_due(uint64_t step) const { return probes.due(step) || lagrangian.due(step); }
 
         /**
          * @brief Lower step_limit to the next step after step that some probe or [[particles.fluxes]] entry
@@ -386,6 +387,7 @@ class Particles {
          */
         void probe_limits(uint64_t step, uint64_t & step_limit, rtype & t_limit) const {
             probes.due_limits(step, step_limit);
+            lagrangian.due_limits(step, step_limit);
             for (const auto & c : crossings) {
                 step_limit = std::min(step_limit, c.interval > 0 ? (step / c.interval + 1) * c.interval : step + 1);
             }
@@ -398,11 +400,24 @@ class Particles {
             }
         }
 
-        /** @brief Evaluate and write the probes due at step, from the gas state sample() left (collective). */
+        /**
+         * @brief Evaluate and write the probes, and the autocorrelation and pairs entries, due at step, from the
+         *        gas state sample() left (collective).
+         */
         void write_probes(uint64_t step, double t);
 
-        /** @brief The files of the probes. */
-        std::vector<std::string> probe_files() const { return probes.files(); }
+        /**
+         * @brief Write the [[particles.autocorrelation]] and [[particles.pairs]] entries due at step, from the
+         *        particles' positions and velocities, the gas's for tracers as sample() left it (collective).
+         */
+        void write_lagrangian(uint64_t step, double t);
+
+        /** @brief The files of the probes, then of the autocorrelation and pairs entries. */
+        std::vector<std::string> probe_files() const {
+            std::vector<std::string> files = probes.files();
+            for (auto && f : lagrangian.files()) files.push_back(std::move(f));
+            return files;
+        }
 
         /**
          * @brief The index of name in particles::conditional_variables(), or -1 if it is none of them; throws
@@ -645,6 +660,7 @@ class Particles {
         particles::Deposition deposition;
         particles::Quantities quantities;
         particles::ParticleProbes probes;
+        particles::LagrangianStatistics lagrangian;
         particles::Injectors injectors;
         uint32_t n_props = 0;
         rtype default_diameter = 0.0_r;

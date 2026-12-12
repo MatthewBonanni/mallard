@@ -45,6 +45,7 @@ import mesh_fields
 import particle_coupling
 import particle_evaporation
 import particle_injection
+import particle_lagrangian
 import particle_output
 import particles
 import post_flame
@@ -101,6 +102,7 @@ def main():
     particle_coupling.figures(args.mallard)
     particle_evaporation.figures(args.mallard)
     particle_injection.figures(args.mallard)
+    particle_lagrangian.figures(args.mallard)
     particle_output.figures(args.mallard)
     particles.figures(args.mallard)
     post_flame.figures()

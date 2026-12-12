@@ -32,8 +32,8 @@ Syntax and the unit table: [Units](guide/input_files.md#units).
 
 | Dimension | Keys |
 |---|---|
-| Time (s) | `run.dt`, `t_stop`, `t_wall_stop`; `write_data.time_interval`; `precursor.start_time`, `blend_time`; `statistics.t_start`, `statistics.spectra.t_start`, `statistics.phase.t_start`, `period`, `t_reference`; `statistics.conditional.t_start`; `probes.time_interval`, `probes.spectra.t_start`, `length`, `time_interval`; `reactor.end_time`, `output_interval`; `benchmark.dt` |
-| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `frame.origin`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `precursor.translate`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
+| Time (s) | `run.dt`, `t_stop`, `t_wall_stop`; `write_data.time_interval`; `precursor.start_time`, `blend_time`; `statistics.t_start`, `statistics.spectra.t_start`, `statistics.phase.t_start`, `period`, `t_reference`; `statistics.conditional.t_start`; `probes.time_interval`, `probes.spectra.t_start`, `length`, `time_interval`; `reactor.end_time`, `output_interval`; `particles.autocorrelation.start`, `pairs.start`; `benchmark.dt` |
+| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `frame.origin`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `precursor.translate`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`, `pairs.separation`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
 | Angle (plain numbers in degrees) | `mesh.transform.rotate` (2D), `rotate.angle` (3D); `probes.rotate` (2D), `rotate.angle` (3D), `angles`; region `rotate` (2D), `rotate.angle` (3D); `mesh.angle` (annulus); `periodic.angle` |
 | Temperature (K) | `T` of `initialize`, `boundaries`, `sponges`, `reactor`; `boundaries.T0`; `physics.T_ref`, `T_mu_ref`; `les.combustion.T_unburnt`, `T_burnt`; `output.mixture.progress.T_unburnt`, `T_burnt`; `chemistry.T_frozen`; `radiation.T_ambient`; `particles.temperature`, `liquid.boiling_temperature`, `critical_temperature` |
 | Temperature difference (K; no `degC`, `degF`) | `physics.sutherland_S` |
@@ -1856,6 +1856,37 @@ step and id. At most 8 entries.
 | `region` | Follow the particles seeded inside this filled region of shapes (by name or inline) that does not move, default every particle |
 | `fields` | Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`, vectors by name, default none |
 | `file` | Its CSV file, default `particle_trajectories_<name>.csv` |
+
+### `[[particles.autocorrelation]]`
+
+The Lagrangian velocity autocorrelation of the particles from an origin
+([Lagrangian statistics](guide/particles.md#lagrangian-statistics)): per row
+`step`, `t`, `TAU` (`t` less the origin's), `COUNT`, the velocity
+covariances `C_XX`, `C_YY`, (`C_ZZ`) between the origin and `t`, and `RHO`,
+their sum over its value at the origin.
+
+| Key | Description |
+|---|---|
+| `name` | Its name. Required |
+| `start` | The origin is the first row at or after this time, default the first row |
+| `interval` | Steps between rows, default 1 |
+| `file` | Its CSV file, default `particle_autocorrelation_<name>.csv` |
+
+### `[[particles.pairs]]`
+
+The dispersion of the pairs of particles whose separation at the origin is
+in a band ([Lagrangian statistics](guide/particles.md#lagrangian-statistics)):
+per row `step`, `t`, `TAU`, `COUNT` (pairs with both in the domain), the
+mean squared separation `R2`, the mean squared change of separation since the
+origin `DR2`, and `R2_X`, `R2_Y`, (`R2_Z`).
+
+| Key | Description |
+|---|---|
+| `name` | Its name. Required |
+| `separation` | `[min, max]`: the pairs are the particles between `min` and `max` apart at the origin, across periodic sides. Required |
+| `start` | The origin is the first row at or after this time, default the first row |
+| `interval` | Steps between rows, default 1 |
+| `file` | Its CSV file, default `particle_pairs_<name>.csv` |
 
 ## `[[triggers]]`
 

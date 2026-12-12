@@ -1,0 +1,12 @@
+{
+ "description": "The dispersion of the pairs of particles whose separation at the origin is in a band ([Lagrangian statistics](docs/guide/particles.md#lagrangian-statistics)): per row `step`, `t`, `TAU`, `COUNT` (pairs with both in the domain), the mean squared separation `R2`, the mean squared change of separation since the origin `DR2`, and `R2_X`, `R2_Y`, (`R2_Z`).",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlespairs",
+ "form": "array",
+ "set_in": [
+  "examples/tracer_statistics/input.toml"
+ ],
+ "type": "array"
+}

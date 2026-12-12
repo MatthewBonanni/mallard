@@ -67,6 +67,7 @@
   "examples/source_regions/input.toml",
   "examples/taylor_couette_rotating/inertial.toml",
   "examples/taylor_couette_rotating/input.toml",
+  "examples/tracer_statistics/input.toml",
   "examples/triple_flame/input.toml",
   "examples/triple_flame/tfles/input.toml",
   "examples/triple_flame/thick/input.toml",

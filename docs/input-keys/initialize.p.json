@@ -61,6 +61,7 @@
   "examples/taylor_green_3d/input.toml",
   "examples/taylor_green_3d/mixed.toml",
   "examples/taylor_green_3d/scaling.toml",
+  "examples/tracer_statistics/input.toml",
   "examples/tracer_vortex/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml",
   "examples/turbulent_inflow_duct/input.toml",

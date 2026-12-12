@@ -173,6 +173,7 @@ add_library(MallardCore STATIC
     particles/liquid_library.cpp
     particles/particle_coupling.cpp
     particles/particle_injection.cpp
+    particles/particle_lagrangian.cpp
     particles/particle_probes.cpp
     particles/particle_quantities.cpp
     particles/particle_snapshots.cpp
