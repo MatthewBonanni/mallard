@@ -1,7 +1,9 @@
 {
+ "description": "(walls, `inlet_state` and `farfield`, with [`[frame]`](#frame)) The frame of `u`: `relative` (default, the rotating frame) or `absolute`, the laboratory frame (a wall with no `u` is then at rest in the laboratory); not with `nscbc`",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#boundaries",
  "set_in": [
   "tools/dev/catalog_inputs/3d/rotating_frame.toml"
  ],

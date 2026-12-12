@@ -971,19 +971,20 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
             rtype out[N_CONSERVATIVE];
             if (drops) {
                 const rtype * Yc = &Y(pc(s), 0);
-                drop.rates(Ws, G, Yc, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s, rate,
-                           &scratch(s, 0));
+                drop.rates(Ws, G, Yc, values, values + N_DIM, step_dt, first_stage,
+                           start.data() + size_t(n_start) * s, rate, &scratch(s, 0));
                 drop.velocity(values + N_DIM, v);
                 Tp = drop.temperature(values + N_DIM);
                 T_gas = drop.gas_temperature(Ws, Yc);
                 d = drop.diameter_of(static_cast<double>(values[N_DIM + particles::Droplet::MASS]), Tp);
-                if (two) drop.exchange(values + N_DIM, rate, out);
+                if (two) drop.exchange(values, values + N_DIM, rate, out);
             } else {
-                sphere.rates(Ws, G, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s, rate);
+                sphere.rates(Ws, G, values, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s,
+                             rate);
                 FOR_I_DIM v[i] = values[N_DIM + i];
                 d = static_cast<double>(sphere.diameter);
                 if (heat) Tp = static_cast<double>(sphere.temperature(values + N_DIM));
-                if (two) sphere.exchange(values + N_DIM, rate, out);
+                if (two) sphere.exchange(values, values + N_DIM, rate, out);
             }
             if (two) FOR_I_CONSERVATIVE sources(s, i) = static_cast<double>(parcel * out[i]);
         } else {
@@ -1123,18 +1124,19 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
         particles::Solid sphere = shared;
         sphere.diameter = prop(s, 0);
         const rtype parcel = prop(s, 1);
-        const rtype * y = xs.data() + size_t(w) * s + N_DIM;
+        const rtype * position = xs.data() + size_t(w) * s;
+        const rtype * y = position + N_DIM;
         rtype Ws[N_CONSERVATIVE], G[N_CONSERVATIVE * N_DIM] = {}, start[MAX_START], rate[2 * N_DIM + 2], o[N_CONSERVATIVE];
         FOR_I_CONSERVATIVE Ws[i] = Wp(s, i);
         if (read_gradients) {
             FOR_I_CONSERVATIVE for (uint8_t d = 0; d < N_DIM; d++) G[i * N_DIM + d] = gradients(pc(s), i, d);
         }
         if (drops) {
-            drop.rates(Ws, G, &Y(pc(s), 0), y, 0.0_r, true, start, rate, &scratch(s, 0));
-            drop.exchange(y, rate, o);
+            drop.rates(Ws, G, &Y(pc(s), 0), position, y, 0.0_r, true, start, rate, &scratch(s, 0));
+            drop.exchange(position, y, rate, o);
         } else {
-            sphere.rates(Ws, G, y, 0.0_r, true, start, rate);
-            sphere.exchange(y, rate, o);
+            sphere.rates(Ws, G, position, y, 0.0_r, true, start, rate);
+            sphere.exchange(position, y, rate, o);
         }
         FOR_I_CONSERVATIVE values(s, i) = static_cast<double>(parcel * o[i]);
     });
@@ -1365,7 +1367,7 @@ void Particles::conditional_values(const Kokkos::View<int32_t *> & codes, const 
                 rtype * Ys = &Y(s, 0);
                 for (uint32_t k = 0; k < n_species; k++) Ys[k] = sampler.rhoY(c, k) / W[0];
                 own[particles::COND_MDOT] =
-                    drop.transfer(W, G, Ys, v, Kokkos::fmin(Tp, drop.liquid.critical_temperature), M, &scratch(s, 0)).mdot;
+                    drop.transfer(W, G, Ys, y, v, Kokkos::fmin(Tp, drop.liquid.critical_temperature), M, &scratch(s, 0)).mdot;
             }
         } else if (inertia) {
             const double d = static_cast<double>(prop(s, 0));

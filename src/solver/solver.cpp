@@ -970,6 +970,7 @@ void Solver::init_particles(region::Regions & regions) {
     particles->init(input, mesh, boundary_data, is_distributed() ? &distribution : nullptr,
                     restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
                     cell_scalars, t_begin, t_end);
+    if (frame.on) particles->set_frame(frame);
     if (particles->two_way() && axisymmetric) {
         throw InputError(Diagnostic{.key = "particles.coupling",
                                     .line = line_of(input.at("particles"), "coupling"),
