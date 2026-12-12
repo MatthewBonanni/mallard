@@ -21,7 +21,7 @@ BEGIN, END = "<!-- BEGIN GENERATED reference -->", "<!-- END GENERATED reference
 SECTIONS = [
     ("Reading files", "reader", "mallard.", ["open", "File", "Field", "Snapshot", "Geometry", "series",
                                               "run_files", "run_record"]),
-    ("Commands", "commands", "mallard.", ["info", "diff", "report", "pack", "command", "CommandError"]),
+    ("Commands", "commands", "mallard.", ["info", "diff", "report", "pack", "command", "CommandError", "share"]),
     ("`mallard.post`", "post", "mallard.post.", ["extract", "derive", "average", "convergence", "signal"]),
     ("`mallard.validate`", "validate", "mallard.validate.", ["verdict", "run", "figures", "cases", "load", "compare", "CaseError"]),
     ("Running cases", "_solver", "mallard.", ["Case", "Session", "Solver", "DeviceArray", "Error"]),
