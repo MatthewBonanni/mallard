@@ -1,1 +1,0 @@
-- toml11 is no longer a submodule: CMake uses an installed toml11 4.x (4.3.0 or newer, found through `CMAKE_PREFIX_PATH` or `toml11_ROOT`), or else fetches v4.4.0 at configure time, so that Spack builds Mallard with its `toml11` package.

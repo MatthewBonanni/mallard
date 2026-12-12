@@ -1,1 +1,0 @@
-- The key catalog (`mallard list keys`, `check --catalog`) lists `[les.combustion]` only for cases that can use it (a reacting viscous mixture or a flamelet table with navier_stokes), leaves `sigma` out of `les.model` and `scotti` out of `les.filter_width` in 2D builds, and lists the values of `les.filter_width` and `les.gradients`.

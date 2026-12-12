@@ -1,1 +1,0 @@
-- A curve probe with `n_points = "cells"` along a row of faces that the mesh nodes round off from (single precision) samples the cells on one side instead of failing with "crosses no cell of the mesh".

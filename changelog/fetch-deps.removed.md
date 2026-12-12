@@ -1,1 +1,0 @@
-- The CMake options `USE_SYSTEM_KOKKOS`, `USE_SYSTEM_HDF5`, `USE_SYSTEM_CGNS` and `USE_SYSTEM_YAML_CPP`: installed libraries are found without them, and `FETCHCONTENT_TRY_FIND_PACKAGE_MODE` decides ([Dependencies](docs/installation.md#dependencies)).
