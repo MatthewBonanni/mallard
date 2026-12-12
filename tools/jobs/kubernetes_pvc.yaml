@@ -1,0 +1,14 @@
+# The volume that holds the cases and their output, for kubernetes_job.yaml,
+# kubernetes_mpijob.yaml, and kubernetes_files.yaml.
+#
+#   kubectl apply -f kubernetes_pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mallard-work
+spec:
+  accessModes: [ReadWriteOnce]   # ReadWriteMany for kubernetes_mpijob.yaml, whose pods are on several nodes
+  # storageClassName: ...        # the cluster's default otherwise
+  resources:
+    requests:
+      storage: 50Gi

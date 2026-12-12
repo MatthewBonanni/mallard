@@ -1,8 +1,8 @@
-# A pod that mounts the volume of pvc.yaml, to copy cases in and results out:
+# A pod that mounts the volume of kubernetes_pvc.yaml, to copy cases in and results out:
 #
-#   kubectl apply -f files.yaml
-#   kubectl cp my_case mallard-files:/data/my_case
-#   kubectl cp mallard-files:/data/examples/riemann_2d/solut solut
+#   kubectl apply -f kubernetes_files.yaml
+#   kubectl cp my_case mallard-files:/work/case
+#   kubectl cp mallard-files:/work/case/solut solut
 #   kubectl delete pod mallard-files
 apiVersion: v1
 kind: Pod
@@ -14,11 +14,11 @@ spec:
     - name: files
       image: ghcr.io/matthewbonanni/mallard
       command: [sleep, infinity]
-      workingDir: /data
+      workingDir: /work
       resources:
         requests: {cpu: 100m, memory: 256Mi}
       volumeMounts:
-        - {name: data, mountPath: /data}
+        - {name: work, mountPath: /work}
   volumes:
-    - name: data
-      persistentVolumeClaim: {claimName: mallard-data}
+    - name: work
+      persistentVolumeClaim: {claimName: mallard-work}

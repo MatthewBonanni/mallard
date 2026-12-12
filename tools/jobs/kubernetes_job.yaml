@@ -1,7 +1,7 @@
 # Mallard as a Kubernetes Job: one pod with several GPUs, one MPI rank per GPU.
 #
 #   (edit the lines marked <...>)
-#   kubectl apply -f kubernetes_job.yaml
+#   kubectl apply -f kubernetes_pvc.yaml -f kubernetes_job.yaml
 #   kubectl logs -f job/mallard
 #
 # The case directory lives on a persistent volume, so restarts survive the pod.
@@ -72,7 +72,7 @@ spec:
       volumes:
         - name: work
           persistentVolumeClaim:
-            claimName: mallard-work             # <your persistent volume claim>
+            claimName: mallard-work             # <your persistent volume claim: kubernetes_pvc.yaml's>
         - name: shm                             # MPI moves data between ranks through shared memory
           emptyDir:
             medium: Memory
