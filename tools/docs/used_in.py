@@ -100,7 +100,7 @@ RULES = {
     ("meshes.md", "## Curved boundaries"):
         (lambda t: "curved" in mesh(t), "the curved-boundary validation (`tools/dev/curved_convergence.py`)"),
     ("numerics.md", "## Presets"): (lambda t: "preset" in num(t), None),
-    ("numerics.md", "## Time step and stopping"): (lambda t: "cfl" in t.get("run", {}), None),
+    ("numerics.md", "## Time step"): (lambda t: "cfl" in t.get("run", {}), None),
     ("numerics.md", "## Reconstruction"): (lambda t: "type" in recon(t), None),
     ("numerics.md", "### TENO-E options"): (lambda t: recon(t).get("bound_preserving", False), None),
     ("numerics.md", "## Riemann solvers"): (lambda t: "riemann_solver" in num(t), None),

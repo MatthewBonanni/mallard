@@ -462,7 +462,7 @@ SSH backend, which differ only in submission and queue queries):
 | Remote view | local VTK | viewer job, SSH tunnel | viewer pod on the PVC, `kubectl port-forward` |
 | Cleanup | none | `scancel` of viewer jobs; nothing else persists | delete helper and viewer pods (they also have `activeDeadlineSeconds` and idle exits) |
 
-The helper pod is the pattern of `docs/guide/k8s/files.yaml`: the Mallard image
+The helper pod is the pattern of `tools/jobs/kubernetes_files.yaml`: the Mallard image
 with the PVC mounted, created on demand, deleted after an idle minute or on
 exit, with `activeDeadlineSeconds` as the backstop. Everything runs as the user
 with what their kubeconfig allows; nothing cluster-wide is installed.
