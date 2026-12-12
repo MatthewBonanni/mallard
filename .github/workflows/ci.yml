@@ -83,6 +83,17 @@ concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name == 'schedule' && 'full' || 'gate' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Every compile goes through sccache, which keeps each object in the GitHub Actions cache keyed
+# by its preprocessed source, compiler and flags, so a run fetches any object an earlier run
+# compiled on its own branch or on main, in any build. What a branch writes only that branch
+# reads, so the landing tooling's one-time batch/<date> branches only read; main, its reused
+# batch/slot-<n> branches and every other branch write (fuzz.yml alike).
+env:
+  SCCACHE_GHA_ENABLED: "true"
+  SCCACHE_GHA_RW_MODE: >-
+    ${{ startsWith(github.ref, 'refs/heads/batch/') && !startsWith(github.ref, 'refs/heads/batch/slot-')
+        && 'READ_ONLY' || 'READ_WRITE' }}
+
 jobs:
   # First and fast: a branch that changes src/ adds a changelog fragment
   # (changelog/, see docs/design/documentation.md#changelog) unless its pull
@@ -406,18 +417,16 @@ jobs:
         timeout-minutes: 25
         if: matrix.backend.cgns
         run: sh tools/dev/apt_install.sh libhdf5-dev libcgns-dev
-      - &install-ccache
-        name: Install ccache
+      - &install-packages
+        name: Install the backend's packages
         timeout-minutes: 25
-        if: runner.os == 'Linux'
-        run: >
-          sh tools/dev/apt_install.sh
-          ccache ${{ matrix.backend.packages }}
-      - &install-ccache-macos
-        name: Install ccache (macOS)
+        if: runner.os == 'Linux' && matrix.backend.packages
+        run: sh tools/dev/apt_install.sh ${{ matrix.backend.packages }}
+      - &install-packages-macos
+        name: Install the backend's packages (macOS)
         timeout-minutes: 15
-        if: runner.os == 'macOS'
-        run: brew install ccache ${{ matrix.backend.packages }}
+        if: runner.os == 'macOS' && matrix.backend.packages
+        run: brew install ${{ matrix.backend.packages }}
       - &install-clang
         name: Install Clang ${{ matrix.backend.llvm }} (apt.llvm.org)
         if: matrix.backend.llvm
@@ -438,46 +447,23 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "https://github.com/Kitware/CMake/releases/download/v$VERSION/cmake-$VERSION-linux-$(uname -m).tar.gz" |
             tar -xz -C /opt
           echo "/opt/cmake-$VERSION-linux-$(uname -m)/bin" >> "$GITHUB_PATH"
-      # Branches restore main's latest cache. The name ends with a slash: a bare prefix
-      # (ccache-mpi-) also matched other backends' caches (ccache-mpi-3d-...)
-      - &restore-cache
-        name: Restore compiler cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ github.workspace }}/.ccache
-          key: ccache/${{ matrix.backend.name }}/${{ github.sha }}
-          restore-keys: ccache/${{ matrix.backend.name }}/
+      - &sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
       - &configure
         name: Configure
-        env:
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DMallard_WARNINGS_AS_ERRORS=ON ${{ matrix.backend.flags }}
-      # The statistics count this build only. On main, the cache it saves keeps only what this
-      # build used (a hit renews an entry), so it holds one tree and stays small
       - &build
         name: Build
-        env:
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CCACHE_MAXSIZE: 1G
         run: |
           cmake --version | head -1
-          ccache -z > /dev/null
-          start=$(date +%s)
           cmake --build build -j $(getconf _NPROCESSORS_ONLN) -- -k
-          ccache --show-stats
-          if [ "$GITHUB_REF" = refs/heads/main ]; then
-            ccache --evict-older-than $(( $(date +%s) - start + 60 ))s
-          fi
-      - &save-cache
-        name: Save compiler cache
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/.ccache
-          key: ccache/${{ matrix.backend.name }}/${{ github.sha }}
+      - &sccache-stats
+        name: Cache statistics
+        if: always()
+        run: sccache --show-stats
       # The backend's test durations, which split its tests among processes and shards: those
       # of the run the matrix job picked, or else tools/dev/test_times.json
       - &download-times
@@ -627,14 +613,14 @@ jobs:
       - *save-apt
       - *install-hdf5
       - *install-cgns
-      - *install-ccache
-      - *install-ccache-macos
+      - *install-packages
+      - *install-packages-macos
       - *install-clang
       - *install-cmake
-      - *restore-cache
+      - *sccache
       - *configure
       - *build
-      - *save-cache
+      - *sccache-stats
       - *download-times
       - *test-times
       # tar keeps the symlink build/src/mallard and the modes, which an artifact drops; the
@@ -727,49 +713,30 @@ jobs:
           JOB_ID: ${{ job.check_run_id }}
           STATUS_NAME: tutorials
         run: sh tools/dev/ci_status.sh running
-      - name: Install MPI, ccache and Gmsh's libraries
+      - name: Install MPI and Gmsh's libraries
         timeout-minutes: 25
         run: >
           sh tools/dev/apt_install.sh
-          libopenmpi-dev openmpi-bin libhdf5-openmpi-dev ccache libglu1-mesa libxcursor1 libxft2 libxinerama1 zsh fish
+          libopenmpi-dev openmpi-bin libhdf5-openmpi-dev libglu1-mesa libxcursor1 libxft2 libxinerama1 zsh fish
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install Python packages
         run: pip install -r tutorials/requirements.txt imageio imageio-ffmpeg ./tools
-      - name: Restore compiler cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ github.workspace }}/.ccache
-          key: ccache/tutorials/${{ github.sha }}
-          restore-keys: ccache/tutorials/
+      - *sccache
       # With HDF5, so that the tutorials and templates write the default VTKHDF output, and
       # the Python package's library, which the post-processing tutorial reads it with; with
       # CoolProp, whose keys the key catalog's check sets up
       - name: Build (2D and 3D)
-        env:
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CCACHE_MAXSIZE: 1G
         run: |
-          ccache -z > /dev/null
-          start=$(date +%s)
           for dim in 2 3; do
             cmake -S . -B build-$dim -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+              -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
               -DMallard_WARNINGS_AS_ERRORS=ON -DKokkos_ENABLE_SERIAL=ON \
               -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_COOLPROP=ON -DMallard_DIM=$dim
             cmake --build build-$dim -j $(nproc) --target mallard MallardLibrary
           done
-          ccache --show-stats
-          if [ "$GITHUB_REF" = refs/heads/main ]; then
-            ccache --evict-older-than $(( $(date +%s) - start + 60 ))s
-          fi
-      - name: Save compiler cache
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/.ccache
-          key: ccache/tutorials/${{ github.sha }}
+      - *sccache-stats
       # Both dimensions in one install, run through the mallard front end. The checks after it
       # are independent, so each runs whether or not the ones before it pass
       - name: Install (2D and 3D)
@@ -845,14 +812,9 @@ jobs:
         toolchain: ${{ fromJSON(needs.device.outputs.cuda) }}
         shard: ${{ fromJSON(needs.device.outputs.cuda_shard_list) }}
     name: ${{ matrix.toolchain.name }}-${{ matrix.dim }}d-${{ matrix.shard }}of${{ needs.device.outputs.cuda_shards }}
-    # sccache caches the nvcc compiles in the GitHub Actions cache, per object, so branches
-    # reuse what main compiled. Neither ccache nor sccache accepts Kokkos' nvcc_wrapper as a
-    # compiler, so sccache wraps the nvcc that nvcc_wrapper runs (the first one on PATH).
-    # Only main writes: no other branch could read what a branch writes, and it would push
-    # main's objects out of the repository's 10 GB of cache
+    # sccache (see env above) does not accept Kokkos' nvcc_wrapper as a compiler, so it wraps
+    # the nvcc that nvcc_wrapper runs (the first one on PATH)
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
       STATUS_NAME: ${{ matrix.toolchain.name }}-${{ matrix.dim }}d-${{ matrix.shard }}of${{ needs.device.outputs.cuda_shards }}
     steps:
       # Without git in the image, checkout downloads the sources through the REST API:
@@ -945,8 +907,6 @@ jobs:
         toolchain: ${{ fromJSON(needs.device.outputs.cuda) }}
     name: ${{ matrix.toolchain.name }}-${{ matrix.dim }}d
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
       STATUS_NAME: ${{ matrix.toolchain.name }}-${{ matrix.dim }}d
     steps:
       - *cuda-checkout-tools
@@ -976,11 +936,12 @@ jobs:
   # HIP and SYCL builds (no GPU; never run), when the changes touch device code or the
   # dispatch asks for them (-f device=true): every source through the ROCm and oneAPI
   # compilers, for portability errors and warnings the GCC, Clang and nvcc builds miss.
-  # HIP compiles through sccache, written by main only, as in the CUDA builds. SYCL compiles
-  # through ccache in depend mode, saved by main as the backends' caches are: icpx gives
-  # each compile a random id and generated integration headers, and sccache hit only the
-  # sources without kernels; depend mode hashes the sources and the dependency file, which
-  # leaves the generated headers out.
+  # HIP compiles through sccache, as every other build does. SYCL compiles through ccache in
+  # depend mode, one archive per build that a branch saves where sccache would write (env
+  # above) and restores from its own latest or else main's: icpx gives each compile a random
+  # id and generated integration headers, and sccache hit only the sources without kernels;
+  # depend mode hashes the sources and the dependency file, which leaves the generated
+  # headers out.
   portability:
     needs: [changelog, device]
     if: >-
@@ -1008,8 +969,6 @@ jobs:
               -DKokkos_ARCH_INTEL_GEN=ON -DKokkos_ENABLE_ONEDPL=OFF
     name: ${{ matrix.toolchain.name }}-${{ matrix.dim }}d
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_DEPEND: "true"
       CCACHE_MAXSIZE: 2G
@@ -1067,20 +1026,20 @@ jobs:
           -DCMAKE_CXX_COMPILER_LAUNCHER="$LAUNCHER"
           -DMallard_ENABLE_MPI=ON -DMallard_GPU_AWARE_MPI=ON -DMallard_WARNINGS_AS_ERRORS=ON
           -DMallard_DIM=${{ matrix.dim }}
-      # As in the backends' builds, the cache main saves keeps only what this build used
+      # The ccache archive a branch saves keeps only what this build used (a hit renews an entry)
       - name: Build
         run: |
           if [ "$LAUNCHER" = ccache ]; then ccache -z > /dev/null; fi
           start=$(date +%s)
           cmake --build build -j "$(nproc)" -- -k
-          if [ "$LAUNCHER" = ccache ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+          if [ "$LAUNCHER" = ccache ] && [ "$SCCACHE_GHA_RW_MODE" = READ_WRITE ]; then
             ccache --evict-older-than $(( $(date +%s) - start + 60 ))s
           fi
       - name: Cache statistics
         if: always()
         run: $LAUNCHER --show-stats
       - name: Save compiler cache
-        if: matrix.toolchain.launcher == 'ccache' && github.ref == 'refs/heads/main'
+        if: matrix.toolchain.launcher == 'ccache' && env.SCCACHE_GHA_RW_MODE == 'READ_WRITE'
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/.ccache
@@ -1279,15 +1238,15 @@ jobs:
             done
           fi
           [ "$state" = success ]
-      # Each build's newest compiler cache on main is the one branches restore; the older ones
+      # Each build's newest ccache archive on the branch is the one it restores; the older ones
       # would only push other caches out of the repository's 10 GB
-      - name: Delete main's superseded compiler caches
-        if: always() && github.ref == 'refs/heads/main'
+      - name: Delete the branch's superseded ccache archives
+        if: always() && env.SCCACHE_GHA_RW_MODE == 'READ_WRITE'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=ccache/&per_page=100" \
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=$GITHUB_REF&key=ccache/&per_page=100" \
             --jq '.actions_caches[] | [.created_at, .id, .key] | @tsv' |
           sort -r | awk -F'\t' '{ split($3, k, "/"); if (seen[k[2]]++) print $2, $3 }' |
           while read -r id key; do
