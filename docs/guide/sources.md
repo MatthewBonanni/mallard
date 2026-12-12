@@ -160,8 +160,12 @@ Pitfalls:
   limits the step).
 - Gas of uniform density at rest in the frame stays at rest to round-off with
   TENO on quadrilaterals and hexahedra between walls and symmetry planes; on
-  other cells, with MUSCL, and where the density varies over a cell, the
-  equilibrium holds to the truncation error.
+  other cells and with MUSCL the equilibrium holds to the truncation error.
+  Where the density varies over a cell, TENO integrates the centrifugal force
+  and its work over the cell's polynomial, to the reconstruction's order;
+  MUSCL, gas mixtures and cells TENO finds troubled take the centroid's
+  value, which is second order
+  ([theory](../theory/boundaries_sources.md#rotating-frame)).
 - Not available in axisymmetric runs. With rotational
   periodicity, the periodic rotation must be about the frame's axis: the
   setup checks that every rotational `[[periodic]]` pair turns about it

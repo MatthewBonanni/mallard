@@ -1177,6 +1177,8 @@ class Solver {
         void read_frame();
         /** @brief Throws if a rotational periodic pair turns about another axis than [frame]'s. */
         void check_periodic_axis() const;
+        /** @brief With [frame] and TENO: TENO::first_moments and their geometry, read by frame_moments. */
+        void init_frame_moments();
         void init_sources(region::Regions & regions);
         /** @brief Reads and checks [[sponges]] without the mesh; init_sponges reads them again. */
         void read_sponges(region::Regions & regions) const;
@@ -1827,6 +1829,7 @@ class Solver {
         bool has_gravity = false;
         rtype gravity[N_DIM] = {};
         RotatingFrame frame;  // [frame]: the equations of the velocity relative to it
+        FrameMoments frame_moments;  // off unless TENO reconstructs the conservative variables
         std::unique_ptr<sources::SourceTerms> source_terms;
         Kokkos::View<rtype> stage_time;  // device: the time of the stage being evaluated
         bool recording_step = false;     // inside the capture of a step graph

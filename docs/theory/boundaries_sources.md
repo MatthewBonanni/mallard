@@ -476,9 +476,38 @@ $$
 
 with the cell averages and the centroid $\mathbf{x}_i$. The Coriolis term
 is exact, being linear in the conserved momentum. $\mathbf{a}_c$ is linear
-in $\mathbf{x}$, so the centrifugal terms are exact where the density (or
-the momentum, for the energy) is uniform over the cell, and second order
-otherwise. Gas of uniform density at rest in the frame, with the pressure
+in $\mathbf{x}$, $\mathbf{a}_c(\mathbf{x}) = \mathbf{a}_c(\mathbf{x}_i) + \mathsf{K}\,(\mathbf{x} - \mathbf{x}_i)$
+with the constant symmetric $\mathsf{K} = \lvert\boldsymbol{\Omega}\rvert^2\mathsf{I} - \boldsymbol{\Omega}\boldsymbol{\Omega}^{\mathsf{T}}$,
+so the centrifugal terms of $\eqref{eq:rotating-frame-sources}$ miss exactly
+
+$$
+\begin{equation}
+\mathsf{K}\,\mathbf{M}_{\rho,i}\,\lvert\Omega_i\rvert, \qquad
+\mathsf{K} : \mathsf{M}_{\rho\mathbf{u},i}\,\lvert\Omega_i\rvert, \qquad
+\mathbf{M}_{\rho,i} = \frac{1}{\lvert\Omega_i\rvert}\int_{\Omega_i}(\rho - \bar\rho_i)(\mathbf{x} - \mathbf{x}_i)\,\mathrm{d}V,
+\label{eq:rotating-frame-moments}
+\end{equation}
+$$
+
+the first moments of the density and (as a tensor) of the momentum, which
+vanish where these are uniform over the cell and are $O(h^2)$ otherwise.
+With TENO the momentum and energy sources add $\eqref{eq:rotating-frame-moments}$
+for the cell's central polynomial $\bar U_i + \sum_l c_l\,\big((\mathbf{x} - \mathbf{x}_i)^{\alpha_l} - \overline{(\mathbf{x} - \mathbf{x}_i)^{\alpha_l}}\big)$
+of the conservative variables: $\mathbf{M}_i = \sum_l c_l\,\big(\overline{(\mathbf{x} - \mathbf{x}_i)^{\alpha_l}(\mathbf{x} - \mathbf{x}_i)} - \overline{(\mathbf{x} - \mathbf{x}_i)^{\alpha_l}}\;\overline{\mathbf{x} - \mathbf{x}_i}\big)$,
+with the cells' geometric moments (overbars, means over the cell) computed
+once at setup from the cell quadrature of curved cells, exact for the
+polynomials' degree plus one on straight and curved cells alike. A
+polynomial of order $p$ is within $O(h^p)$ of the field, and
+$\mathbf{x} - \mathbf{x}_i = O(h)$, so the sources are $O(h^{p+1})$, above
+the scheme's own order, where the centroid rule is second order. Troubled
+cells, MUSCL and gas mixtures (whose TENO reconstructs the primitive
+variables) keep $\eqref{eq:rotating-frame-sources}$.
+
+![The frame's momentum and energy sources of a smooth state of varying density and momentum against their exact cell averages: the centroid rule of MUSCL at second order, TENO's polynomial moments at order p + 1, on quadrilaterals and triangles (2D) and hexahedra and tetrahedra (3D)](../images/verification/rotating_frame-light.svg#gh-light-mode-only)
+![The frame's momentum and energy sources of a smooth state of varying density and momentum against their exact cell averages: the centroid rule of MUSCL at second order, TENO's polynomial moments at order p + 1, on quadrilaterals and triangles (2D) and hexahedra and tetrahedra (3D)](../images/verification/rotating_frame-dark.svg#gh-dark-mode-only)
+
+The figure is from the verification manual's
+[rotating frame](../verification/index.md#rotating-frame) studies. Gas of uniform density at rest in the frame, with the pressure
 $p_0 + \rho\,\phi$ ([Governing equations](governing_equations.md#rotating-frame)), is
 then a discrete steady state of TENO of order 3 and above to round-off on
 meshes of hexahedra and quadrilaterals between walls and symmetry planes:
