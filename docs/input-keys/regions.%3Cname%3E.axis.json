@@ -1,0 +1,10 @@
+{
+ "description": "Axis of a `cylinder`, `cone` or `torus` (default z in 2D)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/regions.toml"
+ ]
+}

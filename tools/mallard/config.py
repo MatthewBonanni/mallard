@@ -12,37 +12,159 @@ from typing import Literal
 from ._config import Inline, Table
 
 
-class ParticlesCrossingsRegionOf(Table):
-    """[particles.crossings.region.of]: the keys of this table its parent's keyword takes."""
+class RegionRepeatRotate(Table):
+    """[region.repeat.rotate]: the keys of this table its parent's keyword takes."""
     _keys = {
-        'center': ('center', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'radius': ('radius', 'value', None),
-        'repeat': ('repeat', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
+        'angle': ('angle', 'value', None),
+        'axes': ('axes', 'value', None),
+        'axis': ('axis', 'value', None),
     }
 
-    def __init__(self, *, center: object = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, repeat: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
+    def __init__(self, *, angle: object = None, axes: object = None, axis: object = None):
         r"""
-        center: 2D.
-        filled: 2D.
-        flip: Default false; 2D.
-        pivot: 2D.
-        radius: 2D.
-        repeat: 2D.
-        rotate: 2D.
-        scale: 2D.
-        translate: 2D.
-        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-            union, where; required; 2D.
+        angle: A key of a region (docs/input.md#regions). 3D.
+        axes: A key of a region (docs/input.md#regions). 3D.
+        axis: A key of a region (docs/input.md#regions). 3D.
         """
-        super().__init__("", {'center': center, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type})
+        super().__init__("", {'angle': angle, 'axes': axes, 'axis': axis})
+
+class RegionRepeat(Table):
+    """[region.repeat]: the keys of this table its parent's keyword takes."""
+    _keys = {
+        'count': ('count', 'value', None),
+        'pivot': ('pivot', 'value', None),
+        'rotate': ('rotate', 'table', 'RegionRepeatRotate'),
+        'translate': ('translate', 'value', None),
+    }
+
+    def __init__(self, *, count: int | None = None, pivot: object = None, rotate: RegionRepeatRotate | dict | Inline | str | None = None, translate: object = None):
+        r"""
+        count: A key of a region (docs/input.md#regions). Required.
+        pivot: A key of a region (docs/input.md#regions).
+        rotate: A key of a region (docs/input.md#regions).
+        translate: A key of a region (docs/input.md#regions).
+        """
+        super().__init__("", {'count': count, 'pivot': pivot, 'rotate': rotate, 'translate': translate})
+
+class RegionRotate(Table):
+    """[region.rotate]: the keys of this table its parent's keyword takes."""
+    _keys = {
+        'angle': ('angle', 'value', None),
+        'axes': ('axes', 'value', None),
+        'axis': ('axis', 'value', None),
+    }
+
+    def __init__(self, *, angle: object = None, axes: object = None, axis: object = None):
+        r"""
+        angle: A key of a region (docs/input.md#regions). 3D.
+        axes: A key of a region (docs/input.md#regions). 3D.
+        axis: A key of a region (docs/input.md#regions). 3D.
+        """
+        super().__init__("", {'angle': angle, 'axes': axes, 'axis': axis})
+
+class Region(Table):
+    """A region (docs/input.md#regions): the keys of every region of the input, which every region key (region, the parts of a boolean, the lists of regions) takes; Regions places one in [regions]."""
+    _keys = {
+        'a': ('a', 'table', 'Region'),
+        'axis': ('axis', 'value', None),
+        'b': ('b', 'table', 'Region'),
+        'base': ('base', 'value', None),
+        'base_radius': ('base_radius', 'value', None),
+        'bounds': ('bounds', 'value', None),
+        'center': ('center', 'value', None),
+        'condition': ('condition', 'value', None),
+        'edge': ('edge', 'value', None),
+        'f': ('f', 'value', None),
+        'field': ('field', 'value', None),
+        'file': ('file', 'value', None),
+        'filled': ('filled', 'value', None),
+        'flip': ('flip', 'value', None),
+        'inner_radius': ('inner_radius', 'value', None),
+        'length': ('length', 'value', None),
+        'major_radius': ('major_radius', 'value', None),
+        'minor_radius': ('minor_radius', 'value', None),
+        'normal': ('normal', 'value', None),
+        'of': ('of', 'table', 'Region'),
+        'pivot': ('pivot', 'value', None),
+        'point': ('point', 'value', None),
+        'radius': ('radius', 'value', None),
+        'reference': ('reference', 'value', None),
+        'regions': ('regions', 'array', 'Region'),
+        'repeat': ('repeat', 'table', 'RegionRepeat'),
+        'resolution': ('resolution', 'value', None),
+        'rotate': ('rotate', 'table', 'RegionRotate'),
+        'scale': ('scale', 'value', None),
+        'semi_axes': ('semi_axes', 'value', None),
+        'size': ('size', 'value', None),
+        'top_radius': ('top_radius', 'value', None),
+        'translate': ('translate', 'value', None),
+        'type': ('type', 'value', None),
+        'units': ('units', 'value', None),
+        'value': ('value', 'value', None),
+        'vertices': ('vertices', 'value', None),
+    }
+
+    def __init__(self, *, a: Region | dict | Inline | str | None = None, axis: object = None, b: Region | dict | Inline | str | None = None, base: object = None, base_radius: object = None, bounds: object = None, center: object = None, condition: str | None = None, edge: object = None, f: str | None = None, field: str | None = None, file: str | None = None, filled: object = None, flip: bool | None = None, inner_radius: object = None, length: object = None, major_radius: object = None, minor_radius: object = None, normal: object = None, of: Region | dict | Inline | str | None = None, pivot: object = None, point: object = None, radius: object = None, reference: object = None, regions: list | None = None, repeat: RegionRepeat | dict | Inline | str | None = None, resolution: object = None, rotate: RegionRotate | dict | Inline | str | None = None, scale: object = None, semi_axes: object = None, size: object = None, top_radius: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'box', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, units: str | None = None, value: object = None, vertices: object = None):
+        r"""
+        a: A key of the region types difference. 2D.
+        axis: Axis of a `cylinder`, `cone` or `torus` (default z in 2D). 2D.
+        b: A key of the region types difference. 2D.
+        base: A key of the region types cone, frustum. 2D.
+        base_radius: A key of the region types cone, frustum. 2D.
+        bounds: (`cut_plane` of `[[write_data]]`) `[[lo...], [hi...]]` [m]: keeps the part of the plane inside
+            that box. 3D.
+        center: Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`,
+            `circle`, `ellipse` or `torus`.
+        condition: (`where`) Comparisons of expressions of the solution that hold inside. Required; 2D.
+        edge: (outermost filled region of primitives) Width [m] of a smooth edge (default 0: sharp; below).
+        f: (`implicit`) Expression in `x`, `y`, `z` that is negative inside. Required; 2D.
+        field: A key of the region types isosurface. Required.
+        file: A key of the region types stl, obj. Required; 2D.
+        filled: (filled regions and flat surfaces) `false`: the region's boundary instead (default `true`;
+            below).
+        flip: (surfaces and curves) `true` reverses the side they face (below).
+        inner_radius: Inner radius [m] of a `cylinder` (default 0: solid) or `annulus`.
+        length: Length [m] of a `cylinder` (default infinite) or `cone` along its axis. 2D.
+        major_radius: A key of the region types torus. 2D.
+        minor_radius: A key of the region types torus. 2D.
+        normal: Normal of a 3D flat surface or curve, or of a `half_space`.
+        of: (`boundary`, `interior`) The region whose boundary or interior it is, a table or a name. 2D.
+        pivot: Center of `scale` and `rotate` (default the origin).
+        point: A point [m] of a `half_space`'s plane (default the origin).
+        radius: Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`.
+        reference: (3D flat surfaces and curves) A vector not along `normal` giving the first in-plane axis
+            (below). 3D.
+        regions: (`union`, `intersection`, `difference`) The regions combined, tables or names. 2D.
+        repeat: Copies of the region (after its transforms), whose union it becomes: `{count = N, translate =
+            [...]}` (copy `j` translated `j` times) or `{count = N, rotate = ..., pivot = [...]}` (rotated `j`
+            times, `rotate` as above but an angle about an axis; `pivot` default the origin), or a list of them,
+            which repeats the copies of the levels before it (copy `k` numbered with the first level listed
+            fastest). Regions of primitives only; default none. Arrays of copies.
+        resolution: (extracted surfaces and curves) Halvings of each cell's triangles (tetrahedra) where they
+            cross it (below).
+        rotate: 3D: `{axis = [...], angle = degrees}` or `{axes = [[...], [...], [...]]}` (the region's x, y, z
+            axes in world coordinates, orthonormal and right-handed); 2D: an angle in degrees, counterclockwise;
+            about `pivot`.
+        scale: A number, or one factor per axis; about `pivot`.
+        semi_axes: Semi-axes [m] of an `ellipsoid` or `ellipse`.
+        size: Edge lengths [m] of a `box` or `rectangle`.
+        top_radius: A key of the region types cone, frustum. 2D.
+        translate: A displacement.
+        type: The kind of region: a primitive, a boolean, `boundary` or `interior`, or `where` or `isosurface`
+            (table above). One of annulus, boundary, box, circle, cone, cylinder, difference, disk, ellipse,
+            ellipsoid, frustum, half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle,
+            sphere, stl, torus, union, where; required.
+        units: A key of the region types stl, obj. Required; 2D.
+        value: A key of the region types isosurface.
+        vertices: Vertices [m] of a `polygon`.
+        """
+        super().__init__("", {'a': a, 'axis': axis, 'b': b, 'base': base, 'base_radius': base_radius, 'bounds': bounds, 'center': center, 'condition': condition, 'edge': edge, 'f': f, 'field': field, 'file': file, 'filled': filled, 'flip': flip, 'inner_radius': inner_radius, 'length': length, 'major_radius': major_radius, 'minor_radius': minor_radius, 'normal': normal, 'of': of, 'pivot': pivot, 'point': point, 'radius': radius, 'reference': reference, 'regions': regions, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'semi_axes': semi_axes, 'size': size, 'top_radius': top_radius, 'translate': translate, 'type': type, 'units': units, 'value': value, 'vertices': vertices})
+
+class Regions(Region):
+    """[regions.NAME]: a named region, which region keys take by its name: the keywords of Region the case sets in the named table."""
+
+    def __init__(self, name, *, a: Region | dict | Inline | str | None = None, axis: object = None, b: Region | dict | Inline | str | None = None, base: object = None, base_radius: object = None, bounds: object = None, center: object = None, condition: str | None = None, edge: object = None, f: str | None = None, field: str | None = None, file: str | None = None, filled: object = None, flip: bool | None = None, inner_radius: object = None, length: object = None, major_radius: object = None, minor_radius: object = None, normal: object = None, of: Region | dict | Inline | str | None = None, pivot: object = None, point: object = None, radius: object = None, reference: object = None, regions: list | None = None, repeat: RegionRepeat | dict | Inline | str | None = None, resolution: object = None, rotate: RegionRotate | dict | Inline | str | None = None, scale: object = None, semi_axes: object = None, size: object = None, top_radius: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'box', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, units: str | None = None, value: object = None, vertices: object = None):
+        Table.__init__(self, f"regions.{name}", {'a': a, 'axis': axis, 'b': b, 'base': base, 'base_radius': base_radius, 'bounds': bounds, 'center': center, 'condition': condition, 'edge': edge, 'f': f, 'field': field, 'file': file, 'filled': filled, 'flip': flip, 'inner_radius': inner_radius, 'length': length, 'major_radius': major_radius, 'minor_radius': minor_radius, 'normal': normal, 'of': of, 'pivot': pivot, 'point': point, 'radius': radius, 'reference': reference, 'regions': regions, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'semi_axes': semi_axes, 'size': size, 'top_radius': top_radius, 'translate': translate, 'type': type, 'units': units, 'value': value, 'vertices': vertices})
 
 class BoundariesDataScale(Table):
     """[boundaries.data.scale]: the keys of this table its parent's keyword takes."""
@@ -103,48 +225,6 @@ class InitializeDataScale(Table):
         velocity: 2D.
         """
         super().__init__("", {'density': density, 'length': length, 'temperature': temperature, 'velocity': velocity})
-
-class InitializeRegionsRegion(Table):
-    """[initialize.regions.region]: the keys of this table its parent's keyword takes."""
-    _keys = {
-        'center': ('center', 'value', None),
-        'edge': ('edge', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'normal': ('normal', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'point': ('point', 'value', None),
-        'radius': ('radius', 'value', None),
-        'repeat': ('repeat', 'value', None),
-        'resolution': ('resolution', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'size': ('size', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-    }
-
-    def __init__(self, *, center: object = None, edge: object = None, filled: object = None, flip: bool | None = None, normal: object = None, pivot: object = None, point: object = None, radius: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, size: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'box', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
-        r"""
-        center: A key of the input.
-        edge: A key of the input.
-        filled: A key of the input.
-        flip: Default false.
-        normal: 2D.
-        pivot: A key of the input.
-        point: 2D.
-        radius: A key of the input.
-        repeat: A key of the input.
-        resolution: A key of the input.
-        rotate: A key of the input.
-        scale: A key of the input.
-        size: 2D.
-        translate: A key of the input.
-        type: One of annulus, boundary, box, circle, cone, cylinder, difference, disk, ellipse, ellipsoid,
-            frustum, half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl,
-            torus, union, where; required.
-        """
-        super().__init__("", {'center': center, 'edge': edge, 'filled': filled, 'flip': flip, 'normal': normal, 'pivot': pivot, 'point': point, 'radius': radius, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'size': size, 'translate': translate, 'type': type})
 
 class InitializeRegionsTurbulence(Table):
     """[initialize.regions.turbulence]: the keys of this table its parent's keyword takes."""
@@ -268,40 +348,6 @@ class OutputMixtureProgress(Table):
         """
         super().__init__('output.mixture.progress', {'T_burnt': T_burnt, 'T_unburnt': T_unburnt, 'species': species})
 
-class ParticlesCrossingsRegion(Table):
-    """[particles.crossings.region]: the keys of this table its parent's keyword takes."""
-    _keys = {
-        'edge': ('edge', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'of': ('of', 'table', 'ParticlesCrossingsRegionOf'),
-        'pivot': ('pivot', 'value', None),
-        'repeat': ('repeat', 'value', None),
-        'resolution': ('resolution', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-    }
-
-    def __init__(self, *, edge: object = None, filled: object = None, flip: bool | None = None, of: ParticlesCrossingsRegionOf | dict | Inline | str | None = None, pivot: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
-        r"""
-        edge: 2D.
-        filled: 2D.
-        flip: Default false; 2D.
-        of: 2D.
-        pivot: 2D.
-        repeat: 2D.
-        resolution: 2D.
-        rotate: 2D.
-        scale: 2D.
-        translate: 2D.
-        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-            union, where; required; 2D.
-        """
-        super().__init__("", {'edge': edge, 'filled': filled, 'flip': flip, 'of': of, 'pivot': pivot, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type})
-
 class ParticlesInjectorsDiameter(Table):
     """[particles.injectors.diameter]: the keys of this table its parent's keyword takes."""
     _keys = {
@@ -346,80 +392,6 @@ class ParticlesInjectorsDiameter(Table):
         """
         super().__init__("", {'basis': basis, 'diameters': diameters, 'distribution': distribution, 'exponent': exponent, 'max': max, 'median': median, 'min': min, 'pdf': pdf, 'sigma': sigma, 'size': size, 'spread': spread})
 
-class ParticlesInjectorsRegion(Table):
-    """[particles.injectors.region]: the keys of this table its parent's keyword takes."""
-    _keys = {
-        'center': ('center', 'value', None),
-        'edge': ('edge', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'radius': ('radius', 'value', None),
-        'repeat': ('repeat', 'value', None),
-        'resolution': ('resolution', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-    }
-
-    def __init__(self, *, center: object = None, edge: object = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
-        r"""
-        center: 2D.
-        edge: 2D.
-        filled: 2D.
-        flip: Default false; 2D.
-        pivot: 2D.
-        radius: 2D.
-        repeat: 2D.
-        resolution: 2D.
-        rotate: 2D.
-        scale: 2D.
-        translate: 2D.
-        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-            union, where; required; 2D.
-        """
-        super().__init__("", {'center': center, 'edge': edge, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type})
-
-class ParticlesProbesRegion(Table):
-    """[particles.probes.region]: the keys of this table its parent's keyword takes."""
-    _keys = {
-        'center': ('center', 'value', None),
-        'edge': ('edge', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'radius': ('radius', 'value', None),
-        'repeat': ('repeat', 'value', None),
-        'resolution': ('resolution', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'size': ('size', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-    }
-
-    def __init__(self, *, center: object = None, edge: object = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, size: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'box', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
-        r"""
-        center: A key of the input.
-        edge: A key of the input.
-        filled: A key of the input.
-        flip: Default false.
-        pivot: A key of the input.
-        radius: 2D.
-        repeat: A key of the input.
-        resolution: A key of the input.
-        rotate: A key of the input.
-        scale: A key of the input.
-        size: 3D.
-        translate: A key of the input.
-        type: One of annulus, boundary, box, circle, cone, cylinder, difference, disk, ellipse, ellipsoid,
-            frustum, half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl,
-            torus, union, where; required.
-        """
-        super().__init__("", {'center': center, 'edge': edge, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'size': size, 'translate': translate, 'type': type})
-
 class ParticlesQuantitiesWinding(Table):
     """[particles.quantities.winding]: the keys of this table its parent's keyword takes."""
     _keys = {
@@ -431,92 +403,6 @@ class ParticlesQuantitiesWinding(Table):
         point: Length (m), a number in SI units or a quantity with its unit; required; 2D.
         """
         super().__init__("", {'point': point})
-
-class ParticlesTrajectoriesRegion(Table):
-    """[particles.trajectories.region]: the keys of this table its parent's keyword takes."""
-    _keys = {
-        'center': ('center', 'value', None),
-        'edge': ('edge', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'radius': ('radius', 'value', None),
-        'repeat': ('repeat', 'value', None),
-        'resolution': ('resolution', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-    }
-
-    def __init__(self, *, center: object = None, edge: object = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
-        r"""
-        center: 2D.
-        edge: 2D.
-        filled: 2D.
-        flip: Default false; 2D.
-        pivot: 2D.
-        radius: 2D.
-        repeat: 2D.
-        resolution: 2D.
-        rotate: 2D.
-        scale: 2D.
-        translate: 2D.
-        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-            union, where; required; 2D.
-        """
-        super().__init__("", {'center': center, 'edge': edge, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type})
-
-class ProbesRegionRegions(Table):
-    """[[probes.region.regions]]: the keys of this array of tables its parent's keyword takes."""
-    _keys = {
-        'center': ('center', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'radius': ('radius', 'value', None),
-        'repeat': ('repeat', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-    }
-
-    def __init__(self, *, center: object = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, repeat: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
-        r"""
-        center: 2D.
-        filled: 2D.
-        flip: Default false; 2D.
-        pivot: 2D.
-        radius: 2D.
-        repeat: 2D.
-        rotate: 2D.
-        scale: 2D.
-        translate: 2D.
-        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-            union, where; required; 2D.
-        """
-        super().__init__("", {'center': center, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type})
-
-class RegionsRepeat(Table):
-    """[regions.NAME.repeat]: the keys of this table its parent's keyword takes."""
-    _keys = {
-        'count': ('count', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'translate': ('translate', 'value', None),
-    }
-
-    def __init__(self, *, count: int | None = None, pivot: object = None, rotate: object = None, translate: object = None):
-        r"""
-        count: Required; 2D.
-        pivot: 2D.
-        rotate: 2D.
-        translate: 2D.
-        """
-        super().__init__("", {'count': count, 'pivot': pivot, 'rotate': rotate, 'translate': translate})
 
 class BoundariesData(Table):
     """[[boundaries.data]]: the keys of this array of tables its parent's keyword takes."""
@@ -695,13 +581,13 @@ class InitializeData(Table):
         'name': ('name', 'value', None),
         'neighbors': ('neighbors', 'value', None),
         'reference': ('reference', 'table', 'InitializeDataReference'),
-        'region': ('region', 'value', None),
+        'region': ('region', 'table', 'Region'),
         'scale': ('scale', 'table', 'InitializeDataScale'),
         'type': ('type', 'value', None),
         'units': ('units', 'value', None),
     }
 
-    def __init__(self, *, at: list | None = None, columns: list | None = None, coordinates: object = None, file: str | None = None, interpolation: Literal['cubic', 'linear'] | str | None = None, name: str | None = None, neighbors: object = None, reference: InitializeDataReference | dict | Inline | str | None = None, region: object = None, scale: InitializeDataScale | dict | Inline | str | None = None, type: Literal['points', 'table'] | str | None = None, units: object = None):
+    def __init__(self, *, at: list | None = None, columns: list | None = None, coordinates: object = None, file: str | None = None, interpolation: Literal['cubic', 'linear'] | str | None = None, name: str | None = None, neighbors: object = None, reference: InitializeDataReference | dict | Inline | str | None = None, region: Region | dict | Inline | str | None = None, scale: InitializeDataScale | dict | Inline | str | None = None, type: Literal['points', 'table'] | str | None = None, units: object = None):
         r"""
         at: One expression of `x`, `y`, `z` per coordinate, where a point reads the data (default: the file's
             metadata, else the coordinates, if named `x`, `y`, `z`). 2D.
@@ -768,13 +654,13 @@ class InitializeRegions(Table):
         'name': ('name', 'value', None),
         'p': ('p', 'value', None),
         'priority': ('priority', 'value', None),
-        'region': ('region', 'table', 'InitializeRegionsRegion'),
+        'region': ('region', 'table', 'Region'),
         'rho': ('rho', 'value', None),
         'turbulence': ('turbulence', 'table', 'InitializeRegionsTurbulence'),
         'u': ('u', 'value', None),
     }
 
-    def __init__(self, *, C: str | None = None, T: object = None, X: object = None, Y: object = None, Z: object = None, balance: object = None, cells: Literal['center', 'volume_fraction'] | str | None = None, name: str | None = None, p: object = None, priority: int | None = None, region: InitializeRegionsRegion | dict | Inline | str | None = None, rho: object = None, turbulence: InitializeRegionsTurbulence | dict | Inline | str | None = None, u: object = None):
+    def __init__(self, *, C: str | None = None, T: object = None, X: object = None, Y: object = None, Z: object = None, balance: object = None, cells: Literal['center', 'volume_fraction'] | str | None = None, name: str | None = None, p: object = None, priority: int | None = None, region: Region | dict | Inline | str | None = None, rho: object = None, turbulence: InitializeRegionsTurbulence | dict | Inline | str | None = None, u: object = None):
         r"""
         C: (`gas = "flamelet"`) Mixture fraction and progress variable inside, as in `[initialize]`; unset keeps
             those below. Required.
@@ -1174,10 +1060,10 @@ class ParticlesCrossings(Table):
         'fields': ('fields', 'value', None),
         'file': ('file', 'value', None),
         'name': ('name', 'value', None),
-        'region': ('region', 'table', 'ParticlesCrossingsRegion'),
+        'region': ('region', 'table', 'Region'),
     }
 
-    def __init__(self, *, fields: list | None = None, file: str | None = None, name: str | None = None, region: ParticlesCrossingsRegion | dict | Inline | str | None = None):
+    def __init__(self, *, fields: list | None = None, file: str | None = None, name: str | None = None, region: Region | dict | Inline | str | None = None):
         r"""
         fields: Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`,
             vectors by name, default none. 2D.
@@ -1195,10 +1081,10 @@ class ParticlesFluxes(Table):
         'file': ('file', 'value', None),
         'interval': ('interval', 'value', None),
         'name': ('name', 'value', None),
-        'region': ('region', 'value', None),
+        'region': ('region', 'table', 'Region'),
     }
 
-    def __init__(self, *, file: str | None = None, interval: int | None = None, name: str | None = None, region: object = None):
+    def __init__(self, *, file: str | None = None, interval: int | None = None, name: str | None = None, region: Region | dict | Inline | str | None = None):
         r"""
         file: Its CSV file, default `particle_fluxes_<name>.csv`. 2D.
         interval: Steps between rows, default 1. 2D.
@@ -1221,7 +1107,7 @@ class ParticlesInjectors(Table):
         'name': ('name', 'value', None),
         'point': ('point', 'quantity', None),
         'rate': ('rate', 'quantity', None),
-        'region': ('region', 'table', 'ParticlesInjectorsRegion'),
+        'region': ('region', 'table', 'Region'),
         'speed': ('speed', 'quantity', None),
         'start': ('start', 'quantity', None),
         'temperature': ('temperature', 'quantity', None),
@@ -1229,7 +1115,7 @@ class ParticlesInjectors(Table):
         'weight': ('weight', 'quantity', None),
     }
 
-    def __init__(self, *, cone_angle: float | str | tuple | None = None, count: int | None = None, diameter: ParticlesInjectorsDiameter | dict | Inline | str | None = None, direction: list | None = None, end: float | str | tuple | None = None, mass: float | str | tuple | None = None, mass_flow: float | str | tuple | None = None, name: str | None = None, point: list | None = None, rate: float | str | tuple | None = None, region: ParticlesInjectorsRegion | dict | Inline | str | None = None, speed: float | str | tuple | None = None, start: float | str | tuple | None = None, temperature: float | str | tuple | None = None, velocity: list | None = None, weight: float | str | tuple | None = None):
+    def __init__(self, *, cone_angle: float | str | tuple | None = None, count: int | None = None, diameter: ParticlesInjectorsDiameter | dict | Inline | str | None = None, direction: list | None = None, end: float | str | tuple | None = None, mass: float | str | tuple | None = None, mass_flow: float | str | tuple | None = None, name: str | None = None, point: list | None = None, rate: float | str | tuple | None = None, region: Region | dict | Inline | str | None = None, speed: float | str | tuple | None = None, start: float | str | tuple | None = None, temperature: float | str | tuple | None = None, velocity: list | None = None, weight: float | str | tuple | None = None):
         r"""
         cone_angle: Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill
             (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0. Angle (rad), a number in deg
@@ -1352,10 +1238,10 @@ class ParticlesProbes(Table):
         'file': ('file', 'value', None),
         'interval': ('interval', 'value', None),
         'name': ('name', 'value', None),
-        'region': ('region', 'table', 'ParticlesProbesRegion'),
+        'region': ('region', 'table', 'Region'),
     }
 
-    def __init__(self, *, fields: list | None = None, file: str | None = None, interval: int | None = None, name: str | None = None, region: ParticlesProbesRegion | dict | Inline | str | None = None):
+    def __init__(self, *, fields: list | None = None, file: str | None = None, interval: int | None = None, name: str | None = None, region: Region | dict | Inline | str | None = None):
         r"""
         fields: Expressions as in `[[particles.quantities]]`, the quantities among their variables, default none
             (the count only).
@@ -1399,11 +1285,11 @@ class ParticlesTrajectories(Table):
         'fraction': ('fraction', 'value', None),
         'interval': ('interval', 'value', None),
         'name': ('name', 'value', None),
-        'region': ('region', 'table', 'ParticlesTrajectoriesRegion'),
+        'region': ('region', 'table', 'Region'),
         'time_interval': ('time_interval', 'quantity', None),
     }
 
-    def __init__(self, *, fields: list | None = None, file: str | None = None, fraction: float | None = None, interval: int | None = None, name: str | None = None, region: ParticlesTrajectoriesRegion | dict | Inline | str | None = None, time_interval: float | str | tuple | None = None):
+    def __init__(self, *, fields: list | None = None, file: str | None = None, fraction: float | None = None, interval: int | None = None, name: str | None = None, region: Region | dict | Inline | str | None = None, time_interval: float | str | tuple | None = None):
         r"""
         fields: Particle variables (`RHO`, `U`, `P`, `T`, `V`, `T_P`) and names of `[[particles.quantities]]`,
             vectors by name, default none. 2D.
@@ -1437,136 +1323,6 @@ class ParticlesWalls(Table):
         """
         super().__init__("", {'interaction': interaction, 'restitution': restitution, 'tangential_restitution': tangential_restitution, 'zones': zones})
 
-class ProbesRegion(Table):
-    """[probes.region]: the keys of this table its parent's keyword takes."""
-    _keys = {
-        'a': ('a', 'value', None),
-        'b': ('b', 'value', None),
-        'center': ('center', 'value', None),
-        'edge': ('edge', 'value', None),
-        'field': ('field', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'radius': ('radius', 'value', None),
-        'regions': ('regions', 'array', 'ProbesRegionRegions'),
-        'repeat': ('repeat', 'value', None),
-        'resolution': ('resolution', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'size': ('size', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-        'value': ('value', 'value', None),
-    }
-
-    def __init__(self, *, a: object = None, b: object = None, center: object = None, edge: object = None, field: str | None = None, filled: object = None, flip: bool | None = None, pivot: object = None, radius: object = None, regions: list[ProbesRegionRegions] | None = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, size: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, value: object = None):
-        r"""
-        a: 2D.
-        b: 2D.
-        center: 2D.
-        edge: 2D.
-        field: Required; 2D.
-        filled: 2D.
-        flip: Default false; 2D.
-        pivot: 2D.
-        radius: 2D.
-        regions: 2D.
-        repeat: 2D.
-        resolution: 2D.
-        rotate: 2D.
-        scale: 2D.
-        size: 2D.
-        translate: 2D.
-        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-            union, where; required; 2D.
-        value: 2D.
-        """
-        super().__init__("", {'a': a, 'b': b, 'center': center, 'edge': edge, 'field': field, 'filled': filled, 'flip': flip, 'pivot': pivot, 'radius': radius, 'regions': regions, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'size': size, 'translate': translate, 'type': type, 'value': value})
-
-class Regions(Table):
-    """[regions.NAME]: the keys of this table the case sets in the named table."""
-    _keys = {
-        'center': ('center', 'value', None),
-        'condition': ('condition', 'value', None),
-        'edge': ('edge', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'inner_radius': ('inner_radius', 'value', None),
-        'length': ('length', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'radius': ('radius', 'value', None),
-        'repeat': ('repeat', 'table', 'RegionsRepeat'),
-        'resolution': ('resolution', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'size': ('size', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-    }
-
-    def __init__(self, name, *, center: object = None, condition: str | None = None, edge: object = None, filled: object = None, flip: bool | None = None, inner_radius: object = None, length: object = None, pivot: object = None, radius: object = None, repeat: RegionsRepeat | dict | Inline | str | None = None, resolution: object = None, rotate: object = None, scale: object = None, size: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
-        r"""
-        center: 2D.
-        condition: Required; 2D.
-        edge: 2D.
-        filled: 2D.
-        flip: Default false; 2D.
-        inner_radius: 2D.
-        length: 2D.
-        pivot: 2D.
-        radius: 2D.
-        repeat: 2D.
-        resolution: 2D.
-        rotate: 2D.
-        scale: 2D.
-        size: 2D.
-        translate: 2D.
-        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-            union, where; required; 2D.
-        """
-        super().__init__(f"regions.{name}", {'center': center, 'condition': condition, 'edge': edge, 'filled': filled, 'flip': flip, 'inner_radius': inner_radius, 'length': length, 'pivot': pivot, 'radius': radius, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'size': size, 'translate': translate, 'type': type})
-
-class SourcesRegion(Table):
-    """[sources.region]: the keys of this table its parent's keyword takes."""
-    _keys = {
-        'center': ('center', 'value', None),
-        'condition': ('condition', 'value', None),
-        'edge': ('edge', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'repeat': ('repeat', 'value', None),
-        'resolution': ('resolution', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'size': ('size', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-    }
-
-    def __init__(self, *, center: object = None, condition: str | None = None, edge: object = None, filled: object = None, flip: bool | None = None, pivot: object = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, size: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None):
-        r"""
-        center: 2D.
-        condition: Required; 2D.
-        edge: 2D.
-        filled: 2D.
-        flip: Default false; 2D.
-        pivot: 2D.
-        repeat: 2D.
-        resolution: 2D.
-        rotate: 2D.
-        scale: 2D.
-        size: 2D.
-        translate: 2D.
-        type: One of annulus, boundary, circle, cone, cylinder, difference, disk, ellipse, ellipsoid, frustum,
-            half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl, torus,
-            union, where; required; 2D.
-        """
-        super().__init__("", {'center': center, 'condition': condition, 'edge': edge, 'filled': filled, 'flip': flip, 'pivot': pivot, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'size': size, 'translate': translate, 'type': type})
-
 class StatisticsConditional(Table):
     """[[statistics.conditional]]: the keys of this array of tables its parent's keyword takes."""
     _keys = {
@@ -1577,12 +1333,12 @@ class StatisticsConditional(Table):
         'on': ('on', 'value', None),
         'particles': ('particles', 'value', None),
         'range': ('range', 'value', None),
-        'region': ('region', 'value', None),
+        'region': ('region', 'table', 'Region'),
         't_start': ('t_start', 'quantity', None),
         'weight': ('weight', 'value', None),
     }
 
-    def __init__(self, *, bins: object = None, fields: list | None = None, file: str | None = None, interval: int | None = None, on: str | None = None, particles: bool | None = None, range: list | None = None, region: object = None, t_start: float | str | tuple | None = None, weight: Literal['mass', 'number', 'volume'] | str | None = None):
+    def __init__(self, *, bins: object = None, fields: list | None = None, file: str | None = None, interval: int | None = None, on: str | None = None, particles: bool | None = None, range: list | None = None, region: Region | dict | Inline | str | None = None, t_start: float | str | tuple | None = None, weight: Literal['mass', 'number', 'volume'] | str | None = None):
         r"""
         bins: Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to
             65536 and at most 1048576 in all (default 50).
@@ -1695,48 +1451,6 @@ class StatisticsSpectra(Table):
         """
         super().__init__('statistics.spectra', {'average': average, 'directions': directions, 'fields': fields, 'file': file, 'interval': interval, 'products': products, 't_start': t_start})
 
-class WriteDataRegion(Table):
-    """[write_data.region]: the keys of this table its parent's keyword takes."""
-    _keys = {
-        'bounds': ('bounds', 'value', None),
-        'edge': ('edge', 'value', None),
-        'field': ('field', 'value', None),
-        'filled': ('filled', 'value', None),
-        'flip': ('flip', 'value', None),
-        'normal': ('normal', 'value', None),
-        'pivot': ('pivot', 'value', None),
-        'point': ('point', 'quantity', None),
-        'repeat': ('repeat', 'value', None),
-        'resolution': ('resolution', 'value', None),
-        'rotate': ('rotate', 'value', None),
-        'scale': ('scale', 'value', None),
-        'translate': ('translate', 'value', None),
-        'type': ('type', 'value', None),
-        'value': ('value', 'value', None),
-    }
-
-    def __init__(self, *, bounds: object = None, edge: object = None, field: str | None = None, filled: object = None, flip: bool | None = None, normal: list | None = None, pivot: object = None, point: list | None = None, repeat: object = None, resolution: object = None, rotate: object = None, scale: object = None, translate: object = None, type: Literal['annulus', 'boundary', 'box', 'circle', 'cone', 'cylinder', 'difference', 'disk', 'ellipse', 'ellipsoid', 'frustum', 'half_space', 'implicit', 'interior', 'intersection', 'isosurface', 'obj', 'polygon', 'rectangle', 'sphere', 'stl', 'torus', 'union', 'where'] | str | None = None, value: object = None):
-        r"""
-        bounds: 3D.
-        edge: 3D.
-        field: Required; 3D.
-        filled: 3D.
-        flip: Default false; 3D.
-        normal: Required; 3D.
-        pivot: 3D.
-        point: Length (m), a number in SI units or a quantity with its unit; required; 3D.
-        repeat: 3D.
-        resolution: 3D.
-        rotate: 3D.
-        scale: 3D.
-        translate: 3D.
-        type: One of annulus, boundary, box, circle, cone, cylinder, difference, disk, ellipse, ellipsoid,
-            frustum, half_space, implicit, interior, intersection, isosurface, obj, polygon, rectangle, sphere, stl,
-            torus, union, where; required; 3D.
-        value: 3D.
-        """
-        super().__init__("", {'bounds': bounds, 'edge': edge, 'field': field, 'filled': filled, 'flip': flip, 'normal': normal, 'pivot': pivot, 'point': point, 'repeat': repeat, 'resolution': resolution, 'rotate': rotate, 'scale': scale, 'translate': translate, 'type': type, 'value': value})
-
 class Boundaries(Table):
     """[[boundaries]]: the keys of this array of tables the case sets in its element index (its length appends one)."""
     _keys = {
@@ -1837,20 +1551,20 @@ class Boundaries(Table):
 class Check(Table):
     """[check]: the keys of this table the case sets."""
     _keys = {
-        'regions': ('regions', 'value', None),
+        'regions': ('regions', 'array', 'Region'),
         'statistics': ('statistics', 'value', None),
     }
 
-    def __init__(self, *, regions: object = None, statistics: str | None = None):
+    def __init__(self, *, regions: list | None = None, statistics: str | None = None):
         r"""
         regions: Filled regions (names of `[regions]` or of the mesh's cell zones, or inline tables) the report
             also gives its values for, each on its own rows. Default: every cell zone of the mesh. Regions that move
-            or are defined by the solution are errors. 2D.
+            or are defined by the solution are errors.
         statistics: A file of an earlier run of the case on this mesh (a restart file, or a VTKHDF or XDMF
             snapshot of the whole mesh) whose `[statistics]` averages give the dissipation, instead of the initial
             state's or the forcing's: `nu <STRAIN_RATE^2>` (`2 nu <S_ij S_ij>`) from `MEAN_STRAIN_RATE` and
             `COV_STRAIN_RATE_STRAIN_RATE` (`fields = ["STRAIN_RATE"]`, `products = ["STRAIN_RATE*STRAIN_RATE"]`),
-            else `nu <omega^2>` from `MEAN_ENSTROPHY`; its last snapshot. Default none. Required; 2D.
+            else `nu <omega^2>` from `MEAN_ENSTROPHY`; its last snapshot. Default none. Required.
         """
         super().__init__('check', {'regions': regions, 'statistics': statistics})
 
@@ -2568,7 +2282,7 @@ class Probes(Table):
         'reductions': ('reductions', 'value', None),
         'reductions_file': ('reductions_file', 'value', None),
         'reference': ('reference', 'value', None),
-        'region': ('region', 'table', 'ProbesRegion'),
+        'region': ('region', 'table', 'Region'),
         'rotate': ('rotate', 'value', None),
         'samples': ('samples', 'value', None),
         'sampling': ('sampling', 'value', None),
@@ -2580,7 +2294,7 @@ class Probes(Table):
         'type': ('type', 'value', None),
     }
 
-    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, continuity: Literal['C0', 'discontinuous'] | str | None = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'planes', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: ProbesRegion | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: float | str | tuple | None = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'plane', 'point', 'points', 'polyline'] | str | None = None):
+    def __init__(self, index, *, average: bool | None = None, boundary: object = None, boundary_type: object = None, continuity: Literal['C0', 'discontinuous'] | str | None = None, copies: Literal['combined', 'each'] | str | None = None, end: object = None, fields: list | None = None, file: str | None = None, format: Literal['csv', 'hdf5', 'planes', 'vtkhdf', 'vtp'] | str | None = None, interval: int | None = None, moment_center: list | None = None, n_points: int | None = None, name: str | None = None, pivot: object = None, point: object = None, reductions: list | None = None, reductions_file: str | None = None, reference: object = None, region: Region | dict | Inline | str | None = None, rotate: object = None, samples: bool | None = None, sampling: Literal['cell', 'point'] | str | None = None, scale: object = None, spectra: object = None, start: object = None, time_interval: float | str | tuple | None = None, translate: object = None, type: Literal['arc', 'circle', 'curve', 'line', 'plane', 'point', 'points', 'polyline'] | str | None = None):
         r"""
         average: `true`: write the running time averages of the samples instead (columns `MEAN_<variable>`),
             sampled on the `[statistics]` schedule (below); default `false`.
@@ -2770,7 +2484,7 @@ class Sources(Table):
     """[[sources]]: the keys of this array of tables the case sets in its element index (its length appends one)."""
     _keys = {
         'name': ('name', 'value', None),
-        'region': ('region', 'table', 'SourcesRegion'),
+        'region': ('region', 'table', 'Region'),
         'rho': ('rho', 'value', None),
         'rhoE': ('rhoE', 'value', None),
         'rhoY': ('rhoY', 'value', None),
@@ -2778,7 +2492,7 @@ class Sources(Table):
         'total': ('total', 'value', None),
     }
 
-    def __init__(self, index, *, name: str | None = None, region: SourcesRegion | dict | Inline | str | None = None, rho: object = None, rhoE: object = None, rhoY: object = None, rhou: object = None, total: bool | None = None):
+    def __init__(self, index, *, name: str | None = None, region: Region | dict | Inline | str | None = None, rho: object = None, rhoE: object = None, rhoY: object = None, rhou: object = None, total: bool | None = None):
         r"""
         name: `sources[i]`; Name in the terminal output.
         region: everywhere; A region, or the name of one in [`[regions]`](#named-regions-regions): the values
@@ -2806,12 +2520,12 @@ class Sponges(Table):
         'Y': ('Y', 'value', None),
         'balance': ('balance', 'value', None),
         'p': ('p', 'value', None),
-        'region': ('region', 'value', None),
+        'region': ('region', 'table', 'Region'),
         'strength': ('strength', 'value', None),
         'u': ('u', 'value', None),
     }
 
-    def __init__(self, index, *, T: object = None, X: object = None, Y: object = None, balance: str | None = None, p: object = None, region: object = None, strength: object = None, u: object = None):
+    def __init__(self, index, *, T: object = None, X: object = None, Y: object = None, balance: str | None = None, p: object = None, region: Region | dict | Inline | str | None = None, strength: object = None, u: object = None):
         r"""
         T: Reference state: numbers or expressions in `x`, `y`, `z` (`u` has one per component).
         X: (mixtures) Reference composition, numbers or expressions as in `[initialize]`. 2D.
@@ -2913,14 +2627,14 @@ class WriteData(Table):
         'particle_fields': ('particle_fields', 'value', None),
         'particles': ('particles', 'value', None),
         'prefix': ('prefix', 'value', None),
-        'region': ('region', 'table', 'WriteDataRegion'),
-        'regions': ('regions', 'value', None),
+        'region': ('region', 'table', 'Region'),
+        'regions': ('regions', 'array', 'Region'),
         'relative_error': ('relative_error', 'value', None),
         'series': ('series', 'value', None),
         'time_interval': ('time_interval', 'quantity', None),
     }
 
-    def __init__(self, index, *, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, continuity: Literal['C0', 'discontinuous'] | str | None = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, high_order: bool | None = None, interval: int | None = None, particle_fields: list | None = None, particles: Literal['combined', 'separate'] | str | None = None, prefix: str | None = None, region: WriteDataRegion | dict | Inline | str | None = None, regions: object = None, relative_error: object = None, series: object = None, time_interval: float | str | tuple | None = None):
+    def __init__(self, index, *, chunk_cells: object = None, compression: Literal['none', 'zlib'] | str | None = None, continuity: Literal['C0', 'discontinuous'] | str | None = None, fields: list | None = None, format: Literal['restart', 'vtkhdf', 'vtu', 'xdmf'] | str | None = None, high_order: bool | None = None, interval: int | None = None, particle_fields: list | None = None, particles: Literal['combined', 'separate'] | str | None = None, prefix: str | None = None, region: Region | dict | Inline | str | None = None, regions: list | None = None, relative_error: object = None, series: object = None, time_interval: float | str | tuple | None = None):
         r"""
         chunk_cells: (`restart`, with `compression = "zlib"`) Cells per compressed chunk (default 65536); a rank
             reading some cells decompresses only the chunks that hold them.
@@ -3030,4 +2744,4 @@ class WriteData(Table):
         super().__init__(f"write_data[{index}]", {'chunk_cells': chunk_cells, 'compression': compression, 'continuity': continuity, 'fields': fields, 'format': format, 'high_order': high_order, 'interval': interval, 'particle_fields': particle_fields, 'particles': particles, 'prefix': prefix, 'region': region, 'regions': regions, 'relative_error': relative_error, 'series': series, 'time_interval': time_interval})
 
 
-__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesPrecursor', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Frame', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsRegion', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshCurved', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureFuel', 'OutputMixtureOxidizer', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesCrossings', 'ParticlesCrossingsRegion', 'ParticlesCrossingsRegionOf', 'ParticlesFluxes', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesInjectorsRegion', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesProbesRegion', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesTrajectories', 'ParticlesTrajectoriesRegion', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'ProbesRegion', 'ProbesRegionRegions', 'Radiation', 'Regions', 'RegionsRepeat', 'Run', 'Source', 'Sources', 'SourcesRegion', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData', 'WriteDataRegion']
+__all__ = ['Inline', 'Table', 'Boundaries', 'BoundariesData', 'BoundariesDataScale', 'BoundariesDataUnits', 'BoundariesNscbc', 'BoundariesPrecursor', 'BoundariesTurbulence', 'BoundariesWallModel', 'Check', 'Chemistry', 'Forces', 'Frame', 'Initialize', 'InitializeData', 'InitializeDataReference', 'InitializeDataScale', 'InitializeMesh', 'InitializeRegions', 'InitializeRegionsTurbulence', 'InitializeTurbulence', 'Integrals', 'Les', 'LesCombustion', 'LesCombustionFuel', 'LesCombustionOxidizer', 'Mesh', 'MeshCurved', 'MeshTransform', 'MeshTransformRotate', 'Numerics', 'NumericsErrorControl', 'NumericsFaceReconstruction', 'NumericsHybrid', 'Output', 'OutputMixture', 'OutputMixtureFuel', 'OutputMixtureOxidizer', 'OutputMixtureProgress', 'Parallel', 'Particles', 'ParticlesCrossings', 'ParticlesFluxes', 'ParticlesInjectors', 'ParticlesInjectorsDiameter', 'ParticlesLattice', 'ParticlesLiquid', 'ParticlesProbes', 'ParticlesQuantities', 'ParticlesQuantitiesWinding', 'ParticlesTrajectories', 'ParticlesWalls', 'Periodic', 'Physics', 'Probes', 'Radiation', 'Region', 'RegionRepeat', 'RegionRepeatRotate', 'RegionRotate', 'Regions', 'Run', 'Source', 'Sources', 'Sponges', 'Statistics', 'StatisticsConditional', 'StatisticsConvergence', 'StatisticsPhase', 'StatisticsSpectra', 'Triggers', 'WriteData']

@@ -1,7 +1,8 @@
 {
  "description": "A region of this name, a table as any `region` key takes ([Regions](docs/input.md#regions))",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#named-regions-regions",
  "form": "table",
@@ -9,6 +10,8 @@
   "examples/hot_gas_regions/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/source_regions/input.toml",
-  "tools/dev/catalog_inputs/2d/check.toml"
+  "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
  ]
 }

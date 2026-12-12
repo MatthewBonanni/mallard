@@ -1,8 +1,12 @@
 {
  "description": "Center of `scale` and `rotate` (default the origin)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
- "set_in": []
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
+ ]
 }

@@ -1,0 +1,10 @@
+{
+ "description": "(3D) Instead of `axis` and `angle`: the region's x, y, z axes in world coordinates",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": [
+  "tools/dev/catalog_inputs/3d/regions.toml"
+ ]
+}

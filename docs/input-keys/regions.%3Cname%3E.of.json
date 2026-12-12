@@ -1,0 +1,10 @@
+{
+ "description": "(`boundary`, `interior`) The region whose boundary or interior it is, a table or a name",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/regions.toml"
+ ]
+}

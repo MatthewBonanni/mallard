@@ -1,8 +1,18 @@
 {
  "description": "3D: `{axis = [...], angle = degrees}` or `{axes = [[...], [...], [...]]}` (the region's x, y, z axes in world coordinates, orthonormal and right-handed); 2D: an angle in degrees, counterclockwise; about `pivot`",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
- "set_in": []
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "form": "table",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
+ ]
 }

@@ -1,7 +1,8 @@
 {
  "description": "The kind of region: a primitive, a boolean, `boundary` or `interior`, or `where` or `isosurface` (table above)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
  "required": true,
@@ -9,12 +10,15 @@
   "examples/hot_gas_regions/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/source_regions/input.toml",
-  "tools/dev/catalog_inputs/2d/check.toml"
+  "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
  ],
  "type": "string",
  "values": [
   "annulus",
   "boundary",
+  "box",
   "circle",
   "cone",
   "cylinder",

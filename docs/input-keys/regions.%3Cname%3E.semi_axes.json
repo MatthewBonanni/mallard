@@ -1,0 +1,12 @@
+{
+ "description": "Semi-axes [m] of an `ellipsoid` or `ellipse`",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
+ ]
+}

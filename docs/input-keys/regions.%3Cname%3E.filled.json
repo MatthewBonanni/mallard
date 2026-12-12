@@ -1,8 +1,13 @@
 {
  "description": "(filled regions and flat surfaces) `false`: the region's boundary instead (default `true`; below)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
- "set_in": []
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/regions.toml"
+ ],
+ "type": "bool"
 }

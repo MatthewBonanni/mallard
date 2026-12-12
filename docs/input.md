@@ -2046,6 +2046,7 @@ The keys of a region, by `type` above:
 | `repeat.count` | Copies of `repeat` |
 | `repeat.translate` | Translation of each copy of `repeat` from the one before |
 | `repeat.rotate`, `repeat.pivot` | Rotation of each copy of `repeat` from the one before, and its center (default the origin) |
+| `repeat.rotate.axis`, `repeat.rotate.angle`, `repeat.rotate.axes` | (3D) The parts of `repeat.rotate`, as for `rotate` |
 
 `reference` (3D flat surfaces and curves) is any vector not along `normal`;
 its part in the plane is the first in-plane axis (default: the axis of x, y, z
@@ -2063,6 +2064,8 @@ Any region, primitive or boolean, may also have, applied in this order:
 |---|---|
 | `scale` | A number, or one factor per axis; about `pivot` |
 | `rotate` | 3D: `{axis = [...], angle = degrees}` or `{axes = [[...], [...], [...]]}` (the region's x, y, z axes in world coordinates, orthonormal and right-handed); 2D: an angle in degrees, counterclockwise; about `pivot` |
+| `rotate.axis`, `rotate.angle` | (3D) The axis of `rotate`, through `pivot`, and its angle, in degrees unless given a unit |
+| `rotate.axes` | (3D) Instead of `axis` and `angle`: the region's x, y, z axes in world coordinates |
 | `pivot` | Center of `scale` and `rotate` (default the origin) |
 | `translate` | A displacement |
 | `repeat` | Copies of the region (after its transforms), whose union it becomes: `{count = N, translate = [...]}` (copy `j` translated `j` times) or `{count = N, rotate = ..., pivot = [...]}` (rotated `j` times, `rotate` as above but an angle about an axis; `pivot` default the origin), or a list of them, which repeats the copies of the levels before it (copy `k` numbered with the first level listed fastest). Regions of primitives only; default none. [Arrays of copies](guide/geometry.md#arrays-of-copies) |

@@ -11,7 +11,9 @@
   "examples/hydrogen_slab/input.toml",
   "examples/moving_heaters/input.toml",
   "examples/source_regions/input.toml",
-  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/regions.toml",
+  "tools/dev/catalog_inputs/3d/regions.toml"
  ],
  "type": "array",
  "values": [
