@@ -25,6 +25,7 @@ page explains the regions they share and how Mallard puts them on a mesh. Every 
 | `[[initialize.regions]]` `region` | a [region](#regions) or its [name](#named-regions); cut cells averaged exactly for flat surfaces; a [moving region](#moving-regions) where it is at `t = 0` | [Initialization](initialization.md#regions) |
 | `[[initialize.data]]` `region` | a [region](#regions) or its [name](#named-regions): its signed distance is a table's coordinate | [Initialization](initialization.md#tabulated-data-and-point-clouds) |
 | `[[mesh.curved]]` | a surface (2D: a curve), e.g. `{type = "sphere", ..., filled = false}` or a `circle` | [Curved boundaries](meshes.md#curved-boundaries) |
+| `[[particles.injectors]]` `region` | boundary zones, or a filled [region](#regions) of shapes (a [CAD surface](#regions-from-cad-surfaces) included) or of the mesh, or its [name](#named-regions), that does not move: particles at random in it or on the zones | [Particles](particles.md#injectors) |
 | `[[particles.probes]]` `region` | a filled [region](#regions) of primitives or its [name](#named-regions), that does not move: the particles inside it | [Particles](particles.md#particle-probes) |
 | `[[particles.quantities]]` `in(name)` | the [name](#named-regions) of a filled region of primitives that does not move: 1 inside, 0 outside, smooth across its `edge` | [Particles](particles.md#per-particle-quantities) |
 
@@ -181,9 +182,13 @@ p = 101325.0
 T = 300.0
 ```
 
+*Used in:*
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions).
+
 The region is filled: the solid inside the surface. It works wherever a filled
-region does: sources, sponges, probes, snapshots, the initial state, booleans
-with any other region, `repeat`, `edge` and motion. Its surface,
+region does: sources, sponges, probes, snapshots, the initial state, particle
+injectors and particle probes, booleans with any other region, `repeat`,
+`edge` and motion. Its surface,
 `{type = "stl", ..., filled = false}`, is exact: its own triangles (in 2D,
 the segments of its section).
 
@@ -191,7 +196,7 @@ the segments of its section).
 |---|---|---|
 | `type` | | `"stl"` or `"obj"` |
 | `file` | required | the file, relative to the directory the run starts in |
-| `units` | required | the unit of length of the file's coordinates: `"m"`, `"cm"`, `"mm"`, `"um"`, `"in"`, `"ft"`. STL and OBJ files do not record one, and CAD tools export in whatever unit the part was drawn in, so Mallard never guesses |
+| `units` | required unless the file states its units | the unit of length of the file's coordinates: `"m"`, `"cm"`, `"mm"`, `"um"`, `"in"`, `"ft"`. CAD tools export in whatever unit the part was drawn in, and STL and OBJ have no standard place for it, so Mallard never guesses (see units the file states, below) |
 | `scale`, `rotate`, `pivot`, `translate` | none | [transforms](#transforms) that place it, in meters, after `units` |
 
 **Step by step.**
@@ -199,18 +204,30 @@ the segments of its section).
 1. Export the solid as STL or OBJ. Any triangle count works; finer triangles
    follow curved faces more closely. OBJ faces of more than three corners
    must be convex.
-2. Set `units` to the unit the part was drawn in. A part drawn in millimeters
-   read as meters is a thousand times too large.
+2. Set `units` to the unit the part was drawn in, unless the file
+   states it (below). A part drawn in millimeters read as
+   meters is a thousand times too large.
 3. Place it with `translate`, `rotate` and `pivot`, which act after the units
    in meters, as for any region.
 4. Run `mallard check input.toml`. It reports the region's bounding box in
-   meters, its volume and surface area from the triangles (exact), the
-   volume in the domain and the share outside it. `W-REGION-SCALE` warns when
-   it is more than 10 times larger, or 1000 times smaller, than the domain (a
-   likely unit error), and `W-REGION-PARTLY-OUTSIDE` when it reaches outside the
-   domain.
+   meters and its measure: a closed surface's volume (2D: the section's area)
+   from the triangles, exactly, beside its surface area, the volume in the
+   domain and the share outside it; an open one's area (2D: length) in the
+   domain. `W-REGION-SCALE` warns when it is more than 10 times larger, or
+   1000 times smaller, than the domain (a likely unit error),
+   `W-REGION-PARTLY-OUTSIDE` when it reaches outside the domain, and a region
+   wholly outside it is the error `E-REGION-OUTSIDE`.
 5. Add `--view view` to see it among the mesh's zones (`view/case-light.svg`,
    or `view/case.vtkhdf` in ParaView).
+
+**Units the file states.** A file may state its units, and then `units` may
+be left out: `units = U` or `units: U`, in any case, with `U` a symbol such as
+`mm` or a word such as `millimeters`, in a binary STL file's 80-byte header
+(`nozzle UNITS=mm`), an ASCII STL file's first line (`solid part units: mm`),
+or an OBJ file's comment lines before its first vertex (`# Units = inches`).
+A `units` key that disagrees with the file is an error, and a statement whose
+unit is not a length (`units: none`) states nothing, so `units` is required.
+The run log shows the units each region was read in.
 
 In 2D runs the region is the surface's section by the plane `z = 0`, as for
 every region. Extrude the profile in CAD symmetrically about `z = 0`, or move

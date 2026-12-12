@@ -4,5 +4,9 @@
   2
  ],
  "docs": "docs/input.md#regions",
- "set_in": []
+ "required": true,
+ "set_in": [
+  "examples/cad_regions/input.toml"
+ ],
+ "type": "bool"
 }

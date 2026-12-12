@@ -7,6 +7,7 @@
  "docs": "docs/input.md#sources",
  "form": "array",
  "set_in": [
+  "examples/cad_regions/input.toml",
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/hot_gas_regions/input.toml",
   "examples/moving_heaters/input.toml",

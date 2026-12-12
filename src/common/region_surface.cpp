@@ -13,6 +13,7 @@
 #include "region_surface.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -327,6 +328,62 @@ std::vector<double> layout(const std::vector<Vec> & points, const std::vector<Co
 }
 
 } // namespace
+
+std::string stated_units(const std::string & file, const std::string & format, const Where & where) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        fail(where, "cannot open the surface file " + file,
+             "Give its path relative to the directory the run starts in, or an absolute one");
+    }
+    std::string header;
+    if (format == "stl") {
+        in.seekg(0, std::ios::end);
+        const auto size = static_cast<uint64_t>(in.tellg());
+        in.seekg(0);
+        char head[84] = {};
+        in.read(head, sizeof head);
+        uint32_t n = 0;
+        for (std::size_t k = 4; k-- > 0;) n = n << 8 | static_cast<unsigned char>(head[80 + k]);
+        if (size >= 84 && size == 84 + 50 * uint64_t(n)) {
+            header.assign(head, 80);
+        } else {
+            in.clear();
+            in.seekg(0);
+            std::getline(in, header);
+        }
+    } else {
+        for (std::string line; std::getline(in, line);) {
+            const std::size_t first = line.find_first_not_of(" \t\r");
+            if (first == std::string::npos) continue;
+            if (line[first] != '#') break;
+            header += line + "\n";
+        }
+    }
+    std::transform(header.begin(), header.end(), header.begin(),
+                   [](const char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    for (std::size_t at = header.find("units"); at != std::string::npos; at = header.find("units", at + 1)) {
+        std::size_t i = at + 5;
+        while (i < header.size() && (header[i] == ' ' || header[i] == '\t')) i++;
+        if (i >= header.size() || (header[i] != '=' && header[i] != ':')) continue;
+        i++;
+        while (i < header.size() && (header[i] == ' ' || header[i] == '\t')) i++;
+        std::size_t end = i;
+        while (end < header.size() && std::isalpha(static_cast<unsigned char>(header[end]))) end++;
+        std::string unit = header.substr(i, end - i);
+        if (unit.empty()) continue;
+        static const std::pair<const char *, const char *> WORDS[] = {
+            {"meter", "m"}, {"millimeter", "mm"}, {"centimeter", "cm"}, {"micrometer", "um"}, {"micron", "um"},
+            {"inch", "in"}, {"inche", "in"}, {"foot", "ft"}, {"feet", "ft"}};
+        if (unit.size() > 4 && unit.back() == 's') unit.pop_back();
+        // Spelled -tre outside the United States
+        if (unit.size() > 4 && unit.ends_with("tre")) unit.replace(unit.size() - 3, 3, "ter");
+        for (const auto & [word, symbol] : WORDS) {
+            if (unit == word) unit = symbol;
+        }
+        return unit;
+    }
+    return "";
+}
 
 std::vector<Triangle> read(const std::string & file, const std::string & format, const double factor,
                            const Where & where) {
