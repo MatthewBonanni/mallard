@@ -1516,7 +1516,7 @@ start_time = 40.0       # skip the precursor's spin-up
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel).
 
 An `inlet_state` with `nscbc` and a `[boundaries.precursor]` table takes its
-velocity from planes a precursor run wrote: a periodic channel, pipe or
+velocity (and, if asked, its temperature or density) from planes a precursor run wrote: a periodic channel, pipe or
 boundary layer whose turbulence is in equilibrium. The turbulence enters with
 the precursor's statistics, correlations and spectra, solenoidal, where
 [synthetic turbulence](#synthetic-turbulence-turbulence) has only the
@@ -1538,11 +1538,16 @@ bilinearly to its faces and linearly in time
 | `mean_scale` | 1 | Factor on the record's time mean at each point |
 | `fluctuation_scale` | 1 | Factor on the fluctuations about it |
 | `translate` | `[0, 0, 0]` | Where the planes' points land on the inlet: a face at `x` reads the planes at `x - translate` |
+| `rotate` | none | Turns the planes onto an inlet normal to no axis (or another axis): 2D an angle in degrees, counterclockwise; 3D `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`; the velocity turns with them |
+| `pivot` | `[0, 0, 0]` | The center of `rotate` |
+| `fields` | `["U"]` | What the planes set: the velocity `"U"`, and the temperature `"T"` or the density `"RHO"` |
 
-- **Geometry.** The planes and the inlet are normal to the same coordinate
-  axis; the inlet may lie anywhere along it. Each face reads the planes at its
-  center's transverse coordinates (less `translate`), within half a spacing
-  of their edges. The plane's grid may differ from both meshes: sample it at
+- **Geometry.** The planes are normal to a coordinate axis, and so is the
+  inlet unless `rotate` turns the planes onto it; the inlet may lie anywhere
+  along its normal. The planes' point `q` lands at
+  `x = R (q - pivot) + pivot + translate`, `R` the rotation: each face reads
+  the planes at its center carried back, within half a spacing of their
+  edges, and the planes' velocity turned by `R` is its target. The plane's grid may differ from both meshes: sample it at
   least as finely as the coarser of them. A plane across a periodic direction
   includes both ends of the period.
 - **Time.** The planes must be evenly spaced: write them with
@@ -1554,12 +1559,20 @@ bilinearly to its faces and linearly in time
   record's end into its start over `blend_time` with weights that keep the
   variance of the fluctuations. A loop repeats the turbulence: for
   statistics, record longer than the main run's averaging window.
-- **Velocity only.** The planes set the target velocity of the
-  [characteristic inlet](#nscbc-characteristic-boundaries); the inlet's `p`
-  and `T` stay its own, and `u` is not given. `mean_scale` sets another
-  bulk velocity, `fluctuation_scale` another turbulence intensity.
+- **Velocity, and temperature or density.** The planes set the target
+  velocity of the [characteristic inlet](#nscbc-characteristic-boundaries),
+  and `u` is not given. `mean_scale` sets another bulk velocity,
+  `fluctuation_scale` another turbulence intensity. With
+  `fields = ["U", "T"]` (or `"RHO"`) the planes also set the target
+  temperature (or density) of each face: the record's mean plus
+  `fluctuation_scale` times its fluctuation, which carries a heated
+  precursor's temperature fluctuations in. The inlet's `p` stays its own, and
+  its `T` sets its gas constant; a density target is a temperature target
+  `T = p / (R rho)` at the inlet's `p`. The precursor's plane probe must record
+  the field (`fields = ["U", "T"]`). Single gases only: a mixture's inlet keeps
+  its own `T`.
 - **Memory.** Every plane is held on each device with inlet faces: 8 bytes ×
-  components × points × planes (100 MB for 1,000 planes of 65 × 65 points in
+  components (one more with `T` or `RHO`) × points × planes (100 MB for 1,000 planes of 65 × 65 points in
   3D). Thin the record (`time_interval`) or the grid if that is too much.
 - **Ranks, restarts and step graphs.** Every rank reads the same files and
   evaluates its own faces from the device's time: the run is bitwise the same

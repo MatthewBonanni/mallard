@@ -14,18 +14,23 @@
 #include <gtest/gtest.h>
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "boundary_fields.h"
 #include "comm.h"
+#include "gmsh_fixtures.h"
 #include "inflow_plane.h"
 #include "mpi_compare.h"
 #include "precursor_inflow.h"
+#include "renumbered_mesh.h"
 #include "scratch.h"
 #include "solver.h"
 #include "test_fixtures.h"
@@ -200,6 +205,16 @@ struct Inlet {
         }
         return u;
     }
+
+    /** @brief The temperature or density targets at time t, by face. */
+    std::vector<double> thermo_at(double t) {
+        Kokkos::View<rtype> time("time");
+        Kokkos::deep_copy(time, static_cast<rtype>(t));
+        Kokkos::View<rtype *> thermo("thermo", faces.size());
+        inflow->fill_thermo(time, thermo);
+        auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), thermo);
+        return std::vector<double>(h.data(), h.data() + faces.size());
+    }
 };
 
 /** @brief A plane grid over the box's section at x = 0.5, n points per direction. */
@@ -224,7 +239,43 @@ std::array<double, N_DIM> record_u(double y, double z, double t) {
     return u;
 }
 
-/** @brief Writes n planes of record_u, dt apart from t0, into dir. */
+/** @brief Temperature and density of the synthetic record, linear in y and z (not one gas's: tests tell them apart). */
+double record_T(double y, double z, double t) { return 1.3 + 0.1 * y - 0.2 * z + 0.3 * t + 0.02 * std::sin(40.0 * t); }
+double record_rho(double y, double z, double t) { return 0.8 - 0.1 * y + 0.05 * z - 0.1 * t; }
+
+/** @brief Field f of the record of n planes dt apart from t0 at (y, z) and record time r: linear between planes. */
+template <typename F>
+auto record_at(const F & f, double y, double z, double r, uint32_t n, double t0, double dt) {
+    const uint32_t m = std::min(static_cast<uint32_t>(std::floor(r / dt)), n - 2);
+    const double a = r / dt - m;
+    const auto v0 = f(y, z, t0 + m * dt), v1 = f(y, z, t0 + (m + 1) * dt);
+    auto v = v0;
+    if constexpr (std::is_same_v<decltype(v0), const double>) {
+        v = (1.0 - a) * v0 + a * v1;
+    } else {
+        for (size_t d = 0; d < v.size(); d++) v[d] = (1.0 - a) * v0[d] + a * v1[d];
+    }
+    return v;
+}
+
+/** @brief The time mean of field f over the record. */
+template <typename F>
+auto record_mean(const F & f, double y, double z, uint32_t n, double t0, double dt) {
+    auto m = f(y, z, t0);
+    if constexpr (std::is_same_v<decltype(m), double>) {
+        m = 0.0;
+        for (uint32_t k = 0; k < n; k++) m += f(y, z, t0 + k * dt) / n;
+    } else {
+        m.fill(0.0);
+        for (uint32_t k = 0; k < n; k++) {
+            const auto v = f(y, z, t0 + k * dt);
+            for (size_t d = 0; d < m.size(); d++) m[d] += v[d] / n;
+        }
+    }
+    return m;
+}
+
+/** @brief Writes n planes of record_u, record_T and record_rho, dt apart from t0, into dir. */
 void write_record(const std::string & dir, uint32_t n, double t0, double dt) {
     std::filesystem::remove_all(dir);
     const inflow_plane::Grid g = section_grid(7, 5);
@@ -235,14 +286,38 @@ void write_record(const std::string & dir, uint32_t n, double t0, double dt) {
         p.grid = g;
         p.fields = {"U_X", "U_Y"};
         if constexpr (N_DIM == 3) p.fields.push_back("U_Z");
+        p.fields.insert(p.fields.end(), {"T", "RHO"});
         for (uint32_t i0 = 0; i0 < g.n[0]; i0++) {
             for (uint32_t i1 = 0; i1 < g.n[1]; i1++) {
-                const auto u = record_u(g.coordinate(0, i0), N_DIM == 3 ? g.coordinate(1, i1) : 0.0, p.time);
+                const double y = g.coordinate(0, i0), z = N_DIM == 3 ? g.coordinate(1, i1) : 0.0;
+                const auto u = record_u(y, z, p.time);
                 p.values.insert(p.values.end(), u.begin(), u.end());
+                p.values.push_back(record_T(y, z, p.time));
+                p.values.push_back(record_rho(y, z, p.time));
             }
         }
         inflow_plane::write(inflow_plane::file_name(dir, 100 + k), p);
     }
+}
+
+/** @brief [mesh.transform] keys of the rigid motion that tilts the test boxes' inlets off every axis. */
+std::string tilt() {
+    return N_DIM == 3 ? "rotate = {axis = [1.0, 2.0, 0.5], angle = 40.0}\ntranslate = [0.7, -0.2, 0.1]\n"
+                      : "rotate = 30.0\ntranslate = [0.7, -0.2]\n";
+}
+
+MeshTransform tilt_transform() {
+    return mesh_transform(parse_toml("[mesh]\nfilename = \"x\"\n[mesh.transform]\n" + tilt()));
+}
+
+/** @brief The box [0, lx] x [0, LY] (x [0, LZ]) of n cells per direction moved by tilt(), as a [mesh] table. */
+std::string tilted_box(const std::string & name, double lx, const std::array<uint32_t, N_DIM> & n) {
+    std::array<double, N_DIM> L{};
+    L[0] = lx;
+    L[1] = LY;
+    if constexpr (N_DIM == 3) L[2] = LZ;
+    const std::string file = write_temp(name, renumbered_gmsh(jittered_box(MeshType::CARTESIAN, n, L, 0.0)).gmsh);
+    return "[mesh]\ntype = \"file\"\nfilename = \"" + file + "\"\n[mesh.transform]\n" + tilt();
 }
 
 } // namespace
@@ -551,6 +626,10 @@ TEST(PrecursorInflowTest, InvalidInputIsRejected) {
     fails(main_input(dir, uniform_init(), 1, "blend_time = 0.2\n"), "more than half the record");
     fails(main_input(dir, uniform_init(), 1, "translate = [0.0, 0.5" + std::string(N_DIM == 3 ? ", 0.0" : "") + "]\n"),
           "lies outside the planes");
+    fails(main_input(dir, uniform_init(), 1, "pivot = [0.0, 0.0" + std::string(N_DIM == 3 ? ", 0.0" : "") + "]\n"),
+          "center of rotate");
+    fails(main_input(dir, uniform_init(), 1, "fields = [\"U\", \"T\", \"RHO\"]\n"), "both T and RHO");
+    fails(main_input(dir, uniform_init(), 1, "fields = [\"T\"]\n"), "has no \"U\"");
     // A missing plane leaves the record unevenly spaced
     std::filesystem::remove(inflow_plane::file_name(dir, 102));
     fails(base, "not evenly spaced");
@@ -561,4 +640,140 @@ TEST(PrecursorInflowTest, InvalidInputIsRejected) {
     fails(q.replace(q.find("type = \"plane\""), 14, "type = \"points\"\npoints = [[0.5, 0.1" +
                                                        std::string(N_DIM == 3 ? ", 0.1" : "") + "]]"),
           "not one");
+}
+
+TEST(PrecursorInflowTest, ObliqueInletReadsThePlanesTurnedOntoIt) {
+    // The planes, normal to x, turned and moved by the motion that tilted the inlet: each face reads them at its
+    // point carried back, q = Q^T (x - t), and its velocity is the planes' turned by Q
+    const std::string dir = (rank_scratch_dir() / "mallard_planes_oblique").string();
+    constexpr uint32_t N = 6;
+    constexpr double DT = 0.05;
+    write_record(dir, N, 0.0, DT);
+    const MeshTransform M = tilt_transform();
+    std::array<uint32_t, N_DIM> n{};
+    n.fill(4);
+    n[1] = 6;
+    const std::string mesh = tilted_box("precursor_oblique_inlet.msh", 0.3, n);
+    std::string table = "planes = \"" + dir + "\"\n" + tilt();
+    Inlet inlet(mesh, table);
+    double normal = 0.0;
+    for (const uint32_t f : inlet.faces) {
+        double largest = 0.0;
+        for (size_t d = 0; d < N_DIM; d++) {
+            const double n_d = double(inlet.mesh->h_face_normals(f, d)) / double(inlet.mesh->h_face_area(f));
+            largest = std::max(largest, std::abs(n_d));
+        }
+        normal = std::max(normal, largest);
+    }
+    ASSERT_LT(normal, 0.95) << "the inlet is normal to no axis";
+    double err = 0.0;
+    for (const double t : {0.0, 0.05, 0.123}) {
+        const auto u = inlet.at(t);
+        for (size_t i = 0; i < inlet.faces.size(); i++) {
+            std::array<double, N_DIM> q{};
+            for (size_t a = 0; a < N_DIM; a++) {
+                for (size_t e = 0; e < N_DIM; e++) q[a] += M.matrix[e][a] * (inlet.x[i][e] - M.translation[e]);
+            }
+            const auto v = record_at(record_u, q[1], N_DIM == 3 ? q[2] : 0.0, t, N, 0.0, DT);
+            for (size_t d = 0; d < N_DIM; d++) {
+                double expected = 0.0;
+                for (size_t e = 0; e < N_DIM; e++) expected += M.matrix[d][e] * v[e];
+                err = std::max(err, std::abs(u[i][d] - expected));
+            }
+        }
+    }
+    EXPECT_LT(err, precision_tol(1e-11, 2e-5));
+    // Unturned, the planes are normal to x and the inlet is not
+    const std::string translate = N_DIM == 3 ? "translate = [0.7, -0.2, 0.1]\n" : "translate = [0.7, -0.2]\n";
+    try {
+        Inlet unturned(mesh, "planes = \"" + dir + "\"\n" + translate);
+        ADD_FAILURE() << "an inlet off the planes' axis was accepted";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("precursor.rotate"), std::string::npos) << e.what();
+    }
+}
+
+TEST(PrecursorInflowTest, TemperatureAndDensityTargetsComeFromThePlanes) {
+    // fields adds T or RHO: its mean plus fluctuation_scale times its fluctuation (mean_scale is the velocity's)
+    const std::string dir = (rank_scratch_dir() / "mallard_planes_thermo").string();
+    constexpr uint32_t N = 9;
+    constexpr double DT = 0.05;
+    write_record(dir, N, 0.0, DT);
+    const std::string mesh = mesh_text("cartesian", 6, 9, 4, false);
+    const double tol = precision_tol<double>(1e-12, 2e-5);
+    for (const std::string field : {"T", "RHO"}) {
+        auto f = [&](double y, double z, double t) { return field == "T" ? record_T(y, z, t) : record_rho(y, z, t); };
+        Inlet inlet(mesh, "planes = \"" + dir + "\"\nfields = [\"U\", \"" + field +
+                              "\"]\nmean_scale = 1.5\nfluctuation_scale = 0.5\n");
+        double err = 0.0, u_err = 0.0;
+        for (const double t : {0.0, 0.07, 0.33}) {
+            const auto thermo = inlet.thermo_at(t);
+            const auto u = inlet.at(t);
+            for (size_t i = 0; i < inlet.faces.size(); i++) {
+                const double y = inlet.x[i][1], z = N_DIM == 3 ? inlet.x[i][2] : 0.0;
+                const double m = record_mean(f, y, z, N, 0.0, DT);
+                err = std::max(err, std::abs(thermo[i] - (m + 0.5 * (record_at(f, y, z, t, N, 0.0, DT) - m))));
+                const auto mu = record_mean(record_u, y, z, N, 0.0, DT);
+                const auto v = record_at(record_u, y, z, t, N, 0.0, DT);
+                for (size_t d = 0; d < N_DIM; d++) {
+                    u_err = std::max(u_err, std::abs(u[i][d] - (1.5 * mu[d] + 0.5 * (v[d] - mu[d]))));
+                }
+            }
+        }
+        EXPECT_LT(err, tol) << field;
+        EXPECT_LT(u_err, tol) << field;
+    }
+}
+
+TEST(PrecursorInflowTest, PlaneTemperatureOrDensityEntersTheDomain) {
+    // The inlet's own T = 1 and rho = 1; the planes' T is about 1.35, their rho about 0.75
+    const std::string dir = (rank_scratch_dir() / "mallard_planes_thermo_run").string();
+    write_record(dir, 11, 0.0, 0.05);
+    auto first_column = [&](const std::string & extra) {
+        Solver s;
+        s.set_distributed(false);
+        s.init(parse_toml(main_input(dir, uniform_init(), 30, extra)));
+        s.run();
+        s.copy_device_to_host();
+        double T = 0.0, rho = 0.0;
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < s.get_mesh()->n_cells; i++) {
+            if (!(s.get_mesh()->h_cell_coords(i, 0) < rtype(0.1))) continue;
+            T += double(s.h_primitives(i, N_DIM + 1));
+            rho += double(s.h_conservatives(i, 0));
+            n++;
+        }
+        return std::array<double, 2>{T / n, rho / n};
+    };
+    const auto own = first_column("");
+    const auto by_T = first_column("fields = [\"U\", \"T\"]\n");
+    const auto by_rho = first_column("fields = [\"U\", \"RHO\"]\n");
+    EXPECT_NEAR(own[0], 1.0, 0.05);
+    EXPECT_NEAR(own[1], 1.0, 0.05);
+    // Partly there after 30 steps, far from the inlet's own state
+    EXPECT_GT(by_T[0], 1.15) << by_T[0];
+    EXPECT_LT(by_rho[1], 0.9) << by_rho[1];
+}
+
+TEST(PrecursorInflowTest, ObliqueInletWithTemperatureMatchesSerialOnAnyRanksWithAndWithoutStepGraphs) {
+    const std::string dir = (rank_scratch_dir() / "mallard_planes_oblique_run").string();
+    write_record(dir, 11, 0.0, 0.05);
+    std::array<uint32_t, N_DIM> n{};
+    n.fill(4);
+    n[0] = 8;
+    n[1] = 6;
+    std::ostringstream s;
+    s.precision(17);
+    s << "[run]\nn_steps = 20\ncfl = 0.5\n" << tilted_box("precursor_oblique_run.msh", 1.0, n) << "[initialize]\n"
+      << "type = \"constant\"\nu = [0.0, 0.0" << (N_DIM == 3 ? ", 0.0" : "") << "]\np = " << P0 << "\nT = 1.0\n"
+      << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\np = " << P0 << "\nT = 1.0\nnscbc.L = 1.0\n"
+      << "[boundaries.precursor]\nplanes = \"" << dir << "\"\nfields = [\"U\", \"T\"]\n" << tilt()
+      << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = " << P0 << "\nnscbc.L = 1.0\n"
+      << physics_text();
+    for (const char * side : {"bottom", "top", "back", "front"}) {
+        if (N_DIM == 3 || std::string(side) == "bottom" || std::string(side) == "top") {
+            s << "[[boundaries]]\nname = \"" << side << "\"\ntype = \"symmetry\"\n";
+        }
+    }
+    expect_matches_serial_with_and_without_step_graphs(s.str());
 }
