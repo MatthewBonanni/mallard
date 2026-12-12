@@ -1,16 +1,21 @@
 # Distribution of a release: the container images (CPU for amd64 and arm64, CUDA), the
-# portable binaries (CPU, x86_64 and aarch64, MPICH and Open MPI) and the Spack package, each smoke-tested by running examples and comparing them with
-# reference solutions (docker/smoke/run.sh). A release is dispatched on main once the
-# release PR has landed, and creates the tag v<version> only after every image and the
-# Spack package pass, so a broken build leaves no tag behind:
+# portable binaries (CPU, x86_64 and aarch64, MPICH and Open MPI), the source archive and the Spack package, each smoke-tested by running examples and comparing them with
+# reference solutions (docker/smoke/run.sh), and the wheels of the Python package mallard-python and of the
+# solvers mallard-solver, installed into a Python without Mallard to read the format fixtures and run cases, and
+# mallard-solver-cuda13 (NVIDIA GPUs).
+# A release is dispatched on main once the release PR has landed, and creates the tag v<version> only after
+# every image and the Spack package pass, so a broken build leaves no tag behind:
 #   gh workflow run release.yml --ref main -f version=X.Y.Z
 # It pushes the images to ghcr.io/matthewbonanni/mallard:
 #   <version>, latest            CPU (OpenMP + MPI), amd64 and arm64
 #   <version>-cuda, cuda         NVIDIA GPUs (CUDA + OpenMP + MPI), sm_80, 86, 89 and 90
-# and a draft GitHub release v<version> holding the portable binaries, their .sha256 files and
-# release-manifest.json (tools/dev/release_manifest.py), which the maintainer publishes.
+# a draft GitHub release v<version> holding the portable binaries, the source archive
+# mallard-<version>-src.tar.gz (with the sources of every dependency, for offline builds), their .sha256 files and
+# release-manifest.json (tools/dev/release_manifest.py), which the maintainer publishes, and the wheels
+# on PyPI (mallard-python, mallard-solver and mallard-solver-cuda13, by trusted publishing: PyPI trusts this
+# repository's release.yml, no token).
 # To test a branch, run it without a version; it pushes nothing unless asked:
-#   gh workflow run release.yml --ref <branch>
+#   gh workflow run release.yml --ref <branch>            (-f only=wheel-cuda: the CUDA wheels alone)
 name: Release
 
 on:
@@ -24,6 +29,10 @@ on:
         description: Without a version, push the images, tagged with the branch name
         type: boolean
         default: false
+      only:
+        description: Without a version, run only this build (wheel-cuda, with the wheels its smoke test installs)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -60,6 +69,7 @@ jobs:
 
   cpu:
     needs: meta
+    if: inputs.version != '' || inputs.only == ''
     strategy:
       fail-fast: false
       matrix:
@@ -70,7 +80,6 @@ jobs:
     name: cpu (${{ matrix.arch }})
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11
       # The images report git describe, which the tag created at the end gives
       - name: Tag the checkout
         if: env.RELEASE == 'true'
@@ -100,6 +109,7 @@ jobs:
 
   cuda:
     needs: meta
+    if: inputs.version != '' || inputs.only == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 340
     steps:
@@ -108,7 +118,6 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11
       - name: Tag the checkout
         if: env.RELEASE == 'true'
         run: git tag "v${{ needs.meta.outputs.version }}"
@@ -138,9 +147,11 @@ jobs:
 
   # Portable binaries (docker/archive.sh) for each MPI family, built on glibc 2.28
   # (manylinux_2_28), then unpacked and smoke-tested on a newer system with nothing but
-  # Python, and run on two ranks with that system's MPI of the family in place of the archive's
+  # Python, loaded as a module with Lmod and Environment Modules, and run on two ranks with that
+  # system's MPI of the family in place of the archive's
   archive:
     needs: meta
+    if: inputs.version != '' || inputs.only == ''
     strategy:
       fail-fast: false
       matrix:
@@ -155,7 +166,6 @@ jobs:
     name: archive (cpu, ${{ matrix.arch }}, ${{ matrix.mpi }})
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/kokkos src/external/toml11 src/external/hdf5
       - name: Tag the checkout
         if: env.RELEASE == 'true'
         run: git tag "v${{ needs.meta.outputs.version }}"
@@ -175,6 +185,11 @@ jobs:
             apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-numpy python3-scipy python3-matplotlib python3-h5py > /dev/null
             mkdir /t && tar -C /t -xzf /src/out/mallard-*.tar.gz && prefix=$(echo /t/mallard-*)
             /src/docker/smoke/run.sh "$prefix"
+            for m in lmod environment-modules; do
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $m > /dev/null
+              /src/docker/smoke/modules.sh "$prefix" $(dpkg -L $m | grep "/init/bash$")
+              apt-get purge -y -qq $m > /dev/null
+            done
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${{ matrix.system }} > /dev/null
             export LD_LIBRARY_PATH=/usr/lib/$(uname -m)-linux-gnu
             ldd "$prefix/bin/mallard2d" | grep "${{ matrix.soname }} => /usr/lib"
@@ -188,14 +203,237 @@ jobs:
             out/*.tar.gz.sha256
             out/*.tar.gz.json
 
+  # The wheels of the Python package, mallard-python, and of the solvers, mallard-solver (docker/wheel.sh):
+  # manylinux_2_28 for x86_64 and aarch64, built with GCC 16 on glibc 2.28, and macOS 14 and newer on arm64.
+  # mallard-python is installed with xarray into the oldest Python the package supports, with no Mallard, which
+  # reads the format fixtures through it; then mallard-solver, whose commands run the README's Sod case, mallard
+  # new and mallard install verify, and on x86_64 Taylor-Green with the x86-64 and x86-64-v3 solvers, timed
+  wheel:
+    needs: meta
+    if: inputs.version != '' || inputs.only == '' || inputs.only == 'wheel-cuda'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: manylinux_2_28_x86_64, runner: ubuntu-26.04 }
+          - { platform: manylinux_2_28_aarch64, runner: ubuntu-26.04-arm }
+          - { platform: macosx_14_0_arm64, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    name: wheel (${{ matrix.platform }})
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (manylinux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/src" "quay.io/pypa/manylinux_2_28_$(uname -m)" bash -c '
+            set -e
+            dnf install -y -q gcc-toolset-16-gcc-c++ zlib-devel
+            source /opt/rh/gcc-toolset-16/enable
+            git config --global --add safe.directory "*"
+            /opt/python/cp312-cp312/bin/python -m pip install -q build
+            PYTHON=/opt/python/cp312-cp312/bin/python JOBS=$(nproc) /src/docker/wheel.sh /src /src/out'
+          sudo chown -R "$(id -u)" out
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/build" && "$RUNNER_TEMP/build/bin/pip" install -q build
+          PYTHON="$RUNNER_TEMP/build/bin/python" JOBS=$(sysctl -n hw.ncpu) docker/wheel.sh . out
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Smoke test
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/pip" install -q "$(echo out/mallard_python-*.whl)[xarray]"
+          cd "$RUNNER_TEMP" && env -u MALLARD_EXECUTABLE -u MALLARD_LIBRARY PATH=/usr/bin:/bin \
+            smoke/bin/python - "$GITHUB_WORKSPACE/test/data/formats" << 'EOF'
+          import os, shutil, sys
+          import mallard
+          assert shutil.which("mallard") is None
+          libraries = mallard._lib.libraries()
+          assert [lib.dim for lib in libraries] == [2, 3]
+          print(mallard.__version__, [(lib.path, lib.version) for lib in libraries])
+          d = os.path.join(sys.argv[1], "v0.10.0")
+          ds = mallard.open(os.path.join(d, "snapshots_series.vtkhdf")).to_xarray()
+          assert ds["U"].dims == ("time", "cell", "component") and ds["RHO"].attrs["units"] == "kg m-3"
+          print(ds)
+          for name in ["snapshots_vtu.pvd", "snapshots_xdmf.xmf", "snapshots_000001.restart", "snapshots_probe.h5",
+                       "snapshots_forces.csv"]:
+              print(mallard.open(os.path.join(d, name)))
+          assert mallard.open(os.path.join(d, "mesh.h5"), dim=2).geometry().n_cells > 0
+          EOF
+      - name: Smoke test (solver)
+        run: |
+          ls -l out/*.whl
+          # mallard-python of the same version, which mallard-solver depends on, from out/ (not yet on PyPI)
+          "$RUNNER_TEMP/smoke/bin/pip" install -q --find-links out out/mallard_solver-*.whl
+          cd "$RUNNER_TEMP" && export PATH="$RUNNER_TEMP/smoke/bin:/usr/bin:/bin" OMP_NUM_THREADS=2
+          env -u MALLARD_EXECUTABLE -u MALLARD_LIBRARY python - << 'EOF'
+          import os, shutil, sys
+          import mallard, mallard_solver
+          assert shutil.which("mallard") == os.path.join(sys.prefix, "bin", "mallard"), shutil.which("mallard")
+          assert mallard.share() == mallard_solver.SHARE and os.path.isdir(mallard_solver.SHARE), mallard.share()
+          EOF
+          mallard --version && mallard2d --version && mallard3d --version
+          # The README's quick start, after pip install
+          MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())') && export MALLARD_SHARE
+          cp -r "$MALLARD_SHARE/examples" "$MALLARD_SHARE/mechanisms" . && (cd examples/sod && mallard -i input.toml)
+          python -c 'import mallard; f = mallard.open("examples/sod/solut/sod.vtkhdf"); print(f, f.read_all("RHO").shape)'
+          mallard new sod runs/sod && (cd runs/sod && mallard check input.toml > /dev/null)
+          mallard install verify
+          # As the installation guide installs it: uv tool install, outside any environment
+          python -m pip install -q uv && export UV_TOOL_DIR="$RUNNER_TEMP/tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/tool-bin"
+          uv tool install -q --find-links "$GITHUB_WORKSPACE/out" "$(echo "$GITHUB_WORKSPACE"/out/mallard_solver-*.whl)"
+          (mkdir tool && cd tool && "$UV_TOOL_BIN_DIR/mallard" new sod && cd sod && "$UV_TOOL_BIN_DIR/mallard" -i input.toml > /dev/null)
+          if [ "$(uname -m)" = x86_64 ]; then
+            python -c 'import mallard_solver as s; assert s.bin_dir().endswith("bin-x86-64-v3"), s.bin_dir()'
+            cd examples/taylor_green_3d && sed 's/^\(N[xyz]\) = 16$/\1 = 32/' coarse.toml > bench.toml
+            export OMP_PROC_BIND=spread OMP_PLACES=threads TIMEFORMAT='%R'
+            run() { mallard -i bench.toml --set n_steps=60 > bench.log 2>&1 || { cat bench.log; exit 1; }; }
+            step() { sed -n 's/^ *wall time per step *\([0-9.]*\) *ms.*/\1/p' bench.log; }
+            for _ in 1 2 3; do
+              base=$( { time MALLARD_CPU=baseline run; } 2>&1 )
+              base_step=$(step)
+              v3=$( { time run; } 2>&1 )
+              v3_step=$(step)
+              echo "Taylor-Green 32^3, 60 steps, 2 threads: x86-64 ${base} s (${base_step} ms/step), x86-64-v3 ${v3} s (${v3_step} ms/step)"
+            done
+          fi
+      # One artifact per distribution: each is uploaded to PyPI by its own job
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-python-${{ matrix.platform }}
+          path: out/mallard_python-*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-solver-${{ matrix.platform }}
+          path: out/mallard_solver-*.whl
+
+  # The wheels of the solvers for NVIDIA GPUs, mallard-solver-cuda13 (docker/wheel_cuda.sh): manylinux_2_28 for
+  # x86_64 and aarch64, built with CUDA 13.5 and GCC 15 on glibc 2.28. No GPU here: the build checks that the solvers
+  # carry PTX and no machine code, and wheel-cuda-smoke tests them
+  wheel-cuda:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-26.04, repo: x86_64 }
+          - { arch: aarch64, runner: ubuntu-26.04-arm, repo: sbsa }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 340
+    name: wheel-cuda (manylinux_2_28_${{ matrix.arch }})
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          docker run --rm -v "$PWD:/src" quay.io/pypa/manylinux_2_28_${{ matrix.arch }} bash -c '
+            set -e
+            curl -fsSL -o /etc/yum.repos.d/cuda.repo \
+              https://developer.download.nvidia.com/compute/cuda/repos/rhel8/${{ matrix.repo }}/cuda-rhel8.repo
+            dnf install -y -q gcc-toolset-15-gcc-c++ mpich-devel zlib-devel cuda-nvcc-13-5 cuda-crt-13-5 \
+              cuda-cccl-13-5 cuda-cudart-devel-13-5 cuda-driver-devel-13-5 cuda-cuobjdump-13-5
+            source /opt/rh/gcc-toolset-15/enable
+            export PATH=/usr/local/cuda-13.5/bin:$PATH
+            git config --global --add safe.directory "*"
+            /opt/python/cp312-cp312/bin/python -m pip install -q build
+            PYTHON=/opt/python/cp312-cp312/bin/python JOBS=3 /src/docker/wheel_cuda.sh /src /src/out'
+          sudo chown -R "$(id -u)" out
+          ls -l out/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-cuda13-manylinux_2_28_${{ matrix.arch }}
+          path: out/mallard_solver_cuda13-*.whl
+
+  # The CUDA wheels installed with the same run's mallard-solver and mallard-python through the extra
+  # mallard-solver[cuda], in the CUDA runtime image without a GPU: the CUDA solvers start with no driver and run up
+  # to Kokkos' initialization with the image's driver compatibility library, and the commands fall back to the
+  # CPU solvers
+  wheel-cuda-smoke:
+    needs: [wheel, wheel-cuda]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-26.04 }
+          - { arch: aarch64, runner: ubuntu-26.04-arm }
+    runs-on: ${{ matrix.runner }}
+    name: wheel-cuda-smoke (manylinux_2_28_${{ matrix.arch }})
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*-manylinux_2_28_${{ matrix.arch }}
+          path: out
+          merge-multiple: true
+      - name: Smoke test
+        run: |
+          docker run --rm -v "$PWD:/src:ro" nvidia/cuda:13.5.0-runtime-ubuntu26.04 bash -c '
+            set -e
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv > /dev/null
+            python3 -m venv /v && /v/bin/pip install -q numpy
+            /v/bin/pip install -q --no-index --find-links /src/out "mallard-solver[cuda]"
+            cd /tmp && export PATH=/v/bin:$PATH
+            bin=$(python -c "import mallard_cuda; print(mallard_cuda.BIN)")
+            if ldd "$bin"/* | grep "not found"; then exit 1; fi
+            # No driver: the solvers still start (they load it when Kokkos first needs it)
+            "$bin/mallard2d" --version && "$bin/mallard3d" --version
+            export LD_LIBRARY_PATH=/usr/local/cuda/compat
+            "$bin/mallard2d" --version && "$bin/mallard3d" --version
+            (exec -a mallard "$bin/mallard2d" --version)
+            # A driver but no GPU: the commands say so and run the CPU solvers
+            mallard --version 2> err && cat err && grep -q "so the CPU solvers run" err
+            python -c "import mallard; print(mallard.__version__, [lib.path for lib in mallard._lib.libraries()])"
+            # As the installation guide installs it: uv tool install, outside any environment
+            pip install -q uv && UV_TOOL_DIR=/tools UV_TOOL_BIN_DIR=/tool-bin \
+              uv tool install -q --find-links /src/out "mallard-solver[cuda]"
+            /tools/mallard-solver/bin/python -c "import mallard_cuda" && /tool-bin/mallard --version'
+
+  # The source archive (tools/dev/source_archive.sh), built and its Sod case run in a container
+  # without network access, as on a machine that cannot download the dependencies
+  source:
+    needs: meta
+    if: inputs.version != '' || inputs.only == ''
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag the checkout
+        if: env.RELEASE == 'true'
+        run: git tag "v${{ needs.meta.outputs.version }}"
+      - name: Archive
+        run: tools/dev/source_archive.sh "${{ needs.meta.outputs.version }}" out
+      - name: Build offline
+        run: |
+          docker build -t offline - << 'EOF'
+          FROM ubuntu:26.04
+          RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential cmake zlib1g-dev
+          EOF
+          docker run --rm --network none -v "$PWD/out:/out:ro" offline bash -c '
+            set -e
+            mkdir /t && tar -C /t -xzf /out/mallard-*-src.tar.gz && cd /t/mallard-*
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_OPENMP=ON -DMallard_ENABLE_HDF5=ON \
+              -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+            cmake --build build -j "$(nproc)"
+            build/src/mallard test --gtest_filter="SolverRegression.*:IOTest.*:OutputReaderTest.*:FlameletTableTest.*"
+            cd examples/sod && OMP_NUM_THREADS=2 ../../build/src/mallard -i input.toml'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-source
+          path: |
+            out/*-src.tar.gz
+            out/*-src.tar.gz.sha256
+
   # spack install of this checkout (CPU: OpenMP, MPI, HDF5, CGNS, zlib, 2D and 3D) with
   # the package in spack/, then its standalone test and the smoke test
   spack:
     needs: meta
+    if: inputs.version != '' || inputs.only == ''
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 src/external/toml11
       - name: Tag the checkout
         if: env.RELEASE == 'true'
         run: git tag "v${{ needs.meta.outputs.version }}"
@@ -269,9 +507,10 @@ jobs:
           eval "$(spack -e "$RUNNER_TEMP/env" load --sh mallard)"
           docker/smoke/run.sh "$(spack -e "$RUNNER_TEMP/env" location -i mallard)"
 
-  # The version's image tags, once every image and the Spack package pass, then the git tag
+  # The version's image tags, once every image, wheel and the Spack package pass, then the git tag and the draft
+  # GitHub release
   publish:
-    needs: [meta, cpu, cuda, archive, spack]
+    needs: [meta, cpu, cuda, archive, source, wheel, wheel-cuda, wheel-cuda-smoke, spack]
     if: inputs.version != '' || inputs.push
     runs-on: ubuntu-26.04
     permissions:
@@ -316,3 +555,62 @@ jobs:
           cat assets/release-manifest.json
           gh release create "v$V" --draft --verify-tag --title "Mallard $V" --notes "Draft: notes to come" \
             assets/*.tar.gz assets/*.tar.gz.sha256 assets/release-manifest.json
+
+  # The wheels on PyPI, one job per distribution, each in the GitHub environment its PyPI trusted publisher names
+  # (PyPI trusts this repository's release.yml in that environment, no token). Only once publish has created the
+  # tag: a version uploaded to PyPI can never be uploaded again. In dependency order, so that every version on
+  # PyPI resolves: mallard-solver pins mallard-python of its version (and a distribution that pins
+  # mallard-solver, such as mallard-solver-cuda13, adds its job the same way with needs: pypi-solver)
+  pypi-python:
+    needs: [publish, wheel]
+    if: inputs.version != ''
+    runs-on: ubuntu-26.04
+    environment: pypi-python
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-python-*
+          path: wheels
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: wheels
+          attestations: false
+
+  pypi-solver:
+    needs: [publish, wheel, pypi-python]
+    if: inputs.version != ''
+    runs-on: ubuntu-26.04
+    environment: pypi-solver
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-solver-*
+          path: wheels
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: wheels
+          attestations: false
+
+  pypi-solver-cuda13:
+    needs: [publish, wheel-cuda, pypi-solver]
+    if: inputs.version != ''
+    runs-on: ubuntu-26.04
+    environment: pypi-solver-cuda13
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-cuda13-*
+          path: wheels
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: wheels
+          attestations: false

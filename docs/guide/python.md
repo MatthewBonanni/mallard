@@ -7,7 +7,8 @@ anything ParaView is not the right tool for. It does not reimplement the
 formats: `mallard.open` goes through the solver's own reader, compiled into a
 library, `libmallard2d` or `libmallard3d`, so the package reads a file exactly
 as `mallard info` does, and `mallard.post.extract` runs `mallard post extract`
-itself. Its only dependency is numpy.
+itself. Its only dependency is numpy; xarray is optional, for
+[`File.to_xarray()`](#xarray).
 
 ```python
 import mallard
@@ -22,8 +23,81 @@ program instead, see the [C++ API](cpp_api.md).
 
 ## Installing
 
+From PyPI, in Python 3.10 or newer, either of two distributions installs the
+package:
+
+```bash
+uv pip install mallard-solver    # Mallard: the solvers, mallard, and this package
+uv pip install mallard-python    # this package alone, to read output
+uv pip install "mallard-python[xarray]"   # with xarray, for File.to_xarray()
+```
+
+(`pip install` works as well, in an environment; `uv tool install mallard-solver`
+installs only the commands, in an environment of their own, as the
+[installation guide](../installation.md) does.) Both are wheels for Linux (x86-64 and arm64,
+glibc 2.28 and newer) and macOS 14 and newer (Apple silicon), and need no
+compiler. `mallard-python` carries `libmallard2d` and `libmallard3d` (HDF5
+and zlib included), so it reads every file Mallard writes with nothing else
+installed. `mallard-solver` adds the solvers and the commands `mallard`,
+`mallard2d` and `mallard3d`, so the quickest way to run a case is
+
+```bash
+uv pip install mallard-solver
+mallard new sod && cd sod && mallard -i input.toml
+```
+
+Its solvers run on one node: CPU only (OpenMP on Linux, Kokkos' Threads on
+macOS), without MPI, with HDF5, CGNS and zlib. On x86-64 they are built twice,
+and the commands run the x86-64-v3 build (AVX2 and FMA, most x86-64 CPUs since
+2015) where the CPU has it; `MALLARD_CPU=baseline` runs the generic one. For
+several nodes or GPUs, use the [container, the portable binaries or
+Spack](../installation.md). `mallard-solver` also carries Mallard's examples,
+mechanisms and templates, the directory the other installs call
+`MALLARD_SHARE`; [`mallard.share()`](python_api.md) gives it:
+
+```bash
+export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
+cp -r $MALLARD_SHARE/examples $MALLARD_SHARE/mechanisms .
+```
+
+The [commands](#running-commands) run the `mallard` first on `PATH`, and read
+with the library next to it, of the same release, before the wheel's.
+
+### NVIDIA GPUs
+
+On Linux (x86-64 or arm64, glibc 2.28 and newer) with an NVIDIA GPU, the
+`cuda` extra of `mallard-solver` adds the solvers built for it:
+
+```bash
+uv tool install "mallard-solver[cuda]"    # or, in an environment: pip install "mallard-solver[cuda]"
+mallard new sod && cd sod && mallard -i input.toml    # runs on the GPU
+```
+
+It installs the wheel `mallard-solver-cuda13` (the package `mallard_cuda`),
+and the commands `mallard`, `mallard2d` and `mallard3d` then run its solvers
+in place of the CPU ones wherever the NVIDIA driver finds a GPU; where it
+does not (a login node, `CUDA_VISIBLE_DEVICES=`), they say why and run the
+CPU solvers. The GPU solvers are CUDA 13 builds that carry PTX alone (for
+compute_80), not machine code, to keep the wheel under PyPI's size limit: they
+run on every NVIDIA GPU from the A100 on (A40 and RTX 30xx, L40S and RTX 40xx,
+H100 and GH200, and newer), and the driver compiles them for the GPU at the
+first run and caches the result in `~/.nv/ComputeCache`, so later runs start
+at once (raise `CUDA_CACHE_MAXSIZE` if the cache is too small to keep it). The
+[`:cuda` container](../installation.md#container) carries machine code for
+sm_80, 86, 89 and 90 instead. The CUDA runtime is linked in, so the wheel
+needs nothing from NVIDIA but the driver: **R580 or newer** (`nvidia-smi`
+prints its version).
+
+The GPU solvers carry MPICH's library, so they run on one node as they are:
+one process on one GPU. Across GPUs and nodes, load an MPI of the MPICH family
+(MPICH, Cray MPICH, Intel MPI, MVAPICH) with `module load` and start `mallard`
+with its launcher (`srun`, `mpiexec`), as with the
+[portable binaries](../installation.md#portable-binaries). Ranks exchange
+halos through host memory: for GPU-aware MPI or NCCL, use the container,
+[Spack](../installation.md#spack) (`+cuda +nccl`) or a source build.
+
 Every installer but the [portable binaries](../installation.md#portable-binaries)
-installs the package with Mallard, so `import mallard` works after its usual
+also installs the package with Mallard, so `import mallard` works after its usual
 command:
 
 | Installer | Command | Opt out |
@@ -56,7 +130,7 @@ variables say where they are otherwise:
 | Variable | Default | What |
 |---|---|---|
 | `MALLARD_EXECUTABLE` | `mallard` on `PATH` | The executable the commands run, and next to which the library is looked for |
-| `MALLARD_LIBRARY` | next to the executable, then in `../lib` | The library, or both libraries separated by `:` |
+| `MALLARD_LIBRARY` | next to the executable, then in `../lib`, then the wheel's | The library, or both libraries separated by `:` |
 
 The package is versioned with Mallard (`mallard.__version__`), and a build
 checks that they match. Use the package of the same checkout or install as the
@@ -185,6 +259,28 @@ m = mallard.open("cylinder.msh")   # a mesh file: m.geometry(), m.mesh["boundary
 
 A mesh file is read by the library of its dimension: `mallard.open(path, dim=3)`,
 or each library found in turn. Output files are read by either.
+
+### xarray
+
+`f.to_xarray()` gives the file as an [xarray](https://docs.xarray.dev)
+`Dataset` (with `pip install "mallard-python[xarray]"`): one variable per
+field, over the dimensions `time` and `cell` (`point` for probe files), plus
+`component` (`x`, `y`, `z`) for vectors, with the `units` and `long_name` the
+file records as CF attributes. The coordinate `time` holds the snapshots'
+times and `step` their steps; a table's columns are variables over `row`.
+`fields=["RHO", "U"]` keeps some fields.
+
+```python
+ds = mallard.open("solut/sod.vtkhdf").to_xarray()
+ds["RHO"]                          # (time: 11, cell: 800), units 'kg m-3', long_name 'density'
+ds["RHO"].sel(time=0.1, method="nearest")
+ds["RHO"].mean("time")             # the mean over the snapshots, cell by cell
+```
+
+The values are those of `read_all`, without a copy, so the memory pitfall
+below applies. The cells carry no coordinates: place them with
+`f.geometry().vertex_averages()`. Mesh files hold no values, and raise
+`ValueError`.
 
 ## Probes, monitors and statistics
 

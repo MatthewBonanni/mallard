@@ -55,6 +55,7 @@ import precursor_inflow
 import pressure_equilibrium
 import probes
 import python
+import python_read
 import regions
 import rotating_frame
 import run_report
@@ -110,6 +111,7 @@ def main():
     post_signal.figures()
     precursor_inflow.figures()
     pressure_equilibrium.figures()
+    python_read.figures()
     rotating_frame.figures()
     scaling.figures()
     schematics.figures()
