@@ -3,7 +3,9 @@
 `gas = "flamelet"` replaces the species of a mechanism with two transported
 scalars, the mixture fraction `Z` and the progress variable `C`, and looks the
 gas's thermodynamics, transport and the source of `C` up in a flamelet table
-computed beforehand (flamelet/progress variable, FPV). A run then costs little
+computed beforehand: flamelet/progress variable (FPV, model `fpv`) for
+non-premixed flames, or premixed flames (FPI, model `fpi`,
+[below](#premixed-flames-fpi)). A run then costs little
 more than a non-reacting one: six or seven values per cell instead of
 `5 + N_species`, and no stiff chemistry. Reading tables needs a build with
 HDF5. Design and rationale: [design notes](../design/flamelet.md); the table
@@ -216,6 +218,8 @@ changed in meaning increments it ([Command line](cli.md)).
 | `table.model`, `table.thermodynamics` | string | The model and thermodynamics tags |
 | `table.transport` | string | `/model_data` `transport`: `unity-lewis`, `mixture-averaged` or `multicomponent` |
 | `table.pressure` | number or null | The table's pressure in Pa; null for a table with a pressure axis `P` |
+| `table.flame` | string or null | An `fpi` table's premixed flames, `free` or `burner`; null for other models |
+| `table.flammability` | array or null | An `fpi` table's leanest and richest `Z` of its flames; null for other models |
 | `table.precision` | string | `float64` or `float32` when every field read is, else `mixed` |
 | `table.species` | array of strings | The species block |
 | `table.axes[]` | object | In the table's order: `name`, `nodes` (count), `min`, `max`, `units`, `quantity`, `transform`, `of` (the axis of a `normalized-variance`, else null) |
@@ -226,7 +230,7 @@ changed in meaning increments it ([Command line](cli.md)).
 
 | Key | Where | Meaning |
 |---|---|---|
-| `gas = "flamelet"`, `table` | `[physics]` | The table file, an FPV table with `saghafian2015` thermodynamics |
+| `gas = "flamelet"`, `table` | `[physics]` | The table file, of model `fpv` or `fpi` with `saghafian2015` thermodynamics |
 | `Z`, `C` | `[initialize]`, `[[initialize.regions]]`, `inlet_state` | Mixture fraction in [0, 1] (default 0) and progress variable in the table's range at `Z` (default 0); numbers, expressions, or `C = "burnt"` |
 | `variance` | `[physics]`, with `[les]` | Closure of the subgrid variance of `Z`: `algebraic` (default), `transported`, or `none` (zero variance; the default, and the only choice, with `[les.combustion]`) |
 | `C_Z` | `[physics]`, `variance = "algebraic"` | Constant of the algebraic variance, default 0.1, non-negative |
@@ -395,8 +399,11 @@ the laminar flame speed times the efficiency `E` and spans `n_res` cells.
   `transported` is an input error with `[les.combustion]`, as are `C_Z` and
   `C_chi`. The table keeps its `Sz` axis; only its first slice is read.
 - `delta_L` and `s_L`, the thickness and speed of the laminar flame that `F`
-  and the efficiency scale with, are required, as with `sensor =
-  "temperature"`.
+  and the efficiency scale with, default to the thinnest `DELTA_L` and the
+  fastest `SL` of an `fpi` table that has them (its flames at zero variance
+  where one propagates; the run log names them "the thinnest flame of the
+  flamelet table"). A key given overrides its default, and with any other
+  table both are required, as with `sensor = "temperature"`.
 
 The sensor is 1 wherever the table's source of `C` is (the sample table at
 3 mixture fractions):
@@ -422,6 +429,52 @@ n_res = 5
 
 The partially stirred reactor (`model = "pasr"`) scales finite-rate rates and
 is an input error with the flamelet gas.
+
+## Premixed flames (FPI)
+
+An `fpi` table (flame prolongation of ILDM, Gicquel et al. 2000) holds one
+premixed flame at each mixture fraction between the flammability limits:
+chemtab's `premixed_cantera` source computes Cantera's freely propagating
+(`flame = "free"`) flames of the fresh mixtures of fuel and oxidizer and
+maps each on the progress variable. Mallard reads it as it reads an `fpv`
+table: the same axes (`Z`, `Sz`, `Lambda`), lookup, transported scalars,
+boundaries and outputs; only the table differs. Beyond the flammability
+limits the table mixes the limit flames with the pure streams, so every
+`Z` has a state. An `fpi` table may also carry each flame's speed `SL` and
+thickness `DELTA_L`: `mallard table check` reports them with the table's
+`flame` and `flammability`, and they give a thickened flame its default
+`s_L` and `delta_L` ([thickened flames](#thickened-flames)).
+
+```toml
+[physics]
+type = "navier_stokes"
+gas = "flamelet"
+table = "h2_fpi.h5"         # model fpi: Mallard takes the model from the table
+```
+
+`examples/premixed_flame/fpi` computes the freely propagating stoichiometric
+H2/air flame at 300 K and 1 atm from an FPI table of `h2o2.yaml`'s flames at
+unity Lewis number (its `chemtab.toml`; the input's header gives the
+commands), in the flame's frame, started from Cantera's flame. The flamelet
+gas diffuses `C` at unity Lewis number too, so the flame computed from the
+table's source and diffusivity of `C` is Cantera's flame: at 20 cells per
+thermal thickness the temperature profile lies on Cantera's and the flame
+speeds are within 1% of Cantera's grid-converged 1.63701 m/s:
+
+| Cells per thermal thickness | 10 | 20 | 40 |
+|---|---|---|---|
+| Consumption speed `S_c` | +1.17% | +0.17% | -0.03% |
+| Displacement speed `S_d` | +0.49% | -0.41% | -0.57% |
+
+The consumption speed is Cantera's flame speed times the run's heat release
+over Cantera's, the displacement speed the fresh gas's velocity minus the
+drift of the front (`C_NORM = 0.5`) over the last two of five flame times;
+the table's own `SL` at this `Z`, 1.6533 m/s, is 1.0% fast, from the
+coarser grids of chemtab's flames, which do not change the flame the table's
+source of `C` computes:
+
+![Temperature and progress variable of the FPI flame at 20 cells per thermal thickness against Cantera's flame, and its displacement speed against time at 10, 20 and 40 cells](../images/guide/flamelet_fpi_flame-light.svg#gh-light-mode-only)
+![Temperature and progress variable of the FPI flame at 20 cells per thermal thickness against Cantera's flame, and its displacement speed against time at 10, 20 and 40 cells](../images/guide/flamelet_fpi_flame-dark.svg#gh-dark-mode-only)
 
 ## Not yet supported
 

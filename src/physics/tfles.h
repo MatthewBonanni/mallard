@@ -13,6 +13,9 @@
 #ifndef TFLES_H
 #define TFLES_H
 
+#include <array>
+#include <optional>
+
 #include <Kokkos_Core.hpp>
 #include "input.h"
 
@@ -58,6 +61,8 @@ struct ThickenedFlame {
     Kokkos::View<double *[4]> table{};   // REACTION: rows (Z, s_L, delta_L, omega_max), Z increasing
     Kokkos::View<double *> z_weights{};  // REACTION: Z = z_offset + sum_k z_weights(k) Y_k (Bilger)
     double z_offset = 0.0;
+    bool s_L_from_table = false;       // PROGRESS: s_L is the flamelet table's fastest
+    bool delta_L_from_table = false;   // PROGRESS: delta_L is the flamelet table's thinnest
     uint32_t sensor_species = 0;       // REACTION: the species whose consumption rate the sensor reads
     uint32_t oxidizer_species = 0;     // REACTION: with sensor_species, the flame index's species
 
@@ -69,8 +74,12 @@ struct ThickenedFlame {
     static constexpr uint32_t SENSOR_PASSES = 2;
     static constexpr double SENSOR_GAIN = 2.0;
 
-    /** @brief [les.combustion] of an input with one; flamelet: of a gas = "flamelet" run. */
-    static ThickenedFlame from_input(const Input & table, bool flamelet = false);
+    /**
+     * @brief [les.combustion] of an input with one; flamelet: of a gas = "flamelet" run, whose table's fastest
+     *        s_L and thinnest delta_L (fpi tables with SL and DELTA_L), if given, are the defaults of those keys.
+     */
+    static ThickenedFlame from_input(const Input & table, bool flamelet = false,
+                                     const std::optional<std::array<double, 2>> & table_flame = std::nullopt);
 
     report::Summary summary() const;
 

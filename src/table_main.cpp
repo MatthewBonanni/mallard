@@ -87,6 +87,12 @@ std::string summary_json(const Table & t) {
         .add("transport", t.transport());
     if (t.pressure() > 0.0) o.add("pressure", t.pressure());
     else o.raw("pressure", "null");
+    if (t.flame().empty()) {
+        o.raw("flame", "null").raw("flammability", "null");
+    } else {
+        o.add("flame", t.flame())
+            .raw("flammability", "[" + json::number(t.flammability()[0]) + "," + json::number(t.flammability()[1]) + "]");
+    }
     return o.add("precision", table_precision(t))
         .raw("species", strings_json(t.species()))
         .raw("axes", axes + "]")
@@ -103,19 +109,26 @@ void print_text(const std::string & file, const Table & t, const std::string & w
     const Table::Provenance & p = t.provenance();
     std::vector<std::string> dependencies;
     for (const auto & [library, version] : p.dependencies) dependencies.push_back(library + " " + version);
-    const std::vector<std::pair<std::string, std::string>> settings = {
+    std::vector<std::pair<std::string, std::string>> settings = {
         {"model", t.model()},
         {"thermodynamics", t.thermodynamics()},
         {"transport", t.transport()},
         {"pressure", t.pressure() > 0.0 ? logging::real(t.pressure()) + " Pa" : "an axis"},
         {"precision", table_precision(t)},
-        {"species", t.species().empty() ? "none" : joined(t.species())},
-        {"generator", p.generator + " " + p.generator_version},
-        {"created", p.created},
-        {"mechanism", p.mechanism},
-        {"mechanism sha256", p.mechanism_sha256},
-        {"dependencies", dependencies.empty() ? "none" : joined(dependencies)},
     };
+    if (!t.flame().empty()) {
+        settings.emplace_back("flames", t.flame() + " premixed flames");
+        settings.emplace_back("flammability", "Z from " + logging::real(t.flammability()[0]) + " to " +
+                                                  logging::real(t.flammability()[1]));
+    }
+    settings.insert(settings.end(), {
+                                        {"species", t.species().empty() ? "none" : joined(t.species())},
+                                        {"generator", p.generator + " " + p.generator_version},
+                                        {"created", p.created},
+                                        {"mechanism", p.mechanism},
+                                        {"mechanism sha256", p.mechanism_sha256},
+                                        {"dependencies", dependencies.empty() ? "none" : joined(dependencies)},
+                                    });
     for (const auto & [name, value] : settings) text.line(name + ": " + value);
 
     text.section("Axes");
