@@ -17,6 +17,7 @@
   "examples/flame_vortex/input.toml",
   "examples/flame_vortex_quenching/input.toml",
   "examples/methane_spray/input.toml",
+  "examples/moving_heat_source/input.toml",
   "examples/premixed_flame/ch4/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/shock_bubble_3d/input.toml",

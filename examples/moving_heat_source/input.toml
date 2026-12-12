@@ -1,0 +1,118 @@
+# Moving heat source ignition: a laser-like beam, a Gaussian heat source
+# whose center moves along a path written as an expression of t, sweeps up
+# through stoichiometric H2/air at 300 K and 1 atm (h2o2.yaml, mixture-averaged
+# transport) and ignites it where and when it passes; the flame it leaves then
+# runs on its own toward the closed end at x = 2.5 mm.
+#
+# - The beam deposits 6 kW per meter of depth over a Gaussian of radius
+#   r = 0.15 mm centered at (0.8 mm, -0.4 mm + 25 m/s t): rhoE is an expression
+#   of x, y, and t, evaluated on the device at every stage, so any path works
+#   (an arc, a raster, a 3D helix with z). It enters from below, crosses the
+#   1.5 mm channel in 60 us, and has left by 0.1 ms. At 4 kW/m it heats the
+#   gas to 1270 K and nothing ignites.
+# - The burnt gas leaves through a characteristic (NSCBC) pressure outlet on
+#   the left, which lets the pressure waves of the ignition out instead of
+#   ringing in the closed channel; the fresh gas ahead of the flame stays at
+#   rest.
+# - Probes along the path and across it at mid-height record Y_H2 every 5
+#   steps: the beam heats the gas but cannot consume hydrogen, so gas that has
+#   lost half of it has burnt.
+#
+# 2,257 cells, 8 per thermal thickness (0.328 mm): about 37,000 steps, 8
+# minutes on 2 CPU threads. Then check the run with
+#
+#   python check_ignition.py
+#
+# which finds that every point of the path ignites within 11 us of the beam's
+# center passing it (the beam takes 12 us to move two radii), first on the
+# path (0.08 mm from it at mid-height) and never ahead of the beam; that the
+# front keeps moving once the beam has gone; and that from 0.25 ms the flame's
+# consumption speed is 2.36 m/s, 1.3% above Cantera's 2.331 m/s for this
+# mixture (examples/premixed_flame/reference/flames.csv). The same case as a
+# planar flame (Ny = 1, Ly one cell) gives 2.310 m/s at 8 cells per thickness
+# and 2.325 at 12 (-0.9% and -0.3%).
+
+[run]
+t_stop = 4.5e-4
+cfl = 0.8
+
+[mesh]
+type = "cartesian"
+Nx = 61
+Ny = 37
+Lx = 2.5e-3
+Ly = 1.5e-3
+
+[initialize]
+type = "constant"
+u = [0.0, 0.0]
+p = 101325.0
+T = 300.0
+X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }
+
+[[boundaries]]
+name = "left"
+type = "outlet_pressure"
+p = 101325.0
+nscbc = { L = 2.5e-3 }
+
+[[boundaries]]
+name = "right"
+type = "symmetry"
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+
+[physics]
+type = "navier_stokes"
+gas = "mixture"
+mechanism = "../../mechanisms/h2o2.yaml"
+phase = "ohmech"
+transport = "mixture_averaged"
+
+[chemistry]
+rtol = 1.0e-6
+atol = 1.0e-10
+explicit_step = true
+
+[[sources]]
+name = "laser"
+rhoE = """\
+    var r := 1.5e-4; var yc := -4e-4 + 25 * t; \
+    6e3 / (pi * r^2) * exp(-((x - 8e-4)^2 + (y - yc)^2) / r^2)"""
+
+[[probes]]
+name = "path"
+fields = ["T", "Y_H2"]
+start = [8e-4, 0.0]
+end = [8e-4, 1.5e-3]
+n_points = "cells"
+interval = 5
+
+[[probes]]
+name = "across"
+fields = ["Y_H2"]
+start = [0.0, 7.5e-4]
+end = [2.5e-3, 7.5e-4]
+n_points = "cells"
+interval = 5
+
+[output]
+check_interval = 500
+
+[[write_data]]
+prefix = "solut/ignition"
+time_interval = 1.0e-5
+fields = ["RHO", "U", "P", "T", "HRR", "Y_H2", "OMEGA_H2", "SOURCE_RHOE"]

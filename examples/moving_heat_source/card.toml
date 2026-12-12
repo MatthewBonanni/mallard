@@ -1,0 +1,4 @@
+# This example's card on the website's Examples page; its title, results, cells and run
+# time come from examples/README.md, its settings from the input file.
+build = "2d"
+demonstrates = ["moving heat source as an expression of x, y, t", "ignition and a flame speed against Cantera"]

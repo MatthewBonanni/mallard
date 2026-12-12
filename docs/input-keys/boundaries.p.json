@@ -69,6 +69,7 @@
   "examples/heated_duct/closed_upt.toml",
   "examples/heated_duct/input.toml",
   "examples/methane_spray/input.toml",
+  "examples/moving_heat_source/input.toml",
   "examples/noh_axisymmetric/input.toml",
   "examples/precursor_channel/input.toml",
   "examples/premixed_flame/ch4/input.toml",

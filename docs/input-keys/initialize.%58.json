@@ -11,6 +11,7 @@
   "examples/flame_outflow/input.toml",
   "examples/hydrogen_slab/input.toml",
   "examples/methane_spray/input.toml",
+  "examples/moving_heat_source/input.toml",
   "examples/reactive_shock_tube/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",
