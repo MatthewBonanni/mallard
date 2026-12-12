@@ -13,7 +13,7 @@ merges what setup recorded into docs/input-keys/, one file per key path: its typ
 physical dimension (and the unit of a plain number, when not SI), default (as TOML
 text), that it is required, or what leaving it out means ("unset": a key with no
 default, whose absence turns its feature off or lets the run choose), the accepted
-values, a table's form (table, array of tables, or named: a table any input shows
+values (with what each does and costs, where setup describes them), a table's form (table, array of tables, or named: a table any input shows
 reading a key it lacks is a table), the variables of the expressions it takes
 (without those of one case's species or data; per build in expression_by_dim when
 the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
@@ -130,6 +130,8 @@ def build(args):
                         m[field] = entry[field]
                 if "values" in entry:
                     m["values"] = sorted(set(m.get("values", [])) | set(entry["values"]))
+                if "value_notes" in entry:
+                    m["value_notes"] = {**m.get("value_notes", {}), **entry["value_notes"]}
                 if "form" in entry:
                     m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
                 if "expression" in entry:
