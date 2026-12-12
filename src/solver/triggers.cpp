@@ -18,8 +18,10 @@
 #include <regex>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 #include "log.h"
+#include "run_control.h"
 
 namespace {
 
@@ -688,4 +690,73 @@ std::vector<std::pair<std::string, std::string>> Triggers::states() const {
         items.emplace_back(trigger.name, state);
     }
     return items;
+}
+
+void Triggers::read_limits(const Input & input) {
+    limit.n_steps = find_optional<uint64_t>(input, "run", "n_steps", "no step limit");
+    limit.t_stop = find_real_optional(input, "run", "t_stop", dim::time, "no simulated-time limit");
+    limit.t_wall_stop = find_real_optional(input, "run", "t_wall_stop", dim::time, "no wall-clock limit");
+    for (const auto & [key, value, none] :
+         {std::tuple{"n_steps", limit.n_steps ? rtype(*limit.n_steps) : 1.0_r, "step limit"},
+          {"t_stop", limit.t_stop.value_or(1.0_r), "simulated-time limit"},
+          {"t_wall_stop", limit.t_wall_stop.value_or(1.0_r), "wall-clock limit"}}) {
+        if (!(value > 0.0_r)) {
+            throw InputError({.key = std::string("run.") + key,
+                              .line = line_of(input.at("run"), key),
+                              .message = "must be positive",
+                              .fix = std::string("Leave ") + key + " out for no " + none +
+                                     " (before 0.12.0, 0 or a negative value meant that)"});
+        }
+    }
+}
+
+std::optional<Triggers::Stop> Triggers::reached(const uint64_t step, const rtype t, const bool wall_reached) const {
+    if (limit.n_steps && step >= *limit.n_steps) {
+        return Stop{"finished", "n_steps", "n_steps = " + logging::count(*limit.n_steps) + " reached"};
+    }
+    if (limit.t_stop && t >= t_stop_reached()) {
+        return Stop{"finished", "t_stop", "t_stop = " + logging::real(double(*limit.t_stop)) + " reached"};
+    }
+    if (wall_reached && limit.t_wall_stop) {
+        return Stop{"wall_time_limit", "", "t_wall_stop = " + logging::duration(double(*limit.t_wall_stop)) + " reached"};
+    }
+    return std::nullopt;
+}
+
+std::pair<bool, std::string> Triggers::set_limit(const std::string & key, const std::string & value, const bool apply) {
+    const auto rejected = [&](const std::string & why) { return std::make_pair(false, key + ": " + why); };
+    Limits next = limit;
+    std::string old;
+    if (key == "n_steps") {
+        uint64_t n = 0;
+        if (!run_control::parse_count(value, n)) return rejected("expected a non-negative integer (0: no step limit)");
+        old = limit.n_steps ? std::to_string(*limit.n_steps) : "none";
+        next.n_steps = n > 0 ? std::optional(n) : std::nullopt;
+    } else {
+        double x = 0.0;
+        if (!run_control::parse_time(value, x)) return rejected("expected a time in seconds or with a unit, e.g. 2h (0 or less: no limit)");
+        std::optional<rtype> & target = key == "t_stop" ? next.t_stop : next.t_wall_stop;
+        old = target ? logging::real(double(*target)) : "none";
+        target = x > 0.0 ? std::optional(static_cast<rtype>(x)) : std::nullopt;
+    }
+    const bool none = !next.n_steps && !next.t_stop && !next.t_wall_stop;
+    // Checked at the time it applies, as another setting may have added a limit by then
+    if (none && apply) return rejected("at least one of n_steps, t_stop and t_wall_stop must remain");
+    if (apply) limit = next;
+    return {true, key + " = " + value + " (was " + old + ")"};
+}
+
+std::string Triggers::stop_conditions() const {
+    std::string text;
+    if (limit.n_steps) text += "n_steps = " + std::to_string(*limit.n_steps);
+    if (limit.t_stop) text += (text.empty() ? "" : ", ") + std::string("t_stop = ") + logging::real(double(*limit.t_stop));
+    if (limit.t_wall_stop) {
+        text += (text.empty() ? "" : ", ") + std::string("t_wall_stop = ") + logging::real(double(*limit.t_wall_stop)) + " s";
+    }
+    for (const Trigger & trigger : triggers) {
+        const bool stops = std::any_of(trigger.actions.begin(), trigger.actions.end(),
+                                       [](const Act & a) { return a.action == Action::STOP; });
+        if (stops) text += (text.empty() ? "" : ", ") + std::string("trigger ") + trigger.name + " (" + trigger.when + ")";
+    }
+    return text;
 }
