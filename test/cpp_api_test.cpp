@@ -469,6 +469,30 @@ TEST(CppApiTest, ASessionOnACommunicatorRunsOnACopyOfIt) {
 #endif
 }
 
+TEST(CppApiTest, ASessionKnowsItsRankAndSizeInItsCommunicator) {
+    char name[] = "mallard";
+    char * args[] = {name, nullptr};
+    int argc = 1;
+    char ** argv = args;
+    const int world_rank = comm::rank(), world_size = comm::size();
+    {
+        mallard::Session session(argc, argv);
+        EXPECT_EQ(session.rank(), world_rank);
+        EXPECT_EQ(session.size(), world_size);
+    }
+#ifdef Mallard_HAS_MPI
+    // The ranks of MPI_COMM_WORLD in reverse: a rank that is not the world's
+    MPI_Comm reversed = MPI_COMM_NULL;
+    MPI_Comm_split(MPI_COMM_WORLD, 0, world_size - 1 - world_rank, &reversed);
+    {
+        mallard::Session session(argc, argv, &reversed);
+        EXPECT_EQ(session.rank(), world_size - 1 - world_rank);
+        EXPECT_EQ(session.size(), world_size);
+    }
+    MPI_Comm_free(&reversed);
+#endif
+}
+
 TEST(CppApiTest, StepNTakesTheStepsOfOneAtATime) {
     const std::vector<double> reference = executable_run(write_case("executable", "n_steps = 10\n", 5));
     mallard::Solver solver(mallard::Case::from_toml_file(write_case("api", "n_steps = 10\n", 5)));
