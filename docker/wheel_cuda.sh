@@ -34,7 +34,8 @@ for exe in mallard2d mallard3d; do
     elves=$(cuobjdump --list-elf "$tree/bin/$exe" 2>&1 | grep -c 'ELF file' || true)
     ptx=$(cuobjdump --list-ptx "$tree/bin/$exe" 2>&1 | grep -c 'PTX file' || true)
     echo "$exe: $ptx PTX, $elves machine code"
-    [ "$ptx" -gt 0 ] && [ "$elves" = 0 ] || { echo "wheel_cuda.sh: $exe is not PTX alone" >&2; exit 1; }
+    [ "$ptx" -gt 0 ] && [ "$elves" = 0 ] ||
+        { cuobjdump --list-elf "$tree/bin/$exe" >&2; echo "wheel_cuda.sh: $exe is not PTX alone" >&2; exit 1; }
     ! readelf -d "$tree/bin/$exe" | grep -q 'libcuda\.so' || { echo "wheel_cuda.sh: $exe needs libcuda.so at start" >&2; exit 1; }
 done
 
