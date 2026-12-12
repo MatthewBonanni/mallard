@@ -113,7 +113,7 @@ void Solver::start_run() {
                 update_cell_W();
                 particles->start_from_gas(W_cells, *face_reconstruction, viscous_gradient(), viscous_gradients);
             }
-            if (particles) particles->start_injection(static_cast<double>(t));
+            if (particles) particles->start_injection(static_cast<double>(t), state().flow, nccl_exchange);
             settle_injected_particles();
             // The first step's calc_dt starts its reconstruction: one started here would be discarded, and its
             // troubled-cell measure would show in the start's output
@@ -394,7 +394,7 @@ void Solver::take_step() {
         particles->remove_evaporated(state(), [this](const State & s) { halo.exchange(s); });
         particles->relocate();
         particles->migrate();
-        particles->inject(t + dt);
+        particles->inject(t + dt, state().flow, nccl_exchange);
         settle_injected_particles();
         if (particles->sort_due(step + 1)) particles->sort();
     }

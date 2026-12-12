@@ -20,6 +20,7 @@
 #include <tuple>
 
 #include "comm.h"
+#include "device_comm.h"
 #include "expression.h"
 #include "gated.h"
 #include "log.h"
@@ -399,6 +400,8 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
     const uint32_t n_owned = mesh.n_owned();
     std::vector<double> h_cdf, h_size_log_d, h_size_cdf;
     std::vector<int32_t> h_local_of_entry;
+    std::vector<uint32_t> h_flux_entries;
+    std::vector<double> h_flux_area;
     std::vector<Element> local;  // every injector's local elements, in order
     std::set<std::string> seen;
     // A setting's value v (path records its dimension, name reports its errors) as the expression of setting s
@@ -608,13 +611,31 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
         double sum = 0.0;
         const double me = static_cast<double>(distributed ? comm::rank() : 0);
         const uint32_t local_first = static_cast<uint32_t>(local.size());
+        std::vector<double> measures;  // of its elements, in order
         for (const size_t i : order) {
+            measures.push_back(all[W * i + 4]);
             sum += all[W * i + 4];
             h_cdf.push_back(sum);
             const bool own = all[W * i + 5] == me || !distributed;
             h_local_of_entry.push_back(own ? static_cast<int32_t>(local_first + static_cast<uint32_t>(all[W * i + 6])) : -1);
         }
         if (!(sum > 0.0)) throw invalid(e, "region", where, "has no area or volume on the mesh");
+        const std::vector<std::string> weightings = {"area", "mass_flux"};
+        record_options(where + ".weighting", weightings);
+        const std::string weighting = find_value_or<std::string>(e, "weighting", "area");
+        if (std::find(weightings.begin(), weightings.end(), weighting) == weightings.end()) {
+            throw not_accepted(e, where + ".weighting", weighting, weightings);
+        }
+        if (weighting == "mass_flux" && p.site != Site::ZONE) {
+            throw invalid(e, "weighting", where, "\"mass_flux\" weighs the faces of boundary zones",
+                          "Give region = boundary zones, or remove weighting");
+        }
+        p.by_mass_flux = info.by_mass_flux = weighting == "mass_flux";
+        if (p.by_mass_flux) {
+            p.flux_first = static_cast<uint32_t>(h_flux_entries.size());
+            for (uint32_t m = 0; m < p.entry_count; m++) h_flux_entries.push_back(p.entry_first + m);
+            h_flux_area.insert(h_flux_area.end(), measures.begin(), measures.end());
+        }
         // Measures and box for the case view
         if (p.site != Site::POINT) {
             info.measure = sum;
@@ -890,7 +911,13 @@ void Injectors::init(const Input & table, const Mesh & mesh, region::Regions & r
         Kokkos::deep_copy(d, Kokkos::View<const T *, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>(v.data(), v.size()));
         return d;
     };
-    sampler.cdf = device(h_cdf, "particle_injector_cdf");
+    cdf = device(h_cdf, "particle_injector_cdf");
+    sampler.cdf = cdf;
+    if (!h_flux_entries.empty()) {
+        flux_entries = device(h_flux_entries, "particle_injector_flux_entries");
+        flux_area = device(h_flux_area, "particle_injector_flux_area");
+        flux_weights = Kokkos::View<double *>("particle_injector_flux_weights", h_flux_entries.size());
+    }
     sampler.local_of_entry = device(h_local_of_entry, "particle_injector_local");
     sampler.size_log_d = device(h_size_log_d, "particle_injector_size_log_d");
     sampler.size_cdf = device(h_size_cdf, "particle_injector_size_cdf");
@@ -1038,11 +1065,11 @@ void Injectors::restore(const RestartArrays * restart, const uint64_t first_id) 
     Kokkos::deep_copy(next_id, id && id->size() == 1 ? static_cast<uint64_t>((*id)[0]) : first_id);
 }
 
-void Injectors::start(const double t, const InjectionTarget & target) {
+void Injectors::start(const double t, const InjectionTarget & target, const StateView & flow, const bool use_nccl) {
     if (empty() || started) return;
     started = true;
     Kokkos::deep_copy(t_injected, t);
-    inject(static_cast<rtype>(t), target);
+    inject(static_cast<rtype>(t), target, flow, use_nccl);
 }
 
 void Injectors::reserve(const uint32_t capacity) {
@@ -1051,18 +1078,52 @@ void Injectors::reserve(const uint32_t capacity) {
     free_list = Kokkos::View<uint32_t *>("particle_injection_free", capacity);
 }
 
-void Injectors::inject(const rtype t_now, const InjectionTarget & target) {
+void Injectors::inject(const rtype t_now, const InjectionTarget & target, const StateView & flow, const bool use_nccl) {
     if (empty()) return;
     const Kokkos::View<rtype> th = t_host;
     gated::parallel_for("particle_injection_host_time", 1, KOKKOS_LAMBDA(const int) { th() = t_now; });
-    inject(t_host.data(), target);
+    inject(t_host.data(), target, flow, use_nccl);
 }
 
-void Injectors::inject(const rtype * t_now, const InjectionTarget & target) {
+void Injectors::weigh_by_mass_flux(const StateView & flow, const bool use_nccl) {
+    if (flux_entries.extent(0) == 0) return;
+    const uint32_t n_flux = static_cast<uint32_t>(flux_entries.extent(0));
+    const Sampler sm = sampler;
+    const auto entries = flux_entries;
+    const auto area = flux_area;
+    const auto weights = flux_weights;
+    // Each face's weight on the rank owning it, 0 on the others: the sum over the ranks is exact
+    gated::parallel_for("particle_injection_flux_weights", n_flux, KOKKOS_LAMBDA(const uint32_t k) {
+        const int32_t e = sm.local_of_entry(entries(k));
+        double inflow = 0.0;
+        if (e >= 0) {
+            const uint32_t c = sm.cell_of(static_cast<uint32_t>(e));
+            FOR_I_DIM inflow += static_cast<double>(flow(c, 1 + i)) * static_cast<double>(sm.normal_of(static_cast<uint32_t>(e), i));
+        }
+        weights(k) = inflow > 0.0 ? inflow * area(k) : 0.0;
+    });
+    if (distributed) comm::allreduce_device(weights, comm::Op::SUM, use_nccl);
+    // In the order of the entries, the same on every rank
+    const auto cumulative = cdf;
+    gated::parallel_for("particle_injection_flux_cdf", sm.n, KOKKOS_LAMBDA(const uint32_t j) {
+        const InjectorSpec & p = sm.spec[j];
+        if (!p.by_mass_flux) return;
+        double total = 0.0;
+        for (uint32_t m = 0; m < p.entry_count; m++) total += weights(p.flux_first + m);
+        double sum = 0.0;
+        for (uint32_t m = 0; m < p.entry_count; m++) {
+            sum += total > 0.0 ? weights(p.flux_first + m) : area(p.flux_first + m);
+            cumulative(p.entry_first + m) = sum;
+        }
+    });
+}
+
+void Injectors::inject(const rtype * t_now, const InjectionTarget & target, const StateView & flow, const bool use_nccl) {
     if (empty()) return;
     const uint32_t n = size();
     const uint32_t capacity = static_cast<uint32_t>(target.id.extent(0));
     if (capacity == 0) return;
+    weigh_by_mass_flux(flow, use_nccl);
     const Sampler sm = sampler;
     const auto count = injected;
     const auto frac = carry;
@@ -1240,6 +1301,7 @@ std::vector<std::string> Injectors::summary() const {
                 text += ", D10 " + logging::real(info.mean_diameter) + ", D32 " + logging::real(info.sauter_diameter);
             }
         }
+        if (info.by_mass_flux) text += ", weighted by mass flux";
         for (const auto & [key, expression] : info.expressions) text += ", " + key + " = \"" + expression + "\"";
         lines.push_back(text);
     }
