@@ -2,9 +2,9 @@
 
 A wall boundary with a `wall_model` table takes its shear stress and heat
 flux from a model of the inner layer instead of from the resolved velocity
-and temperature gradients at the wall. This chapter gives the two models
-(the equilibrium ODE model and the inverse-velocity-transformation model of
-Griffin, Fu & Moin) and what their exchange points imply for parallel runs
+and temperature gradients at the wall. This chapter gives the models (the
+equilibrium ODE model, its non-equilibrium form, and the
+inverse-velocity-transformation model of Griffin, Fu & Moin) and what their exchange points imply for parallel runs
 and restarts; the exchange point that feeds the models and how their output
 replaces the wall's viscous flux are in
 [Boundary conditions and sources](boundaries_sources.md#modeled-walls) (`src/physics/wall_model.h`,
@@ -26,11 +26,12 @@ into the fluid $q_w$ from the LES state at a height $h$ above the wall
 $u_\tau = \sqrt{\tau_w/\rho_w}$, $y^+ = y\rho_w u_\tau/\mu_w$, and the wall
 values $\rho_w$, $\mu_w$, $T_w$.
 
-Both models are *equilibrium* models: they integrate thin-layer equations
-along the wall normal without convection or pressure gradient, which holds
-in attached boundary layers and channels and becomes inaccurate under
-strong pressure gradients and in separated flow. Two lengths set the
-model's input:
+The default models are *equilibrium* models: they integrate thin-layer
+equations along the wall normal without convection or pressure gradient,
+which holds in attached boundary layers and channels and becomes inaccurate
+under strong pressure gradients and in separated flow; the
+[non-equilibrium model](#non-equilibrium-model) adds those terms. Two lengths
+set the model's input:
 
 - $h$ should span at least about three cells, because the LES state in the
   first cells off the wall is under-resolved and contaminated by the SGS
@@ -135,6 +136,58 @@ every node by at most $10^{-10}$, or after 200 iterations. At constant
 properties it takes 4-5 iterations from $h^+ = 5$ to $7000$; with strong
 heating ($T_m/T_w = 1.6$ at a Mach number of 0.7, $\mu \propto T^{0.75}$)
 8-20.
+
+## Non-equilibrium model
+
+`model = "non_equilibrium"` is the ODE model with the non-equilibrium terms
+of the LES at the exchange point held constant across the layer
+([Hoffmann & Benocci 1995](../references.md#hoffmann-benocci-1995);
+[Wang & Moin 2002](../references.md#wang-moin-2002), without their dynamic
+$\kappa$):
+
+$$
+\begin{equation}
+\frac{\mathrm{d}}{\mathrm{d}y}\left[(\mu + \mu_t)\frac{\mathrm{d}u}{\mathrm{d}y}\right] = F, \qquad
+F = \mathbf{t}\cdot\left[\nabla p + \rho\,(\mathbf{u}\cdot\nabla)\mathbf{u} - \rho\,\mathbf{g} - \mathbf{f}\right]_m,
+\label{eq:noneq-momentum}
+\end{equation}
+$$
+
+with $\mathbf{t}$ the direction of the tangential velocity relative to the
+wall at the exchange point, $\mathbf{u}$ the velocity relative to the wall,
+$\mathbf{g}$ gravity and $\mathbf{f}$ the `mass_flow` force per unit volume
+(that of the previous Runge-Kutta stage, since the force of a stage cancels
+that stage's wall flux; restart files carry it). The gradients are the
+least-squares gradients of the exchange cell. The convective term stays with
+the pressure gradient: the pressure gradient alone over-predicts the layer's
+response, the two nearly canceling in the inner layer of mild pressure
+gradients ([Park & Moin 2014](../references.md#park-moin-2014)). The stress
+is then $(\mu + \mu_t)\,\mathrm{d}u/\mathrm{d}y = \tau_w + F y$, so
+
+$$
+\begin{equation}
+\tau_w = \frac{U_m - F\int_0^h y/c\,\mathrm{d}y}{\int_0^h 1/c\,\mathrm{d}y}, \qquad
+\mu_t = \kappa y\sqrt{\rho\,|\tau_w + F y|}\,D(y^*),
+\label{eq:noneq-stress}
+\end{equation}
+$$
+
+with $c = \mu + \mu_t$ and $y^*$ in the same local stress; $\tau_w$ may
+vanish or reverse under the exchange point. The energy equation keeps its
+constant total flux, $k\,\mathrm{d}T/\mathrm{d}y + (\tau_w + F y)\,u = -q_w$.
+$F = 0$ gives the equilibrium model bitwise, and `equilibrium` walls ignore
+$F$. In laminar Couette-Poiseuille flow the model is exact,
+$\tau_w = \mu U_m/h - F h/2$, which the equilibrium model misses by $F h/2$.
+
+The mixing length is the equilibrium one, not corrected for the stress
+falling across the layer. In a channel, where the mean balance is
+$F = -\tau_w/\delta$, the model therefore over-predicts the wall stress of
+the velocity that gives the equilibrium model the right one, by about
+$h/(9\delta)$: at Re$_\tau$ = 2000, 1.2% at $h = 0.1\delta$ and 3.4% at
+$h = 0.3\delta$ (`WallModel.NonEquilibriumChannelStressRise`; 3.0% to 3.8% at
+$h = 0.3\delta$ for Re$_\tau$ = 5200 to 550). Wang & Moin's dynamic
+$\kappa$, which removes it, needs averaged resolved stresses, which the
+models do not keep.
 
 ## Griffin-Fu-Moin model
 
@@ -296,9 +349,10 @@ and a restarted run reproduces an uninterrupted one bitwise.
 - Axisymmetric runs are not supported. `[physics]` must be `navier_stokes`.
 - In a gas mixture the layer has the exchange point's composition: no species
   diffusion or reactions across it, and $c_p$, $R$ and $Pr$ frozen there.
-- Equilibrium models only: no pressure-gradient or convective terms in the
-  layer, so no model of non-equilibrium boundary layers (strong pressure
-  gradients, separation) yet.
+- The non-equilibrium model over-predicts attached flows' wall stress by
+  about $h/(9\delta)$ (no dynamic $\kappa$); it is not available with gas
+  mixtures or in a rotating frame, and leaves out `[[sources]]` expressions.
+  The Griffin-Fu-Moin model has no non-equilibrium form.
 - The Griffin-Fu-Moin model supports isothermal and adiabatic walls, and
   takes the edge state at a fixed distance rather than detecting the
   boundary-layer edge.

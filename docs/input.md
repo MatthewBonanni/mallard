@@ -827,10 +827,10 @@ a column `Q`, the heat flux into the fluid. See
 
 | Key | Description |
 |---|---|
-| `model` | `gfm` (default): Griffin, Fu & Moin's (2023) inverse velocity transformation with the generalized Reynolds analogy, for isothermal and adiabatic walls; `equilibrium`: the equilibrium ODE model (thin-layer momentum and energy with a damped mixing length), for every wall type |
+| `model` | `gfm` (default): Griffin, Fu & Moin's (2023) inverse velocity transformation with the generalized Reynolds analogy, for isothermal and adiabatic walls; `equilibrium`: the equilibrium ODE model (thin-layer momentum and energy with a damped mixing length), for every wall type; `non_equilibrium`: the same with the pressure gradient, convection and body forces (gravity, the `mass_flow` force) of the exchange point across the layer, for every wall type of a single gas, not in a rotating `[frame]`; it over-predicts attached flows' wall stress by about `h / (9 delta)` ([LES guide](guide/les.md#wall-models-wall_model)) |
 | `exchange_distance` or `exchange_cells` | `h`, absolute or in heights of the wall cell (twice its centroid's distance to the face); typically `h >= 3` cells and `h <= 0.1-0.3` of the boundary-layer thickness |
 | `edge_distance` | (`gfm`) Height of the boundary-layer edge, where the edge velocity and temperature of the Reynolds analogy are sampled: a channel's half-height, an estimate of `delta` |
-| `kappa`, `A_plus`, `Pr_t`, `s` | Model constants: 0.41, 17, 0.9 (`equilibrium`), Reynolds analogy factor 1.14 (`gfm`) |
+| `kappa`, `A_plus`, `Pr_t`, `s` | Model constants: 0.41, 17, 0.9 (`equilibrium`, `non_equilibrium`), Reynolds analogy factor 1.14 (`gfm`) |
 
 ```toml
 [[boundaries]]

@@ -169,6 +169,8 @@ REQUIRES = [
 DEFINITIONS = [("simpler", "chemistry"), ("rotational", "periodic")]
 # Guards of combinations with something that is not a feature of the matrix
 OTHER_GUARDS = [
+    ("src/solver/solver_wall_model.cpp", 'model "non_equilibrium" is not available with gas mixtures yet'),
+    ("src/solver/solver_wall_model.cpp", 'model "non_equilibrium" is not available in a rotating [frame]'),
     ("src/solver/probes.cpp", "through a cut plane or curve is not supported with physics.axisymmetric"),
     ("src/solver/probes.cpp", "moment is not supported with physics.axisymmetric"),
     ("src/solver/synthetic_turbulence.cpp", "is not available on axisymmetric meshes"),

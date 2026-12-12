@@ -1742,6 +1742,7 @@ class Solver {
 
         // Wall-modeled LES (docs/design/wall_model.md)
         bool wall_model_on = false;
+        bool wall_model_forcing = false;  // a non_equilibrium wall: the model takes the body forces
         std::vector<WallModelSpec> wall_model_specs;  // by boundary condition (default for unmodeled ones)
         WallModelData wall_model;
         WallModelPoints wall_model_points;

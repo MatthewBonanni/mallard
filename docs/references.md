@@ -185,6 +185,11 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in (these two): the wall-stress coupling, in which the model's stress and heat flux replace the wall's viscous flux.
 - <a id="kawai-larsson-2012"></a>S. Kawai and J. Larsson, Wall-modeling in large eddy simulation: Length scales, grid resolution, and accuracy, *Phys. Fluids* 24, 015105 (2012). [doi:10.1063/1.3678331](https://doi.org/10.1063/1.3678331)
   Used in: the exchange point a height `h` off the wall (the log-layer mismatch); the equilibrium ODE model (`model = "equilibrium"`; `src/physics/wall_model.h`).
+- <a id="hoffmann-benocci-1995"></a>G. Hoffmann and C. Benocci, Approximate wall boundary conditions for large eddy simulations, in *Advances in Turbulence V*, Springer, 222–228 (1995). [doi:10.1007/978-94-011-0457-9_40](https://doi.org/10.1007/978-94-011-0457-9_40)
+- <a id="wang-moin-2002"></a>M. Wang and P. Moin, Dynamic wall modeling for large-eddy simulation of complex turbulent flows, *Phys. Fluids* 14, 2043–2051 (2002). [doi:10.1063/1.1476668](https://doi.org/10.1063/1.1476668)
+  Used in (these two): the non-equilibrium wall model (`model = "non_equilibrium"`), the thin-layer equations with the LES's pressure gradient and convection.
+- <a id="park-moin-2014"></a>G. I. Park and P. Moin, An improved dynamic non-equilibrium wall-model for large eddy simulation, *Phys. Fluids* 26, 015108 (2014). [doi:10.1063/1.4861069](https://doi.org/10.1063/1.4861069)
+  Used in: keeping the convective term with the pressure gradient in the non-equilibrium model.
 - <a id="van-driest-1956"></a>E. R. van Driest, On turbulent flow near a wall, *J. Aeronaut. Sci.* 23, 1007–1011 (1956). [doi:10.2514/8.3713](https://doi.org/10.2514/8.3713)
   Used in: the damping of the wall models' mixing length (`A_plus`).
 - <a id="griffin-2021"></a>K. P. Griffin, L. Fu and P. Moin, Velocity transformation for compressible wall-bounded turbulent flows with and without heat transfer, *Proc. Natl. Acad. Sci.* 118, e2111144118 (2021). [doi:10.1073/pnas.2111144118](https://doi.org/10.1073/pnas.2111144118)
