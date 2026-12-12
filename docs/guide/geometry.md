@@ -736,6 +736,16 @@ Who follows a moving region:
   that time; the file's `measures.region` is the region's own while it only
   translates and rotates, and `null` once it changes shape (`scale` or sizes
   of `t`, an implicit `f` of `t`).
+- `[[probes]]` of surfaces, curves and points (a sphere's surface with
+  `filled = false`, a `circle`, the `boundary` of a moving region, a plane
+  clipped by one): at every write, and at every sample of one with
+  `average = true`, the host extracts its elements where it is then, as it
+  extracts those of a fixed one, and samples them (cell averages, or point
+  values with `sampling = "point"`). The measure column is its measure in the
+  domain at that time, and `measures` are `null`. Averages are kept per cell
+  it crosses, as an [isosurface's](#regions-defined-by-the-solution) are.
+  When steps run ahead (`[run] step_queue`), its writes and samples stop the
+  queue.
 - `mallard check`, `[[initialize.regions]]` and `[[initialize.data]]` take the
   region where it is at `t = 0`.
 
@@ -744,8 +754,12 @@ the same region) shares its fractions, placed once per time: sources and
 sponges at a stage, and probes and snapshots at a write, read one array.
 
 A [snapshot](output.md#snapshots-of-regions) of a moving filled region
-(`[[write_data]]`) holds the cells it covers at each write. Surfaces, curves
-and points that move, and averaged probes of them, are errors for now
+(`[[write_data]]`) holds the cells it covers at each write, and one of a moving
+surface, curve or points its elements where it is then, each snapshot a mesh
+of its own. Probes of `n_points` on a moving surface, `sampling = "point"`
+and `n_points` grids of moving filled regions, `continuity = "C0"` of
+moving regions, and surfaces and curves that both move and follow the
+solution (an isosurface clipped by a moving region) are errors for now
 ([#747](https://github.com/MatthewBonanni/mallard/issues/747)).
 
 ### Regions defined by the solution

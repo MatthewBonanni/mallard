@@ -701,12 +701,15 @@ class Probes {
             };
             std::shared_ptr<Motion> motion;
             bool solution = false;  // its region follows the solution (ProbeFields::W must be current)
-            /** @brief An isosurface (or another surface or curve of the solution): extracted at each write. */
+            /**
+             * @brief An isosurface (or another surface or curve of the solution), or a surface, curve or points that
+             *        move: extracted at each write, from the solution's levels or where the motion puts it.
+             */
             struct Isosurface {
                 const Mesh * mesh = nullptr;
                 std::shared_ptr<region::Region> region;
-                std::shared_ptr<region::CrossedLevels> levels;
-                std::shared_ptr<region::Extraction> extraction;  // of region on mesh
+                std::shared_ptr<region::CrossedLevels> levels;   // null for a moving region
+                std::shared_ptr<region::Extraction> extraction;  // of region on mesh, with levels
                 uint32_t n_evaluated = 0;
                 bool per_cell = false;
                 uint64_t n_cells = 0;              // of the mesh, which its averages are kept per
@@ -742,7 +745,7 @@ class Probes {
             void stage_covered(const uint64_t * seq) const;
             /** @brief The samples and (rank 0) weights of the n local covered cells, with their f V (collective). */
             void order_covered(uint32_t n, const uint32_t * cells, const double * weights);
-            /** @brief The isosurface where the solution puts it at time t, and its samples (collective). */
+            /** @brief The isosurface where the solution or its motion puts it at time t, and its samples (collective). */
             void extract(double t);
             /**
              * @brief continuity = "C0": an isosurface or cut plane of a snapshot, cut from the C0 projection of the

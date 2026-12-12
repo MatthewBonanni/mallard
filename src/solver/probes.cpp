@@ -2710,7 +2710,6 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
             if (r.kind == probe::RegionValue::Kind::ZONE) region_zones = r.zones;
             if (r.kind == probe::RegionValue::Kind::ELEMENTS) {
                 elements = r.region;
-                region::require_fixed(*elements, value, rkey, "snapshots");
                 p.solution = elements->solution();
             }
         }
@@ -2726,15 +2725,19 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     p.resampled = region && entry.contains("n_points") &&
                   ((region->dimension() == N_DIM - 1 && N_DIM == 3) || region->dimension() == N_DIM);
     p.solution = p.solution || (region && region->solution());
-    if (p.solution && region && region->dimension() < N_DIM && entry.contains("n_points")) {
+    if ((p.solution || (region && region->moving())) && region && region->dimension() < N_DIM &&
+        entry.contains("n_points")) {
         throw InputError(Diagnostic{.key = key + ".n_points",
                                     .line = line_of(entry, "n_points"),
-                                    .message = "places a fixed grid of samples on a surface or curve by its "
-                                               "parameters, and this one follows the solution: its elements are "
-                                               "extracted anew at each write and have no parameters",
+                                    .message = std::string("places a fixed grid of samples on a surface or curve by "
+                                                           "its parameters, and this one ") +
+                                               (p.solution ? "follows the solution: its elements are extracted anew "
+                                                             "at each write and have no parameters"
+                                                           : "moves: its elements are extracted anew at each write"),
                                     .fix = "Remove n_points; for values on the surface at each write, give it to a "
                                            "[[write_data]] entry as its region",
-                                    .docs = "docs/guide/geometry.md#regions-defined-by-the-solution"});
+                                    .docs = p.solution ? "docs/guide/geometry.md#regions-defined-by-the-solution"
+                                                       : "docs/guide/geometry.md#moving-regions"});
     }
     for (const char * k : {"type", "boundary", "boundary_type", "format", "file", "samples"}) {
         const std::string name = k;
@@ -3051,15 +3054,17 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         }
     } else {
         const Mesh & mesh = *mesh_in;
-        if (elements && elements->solution()) {
-            // Extracted at each write from the solution then
+        if (elements && (elements->solution() || elements->moving())) {
+            // Extracted at each write from the solution, or where it is, then
             auto iso = std::make_shared<Probe::Isosurface>();
             iso->mesh = &mesh;
             iso->region = std::make_shared<region::Region>(elements->with_root(elements->root(), elements->copies()));
-            iso->levels = std::make_shared<region::CrossedLevels>(
-                mesh, *iso->region,
-                std::make_shared<region::SolutionLevels>(mesh, elements->conditions(), species_names, cell_fields));
-            iso->extraction = std::make_shared<region::Extraction>(mesh, *iso->region);
+            if (elements->solution()) {
+                iso->levels = std::make_shared<region::CrossedLevels>(
+                    mesh, *iso->region,
+                    std::make_shared<region::SolutionLevels>(mesh, elements->conditions(), species_names, cell_fields));
+                iso->extraction = std::make_shared<region::Extraction>(mesh, *iso->region);
+            }
             iso->n_evaluated = static_cast<uint32_t>(h_codes.size());
             p.isosurface = std::move(iso);
             p.geometry.dim = static_cast<uint8_t>(elements->dimension());
@@ -3137,15 +3142,18 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                 if (!p.reductions.empty()) {
                     p.quadrature.locate(mesh, p.geometry.quad_points, n_evaluated, p.geometry.quad_normals);
                 }
-            } else if (r.solution()) {
-                // Extracted at each write from the solution then
+            } else if (r.solution() || r.moving()) {
+                // Extracted at each write from the solution, or where it is, then
                 const bool normals = std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) { return code::normals(k); });
                 auto iso = std::make_shared<Probe::Isosurface>();
                 iso->mesh = &mesh;
                 iso->region = std::make_shared<region::Region>(r.with_root(r.root(), r.copies()));
-                iso->levels = std::make_shared<region::CrossedLevels>(
-                    mesh, *iso->region, std::make_shared<region::SolutionLevels>(mesh, r.conditions(), species_names, cell_fields));
-                iso->extraction = std::make_shared<region::Extraction>(mesh, *iso->region);
+                if (r.solution()) {
+                    iso->levels = std::make_shared<region::CrossedLevels>(
+                        mesh, *iso->region,
+                        std::make_shared<region::SolutionLevels>(mesh, r.conditions(), species_names, cell_fields));
+                    iso->extraction = std::make_shared<region::Extraction>(mesh, *iso->region);
+                }
                 iso->n_evaluated = n_evaluated;
                 iso->per_cell = p.sampling == Sampling::CELL && !normals && !p.gradients;
                 iso->n_cells = mesh.n_global_cells > 0 ? mesh.n_global_cells : mesh.n_owned();
@@ -3157,7 +3165,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                 const bool normals = std::any_of(h_codes.begin(), h_codes.end(), [](int32_t k) { return code::normals(k); });
                 select_elements(p, mesh, r, n_evaluated, p.sampling == Sampling::CELL && !normals && !p.gradients);
             }
-            if (p.quadrature.n_global == 0 && !p.solution) {
+            if (p.quadrature.n_global == 0 && !p.isosurface) {
                 throw InputError(Diagnostic{.key = key + ".region",
                                             .line = line_of(entry, "region"),
                                             .message = "covers no part of any cell of the mesh",
@@ -3246,7 +3254,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
     if (c0) {
         const bool iso = elements && elements->solution();
         const std::optional<uint32_t> carrier = elements && !iso ? analytic_carrier(*elements) : std::nullopt;
-        if (!iso && !cut && !carrier && !boundary) c0_unsupported("this region");
+        if (!iso && !cut && !carrier && !boundary) c0_unsupported(elements && elements->moving() ? "a moving surface" : "this region");
         auto k = std::make_shared<Probe::Continuous>();
         std::vector<int32_t> codes;
         if (cut) {
@@ -3715,8 +3723,8 @@ bool Probes::can_stage(const size_t k, const Statistics & statistics) const {
     const bool device_columns = std::all_of(p.cell_columns.begin(), p.cell_columns.end(), [&](const auto & c) {
         return statistics.device_column(c.second->name()).exists();
     });
-    const bool cut = !p.isosurface || p.isosurface->per_cell ||
-                     region::single_level(*p.isosurface->mesh, *p.isosurface->region).has_value();
+    const bool cut = !p.isosurface || (p.isosurface->levels && (p.isosurface->per_cell ||
+                     region::single_level(*p.isosurface->mesh, *p.isosurface->region).has_value()));
     return !p.snapshot && cut && device_columns &&
            (p.interval > 0 || p.time_interval > 0.0_r);
 }
@@ -5404,14 +5412,14 @@ void Probes::Probe::extract_continuous(const ProbeFields & fields) {
 
 void Probes::Probe::extract(const double t) {
     const Isosurface & iso = *isosurface;
-    const region::Levels levels = iso.levels->update(t);
+    region::Elements e = iso.levels ? iso.extraction->elements(iso.levels->update(t))
+                                    : region::elements(*iso.mesh, iso.region->at(t));
     if (snapshot) {
-        select_snapshot_elements(*this, *iso.mesh, iso.extraction->elements(levels), iso.region->dimension(),
-                                 iso.region->summary(), iso.n_evaluated);
+        select_snapshot_elements(*this, *iso.mesh, e, iso.region->dimension(), iso.region->summary(), iso.n_evaluated);
         return;
     }
-    select_elements(*this, *iso.mesh, iso.extraction->elements(levels), iso.region->dimension(),
-                    iso.region->summary(), iso.n_evaluated, iso.per_cell);
+    select_elements(*this, *iso.mesh, std::move(e), iso.region->dimension(), iso.region->summary(), iso.n_evaluated,
+                    iso.per_cell);
 }
 
 namespace {

@@ -100,9 +100,6 @@ void require_full_dimension(const Region & region, const Input & value, const st
  */
 bool conditions_read_gradients(const Input & input);
 
-/** @brief An error unless the region given at where is fixed: what, the key's use, does not follow moving regions. */
-void require_fixed(const Region & region, const Input & value, const std::string & where, const std::string & what);
-
 /**
  * @brief The regions that the region keys of a run give on its mesh. A named
  *        region is parsed, and its volume fractions computed, once for all

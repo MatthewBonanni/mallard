@@ -1043,6 +1043,27 @@ TEST(StepQueueTest, ProbesOfIsosurfacesCutOnTheDeviceAreStagedWithoutStoppingThe
     EXPECT_EQ(run_case("isosurface_cuts", c, 3).queued, run_case("bare", bare, 3).queued);
 }
 
+TEST(StepQueueTest, ProbesOfMovingSurfacesAreTheSameWhenTheHostExtractsThemAtTheirWrites) {
+    // A sphere's surface (2D: a circle) leaving the box, extracted by the host at each write and sample; the
+    // queue stops at those and its outputs are the unqueued run's
+    const std::string shell = "{type = \"sphere\", center = " + vector_of("0.5 + 10 * t", "0.5", "0.2") +
+                              ", radius = 0.3, filled = false}";
+    Case c;
+    c.run = "n_steps = 24\ncfl = 0.5\n";
+    c.extra = "check_interval = 1000\n"
+              "[[probes]]\nname = \"shell\"\nregion = " + shell + "\nfields = [\"RHO\", \"MASS_FLUX\"]\ninterval = 3\n"
+              "sampling = \"point\"\nreductions = [\"integral\", \"mean\", \"max\"]\nreductions_file = \"{dir}/shell.csv\"\n"
+              "[[probes]]\nname = \"mean_shell\"\nregion = " + shell + "\nfields = [\"RHO\", \"P\"]\naverage = true\n"
+              "interval = 5\nreductions = [\"integral\", \"mean\"]\nreductions_file = \"{dir}/mean_shell.csv\"\n"
+              "[statistics]\ninterval = 2\nt_start = 0.01\n";
+    c.distributed = comm::size() > 1;
+    const Outcome o = expect_queue_invariant("moving_surfaces", c);
+    if (comm::is_root()) {
+        EXPECT_GT(std::count(o.files.at("shell.csv").begin(), o.files.at("shell.csv").end(), '\n'), 8);
+        EXPECT_GT(std::count(o.files.at("mean_shell.csv").begin(), o.files.at("mean_shell.csv").end(), '\n'), 4);
+    }
+}
+
 TEST(StepQueueTest, ProbesOfMovingRegionsOutgrowingTheirStagingStopTheDevice) {
     // A disk (sphere) growing from a corner covers more cells than its staging holds, at first on the ranks that
     // own the corner alone: every rank's host writes those steps and the device stages it anew
