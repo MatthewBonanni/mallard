@@ -148,7 +148,6 @@ GUARDS = [
     ("src/solver/solver.cpp", "its thermodynamics are frozen over a step", "double_flux", "simpler"),
     ("src/solver/solver.cpp", '"hybrid" is not available with chemistry.coupling', "hybrid", "simpler"),
     ("src/solver/solver_les.cpp", "[les] is not available for axisymmetric runs", "les", "axisymmetric"),
-    ("src/solver/solver_wall_model.cpp", "gas mixtures are not supported", "wall_model", "mixture"),
     ("src/solver/solver_wall_model.cpp", "axisymmetric runs are not supported", "wall_model", "axisymmetric"),
     ("src/solver/solver_step_control.cpp", "is not available with [chemistry]", "error_control", "chemistry"),
     ("src/solver/solver_step_control.cpp", "is not available with numerics.double_flux", "error_control", "double_flux"),

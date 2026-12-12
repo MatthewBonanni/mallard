@@ -22,6 +22,7 @@
 #include "mixture.h"
 #include "scalar_reconstruction.h"
 #include "viscous_flux.h"
+#include "wall_exchange.h"
 
 /** @brief Columns of the per-cell transport coefficients. */
 enum MixtureCoefficient : uint8_t { MU = 0, LAMBDA = 1, NU_EFF = 2 };
@@ -192,6 +193,7 @@ struct MixtureGradientFunctor {
             }
             const int32_t i_bc = f.boundaries.face_bc(i_face);
             const BoundaryCondition & bc = f.boundaries.bcs(i_bc);
+            if (bc.modeled) return;  // a modeled wall's ghost keeps the interior temperature
             if (bc.type == BoundaryType::WALL_ISOTHERMAL || bc.type == BoundaryType::WALL_HEAT_FLUX) {
                 rtype dT;
                 if (bc.type == BoundaryType::WALL_ISOTHERMAL) {
@@ -267,6 +269,7 @@ struct MixtureViscousFluxFunctor {
     Kokkos::View<rtype *[3]> sgs;         // LES: (cell, [mu_t, lambda_t, mu_t / (Sc_t W)]; flamelet: mu_t / Sc_t), else empty
     bool sgs_only = false;                // LES budget: the SGS fluxes alone
     Kokkos::View<rtype *> face_energy_1;  // double flux: side 1's energy flux (MixtureDoubleFluxFunctor), else empty
+    WallModelFlux wall_model = {};        // wall-modeled LES: the modeled walls' flux, else empty
     // viscous_gradients = "reconstruction": u, T, X_k and their gradients of the cells' polynomials at the face
     // points (MixturePointGradientsFunctor) and the face quadrature; faces between two smooth cells then
     // integrate the flux over the face points (polynomial_flux)
@@ -410,6 +413,19 @@ struct MixtureViscousFluxFunctor {
         if (cells_of_face(i_face, 1) < 0) {
             bc = &boundaries.bcs(boundaries.face_bc(i_face));
             if (bc->is_wall()) {
+                if (bc->modeled && wall_model.active()) {
+                    // The model's traction, its work at the wall velocity and q_w; no species cross the wall
+                    const int32_t k = wall_model.face_index(i_face);
+                    if (k < 0 || sgs_only) return;
+                    const rtype A = face_area(i_face);
+                    rtype energy = wall_model.flux(k, N_DIM);
+                    FOR_I_DIM {
+                        out.momentum(i, A, wall_model.flux(k, i));
+                        energy += bc->data[1 + i] * wall_model.flux(k, i);
+                    }
+                    out.energy(A, energy);
+                    return;
+                }
                 wall = true;
                 mode = Mode::NONE;
             } else if (bc->type == BoundaryType::SYMMETRY) {

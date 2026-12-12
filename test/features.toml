@@ -362,3 +362,4 @@
 "WallModel3D.LaminarCouetteFlowOverAModeledWall" = ["wall_model", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic"]
 "WallModel3D.EachWallTakesItsOwnModel" = ["wall_model", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic"]
 "WallModel3D.RestartIsExact" = ["wall_model", "navier_stokes", "muscl", "hllc", "ssprk3", "periodic", "restart"]
+"WallModel3D.MixtureWallCarriesTheModelOfItsPerfectGas" = ["wall_model", "navier_stokes", "mixture", "muscl", "hllc", "ssprk3", "periodic"]

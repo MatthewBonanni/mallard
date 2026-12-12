@@ -588,6 +588,7 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
                 transport_gradients, cell_transport, cell_diffusion, face_flux, species_slots, axisymmetric,
                 mesh->cell_covariance, les_coefficients, sgs_only,
                 double_flux ? face_energy_1 : Kokkos::View<rtype *>()};
+            functor.wall_model = wall_model.out;
             if (polynomial_viscous) {
                 functor.point_gradients = dynamic_cast<const TENO &>(*face_reconstruction).face_point_gradients;
                 functor.quad_weights = face_reconstruction->quadrature_face.weights;
@@ -601,6 +602,7 @@ void Solver::calc_rhs_mixture(State state, State rhs_state, rtype t_stage, rtype
         update_transport();
         if (les_on) update_eddy_viscosity(mesh->n_cells);
         if (tfles_on) thicken_transport();
+        if (wall_model_on) update_wall_model();
         viscous_flux();
         if (budget_pass) budget_rates_of_fluxes(1);
     }

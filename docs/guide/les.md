@@ -378,8 +378,8 @@ Pitfalls:
   wall face or in its halo; the halo deepens until they are, which is costly
   when a partition boundary runs parallel to a wall within `h` (or
   `edge_distance`) of it.
-- Single gases only, not
-  `axisymmetric`. `[[forces]]` of modeled zones report the modeled stress
+- Single gases and gas mixtures (the model takes the exchange point's
+  composition), not `axisymmetric`. `[[forces]]` of modeled zones report the modeled stress
   and add a column `Q`, the heat flux into the fluid.
 
 ## Examples

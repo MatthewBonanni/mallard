@@ -246,6 +246,31 @@ along the normal: the half-height of a channel or pipe, an estimate of
 $\delta$ in a boundary layer. $U_e$ is the tangential speed relative to
 the wall there, bounded below by $U_m$.
 
+## Gas mixtures
+
+In a gas mixture the models see a gas of the exchange cell's composition:
+$c_p$ and $R$ of its mass fractions at $T_m$, $Pr = c_p\mu/\lambda$ of its
+mixture-averaged viscosity and conductivity at $T_m$, and the viscosity's
+power law
+
+$$
+\begin{equation}
+\mu(T) = \mu(T_m)\left(\frac{T}{T_m}\right)^{n}, \qquad
+n = \frac{\ln\left(\mu(T_2)/\mu(T_m)\right)}{\ln(T_2/T_m)},
+\label{eq:mixture-viscosity}
+\end{equation}
+$$
+
+exact at $T_m$ and at $T_2$, the wall temperature of an isothermal wall or
+the recovery temperature $T_m + U_m^2/(2c_p)$ of the others (the
+temperatures the layer spans; $T_2 = 1.05\,T_m$ when they are closer than
+0.1%). The velocity and temperature at the exchange point come from the
+cell's values and least-squares gradients of $\mathbf{u}$ and $T$ (those of
+the mixture's viscous terms), the pressure from the cell. A flamelet gas
+takes $\mu$ and $\kappa/c_p$ of its table point, constant across the
+layer. The walls are non-catalytic, so the modeled energy flux is that of
+[the modeled wall](boundaries_sources.md#coupling-to-the-les) with no species flux.
+
 ## Parallel runs and restarts
 
 The wall flux of a face depends on the state and gradients of the cells
@@ -268,8 +293,9 @@ and a restarted run reproduces an uninterrupted one bitwise.
 
 ## Limitations
 
-- Single gases only; gas mixtures are rejected. Axisymmetric runs are not supported. `[physics]` must be
-  `navier_stokes`.
+- Axisymmetric runs are not supported. `[physics]` must be `navier_stokes`.
+- In a gas mixture the layer has the exchange point's composition: no species
+  diffusion or reactions across it, and $c_p$, $R$ and $Pr$ frozen there.
 - Equilibrium models only: no pressure-gradient or convective terms in the
   layer, so no model of non-equilibrium boundary layers (strong pressure
   gradients, separation) yet.
