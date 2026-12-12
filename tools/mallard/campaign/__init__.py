@@ -1,6 +1,6 @@
 """Simulation campaigns: one base case run at many points of a parameter space, declared in a campaign file
 (docs/guide/campaigns.md). `python -m mallard.campaign --help` lists the commands."""
-from . import runner
+from . import qoi, runner
 from .points import Point, materialize, plan
 from .spec import Campaign, CampaignError, load
 
