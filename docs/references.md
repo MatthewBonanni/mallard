@@ -399,6 +399,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the forces on a particle that Mallard leaves out, and their magnitudes.
 - <a id="haselbacher-2007"></a>A. Haselbacher, F. M. Najjar and J. P. Ferry, An efficient and robust particle-localization algorithm for unstructured grids, *J. Comput. Phys.* 225, 2198–2213 (2007). [doi:10.1016/j.jcp.2007.03.018](https://doi.org/10.1016/j.jcp.2007.03.018)
   Used in: the location of particles by walking across faces (`Walker`, `src/particles/particles.h`).
+- <a id="ireland-2016"></a>P. J. Ireland, A. D. Bragg and L. R. Collins, The effect of Reynolds number on inertial particle dynamics in isotropic turbulence. Part 1. Simulations without gravitational effects, *J. Fluid Mech.* 796, 617–658 (2016). [doi:10.1017/jfm.2016.238](https://doi.org/10.1017/jfm.2016.238)
+  Used in: `examples/particle_clustering` and its `particle_clustering.py` (the exponent c1 of the particles' radial distribution function against the Stokes number, `examples/particle_clustering/reference/ireland2016_c1.csv`, read from figure 22(b)).
 
 ## Derived output fields
 

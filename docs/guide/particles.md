@@ -106,7 +106,7 @@ time_interval = 0.1
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 5 more.
+and 6 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -271,7 +271,7 @@ interaction = "stick"
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
 [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
-and 2 more.
+and 3 more.
 
 A solid particle is a small rigid sphere with a velocity of its own, which
 drag pulls toward the gas velocity and gravity (less the buoyancy of the gas it
@@ -1475,6 +1475,51 @@ In practice:
   trajectory statistic at two values of `cfl` when it matters.
 - Particle counts at a wall (deposition) and in regions are discrete:
   converge them in the number of particles as well as the mesh.
+
+### Clustering in turbulence
+
+Inertial particles in turbulence leave the vortices and gather in the strained,
+low-vorticity regions between them (preferential concentration), most strongly
+at Kolmogorov-scale Stokes numbers $St = \tau_p / \tau_\eta$ near 1. The
+[`particle_clustering`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-clustering)
+example measures it as DNS studies do: the radial distribution function
+$g(r)$ of each class of particles (pairs closer than $r$ over those of as many
+uniformly random particles) follows $g \approx c_0 (\eta / r)^{c_1}$ at the
+dissipative scales, and $c_1$ against $St$ is compared with Ireland, Bragg
+and Collins ([2016](../references.md#ireland-2016)). Eight injectors seed
+50,000 particles each at once, one diameter per injector:
+
+```toml
+[particles]
+type = "solid"
+density = 1000.0
+drag = "stokes"
+
+[[particles.injectors]]
+name = "tau_0_4"
+region = "box"          # the whole periodic box, a region of [regions]
+count = 50000
+diameter = 4.2208269018e-03
+```
+
+![Particles of two Stokes numbers over the vorticity in a slab of the box, their radial distribution functions, and the clustering exponent c1 against the Stokes number beside the DNS of Ireland et al.](../images/guide/particle_clustering-light.svg#gh-light-mode-only)
+![Particles of two Stokes numbers over the vorticity in a slab of the box, their radial distribution functions, and the clustering exponent c1 against the Stokes number beside the DNS of Ireland et al.](../images/guide/particle_clustering-dark.svg#gh-dark-mode-only)
+
+*The example on $64^3$ hexahedra (TENO5), decaying from $Re_\lambda = 35$
+(a Mallard run). Top: the particles of $St = 0.06$ and $0.53$ in a slab one
+cell thick over the vorticity magnitude at $t / \tau = 4$; the latter
+avoid the vortices. Bottom left: $g(r / \eta)$ of every class. Bottom right:
+$c_1$ of every class at five times, as the decaying turbulence lowers its
+Stokes number, against the DNS at $Re_\lambda = 88$ (line) to $597$ (band).*
+
+For $St < 0.5$, where the DNS finds $c_1$ independent of the Reynolds
+number, the run agrees with it within 0.03 on average. The peak, 0.55 at
+$St \approx 0.5$ against 0.72 at $St = 0.7$, and the clustering of heavier
+particles are lower: in the DNS they grow with $Re_\lambda$, and this run's
+$Re_\lambda$ of 13 to 17 has almost no inertial range ($48^3$ cells give
+the same $c_1$ within 0.04, so the mesh is not the cause). Clustering at
+$St \gtrsim 1$ needs the Reynolds numbers of the DNS, and so meshes that
+resolve $\eta$ at them ($256^3$ at $Re_\lambda = 100$).
 
 ## Performance
 
