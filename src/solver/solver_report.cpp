@@ -300,7 +300,7 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
                                                       (hybrid_central == CentralFlux::CELL_AVERAGES
                                                            ? "cell values"
                                                        : central_faces.extent(0) > 0
-                                                           ? "reconstructed states (the cell values next to open "
+                                                           ? "reconstructed states (the cell values next to "
                                                              "boundaries)"
                                                            : "reconstructed states") +
                                                       (hybrid_dissipation == HybridDissipation::ENTROPY_STABLE

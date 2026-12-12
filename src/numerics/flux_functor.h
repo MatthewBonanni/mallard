@@ -126,9 +126,8 @@ struct UpwindSensorFunctor {
  * @brief The two cells' W of an interior face for the hybrid flux's central
  *        part, cell 1's in the face's (cell 0's) frame: at every face with
  *        central = "cell_averages" (docs/design/les.md, section 4.4), and with
- *        "reconstructed" at the faces of cells next to open boundaries
- *        (section 4.5). Off (W_cells empty): the central part takes the
- *        reconstructed states.
+ *        "reconstructed" at the faces of boundary cells (section 8.3). Off
+ *        (W_cells empty): the central part takes the reconstructed states.
  */
 struct CentralStates {
     Kokkos::View<rtype *[N_CONSERVATIVE]> W_cells;
@@ -147,6 +146,19 @@ struct CentralStates {
             W_1[i] = W_cells(c1, i);
         }
         if (periodic.rotated()) periodic.rotate(face_shift(i_face), W_1 + 1);
+    }
+
+    /**
+     * @brief Gas mixtures: the reconstructed states' density in W_0 and W_1. The mean of the
+     *        cells' densities is a second-order central interpolation, which over- and undershoots
+     *        at contacts between gases of very different densities (an under-resolved H2-air
+     *        contact diverges); the kinetic energy that the cells' values keep comes from their
+     *        velocity and pressure alone.
+     */
+    KOKKOS_INLINE_FUNCTION
+    static void reconstructed_density(const rtype * W_l, const rtype * W_r, rtype * W_0, rtype * W_1) {
+        W_0[0] = W_l[0];
+        W_1[0] = W_r[0];
     }
 };
 

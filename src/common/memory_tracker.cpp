@@ -54,8 +54,8 @@ constexpr Rule RULES[] = {
     {"transport_gradients", false, C::FACES}, {"stage_scratch", false, C::FACES},
     // TENO setup's workspace
     {"teno_batch_", true, C::SETUP},
-    // The hybrid flux's open-boundary cells, while it marks their faces
-    {"central_open_cells", false, C::SETUP},
+    // The hybrid flux's boundary cells, while it marks their faces
+    {"central_boundary_cells", false, C::SETUP},
     // The setup's geometry of every cell (freed with it)
     {"teno_setup_h", false, C::MESH}, {"teno_setup_metric", false, C::MESH}, {"teno_boxes", false, C::MESH},
     {"teno_setup_", true, C::SETUP}, {"teno_moments_rows", false, C::SETUP},

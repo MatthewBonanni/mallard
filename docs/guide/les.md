@@ -172,9 +172,9 @@ vorticity are the central polynomials' in the cells TENO finds smooth, least squ
 `integrals.csv`: `-KE_RATE_VISCOUS` (molecular), `-KE_RATE_SGS` (model) and
 `EPS_NUMERICAL` (the scheme). With the hybrid flux the numerical share is a
 few percent (3% on the channel at Re<sub>τ</sub> = 590); with HLLC alone it
-can rival the model's. Check it whenever you change mesh or scheme. With `reconstructed`, the cells at inlets and outlets take the central part on their
-values, where MUSCL's one-sided states would feed energy in
-([design](../design/les.md#negative-numerical-dissipation-at-open-boundaries-278)).
+can rival the model's. Check it whenever you change mesh or scheme. With `reconstructed`, boundary cells take the central part on their values, where
+MUSCL's states would feed energy in
+([design](../design/les.md#negative-numerical-dissipation-at-boundaries-278)).
 
 Pitfalls: contacts are central too (on Sod's problem the density error is 1.8
 times the Riemann solver's), and `hybrid` does not combine with

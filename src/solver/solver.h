@@ -425,7 +425,7 @@ class Solver {
         void update_particle_fields();
         /** @brief Give injected particles without a velocity or temperature the gas's at their positions. */
         void settle_injected_particles();
-        /** @brief central_faces: with central = "reconstructed", the faces of cells next to open boundaries. */
+        /** @brief central_faces: with central = "reconstructed", the faces of boundary cells. */
         void init_central_faces();
         /** @brief The dispersed-phase fields (cell, Particles::field_names()), as of the last output or update. */
         const Kokkos::View<rtype **, Kokkos::LayoutRight> & get_particle_fields() const { return particle_fields; }
