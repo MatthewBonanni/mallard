@@ -82,7 +82,7 @@ class Geometry:
         return sums / counts[:, None]
 
     def triangles(self):
-        """A triangle fan of each 2D cell, of its outline for quadratic cells (corners and edge points in turn):
+        """A triangle fan of each 2D cell, of its outline for Lagrange cells of any order (corners and edge points in turn):
         `(triangles, cell)`, the `(n_triangles, 3)` point indices and the cell of each triangle, for
         matplotlib's `tripcolor(points[:, 0], points[:, 1], triangles, facecolors=values[cell])`. Raises
         `ValueError` for 3D cells."""
