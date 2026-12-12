@@ -922,6 +922,8 @@ Conjugate heat transfer: cell zones of the mesh file that are solid. Heat conduc
 | `initial_temperature` | Temperature of the zone's cells at the start (K), unless a restart file holds the solids' |
 | `heat_source` | Heat released per unit volume in the zone (W/m^3; negative absorbs), e.g. electrical or nuclear heating. Default 0 |
 
+The mesh file may name the interface faces itself, as a boundary zone `solid_interface`, to curve them: with high-order elements, or with `[[mesh.curved]]` on that zone ([curved interfaces](guide/conjugate_heat_transfer.md#curved-interfaces)).
+
 A `[[boundaries]]` entry named `solid_interface` is optional: it must then be `type = "wall_isothermal"`, whose `T` only starts the first stage, and can set the wall's other options (such as `u`).
 
 ### `[[materials]]`

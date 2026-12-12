@@ -30,7 +30,8 @@ struct SplitBlocks {
  *        contiguously in rank order (collective). Both keep every boundary
  *        face: the meshes built from them drop those of the other side
  *        (MeshBlock::split), and the faces between the two sides fall in
- *        SOLID_INTERFACE_ZONE. A whole block (one rank holds the mesh) keeps
+ *        SOLID_INTERFACE_ZONE, which the block may also name to give them
+ *        high-order nodes (curved interfaces). A whole block (one rank holds the mesh) keeps
  *        only the nodes its cells use; a distributed one keeps all nodes.
  */
 SplitBlocks split_block(const MeshBlock & block, const std::vector<uint8_t> & solid, bool whole);

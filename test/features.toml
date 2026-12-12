@@ -33,6 +33,12 @@
 "ConjugateTest.DistributedRunIsTheSerialRun" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
 "ConjugateTest.SourceHeatsTheClosedBoxWithTheScaledHeatCapacity" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
 "ConjugateTest.SnapshotsWriteTheSolidsTemperature" = ["solids", "navier_stokes", "muscl", "hllc", "ssprk3"]
+"ConjugateTest.CurvedInterfaceIsCurvedOnBothSides" = ["solids", "curved", "navier_stokes"]
+"ConjugateTest.CurvedInterfaceConvergesAtSecondOrder" = ["solids", "curved", "navier_stokes", "muscl", "hllc", "ssprk3"]
+"ConjugateTest.DistributedCurvedRunIsTheSerialRun" = ["solids", "curved", "navier_stokes", "muscl", "hllc", "ssprk3"]
+
+[conjugate3d_test]
+"Conjugate3DTest.CurvedInterfaceIsTheSameSurfaceOnBothSides" = ["solids", "curved", "navier_stokes"]
 
 [curved_test]
 "CurvedGeometry.StraightWallsAreSecondOrderAndHighOrderLinesConverge" = ["curved"]

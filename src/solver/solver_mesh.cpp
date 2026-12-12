@@ -119,11 +119,14 @@ void Solver::init_mesh() {
         if (conjugate) {
             mesh->set_type(MeshType::FROM_FILE);
             mesh->cell_order = cell_numbering_of_input(input);
-            mesh->init_from_block(conjugate->split(read_mesh_block(input), false, false));
+            // From the block, which names every zone of the file, also those of the solids alone
+            MeshBlock fluid = conjugate->split(read_mesh_block(input), false, false, input);
+            surfaces = curved::surfaces_of_block(fluid, input);
+            mesh->init_from_block(std::move(fluid));
         } else {
             mesh->init(input);
+            surfaces = curved::surfaces_of_mesh(*mesh, input);
         }
-        surfaces = curved::surfaces_of_mesh(*mesh, input);
     } else {
         if (halo_layers == 0) {
             // A TENO cache records the halo depth its stencils need, which spares
@@ -137,7 +140,7 @@ void Solver::init_mesh() {
         }
         // The block is freed before the Mesh is built, so a deeper halo (see
         // halo_too_shallow) reads it again; it keeps the partition
-        DistributedMesh setup(conjugate ? conjugate->split(read_mesh_block(input), true, nccl_exchange)
+        DistributedMesh setup(conjugate ? conjugate->split(read_mesh_block(input), true, nccl_exchange, input)
                                         : read_mesh_block(input),
                               Mesh::periodic_pairs(input));
         if (!block_owners) {

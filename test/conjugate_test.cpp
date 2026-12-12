@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -121,8 +122,9 @@ struct Temperatures {
     double interface_heat = 0.0;       // into the solid since the start
 };
 
-/** @brief The temperatures of every rank's owned cells after the run, gathered. */
-Temperatures run_case(const std::string & input) {
+/** @brief The temperatures of every rank's owned cells after the run, gathered, and their largest error from exact(x, y). */
+Temperatures run_case(const std::string & input,
+                      const std::function<double(double, double)> & exact = [](double x, double) { return exact_T(x); }) {
     Solver solver;
     EXPECT_EQ(solver.init(parse_toml(input)), 0);
     solver.run();
@@ -137,22 +139,106 @@ Temperatures run_case(const std::string & input) {
         for (uint8_t i = 0; i < N_DIM; i++) kinetic += std::pow(double(solver.h_conservatives(c, 1 + i)), 2);
         const double e = (double(solver.h_conservatives(c, N_DIM + 1)) - 0.5 * kinetic / rho) / rho;
         const double T = e * (double(solver.get_physics().gamma) - 1.0) / R;
-        local.insert(local.end(), {0.0, double(mesh.h_global_cell(c)), T, double(mesh.h_cell_coords(c, 0))});
+        local.insert(local.end(), {0.0, double(mesh.h_global_cell(c)), T, double(mesh.h_cell_coords(c, 0)),
+                                   double(mesh.h_cell_coords(c, 1))});
     }
     const ConjugateHeatTransfer & cht = *solver.get_conjugate();
     const Mesh & s_mesh = cht.solid().get_mesh();
     const auto T_s = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), cht.solid().temperature);
     for (uint32_t c = 0; c < s_mesh.n_owned(); c++) {
-        local.insert(local.end(), {1.0, double(s_mesh.h_global_cell(c)), double(T_s(c)), double(s_mesh.h_cell_coords(c, 0))});
+        local.insert(local.end(), {1.0, double(s_mesh.h_global_cell(c)), double(T_s(c)), double(s_mesh.h_cell_coords(c, 0)),
+                                   double(s_mesh.h_cell_coords(c, 1))});
     }
     out.interface_heat = cht.interface_heat();
     const std::vector<double> all = solver.is_distributed() ? comm::allgatherv(local) : local;
-    for (size_t i = 0; i + 3 < all.size(); i += 4) {
+    for (size_t i = 0; i + 4 < all.size(); i += 5) {
         (all[i] == 0.0 ? out.gas : out.solid)[uint64_t(all[i + 1])] = all[i + 2];
-        out.error = std::max(out.error, std::abs(all[i + 2] - exact_T(all[i + 3])));
+        out.error = std::max(out.error, std::abs(all[i + 2] - exact(all[i + 3], all[i + 4])));
     }
     return out;
 }
+
+// The annulus: gas for r in [1/2, 1] inside a solid ring for r in [1, 3/2], k as in the composite wall,
+// between T = 1.5 at r = 1/2 and T = 1 at r = 3/2
+constexpr double R_IN = 0.5, R_MID = 1.0, R_OUT = 1.5;
+
+/** @brief The exact steady temperature of the annulus: ln r on either side, the heat per length the same. */
+double annulus_T(const double x, const double y) {
+    const double r = std::hypot(x, y);
+    const double Q = (T_LEFT - T_RIGHT) / (std::log(R_MID / R_IN) / K_GAS + std::log(R_OUT / R_MID) / K_SOLID);
+    const double T_mid = T_LEFT - Q * std::log(R_MID / R_IN) / K_GAS;
+    return r < R_MID ? T_LEFT - Q * std::log(r / R_IN) / K_GAS : T_mid - Q * std::log(r / R_MID) / K_SOLID;
+}
+
+/**
+ * @brief Gmsh 2.2 file of the annulus: n_t quadrilaterals around, n_r across the gas and n_r across the ring,
+ *        cell zones "gas" and "ring", face zones "inner", "outer" and "solid_interface" (the circle between
+ *        gas and ring), each a circle of Gmsh lines of the given order (1 to 3) whose extra nodes lie on it.
+ */
+std::string annulus(const uint32_t n_t, const uint32_t n_r, const uint32_t order) {
+    std::ostringstream s;
+    s.precision(17);
+    const uint32_t rings = 2 * n_r + 1;
+    auto id = [&](uint32_t i, uint32_t j) { return j * n_t + i % n_t + 1; };
+    auto radius = [&](uint32_t j) { return j <= n_r ? R_IN + (R_MID - R_IN) * j / n_r : R_MID + (R_OUT - R_MID) * (j - n_r) / n_r; };
+    std::vector<std::string> nodes, elements;
+    for (uint32_t j = 0; j < rings; j++) {
+        for (uint32_t i = 0; i < n_t; i++) {
+            const double t = 2.0 * M_PI * i / n_t;
+            std::ostringstream n;
+            n.precision(17);
+            n << id(i, j) << " " << radius(j) * std::cos(t) << " " << radius(j) * std::sin(t) << " 0";
+            nodes.push_back(n.str());
+        }
+    }
+    for (const auto & [tag, j] : {std::pair<int, uint32_t>{1, 0}, {2, n_r}, {3, 2 * n_r}}) {
+        for (uint32_t i = 0; i < n_t; i++) {
+            std::string e = std::string(order == 1 ? "1" : order == 2 ? "8" : "26") + " 2 " + std::to_string(tag) + " " +
+                            std::to_string(tag) + " " + std::to_string(id(i, j)) + " " + std::to_string(id(i + 1, j));
+            for (uint32_t k = 1; k < order; k++) {
+                const double t = 2.0 * M_PI * (i + double(k) / order) / n_t;
+                std::ostringstream n;
+                n.precision(17);
+                n << nodes.size() + 1 << " " << radius(j) * std::cos(t) << " " << radius(j) * std::sin(t) << " 0";
+                nodes.push_back(n.str());
+                e += " " + std::to_string(nodes.size());
+            }
+            elements.push_back(e);
+        }
+    }
+    for (uint32_t j = 0; j + 1 < rings; j++) {
+        for (uint32_t i = 0; i < n_t; i++) {
+            elements.push_back("3 2 " + std::string(j < n_r ? "4" : "5") + " 1 " + std::to_string(id(i, j)) + " " +
+                               std::to_string(id(i + 1, j)) + " " + std::to_string(id(i + 1, j + 1)) + " " +
+                               std::to_string(id(i, j + 1)));
+        }
+    }
+    s << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n5\n1 1 \"inner\"\n1 2 \"solid_interface\"\n"
+      << "1 3 \"outer\"\n2 4 \"gas\"\n2 5 \"ring\"\n$EndPhysicalNames\n$Nodes\n" << nodes.size() << "\n";
+    for (const std::string & n : nodes) s << n << "\n";
+    s << "$EndNodes\n$Elements\n" << elements.size() << "\n";
+    for (size_t k = 0; k < elements.size(); k++) s << k + 1 << " " << elements[k] << "\n";
+    s << "$EndElements\n";
+    return s.str();
+}
+
+/** @brief The annulus case on mesh: the composite wall's gas and solid, with its walls on the circles. */
+std::string annulus_case(const std::string & mesh, const std::string & run, const std::string & extra = "") {
+    std::string s = composite_wall(mesh, run, extra);
+    replace_once(s, "name = \"left\"", "name = \"inner\"");
+    replace_once(s, "[[boundaries]]\nname = \"bottom\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n", "");
+    replace_once(s, "name = \"right\"", "name = \"outer\"");
+    replace_once(s, "[[solid_boundaries]]\nname = \"bottom\"\ntype = \"adiabatic\"\n"
+                    "[[solid_boundaries]]\nname = \"top\"\ntype = \"adiabatic\"\n", "");
+    replace_once(s, "zone = \"wall\"", "zone = \"ring\"");
+    return s;
+}
+
+/** @brief [[mesh.curved]] circles on the annulus's three zones. */
+const std::string ANNULUS_CIRCLES =
+    "[[mesh.curved]]\nzone = \"inner\"\ntype = \"circle\"\ncenter = [0.0, 0.0]\nradius = 0.5\n"
+    "[[mesh.curved]]\nzone = \"solid_interface\"\ntype = \"circle\"\ncenter = [0.0, 0.0]\nradius = 1.0\n"
+    "[[mesh.curved]]\nzone = \"outer\"\ntype = \"circle\"\ncenter = [0.0, 0.0]\nradius = 1.5\n";
 
 } // namespace
 
@@ -327,6 +413,71 @@ TEST(ConjugateTest, DistributedRunIsTheSerialRun) {
     expect_matches_serial(composite_wall(mesh, "n_steps = 40\ncfl = 0.8\n"));
 }
 
+/** @brief The area of every rank's owned cells of the flow and of the solids, after the setup. */
+std::array<double, 2> annulus_areas(const std::string & input) {
+    Solver solver;
+    EXPECT_EQ(solver.init(parse_toml(input)), 0);
+    const auto area = [&](const Mesh & m) {
+        double A = 0.0;
+        for (uint32_t c = 0; c < m.n_owned(); c++) A += double(m.h_cell_volume(c));
+        return solver.is_distributed() ? comm::allreduce(A, comm::Op::SUM) : A;
+    };
+    return {area(*solver.get_mesh()), area(solver.get_conjugate()->solid().get_mesh())};
+}
+
+// The circle between gas and ring is curved on both sides, from the mesh
+// file's interface zone or [[mesh.curved]]: the gas and the ring are the
+// exact annuli, whose areas the cells' curved rules give to roundoff, so the
+// two meshes tile the domain with neither gap nor overlap. Straight solid
+// faces (curved geometry applied to the flow alone) leave the ring the
+// polygon's area, 2.9e-3 short on 48 cells around.
+TEST(ConjugateTest, CurvedInterfaceIsCurvedOnBothSides) {
+    const std::string linear = write_temp_shared("mallard_cht_annulus_48_1.msh", annulus(48, 2, 1));
+    const std::string run = "n_steps = 1\ncfl = 0.8\n";
+    const double gas = M_PI * (R_MID * R_MID - R_IN * R_IN), ring = M_PI * (R_OUT * R_OUT - R_MID * R_MID);
+    const auto projected = annulus_areas(annulus_case(linear, run, ANNULUS_CIRCLES));
+    const double roundoff = std::max(1e-12, 100.0 * double(std::numeric_limits<rtype>::epsilon()));
+    EXPECT_NEAR(projected[0], gas, roundoff * gas);
+    EXPECT_NEAR(projected[1], ring, roundoff * ring);
+    // Cubic lines through the circle: the areas within the cubic's own error, 1e-7 here
+    const std::string cubic = write_temp_shared("mallard_cht_annulus_48_3.msh", annulus(48, 2, 3));
+    const auto from_file = annulus_areas(annulus_case(cubic, run));
+    EXPECT_NEAR(from_file[0], gas, 1e-6 * gas);
+    EXPECT_NEAR(from_file[1], ring, 1e-6 * ring);
+    const auto straight = annulus_areas(annulus_case(linear, run));
+    EXPECT_GT(ring - straight[1], 1e-3 * ring);
+}
+
+// Gas and ring conduct in series to the exact ln r profiles, with the
+// interface curved on both sides by quadratic lines of the mesh file: the
+// largest error, 0.75% of the drop on 24 cells around, falls at second order
+// as the mesh is halved (1.91). Fails if the curved interface's faces lose
+// their pairing or their heat flows, or its cells' geometry disagrees between
+// the sides at first order.
+TEST(ConjugateTest, CurvedInterfaceConvergesAtSecondOrder) {
+    std::vector<double> errors;
+    for (const uint32_t n : {1u, 2u}) {
+        const std::string mesh = write_temp_shared("mallard_cht_annulus_" + std::to_string(24 * n) + "_2.msh",
+                                                   annulus(24 * n, 3 * n, 2));
+        errors.push_back(run_case(annulus_case(mesh, "t_stop = 30.0\ncfl = 0.8\n", "[solid]\nheat_capacity_scale = 0.1\n"),
+                                  annulus_T).error);
+    }
+    std::cout << "annulus errors " << errors[0] << ", " << errors[1] << ", order " << std::log2(errors[0] / errors[1])
+              << std::endl;
+    EXPECT_LT(errors[0], 0.03 * (T_LEFT - T_RIGHT));
+    EXPECT_GT(std::log2(errors[0] / errors[1]), 1.8);
+}
+
+// The curved geometry of the solids does not depend on their partition:
+// every rank count gives the serial run bit for bit, with the interface
+// curved from the mesh file and the ring's outer circle by [[mesh.curved]].
+TEST(ConjugateTest, DistributedCurvedRunIsTheSerialRun) {
+    const std::string mesh = write_temp_shared("mallard_cht_annulus_24_2.msh", annulus(24, 3, 2));
+    expect_matches_serial(annulus_case(mesh, "n_steps = 40\ncfl = 0.8\n",
+                                       "[[mesh.curved]]\nzone = \"outer\"\ntype = \"circle\"\ncenter = [0.0, 0.0]\n"
+                                       "radius = 1.5\n"));
+}
+
 // The input's mistakes are errors that name the key. Fails if one of them
 // runs instead.
 TEST(ConjugateTest, InputMistakesAreReported) {
@@ -361,6 +512,13 @@ TEST(ConjugateTest, InputMistakesAreReported) {
     std::string table = good;
     replace_once(table, "conductivity = 0.5\n", "conductivity_table = [[1.5, 0.4], [1.0, 0.6]]\n");
     fails(table, "conductivity_table");
+    // A zone of the mesh file named solid_interface holds faces that are not between the flow and the solids
+    std::string named = strip(8);
+    replace_once(named, "\"right\"", "\"solid_interface\"");
+    const std::string misnamed = write_temp_shared("mallard_cht_misnamed.msh", named);
+    std::string outer = composite_wall(misnamed, run);
+    replace_once(outer, "[[solid_boundaries]]\nname = \"right\"\ntype = \"fixed_temperature\"\ntemperature = 1\n", "");
+    fails(outer, "lies between the flow and no solid, or a solid and no flow");
 }
 
 // Data of the theory manual's figures (tools/docs/conjugate.py), one JSON line
