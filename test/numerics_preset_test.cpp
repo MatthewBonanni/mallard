@@ -200,6 +200,7 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"detonation_2d/input.toml", "reacting", 2, DETONATION_INIT + "u = [0.0, 0.0]\n", {}, ""},
     {"detonation_3d/input_2d.toml", "reacting", 2, DETONATION_INIT + "u = [0.0, 0.0]\n", {}, ""},
     {"double_mach/input.toml", "second_order", 2, "", {}, ""},
+    {"droplet_breakup/input.toml", "second_order", 2, "", {}, ""},
     {"flame_2d/input.toml", "reacting", 2, "", {}, ""},
     {"flame_2d/unity/input.toml", "reacting", 2, "", {}, ""},
     {"flame_outflow/input.toml", "reacting", 2, "", {}, ""},

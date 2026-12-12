@@ -17,6 +17,7 @@
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
+  "examples/droplet_breakup/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",

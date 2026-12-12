@@ -106,7 +106,7 @@ time_interval = 0.1
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 6 more.
+and 7 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -677,6 +677,7 @@ with those that left the domain, were lost or stuck (`PARTICLE_REMOVED`).
 | `velocity` | gas velocity | Initial velocity |
 | `evaporation` | `"abramzon_sirignano"` | `"abramzon_sirignano"` or `"d2_law"` |
 | `flash_boiling` | `"adachi"` | [Flash boiling](#flash-boiling) of superheated droplets: `"adachi"` or `"none"` |
+| `breakup` | none | [Secondary breakup](#secondary-breakup): a table with `model = "tab"` or `"kh_rt"` |
 | `minimum_diameter` | `diameter / 100` | Droplets below it are removed (their remains go to the gas with two-way coupling) |
 | `drag`, `gravity`, `forces`, `coupling`, `weight`, `deposition_width` | | As for [solid particles](#solid-particles) and [two-way coupling](#two-way-coupling) |
 
@@ -692,7 +693,7 @@ with those that left the domain, were lost or stuck (`PARTICLE_REMOVED`).
 | `boiling_pressure` | 101325 Pa | Pressure of the boiling point |
 | `critical_temperature`, `critical_pressure` | required without `fluid` | Critical point; above the boiling point |
 | `antoine` | the table, or Clausius-Clapeyron | `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)` |
-| `viscosity`, `conductivity`, `surface_tension` | the tables, or none | For particle expressions (`MU_P`, `K_P`, `SIGMA_P`) |
+| `viscosity`, `conductivity`, `surface_tension` | the tables, or none | For particle expressions (`MU_P`, `K_P`, `SIGMA_P`); `viscosity` and `surface_tension` for [breakup](#secondary-breakup) |
 
 Particle expressions read the droplet's temperature `T_P`, its diameter `D_P`,
 density `RHO_P`, the liquid's viscosity `MU_P`, conductivity `K_P` and surface
@@ -808,6 +809,113 @@ boiling (Adachi et al.)`).
   relaxes in about 1 ms, a 5 µm one in 0.1 ms. Larger steps integrate it
   exponentially, stably, but with the error of a relaxation time frozen over
   the step.
+
+### Secondary breakup
+
+```toml
+[particles]
+type = "droplet"
+diameter = 200e-6
+temperature = 300.0
+velocity = [0.0, 0.0]          # released at rest into a fast stream
+
+[particles.liquid]
+fluid = "water"                # or give viscosity and surface_tension
+species = "H2O"
+
+[particles.breakup]
+model = "kh_rt"                # or "tab"
+```
+
+A droplet that moves fast through the gas is torn into smaller ones once the
+aerodynamic pressure on it beats its surface tension, measured by the Weber
+number `We = rho_g U^2 r / sigma`, `U` its speed relative to the gas and `r`
+its radius. This is secondary breakup, the step from the large drops of a jet's
+breakup to the fine spray that evaporates and burns. `[particles.breakup]`
+gives droplets one of two models:
+
+- `"tab"`: the Taylor analogy breakup of
+  [O'Rourke and Amsden (1987)](../references.md#orourke-amsden-1987). Each droplet
+  carries the distortion of its surface, a damped spring driven by the gas;
+  when it reaches the breakup amplitude the droplet breaks up into children of
+  a Sauter mean radius set by its energy of oscillation, drawn at random from
+  their size distribution. Below `We = 6` (from rest) droplets do not break up.
+  Suited to low Weber numbers: drops dripping or shed into a cross flow.
+- `"kh_rt"`: the Kelvin-Helmholtz/Rayleigh-Taylor wave model of
+  [Reitz (1987)](../references.md#reitz-1987) and
+  [Beale and Reitz (1999)](../references.md#beale-reitz-1999). The fastest
+  Kelvin-Helmholtz wave on the droplet strips mass off it continuously, at a
+  rate set by `B1`, into small droplets of `B0` times its wavelength: each
+  time the stripped mass reaches `shed_fraction` (3%) of the parcel's mass, it
+  leaves as a new child parcel of those droplets, and the parent parcel keeps
+  its droplets, smaller. A Rayleigh-Taylor wave on a droplet's decelerating
+  front, once shorter than the droplet and grown for `C_tau / Omega_RT`,
+  breaks it at once into children of half the wave's length. The model of
+  high-pressure fuel sprays.
+
+When a parcel's droplets break up whole (TAB, Rayleigh-Taylor) they take the
+size of the children, and its weight (droplets per parcel) grows so that it
+keeps its mass, momentum, and energy exactly; a child parcel takes the
+stripped mass at its parent's velocity and temperature, which conserves them
+as exactly. Child parcels take free slots: by default `capacity` leaves room
+for `1 / shed_fraction` (33) children per seeded parcel, and a run whose
+children find no free slot stops, asking for more. Their ids derive from their
+parent's id and its count of children, and child parcels strip in place
+rather than shed children of their own. Breakup happens after each step, in the
+gas the droplet saw in the step's last stage, and with the step's `dt`; it
+needs the liquid's `viscosity` and `surface_tension` (a
+[named liquid](#named-liquids) has them). TAB's children are drawn from
+counter-based random numbers keyed by `seed`, the parcel's id, and its state,
+so they are the same on any rank count, with or without step graphs, and
+across restarts, which keep each droplet's distortion (TAB), and the growth
+time of its Rayleigh-Taylor wave and its stripped mass (KH-RT).
+
+| `[particles.breakup]` key | Default | Meaning |
+|---|---|---|
+| `model` | required | `"tab"` or `"kh_rt"` |
+| `seed` | 0 | (`"tab"`) Seed of the children's sizes |
+| `B0` | 0.61 | (`"kh_rt"`) Children's radius over the Kelvin-Helmholtz wavelength |
+| `B1` | 40 | (`"kh_rt"`) Kelvin-Helmholtz breakup time constant: the larger, the slower the stripping |
+| `C_RT` | 0.1 | (`"kh_rt"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT` |
+| `C_tau` | 1 | (`"kh_rt"`) Rayleigh-Taylor breakup time, in units of the wave's growth time `1 / Omega_RT` |
+| `shed_fraction` | 0.03 | (`"kh_rt"`) Stripped mass, as a fraction of the parcel's mass when stripping began, that leaves as a child parcel; between 0 and 1 |
+
+![Left: the TAB breakup time of a 200 µm water droplet released into air at 65 to 300 m/s against the Weber number, Mallard runs on the closed form of the damped oscillator. Right: the droplet's diameter at 100 m/s with TAB, which breaks it up once at 55 µs, and with KH-RT, whose Kelvin-Helmholtz stripping sheds child parcels of 0.4 of its diameter from 22 µs and whose Rayleigh-Taylor breakups take it to 0.047 of its diameter by 90 µs](../images/guide/particle_breakup-light.svg#gh-light-mode-only)
+![Left: the TAB breakup time of a 200 µm water droplet released into air at 65 to 300 m/s against the Weber number, Mallard runs on the closed form of the damped oscillator. Right: the droplet's diameter at 100 m/s with TAB, which breaks it up once at 55 µs, and with KH-RT, whose Kelvin-Helmholtz stripping sheds child parcels of 0.4 of its diameter from 22 µs and whose Rayleigh-Taylor breakups take it to 0.047 of its diameter by 90 µs](../images/guide/particle_breakup-dark.svg#gh-dark-mode-only)
+
+*A 200 µm water droplet released at rest into air at 300 K and one atmosphere
+streaming past it (Mallard runs, `dt = 0.1 µs`). Left: with TAB it breaks up
+when its distortion first reaches the breakup amplitude, 103 µs after its
+release at 65 m/s (`We = 6.9`) and 17 µs at 300 m/s (`We = 147`), 0.4% to 1.4%
+later than the closed form of the damped oscillator in a stream of constant
+speed (line), since the droplet picks up speed meanwhile; there is no breakup
+below `We = 6`. Right: at 100 m/s TAB breaks it up once, into children of 0.23
+times its diameter (this parcel's draw); with KH-RT the Kelvin-Helmholtz
+stripping sheds child parcels of 0.40 times its diameter (dotted) from 22 µs,
+each taking 3% of its mass (with `B1 = 10`, four times as often), until the
+Rayleigh-Taylor wave on its front breaks it up, at 47 µs (45 µs with
+`B1 = 10`), and again as it and its children keep decelerating, down to 0.047
+times the diameter (the largest droplets, solid).*
+
+**Pitfalls (secondary breakup).**
+
+- `B1` depends on the injector: values from about 1 to 60 are used, and it is
+  tuned to match a spray's measured liquid length. `B0`, `C_RT` and `C_tau`
+  are rarely changed.
+- A parcel stands for droplets of one size: TAB's children of one parcel share
+  one drawn size, and Rayleigh-Taylor breakup gives all of a parcel's droplets
+  the children's size; the distribution of sizes comes from many parcels and,
+  with KH-RT, from their child parcels. Those multiply the parcels, and the
+  cost, by up to `1 / shed_fraction`: a larger `shed_fraction` sheds fewer,
+  larger child parcels.
+- TAB's children get no velocity normal to the relative velocity (O'Rourke and
+  Amsden's spray-angle term): it would change the parcel's momentum, which
+  breakup here conserves exactly.
+- The time step resolves breakup: TAB integrates the oscillator exactly over a
+  step and finds the first time the distortion reaches the breakup amplitude
+  within it, but the gas speed is frozen over the step; KH-RT's Rayleigh-Taylor
+  growth time is counted in whole steps. Steps much shorter than the breakup
+  time (tens of microseconds for 100 µm drops at 100 m/s) are accurate.
 
 ### Named liquids
 
@@ -1290,7 +1398,7 @@ interval = 100
 [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex),
 [`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step),
 [`particle_wake`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-wake)
-and 3 more.
+and 4 more.
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field

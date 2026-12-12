@@ -8,6 +8,7 @@
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/detonation_1d/input.toml",
+  "examples/droplet_breakup/input.toml",
   "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",

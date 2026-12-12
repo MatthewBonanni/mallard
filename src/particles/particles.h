@@ -31,6 +31,7 @@
 #include "gradient.h"
 #include "input.h"
 #include "particle_cloud.h"
+#include "particle_breakup.h"
 #include "particle_coupling.h"
 #include "particle_crossings.h"
 #include "particle_evaporation.h"
@@ -293,12 +294,17 @@ class Particles {
         bool droplets() const { return is_droplet; }
 
         /**
-         * @brief After a step, before relocate(): remove the droplets below the minimum diameter, and with
-         *        two-way coupling give the gas state their remaining mass (as vapor), momentum and energy,
-         *        deposited as couple() deposits (capturable).
+         * @brief After a step, before relocate(): break the droplets up (a parcel then holds more, smaller
+         *        droplets of the same mass, momentum and energy, or sheds a child parcel of the mass Kelvin-Helmholtz
+         *        waves stripped, into a free slot), remove the droplets below the minimum
+         *        diameter, and with two-way coupling give the gas state their remaining mass (as vapor), momentum
+         *        and energy, deposited as couple() deposits (capturable).
          * @param exchange Fills the halo cells of a State from their owners.
+         * @param accepted On the device, 0 after a rejected step, whose droplets do not break up (nullptr:
+         *        accepted).
          */
-        void remove_evaporated(const State & state, const std::function<void(const State &)> & exchange);
+        void remove_evaporated(const State & state, const std::function<void(const State &)> & exchange,
+                               const rtype * accepted = nullptr);
 
         /** @brief Whether the particles act on the gas (coupling = "two-way"): couple() after velocity(). */
         bool two_way() const { return coupled; }
@@ -521,7 +527,7 @@ class Particles {
         void inject(rtype t_now);
         void inject(const rtype * t_now);
 
-        /** @brief Throw if injected particles found no free slot on some rank (collective). */
+        /** @brief Throw if injected or shed particles found no free slot on some rank (collective). */
         void check_capacity() const;
 
         /** @brief The injectors, as mallard check reports them. */
@@ -658,12 +664,21 @@ class Particles {
         rtype weight = 1.0_r;  // particles per parcel
         particles::Solid solid;
         particles::Droplet droplet;
+        particles::Breakup breakup;
         std::string vapor_name;
         std::string liquid_tables;  // the setup log's line of a library liquid's tables
         double minimum_diameter = 0.0;
         Kokkos::View<rtype **, Kokkos::LayoutRight> scalars;  // (cell, k): mass fractions of the gas (mixtures)
         Kokkos::View<double **, Kokkos::LayoutRight> work;    // (slot, species): droplets' work memory
         Kokkos::View<rtype **, Kokkos::LayoutRight> cell_fractions;  // (slot, species): their cells' Y, for MDOT_P
+        // Child parcels of Kelvin-Helmholtz stripping
+        Kokkos::View<double *[2]> shedding;  // (slot): Breakup::Split child and shed
+        Kokkos::View<uint32_t *> shed_list, shed_free;  // (k): shedding slots, free slots
+        Kokkos::View<uint32_t[2]> shed_counts;  // shedding slots, free slots
+        Kokkos::View<uint64_t> shed_overflow;   // child parcels that found no free slot
+
+        /** @brief Put the child parcels breakup marked in shedding into free slots (capturable). */
+        void shed_children();
         particles::Deposition deposition;
         particles::Quantities quantities;
         particles::ParticleProbes probes;

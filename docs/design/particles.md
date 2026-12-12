@@ -532,6 +532,45 @@ is evaluated at `min(T_p, T_crit)`, and seeded temperatures must be below
 `T_crit`. Real-fluid surface equilibrium, multicomponent liquids, internal
 conduction and evaporation of droplets touching walls are left out.
 
+## Secondary breakup (#761)
+
+`particles::Breakup` (`particle_breakup.h`) breaks droplets up after the step,
+at the start of `remove_evaporated`. Three decisions shape it.
+
+**Whole breakup keeps the parcel; stripping sheds child parcels.** Breakup of
+a parcel's droplets into children of radius `r_c` (TAB, Rayleigh-Taylor)
+scales their `M`, `P` and `E` by `f = (r_c / r)^3` and the weight by `1 / f`,
+so the parcel keeps its mass, momentum and energy to round-off. Kelvin-Helmholtz
+stripping, which leaves the parent drop and makes a cloud of small ones, sheds
+child parcels instead (Reitz's picture): the stripped fraction accumulates in
+the parcel's state, without moving mass, until it reaches `shed_fraction` of
+the mass when stripping began; `shed_children()` then lists the shedding slots
+and the free slots by two scans (as injection does) and copies each parent's
+row into a free slot with its values scaled to the child's droplets, the
+parent keeping `1 - sigma` of its own. A parent whose child finds no slot is
+left as it was and counted, and `check_capacity()` stops the run, so mass is
+never held outside a parcel. Ids must not depend on ranks or slot order, and
+restart files store them as doubles: a child is
+`CHILD_ID + (parent << 16) + k` (`CHILD_ID = 2^52`, `k` its parent's count of
+children, kept in its state), and children strip in place rather than shed,
+which bounds the ids. The default capacity is `1 + 1 / shed_fraction` times
+the seeded parcels. Children leave at their parent's velocity (no TAB or KH
+normal velocity, which would change a parcel's momentum).
+
+**Per-droplet state in the properties.** TAB's distortion and its rate, and
+KH-RT's time of Rayleigh-Taylor growth, live in columns 2 and up of `props`
+(`n_props = 2 + n_state()`), relocated and migrated with the weight and written
+to restart files as `PARTICLE_BREAKUP`. TAB's child radius is drawn from
+counter-based random numbers keyed by the seed, the id and the droplet's mass
+bits, so the draw is the same on any rank count and in the step graph.
+
+**Accepted steps only.** The gas, deceleration and step size come from the
+last stage (`W_point`) and the step's starting slots (`U`, `V`, `TAU`, `DT`).
+A step that the controller rejects is retried within the recorded graph, so
+`remove_evaporated` takes the controller's device flag (`accepted_device()`)
+and breaks nothing up after a rejected step; the host path calls it only
+after the accepted retry.
+
 ## Particle probes (#756)
 
 A probe samples on the host after a step it is due at: the gas at the
@@ -646,6 +685,8 @@ each output.
 - **Of #760:** multicomponent liquids, internal conduction, real-fluid
   (supercritical) droplets, the species composition reconstructed to the
   droplet's position, wall films, and a ledger term for the droplets.
+- **Of #761:** normal velocities of children (in opposite pairs, to conserve momentum), grandchildren, breakup of
+  wall films, and validation against measured spray penetration (#765).
 - **Of #756:** probes through surfaces (fluxes of particles), histograms, the
   residence time per visit and visit counts, crossings located within a stage,
   and probes staged in the step graph.

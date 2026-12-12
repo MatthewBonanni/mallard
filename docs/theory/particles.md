@@ -1161,6 +1161,158 @@ order in space where the velocity and pressure the droplet reads are of the
 reconstruction's order: reconstructing the species to the droplet's position
 would need their gradients at every stage.
 
+## Secondary breakup
+
+`[particles.breakup]` breaks droplets up by the gas's aerodynamic forces, with
+one of two models of the literature; both act on parcels, after each step.
+The gas is that of the step's last stage at the droplet: its density
+$\rho_g$, and the droplet's speed relative to it $U = \lvert\mathbf{u} -
+\mathbf{v}\rvert$. The liquid's density, viscosity $\mu_l$ and surface tension
+$\sigma$ are at the droplet's temperature, and $r = d/2$; the Weber number is
+$We = \rho_g U^2 r / \sigma$.
+
+**Parcels.** A parcel of weight $w$ (droplets) whose droplets break up into
+children of radius $r_c < r$ becomes a parcel of the same droplets' mass
+fraction $f = (r_c/r)^3$: each droplet's mass, momentum and energy are
+multiplied by $f$ and the weight divided by it. Velocity and temperature are
+unchanged, and so are the parcel's mass, momentum and energy, to round-off
+(one product and one quotient). A child parcel that takes the fraction
+$\sigma$ of a parcel's mass in droplets of radius $r_c$ gets the parent's
+values times $(r_c/r)^3$ and the weight $w\sigma (r/r_c)^3$, while the
+parent's values are multiplied by $1 - \sigma$: the two together keep the
+parent's mass, momentum and energy to round-off, at its velocity and
+temperature. The gas receives nothing, so gas and droplets together conserve
+everything they did without breakup. Breakup after a rejected step
+(error-controlled steps) is skipped.
+
+**Taylor analogy breakup** ([O'Rourke and Amsden 1987](../references.md#orourke-amsden-1987)).
+The droplet's distortion $y = x / (C_b r)$, $x$ the displacement of its
+equator, is a forced, damped oscillator,
+
+$$
+\begin{equation}
+\ddot y = \frac{C_F}{C_b}\frac{\rho_g U^2}{\rho_l r^2} - \frac{C_k \sigma}{\rho_l r^3}\,y - \frac{C_d \mu_l}{\rho_l r^2}\,\dot y,
+\label{eq:tab}
+\end{equation}
+$$
+
+with $C_F = 1/3$, $C_k = 8$, $C_d = 5$, $C_b = 1/2$, which breaks up when
+$y$ reaches 1. Its equilibrium is $We_c = C_F We / (C_k C_b) = We / 12$; from
+rest it overshoots to $2 We_c$ undamped, so droplets break up above $We = 6$.
+Over a step the coefficients are frozen at the step's end and eq.
+$\eqref{eq:tab}$ is solved exactly,
+$y(t) = We_c + e^{-t/t_d}\left(a \cos\omega t + b \sin\omega t\right)$ with
+$1/t_d = C_d \mu_l / (2\rho_l r^2)$,
+$\omega^2 = C_k\sigma/(\rho_l r^3) - 1/t_d^2$, $a = y_0 - We_c$ and
+$b = (\dot y_0 + a/t_d)/\omega$: stable for any step, and exact for a droplet
+in a steady stream. The largest $y$ within the step is at its end or at the
+first maximum; if it reaches 1, the time it does is found by bisection and
+$\dot y$ taken there. Droplets with $\omega^2 \le 0$ do not oscillate and are
+left at $y = 0$. The children's Sauter mean radius is set by the energy of
+the oscillation,
+
+$$
+\begin{equation}
+r_{32} = \frac{r}{1 + \dfrac{8K}{20} + \dfrac{\rho_l r^3 \dot y^2}{\sigma}\dfrac{6K - 5}{120}}, \quad K = \frac{10}{3},
+\label{eq:tab-r32}
+\end{equation}
+$$
+
+and their sizes follow a $\chi^2$ distribution of that Sauter mean radius
+(by number $\propto e^{-3 r_c / r_{32}}$). Each parcel draws its children's
+radius from the distribution by mass, $\propto r_c^3 e^{-3 r_c / r_{32}}$ (a
+gamma distribution of shape 4, the sum of four exponential draws), so that
+the parcels together carry the mass in the right sizes; draws above the
+parent's radius are drawn again. The random numbers are counter-based
+(SplitMix64) and keyed by `seed`, the parcel's id and the bits of its mass,
+so they do not depend on the rank, the thread or the order of kernels. After
+breakup $y = \dot y = 0$. O'Rourke and Amsden also give the children a
+velocity normal to the relative velocity, $C_b r \dot y$, in a random
+direction; Mallard leaves it out, since a parcel takes one direction for all
+its children and would gain momentum.
+
+**Kelvin-Helmholtz/Rayleigh-Taylor** ([Reitz 1987](../references.md#reitz-1987);
+[Beale and Reitz 1999](../references.md#beale-reitz-1999)). Reitz's fit of
+the wavelength $\Lambda$ and growth rate $\Omega$ of the fastest
+Kelvin-Helmholtz wave on a liquid column in gas,
+
+$$
+\begin{equation}
+\frac{\Lambda}{r} = 9.02\,\frac{(1 + 0.45\,Oh^{1/2})(1 + 0.4\,Ta^{0.7})}{(1 + 0.87\,We^{1.67})^{0.6}}, \qquad
+\Omega \sqrt{\frac{\rho_l r^3}{\sigma}} = \frac{0.34 + 0.38\,We^{1.5}}{(1 + Oh)(1 + 1.4\,Ta^{0.6})},
+\label{eq:kh}
+\end{equation}
+$$
+
+with $Oh = \sqrt{We_l}/Re_l$, $We_l = \rho_l U^2 r/\sigma$,
+$Re_l = \rho_l U r / \mu_l$ and $Ta = Oh\sqrt{We}$, strips the droplet
+toward children of radius $r_c = B_0 \Lambda$:
+$\mathrm{d}r/\mathrm{d}t = -(r - r_c)/\tau_{KH}$,
+$\tau_{KH} = 3.726\,B_1 r / (\Lambda\Omega)$. Over a step, with $r_c$ and
+$\tau_{KH}$ frozen, $r_s \leftarrow r_c + (r_s - r_c)\,e^{-\Delta t/\tau_{KH}}$,
+exact and stable, where $r_s$ is the radius the droplet would have after the
+stripping so far; a droplet with $r_c \ge r_s$ is not stripped. The stripped
+fraction $\sigma = 1 - (r_s/r)^3$ of the droplet's mass is kept per droplet
+and stays in it until $\sigma m \ge$ `shed_fraction` $\times\, m_0$, $m_0$ the
+droplet's mass when it began to be stripped; it then leaves as a child parcel
+of droplets of radius $r_c$ (above) and $\sigma$ restarts, as in Reitz's
+model, where the stripped mass forms new parcels once it is a few percent of
+the parent's (Beale and Reitz). Each parcel thus sheds at most
+$1/$`shed_fraction` child parcels. A child parcel's id is
+$2^{52} + 2^{16}\,\mathrm{id} + k$ for the parent's $k$-th child, unique and
+exact in the double of the restart files, so it depends on neither rank nor
+order; child parcels are stripped in place, $r \leftarrow r_s$ each step,
+rather than shed children of their own. The droplet's
+front, decelerated at $g = U/\tau$ ($\tau$ its velocity relaxation time at
+the step's start), carries Rayleigh-Taylor waves of fastest wave number and
+growth rate
+
+$$
+\begin{equation}
+K_{RT} = \sqrt{\frac{g(\rho_l - \rho_g)}{3\sigma}}, \qquad
+\Omega_{RT} = \sqrt{\frac{2}{3\sqrt3\,\sigma}\frac{\left(g(\rho_l - \rho_g)\right)^{3/2}}{\rho_l + \rho_g}}.
+\label{eq:rt}
+\end{equation}
+$$
+
+While their half wavelength $\pi C_{RT}/K_{RT}$ is below $r$, the time they
+have grown is counted (per droplet, kept across restarts); once it exceeds
+$C_\tau/\Omega_{RT}$ the droplet breaks up into children of that radius and
+the count restarts, and its stripped mass with it, instead of being stripped
+in that step.
+$B_0 = 0.61$, $C_{RT} = 0.1$ and $C_\tau = 1$ are the usual constants; $B_1$
+depends on the injector (about 1 to 60) and defaults to 40.
+
+**What breakup here is not.** Child parcels leave at their parent's velocity,
+without the velocity normal to the relative velocity some implementations
+add, and TAB and Rayleigh-Taylor breakup create no parcels (a parcel's
+droplets all take one size). The breakup is that of isolated droplets: no collisions or coalescence, no
+primary atomization of a liquid core (the parcels start as droplets), and no
+effect of nearby droplets on the gas the breakup sees beyond the coupling's.
+
+![Left: the distortion of the Taylor analogy from rest, undamped, for Weber numbers 3.6 to 12; it reaches the breakup amplitude 1 only above We = 6. Right: Reitz's Kelvin-Helmholtz children's radius B0 Lambda / r and growth rate against the gas Weber number for Ohnesorge numbers 0, 0.1 and 1](../images/theory/particle_breakup_models-light.svg#gh-light-mode-only)
+![Left: the distortion of the Taylor analogy from rest, undamped, for Weber numbers 3.6 to 12; it reaches the breakup amplitude 1 only above We = 6. Right: Reitz's Kelvin-Helmholtz children's radius B0 Lambda / r and growth rate against the gas Weber number for Ohnesorge numbers 0, 0.1 and 1](../images/theory/particle_breakup_models-dark.svg#gh-dark-mode-only)
+
+*Left: eq. $\eqref{eq:tab}$ from rest without damping, $y = We_c(1 - \cos\omega t)$:
+it reaches 1 (crosses) only for $We > 6$, the sooner the larger $We$. Right:
+eq. $\eqref{eq:kh}$: children smaller than the droplet ($B_0\Lambda/r < 1$,
+below the dotted line) from $We \approx 3$, and a growth rate that rises as
+$We^{1.5}$; viscosity (the Ohnesorge number) lengthens the waves and slows
+them.*
+
+**Validation.** The tests check eq. $\eqref{eq:tab}$'s exact integration and
+breakup time against its closed form, and a run's breakup time against it
+(within 2%, the droplet accelerating meanwhile); the children's Sauter radius
+of 2025 parcels against that of the truncated distribution (within 5%, about
+1.6% statistical); the first child parcel's time against the stripping law
+(within 5% and a step), its droplets' radius against $B_0\Lambda$ of eq.
+$\eqref{eq:kh}$ to round-off and its mass against the parent's loss, and the
+later children's 3% each; the Rayleigh-Taylor breakup time and child radius against eq.
+$\eqref{eq:rt}$ (within 3%, from the deceleration over a step); and
+conservation of mass, momentum and energy of a two-way coupled closed box to
+round-off. Spray penetration and drop sizes against experiments are
+[#765](https://github.com/MatthewBonanni/mallard/issues/765)'s.
+
 ## Statistics of the particles on the gas
 
 `[[statistics.conditional]]` with `particles = true` samples the particles

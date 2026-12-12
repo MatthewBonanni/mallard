@@ -60,6 +60,8 @@ class StepController {
 
         /** @brief Device address of the (local, then global) error, for reductions across ranks. */
         rtype * error_device() const { return state.data() + ERROR; }
+        /** @brief Device address of whether the last step was accepted (1) or rejected (0). */
+        const rtype * accepted_device() const { return state.data() + ACCEPTED; }
 
         /**
          * @brief Accepts or rejects the step of size dt (read from dt_device

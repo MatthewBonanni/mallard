@@ -7,6 +7,7 @@
  ],
  "docs": "docs/input.md#particlesprobes",
  "set_in": [
+  "examples/droplet_breakup/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",
