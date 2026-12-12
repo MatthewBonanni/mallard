@@ -15,33 +15,26 @@ profile averaged over the first part of the window, to show convergence.
 
 Reference data (--retau 180, 395 or 590: Re_tau = 178.12, 392.24 or 587.19; Phys. Fluids 11, 943, doi:10.1063/1.869966;
 method of Kim, Moin & Moser, J. Fluid Mech. 177, 133, doi:10.1017/S0022112087000892):
-chan<case>.means and chan<case>.reystress from the Turbulence Mapping data archive,
-read from --mkm (downloaded there if missing).
+chan<case>.means and chan<case>.reystress of the Turbulence Mapping data archive,
+copied unchanged into tools/post/mkm (--mkm reads another directory).
 """
 import argparse
 import os
 import sys
 import tomllib
-import urllib.request
 
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../setup"))
 from channel_init import grid, nodes  # noqa: E402
 
-MKM_URL = "https://turbulence.oden.utexas.edu/data/MKM/chan{0}/profiles/"
+MKM_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mkm")
 MKM_RE_TAU = {180: 178.12, 395: 392.24, 590: 587.19}
 
 
-def mkm(directory, case=180):
-    os.makedirs(directory, exist_ok=True)
-    data = {}
-    for kind in ("means", "reystress"):
-        name = f"chan{case}.{kind}"
-        path = os.path.join(directory, name)
-        if not os.path.exists(path):
-            urllib.request.urlretrieve(MKM_URL.format(case) + name, path)
-        data[kind] = np.loadtxt(path, comments="#")
+def mkm(directory=MKM_DIR, case=180):
+    data = {kind: np.loadtxt(os.path.join(directory, f"chan{case}.{kind}"), comments="#")
+            for kind in ("means", "reystress")}
     m, r = data["means"], data["reystress"]
     return {"y": m[:, 0], "yp": m[:, 1], "U": m[:, 2], "uu": r[:, 2], "vv": r[:, 3], "ww": r[:, 4],
             "uv": r[:, 5], "Re_tau": MKM_RE_TAU[case], "Ub": np.trapezoid(m[:, 2], m[:, 0])}
@@ -91,7 +84,7 @@ def main():
     ap.add_argument("--t-end", type=float, help="end of the averaging window (the profile's time; default: last force)")
     ap.add_argument("--half", help="profile over the first part of the window")
     ap.add_argument("--half-label", default="first part of the window", help="legend of --half")
-    ap.add_argument("--mkm", default=os.path.expanduser("~/.cache/mallard/mkm"))
+    ap.add_argument("--mkm", default=MKM_DIR, help="directory of the MKM profiles")
     ap.add_argument("--retau", type=int, default=180, choices=sorted(MKM_RE_TAU), help="MKM case to compare with")
     ap.add_argument("--out", default="channel.png")
     args = ap.parse_args()
