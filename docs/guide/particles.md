@@ -106,7 +106,7 @@ time_interval = 0.1
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 5 more.
+and 6 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -658,7 +658,8 @@ at other temperatures follows Kirchhoff's law and the liquid and the gas share
 one energy reference. The saturation pressure is Clausius-Clapeyron's through
 the boiling point, or Antoine's with `antoine`. A droplet at or above the
 boiling temperature boils: the heat it receives evaporates it and its superheat
-relaxes to the boiling temperature at its heating rate. Above the critical
+relaxes to the boiling temperature at its heating rate, and far faster by
+[flash boiling](#flash-boiling). Above the critical
 pressure the boiling temperature is the critical temperature, and the
 properties of a droplet driven past the critical temperature are those at it.
 
@@ -675,6 +676,7 @@ with those that left the domain, were lost or stuck (`PARTICLE_REMOVED`).
 | `temperature` | required | Initial temperature, below `critical_temperature` |
 | `velocity` | gas velocity | Initial velocity |
 | `evaporation` | `"abramzon_sirignano"` | `"abramzon_sirignano"` or `"d2_law"` |
+| `flash_boiling` | `"adachi"` | [Flash boiling](#flash-boiling) of superheated droplets: `"adachi"` or `"none"` |
 | `minimum_diameter` | `diameter / 100` | Droplets below it are removed (their remains go to the gas with two-way coupling) |
 | `drag`, `gravity`, `forces`, `coupling`, `weight`, `deposition_width` | | As for [solid particles](#solid-particles) and [two-way coupling](#two-way-coupling) |
 
@@ -708,6 +710,104 @@ writes the vapor source per volume and time.
 carries the vapor `Y_H2O` (left) downstream of the droplets, which lag behind
 it, and the shear tilts the trails; `PARTICLE_SOURCE_RHOY_H2O` (right) is
 each droplet's evaporation rate spread over the deposition width.*
+
+### Flash boiling
+
+```toml
+[initialize]
+p = 5000.0                     # a low-pressure chamber: water boils at 306 K (antoine)
+T = 306.0
+X = { N2 = 1.0 }
+
+[particles]
+type = "droplet"
+diameter = 50e-6
+temperature = 346.0            # 40 K superheated
+flash_boiling = "adachi"       # the default; "none" turns it off
+```
+
+A droplet hotter than the boiling temperature at the gas pressure is
+superheated, and it boils from inside: vapor bubbles nucleate in the liquid
+and take its excess heat, so it cools to the boiling temperature and
+evaporates the matching mass in milliseconds rather than at the pace the gas
+heats it. This is flash boiling, the regime of fuel injected hot into a
+low-pressure intake (GDI engines at part load), of cryogenic propellants
+(liquid oxygen, liquid methane) injected into the near vacuum of upper stages
+and in-space engines, and of hot water sprayed into a vacuum chamber (flash
+desalination, spray cooling). It needs no real-fluid thermodynamics: the gas
+stays an ideal-gas mixture, and the liquid's saturation curve and latent heat
+decide where it starts.
+
+**The model** ([Adachi et al. 1997](../references.md#adachi-1997),
+[Zuo et al. 2000](../references.md#zuo-2000)). A boiling droplet, at
+`T_p > T_b(p)`, evaporates at
+
+```text
+mdot = (Q + M c_l (T_p - T_b) / tau_h + pi d^2 h(T_p - T_b) (T_p - T_b)) / L(T_b)
+```
+
+the surface evaporation of the heat `Q` from the gas, the relaxation of its
+superheat at its heating rate `1 / tau_h`, and the flash rate: the heat the
+superheated liquid gives its bubbles across the droplet's surface, at Adachi
+et al.'s coefficient
+
+| Superheat `T_p - T_b` | `h` (W/m²/K) |
+|---|---|
+| below 5 K | `760 dT^0.26` |
+| 5 to 25 K | `27 dT^2.33` |
+| above 25 K | `13800 dT^0.39` |
+
+joined where the branches cross (5.01 and 24.9 K), so that `h` is continuous
+and the flash rate grows smoothly from zero with the superheat, with no
+threshold to tune: for a 50 µm water droplet in gas at rest it is 0.7 times the
+heating rate at 1 K of superheat, 5 times at 10 K and 54 times at 40 K. A droplet below its boiling temperature is
+untouched, bit for bit, so flash boiling changes no result of a run whose
+droplets never superheat. The gas pressure that sets `T_b(p)` is the droplet's,
+reconstructed to its position like the velocity.
+
+![A 50 µm water droplet released 10, 20, 40, and 80 K superheated into nitrogen at 5 kPa and its boiling temperature: with flash boiling its superheat halves in 0.3 to 7 ms, without it in 21 ms, and it loses the adiabatic flash fraction of its mass](../images/guide/flash_boiling-light.svg#gh-light-mode-only)
+![A 50 µm water droplet released 10, 20, 40, and 80 K superheated into nitrogen at 5 kPa and its boiling temperature: with flash boiling its superheat halves in 0.3 to 7 ms, without it in 21 ms, and it loses the adiabatic flash fraction of its mass](../images/guide/flash_boiling-dark.svg#gh-dark-mode-only)
+
+*A 50 µm water droplet at rest released 10, 20, 40, and 80 K above its
+boiling temperature at 5 kPa (306.1 K, Antoine) into nitrogen at rest at that
+pressure and temperature, which gives it no heat (Mallard runs, the
+[`flash_boiling`](https://matthewbonanni.github.io/mallard/docs/examples/#flash-boiling) example's case). With flash boiling
+(solid) the superheat halves in 6.6, 1.8, 0.49, and 0.34 ms, the faster the
+hotter, where without it (dashed; the four coincide) it relaxes at the
+heating rate alone and halves in 21 ms. The markers are the model's equations
+integrated with SciPy (film conductivity from Cantera), within 0.4% of the
+runs. Whatever the rate, the droplet's energy balance fixes its mass at every
+temperature, `M / M0 = exp(-c_l (T0 - T_p) / L)`: the runs follow it within
+2e-8, and end at the adiabatic flash fraction `1 - exp(-c_l dT0 / L)`
+(dotted), 1.7% to 13% of the mass.*
+
+`mallard check` reports the largest superheat of the droplets at the start
+(`droplet superheat` in its Resolution section), how many are superheated
+and whether they flash-boil, or, if none is, the boiling temperature at the
+lowest gas pressure of the domain. The setup log names the model (`flash
+boiling (Adachi et al.)`).
+
+**Pitfalls (flash boiling).**
+
+- Adachi et al.'s coefficient is a fit to nucleate boiling, not a property of
+  the liquid: it is the same for every liquid, and it has not been validated
+  against single superheated droplets (see the
+  [theory](../theory/particles.md#evaporating-droplets)). Flash boiling's
+  breakup of the droplet by its bubbles is not modeled: the droplet keeps its
+  identity and shrinks.
+- Superheat is measured from the boiling temperature at the gas pressure, so
+  a saturation curve given by a constant `latent_heat` (Clausius-Clapeyron
+  through one boiling point) misplaces it far from that point: at 5 kPa,
+  Clausius-Clapeyron through water's normal boiling point gives 303.5 K where
+  water boils at 306.0 K, and at 1 kPa 275.9 K against 280.1 K. Give
+  `antoine`, or a [named liquid](#named-liquids), for wide ranges.
+- Below the triple-point pressure (near vacuum), the saturation curve of a
+  named liquid ends at the triple point: droplets boil down to the triple
+  temperature, and do not freeze.
+- The time step resolves the flash: a 50 µm water droplet 80 K superheated
+  relaxes in about 1 ms, a 5 µm one in 0.1 ms. Larger steps integrate it
+  exponentially, stably, but with the error of a relaxation time frozen over
+  the step.
 
 ### Named liquids
 
@@ -1190,7 +1290,7 @@ interval = 100
 [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex),
 [`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step),
 [`particle_wake`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-wake)
-and 2 more.
+and 3 more.
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field

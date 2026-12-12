@@ -19,6 +19,7 @@
   "examples/channel_inlet_data/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/flame_outflow/input.toml",
+  "examples/flash_boiling/input.toml",
   "examples/forced_inlet/input.toml",
   "examples/heated_duct/closed.toml",
   "examples/heated_duct/closed_upt.toml",

@@ -8,6 +8,7 @@
  "docs": "docs/input.md#particles",
  "required": true,
  "set_in": [
+  "examples/flash_boiling/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
   "examples/tracer_vortex/input.toml",

@@ -8,6 +8,7 @@
  "required": true,
  "set_in": [
   "examples/droplet_turbulence/input.toml",
+  "examples/flash_boiling/input.toml",
   "examples/methane_spray/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",

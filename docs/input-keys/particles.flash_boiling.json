@@ -1,0 +1,15 @@
+{
+ "default": "\"adachi\"",
+ "dims": [
+  2
+ ],
+ "set_in": [
+  "examples/flash_boiling/input.toml",
+  "tools/dev/catalog_inputs/2d/droplets.toml"
+ ],
+ "type": "string",
+ "values": [
+  "adachi",
+  "none"
+ ]
+}

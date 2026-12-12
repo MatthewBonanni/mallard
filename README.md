@@ -55,6 +55,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 - Tracers on the high-order velocity; solid particles with compressible and rarefied drag, lift, and heat transfer
 - Evaporating droplets (d²-law, Abramzon-Sirignano) of named CoolProp liquids
+- [Flash boiling](https://matthewbonanni.github.io/mallard/docs/guide/particles/#flash-boiling) of superheated droplets, for hot fuel and cryogens in low-pressure chambers
 - Two-way coupling conserving momentum and energy to round-off; wall bounces and deposition
 - Injectors at points, boundaries, and regions; bitwise identical on any rank count
 

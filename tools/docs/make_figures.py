@@ -30,6 +30,7 @@ import domains
 import effective_resolution
 import entropy_flux
 import flamelet
+import flash_boiling
 import geometry
 import gui_mockups
 import high_order_cost
@@ -88,6 +89,7 @@ def main():
     effective_resolution.figures()
     entropy_flux.figures()
     flamelet.figures()
+    flash_boiling.figures(args.mallard)
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()
     high_order_cost.figures()

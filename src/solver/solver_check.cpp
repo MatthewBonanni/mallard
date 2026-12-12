@@ -1211,6 +1211,7 @@ void Solver::check_particles(CheckReport & r) {
                       "): the point-particle model takes the gas at a particle to be undisturbed by it; coarsen "
                       "the mesh there or use smaller particles");
     }
+    if (particles->droplets()) check_superheat(r);
     update_particle_fields();
     double largest = particle_fields.is_allocated() ? largest_in_column(particle_fields, mesh->n_owned(), 0) : 0.0;
     if (is_distributed()) largest = comm::allreduce(largest, comm::Op::MAX);
@@ -1221,6 +1222,46 @@ void Solver::check_particles(CheckReport & r) {
                                   "the model leaves out, matter there",
                                   largest, particles::VOLUME_FRACTION_LIMIT));
     }
+}
+
+namespace {
+
+/** @brief The lowest pressure of the first n cells' primitive state. */
+double lowest_pressure(const Kokkos::View<rtype *[N_CONSERVATIVE]> & W, const uint32_t n) {
+    rtype p_low = std::numeric_limits<rtype>::max();
+    gated::parallel_reduce("lowest_pressure", n, KOKKOS_LAMBDA(const uint32_t c, rtype & m) {
+        m = Kokkos::fmin(m, W(c, N_DIM + 1));
+    }, Kokkos::Min<rtype>(p_low));
+    return static_cast<double>(p_low);
+}
+
+} // namespace
+
+void Solver::check_superheat(CheckReport & r) {
+    compute_cell_W();
+    const particles::Superheat h = particles->superheat(W_cells, true);
+    double p_min = lowest_pressure(W_cells, mesh->n_owned());
+    if (is_distributed()) p_min = comm::allreduce(p_min, comm::Op::MIN);
+    const std::string boiling = "the boiling temperature is " + logging::format("%.4g", particles->boiling_temperature(p_min)) +
+                                " K at the lowest gas pressure, " + logging::format("%.4g", p_min) + " Pa";
+    const std::string regime = particles->flash_boiling() ? "flash boiling (Adachi et al.)"
+                                                          : "no flash boiling (flash_boiling = \"none\")";
+    CheckEstimate e;
+    e.id = "droplet_superheat";
+    e.quantity = "droplet superheat T_p - T_b(p)";
+    e.units = "K";
+    if (h.droplets == 0) {
+        e.basis = "no droplets at the start; droplets above the boiling temperature at their gas pressure "
+                  "boil, with " + regime + "; " + boiling;
+    } else if (h.superheated == 0) {
+        e.value = 0.0;
+        e.basis = "no droplet above the boiling temperature at its cell's pressure: surface evaporation; " + boiling;
+    } else {
+        e.value = h.largest;
+        e.basis = logging::count(h.superheated, "droplet") + " of " + std::to_string(h.droplets) +
+                  " above the boiling temperature at their cell's pressure: " + regime;
+    }
+    r.resolution.push_back(std::move(e));
 }
 
 namespace {
