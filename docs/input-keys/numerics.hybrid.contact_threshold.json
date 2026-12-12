@@ -1,0 +1,12 @@
+{
+ "default": "0.05",
+ "description": "Contact sensor: a cell is also upwind where `psi = h_s |s|`, `s = grad rho / rho - grad p / (gamma p)`, the relative change of the density at constant pressure across it, exceeds this value; `h_s` is the cell's mean width along `s`, its volume over its projected area (a stretched cell's width across the front, not `V^(1/d)`; on simplices 0.55-0.7 `V^(1/d)`). Contacts, thermal and flame fronts, which the compression sensor leaves central, then take the Riemann solver, and acoustic waves (`psi = 0`) stay central. 0.02 brings the contact of Sod's problem to the Riemann solver's error and keeps pressure uniform across an advected contact to 1e-5 instead of 1e-2; a larger value leaves more of a front central (a front resolved over `n` cells has `psi` about `ln(rho_1 / rho_2) / n`). Off where the thickened flame model thickens (`F > 1`): a thickened flame stays central. 0.01 upwinds a fifth of the faces of compressible turbulence (Mt = 0.6), 0.02 2%, 0.05 none, and 0.05 leaves wall-bounded LES unchanged ([flames and LES](docs/design/les.md#43-low-dissipation-convective-flux-decision-7)). 0 turns the contact sensor off. Default: 0.05 ([theory](docs/theory/fluxes.md#contact-sensor-and-smooth-blending))",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#numericshybrid",
+ "set_in": [
+  "examples/sod/hybrid.toml"
+ ],
+ "type": "number"
+}

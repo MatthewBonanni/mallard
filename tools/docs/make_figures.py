@@ -34,6 +34,7 @@ import geometry
 import gui_mockups
 import high_order_cost
 import high_order_view
+import hybrid_contact
 import inlets
 import jump_damping
 import lebesgue
@@ -92,6 +93,7 @@ def main():
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()
     high_order_cost.figures()
+    hybrid_contact.figures()
     inlets.figures()
     jump_damping.figures()
     lebesgue.figures()

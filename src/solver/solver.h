@@ -182,8 +182,9 @@ struct ConvectiveFluxFunctor;
 struct CentralStates;
 struct MixtureEntropyCells;
 
-/** @brief Default [numerics.hybrid] dilatation_scale (docs/design/les.md, section 4.3). */
+/** @brief Defaults of [numerics.hybrid] dilatation_scale and contact_threshold (docs/design/les.md, section 4.3). */
 inline constexpr double DEFAULT_DILATATION_SCALE = 1e-5;
+inline constexpr double DEFAULT_CONTACT_THRESHOLD = 0.05;
 
 /** @brief Whether some [[write_data]] of the input writes the variable. */
 bool writes_variable(const Input & input, const std::string & name);
@@ -1056,6 +1057,8 @@ class Solver {
         void add_radiation(StateView rhs, SpeciesView rhoY);
         void init_physics();
         void read_numerics();
+        /** @brief [numerics.hybrid] blending and contact_threshold. */
+        void read_hybrid_blending(const Input & hybrid_input);
         void init_numerics();
         /** @brief [numerics] viscous_gradients, checked against the reconstruction (teno: null unless TENO). */
         void read_viscous_gradients(const TENO * teno);
@@ -1649,6 +1652,8 @@ class Solver {
         bool hybrid_flux = false;           // [numerics] convective_flux = "hybrid" (docs/design/les.md, section 4.3)
         rtype hybrid_threshold = 0.65_r;
         rtype hybrid_floor = 0.0;
+        rtype hybrid_contact_threshold = 0.0;  // [numerics.hybrid] contact_threshold, 0: off
+        bool hybrid_smooth = false;            // [numerics.hybrid] blending = "smooth"
         rtype hybrid_dilatation_scale = static_cast<rtype>(DEFAULT_DILATATION_SCALE);
         CentralFlux hybrid_central = CentralFlux::RECONSTRUCTED;  // [numerics.hybrid] central
         TwoPointFlux hybrid_two_point = TwoPointFlux::KEEP;       // [numerics.hybrid] two_point
@@ -1688,6 +1693,7 @@ class Solver {
         Kokkos::View<rtype *> cfl_local;
         Kokkos::View<rtype *>::host_mirror_type h_cfl_local;
         Kokkos::View<rtype *>::host_mirror_type h_teno_sigma;
+        Kokkos::View<rtype *>::host_mirror_type h_cell_upwind;
         std::vector<State> solution_vec;
         std::vector<State> rhs_vec;
         RHSFunction rhs_func;
