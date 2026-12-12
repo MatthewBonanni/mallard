@@ -545,6 +545,9 @@ install(DIRECTORY templates examples mechanisms tools tutorials validation
 install(DIRECTORY docs/input-keys DESTINATION ${CMAKE_INSTALL_DATADIR}/mallard/docs)
 install(DIRECTORY schemas DESTINATION ${CMAKE_INSTALL_DATADIR}/mallard)
 install(FILES LICENSE NOTICE DESTINATION ${CMAKE_INSTALL_DOCDIR})
+# Tcl, read by Lmod and Environment Modules; it finds the prefix from its own path, four levels up
+configure_file(cmake/modulefile.in ${CMAKE_BINARY_DIR}/modulefile @ONLY)
+install(FILES ${CMAKE_BINARY_DIR}/modulefile DESTINATION share/modulefiles/mallard RENAME ${PROJECT_VERSION})
 install(DIRECTORY licenses DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 if(${PROJECT_NAME}_ENABLE_TESTS)
