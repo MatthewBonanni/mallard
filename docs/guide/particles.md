@@ -650,6 +650,10 @@ the heat only: Abramzon & Sirignano's blowing factor lowers the heat that
 reaches the surface, so the droplet is 4 K cooler and evaporates 22% more
 slowly.*
 
+The [single-droplet evaporation tutorial](../tutorials/droplet_evaporation.md) runs a 1.05 mm water
+droplet in dry air at 298 K against the d² law and Ranz & Marshall's measurements, and follows
+the heat-up of a droplet released colder.
+
 The heat into the liquid is `Q - mdot L(T_s)`, so a droplet heats or cools to
 its wet-bulb temperature, where the heat from the gas just evaporates it. The
 liquid has a constant density and specific heat; its enthalpy is that of the

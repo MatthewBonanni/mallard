@@ -558,6 +558,17 @@ TEST(DropletTest, UnsupportedInputIsRefusedNamingTheKey) {
     expect_error(replaced("specific_heat = 4216.0", "specific_heat = 42160.0"), "particles.liquid.specific_heat");
     expect_error(replaced("critical_temperature = 647.1", "critical_temperature = 350"), "particles.liquid.critical_temperature");
     expect_error(replaced("latent_heat = 2257000.0", "antoine = [1.0, 2.0]\nlatent_heat = 2257000.0"), "particles.liquid.antoine");
+    // Refused as droplets' injectors, not for the keys of one (a temperature is for heated solid particles)
+    try {
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(good + "[[particles.injectors]]\nname = \"cold\"\npoint = " + vector3(0.7, 0.5, 0.25) +
+                               "\ncount = 1\ntemperature = 275.0\n"));
+        ADD_FAILURE() << "no error for particles.injectors";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("particles.injectors: are not available for droplets"), std::string::npos)
+            << e.what();
+    }
     std::string no_liquid = good;
     no_liquid.erase(no_liquid.find("[particles.liquid]"));
     expect_error(no_liquid, "particles.liquid");

@@ -574,6 +574,14 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     }
     for (uint32_t c = 0; c < n_owned; c++) local_of_global.emplace(global_cell[c], c);
 
+    // Before the injectors read their keys, which would refuse those of droplets first
+    if (is_droplet && table.contains("injectors")) {
+        throw InputError(Diagnostic{.key = "particles.injectors",
+                                    .line = line_of(table, "injectors"),
+                                    .message = "are not available for droplets yet",
+                                    .fix = "Seed the droplets with points or a lattice",
+                                    .docs = DROPLET_DOCS});
+    }
     n_props = is_solid ? 2 : 0;
     default_diameter = solid.diameter;
     {
@@ -595,13 +603,6 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         defaults.temperature_given = T_given;
         defaults.temperature = T_seed;
         injectors.init(table, *mesh, regions, global_cell, distributed, defaults);
-    }
-    if (is_droplet && injects()) {
-        throw InputError(Diagnostic{.key = "particles.injectors",
-                                    .line = line_of(table, "injectors"),
-                                    .message = "are not available for droplets yet",
-                                    .fix = "Seed the droplets with points or a lattice",
-                                    .docs = DROPLET_DOCS});
     }
     const std::vector<Point> points = seed_points(table, injects());
     if (is_solid && !points.empty() && !(solid.diameter > 0.0_r)) {
