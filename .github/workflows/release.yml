@@ -15,7 +15,7 @@
 # on PyPI (mallard-python, mallard-solver and mallard-solver-cuda13, by trusted publishing: PyPI trusts this
 # repository's release.yml, no token).
 # To test a branch, run it without a version; it pushes nothing unless asked:
-#   gh workflow run release.yml --ref <branch>
+#   gh workflow run release.yml --ref <branch>            (-f only=wheel-cuda: the CUDA wheels alone)
 name: Release
 
 on:
@@ -29,6 +29,10 @@ on:
         description: Without a version, push the images, tagged with the branch name
         type: boolean
         default: false
+      only:
+        description: Without a version, run only this build (wheel-cuda, with the wheels its smoke test installs)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -65,6 +69,7 @@ jobs:
 
   cpu:
     needs: meta
+    if: inputs.version != '' || inputs.only == ''
     strategy:
       fail-fast: false
       matrix:
@@ -104,6 +109,7 @@ jobs:
 
   cuda:
     needs: meta
+    if: inputs.version != '' || inputs.only == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 340
     steps:
@@ -145,6 +151,7 @@ jobs:
   # system's MPI of the family in place of the archive's
   archive:
     needs: meta
+    if: inputs.version != '' || inputs.only == ''
     strategy:
       fail-fast: false
       matrix:
@@ -203,6 +210,7 @@ jobs:
   # new and mallard install verify, and on x86_64 Taylor-Green with the x86-64 and x86-64-v3 solvers, timed
   wheel:
     needs: meta
+    if: inputs.version != '' || inputs.only == '' || inputs.only == 'wheel-cuda'
     strategy:
       fail-fast: false
       matrix:
@@ -303,11 +311,9 @@ jobs:
 
   # The wheels of the solvers for NVIDIA GPUs, mallard-solver-cuda13 (docker/wheel_cuda.sh): manylinux_2_28 for
   # x86_64 and aarch64, built with CUDA 13.5 and GCC 15 on glibc 2.28. No GPU here: the build checks that the solvers
-  # carry PTX and no machine code; this installs the wheel with the same run's mallard-solver and mallard-python
-  # through the extra mallard-solver[cuda], runs the CUDA solvers up to Kokkos' initialization with the CUDA
-  # image's driver compatibility library, and checks that the commands fall back to the CPU solvers without a GPU
+  # carry PTX and no machine code, and wheel-cuda-smoke tests them
   wheel-cuda:
-    needs: [meta, wheel]
+    needs: meta
     strategy:
       fail-fast: false
       matrix:
@@ -338,6 +344,26 @@ jobs:
             PYTHON=/opt/python/cp312-cp312/bin/python JOBS=3 /src/docker/wheel_cuda.sh /src /src/out'
           sudo chown -R "$(id -u)" out
           ls -l out/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-cuda13-manylinux_2_28_${{ matrix.arch }}
+          path: out/mallard_solver_cuda13-*.whl
+
+  # The CUDA wheels installed with the same run's mallard-solver and mallard-python through the extra
+  # mallard-solver[cuda], in the CUDA runtime image without a GPU: the CUDA solvers start with no driver and run up
+  # to Kokkos' initialization with the image's driver compatibility library, and the commands fall back to the
+  # CPU solvers
+  wheel-cuda-smoke:
+    needs: [wheel, wheel-cuda]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-26.04 }
+          - { arch: aarch64, runner: ubuntu-26.04-arm }
+    runs-on: ${{ matrix.runner }}
+    name: wheel-cuda-smoke (manylinux_2_28_${{ matrix.arch }})
+    steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: wheel-*-manylinux_2_28_${{ matrix.arch }}
@@ -365,16 +391,12 @@ jobs:
             pip install -q uv && UV_TOOL_DIR=/tools UV_TOOL_BIN_DIR=/tool-bin \
               uv tool install -q --find-links /src/out "mallard-solver[cuda]"
             /tools/mallard-solver/bin/python -c "import mallard_cuda" && /tool-bin/mallard --version'
-          ls -l out/mallard_solver_cuda13-*.whl
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wheel-cuda13-manylinux_2_28_${{ matrix.arch }}
-          path: out/mallard_solver_cuda13-*.whl
 
   # The source archive (tools/dev/source_archive.sh), built and its Sod case run in a container
   # without network access, as on a machine that cannot download the dependencies
   source:
     needs: meta
+    if: inputs.version != '' || inputs.only == ''
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
@@ -408,6 +430,7 @@ jobs:
   # the package in spack/, then its standalone test and the smoke test
   spack:
     needs: meta
+    if: inputs.version != '' || inputs.only == ''
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
@@ -487,7 +510,7 @@ jobs:
   # The version's image tags, once every image, wheel and the Spack package pass, then the git tag and the draft
   # GitHub release
   publish:
-    needs: [meta, cpu, cuda, archive, source, wheel, wheel-cuda, spack]
+    needs: [meta, cpu, cuda, archive, source, wheel, wheel-cuda, wheel-cuda-smoke, spack]
     if: inputs.version != '' || inputs.push
     runs-on: ubuntu-26.04
     permissions:
