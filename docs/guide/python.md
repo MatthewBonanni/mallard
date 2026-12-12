@@ -683,6 +683,9 @@ solver.finish()
   `sink(message)` (`message.level`: `"info"`, `"warning"` or `"error"`;
   `message.code`, `message.text`) instead of the terminal;
   `set_log(lambda message: None)` silences it, `set_log(None)` prints again.
+- **Compatibility.** The package follows the C++ API's policy: until 1.0 a
+  minor release may change it, and the changelog says how
+  ([Compatibility](cpp_api.md#compatibility)).
 - **One session per process.** Kokkos starts once per process, and a process
   runs cases of one dimension: run others in another process
   (`multiprocessing`, a job array). The session ends when Python exits.
@@ -726,6 +729,8 @@ solver.finish()
 ## See also
 
 - [Python API](python_api.md): every function and class
+- [API cookbook](api_cookbook.md): parameter sweeps, coupling through callbacks, setting the state from external
+  data, notebooks and batch runs, from Python and C++
 - [From run to figure](../tutorials/post_processing.md): a tutorial that takes three runs from
   `mallard info` through `mallard post extract`, `post derive`, `post average` and `post convergence` to figures
   drawn with the package

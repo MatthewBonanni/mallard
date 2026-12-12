@@ -527,7 +527,7 @@ jobs:
         env:
           OMP_NUM_THREADS: 2
         run: |
-          python3 -m pip install -q --break-system-packages "./tools[xarray]" pytest
+          python3 -m pip install -q --break-system-packages "./tools[xarray]" pytest matplotlib
           PATH="$PWD/build/src:$PATH" python3 -m pytest -q test/python
       # Two copies of the suite at once, so tests that share a file path collide
       - name: Test (two at once)
