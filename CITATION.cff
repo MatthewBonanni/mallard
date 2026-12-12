@@ -47,6 +47,9 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.25078530
     description: "Version 0.12.0"
+  - type: doi
+    value: 10.5281/zenodo.25130398
+    description: "Version 0.12.1"
 url: "https://github.com/MatthewBonanni/mallard"
 repository-code: "https://github.com/MatthewBonanni/mallard"
 license: Apache-2.0
