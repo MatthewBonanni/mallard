@@ -591,3 +591,31 @@ def test_scheduler_configuration_errors(tmp_path, scheduler, extra, message):
     (tmp_path / "job.sh").write_text(JOB)
     with pytest.raises(spec.CampaignError, match=message):
         spec.load(case(tmp_path, text))
+
+
+def real_mallard(*argv, cwd):
+    env = dict(os.environ, MALLARD_PYTHON=sys.executable)
+    return subprocess.run([REAL, *map(str, argv)], cwd=cwd, env=env, capture_output=True, text=True)
+
+
+@pytest.mark.skipif(REAL is None, reason="needs a mallard build on PATH")
+@pytest.mark.parametrize("command", ["plan", "run", "status", "results", "convergence"])
+def test_mallard_campaign_takes_the_drivers_options(tmp_path, command):
+    help_page = real_mallard("campaign", command, "--help", cwd=tmp_path)
+    assert help_page.returncode == 0, help_page.stderr
+    listed = {w.split(",")[0] for line in help_page.stdout.splitlines() for w in line.split()[:1]
+              if line.startswith("  -") and w.startswith("--") and w != "--help"}
+    sub = campaign_main.parsers()[1][command]
+    driver = {s for a in sub._actions for s in a.option_strings if s.startswith("--") and s != "--help"}
+    assert listed == driver
+
+
+@pytest.mark.skipif(REAL is None, reason="needs a mallard build on PATH")
+def test_mallard_campaign_runs_the_driver_with_this_mallard(tmp_path):
+    (tmp_path / "input.toml").write_text(WAVE)
+    (tmp_path / "campaign.toml").write_text('base = "input.toml"\nlinks = []\n[run]\nthreads = 2\n'
+                                            '[[axis]]\nname = "physics.gamma"\nvalues = [1.4, 1.3]\n')
+    ran = real_mallard("campaign", "run", "campaign.toml", "--only", "*1.3", "--format", "json", cwd=tmp_path)
+    assert ran.returncode == 0, ran.stderr
+    rows = json.loads(ran.stdout)["points"]
+    assert [(r["name"], r["status"]) for r in rows] == [("gamma-1.3", "done")]

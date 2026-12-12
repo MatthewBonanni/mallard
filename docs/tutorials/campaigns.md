@@ -8,7 +8,7 @@ gives the observed order, the extrapolated value and the grid convergence index 
 number and the drag. The sweep takes about 35 minutes and the mesh study about 50 minutes on two CPU
 threads of a laptop, two points at a time.
 
-You will use: a campaign file (`[[axis]]`, `set`, `[[qoi]]`, `[run]`), `python -m mallard.campaign plan`, `run`,
+You will use: a campaign file (`[[axis]]`, `set`, `[[qoi]]`, `[run]`), `mallard campaign plan`, `run`,
 `status`, `results` and `convergence`, point directories that resume when run again, quantities of interest
 reduced from the forces file over a time window, with a confidence interval for a mean, and a mesh axis that
 makes each point's mesh with Gmsh. Files: [`tutorials/campaign/`](../../tutorials/campaign). Setup:
@@ -98,7 +98,7 @@ scale = 5.0
 - **The run.** Two points at a time on one thread each. `launcher = "slurm"` (or `pbs`, `kubernetes`) with
   a job script would submit each point as a job instead.
 
-`python -m mallard.campaign plan` writes the point directories and lists the points without running anything:
+`mallard campaign plan` writes the point directories and lists the points without running anything:
 
 ```text
 point   Re
@@ -118,11 +118,11 @@ that point alone.
 ## 3. Running and resuming
 
 ```bash
-python -m mallard.campaign run re_sweep.toml
+mallard campaign run re_sweep.toml
 ```
 
 runs the five points two at a time, each in its own directory with its log in `mallard.out`. While it
-runs, `python -m mallard.campaign status re_sweep.toml` in another terminal shows each point's state, the time it
+runs, `mallard campaign status re_sweep.toml` in another terminal shows each point's state, the time it
 has reached and its wall time; when it is done:
 
 ```text
@@ -137,7 +137,7 @@ Re-160  done    1         160  597.2     finished
 ```
 
 The state comes from each point's run record, `mallard.jsonl`, not from the driver's memory. Stop the
-driver (Ctrl-C, a lost connection, a job's time limit) and `python -m mallard.campaign run re_sweep.toml` again
+driver (Ctrl-C, a lost connection, a job's time limit) and `mallard campaign run re_sweep.toml` again
 skips the points that are done and runs the rest; a point that failed is run again from its newest restart
 file, up to `[run] retries` times. Change the campaign file after some points ran, a new value of `Re`
 say, and only the new points run; change the input of a point that already ran and the campaign stops
@@ -146,7 +146,7 @@ with an error instead of mixing two cases in one table, until `--force` moves th
 ## 4. Results
 
 ```bash
-python -m mallard.campaign results re_sweep.toml
+mallard campaign results re_sweep.toml
 ```
 
 computes the quantities of every point and writes them, one row per point, to `re_sweep.results.csv`:
@@ -202,8 +202,8 @@ directory before its first run, with `{1 / h}` replaced by the point's value. `c
 cell size by `refine`, so the three meshes have 6,708, 13,014 and 26,286 cells.
 
 ```bash
-python -m mallard.campaign run mesh_study.toml
-python -m mallard.campaign convergence mesh_study.toml
+mallard campaign run mesh_study.toml
+mallard campaign convergence mesh_study.toml
 ```
 
 `convergence` groups the points by the other axes (here there are none, so one group, `all`), and runs
@@ -244,7 +244,7 @@ sweep's Re = 100 point made again (the same mesh and input), and its drag, 1.368
   point, remapped onto its own mesh, instead of from the input's initial state: in a sweep the shedding
   is already established, and a point reaches its stationary window sooner.
 - **A cluster.** `[run] launcher = "slurm"` with `script = "job.sh"` (one of the
-  [job scripts](cluster.md)) submits each point as a job; `python -m mallard.campaign run --no-wait` returns once
+  [job scripts](cluster.md)) submits each point as a job; `mallard campaign run --no-wait` returns once
   they are submitted, and `status` follows them.
 - **Scripts.** Every command takes `--format json`, and the table is a CSV (or Parquet with `--output
   results.parquet`); [`plot_campaign.py`](../../tutorials/campaign/plot_campaign.py) draws the figures

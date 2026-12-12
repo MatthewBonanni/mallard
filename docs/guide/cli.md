@@ -151,75 +151,92 @@ restart file does.
 
 Commands:
   Run
-    mallard -i input.toml     Run a case
-    mallard ctl               Ask a running case for its status, a restart file
-                              or a stop, or change its settings, from anywhere
-    mallard reactor           Integrate a 0D reactor, or benchmark the chemistry
+    mallard -i input.toml         Run a case
+    mallard ctl                   Ask a running case for its status, a restart
+                                  file or a stop, or change its settings, from
+                                  anywhere
+    mallard reactor               Integrate a 0D reactor, or benchmark the
+                                  chemistry
+    mallard campaign plan         Write the case directory of every point of a
+                                  campaign (sweep, sample or refinement study)
+    mallard campaign run          Run the points of a campaign that are not
+                                  done, with retries; running it again resumes
+    mallard campaign status       The state of every point of a campaign: done,
+                                  running, failed, waiting or pending
+    mallard campaign results      One table of a campaign: each point's axis
+                                  values, quantities of interest and provenance
+    mallard campaign convergence  Observed order, extrapolated value and GCI of
+                                  each quantity of interest along a refinement
+                                  axis
   Set up
-    mallard new               Create a ready-to-run case from a template
-    mallard input upgrade     Bring an input file from an older release up to
-                              date
-    mallard input resolve     Write the input as a run uses it: every key
-                              explicit, defaults and preset included
+    mallard new                   Create a ready-to-run case from a template
+    mallard input upgrade         Bring an input file from an older release up
+                                  to date
+    mallard input resolve         Write the input as a run uses it: every key
+                                  explicit, defaults and preset included
   Inspect
-    mallard check             Set up a case without running it and report on it:
-                              keys, mesh, time step, memory, cost, environment
-    mallard info              What a mesh, snapshot, restart, probe or CSV file,
-                              or a run directory, holds
-    mallard list fields       The output fields there are, or exactly those of
-                              one case
-    mallard list species      The species of a case
-    mallard list keys         The input keys there are, or exactly those of one
-                              case: type, units, default, values
-    mallard files             The files a case reads, for copying it to another
-                              machine
-    mallard list units        The units quantities in input files take, with
-                              their dimensions and exact SI values
-    mallard list models       The gas models a case chooses between, and the
-                              keys that select each
-    mallard list expressions  The functions and constants of expressions, with
-                              their arguments
-    mallard list templates    The case templates of mallard new
-    mallard session           Hold a case and answer JSON-RPC requests on stdin
-                              and stdout: the interface for the GUI and scripts
-    mallard expression eval   Evaluate an expression for a key on a grid of its
-                              variables, as the solver does
-    mallard diff              Compare two solutions field by field: norms of the
-                              difference, where it is largest, bitwise
-    mallard table check       Check a flamelet table as a run reads it, and
-                              summarize it
+    mallard check                 Set up a case without running it and report on
+                                  it: keys, mesh, time step, memory, cost,
+                                  environment
+    mallard info                  What a mesh, snapshot, restart, probe or CSV
+                                  file, or a run directory, holds
+    mallard list fields           The output fields there are, or exactly those
+                                  of one case
+    mallard list species          The species of a case
+    mallard list keys             The input keys there are, or exactly those of
+                                  one case: type, units, default, values
+    mallard files                 The files a case reads, for copying it to
+                                  another machine
+    mallard list units            The units quantities in input files take, with
+                                  their dimensions and exact SI values
+    mallard list models           The gas models a case chooses between, and the
+                                  keys that select each
+    mallard list expressions      The functions and constants of expressions,
+                                  with their arguments
+    mallard list templates        The case templates of mallard new
+    mallard session               Hold a case and answer JSON-RPC requests on
+                                  stdin and stdout: the interface for the GUI
+                                  and scripts
+    mallard expression eval       Evaluate an expression for a key on a grid of
+                                  its variables, as the solver does
+    mallard diff                  Compare two solutions field by field: norms of
+                                  the difference, where it is largest, bitwise
+    mallard table check           Check a flamelet table as a run reads it, and
+                                  summarize it
   Mesh
-    mallard mesh convert      Write a mesh file, or the mesh of an input file,
-                              as a Mallard HDF5 mesh
+    mallard mesh convert          Write a mesh file, or the mesh of an input
+                                  file, as a Mallard HDF5 mesh
   Post
-    mallard post extract      Probes, region integrals and snapshots of existing
-                              output, as the run would have written them
-    mallard post derive       Derived fields of existing output (MACH, P0,
-                              Q_CRITERION, ...), as the run would have written
-                              them
-    mallard post average      Means, RMS, covariances, PDFs and conditional
-                              statistics over saved snapshots, as [statistics]
-                              keeps them
-    mallard post flame        Position, thermal thickness, consumption and
-                              displacement speed of a premixed flame in saved
-                              snapshots
-    mallard post signal       Spectrum, autocorrelation and window statistics of
-                              a column of a probe, force or integral file
-    mallard post convergence  Order of accuracy, extrapolated value and grid
-                              convergence index (GCI) of runs at several
-                              resolutions
+    mallard post extract          Probes, region integrals and snapshots of
+                                  existing output, as the run would have written
+                                  them
+    mallard post derive           Derived fields of existing output (MACH, P0,
+                                  Q_CRITERION, ...), as the run would have
+                                  written them
+    mallard post average          Means, RMS, covariances, PDFs and conditional
+                                  statistics over saved snapshots, as
+                                  [statistics] keeps them
+    mallard post flame            Position, thermal thickness, consumption and
+                                  displacement speed of a premixed flame in
+                                  saved snapshots
+    mallard post signal           Spectrum, autocorrelation and window
+                                  statistics of a column of a probe, force or
+                                  integral file
+    mallard post convergence      Order of accuracy, extrapolated value and grid
+                                  convergence index (GCI) of runs at several
+                                  resolutions
   Share
-    mallard pack              One archive that reproduces a run, with a manifest
-                              of hashes
+    mallard pack                  One archive that reproduces a run, with a
+                                  manifest of hashes
   Maintain
-    mallard install verify    Check that this install works here: its
-                              environment, and a quick run of every solver
-    mallard test              Run the unit and regression tests
-    mallard validate          Rerun validation cases and compare each published
-                              number with its reference
-    mallard completion        Print the shell completion script for bash, zsh or
-                              fish
-    mallard version           Print the version, or what this build supports
+    mallard install verify        Check that this install works here: its
+                                  environment, and a quick run of every solver
+    mallard test                  Run the unit and regression tests
+    mallard validate              Rerun validation cases and compare each
+                                  published number with its reference
+    mallard completion            Print the shell completion script for bash,
+                                  zsh or fish
+    mallard version               Print the version, or what this build supports
 
 Options:
   -i FILE                  The input file (TOML). Required.
@@ -373,6 +390,218 @@ Exit status:
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-reactor
 ```
 
+### mallard campaign
+
+```text
+Usage: mallard campaign <command> [options]
+
+Simulation campaigns: parameter sweeps and samples, refinement studies,
+continuation and quantities of interest.
+
+Commands:
+  mallard campaign plan           Write the case directory of every point of a
+                                  campaign (sweep, sample or refinement study)
+  mallard campaign run            Run the points of a campaign that are not
+                                  done, with retries; running it again resumes
+  mallard campaign status         The state of every point of a campaign: done,
+                                  running, failed, waiting or pending
+  mallard campaign results        One table of a campaign: each point's axis
+                                  values, quantities of interest and provenance
+  mallard campaign convergence    Observed order, extrapolated value and GCI of
+                                  each quantity of interest along a refinement
+                                  axis
+
+mallard campaign <command> --help shows the page of a command.
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign
+```
+
+### mallard campaign plan
+
+```text
+Usage: mallard campaign plan campaign.toml [--force] [--format text|json]
+
+Reads the campaign file: a base case, the axes it varies and how they are
+combined or sampled. Writes one case directory per point, its input.toml the
+base with the point's settings, and lists the points, running nothing. A point
+that already ran keeps its directory; one whose input the campaign changed is an
+error until --force moves it aside.
+
+Runs the campaign driver, python -m mallard.campaign, with the Python package
+this install has (share/mallard/tools) and this mallard for the runs. It needs
+Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The
+campaign file is described in docs/guide/campaigns.md.
+
+Options:
+  --force             Start afresh the points that already ran whose input the
+                      campaign changed (their directories are moved aside).
+  --format text|json  text: a table; json: one JSON object, for scripts.
+                      Default: text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard campaign plan sweep.toml
+  $ mallard campaign plan sweep.toml --format json
+
+Exit status:
+  0  planned
+  1  an error in the campaign file, or Python cannot be run
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign-plan
+```
+
+### mallard campaign run
+
+```text
+Usage: mallard campaign run campaign.toml [--only PATTERN] [--retry] [--concurrency N] [--no-wait]
+                           [--force] [--format text|json]
+
+Plans the campaign and runs every point that is not done, at most [run]
+concurrency at a time, on this machine or through Slurm, PBS or Kubernetes
+([run] launcher). A failed point is retried from its newest restart. A point
+continued from a finished neighbor ([continuation]) waits for it. Running it
+again after an interruption resumes: points done are skipped, points running are
+followed.
+
+Runs the campaign driver, python -m mallard.campaign, with the Python package
+this install has (share/mallard/tools) and this mallard for the runs. It needs
+Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The
+campaign file is described in docs/guide/campaigns.md.
+
+Options:
+  --force             Start afresh the points that already ran whose input the
+                      campaign changed (their directories are moved aside).
+  --only PATTERN      Only the points whose names match this shell pattern;
+                      repeat for several.
+  --retry             Run again the points that failed every attempt in an
+                      earlier run of the campaign.
+  --concurrency N     Points at a time. Default: [run] concurrency.
+  --no-wait           Return once the points that can start have started
+                      (submitted, with a scheduler); mallard campaign status
+                      follows them, and run again starts the rest.
+  --format text|json  text: a table; json: one JSON object, for scripts.
+                      Default: text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard campaign run sweep.toml
+  $ mallard campaign run sweep.toml --only 'Re-1*' --concurrency 4
+  $ mallard campaign run sweep.toml --no-wait
+
+Exit status:
+  0  every point is done (with --no-wait: none failed)
+  1  a point failed, an error in the campaign file, or Python cannot be run
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign-run
+```
+
+### mallard campaign status
+
+```text
+Usage: mallard campaign status campaign.toml [--only PATTERN] [--format text|json]
+
+Lists each point with its state, attempts, simulated time, wall time and
+outcome, from the point directories and the run records in them, without
+starting anything.
+
+Runs the campaign driver, python -m mallard.campaign, with the Python package
+this install has (share/mallard/tools) and this mallard for the runs. It needs
+Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The
+campaign file is described in docs/guide/campaigns.md.
+
+Options:
+  --only PATTERN      Only the points whose names match this shell pattern;
+                      repeat for several.
+  --format text|json  text: a table; json: one JSON object, for scripts.
+                      Default: text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard campaign status sweep.toml
+
+Exit status:
+  0  listed
+  1  an error in the campaign file, or Python cannot be run
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign-status
+```
+
+### mallard campaign results
+
+```text
+Usage: mallard campaign results campaign.toml [--only PATTERN] [--output FILE] [--format text|json]
+
+Computes each [[qoi]] of every point from the CSV files its run wrote (an
+expression of the columns over a time window, reduced to one number, with a 95%
+confidence interval for a mean) and writes one row per point with its axis
+values, status and provenance (input hash, run ID, Mallard version and git
+hash).
+
+Runs the campaign driver, python -m mallard.campaign, with the Python package
+this install has (share/mallard/tools) and this mallard for the runs. It needs
+Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The
+campaign file is described in docs/guide/campaigns.md.
+
+Options:
+  --only PATTERN      Only the points whose names match this shell pattern;
+                      repeat for several.
+  --output FILE       The table: .csv, or .parquet with pyarrow. Default:
+                      NAME.results.csv next to the campaign file NAME.toml.
+  --format text|json  text: a table; json: one JSON object, for scripts.
+                      Default: text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard campaign results sweep.toml
+  $ mallard campaign results sweep.toml --output sweep.parquet
+
+Exit status:
+  0  written
+  1  an error in the campaign file, or Python cannot be run
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign-results
+```
+
+### mallard campaign convergence
+
+```text
+Usage: mallard campaign convergence campaign.toml [--axis NAME] [--order P] [--format text|json]
+
+Groups the points by every axis but the refinement one (a mesh or time axis) and
+runs mallard post convergence on each group with the quantities of interest the
+campaign computes for them, so the observed order, Richardson extrapolation and
+grid convergence index come from one implementation.
+
+Runs the campaign driver, python -m mallard.campaign, with the Python package
+this install has (share/mallard/tools) and this mallard for the runs. It needs
+Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The
+campaign file is described in docs/guide/campaigns.md.
+
+Options:
+  --axis NAME         The refinement axis. Default: the campaign's only mesh or
+                      time axis.
+  --order P           The design order to compare with (mallard post convergence
+                      --order). Default: the runs' scheme's.
+  --format text|json  text: a table; json: one JSON object, for scripts.
+                      Default: text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard campaign convergence mesh_study.toml
+  $ mallard campaign convergence mesh_study.toml --order 2 --format json
+
+Exit status:
+  0  studied
+  1  a group could not be studied, an error in the campaign file, or Python cannot be run
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign-convergence
+```
+
 ### mallard new
 
 ```text
@@ -412,10 +641,10 @@ Usage: mallard input <command> [options]
 Commands on input files.
 
 Commands:
-  mallard input upgrade       Bring an input file from an older release up to
-                              date
-  mallard input resolve       Write the input as a run uses it: every key
-                              explicit, defaults and preset included
+  mallard input upgrade           Bring an input file from an older release up
+                                  to date
+  mallard input resolve           Write the input as a run uses it: every key
+                                  explicit, defaults and preset included
 
 mallard input <command> --help shows the page of a command.
 
@@ -789,18 +1018,18 @@ Catalogs: the fields, species, input keys, units, expression functions and case
 templates there are.
 
 Commands:
-  mallard list fields         The output fields there are, or exactly those of
-                              one case
-  mallard list species        The species of a case
-  mallard list keys           The input keys there are, or exactly those of one
-                              case: type, units, default, values
-  mallard list units          The units quantities in input files take, with
-                              their dimensions and exact SI values
-  mallard list models         The gas models a case chooses between, and the
-                              keys that select each
-  mallard list expressions    The functions and constants of expressions, with
-                              their arguments
-  mallard list templates      The case templates of mallard new
+  mallard list fields             The output fields there are, or exactly those
+                                  of one case
+  mallard list species            The species of a case
+  mallard list keys               The input keys there are, or exactly those of
+                                  one case: type, units, default, values
+  mallard list units              The units quantities in input files take, with
+                                  their dimensions and exact SI values
+  mallard list models             The gas models a case chooses between, and the
+                                  keys that select each
+  mallard list expressions        The functions and constants of expressions,
+                                  with their arguments
+  mallard list templates          The case templates of mallard new
 
 mallard list <command> --help shows the page of a command.
 
@@ -1120,8 +1349,8 @@ Usage: mallard expression <command> [options]
 Commands on expressions: evaluate one as the solver does.
 
 Commands:
-  mallard expression eval     Evaluate an expression for a key on a grid of its
-                              variables, as the solver does
+  mallard expression eval         Evaluate an expression for a key on a grid of
+                                  its variables, as the solver does
 
 mallard expression <command> --help shows the page of a command.
 
@@ -1268,8 +1497,8 @@ Usage: mallard table <command> [options]
 Commands on tables of tabulated chemistry (flamelet tables).
 
 Commands:
-  mallard table check         Check a flamelet table as a run reads it, and
-                              summarize it
+  mallard table check             Check a flamelet table as a run reads it, and
+                                  summarize it
 
 mallard table <command> --help shows the page of a command.
 
@@ -1325,8 +1554,8 @@ Usage: mallard mesh <command> [options]
 Commands on meshes.
 
 Commands:
-  mallard mesh convert        Write a mesh file, or the mesh of an input file,
-                              as a Mallard HDF5 mesh
+  mallard mesh convert            Write a mesh file, or the mesh of an input
+                                  file, as a Mallard HDF5 mesh
 
 mallard mesh <command> --help shows the page of a command.
 
@@ -1370,22 +1599,24 @@ averages of it, the speeds of a premixed flame in it, and the grid convergence
 of several runs.
 
 Commands:
-  mallard post extract        Probes, region integrals and snapshots of existing
-                              output, as the run would have written them
-  mallard post derive         Derived fields of existing output (MACH, P0,
-                              Q_CRITERION, ...), as the run would have written
-                              them
-  mallard post average        Means, RMS, covariances, PDFs and conditional
-                              statistics over saved snapshots, as [statistics]
-                              keeps them
-  mallard post flame          Position, thermal thickness, consumption and
-                              displacement speed of a premixed flame in saved
-                              snapshots
-  mallard post signal         Spectrum, autocorrelation and window statistics of
-                              a column of a probe, force or integral file
-  mallard post convergence    Order of accuracy, extrapolated value and grid
-                              convergence index (GCI) of runs at several
-                              resolutions
+  mallard post extract            Probes, region integrals and snapshots of
+                                  existing output, as the run would have written
+                                  them
+  mallard post derive             Derived fields of existing output (MACH, P0,
+                                  Q_CRITERION, ...), as the run would have
+                                  written them
+  mallard post average            Means, RMS, covariances, PDFs and conditional
+                                  statistics over saved snapshots, as
+                                  [statistics] keeps them
+  mallard post flame              Position, thermal thickness, consumption and
+                                  displacement speed of a premixed flame in
+                                  saved snapshots
+  mallard post signal             Spectrum, autocorrelation and window
+                                  statistics of a column of a probe, force or
+                                  integral file
+  mallard post convergence        Order of accuracy, extrapolated value and grid
+                                  convergence index (GCI) of runs at several
+                                  resolutions
 
 mallard post <command> --help shows the page of a command.
 
@@ -2085,8 +2316,8 @@ Usage: mallard install <command> [options]
 Commands on this install of Mallard.
 
 Commands:
-  mallard install verify      Check that this install works here: its
-                              environment, and a quick run of every solver
+  mallard install verify          Check that this install works here: its
+                                  environment, and a quick run of every solver
 
 mallard install <command> --help shows the page of a command.
 
