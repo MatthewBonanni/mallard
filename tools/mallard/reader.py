@@ -232,6 +232,40 @@ class File:
                         result.array(op, n[1].value, np.int64), result.array(cp, n[2].value, np.int64),
                         result.array(tp, n[3].value, np.uint8))
 
+    def to_xarray(self, fields=None):
+        """The file as an [xarray](https://docs.xarray.dev) `Dataset`, one variable per field (`fields`, a list
+        of names, selects some): over `time` and `cell` (`point` for probe files), and `component` (`x`, `y`,
+        `z`) for vectors; a table's columns over `row`. Each variable has its field's `units` and `long_name`
+        as attributes, where the file records them; the coordinate `time` is the snapshots' times, in s, and
+        `step` their steps where the file records them. The values are `read_all`'s, without a copy. Needs
+        xarray: `pip install "mallard-python[xarray]"`. Raises `ValueError` for mesh files, which hold no
+        values, and for series whose snapshots differ in size."""
+        try:
+            import xarray as xr
+        except ImportError:
+            raise ImportError('File.to_xarray() needs xarray: pip install "mallard-python[xarray]"') from None
+        if self.kind == "mesh":
+            raise ValueError(f"{self.path} is a mesh file, which holds no values; read it with geometry()")
+        table = self.kind == "table"
+        coords = {}
+        if not table:
+            coords["time"] = ("time", self.times, {"units": "s", "long_name": "time"})
+            steps = [s.step for s in self.snapshots]
+            if None not in steps:
+                coords["step"] = ("time", np.array(steps, np.int64))
+        variables = {}
+        for name in self.fields if fields is None else fields:
+            field = self.fields[name]
+            dims = ("row",) if table else ("time", "point" if field.location == "point" else "cell")
+            if field.components > 1:
+                dims += ("component",)
+                coords["component"] = ("component", ["x", "y", "z"][:field.components])
+            attrs = {k: v for k, v in (("units", field.units), ("long_name", field.long_name)) if v}
+            variables[name] = xr.Variable(dims, self.read_all(name), attrs)
+        attrs = {k: getattr(self, k) for k in ("path", "format", "kind", "dim", "precision", "version")
+                 if getattr(self, k) is not None}
+        return xr.Dataset(variables, coords=coords, attrs=attrs)
+
     def __getitem__(self, field):
         """`f["RHO"]` is `f.read("RHO")`: the last snapshot."""
         return self.read(field)
