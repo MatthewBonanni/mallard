@@ -4,10 +4,11 @@
 #
 #   archive.sh SOURCE OUTDIR VARIANT MPI [CMAKE_ARGS...]
 #
-# VARIANT is cpu (OpenMP), cuda12, cuda13 (CUDA with an OpenMP host backend) or rocm (HIP); the container
-# brings the compilers and toolkits (release.yml names them). The archive unpacks anywhere:
+# VARIANT is cpu (OpenMP), cuda12, cuda13 (CUDA with an OpenMP host backend; CUDA_PTX_ONLY=1 for PTX alone) or
+# rocm (HIP); the container brings the compilers and toolkits (release.yml names them). The archive unpacks anywhere:
 #
-#   OUTDIR/mallard-<version>-linux-<arch>-<variant>-<mpi>.tar.gz   bin/, lib/, share/ under one directory
+#   OUTDIR/mallard-<version>-linux-<arch>-<variant>-<mpi>.tar.gz   bin/, lib/, share/ under one directory, with the
+#                                                                  modulefile cmake --install puts in share/modulefiles
 #   OUTDIR/<archive>.sha256                                        for sha256sum -c
 #   OUTDIR/<archive>.json                                          its entry of release-manifest.json
 #
@@ -20,8 +21,8 @@
 #            (--disable-dlopen), which runs a single process without a launcher or its install prefix.
 # Multi-node runs load the site's MPI of that family with `module load`, whose library comes first on
 # LD_LIBRARY_PATH: every executable and library finds the rest of the archive through its RUNPATH
-# ($ORIGIN/../lib), which LD_LIBRARY_PATH overrides. CGNS and Kokkos are linked in; HDF5 (parallel, from the
-# submodule) and every other library but the C and C++ runtimes of the system (and the GPU driver) are copied
+# ($ORIGIN/../lib), which LD_LIBRARY_PATH overrides. CGNS and Kokkos are linked in; HDF5 (parallel, the release
+# cmake/dependencies.cmake pins) and every other library but the C and C++ runtimes of the system (and the GPU driver) are copied
 # into lib/.
 set -euo pipefail
 
@@ -34,9 +35,15 @@ arch=$(uname -m)
 case "$variant" in
     cpu) backend=(-DKokkos_ENABLE_OPENMP=ON) ;;
     cuda12 | cuda13)
-        # One fat binary: machine code for A100, A40/RTX 30xx, L40S/RTX 40xx and H100, PTX of the lowest
         backend=(-DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON)
-        export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-} -gencode=arch=compute_86,code=sm_86 -gencode=arch=compute_89,code=sm_89 -gencode=arch=compute_90,code=sm_90"
+        if [ "${CUDA_PTX_ONLY:-0}" = 1 ]; then
+            # PTX of compute_80 alone, which the driver compiles for the GPU at the first run: nvcc takes the
+            # last -arch, so this replaces Kokkos' -arch=sm_80 (machine code and PTX)
+            export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-} -arch=compute_80 -code=compute_80"
+        else
+            # One fat binary: machine code for A100, A40/RTX 30xx, L40S/RTX 40xx and H100, PTX of the lowest
+            export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-} -gencode=arch=compute_86,code=sm_86 -gencode=arch=compute_89,code=sm_89 -gencode=arch=compute_90,code=sm_90"
+        fi
         ;;
     rocm) backend=(-DKokkos_ENABLE_OPENMP=ON -DKokkos_ENABLE_HIP=ON -DKokkos_ARCH_AMD_GFX90A=ON -DCMAKE_CXX_COMPILER=hipcc) ;;
     *) echo "archive.sh: variant $variant: cpu, cuda12, cuda13 or rocm" >&2; exit 2 ;;
@@ -78,10 +85,11 @@ fi
 mpi=(-DMPI_SKIP_COMPILER_WRAPPER=ON -DMPI_C_HEADER_DIR="$mpi_inc" -DMPI_CXX_HEADER_DIR="$mpi_inc"
     -DMPI_C_LIB_NAMES=mpi -DMPI_CXX_LIB_NAMES=mpi -DMPI_mpi_LIBRARY="$mpi_lib/libmpi.so" -DMPI_CXX_SKIP_MPICXX=ON)
 
-# Parallel HDF5 from the submodule, installed on its own first: CGNS (built from source) finds it there
+# Parallel HDF5, installed on its own first: CGNS (built from source) finds it there
 hdf5="$out/hdf5"
-cmake -S "$src/src/external/hdf5" -B "$out/build-hdf5" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$hdf5" \
-    "${mpi[@]}" -DHDF5_ENABLE_PARALLEL=ON -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF \
+cmake -DDESTINATION="$out/sources" -DNAMES=hdf5 -P "$src/cmake/dependencies.cmake"
+cmake -S "$out/sources/hdf5" -B "$out/build-hdf5" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$hdf5" \
+    "${mpi[@]}" -DHDF5_ENABLE_PARALLEL=ON -DHDF5_ENABLE_ZLIB_SUPPORT=ON -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF \
     -DHDF5_BUILD_TOOLS=OFF -DHDF5_BUILD_EXAMPLES=OFF -DHDF5_BUILD_CPP_LIB=OFF -DHDF5_BUILD_FORTRAN=OFF \
     -DHDF5_BUILD_JAVA=OFF -DHDF5_BUILD_UTILS=OFF
 cmake --build "$out/build-hdf5" --parallel "${JOBS:-$(nproc)}"
@@ -92,16 +100,32 @@ export LD_LIBRARY_PATH="$hdf5/lib:$hdf5/lib64:$carried_lib${LD_LIBRARY_PATH:+:$L
 
 for dim in 2 3; do
     cmake -S "$src" -B "$out/build-$dim" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$stage" \
-        -DUSE_SYSTEM_KOKKOS=OFF -DMallard_ENABLE_TESTS=OFF -DMallard_ENABLE_PYTHON=OFF -DMallard_ENABLE_LIBRARY=OFF \
+        -DMallard_ENABLE_TESTS=OFF -DMallard_ENABLE_PYTHON=OFF -DMallard_ENABLE_LIBRARY=OFF \
         -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_HDF5=ON -DHDF5_ROOT="$hdf5" \
-        -DMallard_ENABLE_CGNS=ON -DUSE_SYSTEM_CGNS=OFF -DMallard_ENABLE_ZLIB=ON \
+        -DMallard_ENABLE_CGNS=ON -DMallard_ENABLE_ZLIB=ON \
         -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' -DCMAKE_BUILD_WITH_INSTALL_RPATH=OFF \
         "${mpi[@]}" -DMallard_DIM="$dim" "${backend[@]}" "$@"
     cmake --build "$out/build-$dim" --parallel "${JOBS:-$(nproc)}"
     cmake --install "$out/build-$dim"
 done
-# Mallard's executables only, not the bundled Kokkos's tools
+# Mallard's executables only, not the tools of the Kokkos built with them
 find "$stage/bin" -type f ! -name 'mallard*' -delete
+# The CUDA builds load the driver when they first need it (docker/cuda_driver.c), not when they start, so that
+# they run without one up to the CUDA runtime's initialization
+if [ "${variant#cuda}" != "$variant" ]; then
+    mkdir -p "$stage/lib"
+    cc -O2 -shared -fPIC -I"$(dirname "$(command -v nvcc)")/../include" -o "$stage/lib/libmallard_cuda_driver.so" \
+        "$src/docker/cuda_driver.c" -ldl
+    defined=$(nm -D --defined-only "$stage/lib/libmallard_cuda_driver.so" | awk '{ print $3 }')
+    for f in "$stage"/bin/mallard2d "$stage"/bin/mallard3d; do
+        [ -f "$f" ] || continue
+        for sym in $(nm -D --undefined-only "$f" | awk '$2 ~ /^cu[A-Z]/ { sub(/@.*/, "", $2); print $2 }'); do
+            grep -qx "$sym" <<< "$defined" || { echo "archive.sh: $f calls $sym; add it to docker/cuda_driver.c" >&2; exit 1; }
+        done
+        patchelf --replace-needed libcuda.so.1 libmallard_cuda_driver.so "$f"
+    done
+    export LD_LIBRARY_PATH="$stage/lib:$LD_LIBRARY_PATH"
+fi
 
 # The libraries the system provides everywhere (manylinux's policy), and the GPU driver's
 system_lib() {
@@ -151,7 +175,7 @@ moved="$out/moved/$name"
 rm -rf "$out/moved" && mkdir -p "$out/moved" && cp -a "$stage" "$moved"
 env -u LD_LIBRARY_PATH "$moved/bin/mallard" --version
 for f in $(find "$moved/bin" -type f -perm -u+x); do
-    ! env -u LD_LIBRARY_PATH ldd "$f" 2> /dev/null | grep 'not found' | grep -v libcuda || { echo "archive.sh: $f" >&2; exit 1; }
+    ! env -u LD_LIBRARY_PATH ldd "$f" 2> /dev/null | grep 'not found' || { echo "archive.sh: $f" >&2; exit 1; }
 done
 rm -rf "$out/moved"
 
