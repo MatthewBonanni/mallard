@@ -1,7 +1,12 @@
 {
- "default": "1.35",
- "defaults_by_dim": {
-  "2": "0.5"
+ "default_by": {
+  "defaults": {
+   "sigma": "1.35",
+   "smagorinsky": "0.17",
+   "vreman": "0.07",
+   "wale": "0.5"
+  },
+  "key": "les.model"
  },
  "description": "Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky)",
  "dims": [
