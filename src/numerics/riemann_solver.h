@@ -39,10 +39,11 @@ enum class CentralFlux : uint8_t { RECONSTRUCTED, CELL_AVERAGES };
 
 /**
  * @brief Two-point flux of the hybrid flux's central part: KEEP, Ranocha's
- *        entropy-conservative one, or the pressure-equilibrium-preserving one
- *        (KEEP-PE; APEC for gas mixtures) (docs/theory/fluxes.md).
+ *        entropy-conservative one, the pressure-equilibrium-preserving one
+ *        (KEEP-PE; APEC for gas mixtures), or Gouasmi et al.'s
+ *        entropy-conservative one of gas mixtures (docs/theory/fluxes.md).
  */
-enum class TwoPointFlux : uint8_t { KEEP, RANOCHA, PEP };
+enum class TwoPointFlux : uint8_t { KEEP, RANOCHA, PEP, GOUASMI };
 
 /**
  * @brief Dissipation of the hybrid flux where its sensor fires: the Riemann

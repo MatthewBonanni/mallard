@@ -54,6 +54,7 @@ checks() {
         echo "== workflow triggers, support matrix, docs the tests read: skipped (no PyYAML; PYTHON= a python with it)"
     fi
     run "spelling" "$python" tools/dev/check_spelling.py
+    run "sources naming the Riemann solvers listed in mallard_no_contraction" sh -c 'listed=$(find src test -name CMakeLists.txt -not -path "src/external/*" -exec sed -n "/mallard_no_contraction(/,/)/p" {} +); for f in $(grep -rl "riemann::" --include="*.cpp" src test | grep -v "^src/external/"); do echo "$listed" | grep -qw "$(basename "$f")" || { echo "$f inlines the Riemann solvers: list it in mallard_no_contraction"; exit 1; }; done'
     run "host copies of subviews contiguous on GPUs" "$python" tools/dev/check_subview_copies.py
     run "subview copy check" "$python" tools/dev/check_subview_copies_test.py
     if "$python" -c 'import matplotlib' 2> /dev/null; then
