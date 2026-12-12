@@ -527,7 +527,7 @@ jobs:
         env:
           OMP_NUM_THREADS: 2
         run: |
-          python3 -m pip install -q --break-system-packages ./tools pytest matplotlib
+          python3 -m pip install -q --break-system-packages "./tools[xarray]" pytest matplotlib
           PATH="$PWD/build/src:$PATH" python3 -m pytest -q test/python
       # Two copies of the suite at once, so tests that share a file path collide
       - name: Test (two at once)
@@ -1166,7 +1166,7 @@ jobs:
           spack config add config:install_tree:root:/opt/spack-opt
           spack config add "config:build_jobs:$(nproc)"
           spack compiler find
-      # As in docs/installation.md: GCC 15 first, then Mallard with it
+      # The UBI images' GCC is older than the minimum: Spack builds GCC 15 first, then Mallard with it
       - name: Install GCC 15 and Mallard's dependencies
         run: |
           spack install --fail-fast gcc@15
