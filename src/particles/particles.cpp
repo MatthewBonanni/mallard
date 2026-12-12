@@ -153,13 +153,14 @@ void read_motion(const Input & input, const Input & table, particles::Solid & so
         const std::vector<rtype> g = read_vector(table, "gravity", dim::acceleration);
         FOR_I_DIM solid.gravity[i] = g[i];
     }
-    const std::vector<std::string> forces = {"added_mass", "pressure_gradient", "saffman_lift"};
+    const std::vector<std::string> forces = {"added_mass", "pressure_gradient", "saffman_lift", "thermophoresis"};
     record_options("particles.forces", forces);
     for (const std::string & force : find_value_or<std::vector<std::string>>(table, "forces", {})) {
         if (std::find(forces.begin(), forces.end(), force) == forces.end()) throw not_accepted(table, "particles.forces", force, forces);
         solid.added_mass = solid.added_mass || force == "added_mass";
         solid.pressure_gradient = solid.pressure_gradient || force == "pressure_gradient";
         solid.lift = solid.lift || force == "saffman_lift";
+        solid.thermophoresis = solid.thermophoresis || force == "thermophoresis";
     }
 }
 
@@ -178,6 +179,13 @@ particles::Solid read_solid(const Input & input, const Input & table, const Eule
     if (contains_optional(table, "diameter")) solid.diameter = positive(table, "diameter", dim::length);
     solid.density = positive(table, "density", dim::density);
     read_motion(input, table, solid);
+    if (solid.thermophoresis) {
+        if (!contains_optional(table, "conductivity")) {
+            throw missing_key(table, "particles.conductivity",
+                              "Give the thermal conductivity of the particle material, which \"thermophoresis\" needs");
+        }
+        solid.conductivity = positive(table, "conductivity", dim::of(1, 1, -3, -1));
+    }
     if (contains_optional(table, "specific_heat")) solid.specific_heat = positive(table, "specific_heat", dim::specific_heat);
     return solid;
 }
@@ -392,6 +400,13 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
     motion.density = static_cast<rtype>(l.density);
     motion.diameter = positive(table, "diameter", dim::length);
     read_motion(input, table, motion);
+    if (motion.thermophoresis) {
+        throw InputError(Diagnostic{.key = "particles.forces",
+                                    .line = line_of(table, "forces"),
+                                    .message = "\"thermophoresis\" is for solid particles; droplets do not have it yet",
+                                    .fix = "Remove \"thermophoresis\" from forces",
+                                    .docs = DROPLET_DOCS});
+    }
     for (const char * key : {"density", "specific_heat"}) {
         if (contains_optional(table, key)) {
             throw InputError(Diagnostic{.key = std::string("particles.") + key,
@@ -1849,6 +1864,9 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
         if (solid.pressure_gradient) solid_text += ", pressure gradient";
         if (solid.added_mass) solid_text += ", added mass";
         if (solid.lift) solid_text += ", Saffman lift";
+        if (solid.thermophoresis) {
+            solid_text += ", thermophoresis (conductivity " + logging::real(static_cast<double>(solid.conductivity)) + ")";
+        }
         if (heated) solid_text += ", Ranz-Marshall heat transfer (specific heat " + logging::real(static_cast<double>(solid.specific_heat)) + ")";
         if (is_droplet) {
             const particles::Liquid & l = droplet.liquid;

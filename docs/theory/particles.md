@@ -65,8 +65,8 @@ Its trajectory is a pathline of the flow: in a steady flow, a streamline.
 A solid particle has a velocity $\mathbf{v}$ of its own, set by the forces
 on it. Of the Maxey-Riley equation for a small sphere in a nonuniform flow
 ([Maxey & Riley 1983](../references.md#maxey-riley-1983)), Mallard keeps the
-drag, gravity and buoyancy always, and adds the pressure-gradient,
-added-mass and Saffman lift forces on request (`forces`). Per unit particle
+drag, gravity, and buoyancy always, and adds the pressure-gradient,
+added-mass, Saffman lift, and thermophoretic forces on request (`forces`). Per unit particle
 volume $V_p = \pi d^3 / 6$,
 
 $$
@@ -76,7 +76,8 @@ $$
 + \underbrace{\rho_p\,\mathbf{g}}_{\text{gravity}}
 + \underbrace{\mathbf{f}_b}_{\text{buoyancy}}
 + \underbrace{C_A\left(\rho\,\mathbf{g}_s - \nabla p\right)}_{\text{added mass}}
-+ \underbrace{\mathbf{f}_L}_{\text{lift}}, \qquad
++ \underbrace{\mathbf{f}_L}_{\text{lift}}
++ \underbrace{\mathbf{f}_T}_{\text{thermophoresis}}, \qquad
 \frac{\mathrm{d}\mathbf{x}_p}{\mathrm{d}t} = \mathbf{v},
 \label{eq:momentum}
 \end{equation}
@@ -107,7 +108,7 @@ $$
 \frac{\mathrm{d}\mathbf{v}}{\mathrm{d}t} = \frac{\mathbf{u}(\mathbf{x}_p, t) - \mathbf{v}}{\tau} + \mathbf{a},
 \qquad
 \tau = \frac{(\rho_p + C_A\rho)\, d^2}{18\,\mu f(Re_p, \dots)}, \qquad
-\mathbf{a} = \frac{\rho_p\,\mathbf{g} + \mathbf{f}_b + C_A(\rho\,\mathbf{g}_s - \nabla p) + \mathbf{f}_L}{\rho_p + C_A\rho},
+\mathbf{a} = \frac{\rho_p\,\mathbf{g} + \mathbf{f}_b + C_A(\rho\,\mathbf{g}_s - \nabla p) + \mathbf{f}_L + \mathbf{f}_T}{\rho_p + C_A\rho},
 \label{eq:solid}
 \end{equation}
 $$
@@ -370,6 +371,40 @@ scales as $(\rho/\rho_p)^{1/2}$ relative to the drag at fixed $Re_G$, so it
 matters for particles near walls in boundary layers and in strong shear
 layers.
 
+### Thermophoresis
+
+Gas molecules arriving from the hotter side carry more momentum than those
+from the colder side, which pushes a particle down the temperature gradient.
+`"thermophoresis"` adds the force of
+[Talbot et al. 1980](../references.md#talbot-1980), which spans the
+continuum and free-molecular limits:
+
+$$
+\begin{equation}
+\mathbf{F}_T = -6\pi d\,\mu\nu\,
+\frac{C_s\,(K + C_t\,Kn)}{(1 + 3 C_m Kn)(1 + 2K + 2 C_t Kn)}\,\frac{\nabla T}{T}, \qquad
+\mathbf{f}_T = \frac{\mathbf{F}_T}{V_p},
+\label{eq:thermophoresis}
+\end{equation}
+$$
+
+with $\nu = \mu / \rho$, the conductivity ratio $K = k / k_p$ of the gas
+($k = \mu c_p / Pr$) and the particle (`conductivity`), the Knudsen number
+$Kn = 2\lambda / d$ of the mean free path
+$\lambda = \nu \sqrt{\pi / (2 R T)}$, $C_s = 1.17$, $C_t = 2.18$ and
+$C_m = 1.14$. The gradient $\nabla T / T = \nabla p / p - \nabla\rho / \rho$
+comes from the cell's least-squares gradients of $p$ and $\rho$. Against
+Stokes drag the force gives the thermophoretic velocity
+$-2 C_s \nu (K + C_t Kn) / ((1 + 3 C_m Kn)(1 + 2K + 2 C_t Kn))\,\nabla T / T$;
+against the free-molecular drag of `"singh"` it tends to
+$-0.553\,\nu\nabla T / T$ at large $Kn$, within 3% of Waldmann's kinetic-theory
+$-0.538\,\nu\nabla T / T$ for diffuse reflection. Use `"singh"` drag with it
+for particles near the mean free path, where the slip of the gas at the
+surface matters to both. The thermophoretic velocity depends little on the
+diameter, while the settling velocity grows as $d^2$: thermophoresis
+matters for small particles in strong temperature gradients, such as soot
+and dust near cooled or heated walls.
+
 ### Forces left out
 
 - The **Basset history force**, the viscous memory of the particle's past
@@ -377,8 +412,8 @@ layers.
   of order 1 and rapidly accelerating particles, and is small for heavy
   particles in gas ([Crowe et al. 2011](../references.md#crowe-2011)).
 - The **Magnus lift** of a rotating sphere: particles have no rotation.
-- **Thermophoresis**, **Brownian motion** and electrostatic forces, which
-  matter for sub-micron particles.
+- **Brownian motion** and electrostatic forces, which matter for sub-micron
+  particles.
 - **Collisions** between particles and the forces of other particles' wakes
   (dense suspensions).
 

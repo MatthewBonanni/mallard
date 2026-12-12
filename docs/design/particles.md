@@ -638,8 +638,8 @@ each output.
   particles (or sorting them by cell, for memory locality) matters at the
   scale of #291, with parcel splitting and merging.
 - **Particle fields in the registry** (#502) and Lagrangian statistics (#764).
-- **Further models** (#757 follow-ups): thermophoresis, the Basset force,
-  splashing, drag and heat transfer of solid particles in mixtures,
+- **Further models** (#757 follow-ups): thermophoresis of droplets, the
+  Basset force, splashing, drag and heat transfer of solid particles in mixtures,
   and validation against DNS of particle-laden flow.
 - **Of #758:** four-way coupling (collisions), statistics and probes of the
   dispersed-phase fields, and run-health warnings.
