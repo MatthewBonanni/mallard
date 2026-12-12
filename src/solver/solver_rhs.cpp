@@ -200,6 +200,8 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
     if (!average_pressure_outlets.empty()) {
         update_average_pressure_outlets(solution);
     }
+    // A started reconstruction has its owned cells' wall temperatures
+    if (conjugate && !started) solid_wall_temperatures(solution, false);
 
     const uint32_t n_owned = mesh->n_owned();
     const CellWFunctor w_functor{physics, solution, W_cells};
@@ -223,12 +225,14 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
         comm::enqueue_wait(overlap_space, Kokkos::DefaultExecutionSpace());
         face_reconstruction->calc_cell_face_values(overlap_space, W_cells, face_solution, early_cells);
         halo.finish(state);
+        if (conjugate) solid_wall_temperatures(solution, true);
         gated::parallel_for("rhs_W", Kokkos::RangePolicy<>(n_owned, mesh->n_cells), w_functor);
         face_reconstruction->calc_cell_face_values(Kokkos::DefaultExecutionSpace(), W_cells, face_solution, late_cells);
         comm::enqueue_wait(Kokkos::DefaultExecutionSpace(), overlap_space);
         face_reconstruction->finish_cell_face_values(W_cells, face_solution);
     } else {
         if (exchange) halo.exchange(state);
+        if (conjugate) solid_wall_temperatures(solution, true);
         gated::parallel_for("rhs_W", mesh->n_cells, w_functor);
         face_reconstruction->calc_face_values(W_cells, face_solution);
     }
@@ -288,6 +292,7 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
         parallel_for_set<HeavyBounds>("viscous_flux", rhs_faces, viscous_functor);
         if (budget_pass) budget_rates_of_fluxes(1);
     }
+    if (conjugate && !budget_pass) conjugate->accumulate(face_flux);
 
     FaceFluxSumFunctor sum_functor{mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
                                    face_flux, rhs, mesh->periodic_maps(), mesh->face_shift};
@@ -360,6 +365,7 @@ void Solver::reconstruct_near_partition(const State & state, const bool exchange
         halo.start(state, comm_space);
         halo.finish(state, comm_space);
     }
+    if (conjugate) solid_wall_temperatures(state.flow, true, comm_space);
     gated::parallel_for("rhs_W", Kokkos::RangePolicy<>(comm_space, mesh->n_owned(), mesh->n_cells),
                         CellWFunctor{physics, state.flow, W_cells});
     if (late_cells.size() > 0) face_reconstruction->calc_cell_face_values(comm_space, W_cells, face_solution, late_cells);
@@ -379,6 +385,7 @@ void Solver::exchange_for_first_stage(const bool overlap) {
                         Kokkos::subview(teno.troubled, Kokkos::make_pair(0u, mesh->n_owned())));
         }
         update_boundary_states(t);
+        if (conjugate) solid_wall_temperatures(conservatives, false);
         start_reconstruction(conservatives);
         reconstruction_started = true;
         comm::enqueue_wait(comm_space, Kokkos::DefaultExecutionSpace());

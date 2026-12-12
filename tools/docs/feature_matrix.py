@@ -83,6 +83,7 @@ FEATURES = [
     Feature("axisymmetric", "Axisymmetric", "Physics", lambda t: physics(t).get("axisymmetric", False)),
     Feature("particles", "Lagrangian particles", "Physics", lambda t: "particles" in t),
     Feature("rotating_frame", "Rotating frame", "Physics", lambda t: "frame" in t),
+    Feature("solids", "Conjugate heat transfer", "Physics", lambda t: "solids" in t),
     Feature("fo", "FO", "Reconstruction", lambda t: recon(t).get("type", "FO") == "FO"),
     Feature("muscl", "MUSCL", "Reconstruction", lambda t: recon(t).get("type") == "MUSCL"),
     Feature("teno3", "TENO3", "Reconstruction", teno(3)),
@@ -155,12 +156,17 @@ GUARDS = [
     ("src/solver/solver_sources.cpp", "is not available in axisymmetric runs, which have no swirl", "rotating_frame",
      "axisymmetric"),
     ("src/solver/solver_sources.cpp", "is not yet available with [particles]", "rotating_frame", "particles"),
+    ("src/solver/solver_conjugate.cpp", "[[solids]] are not available with gas mixtures", "solids", "mixture"),
+    ("src/solver/solver_conjugate.cpp", "[[solids]] are not available in axisymmetric runs", "solids", "axisymmetric"),
+    ("src/solver/solver_conjugate.cpp", "[[solids]] are not available with [[periodic]]", "solids", "periodic"),
+    ("src/solver/solver_step_control.cpp", "is not available with [[solids]]", "error_control", "solids"),
 ]
 # Input guards that make a feature need another: (file, part of the message, feature, needed feature).
 # The feature is rejected with the other choices of the needed one, and with whatever the needed one is.
 REQUIRES = [
     ("src/physics/les.cpp", '[les] needs physics.type = "navier_stokes"', "les", "navier_stokes"),
     ("src/solver/solver_wall_model.cpp", 'needs [physics] type = "navier_stokes"', "wall_model", "navier_stokes"),
+    ("src/solver/solver_conjugate.cpp", '[[solids]] need physics.type = "navier_stokes"', "solids", "navier_stokes"),
     ("src/solver/solver_step_control.cpp", "needs a time integrator with an embedded error estimate",
      "error_control", "rdpk3sp35"),
     ("src/solver/solver.cpp", "[chemistry] needs a mixture of species", "chemistry", "mixture"),

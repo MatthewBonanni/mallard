@@ -1,0 +1,13 @@
+{
+ "description": "Temperature of the zone's cells at the start (K), unless a restart file holds the solids'",
+ "dimension": "temperature (K)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#solids",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "number"
+}

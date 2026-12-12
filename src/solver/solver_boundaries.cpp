@@ -544,6 +544,17 @@ void Solver::init_boundaries() {
         }
     });
 
+    // Each face between the flow and the solids takes its own wall temperature (ConjugateHeatTransfer)
+    if (const FaceZone * interface = conjugate ? mesh->get_face_zone(SOLID_INTERFACE_ZONE) : nullptr) {
+        for (uint32_t k = 0; k < interface->n_faces(); k++) {
+            const uint32_t f = interface->h_faces(k);
+            if (face_bc[f] < 0) continue;
+            const auto base = static_cast<size_t>(face_bc[f]);
+            face_bc[f] = static_cast<int32_t>(bcs.size());
+            bcs.push_back(bcs[base]);
+            wall_model_specs.push_back(wall_model_specs[base]);
+        }
+    }
     if (FaceZone * partition = mesh->get_face_zone(PARTITION_ZONE)) {
         BoundaryCondition bc;
         bc.type = BoundaryType::PARTITION;

@@ -127,6 +127,7 @@ if(Mallard_DIM EQUAL 2)
     preset_validation_test.cpp
     positivity_test.cpp
     solid_conduction_test.cpp
+    conjugate_test.cpp
     )
 else()
     list(APPEND MALLARD_TEST_SOURCES

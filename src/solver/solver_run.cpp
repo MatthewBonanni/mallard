@@ -380,6 +380,7 @@ void Solver::take_step() {
         freeze_thermodynamics();
         cells_frozen = true;
     }
+    if (conjugate) conjugate->begin_step();
     time_integrator->take_step(t, dt, solution_vec, rhs_vec, rhs_func);
     for (int tries = 1; step_controller.enabled() && !accept_controlled_step(); tries++) {
         n_rejected++;
@@ -390,6 +391,7 @@ void Solver::take_step() {
         time_integrator->take_step(t, dt, solution_vec, rhs_vec, rhs_func);
     }
     run_health.ledger.end_step(static_cast<double>(dt));
+    if (conjugate) conjugate->end_step(dt);
     if (particles) {
         particles->remove_evaporated(state(), [this](const State & s) { halo.exchange(s); });
         particles->relocate();

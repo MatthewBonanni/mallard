@@ -1,0 +1,12 @@
+{
+ "default": "2",
+ "description": "1 (backward Euler) or 2 (BDF2). Default 2",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#solid",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "integer"
+}

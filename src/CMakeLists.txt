@@ -113,6 +113,7 @@ add_library(MallardCore STATIC
     solver/solver_statistics.cpp
     solver/solver_time_step.cpp
     solver/solver_check.cpp
+    solver/solver_conjugate.cpp
     solver/setup_cache.cpp
     solver/solver_mesh_fields.cpp
     solver/check_report.cpp
@@ -180,7 +181,9 @@ add_library(MallardCore STATIC
     particles/particle_crossings.cpp
     particles/particle_trajectories.cpp
     particles/particles.cpp
+    solid/conjugate.cpp
     solid/solid_conduction.cpp
+    solid/solid_input.cpp
 )
 
 target_include_directories(MallardCore PUBLIC

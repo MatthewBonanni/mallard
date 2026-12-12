@@ -1,0 +1,11 @@
+{
+ "description": "The solids' time stepping: BDF2 with variable steps (backward Euler for the first), solved by conjugate gradients on the compact two-point operator with the non-orthogonal part deferred to the previous steps.",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#solid",
+ "form": "table",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ]
+}

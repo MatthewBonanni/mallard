@@ -194,7 +194,10 @@ void SolidConduction::set_temperature(const Kokkos::View<rtype *> & T_cells) {
     exchange(temperature);
     Kokkos::deep_copy(temperature_old, temperature);
     Kokkos::deep_copy(steps, 0.0_r);
+    compute_gradient(temperature);
 }
+
+void SolidConduction::set_temperature_gradient(const Kokkos::View<rtype *[N_DIM]> & g) { Kokkos::deep_copy(gradient, g); }
 
 void SolidConduction::compute_gradient(const Kokkos::View<rtype *> & T) {
     const auto offsets = mesh->offsets_faces_of_cell;
@@ -471,7 +474,29 @@ void SolidConduction::advance() {
         T(c) = X(c);
     });
     exchange(temperature);
+    compute_gradient(temperature);
     gated::parallel_for("solid_dt_old", 1, KOKKOS_LAMBDA(const int) { st(1) = st(0); });
+}
+
+void SolidConduction::face_values(const Kokkos::View<uint32_t *> & faces, const Kokkos::View<rtype *[2]> & out) const {
+    const auto cells_of_face = mesh->cells_of_face;
+    const auto normals = mesh->face_normals;
+    const auto area = mesh->face_area;
+    const auto xf = mesh->face_coords;
+    const auto xc = mesh->cell_coords;
+    const auto k = conductivity;
+    const auto T = temperature;
+    const auto g = gradient;
+    gated::parallel_for("solid_face_values", faces.extent(0), KOKKOS_LAMBDA(const uint32_t j) {
+        const uint32_t f = faces(j);
+        const int32_t c = cells_of_face(f, 0);
+        rtype dn = 0.0_r;
+        FOR_I_DIM dn += (xf(f, i) - xc(c, i)) * normals(f, i) / area(f);
+        rtype T_t = T(c);
+        FOR_I_DIM T_t += g(c, i) * (xf(f, i) - xc(c, i) - dn * normals(f, i) / area(f));
+        out(j, 0) = T_t;
+        out(j, 1) = k(c) / dn;
+    });
 }
 
 double SolidConduction::heat_content() const {

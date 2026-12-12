@@ -261,6 +261,10 @@ void Solver::apply_restart(const RestartData & restart, const std::string & file
     probes.restore_spectra(restart, file, statistics.resets());
     if (resume_output && !statistics.resets()) convergence.restore(restart, file, averages_start());
     if (step_controller.enabled()) step_controller.restore(restart.attributes);
+    if (conjugate) {
+        conjugate->restore(restart.array("solid_temperature"), restart.array("solid_temperature_old"),
+                           restart.array("solid_temperature_gradient"), restart.array("solid_step"));
+    }
     restore_characteristic_state(restart);
     if (!resume_output) return;
     // A rewind sets aside the files of the steps it repeats, before any writer continues

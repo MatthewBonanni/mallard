@@ -76,6 +76,7 @@
 #include "region_input.h"
 #include "stencils.h"
 #include "particles.h"
+#include "conjugate.h"
 
 class SetupCache;
 class SetupStages;
@@ -962,6 +963,8 @@ class Solver {
         /** @brief Steps rejected by the error controller in this run. */
         uint64_t get_rejected_steps() const { return n_rejected; }
         const Euler & get_physics() const { return physics; }
+        /** @brief The solids and their coupling, or null. */
+        const ConjugateHeatTransfer * get_conjugate() const { return conjugate.get(); }
         std::shared_ptr<Mesh> get_mesh() const { return mesh; }
         const FaceReconstruction & get_face_reconstruction() const { return *face_reconstruction; }
         /** @brief The input after its numerics preset, if any, filled the keys it leaves unset. */
@@ -1660,6 +1663,15 @@ class Solver {
         std::unique_ptr<TimeIntegrator> time_integrator;
         StepController step_controller;  // [numerics.error_control], else not enabled
         uint64_t n_rejected = 0;         // steps rejected by step_controller in this run
+
+        // Conjugate heat transfer (see docs/design/conjugate_heat_transfer.md)
+        std::optional<SolidSetup> solid_setup;              // [[solids]], else none
+        std::unique_ptr<ConjugateHeatTransfer> conjugate;   // the solids, built with the mesh
+        void add_solid_interface_entry();
+        void init_conjugate();
+        /** @brief The solids' wall temperatures of the faces of owned (or halo) cells, from U. */
+        void solid_wall_temperatures(const StateView & U, bool halo_cells,
+                                     const Kokkos::DefaultExecutionSpace & exec = Kokkos::DefaultExecutionSpace());
 
         // Axisymmetric runs (see docs/design/axisymmetric.md)
         bool axisymmetric = false;

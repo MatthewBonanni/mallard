@@ -1,0 +1,13 @@
+{
+ "description": "(`fixed_temperature`) Temperature of the faces (K)",
+ "dimension": "temperature (K)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#solid_boundaries",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/conjugate.toml"
+ ],
+ "type": "number"
+}
