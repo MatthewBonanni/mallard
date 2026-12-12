@@ -17,7 +17,7 @@ import yaml
 # Jobs that only orchestrate, report or publish, and workflows that build no Mallard
 NOT_TESTS = {
     "ci.yml": {"changelog", "device", "matrix", "result"},
-    "release.yml": {"meta", "publish"},
+    "release.yml": {"meta", "publish", "pypi-python", "pypi-solver"},
     "batch.yml": {"stamp"},
 }
 SKIPPED_WORKFLOWS = {"pages.yml", "coverage.yml"}

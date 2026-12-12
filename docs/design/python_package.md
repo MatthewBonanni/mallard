@@ -49,18 +49,47 @@ when called, and says which extra to install.
 
 ## Wheels
 
-The post-processing layer ships as wheels on PyPI
-([#792](https://github.com/MatthewBonanni/mallard/issues/792)), built by
+Two distributions ship as wheels on PyPI, built from one build of Mallard by
 `docker/wheel.sh` in `release.yml` and uploaded once the release is tagged:
-the package with `libmallard2d` and `libmallard3d` beside its modules, built
-Serial without MPI, with HDF5 (its pinned release, with its deflate filter)
-and zlib linked in, so that the libraries need nothing but the C and C++
-runtimes. With no extension module, one wheel per platform serves every
-Python, tagged `py3-none-<platform>`: manylinux_2_28 for x86-64 and aarch64
-(checked by auditwheel) and macOS 14 on arm64. The package looks for the
-library next to a `mallard` executable before its own, so commands and reads
-use one release when both are installed. Wheels with the compiled extension
-follow with #345, as extras of the same distribution.
+
+- `mallard-python` ([#792](https://github.com/MatthewBonanni/mallard/issues/792)):
+  the package with `libmallard2d` and `libmallard3d` beside its modules, for
+  machines that only read output.
+- `mallard-solver` ([#1836](https://github.com/MatthewBonanni/mallard/issues/1836)):
+  the shortest install of Mallard. Its package, `mallard_solver`
+  (`tools/solver`), holds `bin/mallard2d`, `bin/mallard3d` and
+  `share/mallard` as `cmake --install` lays it out, where the solvers find
+  their templates and key catalog (`bin/../share/mallard`). It depends on
+  `mallard-python` of its version, so `import mallard` works too, and the two
+  never install the same file.
+
+The commands `mallard`, `mallard2d` and `mallard3d` are console entry points of
+`mallard_solver`, which imports only `os` and `sys`, not numpy or the reader.
+They `exec` the solver, so signals and exit statuses are the solver's;
+`mallard` runs `mallard2d` with `argv[0]` `mallard`, which makes it the front
+end that runs the solver of the case's dimension from its own directory.
+
+The solvers run on one node, CPU only: OpenMP on Linux, Kokkos' Threads on
+macOS (Apple Clang has no OpenMP). No MPI: the portable binaries carry an MPI
+that a site's of the same ABI replaces through `LD_LIBRARY_PATH`, but
+auditwheel renames the libraries a wheel carries, which defeats that;
+building against the `mpich` wheel of PyPI, as mpi4py does, is the way to add
+it. Kokkos, HDF5 (static, with its deflate filter, installed first so that
+CGNS finds it) and CGNS are linked in, the pinned releases, never the
+system's. Kokkos fixes the CPU target at compile time: on x86-64 the solvers
+are built for x86-64 and for x86-64-v3 (`bin-x86-64-v3`), and
+`mallard_solver.bin_dir()` picks by the CPU's features in `/proc/cpuinfo`;
+arm64 needs one build. Both libraries and solvers link nothing but the C and
+C++ runtimes: on Linux auditwheel carries the OpenMP runtime and checks the
+rest against the manylinux_2_28 policy, and on macOS the script checks that
+the binaries link only `/usr/lib`.
+
+With no extension module, one wheel per platform serves every Python, tagged
+`py3-none-<platform>`: manylinux_2_28 for x86-64 and aarch64 and macOS 14 on
+arm64. The package runs the `mallard` first on `PATH` and looks for the
+library next to it before its own, so commands and reads use one release when
+another install comes first. Wheels with the compiled extension follow with
+#345, as extras of `mallard-python`.
 
 ## Performance
 

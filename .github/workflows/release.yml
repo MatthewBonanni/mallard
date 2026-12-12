@@ -1,9 +1,9 @@
 # Distribution of a release: the container images (CPU for amd64 and arm64, CUDA), the
 # portable binaries (CPU, x86_64 and aarch64, MPICH and Open MPI), the source archive and the Spack package, each smoke-tested by running examples and comparing them with
-# reference solutions (docker/smoke/run.sh), and the wheels of the Python package mallard-python, each read the
-# format fixtures in a Python without Mallard. A release is dispatched on main once the
-# release PR has landed, and creates the tag v<version> only after every image and the
-# Spack package pass, so a broken build leaves no tag behind:
+# reference solutions (docker/smoke/run.sh), and the wheels of the Python package mallard-python and of the
+# solvers mallard-solver, installed into a Python without Mallard to read the format fixtures and run cases.
+# A release is dispatched on main once the release PR has landed, and creates the tag v<version> only after
+# every image and the Spack package pass, so a broken build leaves no tag behind:
 #   gh workflow run release.yml --ref main -f version=X.Y.Z
 # It pushes the images to ghcr.io/matthewbonanni/mallard:
 #   <version>, latest            CPU (OpenMP + MPI), amd64 and arm64
@@ -11,7 +11,7 @@
 # a draft GitHub release v<version> holding the portable binaries, the source archive
 # mallard-<version>-src.tar.gz (with the sources of every dependency, for offline builds), their .sha256 files and
 # release-manifest.json (tools/dev/release_manifest.py), which the maintainer publishes, and the wheels
-# on PyPI (mallard-python, by trusted publishing: PyPI trusts this repository's release.yml, no token).
+# on PyPI (mallard-python and mallard-solver, by trusted publishing: PyPI trusts this repository's release.yml, no token).
 # To test a branch, run it without a version; it pushes nothing unless asked:
 #   gh workflow run release.yml --ref <branch>
 name: Release
@@ -194,9 +194,11 @@ jobs:
             out/*.tar.gz.sha256
             out/*.tar.gz.json
 
-  # The wheels of the Python package, mallard-python (docker/wheel.sh): manylinux_2_28 for x86_64 and
-  # aarch64, built with GCC 16 on glibc 2.28, and macOS 14 and newer on arm64. Each is installed with xarray
-  # into the oldest Python the package supports, with no Mallard, which reads the format fixtures through it
+  # The wheels of the Python package, mallard-python, and of the solvers, mallard-solver (docker/wheel.sh):
+  # manylinux_2_28 for x86_64 and aarch64, built with GCC 16 on glibc 2.28, and macOS 14 and newer on arm64.
+  # mallard-python is installed with xarray into the oldest Python the package supports, with no Mallard, which
+  # reads the format fixtures through it; then mallard-solver, whose commands run the README's Sod case, mallard
+  # new and mallard install verify, and on x86_64 Taylor-Green with the x86-64 and x86-64-v3 solvers, timed
   wheel:
     needs: meta
     strategy:
@@ -232,7 +234,7 @@ jobs:
       - name: Smoke test
         run: |
           python -m venv "$RUNNER_TEMP/smoke"
-          "$RUNNER_TEMP/smoke/bin/pip" install -q "$(echo out/*.whl)[xarray]"
+          "$RUNNER_TEMP/smoke/bin/pip" install -q "$(echo out/mallard_python-*.whl)[xarray]"
           cd "$RUNNER_TEMP" && env -u MALLARD_EXECUTABLE -u MALLARD_LIBRARY PATH=/usr/bin:/bin \
             smoke/bin/python - "$GITHUB_WORKSPACE/test/data/formats" << 'EOF'
           import os, shutil, sys
@@ -250,10 +252,52 @@ jobs:
               print(mallard.open(os.path.join(d, name)))
           assert mallard.open(os.path.join(d, "mesh.h5"), dim=2).geometry().n_cells > 0
           EOF
+      - name: Smoke test (solver)
+        run: |
+          ls -l out/*.whl
+          # mallard-python of the same version, which mallard-solver depends on, from out/ (not yet on PyPI)
+          "$RUNNER_TEMP/smoke/bin/pip" install -q --find-links out out/mallard_solver-*.whl
+          cd "$RUNNER_TEMP" && export PATH="$RUNNER_TEMP/smoke/bin:/usr/bin:/bin" OMP_NUM_THREADS=2
+          env -u MALLARD_EXECUTABLE -u MALLARD_LIBRARY python - << 'EOF'
+          import os, shutil, sys
+          import mallard, mallard_solver
+          assert shutil.which("mallard") == os.path.join(sys.prefix, "bin", "mallard"), shutil.which("mallard")
+          assert mallard.share() == mallard_solver.SHARE and os.path.isdir(mallard_solver.SHARE), mallard.share()
+          EOF
+          mallard --version && mallard2d --version && mallard3d --version
+          # The README's quick start, after pip install
+          MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())') && export MALLARD_SHARE
+          cp -r "$MALLARD_SHARE/examples" "$MALLARD_SHARE/mechanisms" . && (cd examples/sod && mallard -i input.toml)
+          python -c 'import mallard; f = mallard.open("examples/sod/solut/sod.vtkhdf"); print(f, f.read_all("RHO").shape)'
+          mallard new sod runs/sod && (cd runs/sod && mallard check input.toml > /dev/null)
+          mallard install verify
+          # As the installation guide installs it: uv tool install, outside any environment
+          python -m pip install -q uv && export UV_TOOL_DIR="$RUNNER_TEMP/tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/tool-bin"
+          uv tool install -q --find-links "$GITHUB_WORKSPACE/out" "$(echo "$GITHUB_WORKSPACE"/out/mallard_solver-*.whl)"
+          (mkdir tool && cd tool && "$UV_TOOL_BIN_DIR/mallard" new sod && cd sod && "$UV_TOOL_BIN_DIR/mallard" -i input.toml > /dev/null)
+          if [ "$(uname -m)" = x86_64 ]; then
+            python -c 'import mallard_solver as s; assert s.bin_dir().endswith("bin-x86-64-v3"), s.bin_dir()'
+            cd examples/taylor_green_3d && sed 's/^\(N[xyz]\) = 16$/\1 = 32/' coarse.toml > bench.toml
+            export OMP_PROC_BIND=spread OMP_PLACES=threads TIMEFORMAT='%R'
+            run() { mallard -i bench.toml --set n_steps=60 > bench.log 2>&1 || { cat bench.log; exit 1; }; }
+            step() { sed -n 's/^ *wall time per step *\([0-9.]*\) *ms.*/\1/p' bench.log; }
+            for _ in 1 2 3; do
+              base=$( { time MALLARD_CPU=baseline run; } 2>&1 )
+              base_step=$(step)
+              v3=$( { time run; } 2>&1 )
+              v3_step=$(step)
+              echo "Taylor-Green 32^3, 60 steps, 2 threads: x86-64 ${base} s (${base_step} ms/step), x86-64-v3 ${v3} s (${v3_step} ms/step)"
+            done
+          fi
+      # One artifact per distribution: each is uploaded to PyPI by its own job
       - uses: actions/upload-artifact@v4
         with:
-          name: wheel-${{ matrix.platform }}
-          path: out/*.whl
+          name: wheel-python-${{ matrix.platform }}
+          path: out/mallard_python-*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-solver-${{ matrix.platform }}
+          path: out/mallard_solver-*.whl
 
   # The source archive (tools/dev/source_archive.sh), built and its Sod case run in a container
   # without network access, as on a machine that cannot download the dependencies
@@ -368,8 +412,8 @@ jobs:
           eval "$(spack -e "$RUNNER_TEMP/env" load --sh mallard)"
           docker/smoke/run.sh "$(spack -e "$RUNNER_TEMP/env" location -i mallard)"
 
-  # The version's image tags, once every image, wheel and the Spack package pass, then the git tag, the draft
-  # GitHub release and the wheels on PyPI
+  # The version's image tags, once every image, wheel and the Spack package pass, then the git tag and the draft
+  # GitHub release
   publish:
     needs: [meta, cpu, cuda, archive, source, wheel, spack]
     if: inputs.version != '' || inputs.push
@@ -377,7 +421,6 @@ jobs:
     permissions:
       contents: write
       packages: write
-      id-token: write  # PyPI trusted publishing
     steps:
       - name: Tag the images
         env:
@@ -417,16 +460,44 @@ jobs:
           cat assets/release-manifest.json
           gh release create "v$V" --draft --verify-tag --title "Mallard $V" --notes "Draft: notes to come" \
             assets/*.tar.gz assets/*.tar.gz.sha256 assets/release-manifest.json
+
+  # The wheels on PyPI, one job per distribution, each in the GitHub environment its PyPI trusted publisher names
+  # (PyPI trusts this repository's release.yml in that environment, no token). Only once publish has created the
+  # tag: a version uploaded to PyPI can never be uploaded again. In dependency order, so that every version on
+  # PyPI resolves: mallard-solver pins mallard-python of its version (and a distribution that pins
+  # mallard-solver, such as mallard-solver-cuda13, adds its job the same way with needs: pypi-solver)
+  pypi-python:
+    needs: [publish, wheel]
+    if: inputs.version != ''
+    runs-on: ubuntu-26.04
+    environment: pypi-python
+    permissions:
+      id-token: write
+    steps:
       - uses: actions/download-artifact@v4
-        if: env.RELEASE == 'true'
         with:
-          pattern: wheel-*
+          pattern: wheel-python-*
           path: wheels
           merge-multiple: true
-      # Only once the tag exists: a version uploaded to PyPI can never be uploaded again
-      - name: Publish the wheels on PyPI
-        if: env.RELEASE == 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: wheels
+          attestations: false
+
+  pypi-solver:
+    needs: [publish, wheel, pypi-python]
+    if: inputs.version != ''
+    runs-on: ubuntu-26.04
+    environment: pypi-solver
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-solver-*
+          path: wheels
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: wheels
           attestations: false

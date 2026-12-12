@@ -76,9 +76,8 @@ def libraries():
                     break
     libs = sorted((Library(p) for p in paths if p), key=lambda lib: lib.dim)
     if not libs:
-        raise RuntimeError("no libmallard2d or libmallard3d found: pip install mallard-python, or build Mallard "
-                           "with -DMallard_ENABLE_PYTHON=ON and put its mallard on PATH or set MALLARD_LIBRARY "
-                           "to the library's path")
+        raise RuntimeError("No Mallard library found. Install the wheel (`uv pip install mallard-python`, which "
+                           "includes it), or put an installed Mallard's `mallard` on PATH, or set MALLARD_LIBRARY.")
     return libs
 
 
@@ -86,5 +85,7 @@ def executable(required=True):
     """The mallard executable: MALLARD_EXECUTABLE, else mallard on PATH."""
     exe = os.environ.get("MALLARD_EXECUTABLE") or shutil.which("mallard")
     if not exe and required:
-        raise RuntimeError("no mallard executable: put it on PATH or set MALLARD_EXECUTABLE")
+        raise RuntimeError("Mallard's solver is not installed: `uv pip install mallard-solver` (or see "
+                           "https://matthewbonanni.github.io/mallard/docs/installation/). If it is installed "
+                           "elsewhere, put its `mallard` on PATH or set MALLARD_LIBRARY / MALLARD_EXECUTABLE.")
     return exe
