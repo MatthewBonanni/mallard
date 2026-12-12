@@ -745,6 +745,11 @@ struct BoundaryData {
             return;
         }
         bc.ghost_W(W_i, n, gamma, R, viscous, W_g, !mixture);
+        if (!flux && bc.type == BoundaryType::INLET_STATE && bc.is_characteristic()) {
+            // The face's current target (synthetic turbulence, u of t), not the mean
+            const int32_t c = face_char(i_face);
+            FOR_I_DIM W_g[1 + i] = char_target(c, i);
+        }
     }
 
     /**

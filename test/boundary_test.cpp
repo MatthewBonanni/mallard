@@ -310,3 +310,48 @@ TEST(BoundaryTest, ExtrapolationKeepsAPerturbedUniformFlowOnTrianglesWithTENO) {
     }
     EXPECT_LT(v_max, a);
 }
+
+TEST(BoundaryTest, CharacteristicInletGhostAwayFromTheFluxCarriesTheFaceTarget) {
+    // Gradients and TENO's mirror cells see the target of each face at the
+    // stage (synthetic turbulence, u of t), not the condition's mean velocity
+    std::ostringstream s;
+    s << "[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nLx = 1.0\nLy = 1.0\n"
+      << (N_DIM == 3 ? "Nz = 4\nLz = 1.0\n" : "");
+    Mesh mesh;
+    mesh.init(parse_toml(s.str()));
+    mesh.copy_host_to_device();
+    std::vector<int32_t> face_bc(mesh.n_faces);
+    for (uint32_t f = 0; f < mesh.n_faces; f++) face_bc[f] = (mesh.h_cells_of_face(f, 1) < 0) ? 0 : -1;
+    BoundaryCondition bc;
+    bc.type = BoundaryType::INLET_STATE;
+    bc.options = BoundaryCondition::NSCBC;
+    bc.data[0] = 1.0_r;
+    bc.data[1] = 2.0_r;
+    bc.data[N_DIM + 1] = 1.0_r;
+    for (rtype & r : bc.relax) r = -1.0_r;
+    bc.set_dispatch();
+    BoundaryData bd = make_boundary_data(mesh, face_bc, {bc}, 1.4_r);
+    const size_t n_char = bd.char_target.extent(0);
+    ASSERT_GT(n_char, 0u);
+    auto h_target = Kokkos::create_mirror_view(bd.char_target);
+    for (size_t k = 0; k < n_char; k++) FOR_I_DIM h_target(k, i) = static_cast<rtype>(0.1 * double(k + 1) + i);
+    Kokkos::deep_copy(bd.char_target, h_target);
+    Kokkos::View<rtype *> error("error", mesh.n_faces);
+    Kokkos::parallel_for("ghost_target", mesh.n_faces, KOKKOS_LAMBDA(const uint32_t f) {
+        const int32_t k = bd.face_char(f);
+        if (k < 0) return;
+        rtype W_i[N_DIM + 2] = {};
+        W_i[0] = 1.0_r;
+        W_i[1] = 1.5_r;
+        W_i[N_DIM + 1] = 1.0_r;
+        rtype n[N_DIM] = {};
+        n[0] = -1.0_r;
+        rtype W_g[N_DIM + 2];
+        bd.ghost_W(f, W_i, n, W_g);
+        rtype e = 0.0_r;
+        FOR_I_DIM e = Kokkos::fmax(e, Kokkos::fabs(W_g[1 + i] - bd.char_target(k, i)));
+        error(f) = e;
+    });
+    auto h_error = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), error);
+    for (uint32_t f = 0; f < mesh.n_faces; f++) EXPECT_EQ(double(h_error(f)), 0.0) << "face " << f;
+}
