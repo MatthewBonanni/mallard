@@ -9,7 +9,7 @@ Most people need one command. **What do you want?** [The solver](#the-solver), o
 **Your machine** (Linux or macOS), with no compiler. The [wheels on PyPI](#pypi), CPU, one node:
 
 ```sh
-uv tool install mallard-solver
+uv tool install mallard-solver              # NVIDIA GPUs (Linux): uv tool install "mallard-solver[cuda]"
 mallard install verify
 ```
 
