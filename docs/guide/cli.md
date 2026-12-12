@@ -54,6 +54,7 @@ A few things hold for every command:
 | Grid convergence | `mallard post convergence --format json` | `mallard-convergence` |
 | Pack manifest | `manifest.json` of `mallard pack` | `mallard-pack` |
 | Gas models | `mallard list models [INPUT] --format json` ([Gas models](thermochemistry.md#gas-models); JSON Schema [`docs/schemas/gas-models.schema.json`](../schemas/gas-models.schema.json)) | `mallard-gas-models` |
+| Case templates | `mallard list templates --format json` (JSON Schema [`docs/schemas/templates.schema.json`](../schemas/templates.schema.json)) | `mallard-templates` |
 | Signal analysis | `mallard post signal --format json` | `mallard-signal` |
 | Table check | `mallard table check FILE --format json` ([Tabulated chemistry](flamelet.md#checking-a-table-mallard-table-check)) | `mallard-table-check` |
 | Expression functions | `mallard list expressions --format json` | `mallard-expressions` |
@@ -1054,20 +1055,28 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 ### mallard list templates
 
 ```text
-Usage: mallard list templates
+Usage: mallard list templates [--format text|json]
 
 Lists the templates mallard new creates cases from, with what each shows and
-what it costs.
+what it costs. --format json gives them as one object (schema mallard-templates,
+version 1): the groups, and each template's name, group, summary, dimension,
+whether that dimension's solver is installed, threads, cost, source directory,
+files, results and Python packages, for front ends that create cases.
 
 Options:
-  -h, --help  Show this page.
+  --format text|json  text: the templates by group; json: the same as one JSON
+                      object, for scripts. Default: text.
+  -h, --help          Show this page.
 
 Examples:
   $ mallard list templates
+  $ mallard list templates --format json
   $ mallard new cylinder
 
 Exit status:
   0  listed
+  1  the templates cannot be found (the error is printed)
+  2  usage error
 
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-list-templates
 ```

@@ -42,9 +42,10 @@ void Solver::init_chemistry() {
     if (!input.contains("chemistry")) return;
     const Input & table = input.at("chemistry");
     if (!find_value_or<bool>(table, "enabled", true)) return;
+    record_options("chemistry.coupling", {"simpler", "strang"});
     const std::string coupling = find_value_or<std::string>(table, "coupling", "strang");
     if (coupling != "strang" && coupling != "simpler") {
-        throw InputError("chemistry.coupling = \"" + coupling + "\" is not one of: strang, simpler.");
+        throw not_accepted(table, "chemistry.coupling", coupling, {"simpler", "strang"});
     }
     simpler = coupling == "simpler";
     chemistry_load_balance = find_value_or<bool>(table, "load_balance", false);

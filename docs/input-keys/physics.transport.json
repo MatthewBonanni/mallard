@@ -26,5 +26,10 @@
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/named_liquid.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "constant_lewis",
+  "mixture_averaged",
+  "unity_lewis"
+ ]
 }

@@ -175,6 +175,11 @@ constexpr Option LIST_OPTIONS[] = {
     KOKKOS,
 };
 
+constexpr Option TEMPLATES_OPTIONS[] = {
+    {"--format", "", "text|json",
+     "text: the templates by group; json: the same as one JSON object, for scripts. Default: text."},
+};
+
 constexpr Option FILES_OPTIONS[] = {
     {"--sha256", "", "", "Also each file's SHA-256 (reads every file)."},
     {"--format", "", "text|json", "text: a table; json: one JSON object (mallard-case-files), for scripts. Default: text."},
@@ -1202,13 +1207,20 @@ constexpr Command COMMANDS[] = {
         .name = "list templates",
         .group = "Inspect",
         .summary = "The case templates of mallard new",
-        .synopsis = "mallard list templates",
-        .description = "Lists the templates mallard new creates cases from, with what each shows and what it costs.",
-        .options = {},
+        .synopsis = "mallard list templates [--format text|json]",
+        .description = "Lists the templates mallard new creates cases from, with what each shows and what it costs. "
+                       "--format json gives them as one object (schema mallard-templates, version 1): the groups, "
+                       "and each template's name, group, summary, dimension, whether that dimension's solver is "
+                       "installed, threads, cost, source directory, files, results and Python packages, for front "
+                       "ends that create cases.",
+        .options = TEMPLATES_OPTIONS,
         .arguments = {},
         .examples = "$ mallard list templates\n"
+                    "$ mallard list templates --format json\n"
                     "$ mallard new cylinder",
-        .exit_status = "0  listed",
+        .exit_status = "0  listed\n"
+                       "1  the templates cannot be found (the error is printed)\n"
+                       "2  usage error",
         .run = list_templates_main,
     },
     {
@@ -1841,6 +1853,7 @@ std::string capabilities_json() {
                                  .raw("convergence", entry(interfaces::CONVERGENCE))
                                  .raw("pack", entry(interfaces::PACK))
                                  .raw("gas_models", entry(interfaces::GAS_MODELS))
+                                 .raw("templates", entry(interfaces::TEMPLATES))
                                  .raw("signal", entry(interfaces::SIGNAL))
                                  .raw("expressions", entry(interfaces::EXPRESSIONS))
                                  .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
