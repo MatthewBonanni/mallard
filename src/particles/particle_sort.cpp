@@ -75,7 +75,9 @@ void count_cells(const Kokkos::View<uint64_t *> & ids, const Kokkos::View<uint32
         slots(begin(c) + Kokkos::atomic_fetch_sub(&count(c), 1u) - 1u) = s;
     });
     gated::parallel_for("particle_sort_by_id", n_cells, KOKKOS_LAMBDA(const uint32_t c) {
-        sort_by_id(&slots(begin(c)), begin(c + 1) - begin(c), ids);
+        // An empty cell past the last particle begins at n_slots, outside slots
+        const uint32_t n = begin(c + 1) - begin(c);
+        if (n > 1) sort_by_id(&slots(begin(c)), n, ids);
     });
 }
 
