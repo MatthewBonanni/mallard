@@ -17,8 +17,8 @@ gravity = [0.0, -9.81]          # adds rho g to momentum, rho u.g to energy
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
-[`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les)
-and 1 more.
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume)
+and 2 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -53,7 +53,8 @@ gravity = [0.0, -9.81]
 ```
 
 *Used in:*
-[`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe).
+[`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume).
 
 Pitfall: the scheme is not exactly well balanced. A hydrostatic atmosphere
 carries spurious velocities of about 1e-4 of the sound speed on a 32 x 32

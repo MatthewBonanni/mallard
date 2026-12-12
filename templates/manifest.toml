@@ -106,6 +106,9 @@ title = "Viscous flows"
 name = "turbulence"
 title = "Turbulence"
 [[groups]]
+name = "particles"
+title = "Particles"
+[[groups]]
 name = "reacting"
 title = "Reacting flows and mixtures"
 [[groups]]
@@ -366,6 +369,23 @@ cost = "262,144 cells, about an hour on one A100"
 post = ["plot_taylor_green.py integrals.csv"]
 results = "tgv.png, kinetic energy and dissipation rate"
 quick = ["mesh.Nx = 16", "mesh.Ny = 16", "mesh.Nz = 16", "run.t_stop = 0.5"]
+
+# ------------------------------------------------------------- particles
+
+[[templates]]
+name = "ash_plume"
+group = "particles"
+summary = "Ash settling out of a buoyant plume in a crosswind onto the ground, sorted by size"
+source = "examples/ash_plume"
+files = ["input.toml", "check_ash_plume.py", "animate_ash_plume.py", "validate.toml"]
+dim = 2
+threads = 2
+cost = "24,576 quadrilaterals, about 6 minutes on 2 threads"
+post = ["check_ash_plume.py .", "animate_ash_plume.py . --mp4 ash_plume.mp4 --poster ash_plume.jpg"]
+quick_post = ["animate_ash_plume.py . --mp4 ash_plume.mp4 --poster ash_plume.jpg"]
+packages = ["numpy", "h5py", "matplotlib", "imageio", "imageio-ffmpeg"]
+results = "the parcel balance and impact velocities against their tolerances (printed), and the animation ash_plume.mp4"
+quick = ["mesh.Nx = 64", "mesh.Ny = 24", "run.t_stop = 30.0", "write_data.time_interval = 10.0"]
 
 # -------------------------------------------------------------- reacting
 

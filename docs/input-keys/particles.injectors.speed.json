@@ -14,6 +14,7 @@
   ]
  },
  "set_in": [
+  "examples/ash_plume/input.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],

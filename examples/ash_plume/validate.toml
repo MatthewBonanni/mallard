@@ -1,0 +1,27 @@
+# This example as a validation case: `mallard validate ash_plume` runs it, post-processes it and compares
+# each metric with its reference (docs/guide/validation.md).
+[[case]]
+name = "ash_plume"
+title = "Ash plume"
+validates = "solid particles under gravity in a buoyant plume: injection, deposition on a sticking wall and crossings of the boundaries, and the settling velocity of the ash that falls out"
+reference = "the parcels injected, rate x t; the terminal velocity of the drag law, tau g (1 - rho / rho_p) / f(Re)"
+reference_kind = "exact"
+tags = ["particles"]
+dim = 2
+cost = "about 6 minutes on two CPU threads"
+cpu_minutes = 12
+docs = ["examples/README.md", "docs/guide/particles.md"]
+run = ["input.toml"]
+post = [["check_ash_plume.py", "."]]
+
+[[case.metric]]
+name = "balance"
+quantity = "parcels injected (rate x t) less those airborne, on the floor and out through the sides and the top"
+min = 0.0
+max = 1.0
+
+[[case.metric]]
+name = "impact"
+quantity = "median ratio of the downward velocity of the ash landing more than 2 from the vent to its terminal velocity"
+reference = 1.0
+rel = 0.03
