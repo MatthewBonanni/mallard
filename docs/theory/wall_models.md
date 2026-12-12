@@ -225,11 +225,17 @@ $\Delta U^+ = S_t^+\Delta y^+$. Because $y^*$ at the upper node depends on
 its temperature, hence on its velocity, each interval predicts the velocity
 from the previous increment and corrects it three times. The profile's
 $U(h)$ increases with $\tau_w$, and $\ln U(h)$ is nearly linear in
-$\ln\tau_w$: $\tau_w$ is found by secant steps on $\ln\tau_w$ for the root
-of $\ln[U(h)/U_m]$, from the initial estimate of the equilibrium model,
-with steps limited to a factor $e^2$, to $10^{-9}$ in $\ln\tau_w$. It takes
-4-7 profile evaluations from $h^+ = 5$ to $7000$, with or without heat
-transfer.
+$\ln\tau_w$: $\tau_w$ is the root of $f = \ln[U(h)/U_m]$ in $\ln\tau_w$.
+From the initial estimate of the equilibrium model, a Newton step takes the
+slope of the incompressible law at the exchange height,
+$\mathrm{d}\ln U/\mathrm{d}\ln\tau_w \approx (1 + y^* S_t^+/U^+)/2$; secant steps follow,
+each limited to a factor $e^2$. The secant method's error after a step is
+about $f''/(2f')$ times the product of the last two steps, so the iteration
+stops, accepting the next secant estimate without evaluating it, once that
+product is below $10^{-10}$ (with the last step below $10^{-4}$). Over Mach 0.2
+to 4, $h^* = 10^{-2}$ to $10^5$ and cold to hot walls it takes 4.3 profile
+evaluations on average (2-6; up to 11 for hot walls at Mach 4) and agrees
+with the fully converged root within $10^{-11}$.
 
 ### Edge state
 

@@ -280,6 +280,51 @@ TEST(WallModel, InverseTransformationThermalBranches) {
     EXPECT_GT(wall_model::gfm(P, gas, in).q_w, 0.0);
 }
 
+// The shooting of the GFM model over Mach 0.2-4, h* 1e-2 to 1e5 and cold,
+// isothermal and hot walls: every case converges to a stress whose profile
+// reaches U at the exchange height, in under 5.2 profile evaluations on
+// average. Fails if the first step overshoots into states without a profile
+// (the hot-wall Mach 4 cases gave NaN with a fixed step of -2 f), or if the
+// stopping rule spends evaluations after convergence again.
+TEST(WallModel, InverseTransformationShootingOverWideRange) {
+    const WallModelParameters P = parameters(WallModelType::GFM);
+    int cases = 0, evaluations = 0;
+    for (const double M : {0.2, 1.7, 4.0}) {
+        for (const double Re : {1e1, 1e3, 1e5, 1e7}) {
+            for (const double T_ratio : {0.5, 1.0, 2.5}) {
+                for (const double h : {0.01, 0.3}) {
+                    Gas gas = power_law_gas(1.0 / Re);
+                    gas.gas.R = rtype(1.0 / (1.4 * M * M));
+                    gas.gas.cp = rtype(3.5 / (1.4 * M * M));
+                    WallInput in;
+                    in.h = h;
+                    in.U = 0.9;
+                    in.T = T_ratio;
+                    in.p = gas.R();
+                    in.U_e = 1.1;
+                    in.T_e = 1.05 * T_ratio;
+                    in.T_w = 1.0;
+                    const Output out = wall_model::gfm(P, gas, in);
+                    const std::string where = "M " + std::to_string(M) + ", Re " + std::to_string(Re) + ", T/T_w " +
+                                              std::to_string(T_ratio) + ", h " + std::to_string(h);
+                    ASSERT_TRUE(out.converged) << where;
+                    ASSERT_TRUE(std::isfinite(out.tau_w) && out.tau_w > 0.0) << where;
+                    const double U_e = in.U_e, Pr = gas.Pr();
+                    const double T_r = in.T_e + std::cbrt(Pr) * U_e * U_e / (2.0 * gas.cp());
+                    const wall_model::ReynoldsAnalogy T_of_U{in.T_w, in.T, in.U, U_e, P.s * Pr * (T_r - in.T_w)};
+                    double slope = 0.0;
+                    const double U = wall_model::gfm_velocity(P, gas, in, T_of_U, in.p / (gas.R() * in.T_w),
+                                                              gas.mu(in.T_w), out.tau_w, slope);
+                    EXPECT_NEAR(U / in.U, 1.0, 1e-9) << where;
+                    cases++;
+                    evaluations += out.iterations;
+                }
+            }
+        }
+    }
+    EXPECT_LT(double(evaluations) / cases, 5.2);
+}
+
 #if Mallard_DIM == 3
 
 namespace {
