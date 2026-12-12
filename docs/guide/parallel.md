@@ -1,6 +1,6 @@
 # Running in parallel
 
-Mallard has two levels of parallelism: Kokkos inside each process (CPU threads or one GPU), and MPI between processes, which split the mesh between them.
+Mallard has two levels of parallelism: Kokkos inside each process (CPU threads or one GPU), and MPI between processes, which split the mesh between them. Job scripts for clusters and Kubernetes are in [Running and controlling jobs](running.md#job-scripts).
 
 ## Threads and GPUs
 
@@ -10,7 +10,7 @@ The Kokkos backend is chosen when Mallard is built (see [Getting started](https:
 mallard -i input.toml --kokkos-num-threads=8
 ```
 
-With CUDA or HIP, each process runs on one GPU; `--kokkos-device-id=N` picks which (see [Running on clusters](#running-on-clusters) for how MPI ranks get theirs).
+With CUDA or HIP, each process runs on one GPU; `--kokkos-device-id=N` picks which (see [GPUs and cores](#gpus-and-cores) for how MPI ranks get theirs).
 
 ## MPI
 
@@ -106,7 +106,7 @@ Every rank builds the same stencils as a serial run and sums each cell's face fl
 
 Each rank numbers its cells along a Hilbert curve when that reads fewer cache lines in the reconstruction ([cell numbering](performance.md#cell-numbering)); restart, HDF5 and VTU files list cells in global order whatever the rank count.
 
-With threads and ranks together, keep ranks × threads at or below the number of cores. On GPUs, use one rank per GPU; each rank picks its own (see [Running on clusters](#running-on-clusters)).
+With threads and ranks together, keep ranks × threads at or below the number of cores. On GPUs, use one rank per GPU; each rank picks its own (see [GPUs and cores](#gpus-and-cores)).
 
 With generated meshes, and with meshes converted to Mallard's HDF5 format (`mallard mesh convert`, in builds with `-DMallard_ENABLE_HDF5=ON`; see the [input reference](../input.md)), each rank reads or generates only its share, and no rank ever holds the whole mesh. The ranks also read Gmsh, CGNS, Fluent and OpenFOAM files together, each parsing its share, so no rank holds the whole mesh either; HDF5 meshes need no parsing, so convert a large mesh used for many runs once.
 
@@ -134,29 +134,7 @@ A volume region's VTU (`region = ...`) likewise holds each rank's own cells of i
 
 Restart files have the same layout whatever the number of ranks, cells in global order, and each rank reads only its cells by global id. A run can therefore restart on a different number of ranks, or serially from a parallel run and vice versa: a run written at step 50 on 3 ranks and continued to step 100 on 2 ranks ends with a restart file identical to that of an uninterrupted serial run.
 
-## Running on clusters
-
-The [Running on a cluster](../tutorials/cluster.md) tutorial goes through all of this on a case that runs on a laptop: sizing the run, a job script, the rank report, `mallard ctl`, and a stop and resume.
-
-### Job scripts
-
-[`tools/jobs/`](https://github.com/MatthewBonanni/mallard/tree/main/tools/jobs) has a script for each way of launching Mallard (installed with Mallard in `share/mallard/tools/jobs/`). Copy one into the case directory, fill in the lines marked `<...>` (nodes, GPUs, cores, time limit, the modules Mallard was built with) and submit it:
-
-| Script | Launches with | Submit |
-|---|---|---|
-| `slurm_single_node.sh` | `srun`, one node | `sbatch slurm_single_node.sh` |
-| `slurm_multi_node.sh` | `srun`, several nodes | `sbatch slurm_multi_node.sh` |
-| `pbs.sh` | `mpirun` under PBS Pro or Torque | `qsub pbs.sh` |
-| `kubernetes_job.yaml` | `mpirun` in one pod of the [release container](https://github.com/MatthewBonanni/mallard#container) | `kubectl apply -f kubernetes_job.yaml` |
-| `mpirun.sh` | `mpirun` on the machine you are on | `./mpirun.sh` |
-
-All of them run one rank per GPU (on CPUs, one rank per group of cores, with `OMP_NUM_THREADS` threads each), bind each rank to cores of its own, and run `mallard -i input.toml --restart latest`: the first job starts from the input's `[initialize]`, and every later one resumes from the newest complete restart file ([resuming](initialization.md#resuming-from-the-newest-restart)), with the same command. They also stop runs cleanly ([Running and controlling jobs](running.md)):
-
-- **Time limits.** Slurm sends `SIGUSR2` five minutes before the limit (`#SBATCH --signal=B:USR2@300`), and the PBS script does the same from a timer set to the walltime. Mallard writes a restart after the current step and exits with status 3; the script then submits its continuation, which resumes from that restart, up to `MAX_JOBS` times. Choose the margin longer than a step plus a restart write.
-- **Preemption and cancellation.** A `SIGTERM` from the scheduler, or the pod's termination, becomes a stop request, because `mpirun` would end the ranks at once on `SIGTERM`: the Slurm scripts pass it on to `srun` as `SIGUSR2`, and the `mpirun` scripts ask through the control socket (`mallard ctl . stop`), since some `mpirun` wrappers (the NVIDIA HPC SDK's) pass no signal on, falling back to `SIGUSR2` before the time loop opens the socket. The Kubernetes Job starts a new pod after an eviction or preemption (`podFailurePolicy`), which resumes from the restart, but ends after an error or divergence (status 1) or a stop you asked for (status 3). Give the scheduler's grace period (`terminationGracePeriodSeconds`, Slurm's `KillWait` or `GraceTime`) the same margin.
-- **Ctrl-C** under `mpirun.sh` writes a restart and stops; a second Ctrl-C stops at once.
-
-### GPUs and cores
+## GPUs and cores
 
 Before Kokkos starts, the ranks of each node find out which of them share a node (`MPI_COMM_TYPE_SHARED`) and give each rank its own GPU among those it can see:
 
@@ -168,7 +146,7 @@ Single-process runs are unchanged. With Slurm, let every rank see every GPU of i
 
 For OpenMP threads, set `OMP_PROC_BIND=spread` and `OMP_PLACES=threads` (the scripts and the containers do), and bind each rank to cores of its own: `srun --cpu-bind=cores`, Open MPI's `mpirun --map-by slot:PE=<threads> --bind-to core`, or MPICH's `mpiexec -bind-to core:<threads>`. Mallard leaves these settings to you.
 
-### The rank report
+## The rank report
 
 Parallel runs list where each rank runs after the header:
 
@@ -263,138 +241,4 @@ it crosses, so their parts are not equally loaded and the largest part does not 
 The estimate for a reacting case therefore assumes balanced ranks and is optimistic on many ranks (an A100
 flame on 8 GPUs measured 3.5 times the balanced prediction): time a few steps on the ranks you intend to use.
 
-## Multi-GPU scaling
-
-The [performance dashboard](https://matthewbonanni.github.io/mallard/docs/dashboard/#scaling) plots the efficiencies below.
-
-### 3D Taylor–Green vortex, Mallard 0.11.0 {#scaling-3d-taylor-green}
-
-The viscous Taylor–Green vortex at Re = 1600 with fifth-order TENO-E, HLLC and SSPRK3, on hexahedra, from `examples/taylor_green_3d/scaling.toml`. The hardware is NVIDIA A100-SXM4-80GB GPUs, 8 per node, with NVLink within a node and HDR InfiniBand with GPUDirect RDMA between nodes. There is one rank per GPU (12 OpenMP host threads each), NCCL halo exchanges, multi-jagged partitions and the step's CUDA graph, all defaults. Each point is the median time per step from step 60 to 160 over its runs, setup excluded. Efficiency is T<sub>1</sub>/(n T<sub>n</sub>) for strong scaling and T<sub>1</sub>/T<sub>n</sub> for weak scaling.
-
-![Strong scaling of a 128³ box and weak scaling at 64³ hexahedra per GPU of the Taylor-Green vortex on A100s](../images/guide/scaling-taylor-green-3d-light.svg#gh-light-mode-only)
-![Strong scaling of a 128³ box and weak scaling at 64³ hexahedra per GPU of the Taylor-Green vortex on A100s](../images/guide/scaling-taylor-green-3d-dark.svg#gh-dark-mode-only)
-
-**Strong scaling**, 128³ hexahedra (2,097,152 cells), main a7a5432e4:
-
-| GPUs | cells per GPU | time per step | efficiency |
-|---:|---:|---:|---:|
-| 1 | 2,097,152 | 244.9 ms | |
-| 2 | 1,048,576 | 119.6 ms | 102% |
-| 4 | 524,288 | 60.9 ms | 100.5% |
-| 8 | 262,144 | 32.0 ms | 95.7% |
-
-**Weak scaling**, 64³ hexahedra per GPU (Nx = 64 n), main b3c2c91f7, the median over six runs on one node and four on two nodes:
-
-| GPUs | mesh | one node | efficiency | two nodes | efficiency |
-|---:|---|---:|---:|---:|---:|
-| 1 | 64³ | 29.64 ms | | | |
-| 2 | 128 × 64 × 64 | 29.70 ms | 99.8% | | |
-| 4 | 256 × 64 × 64 | 29.68 ms | 99.9% | | |
-| 8 | 512 × 64 × 64 | 29.81 ms | 99.4% | | |
-| 14 | 896 × 64 × 64 | | | 30.27 ms (7 + 7) | 97.9% |
-
-- **Strong scaling:** at or above 100% up to 4 GPUs. An A100 advances 8.77M cells per second with 1M cells, against 8.56M with 2.1M or 262,144 cells. At 8 GPUs each rank holds a 64³ cube with neighbors on all six sides, whereas the weak-scaling boxes are cut along x only. The larger partition surface is the likely cause of the extra 1 ms per step over the weak-scaling run with the same cells per GPU on main 9da4ab1e7 (32.0 against 31.0 ms).
-- **One node loses at most 0.6%:** 0.17 ms per step at 8 GPUs, where the halo-dependent cells' and NCCL's kernels share the device with the interior cells' reconstruction.
-- **Crossing nodes costs 0.46 ms per step** (7 + 7 against 8 GPUs on one node), the inter-node exchange that the interior work does not yet hide. The step stays a single CUDA graph across nodes.
-
-**Measuring your own machine.** `scaling.py` in the example writes the inputs of the whole study. Run them one after the other, then reduce their run logs:
-
-```bash
-cd examples/taylor_green_3d
-python scaling.py --gpus 1 2 4 8          # writes strong/n1 ... weak/n8 and prints the command of each run
-# run the printed commands one at a time (on a cluster, from your job script), then:
-python ../../tools/docs/scaling.py --strong strong/n* --weak weak/n* --out scaling.json
-```
-
-The input is the example's flow, shortened to 160 steps with no output, so the time per step is all that is measured:
-
-```toml
-[run]
-n_steps = 160
-cfl = 0.4
-
-[mesh]
-type = "cartesian"
-Nx = 128   # weak scaling: Nx = 64 n and Lx = 2 pi n on n GPUs, Ny = Nz = 64
-Ny = 128
-Nz = 128
-Lx = 6.283185307179586
-Ly = 6.283185307179586
-Lz = 6.283185307179586
-```
-
-It adds no keys; `[output] check_interval = 20` sets how often the progress records that `tools/docs/scaling.py` reads are written. Pitfalls:
-
-- **Grow the box, not the cells.** The weak-scaling boxes keep cubic cells and grow along x. Refining in one direction changes TENO's stencils and their cost, so the time per step would no longer compare.
-- **Skip the first steps.** The first steps include capturing the step graph and warming up the GPU, so the times start at step 60 (`--from`).
-- **One run per GPU at a time.** Two runs sharing a GPU, or a rank count above the GPUs of the node without `--kokkos-map-device-id-by=mpi_rank`, measure contention rather than Mallard.
-
-### 3D, Mallard 0.8.0 {#scaling-3d}
-
-The Taylor–Green vortex (viscous) on hexahedra with fifth-order TENO-E and HLLC, on NVIDIA A100-80GB GPUs: 4 per node, NVLink within a node, HDR InfiniBand with GPUDirect RDMA between nodes, GPU-aware MPI. Times are steady times per step, setup excluded; efficiency is T<sub>1</sub>/(n T<sub>n</sub>) for strong and T<sub>1</sub>/T<sub>n</sub> for weak scaling. Measured with the development code of [#261](https://github.com/MatthewBonanni/mallard/pull/261), which made multi-jagged partitions the default; `docs/design/performance.md` in the repository has the details.
-
-**Strong scaling**, 96³ hexahedra (one GPU: 154 ms per step):
-
-| GPUs | Hilbert | graph | multi-jagged (default) | efficiency, multi-jagged |
-|---:|---:|---:|---:|---:|
-| 4 | 41.2 ms | | 41.4 ms | 93% |
-| 8 | 23.1 ms | 23.5 ms | 23.1 ms | 83% |
-| 12 | 17.8 ms | 17.2 ms | 16.6 ms | 77% (Hilbert 72%) |
-| 16 | 13.4 ms | 13.3 ms | 13.1 ms | 73% |
-
-**Weak scaling**, 64³ hexahedra per GPU (one GPU: 48.1 ms per step):
-
-| GPUs | mesh | Hilbert | graph | multi-jagged (default) | efficiency, multi-jagged |
-|---:|---|---:|---:|---:|---:|
-| 4 | 128 × 128 × 64 | 49.8 ms | | 49.8 ms | 97% |
-| 8 | 128³ | 50.8 ms | 51.4 ms | 50.5 ms | 95% |
-| 12 | 192 × 128 × 128 | 54.7 ms | 52.7 ms | 51.9 ms | 93% (Hilbert 88%) |
-| 16 | 256 × 128 × 128 | 55.8 ms | 53.9 ms | 52.7 ms | 91% (Hilbert 86%) |
-
-- **Multi-jagged partitions:** the parts of a box are cuboid blocks. These are the same as Hilbert parts at power-of-two rank counts on cubes, and have 30–45% fewer cells in the first halo layer otherwise (12 ranks, and the weak-scaling boxes). In 2D at 16 GPUs the partitioners are within 1–4% of each other.
-- **Strong-scaling loss:** most of what is left at 16 GPUs (55k cells per GPU) is the TENO kernel itself running less efficiently on fewer cells, and the redundant reconstruction of halo layer 1, which grows with the partition surface.
-- **Slimmer halo exchanges** ([#258](https://github.com/MatthewBonanni/mallard/pull/258)): 3D TENO5 at 12 GPUs went from 85% to 88% weak and from 68% to 72% strong scaling.
-- **Small meshes per GPU:** there the step is latency-bound. The CUDA graph and NCCL exchange ([#217](https://github.com/MatthewBonanni/mallard/pull/217)) take 262,000 MUSCL cells on 4 GPUs from 667 to 523 µs per step, and a 4,000-cell MUSCL step from 286 to 230 µs.
-
-### 3D weak scaling, owner-computes partition faces {#weak-scaling-3d}
-
-The Taylor–Green vortex of the 0.8.0 measurements, on the same hardware, with 64³ hexahedra per GPU and multi-jagged partitions; median of the steady intervals of 160-step runs (one GPU: 46.8 ms per step):
-
-| GPUs | time per step | efficiency vs 1 GPU | vs 4 GPUs (one node) |
-|---:|---:|---:|---:|
-| 4 | 47.0 ms | 99.6% | |
-| 8 | 48.6 ms | 96% | 97% |
-| 12 | 48.9 ms | 96% | 96% |
-| 16 | 48.5 ms | 96.5% | 97% |
-
-With 128³ cells per GPU, 4 GPUs take 346 ms per step and one takes 344 ms (99.4%).
-
-- **Owner-computes partition faces:** each rank reconstructs only the cells it owns and receives the far side of each partition face from the rank owning it, while the other faces' fluxes are computed. TENO keeps its tables for those cells only, so halo cells cost little memory. Mixtures also reconstruct the first halo layer.
-- **Overlapped time step:** the first stage's reconstruction starts before the time-step exchange and the time-step reduction, and covers both; halo-dependent cells, the exchanges and the time-step reduction run on a high-priority stream, also inside the step's CUDA graph, so that they fill the device alongside the interior cells instead of in a tail of their own.
-- **What is left** (one node, NCCL and CUDA graphs, 33.1 ms per step on one GPU; 33.45 ms on 2 GPUs, 99.0%, and 33.5 ms on 4, 98.8%): the interior cells' reconstruction takes longer while the halo-dependent cells' and NCCL's kernels share the device with it, and NCCL's send and receive kernels hold their SMs while they wait for the other rank. Each rank numbers its cells and faces as [interior | near the partition], so the cells reconstructed before and after the halo arrives and the faces that wait for the partition faces are contiguous ranges.
-
-### 2D, Mallard 0.3.0 {#scaling-2d}
-
-The 2D Riemann problem (configuration 3) on Cartesian quadrilaterals, fifth-order TENO-E, HLLC, SSPRK3, double precision, with Mallard 0.3.0 on NVIDIA A100-80GB GPUs, one MPI rank per GPU, the Hilbert partition and GPU-aware MPI. Builds use `-DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON -DKokkos_ENABLE_OPENMP=ON -DMallard_ENABLE_MPI=ON -DMallard_GPU_AWARE_MPI=ON`. Up to 8 GPUs share one node over NVLink; 16 GPUs are 4 nodes of 4, connected by HDR InfiniBand with GPUDirect RDMA. Times are seconds of wall time for 50 time steps, excluding setup; efficiency is relative to one GPU (for 16M cells, to 8).
-
-**Strong scaling** (fixed mesh):
-
-| GPUs | 1M cells | efficiency | 4M cells | efficiency | 16M cells | efficiency |
-|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 0.938 s | | 3.50 s | | | |
-| 2 | 0.553 s | 85% | 1.93 s | 91% | | |
-| 4 | 0.311 s | 75% | 1.00 s | 88% | | |
-| 8 | 0.190 s | 62% | 0.534 s | 82% | 1.93 s | |
-| 16 | 0.152 s | 39% | 0.316 s | 69% | 1.01 s | 96% |
-
-**Weak scaling** (1M cells per GPU):
-
-| GPUs | 1 | 2 | 4 | 8 | 16 |
-|---|---:|---:|---:|---:|---:|
-| cells | 1M | 2M | 4M | 8M | 16M |
-| time | 0.938 s | 0.999 s | 1.000 s | 1.005 s | 1.013 s |
-| efficiency | | 94% | 94% | 93% | 93% |
-
-Eight GPUs on 2 nodes of 4 run as fast as on one node of 8. Staging halo data through host memory, without `Mallard_GPU_AWARE_MPI`, makes multi-GPU runs 15–25% slower, and the `graph` partitioner is within a few percent of `hilbert` on this mesh. On one GPU this build takes 18.8 ms per step of 1M cells, against 20.1 ms for the plain single-GPU build of the [Performance](performance.md) page (no MPI, serial host backend), on a different A100. The halo exchange overlaps the reconstruction of interior cells, and the work of TENO's troubled cells is split across faces and characteristic variables, so that the few troubled cells of a small partition do not serialize a stage; the [MPI design notes](../design/mpi.md) have the profile behind these choices.
-
-Design notes: [distributed memory (MPI)](../design/mpi.md), on how the partitioning, halos and exchanges work.
+Measured scaling on GPUs: [Multi-GPU scaling](performance.md#multi-gpu-scaling). Design notes: [distributed memory (MPI)](../design/mpi.md), on how the partitioning, halos and exchanges work.
