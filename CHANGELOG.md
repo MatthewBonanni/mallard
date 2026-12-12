@@ -14,6 +14,12 @@ Unreleased`); release notes start from `python3 tools/dev/changelog.py notes X.Y
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-11
+
+### Added
+
+- Every install from CMake and every portable-binary archive carries a modulefile, `share/modulefiles/mallard/<version>` (Tcl, read by Lmod and Environment Modules): `module use <prefix>/share/modulefiles && module load mallard` puts it on `PATH` and sets `MALLARD_SHARE`, wherever the prefix or archive is. [Installation](docs/installation.md#modules-hpc) gains a section on making your own module from a Spack install, a portable binary, or a source build, kept across logins, and on loading a center's module ([#1840](https://github.com/MatthewBonanni/mallard/pull/1840)).
+
 ## [0.12.0] - 2026-12-10
 
 ### Added
@@ -938,7 +944,8 @@ HDF5 output and AMD GPUs.
 Versions 0.1.0–0.5.0 are described in their
 [GitHub releases](https://github.com/MatthewBonanni/mallard/releases).
 
-[Unreleased]: https://github.com/MatthewBonanni/mallard/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/MatthewBonanni/mallard/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/MatthewBonanni/mallard/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/MatthewBonanni/mallard/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/MatthewBonanni/mallard/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/MatthewBonanni/mallard/compare/v0.9.1...v0.10.0
