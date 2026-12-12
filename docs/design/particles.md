@@ -571,6 +571,12 @@ A step that the controller rejects is retried within the recorded graph, so
 and breaks nothing up after a rejected step; the host path calls it only
 after the accepted retry.
 
+**Flash breakup (#523)** is a second, independent part of `Breakup`: its
+bubble radius takes the column after the model's state, it runs first in the
+same kernel (the gas pressure from `W_point`), and a burst resets the
+model's state and skips the model for that step, so either works alone and
+both compose without a second pass over the slots.
+
 ## Particle probes (#756)
 
 A probe samples on the host after a step it is due at: the gas at the

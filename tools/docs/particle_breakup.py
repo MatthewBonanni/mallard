@@ -8,8 +8,10 @@ from rest and the wavelength and growth rate of Reitz's Kelvin-Helmholtz waves
 (particle_breakup_models). From Mallard runs (a 2D build, about half a minute on 2 CPU
 threads): a 200 um water droplet released at rest into air at 300 K and one atmosphere
 streaming at 65 to 300 m/s, its TAB breakup time against the closed form of the damped
-oscillator, and its diameter under TAB and KH-RT at 100 m/s (particle_breakup). Prints each
-run's breakup time and the closed form's.
+oscillator, and its diameter under TAB and KH-RT at 100 m/s (particle_breakup); a 500 um
+water droplet at 357 to 440 K in still gas at half an atmosphere, the diameter it bursts into
+and the time it takes against the bubbles' growth to the critical void fraction
+(particle_flash_breakup). Prints each run's breakup time and the closed form's.
 """
 import argparse
 import csv
@@ -34,6 +36,11 @@ P_GAS, T_GAS = 101325.0, 300.0
 D0 = 200e-6
 SPEEDS = (65.0, 70.0, 80.0, 100.0, 130.0, 170.0, 220.0, 300.0)
 DT = 1e-7
+R_VAPOR = 461.52
+P_FLASH = 0.5 * P_GAS
+D_FLASH = 500e-6
+T_FLASHES = (357.0, 360.0, 365.0, 372.0, 382.0, 395.0, 412.0, 440.0)
+DT_FLASH = 2e-8
 
 
 @functools.cache
@@ -60,11 +67,28 @@ def tab_breakup_time(U, r=0.5 * D0):
     return a
 
 
-def stream(U, breakup, n_steps):
-    """One droplet at rest in air streaming at U along x."""
+def boiling_temperature(p):
+    """Of the water of stream(): Clausius-Clapeyron through its normal boiling point."""
+    return 1.0 / (1.0 / T_B - math.log(p / P_GAS) * R_VAPOR / L_B)
+
+
+def burst_radius(dT, eps):
+    """The bubbles' radius at the void fraction eps, n = 5.757e12 exp(-5.279 / dT) per m^3 (Senda et al. 1994)."""
+    n = 5.757e12 * np.exp(-5.279 / dT)
+    return np.cbrt(3.0 * eps / (4.0 * np.pi * n * (1.0 - eps)))
+
+
+def burst_time(T, eps=0.55, p=P_FLASH):
+    """The bubbles' radius at the burst over their inertial growth rate."""
+    p_sat = P_GAS * math.exp(L_B / R_VAPOR * (1.0 / T_B - 1.0 / T))
+    return burst_radius(T - boiling_temperature(p), eps) / math.sqrt(2.0 / 3.0 * (p_sat - p) / RHO_L)
+
+
+def stream(U, breakup, n_steps, p=P_GAS, T=T_GAS, d0=D0, dt=DT, extra=""):
+    """One droplet at temperature T at rest in air at p streaming at U along x."""
     return f"""[run]
 n_steps = {n_steps}
-dt = {DT!r}
+dt = {dt!r}
 [mesh]
 type = "cartesian"
 Nx = 4
@@ -76,7 +100,7 @@ zones = ["left", "right"]
 [[periodic]]
 zones = ["bottom", "top"]
 [initialize]
-p = {P_GAS}
+p = {p}
 T = {T_GAS}
 u = [{U}, 0.0]
 X = {{ O2 = 0.21, N2 = 0.79 }}
@@ -91,8 +115,9 @@ transport = "mixture_averaged"
 check_interval = 1000000
 [particles]
 type = "droplet"
-diameter = {D0!r}
-temperature = {T_GAS}
+diameter = {d0!r}
+temperature = {T}
+{extra}
 velocity = [0.0, 0.0]
 points = [[0.43, 0.56]]
 [[particles.probes]]
@@ -115,10 +140,10 @@ surface_tension = {SIGMA}
 
 
 @functools.cache
-def history(binary, U, breakup, n_steps, column="MAX_D_P"):
+def history(binary, U, breakup, n_steps, column="MAX_D_P", **keys):
     """(t, d / d0) of a run, of the largest droplets of its parcels (column MAX_D_P) or the smallest (MIN_D_P)."""
     work = Path(tempfile.mkdtemp())
-    (work / "input.toml").write_text(stream(U, breakup, n_steps))
+    (work / "input.toml").write_text(stream(U, breakup, n_steps, **keys))
     subprocess.run([str(binary), "-i", "input.toml", "--kokkos-num-threads=2"], cwd=work, check=True,
                    stdout=subprocess.DEVNULL)
     with open(work / "particle_probe_drop.csv") as f:
@@ -126,7 +151,7 @@ def history(binary, U, breakup, n_steps, column="MAX_D_P"):
     names = {name: k for k, name in enumerate(rows[0])}
     t = np.array([float(r[names["t"]]) for r in rows[1:]])
     d = np.array([float(r[names[column]]) for r in rows[1:]])
-    return np.concatenate([[0.0], t]), np.concatenate([[1.0], d / D0])
+    return np.concatenate([[0.0], t]), np.concatenate([[1.0], d / keys.get("d0", D0)])
 
 
 def particle_breakup(P, args):
@@ -179,6 +204,48 @@ def particle_breakup(P, args):
     return fig
 
 
+def particle_flash_breakup(P, args):
+    fig, (a, b) = plt.subplots(1, 2, figsize=(10.4, 4.2), gridspec_kw=dict(wspace=0.27))
+    us, um = 1e6, 1e6
+    T_b = boiling_temperature(P_FLASH)
+    dT = np.geomspace(1.0, 120.0, 300)
+    for eps, color in [(0.55, P["blue"]), (0.7, P["teal"])]:
+        a.semilogx(dT, 2.0 * burst_radius(dT, eps) * um, color=color, lw=1.8, label=f"bubble spacing, void fraction {eps:g}")
+        b.loglog([T - T_b for T in np.linspace(T_b + 1.0, T_b + 120.0, 300)],
+                 [burst_time(T, eps) * us for T in np.linspace(T_b + 1.0, T_b + 120.0, 300)], color=color, lw=1.8,
+                 label=f"inertial growth, {eps:g}")
+        runs = []
+        for T in T_FLASHES:
+            t_exact = burst_time(T, eps)
+            keys = f'flash = "senda"\nvoid_fraction = {eps!r}'
+            t, d = history(args.mallard, 0.0, keys, int(1.5 * t_exact / DT_FLASH), p=P_FLASH, T=T, d0=D_FLASH,
+                           dt=DT_FLASH, extra='flash_boiling = "none"')
+            burst = np.nonzero(d < 0.999)[0]
+            t_run, d_run = (t[burst[0]], d[burst[0]] * D_FLASH) if burst.size else (float("nan"), float("nan"))
+            d_exact = 2.0 * burst_radius(T - T_b, eps)
+            print(f"particle_flash_breakup: {T:g} K, superheat {T - T_b:.1f} K, void fraction {eps:g}: burst at "
+                  f"{t_run * us:.2f} us ({100 * (t_run / t_exact - 1):+.2f}%), into {d_run * um:.1f} um "
+                  f"({100 * (d_run / d_exact - 1):+.4f}%)")
+            runs.append((T - T_b, d_run * um, t_run * us))
+        dTs, ds, ts = zip(*runs)
+        label = "Mallard runs" if eps == 0.55 else None
+        a.semilogx(dTs, ds, "o", color=P["flame"], ms=6, mfc="none", label=label)
+        b.loglog(dTs, ts, "o", color=P["flame"], ms=6, mfc="none", label=label)
+    a.set_xlim(1.0, 120.0)
+    a.set_ylim(0.0, 600.0)
+    a.set_xlabel(r"superheat $T_p - T_b(p)$ (K)")
+    a.set_ylabel("fragment diameter (µm)")
+    a.set_title("what a flashing droplet bursts into", fontsize=12)
+    runs_last = lambda ax: sorted(zip(*ax.get_legend_handles_labels()), key=lambda hl: hl[1] == "Mallard runs")  # noqa: E731
+    a.legend(*zip(*runs_last(a)), fontsize=9.5, loc="upper right")
+    b.set_xlim(1.0, 120.0)
+    b.set_xlabel(r"superheat $T_p - T_b(p)$ (K)")
+    b.set_ylabel("time to the burst (µs)")
+    b.set_title("500 µm water droplet in gas at 0.5 atm", fontsize=12)
+    b.legend(*zip(*runs_last(b)), fontsize=9.5, loc="upper right")
+    return fig
+
+
 def particle_breakup_models(P):
     fig, (a, b) = plt.subplots(1, 2, figsize=(10.4, 4.0), gridspec_kw=dict(wspace=0.27))
     wt = np.linspace(0.0, 3.0 * math.pi, 400)
@@ -216,7 +283,7 @@ def particle_breakup_models(P):
     return fig
 
 
-GUIDE_RUNS = {"particle_breakup": particle_breakup}
+GUIDE_RUNS = {"particle_breakup": particle_breakup, "particle_flash_breakup": particle_flash_breakup}
 THEORY_FIGURES = {"particle_breakup_models": particle_breakup_models}
 
 

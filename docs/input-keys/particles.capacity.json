@@ -1,5 +1,5 @@
 {
- "description": "Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`)",
+ "description": "Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`), times `1 + 1 / shed_fraction` with KH-RT breakup (its child parcels)",
  "dims": [
   2,
   3

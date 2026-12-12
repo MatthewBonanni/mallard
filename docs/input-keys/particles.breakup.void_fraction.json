@@ -1,0 +1,12 @@
+{
+ "default": "0.55",
+ "description": "(`flash`) Critical void fraction of the burst, between 0 and 1, default 0.55",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesbreakup",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/droplets.toml"
+ ],
+ "type": "number"
+}

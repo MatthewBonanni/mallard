@@ -793,9 +793,8 @@ boiling (Adachi et al.)`).
 - Adachi et al.'s coefficient is a fit to nucleate boiling, not a property of
   the liquid: it is the same for every liquid, and it has not been validated
   against single superheated droplets (see the
-  [theory](../theory/particles.md#evaporating-droplets)). Flash boiling's
-  breakup of the droplet by its bubbles is not modeled: the droplet keeps its
-  identity and shrinks.
+  [theory](../theory/particles.md#evaporating-droplets)). The droplet keeps
+  its identity and shrinks unless [flash breakup](#flash-breakup) bursts it.
 - Superheat is measured from the boiling temperature at the gas pressure, so
   a saturation curve given by a constant `latent_heat` (Clausius-Clapeyron
   through one boiling point) misplaces it far from that point: at 5 kPa,
@@ -872,13 +871,15 @@ time of its Rayleigh-Taylor wave and its stripped mass (KH-RT).
 
 | `[particles.breakup]` key | Default | Meaning |
 |---|---|---|
-| `model` | required | `"tab"` or `"kh_rt"` |
+| `model` | required, unless `flash` is given | `"tab"`, `"kh_rt"`, or `"none"` |
 | `seed` | 0 | (`"tab"`) Seed of the children's sizes |
 | `B0` | 0.61 | (`"kh_rt"`) Children's radius over the Kelvin-Helmholtz wavelength |
 | `B1` | 40 | (`"kh_rt"`) Kelvin-Helmholtz breakup time constant: the larger, the slower the stripping |
 | `C_RT` | 0.1 | (`"kh_rt"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT` |
 | `C_tau` | 1 | (`"kh_rt"`) Rayleigh-Taylor breakup time, in units of the wave's growth time `1 / Omega_RT` |
 | `shed_fraction` | 0.03 | (`"kh_rt"`) Stripped mass, as a fraction of the parcel's mass when stripping began, that leaves as a child parcel; between 0 and 1 |
+| `flash` | `"none"` | `"senda"`: [flash breakup](#flash-breakup) of superheated droplets |
+| `void_fraction` | 0.55 | (`flash`) Bubbles' share of the droplet's volume at which it bursts, between 0 and 1 |
 
 ![Left: the TAB breakup time of a 200 µm water droplet released into air at 65 to 300 m/s against the Weber number, Mallard runs on the closed form of the damped oscillator. Right: the droplet's diameter at 100 m/s with TAB, which breaks it up once at 55 µs, and with KH-RT, whose Kelvin-Helmholtz stripping sheds child parcels of 0.4 of its diameter from 22 µs and whose Rayleigh-Taylor breakups take it to 0.047 of its diameter by 90 µs](../images/guide/particle_breakup-light.svg#gh-light-mode-only)
 ![Left: the TAB breakup time of a 200 µm water droplet released into air at 65 to 300 m/s against the Weber number, Mallard runs on the closed form of the damped oscillator. Right: the droplet's diameter at 100 m/s with TAB, which breaks it up once at 55 µs, and with KH-RT, whose Kelvin-Helmholtz stripping sheds child parcels of 0.4 of its diameter from 22 µs and whose Rayleigh-Taylor breakups take it to 0.047 of its diameter by 90 µs](../images/guide/particle_breakup-dark.svg#gh-dark-mode-only)
@@ -897,6 +898,46 @@ Rayleigh-Taylor wave on its front breaks it up, at 47 µs (45 µs with
 `B1 = 10`), and again as it and its children keep decelerating, down to 0.047
 times the diameter (the largest droplets, solid).*
 
+#### Flash breakup
+
+```toml
+[particles.breakup]
+flash = "senda"                # superheated droplets burst; with or without a model
+model = "kh_rt"
+```
+
+A [flashing](#flash-boiling) droplet fills with vapor bubbles, and when they
+take about half its volume the liquid between them tears apart: a strongly
+superheated droplet bursts into droplets far smaller than the gas would make
+of it, the main reason flash-boiling sprays are fine and wide. With
+`flash = "senda"` the bubbles of each droplet above its boiling temperature
+grow at their inertial rate `(2/3 (p_sat(T_p) - p) / rho_l)^(1/2)`, from the
+pressure difference across their surface, and their number per volume of
+liquid is that of [Senda et al. (1994)](../references.md#senda-1994),
+`5.757e12 exp(-5.279 / (T_p - T_b))` per m³: the hotter, the more and the
+smaller. When the bubbles' share of the volume reaches `void_fraction` (0.55,
+[Kawano et al. 2004](../references.md#kawano-2004)) the droplet bursts into
+droplets the size of the bubbles' spacing, about 76 µm at 60 K of
+superheat, 100 µm at 6 K, and 0.43 mm at 1 K, as a parcel with the same mass, momentum, and energy. A
+droplet already smaller does not burst, and one cooled below its boiling
+temperature loses its bubbles. Flash breakup and the aerodynamic models act
+together (a burst replaces them in its step); `flash` needs no surface tension
+or viscosity, and keeps each droplet's bubble radius across restarts.
+`mallard check` names the regime and the diameter the most superheated
+droplets burst into.
+
+![Left: the diameter a superheated droplet bursts into, the spacing of its bubbles at void fractions 0.55 and 0.7, against the superheat, Mallard runs of water on the curves. Right: the time to the burst against the superheat, Mallard runs on the inertial growth of the bubbles to the critical void fraction](../images/guide/particle_flash_breakup-light.svg#gh-light-mode-only)
+![Left: the diameter a superheated droplet bursts into, the spacing of its bubbles at void fractions 0.55 and 0.7, against the superheat, Mallard runs of water on the curves. Right: the time to the burst against the superheat, Mallard runs on the inertial growth of the bubbles to the critical void fraction](../images/guide/particle_flash_breakup-dark.svg#gh-dark-mode-only)
+
+*A 500 µm water droplet at 357 to 440 K in still gas at half an atmosphere,
+where it boils at 354 K, with `flash_boiling = "none"` so that its superheat
+holds (Mallard runs, `dt = 0.02 µs`). Left: it bursts into fragments of the
+bubbles' spacing, 146 µm at 2.6 K of superheat down to 76 µm at 86 K (181 to
+94 µm at a void fraction of 0.7), within 0.02% of the curve. Right: it bursts
+when its bubbles, growing at the inertial rate, reach the critical void
+fraction, 39 µs after its release at 2.6 K and 1.8 µs at 86 K, within 0.7%
+of the growth time (the burst falls at the end of a step).*
+
 **Pitfalls (secondary breakup).**
 
 - `B1` depends on the injector: values from about 1 to 60 are used, and it is
@@ -911,6 +952,12 @@ times the diameter (the largest droplets, solid).*
 - TAB's children get no velocity normal to the relative velocity (O'Rourke and
   Amsden's spray-angle term): it would change the parcel's momentum, which
   breakup here conserves exactly.
+- Flash breakup's bubble count is an empirical fit, applied to every liquid,
+  and its inertial growth is the fastest a bubble can grow: near the boiling
+  temperature, where the heat reaching the bubble limits its growth, bursts
+  come too early. Its fragment sizes are those spray models use, validated
+  against sprays rather than single droplets (see the
+  [theory](../theory/particles.md#flash-breakup)).
 - The time step resolves breakup: TAB integrates the oscillator exactly over a
   step and finds the first time the distortion reaches the breakup amplitude
   within it, but the gas speed is frozen over the step; KH-RT's Rayleigh-Taylor

@@ -1718,17 +1718,19 @@ with its constant. Its enthalpy is the vapor's at the boiling point less
 
 ### `[particles.breakup]`
 
-Secondary breakup of droplets ([guide](guide/particles.md#secondary-breakup), [theory](theory/particles.md#secondary-breakup)); needs the liquid's `viscosity` and `surface_tension`. Mass, momentum and energy are conserved: a parcel breaking up whole takes the children's size and its weight grows, and Kelvin-Helmholtz stripping sheds child parcels.
+Secondary breakup of droplets ([guide](guide/particles.md#secondary-breakup), [theory](theory/particles.md#secondary-breakup)); a `model` needs the liquid's `viscosity` and `surface_tension`. Mass, momentum and energy are conserved: a parcel breaking up whole takes the children's size and its weight grows, and Kelvin-Helmholtz stripping sheds child parcels.
 
 | Key | Description |
 |---|---|
-| `model` | `"tab"` (O'Rourke and Amsden's Taylor analogy) or `"kh_rt"` (Reitz's Kelvin-Helmholtz waves with Rayleigh-Taylor breakup, Beale and Reitz). Required |
+| `model` | `"tab"` (O'Rourke and Amsden's Taylor analogy), `"kh_rt"` (Reitz's Kelvin-Helmholtz waves with Rayleigh-Taylor breakup, Beale and Reitz), or `"none"`. Required, unless `flash` is given (default `"none"` then) |
 | `seed` | (`"tab"`) Seed of the random numbers of the children's sizes, default 0 |
 | `B0` | (`"kh_rt"`) Children's radius over the Kelvin-Helmholtz wavelength, default 0.61 |
 | `B1` | (`"kh_rt"`) Kelvin-Helmholtz breakup time constant, default 40 |
 | `C_RT` | (`"kh_rt"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT`, default 0.1 |
 | `C_tau` | (`"kh_rt"`) Rayleigh-Taylor breakup time over the wave's growth time, default 1 |
 | `shed_fraction` | (`"kh_rt"`) Stripped mass that leaves as a child parcel, as a fraction of the parcel's mass when stripping began, between 0 and 1, default 0.03 |
+| `flash` | `"senda"`: superheated droplets burst when their bubbles reach `void_fraction` of their volume, into droplets of the bubbles' spacing ([guide](guide/particles.md#flash-breakup)); default `"none"` |
+| `void_fraction` | (`flash`) Critical void fraction of the burst, between 0 and 1, default 0.55 |
 
 ### `[particles.lattice]`
 

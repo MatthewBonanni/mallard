@@ -1080,7 +1080,8 @@ and surface evaporation, are validated in the literature through sprays
 exact limits: eq. $\eqref{eq:droplet-flash-fraction}$ to $10^{-6}$, the flash
 rate against eq. $\eqref{eq:droplet-flash}$, and the untouched subcooled
 droplet (`test/particles_evaporation_test.cpp`). Breakup by the growing
-bubbles, which shatters strongly superheated droplets, is not modeled.
+bubbles, which shatters strongly superheated droplets, is
+[flash breakup](#flash-breakup), below.
 
 Above the critical pressure the boiling temperature is the critical
 temperature, and a droplet driven past it is evaluated at it.
@@ -1283,6 +1284,62 @@ in that step.
 $B_0 = 0.61$, $C_{RT} = 0.1$ and $C_\tau = 1$ are the usual constants; $B_1$
 depends on the injector (about 1 to 60) and defaults to 40.
 
+### Flash breakup
+
+`flash = "senda"` bursts superheated droplets, $\Delta T = T_p - T_b(p) > 0$
+at the gas pressure $p$, by the bubbles growing inside them
+([Senda et al. 1994](../references.md#senda-1994);
+[Kawano et al. 2004](../references.md#kawano-2004);
+[Saha et al. 2023](../references.md#saha-2023)). The bubbles' number per
+volume of liquid is Senda et al.'s fit,
+
+$$
+\begin{equation}
+n = 5.757\times10^{12}\,\exp\left(-\frac{5.279\ \mathrm{K}}{\Delta T}\right)\ \mathrm{m^{-3}},
+\label{eq:flash-n}
+\end{equation}
+$$
+
+and their radius $R$, kept per droplet, grows from zero at the inertial
+(Rayleigh) rate of a bubble whose vapor is at the liquid's saturation
+pressure,
+
+$$
+\begin{equation}
+\dot R = \sqrt{\frac{2}{3}\frac{p_{sat}(T_p) - p}{\rho_l}}.
+\label{eq:flash-growth}
+\end{equation}
+$$
+
+When the bubbles' volume fraction $n V_b / (1 + n V_b)$,
+$V_b = \tfrac43\pi R^3$, reaches the critical void fraction $\epsilon_c$
+(`void_fraction`, 0.55 after Kawano et al.), at
+
+$$
+\begin{equation}
+R_c = \left(\frac{3\,\epsilon_c}{4\pi\, n\,(1 - \epsilon_c)}\right)^{1/3},
+\label{eq:flash-burst}
+\end{equation}
+$$
+
+the liquid between them breaks up into droplets of their spacing, of radius
+$r_c = R_c$ (diameter $(6\epsilon_c / (\pi n (1 - \epsilon_c)))^{1/3}$, the
+size Kawano et al. and Saha et al. give the fragments), as a parcel by the
+rule above. A droplet with $r \le R_c$ does not burst; below the boiling
+temperature the bubbles collapse ($R = 0$), and the children of a burst start
+without bubbles and without the aerodynamic model's state (but for its count
+of child parcels, which keeps their ids unique), which a burst replaces in its
+step. Over a step $\dot R$ and $R_c$ are taken at the step's
+end, so the burst time is resolved to a step.
+
+Eq. $\eqref{eq:flash-growth}$ is the inertia-limited growth, the fastest
+possible: at small superheat the heat conducted to the bubble limits it
+(Plesset-Zwick growth, $R \propto \sqrt t$), and the burst comes later than
+here. Eq. $\eqref{eq:flash-n}$ is a fit to flash-boiling sprays applied to
+every liquid. The bubbles' volume is not added to the droplet's, and the
+heat they take is Adachi et al.'s flash rate (above), not their growth: the
+two models share the superheat but not the bubbles.
+
 **What breakup here is not.** Child parcels leave at their parent's velocity,
 without the velocity normal to the relative velocity some implementations
 add, and TAB and Rayleigh-Taylor breakup create no parcels (a parcel's
@@ -1310,7 +1367,12 @@ $\eqref{eq:kh}$ to round-off and its mass against the parent's loss, and the
 later children's 3% each; the Rayleigh-Taylor breakup time and child radius against eq.
 $\eqref{eq:rt}$ (within 3%, from the deceleration over a step); and
 conservation of mass, momentum and energy of a two-way coupled closed box to
-round-off. Spray penetration and drop sizes against experiments are
+round-off. For flash breakup, a run's burst time against
+$R_c/\dot R$ from eqs. $\eqref{eq:flash-n}$ to $\eqref{eq:flash-burst}$
+(within 1% and a step) and its fragments' diameter $2R_c$ to $10^{-6}$, at
+two void fractions; no burst below the boiling temperature or of droplets
+smaller than the spacing; and conservation, rank and step-graph independence
+and restarts with flash breakup and KH-RT together. Spray penetration and drop sizes against experiments are
 [#765](https://github.com/MatthewBonanni/mallard/issues/765)'s.
 
 ## Statistics of the particles on the gas
