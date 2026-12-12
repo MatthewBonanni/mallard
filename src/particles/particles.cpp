@@ -510,6 +510,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
     start.first_quantity = is_droplet ? N_DIM + particles::Droplet::N_VALUES
                                     : is_solid ? 2 * N_DIM + (heated ? 1 : 0)
                                                : N_DIM;
+    sort_interval = find_value_or<uint64_t>(table, "sort_interval", 10);
     quantities.init(table, regions, start.first_quantity, R > 0.0 || is_droplet);
     probes.init(table, regions, quantities);
     return start;
@@ -890,6 +891,33 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     if (distributed) uniform_parcels = comm::allreduce(uniform_parcels ? 1 : 0, comm::Op::MIN) == 1;
     init_crossings(input, table, regions);
     init_trajectories(input, table, regions, points);
+    if (sort_interval > 0 && capacity > 0) {
+        const size_t bytes = std::max({size_t(width) * sizeof(rtype), aux.extent(1) * sizeof(rtype),
+                                       size_t(n_props) * sizeof(rtype), 3 * sizeof(double), sizeof(uint64_t)});
+        cell_sort.init(mesh->n_cells, capacity, bytes);
+        sort();
+    }
+}
+
+void Particles::sort() {
+    if (!cell_sort.initialized()) return;
+    cell_sort.order(id, cell);
+    cell_sort.apply(x.data(), width, width, 1, 0.0_r);
+    const uint32_t n_aux = static_cast<uint32_t>(aux.extent(1));
+    cell_sort.apply(aux.data(), n_aux, n_aux, 1, 0.0_r);
+    cell_sort.apply(props.data(), n_props, n_props, 1, 0.0_r);
+    if (at_gas.is_allocated()) cell_sort.apply(at_gas.data(), 1, 1, 1, uint8_t(0));
+    if (crossing_id.is_allocated()) {
+        cell_sort.apply(crossing_id.data(), 1, 1, 1, particles::EMPTY);
+        cell_sort.apply(crossing_start.data(), 3, 1, crossing_start.stride(1), 0.0);
+    }
+    cell_sort.apply(cell.data(), 1, 1, 1, 0u);
+    cell_sort.apply(id.data(), 1, 1, 1, particles::EMPTY);
+}
+
+bool Particles::in_cell_order() const {
+    const bool ordered = particles::CellSort::in_order(id, cell);
+    return distributed ? comm::allreduce(ordered ? 1 : 0, comm::Op::MIN) == 1 : ordered;
 }
 
 void Particles::evaluate_gas(const ParticleView & x_stage, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
@@ -1851,6 +1879,7 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
     std::string text = n_restored > 0 ? logging::count(n_restored, noun) + " from the restart file"
                                       : logging::count(n_seeded, noun);
     text += ", " + logging::count(capacity, "slot") + " per rank";
+    text += sort_interval > 0 ? ", sorted by cell every " + logging::count(sort_interval, "step") : ", never sorted";
     std::vector<std::pair<std::string, std::string>> lines = {{"Particles", text}};
     if (is_solid) {
         std::string g;
