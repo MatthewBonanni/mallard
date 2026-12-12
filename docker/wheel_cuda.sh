@@ -31,8 +31,8 @@ glibc=$(sed -n 's/^glibc = "\(.*\)"/\1/p' "$tree/share/mallard/archive.toml")
 [ "$(printf '%s\n2.28\n' "$glibc" | sort -t. -k1,1n -k2,2n | tail -n 1)" = 2.28 ] ||
     { echo "wheel_cuda.sh: the solvers need glibc $glibc, newer than manylinux_2_28's" >&2; exit 1; }
 for exe in mallard2d mallard3d; do
-    elves=$(cuobjdump --list-elf "$tree/bin/$exe" 2>&1 | grep -c 'ELF file' || true)
-    ptx=$(cuobjdump --list-ptx "$tree/bin/$exe" 2>&1 | grep -c 'PTX file' || true)
+    elves=$(cuobjdump --list-elf "$tree/bin/$exe" 2>&1 | grep -c '^ELF file' || true)
+    ptx=$(cuobjdump --list-ptx "$tree/bin/$exe" 2>&1 | grep -c '^PTX file' || true)
     echo "$exe: $ptx PTX, $elves machine code"
     [ "$ptx" -gt 0 ] && [ "$elves" = 0 ] ||
         { cuobjdump --list-elf "$tree/bin/$exe" >&2; echo "wheel_cuda.sh: $exe is not PTX alone" >&2; exit 1; }
