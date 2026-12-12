@@ -456,9 +456,11 @@ void Solver::update_upwind_sensor() {
     gated::parallel_for("upwind_gradients", HeavyRange<>(0, n_gradient_cells()), viscous_gradient());
     Kokkos::View<rtype *, Kokkos::LayoutStride> cell_gamma;
     if (is_mixture()) cell_gamma = Kokkos::subview(cell_scalars, Kokkos::ALL(), species_names.size());
-    UpwindSensorFunctor sensor{viscous_gradients, W_cells,     mesh->cell_volume, physics.get_gamma(),
-                               cell_gamma,        cell_upwind, hybrid_threshold,  hybrid_floor,
-                               hybrid_dilatation_scale};
+    UpwindSensorFunctor sensor{viscous_gradients,       W_cells,          mesh->cell_volume,
+                               physics.get_gamma(),     cell_gamma,       cell_upwind,
+                               hybrid_threshold,        hybrid_floor,     hybrid_dilatation_scale,
+                               hybrid_contact_threshold, hybrid_smooth,   tfles_fields,
+                               mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->face_normals};
     if (!sensor_gradients.is_allocated()) {
         gated::parallel_for("upwind_sensor", n_gradient_cells(), sensor);
         return;

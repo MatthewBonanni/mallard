@@ -161,6 +161,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: restricting the Ducros sensor to compressions, so expansions and flames keep the central flux.
 - <a id="hendrickson-2018"></a>T. R. Hendrickson, A. Kartha and G. V. Candler, An improved Ducros sensor for the simulation of compressible flows with shocks, AIAA Paper 2018-3710 (2018). [doi:10.2514/6.2018-3710](https://doi.org/10.2514/6.2018-3710)
   Used in: `[numerics.hybrid] dilatation_scale`, the Ducros sensor's `eps`, which discounts small dilatations.
+- <a id="hennemann-2021"></a>S. Hennemann, A. M. Rueda-Ramírez, F. J. Hindenlang and G. J. Gassner, A provably entropy stable subcell shock capturing approach for high order split form DG for the compressible Euler equations, *J. Comput. Phys.* 426, 109935 (2021). [doi:10.1016/j.jcp.2020.109935](https://doi.org/10.1016/j.jcp.2020.109935)
+  Used in: `[numerics.hybrid] blending = "smooth"`, the logistic upwind fraction of each sensor.
 - <a id="colin-2000"></a>O. Colin, F. Ducros, D. Veynante and T. Poinsot, A thickened flame model for large eddy simulations of turbulent premixed combustion, *Phys. Fluids* 12, 1843–1863 (2000). [doi:10.1063/1.870436](https://doi.org/10.1063/1.870436)
   Used in: `[les.combustion] model = "tfles"`, and its subgrid velocity `2 Delta^3 |lap(curl u)|`.
 - <a id="charlette-2002"></a>F. Charlette, C. Meneveau and D. Veynante, A power-law flame wrinkling model for LES of premixed turbulent combustion. Part I: non-dynamic formulation and initial tests, *Combust. Flame* 131, 159–180 (2002). [doi:10.1016/S0010-2180(02)00400-5](https://doi.org/10.1016/S0010-2180%2802%2900400-5)

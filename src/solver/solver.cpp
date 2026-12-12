@@ -728,7 +728,26 @@ void Solver::read_numerics() {
                           .fix = "The default is 1e-5; 0 drops epsilon"});
     }
     read_positivity_limiter(teno);
+    read_hybrid_blending(hybrid_input);
     read_error_control();
+}
+
+void Solver::read_hybrid_blending(const Input & hybrid_input) {
+    const std::string blending = find_value_or<std::string>(hybrid_input, "blending", "switch");
+    record_options("numerics.hybrid.blending", {"switch", "smooth"});
+    if (blending != "switch" && blending != "smooth") {
+        throw not_accepted(hybrid_input, "numerics.hybrid.blending", blending, {"smooth", "switch"});
+    }
+    hybrid_smooth = blending == "smooth";
+    hybrid_contact_threshold = find_real_or(hybrid_input, "contact_threshold", dim::none,
+                                            static_cast<rtype>(DEFAULT_CONTACT_THRESHOLD));
+    if (!(hybrid_contact_threshold >= 0.0_r && std::isfinite(hybrid_contact_threshold))) {
+        throw InputError({.key = "numerics.hybrid.contact_threshold",
+                          .line = line_of(hybrid_input, "contact_threshold"),
+                          .message = "must be finite and at least 0",
+                          .fix = "The default 0.05 upwinds contacts and fronts whose density changes by more than 5% "
+                                 "across a cell; 0 leaves them to the compression sensor alone"});
+    }
 }
 
 void Solver::read_positivity_limiter(const TENO * teno) {

@@ -822,6 +822,11 @@ TEST(MPITest, HybridConvectiveFluxMatchesSerial) {
     const std::string cells = "[numerics.hybrid]\ncentral = \"cell_averages\"\n";
     expect_matches_serial(mixture_input(hybrid + cells, "type = \"MUSCL\"\n", "", "euler"));
     expect_matches_serial(mixture_input(hybrid + "double_flux = true\n" + cells, "type = \"MUSCL\"\n", "", "euler"));
+    // The contact sensor reads the halo cells' density and pressure gradients, and a mixture's their gamma
+    const std::string contact = "[numerics.hybrid]\ncontact_threshold = 0.02\nblending = \"smooth\"\n";
+    teno.insert(teno.find("[numerics.face_reconstruction]"), contact);
+    expect_matches_serial(teno);
+    expect_matches_serial(mixture_input(hybrid + contact, "type = \"MUSCL\"\n", "", "euler"));
 }
 
 TEST(MPITest, EntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs) {

@@ -1,0 +1,75 @@
+# Sod's shock tube with the hybrid flux: the central KEEP flux where the flow is
+# smooth, the Riemann solver at the shock (compression sensor) and at the contact
+# (contact sensor), blended smoothly. Compare with input.toml (the Riemann solver
+# everywhere) with plot_sod.py, which draws both against the exact solution
+[run]
+# n_steps = 100000
+t_stop = 0.2
+# t_wall_stop = 3.0
+# dt = 1.0e-3
+cfl = 1.0
+
+[mesh]
+type = "cartesian"
+Nx = 200
+Ny = 4
+Lx = 1.0
+Ly = 0.02
+
+[initialize]
+type = "analytical"
+rho = """\
+    var l := x <  0.5; \
+    var r := x >= 0.5; \
+    1.0 * l + 0.125 * r"""
+u = ["0.0", "0.0"]
+p = """\
+    var l := x <  0.5; \
+    var r := x >= 0.5; \
+    1.0 * l + 0.1 * r"""
+
+[[boundaries]]
+name = "left"
+type = "symmetry"
+
+[[boundaries]]
+name = "right"
+type = "symmetry"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+check_nan = true
+convective_flux = "hybrid"
+
+[numerics.hybrid]
+contact_threshold = 0.02
+blending = "smooth"
+
+[numerics.face_reconstruction]
+type = "TENO"
+order = 5
+
+[physics]
+type = "euler"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+
+[output]
+check_interval = 100
+
+[[write_data]]
+prefix = "./solut_hybrid/sod"
+time_interval = 0.02
+fields = ["RHO", "U_X", "P", "T", "UPWIND_FRACTION"]

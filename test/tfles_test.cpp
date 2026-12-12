@@ -242,6 +242,73 @@ TEST(ThickenedFlame, DynamicEfficiencyFollowsTheResolvedWrinkling) {
     EXPECT_NEAR(large->tfles_beta(), corrugated_flames(2.0, 1.0)->tfles_beta(), precision_tol<double>(1e-9, 1e-5));
 }
 
+namespace {
+
+/**
+ * @brief Upwind fractions of the hybrid flux with contact_threshold = 0.02 and TF_F after one step of two
+ *        planar H2/air fronts, h wide, with or without the thickened flame model (F = 5 in the fronts).
+ */
+std::pair<std::vector<double>, std::vector<double>> fronts_upwind(const bool tfles) {
+    const double h = 1e-3;
+    std::ostringstream s;
+    s << std::setprecision(17);
+    s << "[run]\nn_steps = 1\ndt = 1e-13\n[mesh]\ntype = \"cartesian\"\nNx = 64\nNy = 3\nLx = " << 64 * h
+      << "\nLy = " << 3 * h << "\n";
+    if (N_DIM == 3) s << "Nz = 3\nLz = " << 3 * h << "\n";
+    s << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+      << (N_DIM == 3 ? "[[periodic]]\nzones = [\"back\", \"front\"]\n" : "");
+    s << "[initialize]\ntype = \"analytical\"\np = \"101325.0\"\n"
+      << "T = \"300 + 1000 * (tanh((x - " << 16 * h << ") / " << h << ") + tanh((" << 48 * h << " - x) / " << h
+      << "))\"\n"
+      << (N_DIM == 3 ? "u = [\"0.0\", \"0.0\", \"0.0\"]\n" : "u = [\"0.0\", \"0.0\"]\n")
+      << "X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"FO\"\n[numerics.hybrid]\ncontact_threshold = 0.02\n"
+      << "[physics]\ntype = \"navier_stokes\"\ngas = \"mixture\"\nmechanism = \"" + source_dir() + "/mechanisms/h2o2.yaml\"\n"
+      << "[chemistry]\n[output]\ncheck_interval = 1000000\n[les]\n" << (N_DIM == 3 ? "model = \"sigma\"\n" : "model = \"vreman\"\n");
+    if (tfles) {
+        s << "[les.combustion]\nmodel = \"tfles\"\ndelta_L = " << h << "\ns_L = 2.0\nT_unburnt = 300.0\nT_burnt = 2300.0\n"
+          << "efficiency = \"none\"\n";
+    }
+    Solver solver;
+    std::vector<Data> upwind;
+    solver.set_output_data([&](const Mesh &, std::vector<Data> & data) {
+        for (const Data & d : data) {
+            if (d.name() == "UPWIND_FRACTION") upwind.push_back(d);
+        }
+    });
+    solver.init(parse_toml(s.str()));
+    solver.run();
+    solver.copy_device_to_host();
+    EXPECT_EQ(upwind.size(), 1u);
+    const uint32_t n = solver.get_mesh()->n_owned();
+    std::vector<double> phi(n), F(n, 1.0);
+    for (uint32_t c = 0; c < n; c++) {
+        phi[c] = double(upwind[0][c]);
+        if (tfles) F[c] = double(solver.get_tfles_fields()(c, 0));
+    }
+    return {phi, F};
+}
+
+} // namespace
+
+TEST(ThickenedFlame, ContactSensorLeavesTheThickenedFlameCentral) {
+    // The thickened front spans n_res cells by construction, and upwinding it slows it by 5% (1D H2/air, F = 4,
+    // docs/design/les.md section 4.3): the contact indicator stays off where F > 1
+    const std::vector<double> plain = fronts_upwind(false).first;
+    const auto [thickened, F] = fronts_upwind(true);
+    uint32_t flame = 0, upwinded = 0;
+    for (size_t c = 0; c < F.size(); c++) {
+        if (F[c] <= 1.0) continue;
+        flame++;
+        upwinded += plain[c] == 1.0;
+        EXPECT_EQ(thickened[c], 0.0) << "cell " << c << ", F = " << F[c];
+    }
+    EXPECT_GT(comm::allreduce(flame, comm::Op::SUM), 0u);
+    // without the model the same fronts are upwinded
+    EXPECT_GT(comm::allreduce(upwinded, comm::Op::SUM), 0u);
+}
+
 TEST(ThickenedFlame, InputErrors) {
     const std::string bad = "[les.combustion]\nmodel = \"tfles\"\ndelta_L = 1e-3\ns_L = 2.0\nT_unburnt = 2000.0\n"
                             "T_burnt = 300.0\n";

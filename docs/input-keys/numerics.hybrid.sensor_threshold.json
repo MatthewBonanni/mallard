@@ -1,6 +1,6 @@
 {
  "default": "0.65",
- "description": "Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1 disables the Riemann solver)",
+ "description": "Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1 turns it off; with `contact_threshold = 0` too, the flux is central everywhere)",
  "dims": [
   2
  ],
