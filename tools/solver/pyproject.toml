@@ -28,6 +28,8 @@ dynamic = ["version", "dependencies"]
 
 [project.optional-dependencies]
 gui = ["mallard-gui>=0.1.0"]
+# The solvers for NVIDIA GPUs (docker/wheel_cuda.sh), which the commands run in place of the CPU ones
+cuda = ["mallard-solver-cuda13"]
 
 [project.scripts]
 mallard = "mallard_solver:mallard"

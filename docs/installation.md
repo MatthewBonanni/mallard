@@ -96,6 +96,7 @@ Mallard supports the two newest major releases of GCC and of Clang, the current 
 | Portable binaries (built on AlmaLinux 8, run on glibc 2.28 and newer) | x86-64, arm64 | GCC 16 (gcc-toolset) | manylinux's | | `release.yml/archive` |
 | Source archive, built offline on Ubuntu 26.04 | x86-64 | GCC 15 | 4.2 | | `release.yml/source` |
 | Wheels of `mallard-solver` and `mallard-python` (glibc 2.28 and newer, macOS 14 and newer) | x86-64, arm64 (Linux); arm64 (macOS) | GCC 16 (gcc-toolset); Apple Clang | manylinux's; the runner's | | `release.yml/wheel` |
+| Wheels of `mallard-solver-cuda13` (`uv tool install "mallard-solver[cuda]"`: glibc 2.28 and newer) | x86-64, arm64 | GCC 15 (gcc-toolset) | MPICH | CUDA 13.5 | `release.yml/wheel-cuda`, `release.yml/wheel-cuda-smoke` |
 
 The GPU builds are compiled in CI on every change to device code; only the NVIDIA A100 also runs them ([GPU CI](guide/support.md#builds)). ROCm and oneAPI are tested on x86-64 only.
 
@@ -134,10 +135,10 @@ Mallard calls only the standard MPI C API, found through CMake's `find_package(M
 
 Two distributions on PyPI, wheels for Linux (x86-64 and arm64, glibc 2.28 and newer) and macOS 14 and newer (Apple silicon), each for every Python 3.10 or newer:
 
-- `mallard-solver`: Mallard itself. `mallard`, `mallard2d` and `mallard3d`, the examples, mechanisms and templates, and the Python package. `uv tool install mallard-solver` puts the commands on `PATH` in an environment of their own; `uv pip install mallard-solver` (or `pip install`) adds them to the current environment instead, with `import mallard`. `[gui]` adds the [desktop app](https://github.com/MatthewBonanni/mallard-gui) and its command `mallard-gui`.
+- `mallard-solver`: Mallard itself. `mallard`, `mallard2d` and `mallard3d`, the examples, mechanisms and templates, and the Python package. `uv tool install mallard-solver` puts the commands on `PATH` in an environment of their own; `uv pip install mallard-solver` (or `pip install`) adds them to the current environment instead, with `import mallard`. `[gui]` adds the [desktop app](https://github.com/MatthewBonanni/mallard-gui) and its command `mallard-gui`. `[cuda]` adds `mallard-solver-cuda13`, the solvers for NVIDIA GPUs (Linux, driver R580 or newer), which the commands run wherever the driver finds a GPU ([NVIDIA GPUs](guide/python.md#nvidia-gpus)).
 - `mallard-python`: the [Python package](guide/python.md) alone, to read output on a machine without Mallard.
 
-The solvers run on one node, CPU only: OpenMP on Linux, Kokkos' Threads on macOS, with HDF5, CGNS and zlib, and no MPI. For several nodes use the [container](#container), the [portable binaries](#portable-binaries) or [Spack](#spack), which is also the fastest build for a given machine. On x86-64 the wheel carries the solvers built twice, and runs the x86-64-v3 build (AVX2 and FMA) where the CPU has it; `MALLARD_CPU=baseline` runs the generic one. The examples are under `$(python -c 'import mallard; print(mallard.share())')`, the directory the other installs call `MALLARD_SHARE`; `mallard new` finds them by itself. `uv tool upgrade mallard-solver` upgrades. The wheels install no shell completion: `mallard completion bash` (or `zsh`, `fish`) prints it.
+The CPU solvers run on one node: OpenMP on Linux, Kokkos' Threads on macOS, with HDF5, CGNS and zlib, and no MPI. For several nodes use the [container](#container), the [portable binaries](#portable-binaries) or [Spack](#spack), which is also the fastest build for a given machine. On x86-64 the wheel carries the solvers built twice, and runs the x86-64-v3 build (AVX2 and FMA) where the CPU has it; `MALLARD_CPU=baseline` runs the generic one. The examples are under `$(python -c 'import mallard; print(mallard.share())')`, the directory the other installs call `MALLARD_SHARE`; `mallard new` finds them by itself. `uv tool upgrade mallard-solver` upgrades. The wheels install no shell completion: `mallard completion bash` (or `zsh`, `fish`) prints it.
 
 ## Container
 
@@ -182,7 +183,7 @@ On Kubernetes, a `Job` runs a case on one GPU node with its files on a volume, a
 
 ## Portable binaries
 
-The portable binaries are **CPU only**: for NVIDIA or AMD GPUs, use the [`:cuda` container](#container), [Spack](#spack) or a [source build](#from-source). From 0.11.0, each release attaches portable binaries of Mallard for Linux CPUs (OpenMP and MPI, HDF5, CGNS, zlib; 2D and 3D) for x86-64 and ARM, one archive per MPI family, which unpacks anywhere and runs without installing anything, on glibc 2.28 or newer (RHEL 8, Ubuntu 20.04 and newer). Pick the archive of the cluster's MPI:
+The portable binaries are **CPU only**: for NVIDIA GPUs, use `uv tool install "mallard-solver[cuda]"` ([NVIDIA GPUs from PyPI](guide/python.md#nvidia-gpus)), the [`:cuda` container](#container), [Spack](#spack) or a [source build](#from-source); for AMD GPUs, Spack or a source build. From 0.11.0, each release attaches portable binaries of Mallard for Linux CPUs (OpenMP and MPI, HDF5, CGNS, zlib; 2D and 3D) for x86-64 and ARM, one archive per MPI family, which unpacks anywhere and runs without installing anything, on glibc 2.28 or newer (RHEL 8, Ubuntu 20.04 and newer). Pick the archive of the cluster's MPI:
 
 | Cluster's MPI | `mpirun --version` (or `mpiexec --version`) prints | Archive |
 |---|---|---|
