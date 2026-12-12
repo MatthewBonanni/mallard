@@ -9,12 +9,12 @@ bindings (a build with -DMallard_ENABLE_PYTHON_BINDINGS=ON), loaded only when us
 """
 from . import post
 from ._version import __version__
-from .commands import CommandError, command, diff, info, pack, report
+from .commands import CommandError, command, diff, info, pack, report, share
 from .reader import Field, File, Geometry, Snapshot, open, run_files, run_record, series
 
 __all__ = ["Case", "CommandError", "DeviceArray", "Error", "Field", "File", "Geometry", "Session", "Snapshot", "Solver",
            "__version__", "command", "diff", "info", "open", "pack", "post", "report", "run_files", "run_record",
-           "series"]
+           "series", "share"]
 
 _SOLVER_NAMES = ("Case", "DeviceArray", "Error", "Session", "Solver")
 
