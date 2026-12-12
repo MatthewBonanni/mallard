@@ -12,6 +12,7 @@
 #include "region_motion.h"
 #include "gated.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -524,9 +525,10 @@ Levels CrossedLevels::update(const double t) const {
     return out;
 }
 
-LevelCut::LevelCut(const Mesh & mesh, const uint32_t condition, std::shared_ptr<const CrossedLevels> crossed,
-                   const uint32_t capacity) :
-    m_crossed(std::move(crossed)), m_condition(condition), cell_coords(mesh.cell_coords) {
+LevelCut::LevelCut(const Mesh & mesh, const Region & region, const Extraction & extraction,
+                   std::shared_ptr<const CrossedLevels> crossed, const uint32_t capacity) :
+    m_crossed(std::move(crossed)) {
+    if (!cuts_on_device(mesh, region)) throw std::logic_error("region::LevelCut: the region is not cut on the device.");
     const uint32_t n_owned = mesh.n_owned();
     std::vector<uint32_t> h_offsets{0}, h_nodes;
     for (uint32_t c = 0; c < n_owned; c++) {
@@ -535,16 +537,85 @@ LevelCut::LevelCut(const Mesh & mesh, const uint32_t condition, std::shared_ptr<
         for (uint32_t k = 0; k < n; k++) h_nodes.push_back(mesh.h_node_of_cell(c, k));
         h_offsets.push_back(static_cast<uint32_t>(h_nodes.size()));
     }
-    offsets_nodes = upload(h_offsets, "region_cut_offsets");
-    nodes = upload(h_nodes, "region_cut_nodes");
+    Geometry & g = m_geometry;
+    g.offsets_nodes = upload(h_offsets, "region_cut_offsets");
+    g.nodes = upload(h_nodes, "region_cut_nodes");
     const Kokkos::View<double *[3]> x("region_cut_node_coords", mesh.n_nodes);
     const auto h_x = Kokkos::create_mirror_view(x);
     for (uint32_t n = 0; n < mesh.n_nodes; n++) {
         for (int d = 0; d < 3; d++) h_x(n, d) = d < N_DIM ? double(mesh.h_node_coords(n, d)) : 0.0;
     }
     Kokkos::deep_copy(x, h_x);
-    node_coords = x;
-    row_offsets = Kokkos::View<uint32_t *>("region_cut_row_offsets", n_owned + 1);
+    g.node_coords = x;
+    g.cell_coords = mesh.cell_coords;
+
+    // The pieces, and their clipping regions as region_mesh.cpp's Builder::clipped takes them (inside, then outside)
+    std::vector<cut::Piece> h_pieces;
+    std::vector<cut::Clip> h_clips;
+    std::vector<cut::ClipOp> h_ops;
+    std::vector<uint32_t> columns;  // the filled region of each column of whole cells
+    const auto column = [&](const uint32_t i) {
+        const auto it = std::find(columns.begin(), columns.end(), i);
+        if (it != columns.end()) return static_cast<uint32_t>(it - columns.begin());
+        columns.push_back(i);
+        return static_cast<uint32_t>(columns.size() - 1);
+    };
+    const auto walk = [&](auto && self, const uint32_t i) -> void {
+        const Filled & f = region.filled()[i];
+        if (f.kind == Filled::Kind::SHAPES) {
+            h_ops.push_back({cut::ClipOp::SHAPES, f.first, f.count});
+        } else if (f.kind == Filled::Kind::CONDITION) {
+            h_ops.push_back({cut::ClipOp::CONDITION, f.first, 0});
+        } else if (f.cells) {
+            h_ops.push_back({cut::ClipOp::CELLS, column(i), 0});
+        } else {
+            const uint8_t kind = f.kind == Filled::Kind::UNION          ? cut::ClipOp::UNION
+                                 : f.kind == Filled::Kind::INTERSECTION ? cut::ClipOp::INTERSECTION
+                                                                        : cut::ClipOp::DIFFERENCE;
+            for (size_t k = 0; k < f.parts.size(); k++) {
+                self(self, f.parts[k]);
+                if (k >= 1) h_ops.push_back({kind, 0, 0});
+            }
+        }
+    };
+    for (const Piece & p : region.pieces()) {
+        cut::Piece piece;
+        piece.carrier = region.filled()[p.carriers[0]].first;
+        piece.first_clip = static_cast<uint32_t>(h_clips.size());
+        piece.flip = p.flip;
+        for (const bool in : {true, false}) {
+            for (const uint32_t i : in ? p.inside : p.outside) {
+                const Filled & f = region.filled()[i];
+                cut::Clip clip;
+                clip.kind = f.kind == Filled::Kind::SHAPES      ? cut::Clip::DISTANCE
+                            : f.kind == Filled::Kind::CONDITION ? cut::Clip::LEVEL
+                                                                : cut::Clip::INDICATOR;
+                clip.sign = in ? 1.0 : -1.0;
+                clip.first_op = static_cast<uint32_t>(h_ops.size());
+                walk(walk, i);
+                clip.n_ops = static_cast<uint32_t>(h_ops.size()) - clip.first_op;
+                h_clips.push_back(clip);
+            }
+        }
+        piece.n_clips = static_cast<uint32_t>(h_clips.size()) - piece.first_clip;
+        h_pieces.push_back(piece);
+    }
+    g.pieces = upload(h_pieces, "region_cut_pieces");
+    g.clips = upload(h_clips, "region_cut_clips");
+    g.ops = upload(h_ops, "region_cut_ops");
+    g.shapes = upload(region.nodes(), "region_cut_shapes");
+    g.vertices = upload(region.vertices(), "region_cut_vertices");
+    const Kokkos::View<double **, Kokkos::LayoutLeft> whole("region_cut_whole_cells", n_owned, columns.size());
+    const auto h_whole = Kokkos::create_mirror_view(whole);
+    for (size_t k = 0; k < columns.size(); k++) {
+        const std::vector<double> & fractions = extraction.constants().cells[columns[k]];
+        for (uint32_t c = 0; c < n_owned; c++) h_whole(c, k) = fractions[c];
+    }
+    Kokkos::deep_copy(whole, h_whole);
+    g.whole_cells = whole;
+
+    row_offsets = Kokkos::View<uint32_t *>("region_cut_row_offsets", h_pieces.size() * n_owned + 1);
+    m_failed = Kokkos::View<uint32_t>("region_cut_failed");
     m_cells = Kokkos::View<uint32_t *>("region_cut_cells", capacity);
     m_points = Kokkos::View<double *[3]>("region_cut_points", capacity);
     m_normals = Kokkos::View<double *[3]>("region_cut_normals", capacity);
@@ -554,23 +625,66 @@ LevelCut::LevelCut(const Mesh & mesh, const uint32_t condition, std::shared_ptr<
 
 namespace {
 
-/** @brief level_cut of the crossed cell of row i, emitting into emit(x, w, n). */
-template <typename Emit>
-KOKKOS_INLINE_FUNCTION uint32_t cut_row(const uint32_t i, const uint32_t c, const Kokkos::View<const uint32_t *> & offsets,
-                                        const Kokkos::View<const uint32_t *> & nodes,
-                                        const Kokkos::View<const double *[3]> & x,
-                                        const Kokkos::View<const rtype *[N_DIM]> & centroids,
-                                        const Kokkos::View<double **[N_DIM + 1], Kokkos::LayoutRight> & values,
-                                        const uint32_t k, const Emit & emit) {
-    cut::Vec v[cut::MAX_CELL_NODES], xc;
-    const uint32_t first = offsets(c), n = offsets(c + 1) - first;
-    for (uint32_t j = 0; j < n; j++) {
-        for (int d = 0; d < 3; d++) v[j].x[d] = x(nodes(first + j), d);
+/** @brief The levels piece_cut reads in the crossed cell c of row i (region_mesh.cpp: Builder's levels). */
+struct CellLevels {
+    const LevelCut::Geometry & g;
+    const Kokkos::View<double **[N_DIM + 1], Kokkos::LayoutRight> & values;
+    uint32_t row, cell;
+    cut::Vec xc;
+
+    KOKKOS_INLINE_FUNCTION double value(const uint32_t k, const int d) const { return values(row, k, d); }
+
+    KOKKOS_INLINE_FUNCTION double carrier(const uint32_t k, const cut::Vec & x) const {
+        double l = values(row, k, 0);
+        for (int d = 0; d < N_DIM; d++) l += values(row, k, 1 + d) * (x.x[d] - xc.x[d]);
+        return l;
     }
-    for (int d = 0; d < N_DIM; d++) xc.x[d] = double(centroids(c, d));
-    double L[N_DIM + 1];
-    for (int d = 0; d <= N_DIM; d++) L[d] = values(i, k, d);
-    return cut::level_cut(v, n, xc, L, emit);
+
+    KOKKOS_INLINE_FUNCTION double distance(const cut::ClipOp & op, const cut::Vec & x) const {
+        return region::distance(g.shapes.data() + op.a, op.b, g.vertices.data(), NoImplicit{}, x.x);
+    }
+
+    KOKKOS_INLINE_FUNCTION bool leaf_inside(const cut::ClipOp & op, const cut::Vec & x) const {
+        if (op.kind == cut::ClipOp::SHAPES) return distance(op, x) < 0.0;
+        if (op.kind == cut::ClipOp::CONDITION) return carrier(op.a, x) < 0.0;
+        return g.whole_cells(cell, op.a) > 0.5;
+    }
+
+    KOKKOS_INLINE_FUNCTION double clip(const uint32_t j, const cut::Vec & x) const {
+        const cut::Clip & c = g.clips(j);
+        const cut::ClipOp & first = g.ops(c.first_op);
+        if (c.kind == cut::Clip::DISTANCE) return c.sign * distance(first, x);
+        if (c.kind == cut::Clip::LEVEL) return c.sign * carrier(first.a, x);
+        constexpr int DEPTH = 32;
+        bool stack[DEPTH] = {};
+        int top = -1;
+        for (uint32_t q = c.first_op; q < c.first_op + c.n_ops; q++) {
+            const cut::ClipOp & op = g.ops(q);
+            if (op.kind == cut::ClipOp::UNION || op.kind == cut::ClipOp::INTERSECTION || op.kind == cut::ClipOp::DIFFERENCE) {
+                top--;
+                const bool a = stack[top], b = stack[top + 1];
+                stack[top] = op.kind == cut::ClipOp::UNION ? a || b : op.kind == cut::ClipOp::INTERSECTION ? a && b : a && !b;
+            } else if (top + 1 < DEPTH) {
+                stack[++top] = leaf_inside(op, x);
+            }
+        }
+        return c.sign * (stack[0] ? -1.0 : 1.0);
+    }
+};
+
+/** @brief piece_cut of piece p in the crossed cell of row i, emitting into emit(x, w, n). */
+template <typename Emit>
+KOKKOS_INLINE_FUNCTION uint32_t cut_row(const LevelCut::Geometry & g, const uint32_t p, const uint32_t i, const uint32_t c,
+                                        const Kokkos::View<double **[N_DIM + 1], Kokkos::LayoutRight> & values,
+                                        const Emit & emit, bool & ok) {
+    cut::Vec v[cut::MAX_CELL_NODES], xc;
+    const uint32_t first = g.offsets_nodes(c), n = g.offsets_nodes(c + 1) - first;
+    for (uint32_t j = 0; j < n; j++) {
+        for (int d = 0; d < 3; d++) v[j].x[d] = g.node_coords(g.nodes(first + j), d);
+    }
+    for (int d = 0; d < N_DIM; d++) xc.x[d] = double(g.cell_coords(c, d));
+    const CellLevels levels{g, values, i, c, xc};
+    return cut::piece_cut(v, n, xc, g.pieces(p), levels, emit, ok);
 }
 
 } // namespace
@@ -579,44 +693,52 @@ void LevelCut::select() const {
     const auto cells_ = m_crossed->cells();
     const auto count_ = m_crossed->count();
     const auto values_ = m_crossed->values();
-    const auto offsets_ = offsets_nodes;
-    const auto nodes_ = nodes;
-    const auto x_ = node_coords;
-    const auto centroids = cell_coords;
+    const Geometry g = m_geometry;
     const auto rows = row_offsets;
+    const auto failed = m_failed;
     const auto out_cells = m_cells;
     const auto out_points = m_points;
     const auto out_normals = m_normals;
     const auto out_weights = m_weights;
     const auto total_ = m_total;
-    const uint32_t k = m_condition, n_rows = static_cast<uint32_t>(rows.extent(0)) - 1, cap = capacity();
-    gated::parallel_for("region_cut_count", n_rows, KOKKOS_LAMBDA(const uint32_t i) {
+    const uint32_t n_slots = static_cast<uint32_t>(rows.extent(0)) - 1, cap = capacity();
+    const uint32_t n_pieces = static_cast<uint32_t>(g.pieces.extent(0));
+    const uint32_t n_rows = n_pieces > 0 ? n_slots / n_pieces : 0;
+    gated::parallel_for("region_cut_reset", 1, KOKKOS_LAMBDA(const int) { failed() = 0; });
+    // Piece by piece, then cell by cell, as region_mesh.cpp's Builder emits them
+    gated::parallel_for("region_cut_count", n_slots, KOKKOS_LAMBDA(const uint32_t s) {
+        const uint32_t p = s / n_rows, i = s % n_rows;
         const auto none = [](const cut::Vec &, double, const cut::Vec &) {};
-        rows(i) = i < count_() ? cut_row(i, cells_(i), offsets_, nodes_, x_, centroids, values_, k, none) : 0;
+        bool ok = true;
+        rows(s) = i < count_() ? cut_row(g, p, i, cells_(i), values_, none, ok) : 0;
+        if (!ok) Kokkos::atomic_store(&failed(), uint32_t(1));
     });
-    gated::parallel_scan("region_cut_offsets", n_rows + 1, KOKKOS_LAMBDA(const uint32_t i, uint32_t & sum, const bool final) {
-        const uint32_t n = i < n_rows ? rows(i) : 0;
-        if (final) rows(i) = sum;
+    gated::parallel_scan("region_cut_offsets", n_slots + 1, KOKKOS_LAMBDA(const uint32_t s, uint32_t & sum, const bool final) {
+        const uint32_t n = s < n_slots ? rows(s) : 0;
+        if (final) rows(s) = sum;
         sum += n;
     });
-    gated::parallel_for("region_cut_points", n_rows + 1, KOKKOS_LAMBDA(const uint32_t i) {
-        if (i == n_rows) {
-            total_() = rows(n_rows);
+    gated::parallel_for("region_cut_points", n_slots + 1, KOKKOS_LAMBDA(const uint32_t s) {
+        if (s == n_slots) {
+            total_() = failed() ? cap + 1 : rows(n_slots);
             return;
         }
-        if (i >= count_() || rows(n_rows) > cap) return;
-        uint32_t s = rows(i);
+        const uint32_t p = s / n_rows, i = s % n_rows;
+        if (i >= count_() || failed() || rows(n_slots) > cap) return;
+        uint32_t at = rows(s);
         const uint32_t c = cells_(i);
-        cut_row(i, c, offsets_, nodes_, x_, centroids, values_, k,
-                [&](const cut::Vec & p, const double w, const cut::Vec & n) {
-                    out_cells(s) = c;
+        bool ok = true;
+        cut_row(g, p, i, c, values_,
+                [&](const cut::Vec & x, const double w, const cut::Vec & n) {
+                    out_cells(at) = c;
                     for (int d = 0; d < 3; d++) {
-                        out_points(s, d) = p.x[d];
-                        out_normals(s, d) = n.x[d];
+                        out_points(at, d) = x.x[d];
+                        out_normals(at, d) = n.x[d];
                     }
-                    out_weights(s) = w;
-                    s++;
-                });
+                    out_weights(at) = w;
+                    at++;
+                },
+                ok);
     });
 }
 

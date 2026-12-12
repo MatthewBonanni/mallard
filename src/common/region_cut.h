@@ -1,9 +1,9 @@
 /**
  * @file region_cut.h
  * @author Matthew Bonanni (mbonanni001@gmail.com)
- * @brief A surface (2D: curve) cut from one condition's linear level in a
- *        cell, on the host or the device: its quadrature points as
- *        region::elements gives them, bit for bit (the same double
+ * @brief A surface (2D: curve) cut from conditions' linear levels in a
+ *        cell and clipped, on the host or the device: its quadrature points
+ *        as region::elements gives them, bit for bit (the same double
  *        arithmetic in the same order, without contraction).
  * @version 0.1
  * @date 2026-11-18
@@ -113,21 +113,216 @@ KOKKOS_INLINE_FUNCTION int8_t local_face_node(const uint32_t n, const uint32_t f
     }
 }
 
+/** @brief Most vertices a cut polygon keeps through its clips (more: the cell is left to the host). */
+constexpr uint32_t MAX_POLYGON = 16;
+
+/** @brief A vertex of a cut: its position and the level of the piece's carrier there. */
+struct Vertex {
+    Vec x;
+    double phi = 0.0;
+};
+
+KOKKOS_INLINE_FUNCTION Vertex lerp(const Vertex & a, const Vertex & b, const double t) {
+    return {lerp(a.x, b.x, t), a.phi + t * (b.phi - a.phi)};
+}
+
+struct Polygon {
+    Vertex v[MAX_POLYGON];
+    uint32_t n = 0;
+    bool overflow = false;
+    KOKKOS_INLINE_FUNCTION void push(const Vertex & x) {
+        if (n < MAX_POLYGON) {
+            v[n++] = x;
+        } else {
+            overflow = true;
+        }
+    }
+};
+
+/** @brief Where s changes sign along pq (region_mesh.cpp: crossing, regula falsi from the linear guess). */
+template <typename S>
+KOKKOS_INLINE_FUNCTION Vertex crossing(const Vertex & p, const Vertex & q, const double a, const double b, const S & s) {
+    double t0 = 0.0, t1 = 1.0, f0 = a, f1 = b, t = a / (a - b);
+    const double small = 1e-13 * (Kokkos::fabs(a) + Kokkos::fabs(b));
+    for (int side = 0, it = 0; it < 60 && t1 - t0 > 1e-15; it++) {
+        t = (t0 * f1 - t1 * f0) / (f1 - f0);
+        const double f = s(lerp(p.x, q.x, t));
+        if (Kokkos::fabs(f) <= small) break;
+        if ((f < 0.0) == (f0 < 0.0)) {
+            t0 = t;
+            f0 = f;
+            if (side < 0) f1 *= 0.5;
+            side = -1;
+        } else {
+            t1 = t;
+            f1 = f;
+            if (side > 0) f0 *= 0.5;
+            side = 1;
+        }
+    }
+    return lerp(p, q, t);
+}
+
+/** @brief The part of a polygon (or segment, or point) where s is negative (region_mesh.cpp: clip). */
+template <typename S>
+KOKKOS_INLINE_FUNCTION void clip(const Polygon & poly, const S & s, Polygon & out) {
+    out.n = 0;
+    out.overflow = poly.overflow;
+    if (poly.n <= 2) {
+        if (poly.n == 1) {
+            if (s(poly.v[0].x) < 0.0) out.push(poly.v[0]);
+            return;
+        }
+        if (poly.n == 0) return;
+        const double a = s(poly.v[0].x), b = s(poly.v[1].x);
+        if (a >= 0.0 && b >= 0.0) return;
+        if (a < 0.0 && b < 0.0) {
+            out.push(poly.v[0]);
+            out.push(poly.v[1]);
+            return;
+        }
+        const Vertex m = crossing(poly.v[0], poly.v[1], a, b, s);
+        out.push(a < 0.0 ? poly.v[0] : m);
+        out.push(a < 0.0 ? m : poly.v[1]);
+        return;
+    }
+    for (uint32_t i = 0; i < poly.n; i++) {
+        const Vertex & p = poly.v[i];
+        const Vertex & q = poly.v[(i + 1) % poly.n];
+        const double a = s(p.x), b = s(q.x);
+        if (a < 0.0) out.push(p);
+        if ((a < 0.0) != (b < 0.0)) out.push(crossing(p, q, a, b, s));
+    }
+}
+
+/** @brief Gradient of the linear function with values phi at the simplex's vertices (region_mesh.cpp: gradient). */
+KOKKOS_INLINE_FUNCTION Vec gradient(const Vertex * s) {
+    if constexpr (N_DIM == 2) {
+        const Vec e1 = sub(s[1].x, s[0].x), e2 = sub(s[2].x, s[0].x);
+        const double det = e1.x[0] * e2.x[1] - e1.x[1] * e2.x[0];
+        const double d1 = s[1].phi - s[0].phi, d2 = s[2].phi - s[0].phi;
+        return {{(d1 * e2.x[1] - d2 * e1.x[1]) / det, (d2 * e1.x[0] - d1 * e2.x[0]) / det, 0.0}};
+    } else {
+        const Vec e1 = sub(s[1].x, s[0].x), e2 = sub(s[2].x, s[0].x), e3 = sub(s[3].x, s[0].x);
+        const double det = dot(e1, cross(e2, e3));
+        const double d1 = s[1].phi - s[0].phi, d2 = s[2].phi - s[0].phi, d3 = s[3].phi - s[0].phi;
+        return mul(1.0 / det, add(add(mul(d1, cross(e2, e3)), mul(d2, cross(e3, e1))), mul(d3, cross(e1, e2))));
+    }
+}
+
+/** @brief A polygon's vertices ordered counterclockwise about n (region_mesh.cpp: order_about). */
+KOKKOS_INLINE_FUNCTION void order_about(Polygon & poly, const Vec & n) {
+    if (poly.n < 3) return;
+    Vec x[MAX_POLYGON];
+    uint32_t order[MAX_POLYGON];
+    for (uint32_t i = 0; i < poly.n; i++) {
+        x[i] = poly.v[i].x;
+        order[i] = i;
+    }
+    insertion_sort(order, poly.n, AngleAbout(x, poly.n, n));
+    Vertex sorted[MAX_POLYGON];
+    for (uint32_t i = 0; i < poly.n; i++) sorted[i] = poly.v[order[i]];
+    for (uint32_t i = 0; i < poly.n; i++) poly.v[i] = sorted[i];
+}
+
 /**
- * @brief Emits the quadrature points (x, w, n) of a condition's zero set in a straight cell, as
- *        region::elements cuts a piece cut from that condition alone (unclipped, facing out of it): nodes (z = 0
- *        in 2D) and centroid xc of the cell, and the condition's level L = [value, gradient] there. Returns how
- *        many it emitted.
+ * @brief Emits the quadrature points (x, w, n) of a flat element with vertices v and normal n (region_mesh.cpp:
+ *        emit, measure_of then default_quadrature), its normals reversed if flip. Returns how many it emitted.
  */
 template <typename Emit>
-KOKKOS_INLINE_FUNCTION uint32_t level_cut(const Vec * nodes, const uint32_t n_nodes, const Vec & xc,
-                                          const double * L, const Emit & emit) {
+KOKKOS_INLINE_FUNCTION uint32_t emit_element(const Polygon & poly, const Vec & direction, const bool flip,
+                                             const Emit & emit) {
+    const uint32_t n = poly.n;
+    const auto at = [&](const uint32_t i) -> const Vec & { return poly.v[i].x; };
+    double measure = 1.0;
+    if (n == 2) {
+        measure = norm(sub(at(1), at(0)));
+    } else if (n > 2) {
+        Vec area;
+        for (uint32_t i = 1; i + 1 < n; i++) area = add(area, cross(sub(at(i), at(0)), sub(at(i + 1), at(0))));
+        measure = 0.5 * norm(area);
+    }
+    if (!(measure > 0.0)) return 0;
+    const Vec normal = flip ? mul(-1.0, direction) : direction;
+    uint32_t n_out = 0;
+    if (n == 1) {
+        emit(at(0), 1.0, normal);
+        return 1;
+    }
+    if (n == 2) {
+        const double gauss_x[3] = {-0.7745966692414834, 0.0, 0.7745966692414834};
+        const double gauss_w[3] = {5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0};
+        const double length = norm(sub(at(1), at(0)));
+        for (int q = 0; q < 3; q++) emit(lerp(at(0), at(1), 0.5 * (1.0 + gauss_x[q])), 0.5 * gauss_w[q] * length, normal);
+        return 3;
+    }
+    const double rt = Kokkos::sqrt(15.0);
+    const double a1 = (6.0 - rt) / 21.0, a2 = (6.0 + rt) / 21.0;
+    const double w0 = 9.0 / 40.0, w1 = (155.0 - rt) / 1200.0, w2 = (155.0 + rt) / 1200.0;
+    const double rule[7][4] = {{1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, w0},
+                               {a1, a1, 1.0 - 2.0 * a1, w1},
+                               {a1, 1.0 - 2.0 * a1, a1, w1},
+                               {1.0 - 2.0 * a1, a1, a1, w1},
+                               {a2, a2, 1.0 - 2.0 * a2, w2},
+                               {a2, 1.0 - 2.0 * a2, a2, w2},
+                               {1.0 - 2.0 * a2, a2, a2, w2}};
+    for (uint32_t i = 1; i + 1 < n; i++) {
+        const double area = 0.5 * norm(cross(sub(at(i), at(0)), sub(at(i + 1), at(0))));
+        for (int q = 0; q < 7; q++) {
+            const double * b = rule[q];
+            emit(add(add(mul(b[0], at(0)), mul(b[1], at(i))), mul(b[2], at(i + 1))), b[3] * area, normal);
+            n_out++;
+        }
+    }
+    return n_out;
+}
+
+/**
+ * @brief A step of a filled region's inside in postfix order: a leaf (shapes, nodes [a, a + b), inside where their
+ *        distance is negative; condition a, where its level is; column a of whole cells, where its fraction exceeds
+ *        1/2) or a boolean of the two before it.
+ */
+struct ClipOp {
+    enum Kind : uint8_t { SHAPES, CONDITION, CELLS, UNION, INTERSECTION, DIFFERENCE };
+    uint8_t kind = SHAPES;
+    uint32_t a = 0, b = 0;
+};
+
+/**
+ * @brief A region a piece is clipped by (region_mesh.cpp: level): the distance of its shapes, its condition's level,
+ *        or -1 inside and 1 outside, times sign (1: the piece keeps its inside, -1: its outside).
+ */
+struct Clip {
+    enum Kind : uint8_t { DISTANCE, LEVEL, INDICATOR };
+    uint8_t kind = DISTANCE;
+    uint32_t first_op = 0, n_ops = 0;
+    double sign = 1.0;
+};
+
+/** @brief A piece cut from the level of one condition (its column of the levels), clipped, its normals reversed if flip. */
+struct Piece {
+    uint32_t carrier = 0;
+    uint32_t first_clip = 0, n_clips = 0;
+    bool flip = false;
+};
+
+/**
+ * @brief Emits the quadrature points (x, w, n) of a piece in a straight cell, as region::elements cuts a piece cut
+ *        from one condition alone: nodes (z = 0 in 2D) and centroid xc of the cell, and levels with
+ *        value(k, d), the condition k's level [value, gradient] there, carrier(k, x), its level at x, and
+ *        clip(j, x), the piece's j-th clipping level (negative where it keeps). Returns how many points it emitted,
+ *        or false in ok if a polygon outgrew MAX_POLYGON.
+ */
+template <typename Levels, typename Emit>
+KOKKOS_INLINE_FUNCTION uint32_t piece_cut(const Vec * nodes, const uint32_t n_nodes, const Vec & xc, const Piece & piece,
+                                          const Levels & levels, const Emit & emit, bool & ok) {
     // A level that keeps its sign over a sphere around the cell (region_mesh.cpp: off_conditions)
+    const uint32_t level = piece.carrier;
     double radius = 0.0;
-    for (uint32_t k = 0; k < n_nodes; k++) radius = max(radius, norm(sub(nodes[k], xc)));
+    for (uint32_t i = 0; i < n_nodes; i++) radius = max(radius, norm(sub(nodes[i], xc)));
     double slope = 0.0;
-    for (int d = 0; d < N_DIM; d++) slope += L[1 + d] * L[1 + d];
-    if (Kokkos::fabs(L[0]) > 1.01 * Kokkos::sqrt(slope) * radius) return 0;
+    for (int d = 0; d < N_DIM; d++) slope += levels.value(level, 1 + d) * levels.value(level, 1 + d);
+    if (Kokkos::fabs(levels.value(level, 0)) > 1.01 * Kokkos::sqrt(slope) * radius) return 0;
     uint32_t n_out = 0;
     const auto simplex = [&](const Vec * s) {
         constexpr int S = N_DIM + 1;
@@ -135,90 +330,39 @@ KOKKOS_INLINE_FUNCTION uint32_t level_cut(const Vec * nodes, const uint32_t n_no
         for (int i = 0; i < S; i++) center = add(center, mul(1.0 / double(S), s[i]));
         double r = 0.0;
         for (int i = 0; i < S; i++) r = max(r, norm(sub(s[i], center)));
-        double phi[S];
+        Vertex v[S];
         for (int i = 0; i < S; i++) {
-            double g = L[0];
-            for (int d = 0; d < N_DIM; d++) g += L[1 + d] * (s[i].x[d] - xc.x[d]);
-            phi[i] = Kokkos::fabs(g) < 1e-12 * r ? 0.0 : g;
+            const double g = levels.carrier(level, s[i]);
+            v[i] = {s[i], Kokkos::fabs(g) < 1e-12 * r ? 0.0 : g};
         }
-        Vec poly[4];
-        uint32_t n = 0;
+        Polygon poly;
         for (int i = 0; i < S; i++) {
             for (int j = i + 1; j < S; j++) {
-                const double a = phi[i], b = phi[j];
-                if ((a < 0.0) != (b < 0.0)) poly[n++] = lerp(s[i], s[j], a / (a - b));
+                const double a = v[i].phi, b = v[j].phi;
+                if ((a < 0.0) != (b < 0.0)) poly.push(lerp(v[i], v[j], a / (a - b)));
             }
         }
-        if (n == 0) return;
-        Vec g;
-        if constexpr (N_DIM == 2) {
-            const Vec e1 = sub(s[1], s[0]), e2 = sub(s[2], s[0]);
-            const double det = e1.x[0] * e2.x[1] - e1.x[1] * e2.x[0];
-            const double d1 = phi[1] - phi[0], d2 = phi[2] - phi[0];
-            g = {{(d1 * e2.x[1] - d2 * e1.x[1]) / det, (d2 * e1.x[0] - d1 * e2.x[0]) / det, 0.0}};
-        } else {
-            const Vec e1 = sub(s[1], s[0]), e2 = sub(s[2], s[0]), e3 = sub(s[3], s[0]);
-            const double det = dot(e1, cross(e2, e3));
-            const double d1 = phi[1] - phi[0], d2 = phi[2] - phi[0], d3 = phi[3] - phi[0];
-            g = mul(1.0 / det, add(add(mul(d1, cross(e2, e3)), mul(d2, cross(e3, e1))), mul(d3, cross(e1, e2))));
-        }
-        const Vec direction = unit(g);
+        if (poly.n == 0) return;
+        const Vec direction = unit(gradient(v));
         if constexpr (N_DIM == 3) {
-            if (n >= 3) {
-                uint32_t order[4] = {0, 1, 2, 3};
-                insertion_sort(order, n, AngleAbout(poly, n, direction));
-                const Vec sorted[4] = {poly[order[0]], poly[order[1]], poly[order[2]], poly[order[3]]};
-                for (uint32_t i = 0; i < n; i++) poly[i] = sorted[i];
-            }
-        } else if (n == 2) {
-            const Vec t = sub(poly[1], poly[0]);
+            order_about(poly, direction);
+        } else if (poly.n == 2) {
+            const Vec t = sub(poly.v[1].x, poly.v[0].x);
             if (t.x[1] * direction.x[0] - t.x[0] * direction.x[1] < 0.0) {
-                const Vec swap = poly[0];
-                poly[0] = poly[1];
-                poly[1] = swap;
+                const Vertex swap = poly.v[0];
+                poly.v[0] = poly.v[1];
+                poly.v[1] = swap;
             }
         }
-        // region_mesh.cpp: emit (measure_of, then default_quadrature)
-        double measure = 1.0;
-        if (n == 2) {
-            measure = norm(sub(poly[1], poly[0]));
-        } else if (n > 2) {
-            Vec area;
-            for (uint32_t i = 1; i + 1 < n; i++) area = add(area, cross(sub(poly[i], poly[0]), sub(poly[i + 1], poly[0])));
-            measure = 0.5 * norm(area);
+        // region_mesh.cpp: clipped, the regions it keeps the inside of first
+        for (uint32_t j = 0; j < piece.n_clips && poly.n > 0; j++) {
+            Polygon kept;
+            clip(poly, [&](const Vec & x) { return levels.clip(piece.first_clip + j, x); }, kept);
+            poly = kept;
         }
-        if (!(measure > 0.0)) return;
-        if (n == 1) {
-            emit(poly[0], 1.0, direction);
-            n_out++;
-        } else if (n == 2) {
-            const double gauss_x[3] = {-0.7745966692414834, 0.0, 0.7745966692414834};
-            const double gauss_w[3] = {5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0};
-            const double length = norm(sub(poly[1], poly[0]));
-            for (int q = 0; q < 3; q++) {
-                emit(lerp(poly[0], poly[1], 0.5 * (1.0 + gauss_x[q])), 0.5 * gauss_w[q] * length, direction);
-                n_out++;
-            }
-        } else {
-            const double rt = Kokkos::sqrt(15.0);
-            const double a1 = (6.0 - rt) / 21.0, a2 = (6.0 + rt) / 21.0;
-            const double w0 = 9.0 / 40.0, w1 = (155.0 - rt) / 1200.0, w2 = (155.0 + rt) / 1200.0;
-            const double rule[7][4] = {{1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, w0},
-                                       {a1, a1, 1.0 - 2.0 * a1, w1},
-                                       {a1, 1.0 - 2.0 * a1, a1, w1},
-                                       {1.0 - 2.0 * a1, a1, a1, w1},
-                                       {a2, a2, 1.0 - 2.0 * a2, w2},
-                                       {a2, 1.0 - 2.0 * a2, a2, w2},
-                                       {1.0 - 2.0 * a2, a2, a2, w2}};
-            for (uint32_t i = 1; i + 1 < n; i++) {
-                const double area = 0.5 * norm(cross(sub(poly[i], poly[0]), sub(poly[i + 1], poly[0])));
-                for (int q = 0; q < 7; q++) {
-                    const double * b = rule[q];
-                    emit(add(add(mul(b[0], poly[0]), mul(b[1], poly[i])), mul(b[2], poly[i + 1])), b[3] * area, direction);
-                    n_out++;
-                }
-            }
-        }
+        if (poly.overflow) ok = false;
+        if (poly.n == 0 || !ok) return;
+        n_out += emit_element(poly, direction, piece.flip, emit);
     };
     // The cell's simplices (region_mesh.cpp: simplices; mesh_3d.cpp: cell_tetrahedra)
     if constexpr (N_DIM == 2) {
