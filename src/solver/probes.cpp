@@ -2537,8 +2537,9 @@ namespace {
 std::vector<std::string> boundary_zones(const Input & input, const Input & entry, const std::string & key,
                                         std::vector<std::string> zones) {
     for (const char * k : {"type", "point", "start", "end"}) {
-        if (entry.contains(k)) throw InputError(key + ": boundary probes take no " + k + ".");
+        if (entry.as_table().entries().contains(k)) throw InputError(key + ": boundary probes take no " + k + ".");
     }
+    record_reference("probes.boundary", "zones");
     if (entry.contains("boundary")) {
         const Input & b = entry.at("boundary");
         if (b.is_string()) {
@@ -2680,6 +2681,10 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         if (other->name == p.name && other->snapshot == p.snapshot) throw InputError(key + ": name is used twice.");
     }
 
+    if (!snapshot) {
+        record_alternatives("probes", {{"interval"}, {"time_interval"}}, false);
+        record_alternatives("probes", {{"region"}, {"type"}, {"boundary", "boundary_type"}}, false);
+    }
     const bool steps = entry.contains("interval"), times = contains_optional(entry, "time_interval");
     if (steps && times) throw InputError(key + ": give interval or time_interval, not both.");
     if (snapshot && !steps && !times) throw InputError(key + ": give interval or time_interval.");
@@ -2834,6 +2839,8 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                              : p.format == Format::VTKHDF ? ".vtkhdf"
                              : p.format == Format::PLANES ? ".planes"
                                                           : ".pvd";
+    record_path("probes.file", {.output = true});
+    record_path("probes.reductions_file", {.output = true, .extensions = {".csv"}});
     p.file = reductions_only ? "" : find_value_or<std::string>(entry, "file", "probe_" + p.name + extension);
     p.write_samples = (!p.from_region || p.resampled) && find_value_or<bool>(entry, "samples", true);
     std::vector<std::string> reductions = find_value_or<std::vector<std::string>>(entry, "reductions", {});
@@ -2867,6 +2874,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         return nullptr;
     };
     std::vector<std::string> listed;
+    record_reference("probes.fields", "fields");
     for (const auto & v : find_value<std::vector<std::string>>(entry, "fields")) {
         const bool probe_name = v == "U" || v == "RHOU" || v == "MOMENTUM_FLUX" || v == "TRACTION_PRESSURE" ||
                                 v == "TRACTION_VISCOUS" || v == "Y_*" || v == "RHOY_*" || v == "SPECIES_FLUX_*" ||

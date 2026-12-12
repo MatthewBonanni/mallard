@@ -4,6 +4,13 @@
   2
  ],
  "docs": "docs/input.md#initializeturbulence",
+ "path": {
+  "extensions": [
+   ".csv"
+  ],
+  "io": "input",
+  "kind": "file"
+ },
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"

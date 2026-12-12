@@ -6,6 +6,7 @@
  ],
  "docs": "docs/input.md#probes",
  "form": "table",
+ "references": "regions",
  "set_in": [
   "examples/hot_gas_regions/input.toml",
   "examples/hydrogen_slab/input.toml",

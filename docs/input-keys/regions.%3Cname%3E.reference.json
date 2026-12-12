@@ -4,6 +4,11 @@
   3
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "circle",
+  "ellipse",
+  "rectangle"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/3d/regions.toml"
  ]

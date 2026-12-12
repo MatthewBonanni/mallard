@@ -1,4 +1,17 @@
 {
+ "alternatives": [
+  {
+   "keys": [
+    [
+     "dt"
+    ],
+    [
+     "cfl"
+    ]
+   ],
+   "required": true
+  }
+ ],
  "description": "How long the run goes, its time step, and how the host drives it.",
  "dims": [
   2,

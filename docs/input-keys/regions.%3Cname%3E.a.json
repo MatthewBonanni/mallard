@@ -4,6 +4,10 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "difference"
+ ],
+ "references": "regions",
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"
  ]

@@ -6,6 +6,9 @@
   3
  ],
  "docs": "docs/input.md#numericsface_reconstruction",
+ "for_types": [
+  "TENO"
+ ],
  "set_in": [
   "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",

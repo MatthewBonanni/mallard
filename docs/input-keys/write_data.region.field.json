@@ -24,7 +24,13 @@
    "Q_CRITERION"
   ]
  },
+ "for_types": [
+  "isosurface"
+ ],
  "required": true,
+ "required_for": [
+  "isosurface"
+ ],
  "set_in": [
   "examples/taylor_green_3d/mixed.toml"
  ],

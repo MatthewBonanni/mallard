@@ -4,7 +4,11 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "difference"
+ ],
  "form": "array",
+ "references": "regions",
  "set_in": [
   "examples/source_regions/input.toml"
  ]

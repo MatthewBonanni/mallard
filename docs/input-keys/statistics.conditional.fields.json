@@ -6,6 +6,7 @@
   3
  ],
  "docs": "docs/input.md#statisticsconditional",
+ "references": "fields",
  "set_in": [
   "examples/flame_turbulence/input.toml",
   "examples/methane_spray/input.toml"

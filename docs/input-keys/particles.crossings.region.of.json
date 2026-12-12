@@ -4,7 +4,11 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "boundary"
+ ],
  "form": "table",
+ "references": "regions",
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ]

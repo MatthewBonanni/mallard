@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#initialize",
+ "for_types": [
+  "analytical"
+ ],
+ "references": "species",
  "set_in": [
   "examples/flame_outflow/input.toml"
  ],

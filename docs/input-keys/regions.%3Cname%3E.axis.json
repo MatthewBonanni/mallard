@@ -4,6 +4,11 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "cone",
+  "cylinder",
+  "torus"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"
  ]

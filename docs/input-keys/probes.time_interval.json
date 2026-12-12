@@ -6,6 +6,10 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  "line",
+  "plane"
+ ],
  "set_in": [
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",

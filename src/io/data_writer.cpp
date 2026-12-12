@@ -150,6 +150,7 @@ DataWriter::Settings DataWriter::read(const Input & input) {
                                                   : "specify exactly one of interval and time_interval",
                           .fix = "Use interval for every N steps, or time_interval for every T of simulated time"});
     }
+    record_path("write_data.prefix", {.output = true, .kind = "prefix"});
     out.prefix = find_value<std::string>(input, "prefix");
     if (has_interval) {
         out.interval = find_value<uint64_t>(input, "interval");
@@ -195,6 +196,7 @@ DataWriter::Settings DataWriter::read(const Input & input) {
             throw missing_key(input, "write_data.fields",
                               "Add fields = [\"RHO\", \"U\", \"P\"], for example, or particle_fields for particles");
         }
+        record_reference("write_data.fields", "fields");
         out.fields = find_value<std::vector<std::string>>(input, "fields");
         if (out.fields.empty()) {
             throw InputError({.key = "write_data.fields",

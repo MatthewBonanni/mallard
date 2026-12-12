@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#initializeturbulence",
+ "for_types": [
+  "constant"
+ ],
  "form": "table",
  "set_in": [
   "examples/droplet_turbulence/input.toml",

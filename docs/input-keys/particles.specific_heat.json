@@ -6,6 +6,9 @@
   3
  ],
  "docs": "docs/input.md#particles",
+ "for_types": [
+  "solid"
+ ],
  "set_in": [
   "examples/particle_vortex/input.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",

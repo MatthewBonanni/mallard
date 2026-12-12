@@ -4,7 +4,7 @@
   2
  ],
  "docs": "docs/input.md#lescombustion",
- "required": true,
+ "references": "species",
  "set_in": [
   "examples/triple_flame/tfles/input.toml"
  ],

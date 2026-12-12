@@ -6,6 +6,10 @@
   3
  ],
  "docs": "docs/input.md#output",
+ "path": {
+  "io": "output",
+  "kind": "prefix"
+ },
  "set_in": [],
  "type": "string"
 }

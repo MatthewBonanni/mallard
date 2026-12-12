@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#outputmixture",
+ "references": "species",
  "set_in": [],
  "type": "string",
  "unset": "the streams' most abundant fuel or oxidizer species"

@@ -5,7 +5,13 @@
   3
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "boundary"
+ ],
  "required": true,
+ "required_for": [
+  "boundary"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"
  ],

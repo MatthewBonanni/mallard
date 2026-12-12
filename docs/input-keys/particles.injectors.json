@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#particlesinjectors",
+ "for_types": [
+  "solid"
+ ],
  "form": "array",
  "set_in": [
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",

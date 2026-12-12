@@ -4,7 +4,23 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "obj",
+  "stl"
+ ],
+ "path": {
+  "extensions": [
+   ".stl",
+   ".obj"
+  ],
+  "io": "input",
+  "kind": "file"
+ },
  "required": true,
+ "required_for": [
+  "obj",
+  "stl"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/regions.toml"
  ],

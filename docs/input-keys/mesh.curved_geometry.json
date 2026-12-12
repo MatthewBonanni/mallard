@@ -6,6 +6,14 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "annulus",
+  "cartesian",
+  "cartesian_mixed",
+  "cartesian_tri",
+  "file",
+  "wedge"
+ ],
  "set_in": [],
  "type": "bool"
 }

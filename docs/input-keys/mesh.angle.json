@@ -7,6 +7,9 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "annulus"
+ ],
  "set_in": [
   "examples/rotational_sector/annulus.toml",
   "examples/rotational_sector/annulus_3d.toml",

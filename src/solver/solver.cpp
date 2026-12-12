@@ -864,6 +864,7 @@ void Solver::init_run_parameters() {
                           .missing = true});
     }
     const Input & run = input.at("run");
+    record_alternatives("run", {{"dt"}, {"cfl"}}, true);
     if (run.contains("dt") == run.contains("cfl")) {
         throw InputError({.key = "run",
                           .line = line_of(run),

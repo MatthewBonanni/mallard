@@ -5,7 +5,7 @@
   3
  ],
  "docs": "docs/input.md#initialize",
- "required": true,
+ "references": "species",
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",

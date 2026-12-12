@@ -1229,6 +1229,7 @@ std::vector<Particles::Wall> Particles::wall_entries(const Input & table) const 
         Wall wall;
         wall.where = "particles.walls[" + std::to_string(k) + "]";
         wall.line = line_of(e, "zones");
+        record_reference("particles.walls.zones", "zones");
         wall.zones = find_value<std::vector<std::string>>(e, "zones");
         const std::string interaction = find_value_or<std::string>(e, "interaction", "rebound");
         if (interaction != "rebound" && interaction != "stick") {

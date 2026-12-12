@@ -7,6 +7,12 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "cartesian",
+  "cartesian_mixed",
+  "cartesian_tri",
+  "wedge"
+ ],
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",

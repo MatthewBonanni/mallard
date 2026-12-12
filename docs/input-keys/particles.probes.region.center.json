@@ -10,6 +10,10 @@
    "t"
   ]
  },
+ "for_types": [
+  "box",
+  "disk"
+ ],
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/particle_vortex/input.toml",

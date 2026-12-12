@@ -5,6 +5,9 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "circle"
+ ],
  "set_in": [],
  "type": "bool"
 }

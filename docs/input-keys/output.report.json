@@ -6,6 +6,13 @@
   3
  ],
  "docs": "docs/input.md#output",
+ "path": {
+  "extensions": [
+   ".html"
+  ],
+  "io": "output",
+  "kind": "file"
+ },
  "set_in": [],
  "type": "string"
 }

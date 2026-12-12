@@ -9,6 +9,13 @@
   3
  ],
  "docs": "docs/input.md#particlesprobes",
+ "path": {
+  "extensions": [
+   ".csv"
+  ],
+  "io": "output",
+  "kind": "file"
+ },
  "set_in": [],
  "type": "string"
 }

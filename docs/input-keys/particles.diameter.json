@@ -6,7 +6,14 @@
   3
  ],
  "docs": "docs/input.md#particles",
+ "for_types": [
+  "droplet",
+  "solid"
+ ],
  "required": true,
+ "required_for": [
+  "droplet"
+ ],
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/methane_spray/input.toml",

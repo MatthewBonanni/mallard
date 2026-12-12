@@ -4,6 +4,7 @@
   3
  ],
  "docs": "docs/input.md#forces",
+ "references": "zones",
  "required": true,
  "set_in": [
   "examples/channel_les/input.toml",

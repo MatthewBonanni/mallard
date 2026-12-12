@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#boundaries",
+ "references": "species",
  "set_in": [],
  "when": "type = \"inlet_state\", \"inlet_stagnation\" or \"inlet_mass_flow\""
 }

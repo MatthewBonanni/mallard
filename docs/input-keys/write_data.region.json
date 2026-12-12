@@ -6,6 +6,7 @@
  ],
  "docs": "docs/input.md#write_data",
  "form": "table",
+ "references": "regions",
  "set_in": [
   "examples/detonation_3d/input.toml",
   "examples/detonation_3d/input_2d.toml",

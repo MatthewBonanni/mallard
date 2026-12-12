@@ -6,6 +6,9 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "cartesian"
+ ],
  "set_in": [
   "examples/riemann_2d_quads/remap.toml",
   "examples/taylor_green_3d/remap.toml"

@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "cartesian"
+ ],
  "set_in": [
   "examples/taylor_green_3d/remap.toml"
  ],

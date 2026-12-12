@@ -5,6 +5,7 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "references": "fields",
  "required": true,
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",

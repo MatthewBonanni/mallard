@@ -6,6 +6,9 @@
   3
  ],
  "docs": "docs/input.md#initialize",
+ "for_types": [
+  "constant"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",

@@ -6,7 +6,17 @@
   3
  ],
  "docs": "docs/input.md#particles",
+ "for_types": [
+  "droplet",
+  "solid",
+  "tracer"
+ ],
  "required": true,
+ "required_for": [
+  "droplet",
+  "solid",
+  "tracer"
+ ],
  "set_in": [
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
