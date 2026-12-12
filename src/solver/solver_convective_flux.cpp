@@ -288,31 +288,27 @@ CentralStates Solver::central_states() const {
 void Solver::init_central_faces() {
     central_faces = {};
     if (!hybrid_flux || hybrid_central != CentralFlux::RECONSTRUCTED) return;
-    // Cells with a face on a boundary that takes the Riemann flux (all but walls and symmetry planes): there the
-    // chain of the reconstructed central flux's kinetic-energy errors, which cancel between neighboring faces, is
-    // cut, and the boundary cell's inner faces keep a source (docs/design/les.md, section 4.5)
+    // Boundary cells: the reconstructed central flux's kinetic-energy errors cancel between neighboring faces,
+    // a chain that a boundary face cuts, so the cell's inner faces keep a source (docs/design/les.md, section 8.3,
+    // "Negative numerical dissipation at boundaries")
     const auto offsets = mesh->offsets_faces_of_cell;
     const auto faces = mesh->faces_of_cell;
     const auto cells_of_face = mesh->cells_of_face;
-    const BoundaryData b = boundary_data;
-    Kokkos::View<uint8_t *> open_cell("central_open_cells", mesh->n_cells);
-    uint32_t n_open = 0;
+    Kokkos::View<uint8_t *> boundary_cell("central_boundary_cells", mesh->n_cells);
+    uint32_t n_boundary = 0;
     const uint32_t n_cells = mesh->n_reconstructed();
-    gated::parallel_reduce("central_open_cells", n_cells, KOKKOS_LAMBDA(const uint32_t c, uint32_t & n) {
+    gated::parallel_reduce("central_boundary_cells", n_cells, KOKKOS_LAMBDA(const uint32_t c, uint32_t & n) {
         for (uint32_t k = offsets(c); k < offsets(c + 1); k++) {
-            const uint32_t f = faces(k);
-            if (cells_of_face(f, 1) >= 0) continue;
-            const BoundaryCondition & bc = b.bcs(b.face_bc(f));
-            if (!bc.is_wall() && bc.type != BoundaryType::SYMMETRY) open_cell(c) = 1;
+            if (cells_of_face(faces(k), 1) < 0) boundary_cell(c) = 1;
         }
-        n += open_cell(c);
-    }, n_open);
-    if (n_open == 0) return;
+        n += boundary_cell(c);
+    }, n_boundary);
+    if (n_boundary == 0) return;
     central_faces = Kokkos::View<uint8_t *>("central_faces", mesh->n_faces);
     const Kokkos::View<uint8_t *> mask = central_faces;
     gated::parallel_for("central_faces", mesh->n_faces, KOKKOS_LAMBDA(const uint32_t f) {
         const int32_t c0 = cells_of_face(f, 0), c1 = cells_of_face(f, 1);
-        mask(f) = (c1 >= 0 && (open_cell(c0) || open_cell(c1))) ? 1 : 0;
+        mask(f) = (c1 >= 0 && (boundary_cell(c0) || boundary_cell(c1))) ? 1 : 0;
     });
 }
 

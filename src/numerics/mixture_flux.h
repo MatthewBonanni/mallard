@@ -64,7 +64,7 @@ struct MixtureFluxFunctor {
     rtype low_mach_cutoff;
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
-    CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W and [gamma, e0]
+    CentralStates central_states;  // hybrid flux: the cells' velocity, pressure and [gamma, e0] where it takes them
     TwoPointFlux two_point = TwoPointFlux::KEEP;  // hybrid flux: KEEP, or PEP with ApecEnergyFunctor
 
     KOKKOS_INLINE_FUNCTION
@@ -127,6 +127,7 @@ struct MixtureFluxFunctor {
             }
             const riemann::SideThermo side_l{th_l[0], th_l[1]}, side_r{th_r[0], th_r[1]};
             rtype central[N_CONSERVATIVE] = {};
+            if (cell_central) central_states.reconstructed_density(W_l, W_r, W_0, W_1);
             if (hybrid && two_point == TwoPointFlux::PEP) {
                 if (c1 < 0) {
                     riemann::KEEPPE::calc_flux(central, n_point, W_l, W_r, side_l, side_r);
@@ -193,7 +194,7 @@ struct MixtureDoubleFluxFunctor {
     rtype low_mach_cutoff;
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
-    CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W
+    CentralStates central_states;  // hybrid flux: the cells' velocity and pressure where it takes them
     TwoPointFlux two_point = TwoPointFlux::KEEP;  // hybrid flux: KEEP or KEEP-PE
 
     KOKKOS_INLINE_FUNCTION
@@ -248,6 +249,7 @@ struct MixtureDoubleFluxFunctor {
             // Each side's central flux with its own frozen thermodynamics on both sides
             rtype K_0[N_CONSERVATIVE] = {}, K_1[N_CONSERVATIVE] = {};
             if (hybrid) {
+                if (cell_central) central_states.reconstructed_density(W_l, W_r, W_0, W_1);
                 const rtype * W_a = cell_central ? W_0 : W_l;
                 const rtype * W_b = cell_central ? W_1 : W_r;
                 if (two_point == TwoPointFlux::PEP) {
