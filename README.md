@@ -15,7 +15,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 **What's new in 0.12.1**
 
-- [One-command install](https://matthewbonanni.github.io/mallard/docs/installation/#quick-start): the installation guide opens with one command for the solver, everything, the desktop app, or the Python API
+- [One-command install](https://matthewbonanni.github.io/mallard/docs/installation/): the installation guide opens with one command for the solver, everything, the desktop app, or the Python API
 - [PyPI](https://matthewbonanni.github.io/mallard/docs/installation/#pypi): `uv tool install mallard-solver`, then `mallard -i input.toml`, on Linux (x86-64, aarch64) and macOS (arm64) with no compiler
 - [NVIDIA GPUs from PyPI](https://matthewbonanni.github.io/mallard/docs/installation/#pypi): `uv tool install "mallard-solver[cuda]"`, CUDA runtime included, falling back to the CPU solvers without a GPU
 - [Python API](https://matthewbonanni.github.io/mallard/docs/guide/python/#xarray): `pip install mallard-python`, and `File.to_xarray()` for any output file
@@ -86,7 +86,7 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 ## Get started
 
-**1. Install it.** The [installation picker](https://matthewbonanni.github.io/mallard/docs/installation/#quick-start) gives the command for your machine: PyPI, Spack, a portable binary, a container, or the desktop app, on CPUs or GPUs. On a cluster, for example:
+**1. Install it.** The [installation picker](https://matthewbonanni.github.io/mallard/docs/installation/) gives the command for your machine: PyPI, Spack, a portable binary, a container, or the desktop app, on CPUs or GPUs. On a cluster, for example:
 
 ```sh
 spack install mallard
