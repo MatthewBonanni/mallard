@@ -380,6 +380,204 @@ verdicts, and so does `mallard.pack(archive, verify=True)` with the files that
 differ from the archive's manifest. `mallard.command` runs any other command that has `--format json`:
 `mallard.command("check", "input.toml")`, `mallard.command("list", "fields", "input.toml")`.
 
+## Tutorial: a case from Python
+
+One script, [`examples/api/tutorial.py`](../../examples/api/tutorial.py),
+builds the [Sod shock tube](https://matthewbonanni.github.io/mallard/docs/examples/#sod)
+in code, checks it, runs it with callbacks and reads its fields as NumPy
+arrays, then runs again on two processes. It takes about a second, and is the
+[C++ tutorial](cpp_api.md#tutorial) in Python, with the same results.
+
+### Installing
+
+Running cases needs the solver bindings: build Mallard
+[from source](../installation.md#from-source) with them (and MPI, for the last
+step), then add the package to a Python environment with uv:
+
+```sh
+git clone https://github.com/MatthewBonanni/mallard.git && cd mallard
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_THREADS=ON \
+      -DMallard_ENABLE_MPI=ON -DMallard_ENABLE_PYTHON_BINDINGS=ON
+cmake --build build -j
+uv venv && source .venv/bin/activate && uv pip install -e tools
+export PATH=$PWD/build/src:$PATH        # mallard, and the library next to it
+```
+
+The containers and Spack install the bindings already
+([Installing](#installing)).
+
+### A first run
+
+[`examples/api/first_run.py`](../../examples/api/first_run.py) runs an input
+file as `mallard -i` does:
+
+<!-- example: examples/api/first_run.py#all -->
+```python
+import sys
+
+import mallard
+
+case = mallard.Case.from_toml_file(sys.argv[1] if len(sys.argv) > 1 else "input.toml")
+solver = mallard.Solver(case)
+status = solver.run()  # setup, every step to the case's stop condition, the final output
+print(f"{solver.step_count()} steps to t = {solver.time()} s")
+sys.exit(status)
+```
+
+```sh
+mallard new sod sod && cd sod
+python3 ../examples/api/first_run.py input.toml
+```
+
+It prints the setup, the progress table and the summary of `mallard -i`, then
+`... steps to t = 0.2 s`, and writes the same files bit for bit as
+`mallard -i input.toml`.
+
+### A case in code
+
+`tutorial.py` writes the case itself. The session starts MPI and Kokkos for the
+process; `session.rank()` lets the script print once, from rank 0:
+
+<!-- example: examples/api/tutorial.py#imports -->
+```python
+import sys
+
+import mallard
+from mallard import config
+```
+
+<!-- example: examples/api/tutorial.py#session -->
+```python
+session = mallard.Session(sys.argv[1:])  # MPI and Kokkos; takes --kokkos-num-threads=N
+root = session.rank() == 0               # print once, from rank 0
+```
+
+The case starts empty and gets each table from a typed config of
+`mallard.config`: a keyword per key, a key with a unit taking a number in SI
+units or `(value, unit)`, a key that takes an [expression](expressions.md) of
+`x`, `y`, `t` a `config.Expression`. The probe `tube` integrates the density
+and takes the largest pressure over the domain at every step, as the monitors
+`tube_INTEGRAL_RHO` and `tube_MAX_P`:
+
+<!-- example: examples/api/tutorial.py#case -->
+```python
+case = (mallard.Case.from_toml("")
+        .set(config.Run(t_stop=(0.4, "ms"), cfl=0.8))
+        .set(config.Mesh(type="cartesian", Nx=64, Ny=4, Lx=(1.0, "m"), Ly=(62.5, "mm")))
+        .set(config.Physics(type="euler", gamma=1.4, p_ref=(1, "atm"), T_ref=(288.15, "K"), rho_ref=1.225))
+        .set(config.Initialize(type="analytical", u=[0.0, 0.0],
+                               rho=config.Expression("x < 0.5 ? 1.0 : 0.125"),
+                               p=config.Expression("x < 0.5 ? 1e5 : 1e4"))))
+for i, zone in enumerate(["left", "right", "bottom", "top"]):
+    case = case.set(config.Boundaries(i, name=zone, type="symmetry"))
+case = (case
+        .set(config.Probes(0, name="tube", region="domain", fields=["RHO", "P"], reductions=["integral", "max"],
+                           interval=1, reductions_file="tube.csv"))
+        .set(config.WriteData(0, prefix="solut/tube", format="vtu", fields=["RHO", "U_X", "P"],
+                              time_interval=(0.2, "ms"))))
+```
+
+`case.toml()` is the TOML this writes, which the run records: `mallard -i` on
+it reruns the run.
+
+### Checking it
+
+`check()` sets the case up without running it, without writing a file: its
+errors, the time step and the cost.
+
+<!-- example: examples/api/tutorial.py#check -->
+```python
+report = case.check(log=lambda message: None)  # the report only, without the setup's console output
+for d in report.diagnostics:
+    if root:
+        print(f"{d.level} {d.code}: {d.message}")
+if not report.ok:
+    sys.exit(1)
+if root:
+    print(f"dt {report.time_step.dt:.3g} s, {report.cost.cells} cells")
+```
+
+### Running it with callbacks
+
+`on_step` runs after every step, here to keep the largest pressure;
+`on_output` after each file written. `step()` returns `False` at `t_stop`:
+
+<!-- example: examples/api/tutorial.py#run -->
+```python
+solver = mallard.Solver(case)
+solver.setup()
+mass0 = solver.monitor("tube_INTEGRAL_RHO").value
+peak = []
+solver.on_step(lambda s: peak.append(s.monitor("tube_MAX_P").value))
+solver.on_output(lambda o: print(f"wrote {o.path} at t = {o.time:.3g} s"))  # on rank 0, which writes the files
+while solver.step():
+    pass
+```
+
+### Reading fields
+
+`field()` gives each field on this rank's cells as a NumPy array of the
+solver's own memory, without a copy (on a CPU build); monitors hold the values
+over every rank:
+
+<!-- example: examples/api/tutorial.py#fields -->
+```python
+rho = solver.field("RHO")                   # this rank's cells, in the solver's memory
+x = solver.field("CENTROID")[:, 0]
+volume = solver.field("VOLUME")             # cell areas in 2D, m^2
+mass = solver.monitor("tube_INTEGRAL_RHO").value  # a monitor: over every rank's cells
+share = (rho * volume).sum() / mass
+if root:
+    print(f"{solver.step_count()} steps to t = {solver.time():.3g} s; largest pressure {max(peak):.4g} Pa")
+    print(f"mass {mass:.12g} kg/m, changed by {abs(mass - mass0) / mass0:.1e}")
+    print(f"rank 0 of {session.size()} ranks holds {rho.size} cells, from x = {x.min():.3f} to {x.max():.3f} m, "
+          f"and {100 * share:.1f}% of the mass")
+```
+
+`finish()` writes the final output and the summary, and returns the exit status
+`mallard -i` would:
+
+<!-- example: examples/api/tutorial.py#finish -->
+```python
+sys.exit(solver.finish())
+```
+
+```sh
+cd .. && mkdir run && cd run && python3 ../examples/api/tutorial.py --kokkos-num-threads=2
+```
+
+prints, between the solver's own output,
+
+```text
+dt 1.67e-05 s, 256 cells
+wrote solut/tube_000000.vtu at t = 0 s
+35 steps to t = 0.0004 s; largest pressure 1.003e+05 Pa
+mass 0.03515625 kg/m, changed by 0.0e+00
+rank 0 of 1 ranks holds 256 cells, from x = 0.008 to 0.992 m, and 100.0% of the mass
+wrote solut/tube_000001.vtu at t = 0.0002 s
+wrote solut/tube_000002.vtu at t = 0.0004 s
+```
+
+and writes `solut/tube.pvd` for ParaView, which `mallard.open` also reads.
+
+### On several processes
+
+The same script runs under MPI, unchanged: every rank makes the same calls,
+holds its share of the cells, and only rank 0 prints. It needs no mpi4py.
+
+```sh
+mpirun -n 2 python3 ../examples/api/tutorial.py --kokkos-num-threads=1
+```
+
+```text
+35 steps to t = 0.0004 s; largest pressure 1.003e+05 Pa
+mass 0.03515625 kg/m, changed by 0.0e+00
+rank 0 of 2 ranks holds 128 cells, from x = 0.008 to 0.492 m, and 80.1% of the mass
+```
+
+The steps and monitors are those of one process; rank 0 holds the dense left
+half of the tube. [Running cases](#running-cases) has the rest.
+
 ## Running cases
 
 `mallard.Case`, `mallard.Session` and `mallard.Solver` run a case in the
@@ -391,13 +589,14 @@ the containers and Spack install; from source, configure with
 `-DMallard_ENABLE_PYTHON_BINDINGS=ON`. The rest of the package works without
 them, and loads them only when a case is built.
 
+<!-- example: examples/api/guide.py#loop -->
 ```python
 import mallard
 
-mallard.Session(["--kokkos-num-threads=4"])           # optional: Kokkos' defaults otherwise
+mallard.Session(["--kokkos-num-threads=2"])           # optional: Kokkos' defaults otherwise
 solver = mallard.Solver(mallard.Case.from_toml_file("input.toml"))
 solver.setup()
-while solver.advance_to(solver.time() + 0.01):
+while solver.advance_to(solver.time() + 5e-5):
     p = solver.field("P")                              # numpy, the solver's own memory
     print(solver.time(), p.max(), solver.monitor("integrals_KINETIC_ENERGY").value)
 solver.finish()
@@ -414,6 +613,7 @@ solver.finish()
   `case.save(path)` writes it to a file and returns the case of that file
   ([C++](cpp_api.md#building-a-case-in-code)).
 
+    <!-- example: examples/api/guide.py#sweep -->
     ```python
     import os
     base = mallard.Case.from_toml_file("input.toml")
@@ -436,12 +636,13 @@ solver.finish()
   in `[regions]`); a list of regions mixes them with names:
   `region=config.Region(type="union", regions=["jet", config.Region(type="sphere", center=[0.5, 0.5], radius=0.1)])`.
 
+    <!-- example: examples/api/guide.py#typed -->
     ```python
     from mallard import config
     case = (mallard.Case.from_toml_file("input.toml")
-            .set(config.Run(cfl=0.5, t_stop=(2.0, "ms")))
+            .set(config.Run(cfl=0.5, t_stop=(0.2, "ms")))
             .set(config.Numerics(face_reconstruction={"type": "TENO", "order": 5}))
-            .set(config.Probes(1, name="wake", fields=["P"], point=[0.5, 0.1], file="wake.csv")))
+            .set(config.Probes(1, name="wall", fields=["P"], point=[0.95, 0.03], file="wall.csv")))
     ```
 
 - **Checking.** `case.check()` is `mallard check` on the case, as a report:
@@ -497,11 +698,11 @@ solver.finish()
   (`uv pip install "mallard-python[mpi]"`): every rank of it starts the session
   and runs the same cases, and the other ranks are free.
 
+    <!-- example: examples/api/communicator.py#communicator -->
     ```python
     from mpi4py import MPI
     world = MPI.COMM_WORLD
-    comm = world.Split(color=int(world.Get_rank() < 4))   # the first 4 ranks run Mallard
-    mallard.Session(comm=comm)
+    comm = world.Split(color=int(world.Get_rank() < n))   # the first n ranks run Mallard
     ```
 
 ## Pitfalls

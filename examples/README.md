@@ -157,4 +157,5 @@ references do not publish.
 
 | Case | What it shows | Cells | Run time |
 |---|---|---|---|
+| `api` | The programs of the [C++](../docs/guide/cpp_api.md#tutorial) and [Python](../docs/guide/python.md#tutorial-a-case-from-python) API tutorials and guides, whose code the guides include: `tutorial.cpp` and `tutorial.py` build a shock tube in code, run it with callbacks and read its fields, on one process or several; every build of Mallard compiles the C++ programs, and `test/python/test_api_examples.py` runs them all | 256 | about a second each |
 | `cpp_api` | A C++ program that runs a case through the [C++ API](../docs/guide/cpp_api.md), built against an installed Mallard with `find_package(Mallard)`: `run_case ../sod/input.toml` takes the steps of `mallard -i` and writes the same files bit for bit (`ci.sh` checks it) | as the case | as the case |
