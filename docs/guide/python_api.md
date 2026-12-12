@@ -82,6 +82,16 @@ whole column `(n_rows,)`. One read for tables and probe HDF5 files.
 The `Geometry` of a snapshot (default the last): the cells of snapshots and mesh files, the points
 and cells of probe files. Restart files and tables hold none: the error says where to look.
 
+#### `file.to_xarray(fields=None)`
+
+The file as an [xarray](https://docs.xarray.dev) `Dataset`, one variable per field (`fields`, a list
+of names, selects some): over `time` and `cell` (`point` for probe files), and `component` (`x`, `y`,
+`z`) for vectors; a table's columns over `row`. Each variable has its field's `units` and `long_name`
+as attributes, where the file records them; the coordinate `time` is the snapshots' times, in s, and
+`step` their steps where the file records them. The values are `read_all`'s, without a copy. Needs
+xarray: `pip install "mallard-python[xarray]"`. Raises `ValueError` for mesh files, which hold no
+values, and for series whose snapshots differ in size.
+
 #### `file[field]`
 
 `f["RHO"]` is `f.read("RHO")`: the last snapshot.
@@ -215,6 +225,16 @@ option).
 - `argv`: the command line run.
 - `stdout`, `stderr`: what it printed.
 - `result`: the JSON it printed, parsed, or `None`.
+
+### `mallard.share()`
+
+The directory of Mallard's examples, mechanisms and templates, which installs call `MALLARD_SHARE`:
+`MALLARD_SHARE` when set, else that of the solvers of `pip install mallard-solver`, else that of the install
+tree or checkout this package belongs to. Raises `RuntimeError` when there is none. In a shell:
+
+```sh
+export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
+```
 
 ## `mallard.post`
 
