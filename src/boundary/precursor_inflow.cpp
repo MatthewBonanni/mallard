@@ -20,6 +20,7 @@
 #include "inflow_plane.h"
 #include "log.h"
 #include "mesh.h"
+#include "probe_geometry.h"
 
 namespace {
 
@@ -56,6 +57,57 @@ KOKKOS_INLINE_FUNCTION rtype plane_value(const Planes & P, const int64_t m, cons
         sum += w * ((1.0_r - a) * P(m, j, p) + a * P(m + 1, j, p));
     }
     return sum;
+}
+
+/** @brief Where a time falls in the record: planes and weights of the current pass and, while blending, the last. */
+struct RecordTime {
+    int64_t m0 = 0, m1 = 0;
+    rtype a0 = 0.0_r, a1 = 0.0_r, w = 1.0_r, norm = 1.0_r;
+    bool blending = false;
+};
+
+/** @brief The loop's k-th pass at s; passes after the first start with a blend from the record's end. */
+KOKKOS_INLINE_FUNCTION RecordTime record_time(const rtype time, const double dt, const double B, const double period,
+                                              const int64_t last) {
+    RecordTime rt;
+    const double r = Kokkos::fmax(static_cast<double>(time), 0.0);
+    const double k = Kokkos::floor(r / period);
+    const double s = r - k * period;
+    rt.a0 = plane_before(s, dt, last, rt.m0);
+    rt.blending = k > 0.0 && s < B;
+    rt.a1 = rt.blending ? plane_before(s + period, dt, last, rt.m1) : 0.0_r;
+    rt.w = rt.blending ? static_cast<rtype>(s / B) : 1.0_r;
+    rt.norm = rt.blending ? 1.0_r / Kokkos::sqrt(rt.w * rt.w + (1.0_r - rt.w) * (1.0_r - rt.w)) : 1.0_r;
+    return rt;
+}
+
+/** @brief The time mean of component j, bilinear in space at a face. */
+template <typename Mean>
+KOKKOS_INLINE_FUNCTION rtype mean_value(const Mean & M, const uint32_t j, const int32_t * corner,
+                                        const rtype * fraction, const int32_t * n) {
+    rtype mean_j = 0.0_r;
+    for (uint32_t bits = 0; bits < (1u << (N_DIM - 1)); bits++) {
+        int32_t p = 0;
+        rtype wb = 1.0_r;
+        for (uint32_t d = 0; d < N_DIM - 1; d++) {
+            const uint32_t up = (bits >> d) & 1u;
+            p = p * n[d] + corner[d] + static_cast<int32_t>(up);
+            wb *= up ? fraction[d] : 1.0_r - fraction[d];
+        }
+        mean_j += wb * M(j, p);
+    }
+    return mean_j;
+}
+
+/** @brief The fluctuation of component j about mean_j at a face and record time, blended across the loop. */
+template <typename Planes>
+KOKKOS_INLINE_FUNCTION rtype fluctuation(const Planes & P, const RecordTime & rt, const uint32_t j, const rtype mean_j,
+                                         const int32_t * corner, const rtype * fraction, const int32_t * n) {
+    rtype v = plane_value(P, rt.m0, rt.a0, j, corner, fraction, n) - mean_j;
+    if (rt.blending) {
+        v = rt.norm * (rt.w * v + (1.0_r - rt.w) * (plane_value(P, rt.m1, rt.a1, j, corner, fraction, n) - mean_j));
+    }
+    return v;
 }
 
 } // namespace
@@ -100,6 +152,54 @@ PrecursorInflow::Settings PrecursorInflow::read(const Input & boundary, const st
         if (v.size() != N_DIM) throw InputError(s.where + ".translate must have " + std::to_string(N_DIM) + " components.");
         FOR_I_DIM s.translate[i] = static_cast<double>(v[i]);
     }
+    FOR_I_DIM s.rotation[i][i] = 1.0;
+    if (contains_optional(table, "rotate")) {
+        const std::array<probe::Vec3, 3> R = probe::read_rotation(table.at("rotate"), s.where + ".rotate");
+        FOR_I_DIM {
+            for (size_t j = 0; j < N_DIM; j++) s.rotation[i][j] = R[i][j];
+        }
+        s.rotated = true;
+    }
+    if (contains_optional(table, "pivot")) {
+        if (!s.rotated) {
+            throw InputError({.key = s.where + ".pivot", .line = line_of(table, "pivot"),
+                              .message = "is the center of rotate, which is not given",
+                              .fix = "Remove pivot, or give rotate", .docs = DOCS});
+        }
+        const std::vector<rtype> v = find_real_vector(table, "pivot", dim::length);
+        if (v.size() != N_DIM) throw InputError(s.where + ".pivot must have " + std::to_string(N_DIM) + " components.");
+        FOR_I_DIM s.pivot[i] = static_cast<double>(v[i]);
+    }
+    if (contains_optional(table, "fields")) {
+        const std::vector<std::string> fields = find_value<std::vector<std::string>>(table, "fields");
+        const std::vector<std::string> valid = {"U", "T", "RHO"};
+        bool has_u = false;
+        for (const std::string & f : fields) {
+            if (std::find(valid.begin(), valid.end(), f) == valid.end()) {
+                throw InputError({.key = s.where + ".fields", .line = line_of(table, "fields"),
+                                  .message = "\"" + f + "\" is not a field the inlet takes from the planes",
+                                  .valid = valid, .docs = DOCS});
+            }
+            has_u = has_u || f == "U";
+            const Settings::Thermo t = f == "T" ? Settings::Thermo::T : f == "RHO" ? Settings::Thermo::RHO
+                                                                                    : Settings::Thermo::NONE;
+            if (t == Settings::Thermo::NONE) continue;
+            if (s.thermo != Settings::Thermo::NONE && s.thermo != t) {
+                throw InputError({.key = s.where + ".fields", .line = line_of(table, "fields"),
+                                  .message = "gives both T and RHO, which the inlet's pressure ties to each other",
+                                  .fix = "Keep one of T and RHO", .docs = DOCS});
+            }
+            s.thermo = t;
+        }
+        if (!has_u) {
+            const std::string extra = s.thermo == Settings::Thermo::T     ? ", \"T\""
+                                      : s.thermo == Settings::Thermo::RHO ? ", \"RHO\""
+                                                                          : "";
+            throw InputError({.key = s.where + ".fields", .line = line_of(table, "fields"),
+                              .message = "has no \"U\"; the planes always give the inlet's velocity",
+                              .fix = "Write fields = [\"U\"" + extra + "]", .docs = DOCS});
+        }
+    }
     return s;
 }
 
@@ -107,7 +207,12 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
                                  const std::vector<FacePoint> & points, const std::vector<int32_t> & char_index)
     : n_faces(static_cast<uint32_t>(faces.size())),
       mean_scale(settings.mean_scale),
-      fluctuation_scale(settings.fluctuation_scale) {
+      fluctuation_scale(settings.fluctuation_scale),
+      rotated(settings.rotated),
+      thermo(settings.thermo != Settings::Thermo::NONE) {
+    FOR_I_DIM {
+        for (size_t j = 0; j < N_DIM; j++) rotation[i * N_DIM + j] = static_cast<rtype>(settings.rotation[i][j]);
+    }
     const std::string & where = settings.where;
     const bool distributed = mesh.n_global_cells > 0;
     auto agree = [&](std::string error) {
@@ -171,6 +276,20 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
         }
         column[i] = static_cast<size_t>(it - headers[0].fields.begin());
     }
+    const uint32_t n_components = N_DIM + (thermo ? 1u : 0u);
+    std::array<size_t, N_DIM + 1> columns{};
+    std::copy(column.begin(), column.end(), columns.begin());
+    if (thermo) {
+        const std::string name = settings.thermo == Settings::Thermo::T ? "T" : "RHO";
+        const auto it = std::find(headers[0].fields.begin(), headers[0].fields.end(), name);
+        if (it == headers[0].fields.end()) {
+            throw InputError({.key = where + ".planes",
+                              .message = "the planes hold no " + name + ", which fields asks for",
+                              .fix = "Give the precursor's plane probe fields = [\"U\", \"" + name + "\"]",
+                              .docs = DOCS});
+        }
+        columns[N_DIM] = static_cast<size_t>(it - headers[0].fields.begin());
+    }
     for (size_t k = 1; k < headers.size(); k++) {
         if (!headers[k].grid.same(grid) || headers[k].fields != headers[0].fields) {
             throw InputError(where + ".planes: the planes at t = " + logging::real(headers[0].time) + " and " +
@@ -215,20 +334,35 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
     for (uint32_t i = 0; i < n_faces && error.empty(); i++) {
         const uint32_t f = faces[i];
         const Point x = points[i].point();
-        if (!(std::abs(double(mesh.h_face_normals(f, grid.normal))) > (1.0 - 1e-6) * double(mesh.h_face_area(f)))) {
+        // The face's normal and center in the planes' frame: q = rotation^T (x - translate - pivot) + pivot
+        double n_q = 0.0;
+        for (uint32_t e = 0; e < N_DIM; e++) {
+            n_q += settings.rotation[e][grid.normal] * double(mesh.h_face_normals(f, e));
+        }
+        if (!(std::abs(n_q) > (1.0 - 1e-6) * double(mesh.h_face_area(f)))) {
             error = where + ": the planes are normal to " + std::string(1, "xyz"[grid.normal]) +
-                    ", and the inlet must be too; its face at " + point_string(x) + " is not.";
+                    (settings.rotated ? " and rotate turns that axis" : "") +
+                    ", which the inlet's faces must be normal to; its face at " + point_string(x) +
+                    " is not. Turn the planes onto the inlet with precursor.rotate.";
             break;
         }
         h_char(i) = char_index[i];
         for (uint32_t d = 0; d < N_T; d++) {
             const uint32_t a = grid.axes[d];
             const double h = (grid.hi[d] - grid.lo[d]) / double(grid.n[d] - 1);
-            const double s = (x[a] - settings.translate[a] - grid.lo[d]) / h;
+            double q = 0.0;
+            for (uint32_t e = 0; e < N_DIM; e++) {
+                q += settings.rotation[e][a] * (x[e] - settings.translate[e] - settings.pivot[e]);
+            }
+            q += settings.pivot[a];
+            const double s = (q - grid.lo[d]) / h;
             if (s < -0.5 || s > double(grid.n[d] - 1) + 0.5) {
                 error = where + ": the inlet's face at " + point_string(x) + " lies outside the planes, which span " +
                         std::string(1, "xyz"[a]) + " = " + logging::real(grid.lo[d]) + " to " +
-                        logging::real(grid.hi[d]) + (settings.translate[a] != 0.0 ? " before translate" : "") +
+                        logging::real(grid.hi[d]) +
+                        (settings.rotated                  ? " before rotate and translate"
+                         : settings.translate[a] != 0.0 ? " before translate"
+                                                        : "") +
                         "; extend the precursor's plane or move it with precursor.translate.";
                 break;
             }
@@ -245,19 +379,19 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
 
     // The planes' velocities and their time mean, on ranks with faces of the inlet
     if (n_faces > 0) {
-        planes = Kokkos::View<rtype ***>("precursor_planes", n_planes_, N_DIM, n_points);
-        mean = Kokkos::View<rtype **>("precursor_mean", N_DIM, n_points);
+        planes = Kokkos::View<rtype ***>("precursor_planes", n_planes_, n_components, n_points);
+        mean = Kokkos::View<rtype **>("precursor_mean", n_components, n_points);
         auto h_planes = Kokkos::create_mirror_view(planes);
         auto h_mean = Kokkos::create_mirror_view(mean);
-        std::vector<double> sum(size_t(N_DIM) * n_points, 0.0);
+        std::vector<double> sum(size_t(n_components) * n_points, 0.0);
         const size_t n_fields = headers[0].fields.size();
         for (uint32_t k = 0; k < n_planes_ && error.empty(); k++) {
             try {
                 const inflow_plane::Plane plane = inflow_plane::read(record_files[k]);
                 if (plane.time != headers[k].time) throw std::runtime_error(record_files[k] + " changed while read");
-                for (uint32_t j = 0; j < N_DIM; j++) {
+                for (uint32_t j = 0; j < n_components; j++) {
                     for (uint32_t p = 0; p < n_points; p++) {
-                        const double v = plane.values[size_t(p) * n_fields + column[j]];
+                        const double v = plane.values[size_t(p) * n_fields + columns[j]];
                         h_planes(k, j, p) = static_cast<rtype>(v);
                         sum[size_t(j) * n_points + p] += v;
                     }
@@ -266,7 +400,7 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
                 error = where + ".planes: " + e.what();
             }
         }
-        for (uint32_t j = 0; j < N_DIM; j++) {
+        for (uint32_t j = 0; j < n_components; j++) {
             for (uint32_t p = 0; p < n_points; p++) {
                 h_mean(j, p) = static_cast<rtype>(sum[size_t(j) * n_points + p] / double(n_planes_));
             }
@@ -282,6 +416,8 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
     for (uint32_t d = 0; d < N_T; d++) text << (d ? " x " : "") << grid.n[d];
     text << ", loop every " << logging::real(period_)
          << " with a blend of " << logging::real(blend);
+    if (thermo) text << ", with " << (settings.thermo == Settings::Thermo::T ? "T" : "RHO");
+    if (rotated) text << ", rotated";
     if (mean_scale != 1.0 || fluctuation_scale != 1.0) {
         text << ", mean x " << logging::real(mean_scale) << ", fluctuations x " << logging::real(fluctuation_scale);
     }
@@ -305,19 +441,12 @@ void PrecursorInflow::fill(const Kokkos::View<rtype> & time, const Kokkos::View<
     const double dt = dt_plane, B = blend, period = period_;
     const int64_t last = static_cast<int64_t>(n_planes_) - 2;
     const rtype ms = static_cast<rtype>(mean_scale), fs = static_cast<rtype>(fluctuation_scale);
+    const bool turn = rotated;
+    const Kokkos::Array<rtype, N_DIM * N_DIM> R = rotation;
     Kokkos::Array<int32_t, N_T> n;
     for (uint32_t d = 0; d < N_T; d++) n[d] = n_grid[d];
     gated::parallel_for("precursor_fill", n_faces, KOKKOS_LAMBDA(const uint32_t i) {
-        // Record time: the loop's k-th pass at s; passes after the first start with a blend from the record's end
-        const double r = Kokkos::fmax(static_cast<double>(time()), 0.0);
-        const double k = Kokkos::floor(r / period);
-        const double s = r - k * period;
-        int64_t m0 = 0, m1 = 0;
-        const rtype a0 = plane_before(s, dt, last, m0);
-        const bool blending = k > 0.0 && s < B;
-        const rtype a1 = blending ? plane_before(s + period, dt, last, m1) : 0.0_r;
-        const rtype w = blending ? static_cast<rtype>(s / B) : 1.0_r;
-        const rtype norm = blending ? 1.0_r / Kokkos::sqrt(w * w + (1.0_r - w) * (1.0_r - w)) : 1.0_r;
+        const RecordTime rt = record_time(time(), dt, B, period, last);
         int32_t c[N_T];
         rtype f[N_T];
         for (uint32_t d = 0; d < N_T; d++) {
@@ -325,21 +454,43 @@ void PrecursorInflow::fill(const Kokkos::View<rtype> & time, const Kokkos::View<
             f[d] = fraction(i, d);
         }
         const int32_t k_char = chars(i);
+        rtype u[N_DIM];
         for (uint32_t j = 0; j < N_DIM; j++) {
-            rtype mean_j = 0.0_r;
-            for (uint32_t bits = 0; bits < (1u << N_T); bits++) {
-                int32_t p = 0;
-                rtype wb = 1.0_r;
-                for (uint32_t d = 0; d < N_T; d++) {
-                    const uint32_t up = (bits >> d) & 1u;
-                    p = p * n[d] + c[d] + static_cast<int32_t>(up);
-                    wb *= up ? f[d] : 1.0_r - f[d];
-                }
-                mean_j += wb * M(j, p);
-            }
-            rtype v = plane_value(P, m0, a0, j, c, f, n.data()) - mean_j;
-            if (blending) v = norm * (w * v + (1.0_r - w) * (plane_value(P, m1, a1, j, c, f, n.data()) - mean_j));
-            target(k_char, j) = ms * mean_j + fs * v;
+            const rtype mean_j = mean_value(M, j, c, f, n.data());
+            u[j] = ms * mean_j + fs * fluctuation(P, rt, j, mean_j, c, f, n.data());
         }
+        for (uint32_t j = 0; j < N_DIM; j++) {
+            rtype v = u[j];
+            if (turn) {
+                v = 0.0_r;
+                for (uint32_t l = 0; l < N_DIM; l++) v += R[j * N_DIM + l] * u[l];
+            }
+            target(k_char, j) = v;
+        }
+    });
+}
+
+void PrecursorInflow::fill_thermo(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *> & target) {
+    if (n_faces == 0 || !thermo) return;
+    const Kokkos::View<rtype ***> P = planes;
+    const Kokkos::View<rtype **> M = mean;
+    const Kokkos::View<int32_t *> chars = face_char;
+    const Kokkos::View<int32_t *[N_T]> corner = face_corner;
+    const Kokkos::View<rtype *[N_T]> fraction = face_fraction;
+    const double dt = dt_plane, B = blend, period = period_;
+    const int64_t last = static_cast<int64_t>(n_planes_) - 2;
+    const rtype fs = static_cast<rtype>(fluctuation_scale);
+    Kokkos::Array<int32_t, N_T> n;
+    for (uint32_t d = 0; d < N_T; d++) n[d] = n_grid[d];
+    gated::parallel_for("precursor_fill_thermo", n_faces, KOKKOS_LAMBDA(const uint32_t i) {
+        const RecordTime rt = record_time(time(), dt, B, period, last);
+        int32_t c[N_T];
+        rtype f[N_T];
+        for (uint32_t d = 0; d < N_T; d++) {
+            c[d] = corner(i, d);
+            f[d] = fraction(i, d);
+        }
+        const rtype mean_j = mean_value(M, N_DIM, c, f, n.data());
+        target(chars(i)) = mean_j + fs * fluctuation(P, rt, N_DIM, mean_j, c, f, n.data());
     });
 }

@@ -47,6 +47,12 @@ struct Transform {
     static Transform read(const Input & entry, const std::string & key);
 };
 
+/**
+ * @brief A rotation as `rotate` gives it (2D: an angle in degrees, counterclockwise; 3D: {axis, angle},
+ *        right-handed, or {axes}, the rotated axes in world coordinates); full: the key, for messages.
+ */
+std::array<Vec3, 3> read_rotation(const Input & v, const std::string & full);
+
 /** @brief A smooth piece of a curve, x(s) and its derivative for s in [0, 1], in the curve's direction. */
 struct CurvePiece {
     std::function<Vec3(double)> x, dx;

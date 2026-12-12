@@ -866,6 +866,18 @@ BoundaryData make_boundary_data(const Mesh & mesh,
     Kokkos::deep_copy(data.char_depth, h_char_depth);
     Kokkos::deep_copy(data.char_target, h_char_target);
     Kokkos::deep_copy(data.char_target_next, h_char_target);
+    const auto per_face_thermo = [&](const BoundaryCondition & bc) {
+        return bc.has(BoundaryCondition::FACE_T) || bc.has(BoundaryCondition::FACE_RHO);
+    };
+    if (std::any_of(h_bcs_vec.begin(), h_bcs_vec.end(), per_face_thermo)) {
+        data.char_thermo = Kokkos::View<rtype *>("char_thermo", char_faces.size());
+        auto h_thermo = Kokkos::create_mirror_view(data.char_thermo);
+        for (size_t k = 0; k < char_faces.size(); k++) {
+            const BoundaryCondition & bc = h_bcs_vec[static_cast<size_t>(h_face_bc_vec[char_faces[k]])];
+            h_thermo(k) = bc.has(BoundaryCondition::FACE_RHO) ? bc.data[0] : bc.relax[BoundaryCondition::T_TARGET];
+        }
+        Kokkos::deep_copy(data.char_thermo, h_thermo);
+    }
 
     // Neighbors along the boundary for the transverse terms: characteristic faces
     // with nearly the same normal sharing a node (2D) or an edge (3D), also
