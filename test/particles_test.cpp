@@ -345,13 +345,14 @@ TEST(ParticlesTest, ARestartFileWithoutParticlesSeedsThem) {
 }
 
 TEST(ParticlesTest, WallsReflectTracers) {
-    // A particle that crossed a wall within a step is mirrored in the wall's plane
+    // A particle that crossed a wall within a step is mirrored in the wall's plane. Unsorted, the slots are in seed order
     const std::string walls = "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_adiabatic\"\n"
                               "[[boundaries]]\nname = \"top\"\ntype = \"symmetry\"\n";
     Solver solver;
     solver.set_distributed(false);
     solver.init(parse_toml(box(12, vec("0.0", "0.0", "0.0"), "x", walls, "n_steps = 1\ndt = 0.01\n",
-                               "points = [" + numbers(0.5, 0.02, 0.25) + ", " + numbers(0.3, 0.97, 0.25) + "]\n")));
+                               "points = [" + numbers(0.5, 0.02, 0.25) + ", " + numbers(0.3, 0.97, 0.25) +
+                                   "]\nsort_interval = 0\n")));
     Particles & p = *solver.get_particles();
     auto x = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), p.values());
     x(1) = static_cast<rtype>(-0.03);                 // 0.03 below the wall
