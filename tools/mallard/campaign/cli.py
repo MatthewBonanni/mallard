@@ -2,7 +2,7 @@
 the parsed arguments returning (exit status, text, JSON data)."""
 import os
 
-from . import points, qoi, runner, spec
+from . import points, qoi, refine, runner, spec
 
 
 def table(header, rows):
@@ -95,6 +95,41 @@ def _results(args):
                      "rows": rows}
 
 
+def _convergence_options(p):
+    p.add_argument("--axis", metavar="NAME", help="the refinement axis (default: the campaign's only mesh or time axis)")
+    p.add_argument("--order", type=float, metavar="P", help="the design order to compare with (mallard post "
+                                                            "convergence --order); default: the runs' scheme's")
+
+
+def _percent(v):
+    return "" if v is None else f"{100 * v:.3g}%"
+
+
+def _convergence(args):
+    c = spec.load(args.campaign)
+    axis, groups = refine.study(c, args.axis, args.order)
+    parts = []
+    for g in groups:
+        head = f"{g['label']}: {len(g['points'])} points, {axis.name} = " + ", ".join(_value(s) for s in g["sizes"])
+        if g["error"]:
+            parts.append(f"{head}\n  {g['status']}: {g['error']}")
+            continue
+        rows = []
+        for q in g["quantities"]:
+            e = q["estimate"]
+            rows.append([q["name"], _value(q["values"][-1]), "" if e["extrapolated"] is None else _value(e["extrapolated"]),
+                         "" if e["order"] is None else f"{e['order']:.3g}", _percent(e["gci"]), q["behavior"],
+                         q["status"]])
+        text = head + "\n" + table(["qoi", "finest", "extrapolated", "order", "GCI", "behavior", "status"], rows)
+        text += "".join(f"\n  {q['name']}: {q['verdict']}" for q in g["quantities"])
+        text += "".join(f"\n  note: {n}" for n in g["notes"])
+        parts.append(text)
+    data = {"schema": "mallard-campaign-convergence", "version": 1, "campaign": c.path, "axis": axis.name,
+            "groups": groups}
+    status = 1 if any(g["status"] == "error" for g in groups) else 0
+    return status, "\n\n".join(parts) + "\n", data
+
+
 COMMANDS = {
     "plan": ("Write every point's case directory and list the points, without running them", _plan_options, _plan),
     "run": ("Run the points that are not done, at most [run] concurrency at a time, with retries; running it again "
@@ -102,4 +137,6 @@ COMMANDS = {
     "status": ("Each point's status, from its run log", _select_options, _status),
     "results": ("Reduce every finished point's monitor files to the declared QoIs: one table, a row per point",
                 _results_options, _results),
+    "convergence": ("Observed order, extrapolated value and GCI of each QoI over the refinement axis, per group "
+                    "of the other axes (mallard post convergence)", _convergence_options, _convergence),
 }

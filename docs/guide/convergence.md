@@ -79,6 +79,23 @@ it is of a snapshot of one of the run's parts, so a table extracted from another
 run's snapshots is not the run's. The report names the tables that came from an
 extraction, and `--format json` marks their quantities `"extracted": true`.
 
+## Quantities computed elsewhere
+
+A quantity the tables don't hold as one column (a drag coefficient from two
+force components, a Strouhal number from a spectrum, a mean over a window found
+after the run) can be computed outside Mallard and given with `--values`: a JSON
+array with one object per run, in the order the runs are given, of names and
+numbers. The runs still give the cell counts (or `--sizes` the sizes), the inputs
+compared and the design order; the quantities come only from the file.
+
+```bash
+mallard post convergence coarse medium fine --values cd.json
+```
+
+with `cd.json` holding `[{"Cd": 1.402}, {"Cd": 1.371}, {"Cd": 1.362}]`. `python -m mallard.campaign convergence`
+writes such a file for each group of a campaign's refinement study, from its
+declared QoIs.
+
 ## The method
 
 The procedure follows [Celik et al. (2008)](../references.md#celik-2008).
