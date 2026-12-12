@@ -465,11 +465,14 @@ class Mesh {
          * @brief Build the mesh with periodic node classes found beforehand
          *        (e.g. across ranks); boundary faces of classes.zones, if given,
          *        are dropped. Takes the nodes, cells and classes, and frees the
-         *        nodes and cells as soon as the mesh holds them.
+         *        nodes and cells as soon as the mesh holds them. With
+         *        drop_unmatched, boundary faces that are no cell's face are
+         *        dropped instead of an error (a side of split_block).
          */
         void init_from_connectivity(std::vector<std::array<rtype, N_DIM>> nodes, CellNodes cells,
                                     const std::vector<BoundaryFace> & boundary_faces,
-                                    const std::string & unlisted_zone, PeriodicNodes classes);
+                                    const std::string & unlisted_zone, PeriodicNodes classes,
+                                    bool drop_unmatched = false);
 
         /**
          * @brief Build the mesh from a block holding the whole mesh, freeing the

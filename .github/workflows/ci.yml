@@ -548,7 +548,7 @@ jobs:
           # bounds checking makes the longest 3D test take about 16 minutes on 3 ranks
           MALLARD_TEST_TIMEOUT: ${{ contains(matrix.backend.flags, 'BOUNDS_CHECK=ON') && 1800 || 600 }}
         run: |
-          mpi_tests='CommTest.*:MeshBlockTest.*:DistributedMeshTest.*:MPITest.*:MPI3DTest.*:Check*.*:ProbesTest.*'
+          mpi_tests='CommTest.*:MeshBlockTest.*:DistributedMeshTest.*:SolidConductionTest.*:MPITest.*:MPI3DTest.*:Check*.*:ProbesTest.*'
           # A filter of this step, restricted to GTEST_FILTER (the dispatch's selection, or the
           # shard's share of it; empty: no test). The listing writes no JUnit report
           list() { env -u MALLARD_TEST_XML mpirun -n 1 ./build/src/mallard test --gtest_list_tests --gtest_filter="$1" |
