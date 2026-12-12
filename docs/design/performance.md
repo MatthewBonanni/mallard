@@ -937,6 +937,48 @@ of alternating runs) the time per step does not change: `flame_3d` 39.1 / 39.3 m
 with GRI-Mech at TENO5 1,567 / 1,558 ms, `teno5_3d` 105 / 104 ms; the device's peak falls by 82 MiB, 86 MiB and
 482 MiB on the three flames (221,184 cells).
 
+#### Vertex-gradient weights from each cell's fit (#552)
+
+The vertex gradient (viscous fluxes, the hybrid flux's sensor, MUSCL on tetrahedra, LES, mixture transport, derived
+fields) stored a weight vector for every vertex neighbor of every cell: 26 per interior hexahedron (624 bytes), about
+70 per tetrahedron (1.7 KB). Each cell's weights are $w_k \, s \, G \, \phi(s \, \Delta x_k)$ for the quadratic fit
+($w_k = 1/|\Delta x_k|^2$, $s$ the cell's scale, $G$ the first `N_DIM` rows of the inverse normal matrix, $\phi$ the
+monomials) or $L^{-T} L^{-1} w_k \Delta x_k$ for the linear one. The cell now keeps $s$ and $G$ (or the Cholesky
+factor $L$, with $s = 0$ marking the linear fit), 28 doubles in 3D and 11 in 2D, and the kernels recompute each
+neighbor's weight from its offset, which they read from the cell centroids next to the neighbor's state. The setup and
+the kernels evaluate the weight with the same function (`fit_weight`) in double and without contraction, so the
+weights, and the results, are bit for bit those of the stored ones. Ghost and image weights of boundary faces stay
+stored (few). `make_vertex_gradient` keeps whichever form is smaller for the mesh: the fits on hexahedra and
+tetrahedra and on 2D triangles, the weights on 2D quadrilaterals in single precision (64 bytes against 88).
+
+`mallard check --memory a100-80 --steps 1` (CPU, 2 Threads), bytes per cell and cells per A100-80GB, of the cases
+of #552's breakdown (TENO, viscous perfect gas on periodic boxes; GRI-Mech 3.0 at TENO5, mixture-averaged
+transport; the propane flame of `flame_3d` on $48 \times 24^2$ cells):
+
+| case | `main` | fits | cells |
+|---|---|---|---|
+| 3D TENO5, $32^3$ hexahedra | 5.21 kB / 15,086,670 | 4.81 kB / 16,340,991 | +8.3% |
+| 3D TENO3, $32^3$ hexahedra | 3.64 kB / 21,625,394 | 3.24 kB / 24,298,945 | +12.4% |
+| 3D TENO5, $16^3 \times 6$ tetrahedra | 5.31 kB / 14,815,643 | 3.85 kB / 20,418,025 | +37.8% |
+| 3D TENO5, GRI-Mech, $16^3$ hexahedra | 10.2 kB / 7,578,751 | 9.83 kB / 7,887,165 | +4.1% |
+| 3D propane flame, MUSCL (two vertex gradients) | 3.83 kB / 20,248,291 | 3.08 kB / 25,149,217 | +24.2% |
+| 2D TENO5, $256^2$ quadrilaterals | 2.62 kB / 30,280,720 | 2.58 kB / 30,750,826 | +1.6% |
+| 2D TENO3, $256^2$ quadrilaterals | 2.14 kB / 37,085,698 | 2.10 kB / 37,793,308 | +1.9% |
+| 2D TENO5, $128^2 \times 2$ triangles | 2.49 kB / 31,789,961 | 2.39 kB / 33,174,285 | +4.4% |
+
+Restart files after 3-4 steps are bitwise those of `main` in 3D (TENO5 on hexahedra with walls, with the Sigma
+model, on tetrahedra with an extrapolation side, MUSCL on tetrahedra, and the propane flame with MUSCL and with TENO5,
+whose `FLAME_INDEX`, `SCALAR_DISSIPATION` and `VORTICITY` snapshots are bitwise too) and in 2D (TENO5 on
+quadrilaterals and triangles, MUSCL on triangles, axisymmetric TENO3). `VertexFitFromCellFitsGivesTheStoredWeightsGradientsBitwise`
+(2D and 3D, every cell type, periodic, image and ghost neighbors, axisymmetric moments, quadratic and linear fits)
+compares the two forms bit for bit.
+
+The weights now cost about 80 floating-point operations per neighbor and kernel. On a CPU (2 Threads, two runs of
+each alternated with `main`'s, throughput over the time stepping), the TENO5 Taylor-Green vortex on $32^3$ hexahedra
+runs at 145k cells/s against 150k (-3.3%), on $16^3 \times 6$ tetrahedra (about 70 neighbors per cell) at 125k against
+143k (-13%), and the propane flame with MUSCL on $48 \times 24^2$ hexahedra, whose step is cheap next to its
+vertex-gradient kernels (velocity and transport gradients, the TFLES sensor), at 171k against 199k (-14%).
+
 #### Planar face points from the face nodes (#978)
 
 3D TENO stored every face's quadrature points (face, q, dim), read by the face evaluation of every pass. On meshes

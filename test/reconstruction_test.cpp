@@ -118,6 +118,48 @@ TEST_P(MeshTypes, LSQGradientExactForLinearFieldWithDirichletBoundaries) {
     }
 }
 
+TEST_P(MeshTypes, VertexFitFromCellFitsGivesTheStoredWeightsGradientsBitwise) {
+    // Periodic along x (shifted neighbors; the wedge cannot be), images across the extrapolation side at the
+    // bottom, ghosts of Dirichlet states at the top; axisymmetric too, whose quadratic fit reads the cells'
+    // second moments
+    auto field = [](const uint8_t i, const rtype x, const rtype y) {
+        return C[i] + std::sin(3.0_r * x + i) * std::cos(2.0_r * y) + y * y * (1.0_r - 0.5_r * y);
+    };
+    const bool wedge = GetParam() == "wedge";
+    for (const bool axisymmetric : {false, true}) {
+        if (axisymmetric && wedge) continue;
+        Input input = parse_toml("[mesh]\ntype = \"" + GetParam() + "\"\nNx = 6\nNy = 5\nLx = 0.9\nLy = 0.7\n" +
+                                 (wedge ? "" : periodic_sides("x")));
+        auto mesh = std::make_shared<Mesh>();
+        mesh->init(input);
+        if (axisymmetric) mesh->make_axisymmetric();
+        mesh->copy_host_to_device();
+        std::vector<int32_t> face_bc(mesh->n_faces, -1);
+        for (uint32_t f = 0; f < mesh->n_faces; f++) {
+            if (mesh->h_cells_of_face(f, 1) < 0) face_bc[f] = mesh->h_face_coords(f, 1) > 0.35_r ? 1 : 0;
+        }
+        BoundaryCondition extrapolation, dirichlet;
+        extrapolation.type = BoundaryType::OUTLET_EXTRAPOLATION;
+        dirichlet.type = BoundaryType::DIRICHLET;
+        BoundaryData bd = make_boundary_data(*mesh, face_bc, {extrapolation, dirichlet}, 1.4_r);
+        auto h_index = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), bd.face_state_index);
+        auto h_state = Kokkos::create_mirror_view(bd.face_state);
+        for (uint32_t f = 0; f < mesh->n_faces; f++) {
+            if (h_index(f) < 0) continue;
+            FOR_I_CONSERVATIVE h_state(h_index(f), i) = field(i, mesh->h_face_coords(f, 0), mesh->h_face_coords(f, 1));
+        }
+        Kokkos::deep_copy(bd.face_state, h_state);
+        Kokkos::View<rtype *[N_CONSERVATIVE]> W("W", mesh->n_cells);
+        auto h_W = Kokkos::create_mirror_view(W);
+        for (uint32_t c = 0; c < mesh->n_cells; c++) {
+            FOR_I_CONSERVATIVE h_W(c, i) = field(i, mesh->h_cell_coords(c, 0), mesh->h_cell_coords(c, 1));
+        }
+        Kokkos::deep_copy(W, h_W);
+        SCOPED_TRACE(axisymmetric ? "axisymmetric" : "planar");
+        expect_cell_fits_reproduce_stored_weights(*mesh, bd, W);
+    }
+}
+
 TEST_P(MeshTypes, VertexLSQGradientExactForQuadraticFieldWithDirichletBoundaries) {
     // The viscous gradients fit a quadratic, so they are exact for quadratic
     // fields in every cell, including boundary cells with one-sided stencils
