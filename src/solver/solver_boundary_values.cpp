@@ -88,7 +88,7 @@ std::string Solver::boundary_values(const std::string & dir) const {
             slots.push_back(s);
             columns.push_back({fields->slot_key(s), slot_units(condition.type, s)});
         }
-        const bool velocity = fields && fields->get_vector() != BoundaryFields::Vector::NONE &&
+        const bool velocity = fields && (fields->get_vector() != BoundaryFields::Vector::NONE || fields->is_absolute()) &&
                               (condition.type == BoundaryType::INLET_STATE || condition.type == BoundaryType::FARFIELD ||
                                condition.is_wall());
         if (velocity) {
