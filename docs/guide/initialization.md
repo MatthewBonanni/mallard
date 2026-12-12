@@ -429,7 +429,7 @@ mallard -i input.toml --restart latest
 
 `--restart latest` resumes the run from the newest restart file it wrote, or
 starts it from `[initialize]` if there is none, so the same command starts a
-run and continues it after every stop, as the [job scripts](parallel.md#job-scripts)
+run and continues it after every stop, as the [job scripts](running.md#job-scripts)
 do. `mallard check input.toml --restart latest` checks the run it would start.
 
 - It looks at the restart files of the input's `[[write_data]]` writers with
