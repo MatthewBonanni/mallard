@@ -36,12 +36,12 @@ interval = 10
 ```
 
 *Used in:*
+[`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder),
 [`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet),
 [`source_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#source-regions),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
-[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
-[`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
-and 8 more.
+[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions)
+and 9 more.
 
 ```toml
 # Wake survey: high-order point values on an arc, a VTK series for ParaView,

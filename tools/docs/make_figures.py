@@ -25,6 +25,7 @@ import case_view
 import check_resolution
 import chemistry
 import conjugate
+import conjugate_walls
 import continuous_surfaces
 import continuous_volumes
 import domains
@@ -86,6 +87,7 @@ def main():
     check_resolution.figures()
     chemistry.figures()
     conjugate.figures()
+    conjugate_walls.figures()
     domains.figures()
     effective_resolution.figures()
     entropy_flux.figures()

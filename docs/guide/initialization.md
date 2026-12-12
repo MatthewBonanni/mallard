@@ -21,7 +21,7 @@ T = 1.0
 [`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct)
-and 16 more.
+and 18 more.
 
 ## Expressions
 
@@ -399,12 +399,12 @@ interval = 10000
 ```
 
 *Used in:*
+[`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder),
 [`isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#isotropic-turbulence),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
-[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
-[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step)
-and 17 more.
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel)
+and 18 more.
 
 `format = "restart"` in `[[write_data]]` writes the conservative variables
 (and whatever else the run needs to continue: chemistry sub-steps, the soot

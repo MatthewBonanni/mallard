@@ -60,6 +60,7 @@ RULES = {
         (lambda t: any("turbulence" in b for b in boundaries(t)), None),
     ("boundary_conditions.md", "### Precursor inflow (`precursor`)"):
         (lambda t: any("precursor" in b for b in boundaries(t)), None),
+    ("conjugate_heat_transfer.md", "# Conjugate heat transfer"): (lambda t: "solids" in t, None),
     ("initialization.md", "## Uniform state"): (lambda t: t.get("initialize", {}).get("type") == "constant", None),
     ("initialization.md", "## Expressions"): (lambda t: t.get("initialize", {}).get("type") == "analytical", None),
     ("initialization.md", "## Regions"): (lambda t: "regions" in t.get("initialize", {}), None),

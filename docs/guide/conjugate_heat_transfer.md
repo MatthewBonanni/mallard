@@ -32,6 +32,11 @@ name = "sides"
 type = "adiabatic"
 ```
 
+*Used in:*
+[`conjugate_wall`](https://matthewbonanni.github.io/mallard/docs/examples/#conjugate-wall),
+[`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder),
+[`cooled_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#cooled-channel).
+
 Every key: [input reference](../input.md#solids).
 
 ## The interface
@@ -75,7 +80,7 @@ linear elements and project it with `[[mesh.curved]]`:
 zone = "solid_interface"        # a zone of the mesh file, between core and flow
 type = "circle"
 center = [0.0, 0.0]
-radius = 2.5e-6
+radius = 8.0e-6
 ```
 
 The cells on either side then get the curved face's geometry, so the flow and
@@ -83,9 +88,40 @@ the solids meet on the same curve. The solids' own outer zones can be curved
 the same way. Without a `solid_interface` zone in the file, the interface is
 the polygon of its straight faces.
 
+![Meshes of two conjugate cases: a heated fiber of quadrilaterals inside quadrilaterals of helium, with the circle between them drawn as the curved interface and a zoom showing its faces bowing out of the straight chords between their nodes; and a cooled channel of triangles in the air and quadrilaterals in the wall, meeting node for node at a straight interface](../images/guide/conjugate-walls-mesh-light.svg#gh-light-mode-only)
+![Meshes of two conjugate cases: a heated fiber of quadrilaterals inside quadrilaterals of helium, with the circle between them drawn as the curved interface and a zoom showing its faces bowing out of the straight chords between their nodes; and a cooled channel of triangles in the air and quadrilaterals in the wall, meeting node for node at a straight interface](../images/guide/conjugate-walls-mesh-dark.svg#gh-dark-mode-only)
+
+The meshes of [`heated_cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-cylinder)
+(above), whose mesh writes the interface as second-order lines, and of
+[`cooled_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#cooled-channel)
+(below), triangles in the air and quadrilaterals in the wall. Flow and solid
+cells need not be of one kind, but they share the interface's nodes.
+
 Zones of the mesh file that bound both flow and solid cells, like the `bottom`
 of a domain whose lower part is solid, take both a `[[boundaries]]` entry (for
 the flow's faces) and a `[[solid_boundaries]]` entry (for the solids').
+
+## Examples
+
+![Steady temperature of the two cases: around the heated fiber, hatched, its warm wake, the temperature continuous from helium to fiber and back along a line through it, and its surface temperature, lowest at the front stagnation point and highest in the wake; in the cooled channel, the air cooling along the channel through the wall, and the profile across air and wall at one station on the exact mode](../images/guide/conjugate-walls-temperature-light.svg#gh-light-mode-only)
+![Steady temperature of the two cases: around the heated fiber, hatched, its warm wake, the temperature continuous from helium to fiber and back along a line through it, and its surface temperature, lowest at the front stagnation point and highest in the wake; in the cooled channel, the air cooling along the channel through the wall, and the profile across air and wall at one station on the exact mode](../images/guide/conjugate-walls-temperature-dark.svg#gh-dark-mode-only)
+
+In `heated_cylinder` a PMMA fiber 16 um across, heated inside by absorbed
+light, gives its heat to helium at Re = 20. Helium conducts about as well as
+PMMA, so the Biot number is about 1 and the fiber is far from isothermal: its
+surface is coolest at the front stagnation point and hottest in the wake, a
+range of 42% of its mean excess over the free stream. Whatever the flow does to
+the surface, the source makes the fiber's mean temperature exceed its surface's
+by exactly `S R^2 / (8 k)`, which the run matches within 0.15%; its Nusselt
+number is within 1.1% of three correlations. A first run brings the fiber to
+the flow's adiabatic temperature, and the second, restarted from it, heats it.
+In `cooled_channel` air at 350 K flows through a microchannel whose PDMS
+walls are cooled by water on their outer faces. Downstream the temperature
+decays in the exact mode of the conjugate Graetz problem, and the wall's
+resistance holds the interface at half the air's excess temperature: the
+decay rate is within 0.6% of the exact one, the Nusselt number within 1.3%,
+and the interface's share 0.503 against 0.502. In both cases the temperature
+is continuous across the interface.
 
 ## Time stepping
 
