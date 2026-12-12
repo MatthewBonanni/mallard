@@ -23,6 +23,7 @@
   "examples/hydrogen_slab/input.toml",
   "examples/methane_spray/input.toml",
   "examples/premixed_flame/ch4/input.toml",
+  "examples/premixed_flame/fpi/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/reactive_shock_tube/input.toml",
   "examples/shock_bubble_3d/input.toml",

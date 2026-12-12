@@ -76,6 +76,33 @@ std::string smagorinsky(double C, const std::string & extra = "") {
 
 } // namespace
 
+// An fpi table's fastest SL and thinnest DELTA_L at zero variance, over the Z nodes where a flame propagates
+// (fixture_fpi.h5: 1.2 m/s at Z = 0.3 and 2e-4 m there, not the 1e-4 m of the node at Z = 1, where SL = 0), are
+// the defaults of the thickened flame's s_L and delta_L; a key given overrides its default, and without them
+// both keys are required. Catches the variance slice, the non-propagating nodes, or a given key ignored.
+TEST(FlameletLESTest, FpiTableGivesTheThickenedFlameItsLaminarFlame) {
+    const flamelet::FlameletModel fpi(flamelet::Table::read(TABLES + "fixture_fpi.h5"), true);
+    ASSERT_TRUE(fpi.laminar_flame().has_value());
+    EXPECT_EQ((*fpi.laminar_flame())[0], 1.2);
+    EXPECT_EQ((*fpi.laminar_flame())[1], 2.0e-4);
+    EXPECT_FALSE(flamelet::FlameletModel(flamelet::Table::read(TABLES + "fixture_fpv.h5"), true).laminar_flame());
+
+    const Input defaults = parse_toml("[les.combustion]\nmodel = \"tfles\"\n");
+    const ThickenedFlame tf = ThickenedFlame::from_input(defaults.at("les").at("combustion"), true, fpi.laminar_flame());
+    EXPECT_EQ(tf.s_L, 1.2);
+    EXPECT_EQ(tf.delta_L, 2.0e-4);
+    const Input given = parse_toml("[les.combustion]\nmodel = \"tfles\"\ndelta_L = 5e-4\n");
+    const ThickenedFlame g = ThickenedFlame::from_input(given.at("les").at("combustion"), true, fpi.laminar_flame());
+    EXPECT_EQ(g.s_L, 1.2);
+    EXPECT_EQ(g.delta_L, 5.0e-4);
+    try {
+        ThickenedFlame::from_input(defaults.at("les").at("combustion"), true);
+        ADD_FAILURE() << "delta_L and s_L were not required without the table's flame";
+    } catch (const InputError & e) {
+        EXPECT_NE(std::string(e.what()).find("les.combustion.delta_L"), std::string::npos) << e.what();
+    }
+}
+
 // Z = 0.2 + 0.6 x on cells of side h has the algebraic variance Zvar = C_Z h^2 0.36: the left cell's gradient
 // takes the inlet's Z at its face, the right cell's mirrors Z across the symmetry plane (a quarter of it).
 // Sz = Zvar / (Z (1 - Z)), and the variance table's fields are linear in Sz: the initial state holds the given

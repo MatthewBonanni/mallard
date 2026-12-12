@@ -18,6 +18,7 @@
 #ifndef FLAMELET_TABLE_H
 #define FLAMELET_TABLE_H
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -272,8 +273,8 @@ class Table {
 
         /**
          * @brief Read a table file and check it against the format and the contract of its
-         *        model and thermodynamics tags. Reads the fields of the contract, HRR and the
-         *        species block; other fields are ignored.
+         *        model and thermodynamics tags. Reads the fields of the contract, the optional
+         *        ones (HRR; SL and DELTA_L of fpi) and the species block; other fields are ignored.
          * @throws InputError in a build without HDF5
          * @throws std::runtime_error naming the file and what is wrong with it
          */
@@ -296,6 +297,10 @@ class Table {
         double pressure() const { return m_pressure; }
         /** @brief The transport model of the flamelets ("unity-lewis", ...); empty for a table built from parts. */
         const std::string & transport() const { return m_transport; }
+        /** @brief An fpi table's premixed flames ("free" or "burner"); empty for other models. */
+        const std::string & flame() const { return m_flame; }
+        /** @brief The leanest and richest Z of an fpi table's flames; zeros for other models. */
+        const std::array<double, 2> & flammability() const { return m_flammability; }
         /** @brief "<name> <version>" of the generator that wrote the table, for the run log. */
         const std::string & generator() const { return m_generator; }
         /** @brief "<name> sha256:<hash>" of the mechanism the table was generated with, for the run log. */
@@ -377,8 +382,8 @@ class Table {
         }
 
         /**
-         * @brief The FPV map of a table that meets the contract of model "fpv", in host memory, on
-         *        the record of the named fields.
+         * @brief The FPV map of a table that meets the contract of model "fpv" or "fpi", in host
+         *        memory, on the record of the named fields.
          * @throws std::runtime_error naming what the table lacks, or as pack()
          */
         template <typename Value = double>
@@ -388,8 +393,9 @@ class Table {
         }
 
         /**
-         * @brief The FPV map of a table that meets the contract of model "fpv", in host memory, on
-         *        the record of the named fields and that of the bounds, each in its fields' precision.
+         * @brief The FPV map of a table that meets the contract of model "fpv" or "fpi", in host
+         *        memory, on the record of the named fields and that of the bounds, each in its fields'
+         *        precision.
          * @throws std::runtime_error naming what the table lacks, or as pack()
          */
         FPVRecords<Kokkos::HostSpace> fpv_records(const std::vector<std::string> & names) const {
@@ -418,6 +424,8 @@ class Table {
         std::vector<Field> m_fields;
         std::vector<std::string> m_species;
         std::string m_transport;
+        std::string m_flame;
+        std::array<double, 2> m_flammability = {0.0, 0.0};
         std::string m_generator;
         std::string m_mechanism;
         Provenance m_provenance;
