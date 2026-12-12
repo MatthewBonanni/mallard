@@ -81,7 +81,7 @@ class Geometry:
         return sums / counts[:, None]
 
     def triangles(self):
-        """A triangle fan of each 2D cell, of its outline for quadratic cells (corners and edge points in turn):
+        """A triangle fan of each 2D cell, of its outline for Lagrange cells of any order (corners and edge points in turn):
         `(triangles, cell)`, the `(n_triangles, 3)` point indices and the cell of each triangle, for
         matplotlib's `tripcolor(points[:, 0], points[:, 1], triangles, facecolors=values[cell])`. Raises
         `ValueError` for 3D cells."""
@@ -91,8 +91,8 @@ class Geometry:
         tris, cells = [], []
         for t, n in sorted(set(zip(self.types.tolist(), sizes.tolist()))):
             sel = np.nonzero((self.types == t) & (sizes == n))[0]
-            outline = self.connectivity[starts[sel, None] + np.array(_OUTLINE.get(t, range(n)))]
-            for k in range(1, n - 1):
+            outline = self.connectivity[starts[sel, None] + _outline(t, n)]
+            for k in range(1, outline.shape[1] - 1):
                 tris.append(outline[:, [0, k, k + 1]])
                 cells.append(sel)
         if not tris:
@@ -101,7 +101,24 @@ class Geometry:
 
 
 _VOLUME_TYPES = {10, 12, 13, 14, 27, 71, 72, 73}
-_OUTLINE = {69: [0, 3, 1, 4, 2, 5], 70: [0, 4, 1, 5, 2, 6, 3, 7]}
+
+
+def _outline(vtk_type, n):
+    """The corners and edge nodes of a cell around its boundary, as indices into its n nodes. VTK numbers a Lagrange
+    triangle's (69) edges 0-1, 1-2, 2-0 and a Lagrange quadrilateral's (70) 0-1, 1-2, 3-2, 0-3, each after the corners."""
+    if vtk_type == 69:
+        p = round((np.sqrt(8 * n + 1) - 3) / 2)
+        corners, edges = 3, [False, False, False]
+    elif vtk_type == 70:
+        p = round(np.sqrt(n)) - 1
+        corners, edges = 4, [False, False, True, True]
+    else:
+        return np.arange(n)
+    out = []
+    for e, backward in enumerate(edges):
+        nodes = corners + e * (p - 1) + np.arange(p - 1)
+        out += [e, *(nodes[::-1] if backward else nodes)]
+    return np.array(out)
 
 
 class _Result:
