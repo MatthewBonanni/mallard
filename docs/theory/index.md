@@ -24,7 +24,7 @@ accuracy of every method, from the convergence tests; the sources are in
     the reactor equations, and optically thin radiation.
 4. [Large-eddy simulation](les.md): the filtered equations, SGS models,
     the dynamic procedure, thickened flames, the partially stirred reactor,
-    and precursor inflow.
+    synthetic initial turbulence, and precursor inflow.
 5. [Wall models](wall_models.md): wall-modeled LES and the equilibrium
     ODE and Griffin-Fu-Moin models.
 6. [Lagrangian particles](particles.md): tracers and solid particles, the

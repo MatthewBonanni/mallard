@@ -17,7 +17,7 @@ table's form (table, array of tables, or named: a table any input shows reading 
 is a table), the variables of the expressions it takes (without those of one case's species or
 data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup
 read it, the inputs that set it, and what setup records besides (path, references,
-for_types, required_for, alternatives: docs/guide/input_files.md#the-key-catalog;
+for_types, required_for, alternatives, models: docs/guide/input_files.md#the-key-catalog;
 for_types and required_for only if every input read the key under a type). A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
@@ -121,6 +121,8 @@ def merge(merged, keys, dim, source, untyped):
         for field in ("dimension", "unit", "unset", "references", "path", "when"):
             if field in entry:
                 m[field] = entry[field]
+        if "models" in entry:
+            m["models"] = {**m.get("models", {}), **entry["models"]}
         for field in ("values", "for_types", "required_for"):
             if field in entry:
                 m[field] = sorted(set(m.get(field, [])) | set(entry[field]))

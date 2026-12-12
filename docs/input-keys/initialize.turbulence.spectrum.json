@@ -6,6 +6,16 @@
   3
  ],
  "docs": "docs/input.md#initializeturbulence",
+ "models": {
+  "passot_pouquet": {
+   "cite": "Passot & Pouquet 1987",
+   "docs": "docs/theory/les.md#synthetic-initial-turbulence"
+  },
+  "von_karman_pao": {
+   "cite": "Bailly & Juv\u00e9 1999",
+   "docs": "docs/theory/les.md#synthetic-initial-turbulence"
+  }
+ },
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/turbulent_hot_spot_2d/input.toml",

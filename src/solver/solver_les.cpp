@@ -1072,6 +1072,9 @@ void Solver::read_les() {
     }
     if (!input.at("les").contains("combustion")) return;
     const Input & combustion = input.at("les").at("combustion");
+    record_models("les.combustion.model",
+                  {{"tfles", "docs/theory/les.md#thickened-flame-model", "Colin et al. 2000"},
+                   {"pasr", "docs/theory/les.md#partially-stirred-reactor", "Sabelnikov & Fureby 2013"}});
     const std::unordered_map<std::string, bool> models = {{"pasr", true}, {"tfles", false}};
     if (find_option(models, "les.combustion.model", find_value<std::string>(combustion, "model"),
                     line_of(combustion, "model"))

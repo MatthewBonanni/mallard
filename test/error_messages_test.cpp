@@ -501,6 +501,7 @@ std::set<std::string> anchors_of(const std::filesystem::path & page) {
     std::set<std::string> anchors;
     std::map<std::string, int> seen;
     const std::regex id("<a id=\"([^\"]+)\">");
+    const std::regex attr("\\{#([A-Za-z0-9_-]+)\\}\\s*$");
     bool fenced = false;
     for (std::string line; std::getline(file, line);) {
         for (std::sregex_iterator it(line.begin(), line.end(), id), end; it != end; ++it) anchors.insert((*it)[1]);
@@ -508,6 +509,10 @@ std::set<std::string> anchors_of(const std::filesystem::path & page) {
         if (fenced || line.empty() || line[0] != '#') continue;
         const size_t text = line.find_first_not_of('#');
         if (text == std::string::npos || line[text] != ' ') continue;
+        if (std::smatch m; std::regex_search(line, m, attr)) {
+            anchors.insert(m[1]);
+            continue;
+        }
         std::string slug;
         for (const char c : line.substr(text + 1)) {
             const auto u = static_cast<unsigned char>(c);
@@ -544,13 +549,17 @@ TEST(ErrorMessages, EveryDocsLinkTheCodeWritesExists) {
         EXPECT_TRUE(exists(docs_of(section + ".key"))) << docs_of(section + ".key") << " (docs_of(\"" << section << ".key\"))";
     }
     const std::regex link("docs/[A-Za-z0-9_./-]+\\.md#[A-Za-z0-9_-]+");
-    for (const auto & entry : std::filesystem::recursive_directory_iterator(root / "src")) {
-        const std::string path = entry.path().generic_string();
-        if (!entry.is_regular_file() || path.find("/src/external/") != std::string::npos) continue;
-        std::ifstream file(entry.path());
-        const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        for (std::sregex_iterator it(text.begin(), text.end(), link), end; it != end; ++it) {
-            EXPECT_TRUE(exists(it->str())) << it->str() << " in " << std::filesystem::relative(entry.path(), root).string();
+    // The code's links, and the theory sections of the models the key catalog lists (its "models")
+    for (const char * dir : {"src", "docs/input-keys"}) {
+        for (const auto & entry : std::filesystem::recursive_directory_iterator(root / dir)) {
+            const std::string path = entry.path().generic_string();
+            if (!entry.is_regular_file() || path.find("/src/external/") != std::string::npos) continue;
+            std::ifstream file(entry.path());
+            const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            for (std::sregex_iterator it(text.begin(), text.end(), link), end; it != end; ++it) {
+                EXPECT_TRUE(exists(it->str()))
+                    << it->str() << " in " << std::filesystem::relative(entry.path(), root).string();
+            }
         }
     }
 }

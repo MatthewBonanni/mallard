@@ -6,6 +6,20 @@
   3
  ],
  "docs": "docs/input.md#chemistry",
+ "models": {
+  "simpler": {
+   "cite": "Wu, Ma & Ihme 2019",
+   "docs": "docs/theory/time_integration.md#simpler-balanced-splitting"
+  },
+  "strang": {
+   "cite": "Strang 1968",
+   "docs": "docs/theory/time_integration.md#strang-splitting"
+  }
+ },
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "values": [
+  "simpler",
+  "strang"
+ ]
 }
