@@ -1,0 +1,6 @@
+#%Module1.0
+## Mallard @PROJECT_VERSION@, relocatable: module use <prefix>/share/modulefiles && module load mallard
+set prefix [file dirname [file dirname [file dirname [file dirname [file normalize $ModulesCurrentModulefile]]]]]
+module-whatis "Mallard @PROJECT_VERSION@: high-order finite-volume solver for compressible, reacting flows"
+prepend-path PATH $prefix/bin
+setenv MALLARD_SHARE $prefix/share/mallard

@@ -7,7 +7,8 @@
 # VARIANT is cpu (OpenMP), cuda12, cuda13 (CUDA with an OpenMP host backend; CUDA_PTX_ONLY=1 for PTX alone) or
 # rocm (HIP); the container brings the compilers and toolkits (release.yml names them). The archive unpacks anywhere:
 #
-#   OUTDIR/mallard-<version>-linux-<arch>-<variant>-<mpi>.tar.gz   bin/, lib/, share/ under one directory
+#   OUTDIR/mallard-<version>-linux-<arch>-<variant>-<mpi>.tar.gz   bin/, lib/, share/ under one directory, with the
+#                                                                  modulefile cmake --install puts in share/modulefiles
 #   OUTDIR/<archive>.sha256                                        for sha256sum -c
 #   OUTDIR/<archive>.json                                          its entry of release-manifest.json
 #
