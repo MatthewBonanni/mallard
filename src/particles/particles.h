@@ -38,6 +38,7 @@
 #include "particle_injection.h"
 #include "particle_probes.h"
 #include "particle_quantities.h"
+#include "particle_sort.h"
 #include "particle_trajectories.h"
 #include "periodic_maps.h"
 #include "pinned_mirrors.h"
@@ -471,6 +472,22 @@ class Particles {
          */
         void relocate();
 
+        /** @brief Steps between sorts of the particles by cell ([particles] sort_interval), 0 for none. */
+        uint64_t get_sort_interval() const { return sort_interval; }
+
+        /** @brief Whether the particles are sorted after the step that ends at step. */
+        bool sort_due(uint64_t step) const { return sort_interval > 0 && step % sort_interval == 0; }
+
+        /**
+         * @brief After relocate(), migrate() and inject(): move the particles into the first slots, by cell and then
+         *        id (particles::CellSort), with everything a slot carries from one step to the next. Results do not
+         *        depend on the slots, so they stay bitwise the same. On the device only, capturable in a step graph.
+         */
+        void sort();
+
+        /** @brief Whether every rank's particles fill its first slots by cell and then id (collective). */
+        bool in_cell_order() const;
+
         /** @brief Whether [[particles.injectors]] seed particles during the run. */
         bool injects() const { return !injectors.empty(); }
 
@@ -651,6 +668,8 @@ class Particles {
         uint64_t n_seeded = 0;
         uint64_t n_restored = 0;
         bool distributed = false;
+        uint64_t sort_interval = 0;
+        particles::CellSort cell_sort;
 
         /** @brief Particle variables and quantities a list of names gives (snapshots, crossings). */
         struct Resolved {
