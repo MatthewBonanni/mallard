@@ -94,7 +94,8 @@ enum class CellType {
     TETRAHEDRON,
     PYRAMID,
     PRISM,
-    HEXAHEDRON
+    HEXAHEDRON,
+    POLYHEDRON
 };
 
 static const std::unordered_map<std::string, CellType> CELL_TYPES = {
@@ -103,7 +104,8 @@ static const std::unordered_map<std::string, CellType> CELL_TYPES = {
     {"tetrahedron", CellType::TETRAHEDRON},
     {"pyramid", CellType::PYRAMID},
     {"prism", CellType::PRISM},
-    {"hexahedron", CellType::HEXAHEDRON}
+    {"hexahedron", CellType::HEXAHEDRON},
+    {"polyhedron", CellType::POLYHEDRON}
 };
 
 static const std::unordered_map<CellType, std::string> CELL_NAMES = {
@@ -112,7 +114,8 @@ static const std::unordered_map<CellType, std::string> CELL_NAMES = {
     {CellType::TETRAHEDRON, "tetrahedron"},
     {CellType::PYRAMID, "pyramid"},
     {CellType::PRISM, "prism"},
-    {CellType::HEXAHEDRON, "hexahedron"}
+    {CellType::HEXAHEDRON, "hexahedron"},
+    {CellType::POLYHEDRON, "polyhedron"}
 };
 
 /**
@@ -136,12 +139,14 @@ const std::vector<std::vector<uint8_t>> & cell_local_faces(uint32_t n_nodes);
 
 /**
  * @brief Decompose a 3D cell (node coordinates in Gmsh/VTK order, positively
- *        oriented) into tetrahedra: each face is fanned around its vertex
- *        average and joined to the cell's vertex average. This is the
- *        decomposition that defines the mesh's cell volumes and centroids.
+ *        oriented; a polyhedron's nodes and its faces) into tetrahedra: each
+ *        face is fanned around its vertex average and joined to the cell's
+ *        vertex average. This is the decomposition that defines the mesh's cell
+ *        volumes and centroids; the tetrahedra of a non-convex polyhedron may
+ *        be negatively oriented, and their signed volumes still sum to its own.
  */
 void cell_tetrahedra(const std::vector<std::array<double, 3>> & nodes,
-                     std::vector<std::array<std::array<double, 3>, 4>> & tets);
+                     std::vector<std::array<std::array<double, 3>, 4>> & tets, PolyhedronFaces faces = {});
 
 struct CellGeometry {
     rtype volume;
@@ -151,11 +156,13 @@ struct CellGeometry {
 
 /**
  * @brief Volume (area in 2D), measure and centroid of a straight-sided cell
- *        of these node coordinates (Gmsh/VTK order, either orientation), bit
- *        for bit as the mesh computes them (after make_axisymmetric when
+ *        of these node coordinates (Gmsh/VTK order, either orientation; a
+ *        polyhedron's nodes and its faces, consistently oriented either way),
+ *        bit for bit as the mesh computes them (after make_axisymmetric when
  *        axisymmetric).
  */
-CellGeometry cell_geometry(const std::vector<std::array<rtype, N_DIM>> & cell_nodes, bool axisymmetric = false);
+CellGeometry cell_geometry(const std::vector<std::array<rtype, N_DIM>> & cell_nodes, bool axisymmetric = false,
+                           PolyhedronFaces faces = {});
 
 struct AxisymmetricCell {
     double measure;
@@ -307,6 +314,19 @@ class Mesh {
          * @param i_cell Index of the cell.
          */
         CellType h_cell_type(uint32_t i_cell) const;
+        /** @brief The faces of a polyhedral cell (empty for the other cells). */
+        PolyhedronFaces h_polyhedron(uint32_t i_cell) const {
+            if (h_polyhedron_offsets.empty()) return {};
+            return {h_polyhedron_faces.data() + h_polyhedron_offsets[i_cell],
+                    h_polyhedron_offsets[i_cell + 1] - h_polyhedron_offsets[i_cell]};
+        }
+        /** @brief Whether some local cell is a polyhedron. */
+        bool has_polyhedra() const { return !h_polyhedron_faces.empty(); }
+        /**
+         * @brief Throws, naming feature, if the mesh has polyhedra, which it
+         *        does not support yet (#484).
+         */
+        void require_no_polyhedra(const std::string & feature) const;
 
         /**
          * @brief Get neighbors of a cell up to n_order graph distance.
@@ -616,6 +636,10 @@ class Mesh {
         Kokkos::View<uint32_t *> nodes_of_face;
         Kokkos::View<uint32_t *> offsets_nodes_of_face;
         Kokkos::View<int32_t *[2]> cells_of_face;
+        // Polyhedra (host): CSR per cell into the faces of each polyhedron (PolyhedronFaces), empty
+        // ranges for the other cells; empty if no local cell is one
+        std::vector<uint32_t> h_polyhedron_offsets;
+        std::vector<uint32_t> h_polyhedron_faces;
         // Periodic maps: row 0 is the identity. Cell 1 of face f, seen from
         // cell 0, is at Q cell_coords(c1) + shifts(face_shift(f)), with Q that
         // row of shift_rotations (empty, and Q the identity, without

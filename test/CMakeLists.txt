@@ -141,6 +141,7 @@ else()
     io3d_test.cpp
     mpi3d_test.cpp
     periodic3d_test.cpp
+    polyhedra_test.cpp
     )
 endif()
 add_executable(mallard-test ${MALLARD_TEST_SOURCES})

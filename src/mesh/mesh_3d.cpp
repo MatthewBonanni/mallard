@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <span>
 #include <stdexcept>
 
 namespace {
@@ -38,8 +39,9 @@ Vec3 average(const std::vector<Vec3> & p) {
     return c;
 }
 
-double signed_volume(const std::vector<Vec3> & nodes, std::vector<std::array<Vec3, 4>> & tets) {
-    cell_tetrahedra(nodes, tets);
+double signed_volume(const std::vector<Vec3> & nodes, std::vector<std::array<Vec3, 4>> & tets,
+                     PolyhedronFaces faces = {}) {
+    cell_tetrahedra(nodes, tets, faces);
     double v = 0.0;
     for (const auto & t : tets) v += dot3(sub(t[1], t[0]), cross(sub(t[2], t[0]), sub(t[3], t[0]))) / 6.0;
     return v;
@@ -56,6 +58,28 @@ std::vector<uint32_t> reflected(const std::vector<uint32_t> & c) {
         case 8: return {c[0], c[3], c[2], c[1], c[4], c[7], c[6], c[5]};
         default: throw std::runtime_error("Mesh: unsupported 3D cell with " + std::to_string(c.size()) + " nodes.");
     }
+}
+
+/** @brief Reverse every face of a polyhedron (reverses its orientation), in place. */
+void reverse_faces(std::span<uint32_t> faces) {
+    for (size_t k = 0; k < faces.size(); k += faces[k] + 1) std::reverse(faces.begin() + std::ptrdiff_t(k + 1), faces.begin() + std::ptrdiff_t(k + 1 + faces[k]));
+}
+
+/** @brief Tetrahedra of one face, fanned around its vertex average c (a triangle is its own), joined to o. */
+template <typename Face>
+void face_tetrahedra(const std::vector<Vec3> & nodes, const Face & face, const Vec3 & o,
+                     std::vector<std::array<Vec3, 4>> & tets) {
+    const size_t n = face.size();
+    if (n == 3) {
+        tets.push_back({o, nodes[face[0]], nodes[face[1]], nodes[face[2]]});
+        return;
+    }
+    Vec3 c = {0.0, 0.0, 0.0};
+    for (const auto k : face) {
+        for (size_t i = 0; i < 3; i++) c[i] += nodes[k][i];
+    }
+    for (size_t i = 0; i < 3; i++) c[i] /= static_cast<double>(n);
+    for (size_t k = 0; k < n; k++) tets.push_back({o, c, nodes[face[k]], nodes[face[(k + 1) % n]]});
 }
 
 } // namespace
@@ -76,25 +100,18 @@ const std::vector<std::vector<uint8_t>> & cell_local_faces(uint32_t n_nodes) {
 }
 
 void cell_tetrahedra(const std::vector<std::array<double, 3>> & nodes,
-                     std::vector<std::array<std::array<double, 3>, 4>> & tets) {
+                     std::vector<std::array<std::array<double, 3>, 4>> & tets, PolyhedronFaces faces) {
     tets.clear();
     const Vec3 o = average(nodes);
-    for (const auto & face : cell_local_faces(static_cast<uint32_t>(nodes.size()))) {
-        const size_t n = face.size();
-        if (n == 3) {
-            tets.push_back({o, nodes[face[0]], nodes[face[1]], nodes[face[2]]});
-            continue;
-        }
-        Vec3 c = {0.0, 0.0, 0.0};
-        for (uint8_t k : face) {
-            for (size_t i = 0; i < 3; i++) c[i] += nodes[k][i];
-        }
-        for (size_t i = 0; i < 3; i++) c[i] /= static_cast<double>(n);
-        for (size_t k = 0; k < n; k++) tets.push_back({o, c, nodes[face[k]], nodes[face[(k + 1) % n]]});
+    if (!faces.empty()) {
+        for (size_t k = 0; k < faces.size(); k += faces[k] + 1) face_tetrahedra(nodes, faces.subspan(k + 1, faces[k]), o, tets);
+        return;
     }
+    for (const auto & face : cell_local_faces(static_cast<uint32_t>(nodes.size()))) face_tetrahedra(nodes, face, o, tets);
 }
 
-CellGeometry cell_geometry(const std::vector<std::array<rtype, N_DIM>> & cell_nodes, bool axisymmetric) {
+CellGeometry cell_geometry(const std::vector<std::array<rtype, N_DIM>> & cell_nodes, bool axisymmetric,
+                           PolyhedronFaces faces) {
     CellGeometry g{};
     if constexpr (N_DIM == 2) {
         // Counterclockwise, as Mesh::init_from_connectivity stores it
@@ -147,6 +164,8 @@ CellGeometry cell_geometry(const std::vector<std::array<rtype, N_DIM>> & cell_no
         if (axisymmetric) throw std::runtime_error("Axisymmetric flows need the 2D solver.");
         thread_local std::vector<Vec3> p;
         thread_local std::vector<std::array<Vec3, 4>> tets;
+        thread_local std::vector<uint32_t> reversed_faces;
+        PolyhedronFaces f = faces;
         p.resize(cell_nodes.size());
         for (size_t k = 0; k < p.size(); k++) {
             for (size_t i = 0; i < 3; i++) p[k][i] = (i < N_DIM) ? double(cell_nodes[k][i]) : 0.0;
@@ -155,7 +174,7 @@ CellGeometry cell_geometry(const std::vector<std::array<rtype, N_DIM>> & cell_no
         Vec3 x = {0.0, 0.0, 0.0};
         // Twice for a negatively oriented cell: reflected, as Mesh::orient_cells_3d stores it
         for (int pass = 0; pass < 2; pass++) {
-            cell_tetrahedra(p, tets);
+            cell_tetrahedra(p, tets, f);
             V = 0.0;
             x = {0.0, 0.0, 0.0};
             for (const auto & t : tets) {
@@ -164,6 +183,12 @@ CellGeometry cell_geometry(const std::vector<std::array<rtype, N_DIM>> & cell_no
                 for (size_t i = 0; i < 3; i++) x[i] += v * (t[0][i] + t[1][i] + t[2][i] + t[3][i]) / 4.0;
             }
             if (V >= 0.0 || pass == 1) break;
+            if (!f.empty()) {
+                reversed_faces.assign(f.begin(), f.end());
+                reverse_faces(reversed_faces);
+                f = reversed_faces;
+                continue;
+            }
             std::vector<uint32_t> order(p.size());
             for (uint32_t k = 0; k < order.size(); k++) order[k] = k;
             const std::vector<Vec3> q = p;
@@ -184,7 +209,7 @@ void Mesh::h_cell_tetrahedra(uint32_t i_cell, std::vector<std::array<std::array<
         const uint32_t node = h_node_of_cell(i_cell, k);
         for (size_t i = 0; i < 3; i++) p[k][i] = (i < N_DIM) ? double(h_node_coords(node, i)) : 0.0;
     }
-    cell_tetrahedra(p, tets);
+    cell_tetrahedra(p, tets, h_polyhedron(i_cell));
 }
 
 void Mesh::compute_geometry() {
@@ -239,7 +264,7 @@ void Mesh::compute_cell_volumes_and_centroids() {
     for (uint32_t c = 0; c < n_cells; c++) {
         nodes.resize(h_n_nodes_of_cell(c));
         for (uint32_t k = 0; k < nodes.size(); k++) FOR_I_DIM nodes[k][i] = h_node_coords(h_node_of_cell(c, k), i);
-        const CellGeometry g = cell_geometry(nodes);
+        const CellGeometry g = cell_geometry(nodes, false, h_polyhedron(c));
         if (N_DIM == 3 && g.volume <= 0.0_r) {
             throw std::runtime_error("Mesh: cell " + std::to_string(c) + " has non-positive volume.");
         }
@@ -254,14 +279,18 @@ void Mesh::orient_cells_3d(const std::vector<std::array<rtype, N_DIM>> & nodes, 
     std::vector<std::array<Vec3, 4>> tets;
     for (uint32_t cell = 0; cell < cells.size(); cell++) {
         c.assign(cells[cell].begin(), cells[cell].end());
-        cell_local_faces(static_cast<uint32_t>(c.size()));
+        const PolyhedronFaces faces = cells.polyhedron(cell);
+        if (faces.empty()) cell_local_faces(static_cast<uint32_t>(c.size()));
         p.clear();
         for (uint32_t node : c) {
             Vec3 x = {0.0, 0.0, 0.0};
             FOR_I_DIM x[i] = double(nodes[node][i]);
             p.push_back(x);
         }
-        if (signed_volume(p, tets) < 0.0) {
+        const double v = signed_volume(p, tets, faces);
+        if (v < 0.0 && !faces.empty()) {
+            reverse_faces(std::span<uint32_t>(cells.polyhedron_faces).subspan(cells.polyhedron_offsets[cell], faces.size()));
+        } else if (v < 0.0) {
             const auto r = reflected(c);
             std::copy(r.begin(), r.end(), cells.nodes.begin() + cells.offsets[cell]);
         }

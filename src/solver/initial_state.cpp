@@ -243,6 +243,8 @@ struct Evaluator {
     Kokkos::View<const double *> rule_weights;
     Kokkos::View<const uint32_t *> nodes_of_cell, offsets_nodes_of_cell;
     Kokkos::View<const rtype *[N_DIM]> node_coords;
+    // Polyhedra (PolyhedronFaces, CSR per cell; empty without polyhedra)
+    Kokkos::View<const uint32_t *> polyhedron_offsets, polyhedron_faces;
     // Per chunk: the curved cells' rules (empty without curved geometry) and the base cells' conservatives
     uint32_t first_cell = 0;
     Kokkos::View<const uint32_t *> curved_offsets;
@@ -913,6 +915,10 @@ struct Evaluator {
      */
     KOKKOS_INLINE_FUNCTION void integrate_cell(const uint32_t row, const uint32_t cell, const double * w_center,
                                                Accumulator & acc) const {
+        if (polyhedron_offsets.extent(0) > 0 && polyhedron_offsets(cell + 1) > polyhedron_offsets(cell)) {
+            integrate_polyhedron(row, cell, w_center, acc);
+            return;
+        }
         const uint32_t first_node = offsets_nodes_of_cell(cell);
         const uint32_t n = Kokkos::min(offsets_nodes_of_cell(cell + 1) - first_node, 8u);
         double p[8][3];
@@ -966,6 +972,45 @@ struct Evaluator {
                     set(t[3], m == 3 ? p[face[2]] : p[face[(k + 1) % m]]);
                     integrate_simplex(row, t, w_center, acc);
                 }
+            }
+        }
+    }
+
+    /** @brief Integrate over a polyhedron: the tetrahedra of cell_tetrahedra, in its order and arithmetic. */
+    KOKKOS_INLINE_FUNCTION void integrate_polyhedron(const uint32_t row, const uint32_t cell, const double * w_center,
+                                                     Accumulator & acc) const {
+        const uint32_t first_node = offsets_nodes_of_cell(cell), n = offsets_nodes_of_cell(cell + 1) - first_node;
+        auto node_at = [&](const uint32_t k, double * x) {
+            const uint32_t node = nodes_of_cell(first_node + k);
+            for (int d = 0; d < 3; d++) x[d] = d < N_DIM ? static_cast<double>(node_coords(node, d)) : 0.0;
+        };
+        double o[3] = {0.0, 0.0, 0.0}, x[3];
+        for (uint32_t k = 0; k < n; k++) {
+            node_at(k, x);
+            for (int d = 0; d < 3; d++) o[d] += x[d];
+        }
+        for (int d = 0; d < 3; d++) o[d] /= static_cast<double>(n);
+        double t[N_VERTICES][3];
+        for (uint32_t j = polyhedron_offsets(cell); j < polyhedron_offsets(cell + 1); j += polyhedron_faces(j) + 1) {
+            const uint32_t m = polyhedron_faces(j);
+            double c[3] = {0.0, 0.0, 0.0};
+            for (uint32_t k = 0; k < m && m > 3; k++) {
+                node_at(polyhedron_faces(j + 1 + k), x);
+                for (int d = 0; d < 3; d++) c[d] += x[d];
+            }
+            for (int d = 0; d < 3; d++) c[d] /= static_cast<double>(m);
+            for (uint32_t k = 0; k < (m == 3 ? 1u : m); k++) {
+                for (int d = 0; d < 3; d++) t[0][d] = o[d];
+                if (m == 3) {
+                    node_at(polyhedron_faces(j + 1), t[1]);
+                    node_at(polyhedron_faces(j + 2), t[2]);
+                    node_at(polyhedron_faces(j + 3), t[N_VERTICES - 1]);
+                } else {
+                    for (int d = 0; d < 3; d++) t[1][d] = c[d];
+                    node_at(polyhedron_faces(j + 1 + k), t[2]);
+                    node_at(polyhedron_faces(j + 1 + (k + 1) % m), t[N_VERTICES - 1]);
+                }
+                integrate_simplex(row, t, w_center, acc);
             }
         }
     }
@@ -1633,6 +1678,10 @@ void InitialState::apply(const StateView::host_mirror_type & U, const SpeciesVie
     e.nodes_of_cell = mesh.nodes_of_cell;
     e.offsets_nodes_of_cell = mesh.offsets_nodes_of_cell;
     e.node_coords = mesh.node_coords;
+    if (mesh.has_polyhedra()) {
+        e.polyhedron_offsets = upload(mesh.h_polyhedron_offsets, "init_polyhedron_offsets");
+        e.polyhedron_faces = upload(mesh.h_polyhedron_faces, "init_polyhedron_faces");
+    }
     for (uint32_t c0 = 0; c0 < n_cells; c0 += chunk) {
         const uint32_t n = std::min(chunk, n_cells - c0);
         e.first_cell = c0;

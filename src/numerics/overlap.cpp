@@ -127,6 +127,7 @@ double volume(const Simplex & s) {
 }
 
 std::vector<Point> cell_nodes(const Mesh & mesh, uint32_t c, const double * shift) {
+    if (!mesh.h_polyhedron(c).empty()) mesh.require_no_polyhedra("Overlap of meshes (remap, convergence)");
     std::vector<Point> nodes(mesh.h_n_nodes_of_cell(c));
     for (uint32_t k = 0; k < nodes.size(); k++) {
         const uint32_t n = mesh.h_node_of_cell(c, k);

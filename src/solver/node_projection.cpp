@@ -47,6 +47,7 @@ bool read_c0(const Input & entry, const std::string & key) {
 NodeProjection::NodeProjection(const Mesh & mesh, const Distribution * dist, const bool nccl, const uint32_t width_in,
                                const std::vector<uint32_t> & group_offsets, const std::vector<uint32_t> & group_slots)
     : width(width_in), groups(static_cast<uint32_t>(group_offsets.size()) - 1) {
+    mesh.require_no_polyhedra("Values at mesh nodes (high-order or continuous output)");
     const uint32_t n_owned = mesh.n_owned(), n_cells = mesh.n_cells;
     const bool distributed = dist && mesh.n_global_cells > 0;
     std::vector<uint8_t> used(n_cells, 0);

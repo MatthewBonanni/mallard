@@ -47,6 +47,7 @@ import particle_evaporation
 import particle_injection
 import particle_output
 import particles
+import polyhedra
 import post_flame
 import post_signal
 import precursor_inflow
@@ -103,6 +104,7 @@ def main():
     particle_injection.figures(args.mallard)
     particle_output.figures(args.mallard)
     particles.figures(args.mallard)
+    polyhedra.figures()
     post_flame.figures()
     post_signal.figures()
     precursor_inflow.figures()
