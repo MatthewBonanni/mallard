@@ -33,6 +33,7 @@
 #include "particle_cloud.h"
 #include "particle_coupling.h"
 #include "particle_crossings.h"
+#include "particle_dispersion.h"
 #include "particle_evaporation.h"
 #include "particle_forces.h"
 #include "particle_injection.h"
@@ -292,6 +293,15 @@ class Particles {
 
         /** @brief Whether the particles act on the gas (coupling = "two-way"): couple() after velocity(). */
         bool two_way() const { return coupled; }
+
+        /** @brief Whether some particles have subgrid dispersion (subgrid_dispersion): give set_subgrid() the LES's fields. */
+        bool disperses() const { return dispersion_column > 0; }
+
+        /**
+         * @brief The LES's fields subgrid dispersion reads, of every cell: [mu_t, ...] (the solver's
+         *        les_coefficients, current at each right-hand side) and the eddy viscosity's filter width.
+         */
+        void set_subgrid(Kokkos::View<rtype *[3]> coefficients, Kokkos::View<rtype *> filter_width);
 
         /**
          * @brief Add to the gas rates rhs (per volume, owned cells) what the particles gave the gas at the stage
@@ -646,6 +656,16 @@ class Particles {
         particles::Quantities quantities;
         particles::ParticleProbes probes;
         particles::Injectors injectors;
+        // Subgrid dispersion: the subgrid velocity at block columns [dispersion_column, + N_DIM), then 1 for the
+        // particles that disperse (else 0); no columns (0) when no particle does
+        particles::SubgridDispersion dispersion;
+        bool seeds_dispersed = false;
+        uint32_t dispersion_column = 0;
+        Kokkos::View<rtype *[3]> sgs_coefficients;
+        Kokkos::View<rtype *> sgs_width;
+        Kokkos::View<rtype **, Kokkos::LayoutRight> dispersion_rates;  // (slot, k): the step's dx / h, then du' / h
+        Kokkos::View<uint64_t> dispersion_draws;  // steps taken, the counter of the random numbers
+        Kokkos::View<uint64_t>::host_mirror_type h_dispersion_draws;
         uint32_t n_props = 0;
         rtype default_diameter = 0.0_r;
         uint64_t n_seeded = 0;

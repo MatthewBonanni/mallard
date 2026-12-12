@@ -5,6 +5,7 @@
  ],
  "docs": "docs/input.md#particlesinjectors",
  "set_in": [
+  "examples/couette_dispersion/input.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],
  "type": "integer"
