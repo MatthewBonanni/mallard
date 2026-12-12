@@ -1737,7 +1737,7 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 |---|---|
 | `name` | Its name: letters, digits and `_`, unique. Required |
 | `point` | Where a nozzle injects, `[x, y]` (`[x, y, z]` in 3D) |
-| `region` | Boundary zones (a zone name, injecting uniformly over their faces by area), or a filled region of shapes or of the mesh that does not move (uniformly in its volume), inline or a name |
+| `region` | Boundary zones (a zone name, injecting uniformly over their faces, by area or by `weighting`), or a filled region of shapes or of the mesh that does not move (uniformly in its volume), inline or a name |
 | `count` | Parcels released at once, at random, at `start` (at the run's start by default, before the first step); a restarted run does not release them again |
 | `mass` | Total mass released at once at `start`, as `count` (`"solid"`; per meter of depth in 2D): `count` is `mass / (weight m)` rounded, `m` the mean particle mass of `diameter` |
 | `rate` | Parcels per second; an expression of `t` |
@@ -1747,6 +1747,7 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 | `speed` | Their speed (`"solid"`; *expression*), along `direction`, default the gas velocity where each enters |
 | `direction` | Direction of their velocity with `speed` (components are *expressions*), default the inward normal on boundary zones (required elsewhere) |
 | `cone_angle` | Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0 |
+| `weighting` | How the faces of boundary zones share the parcels: `"area"` (uniformly over the faces), or `"mass_flux"` (in proportion to the gas's inflow `rho u . n` times the area of each, recomputed every step; none where the gas leaves, by area where none enters), default `"area"` |
 | `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |
 | `weight` | Particles per parcel (`"solid"`; *expression*), default `[particles] weight` |
 | `temperature` | Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default `[particles] temperature`, else the gas temperature where each enters |
