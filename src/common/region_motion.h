@@ -24,6 +24,7 @@
 #include "common_typedef.h"
 #include "periodic_maps.h"
 #include "region.h"
+#include "region_cut.h"
 #include "region_mesh.h"
 
 class Mesh;
@@ -110,20 +111,23 @@ class CrossedLevels {
 };
 
 /**
- * @brief The quadrature points of a surface cut from one condition alone
- *        (single_level) in the first count() of a CrossedLevels' cells, on
+ * @brief The quadrature points of a surface cut from conditions alone
+ *        (cuts_on_device) in the first count() of a CrossedLevels' cells, on
  *        the device: those elements(mesh, region, levels) gives in these
  *        cells, bit for bit and in its order, enqueued without host work or
  *        allocation.
  */
 class LevelCut {
     public:
-        /** @brief Of the condition single_level gives, with room for capacity points. */
-        LevelCut(const Mesh & mesh, uint32_t condition, std::shared_ptr<const CrossedLevels> crossed, uint32_t capacity);
+        /** @brief Of region (cuts_on_device), whose extraction gives its clipping regions of whole cells, with room
+         *         for capacity points. */
+        LevelCut(const Mesh & mesh, const Region & region, const Extraction & extraction,
+                 std::shared_ptr<const CrossedLevels> crossed, uint32_t capacity);
 
         /**
          * @brief Cuts the crossed cells' current levels (after CrossedLevels::select): total() points, kept in the
-         *        first total() of cells(), points(), weights() and normals() if they fit in capacity().
+         *        first total() of cells(), points(), weights() and normals() if they fit in capacity() (a cell
+         *        whose clipped polygons outgrow cut::MAX_POLYGON makes total() exceed it).
          */
         void select() const;
 
@@ -134,13 +138,24 @@ class LevelCut {
         const Kokkos::View<uint32_t> & total() const { return m_total; }
         uint32_t capacity() const { return static_cast<uint32_t>(m_cells.extent(0)); }
 
+        /** @brief What the cut reads on the device (public for nvcc's device lambdas). */
+        struct Geometry {
+            Kokkos::View<const uint32_t *> offsets_nodes, nodes;  // of the owned cells
+            Kokkos::View<const double *[3]> node_coords;
+            Kokkos::View<const rtype *[N_DIM]> cell_coords;
+            Kokkos::View<const cut::Piece *> pieces;
+            Kokkos::View<const cut::Clip *> clips;
+            Kokkos::View<const cut::ClipOp *> ops;
+            Kokkos::View<const Node *> shapes;
+            Kokkos::View<const double *> vertices;
+            Kokkos::View<const double **, Kokkos::LayoutLeft> whole_cells;  // (owned cell, column) fractions
+        };
+
     private:
         std::shared_ptr<const CrossedLevels> m_crossed;
-        uint32_t m_condition = 0;
-        Kokkos::View<const uint32_t *> offsets_nodes, nodes;  // of the owned cells
-        Kokkos::View<const double *[3]> node_coords;
-        Kokkos::View<const rtype *[N_DIM]> cell_coords;
-        Kokkos::View<uint32_t *> row_offsets;  // of each crossed cell's points, then their total
+        Geometry m_geometry;
+        Kokkos::View<uint32_t *> row_offsets;  // of each piece's points in each crossed cell, piece by piece
+        Kokkos::View<uint32_t> m_failed;
         Kokkos::View<uint32_t *> m_cells;
         Kokkos::View<double *[3]> m_points, m_normals;
         Kokkos::View<double *> m_weights;

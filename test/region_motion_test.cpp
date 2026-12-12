@@ -583,7 +583,8 @@ TEST(RegionMotionTest, SurfacesOfTheSolutionAreCutFromTheLevelsOfTheCellsTheyMay
 
 TEST(RegionMotionTest, SurfacesCutOnTheDeviceAreTheHostsBitForBit) {
     // A sphere's isosurface through cells (and the boundary of the condition outside it, facing the other way),
-    // and a plane's through nodes (levels snapped to zero there), on each kind of cell
+    // and a plane's through nodes (levels snapped to zero there), on each kind of cell; the sphere's clipped by
+    // shapes, a condition and a boolean of both, and flipped and joined with another
     std::vector<std::shared_ptr<Mesh>> meshes = {unit_mesh()};
 #if N_DIM == 2
     meshes.push_back(make_mesh("cartesian", 8, 6));
@@ -598,22 +599,30 @@ TEST(RegionMotionTest, SurfacesCutOnTheDeviceAreTheHostsBitForBit) {
         return 1.0 + r2;
     };
     const auto plane = [](const double * x) { return 1.0 + x[0]; };
+    const std::string iso = "{type = \"isosurface\", field = \"P\", value = 1.09}";
+    const std::string box = std::string("{type = \"") + (N_DIM == 2 ? "rectangle" : "box") + "\", center = " + point(0.5, 0.6) + ", size = " + point(1.0, 0.5, 1.0) + "}";
+    const std::string right = "{type = \"where\", condition = \"x > 0.47\"}";
     const std::vector<std::pair<std::string, bool>> cases = {
-        {"{type = \"isosurface\", field = \"P\", value = 1.09}", true},
+        {iso, true},
         {"{type = \"boundary\", of = {type = \"where\", condition = \"P > 1.09\"}}", true},
         {"{type = \"isosurface\", field = \"P\", value = 1.5}", false},
+        {"{type = \"intersection\", regions = [" + iso + ", " + box + "]}", true},
+        {"{type = \"difference\", regions = [" + iso + ", " + right + "]}", true},
+        {"{type = \"difference\", regions = [" + iso + ", {type = \"union\", regions = [" + box + ", " + right + "]}]}", true},
+        {"{type = \"union\", regions = [{type = \"isosurface\", field = \"P\", value = 1.09, flip = true}, "
+         "{type = \"isosurface\", field = \"P\", value = 1.16}]}", true},
     };
     for (const auto & mesh : meshes) {
         for (const auto & [table, round] : cases) {
             const region::Region r = read(table);
+            ASSERT_TRUE(region::cuts_on_device(*mesh, r)) << table;
             const auto fields = round ? gas_with_pressure(*mesh, sphere) : gas_with_pressure(*mesh, plane);
             const auto levels = std::make_shared<const region::SolutionLevels>(*mesh, r.conditions(), std::vector<std::string>{}, fields);
             const auto crossed = std::make_shared<region::CrossedLevels>(*mesh, r, levels);
-            const region::Elements e = region::elements(*mesh, r, crossed->update(0.0));
-            const auto level = region::single_level(*mesh, r);
-            ASSERT_TRUE(level.has_value()) << table;
+            const region::Extraction extraction(*mesh, r);
+            const region::Elements e = extraction.elements(crossed->update(0.0));
             ASSERT_GT(e.quad_points.size(), 0u) << table;
-            const region::LevelCut cut(*mesh, *level, crossed, static_cast<uint32_t>(e.quad_points.size()));
+            const region::LevelCut cut(*mesh, r, extraction, crossed, static_cast<uint32_t>(e.quad_points.size()));
             cut.select();
             uint32_t total = 0;
             Kokkos::deep_copy(Kokkos::View<uint32_t, Kokkos::HostSpace>(&total), cut.total());
@@ -634,4 +643,8 @@ TEST(RegionMotionTest, SurfacesCutOnTheDeviceAreTheHostsBitForBit) {
             }
         }
     }
+    // Implicit shapes, whose functions the device may round differently, are clipped by the host alone
+    const region::Region implicit = read("{type = \"intersection\", regions = [" + iso +
+                                         ", {type = \"implicit\", f = \"y - 0.5\"}]}");
+    EXPECT_FALSE(region::cuts_on_device(*meshes[0], implicit));
 }
