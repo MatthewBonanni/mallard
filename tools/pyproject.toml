@@ -27,6 +27,8 @@ dependencies = ["numpy"]
 dynamic = ["version"]
 
 [project.optional-dependencies]
+# mallard.Session(comm=...): the solver on an mpi4py communicator
+mpi = ["mpi4py"]
 xarray = ["xarray"]
 
 [project.urls]
