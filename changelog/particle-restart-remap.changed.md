@@ -1,0 +1,1 @@
+- `[initialize] type = "remap"`: a target cell that one whole source cell alone covers takes that cell's averages unchanged instead of their integral over its measure, so a remap onto the source's own mesh, on any rank count, is the identity bit for bit (it moved the last bits before).
