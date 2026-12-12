@@ -49,3 +49,10 @@ def test_show_reports_a_coordinate_that_does_not_increase(tmp_path, monkeypatch,
     assert run(monkeypatch, "show", src) == 1
     text = capsys.readouterr().out
     assert "the coordinate y does not increase" in text and "unknown unit furlong" in text
+
+
+def test_metadata_under_the_header_as_post_average_writes_it(tmp_path):
+    src = tmp_path / "average.csv"
+    src.write_text('y,N_CELLS,MEAN_U_X\n# mallard-profile {"coordinates": ["y"], "units": {"y": "m"}}\n0,4,1\n1,4,2\n')
+    metadata, header, rows = profiles.read(src)
+    assert metadata["coordinates"] == ["y"] and header == ["y", "N_CELLS", "MEAN_U_X"] and rows == [[0, 4, 1], [1, 4, 2]]

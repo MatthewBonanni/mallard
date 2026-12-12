@@ -323,8 +323,6 @@ std::optional<json::Value> last_json(const std::string & text) {
 std::string tail(const std::string & text, size_t n = 400) { return text.size() > n ? text.substr(text.size() - n) : text; }
 
 /** @brief Waits for the control record of the action from source in the run log, written at or after since. */
-bool pid_alive(long pid);
-
 std::optional<std::string> wait_record(const fs::path & log, const Request & r, const std::string & source, double since,
                                        const std::optional<Clock::time_point> & deadline, const fs::path & record,
                                        long local_pid) {
@@ -393,9 +391,22 @@ std::vector<std::string> direct_command(const json::Value & endpoint, const Requ
     return argv;
 }
 
-bool pid_alive(long pid) { return pid > 0 && (kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM); }
-
 } // namespace
+
+bool pid_alive(long pid) {
+    if (pid <= 0 || (kill(static_cast<pid_t>(pid), 0) != 0 && errno != EPERM)) return false;
+#ifdef __linux__
+    // kill(pid, 0) also succeeds on a zombie
+    std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    if (!std::getline(stat, line)) return true;
+    const size_t name_end = line.rfind(')');
+    return name_end == std::string::npos || name_end + 2 >= line.size() ||
+           (line[name_end + 2] != 'Z' && line[name_end + 2] != 'X');
+#else
+    return true;
+#endif
+}
 
 Here here() {
     char host[256] = {};

@@ -1,11 +1,12 @@
 # Chemistry and radiation
 
 This chapter gives the chemical source terms $\dot\omega_k$ of eq. (2) of [Governing equations](governing_equations.md#conservation-laws), the
-stiff integrator that advances them, how they are coupled to the flow by
-operator splitting, and the optically thin radiation model. Chemistry needs
+reactor equations they drive, and the optically thin radiation model. The
+stiff integrator that advances the reactors and the operator splitting that
+couples them to the flow are in [Time integration](time_integration.md#splitting-within-a-step). Chemistry needs
 a gas mixture ([Thermodynamics and transport of mixtures](thermodynamics_transport.md)) and a `[chemistry]`
 table. Usage: [Thermochemistry](../guide/thermochemistry.md); measured
-splitting errors: [Numerical methods](../numerics/overview.md#time-step).
+splitting errors: [Numerical studies](../numerics/overview.md#time-step).
 
 ## Finite-rate kinetics
 
@@ -174,146 +175,7 @@ $$
 $$
 
 at its current state, with $\mathrm{atol}$ the absolute tolerance of the
-mass fractions below.
-
-## Stiff integration: RODAS
-
-Eq. $\eqref{eq:reactor-equations-1}$ is integrated by RODAS
-([Hairer & Wanner 1996](../references.md#hairer-wanner-1996), §IV.7), a
-stiffly accurate, L-stable Rosenbrock method of order 4 with an embedded
-order-3 solution, with $\gamma = 1/4$ and the coefficients of `rodas.f`
-(`src/chemistry/rosenbrock.h`). A step of size $h$ from $\mathbf{y}_0$
-solves six linear systems with the one matrix
-$\mathbf{A} = \mathbf{I}/(\gamma h) - \mathbf{J}$,
-$\mathbf{J} = \partial\mathbf{f}/\partial\mathbf{y}(\mathbf{y}_0)$:
-
-$$
-\begin{equation}
-\mathbf{A}\,\mathbf{k}_s
-= \mathbf{f}\Big(\mathbf{y}_0 + \sum_{l<s} a_{sl}\mathbf{k}_l\Big) + \frac{1}{h}\sum_{l<s} c_{sl}\mathbf{k}_l,
-\qquad s = 1,\dots,6,
-\label{eq:stiff-integration-rodas-1}
-\end{equation}
-$$
-
-except that stage 6 is evaluated at
-$\mathbf{y}_0 + \sum_{l\le 4} a_{5l}\mathbf{k}_l + \mathbf{k}_5$. The
-solution is $\mathbf{y}_1 = \mathbf{y}_0 + \sum_{l\le 4} a_{5l}\mathbf{k}_l + \mathbf{k}_5 + \mathbf{k}_6$
-(stiffly accurate) and $\mathbf{k}_6$ is the error estimate. A step is
-accepted when the new state is admissible (no mass fraction below
-$-\mathrm{atol}$, positive $T$) and
-
-$$
-\begin{equation}
-\mathrm{err} = \left(\frac{1}{N_s + 1}\sum_i\left(\frac{k_{6,i}}{\mathrm{atol}_i + \mathrm{rtol}\,\max(\lvert y_{0,i}\rvert, \lvert y_{1,i}\rvert)}\right)^{2}\right)^{1/2} \le 1,
-\label{eq:stiff-integration-rodas-2}
-\end{equation}
-$$
-
-with $\mathrm{rtol}$ = `rtol` (default $10^{-6}$),
-$\mathrm{atol}_i$ = `atol` (default $10^{-10}$) for the mass fractions and
-0 for $T$. The next step is
-
-$$
-\begin{equation}
-h_\mathrm{new} = h\,\min\left(6,\ \max\left(0.2,\ 0.9\,\mathrm{err}^{-1/4}\right)\right),
-\label{eq:stiff-integration-rodas-3}
-\end{equation}
-$$
-
-capped at $h$ right after a rejection. A rejected step retries with
-$h\max(0.2, 0.9\,\mathrm{err}^{-1/4})$, or with $h/4$ if $\mathbf{A}$ is
-singular or the state inadmissible. Each cell keeps its last proposed $h$
-for its next call (first guess $10^{-7}$ s); a call fails after `max_steps`
-(default $10^5$) accepted and rejected sub-steps, or when $h$ falls below
-$10^{-14}$ of the interval.
-
-## Coupling with the flow
-
-![Strang and SIMPLER splitting over one step](../images/theory/splitting_sequence-light.svg#gh-light-mode-only)
-![Strang and SIMPLER splitting over one step](../images/theory/splitting_sequence-dark.svg#gh-dark-mode-only)
-
-### Strang splitting
-
-By default (`[chemistry] coupling = "strang"`), each time step is the
-symmetric sequence ([Strang 1968](../references.md#strang-1968);
-`Solver::take_step`, `src/solver/solver_run.cpp`)
-
-$$
-\begin{equation}
-\mathbf{U}^{n+1} = \mathcal{R}_{\Delta t/2}\;\mathcal{T}_{\Delta t}\;\mathcal{R}_{\Delta t/2}\;\mathbf{U}^n,
-\label{eq:strang-splitting}
-\end{equation}
-$$
-
-where $\mathcal{R}_\tau$ integrates eq. $\eqref{eq:reactor-equations-1}$ in every cell over $\tau$ and
-$\mathcal{T}_{\Delta t}$ is one step of the explicit time integrator on the
-flow's right-hand side (fluxes, sources, sponges, radiation;
-[Time integration](time_integration.md)). With `fuse_half_steps = true` (the
-default) the trailing half step of one time step and the leading half step of
-the next are fused into one call over $(\Delta t^n + \Delta t^{n+1})/2$; the
-reactor equations are autonomous, so this is the same splitting. Output at a
-step boundary applies the pending half step to a copy of the state. The splitting is second
-order, but its fixed point moves with $\Delta t$.
-
-### SIMPLER balanced splitting
-
-With `coupling = "simpler"`, Mallard uses the SIMPLER scheme of
-[Wu, Ma & Ihme 2019](../references.md#wu-ma-ihme-2019) (their eqs. 3.18;
-`Solver::take_simpler_step`). With $\mathcal{T}(\mathbf{U})$ the flow's
-right-hand side and $\mathcal{R}(\mathbf{U})$ the chemical one,
-
-$$
-\begin{equation}
-\begin{aligned}
-\mathbf{c} &= -\mathcal{T}(\mathbf{U}^n), \\
-\mathbf{U}^{\ast} &= \mathbf{U}(t_n + \Delta t) \;\text{ of }\; \frac{\mathrm{d}\mathbf{U}}{\mathrm{d}t} = \mathcal{R}(\mathbf{U}) - \mathbf{c}, \quad \mathbf{U}(t_n) = \mathbf{U}^n, \\
-\mathbf{U}^{n+1} &= \mathbf{U}(t_n + \Delta t) \;\text{ of }\; \frac{\mathrm{d}\mathbf{U}}{\mathrm{d}t} = \mathcal{T}(\mathbf{U}) + \mathbf{c}, \quad \mathbf{U}(t_n + \Delta t/2) = \mathbf{U}^{\ast}.
-\end{aligned}
-\label{eq:simpler-balanced-splitting-1}
-\end{equation}
-$$
-
-The reaction substep runs over the whole step with the transport tendency
-as a constant source; the transport substep is one step of the explicit
-integrator over the second half of the step on
-$\mathcal{T}(\mathbf{U}) - \mathcal{T}(\mathbf{U}^n)$. The half length
-makes the scheme second order. A steady state of the full system,
-$\mathcal{R}(\mathbf{U}^n) + \mathcal{T}(\mathbf{U}^n) = 0$, is a fixed
-point at every $\Delta t$.
-
-In the reaction substep every cell's $\rho$, $\rho\mathbf{u}$ and $\rho E$
-move to $\mathbf{U}^n + \Delta t\,\mathcal{T}(\mathbf{U}^n)$. A cell whose
-chemistry is active (eq. $\eqref{eq:reactor-equations-2}$) at $\mathbf{U}^n$ or at that end state
-integrates the forced reactor: with $y_k = \rho Y_k/\rho^n$,
-$g_k = \mathcal{T}_{\rho Y_k}(\mathbf{U}^n)/\rho^n$ and $g_e$ the constant
-rate of change of the internal energy per unit initial mass between
-$\mathbf{U}^n$ and the end state,
-
-$$
-\begin{equation}
-\frac{\mathrm{d}y_k}{\mathrm{d}t} = \frac{\dot\omega_k}{\rho^n} + g_k, \qquad
-\frac{\mathrm{d}T}{\mathrm{d}t} = \frac{g_e - \sum_k e_k\,g_k - \sum_k e_k\,\dot\omega_k/\rho^n}{\sum_k y_k\,c_{v,k}},
-\label{eq:simpler-balanced-splitting-2}
-\end{equation}
-$$
-
-an autonomous system whose species rows of the Jacobian are those of
-eq. $\eqref{eq:reactor-equations-1}$. Sub-steps are rejected only below
-$y_k = -\mathrm{atol} - \Delta t\max(0, -g_k)$, since a forcing that
-removes a species can drive the exact solution that far below zero. The end
-mass fractions are clipped and renormalized at the end density; other cells
-take the forward-Euler update of their partial densities. Without chemistry
-a SIMPLER step is therefore $\mathbf{U}^n + \Delta t\,\mathcal{T}(\mathbf{U}^n)$
-followed by the integrator over $\Delta t/2$, which changes the
-integrator's stability polynomial (with SSPRK3, $1 + z + z^2/2 + z^3/8 + z^4/48$):
-stable with upwind fluxes but not on the imaginary axis, so SIMPLER rejects
-the non-dissipative hybrid flux, as well as `double_flux` and
-`fuse_half_steps` ([design notes](../design/chemistry.md#simpler-balanced-splitting-option)).
-
-With TFLES or PaSR ([Large-eddy simulation](les.md)), a cell's reaction rates are
-scaled by a factor $s$: its reactor is integrated over $s\,\tau$ instead
-(with forcing $\mathbf{g}/s$), which is the same ODE.
+mass fractions ([Time integration](time_integration.md#stiff-integration-rodas)).
 
 ## Optically thin radiation
 
