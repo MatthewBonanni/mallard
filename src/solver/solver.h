@@ -1362,6 +1362,7 @@ class Solver {
         bool staged_time_outputs = false;        // some of them by time
         Kokkos::View<OutputClock *> output_clocks;  // of the writers, on the device
         Kokkos::View<uint32_t *> output_due;     // the launch stages writer k's output (n: any, n + 1: a region of the solution)
+        Kokkos::View<uint32_t> particle_sort_due;  // the current launch sorts the particles
         Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution (bit 0), projects it (bit 1)
         Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> output_staged;  // writer k's output is staged, until the host wrote it
         uint64_t n_staged_outputs = 0;           // records whose outputs the host wrote
