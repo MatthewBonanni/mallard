@@ -159,6 +159,21 @@ inline void rename_zones(const ExampleCase & c, const std::set<std::string> & bo
     }
 }
 
+/** @brief Makes the file of every region from a surface file (stl, obj) absolute, from the example's directory. */
+inline void rebase_surface_files(Input & v, const std::filesystem::path & dir) {
+    if (v.is_array()) {
+        for (auto & e : v.as_array()) rebase_surface_files(e, dir);
+    } else if (v.is_table()) {
+        auto & entries = v.as_table().entries();
+        const auto type = entries.find("type"), file = entries.find("file");
+        if (type != entries.end() && type->second.is_string() &&
+            (type->second.as_string() == "stl" || type->second.as_string() == "obj") && file != entries.end()) {
+            file->second = (dir / file->second.as_string()).string();
+        }
+        for (auto & [k, e] : entries) rebase_surface_files(e, dir);
+    }
+}
+
 /**
  * @brief The example's input with `[numerics] preset` in place of its scheme
  *        keys (riemann_solver, time_integrator, convective_flux and the
@@ -241,6 +256,7 @@ inline Input example_under_preset(const ExampleCase & c, uint64_t n_steps, int64
         }
     }
 
+    rebase_surface_files(input, dir);
     if (!input.contains("boundaries")) table["boundaries"] = Input::array_type{};
     auto & physics = input.at("physics").as_table();
     if (physics.count("mechanism")) physics["mechanism"] = (dir / physics.at("mechanism").as_string()).string();
