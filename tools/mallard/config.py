@@ -467,10 +467,10 @@ class BoundariesNscbc(Table):
             it unstable.
         sigma: Relaxation coefficient (default 0.25; 0 is perfectly non-reflecting but lets the mean drift,
             large values approach a fixed pressure or velocity).
-        sigma_T: Inlets only: relax the temperature and tangential velocity at these rates instead of imposing
-            them.
-        sigma_t: Inlets only: relax the temperature and tangential velocity at these rates instead of imposing
-            them.
+        sigma_T: `inlet_state` only: relax the temperature and tangential velocity at these rates instead of
+            imposing them.
+        sigma_t: `inlet_state` only: relax the temperature and tangential velocity at these rates instead of
+            imposing them.
         """
         super().__init__("", {'L': L, 'beta': beta, 'sigma': sigma, 'sigma_T': sigma_T, 'sigma_t': sigma_t})
 
@@ -524,8 +524,9 @@ class BoundariesTurbulence(Table):
             `MEAN_U_X`, `MEAN_U_Y`(, `MEAN_U_Z`) and `COV_U_X_U_X`, ... (missing off-diagonal covariances are zero)
             of the entry's [`[[boundaries.data]]`](#boundariesdata) of this name, read at the faces in any
             coordinates; or a CSV file of plane averages as `mallard post average --homogeneous` writes them, read
-            as such an entry with its defaults (its first column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a
-            local coordinate such as `n_m`; linear). 3D.
+            as such an entry with its defaults (the coordinates and units of its metadata, which `post average`
+            writes; else its first column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate such as
+            `n_m`; linear). 3D.
         reynolds_stress: `[R_xx, R_yy, R_zz, R_xy, R_xz, R_yz]` (2D: `[R_xx, R_yy, R_xy]`), numbers or
             expressions in `x`, `y`, `z` (not `t`, even when `u` depends on `t`), positive semidefinite. 3D.
         seed: Random seed, a non-negative integer (default 1); inlets also differ by their position in

@@ -579,10 +579,12 @@ class BoundariesNscbc : public Table {
          *        approach a fixed pressure or velocity).
          */
         BoundariesNscbc & sigma(double v) { put("sigma", v); return *this; }
-        /** @brief Inlets only: relax the temperature and tangential velocity at these rates instead of imposing them.
+        /** @brief `inlet_state` only: relax the temperature and tangential velocity at these rates instead of imposing
+         *        them.
          */
         BoundariesNscbc & sigma_T(const Value & v) { put("sigma_T", v); return *this; }
-        /** @brief Inlets only: relax the temperature and tangential velocity at these rates instead of imposing them.
+        /** @brief `inlet_state` only: relax the temperature and tangential velocity at these rates instead of imposing
+         *        them.
          */
         BoundariesNscbc & sigma_t(const Value & v) { put("sigma_t", v); return *this; }
 };
@@ -636,8 +638,8 @@ class BoundariesTurbulence : public Table {
          *        `MEAN_U_Y`(, `MEAN_U_Z`) and `COV_U_X_U_X`, ... (missing off-diagonal covariances are zero) of the
          *        entry's [`[[boundaries.data]]`](#boundariesdata) of this name, read at the faces in any coordinates; or a
          *        CSV file of plane averages as `mallard post average --homogeneous` writes them, read as such an entry
-         *        with its defaults (its first column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate
-         *        such as `n_m`; linear). 3D.
+         *        with its defaults (the coordinates and units of its metadata, which `post average` writes; else its first
+         *        column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate such as `n_m`; linear). 3D.
          */
         BoundariesTurbulence & profile(std::string_view v) { put("profile", v); return *this; }
         /** @brief profile as an expression in x, y, z, t, n, n_m, u, u_m, v, v_m, r, r_m, theta (SI). */

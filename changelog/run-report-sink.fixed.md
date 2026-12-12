@@ -1,0 +1,1 @@
+- The warning that the run report cannot be written (`W-RUN-REPORT`) goes to the log sink of the C++ and Python APIs (`Solver::set_log`), as every other warning does, instead of always to stderr (#1616).
