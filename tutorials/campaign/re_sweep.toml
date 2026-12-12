@@ -1,0 +1,44 @@
+# The cylinder tutorial's case at five Reynolds numbers, with the Strouhal
+# number, drag and lift of each (docs/tutorials/campaigns.md). In a copy of
+# tutorials/cylinder/input.toml and cylinder.geo:
+#
+#   mallard campaign run re_sweep.toml
+#   mallard campaign results re_sweep.toml
+
+base = "input.toml"
+prepare = "gmsh cylinder.geo -2 -o cylinder.msh"
+links = ["cylinder.msh"]
+directory = "re_sweep"
+
+[run]
+concurrency = 2
+threads = 1
+
+# U = 0.2 and D = 1, so mu = U D / Re
+[[axis]]
+name = "Re"
+values = [60, 80, 100, 130, 160]
+set = {"physics.mu" = "0.2 / Re"}
+
+# Forces over the dynamic pressure times the diameter, 0.5 rho U^2 D = 0.02
+[[qoi]]
+name = "Cd"
+file = "forces_cylinder.csv"
+value = "(F_X_PRESSURE + F_X_VISCOUS) / 0.02"
+window = ["stationary", "end"]
+
+[[qoi]]
+name = "Cl_amplitude"
+file = "forces_cylinder.csv"
+value = "(F_Y_PRESSURE + F_Y_VISCOUS) / 0.02"
+reduce = "amplitude"
+window = [100.0, "end"]
+
+# The lift's frequency f, as St = f D / U
+[[qoi]]
+name = "St"
+file = "forces_cylinder.csv"
+value = "F_Y_PRESSURE + F_Y_VISCOUS"
+reduce = "frequency"
+window = [60.0, "end"]
+scale = 5.0
