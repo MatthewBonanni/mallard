@@ -46,6 +46,9 @@ class Kaminpar(CMakePackage):
     # The installed KaMinParConfig.cmake looks up KaGen, under the wrong case, whenever it was
     # built with +distributed, although only the IO library links KaGen
     patch("kagen-dependency.patch", when="+distributed")
+    # kaminpar-mpi/wrapper.h uses std::ostringstream without <sstream>, which only kassert's
+    # header (not built here) brings in
+    patch("wrapper-sstream.patch", when="+distributed")
 
     def cmake_args(self):
         args = [

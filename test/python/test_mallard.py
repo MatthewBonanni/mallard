@@ -104,6 +104,20 @@ def test_triangles_cover_each_cell_once(run):
     np.testing.assert_allclose(cell_area, [np.ptp(c[:, 0]) * np.ptp(c[:, 1]) for c in corners], rtol=1e-12)
 
 
+def test_triangles_fan_the_outline_of_cubic_lagrange_cells():
+    t = 1 / 3
+    triangle = [(0, 0), (1, 0), (0, 1), (t, 0), (2 * t, 0), (2 * t, t), (t, 2 * t), (0, 2 * t), (0, t), (t, t)]
+    quad = [(0, 0), (1, 0), (1, 1), (0, 1), (t, 0), (2 * t, 0), (1, t), (1, 2 * t), (t, 1), (2 * t, 1), (0, t),
+            (0, 2 * t), (t, t), (2 * t, t), (t, 2 * t), (2 * t, 2 * t)]
+    points = np.array([(x, y, 0.0) for x, y in triangle + quad])
+    g = mallard.reader.Geometry(points, np.array([0, 10, 26]), np.arange(26), np.array([69, 70], np.uint8))
+    triangles, cell = g.triangles()
+    p = points[triangles]
+    signed = 0.5 * np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])[:, 2]
+    assert (signed > -1e-12).all()
+    np.testing.assert_allclose(np.bincount(cell, weights=signed), [0.5, 1.0], rtol=1e-12)
+
+
 def test_restart_files(run):
     f = mallard.open(run / "snapshots_000001.restart")
     assert f.kind == "restart" and f.snapshots[0].step == 1

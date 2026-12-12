@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import _lib
+from .vtu import _outline
 
 
 @dataclass(frozen=True)
@@ -91,8 +92,8 @@ class Geometry:
         tris, cells = [], []
         for t, n in sorted(set(zip(self.types.tolist(), sizes.tolist()))):
             sel = np.nonzero((self.types == t) & (sizes == n))[0]
-            outline = self.connectivity[starts[sel, None] + np.array(_OUTLINE.get(t, range(n)))]
-            for k in range(1, n - 1):
+            outline = self.connectivity[starts[sel, None] + np.array(_outline(t, n))]
+            for k in range(1, outline.shape[1] - 1):
                 tris.append(outline[:, [0, k, k + 1]])
                 cells.append(sel)
         if not tris:
@@ -101,7 +102,6 @@ class Geometry:
 
 
 _VOLUME_TYPES = {10, 12, 13, 14, 27, 71, 72, 73}
-_OUTLINE = {69: [0, 3, 1, 4, 2, 5], 70: [0, 4, 1, 5, 2, 6, 3, 7]}
 
 
 class _Result:

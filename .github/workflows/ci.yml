@@ -736,7 +736,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Python packages
-        run: pip install -r tutorials/requirements.txt imageio imageio-ffmpeg ./tools
+        run: pip install -r tutorials/requirements.txt h5py imageio imageio-ffmpeg ./tools
       - name: Restore compiler cache
         uses: actions/cache/restore@v4
         with:

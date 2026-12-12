@@ -10,8 +10,8 @@ results: RUN_DIR holds a run of input.toml. Averages the last statistics
 snapshot (series stats/channel) over x and z with mallard post average
 --statistics (RUN_DIR/profile.csv), folds the two halves, takes the
 wall shear from the viscous x-forces on both walls averaged from --t-start
-on, and compares with the DNS of Moser, Kim & Mansour (1999), downloaded on
-first use: prints Re_tau, Cf and the profile peaks and draws
+on, and compares with the DNS of Moser, Kim & Mansour (1999) in
+tools/post/mkm: prints Re_tau, Cf and the profile peaks and draws
 channel_history (Re_tau from the wall shear, and the shares of the kinetic
 energy dissipation), channel_field (streamwise velocity on a plane near the
 wall and across the channel) and channel_profiles (mean velocity and
@@ -98,7 +98,7 @@ def mesh(args):
 
 def results(args):
     run = args.path
-    ref = mkm(os.path.expanduser("~/.cache/mallard/mkm"), args.retau)
+    ref = mkm(case=args.retau)
     stats = os.path.abspath(snapshots.series(os.path.join(run, "stats", "channel")).snapshots[-1].file)
     # Where the run ran, so that the mesh file its input names resolves
     subprocess.run([args.mallard, "post", "average", stats, "--latest", "--statistics", "--homogeneous", "x,z",

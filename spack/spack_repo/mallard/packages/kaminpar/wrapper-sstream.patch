@@ -1,0 +1,13 @@
+diff --git a/kaminpar-mpi/wrapper.h b/kaminpar-mpi/wrapper.h
+index d7487a2..ffa21dd 100644
+--- a/kaminpar-mpi/wrapper.h
++++ b/kaminpar-mpi/wrapper.h
+@@ -7,6 +7,8 @@
+  ******************************************************************************/
+ #pragma once
+ 
++#include <sstream>
++
+ #include <mpi.h>
+ 
+ #include "kaminpar-mpi/datatype.h"
