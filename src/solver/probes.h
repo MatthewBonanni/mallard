@@ -720,7 +720,7 @@ class Probes {
                 Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> staged_count;
                 uint32_t capacity = 0;
                 std::vector<double> gathered;
-                // Staged, and cut from one condition (else per_cell): its quadrature points, cut and sampled on
+                // Staged, and cut on the device (else per_cell, cuts_on_device): its quadrature points, cut and sampled on
                 // the device in the crossed cells, and the number of each record slot
                 std::shared_ptr<region::LevelCut> cut;
                 Samples points;
