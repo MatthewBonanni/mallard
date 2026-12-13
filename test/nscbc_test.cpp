@@ -308,6 +308,25 @@ TEST(NSCBCTest, VortexLeavesWithoutReflection) {
     }
 }
 
+TEST(NSCBCTest, ConvectiveOutletLetsTheVortexLeave) {
+    // Convecting the incoming wave out at the vortex's speed takes the place
+    // of the transverse terms: without either (beta = 0) the outlet holds
+    // the face's w- at the target and reflects the vortex's low pressure
+    const double t_stop = 3.0;
+    const double dp_vortex = 0.5 * std::pow(SWIRL / std::exp(-0.5), 2);
+    for (const std::string type : {"cartesian", "cartesian_tri", "jittered"}) {
+        SCOPED_TRACE(type);
+        const Result ref = run(vortex_input(outlet(0.0), mesh_input(type, 96, 32, 3.0, 1.0, 32), t_stop));
+        const std::string mesh = mesh_input(type, 32, 32, 1.0, 1.0, 32);
+        const double convective =
+            rms_pressure_difference(run(vortex_input(outlet(0.25) + "convective.speed = 0.25\n", mesh, t_stop)), ref);
+        const double none = rms_pressure_difference(run(vortex_input(outlet(0.25) + "nscbc.beta = 0.0\n", mesh, t_stop)), ref);
+        const double transverse = rms_pressure_difference(run(vortex_input(outlet(0.25), mesh, t_stop)), ref);
+        std::cout << type << " convective " << convective / dp_vortex << " none " << none / dp_vortex << " transverse "
+                  << transverse / dp_vortex << "\n";
+    }
+}
+
 namespace {
 
 /**

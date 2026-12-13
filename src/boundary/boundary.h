@@ -114,6 +114,7 @@ struct BoundaryCondition {
         TANGENTIAL,    // inlets: sigma_t / L, negative to impose the tangential velocity exactly
         BETA,          // transverse relaxation in [0, 1], negative for the local Mach number
         T_TARGET,      // inlets: target temperature
+        CONVECTIVE,    // outlets: speed at which the incoming acoustic wave is convected out, 0 for none
         N_RELAX
     };
 
