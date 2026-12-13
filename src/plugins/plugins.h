@@ -41,18 +41,27 @@ void load(const Input & input);
 /** @brief The plugins input names, as loaded by load(input). */
 std::vector<Plugin> of(const Input & input);
 
-/** @brief A source type of a plugin. */
-struct SourceType {
+/** @brief An extension type of a plugin: a source or boundary type. */
+template <class Factory>
+struct Type {
     std::string type, description;
     std::string plugin;  // resolved path of the plugin that registered it
-    mallard::plugin::SourceFactory make = nullptr;
+    Factory make = nullptr;
 };
+using SourceType = Type<mallard::plugin::SourceFactory>;
+using BoundaryKind = Type<mallard::plugin::BoundaryFactory>;
 
 /** @brief The source type of this name of one of input's plugins, or nullptr. */
 const SourceType * source_type(const Input & input, const std::string & type);
 
 /** @brief The source types of input's plugins, sorted. */
 std::vector<std::string> source_types(const Input & input);
+
+/** @brief The boundary type of this name of one of input's plugins, or nullptr. */
+const BoundaryKind * boundary_type(const Input & input, const std::string & type);
+
+/** @brief The boundary types of input's plugins, sorted. */
+std::vector<std::string> boundary_types(const Input & input);
 
 /**
  * @brief The plugin's view of one entry of the input: reads through input.h's accessors, so lookups are recorded
@@ -83,6 +92,19 @@ class Keys final : public mallard::plugin::Keys {
         const Input & table;
         std::vector<std::string> species_names;
 };
+
+/** @brief The extension of type t from entry's keys; an exception other than an InputError becomes one at where. */
+template <class Factory>
+auto make(const Type<Factory> & t, const Input & entry, const std::string & where, std::vector<std::string> species) {
+    Keys keys(entry, std::move(species));
+    try {
+        return t.make(keys, t.type);
+    } catch (const InputError &) {
+        throw;
+    } catch (const std::exception & e) {
+        throw InputError(where + ": the plugin's " + t.type + " failed: " + e.what());
+    }
+}
 
 } // namespace plugins
 

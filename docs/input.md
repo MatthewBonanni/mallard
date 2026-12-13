@@ -678,7 +678,7 @@ of the case's types, and the key catalog says which types take each key
 | Key | Description |
 |---|---|
 | `name` | The boundary zone of the mesh the entry applies to (required) |
-| `type` | The condition, one of the types above (required) |
+| `type` | The condition, one of the types above or a boundary type of a [plugin](guide/plugins.md#boundary-conditions) the input loads (`plugins`), whose keys are the plugin's (required) |
 | `where` | An expression of `x`, `y`, `z`: the entry takes the faces of the zone whose centers satisfy it, so that several entries share a zone. Not of `t`, the local coordinates or the data |
 | `u` | Velocity [m/s]: the inflow (`inlet_state`), free-stream (`farfield`), exterior (`dirichlet`) or wall velocity, a vector or (walls, `inlet_state`) a speed along `direction` |
 | `p` | Pressure [Pa]: of the inflow (`inlet_state`), free stream (`farfield`), exterior (`dirichlet`), or imposed at an outlet (`outlet_pressure`) |
