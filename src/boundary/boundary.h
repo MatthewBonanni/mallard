@@ -125,6 +125,7 @@ struct BoundaryCondition {
         FACE_T = 4,   // INLET_STATE with NSCBC: the target temperature is per face (BoundaryData::char_thermo)
         FACE_RHO = 8, // INLET_STATE with NSCBC: the target density is per face (BoundaryData::char_thermo)
         BACKFLOW = 16, // OUTLET_PRESSURE: re-entering flow comes from a reservoir at the back pressure and data[1]
+        TRANSPIRATION = 32, // walls: gas crosses them at the mass flux transpiration[0] (see transpiration)
     };
 
     /**
@@ -154,6 +155,8 @@ struct BoundaryCondition {
     rtype data[N_DIM + 2] = {};
     rtype relax[N_RELAX] = {};
     bool modeled = false;  // walls: a wall model gives the viscous flux, and the ghost is a slip wall's
+    // Walls with TRANSPIRATION: [mass flux into the domain (negative: out), temperature of the gas blown in]
+    rtype transpiration[2] = {};
 
     KOKKOS_INLINE_FUNCTION
     bool is_wall() const {
@@ -183,7 +186,49 @@ struct BoundaryCondition {
      */
     KOKKOS_INLINE_FUNCTION
     bool flux_of_ghost() const {
-        return (type == BoundaryType::INLET_MASS_FLOW && !is_characteristic()) || type == BoundaryType::OUTLET_MASS_FLOW;
+        return (type == BoundaryType::INLET_MASS_FLOW && !is_characteristic()) || type == BoundaryType::OUTLET_MASS_FLOW ||
+               (is_wall() && has(TRANSPIRATION));
+    }
+
+    /**
+     * @brief Velocity u_w the viscous terms take on a wall face: the wall's,
+     *        with the normal velocity of u_i (the interior's) where gas
+     *        crosses the wall (TRANSPIRATION). u_w may alias u_i.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void wall_velocity(const rtype * u_i, const rtype * n, rtype * u_w) const {
+        if (!has(TRANSPIRATION)) {
+            FOR_I_DIM u_w[i] = data[1 + i];
+            return;
+        }
+        const rtype crossing = dot<N_DIM>(u_i, n) - dot<N_DIM>(data + 1, n);
+        FOR_I_DIM u_w[i] = data[1 + i] + crossing * n[i];
+    }
+
+    /** @brief Whether no mass crosses the boundary: walls without transpiration and symmetry planes. */
+    KOKKOS_INLINE_FUNCTION
+    bool impermeable() const { return (is_wall() && !has(TRANSPIRATION)) || type == BoundaryType::SYMMETRY; }
+
+    /**
+     * @brief Ghost of a wall face with TRANSPIRATION for the flux: blowing
+     *        (transpiration[0] > 0) is a mass-flow inlet along -n at the
+     *        temperature transpiration[1] (gas gamma_b, R_b), moving with the
+     *        wall along it; suction a mass-flow outlet of the interior's gas
+     *        (gamma_i).
+     */
+    KOKKOS_INLINE_FUNCTION
+    void transpiration_W(const rtype * W_i, const rtype * n, const rtype gamma_i, const rtype gamma_b, const rtype R_b,
+                         rtype * W_g) const {
+        const rtype G = transpiration[0];
+        if (G > 0.0_r) {
+            const rtype along_normal[N_DIM] = {};
+            inflow::mass_flow_state(double(gamma_b), double(R_b), double(transpiration[1]), double(G), along_normal,
+                                    W_i, n, W_g);
+            const rtype w_n = dot<N_DIM>(data + 1, n);
+            FOR_I_DIM W_g[1 + i] += data[1 + i] - w_n * n[i];
+        } else {
+            inflow::outflow_mass_state(double(gamma_i), double(-G), W_i, n, W_g);
+        }
     }
 
     /** @brief Whether the ghost state is a value at the face (not a mirror of the cell) for gradients. */
@@ -234,6 +279,11 @@ struct BoundaryCondition {
             case Dispatch::WALL_HEAT_FLUX:
                 if (viscous && !modeled) {
                     FOR_I_DIM W_g[1 + i] = 2.0_r * data[1 + i] - W_i[1 + i];
+                    if (has(TRANSPIRATION)) {
+                        // The normal velocity crosses the wall
+                        const rtype w_n = dot<N_DIM>(data + 1, n);
+                        FOR_I_DIM W_g[1 + i] += 2.0_r * (u_n - w_n) * n[i];
+                    }
                     if (dispatch == Dispatch::WALL_ISOTHERMAL && wall_temperature) {
                         const rtype T_i = W_i[E] / (W_i[0] * R);
                         const rtype T_g = Kokkos::fmax(2.0_r * data[0] - T_i, 0.1_r * data[0]);
@@ -243,6 +293,7 @@ struct BoundaryCondition {
                 }
                 [[fallthrough]];
             case Dispatch::SYMMETRY:
+                if (has(TRANSPIRATION)) break;
                 FOR_I_DIM W_g[1 + i] = W_i[1 + i] - 2.0_r * u_n * n[i];
                 break;
             case Dispatch::STATE:
@@ -452,7 +503,7 @@ struct BoundaryData {
                (bcs(i_bc).type == BoundaryType::INLET_STAGNATION || bcs(i_bc).type == BoundaryType::INLET_MASS_FLOW);
     }
 
-    /** @brief Gas constant of the gas condition i_bc admits (stagnation and mass-flow inlets). */
+    /** @brief Gas constant of the gas condition i_bc admits (stagnation and mass-flow inlets, blowing walls). */
     KOKKOS_INLINE_FUNCTION
     double inflow_gas_constant(const int32_t i_bc) const {
         return mixture ? mixture_gas.gas_constant(BoundaryComposition{bc_Y, i_bc}) : double(R);
@@ -583,6 +634,12 @@ struct BoundaryData {
             mixture_inflow_W(i_bc, W_i, n, W_t, th_t);
         } else if (!characteristic && bc.has(BoundaryCondition::BACKFLOW) && dot<N_DIM>(W_i + 1, n) < 0.0_r) {
             mixture_backflow_W(i_bc, W_i, n, th_i[0], bc.data[N_DIM + 1], W_t, th_t);
+        } else if (bc.is_wall() && bc.has(BoundaryCondition::TRANSPIRATION)) {
+            const bool blown = bc.transpiration[0] > 0.0_r;
+            const rtype gamma_b = blown ? bc_thermo(i_bc, 0) : th_i[0];
+            bc.transpiration_W(W_i, n, th_i[0], gamma_b, rtype(blown ? inflow_gas_constant(i_bc) : 0.0), W_t);
+            th_t[0] = gamma_b;
+            th_t[1] = blown ? bc_thermo(i_bc, 1) : th_i[1];
         } else {
             bc.ghost_W(W_i, n, th_i[0], R, viscous, W_t, false);
             if (bc.type == BoundaryType::INLET_STATE && !characteristic) {
@@ -847,6 +904,12 @@ struct BoundaryData {
             for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = W_i[i];
             return;
         }
+        if (flux && bc.is_wall() && bc.has(BoundaryCondition::TRANSPIRATION)) {
+            const bool blown = mixture && bc.transpiration[0] > 0.0_r;
+            bc.transpiration_W(W_i, n, gamma, blown ? bc_thermo(i_bc, 0) : gamma,
+                               rtype(blown ? inflow_gas_constant(i_bc) : double(R)), W_g);
+            return;
+        }
         if (mixture && bc.has(BoundaryCondition::BACKFLOW) && !bc.is_characteristic()) {
             if (flux && dot<N_DIM>(W_i + 1, n) < 0.0_r) {
                 rtype th_g[2];
@@ -884,9 +947,10 @@ struct BoundaryData {
         } else if (bc.is_transmissive() || bc.type == BoundaryType::PARTITION) {
             return 0.0_r;
         } else {
-            ghost_W(i_face, W_c, n, W_g);
+            ghost_W(i_face, W_c, n, W_g, bc.is_wall() && bc.has(BoundaryCondition::TRANSPIRATION));
         }
-        rtype gamma_g = (mixture && bc.prescribes_composition()) ? bc_thermo(i_bc, 0) : gamma_c;
+        const bool blown = bc.is_wall() && bc.has(BoundaryCondition::TRANSPIRATION) && bc.transpiration[0] > 0.0_r;
+        rtype gamma_g = (mixture && (bc.prescribes_composition() || blown)) ? bc_thermo(i_bc, 0) : gamma_c;
         if (mixture && bc.has(BoundaryCondition::BACKFLOW) && !bc.is_characteristic() &&
             dot<N_DIM>(W_c + 1, n) < 0.0_r) {
             rtype th_g[2];

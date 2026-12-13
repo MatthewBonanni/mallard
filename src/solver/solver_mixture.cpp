@@ -749,10 +749,21 @@ void Solver::read_mixture_boundary(const Input & bound, BoundaryEntry & entry) c
     switch (entry.bc.type) {
         case BoundaryType::OUTLET_EXTRAPOLATION:
         case BoundaryType::SYMMETRY:
+        case BoundaryType::OUTLET_MASS_FLOW:
+            return;
         case BoundaryType::WALL_ADIABATIC:
         case BoundaryType::WALL_ISOTHERMAL:
         case BoundaryType::WALL_HEAT_FLUX:
-        case BoundaryType::OUTLET_MASS_FLOW:
+            if (entry.bc.has(BoundaryCondition::TRANSPIRATION) && entry.bc.transpiration[0] > 0.0_r) {
+                // The temperature and composition of the gas blown in
+                const Input & blown = bound.at("transpiration");
+                if (MixtureModel::composition_varies(blown)) {
+                    throw InputError(where + ".transpiration: the gas blown in is one composition; give X or Y as "
+                                     "constants, without expressions or a balance species.");
+                }
+                entry.T = static_cast<double>(entry.bc.transpiration[1]);
+                entry.Y = mixture_model->mass_fractions(blown, where + ".transpiration");
+            }
             return;
         case BoundaryType::OUTLET_PRESSURE:
             if (entry.bc.has(BoundaryCondition::AVERAGE)) unsupported("average = true");
@@ -811,7 +822,8 @@ void Solver::init_mixture_boundaries(const std::vector<std::array<uint32_t, 2>> 
         const BoundaryEntry & entry = boundary_entries[i_bc];
         const BoundaryType type = bcs[i_bc].type;
         if (type != BoundaryType::INLET_STATE && type != BoundaryType::INLET_STAGNATION &&
-            type != BoundaryType::INLET_MASS_FLOW && !bcs[i_bc].has(BoundaryCondition::BACKFLOW)) {
+            type != BoundaryType::INLET_MASS_FLOW && !bcs[i_bc].has(BoundaryCondition::BACKFLOW) &&
+            !(bcs[i_bc].has(BoundaryCondition::TRANSPIRATION) && bcs[i_bc].transpiration[0] > 0.0_r)) {
             continue;
         }
         const BoundaryFields * fields = boundary_fields[i_bc].get();

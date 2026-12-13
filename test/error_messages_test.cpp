@@ -443,6 +443,20 @@ TEST(ErrorMessages, BoundaryOptionsThatDontComposeNameBoth) {
                  {".convective.speed: missing; convective needs speed"});
     expect_parts(error("type = \"outlet_pressure\"\np = 1.0\nnscbc = { L = 1.0 }\nconvective = { speed = -1.0 }\n"),
                  {".convective.speed: must be positive"});
+    expect_parts(error("type = \"wall_adiabatic\"\ntranspiration = { T = 300.0 }\n"),
+                 {".transpiration.mass_flux: missing; transpiration needs mass_flux or mdot",
+                  "#transpiration-blowing-and-suction"});
+    expect_parts(error("type = \"wall_adiabatic\"\ntranspiration = { mass_flux = 1.0, mdot = 1.0, T = 300.0 }\n"),
+                 {".transpiration.mdot: goes with mass_flux: give one of them"});
+    expect_parts(error("type = \"wall_adiabatic\"\ntranspiration = { mass_flux = 1.0 }\n"),
+                 {".transpiration.T: missing; blowing needs T"});
+    expect_parts(error("type = \"wall_isothermal\"\nT = 300.0\ntranspiration = { mdot = -1.0, T = 300.0 }\n"),
+                 {".transpiration.T: doesn't apply to suction"});
+    expect_parts(error("type = \"wall_adiabatic\"\nwall_model = { model = \"equilibrium\" }\n"
+                       "transpiration = { mass_flux = -1.0 }\n"),
+                 {".wall_model: doesn't go with transpiration"});
+    expect_parts(error("type = \"symmetry\"\ntranspiration = { mass_flux = 1.0, T = 300.0 }\n"),
+                 {"`transpiration` doesn't apply to `symmetry`"});
     expect_parts(error("type = \"outlet_mass_flow\"\nmass_flux = " + u + "\n"),
                  {".mass_flux: is the mass flux out of the domain across each face, a number", "#outlet_mass_flow"});
     expect_parts(error("type = \"outlet_mass_flow\"\nmass_flux = 1.0\nmdot = 1.0\n"),

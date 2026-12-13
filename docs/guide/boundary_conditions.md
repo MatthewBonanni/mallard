@@ -42,7 +42,7 @@ See docs/guide/boundary_conditions.md#wall_isothermal.
 ```
 
 *Options* are keys that add a treatment to a type (`nscbc`, `average`,
-`turbulence`, `precursor`, `wall_model`); each type takes the options of its row in the
+`turbulence`, `precursor`, `wall_model`, `transpiration`); each type takes the options of its row in the
 [support matrix](#support-matrix).
 
 Rules:
@@ -81,9 +81,9 @@ where = "x >= 1/6"
 
 | `type` | Kind | Requires | Options | Use |
 |---|---|---|---|---|
-| [`wall_adiabatic`](#wall_adiabatic) | wall | — | `wall_model` | No-slip (`navier_stokes`) or slip (`euler`) wall without heat flux; `u` moves the wall |
-| [`wall_isothermal`](#wall_isothermal) | wall | `T` | `wall_model` | Wall at temperature `T` |
-| [`wall_heat_flux`](#wall_heat_flux) | wall | `q` | `wall_model` | Wall with heat flux `q` into the fluid |
+| [`wall_adiabatic`](#wall_adiabatic) | wall | — | `wall_model`, `transpiration` | No-slip (`navier_stokes`) or slip (`euler`) wall without heat flux; `u` moves the wall |
+| [`wall_isothermal`](#wall_isothermal) | wall | `T` | `wall_model`, `transpiration` | Wall at temperature `T` |
+| [`wall_heat_flux`](#wall_heat_flux) | wall | `q` | `wall_model`, `transpiration` | Wall with heat flux `q` into the fluid |
 | [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence` or `precursor` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
 | [`inlet_stagnation`](#inlet_stagnation) | inlet | `p0`, `T0` | `nscbc`, composition | Subsonic inflow from a plenum: the mass flow follows from the flow |
 | [`inlet_mass_flow`](#inlet_mass_flow) | inlet | `mass_flux` or `mdot`, `T` | `nscbc`, composition | Subsonic inflow at a fixed mass flow, whatever the inlet density |
@@ -108,20 +108,20 @@ this table with the parser's, and the notes match its errors). *u field*: `u`
 may be an expression of x, y, z, t, as a vector or a speed along `direction`
 ([values](#values-numbers-expressions-and-vectors)).
 
-| `type` | `nscbc` | `average` | `convective` | `backflow` | `turbulence` | `precursor` | `wall_model` | composition | u field | Not supported (yet) |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `wall_adiabatic` | — | — | — | — | — | — | ✓ | — | ✓ | `nscbc` and transpiration (blowing, suction) on walls: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `wall_isothermal` | — | — | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
-| `wall_heat_flux` | — | — | — | — | — | — | ✓ | — | ✓ | as `wall_adiabatic` |
-| `inlet_state` | ✓ | — | — | — | ✓ | ✓ | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `inlet_stagnation` | ✓ | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `inlet_mass_flow` | ✓ | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `outlet_pressure` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | `average` with `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `outlet_mass_flow` | — | — | — | — | — | — | — | — | — | `nscbc`, `backflow` |
-| `outlet_extrapolation` | — | — | — | — | — | — | — | — | — | |
-| `farfield` | — | — | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `symmetry` | — | — | — | — | — | — | — | — | — | |
-| `dirichlet` | — | — | — | — | — | — | — | — | ✓ | |
+| `type` | `nscbc` | `average` | `convective` | `backflow` | `turbulence` | `precursor` | `wall_model` | `transpiration` | composition | u field | Not supported (yet) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `wall_adiabatic` | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | `nscbc` on walls: [#565](https://github.com/MatthewBonanni/mallard/issues/565); `wall_model` with `transpiration` |
+| `wall_isothermal` | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | as `wall_adiabatic` |
+| `wall_heat_flux` | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | as `wall_adiabatic` |
+| `inlet_state` | ✓ | — | — | — | ✓ | ✓ | — | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_stagnation` | ✓ | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_mass_flow` | ✓ | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_pressure` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | `average` with `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_mass_flow` | — | — | — | — | — | — | — | — | — | — | `nscbc`, `backflow` |
+| `outlet_extrapolation` | — | — | — | — | — | — | — | — | — | — | |
+| `farfield` | — | — | — | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `symmetry` | — | — | — | — | — | — | — | — | — | — | |
+| `dirichlet` | — | — | — | — | — | — | — | — | — | ✓ | |
 
 Choosing:
 
@@ -179,8 +179,8 @@ direction = [1.0, 0.2]   # ...along a direction (normalized); default: each face
 ```
 
 A vector together with `direction` is an error. A wall speed needs its
-`direction` (the inward-normal default would be blowing, planned in
-[#565](https://github.com/MatthewBonanni/mallard/issues/565)), and `farfield`
+`direction` (the inward-normal default would push gas through the wall,
+which is [`transpiration`](#transpiration-blowing-and-suction)'s), and `farfield`
 takes a vector only. A `mass_flux` vector `m` flows along `m / |m|` with the
 flux `m . n_in` at each face; `mdot` stays a scalar total.
 
@@ -682,9 +682,7 @@ the three types differ in what they impose on the energy equation.
 | `u` | at rest | Wall velocity [m/s]: a vector, or a speed along `direction`; numbers or expressions of x, y, z, t (a rotating wall: `u = ["-omega * y", "omega * x"]`) |
 | `direction` | — | With a speed `u`: the direction the wall moves in (numbers or expressions of x, y, z, t) |
 | `wall_model` | none | A [wall model](#wall-models-wall_model) for this wall, with its own model and parameters |
-
-A wall moving along its own normal (blowing, suction) is not supported yet:
-planned as `transpiration` in [#565](https://github.com/MatthewBonanni/mallard/issues/565).
+| `transpiration` | none | Gas [blown in or drawn out](#transpiration-blowing-and-suction) through the wall at a given mass flux |
 
 ### `wall_adiabatic`
 
@@ -810,6 +808,42 @@ wall_model = { model = "equilibrium", exchange_cells = 3 }
 **Not supported:** gas mixtures, axisymmetric runs. Pitfalls:
 [LES guide](les.md#wall-models-wall_model); design:
 [wall models](../design/wall_model.md).
+
+### `transpiration`: blowing and suction
+
+A `transpiration` table lets gas cross a wall at a given mass flux: film
+cooling, effusion and porous walls (blowing), boundary-layer control
+(suction). The wall type still sets the heat conducted at the wall.
+
+```toml
+[[boundaries]]
+name = "plate"
+type = "wall_isothermal"
+T = 300.0
+transpiration = { mass_flux = 0.5, T = 300.0 }  # blowing [kg/(m^2 s)], at the gas's temperature
+# transpiration = { mdot = 0.01, T = 300.0 }    # or the wall's total [kg/s; per unit depth in 2D]
+# transpiration = { mass_flux = -0.5 }          # suction: negative, no T
+# transpiration = { mass_flux = 0.5, T = 300.0, X = { CO2 = 1.0 } }  # mixtures: the gas blown in
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mass_flux` or `mdot` | one required | Mass flux [kg/(m^2 s)] or its total over the wall [kg/s], positive into the domain; numbers |
+| `T` | required when blowing | Temperature of the gas blown in; not with suction |
+| `X` or `Y` | required when blowing a species mixture | Composition of the gas blown in, constants; flamelet gases take `Z` and `C` |
+
+- The mass crossing each face is exactly the target, as at
+  [`inlet_mass_flow`](#inlet_mass_flow) and
+  [`outlet_mass_flow`](#outlet_mass_flow): blown gas enters along the inward
+  normal, moving with the wall along it, at the pressure the interior's
+  outgoing acoustic wave sets; suction draws out the gas next to the wall.
+- Under `navier_stokes` the wall is no-slip along it, and the gas crosses it
+  at its own normal velocity.
+- With gas mixtures the blown gas brings its composition by the mass flux
+  alone: no species diffuse through the wall.
+
+**Not supported:** `wall_model` (its models assume that no gas crosses the
+wall), expressions for the mass flux or `T`.
 
 ## Inlets
 

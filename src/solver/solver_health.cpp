@@ -235,7 +235,7 @@ void Solver::init_health() {
         if (c1 >= 0 || c0 < 0 || static_cast<uint32_t>(c0) >= n_owned) continue;
         list.push_back(f);
         const BoundaryCondition & bc = bcs(face_bc(f));
-        if (!bc.is_wall() && bc.type != BoundaryType::SYMMETRY) permeable = true;
+        if (!bc.impermeable()) permeable = true;
     }
     permeable = comm::allreduce(static_cast<uint32_t>(permeable), comm::Op::MAX) > 0;
     const bool has_boundary = comm::allreduce(static_cast<uint64_t>(list.size()), comm::Op::SUM) > 0;

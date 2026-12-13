@@ -1,0 +1,39 @@
+# For the key catalog only (tools/dev/input_catalog.py): gas blown in through
+# one wall of a channel and drawn out through the other.
+
+[run]
+n_steps = 1
+
+[mesh]
+type = "cartesian"
+Nx = 4
+Ny = 8
+Nz = 2
+Lx = 0.002
+Ly = 0.01
+Lz = 0.001
+periodic = ["x", "z"]
+
+[initialize]
+p = 101325.0
+T = 300.0
+u = [0.0, 1.0, 0.0]
+
+[physics]
+type = "navier_stokes"
+gamma = 1.4
+p_ref = 101325.0
+T_ref = 300.0
+rho_ref = 1.177
+mu = 1.8e-5
+
+[[boundaries]]
+name = "bottom"
+type = "wall_isothermal"
+T = 300.0
+transpiration = { mdot = 2.4e-6, T = 300.0 }
+
+[[boundaries]]
+name = "top"
+type = "wall_adiabatic"
+transpiration = { mass_flux = -1.2 }

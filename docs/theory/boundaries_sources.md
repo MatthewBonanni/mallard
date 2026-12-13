@@ -35,6 +35,7 @@ $u_n = \mathbf{u}^L\cdot\mathbf{n}$, the exterior states $\mathbf{W}^b = [\rho, 
 - `outlet_pressure` with `average`: as `outlet_pressure` with $p^L + \Delta p$, $\Delta p$ the target minus the area average of the adjacent cells' pressure, updated at every stage (and $p \ge 10^{-3}p^L$);
 - `outlet_pressure` with `backflow`, where $u_n < 0$: eq. $\eqref{eq:outlet-backflow}$ with $p_0$ the back pressure $p_b$ (with `average`, $p^L + \Delta p$);
 - `outlet_mass_flow`: eq. $\eqref{eq:outlet-mass-flow}$, whose physical flux is the face's;
+- walls with `transpiration`: [below](#transpiration), whose physical flux is the face's;
 - `outlet_extrapolation`: the image-face state, below;
 - `outlet_pressure`, `inlet_state`, `inlet_stagnation` and `inlet_mass_flow` with `nscbc`: eq. $\eqref{eq:characteristic-boundaries-3}$.
 
@@ -256,6 +257,24 @@ one-sided wall gradients. In LES the wall faces carry the molecular fluxes
 only, with no SGS stress, heat or species flux. Walls with a wall model
 take a slip wall's exterior state and the model's stress and heat flux
 ([below](#coupling-to-the-les)).
+
+### Transpiration
+
+A wall with `transpiration` lets gas cross it at the mass flux $G$ into the
+domain (`mass_flux`, or `mdot` over the wall's area). Blowing ($G > 0$) takes
+the exterior state of eq. $\eqref{eq:inlet-mass-flow}$ at the temperature
+of the blown gas, flowing along $-\mathbf{n}$, plus the wall's tangential
+velocity $\mathbf{u}_w - (\mathbf{u}_w\cdot\mathbf{n})\mathbf{n}$; suction
+($G < 0$) that of eq. $\eqref{eq:outlet-mass-flow}$ with $-G$. The face flux
+is the physical flux $\mathbf{F}_n(\mathbf{W}^b)$, so each face carries
+exactly $G$. For gradients the ghost keeps the interior's normal velocity,
+$\mathbf{u}^b = 2\mathbf{u}_w - \mathbf{u}^L + 2(u_n - \mathbf{u}_w\cdot\mathbf{n})\mathbf{n}$
+(viscous) or $\mathbf{u}^L$ (inviscid), and the viscous wall flux takes
+$\mathbf{u}_w + (u_n - \mathbf{u}_w\cdot\mathbf{n})\mathbf{n}$ at the face:
+no slip along the wall, the crossing gas's own velocity across it. For gas
+mixtures the blown gas's mass fractions and $(\gamma, e_0)$ at its
+temperature are the exterior's, and species enter by the convective flux
+alone; species do not diffuse through the wall.
 
 ## Characteristic boundaries
 

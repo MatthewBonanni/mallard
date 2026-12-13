@@ -29,7 +29,7 @@
 
 const std::vector<BoundarySubtype> & boundary_subtypes() {
     using T = BoundaryType;
-    static const std::vector<std::string> wall = {"wall_model", "u-field"};
+    static const std::vector<std::string> wall = {"wall_model", "transpiration", "u-field"};
     static const std::vector<BoundarySubtype> table = {
         {T::WALL_ADIABATIC, {}, {"u", "direction"}, wall},
         {T::WALL_ISOTHERMAL, {"T"}, {"u", "direction"}, wall},
@@ -51,7 +51,8 @@ const std::vector<std::string> & boundary_option_keys(const std::string & option
     static const std::unordered_map<std::string, std::vector<std::string>> keys = {
         {"nscbc", {"nscbc"}},           {"average", {"average"}}, {"turbulence", {"turbulence"}},
         {"precursor", {"precursor"}},   {"wall_model", {"wall_model"}}, {"backflow", {"backflow"}},
-        {"convective", {"convective"}}, {"composition", {"X", "Y", "balance", "Z", "C"}}, {"u-field", {}},
+        {"convective", {"convective"}}, {"transpiration", {"transpiration"}},
+        {"composition", {"X", "Y", "balance", "Z", "C"}}, {"u-field", {}},
     };
     return keys.at(option);
 }
@@ -204,6 +205,42 @@ void read_backflow(const Input & entry, const std::string & where, BoundaryCondi
     bc.options = static_cast<uint8_t>(bc.options | BoundaryCondition::BACKFLOW);
 }
 
+void read_transpiration(const Input & entry, const std::string & where, BoundaryCondition & bc) {
+    const std::string anchor = "transpiration-blowing-and-suction";
+    const Input & table = entry.at("transpiration");
+    const std::string tw = where + ".transpiration";
+    if (!table.is_table()) {
+        fail(entry, where, "transpiration", "must be a table", "Write transpiration = { mass_flux = ..., T = ... }",
+             anchor);
+    }
+    if (entry.as_table().entries().contains("wall_model")) {
+        fail(entry, where, "wall_model", "doesn't go with transpiration: wall models assume that no gas crosses the wall",
+             "Resolve the wall, or remove transpiration", anchor);
+    }
+    const bool flux = table.contains("mass_flux"), total = table.contains("mdot");
+    if (flux == total) {
+        fail(table, tw, flux ? "mdot" : "mass_flux",
+             flux ? "goes with mass_flux: give one of them" : "missing; transpiration needs mass_flux or mdot",
+             "Give mass_flux [kg/(m^2 s)] or the total mdot [kg/s], positive to blow gas in and negative to draw it out",
+             anchor);
+    }
+    const rtype G = flux ? find_real(table, "mass_flux", dim::mass_flux) : find_real(table, "mdot", dim::mass_flow);
+    bc.transpiration[0] = G;  // mdot until the solver divides it by the wall's area
+    if (G > 0.0_r) {
+        if (!table.contains("T")) {
+            fail(table, tw, "T", "missing; blowing needs T, the temperature of the gas blown in",
+                 "e.g. transpiration = { mass_flux = 1.0, T = 300.0 }", anchor);
+        }
+        const rtype T = find_real(table, "T", dim::temperature);
+        if (!(T > 0.0_r)) fail(table, tw, "T", "must be positive", "", anchor);
+        bc.transpiration[1] = T;
+    } else if (table.as_table().entries().contains("T")) {
+        fail(table, tw, "T", "doesn't apply to suction, which draws out the gas next to the wall",
+             "Remove T, or make the mass flux positive to blow gas in", anchor);
+    }
+    bc.options = static_cast<uint8_t>(bc.options | BoundaryCondition::TRANSPIRATION);
+}
+
 } // namespace
 
 BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler & physics) {
@@ -296,8 +333,8 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
     }
     const bool vector_u = present("u") && input.at("u").is_array();
     if (bc.is_wall() && present("u") && !vector_u && !present("direction")) {
-        fail(input, where, "u", "is a speed, so the wall needs a direction to move along (a wall moving along its "
-                                "normal is " + PLANNED + ")",
+        fail(input, where, "u", "is a speed, so the wall needs a direction to move along (gas crossing the wall "
+                                "is transpiration's)",
              "Add direction = [...], or give u as a vector", anchor);
     }
     if (bc.type == BoundaryType::FARFIELD && present("u") && !vector_u) {
@@ -354,6 +391,7 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
     if (bc.has(NSCBC)) read_nscbc(input, where, bc);
     if (present("convective")) read_convective(input, where, bc);
     if (present("backflow")) read_backflow(input, where, bc);
+    if (present("transpiration")) read_transpiration(input, where, bc);
     bc.set_dispatch();
     return bc;
 }

@@ -1,0 +1,37 @@
+# For the key catalog only (tools/dev/input_catalog.py): a wall of a gas
+# mixture blowing in gas of its own composition.
+
+[run]
+n_steps = 1
+
+[mesh]
+type = "cartesian"
+Nx = 4
+Ny = 8
+Lx = 0.002
+Ly = 0.01
+periodic = ["x"]
+
+[initialize]
+p = 101325.0
+T = 300.0
+u = [0.0, 1.0]
+X = { N2 = 1.0 }
+
+[[boundaries]]
+name = "bottom"
+type = "wall_adiabatic"
+transpiration = { mass_flux = 1.2, T = 300.0, X = { O2 = 1.0 } }
+
+[[boundaries]]
+name = "top"
+type = "wall_adiabatic"
+transpiration = { mass_flux = -1.2 }
+
+[numerics]
+preset = "second_order"
+
+[physics]
+type = "euler"
+gas = "mixture"
+mechanism = "../../../../mechanisms/h2o2.yaml"

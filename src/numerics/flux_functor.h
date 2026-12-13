@@ -66,7 +66,7 @@ rtype face_upwind_fraction(const Kokkos::View<rtype *> & upwind, const BoundaryD
                            const int32_t c0, const int32_t c1, const uint32_t i_face) {
     if (c1 >= 0) return Kokkos::fmax(upwind(c0), upwind(c1));
     const BoundaryCondition & bc = boundaries.bcs(boundaries.face_bc(i_face));
-    return (bc.is_wall() || bc.type == BoundaryType::SYMMETRY) ? upwind(c0) : 1.0_r;
+    return bc.impermeable() ? upwind(c0) : 1.0_r;
 }
 
 /**
