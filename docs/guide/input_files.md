@@ -780,9 +780,10 @@ values name things the case defines elsewhere says what in `references`:
 whose `references` is `fields` (`write_data.fields`, `probes.fields`,
 `statistics.spectra.fields`). A key of a table that has a `type` lists the
 values of that type its entry had where the setup read it, `for_types` (`""`
-for an entry without one); in `docs/input-keys/`, a type in no key's
-`for_types` of its table is one no input exercises, whose keys are unknown
-rather than unread. A key the setup reads only when its entry sets another, or another's value,
+for an entry without one). It says where a key is known to apply, not where it
+does not: it holds only the types under which some input had setup read the key
+(a probe's `pivot` is read for every geometry, but only when the probe also sets
+`rotate` or `scale`), so a type missing from it may still read the key. A key the setup reads only when its entry sets another, or another's value,
 says which in `with`, any one of them sufficing: `[{"key": "region"}]` for
 `probes.copies`, `[{"key": "reductions", "value": "moment"}]` for
 `probes.moment_center`. A key that takes an expression lists

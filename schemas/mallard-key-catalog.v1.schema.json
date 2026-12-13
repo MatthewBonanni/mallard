@@ -33,7 +33,7 @@
         "values": {"type": "array", "items": {"type": "string"}, "description": "the values a string key accepts"},
         "form": {"enum": ["table", "array", "named"], "description": "a table's: table, array (of tables, [[boundaries]]) or named (entries under names the input chooses, as [regions] and X)"},
         "references": {"type": "string", "description": "what its values name: regions, zones, species, fields, particle_fields or field_products; an array that references fields is a field list"},
-        "for_types": {"type": "array", "items": {"type": "string"}, "description": "the values of its table's type it is read under, an empty string for an entry without one; a type in no key's for_types of its table is one no input of the catalog exercised: unknown, not unread"},
+        "for_types": {"type": "array", "items": {"type": "string"}, "description": "the values of its table's type under which the setup has read it (an empty string for an entry without one): where it is known to apply, not a complete list; a type missing from it may still read the key, so a client must not hide a key on this list alone"},
         "with": {"type": "array", "items": {"type": "object", "required": ["key"], "properties": {"key": {"type": "string"}, "value": {"type": "string"}}}, "description": "it is read only when its entry sets one of these keys, or, with value, gives the key that value or a list that holds it"},
         "when": {"type": "string", "description": "when it applies, in words"},
         "set": {"type": "boolean", "description": "with an input: whether the input sets it"},

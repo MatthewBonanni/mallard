@@ -19,8 +19,8 @@ tables, or named: a table any input shows reading a key it lacks is a table), th
 variables of the expressions it takes (without those of one case's species or
 data; per build in expression_by_dim when the builds differ), what its values name
 ("references": regions, zones, species, fields, ...), the values of its table's type
-it is read under ("for_types", "" for an entry without one: a type no input exercises
-is in no key's), the conditions on its entry it is read under ("with"),
+some input had it read under ("for_types", "" for an entry without one; known to apply,
+not complete), the conditions on its entry it is read under ("with"),
 the builds (2D, 3D) whose setup read it, and the inputs that set it. A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
