@@ -507,7 +507,8 @@ void Solver::init_boundaries() {
             BoundaryEntry total = e;
             total.mass_flow = MassFlowInput{.given = true, .mdot = double(bcs.back().transpiration[0])};
             BoundaryCondition uniform;
-            mass_flow_inlet_fluxes(total, dirichlet.faces, uniform, timed_profile);
+            MassFlowProfile constant;
+            mass_flow_inlet_fluxes(total, dirichlet.faces, uniform, constant);
             bcs.back().transpiration[0] = uniform.data[N_DIM + 1];
         }
         for (size_t k = 0; k < dirichlet.faces.size(); k++) {
