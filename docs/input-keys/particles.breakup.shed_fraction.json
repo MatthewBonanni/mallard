@@ -1,8 +1,10 @@
 {
  "default": "0.03",
+ "description": "(`\"kh_rt\"`) Stripped mass that leaves as a child parcel, as a fraction of the parcel's mass when stripping began, between 0 and 1, default 0.03",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesbreakup",
  "set_in": [],
  "type": "number"
 }

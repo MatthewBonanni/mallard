@@ -1,8 +1,10 @@
 {
  "default": "0.1",
+ "description": "(`\"kh_rt\"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT`, default 0.1",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesbreakup",
  "set_in": [],
  "type": "number"
 }

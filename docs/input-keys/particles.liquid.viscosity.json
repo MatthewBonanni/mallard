@@ -1,5 +1,5 @@
 {
- "description": "The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`)",
+ "description": "The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`) and breakup (viscosity and surface tension). Default the fluid's tables, else none (`nan`)",
  "dimension": "dynamic viscosity (kg m^-1 s^-1)",
  "dims": [
   2,
