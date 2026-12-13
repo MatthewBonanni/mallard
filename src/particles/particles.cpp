@@ -566,7 +566,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
         dispersion_column = start.first_quantity;
         start.first_quantity += N_DIM + 1;
         dispersion.seed = find_value_or<uint64_t>(table, "seed", 0);
-        dispersion.Sc_t = static_cast<double>(LES::from_input(input).Sc_t);
+        dispersion.Sc_t = static_cast<double>(LES::from_input(input, true).Sc_t);
     }
     sort_interval = find_value_or<uint64_t>(table, "sort_interval", 10);
     quantities.init(table, regions, start.first_quantity, R > 0.0 || is_droplet);
