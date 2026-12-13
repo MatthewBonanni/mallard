@@ -826,6 +826,8 @@ transpiration = { mass_flux = 0.5, T = 300.0 }  # blowing [kg/(m^2 s)], at the g
 # transpiration = { mass_flux = 0.5, T = 300.0, X = { CO2 = 1.0 } }  # mixtures: the gas blown in
 ```
 
+*Used in:* no example yet.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `mass_flux` or `mdot` | one required | Mass flux [kg/(m^2 s)] or its total over the wall [kg/s], positive into the domain; numbers |
