@@ -70,7 +70,7 @@ std::string point(const std::array<double, N_DIM> & x) { return quality_point(x)
 // The case's mesh as the flow's partition sees it: the solids' cells are partitioned on their own
 MeshBlock flow_mesh_block(const Input & input, const ConjugateHeatTransfer * conjugate) {
     MeshBlock block = read_mesh_block(input);
-    return conjugate ? conjugate->flow_block(block) : block;
+    return conjugate ? conjugate->flow_block(block, true) : block;
 }
 
 std::vector<CheckPeriodic> periodic_summary(const Mesh & mesh);

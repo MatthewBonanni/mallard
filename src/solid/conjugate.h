@@ -47,8 +47,11 @@ class ConjugateHeatTransfer {
          */
         MeshBlock split(const MeshBlock & block, bool distributed, bool nccl);
 
-        /** @brief The flow's part of the case's whole block, as split builds it on one rank (no solids' mesh). */
-        MeshBlock flow_block(const MeshBlock & block) const;
+        /**
+         * @brief The flow's part of a block, as split builds it (no solids' mesh): without the cells of the
+         *        solids' zones it has (whole: one rank holds the mesh; collective otherwise).
+         */
+        MeshBlock flow_block(const MeshBlock & block, bool whole) const;
 
         /**
          * @brief Pair the flow's interface faces (of owned and halo cells) with the
@@ -107,9 +110,6 @@ class ConjugateHeatTransfer {
         void send_heat_flows();
 
     private:
-        /** @brief Per cell zone of the block: 1 for the solids' zones. */
-        std::vector<uint8_t> solid_zones(const MeshBlock & block) const;
-
         SolidSetup setup;
         std::shared_ptr<Mesh> mesh;  // the solids'
         Distribution distribution;

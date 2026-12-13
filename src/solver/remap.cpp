@@ -24,6 +24,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "comm.h"
+#include "conjugate.h"
 #include "distributed_mesh.h"
 #include "input.h"
 #include "log.h"
@@ -122,8 +123,10 @@ double weight(const Point & x, bool axisymmetric) { return axisymmetric ? x[1] :
 
 int halo_layers(uint8_t degree) { return std::max((degree + 1) / 2 + 1, int(degree)); }
 
-std::shared_ptr<Mesh> source_mesh(const Input & input, uint8_t degree) {
-    DistributedMesh setup(read_mesh_block(input), Mesh::periodic_pairs(input));
+std::shared_ptr<Mesh> source_mesh(const Input & input, uint8_t degree, const ConjugateHeatTransfer * solids) {
+    MeshBlock block = read_mesh_block(input);
+    if (solids) block = solids->flow_block(block, comm::size() == 1);
+    DistributedMesh setup(std::move(block), Mesh::periodic_pairs(input));
     setup.distribute(partition_multijagged(setup, comm::size()));
     Distribution dist;
     return std::move(setup).build_local_mesh(halo_layers(degree), dist);
@@ -728,13 +731,14 @@ void read(const Input & input) {
     Mesh::periodic_pairs(r.source_input);
 }
 
-RestartData remap_restart(const Input & input, const Mesh & target, bool axisymmetric, Report & report) {
+RestartData remap_restart(const Input & input, const Mesh & target, bool axisymmetric, Report & report,
+                          const ConjugateHeatTransfer * solids) {
     Request request = read_request(input);
     const std::string & file = request.file;
     Options & options = request.options;
     options.axisymmetric = axisymmetric;
     const Input & source_input = request.source_input;
-    const std::shared_ptr<Mesh> source = source_mesh(source_input, options.degree);
+    const std::shared_ptr<Mesh> source = source_mesh(source_input, options.degree, solids);
     if (source->is_rotational()) {
         throw InputError("initialize: type = \"remap\" takes a source mesh with translational periodicity only; "
                          "its fit across a rotational pair would need the neighbors' moments and vectors turned.");
