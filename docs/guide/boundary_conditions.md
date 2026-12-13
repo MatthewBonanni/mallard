@@ -608,7 +608,7 @@ Pitfalls:
 
 A profile file may describe itself, so that it is read correctly without
 repeating its description in every input: a comment line `# mallard-profile`
-before its header holds a JSON object whose keys are the defaults of the
+above or under its header holds a JSON object whose keys are the defaults of the
 entry's keys, and a record of where the data come from.
 
 ```
@@ -628,10 +628,15 @@ d,u,uu
 
 With it, the entry needs only its name and file, and `turbulence = {profile
 = "bl.csv", ...}` reads a described precursor profile at the wall distance of
-any inlet. [`tools/setup/profiles.py`](../../tools/README.md#profilespy-profile-files-for-inlets)
+any inlet. `mallard post average --homogeneous` describes the profiles it
+writes, under their header (where CSV readers that take the first line as the
+header skip it): their coordinates, the SI unit of each column and the
+snapshots they average, so that a precursor's statistics rescale with `scale`
+as they are ([Statistics](statistics.md#averages-of-saved-snapshots-mallard-post-average)).
+[`tools/setup/profiles.py`](../../tools/README.md#profilespy-profile-files-for-inlets)
 writes described files from analytic laws (power law, laminar channel or
-pipe, Spalding's law of the wall), adds the metadata to a measured table or a
-`mallard post average` profile, rescales a file and checks one.
+pipe, Spalding's law of the wall), adds the metadata to a measured table,
+rescales a file and checks one.
 
 **Rescaling.** `scale` gives new scales, and every column is multiplied by
 the ratio of each scale to the data's `reference` (the entry's, else the
@@ -1284,7 +1289,7 @@ axis = [0.0, 0.0, 1.0]
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
 [`vortex_ring_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#vortex-ring-3d)
-and 22 more.
+and 23 more.
 
 Rules: zone B must match zone A node for node (to 1e-6 of the zones' shortest
 edge) after the translation or rotation, and a node without a partner is
@@ -1408,7 +1413,7 @@ bitwise the same on any number of ranks and across restarts.
 | Key | Default | Meaning |
 |---|---|---|
 | `reynolds_stress` | required (or `profile`) | `[R_xx, R_yy, R_zz, R_xy, R_xz, R_yz]` (2D: `[R_xx, R_yy, R_xy]`), numbers or expressions |
-| `profile` | — | Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the name of a `[[boundaries.data]]` entry with the columns `MEAN_U_*` and `COV_U_*_U_*`, or a CSV of plane averages (`mallard post average --homogeneous`) |
+| `profile` | — | Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the name of a `[[boundaries.data]]` entry with the columns `MEAN_U_*` and `COV_U_*_U_*`, or a CSV of plane averages (`mallard post average --homogeneous`, which describes its coordinates and units) |
 | `length_scale` | required | Integral length: one number, one per direction, or one list per component |
 | `convection_velocity` | mean inflow speed (at `t = 0`) | `U_c` of Taylor's hypothesis |
 | `seed` | 1 | Random seed |
@@ -1446,9 +1451,13 @@ covariance in either order, zero if missing) that `mallard post average
 --statistics --homogeneous` writes. It names a [`[[boundaries.data]]`](#profiles-from-data)
 entry of the inlet, read like any other: in the wall distance of a turned
 inlet, in millimeters, rescaled to another thickness and velocity. Or it names
-the file itself, read as such an entry with its defaults (the first column is
-the coordinate, named `x`, `y`, `z` (`X`, `Y`, `Z`, as `post average` writes
-them) or like a local coordinate, with linear interpolation):
+the file itself, read as such an entry with its defaults (the coordinates of
+its metadata, else its first column, named `x`, `y`, `z` (`X`, `Y`, `Z`) or
+like a local coordinate, with linear interpolation). `post average` records
+each column's unit, so the entry may rescale a precursor's statistics with
+`scale` and the precursor's own scales as `reference`, e.g. `reference =
+{length = 1.0, velocity = 1.0}` for a channel of half height 1 m and bulk
+velocity 1 m/s:
 
 ```toml
 [boundaries.turbulence]
@@ -1507,7 +1516,7 @@ start_time = 40.0       # skip the precursor's spin-up
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel).
 
 An `inlet_state` with `nscbc` and a `[boundaries.precursor]` table takes its
-velocity from planes a precursor run wrote: a periodic channel, pipe or
+velocity (and, if asked, its temperature or density) from planes a precursor run wrote: a periodic channel, pipe or
 boundary layer whose turbulence is in equilibrium. The turbulence enters with
 the precursor's statistics, correlations and spectra, solenoidal, where
 [synthetic turbulence](#synthetic-turbulence-turbulence) has only the
@@ -1529,11 +1538,16 @@ bilinearly to its faces and linearly in time
 | `mean_scale` | 1 | Factor on the record's time mean at each point |
 | `fluctuation_scale` | 1 | Factor on the fluctuations about it |
 | `translate` | `[0, 0, 0]` | Where the planes' points land on the inlet: a face at `x` reads the planes at `x - translate` |
+| `rotate` | none | Turns the planes onto an inlet normal to no axis (or another axis): 2D an angle in degrees, counterclockwise; 3D `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`; the velocity turns with them |
+| `pivot` | `[0, 0, 0]` | The center of `rotate` |
+| `fields` | `["U"]` | What the planes set: the velocity `"U"`, and the temperature `"T"` or the density `"RHO"` |
 
-- **Geometry.** The planes and the inlet are normal to the same coordinate
-  axis; the inlet may lie anywhere along it. Each face reads the planes at its
-  center's transverse coordinates (less `translate`), within half a spacing
-  of their edges. The plane's grid may differ from both meshes: sample it at
+- **Geometry.** The planes are normal to a coordinate axis, and so is the
+  inlet unless `rotate` turns the planes onto it; the inlet may lie anywhere
+  along its normal. The planes' point `q` lands at
+  `x = R (q - pivot) + pivot + translate`, `R` the rotation: each face reads
+  the planes at its center carried back, within half a spacing of their
+  edges, and the planes' velocity turned by `R` is its target. The plane's grid may differ from both meshes: sample it at
   least as finely as the coarser of them. A plane across a periodic direction
   includes both ends of the period.
 - **Time.** The planes must be evenly spaced: write them with
@@ -1545,12 +1559,20 @@ bilinearly to its faces and linearly in time
   record's end into its start over `blend_time` with weights that keep the
   variance of the fluctuations. A loop repeats the turbulence: for
   statistics, record longer than the main run's averaging window.
-- **Velocity only.** The planes set the target velocity of the
-  [characteristic inlet](#nscbc-characteristic-boundaries); the inlet's `p`
-  and `T` stay its own, and `u` is not given. `mean_scale` sets another
-  bulk velocity, `fluctuation_scale` another turbulence intensity.
+- **Velocity, and temperature or density.** The planes set the target
+  velocity of the [characteristic inlet](#nscbc-characteristic-boundaries),
+  and `u` is not given. `mean_scale` sets another bulk velocity,
+  `fluctuation_scale` another turbulence intensity. With
+  `fields = ["U", "T"]` (or `"RHO"`) the planes also set the target
+  temperature (or density) of each face: the record's mean plus
+  `fluctuation_scale` times its fluctuation, which carries a heated
+  precursor's temperature fluctuations in. The inlet's `p` stays its own, and
+  its `T` sets its gas constant; a density target is a temperature target
+  `T = p / (R rho)` at the inlet's `p`. The precursor's plane probe must record
+  the field (`fields = ["U", "T"]`). Single gases only: a mixture's inlet keeps
+  its own `T`.
 - **Memory.** Every plane is held on each device with inlet faces: 8 bytes ×
-  components × points × planes (100 MB for 1,000 planes of 65 × 65 points in
+  components (one more with `T` or `RHO`) × points × planes (100 MB for 1,000 planes of 65 × 65 points in
   3D). Thin the record (`time_interval`) or the grid if that is too much.
 - **Ranks, restarts and step graphs.** Every rank reads the same files and
   evaluates its own faces from the device's time: the run is bitwise the same
@@ -1600,5 +1622,5 @@ the replacement. `mallard input upgrade old.toml > new.toml` rewrites them, keep
 ## See also
 
 - [Input reference: `[[boundaries]]`](../input.md#boundaries), [`[boundaries.turbulence]`](../input.md#synthetic-turbulence-boundariesturbulence), [`[boundaries.precursor]`](../input.md#precursor-inflow-boundariesprecursor)
-- [Numerical methods: boundary conditions](../numerics/overview.md#boundary-conditions)
+- [Theory: boundary conditions and sources](../theory/boundaries_sources.md)
 - Design notes: [characteristic boundaries and sponges](../design/nscbc.md), [inlets](../design/inlets.md), [synthetic inflow](../design/synthetic_inflow.md)

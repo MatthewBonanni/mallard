@@ -79,8 +79,7 @@ def grid(studies):
             for s in [s for s in studies if s["cells"] == c]:
                 h = [1.0 / n for n in s["n"]]
                 ls = "--" if "least squares" in s["method"] else "-"
-                ax.loglog(h, s["errors"], "o", ls=ls, color=col[s["method"]], ms=4,
-                          label=f"{verification.fmt_order(s['order'])} ({s['design']:g})")
+                ax.loglog(h, s["errors"], "o", ls=ls, color=col[s["method"]], ms=4)
                 x0, x1 = h[0], h[-1]
                 y0 = s["errors"][0] * 1.6
                 ax.plot([x0, x1], [y0, y0 * (x1 / x0) ** s["design"]], ls=(0, (2, 3)), color=col[s["method"]],
@@ -92,8 +91,6 @@ def grid(studies):
             ticks = sorted({n for s in studies if s["cells"] == c for n in s["n"]})
             ax.set_xticks([1.0 / n for n in ticks])
             ax.set_xticklabels([f"1/{n:g}" for n in ticks])
-            ax.legend(fontsize=9, loc="best", title="order (design)", title_fontsize=9, frameon=True,
-                      facecolor=P["bg"], edgecolor="none", framealpha=0.85)
         for ax in list(axes.flat)[len(cells):]:
             ax.axis("off")
         for ax in axes[:, 0]:

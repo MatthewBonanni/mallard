@@ -1,0 +1,8 @@
+{
+ "description": "What the planes set: `\"U\"` (the velocity, always) and `\"T\"` (target temperature) or `\"RHO\"` (target density, as the temperature `p / (R rho)` at the inlet's `p`): the record's mean plus `fluctuation_scale` times its fluctuation; single gases only. Default `[\"U\"]`",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
+ "set_in": []
+}
