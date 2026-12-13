@@ -180,7 +180,7 @@ would not use 4 GPUs well. Rules of thumb for choosing the ranks:
 - **GPUs:** one rank per GPU, and enough cells per GPU to keep it busy:
   at 1M cells per GPU, 2D TENO-E scales at 93% from 1 to 16 GPUs, while a
   1M-cell mesh on 16 GPUs (62,500 cells each) runs at 39% efficiency
-  ([Multi-GPU scaling](../guide/parallel.md#multi-gpu-scaling)). Below a few
+  ([Multi-GPU scaling](../guide/performance.md#multi-gpu-scaling)). Below a few
   hundred thousand cells per GPU, use fewer GPUs.
 - **Memory:** `--memory` (a GPU such as `a100-80`, or a size per rank) gives
   the fewest GPUs the mesh fits on and the most cells per GPU, from the peak
@@ -236,7 +236,7 @@ by itself, the one nearest the rank's cores: there is nothing to set but one
 rank per GPU and the core binding the scripts already do. If the placement
 wastes hardware (two ranks on one GPU, a rank's cores on the other socket from
 its GPU, more threads than cores), warnings follow the table, each with its
-usual cause and fix in [GPUs and cores](../guide/parallel.md#gpus-and-cores).
+usual cause and fix in [the rank report](../guide/parallel.md#the-rank-report).
 macOS cannot bind processes to cores, hence the `-` here.
 
 `mallard check` before a long job, and the rank report in its first minute,
@@ -573,16 +573,17 @@ and add a `[[write_data]]` restart writer to the input as in section 1. Then:
 - **PBS:** `pbs.sh` does the same, with a timer for the walltime since PBS
   warns too late to write a restart.
 - **Kubernetes:** `kubernetes_job.yaml` runs one pod with several GPUs on a
-  persistent volume. The manifests in [`docs/guide/k8s/`](../guide/k8s) add a
-  `Job` that copies the examples to the volume and an `MPIJob` (Kubeflow MPI
-  Operator) over several nodes; [Kubernetes](../guide/running.md#kubernetes)
+  persistent volume (`kubernetes_pvc.yaml`), `kubernetes_files.yaml` copies
+  cases in and results out, and `kubernetes_mpijob.yaml` (Kubeflow MPI
+  Operator) runs over several nodes; [Kubernetes](../guide/running.md#kubernetes)
   describes them.
 
 In each, check the rank report in the first minute (one rank per GPU, no
 warnings), then follow the progress rows or `mallard ctl status` as above, and
 read the run health at the end of each job.
-[Running on clusters](../guide/parallel.md#running-on-clusters) has the
-scripts' details: signals, grace periods and binding with other MPIs.
+[Job scripts](../guide/running.md#job-scripts) has the scripts' details:
+signals and grace periods; [GPUs and cores](../guide/parallel.md#gpus-and-cores)
+has binding with other MPIs.
 
 ## 7. Things to try
 

@@ -6,6 +6,7 @@ import gc
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 
 import numpy as np
@@ -130,6 +131,57 @@ def test_mesh_files():
     assert np.all(g.points[:, 2] == 0) and g.offsets[-1] == g.connectivity.size
 
 
+def test_to_xarray_gives_each_field_its_dimensions_and_cf_attributes(run):
+    pytest.importorskip("xarray")
+    f = mallard.open(run / "snapshots_series.vtkhdf")
+    ds = f.to_xarray()
+    assert list(ds.data_vars) == list(f.fields)
+    assert ds["RHO"].dims == ("time", "cell") and ds["RHO"].attrs == {"units": "kg m-3", "long_name": "density"}
+    assert ds["U"].dims == ("time", "cell", "component") and list(ds["component"].values) == ["x", "y", "z"]
+    np.testing.assert_array_equal(ds["time"], f.times)
+    assert ds["time"].attrs["units"] == "s" and list(ds["step"].values) == [0, 1]
+    np.testing.assert_array_equal(ds["U"].isel(time=0), f.read("U", 0))
+    np.testing.assert_array_equal(ds["RHO"].sel(time=f.times[-1]), f.read("RHO"))
+    assert ds.attrs["kind"] == "snapshot" and list(f.to_xarray(["P"]).data_vars) == ["P"]
+
+
+def test_to_xarray_of_probes_tables_and_meshes(run):
+    pytest.importorskip("xarray")
+    probe = mallard.open(run / "snapshots_probe.h5")
+    assert probe.to_xarray()["RHO"].dims == ("time", "point")
+    table = mallard.open(run / "snapshots_probe.csv")
+    ds = table.to_xarray()
+    assert ds["RHO"].dims == ("row",) and "time" not in ds.coords
+    np.testing.assert_array_equal(ds["RHO"], table.read_all("RHO"))
+    with pytest.raises(ValueError, match="mesh file"):
+        mallard.open(os.path.join(FORMATS, "v0.8.0", "mesh.h5"), dim=2).to_xarray()
+
+
+def test_to_xarray_without_xarray_names_the_extra(run, monkeypatch):
+    monkeypatch.setitem(sys.modules, "xarray", None)
+    with pytest.raises(ImportError, match=r"mallard-python\[xarray\]"):
+        mallard.open(run / "snapshots_series.vtkhdf").to_xarray()
+
+
+def test_without_mallard_errors_name_the_wheels_and_pure_readers_still_work(monkeypatch):
+    from mallard import vtu
+    monkeypatch.delenv("MALLARD_LIBRARY", raising=False)
+    monkeypatch.delenv("MALLARD_EXECUTABLE", raising=False)
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(mallard._lib, "_search_dirs", lambda: [])
+    mallard._lib.libraries.cache_clear()
+    try:
+        d = os.path.join(FORMATS, "v0.10.0")
+        with pytest.raises(RuntimeError, match="uv pip install mallard-python"):
+            mallard.open(os.path.join(d, "snapshots_series.vtkhdf"))
+        with pytest.raises(RuntimeError, match="uv pip install mallard-solver"):
+            mallard.info(os.path.join(d, "snapshots_series.vtkhdf"))
+        points = vtu.read_vtu_cells(os.path.join(d, "snapshots_vtu_000000.vtu"))[0]
+        assert points.shape[1] == 3 and len(points) > 0
+    finally:
+        mallard._lib.libraries.cache_clear()
+
+
 def test_reads_view_the_readers_memory(run):
     def owner(a):
         while isinstance(a, np.ndarray):
@@ -226,6 +278,23 @@ def test_post_average(run, tmp_path):
                                output=tmp_path / "one", threads=2, cwd=run)
     assert [s["snapshot"]["step"] for s in one["snapshots"]] == [1]
     assert one["window"]["start"] == 0 and one["snapshots"][0]["weight"] == pytest.approx(one["window"]["end"])
+
+
+def test_post_signal(tmp_path):
+    t = 0.05 * np.arange(2000)
+    path = tmp_path / "probe.csv"
+    with open(path, "w") as f:
+        f.write("step,t,U_Y\n# units: 1,s,m s-1\n")
+        for i, ti in enumerate(t):
+            f.write(f"{i},{float(ti)!r},{float(0.4 * np.sin(2 * np.pi * 0.5 * ti))!r}\n")
+    report = mallard.post.signal(path, "U_Y", segment=20, strouhal="1,2")
+    assert report["schema"] == "mallard-signal" and report["units"] == "m s-1"
+    assert report["spectrum"]["peak"]["f"] == pytest.approx(0.5, abs=1e-3)
+    assert report["spectrum"]["peak"]["St"] == pytest.approx(0.25, abs=1e-3)
+    assert report["spectrum"]["units"]["psd"] == "m2 s-1"
+    with pytest.raises(mallard.CommandError) as error:
+        mallard.post.signal(path, "U_X")
+    assert error.value.returncode == 1 and "did you mean" in error.value.stderr
 
 
 def test_report(logged_run, tmp_path):

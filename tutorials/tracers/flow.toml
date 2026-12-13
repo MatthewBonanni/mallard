@@ -1,0 +1,62 @@
+# The flow of the tracers tutorial (2D build, Navier-Stokes): the cylinder
+# tutorial's wake at Re = 100 and Mach 0.2, run to saturated shedding at
+# t = 60 and written to a restart file, where input.toml adds the tracers.
+# Tutorial: docs/tutorials/tracers.md. Mesh: gmsh ../cylinder/cylinder.geo -2 -o cylinder.msh
+#
+# Units as in the cylinder tutorial: D = 1, free-stream density and sound
+# speed 1, U = 0.2, p = T = 1 / gamma, mu = 0.002. One shedding period is
+# about 30 time units.
+
+[run]
+t_stop = 60.0
+cfl = 1.0
+
+[mesh]
+type = "file"
+filename = "cylinder.msh"
+
+[initialize]
+type = "analytical"
+rho = "1.0"
+u = ["0.2 * (1 - exp(-4 * (x^2 + y^2 - 0.25)))",
+     "0.1 * exp(-((x - 1.5)^2 + y^2))"]
+p = "0.7142857142857143"
+
+[[boundaries]]
+name = "cylinder"
+type = "wall_adiabatic"
+
+[[boundaries]]
+name = "farfield"
+type = "farfield"
+u = [0.2, 0.0]
+p = 0.7142857142857143
+T = 0.7142857142857143
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+check_nan = true
+
+[numerics.face_reconstruction]
+type = "TENO"
+order = 3
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 0.7142857142857143
+T_ref = 0.7142857142857143
+rho_ref = 1.0
+mu = 0.002
+Pr = 0.72
+
+[output]
+check_interval = 2000
+
+# One restart file, at the end: solut/flow_<step>.restart
+[[write_data]]
+prefix = "./solut/flow"
+format = "restart"
+time_interval = 60.0

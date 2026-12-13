@@ -1,6 +1,6 @@
 # Characteristic boundary conditions and sponge layers
 
-Status: implemented (`outlet_pressure` with `nscbc`, `inlet_state` with `nscbc`, `[[sponges]]`).
+Status: implemented (`outlet_pressure`, `inlet_state`, `inlet_stagnation` and `inlet_mass_flow` with `nscbc`, `[[sponges]]`).
 
 Flame, jet and wake simulations need open boundaries that let acoustic waves,
 vortices and flames leave without reflecting. They must also hold a mean
@@ -389,6 +389,73 @@ The same holds in the case of #1179, the V11 mixing layer: its run with
 Turbulent inlets had `beta = 0` before for another reason: the target's own
 incoming wave already carries the target's transverse terms
 ([synthetic_inflow.md](synthetic_inflow.md)).
+
+## Stagnation and mass-flow inlets
+
+`inlet_stagnation` and `inlet_mass_flow` with `nscbc` use the face state and
+the exterior state of `inlet_state` with `nscbc`. What changes is the target
+of the incoming wave, and how the ghost gets its temperature and direction.
+
+**Incoming wave.**
+
+```
+dw-/dt = K Z (u_b + G R T / p_b) - beta T-         (inlet_mass_flow)
+dw-/dt = -K (p_b - p_s(u_b)) - beta T-             (inlet_stagnation)
+```
+
+- `G R T / p_b` is the inflow speed of the target mass flux `G` at the
+  face's density `p_b / (R T)`.
+- `p_s(u_b)` is the pressure on the isentrope through (`T0`, `p0`) at the
+  face's speed along the inlet's direction `d`, `V = u_b / (d . n)`, from
+  `h(T) = h(T0) - V^2 / 2`. The face settles where its stagnation pressure is
+  `p0`.
+- Both relax at about `K`: a change `delta` of `w-` changes the relaxation
+  term by `-K delta (1 + gamma M) / 2` (mass flow) and
+  `-K delta (1 + M / |d . n|) / 2` (stagnation).
+
+Its stagnation pressure relaxes at about `K`, but its speed does not: a
+velocity error `du` at the face's pressure moves `p0` by only `rho u du`,
+so a uniform error in the duct's speed decays at about `K M` (0.14 for
+`K = 0.9`, `M = 0.3`, as measured in the duct test). This is the inlet
+holding `p0`, as it should; the plain stagnation inlet corrects the speed
+through its reflections instead.
+
+The stagnation inlet relaxes its pressure, not its velocity, toward the
+target. In velocity form, `K Z (u_b - u_s(p_b))`, the rate would be
+`K / M` at low Mach numbers, and stiff. In pressure form it is that of an
+outlet's, as in the stagnation inlet of
+[Odier et al. (2019)](../references.md#odier-2019).
+
+**Ghost state.** The acoustic waves give the ghost's `p_g` and `u_n,g` as at
+any characteristic face. The ghost then flows along `d` at `V = u_n,g / (d . n)`,
+at the temperature `T` (mass flow) or at the `T` of `h(T) = h(T0) - V^2 / 2`
+(stagnation), and at the density `p_g / (R T)` of the inlet's gas. Gas
+mixtures take `[gamma, e0]` at that temperature. The stagnation ghost's total
+enthalpy is therefore exactly `h(T0)`, whatever the waves do; its mass flux
+follows the waves, as an outlet's pressure does. The face flux is a Riemann
+flux, as at every characteristic face, not the physical flux of the ghost
+that `inlet_mass_flow` without `nscbc` uses: that flux is what holds the mass
+flux exactly, and also what reflects.
+
+Neither inlet imposes supersonic inflow (they are subsonic conditions
+without `nscbc` too), and `sigma_T`, `sigma_t` do not apply.
+
+**Validation** (`NSCBCTest.StagnationAndMassFlowInlets*`, the inlet tests
+and `MPITest.CharacteristicBoundariesAndSpongesMatchSerial*`):
+
+- A pulse leaving through the inlet at M = 0.1 (the pulse test above, MUSCL,
+  `sigma = 0`) reflects 0.22%. Without `nscbc` the inlets reflect 80% and
+  74%, against `(1 - M) / (1 + M) = 82%` (stagnation) and
+  `(1 - gamma M) / (1 + gamma M) = 75%` (mass flow) in linear theory.
+- A duct started at a third of the inflow (M = 0.1 against a target of 0.3,
+  `sigma = 1`) reaches the uniform flow of the target: within 2e-9 for the
+  mass-flow inlet at t = 40, within 4e-7 for the stagnation inlet at t = 100,
+  and within 4e-8 with a `direction` off the normal between periodic sides.
+- With thermally perfect air, a stagnation inlet reaches the isentropic exit
+  state of the duct, and a mass-flow inlet into a heated duct reaches
+  Rayleigh flow, as without `nscbc`.
+- MPI runs are bitwise equal to serial ones, and the steps stay in the step
+  graph.
 
 ## Multicomponent and reacting flows
 
