@@ -23,7 +23,7 @@ Pr = 0.72
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 70 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -97,7 +97,7 @@ mechanism = "../../mechanisms/h2o2.yaml"
 [`flash_boiling`](https://matthewbonanni.github.io/mallard/docs/examples/#flash-boiling),
 [`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
-and 17 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 `gas = "mixture"` replaces `gamma` and the reference state with the species
 of a Cantera mechanism: thermally perfect thermodynamics, mixture-averaged or
