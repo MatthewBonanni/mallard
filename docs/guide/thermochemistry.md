@@ -48,7 +48,7 @@ X = { H2 = 2.0, O2 = 1.0, N2 = 3.76 }   # mole fractions, normalized
 [`methane_spray`](https://matthewbonanni.github.io/mallard/docs/examples/#methane-spray),
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence)
-and 16 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -146,7 +146,7 @@ atol = 1.0e-10
 [`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body),
 [`flame_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#flame-turbulence),
 [`h2_ignition`](https://matthewbonanni.github.io/mallard/docs/examples/#h2-ignition)
-and 13 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A mixture whose mechanism has reactions reacts when the input has a
 `[chemistry]` table.
