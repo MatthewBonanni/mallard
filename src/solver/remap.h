@@ -26,6 +26,7 @@
 #include "data_writer.h"
 #include "overlap.h"
 
+class ConjugateHeatTransfer;
 class Mesh;
 
 namespace remap {
@@ -56,9 +57,9 @@ int halo_layers(uint8_t degree);
 /**
  * @brief The source mesh described by the [mesh] table and [[periodic]]
  *        entries of input, partitioned over the ranks, with halo_layers(degree)
- *        layers (collective).
+ *        layers (collective): the flow's cells alone when the run has solids.
  */
-std::shared_ptr<Mesh> source_mesh(const Input & input, uint8_t degree);
+std::shared_ptr<Mesh> source_mesh(const Input & input, uint8_t degree, const ConjugateHeatTransfer * solids = nullptr);
 
 /**
  * @brief Cell averages on a source mesh (owned cells and halo), as
@@ -138,9 +139,11 @@ void read(const Input & input);
  * @brief The restart file named by [initialize] file, on the source mesh of
  *        [initialize.mesh] (and [[initialize.periodic]], else the run's
  *        [[periodic]]), remapped to every local cell of target: variables,
- *        step, time and attributes; no face records (collective).
+ *        step, time and attributes; no face records (collective). With solids,
+ *        the source mesh is the flow's part of [initialize.mesh].
  */
-RestartData remap_restart(const Input & input, const Mesh & target, bool axisymmetric, Report & report);
+RestartData remap_restart(const Input & input, const Mesh & target, bool axisymmetric, Report & report,
+                          const ConjugateHeatTransfer * solids = nullptr);
 
 /** @brief Text of a report for the run log. */
 std::string describe(const Report & report, const std::vector<std::string> & names);

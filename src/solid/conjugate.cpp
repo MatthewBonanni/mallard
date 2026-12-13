@@ -91,7 +91,19 @@ std::string at_text(const Mesh & mesh, const uint32_t f) {
 
 ConjugateHeatTransfer::ConjugateHeatTransfer(SolidSetup setup_) : setup(std::move(setup_)) {}
 
-std::vector<uint8_t> ConjugateHeatTransfer::solid_zones(const MeshBlock & block) const {
+MeshBlock ConjugateHeatTransfer::flow_block(const MeshBlock & block, const bool whole) const {
+    std::vector<uint8_t> solid(block.cell_zone_names.size(), 0);
+    for (const SolidZone & z : setup.zones) {
+        const auto it = std::find(block.cell_zone_names.begin(), block.cell_zone_names.end(), z.zone);
+        if (it != block.cell_zone_names.end()) solid[static_cast<size_t>(it - block.cell_zone_names.begin())] = 1;
+    }
+    if (std::find(solid.begin(), solid.end(), 1) == solid.end()) return block;
+    return split_block(block, solid, whole).fluid;
+}
+
+MeshBlock ConjugateHeatTransfer::split(const MeshBlock & block, const bool distributed_, const bool nccl,
+                                       const Input & input) {
+    distributed = distributed_;
     if (block.cell_zone_names.empty()) {
         throw InputError({.key = "solids",
                           .message = "the mesh has no cell zones, so no cells can be solid",
@@ -110,17 +122,7 @@ std::vector<uint8_t> ConjugateHeatTransfer::solid_zones(const MeshBlock & block)
         }
         solid[static_cast<size_t>(it - block.cell_zone_names.begin())] = 1;
     }
-    return solid;
-}
-
-MeshBlock ConjugateHeatTransfer::flow_block(const MeshBlock & block) const {
-    return split_block(block, solid_zones(block), true).fluid;
-}
-
-MeshBlock ConjugateHeatTransfer::split(const MeshBlock & block, const bool distributed_, const bool nccl,
-                                       const Input & input) {
-    distributed = distributed_;
-    SplitBlocks blocks = split_block(block, solid_zones(block), !distributed);
+    SplitBlocks blocks = split_block(block, solid, !distributed);
     if (comm::allreduce(uint64_t(blocks.fluid.n_cells()), comm::Op::SUM) == 0) {
         throw InputError({.key = "solids",
                           .message = "every cell is solid, so the flow has no cells",
