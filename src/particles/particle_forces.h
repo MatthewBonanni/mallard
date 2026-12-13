@@ -3,7 +3,7 @@
  * @author Matthew Bonanni (mbonanni001@gmail.com)
  * @brief Forces on and heat transfer to solid particles: drag correlations,
  *        gravity and buoyancy, the pressure-gradient, added-mass, Saffman
- *        lift and Basset history forces, Ranz-Marshall heat transfer, and the exponential
+ *        lift, Basset history and thermophoretic forces, Ranz-Marshall heat transfer, and the exponential
  *        integration of the relaxations stiffer than the step. Design:
  *        docs/design/particles.md.
  * @version 0.1
@@ -193,6 +193,8 @@ struct Solid {
     bool pressure_gradient = false;
     bool added_mass = false;
     bool lift = false;
+    bool thermophoresis = false;
+    rtype conductivity = 0.0;   // of the particle, for thermophoresis
     rtype specific_heat = 0.0;  // 0: no heat transfer
     bool energy_state = false;  // with heat transfer: the block holds e = c_p T_p + |v|^2 / 2 in place of T_p
     bool history = false;
@@ -265,7 +267,7 @@ struct Solid {
     }
 
     /** @brief Whether the forces read the gradients of the gas state. */
-    KOKKOS_INLINE_FUNCTION bool reads_gradients() const { return pressure_gradient || added_mass || lift; }
+    KOKKOS_INLINE_FUNCTION bool reads_gradients() const { return pressure_gradient || added_mass || lift || thermophoresis; }
 
     /** @brief Values per particle that the first stage of a step keeps. */
     KOKKOS_INLINE_FUNCTION uint32_t n_start() const { return heated() ? TAU_T + 1 : DT + 1; }
@@ -320,7 +322,7 @@ struct Solid {
                                              const rtype * basset = nullptr) const {
         const rtype T_gas = W[N_DIM + 1] / (W[0] * gas.R);
         const rtype mu = gas.viscosity(T_gas);
-        Response r = motion(W, G, v, Tp, T_gas, mu, gas.gamma, diameter, basset);
+        Response r = motion(W, G, v, Tp, T_gas, mu, gas.conductivity(mu), gas.gamma, diameter, basset);
         r.tau_T = 0.0_r;
         if (heated()) {
             const rtype Re = reynolds(W, v, mu, diameter);
@@ -340,11 +342,12 @@ struct Solid {
     /**
      * @brief The relaxation time of the velocity and the acceleration by the other forces (tau_T unset) of a
      *        sphere of diameter d, at velocity v and temperature Tp, in gas W of temperature T_gas, viscosity
-     *        mu and heat capacity ratio gamma, with gradients G, and the history integral basset (N_DIM) if any.
+     *        mu, conductivity k_gas, and heat capacity ratio gamma, with gradients G, and the history integral
+     *        basset (N_DIM) if any.
      */
     KOKKOS_INLINE_FUNCTION Response motion(const rtype * W, const rtype * G, const rtype * v, const rtype Tp,
-                                           const rtype T_gas, const rtype mu, const rtype gamma, const rtype d,
-                                           const rtype * basset = nullptr) const {
+                                           const rtype T_gas, const rtype mu, const rtype k_gas, const rtype gamma,
+                                           const rtype d, const rtype * basset = nullptr) const {
         const rtype rho = W[0], p = W[N_DIM + 1];
         const rtype pi = Kokkos::numbers::pi_v<rtype>;
         rtype slip[N_DIM], slip2 = 0.0_r;
@@ -354,10 +357,11 @@ struct Solid {
         }
         const rtype speed = Kokkos::sqrt(slip2);
         const rtype Re = rho * speed * d / mu;
+        // The mean free path over the diameter
+        const rtype c = Kokkos::sqrt(gamma * p / rho);
+        const rtype Kn = mu / (rho * c * d) * Kokkos::sqrt(0.5_r * pi * gamma);
         rtype f;
         if (drag == Drag::SINGH) {
-            const rtype c = Kokkos::sqrt(gamma * p / rho);
-            const rtype Kn = mu / (rho * c * d) * Kokkos::sqrt(0.5_r * pi * gamma);
             f = singh_drag_factor(Re, speed / c, Kn, Tp / T_gas, gamma);
         } else {
             f = drag_factor(drag, Re);
@@ -393,6 +397,15 @@ struct Solid {
         if (basset) {
             const rtype k = 9.0_r / d * Kokkos::sqrt(rho * mu / pi);
             FOR_I_DIM force[i] += k * basset[i];
+        }
+        if (thermophoresis) {
+            // Talbot et al.: F / V_p = -36 mu nu C_s (K + C_t Kn_T) / ((1 + 3 C_m Kn_T)(1 + 2 K + 2 C_t Kn_T) d^2)
+            // grad T / T, K = k_gas / k_p, Kn_T = 2 lambda / d, and grad T / T = grad p / p - grad rho / rho
+            constexpr rtype C_s = 1.17_r, C_t = 2.18_r, C_m = 1.14_r;
+            const rtype K = k_gas / conductivity, Kn_T = 2.0_r * Kn;
+            const rtype coefficient = -36.0_r * mu * mu / rho * C_s * (K + C_t * Kn_T) /
+                                      ((1.0_r + 3.0_r * C_m * Kn_T) * (1.0_r + 2.0_r * K + 2.0_r * C_t * Kn_T) * d * d);
+            FOR_I_DIM force[i] += coefficient * (G[(N_DIM + 1) * N_DIM + i] / p - G[i] / rho);
         }
         FOR_I_DIM r.a[i] = force[i] / mass;
         return r;
