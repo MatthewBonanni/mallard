@@ -35,6 +35,18 @@ class Mallard(CMakePackage, CudaPackage, ROCmPackage):
 
     version("main", branch="main", submodules=_submodules)
     version(
+        "0.12.1",
+        tag="v0.12.1",
+        commit="c9e11dc8f40533318e83b86875a25a4e37c459ac",
+        submodules=_submodules,
+    )
+    version(
+        "0.12.0",
+        tag="v0.12.0",
+        commit="17d047bc34a758f3fe12050061e04b6b73d639e9",
+        submodules=_submodules,
+    )
+    version(
         "0.11.0",
         tag="v0.11.0",
         commit="372121703aaa7dfc3d6e1ccfe18f4a74ca128036",
