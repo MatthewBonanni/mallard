@@ -691,8 +691,8 @@ them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
 Not supported yet, each an error naming both, and planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565): `nscbc` on
 walls; `turbulence` on `inlet_stagnation` and `inlet_mass_flow`; `turbulence` (or `precursor`) without
-`nscbc`; `average` with `nscbc`; `farfield` with gas mixtures; a wall speed
-without `direction` (a wall moving along its normal).
+`nscbc`; `average` with `nscbc`; `farfield` with gas mixtures. A wall speed
+without `direction` is an error too: gas crossing a wall is `transpiration`'s.
 
 ### Values
 
