@@ -102,6 +102,7 @@ void expect_refused(const std::function<void()> & action, const std::string & re
 
 #ifdef Mallard_HAS_HDF5
 const std::string FIXTURE_F32 = source_dir() + "/test/data/flamelet/fixture_fpv_f32.h5";
+const std::string FIXTURE_FPI = source_dir() + "/test/data/flamelet/fixture_fpi.h5";
 
 // The fixture's full-rank fields, as the writer in test/data/flamelet/fixture_fpv.h5 (/provenance/input) computes
 // them: multilinear in (Z, SZ, LAMBDA), so multilinear lookups reproduce them anywhere in the table; the bounds of
@@ -297,6 +298,7 @@ TEST(FlameletTableTest, FpvReproducesTheProgressVariable) {
     };
     check(Table::read(FIXTURE), 0.0, 1e-10);
     check(Table::read(FIXTURE_F32), 0.0f, 1e-6);
+    check(Table::read(FIXTURE_FPI), 0.0, 1e-10);
 }
 
 // The fixture, written by an independent writer (h5py, its /provenance/input), reads with its tags,
@@ -340,6 +342,30 @@ TEST(FlameletTableTest, ReadsTheFixture) {
     }
 }
 
+// The fpi fixture (fixture_fpv.h5's fields under the fpi tag, its writer in its /provenance/input) reads with its
+// premixed model data and its optional SL and DELTA_L on (Z, SZ) (it maps C to Lambda as an fpv table does in
+// FpvReproducesTheProgressVariable): catches its model data or optional fields dropped, or read on the wrong axes.
+TEST(FlameletTableTest, ReadsTheFpiFixture) {
+    const Table t = Table::read(FIXTURE_FPI);
+    EXPECT_EQ(t.model(), "fpi");
+    EXPECT_EQ(t.flame(), "free");
+    EXPECT_EQ(t.flammability()[0], 0.05);
+    EXPECT_EQ(t.flammability()[1], 0.8);
+    EXPECT_EQ(t.generator(), "mallard-test-fixture-fpi 1");
+    EXPECT_EQ(t.fields().size(), FIXTURE_FIELDS.size() + 4);
+    const Table::Field * speed = t.field("SL");
+    const Table::Field * thickness = t.field("DELTA_L");
+    ASSERT_NE(speed, nullptr);
+    ASSERT_NE(thickness, nullptr);
+    EXPECT_EQ(speed->axes, (std::vector<std::string>{"Z", "SZ"}));
+    EXPECT_EQ(speed->units, "m s-1");
+    EXPECT_EQ(thickness->units, "m");
+    EXPECT_EQ(speed->value(2 * 3 + 0), 1.2);   // Z = 0.3, SZ = 0
+    EXPECT_EQ(speed->value(2 * 3 + 2), 0.6);   // Z = 0.3, SZ = 1
+    EXPECT_EQ(thickness->value(4 * 3 + 0), 1.0e-4);
+    EXPECT_TRUE(Table::read(FIXTURE).flame().empty());
+}
+
 // A float32 table packs float32 records holding bitwise the values HDF5 reads, and looks up as its
 // float64 source to float32 rounding; a float64 table never packs into float32: catches float32
 // fields widened, mis-ordered or rounded twice, and silent narrowing.
@@ -372,9 +398,10 @@ TEST(FlameletTableTest, Float32TablesPackFloat32Records) {
 // Files that break the format or the contract are refused with the file and the reason, never
 // read as garbage: catches a check that is dropped or that tests the wrong thing.
 TEST(FlameletTableTest, RefusesMalformedTables) {
-    auto refused = [&](const std::string & name, const std::function<void(hid_t)> & edit, const std::string & reason) {
+    auto refused = [&](const std::string & name, const std::function<void(hid_t)> & edit, const std::string & reason,
+                       const std::string & source = FIXTURE) {
         const std::string file = (rank_scratch_dir() / name).string();
-        std::filesystem::copy_file(FIXTURE, file, std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::copy_file(source, file, std::filesystem::copy_options::overwrite_existing);
         {
             const std::lock_guard<std::mutex> lock(h5::mutex());
             const h5::Handle h5(H5Fopen(file.c_str(), H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, "opening " + file);
@@ -475,7 +502,7 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
     refused("version.h5", [&](hid_t h5) { set_number(h5, ".", "version", 2.0); },
             "a Mallard table of version 2, which this version of Mallard does not read");
     refused("model.h5", [&](hid_t h5) { set_text(h5, "model", "fgm"); },
-            "model \"fgm\" is not supported by this version of Mallard (supported: fpv)");
+            "model \"fgm\" is not supported by this version of Mallard (supported: fpv, fpi)");
     refused("thermo.h5", [&](hid_t h5) { set_text(h5, "thermodynamics", "low-mach"); },
             "thermodynamics \"low-mach\" is not supported");
     refused("pressure.h5", drop(".", "pressure"), "no valid attribute \"pressure\" on /");
@@ -542,6 +569,21 @@ TEST(FlameletTableTest, RefusesMalformedTables) {
             "attribute \"H2O\" on /model_data/progress_variable");
     refused("stream.h5", [&](hid_t h5) { set_number(h5, "model_data/streams/fuel/Y", "H2", 1.1); },
             "the mass fraction of H2 in /model_data/streams/fuel/Y is not in [0, 1]");
+    refused("fpi_flame.h5", on("model_data", [&](hid_t g) { set_text(g, "flame", "counterflow"); }),
+            "its attribute \"flame\" on /model_data is \"counterflow\", which is not a premixed flame of the format "
+            "(free, burner)", FIXTURE_FPI);
+    refused("fpi_no_flame.h5", drop("model_data", "flame"), "no valid attribute \"flame\" on /model_data", FIXTURE_FPI);
+    refused("fpi_limits.h5", [&](hid_t h5) { set_number(h5, "model_data", "flammability", 0.05); },
+            "its attribute \"flammability\" on /model_data is not two increasing", FIXTURE_FPI);
+    refused("fpi_no_limits.h5", drop("model_data", "flammability"), "no valid attribute \"flammability\" on /model_data",
+            FIXTURE_FPI);
+    refused("fpi_speed.h5", set_value("fields/SL", 4, -0.1), "the field \"SL\" is negative at node 4", FIXTURE_FPI);
+    refused("fpi_thickness.h5", set_value("fields/DELTA_L", 0, 0.0), "the field \"DELTA_L\" is not positive at node 0",
+            FIXTURE_FPI);
+    refused("fpi_speed_units.h5", on("fields/SL", [&](hid_t d) { set_text(d, "units", "cm s-1"); }),
+            "the field \"SL\" is in \"cm s-1\", where Mallard reads \"m s-1\"", FIXTURE_FPI);
+    refused("fpi_speed_axes.h5", put_field("SL", {"Z", "SZ", "LAMBDA"}, {5, 3, 4}, false, "m s-1"),
+            "the field \"SL\" is on the axes (Z, SZ, LAMBDA), where Mallard reads it on (Z, SZ)", FIXTURE_FPI);
 
     // A species source is OMEGA_Y_<species>, the species part in the mechanism's spelling; OMEGA_<species> of a
     // species that is no name is not a field name, so that OMEGA_C stays the source of C whatever the species

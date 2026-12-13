@@ -20,6 +20,7 @@
 #include <type_traits>
 
 #include "comm.h"
+#include "diagnostic_code.h"
 #include "distribution.h"
 #include "face_reconstruction.h"
 #include "gated.h"
@@ -153,13 +154,14 @@ void read_motion(const Input & input, const Input & table, particles::Solid & so
         const std::vector<rtype> g = read_vector(table, "gravity", dim::acceleration);
         FOR_I_DIM solid.gravity[i] = g[i];
     }
-    const std::vector<std::string> forces = {"added_mass", "pressure_gradient", "saffman_lift"};
+    const std::vector<std::string> forces = {"added_mass", "pressure_gradient", "saffman_lift", "thermophoresis"};
     record_options("particles.forces", forces);
     for (const std::string & force : find_value_or<std::vector<std::string>>(table, "forces", {})) {
         if (std::find(forces.begin(), forces.end(), force) == forces.end()) throw not_accepted(table, "particles.forces", force, forces);
         solid.added_mass = solid.added_mass || force == "added_mass";
         solid.pressure_gradient = solid.pressure_gradient || force == "pressure_gradient";
         solid.lift = solid.lift || force == "saffman_lift";
+        solid.thermophoresis = solid.thermophoresis || force == "thermophoresis";
     }
 }
 
@@ -178,6 +180,13 @@ particles::Solid read_solid(const Input & input, const Input & table, const Eule
     if (contains_optional(table, "diameter")) solid.diameter = positive(table, "diameter", dim::length);
     solid.density = positive(table, "density", dim::density);
     read_motion(input, table, solid);
+    if (solid.thermophoresis) {
+        if (!contains_optional(table, "conductivity")) {
+            throw missing_key(table, "particles.conductivity",
+                              "Give the thermal conductivity of the particle material, which \"thermophoresis\" needs");
+        }
+        solid.conductivity = positive(table, "conductivity", dim::of(1, 1, -3, -1));
+    }
     if (contains_optional(table, "specific_heat")) solid.specific_heat = positive(table, "specific_heat", dim::specific_heat);
     return solid;
 }
@@ -392,6 +401,13 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
     motion.density = static_cast<rtype>(l.density);
     motion.diameter = positive(table, "diameter", dim::length);
     read_motion(input, table, motion);
+    if (motion.thermophoresis) {
+        throw InputError(Diagnostic{.key = "particles.forces",
+                                    .line = line_of(table, "forces"),
+                                    .message = "\"thermophoresis\" is for solid particles; droplets do not have it yet",
+                                    .fix = "Remove \"thermophoresis\" from forces",
+                                    .docs = DROPLET_DOCS});
+    }
     for (const char * key : {"density", "specific_heat"}) {
         if (contains_optional(table, key)) {
             throw InputError(Diagnostic{.key = std::string("particles.") + key,
@@ -402,6 +418,25 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
         }
     }
     return drop;
+}
+
+/**
+ * @brief The owned cell of mesh that contains each particle at positions x (N_DIM per particle), -1 where another
+ *        rank owns it or no cell of the mesh does; outside lists the particles no cell contains (collective).
+ */
+std::vector<int32_t> relocated_cells(const Mesh & mesh, const std::vector<double> & x, std::vector<size_t> & outside) {
+    std::vector<Point> points(x.size() / N_DIM);
+    for (size_t k = 0; k < points.size(); k++) {
+        for (size_t d = 0; d < N_DIM; d++) points[k][d] = x[N_DIM * k + d];
+    }
+    std::vector<uint8_t> contained;
+    std::vector<int32_t> cells = locate_points(mesh, points, &contained);
+    for (size_t k = 0; k < points.size(); k++) {
+        if (contained[k]) continue;
+        cells[k] = -1;
+        outside.push_back(k);
+    }
+    return cells;
 }
 
 } // namespace
@@ -512,7 +547,8 @@ void Particles::read(const Input & input, region::Regions & regions, const Euler
 }
 
 void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, const BoundaryData & boundaries,
-                     const Distribution * distribution, const RestartArrays * restart, region::Regions & regions,
+                     const Distribution * distribution, const RestartArrays * restart, const bool relocate,
+                     region::Regions & regions,
                      const Euler * gas, const MixtureModel * mixture, Kokkos::View<rtype **, Kokkos::LayoutRight> gas_scalars,
                      const double t_begin, const double t_end) {
     mesh = std::move(mesh_in);
@@ -699,11 +735,29 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                                          " is inconsistent.");
             }
         }
+        // Particles of another mesh go to the cells of this one that contain them; those outside it are lost
+        std::vector<size_t> outside;
+        const std::vector<int32_t> relocated = relocate ? relocated_cells(*mesh, *restored_x, outside) : std::vector<int32_t>{};
+        if (!outside.empty()) {
+            std::string at;
+            for (size_t d = 0; d < N_DIM; d++) at += (d ? ", " : "") + logging::real((*restored_x)[N_DIM * outside[0] + d]);
+            logging::warning(diagnostic_code::PARTICLES_OUTSIDE,
+                             logging::count(outside.size(), "particle") + " of the restart file's " +
+                                 std::to_string(n_restored) + " are outside the mesh and counted as lost (the first, id " +
+                                 std::to_string(static_cast<uint64_t>((*restored_id)[outside[0]])) + ", at (" + at + "))");
+        }
         for (uint64_t k = 0; k < n_restored; k++) {
-            const auto local = local_of_global.find(static_cast<uint64_t>((*restored_cell)[k]));
-            if (local == local_of_global.end()) continue;
+            uint32_t c = 0;
+            if (relocate) {
+                if (relocated[k] < 0) continue;
+                c = static_cast<uint32_t>(relocated[k]);
+            } else {
+                const auto local = local_of_global.find(static_cast<uint64_t>((*restored_cell)[k]));
+                if (local == local_of_global.end()) continue;
+                c = local->second;
+            }
             new_ids.push_back(static_cast<uint64_t>((*restored_id)[k]));
-            new_cells.push_back(local->second);
+            new_cells.push_back(c);
             Point p{};
             for (size_t d = 0; d < N_DIM; d++) p[d] = (*restored_x)[N_DIM * k + d];
             const size_t at = new_values.size();
@@ -739,6 +793,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         }
         if (!distributed || comm::is_root()) {
             for (size_t k = 0; k < restored_removed->size(); k++) removed_before[k] = static_cast<uint64_t>((*restored_removed)[k]);
+            removed_before[1] += outside.size();  // lost
         }
         n_global = n_restored;
         uint64_t first_id = n_seeded;
@@ -1878,6 +1933,9 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
         if (solid.pressure_gradient) solid_text += ", pressure gradient";
         if (solid.added_mass) solid_text += ", added mass";
         if (solid.lift) solid_text += ", Saffman lift";
+        if (solid.thermophoresis) {
+            solid_text += ", thermophoresis (conductivity " + logging::real(static_cast<double>(solid.conductivity)) + ")";
+        }
         if (heated) solid_text += ", Ranz-Marshall heat transfer (specific heat " + logging::real(static_cast<double>(solid.specific_heat)) + ")";
         if (is_droplet) {
             const particles::Liquid & l = droplet.liquid;
@@ -1934,9 +1992,13 @@ particles::InjectionTarget Particles::injection_target() const {
     return target;
 }
 
-void Particles::inject(const rtype t_now) { injectors.inject(t_now, injection_target()); }
+void Particles::inject(const rtype t_now, const StateView & flow, const bool use_nccl) {
+    injectors.inject(t_now, injection_target(), flow, use_nccl);
+}
 
-void Particles::inject(const rtype * t_now) { injectors.inject(t_now, injection_target()); }
+void Particles::inject(const rtype * t_now, const StateView & flow, const bool use_nccl) {
+    injectors.inject(t_now, injection_target(), flow, use_nccl);
+}
 
 void Particles::check_capacity() const {
     injectors.check_values();

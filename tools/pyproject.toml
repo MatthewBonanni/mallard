@@ -23,7 +23,7 @@ The wheels carry the reader libraries, so they read output without a Mallard ins
 """ }
 license = "Apache-2.0"
 requires-python = ">=3.10"
-dependencies = ["numpy"]
+dependencies = ["numpy", "tomli; python_version < \"3.11\""]
 dynamic = ["version"]
 
 [project.optional-dependencies]
@@ -37,7 +37,7 @@ Documentation = "https://github.com/MatthewBonanni/mallard/blob/main/docs/guide/
 dev = ["pytest"]
 
 [tool.setuptools]
-packages = ["mallard"]
+packages = ["mallard", "mallard.campaign"]
 
 # A wheel's libmallard2d and libmallard3d (docker/wheel.sh)
 [tool.setuptools.package-data]
