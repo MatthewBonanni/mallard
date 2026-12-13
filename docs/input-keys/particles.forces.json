@@ -1,6 +1,6 @@
 {
  "default": "[]",
- "description": "Forces besides drag and gravity (`\"solid\"`): any of `\"pressure_gradient\"` (in place of the buoyancy), `\"added_mass\"`, `\"saffman_lift\"`, `\"basset_history\"` ([the history force](docs/guide/particles.md#solid-particles); not for droplets yet), default none. All but `\"basset_history\"` are cheap; `mallard list keys particles` rates each",
+ "description": "Forces besides drag and gravity (`\"solid\"`): any of `\"pressure_gradient\"` (in place of the buoyancy), `\"added_mass\"`, `\"saffman_lift\"`, `\"basset_history\"` ([the history force](docs/guide/particles.md#solid-particles); not for droplets yet), `\"thermophoresis\"`, default none. All but `\"basset_history\"` are cheap; `mallard list keys particles` rates each",
  "dims": [
   2,
   3
@@ -31,12 +31,18 @@
    "cost": "cheap",
    "cost_why": "reads the cell's velocity gradient already computed: a curl, a square root and a cross product",
    "summary": "Saffman lift of a sphere slipping through a shear"
+  },
+  "thermophoresis": {
+   "cost": "cheap",
+   "cost_why": "reads the cell's pressure and density gradients that the point value already computes; a few operations",
+   "summary": "Talbot et al. force down the temperature gradient, from the particle's conductivity"
   }
  },
  "values": [
   "added_mass",
   "basset_history",
   "pressure_gradient",
-  "saffman_lift"
+  "saffman_lift",
+  "thermophoresis"
  ]
 }

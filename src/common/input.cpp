@@ -318,6 +318,11 @@ std::map<std::string, std::string> & recorded_when() {
     return when;
 }
 
+std::map<std::string, DefaultBy> & recorded_defaults_by() {
+    static std::map<std::string, DefaultBy> defaults_by;
+    return defaults_by;
+}
+
 /** @brief A key path without the indices of its last part: boundaries[name = "inlet"].u for ...u[0]. */
 std::string without_last_indices(std::string path) {
     while (!path.empty() && path.back() == ']') {
@@ -429,6 +434,7 @@ struct Resolver {
     std::map<std::string, std::vector<std::string>> expressions, entry_expressions;
     std::set<std::string> case_variables;
     std::map<std::string, std::string> when;
+    std::map<std::string, DefaultBy> defaults_by;
     std::vector<KeyRecord> keys;
 
     /** @brief named: the path with entries that have a name selected by it (boundaries[name = "inlet"]), as setup
@@ -485,6 +491,7 @@ struct Resolver {
             if (const auto o = options.find(catalog); o != options.end()) record.values = o->second;
             if (const auto n = notes.find(catalog); n != notes.end()) record.notes = n->second;
             if (const auto w = when.find(catalog); w != when.end()) record.when = w->second;
+            if (const auto b = defaults_by.find(catalog); b != defaults_by.end()) record.default_by = b->second;
             add_expression(record, join(named, key));
             std::optional<Input> resolved;
             if (const auto entry = entries.find(key); entry != entries.end()) {
@@ -547,6 +554,11 @@ void record_when(const std::string & key, const std::string & when) {
     recorded_when()[catalog_path(key)] = when;
 }
 
+void record_default_by(const std::string & key, DefaultBy by) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_defaults_by()[catalog_path(key)] = std::move(by);
+}
+
 void record_case_variables(const std::vector<std::string> & names) {
     std::lock_guard<std::mutex> lock(options_mutex());
     recorded_case_variables().insert(names.begin(), names.end());
@@ -570,6 +582,7 @@ ResolvedInput resolve_input(const Input & input) {
         r.entry_expressions = recorded_entry_expressions();
         r.case_variables = recorded_case_variables();
         r.when = recorded_when();
+        r.defaults_by = recorded_defaults_by();
     }
     ResolvedInput resolved;
     write_table(r.table(input, "", ""), "", resolved.toml);
@@ -625,6 +638,7 @@ std::string key_catalog(const ResolvedInput & resolved) {
         std::map<std::string, OptionNote> notes;
         std::vector<std::string> expression, case_variables;
         std::string when;
+        DefaultBy default_by;
         bool set = false;
     };
     const std::map<std::string, std::string> forms = section_forms(resolved.keys);
@@ -642,6 +656,7 @@ std::string key_catalog(const ResolvedInput & resolved) {
             }
         }
         if (!record.when.empty()) entry.when = record.when;
+        if (!record.default_by.key.empty()) entry.default_by = record.default_by;
         entry.set = entry.set || record.set;
     }
     std::string out = "{\n";
@@ -695,6 +710,15 @@ std::string key_catalog(const ResolvedInput & resolved) {
             out += "}";
         }
         if (!entry.when.empty()) out += ", \"when\": " + json_string(entry.when);
+        if (!entry.default_by.key.empty()) {
+            out += ", \"default_by\": {\"key\": " + json_string(entry.default_by.key) + ", \"defaults\": {";
+            bool first_default = true;
+            for (const auto & [value, fallback] : entry.default_by.defaults) {
+                out += (first_default ? "" : ", ") + json_string(value) + ": " + json_string(fallback);
+                first_default = false;
+            }
+            out += "}}";
+        }
         out += "}";
     }
     return out + "\n}\n";

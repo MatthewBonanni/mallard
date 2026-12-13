@@ -770,7 +770,9 @@ A `[[boundaries]]` entry's keys are those its `type` takes (the guide's
 `direction` nor `wall_model`. A key that applies only to some types, or only
 under a condition, says when in `when` (`"type = \"wall_adiabatic\",
 \"wall_isothermal\" or \"wall_heat_flux\""` for `wall_model`, `"an expression
-of the entry reads n or n_m"` for `walls`). A key that takes an expression lists
+of the entry reads n or n_m"` for `walls`). A default that depends on another
+key gives the default for each of its values, `"default_by": {"key": "les.model",
+"defaults": {"vreman": "0.07", "wale": "0.5", ...}}` for `les.C`. A key that takes an expression lists
 the variables it may read, `"expression": {"variables": ["x", "y", "z", "t"]}`,
 with those the case defines (its species, its data's `<name>_<column>`) apart
 in `case_variables`; `mallard input resolve --format json` gives them key by
@@ -780,7 +782,7 @@ entry's data.
 tutorial, and of the inputs of `tools/dev/catalog_inputs/` for the keys none of
 them sets, in 2D and 3D, into [`docs/input-keys/`](../input-keys/), one file per
 key named by its path (percent-encoded outside lowercase letters, digits, `_`, `.`
-and `-`); CI checks that it is up to date, and `tools/dev/input_catalog.py docs`
+and `-`), from builds with HDF5 and CoolProp (it refuses others); CI checks that it is up to date, and `tools/dev/input_catalog.py docs`
 that every key this reference documents is in it and that the defaults it states
 match it. Each key of `docs/input-keys/` also has a `description`, the text of
 its row in the [input reference](../input.md) (Markdown, its links as paths of

@@ -1,0 +1,20 @@
+# Ireland, Bragg & Collins, J. Fluid Mech. 796 (2016) 617, doi:10.1017/jfm.2016.238 (arXiv:1507.07026),
+# figure 22(b): the exponent c1 of the power law g(r/eta) = c0 (eta/r)^c1 fitted to the radial distribution
+# function of inertial particles over 0.75 <= r/eta <= 2.75, in DNS of forced isotropic turbulence
+# (pseudospectral, Stokes drag, one-way coupled, no gravity) at five Taylor Reynolds numbers. Read from the
+# vector markers of the arXiv version's figure, to the precision of the PDF coordinates (about 0.002).
+St,Re_lambda_88,Re_lambda_140,Re_lambda_224,Re_lambda_398,Re_lambda_597
+0.05,0.048,0.055,0.056,0.051,0.052
+0.1,0.128,0.128,0.133,0.127,0.129
+0.2,0.294,0.297,0.296,0.284,0.285
+0.3,0.452,0.446,0.442,0.424,0.424
+0.4,0.573,0.569,0.560,0.536,0.534
+0.5,0.661,0.650,0.641,0.616,0.610
+0.6,0.710,0.696,0.689,0.666,0.657
+0.7,0.722,0.716,0.710,0.691,0.682
+0.8,0.715,0.715,0.709,0.699,0.690
+0.9,0.697,0.703,0.699,0.694,0.687
+1,0.666,0.681,0.679,0.682,0.676
+1.5,0.509,0.544,0.553,0.582,0.586
+2,0.385,0.424,0.439,0.479,0.489
+3,0.224,0.256,0.274,0.320,0.336
