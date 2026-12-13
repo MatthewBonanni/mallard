@@ -243,31 +243,32 @@ negative (next to walls) become zero.
 **Ducts** (DNS as the duct above, isotropic `u' = 0.1 U`, `L = 0.25`, `M = 0.2`,
 `Re_L = 100`, MUSCL without limiter, HLLC, SSPRK3; box `12 L` long and periodic
 across, `8 L` wide in 2D and `4 L` in 3D; statistics over `t = 4-12` (2D) and
-`4-10` (3D), averaged across; the 2D runs with the inlet ghost-state fix of
-#1695, the 3D ones without). Variances over `u'^2` and `k` over its inlet
+`4-10` (3D), averaged across and over 5 seeds in 2D and 3 in 3D, since one
+seed's window holds too few eddies: one 2D run's `k` near the inlet ranged
+over 0.76-0.99 between seeds. The 2D runs include the inlet ghost-state fix of
+#1695, the 3D ones do not). Variances over `u'^2`, and `k` over its inlet
 target:
 
 | | 2D, 10 cells per `L` | | 3D, 8 cells per `L` | |
 |---|---|---|---|---|
 | | default | solenoidal | default | solenoidal |
-| first cell: `R_uu`, `R_vv` | 0.53, 0.80 | 0.73, 0.84 | 0.62, 0.73 | 0.84, 0.93 |
-| `x = 0.45 L`: `R_uu`, `R_vv` | 0.57, 0.51 | 0.70, 0.81 | 0.72, 0.61 | 0.80, 0.87 |
-| `k` at `x = 0.45 L` | 0.54 | 0.76 | 0.65 | 0.81 |
-| `k` at `x = 4 L` | 0.58 | 0.72 | 0.66 | 0.73 |
-| `p'_rms / (rho U u')`, first cell | 1.23 | 0.11 | 0.95 | 0.10 |
-| `p'_rms / (rho U u')`, `x = L` | 0.58 | 0.11 | 0.21 | 0.08 |
+| first cell: `R_uu`, `R_vv` | 0.62, 0.89 | 0.89, 1.00 | 0.69, 0.85 | 0.90, 1.06 |
+| `x = 0.45 L`: `R_uu`, `R_vv` | 0.67, 0.63 | 0.87, 0.96 | 0.73, 0.71 | 0.86, 0.99 |
+| `k` at `x = 0.45 L` | 0.65 | 0.92 | 0.73 | 0.93 |
+| `k` at `x = 4 L` | 0.67 | 0.86 | 0.70 | 0.84 |
+| `p'_rms / (rho U u')`, first cell | 1.33 | 0.14 | 0.97 | 0.12 |
+| `p'_rms / (rho U u')`, `x = L` | 0.65 | 0.14 | 0.23 | 0.10 |
 
-- **The dilatational loss is gone.** With the default generator `v'` falls to
-  0.71-0.73 of its target by `0.5-1 L` in 2D (the projection's 0.71);
-  solenoidal, `v'` stays at 0.90 and `k` decays only as turbulence does.
+- **The dilatational loss is gone.** With the default generator `v'` is
+  0.79-0.82 of its target `0.5-1 L` in, in 2D; solenoidal, 0.97-0.98, and
+  `u'` 0.93. `k` then decays only as turbulence does (0.86 at `4 L` against
+  0.67). In 3D, `k` at `0.44 L` is 0.93 of the target against 0.73, on cells
+  of `L / 8`.
 - **Pressure.** The near field of the non-solenoidal injection,
   `p'_rms ~ rho U u'`, is gone: what is left, `0.1 rho U u' = rho u'^2`, is
   the turbulence's own pressure.
-- **What is still lost enters the first cell, with either generator.** The
-  first cell holds 0.80-0.84 of the tangential variance (0.84 at 20 cells per
-  `L` with the default generator), although the inlet imposes it, and the
-  same without the ghost-state fix of #1695. That loss is the injection's, not the
-  generator's.
+- **Resolution.** At 20 cells per `L` one seed gives the same profiles as at
+  10 (within 6%), with either generator.
 - **Cost.** The same run time with either generator (2D at 12 cells per `L`:
   13,269 and 13,332 steps in 8.0 min each; 3D: 30 min each).
 
