@@ -54,6 +54,8 @@ def inputs():
     for f in sorted((ROOT / "examples").rglob("*.toml")):
         if f.name == "card.toml" or "reference" in f.parts:
             continue
+        if "plugins" in tomllib.loads(f.read_text()):
+            continue  # its plugin is built apart (examples/plugin/ci.sh runs it)
         case = f.relative_to(ROOT / "examples").parts[0]
         card = ROOT / "examples" / case / "card.toml"
         build = tomllib.loads(card.read_text()).get("build", "2d") if card.exists() else "2d"

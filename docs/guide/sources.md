@@ -249,6 +249,12 @@ Example: `examples/source_regions` heats a ring with an exact Gaussian pulse
 and pushes the gas with a tilted fan; a probe of the same named region records
 the mass and temperature in the ring.
 
+### Sources from plugins
+
+A `[[sources]]` entry with a `type` is a source of a [plugin](plugins.md): C++
+code you compile against Mallard, for what expressions cannot express (data
+tables, iterations, libraries). Its keys are the plugin's.
+
 ## Sponge layers
 
 ```toml
@@ -305,6 +311,7 @@ fifth of the channel in front of its `outlet_pressure` with `nscbc`.
 ## See also
 
 - [Geometry](geometry.md): regions, their transforms and volume fractions
+- [Plugins](plugins.md): source types in C++
 - [Input reference: `[source]`](../input.md#source), [`[frame]`](../input.md#frame), [`[[sources]]`](../input.md#sources), [regions](../input.md#regions), [`[[sponges]]`](../input.md#sponges)
 - [Boundary conditions](boundary_conditions.md#nscbc-characteristic-boundaries)
 - Design notes: [characteristic boundaries and sponges](../design/nscbc.md)
