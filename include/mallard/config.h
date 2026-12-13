@@ -543,10 +543,12 @@ class BoundariesNscbc : public Table {
          *        approach a fixed pressure or velocity).
          */
         BoundariesNscbc & sigma(double v) { put("sigma", v); return *this; }
-        /** @brief Inlets only: relax the temperature and tangential velocity at these rates instead of imposing them.
+        /** @brief `inlet_state` only: relax the temperature and tangential velocity at these rates instead of imposing
+         *        them.
          */
         BoundariesNscbc & sigma_T(const Value & v) { put("sigma_T", v); return *this; }
-        /** @brief Inlets only: relax the temperature and tangential velocity at these rates instead of imposing them.
+        /** @brief `inlet_state` only: relax the temperature and tangential velocity at these rates instead of imposing
+         *        them.
          */
         BoundariesNscbc & sigma_t(const Value & v) { put("sigma_t", v); return *this; }
 };
@@ -560,15 +562,28 @@ class BoundariesPrecursor : public Table {
          *        variance of the fluctuations; 0 jumps. Default: the plane spacing (at most half the record). 3D.
          */
         BoundariesPrecursor & blend_time(const Value & v) { put("blend_time", v); return *this; }
+        /** @brief What the planes set: `"U"` (the velocity, always) and `"T"` (target temperature) or `"RHO"` (target
+         *        density, as the temperature `p / (R rho)` at the inlet's `p`): the record's mean plus `fluctuation_scale`
+         *        times its fluctuation; single gases only. Default `["U"]`. 3D.
+         */
+        BoundariesPrecursor & fields(const Value & v) { put("fields", v); return *this; }
         /** @brief Factor on the fluctuations about that mean (default 1). 3D.
          */
         BoundariesPrecursor & fluctuation_scale(double v) { put("fluctuation_scale", v); return *this; }
         /** @brief Factor on the record's time mean at each point (default 1). 3D.
          */
         BoundariesPrecursor & mean_scale(double v) { put("mean_scale", v); return *this; }
+        /** @brief The center of `rotate` (default zero). 3D.
+         */
+        BoundariesPrecursor & pivot(const Value & v) { put("pivot", v); return *this; }
         /** @brief The directory of the plane files: the plane probe's `file` (required). Required; 3D.
          */
         BoundariesPrecursor & planes(std::string_view v) { put("planes", v); return *this; }
+        /** @brief Turns the planes onto an inlet normal to no axis: the planes' point `q` lands at `R (q - pivot) + pivot +
+         *        translate` and their velocity turns by `R`. 2D: an angle in degrees, counterclockwise; 3D: `{axis = [x,
+         *        y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`. 3D.
+         */
+        BoundariesPrecursor & rotate(const Value & v) { put("rotate", v); return *this; }
         /** @brief The precursor's time at the run's `t = 0`; the planes before it are not read. Default: the first plane's
          *        time. Time (s), a number in SI units or a quantity with its unit; 3D.
          */
@@ -600,8 +615,8 @@ class BoundariesTurbulence : public Table {
          *        `MEAN_U_Y`(, `MEAN_U_Z`) and `COV_U_X_U_X`, ... (missing off-diagonal covariances are zero) of the
          *        entry's [`[[boundaries.data]]`](#boundariesdata) of this name, read at the faces in any coordinates; or a
          *        CSV file of plane averages as `mallard post average --homogeneous` writes them, read as such an entry
-         *        with its defaults (its first column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate
-         *        such as `n_m`; linear). 3D.
+         *        with its defaults (the coordinates and units of its metadata, which `post average` writes; else its first
+         *        column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate such as `n_m`; linear). 3D.
          */
         BoundariesTurbulence & profile(std::string_view v) { put("profile", v); return *this; }
         /** @brief `[R_xx, R_yy, R_zz, R_xy, R_xz, R_yz]` (2D: `[R_xx, R_yy, R_xy]`), numbers or expressions in `x`, `y`,
@@ -871,7 +886,8 @@ class LesCombustion : public Table {
          */
         LesCombustion & beta(double v) { put("beta", v); return *this; }
         /** @brief `temperature` and `progress` only: laminar thermal thickness `(T_b - T_u) / max dT/dx` of the flame (m),
-         *        e.g. from Cantera. Length (m), a number in SI units or a quantity with its unit; required.
+         *        e.g. from Cantera; with `progress` and an `fpi` table holding `DELTA_L`, unset means its thinnest flame,
+         *        else required. Length (m), a number in SI units or a quantity with its unit; required.
          */
         LesCombustion & delta_L(Quantity v) { put("delta_L", v); return *this; }
         /** @brief `dynamic` (default with `sensor = "temperature"` and `"progress"`; not available with `reaction`): `E =
@@ -911,8 +927,9 @@ class LesCombustion : public Table {
         LesCombustion & oxidizer(const LesCombustionOxidizer & t) { put("oxidizer", t); return *this; }
         /** @brief oxidizer as a value (a region's name, an inline table). */
         LesCombustion & oxidizer(const Value & v) { put("oxidizer", v); return *this; }
-        /** @brief `temperature` and `progress` only: laminar flame speed (m/s). Velocity (m s^-1), a number in SI units or
-         *        a quantity with its unit; required.
+        /** @brief `temperature` and `progress` only: laminar flame speed (m/s); with `progress` and an `fpi` table holding
+         *        `SL`, unset means its fastest flame, else required. Velocity (m s^-1), a number in SI units or a quantity
+         *        with its unit; required.
          */
         LesCombustion & s_L(Quantity v) { put("s_L", v); return *this; }
         /** @brief `progress` (the default and only sensor with `gas = "flamelet"`): the sensor $\Omega$ above of the
@@ -1149,11 +1166,11 @@ class NumericsHybrid : public Table {
          *        energy by exactly the pressure work on interior faces (second order where the sensor is off; the
          *        reconstructed states still feed the Riemann part); or `reconstructed`, KEEP on the reconstructed face
          *        states, which conserves kinetic energy only to the reconstruction's accuracy and can add it. Default
-         *        `cell_averages` with TENO or `two_point = "ranocha"` (with TENO's states the central flux adds kinetic
-         *        energy), `reconstructed` with MUSCL and first order (the `les` preset's; with no viscosity or SGS model
-         *        to remove energy, MUSCL's states add it too, so Euler runs set `cell_averages`). With a gas mixture,
-         *        `cell_averages` takes each cell's `gamma` and `e0` (with `double_flux`, the cell's frozen ones). Design.
-         *        2D.
+         *        `cell_averages` with TENO or `two_point = "ranocha"` or `"gouasmi"` (with TENO's states the central flux
+         *        adds kinetic energy), `reconstructed` with MUSCL and first order (the `les` preset's; with no viscosity
+         *        or SGS model to remove energy, MUSCL's states add it too, so Euler runs set `cell_averages`). With a gas
+         *        mixture, `cell_averages` takes each cell's `gamma` and `e0` (with `double_flux`, the cell's frozen ones).
+         *        Design. 2D.
          */
         NumericsHybrid & central(std::string_view v) { put("central", v); return *this; }
         /** @brief `kappa` in the sensor's `eps = (kappa c / h)^2`, with each cell's sound speed `c` and size `h = V^(1/d)`,
@@ -1167,8 +1184,10 @@ class NumericsHybrid : public Table {
         /** @brief The dissipation where the sensor fires (and with `upwind_floor`): `riemann` (default), the Riemann solver
          *        on the reconstructed states; or `entropy_stable`, matrix dissipation in the entropy variables added to
          *        the entropy-conservative flux on the cells' values, which makes every interior face dissipate entropy
-         *        whatever the reconstruction. `entropy_stable` sets the defaults `two_point = "ranocha"` and `central =
-         *        "cell_averages"` and needs them. Single gas only. Theory. 2D.
+         *        whatever the reconstruction. `entropy_stable` sets the defaults `two_point = "ranocha"` (`gouasmi` for a
+         *        gas mixture) and `central = "cell_averages"` and needs them. For a gas mixture the dissipation is scalar,
+         *        the faster cell's `abs(u_n) + a` times `dU/dv` of the mean state, on the cells' jump in the entropy
+         *        variables: entropy stable, first order where the sensor fires. Theory, mixtures. 2D.
          */
         NumericsHybrid & dissipation(std::string_view v) { put("dissipation", v); return *this; }
         /** @brief Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1 disables the Riemann
@@ -1185,8 +1204,14 @@ class NumericsHybrid : public Table {
          *        `double_flux`, and for a conservative gas mixture adds sum_k mean(eps_k) F_k over the species fluxes
          *        (APEC, Terashima, Ly & Ihme), which keeps them 7-70 times closer to uniform than `keep` across contacts
          *        between different gases, conserving energy. Not with `[chemistry]` or a flamelet gas: where flame fronts
-         *        expand hot gas into fresh gas, it overshoots the temperature by thousands of K. Theory, pressure
-         *        equilibrium. 2D.
+         *        expand hot gas into fresh gas, it overshoots the temperature by thousands of K. Or `gouasmi`, the
+         *        entropy-conservative flux of gas mixtures (Gouasmi et al., for thermally perfect species), which on the
+         *        cells' values (`central = "cell_averages"`, its default and the only choice) changes the mixture entropy
+         *        `-rho s` by round-off only on interior faces and carries the species itself: log-mean partial densities
+         *        in the central part, upwinded ones in the Riemann part only. A species absent from one side of a face
+         *        (zero `rho Y_k`) does not cross it in the central part, so gases with no species in common meet without
+         *        the central part moving them. Gas mixtures with species thermodynamics only, not with `double_flux` or a
+         *        flamelet gas. Theory, pressure equilibrium, mixtures. 2D.
          */
         NumericsHybrid & two_point(std::string_view v) { put("two_point", v); return *this; }
         /** @brief Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale noise on very
@@ -1325,8 +1350,9 @@ class ParticlesInjectors : public Table {
          *        2D.
          */
         ParticlesInjectors & rate(const Value & v) { put("rate", v); return *this; }
-        /** @brief Boundary zones (a zone name, injecting uniformly over their faces by area), or a filled region of shapes
-         *        or of the mesh that does not move (uniformly in its volume), inline or a name. 2D.
+        /** @brief Boundary zones (a zone name, injecting uniformly over their faces, by area or by `weighting`), or a
+         *        filled region of shapes or of the mesh that does not move (uniformly in its volume), inline or a name.
+         *        2D.
          */
         ParticlesInjectors & region(const Region & t) { put("region", t); return *this; }
         /** @brief region as a value (the name of a region, an inline table). */
@@ -1352,6 +1378,11 @@ class ParticlesInjectors : public Table {
          *        or a quantity with its unit; 2D.
          */
         ParticlesInjectors & weight(const Value & v) { put("weight", v); return *this; }
+        /** @brief How the faces of boundary zones share the parcels: `"area"` (uniformly over the faces), or `"mass_flux"`
+         *        (in proportion to the gas's inflow `rho u . n` times the area of each, recomputed every step; none where
+         *        the gas leaves, by area where none enters), default `"area"`. One of area, mass_flux; 2D.
+         */
+        ParticlesInjectors & weighting(std::string_view v) { put("weighting", v); return *this; }
 };
 
 /** @brief [particles.lattice]: the keys of this table the case sets.
@@ -2097,7 +2128,7 @@ class Les : public Table {
         /** @brief Turbulent Prandtl number, default 0.9.
          */
         Les & Pr_t(double v) { put("Pr_t", v); return *this; }
-        /** @brief Turbulent Schmidt number, default 0.9.
+        /** @brief (`gas = "mixture"`, `"flamelet"`) Turbulent Schmidt number, default 0.9.
          */
         Les & Sc_t(double v) { put("Sc_t", v); return *this; }
         /** @brief A key of the input.
@@ -2426,6 +2457,10 @@ class Particles : public Table {
          *        the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`).
          */
         Particles & capacity(std::int64_t v) { put("capacity", v); return *this; }
+        /** @brief Thermal conductivity of the particle material (`"solid"` with `"thermophoresis"` in `forces`). Required
+         *        there. Thermal conductivity (kg m s^-3 K^-1), a number in SI units or a quantity with its unit; 2D.
+         */
+        Particles & conductivity(Quantity v) { put("conductivity", v); return *this; }
         /** @brief `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they
          *        exchange, `"solid"` and `"droplet"`) (Two-way coupling), default `"one-way"`. One of one-way, two-way.
          */
@@ -2459,7 +2494,8 @@ class Particles : public Table {
          */
         Particles & fluxes(const std::vector<ParticlesFluxes> & items) { for (std::size_t i = 0; i < items.size(); i++) put("fluxes" "[" + std::to_string(i) + "]", items[i]); return *this; }
         /** @brief Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy),
-         *        `"added_mass"`, `"saffman_lift"`, default none. One of added_mass, pressure_gradient, saffman_lift.
+         *        `"added_mass"`, `"saffman_lift"`, `"thermophoresis"`, default none. One of added_mass, pressure_gradient,
+         *        saffman_lift, thermophoresis.
          */
         Particles & forces(const Value & v) { put("forces", v); return *this; }
         /** @brief Gravity on the particles (`"solid"`), default `[source] gravity`, else none. Acceleration (m s^-2), a
@@ -2496,6 +2532,11 @@ class Particles : public Table {
         /** @brief Seed of the injectors' random numbers, default 0. 2D.
          */
         Particles & seed(std::int64_t v) { put("seed", v); return *this; }
+        /** @brief Steps between sorts of each rank's particles by the cell holding them, which keeps the particles of a
+         *        cell, and of the cells near it, together in memory (Performance); 0 never sorts. Results are bitwise the
+         *        same with any value. Default 10. 2D.
+         */
+        Particles & sort_interval(std::int64_t v) { put("sort_interval", v); return *this; }
         /** @brief Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas
          *        (Ranz-Marshall), default none (no heat transfer). Specific heat (m^2 s^-2 K^-1), a number in SI units or
          *        a quantity with its unit.
@@ -2621,11 +2662,11 @@ class Physics : public Table {
          *        Temperature (K), a number in SI units or a quantity with its unit; 2D.
          */
         Physics & sutherland_S(Quantity v) { put("sutherland_S", v); return *this; }
-        /** @brief (`flamelet`) The flamelet table, an FPV table in Mallard's format with `saghafian2015` thermodynamics
-         *        (written by chemtab), its path relative to the directory the run starts in; needs a build with HDF5.
-         *        Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport`
-         *        (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error.
-         *        Required.
+        /** @brief (`flamelet`) The flamelet table, of model `fpv` (non-premixed flamelets) or `fpi` (premixed flames) in
+         *        Mallard's format with `saghafian2015` thermodynamics (written by chemtab), its path relative to the
+         *        directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or
+         *        float32); a table of other than unity-Lewis `transport` (`mixture-averaged`, `multicomponent`) warns
+         *        `W-TABLE-TRANSPORT`, and any other `transport` is an error. Required.
          */
         Physics & table(std::string_view v) { put("table", v); return *this; }
         /** @brief (`mixture`, `navier_stokes`) `mixture_averaged` (default: Wilke viscosity, Mathur conductivity,
@@ -3085,7 +3126,7 @@ class WriteData : public Table {
         /** @brief (`restart`, with `compression = "zlib"`) Cells per compressed chunk (default 65536); a rank reading some
          *        cells decompresses only the chunks that hold them.
          */
-        WriteData & chunk_cells(const Value & v) { put("chunk_cells", v); return *this; }
+        WriteData & chunk_cells(std::int64_t v) { put("chunk_cells", v); return *this; }
         /** @brief `none` (default) or `zlib`, lossless: VTU arrays are compressed as ParaView's `vtkZLibDataCompressor`
          *        reads them (needs `Mallard_ENABLE_ZLIB`); VTKHDF and XDMF's HDF5 datasets are chunked, byte-shuffled and
          *        deflated (HDF5's standard filters, which every HDF5 reader has); restart files become version 5 (6 with
@@ -3204,14 +3245,14 @@ class WriteData : public Table {
          *        `relative_error` · \|x\|; zeros, subnormals, infinities and NaNs are kept), and the zeroed trailing bits
          *        compress well. The mesh stays exact. Restart files are always lossless.
          */
-        WriteData & relative_error(const Value & v) { put("relative_error", v); return *this; }
+        WriteData & relative_error(double v) { put("relative_error", v); return *this; }
         /** @brief (`vtkhdf`) `true` (default): a file per snapshot, `PREFIX_NNNNNN.vtkhdf`, written once, its mesh arrays
          *        linked to `PREFIX_mesh.vtkhdf`, and the series file `PREFIX.vtkhdf` (VTKHDF temporal data: HDF5 virtual
          *        datasets over the snapshots' files), which a restarted run continues after its snapshots up to the
          *        restart time; `false`: each snapshot whole, `PREFIX_NNNNNN.vtkhdf`, indexed by `PREFIX.vtkhdf.series`,
          *        for scripts that take one snapshot file at a time or move or delete snapshots as they go.
          */
-        WriteData & series(const Value & v) { put("series", v); return *this; }
+        WriteData & series(bool v) { put("series", v); return *this; }
         /** @brief Write every this many steps / this much simulation time (exactly one). With `time_interval` the time step
          *        is shortened to land on each output time. Time (s), a number in SI units or a quantity with its unit.
          */
