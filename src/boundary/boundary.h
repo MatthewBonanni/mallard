@@ -94,6 +94,8 @@ static const std::unordered_map<BoundaryType, std::string> BOUNDARY_NAMES = {
  *   temperature; WALL_HEAT_FLUX: data[N_DIM + 1] = heat flux into the fluid.
  *   Gas mixtures' walls are non-catalytic (zero species diffusive flux)
  * - DIRICHLET: unused; the exterior state is set per face (BoundaryData::face_state)
+ * - INLET_STATE with FACE_STATE (synthetic turbulence without NSCBC): data
+ *   as INLET_STATE, the mean; the exterior state is set per face (BoundaryData::face_state)
  * - INLET_STAGNATION: data = [T0, flow direction (zero: along the inward
  *   normal), p0]
  * - INLET_MASS_FLOW: data = [T, flow direction (as INLET_STAGNATION), mass
@@ -126,6 +128,7 @@ struct BoundaryCondition {
         FACE_RHO = 8, // INLET_STATE with NSCBC: the target density is per face (BoundaryData::char_thermo)
         BACKFLOW = 16, // OUTLET_PRESSURE: re-entering flow comes from a reservoir at the back pressure and data[1]
         TRANSPIRATION = 32, // walls: gas crosses them at the mass flux transpiration[0] (see transpiration)
+        FACE_STATE = 64,    // INLET_STATE without NSCBC: the exterior state is per face (BoundaryData::face_state)
     };
 
     /**
@@ -408,8 +411,8 @@ struct BoundaryData {
     Kokkos::View<uint32_t *> image_neighbor_offsets;   // CSR over cells of image_neighbors
     Kokkos::View<uint32_t *> image_neighbors;
     Kokkos::View<rtype *[N_DIM]> image_neighbor_shift;  // Offset from each one's centroid to its position
-    Kokkos::View<int32_t *> face_state_index; // Dirichlet faces: index into face_state, else -1
-    Kokkos::View<rtype *[N_DIM + 2]> face_state; // Exterior W of Dirichlet faces
+    Kokkos::View<int32_t *> face_state_index; // Dirichlet and FACE_STATE faces: index into face_state, else -1
+    Kokkos::View<rtype *[N_DIM + 2]> face_state; // Exterior W of Dirichlet and FACE_STATE faces
     Kokkos::View<int32_t *> face_char;           // Characteristic faces: index into char_*, else -1
     Kokkos::View<uint32_t *> char_faces;         // Characteristic faces
     Kokkos::View<rtype *> char_depth;            // Twice the distance from the boundary cell's centroid to the face
@@ -641,7 +644,11 @@ struct BoundaryData {
             th_t[0] = gamma_b;
             th_t[1] = blown ? bc_thermo(i_bc, 1) : th_i[1];
         } else {
-            bc.ghost_W(W_i, n, th_i[0], R, viscous, W_t, false);
+            if (const int32_t k = face_state_index(i_face); k >= 0) {
+                for (uint8_t i = 0; i < N_DIM + 2; i++) W_t[i] = face_state(k, i);
+            } else {
+                bc.ghost_W(W_i, n, th_i[0], R, viscous, W_t, false);
+            }
             if (bc.type == BoundaryType::INLET_STATE && !characteristic) {
                 th_t[0] = bc_thermo(i_bc, 0);
                 th_t[1] = bc_thermo(i_bc, 1);

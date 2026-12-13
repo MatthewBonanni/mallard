@@ -2060,7 +2060,9 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
             const rtype R_c = mixture ? sampler.P(c, N_DIM) / (sampler.U(c, 0) * sampler.P(c, N_DIM + 1)) : physics.R;
             const rtype g = mixture ? cell_gamma(c) : physics.gamma;
             const rtype u_n = dot<N_DIM>(Wf + 1, nv);
-            if (bc.is_wall() && viscous) {
+            if (const int32_t k = boundaries.face_state_index(f); k >= 0) {
+                FOR_I_CONSERVATIVE Wf[i] = boundaries.face_state(k, i);
+            } else if (bc.is_wall() && viscous) {
                 FOR_I_DIM Wf[1 + i] = bc.data[1 + i];
                 if (bc.type == BoundaryType::WALL_ISOTHERMAL) Wf[0] = Wf[E] / (R_c * bc.data[0]);
             } else if (bc.is_wall() || bc.type == BoundaryType::SYMMETRY) {
@@ -2071,9 +2073,6 @@ void Probes::Samples::evaluate(Sampling sampling, Kokkos::View<int32_t *> codes,
                 rtype Wg[N_CONSERVATIVE];
                 bc.ghost_W(Wf, nv, g, R_c, viscous, Wg);
                 FOR_I_CONSERVATIVE Wf[i] = Wg[i];
-            } else if (bc.type == BoundaryType::DIRICHLET) {
-                const int32_t k = boundaries.face_state_index(f);
-                if (k >= 0) FOR_I_CONSERVATIVE Wf[i] = boundaries.face_state(k, i);
             }
             FOR_I_CONSERVATIVE Ws(s, i) = Wf[i];
         });

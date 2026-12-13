@@ -243,7 +243,8 @@ void Solver::read_boundaries() {
             read_patch_points(bound, where_name);  // read again with the faces, in local_coordinates
             e.mass_flow = read_mass_flow(bound, e.bc, where_name);
             if (is_mixture()) read_mixture_boundary(bound, e);
-            if (e.bc.type == BoundaryType::INLET_STATE && e.bc.is_characteristic()) {
+            if (e.bc.type == BoundaryType::INLET_STATE &&
+                (e.bc.is_characteristic() || e.bc.has(BoundaryCondition::FACE_STATE))) {
                 e.inlet = std::make_shared<const InletProfile>(bound, where_name);
                 if (InletProfile::turbulent(bound)) e.turbulence = SyntheticInflow::read(bound, where_name);
                 if (bound.contains("precursor")) {
@@ -284,7 +285,7 @@ void Solver::init_boundaries() {
     std::vector<std::array<uint32_t, 2>> profiled_faces;
     // Mass-flow inlets with a mass flux varying along them: the flux of each profiled face, else NaN
     std::vector<double> profiled_flux;
-    // Faces of each inlet_state with nscbc on this rank, by input boundary
+    // Faces of each inlet_state with nscbc or turbulence on this rank, by input boundary
     std::vector<std::pair<size_t, std::vector<uint32_t>>> inlets;
     // Mass-flow inlets whose profile depends on t, by input boundary
     std::vector<std::pair<size_t, MassFlowProfile>> mass_flow_profiles;
@@ -516,7 +517,10 @@ void Solver::init_boundaries() {
             profiled_faces.push_back({static_cast<uint32_t>(i_bc), dirichlet.faces[k]});
             profiled_flux.push_back(flux.empty() ? std::nan("") : flux[k]);
         }
-        if (bcs.back().type == BoundaryType::INLET_STATE && bcs.back().is_characteristic()) inlets.emplace_back(i_bc, dirichlet.faces);
+        if (bcs.back().type == BoundaryType::INLET_STATE &&
+            (bcs.back().is_characteristic() || bcs.back().has(BoundaryCondition::FACE_STATE))) {
+            inlets.emplace_back(i_bc, dirichlet.faces);
+        }
         boundary_entry_faces.push_back(dirichlet.faces);
         if (bcs.back().type == BoundaryType::DIRICHLET) {
             dirichlet_boundaries.push_back(std::move(dirichlet));

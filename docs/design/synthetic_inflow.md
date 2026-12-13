@@ -1,6 +1,6 @@
 # Synthetic turbulent inflow
 
-Status: implemented (`[boundaries.turbulence]` of `inlet_state` with `nscbc`).
+Status: implemented (`[boundaries.turbulence]` of `inlet_state`, with or without `nscbc`).
 
 Spatially developing DNS (jets, flames, channels, boundary layers) need
 turbulence entering through the inlet: a prescribed mean profile, Reynolds
@@ -144,6 +144,20 @@ profile once, and from the generator at every stage:
 
 Restart files carry the faces' `p_b` and `u_b` ([nscbc.md](nscbc.md)), and
 the generator has no state, so turbulent inlets restart bitwise.
+
+## Injection through `inlet_state` without `nscbc`
+
+Without `nscbc` the inlet imposes its whole state, so the generator's
+velocity becomes the exterior state of each face. Its faces get a per-face
+state (`BoundaryData::face_state`, as `dirichlet` faces have, marked by the
+option bit `FACE_STATE`): at every stage the condition's own velocity (its
+mean, of `t` after the timed fields) goes into a target of the inlet's faces,
+the generator overwrites it or superposes its fluctuations on it (a mean of
+`t`), and the face states become `[rho, u, p]` of the condition with that
+velocity. Gas mixtures read the same face states (`exterior_mixture`) with
+the condition's composition and `[gamma, e0]`. Exact for supersonic inflow;
+subsonic inflow reflects acoustic waves, as `inlet_state` without `nscbc`
+always does, and the plane mode that `zero_net_flux` removes would be one.
 
 ## Mean profile and statistics from a precursor
 

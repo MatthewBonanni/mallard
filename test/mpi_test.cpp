@@ -956,10 +956,13 @@ TEST(MPITest, SyntheticTurbulenceInletMatchesSerialWithAndWithoutStepGraphs) {
     const std::string inlet = "type = \"inlet_state\"\nu = [0.3, 0.0]\np = 1.0\nT = 1.0\nnscbc.L = 1.0\n"
                               "[boundaries.turbulence]\nreynolds_stress = [0.004, 0.002, -0.001]\nlength_scale = 0.2\n"
                               "convection_velocity = 2.0\n";
-    for (const std::string & flux : {std::string(""), std::string("zero_net_flux = false\n")}) {
+    // Without nscbc the generator writes the inlet's face states
+    std::string state = inlet;
+    state.replace(state.find("nscbc.L = 1.0\n"), 14, "");
+    for (const std::string & turbulent : {inlet, inlet + "zero_net_flux = false\n", state}) {
         expect_matches_serial_with_and_without_step_graphs(
             box_input("cartesian_tri", "type = \"MUSCL\"\n", NS,
-                      bcs((inlet + flux).c_str(), "type = \"outlet_pressure\"\np = 1.0\nnscbc.L = 1.0\n",
+                      bcs(turbulent.c_str(), "type = \"outlet_pressure\"\np = 1.0\nnscbc.L = 1.0\n",
                           "type = \"symmetry\"\n", "type = \"symmetry\"\n"),
                       20));
     }

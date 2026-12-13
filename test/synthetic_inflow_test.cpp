@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "boundary_fields.h"
+#include "data_paths.h"
 #include "solver.h"
 #include "synthetic_inflow.h"
 #include "test_fixtures.h"
@@ -404,34 +405,117 @@ TEST(SyntheticInflowTest, FieldDependsOnlyOnTimeAndSeed) {
 }
 
 TEST(SyntheticInflowTest, RestartedRunMatchesUninterruptedRunExactly) {
-    // The generator has no state; the characteristic faces' state goes into the restart file
-    const std::string dir = (rank_scratch_dir() / "mallard_inflow_restart_test").string();
-    Solver straight;
-    straight.set_distributed(false);
-    straight.init(parse_toml(duct_input(dir + "/a", duct_constant(), 40)));
-    straight.run();
-    straight.copy_device_to_host();
+    // The generator has no state; the characteristic faces' state goes into the restart file. Without nscbc the
+    // face states are the generator's at each stage
+    for (const bool nscbc : {true, false}) {
+        const std::string dir = (rank_scratch_dir() / "mallard_inflow_restart_test").string() + (nscbc ? "" : "_state");
+        auto input = [&](const std::string & sub, const std::string & init, uint32_t n) {
+            std::string s = duct_input(dir + sub, init, n);
+            if (!nscbc) s.replace(s.find("nscbc.L = 1.0\n"), 14, "");
+            return s;
+        };
+        Solver straight;
+        straight.set_distributed(false);
+        straight.init(parse_toml(input("/a", duct_constant(), 40)));
+        straight.run();
+        straight.copy_device_to_host();
 
-    Solver first;
-    first.set_distributed(false);
-    first.init(parse_toml(duct_input(dir + "/b", duct_constant(), 20)));
-    first.run();
-    Solver second;
-    second.set_distributed(false);
-    second.init(parse_toml(
-        duct_input(dir + "/b", "type = \"restart\"\nfile = \"" + dir + "/b/restart_000020.restart\"\n", 40)));
-    second.run();
-    second.copy_device_to_host();
+        Solver first;
+        first.set_distributed(false);
+        first.init(parse_toml(input("/b", duct_constant(), 20)));
+        first.run();
+        Solver second;
+        second.set_distributed(false);
+        second.init(parse_toml(input("/b", "type = \"restart\"\nfile = \"" + dir + "/b/restart_000020.restart\"\n", 40)));
+        second.run();
+        second.copy_device_to_host();
 
-    ASSERT_EQ(second.get_step(), straight.get_step());
-    EXPECT_EQ(second.get_time(), straight.get_time());
-    double v_max = 0.0;
-    for (uint32_t i = 0; i < straight.get_mesh()->n_cells; i++) {
-        for (uint8_t v = 0; v < N_CONSERVATIVE; v++) EXPECT_EQ(second.h_conservatives(i, v), straight.h_conservatives(i, v));
-        v_max = std::max(v_max, std::abs(double(straight.h_primitives(i, 2))));
+        ASSERT_EQ(second.get_step(), straight.get_step());
+        EXPECT_EQ(second.get_time(), straight.get_time());
+        double v_max = 0.0;
+        for (uint32_t i = 0; i < straight.get_mesh()->n_cells; i++) {
+            for (uint8_t v = 0; v < N_CONSERVATIVE; v++) {
+                EXPECT_EQ(second.h_conservatives(i, v), straight.h_conservatives(i, v)) << nscbc;
+            }
+            v_max = std::max(v_max, std::abs(double(straight.h_primitives(i, 2))));
+        }
+        // The turbulence has entered the domain
+        EXPECT_GT(v_max, 0.01) << nscbc;
     }
-    // The turbulence has entered the domain
-    EXPECT_GT(v_max, 0.01);
+}
+
+namespace {
+
+/**
+ * @brief A supersonic box (Mach 2 at 300 K) with a turbulent inlet_state without nscbc at x = 0, one forward-Euler
+ *        step of first order from the inlet's mean state: a single gas or the one-species mixture of the same air.
+ */
+std::string supersonic_inlet(bool mixture, double dt) {
+    const std::string u = N_DIM == 3 ? "[700.0, 0.0, 0.0]" : "[700.0, 0.0]";
+    const std::string Y = mixture ? "Y = { AIR = 1.0 }\n" : "";
+    std::ostringstream s;
+    s.precision(17);
+    s << "[run]\nn_steps = 1\ndt = " << dt << "\n"
+      << "[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = " << (N_DIM == 3 ? 8 : 24) << "\nLx = 0.5\nLy = 1.0\n"
+      << (N_DIM == 3 ? "Nz = 8\nLz = 1.0\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n[[periodic]]\nzones = [\"back\", \"front\"]\n"
+                     : "[[periodic]]\nzones = [\"bottom\", \"top\"]\n")
+      << "[initialize]\ntype = \"constant\"\nu = " << u << "\np = 101325.0\nT = 300.0\n" << Y
+      << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << u << "\np = 101325.0\nT = 300.0\n" << Y
+      << "[boundaries.turbulence]\nreynolds_stress = " << stress_list(4900.0, 4900.0, 4900.0, 1000.0)
+      << "\nlength_scale = 0.3\nseed = 3\n"
+      << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_extrapolation\"\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"FE\"\n[numerics.face_reconstruction]\ntype = \"FO\"\n"
+      << "[output]\ncheck_interval = 1000000\n";
+    if (mixture) {
+        s << "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" << source_dir()
+          << "/test/data/chemistry/perfect_air.yaml\"\nphase = \"air\"\n";
+    } else {
+        s << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 101325.0\nT_ref = 300.0\nrho_ref = 1.1768292682926829\n";
+    }
+    return s.str();
+}
+
+} // namespace
+
+TEST(SyntheticInflowTest, InletWithoutNscbcImposesTheGeneratorsVelocity) {
+    // Supersonic inflow: the flux through the inlet is the physical flux of its face state alone, so after one
+    // step from the mean state the transverse momentum of each inlet cell is dt / dx rho u_g v_g of the generator's
+    // velocity at t = 0. Fails if the face states are not filled, belong to other faces, or (mixture) if the
+    // exterior state bypasses them for the condition's mean
+    const double dt = 1e-5, dx = 0.5 / 4;
+    for (const bool mixture : {false, true}) {
+        const std::string input = supersonic_inlet(mixture, dt);
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(input));
+        solver.copy_device_to_host();
+        const double rho = double(solver.h_conservatives(0, 0));
+        solver.run();
+        solver.copy_device_to_host();
+        // The generator alone: the inlet is boundary 0, its random stream
+        Mesh & m = *solver.get_mesh();
+        const std::vector<uint32_t> faces = zone_faces(m, "left");
+        std::vector<int32_t> rows(faces.size());
+        for (size_t i = 0; i < rows.size(); i++) rows[i] = static_cast<int32_t>(i);
+        const Input boundary = parse_toml(input).at("boundaries").as_array()[0];
+        SyntheticInflow inflow = inflow_of(boundary, "inlet", 0, m, faces, points_of(m, faces), rows);
+        Kokkos::View<rtype *[N_DIM]> target("target", faces.size());
+        inflow.fill(0.0, target);
+        auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), target);
+        double worst = 0.0, v_rms = 0.0;
+        for (size_t i = 0; i < faces.size(); i++) {
+            const uint32_t c = static_cast<uint32_t>(m.h_cells_of_face(faces[i], 0));
+            for (size_t d = 1; d < N_DIM; d++) {
+                const double expected = dt / dx * rho * double(h(i, 0)) * double(h(i, d));
+                worst = std::max(worst, std::abs(double(solver.h_conservatives(c, 1 + d)) - expected) /
+                                            (dt / dx * rho * 700.0 * 70.0));
+                v_rms += double(h(i, d)) * double(h(i, d)) / double(faces.size() * (N_DIM - 1));
+            }
+        }
+        EXPECT_LT(worst, precision_tol(1e-11, 1e-4)) << mixture;
+        // The field is turbulence (u' = 70 m/s, 20 m/s at one instant over three eddies across)
+        EXPECT_GT(std::sqrt(v_rms), 10.0) << mixture;
+    }
 }
 
 TEST(SyntheticInflowTest, InvalidInputIsRejected) {

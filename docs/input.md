@@ -645,7 +645,7 @@ type that takes them; which options each type takes is the guide's
 | `wall_adiabatic` | Wall (no-slip for `navier_stokes`, slip for `euler`) with zero heat flux | `u` (wall velocity, optional: a vector, or a speed with `direction`), `wall_model` or `transpiration` (optional, below) |
 | `wall_isothermal` | Wall at temperature `T` | `T`, `u`, `wall_model` or `transpiration` (optional, as `wall_adiabatic`) |
 | `wall_heat_flux` | Wall with heat flux `q` [W/m^2] into the fluid | `q`, `u`, `wall_model` or `transpiration` (optional, as `wall_adiabatic`) |
-| `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below) and, with it, `turbulence` or `precursor` (below; with `precursor` no `u`) |
+| `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below), `turbulence` (below) and, with `nscbc`, `precursor` (below; no `u`) |
 | `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; with `nscbc`, relax toward `p` by the area-averaged pressure; `p` then may depend on `t` only; default `false`; not with mixtures), `nscbc` (below, with `convective`), and `backflow` (below) |
@@ -690,8 +690,8 @@ them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
 
 Not supported yet, each an error naming both, and planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565): `nscbc` on
-walls; `turbulence` on `inlet_stagnation` and `inlet_mass_flow`; `turbulence` (or `precursor`) without
-`nscbc`; `farfield` with gas mixtures. A wall speed
+walls; `turbulence` on `inlet_stagnation` and `inlet_mass_flow`; `farfield` with gas mixtures.
+`precursor` without `nscbc` is an error too. A wall speed
 without `direction` is an error too: gas crossing a wall is `transpiration`'s.
 
 ### Values
@@ -931,13 +931,15 @@ Guide: [`transpiration`](guide/boundary_conditions.md#transpiration-blowing-and-
 
 ### Synthetic turbulence (`[boundaries.turbulence]`)
 
-An `inlet_state` with `nscbc` and a `turbulence` table adds synthetic turbulence to its
-target velocity: the digital filter of Klein, Sadiki & Janicka (Gaussian
+An `inlet_state` with a `turbulence` table adds synthetic turbulence to its
+velocity: the digital filter of Klein, Sadiki & Janicka (Gaussian
 correlations of the given integral lengths across the inlet and, by Taylor's
 hypothesis, in time), scaled to the given Reynolds stress by its Cholesky
-factor (Lund, Wu & Squires). The tangential fluctuations are imposed, the
-normal one enters through the face's incoming acoustic wave, which follows the
-target's change without reflecting outgoing waves. The field depends only on
+factor (Lund, Wu & Squires). With `nscbc` it is the target velocity: the
+tangential fluctuations are imposed, the normal one enters through the face's
+incoming acoustic wave, which follows the target's change without reflecting
+outgoing waves. Without `nscbc` each face imposes `p`, `T` (and the
+composition) with the velocity of that instant, as `inlet_state` does. The field depends only on
 the time, the seed and the inlet, so runs are bitwise the same on any number
 of ranks and across restarts. The inlet must be planar and normal to a
 coordinate axis; a periodic direction across it makes the field periodic. See
