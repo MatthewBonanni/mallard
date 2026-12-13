@@ -404,6 +404,44 @@ TEST(ConjugateTest, RestartedRunIsTheUninterruptedRun) {
     EXPECT_EQ(restarted.interface_heat, straight.interface_heat);
 }
 
+// A remap of a run with solids reads the flow's part of the source mesh, as
+// the run wrote it: onto the same mesh it gives the restart's gas state to
+// roundoff. Fails if the source mesh keeps the solids' cells (its cells then
+// outnumber the file's).
+TEST(ConjugateTest, RemapReadsTheFlowsPartOfTheSourceMesh) {
+    const std::string mesh = write_temp_shared("mallard_cht_strip_8.msh", strip(8));
+    const std::string dir = (scratch_dir() / "mallard_cht_remap").string();
+    run_case(composite_wall(mesh, "n_steps = 20\ncfl = 0.8\n",
+                            "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 20\n"));
+    const std::string file = dir + "/restart_000020.restart";
+    const auto gas_state = [&](const std::string & init) {
+        std::string input = composite_wall(mesh, "n_steps = 1\ncfl = 0.8\n");
+        const std::string analytical = "type = \"analytical\"\nrho = 1.0\nu = [0.0, 0.0]\np = 1.0\n";
+        input.replace(input.find(analytical), analytical.size(), init);
+        Solver solver;
+        EXPECT_EQ(solver.init(parse_toml(input)), 0);
+        solver.copy_device_to_host();
+        std::map<uint64_t, std::vector<double>> state;
+        const Mesh & m = *solver.get_mesh();
+        for (uint32_t c = 0; c < m.n_owned(); c++) {
+            for (size_t i = 0; i < solver.h_conservatives.extent(1); i++) {
+                state[m.h_global_cell(c)].push_back(double(solver.h_conservatives(c, i)));
+            }
+        }
+        return state;
+    };
+    const auto restarted = gas_state("type = \"restart\"\nfile = \"" + file + "\"\n");
+    const auto remapped = gas_state("type = \"remap\"\nfile = \"" + file + "\"\n[initialize.mesh]\ntype = \"file\"\n"
+                                    "filename = \"" + mesh + "\"\n");
+    ASSERT_EQ(remapped.size(), restarted.size());
+    const double tolerance = std::max(1e-12, 100.0 * double(std::numeric_limits<rtype>::epsilon()));
+    for (const auto & [cell, values] : restarted) {
+        for (size_t i = 0; i < values.size(); i++) {
+            EXPECT_NEAR(remapped.at(cell)[i], values[i], tolerance * (1.0 + std::abs(values[i])));
+        }
+    }
+}
+
 // The solids are partitioned on their own and their interface values cross
 // between the partitions through the host: every rank count gives the serial
 // run bit for bit. Fails if a heat flow or a solid value goes to the wrong
