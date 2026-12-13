@@ -1053,7 +1053,7 @@ void Solver::thicken_transport() {
 
 void Solver::read_les() {
     if (!les_on) return;
-    les = LES::from_input(input);
+    les = LES::from_input(input, is_mixture());
     if (axisymmetric) throw InputError("[les] is not available for axisymmetric runs.");
     if (les.reconstruction_gradients && face_reconstruction_type != FaceReconstructionType::TENO) {
         throw InputError("les.gradients = \"reconstruction\" takes the models' velocity gradients from the "
