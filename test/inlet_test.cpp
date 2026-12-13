@@ -987,7 +987,7 @@ TEST(MassFlowInletTest, InvalidInputIsRejected) {
              {inlet + "T = 1.0\nmass_flux = 1.0\nprofile = \"y\"\n", ".profile: goes with mdot"},
              {inlet + "T = 1.0\nmdot = 1.0\nprofile = \"0 * y\"\n", ".profile integrates to zero"},
              {inlet + "T = 1.0\nmdot = 1.0\nprofile = \"y - 0.1\"\n", ".profile must be non-negative"},
-             {inlet + "T = 1.0\nmdot = \"1 + y\"\n", ".mdot is the total mass flow through the inlet"},
+             {inlet + "T = 1.0\nmdot = \"1 + y\"\n", ".mdot is the total mass flow through the boundary"},
              {inlet + "T = 1.0\nmdot = \"t - 1\"\n", ".mdot must be non-negative (at t = 0)"},
              {inlet + "T = 1.0\nmdot = -1.0\n", ".mdot must be positive"},
              {inlet + "T = 1.0\nmass_flux = 1.0\n" + wrong_way, ".direction: points out of the domain"},

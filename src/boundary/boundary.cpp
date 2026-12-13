@@ -261,7 +261,7 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
              "Add nscbc = { L = ... }", "precursor-inflow-precursor");
     }
     if (present("profile") && !present("mdot")) {
-        fail(input, where, "profile", "goes with mdot: it shapes a total flow rate across the inlet",
+        fail(input, where, "profile", "goes with mdot: it shapes a total flow rate across the boundary",
              "Use mdot with the profile, or write the shape into mass_flux as an expression", anchor);
     }
     const bool vector_u = present("u") && input.at("u").is_array();
