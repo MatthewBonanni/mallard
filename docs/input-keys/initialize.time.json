@@ -1,0 +1,11 @@
+{
+ "default": "\"file\"",
+ "description": "`file` (default): the run continues from the file's step and time; `zero`: it starts at step 0 and t = 0, as a new run, with the file's state but not its averages, maxima or the clocks of its statistics, probes and triggers",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#type--remap",
+ "set_in": [],
+ "type": "string"
+}

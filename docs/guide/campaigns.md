@@ -42,7 +42,7 @@ nearest neighbor.
 |---|---|
 | `plan` | Writes every point's directory (its `input.toml`, `point.json` and links to the base case's files) and lists the points; runs nothing. `--force` |
 | `run` | Plans, then runs the points that are not done, `[run] concurrency` at a time, retrying failures; `--only PATTERN`, `--retry`, `--concurrency N`, `--no-wait`, `--force` |
-| `status` | Each point's state (`pending`, `running`, `done`, `failed`), attempts, time reached, wall time and outcome; `--only PATTERN` |
+| `status` | Each point's state (`pending`, `waiting` for its continuation source, `running`, `done`, `failed`), attempts, time reached, wall time and outcome; `--only PATTERN` |
 | `results` | The table of QoIs: `NAME.results.csv` next to the campaign file `NAME.toml`, or `--output FILE` (`.parquet` with pyarrow); `--only PATTERN` |
 | `convergence` | Observed order, extrapolated value and GCI of each QoI over the refinement axis, per group of the other axes (`--axis NAME`, `--order P`) |
 
@@ -134,7 +134,7 @@ their values (`Re-100`, `mu-0.001_h-0.5`), sampled points also by their index.
 |---|---|---|
 | `name` | required | The QoI's column in the results table: letters, digits and `_`, not the name of an axis or of another QoI |
 | `file` | required | A CSV file a run writes, relative to its directory: forces, integrals, probes |
-| `value` | required | An expression of the file's columns and the axes, e.g. `"(F_X_PRESSURE + F_X_VISCOUS) / 0.02"` |
+| `value` | required | An expression of the file's columns and the axes, row by row (functions and `a if c else b` included), e.g. `"(F_X_PRESSURE + F_X_VISCOUS) / 0.02"` |
 | `reduce` | `"mean"` | `mean`, `last`, `min`, `max`, `rms`, `std`, `amplitude` (half the peak-to-peak), `frequency` (of the largest spectral peak) |
 | `window` | the whole run | `[start, end]`: times, `"stationary"` as the start (the end of the initial transient), `"end"` as the end |
 | `scale` | `1` | Multiplies the result: a number or an expression of the axes (a frequency times D / U is a Strouhal number) |
@@ -228,8 +228,9 @@ weights = {h = 0.2}   # optional: how much each axis counts in the distance (def
 
 With `[continuation]`, every point but the first of each set starts from the
 final state of its nearest point: the last restart file that point wrote, remapped
-onto its mesh ([`[initialize] type = "remap"`](initialization.md#remap-from-another-mesh)),
-so a point at a new Reynolds number or on a finer mesh skips most of its
+onto its mesh ([`[initialize] type = "remap"`](initialization.md#remap-from-another-mesh))
+at t = 0 (`time = "zero"`), so that its windows, triggers and `t_stop` mean what they
+mean for any other point. So a point at a new Reynolds number or on a finer mesh skips most of its
 transient. Distances are over the numeric axes, each scaled to its range (log
 axes by their logarithm) and weighted; points that differ in a non-numeric axis
 never continue each other. The sources form a tree grown from the first point
@@ -254,10 +255,6 @@ source failed starts from the base input's initial state. The base input needs a
   is biased. Use `"stationary"`, or a start after it, and check `<name>_ci`.
 - **Too few samples.** `frequency` needs several periods in the window; its
   resolution is about one over the window's length, refined by the peak fit.
-- **The time of a continued point.** A remap continues the source's step and time, so the end time
-  grows along a chain of continued points; give `t_stop` room for the whole chain (or stop each run by a
-  [trigger](running.md#triggers)). A point that starts at or past `t_stop` runs no steps, and its QoIs
-  are `nan`.
 - **Continuation that does not pay.** A flow that forgets its initial state quickly, such as a supersonic
   one, can take longer from a neighbor's state than from its own initial state; measure it on a few
   points first, as the [sampling tutorial](../tutorials/sampling.md#5-continuation) does.
