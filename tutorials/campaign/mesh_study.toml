@@ -1,0 +1,36 @@
+# The cylinder tutorial's case at Re = 100 on three meshes, for the observed
+# order, extrapolated value and GCI of the Strouhal number and the drag
+# (docs/tutorials/campaigns.md). In a copy of tutorials/cylinder/input.toml
+# and cylinder.geo:
+#
+#   python -m mallard.campaign run mesh_study.toml
+#   python -m mallard.campaign convergence mesh_study.toml
+
+base = "input.toml"
+links = ["cylinder.geo"]
+directory = "mesh_study"
+
+[run]
+concurrency = 2
+threads = 1
+
+# Each point makes its own mesh: refine divides every cell size of cylinder.geo
+[[axis]]
+name = "h"
+kind = "mesh"
+values = [1.4, 1.0, 0.7]
+command = "gmsh cylinder.geo -2 -setnumber refine {1 / h} -o cylinder.msh > gmsh.log"
+
+[[qoi]]
+name = "Cd"
+file = "forces_cylinder.csv"
+value = "(F_X_PRESSURE + F_X_VISCOUS) / 0.02"
+window = ["stationary", "end"]
+
+[[qoi]]
+name = "St"
+file = "forces_cylinder.csv"
+value = "F_Y_PRESSURE + F_Y_VISCOUS"
+reduce = "frequency"
+window = [60.0, "end"]
+scale = 5.0
