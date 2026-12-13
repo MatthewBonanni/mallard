@@ -369,7 +369,15 @@ CurveCells curve_cells(const Mesh & mesh, const Geometry & g, const bool distrib
     std::vector<double> local;
     std::vector<uint32_t> stamp(chunks.size(), UINT32_MAX);
     for (uint32_t c = 0; c < mesh.n_owned() && !chunks.empty(); c++) {
+        const double size = std::pow(static_cast<double>(mesh.h_cell_volume(c)), 1.0 / N_DIM);
+        // The mesh's nodes are as precise as rtype: shorter crossings are of their rounding
+        const double tol = std::max(1e-9, 16.0 * double(std::numeric_limits<rtype>::epsilon())) * size;
+        // Grown by tol, so a curve within tol of a face reaches the cells on both sides
         auto cb = cell_box(mesh, c);
+        for (size_t d = 0; d < N_DIM; d++) {
+            cb[0][d] -= tol;
+            cb[1][d] += tol;
+        }
         bool outside = false;
         for (size_t d = 0; d < N_DIM; d++) outside = outside || cb[1][d] < lo[d] || cb[0][d] > hi[d];
         if (outside) continue;
@@ -399,9 +407,6 @@ CurveCells curve_cells(const Mesh & mesh, const Geometry & g, const bool distrib
             if (d == N_DIM) break;
         }
         if (candidates.empty()) continue;
-        const double size = std::pow(static_cast<double>(mesh.h_cell_volume(c)), 1.0 / N_DIM);
-        // The mesh's nodes are as precise as rtype: shorter crossings are of their rounding
-        const double tol = std::max(1e-9, 16.0 * double(std::numeric_limits<rtype>::epsilon())) * size;
         const bool curved = mesh.curved_geometry && mesh.curved_geometry->cell_is_curved(c);
         const std::vector<std::vector<Plane>> pieces = curved ? std::vector<std::vector<Plane>>{} : cell_planes(mesh, c, tol);
         std::map<std::pair<uint32_t, uint32_t>, std::vector<Interval>> parts;

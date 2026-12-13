@@ -56,6 +56,11 @@ checks() {
     run "spelling" "$python" tools/dev/check_spelling.py
     run "host copies of subviews contiguous on GPUs" "$python" tools/dev/check_subview_copies.py
     run "subview copy check" "$python" tools/dev/check_subview_copies_test.py
+    if "$python" -c 'import matplotlib' 2> /dev/null; then
+        run "figure legends clear of the data" "$python" tools/docs/figstyle_test.py
+    else
+        echo "== figure legends clear of the data: skipped (no matplotlib; PYTHON= a python with it)"
+    fi
     run "CI's test splitting" "$python" tools/dev/test_split_test.py
     run "release manifest" "$python" tools/dev/release_manifest_test.py
     run "documented input keys and defaults" "$python" tools/dev/input_catalog.py docs

@@ -1,0 +1,163 @@
+# Tracer pathlines in a cylinder wake (2D build, Navier-Stokes): the
+# cylinder tutorial's flow at Re = 100 and Mach 0.2, from its saturated
+# shedding at t = 60 (the restart file of flow.toml), with zero-Stokes tracer
+# particles: pathlines, streaklines, the residence time in the recirculation
+# zone and Lagrangian statistics. Tutorial: docs/tutorials/tracers.md.
+# Mesh: gmsh ../cylinder/cylinder.geo -2 -o cylinder.msh
+#
+# Units as in the cylinder tutorial: D = 1, free-stream density and sound
+# speed 1, U = 0.2, p = T = 1 / gamma, mu = 0.002. One shedding period is
+# about 30 time units.
+
+[run]
+t_stop = 180.0
+cfl = 1.0
+
+[mesh]
+type = "file"
+filename = "cylinder.msh"
+
+[initialize]
+# flow.toml's last restart file, copied: cp solut/flow_*.restart flow.restart
+type = "restart"
+file = "flow.restart"
+
+[[boundaries]]
+name = "cylinder"
+type = "wall_adiabatic"
+
+[[boundaries]]
+name = "farfield"
+type = "farfield"
+u = [0.2, 0.0]
+p = 0.7142857142857143
+T = 0.7142857142857143
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+check_nan = true
+
+[numerics.face_reconstruction]
+type = "TENO"
+order = 3
+
+[physics]
+type = "navier_stokes"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 0.7142857142857143
+T_ref = 0.7142857142857143
+rho_ref = 1.0
+mu = 0.002
+Pr = 0.72
+
+# The recirculation zone: the time-averaged flow reverses on the wake axis up
+# to x = 1.9, 1.4 diameters behind the cylinder (probe axis, below)
+[regions.bubble]
+type = "difference"
+a = {type = "rectangle", center = [0.95, 0.0], size = [1.9, 1.0]}
+b = {type = "disk", center = [0.0, 0.0], radius = 0.5}
+
+[particles]
+type = "tracer"
+# Nine tracers on a line across the stream, three diameters upstream
+points = [[-3.0, -0.6], [-3.0, -0.45], [-3.0, -0.3], [-3.0, -0.15], [-3.0, 0.0],
+          [-3.0, 0.15], [-3.0, 0.3], [-3.0, 0.45], [-3.0, 0.6]]
+
+# 256 tracers filling the recirculation zone at the restart
+[particles.lattice]
+lo = [0.55, -0.45]
+hi = [1.85, 0.45]
+n = [16, 16]
+
+# Two smoke ports at the cylinder's shoulders, 50 tracers per time unit each:
+# the boundary layers carry them into the shear layers and the vortices
+[[particles.injectors]]
+name = "port_top"
+point = [0.0, 0.56]
+rate = 50.0
+
+[[particles.injectors]]
+name = "port_bottom"
+point = [0.0, -0.56]
+rate = 50.0
+
+# Along every path: the time since its release, and the time spent in the bubble
+[[particles.quantities]]
+name = "AGE"
+integral = "1"
+
+[[particles.quantities]]
+name = "T_BUBBLE"
+integral = "in(bubble)"
+
+# The pathlines of the nine upstream tracers, every 0.1 time units, with the
+# gas velocity at each
+[[particles.trajectories]]
+name = "upstream"
+region = {type = "rectangle", center = [-3.0, 0.0], size = [0.2, 1.4]}
+time_interval = 0.1
+fields = ["U"]
+
+# The 256 tracers seeded in the bubble, every 0.5 time units
+[[particles.trajectories]]
+name = "bubble"
+region = "bubble"
+time_interval = 0.5
+fields = ["T_BUBBLE"]
+
+# Tracers in the bubble: the seeds still there, and the smoke and upstream
+# tracers passing through
+[[particles.probes]]
+name = "bubble"
+region = "bubble"
+fields = ["T_BUBBLE", "AGE"]
+interval = 20
+
+# Lagrangian statistics of the tracers in the near wake
+[[particles.probes]]
+name = "wake"
+region = {type = "rectangle", center = [6.0, 0.0], size = [10.0, 6.0]}
+fields = ["U_X", "U_Y", "AGE"]
+interval = 100
+
+# Every crossing of the line x = 8, with the tracer's age and time in the bubble
+[[particles.crossings]]
+name = "x8"
+region = {type = "boundary", of = {type = "half_space", point = [8.0, 0.0], normal = [1.0, 0.0]}}
+fields = ["AGE", "T_BUBBLE"]
+
+[output]
+check_interval = 2000
+
+[[forces]]
+zone = "cylinder"
+interval = 20
+file = "forces_cylinder.csv"
+
+# The time-averaged flow from the restart on, and its axial velocity on the
+# wake axis at the end (each sample its cell's average)
+[statistics]
+fields = ["U_X"]
+t_start = 60.0
+interval = 10
+
+[[probes]]
+name = "axis"
+fields = ["MEAN_U_X"]
+start = [0.5, 0.0]
+end = [6.0, 0.0]
+n_points = 221
+time_interval = 60.0
+
+[[write_data]]
+prefix = "./solut/tracers"
+time_interval = 2.0
+fields = ["U_X", "U_Y", "VORTICITY"]
+
+# The particles at the end (restart files carry every particle and quantity)
+[[write_data]]
+prefix = "./solut/end"
+format = "restart"
+time_interval = 60.0

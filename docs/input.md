@@ -33,8 +33,8 @@ Syntax and the unit table: [Units](guide/input_files.md#units).
 | Dimension | Keys |
 |---|---|
 | Time (s) | `run.dt`, `t_stop`, `t_wall_stop`; `write_data.time_interval`; `precursor.start_time`, `blend_time`; `statistics.t_start`, `statistics.spectra.t_start`, `statistics.phase.t_start`, `period`, `t_reference`; `statistics.conditional.t_start`; `probes.time_interval`, `probes.spectra.t_start`, `length`, `time_interval`; `reactor.end_time`, `output_interval`; `benchmark.dt` |
-| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `frame.origin`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `precursor.translate`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
-| Angle (plain numbers in degrees) | `mesh.transform.rotate` (2D), `rotate.angle` (3D); `probes.rotate` (2D), `rotate.angle` (3D), `angles`; region `rotate` (2D), `rotate.angle` (3D); `mesh.angle` (annulus); `periodic.angle` |
+| Length (m) | `mesh.Lx`, `Ly`, `Lz`; `frame.origin`; `mesh.transform.scale` (the length of one mesh-file unit), `translate`; `mesh.r_inner`, `r_outer` (annulus); `periodic.translation`, `center`; `boundaries.L`, `corners`, `origin`, `toward`; `initialize.turbulence.length_scale`, `kolmogorov_scale`, `period`; `wall_model.exchange_distance`, `edge_distance`; `turbulence.length_scale`; `precursor.translate`, `pivot`; `les.combustion.delta_L`; `probes.point`, `points`, `start`, `end`, `vertices`, `center`, `moment_center`, `radius`, `pivot`, `translate`, `size`, `inner_radius`, `length`, `base`, `base_radius`, `top_radius`, `bounds`, `spectra.strouhal.length`; `statistics.phase.probe`; `particles.points`, `lattice.lo`, `hi`, `diameter`, `minimum_diameter`, `deposition_width`; region lengths (`center`, `radius`, `size`, `vertices`, `translate`, `pivot`, `edge`, ...) |
+| Angle (plain numbers in degrees) | `mesh.transform.rotate` (2D), `rotate.angle` (3D); `precursor.rotate` (2D), `rotate.angle` (3D); `probes.rotate` (2D), `rotate.angle` (3D), `angles`; region `rotate` (2D), `rotate.angle` (3D); `mesh.angle` (annulus); `periodic.angle` |
 | Temperature (K) | `T` of `initialize`, `boundaries`, `sponges`, `reactor`; `boundaries.T0`; `physics.T_ref`, `T_mu_ref`; `les.combustion.T_unburnt`, `T_burnt`; `output.mixture.progress.T_unburnt`, `T_burnt`; `chemistry.T_frozen`; `radiation.T_ambient`; `particles.temperature`, `liquid.boiling_temperature`, `critical_temperature` |
 | Temperature difference (K; no `degC`, `degF`) | `physics.sutherland_S` |
 | Pressure (Pa) | `p` of `initialize`, `boundaries`, `sponges`, `reactor`, `probes.reference`, `output.reference`; `boundaries.p0`; `physics.p_ref`; `particles.liquid.boiling_pressure`, `critical_pressure` |
@@ -383,7 +383,7 @@ zones = ["back", "front"]
 | `T_mu_ref`, `sutherland_S` | (`sutherland`) Reference temperature (default 273.15) and Sutherland temperature (default 110.4) |
 | `T_mu_ref`, `viscosity_exponent` | (`power_law`) Reference temperature and exponent, both required |
 | `gas` | `perfect` (default): a calorically perfect gas set by the keys above; `mixture`: a thermally perfect mixture of the species of a mechanism (no `gamma`, `p_ref`, `T_ref`, `rho_ref`); `flamelet`: tabulated chemistry from a flamelet table, transporting the mixture fraction `Z` and progress variable `C` ([Tabulated chemistry](guide/flamelet.md); no `gamma`, `p_ref`, `T_ref`, `rho_ref`, `mechanism`, `transport`) |
-| `table` | (`flamelet`) The flamelet table, an FPV table in [Mallard's format](design/table_format.md) with `saghafian2015` thermodynamics (written by [chemtab](https://github.com/MatthewBonanni/chemtab)), its path relative to the directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport` (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error |
+| `table` | (`flamelet`) The flamelet table, of model `fpv` (non-premixed flamelets) or `fpi` (premixed flames) in [Mallard's format](design/table_format.md) with `saghafian2015` thermodynamics (written by [chemtab](https://github.com/MatthewBonanni/chemtab)), its path relative to the directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport` (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error |
 | `variance` | (`flamelet`, with `[les]` only) Closure of the subgrid variance of `Z` in the table lookups: `algebraic` (default without `[les.combustion]`), `min(C_Z Delta^2 |grad Z|^2, Z (1 - Z))` (Pierce & Moin 1998) with the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2` (output `Y_Z2`), with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero variance, the table's `SZ = 0` slice (default, and the only choice, with `[les.combustion]`: the thickened flame is resolved); see [LES of flamelets](guide/flamelet.md#les) |
 | `C_Z` | (`flamelet`, `variance = "algebraic"`) The constant of the algebraic variance, non-negative, default 0.1 |
 | `C_chi` | (`flamelet`, `variance = "transported"`) The constant of the subgrid dissipation rate `chi_sgs = C_chi (D + D_t) Zvar / Delta^2`, positive, default 2 |
@@ -499,8 +499,8 @@ for the autonomous constant-volume reactor). $F$, $E$ and $\Omega$ are computed 
 |---|---|
 | `model` | `tfles` (required) |
 | `sensor` | `progress` (the default and only sensor with `gas = "flamelet"`): the sensor $\Omega$ above of the table's normalized progress variable, $c = \Lambda$ (`C_NORM`), with `delta_L` and `s_L`; the table is looked up at zero subgrid variance ([guide](guide/flamelet.md#thickened-flames)). `temperature` (default with mixtures): the sensor $\Omega$ above, with `delta_L`, `s_L`, `T_unburnt`, `T_burnt`. `reaction`: for non-premixed and partially premixed flames, the consumption rate of `sensor_species` over the largest rate `omega_max(Z)` of the premixed flame of the cell's Bilger mixture fraction $Z$, ramped from 0 at 1% to 1 at 5% of it, zeroed where the flame is not premixed (Takeno's flame index of `sensor_species` and the oxidizer stream's most abundant species with O and without C or H is not positive), filtered by two passes of the volume average over the cell and its vertex neighbors and doubled (clipped at 1); $F$ and $E$ take `s_L(Z)` and `delta_L(Z)`; 0 (no thickening) where $Z$ is outside the table (the flammability limits). [Guide](guide/les.md#non-premixed-and-partially-premixed-flames) |
-| `delta_L` | `temperature` and `progress` only: laminar thermal thickness `(T_b - T_u) / max dT/dx` of the flame (m), e.g. from Cantera |
-| `s_L` | `temperature` and `progress` only: laminar flame speed (m/s) |
+| `delta_L` | `temperature` and `progress` only: laminar thermal thickness `(T_b - T_u) / max dT/dx` of the flame (m), e.g. from Cantera; with `progress` and an `fpi` table holding `DELTA_L`, unset means its thinnest flame, else required |
+| `s_L` | `temperature` and `progress` only: laminar flame speed (m/s); with `progress` and an `fpi` table holding `SL`, unset means its fastest flame, else required |
 | `T_unburnt`, `T_burnt` | `temperature` only: temperatures of the fresh and burnt gas (K) |
 | `flame_table` | `reaction` only, required: CSV file of premixed flames against the mixture fraction, columns `Z` (increasing), `s_L` (m/s), `delta_L` (m), `omega_max` (kg/m^3/s, the largest consumption rate of `sensor_species`); other columns are ignored. Linear in `Z`. Built by `tools/setup/flame_table.py` |
 | `fuel`, `oxidizer` | `reaction` only, required: the streams of the mixture fraction, as in [`[output.mixture]`](#outputmixture): a composition or the name of a `[[boundaries]]` entry of uniform composition; those the table was built with |
@@ -585,11 +585,13 @@ Tables and point clouds from CSV files, read by the expressions of
 | `scale` | Rescale the data to these scales: `length`, `velocity`, `density`, `temperature`, e.g. `{length = 0.02, velocity = 15}`; each column by its dimension (velocities by the velocity ratio, Reynolds stresses by its square, pressures as `rho U^2`), so every column needs a unit (`"1"` if dimensionless). Default none |
 | `reference` | With `scale`: the scales of the data, e.g. `{length = 0.01, velocity = 30}` (default: the file's metadata) |
 
-A file's metadata is a comment line `# mallard-profile {...}` before its
+A file's metadata is a comment line `# mallard-profile {...}` above or under its
 header, a JSON object of `coordinates`, `at`, `units` (an object of columns
 and units), `reference` (an object of scales, numbers in SI or quantities
 such as `"10 mm"`), `source` and `transforms` (a list of strings): defaults
-of the entry's keys and a record of where the data come from. See
+of the entry's keys and a record of where the data come from;
+`mallard post average --homogeneous` writes it under the header of its
+profiles. See
 [profile files](guide/boundary_conditions.md#profile-files-metadata-and-rescaling).
 
 ### `[initialize.turbulence]`
@@ -644,8 +646,8 @@ type that takes them; which options each type takes is the guide's
 | `wall_isothermal` | Wall at temperature `T` | `T`, `u` and `wall_model` (optional, as `wall_adiabatic`) |
 | `wall_heat_flux` | Wall with heat flux `q` [W/m^2] into the fluid | `q`, `u` and `wall_model` (optional, as `wall_adiabatic`) |
 | `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below) and, with it, `turbulence` or `precursor` (below; with `precursor` no `u`) |
-| `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`) |
-| `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`) |
+| `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
+| `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; `p` then may depend on `t` only; default `false`; not with mixtures) or `nscbc` (below) |
 | `outlet_extrapolation` | Transmissive: the exterior state is the solution translated from inside the domain | |
 | `farfield` | Characteristic far field for a free stream: the outgoing Riemann invariant comes from the interior, the incoming one from the free stream, so waves leave and the boundary works for inflow, outflow and tangential flow alike (single gases) | `u` (a vector), `p`, `T` (free stream) |
@@ -685,7 +687,7 @@ them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
 
 Not supported yet, each an error naming both, and planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565): `nscbc` on
-`inlet_stagnation`, `inlet_mass_flow` and walls; `turbulence` (or `precursor`) without
+walls; `turbulence` on `inlet_stagnation` and `inlet_mass_flow`; `turbulence` (or `precursor`) without
 `nscbc`; `average` with `nscbc`; `farfield` with gas mixtures; a wall speed
 without `direction` (a wall moving along its normal).
 
@@ -769,22 +771,27 @@ variable at the faces and the faces outside a table. Guide:
 
 ### Characteristic boundaries (`nscbc`)
 
-An `nscbc` table on `outlet_pressure` or `inlet_state` makes it a partially
-non-reflecting Navier–Stokes characteristic boundary (Poinsot & Lele):
-outgoing waves leave, and each face's incoming acoustic wave relaxes toward
-the target, the pressure `p` (outlets) or the normal velocity `u` (inlets),
-at the rate `K = sigma c (1 - M^2) / L`. Waves of frequency `omega` reflect
-by `1 / sqrt(1 + (2 omega / K)^2)`. Inlets impose the temperature and
-tangential velocity (or relax them with `sigma_T`, `sigma_t`) and the
-composition; supersonic inflow imposes `u`, `p`, `T`. With turbulence, an
-inlet's `u` is of `x`, `y`, `z` only.
+An `nscbc` table on `outlet_pressure`, `inlet_state`, `inlet_stagnation` or
+`inlet_mass_flow` makes it a partially non-reflecting Navier–Stokes
+characteristic boundary (Poinsot & Lele): outgoing waves leave, and each
+face's incoming acoustic wave relaxes toward the target at the rate
+`K = sigma c (1 - M^2) / L`: the pressure `p` (`outlet_pressure`), the
+normal velocity `u` (`inlet_state`), the stagnation pressure `p0`
+(`inlet_stagnation`) or the mass flux (`inlet_mass_flow`). Waves of
+frequency `omega` reflect by `1 / sqrt(1 + (2 omega / K)^2)`. `inlet_state`
+imposes the temperature and tangential velocity (or relaxes them with
+`sigma_T`, `sigma_t`) and the composition; supersonic inflow imposes `u`,
+`p`, `T`. `inlet_stagnation` and `inlet_mass_flow` impose their
+`direction`, their composition and the temperature (`T`, or the one of `T0`
+at the inflow speed), for subsonic inflow. With turbulence, an inlet's `u`
+is of `x`, `y`, `z` only.
 
 | Key | Description |
 |---|---|
 | `L` | A length of the domain (required) |
 | `sigma` | Relaxation coefficient (default 0.25; 0 is perfectly non-reflecting but lets the mean drift, large values approach a fixed pressure or velocity) |
 | `beta` | The weight of the transverse terms in the incoming wave, 0 to 1: default the local Mach number at outlets, as Lodato et al. (1 is Poinsot & Lele's original condition, 0 drops them), and 0 at inlets, whose velocity they would hold off its target ([design](design/nscbc.md#transverse-terms-at-inlets)). Faces next to walls and other boundaries, and faces with reversed flow, have none, which keeps eddies that reverse the flow at the outlet from driving it unstable |
-| `sigma_T`, `sigma_t` | Inlets only: relax the temperature and tangential velocity at these rates instead of imposing them |
+| `sigma_T`, `sigma_t` | `inlet_state` only: relax the temperature and tangential velocity at these rates instead of imposing them |
 
 ```toml
 [[boundaries]]
@@ -850,7 +857,7 @@ the [guide](guide/boundary_conditions.md#synthetic-turbulence-turbulence).
 | Key | Description |
 |---|---|
 | `reynolds_stress` | `[R_xx, R_yy, R_zz, R_xy, R_xz, R_yz]` (2D: `[R_xx, R_yy, R_xy]`), numbers or expressions in `x`, `y`, `z` (not `t`, even when `u` depends on `t`), positive semidefinite |
-| `profile` | Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the columns `MEAN_U_X`, `MEAN_U_Y`(, `MEAN_U_Z`) and `COV_U_X_U_X`, ... (missing off-diagonal covariances are zero) of the entry's [`[[boundaries.data]]`](#boundariesdata) of this name, read at the faces in any coordinates; or a CSV file of plane averages as `mallard post average --homogeneous` writes them, read as such an entry with its defaults (its first column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate such as `n_m`; linear) |
+| `profile` | Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the columns `MEAN_U_X`, `MEAN_U_Y`(, `MEAN_U_Z`) and `COV_U_X_U_X`, ... (missing off-diagonal covariances are zero) of the entry's [`[[boundaries.data]]`](#boundariesdata) of this name, read at the faces in any coordinates; or a CSV file of plane averages as `mallard post average --homogeneous` writes them, read as such an entry with its defaults (the coordinates and units of its metadata, which `post average` writes; else its first column the coordinate: `x`, `y`, `z`, `X`, `Y`, `Z` or a local coordinate such as `n_m`; linear) |
 | `length_scale` | Integral length scales: a number, `[L_x, L_y, L_z]` (along each direction, for all components), or one such list per velocity component. The one along the inlet normal sets the integral time scale `L / U_c` |
 | `convection_velocity` | `U_c` of Taylor's hypothesis (default the area-averaged mean inflow speed); with a `u` of `t`, that of `t = 0`, so set it when the mean starts at rest or varies widely |
 | `seed` | Random seed, a non-negative integer (default 1); inlets also differ by their position in `[[boundaries]]` |
@@ -877,8 +884,9 @@ An `inlet_state` with `nscbc` and a `precursor` table takes its target velocity
 from the planes a precursor run wrote with a `[[probes]]` entry of
 `type = "plane"` and `format = "planes"`: loaded at setup, interpolated
 bilinearly to the faces and linearly in time at every stage, and looped over
-when the run outlasts them. The inlet takes no `u`. The planes and the inlet are
-normal to the same axis, the planes evenly spaced in time. Runs are bitwise
+when the run outlasts them. The inlet takes no `u`. The planes are normal to
+an axis and evenly spaced in time; `rotate` turns them onto an inlet that is
+not. `fields` adds the temperature or density. Runs are bitwise
 the same on any number of ranks and across restarts. See the
 [guide](guide/boundary_conditions.md#precursor-inflow-precursor).
 
@@ -890,6 +898,9 @@ the same on any number of ranks and across restarts. See the
 | `mean_scale` | Factor on the record's time mean at each point (default 1) |
 | `fluctuation_scale` | Factor on the fluctuations about that mean (default 1) |
 | `translate` | A face at `x` reads the planes at `x - translate` (default zero) |
+| `rotate` | Turns the planes onto an inlet normal to no axis: the planes' point `q` lands at `R (q - pivot) + pivot + translate` and their velocity turns by `R`. 2D: an angle in degrees, counterclockwise; 3D: `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}` |
+| `pivot` | The center of `rotate` (default zero) |
+| `fields` | What the planes set: `"U"` (the velocity, always) and `"T"` (target temperature) or `"RHO"` (target density, as the temperature `p / (R rho)` at the inlet's `p`): the record's mean plus `fluctuation_scale` times its fluctuation; single gases only. Default `["U"]` |
 
 ```toml
 [[boundaries]]
@@ -1671,7 +1682,8 @@ keys.
 | `density` | Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles |
 | `drag` | `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; [drag laws](guide/particles.md#drag-laws)), default `"schiller_naumann"` |
 | `gravity` | Gravity on the particles (`"solid"`), default `[source] gravity`, else none |
-| `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, default none |
+| `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, `"thermophoresis"`, default none |
+| `conductivity` | Thermal conductivity of the particle material (`"solid"` with `"thermophoresis"` in `forces`). Required there |
 | `velocity` | Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed |
 | `specific_heat` | Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas (Ranz-Marshall), default none (no heat transfer) |
 | `temperature` | Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required) |
@@ -1683,6 +1695,7 @@ keys.
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
 | `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`) |
 | `seed` | Seed of the injectors' random numbers, default 0 |
+| `sort_interval` | Steps between sorts of each rank's particles by the cell holding them, which keeps the particles of a cell, and of the cells near it, together in memory ([Performance](guide/particles.md#performance)); 0 never sorts. Results are bitwise the same with any value. Default 10 |
 
 ### `[particles.liquid]`
 

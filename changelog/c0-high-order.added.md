@@ -1,1 +1,0 @@
-- With TENO, `continuity = "C0"` writes the high-order view, on by default, continuous: the Lagrange cells share their coincident nodes (a pyramid's base with its neighbor's face too), each the average of the polynomials of the cells sharing it, the same on any number of ranks.

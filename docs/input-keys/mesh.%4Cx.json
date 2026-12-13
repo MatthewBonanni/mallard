@@ -59,6 +59,7 @@
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",
   "examples/premixed_flame/ch4/input.toml",
+  "examples/premixed_flame/fpi/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/pulsed_jet/input.toml",
   "examples/reactive_shock_tube/input.toml",

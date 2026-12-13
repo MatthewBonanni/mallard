@@ -862,6 +862,16 @@ TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGra
                 sponge);
         }
     }
+    // Stagnation and mass-flow inlets relax toward their p0 and mass flux
+    for (const std::string & inlet : {std::string("type = \"inlet_stagnation\"\np0 = 1.07\nT0 = 1.02\ndirection = [1.0, 0.2]\n"),
+                                      std::string("type = \"inlet_mass_flow\"\nmass_flux = 0.3\nT = 1.0\n")}) {
+        expect_matches_serial_with_and_without_step_graphs(
+            box_input("cartesian_tri", "type = \"MUSCL\"\n", NS,
+                      bcs((inlet + "nscbc.L = 1.0\nnscbc.sigma = 2.0\n").c_str(),
+                          "type = \"outlet_pressure\"\np = 1.0\nnscbc.L = 1.0\n", "type = \"wall_adiabatic\"\n",
+                          "type = \"wall_adiabatic\"\n"),
+                      20));
+    }
 }
 
 TEST(MPITest, SourcesInRegionsMatchSerial) {

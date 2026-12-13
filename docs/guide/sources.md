@@ -18,7 +18,7 @@ gravity = [0.0, -9.81]          # adds rho g to momentum, rho u.g to energy
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume)
-and 2 more.
+and 3 more.
 
 | Key | Default | Meaning |
 |---|---|---|

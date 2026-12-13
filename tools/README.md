@@ -8,7 +8,7 @@ Mallard comes with one command, `mallard`, and a set of Python scripts that cove
 | Step | General tools (in `tools/`) |
 |---|---|
 | [Commands](#commands): the solver, a 0D reactor, HDF5 meshes | `mallard -i`, `mallard reactor`, `mallard mesh convert` |
-| [Job scripts](../docs/guide/parallel.md#running-on-clusters): Slurm (one node, several nodes), PBS, Kubernetes, plain `mpirun` | `jobs/` |
+| [Job scripts](../docs/guide/running.md#job-scripts): Slurm (one node, several nodes), PBS, Kubernetes, plain `mpirun` | `jobs/` |
 | [Meshes](#meshes): Gmsh meshes from the command line | `mesh/make_cylinder_mesh.py`, `mesh/make_annulus_mesh.py`, `mesh/plot_mesh_quality.py` |
 | [Initial states](#initial-states-and-references): restart files to start runs from | `setup/isotropic_turbulence_restart.py`, `setup/channel_init.py`, `setup/profiles.py`, `setup/tile_restart.py`, `setup/interpolate_restart.py`, `setup/flame_restart.py`, `setup/znd_restart.py` |
 | [References](#initial-states-and-references): exact and Cantera solutions | `setup/flame_reference.py`, `setup/detonation_reference.py`, `setup/sedov.py`, `setup/cantera_mechanisms.py` |
@@ -185,7 +185,7 @@ python tools/setup/profiles.py transform bl.csv bl_50mm.csv --scale length=0.05 
 python tools/setup/profiles.py show bl.csv [--plot bl.png]
 ```
 
-Writes and checks the [profile files](../docs/guide/boundary_conditions.md#profile-files-metadata-and-rescaling) that `[[boundaries.data]]`, `[[initialize.data]]` and `turbulence.profile` read, with their `# mallard-profile` metadata. `law` writes an analytic profile in the wall distance `n_m` (read at the inlet's `n_m`): the power law, the developed laminar channel or pipe, or Spalding's law of the wall. `describe` adds the metadata to any CSV file (a measurement, `mallard post average` output); `transform` rescales a described file as the input's `scale` does and records the step in its `transforms`; `show` prints the metadata and the columns' ranges, flags what the solver would reject, and plots the columns.
+Writes and checks the [profile files](../docs/guide/boundary_conditions.md#profile-files-metadata-and-rescaling) that `[[boundaries.data]]`, `[[initialize.data]]` and `turbulence.profile` read, with their `# mallard-profile` metadata. `law` writes an analytic profile in the wall distance `n_m` (read at the inlet's `n_m`): the power law, the developed laminar channel or pipe, or Spalding's law of the wall. `describe` adds or replaces the metadata of any CSV file (a measurement; `mallard post average --homogeneous` writes its own); `transform` rescales a described file as the input's `scale` does and records the step in its `transforms`; `show` prints the metadata and the columns' ranges, flags what the solver would reject, and plots the columns.
 
 ### `wmles_channel.py`: wall-modeled channel
 
