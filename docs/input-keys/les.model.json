@@ -3,7 +3,7 @@
  "defaults_by_dim": {
   "2": "\"wale\""
  },
- "description": "`sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below",
+ "description": "`sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below. Or an SGS model of a [plugin](docs/guide/plugins.md#sgs-models) the input loads (`plugins`), whose keys are in this table too",
  "dims": [
   2,
   3
