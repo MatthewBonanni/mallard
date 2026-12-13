@@ -184,6 +184,7 @@ class Campaign:
     links: list = None
     axes: list = field(default_factory=list)
     design: Design = field(default_factory=Design)
+    run: object = None
 
     @property
     def points_dir(self):
