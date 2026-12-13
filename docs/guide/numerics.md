@@ -202,12 +202,12 @@ for TENO-E 5 it is 14% of the run on 2,048 cells and 5% on 32,768 (it grows
 with the cells, the time stepping with cells times steps; seconds per
 million cells on a GPU, minutes on CPUs), and it holds more memory per cell.
 
-## Time step and stopping
+## Time step
 
 ```toml
 [run]
 cfl = 1.0          # or dt = 1.0e-4 (exactly one of the two)
-t_stop = 0.2       # and/or n_steps, t_wall_stop
+t_stop = 0.2       # or another stop condition
 ```
 
 *Used in:*
@@ -222,15 +222,12 @@ and 65 more.
 |---|---|---|
 | `cfl` | — | CFL number: the time step adapts to it every step |
 | `dt` | — | Fixed time step |
-| `t_stop` | none | Stop at this time; the last step is shortened to land on it |
-| `n_steps` | none | Stop after this many steps |
-| `t_wall_stop` | none | Stop after this many seconds of wall time |
 | `cuda_graphs` | `true` | CUDA builds: launch each step as one CUDA graph where possible (same results) |
 | `step_queue` | 3 | Steps the host enqueues ahead of the GPU; 1 waits for each step, 0 has the host take each step (same results) |
 
 With a [numerics preset](#presets) `cfl` may be left out: the preset sets it.
 
-At least one stop condition is required; the first one reached ends the run.
+A run also needs a [stop condition](running.md#stop-conditions).
 `cfl` is the usual unstructured CFL number: on a uniform 2D grid of spacing h,
 `dt = cfl * h / (|u| + |v| + 2a)` (viscous, diffusive and source limits
 included). Boundary faces count the wave speed of their exterior state too
@@ -428,8 +425,8 @@ solution, converges with `reconstruction` at least at the face gradients'
 order, `order - 1`, and in practice at about `order` (4 for TENO4 and TENO5, 6
 for TENO6); least squares gives second order, and stalls on hexahedra:
 
-![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-shear-wave-light.svg#gh-light-mode-only)
-![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-shear-wave-dark.svg#gh-dark-mode-only)
+![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-shear-wave-light.svg#gh-light-mode-only)
+![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-shear-wave-dark.svg#gh-dark-mode-only)
 
 The viscous residual of a manufactured solution (velocity, temperature and
 density all varying) at its exact cell averages divides the face gradients'
@@ -437,8 +434,8 @@ error by h: design order `order - 2` with `reconstruction` (higher on
 symmetric meshes), 1 with least squares, which does not converge on
 tetrahedra:
 
-![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-residual-light.svg#gh-light-mode-only)
-![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-residual-dark.svg#gh-dark-mode-only)
+![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-residual-light.svg#gh-light-mode-only)
+![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-residual-dark.svg#gh-dark-mode-only)
 
 Finest-pair orders (design in parentheses), least squares with TENO5:
 

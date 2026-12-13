@@ -248,8 +248,8 @@ so that every build could read tables, HDF5 or not. HDF5 was chosen instead:
   That costs little: HDF5 is in 10 of CI's 18 backend jobs (`openmp`, `mpi`,
   `mpi-3d`, `float-3d` of the gate; `serial-3d`, `clang-22` and four arm64
   jobs), in the GPU suites (CUDA with a parallel HDF5), in the containers and
-  in Spack, and `-DUSE_SYSTEM_HDF5=OFF` builds it from its submodule wherever
-  a system HDF5 is missing. The jobs without it (`serial`, `float`, `gcc-16`,
+  in Spack, and the build fetches and builds HDF5 itself wherever a system
+  HDF5 is missing. The jobs without it (`serial`, `float`, `gcc-16`,
   `clang-23`, `clang-22-arm64`, macOS) test the refusal.
 - *Device builds.* None: tables are read on the host at setup and copied to
   the device; HDF5 never appears in device code. The CUDA, HIP and SYCL

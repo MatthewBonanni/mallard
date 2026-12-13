@@ -8,7 +8,8 @@ selected test lands in exactly one shard (checked on every split).
     test_split.py times DIR BACKEND [FALLBACK]
         Prints the backend's durations, {test: seconds}: the longest time of each test in
         the JUnit reports of DIR/junit-BACKEND and DIR/junit-BACKEND-<i>of<n>/ (artifacts of a
-        ci.yml run), or else the backend's entry of FALLBACK (tools/dev/test_times.json).
+        ci.yml run), and for the tests those did not run (a run under a gtest_filter) the
+        backend's entry of FALLBACK (tools/dev/test_times.json).
     test_split.py split TIMES N [I] < LIST
         LIST is the output of `--gtest_list_tests`. Prints shard I's googletest filter (1 to N,
         -* for none), or with no I every non-empty shard's (-* if none), one per line, longest
@@ -16,7 +17,8 @@ selected test lands in exactly one shard (checked on every split).
         A summary goes to stderr.
     test_split.py refresh [RUN...]
         Rewrites tools/dev/test_times.json from the JUnit reports of the newest passed ci.yml
-        runs on main (or the runs given), each backend from the newest run that has it (gh).
+        runs on main and batch branches (or the runs given), each backend from the newest run
+        that ran all its tests (gh).
         It keeps the tests of 0.1 s or more; "*" is the mean of the others.
 """
 import hashlib
@@ -31,6 +33,9 @@ import xml.etree.ElementTree as ET
 
 TIMES = pathlib.Path(__file__).resolve().parent / "test_times.json"
 SHARD = re.compile(r"-\d+of\d+$")
+# The passed runs whose test durations count, among `gh run list --json databaseId,headBranch`:
+# main's, which a push covered by a batch leaves without tests, and the batches'
+PASSED_RUNS = '.[] | select(.headBranch == "main" or (.headBranch | startswith("batch/"))) | .databaseId'
 
 
 def parse_list(text):
@@ -96,13 +101,12 @@ def digest(shards):
 
 
 def cmd_times(root, backend, fallback=None):
+    table = json.loads(pathlib.Path(fallback).read_text()).get(backend, {}) if fallback else {}
     reports = backend_reports(root, backend)
-    if reports:
-        times, source = report_times(reports), f"{len(reports)} JUnit reports"
-    else:
-        table = json.loads(pathlib.Path(fallback).read_text()) if fallback else {}
-        times, source = table.get(backend, {}), f"{fallback}" if backend in table else "none"
-    print(f"{backend}: durations of {len(times)} tests from {source}", file=sys.stderr)
+    measured = report_times(reports)
+    times = table | measured
+    print(f"{backend}: durations of {len(times)} tests, {len(measured)} from {len(reports)} JUnit reports, "
+          f"{len(times) - len(measured)} from {fallback if table else 'none'}", file=sys.stderr)
     json.dump({t: round(s, 3) for t, s in sorted(times.items())}, sys.stdout, indent=0)
     print()
 
@@ -128,10 +132,16 @@ def gh(*args):
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
+def filtered(root, backend):
+    """Whether the backend's jobs among the artifacts under root ran under a gtest_filter (filter.txt)."""
+    return any(p.read_text().strip() for p in pathlib.Path(root).glob("junit-*/filter.txt")
+               if SHARD.sub("", p.parent.name) == f"junit-{backend}")
+
+
 def cmd_refresh(runs):
     if not runs:
-        runs = gh("run", "list", "--workflow", "ci.yml", "--branch", "main", "--status", "success",
-                  "--limit", "30", "--json", "databaseId", "-q", ".[].databaseId").split()
+        runs = gh("run", "list", "--workflow", "ci.yml", "--status", "success", "--limit", "100",
+                  "--json", "databaseId,headBranch", "-q", PASSED_RUNS).split()
     table = json.loads(TIMES.read_text()) if TIMES.exists() else {}
     found = set()
     for run in runs:
@@ -143,6 +153,9 @@ def cmd_refresh(runs):
         with tempfile.TemporaryDirectory() as d:
             gh("run", "download", run, "-p", "junit-*", "-D", d)
             for b in sorted(backends):
+                if filtered(d, b):
+                    backends.discard(b)
+                    continue
                 times = report_times(backend_reports(d, b))
                 short = [s for s in times.values() if s < 0.1]
                 table[b] = {t: round(s, 1) for t, s in sorted(times.items()) if s >= 0.1}

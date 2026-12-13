@@ -491,7 +491,7 @@ std::vector<std::string> member_names(const hid_t group) {
 Table Table::read(const std::string & file) {
 #ifndef Mallard_HAS_HDF5
     throw InputError(file + ": tabulated chemistry reads tables from HDF5 files, and this build has no HDF5. Rebuild "
-                            "with -DMallard_ENABLE_HDF5=ON (add -DUSE_SYSTEM_HDF5=OFF to build the bundled HDF5). See "
+                            "with -DMallard_ENABLE_HDF5=ON (which builds HDF5 from source when none is installed). See "
                             "docs/design/table_format.md.");
 #else
     if (!std::ifstream(file, std::ios::binary)) throw cannot_read("table file", file);
