@@ -73,7 +73,7 @@ class Table:
             c.check_unused()
 
 
-KINDS = ("parameter",)
+KINDS = ("parameter", "mesh", "time")
 DESIGNS = ("product", "latin-hypercube", "sobol")
 
 
@@ -85,7 +85,8 @@ class Axis:
     range: tuple = None
     n: int = None
     spacing: str = "linear"
-    set: dict = None  # None: the axis's name is the solver key it sets
+    set: dict = None  # None: the axis's name is the solver key it sets (a mesh or time axis: see refine.py)
+    command: str = None
 
     @property
     def sampled(self):
@@ -142,6 +143,12 @@ def _axis(t):
         if a.n is not None and a.n < 1:
             raise t.error("n", "must be at least 1")
         a.range = (float(rng[0]), float(rng[1]))
+    a.command = t.get("command", None, str)
+    if kind != "parameter":
+        if a.values is None and a.n is None:
+            raise t.error("kind", f"a {kind} axis is a refinement: give values (or range and n), not a sampled range")
+        if any(not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0 for v in a.grid()):
+            raise t.error("values", f"a {kind} axis's values are relative sizes, above zero")
     s = t.table("set")
     if s is not None:
         for k in list(s.data):
@@ -317,13 +324,20 @@ def template(text, variables):
     return re.sub(r"\{([^{}]+)\}", value, text)
 
 
-def settings(campaign, values):
+DEFAULT_SETTINGS = {}  # kind: function (axis, value, base input) -> {key: value}, for an axis without set
+
+
+def settings(campaign, values, base=None):
     """The solver keys of a point and their values, in order: each axis's `set` (`{}` sets none, for an axis other
-    axes' or the QoIs' expressions read), or without one the key the axis is named after."""
+    axes' or the QoIs' expressions read), or without one the key the axis is named after (a mesh or time axis:
+    the keys of the base input it scales)."""
     out = {}
     for a in campaign.axes:
         if a.set is None:
-            out[a.name] = values[a.name]
+            if a.kind in DEFAULT_SETTINGS:
+                out.update(DEFAULT_SETTINGS[a.kind](a, values[a.name], base or {}))
+            else:
+                out[a.name] = values[a.name]
             continue
         for key, v in a.set.items():
             out[key] = _resolve(v, values, f"{campaign.path}: axis {a.name!r}: set {key!r}")
