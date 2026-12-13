@@ -19,7 +19,7 @@ requirements on top of that:
 |---|---|---|---|
 | `R_ij` | exact, any realizable tensor (Cholesky factor) | exact for SEM; DFSEM only within its anisotropy limits | follows from the simulation |
 | Length scales | per component and direction, by the kernel widths | one eddy size (per direction in variants) | follow from the simulation |
-| Divergence | not solenoidal | DFSEM solenoidal for a uniform convection | solenoidal |
+| Divergence | not solenoidal; solenoidal with `solenoidal = true` (below) | DFSEM solenoidal for a uniform convection | solenoidal |
 | Unstructured inlet | auxiliary grid on the plane, interpolated to faces | direct, at any point | needs point location and interpolation on a recycle plane, and communication between the ranks owning the two planes |
 | Cost | independent of the scales (separable filters) | grows with the number of eddies overlapping a point | one extra plane of the solution |
 | State | none (see below) | eddy positions, or a counter-based variant | none, but needs the domain to hold an equilibrium flow downstream |
@@ -114,6 +114,55 @@ fixed chunks summed in order. The result is the same on every rank and
 partition. The removed mode carries about `4 L_y L_z / A` of the normal
 Reynolds stress (`2 L_y / W` in 2D).
 
+## Divergence-free variant (`solenoidal = true`)
+
+The independent components lose their dilatational part as they enter: half
+the energy of isotropic turbulence in 2D (u′ × 0.71), a third in 3D, which
+leaves as pressure next to the inlet (issue #1697). `solenoidal = true`
+filters a vector potential instead and imposes its curl, as
+[Kempf, Klein & Janicka (2005)](../references.md#kempf-2005) do with a stream
+function; the equations are in the
+[theory](../theory/boundaries_sources.md#divergence-free-variant). Choices:
+
+- **Derivatives of an interpolant, not of grid values.** The faces are not on
+  the generator's grid, so a discrete curl on the grid followed by
+  interpolation would not be divergence-free at the faces. The potential is
+  interpolated instead, and the curl is the interpolant's exact derivative.
+  Bilinear and linear interpolation would give a velocity that jumps across
+  every grid line and plane; the cubic B-spline makes the potential twice continuously differentiable, so
+  the velocity is continuous with continuous derivatives, and inside a cell
+  of the grid in space and time a polynomial whose mixed derivatives commute:
+  the divergence is zero at every face and time, to round-off. Time needs
+  four planes (`m - 1` to `m + 2`) instead of two, so the plane cache holds 6
+  and the ring of planes filtered in space `2 N_t + 5`.
+- **The B-spline smooths.** It adds a variance of `h^2 / 3` to the kernel,
+  lengthening the integral scale by 1.4% at 6 points per length; the kernel
+  takes `n^2 - pi / 3` for `n^2`, which leaves it at `n` spacings (5.998 for
+  6).
+- **Normalization per component, Lund in the local frame.** The variance of
+  each curl component follows from the kernels' autocorrelation and the
+  B-spline weights averaged over the position in a cell (it varies by 3e-5
+  across a cell at 6 points per length, so one constant serves every face).
+  Lund's factor of the stress in the frame (inward normal, transverse) keeps
+  the normal component a multiple of the curl's normal component, whose area
+  mean (`zero_net_flux`) holds no time derivative and so reuses the grid
+  weights of the default generator. When the stress is isotropic and the
+  lengths are equal, the factor is a multiple of the identity and the field
+  stays divergence-free; otherwise the rescaling leaves a divergence of the
+  order of the anisotropy, the limit the divergence-free synthetic eddies of
+  [Poletto et al. (2013)](../references.md#poletto-2013) also have. A
+  solenoidal field cannot have independent scales per component, so
+  `length_scale` is one per direction: the longitudinal scale of each
+  component along its own direction.
+- **Taylor's sign.** The streamwise derivative is `-1 / U_c` times the time
+  derivative along the inward normal; the generator takes the sign of the
+  inward normal from the faces, since the wrong sign would make the field
+  divergent.
+- **The rest is shared.** The random numbers, the separable filters, the
+  cache planned on the device, the determinism across ranks, restarts and
+  step graphs are the default generator's. The default's arithmetic is
+  unchanged: existing inputs give bitwise the same results.
+
 ## Injection through `inlet_state` with `nscbc`
 
 The characteristic inlet ([nscbc.md](nscbc.md)) now takes its target
@@ -171,6 +220,56 @@ negative (next to walls) become zero.
   restart, bitwise; without restoring the faces' states it does not.
 - **MPI.** A turbulent inlet on tetrahedra matches the serial run bitwise on
   2, 3 and 4 ranks.
+
+### Divergence-free variant (`solenoidal = true`)
+
+**Unit tests** (`test/synthetic_inflow_test.cpp`):
+
+- **Divergence.** On an inlet of 4 faces per grid cell, sampled at 4 times per
+  plane interval, differences exact for cubics give `|div u| / rms(dv/dy)`
+  of 3e-14 (2D) and 5e-14 (3D); the default generator's field, by the same
+  differences, 3.6 and 5.4.
+- **Statistics.** Anisotropic `R_ij` with a shear stress and
+  `length_scale = [0.5, 0.2(, 0.2)]`: `R_xx`, `R_yy`, `R_zz`, `R_xy` within 6%
+  (2D) and 2% (3D); `U_c T` of `u` 0.499 (2D) and 0.491 (3D) for 0.5, and
+  the longitudinal scale of `v` along y 0.201 and 0.202 for 0.2.
+- **Pressure next to the inlet.** A coarse duct (4 cells per `L`, `u' = 0.1 U`,
+  `M = 0.3`): `p'_rms / (rho U u')` in the first two columns of cells 0.62
+  with the default generator and 0.13 solenoidal in 2D, 0.37 and 0.14 in 3D.
+- **Determinism.** The restart test and the MPI tests with and without step
+  graphs (2D on a non-periodic inlet with zero net flux, 3D on tetrahedra)
+  run solenoidal too, bitwise.
+
+**Ducts** (DNS as the duct above, isotropic `u' = 0.1 U`, `L = 0.25`, `M = 0.2`,
+`Re_L = 100`, MUSCL without limiter, HLLC, SSPRK3; box `12 L` long and periodic
+across, `8 L` wide in 2D and `4 L` in 3D; statistics over `t = 4-12` (2D) and
+`4-10` (3D), averaged across; the 2D runs with the inlet ghost-state fix of
+#1695, the 3D ones without). Variances over `u'^2` and `k` over its inlet
+target:
+
+| | 2D, 10 cells per `L` | | 3D, 8 cells per `L` | |
+|---|---|---|---|---|
+| | default | solenoidal | default | solenoidal |
+| first cell: `R_uu`, `R_vv` | 0.53, 0.80 | 0.73, 0.84 | 0.62, 0.73 | 0.84, 0.93 |
+| `x = 0.45 L`: `R_uu`, `R_vv` | 0.57, 0.51 | 0.70, 0.81 | 0.72, 0.61 | 0.80, 0.87 |
+| `k` at `x = 0.45 L` | 0.54 | 0.76 | 0.65 | 0.81 |
+| `k` at `x = 4 L` | 0.58 | 0.72 | 0.66 | 0.73 |
+| `p'_rms / (rho U u')`, first cell | 1.23 | 0.11 | 0.95 | 0.10 |
+| `p'_rms / (rho U u')`, `x = L` | 0.58 | 0.11 | 0.21 | 0.08 |
+
+- **The dilatational loss is gone.** With the default generator `v'` falls to
+  0.71-0.73 of its target by `0.5-1 L` in 2D (the projection's 0.71);
+  solenoidal, `v'` stays at 0.90 and `k` decays only as turbulence does.
+- **Pressure.** The near field of the non-solenoidal injection,
+  `p'_rms ~ rho U u'`, is gone: what is left, `0.1 rho U u' = rho u'^2`, is
+  the turbulence's own pressure.
+- **What is still lost enters the first cell, with either generator.** The
+  first cell holds 0.80-0.84 of the tangential variance (0.84 at 20 cells per
+  `L` with the default generator), although the inlet imposes it, and the
+  same without the ghost-state fix of #1695. That loss is the injection's, not the
+  generator's.
+- **Cost.** The same run time with either generator (2D at 12 cells per `L`:
+  13,269 and 13,332 steps in 8.0 min each; 3D: 30 min each).
 
 ### Decaying turbulence in a duct (DNS, `examples/turbulent_inflow_duct`)
 
