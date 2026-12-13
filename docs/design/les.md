@@ -922,6 +922,50 @@ Sharp (unresolved) contacts under the central part alone oscillate or diverge wi
 two-point flux; the sensor, which reacts to compressions, does not upwind them. Whether `pep`
 becomes the default for inert mixtures, or the `les` preset's (#774), is open.
 
+### 4.6 Entropy-conservative flux of gas mixtures (#1807)
+
+`[numerics.hybrid] two_point = "gouasmi"` ([theory](../theory/fluxes.md#entropy-conservative-flux-of-gas-mixtures))
+is the mixture counterpart of `ranocha` (#288). The decisions behind it:
+
+- **Thermally perfect species.** Gouasmi et al. derive their flux for constant $c_{v,k}$. Mallard's
+  species are NASA polynomials, and what Tadmor's condition needs of the energy is the mean
+  $[\![G_k]\!]/[\![\beta]\!]$ of $e_k$ over $\beta = 1/T$, with $G_k = g_k^\circ/T + R_k\ln T$. Each cell stores
+  its $e_k$, $G_k$, $T$ and $c_v$ (`MixtureCellFunctor`, $2N_s + 2$ values, computed with the cell's state, halo
+  cells included), so the face needs no polynomial evaluation. A fallback to $\lbrace e_k\rbrace$ below
+  $\lvert[\![\beta]\!]\rvert = 10^{-5}(\beta^L + \beta^R)$ keeps the quotient's cancellation out of the flux, and the
+  entropy identity holds to $O([\![\beta]\!]^3)$ there.
+- **Chandrashekar's pressure, not Ranocha's.** For one gas Ranocha's flux keeps KEEP's arithmetic mean pressure and
+  is pressure-equilibrium preserving. Its mixture extension needs the internal energy as a function of $p/\rho$,
+  which a thermally perfect mixture does not have in closed form. Gouasmi's $\tilde p = \lbrace p\beta\rbrace/\lbrace\beta\rbrace$
+  is exact for any species thermodynamics.
+- **Species fluxes in the central part.** The upwinded species of the default hybrid flux take the blended mass flux
+  and would break the identity. The central part's species fluxes $\lbrace\rho_k\rbrace_\ln\lbrace u_n\rbrace$ go into
+  the species slots after the upwind ones (`GouasmiSpeciesFunctor`), and `face_mdot` holds only the Riemann
+  part, so the species still sum to the mass flux. This costs one more face kernel, $2N_s + 2$ values per cell and
+  two per face.
+- **Scalar dissipation on the cells' jump.** A matrix dissipation like the single gas's needs the mixture's
+  eigenvectors, and the reconstructed jump of the entropy variables needs the species' face values. Those exist
+  only inside `SpeciesSlotFunctor`, one cell at a time. `entropy_stable` therefore takes
+  $-\tfrac12\lambda\mathbf{H}[\![\mathbf{v}]\!]$ of the cells' values, which is entropy stable and first order where the
+  sensor fires.
+
+Measurements (2D, MUSCL, CPU):
+
+| Case | KEEP | APEC (`pep`) | `gouasmi` |
+|---|---|---|---|
+| H2 slab in air, 160 cells, central part only, max $\lvert p/p_0 - 1\rvert$ (cells' values) | 0.47 | diverges | 0.017 |
+| He slab, same | 0.19 | 0.013 | 0.017 |
+| CO2 slab, same | diverges | 0.0009 | 0.017 |
+
+On the cells' values the flux is stable on all three slabs, where KEEP and APEC each diverge on one. It is not
+pressure-equilibrium preserving: APEC on the reconstructed states (its default with MUSCL) keeps contacts closer
+to uniform. On the H2/O2/Ar-N2 shock tube (200 cells) the L1 error of $p$ is 0.0020 for the Riemann solver, 0.0035
+for KEEP on the cells' values, 0.0038 for `gouasmi` and 0.0055 for `entropy_stable`.
+
+The singular entropy variables of an absent species are the main limitation. Its central flux is zero when it is
+absent from either side, so an interface between gases with no species in common stays put under the central part.
+Seeding traces or an `upwind_floor` works around it, as the guide says.
+
 ## 5. Implementation: SGS fluxes in the solver
 
 - Input `[les]`: `model` (`sigma`, `wale`, `vreman`, `smagorinsky`),
