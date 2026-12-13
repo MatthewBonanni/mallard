@@ -555,6 +555,7 @@ TEST(DropletTest, UnsupportedInputIsRefusedNamingTheKey) {
     expect_error(replaced("temperature = 300", "minimum_diameter = 1.0\ntemperature = 300"), "particles.minimum_diameter");
     expect_error(replaced("temperature = 300", "temperature = 700"), "particles.temperature");
     expect_error(replaced("temperature = 300", "density = 1000.0\ntemperature = 300"), "particles.density");
+    expect_error(replaced("temperature = 300", "forces = [\"thermophoresis\"]\ntemperature = 300"), "particles.forces");
     expect_error(replaced("specific_heat = 4216.0", "specific_heat = 42160.0"), "particles.liquid.specific_heat");
     expect_error(replaced("critical_temperature = 647.1", "critical_temperature = 350"), "particles.liquid.critical_temperature");
     expect_error(replaced("latent_heat = 2257000.0", "antoine = [1.0, 2.0]\nlatent_heat = 2257000.0"), "particles.liquid.antoine");

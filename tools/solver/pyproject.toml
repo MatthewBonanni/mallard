@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+# The wheels of Mallard's solvers (docker/wheel.sh, which adds the binaries, share/mallard, _version.py and
+# requirements.txt: mallard-python of the same version)
+[project]
+name = "mallard-solver"
+description = "Mallard, the unstructured high-order finite-volume solver for compressible flows, from PyPI"
+readme = { content-type = "text/markdown", text = """
+[Mallard](https://github.com/MatthewBonanni/mallard), an unstructured high-order finite-volume solver for
+compressible Euler, Navier-Stokes and reacting flows and LES, in 2D and 3D, with no compiler:
+
+```sh
+uv tool install mallard-solver           # or, in an environment: pip install mallard-solver
+uv tool install "mallard-solver[gui]"    # with the desktop GUI, mallard-gui
+mallard new sod && cd sod && mallard -i input.toml
+```
+
+The wheels run on one node (CPU: OpenMP on Linux, threads on macOS) with HDF5, CGNS and zlib, and carry the
+examples and mechanisms (`python -c 'import mallard; print(mallard.share())'`). They bring the Python package,
+`import mallard` ([mallard-python](https://pypi.org/project/mallard-python/)). For several nodes or GPUs, see
+[Installation](https://github.com/MatthewBonanni/mallard/blob/main/docs/installation.md).
+""" }
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dynamic = ["version", "dependencies"]
+
+[project.optional-dependencies]
+gui = ["mallard-gui>=0.1.0"]
+# The solvers for NVIDIA GPUs (docker/wheel_cuda.sh), which the commands run in place of the CPU ones
+cuda = ["mallard-solver-cuda13"]
+
+[project.scripts]
+mallard = "mallard_solver:mallard"
+mallard2d = "mallard_solver:mallard2d"
+mallard3d = "mallard_solver:mallard3d"
+# uv tool install puts only this distribution's commands on PATH: mallard-solver[gui] runs the GUI through it
+mallard-gui = "mallard_solver:_gui"
+
+[project.urls]
+Homepage = "https://github.com/MatthewBonanni/mallard"
+Documentation = "https://github.com/MatthewBonanni/mallard/blob/main/docs/installation.md"
+
+[tool.setuptools]
+packages = ["mallard_solver"]
+
+[tool.setuptools.package-data]
+mallard_solver = ["bin*/*", "share/**/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "mallard_solver._version.__version__" }
+dependencies = { file = ["requirements.txt"] }
