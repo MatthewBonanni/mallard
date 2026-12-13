@@ -8,6 +8,7 @@
  "references": "particle_fields",
  "required": true,
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
   "examples/particle_cloud/input.toml",

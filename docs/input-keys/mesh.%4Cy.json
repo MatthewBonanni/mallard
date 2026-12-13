@@ -14,6 +14,7 @@
   "wedge"
  ],
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/autoignition_2d/input.toml",
   "examples/average_outlet/input.toml",
   "examples/average_outlet/local.toml",
