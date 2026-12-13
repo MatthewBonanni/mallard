@@ -329,6 +329,8 @@ struct InjectorSpec {
     double rate_scale = 1.0;  // parcels per unit of the rate's expression (mass_flow: 1 / (weight m))
     Law law = Law::TABLE;     // a size distribution of expressions, in place of the table
     bool by_mass = false;     // and its basis
+    bool by_mass_flux = false;  // weighting = "mass_flux": its faces by the gas's inflow through them
+    uint32_t flux_first = 0;    // its first entry in Injectors::flux_entries
 };
 
 /**
@@ -585,6 +587,7 @@ struct InjectorInfo {
     bool along_normal = false;       // direction: the zones' inward normal
     bool gas_velocity = false;       // the gas velocity where each particle enters
     bool gas_temperature = false;    // the gas temperature there (with heat transfer)
+    bool by_mass_flux = false;       // faces weighted by the gas's mass flux in, else by area
     std::array<double, 3> direction{};
     double speed = 0.0, cone_angle = 0.0;  // m/s, degrees (half angle)
     double rate = 0.0;                     // parcels per second
@@ -671,13 +674,24 @@ class Injectors {
          * @brief Inject from time t on, at the first call (the run's start), releasing there the count of each
          *        injector whose start it has reached.
          */
-        void start(double t, const InjectionTarget & target);
+        void start(double t, const InjectionTarget & target, const StateView & flow, bool use_nccl);
 
-        /** @brief Add the particles emitted up to the device time t_now (capturable). */
-        void inject(const rtype * t_now, const InjectionTarget & target);
+        /**
+         * @brief Add the particles emitted up to the device time t_now (capturable). Injectors weighted by mass
+         *        flux weigh their faces by the inflow of the conservative state flow (owned cells) through them,
+         *        summed over the ranks with NCCL if use_nccl.
+         */
+        void inject(const rtype * t_now, const InjectionTarget & target, const StateView & flow, bool use_nccl);
 
         /** @brief As inject(), at the host time t_now. */
-        void inject(rtype t_now, const InjectionTarget & target);
+        void inject(rtype t_now, const InjectionTarget & target, const StateView & flow, bool use_nccl);
+
+        /**
+         * @brief The faces' weights of the injectors weighted by mass flux, from the conservative state flow:
+         *        rho u . n_in times the area where the gas enters, 0 where it leaves; where no gas enters through
+         *        any of an injector's faces, their areas (capturable).
+         */
+        void weigh_by_mass_flux(const StateView & flow, bool use_nccl);
 
         /** @brief Particles that found no free slot, on all ranks (collective when distributed). */
         uint64_t overflowed() const;
@@ -701,6 +715,11 @@ class Injectors {
         bool distributed = false;
         bool started = false;
         uint32_t n_local_entries = 0;
+
+        Kokkos::View<double *> cdf;                  // sampler.cdf, rewritten for injectors weighted by mass flux
+        Kokkos::View<uint32_t *> flux_entries;       // (k): entries of the injectors weighted by mass flux, in order
+        Kokkos::View<double *> flux_area;            // (k): the area of its face
+        Kokkos::View<double *> flux_weights;         // (k): its weight, summed over the ranks
 
         Kokkos::View<uint64_t *> injected;   // (injector): parcels injected
         Kokkos::View<double *> carry;        // (injector): the fraction of a parcel emitted but not injected
