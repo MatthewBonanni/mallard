@@ -284,7 +284,14 @@ enter; no generator state exists to save, distribute or advance. Every rank
 holds the global CDF of each injector's elements (zone faces by area, cells by
 volume times the region's fraction), sorted by global cell id and face
 centroid so it is the same on any partition; every rank draws every parcel's
-element and only the owner places it. Points use `locate_points`. Within an
+element and only the owner places it. An injector weighted by mass flux
+rewrites its part of the CDF before each injection: one kernel puts each
+face's $\max(0, \rho\mathbf{u}\cdot\mathbf{n}_{in}) A$ from its cell's
+conservative state, on the rank owning the face and 0 on the others, an
+`allreduce_device` sums them (NCCL on the step stream, MPI as the fallback;
+exact, since each entry has one nonzero term), and one thread per injector
+sums them in entry order, the same on every rank. All of it is capturable, so
+the weights follow the flow at every step of a graphed run. Points use `locate_points`. Within an
 element a parcel is uniform in a simplex (a face is a fan of triangles, a cell
 of tetrahedra) chosen by volume; an analytic region rejects points outside its
 signed distance. A cell's tries succeed at the rate of its fraction, so the
@@ -698,8 +705,8 @@ each output.
   needs that count on the device for the launch sizes of the step graph.
   Parcel splitting and merging (#291).
 - **Particle fields in the registry** (#502) and Lagrangian statistics (#764).
-- **Further models** (#757 follow-ups): thermophoresis, the Basset force,
-  splashing, drag and heat transfer of solid particles in mixtures,
+- **Further models** (#757 follow-ups): thermophoresis of droplets, the
+  Basset force, splashing, drag and heat transfer of solid particles in mixtures,
   and validation against DNS of particle-laden flow.
 - **Of #758:** four-way coupling (collisions), statistics and probes of the
   dispersed-phase fields, and run-health warnings.
