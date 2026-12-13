@@ -8,6 +8,9 @@
   "points"
  ],
  "required": true,
+ "required_for": [
+  "points"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/boundary_data.toml"
  ],

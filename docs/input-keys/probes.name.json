@@ -15,9 +15,50 @@
   "plane",
   "point",
   "points",
-  "polyline"
+  "polyline",
+  "surface"
  ],
  "required": true,
+ "required_for": [
+  "",
+  "arc",
+  "circle",
+  "curve",
+  "cut_plane",
+  "line",
+  "plane",
+  "point",
+  "points",
+  "polyline",
+  "surface"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "",
+   "arc",
+   "circle",
+   "curve",
+   "cut_plane",
+   "line",
+   "plane",
+   "point",
+   "points",
+   "polyline"
+  ],
+  "3": [
+   "",
+   "arc",
+   "circle",
+   "curve",
+   "cut_plane",
+   "line",
+   "plane",
+   "point",
+   "points",
+   "polyline",
+   "surface"
+  ]
+ },
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",
@@ -33,7 +74,9 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
   "tools/dev/catalog_inputs/3d/compressed_output.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml",
   "tutorials/wedge/input.toml"
  ],
  "type": "string"

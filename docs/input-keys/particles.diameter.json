@@ -11,6 +11,9 @@
   "solid"
  ],
  "required": true,
+ "required_for": [
+  "droplet"
+ ],
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/methane_spray/input.toml",

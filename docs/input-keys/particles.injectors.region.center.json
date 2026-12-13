@@ -1,5 +1,6 @@
 {
  "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
+ "dimension": "length (m)",
  "dims": [
   2
  ],
@@ -12,8 +13,16 @@
  "for_types": [
   "disk"
  ],
+ "required": true,
+ "required_for": [
+  "disk"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
- ]
+ ],
+ "shapes": {
+  "disk": "point"
+ },
+ "type": "array"
 }

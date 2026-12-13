@@ -1,0 +1,64 @@
+{
+ "description": "Normal of a 3D flat surface or curve, or of a `half_space`",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "for_types": [
+  "annulus",
+  "circle",
+  "disk",
+  "ellipse",
+  "half_space",
+  "rectangle"
+ ],
+ "required": true,
+ "required_for": [
+  "annulus",
+  "circle",
+  "disk",
+  "ellipse",
+  "half_space",
+  "rectangle"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "half_space"
+  ],
+  "3": [
+   "annulus",
+   "circle",
+   "disk",
+   "ellipse",
+   "half_space",
+   "rectangle"
+  ]
+ },
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "annulus": "direction",
+  "circle": "direction",
+  "disk": "direction",
+  "ellipse": "direction",
+  "half_space": "direction",
+  "rectangle": "direction"
+ },
+ "shapes_by_dim": {
+  "2": {
+   "half_space": "direction"
+  },
+  "3": {
+   "annulus": "direction",
+   "circle": "direction",
+   "disk": "direction",
+   "ellipse": "direction",
+   "half_space": "direction",
+   "rectangle": "direction"
+  }
+ },
+ "type": "array"
+}

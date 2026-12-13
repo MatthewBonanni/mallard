@@ -1,13 +1,26 @@
 {
  "description": "(`arc`) `[start, end]` in degrees",
+ "dimension": "angle (rad)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#probes",
  "for_types": [
   "arc"
  ],
+ "required": true,
+ "required_for": [
+  "arc"
+ ],
  "set_in": [
-  "tools/dev/catalog_inputs/2d/mesh_file.toml"
- ]
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "arc": "[2]"
+ },
+ "type": "array",
+ "unit": "deg"
 }

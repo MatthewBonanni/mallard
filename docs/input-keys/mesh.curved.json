@@ -11,6 +11,14 @@
  "form": "array",
  "references": "regions",
  "required": true,
+ "required_for": [
+  "annulus"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "annulus"
+  ]
+ },
  "set_in": [
   "examples/taylor_couette_rotating/inertial.toml",
   "examples/taylor_couette_rotating/input.toml",

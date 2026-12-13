@@ -352,6 +352,52 @@ TEST(CheckKeys, TheCatalogSaysWhatKeysNameAndWhichEntriesReadThem) {
     EXPECT_FALSE(catalog["write_data.fields"].has("for_types"));
 }
 
+TEST(CheckKeys, TheCatalogRecordsTheKeysOfEachRegionAndProbeTypeAndWhatTheyHold) {
+    const std::string z = N_DIM == 3 ? ", 0.125" : "";
+    const std::string normal = N_DIM == 3 ? ", normal = [0.0, 0.0, 1.0]" : "";
+    const std::string extra =
+        "[regions]\nring = {type = \"annulus\", center = [0.5, 0.5" + z + "], radius = 0.3, inner_radius = 0.1" +
+        normal + "}\n"
+        "tube = {type = \"cylinder\", center = [0.5, 0.5" + z + "], radius = 0.2" +
+        (N_DIM == 3 ? ", axis = [0.0, 0.0, 1.0]" : "") + "}\n"
+        "[[probes]]\nname = \"in_ring\"\nfields = [\"P\"]\nregion = \"ring\"\n"
+        "[[probes]]\nname = \"in_tube\"\nfields = [\"P\"]\nregion = \"tube\"\n"
+        "[[probes]]\nname = \"zigzag\"\ntype = \"polyline\"\nfields = [\"P\"]\nn_points = 3\n"
+        "vertices = [[0.2, 0.2" + z + "], [0.5, 0.8" + z + "], [0.8, 0.2" + z + "]]\n"
+        "[[probes]]\nname = \"cut\"\ntype = \"cut_plane\"\nfields = [\"P\"]\npoint = [0.5, 0.5" + z + "]\n"
+        "normal = [1.0, 0.0" + (N_DIM == 3 ? ", 0.0" : "") + "]\n";
+    Solver solver;
+    solver.init(parse_input_string(box("1.0", "t_stop = 0.5\ncfl = 0.8\n", extra)));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    const auto strings = [&](const std::string & key, const std::string & field) {
+        std::vector<std::string> out;
+        for (const json::Value & v : catalog[key][field].array) out.push_back(v.string);
+        return out;
+    };
+    // Each type's keys are typed and required for it; an optional one (a cylinder's length, left out) is neither
+    EXPECT_EQ(strings("regions.<name>.radius", "required_for"), (std::vector<std::string>{"annulus", "cylinder"}));
+    EXPECT_EQ(catalog["regions.<name>.radius"]["type"].string, "number");
+    EXPECT_EQ(catalog["regions.<name>.radius"]["dimension"].string, "length (m)");
+    EXPECT_EQ(strings("regions.<name>.inner_radius", "required_for"), std::vector<std::string>{"annulus"});
+    EXPECT_EQ(strings("regions.<name>.inner_radius", "for_types"), std::vector<std::string>{"annulus"});
+    EXPECT_FALSE(catalog.has("regions.<name>.length") && catalog["regions.<name>.length"].has("required_for"));
+    EXPECT_FALSE(catalog.has("regions.<name>.translate") && catalog["regions.<name>.translate"].has("required"));
+    EXPECT_EQ(strings("probes.vertices", "required_for"), std::vector<std::string>{"polyline"});
+    EXPECT_EQ(strings("probes.n_points", "required_for"), std::vector<std::string>{"polyline"});
+    // What an array holds, per type
+    EXPECT_EQ(catalog["regions.<name>.center"]["shapes"]["annulus"].string, "point");
+    EXPECT_EQ(catalog["probes.vertices"]["shapes"]["polyline"].string, "points");
+    EXPECT_EQ(catalog["probes.point"]["shapes"]["cut_plane"].string, "point");
+    EXPECT_EQ(catalog["probes.normal"]["shapes"]["cut_plane"].string, "direction");
+    if (N_DIM == 3) EXPECT_EQ(catalog["regions.<name>.normal"]["shapes"]["annulus"].string, "direction");
+    // The types each build accepts: cut_plane always, surface probes and box regions in 3D only
+    const std::vector<std::string> probes = strings("probes.type", "values");
+    EXPECT_NE(std::find(probes.begin(), probes.end(), "cut_plane"), probes.end());
+    EXPECT_EQ(std::find(probes.begin(), probes.end(), "surface") != probes.end(), N_DIM == 3);
+    const std::vector<std::string> regions = strings("regions.<name>.type", "values");
+    EXPECT_EQ(std::find(regions.begin(), regions.end(), "box") != regions.end(), N_DIM == 3);
+}
+
 TEST(CheckKeys, TheCaseCatalogListsTheKeysPastAMissingOneAsRequired) {
     const std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[[triggers]]\nname = \"hot\"\n");
     Solver solver;

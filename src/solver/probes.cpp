@@ -2588,6 +2588,8 @@ struct CutPlane {
 
 CutPlane read_cut_plane(const Input & g, const std::string & gkey) {
     CutPlane c;
+    record_shape(gkey + ".point", "cut_plane", "point");
+    record_shape(gkey + ".normal", "cut_plane", "direction");
     const std::vector<rtype> xv = find_real_vector(g, "point", dim::length), nv = find_real_vector(g, "normal", dim::none);
     if (xv.size() != N_DIM || nv.size() != N_DIM) {
         throw InputError(gkey + ": point and normal must have " + std::to_string(N_DIM) + " components.");

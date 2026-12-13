@@ -1,0 +1,32 @@
+{
+ "description": "Center of the base [m] and the radii [m] of a `cone` (`top_radius` default 0)",
+ "dimension": "length (m)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "for_types": [
+  "cone",
+  "frustum"
+ ],
+ "required": true,
+ "required_for": [
+  "cone",
+  "frustum"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "cone": "point",
+  "frustum": "point"
+ },
+ "type": "array"
+}

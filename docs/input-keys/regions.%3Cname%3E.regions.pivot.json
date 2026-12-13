@@ -1,0 +1,17 @@
+{
+ "description": "Center of `scale` and `rotate` (default the origin)",
+ "dimension": "length (m)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "for_types": [
+  "sphere"
+ ],
+ "set_in": [],
+ "shapes": {
+  "sphere": "point"
+ },
+ "type": "array"
+}

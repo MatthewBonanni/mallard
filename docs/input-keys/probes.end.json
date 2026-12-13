@@ -1,11 +1,18 @@
 {
  "description": "(`line`, or without `type`) The ends of the line [m]",
+ "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
  "docs": "docs/input.md#probes",
  "for_types": [
+  "",
+  "line",
+  "plane"
+ ],
+ "required": true,
+ "required_for": [
   "",
   "line",
   "plane"
@@ -20,7 +27,15 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
   "tools/dev/catalog_inputs/3d/compressed_output.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml",
   "tutorials/wedge/input.toml"
- ]
+ ],
+ "shapes": {
+  "": "point",
+  "line": "point",
+  "plane": "point"
+ },
+ "type": "array"
 }

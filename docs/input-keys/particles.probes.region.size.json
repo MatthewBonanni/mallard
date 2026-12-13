@@ -1,5 +1,6 @@
 {
  "description": "Edge lengths [m] of a `box` or `rectangle`",
+ "dimension": "length (m)",
  "dims": [
   3
  ],
@@ -12,7 +13,15 @@
  "for_types": [
   "box"
  ],
+ "required": true,
+ "required_for": [
+  "box"
+ ],
  "set_in": [
   "examples/droplet_turbulence/input.toml"
- ]
+ ],
+ "shapes": {
+  "box": "extent"
+ },
+ "type": "array"
 }

@@ -1,8 +1,29 @@
 {
  "description": "Length [m] of a `cylinder` (default infinite) or `cone` along its axis",
+ "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
- "set_in": []
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "for_types": [
+  "cone",
+  "cylinder",
+  "frustum"
+ ],
+ "required": true,
+ "required_for": [
+  "cone",
+  "frustum"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "type": "number"
 }

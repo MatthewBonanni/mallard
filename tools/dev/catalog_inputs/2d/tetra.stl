@@ -1,0 +1,30 @@
+solid tetra
+  facet normal 0.000000 0.000000 -1.000000
+    outer loop
+      vertex 0.3 0.3 -0.5
+      vertex 0.5 0.7 -0.5
+      vertex 0.7 0.3 -0.5
+    endloop
+  endfacet
+  facet normal 0.000000 -0.980581 0.196116
+    outer loop
+      vertex 0.3 0.3 -0.5
+      vertex 0.7 0.3 -0.5
+      vertex 0.5 0.5 0.5
+    endloop
+  endfacet
+  facet normal 0.890871 0.445435 0.089087
+    outer loop
+      vertex 0.7 0.3 -0.5
+      vertex 0.5 0.7 -0.5
+      vertex 0.5 0.5 0.5
+    endloop
+  endfacet
+  facet normal -0.890871 0.445435 0.089087
+    outer loop
+      vertex 0.5 0.7 -0.5
+      vertex 0.3 0.3 -0.5
+      vertex 0.5 0.5 0.5
+    endloop
+  endfacet
+endsolid tetra

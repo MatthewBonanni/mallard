@@ -1,5 +1,6 @@
 {
  "description": "(`isosurface`) The variable of `where` and the value [its units] of the surface",
+ "dimension": "temperature (K)",
  "dims": [
   2
  ],
@@ -7,7 +8,12 @@
  "for_types": [
   "isosurface"
  ],
+ "required": true,
+ "required_for": [
+  "isosurface"
+ ],
  "set_in": [
   "examples/hot_gas_regions/input.toml"
- ]
+ ],
+ "type": "number"
 }

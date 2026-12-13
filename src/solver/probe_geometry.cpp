@@ -60,20 +60,36 @@ Vec3 as_vector(const Input & v, const std::string & full, const Dimension & dime
     return x;
 }
 
+/** @brief Records for the key catalog how a geometry reads its key name: type, dimension, and whether it must be set. */
+void use(const Input & entry, const std::string & name, const std::string & type, const Dimension & dimension,
+         const bool required = true) {
+    entry.as_table().record_use(name, KeyUse{type, dimension, "", required, ""});
+}
+
+/** @brief Records for the key catalog what the array key name of a probe of key holds under its type (record_shape). */
+void shape(const Input & entry, const std::string & name, const std::string & key, const std::string & s) {
+    const auto & entries = entry.as_table().unobserved();
+    const auto type = entries.find("type");
+    record_shape(key + "." + name, type != entries.end() && type->second.is_string() ? type->second.as_string() : "", s);
+}
+
 Vec3 read_vector(const Input & entry, const std::string & name, const std::string & key,
                  const Dimension & dimension = dim::length) {
+    use(entry, name, "array", dimension);
+    shape(entry, name, key, dimension.same_as(dim::none) ? "direction" : "point");
     if (!entry.contains(name)) throw InputError(key + ": " + name + " not specified.");
     return as_vector(entry.at(name), key + "." + name, dimension);
 }
 
 double read_number(const Input & entry, const std::string & name, const std::string & key,
                    const Dimension & dimension) {
+    use(entry, name, "number", dimension);
     if (!entry.contains(name)) throw InputError(key + ": " + name + " not specified.");
     return as_double(entry.at(name), key + "." + name, dimension);
 }
 
 uint64_t read_count(const Input & entry, const std::string & name, const std::string & key, uint64_t min) {
-    const uint64_t n = find_value_or<uint64_t>(entry, name, 0);
+    const uint64_t n = find_value<uint64_t>(entry, name);
     if (n < min) throw InputError(key + "." + name + " must be at least " + std::to_string(min) + ".");
     return n;
 }
@@ -184,7 +200,7 @@ std::pair<Vec3, Vec3> circle_frame(const Input & entry, const std::string & key,
     } else {
         const Vec3 n = unit(read_vector(entry, name, key, dim::none), key + "." + name);
         Vec3 a;
-        if (entry.contains("reference")) {
+        if (contains_optional(entry, "reference")) {
             a = read_vector(entry, "reference", key, dim::none);
         } else {
             const int d = (std::fabs(n[0]) <= std::fabs(n[1]) && std::fabs(n[0]) <= std::fabs(n[2])) ? 0
@@ -246,6 +262,8 @@ void add_grid_nodes(Geometry & g, const region::Grid & grid) {
 std::pair<uint64_t, uint64_t> read_counts(const Input & entry, const std::string & key, uint64_t min_u,
                                           uint64_t min_v) {
     const std::string full = key + ".n_points";
+    use(entry, "n_points", "array", dim::none);
+    shape(entry, "n_points", key, "[2]");
     if (!entry.contains("n_points") || !entry.at("n_points").is_array() || entry.at("n_points").as_array().size() != 2) {
         throw InputError(full + " must be [n_u, n_v].");
     }
@@ -293,6 +311,8 @@ std::vector<Vec3> plane_nodes(const Input & entry, const std::string & key, cons
     grid.position = a[normal[0]];
     const std::string full = key + ".n_points";
     std::vector<uint64_t> n;
+    use(entry, "n_points", N_DIM == 2 ? "integer" : "array", dim::none);
+    if (N_DIM == 3) shape(entry, "n_points", key, "[2]");
     if (N_DIM == 2 && entry.contains("n_points") && !entry.at("n_points").is_array()) {
         n.push_back(read_count(entry, "n_points", key, 2));
     } else {
@@ -333,6 +353,7 @@ region::Grid parametric_grid(const Input & entry, const std::string & key, const
                                                          line_of(entry, name), true));
     }
     auto range = [&](const char * name) {
+        use(entry, name, "array", dim::none, false);
         if (!entry.contains(name)) return std::pair{0.0, 1.0};
         const Input & r = entry.at(name);
         if (!r.is_array() || r.as_array().size() != 2) throw InputError(key + "." + name + " must be [a, b].");
@@ -465,7 +486,7 @@ std::array<Vec3, 3> read_rotation(const Input & v, const std::string & rkey) {
 Transform Transform::read(const Input & entry, const std::string & key) {
     Transform T;
     Vec3 s = {1.0, 1.0, 1.0};
-    if (entry.contains("scale")) {
+    if (contains_optional(entry, "scale")) {
         const Input & v = entry.at("scale");
         if (v.is_array()) {
             s = read_vector(entry, "scale", key, dim::none);
@@ -484,11 +505,11 @@ Transform Transform::read(const Input & entry, const std::string & key) {
     }
     // About the pivot: x -> A (x - pivot) + pivot + translate
     record_with(key + ".pivot", {{"rotate", ""}, {"scale", ""}});
-    if ((entry.contains("rotate") || entry.contains("scale")) && entry.contains("pivot")) {
+    if ((entry.contains("rotate") || entry.contains("scale")) && contains_optional(entry, "pivot")) {
         const Vec3 pivot = read_vector(entry, "pivot", key);
         T.t = sub(pivot, T.vector(pivot));
     }
-    if (entry.contains("translate")) T.t = add(T.t, read_vector(entry, "translate", key));
+    if (contains_optional(entry, "translate")) T.t = add(T.t, read_vector(entry, "translate", key));
     return T;
 }
 
@@ -539,7 +560,9 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
     const std::optional<std::string> given =
         find_optional<std::string>(entry, "type", "point or line, from point or start and end");
     std::string type = given.value_or("");
-    record_options(key + ".type", {"point", "points", "line", "polyline", "circle", "arc", "curve", "plane"});
+    std::vector<std::string> types = {"point", "points", "line", "polyline", "circle", "arc", "curve", "cut_plane", "plane"};
+    if (N_DIM == 3) types.push_back("surface");
+    record_options(key + ".type", types);
     if (!given) {
         const bool point = entry.contains("point");
         const bool line = entry.contains("start") || entry.contains("end");
@@ -579,6 +602,9 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
         add_points({read_vector(entry, "point", key)});
     } else if (type == "points") {
         std::vector<Vec3> points;
+        use(entry, "points", "array", dim::length, !entry.contains("points_file"));  // or points_file
+        shape(entry, "points", key, "points");
+        use(entry, "points_file", "string", dim::none, false);
         const bool listed = entry.contains("points"), from_file = entry.contains("points_file");
         if (listed == from_file) throw InputError(key + ": give either points or points_file.");
         if (listed) {
@@ -601,6 +627,8 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
         add_curve(g, {piece}, T, native);
     } else if (type == "polyline") {
         g.dim = 1;
+        use(entry, "vertices", "array", dim::length);
+        shape(entry, "vertices", key, "points");
         if (!entry.contains("vertices") || !entry.at("vertices").is_array() ||
             entry.at("vertices").as_array().size() < 2) {
             throw InputError(key + ".vertices must list at least 2 points.");
@@ -628,6 +656,8 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
             piece.s = linspace(0.0, 2.0 * std::numbers::pi, native ? 2 : n + 1);
             piece.closed = true;
         } else {
+            use(entry, "angles", "array", dim::angle_degrees);
+            shape(entry, "angles", key, "[2]");
             const Input & angles = entry.contains("angles") ? entry.at("angles") : Input();
             if (!angles.is_array() || angles.as_array().size() != 2) {
                 throw InputError(key + ".angles must be [start, end] in degrees.");
@@ -648,6 +678,7 @@ Geometry make_geometry(const Input & entry, const std::string & key) {
                                                              line_of(entry, name)));
         }
         double s0 = 0.0, s1 = 1.0;
+        use(entry, "s_range", "array", dim::none, false);
         if (entry.contains("s_range")) {
             const Input & range = entry.at("s_range");
             if (!range.is_array() || range.as_array().size() != 2) throw InputError(key + ".s_range must be [s0, s1].");

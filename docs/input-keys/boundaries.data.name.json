@@ -9,6 +9,10 @@
   "table"
  ],
  "required": true,
+ "required_for": [
+  "points",
+  "table"
+ ],
  "set_in": [
   "examples/channel_inlet_data/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",

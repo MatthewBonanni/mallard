@@ -1,0 +1,12 @@
+{
+ "description": "(`curve`) Expressions of `s` (3D: and `z`) and its range; of a `surface`, of `u` and `v` over `u_range` and `v_range` (above)",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#probes",
+ "for_types": [
+  "surface"
+ ],
+ "set_in": [],
+ "type": "array"
+}

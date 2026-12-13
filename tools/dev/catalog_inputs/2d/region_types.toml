@@ -1,0 +1,238 @@
+# For the key catalog only (tools/dev/input_catalog.py): a named region of every
+# type and a probe of every geometry, so the catalog records each type's keys.
+
+[run]
+n_steps = 1
+cfl = 0.5
+
+[mesh]
+type = "cartesian"
+Nx = 8
+Ny = 8
+Lx = 1.0
+Ly = 1.0
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[initialize]
+p = 1.0
+T = 1.0
+u = [0.0, 0.0]
+
+[physics]
+type = "euler"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+
+[regions]
+sphere = {type = "sphere", center = [0.5, 0.5], radius = 0.2}
+ellipsoid = {type = "ellipsoid", center = [0.5, 0.5], semi_axes = [0.3, 0.2]}
+cylinder = {type = "cylinder", center = [0.5, 0.5], radius = 0.2, inner_radius = 0.05, length = 0.6}
+cone = {type = "cone", base = [0.5, 0.3], axis = [0.0, 1.0], length = 0.4, base_radius = 0.15}
+frustum = {type = "frustum", base = [0.5, 0.3], axis = [0.0, 1.0], length = 0.4, base_radius = 0.15, top_radius = 0.05}
+torus = {type = "torus", center = [0.5, 0.5], major_radius = 0.25, minor_radius = 0.05}
+half_space = {type = "half_space", point = [0.5, 0.5], normal = [0.0, 1.0]}
+implicit = {type = "implicit", f = "(x - 0.5)^2 + (y - 0.5)^2 - 0.04"}
+circle = {type = "circle", center = [0.5, 0.5], radius = 0.2}
+ellipse = {type = "ellipse", center = [0.5, 0.5], semi_axes = [0.3, 0.2]}
+disk = {type = "disk", center = [0.5, 0.5], radius = 0.2}
+annulus = {type = "annulus", center = [0.5, 0.5], radius = 0.3, inner_radius = 0.1}
+rectangle = {type = "rectangle", center = [0.5, 0.5], size = [0.4, 0.2]}
+polygon = {type = "polygon", vertices = [[0.2, 0.2], [0.8, 0.2], [0.5, 0.8]]}
+stl = {type = "stl", file = "tetra.stl", units = "m"}
+obj = {type = "obj", file = "tetra.obj", units = "m"}
+union = {type = "union", regions = [{type = "sphere", center = [0.5, 0.5], radius = 0.2}, {type = "sphere", center = [0.5, 0.5], radius = 0.1}]}
+intersection = {type = "intersection", regions = [{type = "sphere", center = [0.5, 0.5], radius = 0.2}, {type = "sphere", center = [0.5, 0.5], radius = 0.1}]}
+difference = {type = "difference", regions = [{type = "sphere", center = [0.5, 0.5], radius = 0.2}, {type = "sphere", center = [0.5, 0.5], radius = 0.1}]}
+boundary = {type = "boundary", of = "sphere"}
+interior = {type = "interior", of = "circle"}
+where = {type = "where", condition = "P > 0.5"}
+isosurface = {type = "isosurface", field = "P", value = 0.5}
+
+[[probes]]
+name = "in_sphere"
+region = "sphere"
+fields = ["P"]
+
+[[probes]]
+name = "in_ellipsoid"
+region = "ellipsoid"
+fields = ["P"]
+
+[[probes]]
+name = "in_cylinder"
+region = "cylinder"
+fields = ["P"]
+
+[[probes]]
+name = "in_cone"
+region = "cone"
+fields = ["P"]
+
+[[probes]]
+name = "in_frustum"
+region = "frustum"
+fields = ["P"]
+
+[[probes]]
+name = "in_torus"
+region = "torus"
+fields = ["P"]
+
+[[probes]]
+name = "in_half_space"
+region = "half_space"
+fields = ["P"]
+
+[[probes]]
+name = "in_implicit"
+region = "implicit"
+fields = ["P"]
+
+[[probes]]
+name = "in_circle"
+region = "circle"
+fields = ["P"]
+
+[[probes]]
+name = "in_ellipse"
+region = "ellipse"
+fields = ["P"]
+
+[[probes]]
+name = "in_disk"
+region = "disk"
+fields = ["P"]
+
+[[probes]]
+name = "in_annulus"
+region = "annulus"
+fields = ["P"]
+
+[[probes]]
+name = "in_rectangle"
+region = "rectangle"
+fields = ["P"]
+
+[[probes]]
+name = "in_polygon"
+region = "polygon"
+fields = ["P"]
+
+[[probes]]
+name = "in_stl"
+region = "stl"
+fields = ["P"]
+
+[[probes]]
+name = "in_obj"
+region = "obj"
+fields = ["P"]
+
+[[probes]]
+name = "in_union"
+region = "union"
+fields = ["P"]
+
+[[probes]]
+name = "in_intersection"
+region = "intersection"
+fields = ["P"]
+
+[[probes]]
+name = "in_difference"
+region = "difference"
+fields = ["P"]
+
+[[probes]]
+name = "in_boundary"
+region = "boundary"
+fields = ["P"]
+
+[[probes]]
+name = "in_interior"
+region = "interior"
+fields = ["P"]
+
+[[probes]]
+name = "in_where"
+region = "where"
+fields = ["P"]
+
+[[probes]]
+name = "in_isosurface"
+region = "isosurface"
+fields = ["P"]
+
+[[probes]]
+name = "point"
+type = "point"
+point = [0.5, 0.5]
+fields = ["P"]
+
+[[probes]]
+name = "points"
+type = "points"
+points = [[0.4, 0.5], [0.6, 0.5]]
+fields = ["P"]
+
+[[probes]]
+name = "line"
+type = "line"
+start = [0.2, 0.5]
+end = [0.8, 0.5]
+n_points = 4
+fields = ["P"]
+
+[[probes]]
+name = "polyline"
+type = "polyline"
+vertices = [[0.2, 0.2], [0.5, 0.8], [0.8, 0.2]]
+n_points = 3
+fields = ["P"]
+
+[[probes]]
+name = "circle"
+type = "circle"
+center = [0.5, 0.5]
+radius = 0.2
+n_points = 8
+fields = ["P"]
+
+[[probes]]
+name = "arc"
+type = "arc"
+center = [0.5, 0.5]
+radius = 0.2
+angles = [-45.0, 45.0]
+n_points = 5
+fields = ["P"]
+
+[[probes]]
+name = "curve"
+type = "curve"
+x = "0.2 + 0.6 * s"
+y = "0.5"
+n_points = 4
+fields = ["P"]
+
+[[probes]]
+name = "cut_plane"
+type = "cut_plane"
+point = [0.5, 0.5]
+normal = [1.0, 0.0]
+fields = ["P"]
+
+[[probes]]
+name = "plane"
+type = "plane"
+start = [0.5, 0.1]
+end = [0.5, 0.9]
+n_points = 5
+fields = ["P"]

@@ -1,5 +1,6 @@
 {
  "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
+ "dimension": "length (m)",
  "dims": [
   2
  ],
@@ -12,7 +13,15 @@
  "for_types": [
   "rectangle"
  ],
+ "required": true,
+ "required_for": [
+  "rectangle"
+ ],
  "set_in": [
   "examples/source_regions/input.toml"
- ]
+ ],
+ "shapes": {
+  "rectangle": "point"
+ },
+ "type": "array"
 }

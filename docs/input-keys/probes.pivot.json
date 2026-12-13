@@ -1,5 +1,6 @@
 {
  "description": "Transform of the geometry, as for [regions](docs/input.md#regions): scaled (a factor, or one per axis), then rotated (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`), both about `pivot` (default the origin), then translated",
+ "dimension": "length (m)",
  "dims": [
   2,
   3
@@ -12,6 +13,10 @@
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
   "tools/dev/catalog_inputs/3d/compressed_output.toml"
  ],
+ "shapes": {
+  "line": "point"
+ },
+ "type": "array",
  "with": [
   {
    "key": "rotate"

@@ -28,5 +28,18 @@
   "smagorinsky",
   "vreman",
   "wale"
- ]
+ ],
+ "values_by_dim": {
+  "2": [
+   "smagorinsky",
+   "vreman",
+   "wale"
+  ],
+  "3": [
+   "sigma",
+   "smagorinsky",
+   "vreman",
+   "wale"
+  ]
+ }
 }

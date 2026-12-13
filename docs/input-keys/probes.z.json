@@ -1,0 +1,27 @@
+{
+ "description": "(`curve`) Expressions of `s` (3D: and `z`) and its range; of a `surface`, of `u` and `v` over `u_range` and `v_range` (above)",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#probes",
+ "expression": {
+  "variables": [
+   "s",
+   "u",
+   "v"
+  ]
+ },
+ "for_types": [
+  "curve",
+  "surface"
+ ],
+ "required": true,
+ "required_for": [
+  "curve",
+  "surface"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "type": "string"
+}

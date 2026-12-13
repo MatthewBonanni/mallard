@@ -454,6 +454,7 @@ class Parser {
             } else if (type == "where" || type == "isosurface") {
                 p = solution_region(t, where, type, frame);
             } else if (type == "boundary" || type == "interior") {
+                use(t, "of", "");
                 if (!t.contains("of")) {
                     fail(where, line_of(t, "type"), "needs of, the region (or the name of one) it is the " + type + " of",
                          "Add of = {...} or of = \"<name>\"");
@@ -465,7 +466,7 @@ class Parser {
             } else {
                 p = primitive(t, where, type, frame);
             }
-            if (t.contains("filled") && !find_value<bool>(t, "filled") && !p.sheet) {
+            if (contains_optional(t, "filled") && !find_value<bool>(t, "filled") && !p.sheet) {
                 if (p.dimension < N_DIM && !p.flat) {
                     fail(where + ".filled", line_of(t, "filled"),
                          "applies to " + dimension_name(N_DIM).substr(dimension_name(N_DIM)[1] == 'n' ? 3 : 2) +
@@ -574,6 +575,8 @@ class Parser {
                     const std::string & where, const std::optional<Vec> & fallback = std::nullopt) {
             Step step;
             std::copy(L.begin(), L.end(), step.L);
+            use(t, key, "array", dim::length, !fallback);
+            shape(t, key, where, "point");
             if (t.contains(key)) {
                 const Vec o = moving_vec(t.at(key), where + "." + key, step.program);
                 std::copy(o.begin(), o.end(), step.o);
@@ -588,6 +591,7 @@ class Parser {
         /** @brief A size of the primitive at key, parameter i of motion times factor, which may be of t. */
         double size(const Input & t, const std::string & key, const std::string & where, Motion & motion, const int i,
                     const double factor = 1.0) {
+            use(t, key, "number");
             if (!t.contains(key)) throw InputError(where + " needs " + key + ".");
             int32_t program = -1;
             const double v = scalar(t.at(key), where + "." + key, dim::length, program);
@@ -714,6 +718,7 @@ class Parser {
                     }
                 }
                 const std::string field = find_value<std::string>(t, "field");
+                use(t, "value", "number", field_dimension(field));
                 const double value = as_double(t.at("value"), where + ".value", field_dimension(field));
                 c.key = where + ".field";
                 c.line = line_of(t, "field");
@@ -878,8 +883,22 @@ class Parser {
                  "Take the union of their interiors");
         }
 
+        /** @brief Records for the key catalog how the region reads key: its type, dimension and whether it must be set. */
+        static void use(const Input & t, const std::string & key, const std::string & type,
+                        const Dimension & dimension = dim::length, const bool required = true) {
+            t.as_table().record_use(key, KeyUse{type, dimension, "", required, ""});
+        }
+
+        /** @brief Records for the key catalog what array key holds under the region's type (record_shape). */
+        static void shape(const Input & t, const std::string & key, const std::string & where, const std::string & s) {
+            const auto & entries = t.as_table().unobserved();
+            const auto type = entries.find("type");
+            record_shape(where + "." + key, type != entries.end() && type->second.is_string() ? type->second.as_string() : "", s);
+        }
+
         static double number(const Input & t, const std::string & key, const std::string & where,
                              const Dimension & dimension = dim::length) {
+            use(t, key, "number", dimension);
             if (!t.contains(key)) throw InputError(where + " needs " + key + ".");
             return as_double(t.at(key), where + "." + key, dimension);
         }
@@ -901,7 +920,10 @@ class Parser {
         }
 
         static Vec vec(const Input & t, const std::string & key, const std::string & where,
-                       const std::optional<Vec> & fallback = std::nullopt, const Dimension & dimension = dim::length) {
+                       const std::optional<Vec> & fallback = std::nullopt, const Dimension & dimension = dim::length,
+                       const std::string & what = "point") {
+            use(t, key, "array", dimension, !fallback);
+            shape(t, key, where, what);
             if (!t.contains(key)) {
                 if (fallback) return *fallback;
                 throw InputError(where + " needs " + key + ".");
@@ -911,8 +933,10 @@ class Parser {
 
         static Vec direction(const Input & t, const std::string & key, const std::string & where,
                              const bool z_in_2d = false) {
+            use(t, key, "array", dim::none, !(N_DIM == 2 && z_in_2d));
+            shape(t, key, where, "direction");
             if (!t.contains(key) && !(N_DIM == 2 && z_in_2d)) throw InputError(where + " needs " + key + ".");
-            Vec a = vec(t, key, where, Vec{0.0, 0.0, 1.0}, dim::none);
+            Vec a = t.contains(key) ? vec(t.at(key), where + "." + key, dim::none) : Vec{0.0, 0.0, 1.0};
             const double n = norm(a);
             if (!(n > 0.0) || !std::isfinite(n)) throw InputError(where + "." + key + " must be a nonzero vector.");
             for (double & v : a) v /= n;
@@ -923,7 +947,7 @@ class Parser {
         Frame transformed(const Input & t, const std::string & where, const Frame & parent) {
             Frame f = parent;
             const std::array<double, 9> I = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
-            if (t.contains("translate")) f = moved(f, I, t, "translate", where);
+            if (contains_optional(t, "translate")) f = moved(f, I, t, "translate", where);
             const Vec pivot = vec(t, "pivot", where, Vec{0.0, 0.0, 0.0});
             const Vec minus_pivot = {-pivot[0], -pivot[1], -pivot[2]};
             if (t.contains("rotate")) f = f.then(rotation(t.at("rotate"), where + ".rotate", pivot), time_values).then(I, minus_pivot);
@@ -1008,10 +1032,13 @@ class Parser {
 
         Parsed boolean(const Input & t, const std::string & where, const std::string & type, const Frame & frame) {
             std::vector<std::pair<const Input *, std::string>> parts;
-            if (type == "difference" && (t.contains("a") || t.contains("b"))) {
+            if (type == "difference" && (contains_optional(t, "a") || contains_optional(t, "b"))) {
+                use(t, "a", "", dim::none, false);
+                use(t, "b", "", dim::none, false);
                 if (!t.contains("a") || !t.contains("b")) throw InputError(where + " needs both a and b.");
                 parts = {{&t.at("a"), where + ".a"}, {&t.at("b"), where + ".b"}};
             } else {
+                use(t, "regions", "array", dim::none);
                 if (!t.contains("regions") || !t.at("regions").is_array() || t.at("regions").as_array().empty()) {
                     throw InputError(where + " needs regions = [{...}, ...]" +
                                      (type == "difference" ? " (or a and b)." : "."));
@@ -1152,8 +1179,8 @@ class Parser {
         static Frame plane_frame(const Input & t, const std::string & where, const Frame & frame, const Vec & center,
                                  const Vec & n) {
             Vec a = {0.0, 0.0, 0.0};
-            if (t.contains("reference")) {
-                a = vec(t, "reference", where, std::nullopt, dim::none);
+            if (contains_optional(t, "reference")) {
+                a = vec(t, "reference", where, std::nullopt, dim::none, "direction");
             } else {
                 const size_t d = (std::abs(n[0]) <= std::abs(n[1]) && std::abs(n[0]) <= std::abs(n[2])) ? 0
                                  : std::abs(n[1]) <= std::abs(n[2])                                   ? 1
@@ -1191,6 +1218,8 @@ class Parser {
                 ring.p[2] = INF;
             } else {
                 ring.kind = Kind::ELLIPSOID;
+                use(t, "semi_axes", "array");
+                shape(t, "semi_axes", where, "extent[2]");
                 if (!t.contains("semi_axes") || !t.at("semi_axes").is_array() || t.at("semi_axes").as_array().size() != 2) {
                     fail(where, line_of(t, "type"), "needs semi_axes = [a, b]", "", "docs/input.md#regions");
                 }
@@ -1211,6 +1240,8 @@ class Parser {
             Node mask;
             Frame f;
             if (type == "polygon") {
+                use(t, "vertices", "array");
+                shape(t, "vertices", where, "points");
                 if (!t.contains("vertices") || !t.at("vertices").is_array() || t.at("vertices").as_array().size() < 3) {
                     fail(where, line_of(t, "type"), "needs vertices = [[x, y, z], ...] (at least 3, in one plane)", "", "docs/input.md#regions");
                 }
@@ -1248,6 +1279,8 @@ class Parser {
                 f = plane_frame(t, where, frame, vec(t, "center", where), direction(t, "normal", where));
                 if (type == "rectangle") {
                     mask.kind = Kind::BOX;
+                    use(t, "size", "array");
+                    shape(t, "size", where, "extent[2]");
                     if (!t.contains("size") || !t.at("size").is_array() || t.at("size").as_array().size() != 2) {
                         fail(where, line_of(t, "type"), "needs size = [a, b] (along reference and normal x reference)", "", "docs/input.md#regions");
                     }
@@ -1261,7 +1294,7 @@ class Parser {
                     mask.kind = Kind::CYLINDER;
                     mask.p[0] = positive(t, "radius", where);
                     // A disk may have a hole (inner_radius, default 0); an annulus must
-                    if (type == "annulus" || t.contains("inner_radius")) {
+                    if (type == "annulus" || contains_optional(t, "inner_radius")) {
                         mask.p[1] = number(t, "inner_radius", where);
                         if (mask.p[1] < 0.0 || mask.p[1] >= mask.p[0] || (type == "annulus" && mask.p[1] == 0.0)) {
                             fail(where + ".inner_radius", line_of(t, "inner_radius"),
@@ -1338,7 +1371,7 @@ class Parser {
             }
             const Node & n = it->second.node;
             const bool open = it->second.packed.n_open > 0;
-            if (open && !(t.contains("filled") && !find_value<bool>(t, "filled"))) {
+            if (open && !(contains_optional(t, "filled") && !find_value<bool>(t, "filled"))) {
                 ::region::surface::not_closed(it->second.packed, file, at);
             }
             if (N_DIM == 2) {
@@ -1417,7 +1450,7 @@ class Parser {
             } else if (type == "ellipsoid") {
                 n.kind = Kind::ELLIPSOID;
                 frame = moved(frame, I, t, "center", where);
-                const Vec a = vec(t, "semi_axes", where);
+                const Vec a = vec(t, "semi_axes", where, std::nullopt, dim::length, "extent");
                 const size_t n_axes = t.at("semi_axes").as_array().size();
                 for (size_t i = 0; i < 3; i++) n.p[i] = i < n_axes ? a[i] : 1.0;
                 for (size_t i = 0; i < n_axes; i++) {
@@ -1429,16 +1462,18 @@ class Parser {
                 const Vec axis = type == "annulus" ? Vec{0.0, 0.0, 1.0} : direction(t, "axis", where, true);
                 frame = moved(frame, basis_along(axis), t, "center", where);
                 n.p[0] = positive_size("radius", 0);
-                n.p[1] = t.contains("inner_radius") ? size(t, "inner_radius", where, motion, 1) : 0.0;
-                if (type == "annulus" && !t.contains("inner_radius")) throw InputError(where + " needs inner_radius.");
+                const bool hole = type == "annulus" || contains_optional(t, "inner_radius");
+                n.p[1] = hole ? size(t, "inner_radius", where, motion, 1) : 0.0;
                 if (n.p[1] < 0.0 || n.p[1] >= n.p[0]) {
                     throw InputError(where + ".inner_radius must be in [0, radius).");
                 }
-                n.p[2] = t.contains("length") ? positive_size("length", 2, 0.5) : INF;
+                n.p[2] = contains_optional(t, "length") ? positive_size("length", 2, 0.5) : INF;
             } else if (type == "cone" || type == "frustum") {
                 n.kind = Kind::CONE;
                 const Vec axis = direction(t, "axis", where);
                 const double L = positive(t, "length", where);
+                use(t, "base", "array");
+                shape(t, "base", where, "point");
                 if (!t.contains("base")) throw InputError(where + " needs base.");
                 Step base;
                 const Vec b = moving_vec(t.at("base"), where + ".base", base.program);
@@ -1454,13 +1489,15 @@ class Parser {
                 }
                 n.p[0] = 0.5 * L;
                 n.p[1] = size(t, "base_radius", where, motion, 1);
-                n.p[2] = t.contains("top_radius") ? size(t, "top_radius", where, motion, 2) : 0.0;
+                n.p[2] = contains_optional(t, "top_radius") ? size(t, "top_radius", where, motion, 2) : 0.0;
                 if (n.p[1] < 0.0 || n.p[2] < 0.0 || !(n.p[1] + n.p[2] > 0.0)) {
                     throw InputError(where + ": the radii must be non-negative, and not both zero.");
                 }
             } else if (type == "box" || type == "rectangle") {
                 n.kind = Kind::BOX;
                 frame = moved(frame, I, t, "center", where);
+                use(t, "size", "array");
+                shape(t, "size", where, "extent");
                 if (!t.contains("size")) throw InputError(where + " needs size.");
                 int32_t sizes[3];
                 const Vec s = moving_vec(t.at("size"), where + ".size", sizes);
@@ -1483,6 +1520,8 @@ class Parser {
                 frame = moved(frame, basis_along(direction(t, "normal", where)), t, "point", where, zero);
             } else if (type == "polygon") {
                 n.kind = Kind::POLYGON;
+                use(t, "vertices", "array");
+                shape(t, "vertices", where, "points");
                 if (!t.contains("vertices") || !t.at("vertices").is_array() || t.at("vertices").as_array().size() < 3) {
                     throw InputError(where + " needs vertices = [[x, y], ...] (at least 3).");
                 }
@@ -1893,7 +1932,7 @@ Definition parse(const Input & value, const std::string & where, const Input * n
         if (!(d.edge >= 0.0) || !std::isfinite(d.edge)) throw InputError(key + ".edge must be a non-negative width.");
         d.summary += ", edge " + logging::real(d.edge);
     }
-    if (table && table->contains("resolution")) {
+    if (table && contains_optional(*table, "resolution")) {
         if (d.dimension == N_DIM) {
             fail(key + ".resolution", line_of(*table, "resolution"),
                  "the resolution of extracted boundaries applies to surfaces and curves, and this region is " +

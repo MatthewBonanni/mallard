@@ -9,6 +9,10 @@
  ],
  "form": "table",
  "references": "regions",
+ "required": true,
+ "required_for": [
+  "boundary"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ]

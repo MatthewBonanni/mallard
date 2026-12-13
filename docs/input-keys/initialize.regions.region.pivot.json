@@ -1,14 +1,35 @@
 {
  "description": "Center of `scale` and `rotate` (default the origin)",
+ "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
  "docs": "docs/input.md#regions",
  "for_types": [
-  "rectangle"
+  "disk",
+  "half_space",
+  "rectangle",
+  "sphere"
  ],
  "set_in": [
   "examples/shock_bubble_2d/input.toml"
- ]
+ ],
+ "shapes": {
+  "disk": "point",
+  "half_space": "point",
+  "rectangle": "point",
+  "sphere": "point"
+ },
+ "shapes_by_dim": {
+  "2": {
+   "disk": "point",
+   "half_space": "point",
+   "rectangle": "point"
+  },
+  "3": {
+   "sphere": "point"
+  }
+ },
+ "type": "array"
 }

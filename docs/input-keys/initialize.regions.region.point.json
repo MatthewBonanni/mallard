@@ -1,5 +1,6 @@
 {
  "description": "A point [m] of a `half_space`'s plane (default the origin)",
+ "dimension": "length (m)",
  "dims": [
   2
  ],
@@ -14,5 +15,9 @@
  ],
  "set_in": [
   "examples/shock_bubble_2d/input.toml"
- ]
+ ],
+ "shapes": {
+  "half_space": "point"
+ },
+ "type": "array"
 }

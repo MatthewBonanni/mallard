@@ -1,14 +1,28 @@
 {
  "description": "(`circle`, `arc`) The center [m] and the radius [m]",
+ "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#probes",
  "for_types": [
   "arc",
   "circle"
  ],
+ "required": true,
+ "required_for": [
+  "arc",
+  "circle"
+ ],
  "set_in": [
-  "tools/dev/catalog_inputs/2d/mesh_file.toml"
- ]
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "arc": "point",
+  "circle": "point"
+ },
+ "type": "array"
 }

@@ -1366,7 +1366,7 @@ Types (`[x, y(, z)]` points):
 | `angles` | (`arc`) `[start, end]` in degrees |
 | `normal` | (`cut_plane`; 3D `circle`, `arc`) The normal of the plane |
 | `bounds` | (`cut_plane`) `[[lo...], [hi...]]`: the box whose samples it keeps |
-| `x`, `y`, `s_range` | (`curve`) Expressions of `s` (3D: and `z`) and its range; of a `surface`, of `u` and `v` (above) |
+| `x`, `y`, `z`, `s_range`, `u_range`, `v_range` | (`curve`) Expressions of `s` (3D: and `z`) and its range; of a `surface`, of `u` and `v` over `u_range` and `v_range` (above) |
 
 The curves (`line`, `polyline`, `circle`, `arc`, `curve`) take `n_points = "cells"` instead of a number: one sample per cell the curve crosses (below).
 

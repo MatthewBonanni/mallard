@@ -1,5 +1,6 @@
 {
  "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
+ "dimension": "length (m)",
  "dims": [
   2,
   3
@@ -14,9 +15,35 @@
   "box",
   "disk"
  ],
+ "required": true,
+ "required_for": [
+  "box",
+  "disk"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "disk"
+  ],
+  "3": [
+   "box"
+  ]
+ },
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"
- ]
+ ],
+ "shapes": {
+  "box": "point",
+  "disk": "point"
+ },
+ "shapes_by_dim": {
+  "2": {
+   "disk": "point"
+  },
+  "3": {
+   "box": "point"
+  }
+ },
+ "type": "array"
 }

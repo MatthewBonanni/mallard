@@ -1,0 +1,76 @@
+{
+ "description": "(`isosurface`) The variable of `where` and the value [its units] of the surface",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "RHO",
+   "U_X",
+   "U_Y",
+   "U_Z",
+   "P",
+   "T",
+   "MACH",
+   "H",
+   "VORTICITY_X",
+   "VORTICITY_Y",
+   "VORTICITY_Z",
+   "Q_CRITERION",
+   "VORTICITY"
+  ]
+ },
+ "expression_by_dim": {
+  "2": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "RHO",
+   "U_X",
+   "U_Y",
+   "P",
+   "T",
+   "MACH",
+   "H",
+   "VORTICITY",
+   "Q_CRITERION"
+  ],
+  "3": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "RHO",
+   "U_X",
+   "U_Y",
+   "U_Z",
+   "P",
+   "T",
+   "MACH",
+   "H",
+   "VORTICITY_X",
+   "VORTICITY_Y",
+   "VORTICITY_Z",
+   "Q_CRITERION"
+  ]
+ },
+ "for_types": [
+  "isosurface"
+ ],
+ "required": true,
+ "required_for": [
+  "isosurface"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "type": "string"
+}

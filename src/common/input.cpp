@@ -323,6 +323,11 @@ std::map<std::string, std::string> & recorded_references() {
     return references;
 }
 
+std::map<std::string, std::map<std::string, std::string>> & recorded_shapes() {
+    static std::map<std::string, std::map<std::string, std::string>> shapes;
+    return shapes;
+}
+
 std::map<std::string, std::vector<KeyCondition>> & recorded_with() {
     static std::map<std::string, std::vector<KeyCondition>> with;
     return with;
@@ -441,6 +446,7 @@ struct Resolver {
     std::map<std::string, DefaultBy> defaults_by;
     std::map<std::string, std::string> references;
     std::map<std::string, std::vector<KeyCondition>> with;
+    std::map<std::string, std::map<std::string, std::string>> shapes;
     std::vector<KeyRecord> keys;
 
     /** @brief named: the path with entries that have a name selected by it (boundaries[name = "inlet"]), as setup
@@ -499,6 +505,7 @@ struct Resolver {
             if (const auto b = defaults_by.find(catalog); b != defaults_by.end()) record.default_by = b->second;
             if (const auto r = references.find(catalog); r != references.end()) record.references = r->second;
             if (const auto c = with.find(catalog); c != with.end()) record.with = c->second;
+            if (const auto s = shapes.find(catalog); s != shapes.end()) record.shapes = s->second;
             add_expression(record, join(named, key));
             std::optional<Input> resolved;
             if (const auto entry = entries.find(key); entry != entries.end()) {
@@ -556,6 +563,11 @@ void record_reference(const std::string & key, const std::string & names) {
     recorded_references()[catalog_path(key)] = names;
 }
 
+void record_shape(const std::string & key, const std::string & type, const std::string & shape) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_shapes()[catalog_path(key)][type] = shape;
+}
+
 void record_with(const std::string & key, std::vector<KeyCondition> any_of) {
     std::lock_guard<std::mutex> lock(options_mutex());
     recorded_with()[catalog_path(key)] = std::move(any_of);
@@ -586,6 +598,7 @@ ResolvedInput resolve_input(const Input & input) {
         r.defaults_by = recorded_defaults_by();
         r.references = recorded_references();
         r.with = recorded_with();
+        r.shapes = recorded_shapes();
     }
     ResolvedInput resolved;
     write_table(r.table(input, "", ""), "", resolved.toml);
@@ -664,7 +677,9 @@ std::string key_catalog(const ResolvedInput & resolved) {
         DefaultBy default_by;
         std::string references;
         std::vector<KeyCondition> with;
+        std::map<std::string, std::string> shapes;
         std::set<std::string> types;  // of the entries setup read it in, "" for those without a type
+        std::set<std::string> required_types;  // of those, the ones it was required in
         bool set = false;
     };
     const std::map<std::string, std::string> forms = section_forms(resolved.keys);
@@ -675,16 +690,31 @@ std::string key_catalog(const ResolvedInput & resolved) {
         if (!record.by_name) continue;
         Entry & entry = keys[catalog_path(record.path)];
         if (!record.use.type.empty()) {
+            // A key read as another type by an entry of another type (n_points: a count, or [n_u, n_v]) lists both
+            const std::string had = entry.use.type;
             entry.use = record.use;
+            if (!had.empty() && had != record.use.type) {
+                std::set<std::string> types;
+                for (const std::string & list : {had, record.use.type}) {
+                    std::stringstream parts(list);
+                    for (std::string part; std::getline(parts, part, '|');) types.insert(part);
+                }
+                entry.use.type.clear();
+                for (const std::string & type : types) entry.use.type += (entry.use.type.empty() ? "" : "|") + type;
+            }
         } else if (record.use.required) {
             entry.use.required = true;
         }
         // A key read, not only looked up for an error, applies to its entry's type
         if (!record.use.type.empty() || record.set) {
-            if (const auto type = entry_type(record, by_path)) entry.types.insert(*type);
+            if (const auto type = entry_type(record, by_path)) {
+                entry.types.insert(*type);
+                if (record.use.required) entry.required_types.insert(*type);
+            }
         }
         if (!record.references.empty()) entry.references = record.references;
         if (!record.with.empty()) entry.with = record.with;
+        entry.shapes.insert(record.shapes.begin(), record.shapes.end());
         if (!record.values.empty()) entry.values = record.values;
         for (const auto & [from, to] : {std::pair{&record.expression, &entry.expression},
                                          std::pair{&record.case_variables, &entry.case_variables}}) {
@@ -718,6 +748,18 @@ std::string key_catalog(const ResolvedInput & resolved) {
         if (!entry.values.empty()) out += ", \"values\": " + json_strings(entry.values);
         if (!entry.references.empty()) out += ", \"references\": " + json_string(entry.references);
         if (!entry.types.empty()) out += ", \"for_types\": " + json_strings({entry.types.begin(), entry.types.end()});
+        if (!entry.required_types.empty()) {
+            out += ", \"required_for\": " + json_strings({entry.required_types.begin(), entry.required_types.end()});
+        }
+        if (!entry.shapes.empty()) {
+            out += ", \"shapes\": {";
+            bool first_shape = true;
+            for (const auto & [type, shape] : entry.shapes) {
+                out += (first_shape ? "" : ", ") + json_string(type) + ": " + json_string(shape);
+                first_shape = false;
+            }
+            out += "}";
+        }
         if (!entry.with.empty()) {
             out += ", \"with\": [";
             for (size_t i = 0; i < entry.with.size(); i++) {

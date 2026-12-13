@@ -1,5 +1,6 @@
 {
  "description": "A displacement",
+ "dimension": "length (m)",
  "dims": [
   2
  ],
@@ -14,5 +15,9 @@
  ],
  "set_in": [
   "examples/source_regions/input.toml"
- ]
+ ],
+ "shapes": {
+  "rectangle": "point"
+ },
+ "type": "array"
 }
