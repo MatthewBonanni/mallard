@@ -21,7 +21,7 @@ T = 1.0
 [`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct)
-and 19 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 ## Expressions
 
@@ -45,7 +45,7 @@ p = """\
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 30 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -405,7 +405,7 @@ interval = 10000
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel)
-and 18 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 `format = "restart"` in `[[write_data]]` writes the conservative variables
 (and whatever else the run needs to continue: chemistry sub-steps, the soot
