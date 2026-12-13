@@ -468,6 +468,9 @@ Pitfalls:
   close tones need a longer `length`.
 - A spectrum is not written before the history is full: a run shorter than
   `t_start + length` writes none.
+- After a run, [`mallard post signal`](output.md#spectra-and-statistics-of-a-column-mallard-post-signal)
+  computes the same spectrum of any column of a probe file, with a choice of
+  segment, overlap and detrending, and its autocorrelation and statistics.
 
 ### Region probes
 
@@ -578,10 +581,12 @@ place a grid of samples on; a [`[[write_data]]`](output.md#snapshots-of-regions)
 entry with the isosurface as its region writes the values on its elements at
 each write. When steps run ahead of the host ([`[run] step_queue`](parallel.md)),
 these probes do not stop the queue, except an isosurface's that reads normals
-(`MASS_FLUX` and the other fluxes) or `sampling = "point"` and is clipped,
-made of more than one piece or cut from two conditions (a 3D curve), or lies
-on a mesh with curved cells: the device cuts the others itself, the host's
-quadrature points bit for bit.
+(`MASS_FLUX` and the other fluxes) or `sampling = "point"` and lies on a mesh
+with curved cells, is clipped by an `implicit` shape, or has a piece not cut
+from one condition alone (a surface of shapes that a condition clips, or the
+edge where a shape clips an isosurface): the device cuts the others itself,
+clipped, flipped or of several pieces, the host's quadrature points bit for
+bit.
 
 **Point sampling.** With `sampling = "point"`, a static filled region
 integrates the reconstruction over its own shape instead of `f V` times the
@@ -773,7 +778,7 @@ budget = true        # kinetic-energy budget (LES), default false
 [`taylor_green_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-green-3d),
 [`isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#isotropic-turbulence),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180)
-and 7 more.
+and 8 more.
 
 Writes `integrals.csv` with the volume integrals of the kinetic energy,
 enstrophy, squared dilatation and pressure dilatation, and of `|u|^2`,

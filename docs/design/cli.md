@@ -6,7 +6,7 @@ user-facing pages are in [Command line](../guide/cli.md).
 ## Layout
 
 ```text
-Run       mallard -i input.toml [--restart latest] [--set k=v] | ctl | reactor
+Run       mallard -i input.toml [--restart latest] [--set k=v] | ctl | reactor | campaign plan|run|status|results|convergence
 Set up    mallard new | input upgrade | input resolve
 Inspect   mallard check [input.toml] | info <file> | list fields|species|templates|keys | session | diff | table check
 Mesh      mallard mesh convert | extrude
@@ -19,6 +19,7 @@ Maintain  mallard test | completion | version
 |---|---|---|
 | `mallard -i input.toml`, `ctl`, `reactor` | Run | available |
 | `--restart latest` | Run | available |
+| `campaign plan\|run\|status\|results\|convergence` | Run | available; runs the Python driver `python -m mallard.campaign` ([design](campaigns.md)) |
 | `new`, `input upgrade`, `input resolve` | Set up | available |
 | `check input.toml` | Inspect | available |
 | `check --view DIR`, `info MESH --view DIR` (the case view) | Inspect | available: ParaView file and annotated images; particle injectors with them ([#759](https://github.com/MatthewBonanni/mallard/issues/759)) |
@@ -36,6 +37,7 @@ Maintain  mallard test | completion | version
 | `post average` | Post | available; on `post extract`'s case setup, with the in-run [statistics](../guide/statistics.md#averages-of-saved-snapshots-mallard-post-average) |
 | `post flame` | Post | available; on `post extract`'s case setup, with the run's production rates through [statistics](../guide/statistics.md); flame surfaces planned ([#942](https://github.com/MatthewBonanni/mallard/issues/942)) |
 | `post convergence` | Post | available (scalars and `--exact` norms); norms against the finest run planned |
+| `post signal` | Post | available; on the output reader's CSV tables, with the probes' [time spectra](../guide/probes.md#time-spectra) and [`[statistics.convergence]`](../guide/statistics.md#convergence-statisticsconvergence) |
 | `post render` | Post | planned ([#516](https://github.com/MatthewBonanni/mallard/issues/516)) |
 | `pack`, `pack --verify` | Share | available; on the run record (the files a run read, the output records) |
 | `test`, `completion`, `version` (`--version`) | Maintain | available |

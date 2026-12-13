@@ -6,10 +6,10 @@ the Euler and Navier-Stokes operators, the time integrators, boundary
 conditions, curved boundaries, remapping, gas mixtures and Lagrangian
 particles. The methods are
 described in the [theory manual](../theory/index.md); stability limits and
-other measurements are in [Numerical methods](../numerics/overview.md).
+other measurements are in [Numerical studies](../numerics/overview.md).
 
 <!-- BEGIN GENERATED summary -->
-232 convergence studies from commit `3765aa8` (2026-11-13): all within their tests' bounds.
+232 convergence studies from commit `53dbe1d8ce` (2026-12-07): all within their tests' bounds.
 <!-- END GENERATED summary -->
 
 ## How the tables are made
@@ -68,7 +68,7 @@ cells span most of a 6³ box and 6 → 12 observes 5.26):
 | | Quadrilaterals | Triangles | Hexahedra | Tetrahedra | Prisms | Pyramids | Mixed |
 |---|---|---|---|---|---|---|---|
 | TENO3 (design 3) | 2.89 | 2.92 | 2.72 | 2.68 | 2.81 | 2.88 | 2.54 |
-| TENO4 (design 4) | 4.08 | 3.97 | 3.77 | 3.55 | 3.55 | 3.65 | 3.56 |
+| TENO4 (design 4) | 4.07 | 3.96 | 3.89 | 3.78 | 3.53 | 3.79 | 3.78 |
 | TENO5 (design 5) | 4.90 | 4.98 | 4.93 | 4.73 | 5.07 | 4.84 | 5.04 |
 | TENO6 (design 6) | 6.05 | 5.95 | 5.73 | 5.58 | 5.58 | 5.61 | – |
 <!-- END GENERATED matrix-reconstruction -->
@@ -82,32 +82,32 @@ Dashed lines show the design slope of each study.
 | Method | Cells | Error | Resolutions | Errors | Design | Observed | Asserted | Result |
 |---|---|---|---|---|---|---|---|---|
 | TENO3 | hexahedra | max face-value error | 6 → 12 | 2.89e-02 → 4.37e-03 | 3 | 2.72 | > 2.5 | pass |
-| TENO4 | hexahedra | max face-value error | 6 → 12 | 1.12e-02 → 8.22e-04 | 4 | 3.77 | > 3.5 | pass |
+| TENO4 | hexahedra | max face-value error | 6 → 12 | 9.87e-03 → 6.66e-04 | 4 | 3.89 | > 3.5 | pass |
 | TENO5 | hexahedra | max face-value error | 6 → 12 | 1.34e-02 → 4.39e-04 | 5 | 4.93 | > 4.5 | pass |
 | TENO5, troubled | hexahedra | max face-value error | 6 → 12 | 1.34e-02 → 4.39e-04 | 5 | 4.93 | > 4.5 | pass |
 | TENO6 | hexahedra | max face-value error | 6 → 12 | 7.84e-03 → 1.48e-04 | 6 | 5.73 | > 5.5 | pass |
 | TENO3 | tetrahedra | max face-value error | 4 → 8 | 5.18e-02 → 8.09e-03 | 3 | 2.68 | > 2.5 | pass |
-| TENO4 | tetrahedra | max face-value error | 4 → 8 | 2.58e-02 → 2.20e-03 | 4 | 3.55 | > 3.5 | pass |
-| TENO4, troubled | tetrahedra | max face-value error | 4 → 8 | 2.58e-02 → 2.20e-03 | 4 | 3.55 | > 3.5 | pass |
+| TENO4 | tetrahedra | max face-value error | 4 → 8 | 2.68e-02 → 1.94e-03 | 4 | 3.78 | > 3.5 | pass |
+| TENO4, troubled | tetrahedra | max face-value error | 4 → 8 | 2.68e-02 → 1.94e-03 | 4 | 3.78 | > 3.5 | pass |
 | TENO5 | tetrahedra | max face-value error | 4 → 8 | 1.80e-02 → 6.77e-04 | 5 | 4.73 | > 4.5 | pass |
 | TENO6 | tetrahedra | max face-value error | 4 → 8 | 7.30e-03 → 1.52e-04 | 6 | 5.58 | > 5.5 | pass |
 | TENO3 | prisms | max face-value error | 6 → 12 | 1.87e-02 → 2.66e-03 | 3 | 2.81 | > 2.5 | pass |
-| TENO4 | prisms | max face-value error | 6 → 12 | 9.43e-03 → 8.07e-04 | 4 | 3.55 | > 3.5 | pass |
+| TENO4 | prisms | max face-value error | 6 → 12 | 8.01e-03 → 6.94e-04 | 4 | 3.53 | > 3.5 | pass |
 | TENO5 | prisms | max face-value error | 6 → 12 | 5.91e-03 → 1.76e-04 | 5 | 5.07 | > 4.5 | pass |
 | TENO6 | prisms | max face-value error | 6 → 12 | 5.20e-03 → 1.09e-04 | 6 | 5.58 | > 5.5 | pass |
 | TENO3 | pyramids | max face-value error | 6 → 12 | 1.37e-02 → 1.86e-03 | 3 | 2.88 | > 2.5 | pass |
-| TENO4 | pyramids | max face-value error | 6 → 12 | 3.56e-03 → 2.85e-04 | 4 | 3.65 | > 3.5 | pass |
+| TENO4 | pyramids | max face-value error | 6 → 12 | 3.26e-03 → 2.36e-04 | 4 | 3.79 | > 3.5 | pass |
 | TENO5 | pyramids | max face-value error | 6 → 12 | 1.70e-03 → 5.93e-05 | 5 | 4.84 | > 4.5 | pass |
 | TENO6 | pyramids | max face-value error | 8 → 16 | 2.10e-04 → 4.30e-06 | 6 | 5.61 | > 5.5 | pass |
 | TENO3 | mixed | max face-value error | 6 → 12 | 2.29e-02 → 3.95e-03 | 3 | 2.54 | > 2.5 | pass |
-| TENO4 | mixed | max face-value error | 6 → 12 | 9.69e-03 → 8.22e-04 | 4 | 3.56 | > 3.5 | pass |
+| TENO4 | mixed | max face-value error | 6 → 12 | 9.51e-03 → 6.94e-04 | 4 | 3.78 | > 3.5 | pass |
 | TENO5 | mixed | max face-value error | 6 → 12 | 1.19e-02 → 3.61e-04 | 5 | 5.04 | > 4.5 | pass |
 | TENO3 | quadrilaterals | max face-value error, interior | 16 → 32 | 1.86e-03 → 2.50e-04 | 3 | 2.89 | > 2.8 | pass |
-| TENO4 | quadrilaterals | max face-value error, interior | 16 → 32 | 1.91e-04 → 1.13e-05 | 4 | 4.08 | > 3.8 | pass |
+| TENO4 | quadrilaterals | max face-value error, interior | 16 → 32 | 1.73e-04 → 1.03e-05 | 4 | 4.07 | > 3.8 | pass |
 | TENO5 | quadrilaterals | max face-value error, interior | 16 → 32 | 1.32e-04 → 4.42e-06 | 5 | 4.90 | > 4.8 | pass |
 | TENO6 | quadrilaterals | max face-value error, interior | 16 → 32 | 2.39e-05 → 3.61e-07 | 6 | 6.05 | > 5.8 | pass |
 | TENO3 | triangles | max face-value error, interior | 16 → 32 | 6.77e-04 → 8.92e-05 | 3 | 2.92 | > 2.8 | pass |
-| TENO4 | triangles | max face-value error, interior | 16 → 32 | 1.26e-04 → 7.99e-06 | 4 | 3.97 | > 3.8 | pass |
+| TENO4 | triangles | max face-value error, interior | 16 → 32 | 1.12e-04 → 7.19e-06 | 4 | 3.96 | > 3.8 | pass |
 | TENO5 | triangles | max face-value error, interior | 16 → 32 | 4.81e-05 → 1.52e-06 | 5 | 4.98 | > 4.8 | pass |
 | TENO6 | triangles | max face-value error, interior | 16 → 32 | 4.53e-06 → 7.33e-08 | 6 | 5.95 | > 5.8 | pass |
 <!-- END GENERATED table-reconstruction -->
@@ -133,7 +133,7 @@ resolution on the other cells. Observed orders:
 | FO (design 1) | 0.80 | 0.87 | 0.75 | 0.92 | 0.89 | 0.89 | 0.82 |
 | MUSCL (design 2) | 2.20 | 2.07 | 2.28 | 2.31 | 2.02 | 1.90 | 2.08 |
 | TENO3 (design 3) | 2.90 | 2.98 | 2.79 | 2.94 | 2.92 | 2.98 | 2.64 |
-| TENO4 (design 4) | 4.41 | 4.05 | 4.26 | 4.07 | 4.20 | 4.26 | 3.84 |
+| TENO4 (design 4) | 4.32 | 4.02 | 4.25 | 3.94 | 4.28 | 4.25 | 3.88 |
 | TENO5 (design 5) | 4.87 | 4.96 | 4.73 | – | – | – | – |
 | TENO6 (design 6) | 6.40 | 5.97 | 6.07 | – | – | – | – |
 <!-- END GENERATED matrix-advection -->
@@ -153,37 +153,37 @@ limits the observed order to 3.
 | FO | quadrilaterals | max density error | 16 → 32 | 7.12e-02 → 4.09e-02 | 1 | 0.80 | > 0.75 | pass |
 | MUSCL | quadrilaterals | max density error | 16 → 32 | 5.01e-03 → 1.09e-03 | 2 | 2.20 | > 1.75 | pass |
 | TENO3 | quadrilaterals | max density error | 16 → 32 | 7.77e-03 → 1.04e-03 | 3 | 2.90 | > 2.75 | pass |
-| TENO4 | quadrilaterals | max density error | 16 → 32 | 6.11e-04 → 2.87e-05 | 4 | 4.41 | > 3.75 | pass |
+| TENO4 | quadrilaterals | max density error | 16 → 32 | 4.92e-04 → 2.45e-05 | 4 | 4.32 | > 3.75 | pass |
 | TENO5 | quadrilaterals | max density error | 16 → 32 | 9.39e-04 → 3.21e-05 | 5 | 4.87 | > 4.75 | pass |
 | TENO6 | quadrilaterals | max density error | 16 → 32 | 1.02e-04 → 1.21e-06 | 6 | 6.40 | > 5.75 | pass |
 | FO | triangles | max density error | 16 → 32 | 4.60e-02 → 2.52e-02 | 1 | 0.87 | > 0.75 | pass |
 | MUSCL | triangles | max density error | 16 → 32 | 3.07e-03 → 7.28e-04 | 2 | 2.07 | > 1.75 | pass |
 | TENO3 | triangles | max density error | 16 → 32 | 1.59e-03 → 2.01e-04 | 3 | 2.98 | > 2.75 | pass |
-| TENO4 | triangles | max density error | 16 → 32 | 1.52e-04 → 9.16e-06 | 4 | 4.05 | > 3.75 | pass |
+| TENO4 | triangles | max density error | 16 → 32 | 1.25e-04 → 7.66e-06 | 4 | 4.02 | > 3.75 | pass |
 | TENO5 | triangles | max density error | 16 → 32 | 2.65e-04 → 8.51e-06 | 5 | 4.96 | > 4.75 | pass |
 | TENO6 | triangles | max density error | 16 → 32 | 9.54e-06 → 1.52e-07 | 6 | 5.97 | > 5.75 | pass |
 | FO | hexahedra | max density error | 16 → 32 | 7.81e-02 → 4.65e-02 | 1 | 0.75 | > 0.5 | pass |
 | MUSCL | hexahedra | max density error | 8 → 16 | 2.65e-02 → 5.46e-03 | 2 | 2.28 | > 1.75 | pass |
 | TENO3 | hexahedra | max density error | 12 → 24 | 1.86e-02 → 2.68e-03 | 3 | 2.79 | > 2.5 | pass |
-| TENO4 | hexahedra | max density error | 8 → 16 | 1.33e-02 → 6.92e-04 | 4 | 4.26 | > 3.75 | pass |
+| TENO4 | hexahedra | max density error | 8 → 16 | 1.16e-02 → 6.10e-04 | 4 | 4.25 | > 3.75 | pass |
 | TENO5 | hexahedra | max density error | 12 → 24 | 5.02e-03 → 1.89e-04 | 5 | 4.73 | > 4.5 | pass |
 | TENO6 | hexahedra | max density error | 8 → 16 | 7.79e-03 → 1.16e-04 | 6 | 6.07 | > 5.5 | pass |
 | FO | tetrahedra | max density error | 16 → 32 | 4.25e-02 → 2.25e-02 | 1 | 0.92 | > 0.5 | pass |
 | MUSCL | tetrahedra | max density error | 12 → 24 | 9.78e-03 → 1.97e-03 | 2 | 2.31 | > 1.5 | pass |
 | TENO3 | tetrahedra | max density error | 12 → 24 | 3.46e-03 → 4.49e-04 | 3 | 2.94 | > 2.5 | pass |
-| TENO4 | tetrahedra | max density error | 8 → 16 | 1.66e-03 → 9.91e-05 | 4 | 4.07 | > 3.5 | pass |
+| TENO4 | tetrahedra | max density error | 8 → 16 | 1.51e-03 → 9.80e-05 | 4 | 3.94 | > 3.5 | pass |
 | FO | prisms | max density error | 16 → 32 | 4.07e-02 → 2.20e-02 | 1 | 0.89 | > 0.5 | pass |
 | MUSCL | prisms | max density error | 12 → 24 | 4.43e-03 → 1.10e-03 | 2 | 2.02 | > 1.5 | pass |
 | TENO3 | prisms | max density error | 12 → 24 | 4.75e-03 → 6.26e-04 | 3 | 2.92 | > 2.5 | pass |
-| TENO4 | prisms | max density error | 8 → 16 | 2.98e-03 → 1.63e-04 | 4 | 4.20 | > 3.5 | pass |
+| TENO4 | prisms | max density error | 8 → 16 | 2.16e-03 → 1.11e-04 | 4 | 4.28 | > 3.5 | pass |
 | FO | pyramids | max density error | 16 → 32 | 4.23e-02 → 2.28e-02 | 1 | 0.89 | > 0.5 | pass |
 | MUSCL | pyramids | max density error | 12 → 24 | 6.75e-03 → 1.80e-03 | 2 | 1.90 | > 1.5 | pass |
 | TENO3 | pyramids | max density error | 12 → 24 | 3.21e-03 → 4.07e-04 | 3 | 2.98 | > 2.5 | pass |
-| TENO4 | pyramids | max density error | 8 → 16 | 1.21e-03 → 6.34e-05 | 4 | 4.26 | > 3.5 | pass |
+| TENO4 | pyramids | max density error | 8 → 16 | 9.48e-04 → 4.99e-05 | 4 | 4.25 | > 3.5 | pass |
 | FO | mixed | max density error | 16 → 32 | 7.39e-02 → 4.20e-02 | 1 | 0.82 | > 0.5 | pass |
 | MUSCL | mixed | max density error | 12 → 24 | 1.44e-02 → 3.39e-03 | 2 | 2.08 | > 1.5 | pass |
 | TENO3 | mixed | max density error | 12 → 24 | 1.42e-02 → 2.28e-03 | 3 | 2.64 | > 2.5 | pass |
-| TENO4 | mixed | max density error | 8 → 16 | 1.04e-02 → 7.23e-04 | 4 | 3.84 | > 3.5 | pass |
+| TENO4 | mixed | max density error | 8 → 16 | 8.61e-03 → 5.85e-04 | 4 | 3.88 | > 3.5 | pass |
 <!-- END GENERATED table-advection -->
 
 ## Navier-Stokes equations: viscous operators
@@ -254,11 +254,11 @@ isothermal no-slip and moving walls; the axisymmetric studies below, the axis.
 | Method | Cells | Error | Resolutions | Errors | Design | Observed | Asserted | Result |
 |---|---|---|---|---|---|---|---|---|
 | TENO3 | quadrilaterals | max face-value error, symmetry walls | 32 → 64 | 3.65e-04 → 4.60e-05 | 3 | 2.99 | > 2.6 | pass |
-| TENO4 | quadrilaterals | max face-value error, symmetry walls | 32 → 64 | 2.69e-05 → 1.73e-06 | 4 | 3.96 | > 3.6 | pass |
+| TENO4 | quadrilaterals | max face-value error, symmetry walls | 32 → 64 | 1.98e-05 → 1.26e-06 | 4 | 3.97 | > 3.6 | pass |
 | TENO5 | quadrilaterals | max face-value error, symmetry walls | 32 → 64 | 6.57e-06 → 2.08e-07 | 5 | 4.98 | > 4.6 | pass |
 | TENO6 | quadrilaterals | max face-value error, symmetry walls | 32 → 64 | 7.36e-07 → 1.19e-08 | 6 | 5.96 | > 5.6 | pass |
 | TENO3 | triangles | max face-value error, symmetry walls | 32 → 64 | 1.28e-04 → 1.62e-05 | 3 | 2.98 | > 2.6 | pass |
-| TENO4 | triangles | max face-value error, symmetry walls | 32 → 64 | 1.22e-05 → 7.74e-07 | 4 | 3.97 | > 3.6 | pass |
+| TENO4 | triangles | max face-value error, symmetry walls | 32 → 64 | 9.71e-06 → 6.09e-07 | 4 | 4.00 | > 3.6 | pass |
 | TENO5 | triangles | max face-value error, symmetry walls | 32 → 64 | 2.09e-06 → 6.69e-08 | 5 | 4.96 | > 4.6 | pass |
 | TENO6 | triangles | max face-value error, symmetry walls | 32 → 64 | 1.26e-07 → 2.02e-09 | 6 | 5.97 | > 5.6 | pass |
 | Forced channel, transmissive sides | hexahedra | max velocity error | 8 → 16 | 5.49e-04 → 1.42e-04 | 2 | 1.95 | > 1.8 | pass |
@@ -279,13 +279,13 @@ the reconstruction's), and the viscous residual of Poiseuille pipe flow.
 |---|---|---|---|---|---|---|---|---|
 | Poiseuille pipe flow | quadrilaterals | mean axial momentum residual | 8 → 16 | 6.10e-07 → 1.28e-07 | 2 | 2.26 | > 1.8 | pass |
 | TENO3 | quadrilaterals | mean residual error, manufactured solution | 16 → 32 | 2.92e-02 → 3.42e-03 | 2 | 3.09 | > 1.7 | pass |
-| TENO4 | quadrilaterals | mean residual error, manufactured solution | 16 → 32 | 5.40e-03 → 2.45e-04 | 3 | 4.46 | > 2.7 | pass |
+| TENO4 | quadrilaterals | mean residual error, manufactured solution | 16 → 32 | 4.56e-03 → 1.83e-04 | 3 | 4.64 | > 2.7 | pass |
 | TENO5 | quadrilaterals | mean residual error, manufactured solution | 16 → 32 | 5.06e-03 → 1.22e-04 | 4 | 5.37 | > 3.7 | pass |
 | TENO3 | triangles | mean residual error, manufactured solution | 16 → 32 | 2.33e-02 → 4.83e-03 | 2 | 2.27 | > 1.7 | pass |
-| TENO4 | triangles | mean residual error, manufactured solution | 16 → 32 | 7.91e-03 → 7.38e-04 | 3 | 3.42 | > 2.7 | pass |
+| TENO4 | triangles | mean residual error, manufactured solution | 16 → 32 | 7.49e-03 → 6.49e-04 | 3 | 3.53 | > 2.7 | pass |
 | TENO5 | triangles | mean residual error, manufactured solution | 16 → 32 | 8.73e-03 → 5.94e-05 | 4 | 7.20 | > 3.7 | pass |
 | TENO3 | quadrilaterals, curved walls | mean residual error, spherical shell | 8 → 16 | 2.70e-03 → 4.28e-04 | 2 | 2.66 | > 1.7 | pass |
-| TENO4 | quadrilaterals, curved walls | mean residual error, spherical shell | 8 → 16 | 6.49e-04 → 7.76e-05 | 3 | 3.06 | > 2.7 | pass |
+| TENO4 | quadrilaterals, curved walls | mean residual error, spherical shell | 8 → 16 | 4.01e-04 → 4.96e-05 | 3 | 3.02 | > 2.7 | pass |
 <!-- END GENERATED table-axisymmetric -->
 
 ## Curved boundaries
@@ -310,14 +310,14 @@ degree 3 in the cells whose stencils reach a curved wall.
 | TENO3, curved walls (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 5.89e-04 → 8.01e-05 | 3 | 2.88 | > 2.5 | pass |
 | TENO3, straight-sided cells | quadrilaterals | max wall-value error | 4 → 8 | 2.21e-02 → 1.08e-02 | 2 | 1.03 | < 2.3 | pass |
 | TENO3, straight-sided cells (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 1.17e-02 → 5.79e-03 | 2 | 1.01 | < 2.3 | pass |
-| TENO4, curved walls | quadrilaterals | max wall-value error | 4 → 8 | 1.37e-03 → 7.22e-05 | 4 | 4.24 | > 3.5 | pass |
-| TENO4, curved walls (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 2.51e-04 → 1.06e-05 | 4 | 4.56 | > 3.5 | pass |
-| TENO4, straight-sided cells | quadrilaterals | max wall-value error | 4 → 8 | 1.53e-02 → 7.50e-03 | 2 | 1.03 | < 2.3 | pass |
-| TENO4, straight-sided cells (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 8.91e-03 → 4.24e-03 | 2 | 1.07 | < 2.3 | pass |
+| TENO4, curved walls | quadrilaterals | max wall-value error | 4 → 8 | 8.19e-04 → 4.03e-05 | 4 | 4.35 | > 3.5 | pass |
+| TENO4, curved walls (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 2.35e-04 → 6.46e-06 | 4 | 5.19 | > 3.5 | pass |
+| TENO4, straight-sided cells | quadrilaterals | max wall-value error | 4 → 8 | 1.54e-02 → 7.50e-03 | 2 | 1.04 | < 2.3 | pass |
+| TENO4, straight-sided cells (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 8.80e-03 → 4.28e-03 | 2 | 1.04 | < 2.3 | pass |
 | TENO5, curved walls | quadrilaterals | max wall-value error | 4 → 8 | 7.00e-04 → 9.72e-06 | 5 | 6.17 | > 4.5 | pass |
 | TENO5, curved walls (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 3.47e-05 → 1.05e-06 | 5 | 5.05 | > 4.5 | pass |
-| TENO5, curved walls, wall degree 3 | quadrilaterals | max wall-value error | 4 → 8 | 1.42e-03 → 7.52e-05 | 4 | 4.23 | 3.5 to 4.5 | pass |
 | TENO5, curved walls, wall constraints | quadrilaterals | max wall-value error | 4 → 8 | 1.42e-03 → 4.53e-05 | 5 | 4.97 | > 4.5 | pass |
+| TENO5, curved walls, wall degree 3 | quadrilaterals | max wall-value error | 4 → 8 | 1.42e-03 → 7.52e-05 | 4 | 4.23 | 3.5 to 4.5 | pass |
 | TENO5, straight-sided cells | quadrilaterals | max wall-value error | 4 → 8 | 2.16e-02 → 1.06e-02 | 2 | 1.03 | < 2.3 | pass |
 | TENO5, straight-sided cells (ellipses) | quadrilaterals | max wall-value error | 6 → 12 | 1.18e-02 → 5.76e-03 | 2 | 1.03 | < 2.3 | pass |
 | TENO6, curved walls | quadrilaterals | max wall-value error | 4 → 8 | 2.13e-03 → 1.43e-05 | 6 | 7.22 | > 5.5 | pass |
@@ -328,10 +328,10 @@ degree 3 in the cells whose stencils reach a curved wall.
 | TENO3, curved walls (ellipses) | triangles | max wall-value error | 6 → 12 | 3.48e-04 → 5.11e-05 | 3 | 2.77 | > 2.5 | pass |
 | TENO3, straight-sided cells | triangles | max wall-value error | 4 → 8 | 1.76e-02 → 8.85e-03 | 2 | 0.99 | < 2.3 | pass |
 | TENO3, straight-sided cells (ellipses) | triangles | max wall-value error | 6 → 12 | 1.03e-02 → 5.23e-03 | 2 | 0.97 | < 2.3 | pass |
-| TENO4, curved walls | triangles | max wall-value error | 4 → 8 | 5.68e-04 → 4.27e-05 | 4 | 3.73 | > 3.5 | pass |
-| TENO4, curved walls (ellipses) | triangles | max wall-value error | 6 → 12 | 9.56e-05 → 6.14e-06 | 4 | 3.96 | > 3.5 | pass |
-| TENO4, straight-sided cells | triangles | max wall-value error | 4 → 8 | 2.32e-02 → 1.17e-02 | 2 | 0.98 | < 2.3 | pass |
-| TENO4, straight-sided cells (ellipses) | triangles | max wall-value error | 6 → 12 | 1.04e-02 → 5.51e-03 | 2 | 0.92 | < 2.3 | pass |
+| TENO4, curved walls | triangles | max wall-value error | 4 → 8 | 5.53e-04 → 3.98e-05 | 4 | 3.80 | > 3.5 | pass |
+| TENO4, curved walls (ellipses) | triangles | max wall-value error | 6 → 12 | 8.60e-05 → 5.48e-06 | 4 | 3.97 | > 3.5 | pass |
+| TENO4, straight-sided cells | triangles | max wall-value error | 4 → 8 | 2.47e-02 → 1.23e-02 | 2 | 1.00 | < 2.3 | pass |
+| TENO4, straight-sided cells (ellipses) | triangles | max wall-value error | 6 → 12 | 1.08e-02 → 5.55e-03 | 2 | 0.96 | < 2.3 | pass |
 | TENO5, curved walls | triangles | max wall-value error | 4 → 8 | 1.91e-04 → 7.51e-06 | 5 | 4.67 | > 4.5 | pass |
 | TENO5, curved walls (ellipses) | triangles | max wall-value error | 6 → 12 | 1.60e-05 → 5.44e-07 | 5 | 4.88 | > 4.5 | pass |
 | TENO5, straight-sided cells | triangles | max wall-value error | 4 → 8 | 2.22e-02 → 1.10e-02 | 2 | 1.01 | < 2.3 | pass |
@@ -446,7 +446,7 @@ converge faster than designed at these resolutions.
 | FO (design 2) | 2.21 | 2.17 | 3.07 | 1.96 |
 | MUSCL (design 2) | 2.21 | 2.17 | 3.07 | 1.96 |
 | TENO3 (design 3) | 2.95 | 2.99 | 2.97 | 3.10 |
-| TENO4 (design 4) | 4.17 | 4.12 | 5.23 | 3.98 |
+| TENO4 (design 4) | 4.16 | 4.13 | 5.07 | 3.95 |
 | TENO5 (design 5) | 4.92 | 4.98 | 4.99 | 5.00 |
 <!-- END GENERATED matrix-particles-interpolation -->
 
@@ -466,7 +466,7 @@ and the interpolation study above covers the particles there.
 | FO (design 1) | 0.94 | 0.94 | 0.92 | – |
 | MUSCL (design 2) | 2.32 | 2.28 | 3.19 | – |
 | TENO3 (design 3) | 2.94 | 3.20 | 2.99 | – |
-| TENO4 (design 4) | 3.95 | 4.57 | 3.93 | – |
+| TENO4 (design 4) | 3.94 | 4.48 | 3.81 | – |
 | TENO5 (design 5) | 4.84 | 5.09 | 4.85 | – |
 <!-- END GENERATED matrix-particles-pathlines -->
 
@@ -479,37 +479,37 @@ and the interpolation study above covers the particles there.
 | FO | quadrilaterals | max gas-velocity error at the particles | 16 → 32 → 64 | 2.10e-03 → 6.69e-04 → 1.45e-04 | 2 | 2.21 | > 1.75 | pass |
 | MUSCL | quadrilaterals | max gas-velocity error at the particles | 16 → 32 → 64 | 2.10e-03 → 6.69e-04 → 1.45e-04 | 2 | 2.21 | > 1.75 | pass |
 | TENO3 | quadrilaterals | max gas-velocity error at the particles | 16 → 32 → 64 | 1.78e-03 → 2.22e-04 → 2.87e-05 | 3 | 2.95 | > 2.75 | pass |
-| TENO4 | quadrilaterals | max gas-velocity error at the particles | 16 → 32 → 64 | 1.90e-04 → 2.03e-05 → 1.13e-06 | 4 | 4.17 | > 3.75 | pass |
+| TENO4 | quadrilaterals | max gas-velocity error at the particles | 16 → 32 → 64 | 1.55e-04 → 1.87e-05 → 1.04e-06 | 4 | 4.16 | > 3.75 | pass |
 | TENO5 | quadrilaterals | max gas-velocity error at the particles | 16 → 32 → 64 | 2.13e-04 → 6.84e-06 → 2.26e-07 | 5 | 4.92 | > 4.75 | pass |
 | FO | triangles | max gas-velocity error at the particles | 16 → 32 → 64 | 2.26e-03 → 5.49e-04 → 1.22e-04 | 2 | 2.17 | > 1.75 | pass |
 | MUSCL | triangles | max gas-velocity error at the particles | 16 → 32 → 64 | 2.26e-03 → 5.49e-04 → 1.22e-04 | 2 | 2.17 | > 1.75 | pass |
 | TENO3 | triangles | max gas-velocity error at the particles | 16 → 32 → 64 | 5.83e-04 → 7.51e-05 → 9.46e-06 | 3 | 2.99 | > 2.75 | pass |
-| TENO4 | triangles | max gas-velocity error at the particles | 16 → 32 → 64 | 7.62e-05 → 7.99e-06 → 4.59e-07 | 4 | 4.12 | > 3.75 | pass |
+| TENO4 | triangles | max gas-velocity error at the particles | 16 → 32 → 64 | 7.34e-05 → 8.01e-06 → 4.57e-07 | 4 | 4.13 | > 3.75 | pass |
 | TENO5 | triangles | max gas-velocity error at the particles | 16 → 32 → 64 | 9.35e-05 → 3.13e-06 → 9.95e-08 | 5 | 4.98 | > 4.75 | pass |
 | FO | hexahedra | max gas-velocity error at the particles | 8 → 16 → 32 | 3.04e-02 → 5.46e-03 → 6.51e-04 | 2 | 3.07 | > 1.5 | pass |
 | MUSCL | hexahedra | max gas-velocity error at the particles | 8 → 16 → 32 | 3.04e-02 → 5.46e-03 → 6.51e-04 | 2 | 3.07 | > 1.5 | pass |
 | TENO3 | hexahedra | max gas-velocity error at the particles | 8 → 16 → 32 | 2.35e-02 → 3.53e-03 → 4.50e-04 | 3 | 2.97 | > 2.5 | pass |
-| TENO4 | hexahedra | max gas-velocity error at the particles | 8 → 16 → 32 | 1.69e-02 → 1.11e-03 → 2.95e-05 | 4 | 5.23 | > 3.5 | pass |
+| TENO4 | hexahedra | max gas-velocity error at the particles | 8 → 16 → 32 | 1.48e-02 → 9.95e-04 → 2.96e-05 | 4 | 5.07 | > 3.5 | pass |
 | TENO5 | hexahedra | max gas-velocity error at the particles | 8 → 16 → 32 | 1.85e-02 → 9.24e-04 → 2.91e-05 | 5 | 4.99 | > 4.5 | pass |
 | FO | tetrahedra | max gas-velocity error at the particles | 6 → 12 → 24 | 5.95e-02 → 1.74e-02 → 4.45e-03 | 2 | 1.96 | > 1.5 | pass |
 | MUSCL | tetrahedra | max gas-velocity error at the particles | 6 → 12 → 24 | 5.95e-02 → 1.74e-02 → 4.45e-03 | 2 | 1.96 | > 1.5 | pass |
 | TENO3 | tetrahedra | max gas-velocity error at the particles | 6 → 12 → 24 | 2.40e-02 → 3.63e-03 → 4.24e-04 | 3 | 3.10 | > 2.5 | pass |
-| TENO4 | tetrahedra | max gas-velocity error at the particles | 6 → 12 → 24 | 2.12e-02 → 1.46e-03 → 9.23e-05 | 4 | 3.98 | > 3.5 | pass |
+| TENO4 | tetrahedra | max gas-velocity error at the particles | 6 → 12 → 24 | 1.41e-02 → 1.80e-03 → 1.16e-04 | 4 | 3.95 | > 3.5 | pass |
 | TENO5 | tetrahedra | max gas-velocity error at the particles | 6 → 12 → 24 | 1.80e-02 → 8.88e-04 → 2.78e-05 | 5 | 5.00 | > 4.5 | pass |
 | FO | quadrilaterals | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 3.08e-02 → 1.71e-02 → 8.94e-03 | 1 | 0.94 | > 0.75 | pass |
 | MUSCL | quadrilaterals | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 6.79e-03 → 1.10e-03 → 2.20e-04 | 2 | 2.32 | > 1.75 | pass |
 | TENO3 | quadrilaterals | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 1.36e-02 → 1.89e-03 → 2.46e-04 | 3 | 2.94 | > 2.75 | pass |
-| TENO4 | quadrilaterals | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 2.59e-03 → 1.46e-04 → 9.48e-06 | 4 | 3.95 | > 3.75 | pass |
+| TENO4 | quadrilaterals | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 2.18e-03 → 1.32e-04 → 8.60e-06 | 4 | 3.94 | > 3.75 | pass |
 | TENO5 | quadrilaterals | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 5.77e-03 → 2.60e-04 → 9.08e-06 | 5 | 4.84 | > 4.75 | pass |
 | FO | triangles | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 2.11e-02 → 9.78e-03 → 5.11e-03 | 1 | 0.94 | > 0.75 | pass |
 | MUSCL | triangles | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 8.02e-03 → 2.65e-03 → 5.44e-04 | 2 | 2.28 | > 1.75 | pass |
 | TENO3 | triangles | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 3.86e-03 → 5.33e-04 → 5.79e-05 | 3 | 3.20 | > 2.75 | pass |
-| TENO4 | triangles | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 9.24e-04 → 1.39e-04 → 5.88e-06 | 4 | 4.57 | > 3.75 | pass |
+| TENO4 | triangles | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 1.09e-03 → 7.63e-05 → 3.43e-06 | 4 | 4.48 | > 3.75 | pass |
 | TENO5 | triangles | max pathline error, tracers in a compact vortex | 16 → 32 → 64 | 1.67e-03 → 6.33e-05 → 1.86e-06 | 5 | 5.09 | > 4.75 | pass |
 | FO | hexahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 3.68e-02 → 2.20e-02 → 1.16e-02 | 1 | 0.92 | > 0.5 | pass |
 | MUSCL | hexahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 1.44e-02 → 2.41e-03 → 2.64e-04 | 2 | 3.19 | > 1.5 | pass |
 | TENO3 | hexahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 1.55e-02 → 2.33e-03 → 2.93e-04 | 3 | 2.99 | > 2.5 | pass |
-| TENO4 | hexahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 8.06e-03 → 4.10e-04 → 2.70e-05 | 4 | 3.93 | > 3.5 | pass |
+| TENO4 | hexahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 7.04e-03 → 3.47e-04 → 2.47e-05 | 4 | 3.81 | > 3.5 | pass |
 | TENO5 | hexahedra | max pathline error, tracers in a compact vortex | 12 → 24 → 48 | 6.66e-03 → 3.36e-04 → 1.16e-05 | 5 | 4.85 | > 4.5 | pass |
 | CK45 | – | max pathline error, tracers in a turning flow | 40 → 80 → 160 | 5.69e-07 → 3.69e-08 → 2.34e-09 | 4 | 3.98 | > 3.85 | pass |
 | FE | – | max pathline error, tracers in a turning flow | 80 → 160 → 320 | 1.28e-02 → 6.15e-03 → 3.01e-03 | 1 | 1.03 | > 0.85 | pass |
@@ -531,6 +531,7 @@ and the interpolation study above covers the particles there.
 | RK4 | – | max position error, drag relaxation, tau = 0.2 | 40 → 80 → 160 | 1.14e-06 → 7.12e-08 → 4.44e-09 | 4 | 4.00 | > 3.85 | pass |
 | SSPRK3 | – | max position error, drag relaxation, tau = 0.2 | 40 → 80 → 160 | 3.64e-05 → 4.55e-06 → 5.68e-07 | 3 | 3.00 | > 2.85 | pass |
 | SSPRK54 | – | max position error, drag relaxation, tau = 0.2 | 40 → 80 → 160 | 5.27e-07 → 3.29e-08 → 2.05e-09 | 4 | 4.00 | > 3.85 | pass |
+| RK4, exponential | – | max position error, exponential integration, tau = 0.002, dt/tau = 12.5 to 3.1 | 20 → 40 → 80 | 2.34e-06 → 3.52e-07 → 4.72e-08 | 3 | 2.90 | > 2.6 | pass |
 | RK4 | – | max velocity error, Schiller-Naumann step response | 25 → 50 → 100 | 3.59e-07 → 2.02e-08 → 1.18e-09 | 4 | 4.09 | > 3.85 | pass |
 | SSPRK3 | – | max velocity error, Stokes settling from rest | 10 → 20 → 40 | 2.55e-05 → 2.65e-06 → 3.00e-07 | 3 | 3.14 | > 2.85 | pass |
 | CK45 | – | max velocity error, drag relaxation, tau = 0.2 | 40 → 80 → 160 | 2.86e-06 → 1.78e-07 → 1.11e-08 | 4 | 4.00 | > 3.85 | pass |
@@ -539,7 +540,6 @@ and the interpolation study above covers the particles there.
 | RK4 | – | max velocity error, drag relaxation, tau = 0.2 | 40 → 80 → 160 | 7.13e-06 → 4.46e-07 → 2.78e-08 | 4 | 4.00 | > 3.85 | pass |
 | SSPRK3 | – | max velocity error, drag relaxation, tau = 0.2 | 40 → 80 → 160 | 2.27e-04 → 2.85e-05 → 3.55e-06 | 3 | 3.00 | > 2.85 | pass |
 | SSPRK54 | – | max velocity error, drag relaxation, tau = 0.2 | 40 → 80 → 160 | 3.30e-06 → 2.06e-07 → 1.29e-08 | 4 | 4.00 | > 3.85 | pass |
-| RK4, exponential | – | max position error, exponential integration, tau = 0.002, dt/tau = 12.5 to 3.1 | 20 → 40 → 80 | 2.34e-06 → 3.52e-07 → 4.72e-08 | 3 | 2.90 | > 2.6 | pass |
 | RK4, exponential | – | max velocity error, exponential integration, tau = 0.002, dt/tau = 12.5 to 3.1 | 20 → 40 → 80 | 8.27e-04 → 1.53e-04 → 2.21e-05 | 3 | 2.79 | > 2.6 | pass |
 <!-- END GENERATED table-particles -->
 

@@ -484,6 +484,47 @@ constexpr Option FLAME_OPTIONS[] = {
     KOKKOS,
 };
 
+constexpr Option SIGNAL_OPTIONS[] = {
+    {"--column", "", "NAME",
+     "The column to analyze, as the file's header names it (U_Y, INTEGRAL_P, F_Y_PRESSURE), or with --reference "
+     "the force coefficient CD or CL. Required."},
+    {"--point", "", "K",
+     "In a probe file of several samples (one row per sample at each time), the K-th row of each time, from 0: "
+     "the value of its point, face or cell column. Default: the one row of each time."},
+    {"--times", "", "T1:T2",
+     "Only the rows with T1 <= t <= T2, in the file's time units; either may be left out (T1:). Default: every "
+     "row. Rows a restarted run appended replace those of the same and later times."},
+    {"--window", "", "hann|rectangular", "The window of each segment of the spectrum. Default: hann."},
+    {"--segment", "", "T",
+     "The length of each segment of Welch's spectrum, in time units: its bin width is 1 / T. Default: the whole "
+     "signal, one segment."},
+    {"--overlap", "", "F", "The fraction by which successive segments overlap, from 0 to below 1. Default: 0.5."},
+    {"--detrend", "", "constant|linear|none",
+     "What each segment has removed before its window: its mean, its least-squares line, or nothing. Default: "
+     "constant."},
+    {"--strouhal", "", "L,U", "Add Strouhal numbers St = f L / U to the spectrum and its peak. Default: none."},
+    {"--max-lag", "", "T",
+     "The autocorrelation up to lag T, in time units. Default: up to Sokal's window, where the integrated "
+     "autocorrelation time stops."},
+    {"--batches", "", "B", "The batches of the batch-means confidence intervals. Default: 20."},
+    {"--confidence", "", "C", "The confidence level of the intervals. Default: 0.95."},
+    {"--tolerance", "", "TOL",
+     "Report whether the mean is converged: its interval at most TOL times its magnitude, with batches of at "
+     "least 10 autocorrelation times, as [statistics.convergence] tolerance. Default: none."},
+    {"--variance-tolerance", "", "TOL",
+     "With --tolerance, also the variance's interval at most TOL times the variance. Default: none."},
+    {"--reference", "", "TABLE",
+     "For a [[forces]] file, the reference of the coefficients CD and CL, an inline TOML table: {rho, u, length} "
+     "in 2D (forces per unit depth), {rho, u, area} in 3D; u is the free-stream velocity, along which CD is, "
+     "and CL is across it (u turned by +90 degrees in 2D), or along lift = [x, y, z]. Default: none."},
+    {"--output", "-o", "DIR",
+     "Also write DIR/statistics.csv, DIR/autocorrelation.csv and DIR/spectrum.csv, each with a units line. "
+     "Default: none."},
+    {"--format", "", "text|json",
+     "text: sections and tables, with the units of every quantity; json: everything as one JSON object, the "
+     "spectrum and autocorrelation included, for scripts. Default: text."},
+};
+
 constexpr Option CONVERGENCE_OPTIONS[] = {
     {"--quantity", "", "NAMES",
      "The quantities to study, separated by commas: TABLE:COLUMN (integrals:rho2, forces_wall:F_x), a column "
@@ -503,6 +544,10 @@ constexpr Option CONVERGENCE_OPTIONS[] = {
     {"--sizes", "", "LIST",
      "A representative cell size of each run, in the order given, separated by commas: for refinements that are "
      "not uniform, or time-step studies. Default: (1 / cells)^(1/dim) from each run's cell count."},
+    {"--values", "", "NAME.json",
+     "Quantities computed elsewhere instead of the runs' tables: a JSON array with one object of names and "
+     "numbers per run, in the order given ([{\"Cd\": 1.36}, ...]), such as a campaign's QoIs. The runs still "
+     "give the cell counts, inputs and design order."},
     {"--field", "", "NAME",
      "Instead of quantities, the L1, L2 and Linf errors of this field of each run's last snapshot (NAME[k] for "
      "a component of a vector) against --exact, or without it against the finest run's, remapped "
@@ -605,6 +650,41 @@ constexpr std::string_view CONVERT_ARGUMENTS[] = {"INPUT", "OUTPUT.h5"};
 constexpr std::string_view PACK_ARGUMENTS[] = {"RUN_DIR|FILE"};
 constexpr std::string_view OPTIONAL_INPUT[] = {"[INPUT]"};
 constexpr std::string_view INPUT_ARGUMENT[] = {"INPUT"};
+constexpr std::string_view CAMPAIGN_ARGUMENT[] = {"campaign.toml"};
+
+constexpr Option CAMPAIGN_FORMAT = {"--format", "", "text|json",
+                                   "text: a table; json: one JSON object, for scripts. Default: text."};
+constexpr Option CAMPAIGN_FORCE = {"--force", "", "",
+                                  "Start afresh the points that already ran whose input the campaign changed (their "
+                                  "directories are moved aside)."};
+constexpr Option CAMPAIGN_ONLY = {"--only", "", "PATTERN",
+                                 "Only the points whose names match this shell pattern; repeat for several."};
+
+constexpr Option CAMPAIGN_PLAN_OPTIONS[] = {CAMPAIGN_FORCE, CAMPAIGN_FORMAT};
+constexpr Option CAMPAIGN_RUN_OPTIONS[] = {
+    CAMPAIGN_FORCE,
+    CAMPAIGN_ONLY,
+    {"--retry", "", "", "Run again the points that failed every attempt in an earlier run of the campaign."},
+    {"--concurrency", "", "N", "Points at a time. Default: [run] concurrency."},
+    {"--no-wait", "", "",
+     "Return once the points that can start have started (submitted, with a scheduler); mallard campaign status "
+     "follows them, and run again starts the rest."},
+    CAMPAIGN_FORMAT,
+};
+constexpr Option CAMPAIGN_STATUS_OPTIONS[] = {CAMPAIGN_ONLY, CAMPAIGN_FORMAT};
+constexpr Option CAMPAIGN_RESULTS_OPTIONS[] = {
+    CAMPAIGN_ONLY,
+    {"--output", "", "FILE",
+     "The table: .csv, or .parquet with pyarrow. Default: NAME.results.csv next to the campaign file NAME.toml."},
+    CAMPAIGN_FORMAT,
+};
+constexpr Option CAMPAIGN_CONVERGENCE_OPTIONS[] = {
+    {"--axis", "", "NAME", "The refinement axis. Default: the campaign's only mesh or time axis."},
+    {"--order", "", "P",
+     "The design order to compare with (mallard post convergence --order). Default: the runs' scheme's."},
+    CAMPAIGN_FORMAT,
+};
+
 constexpr std::string_view KEYS_ARGUMENTS[] = {"[SECTION]", "[INPUT]"};
 constexpr std::string_view COMPLETION_ARGUMENTS[] = {"bash|zsh|fish"};
 constexpr std::string_view VALIDATE_ARGUMENTS[] = {"[CASE...]"};
@@ -820,6 +900,115 @@ constexpr Command COMMANDS[] = {
                        "1  an error in the input or the integration, or more than one rank\n"
                        "2  usage error",
         .run = reactor_main,
+    },
+    {
+        .name = "campaign plan",
+        .group = "Run",
+        .summary = "Write the case directory of every point of a campaign (sweep, sample or refinement study)",
+        .synopsis = "mallard campaign plan campaign.toml [--force] [--format text|json]",
+        .description =
+            "Reads the campaign file: a base case, the axes it varies and how they are combined or sampled. "
+            "Writes one case directory per point, its input.toml the base with the point's settings, and lists "
+            "the points, running nothing. A point that already ran keeps its directory; one whose input the "
+            "campaign changed is an error until --force moves it aside.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_PLAN_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign plan sweep.toml\n"
+                    "$ mallard campaign plan sweep.toml --format json",
+        .exit_status = "0  planned\n"
+                       "1  an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_plan_main,
+    },
+    {
+        .name = "campaign run",
+        .group = "Run",
+        .summary = "Run the points of a campaign that are not done, with retries; running it again resumes",
+        .synopsis = "mallard campaign run campaign.toml [--only PATTERN] [--retry] [--concurrency N] [--no-wait]\n"
+                    "                    [--force] [--format text|json]",
+        .description =
+            "Plans the campaign and runs every point that is not done, at most [run] concurrency at a time, on "
+            "this machine or through Slurm, PBS or Kubernetes ([run] launcher). A failed point is retried from "
+            "its newest restart. A point continued from a finished neighbor ([continuation]) waits for it. "
+            "Running it again after an interruption resumes: points done are skipped, points running are "
+            "followed.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_RUN_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign run sweep.toml\n"
+                    "$ mallard campaign run sweep.toml --only 'Re-1*' --concurrency 4\n"
+                    "$ mallard campaign run sweep.toml --no-wait",
+        .exit_status = "0  every point is done (with --no-wait: none failed)\n"
+                       "1  a point failed, an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_run_main,
+    },
+    {
+        .name = "campaign status",
+        .group = "Run",
+        .summary = "The state of every point of a campaign: done, running, failed, waiting or pending",
+        .synopsis = "mallard campaign status campaign.toml [--only PATTERN] [--format text|json]",
+        .description =
+            "Lists each point with its state, attempts, simulated time, wall time and outcome, from the point "
+            "directories and the run records in them, without starting anything.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_STATUS_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign status sweep.toml",
+        .exit_status = "0  listed\n"
+                       "1  an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_status_main,
+    },
+    {
+        .name = "campaign results",
+        .group = "Run",
+        .summary = "One table of a campaign: each point's axis values, quantities of interest and provenance",
+        .synopsis = "mallard campaign results campaign.toml [--only PATTERN] [--output FILE] [--format text|json]",
+        .description =
+            "Computes each [[qoi]] of every point from the CSV files its run wrote (an expression of the columns "
+            "over a time window, reduced to one number, with a 95% confidence interval for a mean) and writes "
+            "one row per point with its axis values, status and provenance (input hash, run ID, Mallard version "
+            "and git hash).\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_RESULTS_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign results sweep.toml\n"
+                    "$ mallard campaign results sweep.toml --output sweep.parquet",
+        .exit_status = "0  written\n"
+                       "1  an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_results_main,
+    },
+    {
+        .name = "campaign convergence",
+        .group = "Run",
+        .summary = "Observed order, extrapolated value and GCI of each quantity of interest along a refinement axis",
+        .synopsis = "mallard campaign convergence campaign.toml [--axis NAME] [--order P] [--format text|json]",
+        .description =
+            "Groups the points by every axis but the refinement one (a mesh or time axis) and runs mallard post "
+            "convergence on each group with the quantities of interest the campaign computes for them, so the "
+            "observed order, Richardson extrapolation and grid convergence index come from one implementation.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_CONVERGENCE_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign convergence mesh_study.toml\n"
+                    "$ mallard campaign convergence mesh_study.toml --order 2 --format json",
+        .exit_status = "0  studied\n"
+                       "1  a group could not be studied, an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_convergence_main,
     },
     {
         .name = "new",
@@ -1123,7 +1312,7 @@ constexpr Command COMMANDS[] = {
         .summary = "The gas models a case chooses between, and the keys that select each",
         .synopsis = "mallard list models [INPUT] [--format text|json]",
         .description =
-            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry, flamelet table (FPV) and "
+            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry, flamelet table (FPV or FPI) and "
             "frozen flamelet table, each with the keys it sets (and their values), the keys it requires and the "
             "keys and tables it does not read, which switching a case to it removes before setting its keys. With "
             "an input file, reads its keys (not its mesh or mechanism) and marks the model it chooses. --format "
@@ -1414,8 +1603,9 @@ constexpr Command COMMANDS[] = {
             "\n"
             "The averages are a snapshot of the last step, OUTPUT/NAME.vtkhdf, as a run writes its "
             "[statistics]. --homogeneous averages them further over directions in which the flow is statistically "
-            "uniform and writes a CSV profile (the kept coordinates, N_CELLS, then the columns), which synthetic "
-            "inflow profile reads; --statistics does that to the [statistics] fields one snapshot already holds. "
+            "uniform and writes a CSV profile (the kept coordinates, N_CELLS, then the columns, described by a "
+            "# mallard-profile comment under the header: coordinates, units, source), which synthetic inflow profile "
+            "and [[boundaries.data]] read; --statistics does that to the [statistics] fields one snapshot already holds. "
             "The states are read one at a time, so memory does not grow with the number of snapshots.\n"
             "\n"
             "FILE, the case and the choice of snapshots are as for mallard post extract: the case comes from -i, "
@@ -1475,6 +1665,43 @@ constexpr Command COMMANDS[] = {
                        "2  usage error",
         .dim = Case::output_case,
         .run = flame_main,
+    },
+    {
+        .name = "post signal",
+        .group = "Post",
+        .summary = "Spectrum, autocorrelation and window statistics of a column of a probe, force or integral file",
+        .synopsis = "mallard post signal FILE --column NAME [--point K] [--times T1:T2] [--segment T] "
+                    "[--strouhal L,U] [-o DIR]\n"
+                    "mallard post signal FORCES.csv --column CD|CL --reference TABLE",
+        .description =
+            "Analyzes a column of a CSV file a run wrote ([[probes]], [[forces]], [integrals], and the tables of "
+            "mallard post extract) after the run, by the run's own code, so that the run and a later analysis "
+            "agree: MSER-5's end of the initial transient, then, from it on, the mean, RMS and variance with "
+            "their batch-means confidence intervals and whether they are converged, as [statistics.convergence] "
+            "computes them; the autocorrelation and Sokal's integrated autocorrelation time; and Welch's power "
+            "spectral density, as the probes' time spectra compute it, with its peak, refined by a parabola "
+            "through the logarithms of its largest bins, and the peak's amplitude, from the power within 2 bins "
+            "of it. Without an accepted transient (a signal still drifting), every sample is analyzed, with a "
+            "warning.\n"
+            "\n"
+            "Each quantity has the units of the file's units line, composed: the variance in the column's "
+            "squared, the PSD in its squared per frequency; a nondimensional run's units are 1. The spectrum "
+            "needs samples equally spaced in time (a probe's time_interval); other signals (forces, written "
+            "every interval steps) get the statistics and the autocorrelation alone. A probe file of several samples needs --point; a [[forces]] file "
+            "with --reference also has the coefficients CD and CL. It reads the file where it is and runs on "
+            "one rank.",
+        .options = SIGNAL_OPTIONS,
+        .arguments = FILE_ARGUMENTS,
+        .examples = "$ mallard post signal solut/probe_wake_point.csv --column U_Y --times 60: --strouhal 1,0.2\n"
+                    "$ mallard post signal solut/probe_wake_arc_reductions.csv --column MEAN_P --tolerance 0.01\n"
+                    "$ mallard post signal solut/probe_line.csv --column P --point 12 --segment 20 -o line_12\n"
+                    "$ mallard post signal solut/forces_cylinder.csv --column CD --times 60: \\\n"
+                    "      --reference '{rho = 1, u = [0.2, 0], length = 1}' --format json | jq .statistics",
+        .exit_status = "0  analyzed\n"
+                       "1  the file cannot be read, has no such column or point, or holds too few samples\n"
+                       "2  usage error",
+        .dim = Case::file,
+        .run = signal_main,
     },
     {
         .name = "post convergence",
@@ -1700,6 +1927,7 @@ constexpr Command COMMANDS[] = {
 };
 
 constexpr Family FAMILIES[] = {
+    {"campaign", "Simulation campaigns: parameter sweeps and samples, refinement studies, continuation and quantities of interest."},
     {"expression", "Commands on expressions: evaluate one as the solver does."},
     {"input", "Commands on input files."},
     {"install", "Commands on this install of Mallard."},
@@ -1762,6 +1990,7 @@ std::string capabilities_json() {
                                  .raw("convergence", entry(interfaces::CONVERGENCE))
                                  .raw("pack", entry(interfaces::PACK))
                                  .raw("gas_models", entry(interfaces::GAS_MODELS))
+                                 .raw("signal", entry(interfaces::SIGNAL))
                                  .raw("expressions", entry(interfaces::EXPRESSIONS))
                                  .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
                                  .raw("table_check", entry(interfaces::TABLE_CHECK))

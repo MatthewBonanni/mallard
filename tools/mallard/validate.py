@@ -9,6 +9,7 @@ A case's scripts report their metrics through `verdict`, which, run by hand, als
 tolerances; under `mallard validate` it hands them to the runner, which compares them.
 """
 import argparse
+import base64
 import datetime
 import glob
 import html
@@ -32,6 +33,10 @@ from . import _lib
 FILE = "validate.toml"
 REPORT = "validate.json"
 METRICS_ENV = "MALLARD_VALIDATE_METRICS"
+LAUNCHER_ENV = "MALLARD_VALIDATE_LAUNCHER"
+KOKKOS_ENV = "MALLARD_VALIDATE_KOKKOS"
+FIGURES = "figures"
+IMAGE_TYPES = {".png": "image/png", ".svg": "image/svg+xml"}
 REFERENCE_KINDS = ("exact", "theory", "experiment", "dns", "code", "cantera")
 CASE_KEYS = {"name", "title", "validates", "reference", "reference_kind", "tags", "dim", "ranks", "cost",
              "cpu_minutes", "gpu_hours", "docs", "run", "post", "metric", "reduced"}
@@ -105,9 +110,10 @@ def _variant(where, c):
     names = [m["name"] for m in metrics]
     if len(set(names)) != len(names):
         raise CaseError(f"{where}: metric names repeat: {', '.join(sorted(n for n in set(names) if names.count(n) > 1))}")
-    if not c.get("run"):
-        raise CaseError(f"{where}: run is required: the input files, in the order they run")
-    return {"run": _runs(where, c["run"]), "post": _posts(where, c.get("post", [])), "metric": metrics,
+    if not c.get("run") and not c.get("post"):
+        raise CaseError(f"{where}: give run (the input files, in the order they run) or post (scripts that run "
+                        f"them with mallard.validate.run)")
+    return {"run": _runs(where, c.get("run", [])), "post": _posts(where, c.get("post", [])), "metric": metrics,
             "cost": c.get("cost", ""), "cpu_minutes": c.get("cpu_minutes"), "gpu_hours": c.get("gpu_hours")}
 
 
@@ -153,7 +159,8 @@ def cases(root=None):
     names. Raises CaseError for a malformed file or a name used twice."""
     root = root or data_dir()
     out = []
-    for path in sorted(glob.glob(os.path.join(root, "examples", "*", FILE))):
+    for path in sorted(glob.glob(os.path.join(root, "examples", "*", FILE)) +
+                       glob.glob(os.path.join(root, "validation", "*", FILE))):
         out += load(path)
     seen = {}
     for c in out:
@@ -253,6 +260,42 @@ def verdict(directory, metrics):
     return 0 if all(r["pass"] for r in rows) else 1
 
 
+def run(directory, text=None, input="input.toml", log="log.txt"):
+    """Runs mallard -i INPUT in DIRECTORY (made if missing), first writing TEXT to it if given, for a case's
+    script that makes its own runs (resolutions, variants). Under `mallard validate` the run takes its launcher
+    and Kokkos options; by hand, set them in MALLARD_VALIDATE_LAUNCHER ("mpirun -n 2") and
+    MALLARD_VALIDATE_KOKKOS ("--kokkos-num-threads=4"). A run that finished with the same input is not run
+    again. Returns the directory; raises RuntimeError, with the log's last error, if the run fails."""
+    directory = os.path.abspath(directory)
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, input)
+    done = os.path.join(directory, f".{input}.done")
+    if text is not None:
+        if os.path.exists(done) and open(path).read() == text:
+            return directory
+        with open(path, "w") as f:
+            f.write(text)
+    if os.path.exists(done):
+        os.remove(done)
+    argv = (shlex.split(os.environ.get(LAUNCHER_ENV, "")) + [_lib.executable(), "-i", input] +
+            shlex.split(os.environ.get(KOKKOS_ENV, "")))
+    with open(os.path.join(directory, log), "w") as f:
+        status = subprocess.run(argv, cwd=directory, stdout=f, stderr=subprocess.STDOUT).returncode
+    if status != 0:
+        raise RuntimeError(f"{shlex.join(argv)} in {directory} failed (exit status {status}): "
+                           f"{_last_error(os.path.join(directory, log))}")
+    with open(done, "w"):
+        pass
+    return directory
+
+
+def figures():
+    """The directory a case's script draws its figures in (made if missing): `figures` in the current directory,
+    the case's directory under `mallard validate`. Its PNG and SVG files go into the report."""
+    os.makedirs(FIGURES, exist_ok=True)
+    return os.path.abspath(FIGURES)
+
+
 def _version():
     try:
         return json.loads(subprocess.run([_lib.executable(), "version", "--format", "json"], capture_output=True,
@@ -292,10 +335,18 @@ def _step(argv, cwd, env, log):
 
 
 def _last_error(log):
-    """The last line of the log that names an error, else its last line."""
-    lines = [line.strip() for line in open(log) if line.strip()]
-    errors = [line for line in lines if "error" in line.lower()]
-    return (errors or lines or ["no output"])[-1]
+    """The last line of the log that names an error, with the indented lines that follow it (a Diagnostic's
+    details), else its last line."""
+    lines = [line.rstrip() for line in open(log) if line.strip()]
+    starts = [i for i, line in enumerate(lines) if "error" in line.lower()]
+    if not starts:
+        return lines[-1].strip() if lines else "no output"
+    out = [lines[starts[-1]].strip()]
+    for line in lines[starts[-1] + 1:starts[-1] + 4]:
+        if not line.startswith(" "):
+            break
+        out.append(line.strip())
+    return " ".join(out)
 
 
 def run_case(case, reduced, out, ranks=None, launcher=None, kokkos=(), version=None, echo=print):
@@ -310,7 +361,10 @@ def run_case(case, reduced, out, ranks=None, launcher=None, kokkos=(), version=N
     metrics_file = os.path.join(work, "metrics.jsonl")
     env = dict(os.environ)
     env[METRICS_ENV] = metrics_file
-    env["PYTHONPATH"] = os.pathsep.join([os.path.dirname(os.path.dirname(os.path.abspath(__file__)))] +
+    env[LAUNCHER_ENV] = launcher
+    env[KOKKOS_ENV] = shlex.join(kokkos)
+    env["PYTHONPATH"] = os.pathsep.join([os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                         os.path.join(data_dir(), "validation")] +
                                         ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
     started = datetime.datetime.now(datetime.timezone.utc)
     clock = time.monotonic()
@@ -336,23 +390,34 @@ def run_case(case, reduced, out, ranks=None, launcher=None, kokkos=(), version=N
         for line in open(metrics_file):
             measured.update(json.loads(line))
     rows = [_row(m, measured.get(m["name"])) for m in v["metric"]]
+    images = sorted(os.path.relpath(f, work) for f in glob.glob(os.path.join(work, FIGURES, "*"))
+                    if os.path.splitext(f)[1] in IMAGE_TYPES)
     report = {"schema": "mallard-validate", "version": 1, "case": case["name"], "title": case["title"],
               "variant": "reduced" if reduced and case["reduced"] else "full", "reference": case["reference"],
               "result": "pass" if error is None and all(r["pass"] for r in rows) else "fail", "error": error,
-              "metrics": rows, "steps": steps, "started": started.isoformat(timespec="seconds"),
+              "metrics": rows, "figures": images, "steps": steps, "started": started.isoformat(timespec="seconds"),
               "seconds": round(time.monotonic() - clock, 3),
               "provenance": provenance(version if version is not None else _version(), ranks, launcher,
                                        list(kokkos))}
     with open(os.path.join(work, REPORT), "w") as f:
         json.dump(report, f, indent=1)
     with open(os.path.join(work, "validate.html"), "w") as f:
-        f.write(html_report(report))
+        f.write(html_report(report, work))
     return report
 
 
-def html_report(report):
-    """The report of a case as one self-contained HTML page: the verdict, each metric and the provenance."""
+def html_report(report, directory=None):
+    """The report of a case as one self-contained HTML page: the verdict, each metric, its figures (read from
+    DIRECTORY) and the provenance."""
     e = html.escape
+    pictures = ""
+    for name in report.get("figures", []) if directory else []:
+        with open(os.path.join(directory, name), "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        mime = IMAGE_TYPES[os.path.splitext(name)[1]]
+        pictures += f'<figure><img style="max-width:100%" src="data:{mime};base64,{data}"><figcaption>{e(name)}' \
+                    f'</figcaption></figure>'
+    pictures = f"<h2>Figures</h2>{pictures}" if pictures else ""
     def number(x):
         return "missing" if x is None else f"{x:.6g}"
 
@@ -373,6 +438,7 @@ padding:4px 8px;text-align:left}}.pass{{color:#1a7f37}}.fail{{color:#cf222e}}</s
 {f"<p class=fail>{e(report['error'])}</p>" if report['error'] else ""}
 <table><tr><th>Metric</th><th>Quantity</th><th>Value</th><th>Reference</th><th>Tolerance</th><th></th></tr>
 {rows}</table>
+{pictures}
 <h2>Steps</h2><table><tr><th>Command</th><th>Exit status</th><th>Time</th></tr>{steps}</table>
 <h2>Provenance</h2><pre>{prov}</pre></body></html>
 """
