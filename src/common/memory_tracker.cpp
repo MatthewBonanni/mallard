@@ -37,7 +37,8 @@ constexpr Rule RULES[] = {
     {"W_cells", false, C::STATE}, {"cfl_local", false, C::STATE}, {"solution", true, C::STATE},
     {"rhs_faces", false, C::MESH}, {"rhs", true, C::STATE}, {"last_good", true, C::STATE},
     {"unflushed", true, C::STATE}, {"T_seed", false, C::STATE},
-    {"cell_scalars", false, C::STATE}, {"cell_epsilon", false, C::STATE}, {"cell_molar_mass", false, C::STATE},
+    {"cell_scalars", false, C::STATE}, {"cell_epsilon", false, C::STATE}, {"cell_entropy", false, C::STATE},
+    {"cell_molar_mass", false, C::STATE},
     {"p_max", false, C::STATE},
     {"vortex_fields", false, C::STATE}, {"derived_fields", false, C::STATE},
     {"positivity_kappa", false, C::STATE}, {"cell_upwind", false, C::STATE},
@@ -47,6 +48,7 @@ constexpr Rule RULES[] = {
     // Faces, gradients and reconstruction buffers
     {"face_solution", false, C::FACES}, {"face_flux", false, C::FACES}, {"face_thermo", false, C::FACES},
     {"face_mdot", false, C::FACES}, {"face_energy_1", false, C::FACES}, {"central_faces", false, C::FACES},
+    {"face_central", false, C::FACES},
     {"gradients", false, C::FACES}, {"viscous_gradients", false, C::FACES}, {"limiters", false, C::FACES},
     {"scalar_", true, C::FACES}, {"image_point_W", false, C::FACES}, {"teno_troubled", true, C::FACES},
     {"teno_n_troubled", false, C::FACES}, {"teno_selection", false, C::FACES}, {"cell_transport", false, C::FACES},

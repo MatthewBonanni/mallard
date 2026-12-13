@@ -68,7 +68,7 @@ fields = ["RHO", "U_X", "P", "T"]
 
 | Table | Required | Topic |
 |---|---|---|
-| `[run]` | yes | [Time stepping](numerics.md#time-step-and-stopping): `cfl` or `dt`, and a stop condition |
+| `[run]` | yes | [Time step](numerics.md#time-step): `cfl` or `dt`, and a [stop condition](running.md#stop-conditions) |
 | `[mesh]`, `[[mesh.curved]]`, `[[periodic]]` | yes | [Meshes](meshes.md) |
 | `[physics]` | yes | [Physics](physics.md); gas mixtures: [Thermochemistry](thermochemistry.md) |
 | `[initialize]` | yes | [Initialization and restarts](initialization.md) |
@@ -577,7 +577,7 @@ An input still being written fails on what it does not have yet: a required key 
 | <a id="w-output-size"></a>`W-OUTPUT-SIZE` | A `[[write_data]]` entry writes a [high-order view](output.md#high-order-view) of more than 10 GB per snapshot. The message gives its size and that of the cell values | Write that entry less often, or set `high_order = false` to write the cell values alone (`mallard post derive --high-order on` can write the view later) |
 | <a id="e-env-gpu-aware-mpi"></a>`E-ENV-GPU-AWARE-MPI` | The build passes device buffers to MPI (`-DMallard_GPU_AWARE_MPI=ON`), but the MPI library says it cannot read device memory (Open MPI's `MPIX_Query_cuda_support`, `MPIX_Query_rocm_support`): the run would crash or read garbage | Load an MPI built with CUDA or ROCm support, or rebuild with `-DMallard_GPU_AWARE_MPI=OFF` ([MPI](parallel.md#mpi)) |
 | <a id="w-env-host-staging"></a>`W-ENV-HOST-STAGING` | A GPU run on several ranks whose halo exchanges copy device buffers to host memory and back: neither NCCL (`[parallel] halo_exchange = "nccl"`) nor GPU-aware MPI | Use NCCL, or rebuild with `-DMallard_ENABLE_NCCL=ON` or `-DMallard_GPU_AWARE_MPI=ON` |
-| <a id="w-env-placement"></a>`W-ENV-PLACEMENT` | Ranks placed so that they waste hardware: several ranks on a GPU, more ranks than GPUs on a node, an idle GPU while others are shared, ranks on CPUs away from their GPU's NUMA node; on CPUs, more threads than cores on a node, or pinned threads of ranks that share cores | One rank per GPU, each bound to the cores next to it ([Running on clusters](parallel.md#running-on-clusters)) |
+| <a id="w-env-placement"></a>`W-ENV-PLACEMENT` | Ranks placed so that they waste hardware: several ranks on a GPU, more ranks than GPUs on a node, an idle GPU while others are shared, ranks on CPUs away from their GPU's NUMA node; on CPUs, more threads than cores on a node, or pinned threads of ranks that share cores | One rank per GPU, each bound to the cores next to it ([GPUs and cores](parallel.md#gpus-and-cores), [the rank report](parallel.md#the-rank-report)) |
 | <a id="w-env-thread-binding"></a>`W-ENV-THREAD-BINDING` | OpenMP builds: ranks with several threads but neither `OMP_PROC_BIND` nor `OMP_PLACES` set, so their threads may migrate between cores | Set `OMP_PROC_BIND=spread` and `OMP_PLACES=threads` |
 
 ### The report as JSON
@@ -783,7 +783,9 @@ A `[[boundaries]]` entry's keys are those its `type` takes (the guide's
 `direction` nor `wall_model`. A key that applies only to some types, or only
 under a condition, says when in `when` (`"type = \"wall_adiabatic\",
 \"wall_isothermal\" or \"wall_heat_flux\""` for `wall_model`, `"an expression
-of the entry reads n or n_m"` for `walls`). A key that takes an expression lists
+of the entry reads n or n_m"` for `walls`). A default that depends on another
+key gives the default for each of its values, `"default_by": {"key": "les.model",
+"defaults": {"vreman": "0.07", "wale": "0.5", ...}}` for `les.C`. A key that takes an expression lists
 the variables it may read, `"expression": {"variables": ["x", "y", "z", "t"]}`,
 with those the case defines (its species, its data's `<name>_<column>`) apart
 in `case_variables`; `mallard input resolve --format json` gives them key by
@@ -793,9 +795,9 @@ entry's data.
 tutorial, and of the inputs of `tools/dev/catalog_inputs/` for the keys none of
 them sets, in 2D and 3D, into [`docs/input-keys/`](../input-keys/), one file per
 key named by its path (percent-encoded outside lowercase letters, digits, `_`, `.`
-and `-`); `for_types`, `required_for` and `alternatives` merge over the inputs,
-so the catalog states the types the inputs cover. CI checks that it is up to
-date, and `tools/dev/input_catalog.py docs`
+and `-`), from builds with HDF5 and CoolProp (it refuses others); `for_types`,
+`required_for` and `alternatives` merge over the inputs, so the catalog states
+the types the inputs cover. CI checks that it is up to date, and `tools/dev/input_catalog.py docs`
 that every key this reference documents is in it and that the defaults it states
 match it. Each key of `docs/input-keys/` also has a `description`, the text of
 its row in the [input reference](../input.md) (Markdown, its links as paths of
