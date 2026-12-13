@@ -1,0 +1,1 @@
+- A thickened flame (`[les.combustion]`) on an fpv table without `delta_L` or `s_L` now says why it needs them: only an fpi table gives the laminar flame. It names the fix: set them, or use an fpi table.
