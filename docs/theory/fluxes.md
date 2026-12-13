@@ -579,6 +579,80 @@ cell of transmissive boundaries, or the interior ones. Since the face mass
 fractions lie in $[0, 1]$ and sum to one, the species fluxes sum to the
 mass flux, and $\rho Y_k$ stays non-negative under the flow's CFL limit.
 
+### Entropy-conservative flux of gas mixtures
+
+`[numerics.hybrid] two_point = "gouasmi"` makes the central part of a gas mixture entropy conservative on the
+cells' values, extending the flux of [Gouasmi et al. 2020](../references.md#gouasmi-2020) from calorically to
+thermally perfect species (`GouasmiFace`, `src/numerics/mixture_entropy_flux.h`). With $\beta = 1/T$, the
+mixture entropy $U = -\rho s$ has the entropy variables and potential
+
+$$
+\begin{equation}
+v_k = \frac{g_k}{T} - \frac{\beta\lvert\mathbf{u}\rvert^2}{2}, \qquad
+\mathbf{v}_\mathbf{m} = \beta\,\mathbf{u}, \qquad v_E = -\beta, \qquad
+\psi = p\,\beta\,u_n = \sum_k R_k\,\rho_k\,u_n,
+\label{eq:mixture-entropy-variables}
+\end{equation}
+$$
+
+with the species' Gibbs energies $g_k/T = G_k(T) + R_k\ln\rho_k + \mathrm{const}$ and
+$G_k = g_k^\circ(T)/T + R_k\ln T$, whose derivative in $\beta$ is the species' internal energy $e_k$. The flux
+
+$$
+\begin{equation}
+\hat F_{\rho Y_k} = \lbrace\rho_k\rbrace_\ln\,\lbrace u_n\rbrace, \qquad
+\hat{\mathbf{F}}_\mathbf{m} = \hat F_\rho\,\lbrace\mathbf{u}\rbrace + \tilde p\,\mathbf{n}, \qquad
+\hat F_E = \sum_k e_k^{*}\,\hat F_{\rho Y_k} + \hat F_\rho\left(\lvert\lbrace\mathbf{u}\rbrace\rvert^2 - \tfrac12\lbrace\lvert\mathbf{u}\rvert^2\rbrace\right) + \tilde p\,\lbrace u_n\rbrace,
+\label{eq:gouasmi-flux}
+\end{equation}
+$$
+
+with $\hat F_\rho = \sum_k \hat F_{\rho Y_k}$, $\tilde p = \lbrace p\beta\rbrace/\lbrace\beta\rbrace$ and the
+mean energies $e_k^{*} = [\![G_k]\!]/[\![\beta]\!]$, satisfies Tadmor's condition
+$[\![\mathbf{v}]\!]\cdot\hat{\mathbf{F}} = [\![\psi]\!]$ exactly for any two states: the log means turn
+$R_k[\![\ln\rho_k]\!]\hat F_{\rho Y_k}$ into $R_k[\![\rho_k]\!]\lbrace u_n\rbrace$, $\tilde p$ cancels the rest of
+$[\![\psi]\!]$, and $e_k^{*}$ absorbs $[\![G_k]\!]$. For constant $c_{v,k}$, $e_k^{*} = c_{v,k}/\lbrace\beta\rbrace_\ln + e_{0,k}$,
+Gouasmi et al.'s flux, which for one species is [Chandrashekar's](../references.md#chandrashekar-2013). With NASA polynomials $e_k^{*}$ is the mean of
+$e_k$ over $\beta$ between the two states. Where $\lvert[\![\beta]\!]\rvert$ falls below $10^{-5}$ of
+$\beta^L + \beta^R$ ($10^{-2}$ in single precision), $[\![G_k]\!]$ loses its digits, and the mean of the two
+$e_k$ replaces it. That mean is within $O([\![\beta]\!]^2)$, and Tadmor's condition then holds to $O([\![\beta]\!]^3)$,
+below round-off. The momentum flux keeps Jameson's form, so the kinetic energy changes only by the pressure work
+$\tilde p\,[\![u_n]\!]$.
+
+The species fluxes replace the upwinded ones in the central part: each face's mass flux at its points is
+$(1 - \phi_f)\hat F_\rho + \phi_f\hat F^\mathrm{Riemann}_\rho$, eq. $\eqref{eq:species-fluxes}$ upwinds only the
+Riemann part, and `GouasmiSpeciesFunctor` adds $(1 - \phi_f)\hat F_{\rho Y_k}$, so the species fluxes still sum to
+the mass flux. The entropy variables are singular where a species is absent ($\rho_k = 0$): its log mean, and so
+its central flux, vanishes when it is absent from either side. The central part therefore moves no gas across an
+interface between gases with no species in common; there the dissipation carries it.
+
+With `dissipation = "entropy_stable"` the Riemann part on interior faces becomes
+
+$$
+\begin{equation}
+\hat{\mathbf{F}} = \hat{\mathbf{F}}_\mathrm{EC} - \tfrac12\,\phi_f\,\lambda\,\mathbf{H}\,[\![\mathbf{v}]\!],
+\qquad \lambda = \max_{L,R}\left(\lvert u_n\rvert + a\right),
+\label{eq:gouasmi-dissipation}
+\end{equation}
+$$
+
+with the cells' jump $[\![\mathbf{v}]\!]$ and $\mathbf{H} = \partial\mathbf{U}/\partial\mathbf{v}$ at parameters of the mean
+state. These are $\lbrace\rho_k\rbrace_\ln$ for the species' densities, $\lbrace\mathbf{u}\rbrace$,
+$\lbrace\beta\rbrace$, $\lbrace e_k\rbrace$ and $\lbrace c_v\rbrace$. $\mathbf{H}[\![\mathbf{v}]\!]$ costs $O(N_s)$ without
+forming $\mathbf{H}$. For any positive parameters
+
+$$
+\begin{equation}
+[\![\mathbf{v}]\!]\cdot\mathbf{H}[\![\mathbf{v}]\!] = \sum_k \frac{R_k\,\delta\rho_k^2}{\lbrace\rho_k\rbrace_\ln} + \rho\,\beta\lvert\delta\mathbf{u}\rvert^2 + \frac{\rho\,c_v\,\delta\beta^2}{\beta^2} \ge 0,
+\label{eq:gouasmi-dissipation-sign}
+\end{equation}
+$$
+
+so every face dissipates entropy. With the log means as parameters, the species term
+$\lbrace\rho_k\rbrace_\ln R_k[\![\ln\rho_k]\!]/R_k$ is $[\![\rho_k]\!]$ exactly, finite where a species is absent, and the
+species part is local Lax-Friedrichs's. Unlike the single gas's, this dissipation is scalar and takes the cells'
+jump, first order where the sensor fires, because the species' face values exist only inside the species flux.
+
 ## Double flux
 
 A conservative scheme for a mixture whose $\gamma$ varies across a contact

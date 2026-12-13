@@ -478,6 +478,19 @@ TEST(ConjugateTest, DistributedCurvedRunIsTheSerialRun) {
                                        "radius = 1.5\n"));
 }
 
+// A check's estimates for other rank counts partition the flow's cells alone,
+// as the run does. Fails if they partition the whole file's mesh, solids included.
+TEST(ConjugateTest, CheckPartitionsTheFlowAlone) {
+    if (comm::size() > 1) GTEST_SKIP() << "serial estimate";
+    const std::string mesh = write_temp_shared("mallard_cht_strip_16.msh", strip(16));
+    CheckOptions options;
+    options.ranks = 2;
+    Solver solver;
+    const CheckReport r = solver.check(parse_toml(composite_wall(mesh, "n_steps = 1\ncfl = 0.8\n")), options);
+    ASSERT_TRUE(r.setup_done);
+    EXPECT_EQ(r.target_owned, r.n_cells / 2);
+}
+
 // The input's mistakes are errors that name the key. Fails if one of them
 // runs instead.
 TEST(ConjugateTest, InputMistakesAreReported) {
