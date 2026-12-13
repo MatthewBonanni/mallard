@@ -1,6 +1,6 @@
 {
  "default": "[]",
- "description": "Forces besides drag and gravity (`\"solid\"`): any of `\"pressure_gradient\"` (in place of the buoyancy), `\"added_mass\"`, `\"saffman_lift\"`, default none",
+ "description": "Forces besides drag and gravity (`\"solid\"`): any of `\"pressure_gradient\"` (in place of the buoyancy), `\"added_mass\"`, `\"saffman_lift\"`, `\"thermophoresis\"`, default none",
  "dims": [
   2,
   3
@@ -14,6 +14,7 @@
  "values": [
   "added_mass",
   "pressure_gradient",
-  "saffman_lift"
+  "saffman_lift",
+  "thermophoresis"
  ]
 }

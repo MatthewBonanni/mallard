@@ -264,7 +264,7 @@ def main():
         listed = subprocess.run(["git", "ls-files", "src", "test"], cwd=root, capture_output=True, text=True,
                                 check=True).stdout.split()
         files = [os.path.join(root, f) for f in listed
-                 if f.endswith((".cpp", ".h", ".hpp")) and not f.startswith("src/external/")]
+                 if f.endswith((".cpp", ".h", ".hpp"))]
     problems = [p for f in files for p in check(f, root)]
     for p in problems:
         print(p)

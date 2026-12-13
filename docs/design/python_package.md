@@ -42,11 +42,54 @@ tests in `test/python` pin.
 ## Dependencies
 
 numpy is the only required dependency. Heavier ones are extras of the same
-distribution, installed only by those who need them: `mallard-python[mpi]` (mpi4py,
-for the bindings under MPI), and others as the bindings need them. A
-post-processing wheel of `mallard-python` without the extension comes first
-([#792](https://github.com/MatthewBonanni/mallard/issues/792)); wheels with the
-compiled extension follow with #345.
+distribution, installed only by those who need them: `mallard-python[xarray]`
+(`File.to_xarray()`), `mallard-python[mpi]` (mpi4py, for the bindings under
+MPI), and others as the bindings need them; the code that needs one imports it
+when called, and says which extra to install.
+
+## Wheels
+
+Two distributions ship as wheels on PyPI, built from one build of Mallard by
+`docker/wheel.sh` in `release.yml` and uploaded once the release is tagged:
+
+- `mallard-python` ([#792](https://github.com/MatthewBonanni/mallard/issues/792)):
+  the package with `libmallard2d` and `libmallard3d` beside its modules, for
+  machines that only read output.
+- `mallard-solver` ([#1836](https://github.com/MatthewBonanni/mallard/issues/1836)):
+  the shortest install of Mallard. Its package, `mallard_solver`
+  (`tools/solver`), holds `bin/mallard2d`, `bin/mallard3d` and
+  `share/mallard` as `cmake --install` lays it out, where the solvers find
+  their templates and key catalog (`bin/../share/mallard`). It depends on
+  `mallard-python` of its version, so `import mallard` works too, and the two
+  never install the same file.
+
+The commands `mallard`, `mallard2d` and `mallard3d` are console entry points of
+`mallard_solver`, which imports only `os` and `sys`, not numpy or the reader.
+They `exec` the solver, so signals and exit statuses are the solver's;
+`mallard` runs `mallard2d` with `argv[0]` `mallard`, which makes it the front
+end that runs the solver of the case's dimension from its own directory.
+
+The solvers run on one node, CPU only: OpenMP on Linux, Kokkos' Threads on
+macOS (Apple Clang has no OpenMP). No MPI: the portable binaries carry an MPI
+that a site's of the same ABI replaces through `LD_LIBRARY_PATH`, but
+auditwheel renames the libraries a wheel carries, which defeats that;
+building against the `mpich` wheel of PyPI, as mpi4py does, is the way to add
+it. Kokkos, HDF5 (static, with its deflate filter, installed first so that
+CGNS finds it) and CGNS are linked in, the pinned releases, never the
+system's. Kokkos fixes the CPU target at compile time: on x86-64 the solvers
+are built for x86-64 and for x86-64-v3 (`bin-x86-64-v3`), and
+`mallard_solver.bin_dir()` picks by the CPU's features in `/proc/cpuinfo`;
+arm64 needs one build. Both libraries and solvers link nothing but the C and
+C++ runtimes: on Linux auditwheel carries the OpenMP runtime and checks the
+rest against the manylinux_2_28 policy, and on macOS the script checks that
+the binaries link only `/usr/lib`.
+
+With no extension module, one wheel per platform serves every Python, tagged
+`py3-none-<platform>`: manylinux_2_28 for x86-64 and aarch64 and macOS 14 on
+arm64. The package runs the `mallard` first on `PATH` and looks for the
+library next to it before its own, so commands and reads use one release when
+another install comes first. Wheels with the compiled extension follow with
+#345, as extras of `mallard-python`.
 
 ## Performance
 
@@ -111,3 +154,77 @@ each array) and `pvbatch`:
   returns: the 8M-cell snapshot returns 996 MB and peaks at 1,033 MB (1,532 MB
   before #794, 1,398 MB in `pvbatch`). Opening an XDMF series reads its mesh
   topology in parts (231 MB instead of 655 MB for 8M hexahedra).
+
+### Post-processing tasks
+
+Three typical tasks, on an Apple M4 Pro (48 GB, macOS 27.2.1), ParaView 6.2.1
+(its macOS binary), Python 3.13 with numpy 2.5, and a Release build (Kokkos
+Threads, MPI, HDF5 2.2.0 and zlib), the same cases as above but the 8M-cell one,
+with the PVTU series written on 3 ranks:
+
+- **Read a field:** `RHO` of the last snapshot.
+- **Time series at a point:** `RHO` at a point at every snapshot. The package
+  finds the cell whose vertex average is nearest (`geometry().vertex_averages()`)
+  and reads each snapshot; `pvbatch` updates `ProbeLocation` at each time. The
+  point is a cell's center, so both take the same cell.
+- **Time average:** the time average of `RHO`, cell by cell. The package sums the
+  snapshots in time order and divides by their count; `pvbatch` uses
+  `TemporalStatistics` (average only).
+
+Each figure is the best of 3 fresh processes on one thread, warm page cache, on
+a machine shared with other work: the times are short runs and vary by about
+10% (once 2x) between repeats. Package / `pvbatch`:
+
+| Mesh | Format | Task | In the script (s) | Whole script (s) | Peak memory (MB) |
+|---|---|---|---|---|---|
+| 2D, 115k triangles | VTKHDF | field | 0.13 / 0.08 | 0.22 / 7.32 | 51 / 339 |
+| 2D, 115k triangles | VTKHDF | probe | 0.14 / 0.16 | 0.23 / 7.01 | 72 / 390 |
+| 2D, 115k triangles | VTKHDF | average | 0.13 / 0.09 | 0.21 / 6.73 | 51 / 365 |
+| 2D, 115k triangles | XDMF | field | 0.13 / 0.16 | 0.23 / 7.77 | 55 / 340 |
+| 2D, 115k triangles | XDMF | probe | 0.15 / 0.50 | 0.23 / 7.83 | 73 / 399 |
+| 2D, 115k triangles | XDMF | average | 0.13 / 0.50 | 0.21 / 8.47 | 54 / 382 |
+| 2D, 115k triangles | PVTU | field | 0.15 / 0.09 | 0.27 / 8.61 | 46 / 336 |
+| 2D, 115k triangles | PVTU | probe | 0.15 / 0.25 | 0.23 / 7.14 | 68 / 389 |
+| 2D, 115k triangles | PVTU | average | 0.13 / 0.21 | 0.20 / 7.06 | 47 / 369 |
+| 2D, 1M quadrilaterals | VTKHDF | field | 0.13 / 0.09 | 0.20 / 6.82 | 81 / 399 |
+| 2D, 1M quadrilaterals | VTKHDF | probe | 0.28 / 0.86 | 0.35 / 7.72 | 296 / 640 |
+| 2D, 1M quadrilaterals | VTKHDF | average | 0.13 / 0.23 | 0.20 / 8.14 | 89 / 581 |
+| 2D, 1M quadrilaterals | XDMF | field | 0.14 / 0.85 | 0.22 / 8.06 | 111 / 459 |
+| 2D, 1M quadrilaterals | XDMF | probe | 0.34 / 4.36 | 0.42 / 12.04 | 333 / 886 |
+| 2D, 1M quadrilaterals | XDMF | average | 0.17 / 3.95 | 0.27 / 12.50 | 118 / 827 |
+| 2D, 1M quadrilaterals | PVTU | field | 0.15 / 0.23 | 0.24 / 9.11 | 62 / 437 |
+| 2D, 1M quadrilaterals | PVTU | probe | 0.33 / 0.72 | 0.42 / 8.60 | 293 / 722 |
+| 2D, 1M quadrilaterals | PVTU | average | 0.15 / 0.39 | 0.23 / 7.86 | 62 / 695 |
+| 3D, 1M hexahedra | VTKHDF | field | 0.17 / 0.11 | 0.29 / 7.88 | 81 / 430 |
+| 3D, 1M hexahedra | VTKHDF | probe | 0.43 / 1.35 | 0.51 / 8.61 | 449 / 752 |
+| 3D, 1M hexahedra | VTKHDF | average | 0.14 / 0.20 | 0.24 / 7.40 | 89 / 666 |
+| 3D, 1M hexahedra | XDMF | field | 0.15 / 1.35 | 0.23 / 8.48 | 118 / 497 |
+| 3D, 1M hexahedra | XDMF | probe | 0.47 / 7.01 | 0.54 / 13.95 | 470 / 1122 |
+| 3D, 1M hexahedra | XDMF | average | 0.14 / 6.63 | 0.21 / 13.47 | 125 / 1040 |
+| 3D, 1M hexahedra | PVTU | field | 0.14 / 0.15 | 0.22 / 6.71 | 63 / 491 |
+| 3D, 1M hexahedra | PVTU | probe | 0.45 / 0.89 | 0.54 / 7.73 | 450 / 825 |
+| 3D, 1M hexahedra | PVTU | average | 0.15 / 0.54 | 0.23 / 7.25 | 63 / 759 |
+
+![Whole script's wall time and peak memory of each task, the package against pvbatch, on a log scale: the package's scripts take 0.2-0.5 s and pvbatch's 7-14 s; the package peaks at 46-470 MB, pvbatch at 336-1122 MB](../images/design/python_read-light.svg#gh-light-mode-only)
+![Whole script's wall time and peak memory of each task, the package against pvbatch, on a log scale: the package's scripts take 0.2-0.5 s and pvbatch's 7-14 s; the package peaks at 46-470 MB, pvbatch at 336-1122 MB](../images/design/python_read-dark.svg#gh-dark-mode-only)
+
+- **Same values.** Every task's result is identical bit for bit to `pvbatch`'s
+  in all 27 cases: the field, the probe's time series and the time average.
+- **Whole scripts.** The package's take 0.20-0.54 s, `pvbatch`'s 6.7-14 s, of
+  which 6.5-7 s is starting `pvbatch` before the script's first line: 14-64x
+  faster end to end.
+- **In the script.** ParaView reads one VTKHDF field faster (0.08-0.11 s
+  against 0.13-0.17 s, most of the package's being the library's load and
+  `mallard.open`), and the small PVTU one; the package reads the 1M-cell PVTU
+  and every XDMF field as fast or faster. Over a series the package is faster
+  in every case but the smallest VTKHDF average: the probe 1.1-15x, the average
+  1.4-47x (XDMF most, where ParaView's reader takes as long at each time as for
+  the first).
+- **Memory.** The package peaks at 46-125 MB for a field or an average and
+  `pvbatch` at 336-1,040 MB. The probe costs the package the geometry and its
+  vertex averages (296-470 MB for 1M cells): a partial read of one cell per
+  snapshot would avoid it.
+- **VTU and PVTU without a copy.** Converting each VTU array straight into the
+  result and appending PVTU pieces in place (this benchmark's change) takes the
+  3D PVTU snapshot's geometry, `RHO` and `U` from 296 to 170 MB and `RHO` alone
+  from 91 to 59 MB, with identical values.

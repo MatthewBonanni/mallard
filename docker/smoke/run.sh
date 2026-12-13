@@ -44,6 +44,15 @@ for dim in 2 3; do
     if [ "$dim" = 2 ] && ls "$prefix"/lib*/libmallard2d.* > /dev/null 2>&1; then
         (cd "$work" && python3 "$here/check.py" "$tools" python "$case/solut/sod")
     fi
+    # Deflated VTKHDF, written and read back through the installation's HDF5: the same values bit for bit
+    if [ "$dim" = 2 ] && [ -f "$case/solut/sod.vtkhdf" ]; then
+        zcase="$work/examples/sod_zlib"
+        cp -R "$share/examples/sod" "$zcase"
+        echo 'compression = "zlib"' >> "$zcase/input.toml"
+        (cd "$zcase" && run sod_zlib "$bin/mallard" -i input.toml)
+        python3 "$here/check.py" "$tools" sod "$zcase/solut/sod"
+        (cd "$zcase" && run diff_zlib "$bin/mallard" diff "$case/solut/sod.vtkhdf" "$zcase/solut/sod.vtkhdf")
+    fi
 done
 
 links_mpi() { { ldd "$1" || otool -L "$1"; } 2> /dev/null | grep -q libmpi; }
