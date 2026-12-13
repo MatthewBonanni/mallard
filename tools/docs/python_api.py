@@ -30,8 +30,8 @@ GUIDES = [ROOT / "docs" / "guide" / "python.md", ROOT / "docs" / "guide" / "api_
 CONSTRUCTED = {"Session"}
 # Names of __all__ that are not in SECTIONS: modules, which have sections of their own
 MODULES = {"post": "`mallard.post`", "__version__": None}
-# Modules outside this reference (the scripts' readers in tools/)
-OTHER_MODULES = {"vtu", "vtkhdf", "h5", "tables", "stencils", "restart"}
+# Modules outside this reference: the scripts' readers in tools/, and campaign (docs/guide/campaigns.md)
+OTHER_MODULES = {"vtu", "vtkhdf", "h5", "tables", "stencils", "restart", "campaign"}
 BEGIN, END = "<!-- BEGIN GENERATED reference -->", "<!-- END GENERATED reference -->"
 
 # (section, module, prefix, names), in the order of the page
