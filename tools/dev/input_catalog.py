@@ -11,10 +11,12 @@ a few cells per direction (each check takes seconds; inputs whose mesh file is n
 in the repository are skipped) and
 merges what setup recorded into docs/input-keys/, one file per key path: its type,
 physical dimension (and the unit of a plain number, when not SI), default (as TOML
-text), that it is required, or what leaving it out means ("unset": a key with no
-default, whose absence turns its feature off or lets the run choose), the accepted values, a
-table's form (table, array of tables, or named: a table any input shows reading a key it lacks
-is a table), the variables of the expressions it takes (without those of one case's species or
+text) or, for a default that depends on another key, the default for each of its
+values ("default_by": les.C's by les.model), that it is required, or what leaving
+it out means ("unset": a key with no default, whose absence turns its feature off
+or lets the run choose), the accepted values, a table's form (table, array of
+tables, or named: a table any input shows reading a key it lacks is a table), the
+variables of the expressions it takes (without those of one case's species or
 data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup
 read it, the inputs that set it, and what setup records besides (path, references,
 for_types, required_for, alternatives, models: docs/guide/input_files.md#the-key-catalog;
@@ -123,6 +125,9 @@ def merge(merged, keys, dim, source, untyped):
                 m[field] = entry[field]
         if "models" in entry:
             m["models"] = {**m.get("models", {}), **entry["models"]}
+        if "default_by" in entry:
+            by = m.setdefault("default_by", {"key": entry["default_by"]["key"], "defaults": {}})
+            by["defaults"].update(entry["default_by"]["defaults"])
         for field in ("values", "for_types", "required_for"):
             if field in entry:
                 m[field] = sorted(set(m.get(field, [])) | set(entry[field]))
@@ -148,6 +153,9 @@ def finish(merged, untyped):
         if field == "for_types":
             merged[key].pop("required_for", None)
     for m in merged.values():
+        if "default_by" in m:  # each case's default is its own value of the other key's
+            m.pop("default", None)
+            m.pop("defaults_by_dim", None)
         m["dims"].sort()
         m["set_in"].sort()
         by_dim = m.pop("expression_by_dim", None)
@@ -160,17 +168,22 @@ def finish(merged, untyped):
                 m["expression_by_dim"] = by_dim
 
 
-def require_hdf5(mallard):
-    """Defaults that depend on the build (write_data's format) are the HDF5 builds' ones."""
+def require_build(mallard):
+    """The HDF5 builds' defaults (write_data's format differs without), and CoolProp, without which the
+    inputs of named liquids stop at setup and their remaining keys go unrecorded."""
     out = subprocess.run([str(Path(mallard).resolve()), "version", "--format", "json"],
                          capture_output=True, text=True, check=True).stdout
-    if not json.loads(out)["build"]["hdf5"]:
+    build = json.loads(out)["build"]
+    if not build["hdf5"]:
         sys.exit(f"{mallard} is built without HDF5, whose defaults differ: build with -DMallard_ENABLE_HDF5=ON")
+    if not build.get("coolprop"):
+        sys.exit(f"{mallard} is built without CoolProp, without which the inputs of named liquids "
+                 "(particles.liquid.fluid) lose their keys: build with -DMallard_ENABLE_COOLPROP=ON")
 
 
 def build(args):
-    require_hdf5(args.mallard_2d)
-    require_hdf5(args.mallard_3d)
+    require_build(args.mallard_2d)
+    require_build(args.mallard_3d)
     merged, untyped = {}, set()
     with tempfile.TemporaryDirectory() as tmp:
         for path, dim in inputs():
