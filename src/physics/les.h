@@ -48,8 +48,8 @@ struct LES {
     // The models' velocity gradients from the reconstruction's central polynomials (TENO) in its smooth cells
     bool reconstruction_gradients = false;
 
-    /** @brief The [les] table of an input (see in_input). */
-    static LES from_input(const Input & input);
+    /** @brief The [les] table of an input (see in_input); species: a mixture or flamelet gas, which reads Sc_t. */
+    static LES from_input(const Input & input, bool species);
 
     static bool in_input(const Input & input) { return input.contains("les"); }
 
