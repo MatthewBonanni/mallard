@@ -1,5 +1,5 @@
 # For the key catalog only (tools/dev/input_catalog.py): compressed snapshots and
-# restart files, and snapshots written whole, of an advected density wave.
+# restart files, snapshots written whole, of an advected density wave, and probes over a region and turned about a pivot.
 
 [run]
 n_steps = 10
@@ -51,3 +51,18 @@ interval = 10
 format = "restart"
 compression = "zlib"
 chunk_cells = 4096
+
+[[probes]]
+name = "turned"
+type = "line"
+start = [0.25, 0.5, 0.5]
+end = [0.75, 0.5, 0.5]
+n_points = 4
+fields = ["P"]
+rotate = {axis = [0.0, 0.0, 1.0], angle = 30.0}
+pivot = [0.5, 0.5, 0.5]
+
+[[probes]]
+name = "ball"
+fields = ["P"]
+region = {type = "sphere", center = [0.5, 0.5, 0.5], radius = 0.2}

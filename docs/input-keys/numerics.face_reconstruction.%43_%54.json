@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#numericsface_reconstruction",
+ "for_types": [
+  "TENO"
+ ],
  "set_in": [],
  "type": "number",
  "unset": "adaptive cutoff from the troubled-cell measure"

@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#wall-models-wall_model",
+ "for_types": [
+  "wall_isothermal"
+ ],
  "form": "table",
  "set_in": [
   "examples/channel_wmles/lm2000.toml",

@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  ""
+ ],
+ "references": "zones",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"
  ]

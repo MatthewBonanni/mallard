@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#particleswalls",
+ "for_types": [
+  "solid"
+ ],
  "form": "array",
  "set_in": [
   "examples/particle_bounce/input.toml",

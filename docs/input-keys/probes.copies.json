@@ -6,6 +6,9 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  ""
+ ],
  "set_in": [
   "examples/moving_heaters/input.toml"
  ],
@@ -13,5 +16,10 @@
  "values": [
   "combined",
   "each"
+ ],
+ "with": [
+  {
+   "key": "region"
+  }
  ]
 }

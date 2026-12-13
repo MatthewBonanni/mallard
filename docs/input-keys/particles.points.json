@@ -6,6 +6,11 @@
   3
  ],
  "docs": "docs/input.md#particles",
+ "for_types": [
+  "droplet",
+  "solid",
+  "tracer"
+ ],
  "required": true,
  "set_in": [
   "examples/particle_bounce/input.toml",

@@ -6,6 +6,9 @@
   3
  ],
  "docs": "docs/input.md#numericsface_reconstruction",
+ "for_types": [
+  "TENO"
+ ],
  "set_in": [
   "examples/double_mach/input.toml",
   "examples/explosion_3d/input.toml",
@@ -14,6 +17,7 @@
   "examples/noh_axisymmetric/input.toml",
   "examples/particle_centrifuge/input.toml",
   "examples/particle_cloud/input.toml",
+  "examples/particle_clustering/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/pulsed_jet/input.toml",
   "examples/riemann_2d/input.toml",

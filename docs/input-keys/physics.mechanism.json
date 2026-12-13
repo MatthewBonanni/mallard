@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#physics",
+ "for_types": [
+  "euler",
+  "navier_stokes"
+ ],
  "required": true,
  "set_in": [
   "examples/autoignition_2d/input.toml",

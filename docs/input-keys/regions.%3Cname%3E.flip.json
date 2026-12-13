@@ -2,9 +2,17 @@
  "default": "false",
  "description": "(surfaces and curves) `true` reverses the side they face (below)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "annulus",
+  "box",
+  "disk",
+  "rectangle",
+  "where"
+ ],
  "set_in": [],
  "type": "bool"
 }

@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#physics",
+ "for_types": [
+  "navier_stokes"
+ ],
  "required": true,
  "set_in": [
   "examples/premixed_flame/fpi/input.toml",

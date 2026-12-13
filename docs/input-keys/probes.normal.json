@@ -1,0 +1,15 @@
+{
+ "description": "(`cut_plane`; 3D `circle`, `arc`) The normal of the plane",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#probes",
+ "for_types": [
+  "cut_plane"
+ ],
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+ ],
+ "type": "array"
+}

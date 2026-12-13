@@ -6,6 +6,7 @@
  ],
  "docs": "docs/input.md#sources",
  "form": "table",
+ "references": "regions",
  "set_in": [
   "examples/hot_gas_regions/input.toml",
   "examples/moving_heaters/input.toml",

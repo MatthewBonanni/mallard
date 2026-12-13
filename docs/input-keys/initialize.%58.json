@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#initialize",
+ "for_types": [
+  "analytical",
+  "constant"
+ ],
  "form": "named",
  "set_in": [
   "examples/droplet_turbulence/input.toml",

@@ -772,7 +772,20 @@ under a condition, says when in `when` (`"type = \"wall_adiabatic\",
 \"wall_isothermal\" or \"wall_heat_flux\""` for `wall_model`, `"an expression
 of the entry reads n or n_m"` for `walls`). A default that depends on another
 key gives the default for each of its values, `"default_by": {"key": "les.model",
-"defaults": {"vreman": "0.07", "wale": "0.5", ...}}` for `les.C`. A key that takes an expression lists
+"defaults": {"vreman": "0.07", "wale": "0.5", ...}}` for `les.C`. A key whose
+values name things the case defines elsewhere says what in `references`:
+`regions` (of `[regions]` or the mesh), `zones` (boundary zones), `species`,
+`fields` (output fields, as `mallard list fields` lists them),
+`particle_fields` or `field_products` (`"A*B"`); a field list is an `array`
+whose `references` is `fields` (`write_data.fields`, `probes.fields`,
+`statistics.spectra.fields`). A key of a table that has a `type` lists the
+values of that type its entry had where the setup read it, `for_types` (`""`
+for an entry without one); in `docs/input-keys/`, a type in no key's
+`for_types` of its table is one no input exercises, whose keys are unknown
+rather than unread. A key the setup reads only when its entry sets another, or another's value,
+says which in `with`, any one of them sufficing: `[{"key": "region"}]` for
+`probes.copies`, `[{"key": "reductions", "value": "moment"}]` for
+`probes.moment_center`. A key that takes an expression lists
 the variables it may read, `"expression": {"variables": ["x", "y", "z", "t"]}`,
 with those the case defines (its species, its data's `<name>_<column>`) apart
 in `case_variables`; `mallard input resolve --format json` gives them key by
@@ -802,6 +815,12 @@ input.toml` shows the catalog of one case (what `--catalog` writes, with
 whether the input sets each key, read without the mesh; an optional table the
 input does not set, as `[boundaries.turbulence]`, has the `type` and `form` of
 the general catalog), and a section keeps one table or key path.
+A required key the input leaves out stops the setup's reads of its part of the
+input there; to list the keys after it, `mallard list keys input.toml` reads the
+input again with a stand-in value for it, and so on past each missing key, and
+lists each such key as `required` and not `set` (`triggers.when` and
+`triggers.do` of an empty `[[triggers]]` entry). A missing key with accepted
+`values` gets no stand-in: its value decides which keys apply.
 For an input still being written it lists the keys of the reads that
 completed, with exit status 0 when the only errors are
 [missing pieces](#diagnostics); its JSON then has `complete: false`, `missing`

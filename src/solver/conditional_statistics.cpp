@@ -212,6 +212,7 @@ void ConditionalStatistics::read(const Input & entry, uint32_t index, uint64_t i
     interval = find_value_or<uint64_t>(entry, "interval", interval_in);
     if (interval == 0) throw InputError(key + ".interval must be positive.");
     t_start = find_real_or(entry, "t_start", dim::time, t_start_in);
+    record_reference(key + ".on", "fields");
     on = strings(entry, "on");
     if (on.empty() || on.size() > 2) {
         throw InputError(key + ".on: give one variable (a PDF) or two (a joint PDF), such as \"MIXTURE_FRACTION\".");
@@ -269,6 +270,7 @@ void ConditionalStatistics::read(const Input & entry, uint32_t index, uint64_t i
         if (!(hi[v] > lo[v])) throw InputError(key + ".range of " + on[v] + ": high must exceed low.");
     }
 
+    record_reference(key + ".fields", "fields");
     fields = find_value_or<std::vector<std::string>>(entry, "fields", {});
     for (size_t i = 0; i < fields.size(); i++) {
         if (std::find(fields.begin(), fields.begin() + long(i), fields[i]) != fields.begin() + long(i)) {

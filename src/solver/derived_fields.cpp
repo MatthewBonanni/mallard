@@ -211,6 +211,8 @@ Settings Settings::from_input(const Input & input, const Euler & physics, const 
         fuel_default = z.fuel_species;
         oxidizer_default = z.oxidizer_species;
     }
+    record_reference("output.mixture.fuel_species", "species");
+    record_reference("output.mixture.oxidizer_species", "species");
     s.fuel_species = species_of(table, "fuel_species", *mixture, fuel_default);
     s.oxidizer_species = species_of(table, "oxidizer_species", *mixture, oxidizer_default);
     if (s.fuel_species >= 0) weights(FUEL, static_cast<uint32_t>(s.fuel_species)) = 1.0_r;
@@ -231,6 +233,7 @@ Settings Settings::from_input(const Input & input, const Euler & physics, const 
                                         .docs = DOCS});
         }
         if (by_species) {
+            record_reference("output.mixture.progress.species", "species");
             const auto names = find_value<std::vector<std::string>>(progress, "species");
             if (names.empty()) throw InputError(key + ".species lists no species.");
             const rtype burnt = find_real_or(progress, "burnt", dim::none, 1.0_r);

@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "cartesian"
+ ],
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_les/input.toml",

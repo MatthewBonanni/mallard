@@ -9,6 +9,9 @@
    "t"
   ]
  },
+ "for_types": [
+  "disk"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"

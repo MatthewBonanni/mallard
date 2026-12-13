@@ -6,6 +6,15 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  "",
+  "arc",
+  "circle",
+  "curve",
+  "line",
+  "plane",
+  "polyline"
+ ],
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",
@@ -15,6 +24,8 @@
   "examples/taylor_couette_rotating/inertial.toml",
   "examples/taylor_couette_rotating/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/3d/compressed_output.toml",
   "tutorials/wedge/input.toml"
  ],
  "type": "integer"

@@ -4,6 +4,9 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "circle"
+ ],
  "set_in": [
   "examples/taylor_couette_rotating/inertial.toml",
   "examples/taylor_couette_rotating/input.toml",

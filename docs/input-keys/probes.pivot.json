@@ -5,5 +5,19 @@
   3
  ],
  "docs": "docs/input.md#probes",
- "set_in": []
+ "for_types": [
+  "line"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/3d/compressed_output.toml"
+ ],
+ "with": [
+  {
+   "key": "rotate"
+  },
+  {
+   "key": "scale"
+  }
+ ]
 }

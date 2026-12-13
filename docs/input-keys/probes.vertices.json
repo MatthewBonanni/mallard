@@ -1,0 +1,13 @@
+{
+ "description": "(`polyline`) The vertices [m]",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#probes",
+ "for_types": [
+  "polyline"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+ ]
+}

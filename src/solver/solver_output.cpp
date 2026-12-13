@@ -72,6 +72,7 @@ void Solver::read_output() {
     if (contains_optional(input, "forces")) {
         for (const auto & entry : find_value<std::vector<Input>>(input, "forces")) {
             ForceMonitor monitor;
+            record_reference("forces.zone", "zones");
             monitor.zone = find_value<std::string>(entry, "zone");
             monitor.line = line_of(entry, "zone");
             monitor.interval = find_value_or<uint64_t>(entry, "interval", 1);

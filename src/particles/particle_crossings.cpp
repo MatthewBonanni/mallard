@@ -74,6 +74,7 @@ std::vector<Particles::CrossingEntry> Particles::crossing_entries(const Input & 
             regions.get(e.at("region"), c.where + ".region");
             if (!tally) {
                 std::vector<std::string> names;
+                record_reference("particles.crossings.fields", "particle_fields");
                 if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
                 c.fields = resolve_fields(names, c.where + ".fields", line_of(e, "fields"), DOCS);
             }

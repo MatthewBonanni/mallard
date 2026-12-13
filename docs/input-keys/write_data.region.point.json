@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "cut_plane"
+ ],
  "required": true,
  "set_in": [
   "examples/droplet_turbulence/input.toml",

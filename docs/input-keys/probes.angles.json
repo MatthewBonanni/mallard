@@ -1,0 +1,13 @@
+{
+ "description": "(`arc`) `[start, end]` in degrees",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#probes",
+ "for_types": [
+  "arc"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+ ]
+}

@@ -50,6 +50,12 @@
    "theta"
   ]
  },
+ "for_types": [
+  "farfield",
+  "inlet_mass_flow",
+  "inlet_state",
+  "wall_isothermal"
+ ],
  "required": true,
  "set_in": [
   "examples/average_outlet/input.toml",

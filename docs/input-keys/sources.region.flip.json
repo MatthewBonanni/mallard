@@ -5,6 +5,10 @@
   2
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "rectangle",
+  "where"
+ ],
  "set_in": [],
  "type": "bool"
 }

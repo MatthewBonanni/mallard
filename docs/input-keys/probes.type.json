@@ -9,7 +9,9 @@
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",
   "examples/taylor_couette_rotating/inertial.toml",
-  "examples/taylor_couette_rotating/input.toml"
+  "examples/taylor_couette_rotating/input.toml",
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/3d/compressed_output.toml"
  ],
  "type": "string",
  "unset": "point or line, from point or start and end",

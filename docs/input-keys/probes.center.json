@@ -1,0 +1,14 @@
+{
+ "description": "(`circle`, `arc`) The center [m] and the radius [m]",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#probes",
+ "for_types": [
+  "arc",
+  "circle"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+ ]
+}

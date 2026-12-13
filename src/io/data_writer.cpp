@@ -180,6 +180,7 @@ DataWriter::Settings DataWriter::read(const Input & input) {
     }
     const bool restart = out.format == DataFormat::RESTART;
     if (input.contains("particle_fields")) {
+        record_reference("write_data.particle_fields", "particle_fields");
         out.particle_fields = find_value<std::vector<std::string>>(input, "particle_fields");
         out.particles = true;
     }
@@ -195,6 +196,7 @@ DataWriter::Settings DataWriter::read(const Input & input) {
             throw missing_key(input, "write_data.fields",
                               "Add fields = [\"RHO\", \"U\", \"P\"], for example, or particle_fields for particles");
         }
+        record_reference("write_data.fields", "fields");
         out.fields = find_value<std::vector<std::string>>(input, "fields");
         if (out.fields.empty()) {
             throw InputError({.key = "write_data.fields",

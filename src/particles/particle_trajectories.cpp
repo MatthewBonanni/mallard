@@ -89,6 +89,7 @@ std::vector<Particles::TrajectoryEntry> Particles::trajectory_entries(const Inpu
             tr.region = value.is_string() ? value.as_string() : entry.region->summary();
         }
         std::vector<std::string> names;
+        record_reference("particles.trajectories.fields", "particle_fields");
         if (contains_optional(e, "fields")) names = find_value<std::vector<std::string>>(e, "fields");
         entry.fields = resolve_fields(names, where + ".fields", line_of(e, "fields"), DOCS);
         out.push_back(std::move(entry));

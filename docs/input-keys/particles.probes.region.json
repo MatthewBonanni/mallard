@@ -6,6 +6,7 @@
  ],
  "docs": "docs/input.md#particlesprobes",
  "form": "table",
+ "references": "regions",
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/particle_vortex/input.toml",

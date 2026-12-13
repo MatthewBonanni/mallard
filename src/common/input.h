@@ -324,6 +324,22 @@ void record_case_variables(const std::vector<std::string> & names);
 /** @brief Record when a key applies, where setup reads it only then ("3D", "type = \"farfield\""), by its path. */
 void record_when(const std::string & key, const std::string & when);
 
+/**
+ * @brief Record that a key's values name things the case defines elsewhere, by its path: "regions" ([regions] or
+ *        the mesh's), "zones" (boundary zones of the mesh), "species" (of the mechanism), "fields" (output fields),
+ *        "particle_fields" (particle variables and [[particles.quantities]]) or "field_products" ("A*B").
+ */
+void record_reference(const std::string & key, const std::string & names);
+
+/** @brief A key of an entry that is set, or with value, whose value is value or a list that holds it. */
+struct KeyCondition {
+    std::string key;
+    std::string value;
+};
+
+/** @brief Record that setup reads a key only when its entry meets one of these conditions, by its path. */
+void record_with(const std::string & key, std::vector<KeyCondition> any_of);
+
 /** @brief A default that depends on another key's value: that key's path, and the default (as TOML) for each value. */
 struct DefaultBy {
     std::string key;
@@ -342,6 +358,8 @@ struct KeyRecord {
     std::vector<std::string> case_variables;  // those of them the case defines (record_case_variables)
     std::string when;                 // when it applies (record_when), or empty
     DefaultBy default_by;             // the default for each value of another key (record_default_by), or no key
+    std::string references;           // what its values name (record_reference), or empty
+    std::vector<KeyCondition> with;   // the conditions on its entry under which setup reads it (record_with)
     bool set = false;                 // in the input, or written into it by the program (a preset, --restart)
     bool by_name = true;              // looked up by its name, not only read by iterating its table
     bool iterated = false;            // a table whose entries setup iterated

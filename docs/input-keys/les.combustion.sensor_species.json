@@ -5,6 +5,7 @@
   2
  ],
  "docs": "docs/input.md#lescombustion",
+ "references": "species",
  "set_in": [],
  "type": "string"
 }

@@ -1,7 +1,8 @@
 {
  "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
  "expression": {
@@ -9,8 +10,14 @@
    "t"
   ]
  },
+ "for_types": [
+  "circle",
+  "rectangle",
+  "sphere"
+ ],
  "set_in": [
   "examples/hydrogen_slab/input.toml",
-  "examples/source_regions/input.toml"
+  "examples/source_regions/input.toml",
+  "tools/dev/catalog_inputs/3d/compressed_output.toml"
  ]
 }

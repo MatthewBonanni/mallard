@@ -6,6 +6,18 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  "",
+  "arc",
+  "circle",
+  "curve",
+  "cut_plane",
+  "line",
+  "plane",
+  "point",
+  "points",
+  "polyline"
+ ],
  "set_in": [
   "examples/hot_gas_regions/input.toml",
   "examples/hydrogen_slab/input.toml",

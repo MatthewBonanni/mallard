@@ -4,6 +4,9 @@
   3
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "isosurface"
+ ],
  "set_in": [
   "examples/taylor_green_3d/mixed.toml"
  ]

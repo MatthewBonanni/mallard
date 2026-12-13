@@ -6,6 +6,17 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  "",
+  "arc",
+  "circle",
+  "curve",
+  "cut_plane",
+  "line",
+  "point",
+  "points",
+  "polyline"
+ ],
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",

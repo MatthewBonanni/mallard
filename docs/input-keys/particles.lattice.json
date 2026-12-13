@@ -5,6 +5,11 @@
   3
  ],
  "docs": "docs/input.md#particleslattice",
+ "for_types": [
+  "droplet",
+  "solid",
+  "tracer"
+ ],
  "form": "table",
  "set_in": [
   "examples/droplet_turbulence/input.toml",

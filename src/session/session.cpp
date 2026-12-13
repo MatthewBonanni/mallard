@@ -215,7 +215,7 @@ CheckResult keys_case(Context & context) {
     Solver solver;
     try {
         out.report = solver.read_keys(context.fresh_input(), context.path());
-        out.catalog = key_catalog(resolve_input(solver.resolved_input()));
+        out.catalog = key_catalog(solver.keys_past_missing(context.fresh_input(), out.report, context.path()));
     } catch (const InputError & e) {
         out.report.input_file = context.path();
         out.report.error(diagnostic_code::INPUT, context.path() + ": " + error_text(e));

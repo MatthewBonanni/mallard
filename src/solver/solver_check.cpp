@@ -297,6 +297,123 @@ std::vector<Diagnostic> Solver::check_past_errors(CheckReport & r, const Input &
     return out;
 }
 
+namespace {
+
+/**
+ * @brief Of a key path ("triggers[0].when", "probes[name = \"p\"].fields"), the table it is in, its name and its
+ *        path by indices ("probes[2].fields"); nullptr if the input has no such table.
+ */
+Input * holder_of(Input & root, const std::string & path, std::string & name, std::string & indexed) {
+    Input * at = &root;
+    indexed.clear();
+    size_t start = 0;
+    while (true) {
+        const size_t open = path.find('[', start), dot = path.find('.', start);
+        const size_t end = std::min(open, dot);
+        name = path.substr(start, end - start);
+        if (end == std::string::npos) return at->is_table() ? at : nullptr;
+        if (!at->is_table()) return nullptr;
+        auto & entries = at->as_table().entries();
+        const auto it = entries.find(name);
+        if (it == entries.end()) return nullptr;
+        at = &it->second;
+        indexed += (indexed.empty() ? "" : ".") + name;
+        start = end + 1;
+        if (end == open) {
+            const size_t close = path.find(']', open);
+            if (close == std::string::npos || !at->is_array()) return nullptr;
+            const std::string index = path.substr(open + 1, close - open - 1);
+            const size_t equals = index.find(" = \"");
+            auto & array = at->as_array();
+            size_t i = 0;
+            if (equals == std::string::npos) {
+                if (index.empty() || !std::all_of(index.begin(), index.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) {
+                    return nullptr;
+                }
+                i = std::stoul(index);
+            } else {
+                const std::string field = index.substr(0, equals), value = index.substr(equals + 4, index.size() - equals - 5);
+                while (i < array.size() && !(array[i].is_table() && array[i].as_table().entries().count(field) &&
+                                             array[i].as_table().entries().at(field).is_string() &&
+                                             array[i].as_table().entries().at(field).as_string() == value)) {
+                    i++;
+                }
+            }
+            if (i >= array.size()) return nullptr;
+            at = &array[i];
+            indexed += "[" + std::to_string(i) + "]";
+            if (close + 1 >= path.size() || path[close + 1] != '.') return nullptr;
+            start = close + 2;
+        }
+    }
+}
+
+/** @brief A value of the type setup reads a key as, for a key that has none: what lets the setup go on past it. */
+Input stand_in(const KeyRecord * record) {
+    const std::string type = record ? record->use.type : "";
+    if (type == "bool") return Input(false);
+    if (type == "integer") return Input(std::int64_t{1});
+    if (type == "number") return Input(1.0);
+    if (type == "array") return Input(Input::array_type{});
+    return Input("0");  // a string, and an expression of nothing
+}
+
+} // namespace
+
+ResolvedInput Solver::keys_past_missing(const Input & original, const CheckReport & report,
+                                        const std::string & input_file) {
+    constexpr int MAX_SETUPS = 16;
+    ResolvedInput resolved = resolve_input(input);
+    std::map<std::string, Input> stand_ins;  // by key path, as the input names it
+    std::set<std::string> filled;           // the same keys by indices, as the records name them
+    std::set<std::string> kept;             // those of the reads resolved holds
+    std::vector<CheckDiagnostic> diagnostics = report.diagnostics;
+    for (int setup = 0; setup < MAX_SETUPS; setup++) {
+        bool added = false;
+        for (const CheckDiagnostic & d : diagnostics) {
+            if (!d.missing || d.key.empty() || stand_ins.count(d.key)) continue;
+            Input copy = unrecorded(original);
+            std::string name, indexed;
+            const Input * table = holder_of(copy, d.key, name, indexed);
+            if (!table || table->as_table().unobserved().count(name)) continue;
+            const KeyRecord * record = resolved.find(indexed + (indexed.empty() ? "" : ".") + name);
+            if (record && !record->values.empty()) continue;
+            // A missing table has no stand-in value: its keys are the general catalog's
+            const std::string table_keys = catalog_path(indexed + (indexed.empty() ? "" : ".") + name) + ".";
+            const auto after = catalog_keys().lower_bound(table_keys);
+            if (after != catalog_keys().end() && after->starts_with(table_keys)) continue;
+            stand_ins.emplace(d.key, stand_in(record));
+            filled.insert(indexed + (indexed.empty() ? "" : ".") + name);
+            added = true;
+        }
+        if (!added) break;
+        Input attempt = unrecorded(original);
+        for (const auto & [key, value] : stand_ins) {
+            std::string name, indexed;
+            if (Input * table = holder_of(attempt, key, name, indexed)) table->as_table().entries().emplace(name, value);
+        }
+        Solver again;
+        diagnostics = again.read_keys(unrecorded(std::move(attempt)), input_file).diagnostics;
+        ResolvedInput next = resolve_input(again.input);
+        // A stand-in that stops the reads short of where they got without it (a table given as a value) is dropped
+        const bool further = std::all_of(resolved.keys.begin(), resolved.keys.end(),
+                                         [&](const KeyRecord & k) { return next.find(k.path) != nullptr; });
+        if (!further) {
+            filled = kept;
+            break;
+        }
+        resolved = std::move(next);
+        kept = filled;
+    }
+    for (KeyRecord & record : resolved.keys) {
+        if (!filled.count(record.path)) continue;
+        record.set = false;
+        record.value.clear();
+        record.use.required = true;
+    }
+    return resolved;
+}
+
 std::vector<CheckUnassigned> Solver::zones_not_named(const Input & case_input) const {
     std::vector<int32_t> face_bc(mesh->n_faces, -1);
     const auto mark = [&](const std::string & name) {

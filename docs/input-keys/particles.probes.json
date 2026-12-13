@@ -5,6 +5,11 @@
   3
  ],
  "docs": "docs/input.md#particlesprobes",
+ "for_types": [
+  "droplet",
+  "solid",
+  "tracer"
+ ],
  "form": "array",
  "set_in": [
   "examples/droplet_turbulence/input.toml",

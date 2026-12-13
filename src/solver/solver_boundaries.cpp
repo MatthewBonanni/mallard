@@ -138,6 +138,7 @@ void Solver::read_boundaries() {
                 throw missing_key(bound, entry + ".name",
                                   "Add name = \"...\": the mesh zone this condition applies to");
             }
+            record_reference("boundaries.name", "zones");
             const std::string name = find_value<std::string>(bound, "name");
             const std::string where_name = "boundaries[name = \"" + name + "\"]";
             e.name = name;
@@ -212,6 +213,7 @@ void Solver::read_boundaries() {
             }
             if (bound.contains("walls")) {
                 if (!reads_n) throw unused_key("walls", "the wall distance n");
+                record_reference("boundaries.walls", "zones");
                 e.walls = find_value<std::vector<std::string>>(bound, "walls");
                 if (e.walls.empty()) {
                     throw InputError({.key = where_name + ".walls", .line = line_of(bound, "walls"),

@@ -1,8 +1,8 @@
 {
  "default": "\"probe_inlet_p.csv\"",
  "defaults_by_dim": {
-  "2": "\"probe_cylinder.csv\"",
-  "3": "\"probe_x5.csv\""
+  "2": "\"probe_cut.csv\"",
+  "3": "\"probe_turned.csv\""
  },
  "description": "Output file, default `probe_<name>.csv`, `.h5`, `.vtkhdf` or `.pvd`; with `format = \"planes\"` a directory, default `probe_<name>.planes`",
  "dims": [
@@ -10,6 +10,18 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  "",
+  "arc",
+  "circle",
+  "curve",
+  "cut_plane",
+  "line",
+  "plane",
+  "point",
+  "points",
+  "polyline"
+ ],
  "set_in": [
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",

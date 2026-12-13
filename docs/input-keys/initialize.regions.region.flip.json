@@ -6,6 +6,12 @@
   3
  ],
  "docs": "docs/input.md#regions",
+ "for_types": [
+  "disk",
+  "half_space",
+  "rectangle",
+  "sphere"
+ ],
  "set_in": [],
  "type": "bool"
 }

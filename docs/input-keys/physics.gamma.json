@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#physics",
+ "for_types": [
+  "euler",
+  "navier_stokes"
+ ],
  "required": true,
  "set_in": [
   "examples/average_outlet/input.toml",
@@ -36,6 +40,7 @@
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
   "examples/particle_cloud/input.toml",
+  "examples/particle_clustering/input.toml",
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",
