@@ -80,6 +80,24 @@ class Times(unittest.TestCase):
             self.assertEqual(test_split.report_times(test_split.backend_reports(d, "mpi")), {"A.x": 7.0})
             self.assertEqual(test_split.report_times(test_split.backend_reports(d, "mpi-3d")), {"A.x": 99.0})
 
+    def test_a_filtered_run_keeps_the_fallback_for_the_tests_it_skipped(self):
+        # mpi-3d's six shards took 18 to 45 min: the newest run with reports had none for
+        # 1500 of its 1870 tests, and the split counted each of those as 0.014 s
+        report = ('<testsuites><testsuite name="A"><testcase name="x" classname="A" status="run" time="7"/>'
+                  '</testsuite></testsuites>')
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "junit-mpi-1of2").mkdir()
+            (root / "junit-mpi-1of2" / "1.xml").write_text(report)
+            (root / "junit-mpi-1of2" / "filter.txt").write_text("A.x\n")
+            (root / "fallback.json").write_text('{"mpi": {"A.x": 1.0, "A.y": 5.0}}')
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                test_split.cmd_times(d, "mpi", str(root / "fallback.json"))
+            self.assertEqual(__import__("json").loads(out.getvalue()), {"A.x": 7.0, "A.y": 5.0})
+            self.assertTrue(test_split.filtered(d, "mpi"))
+            self.assertFalse(test_split.filtered(d, "mpi-3d"))
+
 
 if __name__ == "__main__":
     unittest.main()

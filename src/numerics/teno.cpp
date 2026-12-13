@@ -5054,8 +5054,9 @@ namespace {
 // curved_wall_degree only when no shorter stencil fits (#1202);
 // version 26 has shared tables fitted once per stencil shape (#986), which differ from version 25's at round-off;
 // version 27 gives a stencil shape's cells its fitted cell's moments (#1166);
-// version 28 stores each distinct table once, after the cells, which refer to it (#935)
-constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-28";
+// version 28 stores each distinct table once, after the cells, which refer to it (#935);
+// version 29 weights the central fits of order 4 by the inverse centroid distance (#1136)
+constexpr char TENO_CACHE_MAGIC[16] = "MALLARD-TENO-29";
 constexpr char TENO_CACHE_END[8] = {'T', 'E', 'N', 'O', '-', 'E', 'N', 'D'};
 constexpr char TENO_CACHE_FAMILY[] = "MALLARD-TENO-";
 

@@ -16,7 +16,7 @@ line. A test then depends on:
   tests that execute a line of it or of a file that includes it directly);
 - the data files that a file it executes names (`"test/data/meshes"`, `"examples" / file`):
   a path named in a string, or joined from strings with `/`, as a file or a directory;
-- the files of RULES["global"] (the build system, the CI workflow, the submodules).
+- the files of RULES["global"] (the build system and its pinned dependencies, the CI workflow).
 It also records the functions each test executes, as (file, first line, last line) spans of
 the instrumented functions (the function records of `llvm-cov export`), so a change inside
 a function body reruns only the tests that executed that function.
@@ -46,8 +46,8 @@ import time
 
 # Paths that every test depends on, and paths that no test reads
 RULES = {
-    "global": ["CMakeLists.txt", "*/CMakeLists.txt", "cmake/*", ".gitmodules", ".github/workflows/ci.yml",
-               "src/external/*", "test/test_main.cpp", "test/data_paths.h"],
+    "global": ["CMakeLists.txt", "*/CMakeLists.txt", "cmake/*", ".github/workflows/ci.yml",
+               "test/test_main.cpp", "test/data_paths.h"],
     "none": [".github/*", ".gitignore", ".gitattributes", ".dockerignore", "*.md", "CITATION.cff", "LICENSE",
              "NOTICE", "licenses/*", "changelog/*", "docker/*", "spack/*", "benchmarks/*", "tutorials/*",
              "tools/*", "test/fuzz/*", "test/features.toml", "docs/*"],
@@ -103,8 +103,7 @@ def direct_includes(src, tracked):
         by_name.setdefault(os.path.basename(f), []).append(f)
     out = {}
     for f in tracked:
-        if not f.startswith(("src/", "test/")) or not f.endswith((".cpp", ".h", ".hpp")) \
-                or f.startswith("src/external/"):
+        if not f.startswith(("src/", "test/")) or not f.endswith((".cpp", ".h", ".hpp")):
             continue
         with open(os.path.join(src, f), errors="replace") as fh:
             names = INCLUDE.findall(fh.read())
@@ -115,7 +114,7 @@ def direct_includes(src, tracked):
                 found.add(local)
                 continue
             found.update(c for c in by_name.get(os.path.basename(inc), [])
-                         if c.endswith("/" + inc) and not c.startswith("src/external/"))
+                         if c.endswith("/" + inc))
         if found:
             out[f] = sorted(found)
     return out
@@ -137,7 +136,7 @@ def parse_depfiles(build, src, tracked):
                 full = os.path.realpath(dep if os.path.isabs(dep) else os.path.join(build, dep))
                 if full.startswith(src_real + os.sep):
                     rel = os.path.relpath(full, src_real)
-                    if rel in tracked and not rel.startswith("src/external/"):
+                    if rel in tracked:
                         paths.append(rel)
             if paths and paths[0].endswith((".cpp", ".cc", ".c", ".cu")):
                 graph.setdefault(paths[0], set()).update(p for p in paths[1:])
@@ -160,7 +159,7 @@ def list_tests(launcher, binary):
 def repo_path(path, src_real, tracked):
     full = os.path.realpath(path)
     rel = os.path.relpath(full, src_real) if full.startswith(src_real + os.sep) else None
-    return rel if rel in tracked and not rel.startswith("src/external/") else None
+    return rel if rel in tracked else None
 
 
 def coverage_args(args, prof):
@@ -269,7 +268,7 @@ def cmd_run(args):
     refs = {}
     for f in sorted(tracked):
         if f.startswith(("src/", "test/")) and f.endswith((".cpp", ".h", ".hpp")) and f not in REFS_IGNORED \
-                and not f.startswith(("src/external/", "test/fuzz/")):
+                and not f.startswith("test/fuzz/"):
             with open(os.path.join(src, f), errors="replace") as fh:
                 r = data_refs(fh.read(), tracked)
             if r:

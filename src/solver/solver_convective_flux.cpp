@@ -285,6 +285,11 @@ CentralStates Solver::central_states() const {
     return {W_cells, mesh->periodic_maps(), mesh->face_shift, central_faces};
 }
 
+MixtureEntropyCells Solver::entropy_cells() const {
+    if (cell_entropy.extent(0) == 0) return {};
+    return {cell_entropy, cell_scalars, mixture.thermo.inv_W, mixture.n_species};
+}
+
 void Solver::init_central_faces() {
     central_faces = {};
     if (!hybrid_flux || hybrid_central != CentralFlux::RECONSTRUCTED) return;
@@ -359,7 +364,10 @@ void Solver::launch_mixture_flux_functor() {
         cell_upwind,
         flux_normals,
         central_states(),
-        hybrid_two_point};
+        hybrid_two_point,
+        hybrid_dissipation,
+        entropy_cells(),
+        face_central};
     // Faces of owned cells, as the single-gas flux
     parallel_for_set<HeavyBounds>("mixture_flux", rhs_faces, functor);
 }

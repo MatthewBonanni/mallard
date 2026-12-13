@@ -246,7 +246,22 @@ void Solver::read_boundaries() {
             if (e.bc.type == BoundaryType::INLET_STATE && e.bc.is_characteristic()) {
                 e.inlet = std::make_shared<const InletProfile>(bound, where_name);
                 if (InletProfile::turbulent(bound)) e.turbulence = SyntheticInflow::read(bound, where_name);
-                if (bound.contains("precursor")) e.precursor = PrecursorInflow::read(bound, where_name);
+                if (bound.contains("precursor")) {
+                    e.precursor = PrecursorInflow::read(bound, where_name);
+                    if (e.precursor->thermo != PrecursorInflow::Settings::Thermo::NONE) {
+                        if (is_mixture()) {
+                            throw InputError({.key = where_name + ".precursor.fields",
+                                              .message = "takes T or RHO from the planes, which a gas mixture's "
+                                                         "inlet cannot: its thermodynamics are those of its own T",
+                                              .fix = "Keep fields = [\"U\"], and give the inlet's T",
+                                              .docs = "docs/guide/boundary_conditions.md#precursor-inflow-precursor"});
+                        }
+                        e.bc.options = static_cast<uint8_t>(
+                            e.bc.options | (e.precursor->thermo == PrecursorInflow::Settings::Thermo::T
+                                                ? BoundaryCondition::FACE_T
+                                                : BoundaryCondition::FACE_RHO));
+                    }
+                }
             }
         });
     }

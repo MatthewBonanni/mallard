@@ -7,18 +7,18 @@ With Mallard already installed from a container, the portable binaries or Spack 
 ## 1. Build
 
 ```bash
-git clone --recursive https://github.com/MatthewBonanni/mallard.git
+git clone https://github.com/MatthewBonanni/mallard.git
 cd mallard
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF -DKokkos_ENABLE_THREADS=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_THREADS=ON
 cmake --build build -j
 ```
 
-This builds Kokkos from the bundled submodule with its `Threads` backend, which works on Linux and macOS. The solver is `build/src/mallard2d`, run as `build/src/mallard`; `build/src/mallard test` runs the test suite. For OpenMP, use `-DKokkos_ENABLE_OPENMP=ON` instead (see [Installation](https://matthewbonanni.github.io/mallard/docs/installation/)). For an NVIDIA GPU, enable CUDA with the architecture of your GPU (here an A100), compile through Kokkos' `nvcc_wrapper`, and enable OpenMP as the host backend so that the setup work done on the CPU (TENO's stencil precomputation, which takes minutes for a million cells on one thread) runs in parallel:
+The first configure downloads Kokkos and Mallard's other libraries ([Dependencies](https://matthewbonanni.github.io/mallard/docs/installation/#dependencies)) and builds Kokkos with its `Threads` backend, which works on Linux and macOS. The solver is `build/src/mallard2d`, run as `build/src/mallard`; `build/src/mallard test` runs the test suite. For OpenMP, use `-DKokkos_ENABLE_OPENMP=ON` instead (see [Installation](https://matthewbonanni.github.io/mallard/docs/installation/)). For an NVIDIA GPU, enable CUDA with the architecture of your GPU (here an A100), configure with the host compiler (Kokkos compiles its code through its `nvcc_wrapper`), and enable OpenMP as the host backend so that the setup work done on the CPU (TENO's stencil precomputation, which takes minutes for a million cells on one thread) runs in parallel:
 
 ```bash
-cmake -S . -B build-cuda -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+cmake -S . -B build-cuda -DCMAKE_BUILD_TYPE=Release \
       -DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON -DKokkos_ENABLE_OPENMP=ON \
-      -DCMAKE_CXX_COMPILER=$PWD/src/external/kokkos/bin/nvcc_wrapper
+      -DCMAKE_CXX_COMPILER=g++
 cmake --build build-cuda -j
 ```
 
@@ -137,7 +137,7 @@ PYTHON=../../.venv/bin/python ./post.sh
 The spatial dimension is fixed when Mallard is built. `-DMallard_DIM=3` gives a 3D solver for meshes of tetrahedra, hexahedra, prisms and pyramids, in any mix; build it in its own directory, next to the 2D one:
 
 ```bash
-cmake -S . -B build-3d -DCMAKE_BUILD_TYPE=Release -DUSE_SYSTEM_KOKKOS=OFF \
+cmake -S . -B build-3d -DCMAKE_BUILD_TYPE=Release \
       -DKokkos_ENABLE_THREADS=ON -DMallard_DIM=3
 cmake --build build-3d -j
 ```

@@ -2030,7 +2030,7 @@ CH4/air with GRI-3.0 (53 species) costs about 15x more per step and needs
 sweep (`examples/premixed_flame/flame_sweep.py`, `examples/premixed_flame/ch4` for $\phi = 1$)
 therefore runs on A100s, one 300-cell flame at 16.5 ms per step, or 5-8
 flames sharing a GPU through MPS at 13-28 ms per step each. Every flame runs
-five flame times at CFL 1 (the [time step](../numerics/overview.md#time-step)
+five flame times at CFL 1 (the [time step](../theory/time_integration.md#time-step)
 of main); `S_c` and `S_d` are taken over the last flame time:
 
 | CH4/air, phi | 0.6 | 0.8 | 1.0 | 1.2 | 1.4 |
