@@ -188,7 +188,7 @@ void Solver::init_solution_restart() {
 
 void Solver::init_solution_remap() {
     remap::Report report;
-    const RestartData restart = remap::remap_restart(input, *mesh, mesh->axisymmetric, report);
+    const RestartData restart = remap::remap_restart(input, *mesh, mesh->axisymmetric, report, conjugate.get());
     const std::string file = find_value<std::string>(input, "initialize", "file");
     apply_restart(restart, file, false);
     initial_state = "remap of " + file + " (step " + std::to_string(step) + ", t = " + logging::real(double(t)) +
