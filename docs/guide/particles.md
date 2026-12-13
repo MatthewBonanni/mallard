@@ -501,6 +501,37 @@ is removed and counted as deposited.
 example: Mallard's particles (dots) against their exact trajectories
 (lines).*
 
+**Deposition.** A sticking wall with a [crossing](#particle-crossings) on its
+zone records where and how fast each particle landed. The
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume)
+example ejects ash of a range of sizes into a buoyant plume in a crosswind,
+`[source] gravity` pulling on the gas and the ash alike, and catches it on the
+ground:
+
+```toml
+[[particles.walls]]
+zones = ["bottom"]          # a symmetry plane (slip ground), or a wall
+interaction = "stick"
+
+[[particles.crossings]]
+name = "floor"
+region = "bottom"
+fields = ["V", "D_P"]       # impact velocity and diameter of each parcel
+```
+
+![The ash plume at t = 150: temperature with the airborne ash colored by diameter, where the ash landed against its diameter, and the impact velocity of the ash landing downwind against its terminal velocity](../images/guide/ash_plume-light.svg#gh-light-mode-only)
+![The ash plume at t = 150: temperature with the airborne ash colored by diameter, where the ash landed against its diameter, and the impact velocity of the ash landing downwind against its terminal velocity](../images/guide/ash_plume-dark.svg#gh-dark-mode-only)
+
+*The `ash_plume` example (a Mallard run, 256 × 96 cells). Top left: the
+plume rises in puffs, carrying the fine ash up and away while the coarse ash
+falls back around the vent at x = 1. Bottom left: the ground sorts the ash by
+size, the coarsest landing within 0.3 of the vent and the finest up to 6
+downwind. Right: the ash landing more than 2 downwind, having fallen out of
+the plume, hits the ground at its Schiller–Naumann terminal velocity (median
+ratio 0.991). Every parcel injected is airborne, on the ground, or out of the
+domain, to the fraction of a parcel the injector carries over
+(`tools/docs/ash_plume.py`).*
+
 **Pitfalls.**
 
 - Solid particles need a viscous single gas (`type = "navier_stokes"` in
