@@ -15,6 +15,7 @@
   "navier_stokes"
  ],
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/average_outlet/input.toml",
   "examples/average_outlet/local.toml",
   "examples/cbc_les/input.toml",

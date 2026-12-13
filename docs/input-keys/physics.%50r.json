@@ -10,6 +10,7 @@
   "navier_stokes"
  ],
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_inlet/input.toml",
