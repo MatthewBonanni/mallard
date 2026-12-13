@@ -23,6 +23,7 @@
 #include "output_reader.h"
 #include "scratch.h"
 #include "solver.h"
+#include "tabulated.h"
 #include "test_fixtures.h"
 #include "test_utils.h"
 
@@ -274,6 +275,64 @@ TEST(PostAverageTest, HomogeneousAveragesOfStatesAndOfTheRunsStatisticsAgree) {
     }
     EXPECT_NEAR(profile_mean, domain_mean, 1e-14);
     EXPECT_NEAR(profile_second, domain_second, 1e-14);
+}
+
+TEST(PostAverageTest, HomogeneousProfilesDescribeThemselvesAsDataFiles) {
+    // The metadata under the header gives the coordinate and every column's unit, so that a data entry reads
+    // the profile as written (every unit is SI) and rescales every column by its dimension
+    const std::string run = fresh_dir("described_run");
+    run_case(run);
+    const std::string out = fresh_dir("described");
+    std::vector<std::string> words = restarts(run);
+    words.insert(words.end(), {"--fields", FIELDS, "--products", PRODUCTS, "--t-start", "1.0e-2", "--homogeneous",
+                               N_DIM == 3 ? "x,z" : "x", "-o", out});
+    ASSERT_EQ(average(words), 0);
+    const std::string file = out + "/average.csv";
+    std::string text;
+    const std::vector<std::string> header = tabulated::read_header(file, &text);
+    ASSERT_FALSE(header.empty());
+    EXPECT_EQ(header[0], "y");
+    const tabulated::Metadata m = tabulated::parse_metadata(text, file, "docs");
+    EXPECT_EQ(m.coordinates, std::vector<std::string>{"y"});
+    EXPECT_EQ(m.units.size(), header.size());
+    const std::map<std::string, std::string> units(m.units.begin(), m.units.end());
+    const std::map<std::string, std::string> expected = {
+        {"y", "m"},           {"N_CELLS", "1"},         {"MEAN_RHO", "kg/m^3"},    {"MEAN_U_X", "m/s"},
+        {"MEAN_P", "Pa"},     {"MEAN_MACH", "1"},       {"COV_U_X_U_X", "m^2/s^2"}, {"COV_RHO_U_X", "kg/(m^2 s)"},
+        {"COV_P_MACH", "Pa"}, {"RMS_U_X", "m/s"}};
+    for (const auto & [column, unit] : expected) EXPECT_EQ(units.count(column) ? units.at(column) : "none", unit) << column;
+    EXPECT_TRUE(m.source.starts_with("mallard post average --homogeneous " + std::string(N_DIM == 3 ? "x,z" : "x") +
+                                     " of 3 snapshots, " + run + "/restart_000002.restart at t = 0.02 s to "))
+        << m.source;
+
+    const auto csv = read_csv(file);
+    auto read = [&](const std::string & keys) {
+        tabulated::Data data;
+        const tabulated::Entry entry =
+            tabulated::read_entry(parse_toml("name = \"p\"\nfile = \"" + file + "\"\n" + keys), "p", "docs", data);
+        std::map<std::string, std::vector<double>> values;
+        const auto host = data.host();
+        for (const double y : csv.at("y")) {
+            const double q[tabulated::MAX_DIMS] = {y, 0.0, 0.0};
+            for (uint32_t f = 0; f < entry.variables.size(); f++) {
+                values[entry.variables[f]].push_back(host(entry.set, f, q));
+            }
+        }
+        return values;
+    };
+    const auto as_written = read("");
+    const auto scaled = read("scale = {velocity = 3.0, density = 2.0}\nreference = {velocity = 1.5, density = 1.0}\n");
+    const std::map<std::string, double> factor = {
+        {"p_MEAN_U_X", 2.0}, {"p_COV_U_X_U_X", 4.0}, {"p_MEAN_RHO", 2.0}, {"p_COV_RHO_U_X", 4.0},
+        {"p_MEAN_P", 8.0},   {"p_MEAN_MACH", 1.0}};
+    for (const auto & [variable, f] : factor) {
+        const std::vector<double> & written = csv.at(variable.substr(2));
+        ASSERT_EQ(as_written.at(variable).size(), written.size()) << variable;
+        for (size_t r = 0; r < written.size(); r++) {
+            EXPECT_DOUBLE_EQ(as_written.at(variable)[r], written[r]) << variable << " row " << r;
+            EXPECT_DOUBLE_EQ(scaled.at(variable)[r], f * written[r]) << variable << " row " << r;
+        }
+    }
 }
 
 TEST(PostAverageTest, AxisymmetricProfilesOfStatesAndOfTheRunsStatisticsAgree) {

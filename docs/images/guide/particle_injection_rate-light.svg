@@ -298,14 +298,14 @@ L 402.565937 196.728
    </g>
    <g id="legend_1">
     <g id="line2d_17">
-     <path d="M 275.965937 167.318625 
-L 285.965937 167.318625 
-L 295.965937 167.318625 
+     <path d="M 99.489137 43.39936 
+L 109.489137 43.39936 
+L 119.489137 43.39936 
 " style="fill: none; stroke-dasharray: 6.66,2.88; stroke-dashoffset: 0; stroke: #d9730d; stroke-width: 1.8"/>
     </g>
     <g id="text_9">
      <!-- rate $\times$ time injecting -->
-     <g style="fill: #1f1a1d" transform="translate(303.965937 170.818625)">
+     <g style="fill: #1f1a1d" transform="translate(127.489137 46.89936)">
       <text>
        <tspan x="0" y="-0.828125" style="font-size: 10px; font-family: 'Helvetica'; fill: #1f1a1d">r</tspan>
        <tspan x="3.330078" y="-0.828125" style="font-size: 10px; font-family: 'Helvetica'; fill: #1f1a1d">a</tspan>
@@ -332,15 +332,15 @@ L 295.965937 167.318625
      </g>
     </g>
     <g id="line2d_18">
-     <path d="M 275.965937 182.118625 
-L 285.965937 182.118625 
-L 285.965937 182.118625 
-L 295.965937 182.118625 
-L 295.965937 182.118625 
+     <path d="M 99.489137 58.19936 
+L 109.489137 58.19936 
+L 109.489137 58.19936 
+L 119.489137 58.19936 
+L 119.489137 58.19936 
 " style="fill: none; stroke: #2f6db5; stroke-width: 1.6; stroke-linecap: square"/>
     </g>
     <g id="text_10">
-     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="303.965937" y="185.618625" transform="rotate(-0 303.965937 185.618625)">parcels injected</text>
+     <text style="font-size: 10px; font-family: 'Helvetica', 'Arial', 'DejaVu Sans'; text-anchor: start; fill: #1f1a1d" x="127.489137" y="61.69936" transform="rotate(-0 127.489137 61.69936)">parcels injected</text>
     </g>
    </g>
   </g>
