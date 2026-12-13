@@ -69,7 +69,24 @@ $ printf 't_stop = 3.0\nwrite_data.flow.time_interval = 50 ms\n' > SET.new && mv
 
 Each setting applied, from `mallard ctl set`, a `SET` file or `--set`, is a line of the log and an `event` record of kind `set` in [`mallard.jsonl`](output.md#run-record-mallardjsonl), with its `source` (`"mallard ctl"`, `"SET file"`, `"--set"`) and the `setting` as given (`"t_stop=3.0"`). A `SET` file's refused settings are a warning ([`W-SET-REFUSED`](#w-set-refused)) of the log and the run log; the others are applied. The run block keeps the input as the run read it: [`mallard pack`](output.md#sharing-a-run-mallard-pack) repeats `--set` in its rerun command, and lists the later changes in its notes.
 
-Exit statuses are 0 at a stop condition (`n_steps`, `t_stop`, `t_wall_stop`, a [trigger](#triggers)), 1 on errors (including divergence) and 3 when stopped on request. The run record's [end record](output.md#run-record-mallardjsonl) says which, as its `outcome`, with the last snapshot and restart file written; `mallard info <run-dir>` shows it. `t_wall_stop` is reached on whichever rank gets there first, and every rank stops after the same next step.
+Exit statuses are 0 at a [stop condition](#stop-conditions) (`n_steps`, `t_stop`, `t_wall_stop`, a [trigger](#triggers)), 1 on errors (including divergence) and 3 when stopped on request. The run record's [end record](output.md#run-record-mallardjsonl) says which, as its `outcome`, with the last snapshot and restart file written; `mallard info <run-dir>` shows it. `t_wall_stop` is reached on whichever rank gets there first, and every rank stops after the same next step.
+
+## Stop conditions
+
+```toml
+[run]
+t_stop = 0.2       # and/or n_steps, t_wall_stop
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `t_stop` | none | Stop at this time; the last step is shortened to land on it |
+| `n_steps` | none | Stop after this many steps |
+| `t_wall_stop` | none | Stop after this many seconds of wall time |
+
+At least one stop condition is required; the first one reached ends the run.
+`mallard ctl set` changes them during the run, and [triggers](#triggers) add
+conditions of their own.
 
 ## Triggers
 
@@ -232,9 +249,63 @@ Pitfalls: a run still needs `n_steps`, `t_stop` or `t_wall_stop` in
 the machine's speed; `==` on `t` holds only for a number the condition
 compares `t` with (a landing time), so prefer `>=`.
 
+## Job scripts
+
+The [Running on a cluster](../tutorials/cluster.md) tutorial goes through all of this on a case that runs on a laptop: sizing the run, a job script, the rank report, `mallard ctl`, and a stop and resume.
+
+[`tools/jobs/`](https://github.com/MatthewBonanni/mallard/tree/main/tools/jobs) has a script for each way of launching Mallard (installed with Mallard in `share/mallard/tools/jobs/`). Copy one into the case directory, fill in the lines marked `<...>` (nodes, GPUs, cores, time limit, the modules Mallard was built with) and submit it:
+
+| Script | Launches with | Submit |
+|---|---|---|
+| `slurm_single_node.sh` | `srun`, one node | `sbatch slurm_single_node.sh` |
+| `slurm_multi_node.sh` | `srun`, several nodes | `sbatch slurm_multi_node.sh` |
+| `pbs.sh` | `mpirun` under PBS Pro or Torque | `qsub pbs.sh` |
+| `kubernetes_job.yaml` | `mpirun` in one pod of the [release container](https://github.com/MatthewBonanni/mallard#container) | `kubectl apply -f kubernetes_job.yaml` |
+| `mpirun.sh` | `mpirun` on the machine you are on | `./mpirun.sh` |
+
+All of them run one rank per GPU (on CPUs, one rank per group of cores, with `OMP_NUM_THREADS` threads each), bind each rank to cores of its own ([GPUs and cores](parallel.md#gpus-and-cores)), and run `mallard -i input.toml --restart latest`: the first job starts from the input's `[initialize]`, and every later one resumes from the newest complete restart file ([resuming](initialization.md#resuming-from-the-newest-restart)), with the same command. They also stop runs cleanly, with the [requests above](#running-and-controlling-jobs):
+
+- **Time limits.** Slurm sends `SIGUSR2` five minutes before the limit (`#SBATCH --signal=B:USR2@300`), and the PBS script does the same from a timer set to the walltime. Mallard writes a restart after the current step and exits with status 3; the script then submits its continuation, which resumes from that restart, up to `MAX_JOBS` times. Choose the margin longer than a step plus a restart write.
+- **Preemption and cancellation.** A `SIGTERM` from the scheduler, or the pod's termination, becomes a stop request, because `mpirun` would end the ranks at once on `SIGTERM`: the Slurm scripts pass it on to `srun` as `SIGUSR2`, and the `mpirun` scripts ask through the control socket (`mallard ctl . stop`), since some `mpirun` wrappers (the NVIDIA HPC SDK's) pass no signal on, falling back to `SIGUSR2` before the time loop opens the socket. The Kubernetes Job starts a new pod after an eviction or preemption (`podFailurePolicy`), which resumes from the restart, but ends after an error or divergence (status 1) or a stop you asked for (status 3). Give the scheduler's grace period (`terminationGracePeriodSeconds`, Slurm's `KillWait` or `GraceTime`) the same margin.
+- **Ctrl-C** under `mpirun.sh` writes a restart and stops; a second Ctrl-C stops at once.
+
 ## MPI launchers and Slurm
 
 `mpirun` and `mpiexec` forward `SIGUSR1` and `SIGUSR2` to every rank, but Open MPI ends the job on `SIGTERM` and `SIGINT` without letting the ranks finish their step: send `SIGUSR2` to `mpirun` to stop, or use `mallard ctl`. Some MPI distributions start the real launcher from a wrapper that does not pass signals on: the NVIDIA HPC SDK's `mpirun` runs HPC-X's `ompi/bin/.bin/mpirun` from a script, and a signal to the wrapper ends the wrapper and leaves the run going. Signal the launcher it starts, or use `mallard ctl`. Slurm's `scancel` signals every task directly, so `scancel --signal=TERM` works, as does `#SBATCH --signal=USR2@120` for a restart two minutes before the time limit. A run reads the job's end from `SLURM_JOB_END_TIME` and warns ([`W-HEALTH-JOB-TIME`](output.md#w-health-job-time)) when the job will end before the run does.
+
+## Kubernetes
+
+The [container images](https://matthewbonanni.github.io/mallard/docs/installation/#container) run as Kubernetes workloads. The manifests are in [`tools/jobs/`](https://github.com/MatthewBonanni/mallard/tree/main/tools/jobs), with the [job scripts](#job-scripts):
+
+| File | What |
+|---|---|
+| `kubernetes_pvc.yaml` | The volume for the cases and their output |
+| `kubernetes_job.yaml` | A `Job` on one GPU node: `mpirun` with one rank per GPU |
+| `kubernetes_mpijob.yaml` | An `MPIJob` over several GPU nodes |
+| `kubernetes_files.yaml` | A pod to copy cases in and results out with `kubectl cp` |
+
+```sh
+kubectl apply -f kubernetes_pvc.yaml -f kubernetes_files.yaml
+kubectl cp my_case mallard-files:/work/case
+kubectl apply -f kubernetes_job.yaml
+kubectl logs -f job/mallard
+kubectl cp mallard-files:/work/case/solut solut
+```
+
+The `Job` runs the case in its `workingDir` (`/work/case`) on the volume. `NRANKS` and `nvidia.com/gpu` set the ranks and GPUs, and `THREADS` and `cpu` the host threads of each rank and the cores. The cluster needs the [NVIDIA device plugin](https://github.com/NVIDIA/k8s-device-plugin) (or the GPU Operator).
+
+**Restarts.** When the pod is preempted, evicted or deleted, its `SIGTERM` stops the run with `mallard ctl stop`, which writes a restart file (with `mpirun`, `SIGTERM` alone would end the ranks without one); `terminationGracePeriodSeconds` must exceed a step plus that write. An eviction or preemption does not count as a failure (`podFailurePolicy`), so the `Job` starts a new pod, which resumes with `--restart latest` from the newest complete restart file the run wrote ([resuming](initialization.md#resuming-from-the-newest-restart)). An error or divergence (status 1) or a stop you asked for (status 3) ends the `Job`; a new `Job` resumes from the restart file.
+
+**Several nodes.** The images' Open MPI starts ranks on other pods over SSH, as the [Kubeflow MPI Operator](https://github.com/kubeflow/mpi-operator) (v2beta1) does: `kubernetes_mpijob.yaml` runs `mpirun` in a launcher pod and 4 ranks in each of 2 worker pods, with sshd as root. Halos go between GPUs with NCCL. The volume must be `ReadWriteMany` (e.g. NFS), at the same path in every pod. To stop, `SIGUSR2` to `mpirun` (the launcher's `preStop` hook) writes a restart file, from which the launcher's next attempt resumes. This manifest has not been tested yet.
+
+**Pulling the images.** The packages on GHCR are public from 0.9.0 on. Before that, or for a private fork, pull with a token that has `read:packages`:
+
+```sh
+kubectl create secret docker-registry ghcr --docker-server=ghcr.io \
+    --docker-username=<github-user> --docker-password=<token>
+```
+
+and uncomment `imagePullSecrets: [{name: ghcr}]` in the manifests (add it to `kubernetes_job.yaml`'s pod spec).
 
 ## Divergence
 
@@ -421,35 +492,3 @@ kernels (a host backtrace through `cuGraphLaunch`) are therefore not to be trust
 
 The test suite takes `MALLARD_TEST_CUDA_GRAPHS=off` to run every test's solver this way;
 `tools/dev/gpu_runtime_tests.sh` checks a CUDA build so ([Contributing](../../CONTRIBUTING.md)).
-
-## Kubernetes
-
-The [container images](https://matthewbonanni.github.io/mallard/docs/installation/#container) run as Kubernetes workloads. Manifests, in [`docs/guide/k8s`](k8s):
-
-| File | What |
-|---|---|
-| [`pvc.yaml`](k8s/pvc.yaml) | The volume for the cases and their output |
-| [`job.yaml`](k8s/job.yaml) | A `Job` on one GPU node: `mallard`, or `mpirun` with one rank per GPU |
-| [`mpijob.yaml`](k8s/mpijob.yaml) | An `MPIJob` over several GPU nodes |
-| [`files.yaml`](k8s/files.yaml) | A pod to copy cases in and results out with `kubectl cp` |
-
-```sh
-kubectl apply -f pvc.yaml -f job.yaml
-kubectl logs -f job/mallard
-kubectl apply -f files.yaml && kubectl cp mallard-files:/data/examples/riemann_2d/solut solut
-```
-
-The `Job` copies the examples to the volume on its first start and runs the case in `CASE` (`riemann_2d`); set `CASE` to a case of your own copied there. `RANKS`, `nvidia.com/gpu` and `OMP_NUM_THREADS` set the ranks, GPUs and host threads per rank. The cluster needs the [NVIDIA device plugin](https://github.com/NVIDIA/k8s-device-plugin) (or the GPU Operator).
-
-**Restarts.** When the pod is preempted, evicted or deleted, a `preStop` hook stops the run with `mallard ctl stop`, which writes a restart file (with `mpirun`, `SIGTERM` alone would end the ranks without one); `terminationGracePeriodSeconds` must exceed a step plus that write. Exit status 3 does not count as a failure (`podFailurePolicy`), so the `Job` starts a new pod, which resumes with `--restart latest` from the newest complete restart file the run wrote ([resuming](initialization.md#resuming-from-the-newest-restart)). To end the run for good, `kubectl delete job mallard`: the run still writes its restart file, from which a new `Job` resumes.
-
-**Several nodes.** The images' Open MPI starts ranks on other pods over SSH, as the [Kubeflow MPI Operator](https://github.com/kubeflow/mpi-operator) (v2beta1) does: `mpijob.yaml` runs `mpirun` in a launcher pod and 4 ranks in each of 2 worker pods, with sshd as root. Halos go between GPUs with NCCL. The volume must be `ReadWriteMany` (e.g. NFS), at the same path in every pod. To stop, `SIGUSR2` to `mpirun` (the launcher's `preStop` hook) writes a restart file, from which the launcher's next attempt resumes. This manifest has not been tested yet.
-
-**Pulling the images.** The packages on GHCR are public from 0.9.0 on. Before that, or for a private fork, pull with a token that has `read:packages`:
-
-```sh
-kubectl create secret docker-registry ghcr --docker-server=ghcr.io \
-    --docker-username=<github-user> --docker-password=<token>
-```
-
-and uncomment `imagePullSecrets: [{name: ghcr}]` in the manifests.

@@ -843,6 +843,15 @@ TEST(MPITest, PressureEquilibriumHybridFluxMatchesSerialWithAndWithoutStepGraphs
     expect_matches_serial(mixture_input("double_flux = true\n" + pep, "type = \"MUSCL\"\n", "", "euler"));
 }
 
+TEST(MPITest, MixtureEntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
+    // The species kernel reads the halo cells' thermodynamics and adds to the faces' species slots
+    const std::string ec = "convective_flux = \"hybrid\"\n[numerics.hybrid]\ntwo_point = \"gouasmi\"\n";
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(ec, "type = \"MUSCL\"\n", "", "euler"));
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(
+        "convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\nupwind_floor = 0.1\n",
+        "type = \"MUSCL\"\n", "", "euler"));
+}
+
 TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGraphs) {
     // The transverse terms read the cells of neighboring boundary faces, which
     // may be halo cells; the incoming waves advance over the device's dt, and
