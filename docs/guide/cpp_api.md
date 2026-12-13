@@ -64,7 +64,7 @@ with `-DMallard_ENABLE_LIBRARY=OFF` leaves the library out.
 | Call | What it does |
 |---|---|
 | `setup()` | The setup of `mallard -i`: mesh, physics, numerics, output, the initial state, then the start of the run (its first output and progress row). The other calls do it first if you do not |
-| `step()` | One step. Returns `false` once the case's stop condition (`[run]` `n_steps` or `t_stop`, a [trigger](running.md#triggers), a [stop request](running.md)) is reached |
+| `step()` | One step. Returns `false` once the case's [stop condition](running.md#stop-conditions) (`[run]` `n_steps` or `t_stop`, a [trigger](running.md#triggers), a [stop request](running.md)) is reached |
 | `advance_to(t)` | Steps until the time is `t`, the last step landing exactly on it as on `t_stop`; returns as `step()` does |
 | `finish()` | Ends the run: the final output, the summary and the run log's end record; returns the exit status `mallard -i` would. Before the stop condition, the run ends as stopped by the program (`outcome = "stopped"`, `cause = "caller"`) |
 | `run()` | The whole run of `mallard -i`: steps to the stop condition, then `finish()` |

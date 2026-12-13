@@ -13,13 +13,13 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 <table><tr><td>
 
-**What's new in 0.12.0**
+**What's new in 0.12.1**
 
-- [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): `spack install mallard` from Spack's built-in packages; Kokkos, HDF5 and toml11 no longer bundled
-- [Sessions and remote control](https://matthewbonanni.github.io/mallard/docs/guide/session/): `mallard session` (JSON-RPC) and `mallard ctl` for the GUI and scripts
-- [Continuous output](https://matthewbonanni.github.io/mallard/docs/guide/output/#continuous-volumes): `continuity = "C0"` snapshots, surfaces and probes, also on curved meshes
-- [Positivity limiter](https://matthewbonanni.github.io/mallard/docs/guide/numerics/#positivity-limiter) for any reconstruction, and entropy-stable hybrid fluxes
-- [Rotating frames](https://matthewbonanni.github.io/mallard/docs/guide/sources/#rotating-frame), non-reflecting inlets, and particle crossings, fluxes and trajectories
+- [One-command install](https://matthewbonanni.github.io/mallard/docs/installation/): the installation guide opens with one command for the solver, everything, the desktop app, or the Python API
+- [PyPI](https://matthewbonanni.github.io/mallard/docs/installation/#pypi): `uv tool install mallard-solver`, then `mallard -i input.toml`, on Linux (x86-64, aarch64) and macOS (arm64) with no compiler
+- [NVIDIA GPUs from PyPI](https://matthewbonanni.github.io/mallard/docs/installation/#pypi): `uv tool install "mallard-solver[cuda]"`, CUDA runtime included, falling back to the CPU solvers without a GPU
+- [Python API](https://matthewbonanni.github.io/mallard/docs/guide/python/#xarray): `pip install mallard-python`, and `File.to_xarray()` for any output file
+- [Modules (HPC)](https://matthewbonanni.github.io/mallard/docs/installation/#modules-hpc): every install and portable binary carries a modulefile, so `module load mallard` works on clusters
 
 </td></tr></table>
 
@@ -86,17 +86,11 @@ Mallard is a high-order unstructured finite volume solver for compressible Euler
 
 ## Get started
 
-**1. Install it.** One command:
+**1. Install it.** The [installation picker](https://matthewbonanni.github.io/mallard/docs/installation/) gives the command for your machine: PyPI, Spack, a portable binary, a container, or the desktop app, on CPUs or GPUs. On a cluster, for example:
 
-| You want | Install |
-|---|---|
-| The solver on your machine (Linux or macOS), with no compiler | `uv tool install mallard-solver` ([PyPI](https://matthewbonanni.github.io/mallard/docs/installation/#pypi), one node) |
-| Everything: solver, Python API, and the desktop GUI in your browser (Linux or macOS) | `uv tool install "mallard-solver[gui]"` (`"mallard-solver[gui,cuda]"` for NVIDIA GPUs) |
-| The solver on a cluster, supercomputer, or workstation, CPUs or GPUs | `spack install mallard` with [Spack](https://matthewbonanni.github.io/mallard/docs/installation/#spack): built for your compilers, MPI, and GPUs (`+cuda cuda_arch=80` for an A100) |
-| The solver on Linux with no root, compiler, or Python | A [portable binary](https://matthewbonanni.github.io/mallard/docs/installation/#portable-binaries): download, unpack, and run |
-| The solver in Docker or Apptainer | The [container](https://matthewbonanni.github.io/mallard/docs/installation/#container) `ghcr.io/matthewbonanni/mallard` (`:cuda` for NVIDIA GPUs) |
-
-Check the install with `mallard install verify`. The [installation guide](https://matthewbonanni.github.io/mallard/docs/installation/) has a picker for your machine, the desktop app and the Python API alone, building from source, and every option.
+```sh
+spack install mallard
+```
 
 **2. Run a case.**
 
