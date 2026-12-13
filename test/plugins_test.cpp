@@ -101,8 +101,8 @@ TEST(PluginsTest, ThePluginsKeysAreCheckedAsMallards) {
     EXPECT_NE(error_of(closed_box(BLOB + "radiuss = 0.2\n")).find("sources[0].radiuss"), std::string::npos);
     const std::string no_rate = "[[sources]]\ntype = \"heat_blob\"\ncenter = " + CENTER + "\n";
     EXPECT_NE(error_of(closed_box(no_rate)).find("sources[0].rate"), std::string::npos);
-    const std::string metres = "[[sources]]\ntype = \"heat_blob\"\nrate = \"3 m\"\ncenter = " + CENTER + "\n";
-    EXPECT_NE(error_of(closed_box(metres)).find("sources[0].rate"), std::string::npos);
+    const std::string meters = "[[sources]]\ntype = \"heat_blob\"\nrate = \"3 m\"\ncenter = " + CENTER + "\n";
+    EXPECT_NE(error_of(closed_box(meters)).find("sources[0].rate"), std::string::npos);
     // The plugin's own check, through Keys::fail
     const std::string flat = "[[sources]]\ntype = \"heat_blob\"\nrate = 1.0\ncenter = [0.5]\n";
     EXPECT_NE(error_of(closed_box(flat)).find("has 1 components"), std::string::npos);

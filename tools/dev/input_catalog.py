@@ -204,6 +204,7 @@ DEFAULT = re.compile(rf"[Dd]efault:?\s+({LITERAL})(?![\w<])(?!\s+in\s+[23]D)|({L
 
 
 REGION = "<region>"  # the section of the keys of any region (## Regions)
+TOP = "<top>"  # the section of the keys outside any table (## Top-level keys)
 
 
 def slug(heading):
@@ -254,7 +255,7 @@ def documentation():
             elif subtable and top:
                 section = f"{top}.{subtable.group(1)}"
             elif len(h.group(1)) == 2:
-                section = REGION if title == "Regions" else ""
+                section = REGION if title == "Regions" else TOP if title == "Top-level keys" else ""
             else:
                 section = top
             if len(h.group(1)) == 2:
@@ -277,7 +278,7 @@ def documentation():
             paths = []
             for key in re.findall(r"`([^`]+)`", row.group(1)):
                 table = re.fullmatch(r"\[\[?([\w.]+)\]\]?", key)
-                paths.append(table.group(1) if table else f"{section}.{key}")
+                paths.append(table.group(1) if table else key if section == TOP else f"{section}.{key}")
             cells = [c.strip() for c in row.group(2).rstrip().rstrip("|").split(" | ")]
             column = next((i - 1 for i, c in enumerate(header) if c in ("Description", "Meaning")), len(header) - 2)
             description = cells[column] if 0 <= column < len(cells) else cells[-1]

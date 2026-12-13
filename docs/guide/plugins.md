@@ -136,4 +136,4 @@ bit for bit, as Mallard's own sources do.
   [`[[sources]]`](../input.md#sources).
 
 The design is in [Plugins](../design/plugins.md); the keys in
-[`plugins`](../input.md#plugins) and [`[[sources]]`](../input.md#sources).
+[`plugins`](../input.md#top-level-keys) and [`[[sources]]`](../input.md#sources).

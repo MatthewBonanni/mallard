@@ -68,15 +68,13 @@ an error. Under `mpirun -n N` it checks the run on N ranks.
 
 Its options: [`mallard check`](guide/cli.md#mallard-check). The report, with an example: [Checking an input](guide/input_files.md#checking-an-input).
 
-## `plugins`
+## Top-level keys
 
-A top-level key: shared libraries that add source types to the input
-([Plugins](guide/plugins.md)). Each is built against this install of Mallard,
-which checks it at load.
+Keys outside every table, at the top of the input.
 
 | Key | Description |
 |---|---|
-| `plugins` | Paths of plugin libraries, relative to the working directory, e.g. `["build/libheat_blob.so"]`. Default: `[]` |
+| `plugins` | Paths of [plugin](guide/plugins.md) libraries that add source types to the input, relative to the working directory, e.g. `["build/libheat_blob.so"]`. Each is built against this install of Mallard, which checks it at load. Default: `[]` |
 
 ```toml
 plugins = ["build/libheat_blob.so"]
