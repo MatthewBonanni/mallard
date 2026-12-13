@@ -806,7 +806,7 @@ struct TimedFieldsFunctor : FirstError {
                 bc.data[E] = static_cast<rtype>(value[BoundaryFields::SLOT_FLUX]);
             }
         }
-        if (!gas.mixture || !inlet || !has[BoundaryFields::SLOT_T]) return;
+        if (!gas.mixture || !(inlet || type == BoundaryType::FARFIELD) || !has[BoundaryFields::SLOT_T]) return;
         const BoundaryComposition y{gas.bc_Y, static_cast<int32_t>(i_bc)};
         const double T = value[BoundaryFields::SLOT_T];
         double e, cv;

@@ -438,7 +438,7 @@ struct BoundaryData {
     rtype gravity[N_DIM] = {};
     RotatingFrame frame;  // walls and symmetry planes continue its centrifugal pressure gradient
     // Gas mixtures: per condition, the mass fractions and [gamma, e0] of a
-    // prescribed state (INLET_STATE); empty for a single gas
+    // prescribed state (INLET_STATE, FARFIELD's free stream); empty for a single gas
     Kokkos::View<rtype **, Kokkos::LayoutRight> bc_Y;
     Kokkos::View<rtype *[2]> bc_thermo;
     Mixture mixture_gas;  // Gas mixtures: their thermodynamics (species or a flamelet table)
@@ -595,11 +595,67 @@ struct BoundaryData {
     }
 
     /**
+     * @brief Far-field ghost W_g of a gas mixture on a face of FARFIELD
+     *        condition i_bc, whose free stream (data, of the condition's
+     *        composition, [gamma, e0] in bc_thermo) and interior W_i
+     *        (ratio gamma_i) may be different gases. The two acoustic
+     *        Riemann invariants meet at the face, each on its own side's
+     *        isentrope and gamma, and p and u_n are continuous across the
+     *        contact between the two gases there (docs/theory/boundaries_sources.md#far-field):
+     *        2 a_i / (gamma_i - 1) (p_b / p_i)^z_i + 2 a_inf / (gamma_inf - 1) (p_b / p_inf)^z_inf = R+ - R-,
+     *        z = (gamma - 1) / (2 gamma), solved for p_b by Newton's method; entropy and tangential
+     *        velocity come from the upwind side. Supersonic faces take the free
+     *        stream (inflow) or the interior (outflow).
+     * @return Whether the ghost is the free stream's gas (inflow).
+     */
+    KOKKOS_INLINE_FUNCTION
+    bool mixture_farfield_W(const int32_t i_bc, const rtype * W_i, const rtype * n, const rtype gamma_i,
+                            rtype * W_g) const {
+        constexpr uint8_t E = N_DIM + 1;
+        const rtype * W_inf = bcs(i_bc).data;
+        const double g_i = double(gamma_i), g_inf = double(bc_thermo(i_bc, 0));
+        const double p_i = double(W_i[E]), p_inf = double(W_inf[E]);
+        const double a_i = Kokkos::sqrt(g_i * p_i / double(W_i[0]));
+        const double a_inf = Kokkos::sqrt(g_inf * p_inf / double(W_inf[0]));
+        const double u_n = double(dot<N_DIM>(W_i + 1, n)), u_n_inf = double(dot<N_DIM>(W_inf + 1, n));
+        if (Kokkos::fabs(u_n) >= a_i) {
+            const bool inflow = u_n < 0.0;
+            for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = inflow ? W_inf[i] : W_i[i];
+            return inflow;
+        }
+        const double c_i = 2.0 * a_i / (g_i - 1.0), c_inf = 2.0 * a_inf / (g_inf - 1.0);
+        const double z_i = 0.5 * (g_i - 1.0) / g_i, z_inf = 0.5 * (g_inf - 1.0) / g_inf;
+        const double jump = (u_n + c_i) - (u_n_inf - c_inf);  // R+ - R-
+        // The acoustic estimate, exact where p and u_n agree (a contact), then Newton on the increasing left side
+        const double Z_i = double(W_i[0]) * a_i, Z_inf = double(W_inf[0]) * a_inf;
+        double p = (Z_inf * p_i + Z_i * p_inf + Z_i * Z_inf * (u_n - u_n_inf)) / (Z_i + Z_inf);
+        p = Kokkos::fmax(p, 1e-6 * Kokkos::fmin(p_i, p_inf));
+        for (int it = 0; it < 30; it++) {
+            const double s_i = c_i * Kokkos::pow(p / p_i, z_i), s_inf = c_inf * Kokkos::pow(p / p_inf, z_inf);
+            const double f = s_i + s_inf - jump;
+            const double step = f * p / (z_i * s_i + z_inf * s_inf);
+            const double next = Kokkos::fmax(p - step, 0.1 * p);
+            const bool done = Kokkos::fabs(next - p) <= 1e-15 * p;
+            p = next;
+            if (done) break;
+        }
+        const double u_b = u_n + c_i - c_i * Kokkos::pow(p / p_i, z_i);
+        const bool inflow = u_b < 0.0;
+        const rtype * W_up = inflow ? W_inf : W_i;
+        const double g_up = inflow ? g_inf : g_i;
+        const double u_n_up = inflow ? u_n_inf : u_n;
+        W_g[0] = static_cast<rtype>(double(W_up[0]) * Kokkos::pow(p / double(W_up[E]), 1.0 / g_up));
+        FOR_I_DIM W_g[1 + i] = static_cast<rtype>(double(W_up[1 + i]) + (u_b - u_n_up) * double(n[i]));
+        W_g[E] = static_cast<rtype>(p);
+        return inflow;
+    }
+
+    /**
      * @brief Exterior state of a gas mixture on boundary face i_face: W as in
      *        exterior_W (with the interior gamma for subsonic checks), and the
      *        exterior thermodynamic surrogates [gamma, e0]: the image's for
-     *        transmissive faces, the prescribed state's for INLET_STATE, else the
-     *        interior's.
+     *        transmissive faces, the prescribed state's for INLET_STATE and
+     *        FARFIELD inflow, else the interior's.
      * @param th_i Interior [gamma, e0].
      * @param face_thermo Face [gamma, e0], indexed (face, quadrature point, side, 0/1).
      * @param cell_thermo Cell [gamma, e0] by cell, as columns (cell, 0/1).
@@ -637,6 +693,10 @@ struct BoundaryData {
             mixture_inflow_W(i_bc, W_i, n, W_t, th_t);
         } else if (!characteristic && bc.has(BoundaryCondition::BACKFLOW) && dot<N_DIM>(W_i + 1, n) < 0.0_r) {
             mixture_backflow_W(i_bc, W_i, n, th_i[0], bc.data[N_DIM + 1], W_t, th_t);
+        } else if (bc.type == BoundaryType::FARFIELD) {
+            const bool inflow = mixture_farfield_W(i_bc, W_i, n, th_i[0], W_t);
+            th_t[0] = inflow ? bc_thermo(i_bc, 0) : th_i[0];
+            th_t[1] = inflow ? bc_thermo(i_bc, 1) : th_i[1];
         } else if (bc.is_wall() && bc.has(BoundaryCondition::TRANSPIRATION)) {
             const bool blown = bc.transpiration[0] > 0.0_r;
             const rtype gamma_b = blown ? bc_thermo(i_bc, 0) : th_i[0];
@@ -953,6 +1013,10 @@ struct BoundaryData {
             W_g[E] = bc.data[E];
         } else if (bc.is_transmissive() || bc.type == BoundaryType::PARTITION) {
             return 0.0_r;
+        } else if (mixture && bc.type == BoundaryType::FARFIELD) {
+            const bool inflow = mixture_farfield_W(i_bc, W_c, n, gamma_c, W_g);
+            const rtype gamma_g = inflow ? bc_thermo(i_bc, 0) : gamma_c;
+            return Kokkos::fabs(dot<N_DIM>(W_g + 1, n)) + Kokkos::sqrt(gamma_g * W_g[E] / W_g[0]);
         } else {
             ghost_W(i_face, W_c, n, W_g, bc.is_wall() && bc.has(BoundaryCondition::TRANSPIRATION));
         }

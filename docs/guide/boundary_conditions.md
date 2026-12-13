@@ -90,7 +90,7 @@ where = "x >= 1/6"
 | [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average`, `nscbc` (and `convective`), `backflow` | Subsonic outlet at pressure `p` |
 | [`outlet_mass_flow`](#outlet_mass_flow) | outlet | `mass_flux` or `mdot` | — | Subsonic outlet at a fixed mass flow (bleeds, duct splits): the pressure follows from the flow |
 | [`outlet_extrapolation`](#outlet_extrapolation) | outlet | — | — | Transmissive: supersonic outflow, or waves leaving a box |
-| [`farfield`](#farfield) | far field | `u`, `p`, `T` | — | Free stream around a body: inflow, outflow and tangential flow |
+| [`farfield`](#farfield) | far field | `u`, `p`, `T` | composition | Free stream around a body: inflow, outflow and tangential flow |
 | [`symmetry`](#symmetry) | symmetry | — | — | Slip wall, symmetry plane, axis of axisymmetric runs |
 | [`dirichlet`](#dirichlet) | prescribed | `rho`, `u`, `p` | — | Prescribed exterior state, e.g. an exact solution |
 | [Periodic](#periodic) | periodic | set with `[[periodic]]`, not `[[boundaries]]` | — | Two zones joined into interior faces |
@@ -119,7 +119,7 @@ may be an expression of x, y, z, t, as a vector or a speed along `direction`
 | `outlet_pressure` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | |
 | `outlet_mass_flow` | — | — | — | — | — | — | — | — | — | — | `nscbc`, `backflow` |
 | `outlet_extrapolation` | — | — | — | — | — | — | — | — | — | — | |
-| `farfield` | — | — | — | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `farfield` | — | — | — | — | — | — | — | — | ✓ | ✓ | a composition that varies along it |
 | `symmetry` | — | — | — | — | — | — | — | — | — | — | |
 | `dirichlet` | — | — | — | — | — | — | — | — | — | ✓ | |
 
@@ -1364,6 +1364,7 @@ type = "farfield"
 u = [0.5, 0.0]               # free stream, a vector
 p = 1.0
 T = 1.0
+# X = { O2 = 0.21, N2 = 0.79 }  # gas mixtures: the free stream's composition
 ```
 
 *Used in:*
@@ -1380,14 +1381,19 @@ tangential velocity from the upwind side; supersonic faces take the free
 stream (inflow) or the interior (outflow). It works for inflow, outflow and
 tangential flow alike and lets waves leave.
 
+With gas mixtures the free stream has its own composition (`X` or `Y`, one
+for the whole boundary) and its own ratio of specific heats. Each Riemann
+invariant then belongs to its side's gas, and the pressure and normal velocity
+at the face are those where the two meet across the contact between the
+gases: a free stream at the interior's pressure and velocity enters (or the
+interior leaves) without a pressure wave, whatever the two temperatures and
+compositions. Inflow carries the free stream's composition.
+
 **Use** on the outer boundary of external flows (airfoils, cylinders,
 spheres), well away from the body.
 
 **Pitfall:** it assumes a uniform free stream; a wake or a lifting body's
 circulation reaching the boundary reflects. Place it far enough away.
-
-**Not supported (yet):** gas mixtures (a free-stream composition), planned in
-[#565](https://github.com/MatthewBonanni/mallard/issues/565).
 
 Theory: [far field](../theory/boundaries_sources.md#far-field).
 

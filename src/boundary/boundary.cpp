@@ -40,7 +40,7 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
         {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc", "convective", "backflow"}},
         {T::OUTLET_MASS_FLOW, {"mass_flux|mdot"}, {"profile"}, {}},
         {T::OUTLET_EXTRAPOLATION, {}, {}, {}},
-        {T::FARFIELD, {"u", "p", "T"}, {}, {"u-field"}},
+        {T::FARFIELD, {"u", "p", "T"}, {}, {"composition", "u-field"}},
         {T::SYMMETRY, {}, {}, {}},
         {T::DIRICHLET, {"rho", "u", "p"}, {}, {"u-field"}},
     };

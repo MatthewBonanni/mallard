@@ -652,6 +652,78 @@ TEST(MixtureTest, HydrogenAirContactPressureErrorDecreasesUnderRefinement) {
     }
 }
 
+namespace {
+
+/**
+ * @brief A box periodic across, farfield at both ends (free stream at T_inf, X_inf, moving along x at u), the
+ *        interior at T and X with the same p and u.
+ */
+std::string farfield_box(const std::string & physics, const std::string & X, const std::string & X_inf, double T,
+                         double T_inf, double u, uint32_t n_steps) {
+    std::ostringstream s;
+    s.precision(17);
+    const std::string vector = N_DIM == 2 ? "[" + std::to_string(u) + ", 0.0]" : "[" + std::to_string(u) + ", 0.0, 0.0]";
+    s << "[run]\nn_steps = " << n_steps << "\ncfl = 0.4\n" << mesh_block("cartesian", 16, 4, 1.0, 0.25, "yz")
+      << numerics("type = \"MUSCL\"\n", "HLLC") << "[initialize]\ntype = \"constant\"\np = 1.0e5\nT = " << T
+      << "\nu = " << vector << "\n" << X << "\n";
+    const std::string ff = "type = \"farfield\"\nu = " + vector + "\np = 1.0e5\nT = " + std::to_string(T_inf) + "\n" +
+                           X_inf + "\n";
+    s << "[[boundaries]]\nname = \"left\"\n" << ff << "[[boundaries]]\nname = \"right\"\n" << ff << physics;
+    return s.str();
+}
+
+/** @brief Largest |p - p_inf| / p_inf and |u - u_inf| / u_inf over the cells. */
+std::pair<double, double> farfield_deviation(Solver & solver, double u) {
+    solver.copy_device_to_host();
+    double dp = 0.0, du = 0.0;
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+        dp = std::max(dp, std::abs(double(solver.h_primitives(c, N_DIM + 1)) - 1.0e5) / 1.0e5);
+        du = std::max(du, std::abs(double(solver.h_primitives(c, 1)) - u) / std::abs(u));
+    }
+    return {dp, du};
+}
+
+} // namespace
+
+// The free stream of a mixture (argon and nitrogen, gamma 1.54) filling the box stays exactly as it is. Fails if
+// the farfield's density, ratio of specific heats or composition is not its own gas's (a single gas's R = 287 or
+// gamma = 1.4 moves it at once)
+TEST(MixtureTest, FarfieldKeepsAMixtureFreeStream) {
+    const std::string X = "X = { AR = 0.6, N2 = 0.4 }";
+    for (const double u : {60.0, -60.0}) {
+        Solver solver;
+        solver.set_distributed(false);
+        solver.init(parse_toml(farfield_box(mixture(H2O2), X, X, 300.0, 300.0, u, 20)));
+        solver.run();
+        const auto [dp, du] = farfield_deviation(solver, u);
+        EXPECT_LT(dp, tol(1e-12, 1e-5)) << u;
+        EXPECT_LT(du, tol(1e-11, 1e-5)) << u;
+    }
+}
+
+// A free stream twice as hot as the interior, at its pressure and velocity, enters through one end while the
+// interior leaves through the other: a contact at each, which carries no pressure wave. The two invariants meet
+// with p and u_n continuous between the two gases, so the ghost is the free stream (inflow) or the interior
+// (outflow) exactly. Fails with one sound speed at the face (the single-gas far field's, which puts a pressure
+// jump of a fraction of p where a_inf differs from a_i)
+TEST(MixtureTest, FarfieldLetsAContactInWithoutAPressureWave) {
+    const double u = 100.0;
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(farfield_box(mixture(PERFECT_AIR, "air"), "Y = { AIR = 1.0 }", "Y = { AIR = 1.0 }", 300.0,
+                                        600.0, u, 40)));
+    solver.run();
+    const auto [dp, du] = farfield_deviation(solver, u);
+    EXPECT_LT(dp, tol(1e-11, 1e-5));
+    EXPECT_LT(du, tol(1e-11, 1e-5));
+    // The hot gas has come in: density below the interior's by up to half
+    double rho_min = 1e30;
+    for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+        rho_min = std::min(rho_min, double(solver.h_conservatives(c, 0)));
+    }
+    EXPECT_LT(rho_min, 0.9 * 1.0e5 / (287.0 * 300.0));
+}
+
 TEST(MixtureTest, InvalidMixtureInputsAreRejected) {
     const std::string base = "[run]\nn_steps = 1\ncfl = 0.25\n" + mesh_block("cartesian", 4, 4, 1.0, 1.0) +
                              numerics("type = \"FO\"\n", "HLLC");
@@ -674,10 +746,10 @@ TEST(MixtureTest, InvalidMixtureInputsAreRejected) {
     expect_error(base + init + "X = { H2 = 1.0 }\n" +
                      boundaries("type = \"farfield\"\nu = " +
                                     std::string(N_DIM == 2 ? "[0.0, 0.0]" : "[0.0, 0.0, 0.0]") +
-                                    "\np = 1.0e5\nT = 300.0\nX = { H2 = 1.0 }\n",
+                                    "\np = 1.0e5\nT = 300.0\nX = { H2 = \"1 + y\", N2 = 1.0 }\n",
                                 "type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n") +
                      mixture(H2O2),
-                 "farfield");
+                 "the free stream of a farfield is one composition");
     auto backflow = [&](const std::string & table) {
         return base + init + "X = { H2 = 1.0 }\n" +
                boundaries("type = \"outlet_extrapolation\"\n",

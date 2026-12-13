@@ -75,6 +75,34 @@ $$
 Supersonic faces take $\mathbf{W}_\infty$ at inflow and $\mathbf{W}^L$ at
 outflow.
 
+With gas mixtures the free stream is its own gas ($\gamma_\infty$, from its
+composition and temperature) and the interior another ($\gamma^L$). One
+sound speed $a^b$ at the face, as above, would make a contact between the
+two gases at equal $p$ and $u_n$ a pressure jump wherever
+$a_\infty \ne a^L$. Instead each invariant follows its own side's isentrope
+to the face, and $p$ and $u_n$ are continuous across the contact there
+(the two-rarefaction approximation of the Riemann problem,
+[Toro 2009](../references.md#toro-2009), §9.4.1, with a $\gamma$ for each
+side):
+
+$$
+\begin{equation}
+\frac{2a^L}{\gamma^L - 1}\left(\frac{p^b}{p^L}\right)^{z^L} + \frac{2a_\infty}{\gamma_\infty - 1}\left(\frac{p^b}{p_\infty}\right)^{z_\infty} = R^+ - R^-, \qquad
+z = \frac{\gamma - 1}{2\gamma}, \qquad
+u_n^b = R^+ - \frac{2a^L}{\gamma^L - 1}\left(\frac{p^b}{p^L}\right)^{z^L},
+\label{eq:far-field-mixture}
+\end{equation}
+$$
+
+with $R^\pm$ of eq. $\eqref{eq:far-field}$, each with its own side's
+$\gamma$. The left side increases with $p^b$, so Newton's method from the
+acoustic estimate (exact at a contact) converges in a few iterations. The
+density is the upwind side's on its isentrope, $\rho^b = \rho_{up}
+(p^b/p_{up})^{1/\gamma_{up}}$, with that side's tangential velocity and
+$[\gamma, e_0]$, and inflow carries the free stream's composition. For one
+gas of uniform entropy this is eq. $\eqref{eq:far-field}$; single gases keep
+that form.
+
 ### Stagnation and mass-flow inlets
 
 `inlet_stagnation` and `inlet_mass_flow` impose what the flow upstream sets
