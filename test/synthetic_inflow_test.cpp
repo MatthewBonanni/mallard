@@ -532,6 +532,7 @@ TEST(SyntheticInflowTest, InletWithoutNscbcImposesTheGeneratorsVelocity) {
         // The field is turbulence (u' = 70 m/s, 20 m/s at one instant over three eddies across)
         EXPECT_GT(std::sqrt(v_rms), 10.0) << mixture;
     }
+}
 
 namespace {
 
