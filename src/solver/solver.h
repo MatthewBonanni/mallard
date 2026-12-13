@@ -53,6 +53,7 @@
 #include "divergence_report.h"
 #include "synthetic_inflow.h"
 #include "precursor_inflow.h"
+#include "recycling_inflow.h"
 #include "source_terms.h"
 #include "wall_exchange.h"
 #include "expression.h"
@@ -154,6 +155,7 @@ struct BoundaryEntry {
     std::shared_ptr<const InletProfile> inlet;
     std::optional<SyntheticInflow::Settings> turbulence;
     std::optional<PrecursorInflow::Settings> precursor;
+    std::optional<RecyclingInflow::Settings> recycling;
 };
 
 /** @brief Thrown inside the time loop when the state stops being valid; run() handles it. */
@@ -964,6 +966,8 @@ class Solver {
         uint64_t get_rejected_steps() const { return n_rejected; }
         const Euler & get_physics() const { return physics; }
         std::shared_ptr<Mesh> get_mesh() const { return mesh; }
+        /** @brief The boundary conditions on the device: faces, conditions and the characteristic faces' targets. */
+        const BoundaryData & get_boundary_data() const { return boundary_data; }
         const FaceReconstruction & get_face_reconstruction() const { return *face_reconstruction; }
         /** @brief The input after its numerics preset, if any, filled the keys it leaves unset. */
         const Input & resolved_input() const { return input; }
@@ -1154,7 +1158,8 @@ class Solver {
         void apply_restart(const RestartData & restart, const std::string & file, bool resume_output);
         /** @brief The state of state_reader: its conservative variables, or those of its RHO or P and T, U and Y_*; the primitives are left to their users. */
         void apply_output_state(RestartData state);
-        void update_boundary_states(rtype t_eval, rtype c = 0.0_r);
+        /** @param solution The state at t_eval, whose recycling planes set their inlets' targets (default: conservatives). */
+        void update_boundary_states(rtype t_eval, rtype c = 0.0_r, StateView solution = {});
         void init_inlets(const std::vector<Input> & input_boundaries,
                          const std::vector<std::pair<size_t, std::vector<uint32_t>>> & inlets);
         void update_inflow(rtype t_eval, rtype c = 0.0_r);
@@ -1870,6 +1875,8 @@ class Solver {
         // Synthetic turbulence of inlet_state without nscbc: velocities of the faces face_inflow_faces, written
         // into their face_state each stage
         std::vector<std::unique_ptr<InflowGenerator>> face_inflows;
+        // Recycling inlets: their targets from the stage's state (update_boundary_states)
+        std::vector<RecyclingInflow> recycling_inlets;
         Kokkos::View<rtype *[N_DIM]> face_inflow_target;
         Kokkos::View<uint32_t *> face_inflow_faces;
         rtype t_inflow = -1.0;

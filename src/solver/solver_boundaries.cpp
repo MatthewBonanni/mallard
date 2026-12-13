@@ -185,6 +185,12 @@ void Solver::read_boundaries() {
             }
             e.fields = std::make_shared<BoundaryFields>(bound, e.bc, where_name);
             e.coordinates = local_coordinates_used(bound);
+            // Rescaled recycling reads the faces' wall distance
+            if (bound.contains("recycling") && bound.at("recycling").is_table() &&
+                bound.at("recycling").as_table().entries().contains("thickness") &&
+                std::find(e.coordinates.begin(), e.coordinates.end(), boundary_variable::N_M) == e.coordinates.end()) {
+                e.coordinates.push_back(boundary_variable::N_M);
+            }
             for (const uint16_t i : e.profiles->coordinates_used()) {
                 if (std::find(e.coordinates.begin(), e.coordinates.end(), i) == e.coordinates.end()) {
                     e.coordinates.push_back(i);
@@ -247,6 +253,15 @@ void Solver::read_boundaries() {
                 (e.bc.is_characteristic() || e.bc.has(BoundaryCondition::FACE_STATE))) {
                 e.inlet = std::make_shared<const InletProfile>(bound, where_name);
                 if (InletProfile::turbulent(bound)) e.turbulence = SyntheticInflow::read(bound, where_name);
+                if (bound.contains("recycling")) {
+                    if (is_mixture()) {
+                        throw InputError({.key = where_name + ".recycling",
+                                          .message = "is not yet supported with a gas mixture",
+                                          .fix = "Use a single gas, or synthetic turbulence (turbulence = {...})",
+                                          .docs = "docs/guide/boundary_conditions.md#recycling-inflow-recycling"});
+                    }
+                    e.recycling = RecyclingInflow::read(bound, where_name);
+                }
                 if (bound.contains("precursor")) {
                     e.precursor = PrecursorInflow::read(bound, where_name);
                     if (e.precursor->thermo != PrecursorInflow::Settings::Thermo::NONE) {
@@ -759,9 +774,12 @@ void Solver::apply_boundary_fields() {
     timed_fields.apply(stage_time, boundary_data.bcs, gas);
 }
 
-void Solver::update_boundary_states(const rtype t_eval, const rtype c) {
+void Solver::update_boundary_states(const rtype t_eval, const rtype c, const StateView solution) {
     update_boundary_fields(t_eval, c);
     update_inflow(t_eval, c);
+    for (const RecyclingInflow & r : recycling_inlets) {
+        r.fill(solution.data() ? solution : conservatives, boundary_data.char_target, boundary_data.char_target_next);
+    }
 }
 
 void Solver::check_timed_boundaries() const {

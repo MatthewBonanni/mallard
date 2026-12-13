@@ -970,6 +970,15 @@ TEST(MPITest, SyntheticTurbulenceInletMatchesSerialWithAndWithoutStepGraphs) {
     }
 }
 
+TEST(MPITest, RecyclingInletMatchesSerial) {
+    // The plane's cells lie on other ranks than the inlet's faces: their velocities are summed over the ranks
+    const std::string inlet = "type = \"inlet_state\"\np = 1.0\nT = 1.0\nnscbc.L = 1.0\nrecycling = { distance = 0.3 }\n";
+    expect_matches_serial(box_input("cartesian_tri", "type = \"MUSCL\"\n", NS,
+                                    bcs(inlet.c_str(), "type = \"outlet_pressure\"\np = 1.0\nnscbc.L = 1.0\n",
+                                        "type = \"symmetry\"\n", "type = \"symmetry\"\n"),
+                                    20));
+}
+
 TEST(MPITest, AxisymmetricRunsMatchSerial) {
     // Revolved geometry, r-weighted stencils, the high-order geometric source
     // and the axis-corrected viscous gradients of halo cells

@@ -153,6 +153,7 @@ void set_gate(uint32_t * gate, const uint32_t * parent, const uint32_t * flag) {
 std::string Solver::device_steps_unsupported() const {
     if (step_queue_depth == 0) return "off ([run] step_queue = 0)";
     if (particles && particles->migrates()) return "particles migrate between ranks through the host";
+    if (!recycling_inlets.empty() && is_distributed()) return "recycling inflow gathers its plane through the host";
     return "";
 }
 

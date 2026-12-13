@@ -645,7 +645,7 @@ type that takes them; which options each type takes is the guide's
 | `wall_adiabatic` | Wall (no-slip for `navier_stokes`, slip for `euler`) with zero heat flux | `u` (wall velocity, optional: a vector, or a speed with `direction`), `wall_model` or `transpiration` (optional, below) |
 | `wall_isothermal` | Wall at temperature `T` | `T`, `u`, `wall_model` or `transpiration` (optional, as `wall_adiabatic`) |
 | `wall_heat_flux` | Wall with heat flux `q` [W/m^2] into the fluid | `q`, `u`, `wall_model` or `transpiration` (optional, as `wall_adiabatic`) |
-| `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below), `turbulence` (below) and, with `nscbc`, `precursor` (below; no `u`) |
+| `inlet_state` | The full inflow state: exact for supersonic inflow; for subsonic inflow it also fixes `p` and reflects acoustic waves, unless `nscbc` | `u` (a vector, or a speed along `direction`, default the inward normal), `p`, `T`; `X` or `Y` for mixtures (numbers or expressions, with an optional `balance` species as in `[initialize]`), `Z` and `C` with `gas = "flamelet"` (numbers or expressions; `C = "burnt"` for the table's burnt value at `Z`); options `nscbc` (below), `turbulence` (below) and, with `nscbc`, `precursor` or `recycling` (below; no `u`) |
 | `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; with `nscbc`, relax toward `p` by the area-averaged pressure; `p` then may depend on `t` only; default `false`; not with mixtures), `nscbc` (below, with `convective`), and `backflow` (below) |
@@ -691,7 +691,7 @@ them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
 Not supported yet, each an error naming both, and planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565): `nscbc` on
 walls; `turbulence` on `inlet_stagnation` and `inlet_mass_flow`.
-`precursor` without `nscbc` is an error too. A wall speed
+`precursor` or `recycling` without `nscbc` is an error too, as is `recycling` with a gas mixture. A wall speed
 without `direction` is an error too: gas crossing a wall is `transpiration`'s.
 
 ### Values
@@ -1006,6 +1006,23 @@ nscbc = { L = 12.566 }
 planes = "../precursor/planes"
 start_time = 40.0
 ```
+
+### Recycling inflow (`[boundaries.recycling]`)
+
+An `inlet_state` with `nscbc` and a `recycling` table takes its target velocity
+from the cells `distance` into the domain along the inward normal of its faces,
+at every stage, from the stage's state. With `thickness` the inlet is a
+boundary layer on one wall, and the plane's mean and fluctuations are rescaled
+to that thickness (Lund, Wu & Squires 1998). The inlet takes no `u`, is planar
+and normal to an axis, and with `thickness` its faces form rows of equal wall
+distance. Single gases only. Runs are bitwise the same on any number of ranks
+and across restarts. See the
+[guide](guide/boundary_conditions.md#recycling-inflow-recycling).
+
+| Key | Description |
+|---|---|
+| `distance` | From the inlet to the recycling plane, along the inward normal (required) |
+| `thickness` | The boundary layer's thickness (99%) at the inlet: rescales the plane's velocity to it. Default: none, the plane's velocity as it is |
 
 ## `[[sponges]]`
 

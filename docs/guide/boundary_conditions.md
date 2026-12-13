@@ -42,7 +42,7 @@ See docs/guide/boundary_conditions.md#wall_isothermal.
 ```
 
 *Options* are keys that add a treatment to a type (`nscbc`, `average`,
-`turbulence`, `precursor`, `wall_model`, `transpiration`); each type takes the options of its row in the
+`turbulence`, `precursor`, `recycling`, `wall_model`, `transpiration`); each type takes the options of its row in the
 [support matrix](#support-matrix).
 
 Rules:
@@ -84,7 +84,7 @@ where = "x >= 1/6"
 | [`wall_adiabatic`](#wall_adiabatic) | wall | — | `wall_model`, `transpiration` | No-slip (`navier_stokes`) or slip (`euler`) wall without heat flux; `u` moves the wall |
 | [`wall_isothermal`](#wall_isothermal) | wall | `T` | `wall_model`, `transpiration` | Wall at temperature `T` |
 | [`wall_heat_flux`](#wall_heat_flux) | wall | `q` | `wall_model`, `transpiration` | Wall with heat flux `q` into the fluid |
-| [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence`, `precursor` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
+| [`inlet_state`](#inlet_state) | inlet | `u`, `p`, `T` | `nscbc`, `turbulence`, `precursor` and `recycling` (with `nscbc`), composition | The full inflow state: exact for supersonic inflow, over-specified for subsonic inflow unless `nscbc` |
 | [`inlet_stagnation`](#inlet_stagnation) | inlet | `p0`, `T0` | `nscbc`, composition | Subsonic inflow from a plenum: the mass flow follows from the flow |
 | [`inlet_mass_flow`](#inlet_mass_flow) | inlet | `mass_flux` or `mdot`, `T` | `nscbc`, composition | Subsonic inflow at a fixed mass flow, whatever the inlet density |
 | [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average`, `nscbc` (and `convective`), `backflow` | Subsonic outlet at pressure `p` |
@@ -108,20 +108,20 @@ this table with the parser's, and the notes match its errors). *u field*: `u`
 may be an expression of x, y, z, t, as a vector or a speed along `direction`
 ([values](#values-numbers-expressions-and-vectors)).
 
-| `type` | `nscbc` | `average` | `convective` | `backflow` | `turbulence` | `precursor` | `wall_model` | `transpiration` | composition | u field | Not supported (yet) |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| `wall_adiabatic` | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | `nscbc` on walls: [#565](https://github.com/MatthewBonanni/mallard/issues/565); `wall_model` with `transpiration` |
-| `wall_isothermal` | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | as `wall_adiabatic` |
-| `wall_heat_flux` | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | as `wall_adiabatic` |
-| `inlet_state` | ✓ | — | — | — | ✓ | ✓ | — | — | ✓ | ✓ | `precursor` without `nscbc` |
-| `inlet_stagnation` | ✓ | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `inlet_mass_flow` | ✓ | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `outlet_pressure` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | |
-| `outlet_mass_flow` | — | — | — | — | — | — | — | — | — | — | `nscbc`, `backflow` |
-| `outlet_extrapolation` | — | — | — | — | — | — | — | — | — | — | |
-| `farfield` | — | — | — | — | — | — | — | — | ✓ | ✓ | a composition that varies along it |
-| `symmetry` | — | — | — | — | — | — | — | — | — | — | |
-| `dirichlet` | — | — | — | — | — | — | — | — | — | ✓ | |
+| `type` | `nscbc` | `average` | `convective` | `backflow` | `turbulence` | `precursor` | `recycling` | `wall_model` | `transpiration` | composition | u field | Not supported (yet) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `wall_adiabatic` | — | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | `nscbc` on walls: [#565](https://github.com/MatthewBonanni/mallard/issues/565); `wall_model` with `transpiration` |
+| `wall_isothermal` | — | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | as `wall_adiabatic` |
+| `wall_heat_flux` | — | — | — | — | — | — | — | ✓ | ✓ | — | ✓ | as `wall_adiabatic` |
+| `inlet_state` | ✓ | — | — | — | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | `precursor` or `recycling` without `nscbc`; `recycling` with gas mixtures |
+| `inlet_stagnation` | ✓ | — | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `inlet_mass_flow` | ✓ | — | — | — | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_pressure` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — | — | |
+| `outlet_mass_flow` | — | — | — | — | — | — | — | — | — | — | — | `nscbc`, `backflow` |
+| `outlet_extrapolation` | — | — | — | — | — | — | — | — | — | — | — | |
+| `farfield` | — | — | — | — | — | — | — | — | — | ✓ | ✓ | a composition that varies along it |
+| `symmetry` | — | — | — | — | — | — | — | — | — | — | — | |
+| `dirichlet` | — | — | — | — | — | — | — | — | — | — | ✓ | |
 
 Choosing:
 
@@ -1689,9 +1689,9 @@ The inlet must be planar and normal to a coordinate axis. Examples:
 periodic channel via `profile`), `volvo_bluff_body`
 ([benchmark](https://matthewbonanni.github.io/mallard/validation/#synthetic-inflow)).
 
-**Not supported (yet):** recycling inflow, planned in
-[#565](https://github.com/MatthewBonanni/mallard/issues/565). A precursor's
-own turbulence enters through [`precursor`](#precursor-inflow-precursor).
+A precursor's own turbulence enters through
+[`precursor`](#precursor-inflow-precursor), and a boundary layer's own
+downstream turbulence through [`recycling`](#recycling-inflow-recycling).
 
 ### Precursor inflow (`precursor`)
 
@@ -1795,6 +1795,58 @@ bilinearly to its faces and linearly in time
 
 Example: `precursor_channel`; design and validation in
 [precursor_inflow.md](../design/precursor_inflow.md).
+
+### Recycling inflow (`recycling`)
+
+```toml
+# A turbulent boundary layer on the wall "bottom": the velocity 8 thicknesses
+# downstream, rescaled to the inlet's thickness, is the inlet's target
+[[boundaries]]
+name = "left"
+type = "inlet_state"
+p = 1.0
+T = 1.0
+nscbc = { L = 10.0 }
+
+[boundaries.recycling]
+distance = 8.0          # from the inlet to the recycling plane
+thickness = 1.0         # the boundary layer's thickness (99%) at the inlet
+```
+
+An `inlet_state` with `nscbc` and a `[boundaries.recycling]` table takes its
+target velocity from the flow inside the domain: each face reads the cell
+containing its center moved `distance` into the domain along the inward
+normal, at every stage, from the stage's own state. The inlet takes no `u`;
+its `p` and `T` stay its own. The turbulence that reaches the plane comes
+back in, so the inflow has the downstream flow's own structures, statistics
+and spectra without a precursor run.
+
+- **Rescaling.** Without `thickness` the plane's velocity is the target as
+  it is: a fully developed flow (a duct or a channel) whose statistics do not
+  change along it. With `thickness` the inlet is a boundary layer on one wall
+  (`walls` names the zones, else every wall), and the plane's velocity is
+  rescaled to that thickness, as in
+  [Lund, Wu & Squires (1998)](../references.md#lund-1998): the plane's
+  thickness `delta_r` is where the mean streamwise velocity of its rows (faces
+  of equal wall distance, averaged across) first reaches 0.99 of the
+  outermost row's; the friction velocities' ratio is
+  `gamma = (delta_r / thickness)^(1/8)`; the mean and the fluctuations about
+  it are read at the same `y+` (`gamma y`) near the wall and at the same
+  `y / delta` (`y delta_r / thickness`) away from it, scaled by `gamma` (the
+  streamwise mean as a velocity defect in the outer layer), and blended by
+  Lund's weight. Keep the free stream above the layer at both planes.
+- **Geometry.** The inlet is planar and normal to a coordinate axis, and the
+  plane lies inside the domain. With `thickness` the inlet's faces form rows
+  of equal wall distance, each with the same faces across (a structured inlet
+  on one wall); a wall in 2D.
+- **Distance.** Put the plane far enough downstream for the recycled
+  turbulence to decorrelate from the inlet's, 8 to 10 thicknesses for a
+  boundary layer, and well inside the domain.
+- **Ranks, restarts and step graphs.** The targets depend only on the state:
+  the run is bitwise the same on any number of ranks and across restarts. On
+  several ranks the plane's velocities are summed over the ranks through the
+  host, so the step graph is off.
+- **Single gases only**; a gas mixture's inlet is an error.
 
 ## Inputs from older releases
 

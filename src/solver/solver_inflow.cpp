@@ -23,12 +23,14 @@
 #include "comm.h"
 #include "expression.h"
 #include "inflow_plane.h"
+#include "statistics.h"
 #include "input.h"
 
 void Solver::init_inlets(const std::vector<Input> & input_boundaries,
                          const std::vector<std::pair<size_t, std::vector<uint32_t>>> & inlets) {
     inflows.clear();
     face_inflows.clear();
+    recycling_inlets.clear();
     timed_inlets = TimedInletTargets();
     t_inflow = -1.0;
     auto h_face_char = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), boundary_data.face_char);
@@ -93,7 +95,14 @@ void Solver::init_inlets(const std::vector<Input> & input_boundaries,
             profiled = true;
         }
         std::string summary;
-        if (entry.turbulence) {
+        if (entry.recycling) {
+            const RecyclingInflow::Locate locate = [&](const std::vector<std::array<double, N_DIM>> & points,
+                                                       std::vector<uint8_t> & contained) {
+                return locate_points(*mesh, points, &contained);
+            };
+            recycling_inlets.emplace_back(*entry.recycling, *mesh, faces, x, chars, locate, is_distributed());
+            summary = recycling_inlets.back().summary();
+        } else if (entry.turbulence) {
             inflows.push_back(std::make_unique<SyntheticInflow>(*entry.turbulence, profile, i_bc, *mesh, faces, x, chars));
             summary = inflows.back()->summary();
         } else if (entry.precursor && check_only && inflow_plane::list(entry.precursor->planes).empty()) {
