@@ -1540,6 +1540,17 @@ TEST(CheckRegions, TheCaseViewHoldsEveryRegionZoneAndProbeAndLabelsThem) {
 }
 
 #ifndef Mallard_HAS_HDF5
+TEST(CaseView, OutlinesChainInTheMemoryOfTheirEdgesNotOfThePointIds) {
+    // A curved surface's outline is chained once per face: a table over every point id per call made 120 s of
+    // a 137k-cell check's images (#1889); ids near the top of uint32_t would ask a per-point table for 16 GB
+    constexpr uint32_t TOP = std::numeric_limits<uint32_t>::max() - 10;
+    const std::vector<case_image::Edge> edges = {{TOP, TOP + 1}, {TOP + 2, TOP + 1}, {TOP + 2, TOP}, {7, TOP + 5}};
+    const std::vector<std::vector<uint32_t>> loops = case_image::chains(edges);
+    ASSERT_EQ(loops.size(), 2u);
+    EXPECT_EQ(loops[0], (std::vector<uint32_t>{TOP, TOP + 1, TOP + 2, TOP}));
+    EXPECT_EQ(loops[1], (std::vector<uint32_t>{7, TOP + 5}));
+}
+
 TEST(CaseView, BlockFilesHaveDistinctNamesWindowsAccepts) {
     const std::vector<std::string> names = {"inlet", "Inlet", "probes[name = \"wake\"]", "a:b", "a_b", "a/b",
                                             "con", "Aux.region", "x<y>z|w?*\\v", "trailing. "};

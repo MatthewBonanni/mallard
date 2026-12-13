@@ -13,7 +13,9 @@
 #ifndef CASE_IMAGE_H
 #define CASE_IMAGE_H
 
+#include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "case_view.h"
@@ -41,6 +43,15 @@ std::string xml_text(const std::string & text);
  *        The same blocks give the same text.
  */
 std::string svg(const std::vector<case_view::Block> & blocks, bool dark, const std::string & title);
+
+using Edge = std::pair<uint32_t, uint32_t>;
+
+/**
+ * @brief The chains through edges (each used once) between points by id: closed loops, or open where a chain
+ *        ends. In time and memory of the edges, not of the points they index: the images chain the outline of
+ *        each group of coplanar faces, one per face on a curved surface.
+ */
+std::vector<std::vector<uint32_t>> chains(const std::vector<Edge> & edges);
 
 } // namespace case_image
 

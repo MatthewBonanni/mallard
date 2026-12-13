@@ -19,6 +19,7 @@
 #include <numbers>
 #include <numeric>
 #include <sstream>
+#include <unordered_map>
 
 #include "common_typedef.h"
 #include "log.h"
@@ -40,6 +41,33 @@ std::string xml_text(const std::string & text) {
         } else {
             out += c;
         }
+    }
+    return out;
+}
+
+std::vector<std::vector<uint32_t>> chains(const std::vector<Edge> & edges) {
+    std::unordered_map<uint32_t, std::vector<size_t>> at;
+    for (size_t e = 0; e < edges.size(); e++) {
+        at[edges[e].first].push_back(e);
+        at[edges[e].second].push_back(e);
+    }
+    std::vector<bool> used(edges.size(), false);
+    std::vector<std::vector<uint32_t>> out;
+    for (size_t start = 0; start < edges.size(); start++) {
+        if (used[start]) continue;
+        used[start] = true;
+        std::vector<uint32_t> chain = {edges[start].first, edges[start].second};
+        for (bool extended = true; extended;) {
+            extended = false;
+            for (const size_t e : at[chain.back()]) {
+                if (used[e]) continue;
+                used[e] = true;
+                chain.push_back(edges[e].first == chain.back() ? edges[e].second : edges[e].first);
+                extended = true;
+                break;
+            }
+        }
+        out.push_back(std::move(chain));
     }
     return out;
 }
@@ -125,36 +153,7 @@ class Points {
         std::map<std::array<int64_t, 3>, uint32_t> ids;
 };
 
-using Edge = std::pair<uint32_t, uint32_t>;
 Edge edge(const uint32_t a, const uint32_t b) { return {std::min(a, b), std::max(a, b)}; }
-
-/** @brief The chains through edges (each used once): closed loops, or open where a chain ends. */
-std::vector<std::vector<uint32_t>> chains(const std::vector<Edge> & edges, const size_t n_points) {
-    std::vector<std::vector<size_t>> at(n_points);
-    for (size_t e = 0; e < edges.size(); e++) {
-        at[edges[e].first].push_back(e);
-        at[edges[e].second].push_back(e);
-    }
-    std::vector<bool> used(edges.size(), false);
-    std::vector<std::vector<uint32_t>> out;
-    for (size_t start = 0; start < edges.size(); start++) {
-        if (used[start]) continue;
-        used[start] = true;
-        std::vector<uint32_t> chain = {edges[start].first, edges[start].second};
-        for (bool extended = true; extended;) {
-            extended = false;
-            for (const size_t e : at[chain.back()]) {
-                if (used[e]) continue;
-                used[e] = true;
-                chain.push_back(edges[e].first == chain.back() ? edges[e].second : edges[e].first);
-                extended = true;
-                break;
-            }
-        }
-        out.push_back(std::move(chain));
-    }
-    return out;
-}
 
 /** @brief A surface: polygons over shared points, their edges, normals and coplanar groups. */
 struct Surface {
@@ -201,7 +200,7 @@ struct Surface {
                 if (n == 1) outlines[g].push_back(e);
             }
         }
-        for (const auto & [g, outline] : outlines) groups.push_back(chains(outline, points.xs.size()));
+        for (const auto & [g, outline] : outlines) groups.push_back(chains(outline));
     }
 };
 
@@ -258,7 +257,7 @@ void add_cells(Shape & s, const Block & b, const bool areas) {
             s.polygons.push_back(v);
         }
     }
-    for (const auto & loop : chains(segments, points.xs.size())) {
+    for (const auto & loop : chains(segments)) {
         std::vector<V3> area;
         for (const uint32_t i : loop) area.push_back(points.xs[i]);
         s.areas.push_back(std::move(area));

@@ -455,6 +455,46 @@ TEST(RegionTest, CellsOutsideARegionsBoundsAreZeroAsSamplingThemGives) {
     EXPECT_GT(skipped, 0);
 }
 
+TEST(RegionTest, ImplicitRegionsSampleOnlyTheCellsTheirSurfaceMayCross) {
+    // An implicit function bounds no distance, so every cell was sampled: on a fine 3D mesh the cells away from
+    // the surface took a minute of a check (#1889). The cells it keeps one sign over are 0 or 1 without sampling,
+    // as sampling them gives, and the others are a band about the surface: they grow with its area, not the mesh
+    const char * ball = N_DIM == 2 ? "{type = \"implicit\", f = \"(x - 0.5)^2 + (y - 0.45)^2 - 0.09\"}"
+                                   : "{type = \"implicit\", f = \"(x - 0.5)^2 + (y - 0.45)^2 + (z - 0.55)^2 - 0.09\"}";
+    const region::Region r = make_region(ball);
+    ASSERT_FALSE(r.bounded());
+    const region::RegionView<Kokkos::HostSpace> & view = r.host();
+    const region::sampler::Shape<ViewDistance> shape{ViewDistance{&view}, view.edge, false};
+    const region::sampler::Planes planes{view.nodes.data(), static_cast<uint32_t>(view.nodes.extent(0)),
+                                         view.vertices.data()};
+    std::vector<double> sampled_share;
+    for (const uint32_t n : {12u, 24u}) {
+        const auto mesh = N_DIM == 2 ? make_mesh("cartesian", n, n) : make_mesh_3d("cartesian", n, n, n);
+        const std::vector<int8_t> sign = region::one_signed_cells(*mesh, view);
+        const std::vector<double> f = region::cell_fractions(*mesh, r);
+        uint32_t sampled = 0;
+        for (uint32_t c = 0; c < mesh->n_cells; c++) {
+            if (sign[c] < 0) {
+                sampled++;
+                continue;
+            }
+            CellCorners nodes;
+            for (uint32_t k = 0; k < mesh->h_n_nodes_of_cell(c); k++) {
+                const uint32_t node = mesh->h_node_of_cell(c, k);
+                for (size_t i = 0; i < 3; i++) nodes.x[k][i] = i < N_DIM ? double(mesh->h_node_coords(node, i)) : 0.0;
+            }
+            double inside = 0.0, total = 0.0;
+            region::sampler::clipped_cell(shape, planes, false, mesh->h_n_nodes_of_cell(c), nodes, inside, total);
+            EXPECT_EQ(f[c], double(sign[c])) << "cell " << c;
+            EXPECT_EQ(inside / total, f[c]) << "cell " << c;
+        }
+        EXPECT_GT(sampled, 0u);
+        sampled_share.push_back(double(sampled) / double(mesh->n_cells));
+    }
+    // Twice the cells per direction: the band's share of the cells halves, as a surface's does
+    EXPECT_LT(sampled_share[1], 0.6 * sampled_share[0]);
+}
+
 TEST(RegionTest, RegionsOfPlanarFacesHaveExactFractions) {
     // Cut along their faces, the fractions integrate to the volume to rounding; sampling is off by about 1e-5
     struct Exact {
