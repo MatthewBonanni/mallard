@@ -759,7 +759,7 @@ void Solver::read_mixture_boundary(const Input & bound, BoundaryEntry & entry) c
                 const Input & backflow = bound.at("backflow");
                 if (MixtureModel::composition_varies(backflow)) {
                     throw InputError(where + ".backflow: the composition of flow that re-enters is one composition; "
-                                     "expressions and balance species are not supported there.");
+                                     "give X or Y as constants, without expressions or a balance species.");
                 }
                 entry.T = static_cast<double>(find_real(backflow, "T", dim::temperature));
                 entry.Y = mixture_model->mass_fractions(backflow, where + ".backflow");
