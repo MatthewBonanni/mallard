@@ -1079,7 +1079,9 @@ void Solver::read_les() {
         pasr_on = true;
         return;
     }
-    thickened_flame = ThickenedFlame::from_input(combustion, mixture.tabulated());
+    thickened_flame = ThickenedFlame::from_input(
+        combustion, mixture.tabulated(),
+        mixture.tabulated() ? mixture_model->flamelet().laminar_flame() : std::optional<std::array<double, 2>>());
     tfles_on = true;
     if (thickened_flame.sensor_type == ThickenedFlame::Sensor::REACTION) read_reaction_sensor(combustion);
 }

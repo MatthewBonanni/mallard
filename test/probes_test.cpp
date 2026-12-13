@@ -2631,6 +2631,24 @@ TEST(ProbesTest, CurvesOnTheirCellsHaveOneSamplePerCellAndExactIntegrals) {
     EXPECT_NEAR(read_csv(dir + "/ring_serial_reductions.csv").front().at("INTEGRAL_P"), 2.0 * std::numbers::pi * 0.3, tol);
 }
 
+TEST(ProbesTest, CurvesOnFacesWithinRoundOffAreSampledOnceInTheCellsAbove) {
+    // y = 0.3 is a row of faces of 20 cells, whose nodes round to just above it in single precision
+    const std::string dir = fresh_dir("rounded_face");
+    const std::string probe = "[[probes]]\nname = \"face\"\nfile = \"" + dir + "/face_{}.csv\"\nfields = [\"RHO\"]\n"
+                              "start = " + numbers3("0.2", "0.3", "0.45") + "\nend = " + numbers3("0.8", "0.3", "0.45") +
+                              "\nn_points = \"cells\"\n";
+    run_both(box_case(20, "1.0 + y", TENO3, probe));
+    EXPECT_EQ(without_run_metadata(read_all(dir + "/face_distributed.csv")),
+              without_run_metadata(read_all(dir + "/face_serial.csv")));
+    size_t n = 0;
+    for (const auto & row : read_csv(dir + "/face_serial.csv")) {
+        if (row.at("step") != 0.0) continue;
+        n++;
+        EXPECT_NEAR(row.at("RHO"), 1.325, 1e-5) << "x = " << row.at("x");
+    }
+    EXPECT_EQ(n, 12u);
+}
+
 TEST(ProbesTest, PointSampledRegionsIntegrateTheReconstructionOverTheCellsTheyCut) {
     // A ball cutting the cells: the TENO (order 3) reconstruction of a quadratic integrated over its part in
     // each cell is the quadratic's integral over the ball, the same on any number of ranks

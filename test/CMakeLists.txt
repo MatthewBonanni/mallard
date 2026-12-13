@@ -55,10 +55,12 @@ set(MALLARD_TEST_SOURCES
     remap_test.cpp
     les_test.cpp
     entropy_flux_test.cpp
+    mixture_entropy_flux_test.cpp
     numerics_preset_test.cpp
     tfles_test.cpp
     check_test.cpp
     gas_models_test.cpp
+    restart_changes_test.cpp
     stencils_test.cpp
     lebesgue_test.cpp
     run_report_test.cpp
@@ -79,6 +81,7 @@ set(MALLARD_TEST_SOURCES
     post_average_test.cpp
     post_flame_test.cpp
     post_convergence_test.cpp
+    post_signal_test.cpp
     wall_model_test.cpp
     units_test.cpp
     periodic_pairs_test.cpp
@@ -91,6 +94,7 @@ set(MALLARD_TEST_SOURCES
     particle_output_test.cpp
     particle_crossings_test.cpp
     particle_trajectories_test.cpp
+    particle_sort_test.cpp
     particles_coupling_test.cpp
     particles_evaporation_test.cpp
     particles_injection_test.cpp
@@ -148,7 +152,8 @@ set_target_properties(mallard-test PROPERTIES OUTPUT_NAME mallard-test${Mallard_
 # The compiled expressions round every operation on its own, and so must their hand-written references
 mallard_no_contraction(kexpr_test.cpp)
 # They inline the Riemann solvers, which src/CMakeLists.txt compiles without contraction
-mallard_no_contraction(riemann_solver_test.cpp riemann3d_test.cpp mixture_test.cpp teno3d_test.cpp entropy_flux_test.cpp)
+mallard_no_contraction(riemann_solver_test.cpp riemann3d_test.cpp mixture_test.cpp teno3d_test.cpp entropy_flux_test.cpp
+                       mixture_entropy_flux_test.cpp)
 # The point-cloud search must keep its ties where GPU kernels fuse multiplies and adds
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT mallard_nvcc)
     set_source_files_properties(point_cloud_test.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=fast)
@@ -165,14 +170,6 @@ if(Mallard_ENABLE_MPI AND MPIEXEC_EXECUTABLE)
     endif()
 endif()
 
-include(FetchContent)
-FetchContent_Declare(
-  googletest
-  GIT_REPOSITORY https://github.com/google/googletest.git
-  GIT_TAG v1.18.0
-  SYSTEM
-  FIND_PACKAGE_ARGS 1.18 NAMES GTest CONFIG
-)
 # Test-only: `cmake --install` leaves GoogleTest out
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)

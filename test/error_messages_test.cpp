@@ -403,10 +403,10 @@ TEST(ErrorMessages, BoundaryKeysOfAnotherTypeNameTheTypeThatTakesThem) {
     const std::string missing = replaced(box(), "type = \"symmetry\"", "type = \"wall_isothermal\"\n");
     expect_parts(run_error(missing), {"boundaries[name = \"left\"].T: missing; `wall_isothermal` needs `T`"});
     const std::string nscbc =
-        replaced(box(), "type = \"symmetry\"", "type = \"inlet_stagnation\"\np0 = 2.0\nT0 = 1.2\nnscbc = { L = 1.0 }\n");
-    expect_parts(run_error(nscbc), {"`nscbc` doesn't apply to `inlet_stagnation` (not supported yet: planned in "
+        replaced(box(), "type = \"symmetry\"", "type = \"wall_adiabatic\"\nnscbc = { L = 1.0 }\n");
+    expect_parts(run_error(nscbc), {"`nscbc` doesn't apply to `wall_adiabatic` (not supported yet: planned in "
                                     "https://github.com/MatthewBonanni/mallard/issues/565)",
-                                    "Use `inlet_state` or `outlet_pressure`"});
+                                    "Use `inlet_state`, `inlet_stagnation`, `inlet_mass_flow` or `outlet_pressure`"});
 }
 
 // Options that do not compose (yet) are errors naming both, and a vector is

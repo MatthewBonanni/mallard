@@ -90,7 +90,9 @@ Bounds of 5 to 7 do not remove the growing modes. Lowering the bound kept
 the measured convergence rates of every cell type and order
 ([3D stability](teno_e.md#3d-stability)). Pyramids at orders 4 and 6
 also start from larger stencils, without which pyramid lattices grow at any
-bound.
+bound, and order 4 weights its fits by the inverse centroid distance, which
+lowers the slow growth of long waves on triangle and tetrahedral lattices 40
+to 200 times.
 
 ### Ranking metric
 
@@ -382,7 +384,7 @@ hydrostatic atmosphere are not damped and do not converge under
 refinement; with it they converge at second order. In the
 $Re_\tau = 180$ channel (MUSCL, HLLC) the wall shear is 7% low with the
 correction and 23% low without it; Sod and Shu-Osher stay within 10% in L1,
-without overshoots ([numerical methods](overview.md#low-mach-correction)).
+without overshoots ([numerical studies](overview.md#low-mach-correction)).
 
 ### Dynamic efficiency
 
@@ -448,7 +450,7 @@ number of ranks, threads or GPUs and after restarts:
 
 - each face's fluxes are stored once and every cell sums its faces in a
   fixed order, without atomics
-  ([numerical methods](overview.md#discretization));
+  ([theory](../theory/finite_volume.md#semi-discrete-equations));
 - sums that feed the solution (the dynamic model constants, the thickened
   flame's $\beta$, the mass-flow force, the transverse fits of characteristic
   boundaries) add every term exactly in integers of $2^{-1074}$, over MPI or
@@ -480,7 +482,7 @@ the point lies farthest until it is inside a cell, the visibility walk of
 point location in triangulations (Lawson 1977; Devillers, Pion &
 Teillaud 2002), on every cell type and across periodic seams. The state
 there is the containing cell's average plus its gradient times the offset
-([theory](../theory/wall_models.md#exchange-point)). The halo is deepened
+([theory](../theory/boundaries_sources.md#exchange-point)). The halo is deepened
 until each point's cell and its gradient stencil are local, so the time
 loop needs no new communication and the wall flux is the same on any rank
 count ([wall-model design](../design/wall_model.md)).
