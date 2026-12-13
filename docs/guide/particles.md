@@ -106,7 +106,7 @@ time_interval = 0.1
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 5 more.
+and 6 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -271,7 +271,7 @@ interaction = "stick"
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
 [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
-and 2 more.
+and 3 more.
 
 A solid particle is a small rigid sphere with a velocity of its own, which
 drag pulls toward the gas velocity and gravity (less the buoyancy of the gas it
@@ -299,9 +299,29 @@ through shear, `forces` adds the forces of
 | `"pressure_gradient"` | `-grad p / rho_p` in place of the buoyancy `-g rho / rho_p` (equal in a gas at rest) | the gas accelerates: `rho / rho_p` is not small and the flow has strong pressure gradients (shocks, nozzles, vortex cores) |
 | `"added_mass"` | half the displaced gas mass, accelerated with the gas: `rho_p` becomes `rho_p + rho / 2` in `tau` and the inertia, and `(rho g - grad p) / 2` is added to the force | `rho / rho_p` is not small (bubbles, light particles in dense gas) |
 | `"saffman_lift"` | the shear lift of [Saffman (1965)](../references.md#saffman-1965), `1.615 (6 / (pi d)) sqrt(rho mu / abs(w)) (u - v) x w` per volume, `w` the vorticity | particles slip through shear layers and boundary layers |
+| `"thermophoresis"` | the force of [Talbot et al. (1980)](../references.md#talbot-1980) down the temperature gradient, from the particle's thermal `conductivity` | particles below a few µm cross strong temperature gradients: soot and dust near cooled or heated walls, where it can outweigh settling |
 
 The gradients come from the cell's least-squares gradient. The Basset history
 force is not included.
+
+```toml
+[particles]
+type = "solid"
+diameter = 0.5e-6
+density = 1800.0
+forces = ["thermophoresis"]
+conductivity = 0.2   # W/(m K), of the particle material
+drag = "singh"       # slip at the surface, for particles near the mean free path
+```
+
+Thermophoresis drives particles toward colder gas, at about
+`0.55 nu grad T / T` (`nu = mu / rho`) for particles much smaller than the
+mean free path whatever their material. Larger particles drift at a speed
+that depends on their conductivity: up to `1.2 nu grad T / T` for poor
+conductors, far less for metals. Pair it with `drag = "singh"` for particles near the mean free path
+(below about 1 µm in air at 1 bar): Stokes and Schiller-Naumann drag have no
+slip correction there and give a thermophoretic velocity too small. It is for
+solid particles; droplets refuse it.
 
 **Heat transfer.** With `specific_heat`, each particle carries a temperature
 $T_p$, which convection relaxes toward the gas temperature at the rate of the
@@ -321,7 +341,8 @@ small) and, unless coupled two-way, does not heat the gas. Particle expressions 
 | `density` | required | Material density `rho_p` |
 | `drag` | `"schiller_naumann"` | `"stokes"`, `"schiller_naumann"` or `"singh"` |
 | `gravity` | `[source] gravity`, else none | Gravity on the particles |
-| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"` |
+| `forces` | `[]` | Further forces: `"pressure_gradient"`, `"added_mass"`, `"saffman_lift"`, `"thermophoresis"` |
+| `conductivity` | required with `"thermophoresis"` | Particle thermal conductivity `k_p` |
 | `specific_heat` | none (no heat transfer) | Particle specific heat `c_p`: tracks the particle temperature |
 | `velocity` | the gas velocity at each seed | Velocity of every seeded particle |
 | `temperature` | the gas temperature at each seed | Temperature of every seeded particle (with `specific_heat`) |
@@ -457,6 +478,10 @@ rough or small particles, 0 for a particle that slides along the wall; each
 bounce keeps $e_n^2$ of the normal kinetic energy. `e_t` below 1 models friction at the impact. A
 zone that is not a wall or symmetry boundary, and `[[particles.walls]]` with
 tracers, are errors.
+
+There is no splash model, and liquid wall films are out of scope: a droplet
+that reaches a wall rebounds or sticks like a solid particle, and a stuck one
+is removed and counted as deposited.
 
 ![Particles thrown sideways in a closed box: Mallard's trajectories against the exact ones, bouncing off the floor with e_n = 0.8 and off the right wall elastically](../images/guide/particle_bounce-light.svg#gh-light-mode-only)
 ![Particles thrown sideways in a closed box: Mallard's trajectories against the exact ones, bouncing off the floor with e_n = 0.8 and off the right wall elastically](../images/guide/particle_bounce-dark.svg#gh-dark-mode-only)
@@ -876,7 +901,8 @@ Where:
 - `point`: every particle at a nozzle;
 - `region` a boundary zone (or several, `{type = "zones", ...}`): uniformly
   over the zone's faces, by area, with the velocity along the inward normal
-  unless `direction` is given;
+  unless `direction` is given; `weighting = "mass_flux"` weighs the faces by
+  the gas's mass flux into the domain instead (below);
 - `region` a filled region of shapes (a sphere, a box, their booleans) or of
   the mesh (`"domain"`, a cell zone), inline or by name: uniformly in its
   volume.
@@ -991,12 +1017,35 @@ sends every particle along `direction`.*
 | `velocity`, `speed` | the gas velocity where each enters | The particles' velocity, or their speed along `direction` (solid particles; at most one) |
 | `direction` | the inward normal of a zone | Direction of the velocity with `speed` |
 | `cone_angle` | 0 | Half angle of the cone of velocities, degrees |
+| `weighting` | `"area"` | How a boundary zone's faces share the parcels: `"area"`, or `"mass_flux"`, by the gas's inflow through each |
 | `diameter` | `[particles] diameter` | A diameter or a size distribution |
 | `weight` | `[particles] weight` | Particles per parcel |
 | `temperature` | `[particles] temperature`, else the gas temperature where each enters | With heat transfer |
 
-Every key but `name`, `point`, `region`, `count`, `mass`, `start` and `end`
-may be an expression ([Settings that vary](#injectors)).
+Every key but `name`, `point`, `region`, `count`, `mass`, `start`, `end` and
+`weighting` may be an expression ([Settings that vary](#injectors)).
+
+**Seeding with the flow.** Tracers that mark a stream (the fuel, for its
+residence time) enter where its mass enters: on an inlet whose velocity or
+density varies across it (a boundary layer, a profile, a turbulent inflow),
+`weighting = "mass_flux"` gives each face a share of the parcels in proportion
+to $\rho\,\mathbf{u}\cdot\mathbf{n}_{in}\,A$ of the gas there, recomputed
+at every step, so the parcels follow an inflow that changes in time:
+
+```toml
+[[particles.injectors]]
+name = "fuel"
+region = "fuel_inlet"
+rate = 2e5
+weighting = "mass_flux"
+```
+
+Faces where the gas leaves get none; where no gas enters through any of the
+injector's faces, they share the parcels by area. The mass flux is that of
+the cell next to each face, the cell average, so a face's share is that of
+its cell's row of the profile. The parcels are still uniform within each face, and `rate`
+stays the number of parcels per second: a flux-weighted average over the
+inlet is the plain average over these parcels.
 
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-light.svg#gh-light-mode-only)
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-dark.svg#gh-dark-mode-only)
@@ -1475,6 +1524,51 @@ In practice:
   trajectory statistic at two values of `cfl` when it matters.
 - Particle counts at a wall (deposition) and in regions are discrete:
   converge them in the number of particles as well as the mesh.
+
+### Clustering in turbulence
+
+Inertial particles in turbulence leave the vortices and gather in the strained,
+low-vorticity regions between them (preferential concentration), most strongly
+at Kolmogorov-scale Stokes numbers $St = \tau_p / \tau_\eta$ near 1. The
+[`particle_clustering`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-clustering)
+example measures it as DNS studies do: the radial distribution function
+$g(r)$ of each class of particles (pairs closer than $r$ over those of as many
+uniformly random particles) follows $g \approx c_0 (\eta / r)^{c_1}$ at the
+dissipative scales, and $c_1$ against $St$ is compared with Ireland, Bragg
+and Collins ([2016](../references.md#ireland-2016)). Eight injectors seed
+50,000 particles each at once, one diameter per injector:
+
+```toml
+[particles]
+type = "solid"
+density = 1000.0
+drag = "stokes"
+
+[[particles.injectors]]
+name = "tau_0_4"
+region = "box"          # the whole periodic box, a region of [regions]
+count = 50000
+diameter = 4.2208269018e-03
+```
+
+![Particles of two Stokes numbers over the vorticity in a slab of the box, their radial distribution functions, and the clustering exponent c1 against the Stokes number beside the DNS of Ireland et al.](../images/guide/particle_clustering-light.svg#gh-light-mode-only)
+![Particles of two Stokes numbers over the vorticity in a slab of the box, their radial distribution functions, and the clustering exponent c1 against the Stokes number beside the DNS of Ireland et al.](../images/guide/particle_clustering-dark.svg#gh-dark-mode-only)
+
+*The example on $64^3$ hexahedra (TENO5), decaying from $Re_\lambda = 35$
+(a Mallard run). Top: the particles of $St = 0.06$ and $0.53$ in a slab one
+cell thick over the vorticity magnitude at $t / \tau = 4$; the latter
+avoid the vortices. Bottom left: $g(r / \eta)$ of every class. Bottom right:
+$c_1$ of every class at five times, as the decaying turbulence lowers its
+Stokes number, against the DNS at $Re_\lambda = 88$ (line) to $597$ (band).*
+
+For $St < 0.5$, where the DNS finds $c_1$ independent of the Reynolds
+number, the run agrees with it within 0.03 on average. The peak, 0.55 at
+$St \approx 0.5$ against 0.72 at $St = 0.7$, and the clustering of heavier
+particles are lower: in the DNS they grow with $Re_\lambda$, and this run's
+$Re_\lambda$ of 13 to 17 has almost no inertial range ($48^3$ cells give
+the same $c_1$ within 0.04, so the mesh is not the cause). Clustering at
+$St \gtrsim 1$ needs the Reynolds numbers of the DNS, and so meshes that
+resolve $\eta$ at them ($256^3$ at $Re_\lambda = 100$).
 
 ## Performance
 
