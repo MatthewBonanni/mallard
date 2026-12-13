@@ -30,6 +30,7 @@ import domains
 import effective_resolution
 import entropy_flux
 import flamelet
+import flamelet_fpi
 import geometry
 import gui_mockups
 import high_order_cost
@@ -53,6 +54,7 @@ import precursor_inflow
 import pressure_equilibrium
 import probes
 import python
+import python_read
 import regions
 import rotating_frame
 import run_report
@@ -87,6 +89,7 @@ def main():
     effective_resolution.figures()
     entropy_flux.figures()
     flamelet.figures()
+    flamelet_fpi.figures()
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()
     high_order_cost.figures()
@@ -106,6 +109,7 @@ def main():
     post_signal.figures()
     precursor_inflow.figures()
     pressure_equilibrium.figures()
+    python_read.figures()
     rotating_frame.figures()
     scaling.figures()
     schematics.figures()

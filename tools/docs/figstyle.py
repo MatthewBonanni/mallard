@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -95,12 +96,107 @@ def _rc(P):
     }
 
 
-def save(name, draw, out=OUT, rc=None):
-    """Draw the figure once per theme and write both SVGs into out; rc overrides the style's settings."""
+def _densify(pts, px):
+    """Points along the polyline pts at most a pixel apart."""
+    if len(pts) < 2:
+        return pts
+    steps = np.maximum(np.ceil(np.hypot(*np.diff(pts, axis=0).T) / px), 1).astype(int)
+    return np.vstack([pts[:1]] + [a + np.outer(np.arange(1, n + 1) / n, b - a) for a, b, n in zip(pts[:-1], pts[1:], steps)])
+
+
+def _marks(art, px):
+    """What art draws, in display coordinates: [(points, reach, filled path or None)]."""
+    from matplotlib import cbook
+    from matplotlib.collections import LineCollection, PathCollection, PolyCollection
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    def drawn(ls, lw):
+        return ls not in ("None", "none", "", " ") and lw > 0
+
+    out = []
+    if isinstance(art, Line2D) and len(art.get_xdata()):
+        x, y = np.asarray(art.get_xdata(), float), np.asarray(art.get_ydata(), float)
+        if art.get_drawstyle() in cbook.STEP_LOOKUP_MAP and art.get_drawstyle() != "default":
+            x, y = cbook.STEP_LOOKUP_MAP[art.get_drawstyle()](x, y)
+        pts = art.get_transform().transform(np.column_stack([x, y]))
+        pts = pts[np.isfinite(pts).all(axis=1)]
+        line = drawn(art.get_linestyle(), art.get_linewidth())
+        marked = art.get_marker() not in (None, "None", "none", "", " ")
+        if line or marked:
+            reach = ((art.get_markersize() if marked else 0) + (art.get_linewidth() if line else 0)) * px / 2
+            out.append((_densify(pts, px) if line else pts, reach, None))
+    elif isinstance(art, Patch):
+        path = art.get_transform().transform_path(art.get_path())
+        filled = art.get_fill() and art.get_facecolor()[3] > 0
+        for poly in path.to_polygons(closed_only=False):
+            out.append((_densify(poly, px), art.get_linewidth() * px / 2, path if filled else None))
+    elif isinstance(art, PathCollection):
+        offsets = art.get_offset_transform().transform(art.get_offsets())
+        sizes = art.get_sizes()
+        reach = (np.sqrt(sizes.max()) if len(sizes) else 6.0) * px / 2
+        out.append((offsets[np.isfinite(offsets).all(axis=1)], reach, None))
+    elif isinstance(art, (LineCollection, PolyCollection)):
+        filled = isinstance(art, PolyCollection) and len(art.get_facecolor()) and art.get_facecolor()[:, 3].max() > 0
+        lw = (max(art.get_linewidth()) if len(art.get_linewidth()) else 1.0) * px / 2
+        for path in art.get_paths():
+            path = art.get_transform().transform_path(path)
+            for poly in path.to_polygons(closed_only=False):
+                out.append((_densify(poly, px), lw, path if filled else None))
+    return out
+
+
+def legend_overlaps(fig):
+    """What each legend of fig touches: its frame if drawn, else its handles, labels and title, against every line,
+    marker, bar, step histogram, scatter point and filled area of its axes."""
+    from matplotlib.spines import Spine
+
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    px = fig.dpi / 72
+    found = []
+    for ax in fig.axes:
+        legend = ax.get_legend()
+        if legend is None or not legend.get_visible():
+            continue
+        frame = legend.get_frame()
+        if legend.get_frame_on() and frame.get_visible() and frame.get_alpha() != 0:
+            boxes = [legend.get_window_extent(renderer)]
+        else:
+            parts = legend.get_texts() + legend.legend_handles + [legend.get_title()]
+            boxes = [a.get_window_extent(renderer) for a in parts if a is not None and a.get_visible() and
+                     (not hasattr(a, "get_text") or a.get_text())]
+        boxes = [b.padded(2 * px) for b in boxes if b.width > 0 and b.height > 0]
+        where = f"legend of '{ax.get_title()}'" if ax.get_title() else "legend"
+        for art in ax.get_children():
+            if art is ax.patch or not art.get_visible() or art is legend or isinstance(art, Spine):
+                continue
+            for pts, reach, filled in _marks(art, px):
+                hit = any(((pts[:, 0] > b.x0 - reach) & (pts[:, 0] < b.x1 + reach) &
+                           (pts[:, 1] > b.y0 - reach) & (pts[:, 1] < b.y1 + reach)).any() for b in boxes if len(pts))
+                hit = hit or (filled is not None and any(filled.contains_point(((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2))
+                                                         for b in boxes))
+                if hit:
+                    label = art.get_label()
+                    found.append(f"{where} touches {type(art).__name__} '{label}'" if label and not label.startswith("_")
+                                 else f"{where} touches an unlabeled {type(art).__name__}")
+                    break
+    return sorted(set(found))
+
+
+def save(name, draw, out=OUT, rc=None, legend_overlap_ok=False):
+    """Draw the figure once per theme and write both SVGs into out; rc overrides the style's settings.
+
+    A legend that touches the data is an error; legend_overlap_ok=True lets a figure keep one on purpose.
+    """
     out.mkdir(parents=True, exist_ok=True)
     for P in THEMES:
         with plt.rc_context({**_rc(P), **(rc or {})}):
             fig = draw(P)
+            overlaps = [] if legend_overlap_ok else legend_overlaps(fig)
+            if overlaps:
+                plt.close(fig)
+                raise RuntimeError(f"{name} ({P['name']}): " + "; ".join(overlaps))
             path = out / f"{name}-{P['name']}.svg"
             fig.savefig(path, format="svg", bbox_inches="tight", pad_inches=0.04, metadata={"Date": None}, dpi=150)
             if PREVIEW:

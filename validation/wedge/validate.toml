@@ -1,0 +1,36 @@
+# The oblique shock of the validation page: `mallard validate wedge` runs examples/wedge with MUSCL and
+# TENO-E 5 and compares the shock angle and pressure ratio with theory (docs/guide/validation.md).
+[[case]]
+name = "wedge"
+title = "Oblique shock"
+validates = "a steady oblique shock over an 8 degree ramp at Mach 1.73, with MUSCL and TENO-E 5"
+reference = "oblique-shock theory (the theta-beta-Mach relation and the normal-shock pressure jump)"
+reference_kind = "theory"
+tags = ["shocks"]
+dim = 2
+cost = "about 4 minutes on 2 CPU threads"
+cpu_minutes = 9
+docs = ["validation.md#oblique-shock"]
+post = [["wedge.py"]]
+
+[[case.metric]]
+name = "muscl_angle"
+quantity = "shock angle, MUSCL"
+unit = "degree"
+abs = 0.03
+
+[[case.metric]]
+name = "muscl_pressure_ratio"
+quantity = "pressure ratio across the shock, MUSCL"
+rel = 3e-4
+
+[[case.metric]]
+name = "teno_angle"
+quantity = "shock angle, TENO-E 5"
+unit = "degree"
+abs = 0.03
+
+[[case.metric]]
+name = "teno_pressure_ratio"
+quantity = "pressure ratio across the shock, TENO-E 5"
+rel = 3e-4
