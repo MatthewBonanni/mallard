@@ -5,5 +5,10 @@
   3
  ],
  "docs": "docs/input.md#write_data",
- "set_in": []
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/compressed_output.toml",
+  "tools/dev/catalog_inputs/3d/compressed_output.toml"
+ ],
+ "type": "integer",
+ "when": "format = \"restart\" and compression = \"zlib\""
 }
