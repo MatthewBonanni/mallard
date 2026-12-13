@@ -312,6 +312,9 @@ TEST(NSCBCTest, ConvectiveOutletLetsTheVortexLeave) {
     // Convecting the incoming wave out at the vortex's speed takes the place
     // of the transverse terms: without either (beta = 0) the outlet holds
     // the face's w- at the target and reflects the vortex's low pressure
+    // (0.26-0.28 of its depth, against 0.04-0.10 with convective). Fails if
+    // the convected wave is not the one the outlet's ghost takes, or the
+    // update relaxes it as without convective.
     const double t_stop = 3.0;
     const double dp_vortex = 0.5 * std::pow(SWIRL / std::exp(-0.5), 2);
     for (const std::string type : {"cartesian", "cartesian_tri", "jittered"}) {
@@ -321,9 +324,8 @@ TEST(NSCBCTest, ConvectiveOutletLetsTheVortexLeave) {
         const double convective =
             rms_pressure_difference(run(vortex_input(outlet(0.25) + "convective.speed = 0.25\n", mesh, t_stop)), ref);
         const double none = rms_pressure_difference(run(vortex_input(outlet(0.25) + "nscbc.beta = 0.0\n", mesh, t_stop)), ref);
-        const double transverse = rms_pressure_difference(run(vortex_input(outlet(0.25), mesh, t_stop)), ref);
-        std::cout << type << " convective " << convective / dp_vortex << " none " << none / dp_vortex << " transverse "
-                  << transverse / dp_vortex << "\n";
+        EXPECT_LT(convective, 0.15 * dp_vortex);
+        EXPECT_LT(convective, 0.5 * none);
     }
 }
 
