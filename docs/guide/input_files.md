@@ -770,7 +770,9 @@ A `[[boundaries]]` entry's keys are those its `type` takes (the guide's
 `direction` nor `wall_model`. A key that applies only to some types, or only
 under a condition, says when in `when` (`"type = \"wall_adiabatic\",
 \"wall_isothermal\" or \"wall_heat_flux\""` for `wall_model`, `"an expression
-of the entry reads n or n_m"` for `walls`). A key that takes an expression lists
+of the entry reads n or n_m"` for `walls`). A default that depends on another
+key gives the default for each of its values, `"default_by": {"key": "les.model",
+"defaults": {"vreman": "0.07", "wale": "0.5", ...}}` for `les.C`. A key that takes an expression lists
 the variables it may read, `"expression": {"variables": ["x", "y", "z", "t"]}`,
 with those the case defines (its species, its data's `<name>_<column>`) apart
 in `case_variables`; `mallard input resolve --format json` gives them key by
