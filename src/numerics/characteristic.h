@@ -243,6 +243,9 @@ struct CharacteristicStateFunctor {
                 boundaries.stagnation_at_speed(i_bc, R_b, double(V * V), T_s, p_s);
                 relaxation = -K * (p_b - static_cast<rtype>(p_s));
             }
+        } else if (bc.has(BoundaryCondition::AVERAGE)) {
+            // The outlet's area-averaged pressure toward the target (data[0], this stage's): faces keep their profile
+            relaxation = K * bc.data[0];
         } else {
             relaxation = -K * (p_b - bc.data[E]);
         }
