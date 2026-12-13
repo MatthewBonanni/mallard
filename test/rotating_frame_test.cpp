@@ -318,7 +318,9 @@ TEST(RotatingFrame, PeriodicRotationMustTurnAboutTheFrameAxis) {
     const std::string shifted = head + frame + (N_DIM == 2 ? "origin = [0.25, 0.0]\n" : "origin = [0.25, 0.0, 0.0]\n");
     EXPECT_NE(setup_error(shifted).find("periodic[0].center"), std::string::npos) << setup_error(shifted);
     // A point further along the axis is on it
-    if (N_DIM == 3) EXPECT_EQ(setup_error(head + frame + "origin = [0.0, 0.0, 5.0]\n"), "");
+    if (N_DIM == 3) {
+        EXPECT_EQ(setup_error(head + frame + "origin = [0.0, 0.0, 5.0]\n"), "");
+    }
     if (N_DIM == 3) {
         const std::string tilted = head + "[frame]\nangular_velocity = [0.0, 0.01, 0.1]\n";
         EXPECT_NE(setup_error(tilted).find("periodic[0].axis"), std::string::npos) << setup_error(tilted);

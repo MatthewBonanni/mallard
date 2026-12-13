@@ -279,7 +279,9 @@ TEST(DerivedFields, AbsoluteVelocityAndRothalpyInARotatingFrame) {
         const double wrx = w[1] * r[2] - w[2] * r[1];
         EXPECT_NEAR(field(*solver, derived::U_ABS_X, c), U0, roundoff(1e-12));
         EXPECT_NEAR(field(*solver, derived::U_ABS_Y, c), 0.0, roundoff(1e-12));
-        if (N_DIM == 3) EXPECT_NEAR(field(*solver, derived::U_ABS_Z, c), 0.0, roundoff(1e-12));
+        if (N_DIM == 3) {
+            EXPECT_NEAR(field(*solver, derived::U_ABS_Z, c), 0.0, roundoff(1e-12));
+        }
         const double rest = field(*solver, derived::ROTHALPY, c) + U0 * wrx;
         EXPECT_NEAR(rest, 7.0 + 0.5 * U0 * U0, 0.02);
     }
