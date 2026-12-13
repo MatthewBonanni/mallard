@@ -169,6 +169,8 @@ Commands:
     mallard campaign convergence  Observed order, extrapolated value and GCI of
                                   each quantity of interest along a refinement
                                   axis
+    mallard campaign keys         Every key of a campaign file: its type,
+                                  default, accepted values and where it applies
   Set up
     mallard new                   Create a ready-to-run case from a template
     mallard input upgrade         Bring an input file from an older release up
@@ -411,6 +413,8 @@ Commands:
   mallard campaign convergence    Observed order, extrapolated value and GCI of
                                   each quantity of interest along a refinement
                                   axis
+  mallard campaign keys           Every key of a campaign file: its type,
+                                  default, accepted values and where it applies
 
 mallard campaign <command> --help shows the page of a command.
 
@@ -420,13 +424,14 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 ### mallard campaign plan
 
 ```text
-Usage: mallard campaign plan campaign.toml [--force] [--format text|json]
+Usage: mallard campaign plan campaign.toml [--force] [--dry-run] [--format text|json]
 
 Reads the campaign file: a base case, the axes it varies and how they are
 combined or sampled. Writes one case directory per point, its input.toml the
 base with the point's settings, and lists the points, running nothing. A point
 that already ran keeps its directory; one whose input the campaign changed is an
-error until --force moves it aside.
+error until --force moves it aside. --dry-run lists the points, their solver
+keys and t_stop and writes nothing.
 
 Runs the campaign driver, python -m mallard.campaign, with the Python package
 this install has (share/mallard/tools) and this mallard for the runs. It needs
@@ -436,13 +441,16 @@ campaign file is described in docs/guide/campaigns.md.
 Options:
   --force             Start afresh the points that already ran whose input the
                       campaign changed (their directories are moved aside).
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
+  --dry-run           List the points, their solver keys and t_stop without
+                      writing anything.
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
   -h, --help          Show this page.
 
 Examples:
   $ mallard campaign plan sweep.toml
-  $ mallard campaign plan sweep.toml --format json
+  $ mallard campaign plan sweep.toml --dry-run --format json
 
 Exit status:
   0  planned
@@ -456,7 +464,7 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 
 ```text
 Usage: mallard campaign run campaign.toml [--only PATTERN] [--retry] [--concurrency N] [--no-wait]
-                           [--force] [--format text|json]
+                           [--force] [--format text|json|jsonl]
 
 Plans the campaign and runs every point that is not done, at most [run]
 concurrency at a time, on this machine or through Slurm, PBS or Kubernetes
@@ -471,24 +479,29 @@ Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The
 campaign file is described in docs/guide/campaigns.md.
 
 Options:
-  --force             Start afresh the points that already ran whose input the
-                      campaign changed (their directories are moved aside).
-  --only PATTERN      Only the points whose names match this shell pattern;
-                      repeat for several.
-  --retry             Run again the points that failed every attempt in an
-                      earlier run of the campaign.
-  --concurrency N     Points at a time. Default: [run] concurrency.
-  --no-wait           Return once the points that can start have started
-                      (submitted, with a scheduler); mallard campaign status
-                      follows them, and run again starts the rest.
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
-  -h, --help          Show this page.
+  --force                   Start afresh the points that already ran whose input
+                            the campaign changed (their directories are moved
+                            aside).
+  --only PATTERN            Only the points whose names match this shell
+                            pattern; repeat for several.
+  --retry                   Run again the points that failed every attempt in an
+                            earlier run of the campaign.
+  --concurrency N           Points at a time. Default: [run] concurrency.
+  --no-wait                 Return once the points that can start have started
+                            (submitted, with a scheduler); mallard campaign
+                            status follows them, and run again starts the rest.
+  --format text|json|jsonl  text: progress lines on stderr and a table; json:
+                            one JSON object, for scripts; jsonl: one JSON event
+                            per line on stdout as it happens (a point started,
+                            its progress, finished or failed), the last the
+                            status; errors as in json. Default: text.
+  -h, --help                Show this page.
 
 Examples:
   $ mallard campaign run sweep.toml
   $ mallard campaign run sweep.toml --only 'Re-1*' --concurrency 4
   $ mallard campaign run sweep.toml --no-wait
+  $ mallard campaign run sweep.toml --format jsonl
 
 Exit status:
   0  every point is done (with --no-wait: none failed)
@@ -503,9 +516,9 @@ Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-
 ```text
 Usage: mallard campaign status campaign.toml [--only PATTERN] [--format text|json]
 
-Lists each point with its state, attempts, simulated time, wall time and
-outcome, from the point directories and the run records in them, without
-starting anything.
+Lists each point with its axis values, state, attempts, simulated time (and the
+t_stop it runs to), wall time and outcome, from the point directories and the
+run records in them, without starting anything.
 
 Runs the campaign driver, python -m mallard.campaign, with the Python package
 this install has (share/mallard/tools) and this mallard for the runs. It needs
@@ -515,8 +528,9 @@ campaign file is described in docs/guide/campaigns.md.
 Options:
   --only PATTERN      Only the points whose names match this shell pattern;
                       repeat for several.
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
   -h, --help          Show this page.
 
 Examples:
@@ -551,8 +565,9 @@ Options:
                       repeat for several.
   --output FILE       The table: .csv, or .parquet with pyarrow. Default:
                       NAME.results.csv next to the campaign file NAME.toml.
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
   -h, --help          Show this page.
 
 Examples:
@@ -587,8 +602,9 @@ Options:
                       time axis.
   --order P           The design order to compare with (mallard post convergence
                       --order). Default: the runs' scheme's.
-  --format text|json  text: a table; json: one JSON object, for scripts.
-                      Default: text.
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
   -h, --help          Show this page.
 
 Examples:
@@ -601,6 +617,40 @@ Exit status:
   2  usage error
 
 Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign-convergence
+```
+
+### mallard campaign keys
+
+```text
+Usage: mallard campaign keys [--format text|json]
+
+Lists the tables and keys of a campaign file, for an editor or a form: each
+key's type, default (or what leaving it out means), accepted values, whether it
+is required, and when it applies (the launchers a [run] key is for, the design
+or the other key it goes with). The campaign driver reads the keys from the same
+declaration, so the list is what it accepts.
+
+Runs the campaign driver, python -m mallard.campaign, with the Python package
+this install has (share/mallard/tools). It needs Python 3 with numpy: python3,
+or the interpreter MALLARD_PYTHON names. The campaign file is described in
+docs/guide/campaigns.md.
+
+Options:
+  --format text|json  text: a table; json: one JSON object, for scripts, and an
+                      error as one too (its file, table, key and line). Default:
+                      text.
+  -h, --help          Show this page.
+
+Examples:
+  $ mallard campaign keys
+  $ mallard campaign keys --format json
+
+Exit status:
+  0  listed
+  1  Python cannot be run
+  2  usage error
+
+Documentation: https://matthewbonanni.github.io/mallard/docs/guide/cli/#mallard-campaign-keys
 ```
 
 ### mallard new
