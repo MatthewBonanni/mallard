@@ -27,6 +27,13 @@ permissions:
   actions: read
   statuses: write
 
+# Compiles through sccache, as ci.yml's builds do (see its env)
+env:
+  SCCACHE_GHA_ENABLED: "true"
+  SCCACHE_GHA_RW_MODE: >-
+    ${{ startsWith(github.ref, 'refs/heads/batch/') && !startsWith(github.ref, 'refs/heads/batch/slot-')
+        && 'READ_ONLY' || 'READ_WRITE' }}
+
 jobs:
   fuzz:
     runs-on: ubuntu-26.04
@@ -52,19 +59,14 @@ jobs:
         run: |
           last=$(gh run list --workflow fuzz.yml --branch main --event schedule --status success -L 1 --json headSha -q '.[0].headSha')
           if [ "$last" = "$GITHUB_SHA" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
-      - name: Install libFuzzer, HDF5, CGNS and ccache
+      - name: Install libFuzzer, HDF5 and CGNS
         timeout-minutes: 25
         if: steps.changed.outputs.skip != 'true'
         run: >
           sh tools/dev/apt_install.sh
-          libclang-rt-22-dev libhdf5-dev libcgns-dev ccache
-      - name: Restore compiler cache
+          libclang-rt-22-dev libhdf5-dev libcgns-dev
+      - uses: mozilla-actions/sccache-action@v0.0.9
         if: steps.changed.outputs.skip != 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ github.workspace }}/.ccache
-          key: ccache-fuzz-${{ matrix.dim }}-${{ github.sha }}
-          restore-keys: ccache-fuzz-${{ matrix.dim }}-
       - name: Restore corpus
         if: steps.changed.outputs.skip != 'true'
         uses: actions/cache/restore@v4
@@ -77,22 +79,15 @@ jobs:
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
-          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DKokkos_ENABLE_SERIAL=ON -DMallard_WARNINGS_AS_ERRORS=ON
           -DMallard_ENABLE_FUZZING=ON -DMallard_ENABLE_HDF5=ON -DMallard_ENABLE_CGNS=ON
           -DMallard_DIM=${{ matrix.dim }}
       - name: Build
         if: steps.changed.outputs.skip != 'true'
-        env:
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CCACHE_MAXSIZE: 500M
-        run: cmake --build build -j $(nproc) --target fuzzers
-      - name: Save compiler cache
-        if: steps.changed.outputs.skip != 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/.ccache
-          key: ccache-fuzz-${{ matrix.dim }}-${{ github.sha }}
+        run: |
+          cmake --build build -j $(nproc) --target fuzzers
+          sccache --show-stats
       - name: Fuzz
         if: steps.changed.outputs.skip != 'true'
         run: test/fuzz/run.sh build ${{ inputs.seconds || 600 }} fuzz-work
