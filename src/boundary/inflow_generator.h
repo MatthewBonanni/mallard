@@ -19,7 +19,10 @@
 
 #include "common.h"
 
-/** @brief Writes the target velocity of an inlet's faces at a time into BoundaryData::char_target(_next). */
+/**
+ * @brief Writes the target velocity of an inlet's faces at a time into BoundaryData::char_target(_next), and
+ *        for some their temperature or density into BoundaryData::char_thermo.
+ */
 class InflowGenerator {
     public:
         virtual ~InflowGenerator() = default;
@@ -28,6 +31,11 @@ class InflowGenerator {
         virtual void fill(double t, const Kokkos::View<rtype *[N_DIM]> & target) = 0;
         /** @brief The same at the time on the device (kernels only, capturable in a step graph). */
         virtual void fill(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *[N_DIM]> & target) = 0;
+        /**
+         * @brief The target temperatures or densities of the faces at the time on the device, into
+         *        BoundaryData::char_thermo, for generators that set them (BoundaryCondition::FACE_T, FACE_RHO).
+         */
+        virtual void fill_thermo(const Kokkos::View<rtype> & /*time*/, const Kokkos::View<rtype *> & /*thermo*/) {}
         /** @brief One-line description for the run log. */
         virtual std::string summary() const = 0;
 };

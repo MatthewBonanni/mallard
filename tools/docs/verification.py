@@ -330,10 +330,8 @@ def panels(specs):
             ax.set_xticklabels([f"{x:g}" for x in ticks])
             ax.set_title(title, fontsize=12)
             ax.set_xlabel(xlabel, fontsize=11)
-            if len(studies) > 3:
-                ax.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2)
-            else:
-                ax.legend(fontsize=8.5, loc="lower left")
+            ax.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.3),
+                      ncol=2 if len(studies) > 3 else 1)
         axes[0, 0].set_ylabel("error", fontsize=11)
         fig.tight_layout()
         return fig

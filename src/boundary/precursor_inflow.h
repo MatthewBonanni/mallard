@@ -1,9 +1,9 @@
 /**
  * @file precursor_inflow.h
  * @author Matthew Bonanni (mbonanni001@gmail.com)
- * @brief Inflow from a precursor's planes: the velocity a [[probes]] entry of
- *        type "plane" wrote, interpolated in space and time onto the faces of
- *        an `inlet_state` with `nscbc`.
+ * @brief Inflow from a precursor's planes: the velocity (and temperature or
+ *        density) a [[probes]] entry of type "plane" wrote, interpolated in
+ *        space and time onto the faces of an `inlet_state` with `nscbc`.
  * @version 0.1
  * @date 2026-12-02
  *
@@ -39,6 +39,8 @@ class Mesh;
  * record loops over it, cross-fading the record's end into its start over
  * blend_time with weights that keep the variance of the fluctuations. The
  * target is mean_scale times the mean plus fluctuation_scale times the
+ * fluctuation, turned by the rotation that carries the planes onto the inlet;
+ * a temperature or density target is the mean plus fluctuation_scale times the
  * fluctuation. Every rank reads the same files and evaluates its own faces,
  * so the targets do not depend on the partition, and the time is the only
  * state, so a restart continues bitwise.
@@ -54,6 +56,11 @@ class PrecursorInflow : public InflowGenerator {
             double mean_scale = 1.0;
             double fluctuation_scale = 1.0;
             std::array<double, N_DIM> translate{};
+            // The planes' point q lands at x = rotation (q - pivot) + pivot + translate
+            bool rotated = false;
+            std::array<std::array<double, N_DIM>, N_DIM> rotation{};
+            std::array<double, N_DIM> pivot{};
+            enum class Thermo : uint8_t { NONE, T, RHO } thermo = Thermo::NONE;  // fields: "T" or "RHO" besides "U"
         };
         static Settings read(const Input & boundary, const std::string & where);
 
@@ -69,6 +76,7 @@ class PrecursorInflow : public InflowGenerator {
 
         void fill(double t, const Kokkos::View<rtype *[N_DIM]> & target) override;
         void fill(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *[N_DIM]> & target) override;
+        void fill_thermo(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *> & target) override;
         std::string summary() const override { return summary_; }
 
         /** @brief Planes in the record, and the time between them. */
@@ -89,8 +97,11 @@ class PrecursorInflow : public InflowGenerator {
         double blend = 0.0;
         double period_ = 0.0;
         double mean_scale = 1.0, fluctuation_scale = 1.0;
+        bool rotated = false;
+        Kokkos::Array<rtype, N_DIM * N_DIM> rotation{};  // row-major
+        bool thermo = false;  // the planes' component N_DIM is a temperature or density
 
-        Kokkos::View<rtype ***> planes;   // (plane, component, point)
+        Kokkos::View<rtype ***> planes;   // (plane, component, point): the velocity, then T or rho
         Kokkos::View<rtype **> mean;      // (component, point)
         Kokkos::View<int32_t *> face_char;
         Kokkos::View<int32_t *[N_T]> face_corner;  // grid index below, per direction
