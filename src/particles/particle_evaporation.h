@@ -342,7 +342,8 @@ struct Droplet {
         Solid moving = motion;
         moving.density = static_cast<rtype>(rho_l);
         const Solid::Response r = moving.motion(W, G, v, static_cast<rtype>(Tp), static_cast<rtype>(t.T_gas),
-                                         static_cast<rtype>(mu_f), static_cast<rtype>(cp_gas / (cp_gas - R_gas)),
+                                         static_cast<rtype>(mu_f), static_cast<rtype>(k_f),
+                                         static_cast<rtype>(cp_gas / (cp_gas - R_gas)),
                                          static_cast<rtype>(d));
         t.tau = r.tau;
         FOR_I_DIM t.a[i] = r.a[i];

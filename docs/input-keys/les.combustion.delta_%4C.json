@@ -1,5 +1,5 @@
 {
- "description": "`temperature` and `progress` only: laminar thermal thickness `(T_b - T_u) / max dT/dx` of the flame (m), e.g. from Cantera",
+ "description": "`temperature` and `progress` only: laminar thermal thickness `(T_b - T_u) / max dT/dx` of the flame (m), e.g. from Cantera; with `progress` and an `fpi` table holding `DELTA_L`, unset means its thinnest flame, else required",
  "dimension": "length (m)",
  "dims": [
   2,

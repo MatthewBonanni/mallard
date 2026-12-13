@@ -234,6 +234,8 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"pulsed_jet/input.toml", "high_order", 2, "", {}, ""},
     {"premixed_flame/input.toml", "reacting", 2, "", {}, ""},
     {"premixed_flame/ch4/input.toml", "reacting", 2, "", {}, ""},
+    {"premixed_flame/fpi/input.toml", "reacting", 2,
+     "type = \"analytical\"\np = \"101325\"\nT = \"300\"\nu = [\"0\", \"0\"]\nZ = \"0.028511625275782243\"\nC = \"burnt\"\n", {}, ""},
     {"reactive_shock_tube/input.toml", "reacting", 2, "", {}, ""},
     {"reacting_mixing_layer/input.toml", "reacting", 2, "",
      {{"inlet", "inlet"}, {"outlet", "outlet"}, {"walls", "top"}, {"cylinder", "bottom"}}, ""},
