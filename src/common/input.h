@@ -366,6 +366,15 @@ void record_case_variables(const std::vector<std::string> & names);
 /** @brief Record when a key applies, where setup reads it only then ("3D", "type = \"farfield\""), by its path. */
 void record_when(const std::string & key, const std::string & when);
 
+/** @brief A default that depends on another key's value: that key's path, and the default (as TOML) for each value. */
+struct DefaultBy {
+    std::string key;
+    std::map<std::string, std::string> defaults;
+};
+
+/** @brief Record that a key's default depends on another key's value (les.C on les.model), by its path. */
+void record_default_by(const std::string & key, DefaultBy by);
+
 /** @brief A key setup looked up, as the accessors recorded it, and the value the run used. */
 struct KeyRecord {
     std::string path;                 // "boundaries[0].p"
@@ -374,6 +383,7 @@ struct KeyRecord {
     std::vector<std::string> expression;      // the variables of an expression it takes, if it takes one
     std::vector<std::string> case_variables;  // those of them the case defines (record_case_variables)
     std::string when;                 // when it applies (record_when), or empty
+    DefaultBy default_by;             // the default for each value of another key (record_default_by), or no key
     bool set = false;                 // in the input, or written into it by the program (a preset, --restart)
     bool by_name = true;              // looked up by its name, not only read by iterating its table
     bool iterated = false;            // a table whose entries setup iterated
@@ -658,6 +668,14 @@ inline double find_double_or(const Input & v, const std::string & key, const Dim
     const Input * value = input_detail::lookup(
         input_detail::holder(v, key), key, input_detail::real_use("number", dimension, input_detail::toml_text(fallback), false));
     return value ? as_double(*value, input_detail::path_of(v, key), dimension) : fallback;
+}
+
+/** @brief An optional double-precision key with no default; `unset` says what absence means (see find_optional). */
+inline std::optional<double> find_double_optional(const Input & v, const std::string & key, const Dimension & dimension,
+                                                  const std::string & unset) {
+    const Input * value = input_detail::lookup(input_detail::holder(v, key), key, {"number", dimension, "", false, unset});
+    if (!value) return std::nullopt;
+    return as_double(*value, input_detail::path_of(v, key), dimension);
 }
 
 inline rtype find_real(const Input & v, const std::string & key, const Dimension & dimension) {

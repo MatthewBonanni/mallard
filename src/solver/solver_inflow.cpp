@@ -209,7 +209,10 @@ void Solver::update_inflow(rtype t_eval, rtype c) {
     // Timed means first: the fluctuations of their inlets are superposed on them
     set_stage_time(t_eval, c);
     timed_inlets.fill(stage_time, boundary_data.char_target);
-    for (auto & inflow : inflows) inflow->fill(stage_time, boundary_data.char_target);
+    for (auto & inflow : inflows) {
+        inflow->fill(stage_time, boundary_data.char_target);
+        inflow->fill_thermo(stage_time, boundary_data.char_thermo);
+    }
     t_inflow = t_eval;
 }
 
