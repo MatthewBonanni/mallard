@@ -1,0 +1,1 @@
+- `mallard input resolve` and the resolved input of a run no longer write `cone_angle` for an injector without `velocity` or `speed` (its particles take the gas velocity), which made the resolved input fail to set up.
