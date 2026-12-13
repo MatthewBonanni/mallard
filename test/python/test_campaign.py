@@ -402,10 +402,7 @@ def test_a_time_study_gives_its_sizes(tmp_path, mock, capsys):
 REAL = os.environ.get("MALLARD_EXECUTABLE") or shutil.which("mallard")
 
 
-@pytest.mark.skipif(REAL is None, reason="needs a mallard build on PATH")
-def test_a_real_mesh_study_observes_the_schemes_order(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("MALLARD_EXECUTABLE", REAL)
-    wave = """\
+WAVE = """\
 [run]
 t_stop = 0.05
 cfl = 0.5
@@ -439,10 +436,15 @@ rho_ref = 1.0
 [integrals]
 interval = 1
 """
+
+
+@pytest.mark.skipif(REAL is None, reason="needs a mallard build on PATH")
+def test_a_real_mesh_study_observes_the_schemes_order(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MALLARD_EXECUTABLE", REAL)
     text = ('base = "input.toml"\nlinks = []\n[run]\nthreads = 2\nconcurrency = 2\n'
             '[[axis]]\nname = "h"\nkind = "mesh"\nvalues = [1, 0.5, 0.25]\n'
             '[[qoi]]\nname = "rho2"\nfile = "integrals.csv"\nvalue = "DENSITY_SQUARED"\nreduce = "last"\n')
-    (tmp_path / "input.toml").write_text(wave)
+    (tmp_path / "input.toml").write_text(WAVE)
     (tmp_path / "campaign.toml").write_text(text)
     assert cli("run", tmp_path / "campaign.toml") == 0
     capsys.readouterr()
@@ -450,3 +452,69 @@ interval = 1
     q = json.loads(capsys.readouterr().out)["groups"][0]["quantities"][0]
     assert q["name"] == "rho2" and q["behavior"] == "monotonic"
     assert q["estimate"]["order"] == pytest.approx(2.0, abs=0.5)
+
+
+CONTINUED = """\
+base = "input.toml"
+links = []
+[run]
+concurrency = 3
+[continuation]
+{weights}
+[[axis]]
+name = "physics.mu"
+values = [0.001, 0.004, 0.002, 0.003]
+{extra}
+"""
+
+RESTARTS = BASE.replace('filename = "box.msh"', 'filename = "box.msh"\nNx = 64') + \
+    '[[write_data]]\nformat = "restart"\nprefix = "restart"\ninterval = 50\n'
+
+
+def test_continuation_sources_are_a_nearest_neighbor_tree(tmp_path, mock):
+    c = spec.load(case(tmp_path, CONTINUED.format(weights="weights = {h = 0.0}", extra='[[axis]]\nname = "k"\nvalues = ["a", "b"]\n'
+                                                       '[[axis]]\nname = "h"\nkind = "mesh"\nvalues = [1, 0.5]\n'
+                                                       'set = {"mesh.Nx" = "round(64 / h)"}'), RESTARTS))
+    from mallard.campaign import continuation
+    pts = {p.name: p for p in points.plan(c)}
+    src = continuation.sources(c, list(pts.values()))
+    assert [n for n, s in src.items() if s is None] == ["mu-0.001_k-a_h-1", "mu-0.001_k-b_h-1"]  # one tree per k
+    for name, s in src.items():
+        if s is not None:  # the nearest: same k, the next mu or the same mu on the other mesh (h weighs nothing)
+            a, b = pts[name].values, pts[s].values
+            assert a["k"] == b["k"] and abs(a["physics.mu"] - b["physics.mu"]) in (0.0, pytest.approx(0.001))
+    assert src["mu-0.001_k-a_h-0.5"] == "mu-0.001_k-a_h-1"
+
+
+def test_a_continued_point_starts_from_its_sources_restart_after_it(tmp_path, mock, capsys):
+    path = case(tmp_path, CONTINUED.format(weights="", extra=""), RESTARTS + "[mock]\nsleep = 0.2\n")
+    assert cli("run", path) == 0
+    log = capsys.readouterr().err.splitlines()
+    order = [line.split()[1] for line in log if line.startswith("started")]
+    assert order == ["mu-0.001", "mu-0.002", "mu-0.003", "mu-0.004"]  # each after its source: a chain
+    start = [json.loads(line) for line in open(tmp_path / "points" / "mu-0.003" / "mallard.jsonl")][0]
+    assert start["initialize"] == "remap" and start["remap_file"] == "../mu-0.002/restart_000100.restart"
+    d = tomlio.load(tmp_path / "points" / "mu-0.003" / "input.toml")
+    assert d["initialize"]["mesh"] == {"type": "file", "filename": "../mu-0.002/box.msh", "Nx": 64}
+    assert d["physics"]["mu"] == 0.003
+    points.materialize(spec.load(path))  # the continued input is not a change of the campaign
+
+
+def test_a_source_without_restarts_fails_its_continuation_alone(tmp_path, mock, capsys):
+    path = case(tmp_path, CONTINUED.format(weights="", extra=""))
+    assert cli("run", path) == 1
+    assert "wrote no restart file" in capsys.readouterr().err
+    assert (tmp_path / "points" / "mu-0.001" / "mallard.jsonl").exists()
+
+
+@pytest.mark.skipif(REAL is None, reason="needs a mallard build on PATH")
+def test_a_real_continuation_remaps_its_source(tmp_path, monkeypatch):
+    monkeypatch.setenv("MALLARD_EXECUTABLE", REAL)
+    (tmp_path / "input.toml").write_text(WAVE + '[[write_data]]\nformat = "restart"\nprefix = "restart"\n'
+                                                'time_interval = 0.05\n')
+    (tmp_path / "campaign.toml").write_text('base = "input.toml"\nlinks = []\n[run]\nthreads = 2\n[continuation]\n'
+                                            '[[axis]]\nname = "h"\nkind = "mesh"\nvalues = [1, 0.5]\n')
+    assert cli("run", tmp_path / "campaign.toml") == 0
+    start = json.loads(open(tmp_path / "points" / "h-0.5" / "mallard.jsonl").readline())
+    files = {f["kind"]: f["path"] for f in start["provenance"].get("files", [])}
+    assert files["remap_source"].startswith("../h-1/restart_")

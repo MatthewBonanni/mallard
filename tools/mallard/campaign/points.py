@@ -147,6 +147,16 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def planned_digest(point):
+    """The SHA-256 of the input the campaign planned for the point (its input.toml can differ: a continued
+    point's starts from its source)."""
+    try:
+        with open(os.path.join(point.directory, POINT_FILE)) as f:
+            return json.load(f).get("input_sha256")
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def started(point):
     return os.path.exists(os.path.join(point.directory, "mallard.jsonl"))
 
@@ -159,9 +169,8 @@ def write(campaign, points, files, force=False):
     for p in points:
         text = input_text(p)
         if os.path.exists(p.input_path) and started(p):
-            with open(p.input_path) as f:
-                if f.read() == text:
-                    continue
+            if planned_digest(p) == digest(text):
+                continue
             changed.append(p.name)
             if not force:
                 continue

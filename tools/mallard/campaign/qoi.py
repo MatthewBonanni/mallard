@@ -1,6 +1,6 @@
 """Quantities of interest: each declared once, reduced from every point's monitor files into one results table."""
 import csv
-import json
+import hashlib
 import math
 import os
 from dataclasses import dataclass
@@ -206,8 +206,8 @@ def results(campaign, pts):
             if q.reduce == "mean":
                 row[q.name + "_ci"] = ci
         try:
-            with open(os.path.join(p.directory, "point.json")) as f:
-                sha = json.load(f).get("input_sha256")
+            with open(p.input_path, "rb") as f:
+                sha = hashlib.sha256(f.read()).hexdigest()
         except OSError:
             sha = None
         row.update(provenance(p.directory), input_sha256=sha, directory=os.path.relpath(p.directory, campaign.root))

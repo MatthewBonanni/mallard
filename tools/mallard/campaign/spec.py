@@ -193,6 +193,7 @@ class Campaign:
     design: Design = field(default_factory=Design)
     run: object = None
     qois: list = field(default_factory=list)
+    continuation: object = None
 
     @property
     def points_dir(self):
