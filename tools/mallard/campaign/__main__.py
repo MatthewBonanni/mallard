@@ -1,9 +1,21 @@
 """python -m mallard.campaign COMMAND campaign.toml: plan, run and analyze a campaign."""
 import argparse
 import json
+import math
 import sys
 
 from . import cli
+
+
+def _clean(v):
+    """JSON has no NaN: a quantity that could not be computed is null."""
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    if isinstance(v, dict):
+        return {k: _clean(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_clean(x) for x in v]
+    return v
 
 
 def main(argv=None):
@@ -25,7 +37,7 @@ def main(argv=None):
         return 1
     status, text, data = result
     if args.format == "json":
-        json.dump(data, sys.stdout, indent=1)
+        json.dump(_clean(data), sys.stdout, indent=1, allow_nan=False)
         sys.stdout.write("\n")
     elif text:
         sys.stdout.write(text if text.endswith("\n") else text + "\n")

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from mallard.campaign import __main__ as campaign_main
-from mallard.campaign import points, sobol, spec, tomlio
+from mallard.campaign import points, qoi, sobol, spec, tomlio
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -252,3 +252,78 @@ def test_one_driver_at_a_time(tmp_path, mock):
     path = case(tmp_path, RUNS.format(run=""))
     with runner.Lock(str(tmp_path / "points")):
         assert cli("run", path) == 1
+
+
+QOIS = """\
+base = "input.toml"
+[run]
+concurrency = 2
+[[axis]]
+name = "physics.mu"
+values = [0.001, 0.004]
+[[axis]]
+name = "U"
+values = [0.5]
+set = {{}}
+[[qoi]]
+name = "Cd"
+file = "forces_wall.csv"
+value = "(Fx_pressure + Fx_viscous) / (0.5 * U**2)"
+window = [{t0}, "end"]
+[[qoi]]
+name = "St"
+file = "forces_wall.csv"
+value = "Fx_pressure"
+reduce = "frequency"
+scale = "1 / U"
+[[qoi]]
+name = "amp"
+file = "forces_wall.csv"
+value = "Fx_pressure"
+reduce = "amplitude"
+"""
+
+
+def test_results_reduce_each_point_to_its_qois(tmp_path, mock, capsys):
+    path = case(tmp_path, QOIS.format(t0=0.0), BASE.replace("t_stop = 1.0", "t_stop = 10.0")
+                + "[mock]\ndiverge_above_mu = 0.003\n")
+    assert cli("run", path) == 1
+    capsys.readouterr()
+    assert cli("results", path, "--format", "json") == 0
+    rows = {r["point"]: r for r in json.loads(capsys.readouterr().out)["rows"]}
+    ok = rows["mu-0.001_U-0.5"]
+    assert ok["Cd"] == pytest.approx((1 + 2 / 64 ** 2 + 0.05 + 0.25) / 0.125, rel=1e-4)
+    cd = (1 + 2 / 64 ** 2 + 0.05 + 0.1 * np.sin(2 * np.pi * 0.2 * np.arange(1, 1001) * 0.01) + 0.25) / 0.125
+    batches = cd.reshape(20, 50).mean(axis=1)
+    assert ok["Cd_ci"] == pytest.approx(2.093 * batches.std(ddof=1) / np.sqrt(20))
+    assert ok["St"] == pytest.approx(0.2 / 0.5, rel=0.01) and ok["amp"] == pytest.approx(0.1, rel=1e-3)
+    assert ok["mallard_version"] == "v0.0.0-mock" and ok["t_end"] == pytest.approx(10.0)
+    assert ok["input_sha256"] == points.digest(open(tmp_path / "points" / "mu-0.001_U-0.5" / "input.toml").read())
+    assert rows["mu-0.004_U-0.5"]["status"] == "failed" and rows["mu-0.004_U-0.5"]["Cd"] is None
+    table = open(tmp_path / "campaign.results.csv").read().splitlines()
+    assert table[0].startswith("point,physics.mu,U,status,Cd,Cd_ci,St,amp,") and len(table) == 3
+
+
+def test_a_window_selects_the_times_reduced(tmp_path, mock, capsys):
+    path = case(tmp_path, QOIS.format(t0=7.5), BASE.replace("t_stop = 1.0", "t_stop = 10.0"))
+    cli("run", path, "--only", "mu-0.001*")
+    capsys.readouterr()
+    cli("results", path, "--format", "json")
+    cd = json.loads(capsys.readouterr().out)["rows"][0]["Cd"]
+    t = np.arange(750, 1001) * 0.01  # the samples at t >= 7.5: the sine's mean over them is not zero
+    assert cd == pytest.approx(np.mean(1 + 2 / 64 ** 2 + 0.05 + 0.1 * np.sin(2 * np.pi * 0.2 * t) + 0.25) / 0.125)
+
+
+def test_mser5_cuts_the_initial_transient():
+    rng = np.random.default_rng(3)
+    t = np.arange(2000)
+    y = 5 * np.exp(-t / 60) + rng.normal(0, 0.1, t.size)
+    cut = qoi.mser5(y)
+    assert 150 < cut < 600
+    assert qoi.mser5(rng.normal(0, 0.1, 2000)) < 100
+
+
+def test_a_resumed_runs_csv_keeps_the_later_rows(tmp_path):
+    (tmp_path / "f.csv").write_text("step,t,a\n# units: 1,s,1\n1,0.1,1\n2,0.2,2\n3,0.3,3\n2,0.2,20\n3,0.3,30\n4,0.4,40\n")
+    d = qoi.read_csv(str(tmp_path / "f.csv"))
+    assert d["t"].tolist() == [0.1, 0.2, 0.3, 0.4] and d["a"].tolist() == [1, 20, 30, 40]
