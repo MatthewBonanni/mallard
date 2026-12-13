@@ -126,6 +126,18 @@ TEST(BoundaryTest, AveragePressureOutletKeepsTransversePressureProfile) {
     EXPECT_LT(average, 0.03);
 }
 
+TEST(BoundaryTest, AverageWithNSCBCKeepsTransversePressureProfile) {
+    // A characteristic outlet relaxing each face toward p erodes the
+    // hydrostatic profile (0.06 off it here); relaxing by the outlet's
+    // area-averaged pressure keeps it (2e-4). Fails if average is ignored
+    // under nscbc or the average enters with the wrong sign.
+    const std::string target = "p = 0.6321205588285577\nnscbc = { L = 1.0, sigma = 2.0 }\n";
+    const double local = outlet_profile_error("type = \"outlet_pressure\"\n" + target);
+    const double average = outlet_profile_error("type = \"outlet_pressure\"\naverage = true\n" + target);
+    EXPECT_GT(local, 0.03);
+    EXPECT_LT(average, 3e-3);
+}
+
 namespace {
 
 /** @brief A Mach 5 jet through the left boundary into gas at rest: the first time step and the solution after 40 steps. */

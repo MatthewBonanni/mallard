@@ -1,0 +1,1 @@
+- `average = true` with `nscbc` on `outlet_pressure`: each face of the characteristic outlet relaxes its incoming wave by the outlet's area-averaged pressure error instead of its own, so the outlet holds its mean pressure while keeping a transverse pressure profile ([#565](https://github.com/MatthewBonanni/mallard/issues/565)).

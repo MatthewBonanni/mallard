@@ -415,8 +415,6 @@ TEST(ErrorMessages, BoundaryKeysOfAnotherTypeNameTheTypeThatTakesThem) {
 TEST(ErrorMessages, BoundaryOptionsThatDontComposeNameBoth) {
     const std::string u = N_DIM == 3 ? "[1.0, 0.0, 0.0]" : "[1.0, 0.0]";
     auto error = [&](const std::string & left) { return run_error(replaced(box(), "type = \"symmetry\"", left)); };
-    expect_parts(error("type = \"outlet_pressure\"\np = 1.0\naverage = true\nnscbc = { L = 1.0 }\n"),
-                 {".average: `average` and `nscbc` don't combine on `outlet_pressure`", "issues/565", "Remove one"});
     expect_parts(error("type = \"inlet_state\"\nu = " + u + "\np = 1.0\nT = 1.0\n"
                        "turbulence = { reynolds_stress = " + std::string(N_DIM == 3 ? "[0.01, 0.01, 0.01, 0, 0, 0]" : "[0.01, 0.01, 0]") +
                        ", length_scale = 0.2 }\n"),
