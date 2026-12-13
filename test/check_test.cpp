@@ -294,6 +294,32 @@ TEST(CheckKeys, WriteDataOfABoundaryOrProbeTypeRecordsNoProbeGeometryKeys) {
     }
 }
 
+TEST(CheckKeys, WriteDataListsTheCompressionAndSeriesKeysOnlyWhereTheyApply) {
+    const auto catalog_of = [](const std::string & keys) {
+        const Input input = parse_input_string("[[write_data]]\nprefix = \"out/flow\"\ninterval = 5\n"
+                                               "fields = [\"P\"]\n" + keys);
+        DataWriter::read(input.at("write_data").as_array()[0]);
+        return json::parse(key_catalog(resolve_input(input)));
+    };
+    const json::Value plain = catalog_of("format = \"vtu\"\n");
+    for (const char * key : {"write_data.series", "write_data.chunk_cells", "write_data.relative_error"}) {
+        EXPECT_FALSE(plain.has(key)) << key;
+    }
+    const json::Value lossy = catalog_of("format = \"vtu\"\ncompression = \"zlib\"\n");
+    EXPECT_EQ(lossy["write_data.relative_error"]["when"].string, "compression = \"zlib\", and format is not \"restart\"");
+    EXPECT_FALSE(lossy.has("write_data.chunk_cells"));
+    const json::Value restart = catalog_of("format = \"restart\"\ncompression = \"zlib\"\n");
+    EXPECT_EQ(restart["write_data.chunk_cells"]["when"].string, "format = \"restart\" and compression = \"zlib\"");
+    EXPECT_FALSE(restart.has("write_data.relative_error"));
+    EXPECT_FALSE(restart.has("write_data.series"));
+    EXPECT_TRUE(catalog_of("").has("write_data.series"));
+    EXPECT_NE(first_error(check(box("1.0", "t_stop = 0.5\ncfl = 0.8\n",
+                                    "[[write_data]]\nprefix = \"out/flow\"\ninterval = 5\nformat = \"restart\"\n"
+                                    "relative_error = 1e-3\n")))
+                  .find("restart files are lossless"),
+              std::string::npos);
+}
+
 TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
     std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[les]\nmodel = \"vreman\"\n");
     input.replace(input.find("type = \"euler\""), 14, "type = \"navier_stokes\"\nmu = 1e-3");
@@ -314,6 +340,12 @@ TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
         N_DIM == 3 ? std::vector<std::string>{"scotti", "volume"} : std::vector<std::string>{"volume"};
     EXPECT_EQ(values("les.filter_width"), widths);
     EXPECT_EQ(values("les.gradients"), (std::vector<std::string>{"least_squares", "reconstruction"}));
+    // A single gas transports no species; the constant's default is the model's
+    EXPECT_FALSE(catalog.has("les.Sc_t"));
+    EXPECT_EQ(catalog["les.C"]["default"].string, "0.07");
+    EXPECT_EQ(catalog["les.C"]["default_by"]["key"].string, "les.model");
+    EXPECT_EQ(catalog["les.C"]["default_by"]["defaults"].keys(), models);
+    EXPECT_EQ(catalog["les.C"]["default_by"]["defaults"]["wale"].string, "0.5");
 }
 
 TEST(CheckKeys, NormalSetupRejectsUnusedKeys) {
@@ -1028,6 +1060,85 @@ TEST(CheckResolution, DissipationFromAnEarlierRunsStatistics) {
     const std::string density = tg_statistics("tg_density", "fields = [\"RHO\"]\n");
     const CheckReport none = check(with_check(at_rest, "statistics = \"" + density + "\"\n"));
     EXPECT_NE(first_error(none).find("STRAIN_RATE*STRAIN_RATE"), std::string::npos) << first_error(none);
+}
+
+TEST(CheckRestart, EachKeyTheCaseChangesFromTheRestartsInputIsClassified) {
+    const std::string file = tg_statistics("tg_restart", "fields = [\"RHO\"]\n");
+    // The input tg_statistics ran, started from its restart file
+    std::string input = periodic_box(TG_N, TG_NU, taylor_green());
+    input.replace(input.find("t_stop = 1.0\ncfl = 0.5\n"), 22, "n_steps = 1\ndt = 1e-7\n");
+    input += "[output]\ncheck_interval = 1000000\n[statistics]\nfields = [\"RHO\"]\n";
+    Input same = parse_input_string(input);
+    Solver::start_from_restart(same, file);
+    const CheckReport r = Solver().check(same, {});
+    ASSERT_TRUE(r.has_restart);
+    EXPECT_EQ(r.restart.file, file);
+    EXPECT_EQ(r.restart.step, 1u);
+    EXPECT_TRUE(r.restart.input_recorded);
+    EXPECT_FALSE(r.restart.run_id.empty());
+    // tg_statistics wrote the file with a [[write_data]] this input does not have: output is accepted
+    for (const restart_changes::Change & c : r.restart.changes) {
+        EXPECT_EQ(c.effect, restart_changes::Effect::ACCEPTED) << c.key << ": " << c.detail;
+    }
+    EXPECT_TRUE(r.ok()) << first_error(r);
+
+    // More steps continue; other averages cannot, without a reset
+    std::string edited = input;
+    edited.replace(edited.find("n_steps = 1"), 11, "n_steps = 5");
+    edited.replace(edited.find("fields = [\"RHO\"]"), 16, "fields = [\"RHO\", \"P\"]");
+    Input changed = parse_input_string(edited);
+    Solver::start_from_restart(changed, file);
+    const CheckReport e = Solver().check(changed, {});
+    ASSERT_TRUE(e.has_restart);
+    std::map<std::string, restart_changes::Effect> effects;
+    for (const restart_changes::Change & c : e.restart.changes) effects[c.key] = c.effect;
+    EXPECT_EQ(effects.at("run.n_steps"), restart_changes::Effect::ACCEPTED);
+    EXPECT_EQ(effects.at("statistics.fields"), restart_changes::Effect::INCOMPATIBLE);
+    EXPECT_FALSE(e.ok());
+    EXPECT_TRUE(mentions(e.errors(), "statistics.fields: the restart file holds the averages"));
+    const json::Value report = json::parse(check_json(e));
+    const json::Value * restart = report.find("restart");
+    ASSERT_TRUE(restart && restart->find("changes"));
+    EXPECT_EQ((*restart)["file"].string, file);
+    bool listed = false;
+    for (const json::Value & c : restart->find("changes")->array) {
+        if (c["key"].string != "statistics.fields") continue;
+        listed = true;
+        EXPECT_EQ(c["effect"].string, "incompatible");
+        EXPECT_EQ(c["restart"].string, "[\"RHO\"]");
+    }
+    EXPECT_TRUE(listed);
+    EXPECT_EQ(json::parse(check_json(check(input)))["restart"].type, json::Value::Type::NUL);
+}
+
+TEST(CheckRestart, AnotherMechanismsSpeciesAreIncompatibleThoughTheSetupStopsOnTheFile) {
+    const auto mixture = [](const std::string & mechanism, const std::string & X) {
+        std::ostringstream s;
+        s << "[run]\nn_steps = 1\ndt = 1e-9\n[mesh]\ntype = \"cartesian\"\nNx = 4\nNy = 4\nLx = 0.1\nLy = 0.1\n"
+          << (N_DIM == 3 ? "Nz = 4\nLz = 0.1\n" : "")
+          << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+          << (N_DIM == 3 ? "[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
+          << "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" << source_dir() << "/mechanisms/"
+          << mechanism << "\"\n[initialize]\np = 101325.0\nT = 300.0\nu = [" << (N_DIM == 3 ? "1.0, 0.0, 0.0" : "1.0, 0.0")
+          << "]\nX = {" << X << "}\n[output]\ncheck_interval = 1000000\n";
+        return s.str();
+    };
+    const std::string prefix = (rank_scratch_dir() / "gri30_restart").string();
+    Solver writer;
+    writer.set_distributed(false);
+    writer.init(parse_input_string(mixture("gri30.yaml", "CH4 = 0.5, H2 = 1.0, O2 = 2.0, N2 = 7.52") +
+                                   "[[write_data]]\nprefix = \"" + prefix + "\"\nformat = \"restart\"\ninterval = 1\n"));
+    writer.run();
+    // The file's species are not the case's: the setup stops on the file, and the mechanism is why
+    Input other = parse_input_string(mixture("ch4_bfer.yaml", "CH4 = 0.5, O2 = 2.0, N2 = 7.52"));
+    Solver::start_from_restart(other, prefix + "_000001.restart");
+    const CheckReport r = Solver().check(other, {});
+    ASSERT_TRUE(r.has_restart);
+    std::map<std::string, restart_changes::Effect> effects;
+    for (const restart_changes::Change & c : r.restart.changes) effects[c.key] = c.effect;
+    EXPECT_EQ(effects.at("physics.mechanism"), restart_changes::Effect::INCOMPATIBLE);
+    EXPECT_EQ(effects.at("variables"), restart_changes::Effect::INCOMPATIBLE);
+    EXPECT_TRUE(mentions(r.errors(), "physics.mechanism: the restart file's variables are not this case's"));
 }
 
 TEST(MeshQualityMetrics, UniformQuadsAreIdealAndElongatedOnesHaveTheirAspectRatio) {

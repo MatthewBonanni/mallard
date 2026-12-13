@@ -843,6 +843,15 @@ TEST(MPITest, PressureEquilibriumHybridFluxMatchesSerialWithAndWithoutStepGraphs
     expect_matches_serial(mixture_input("double_flux = true\n" + pep, "type = \"MUSCL\"\n", "", "euler"));
 }
 
+TEST(MPITest, MixtureEntropyConservativeHybridFluxMatchesSerialWithAndWithoutStepGraphs) {
+    // The species kernel reads the halo cells' thermodynamics and adds to the faces' species slots
+    const std::string ec = "convective_flux = \"hybrid\"\n[numerics.hybrid]\ntwo_point = \"gouasmi\"\n";
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(ec, "type = \"MUSCL\"\n", "", "euler"));
+    expect_matches_serial_with_and_without_step_graphs(mixture_input(
+        "convective_flux = \"hybrid\"\n[numerics.hybrid]\ndissipation = \"entropy_stable\"\nupwind_floor = 0.1\n",
+        "type = \"MUSCL\"\n", "", "euler"));
+}
+
 TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGraphs) {
     // The transverse terms read the cells of neighboring boundary faces, which
     // may be halo cells; the incoming waves advance over the device's dt, and
@@ -861,6 +870,16 @@ TEST(MPITest, CharacteristicBoundariesAndSpongesMatchSerialWithAndWithoutStepGra
                           20) +
                 sponge);
         }
+    }
+    // Stagnation and mass-flow inlets relax toward their p0 and mass flux
+    for (const std::string & inlet : {std::string("type = \"inlet_stagnation\"\np0 = 1.07\nT0 = 1.02\ndirection = [1.0, 0.2]\n"),
+                                      std::string("type = \"inlet_mass_flow\"\nmass_flux = 0.3\nT = 1.0\n")}) {
+        expect_matches_serial_with_and_without_step_graphs(
+            box_input("cartesian_tri", "type = \"MUSCL\"\n", NS,
+                      bcs((inlet + "nscbc.L = 1.0\nnscbc.sigma = 2.0\n").c_str(),
+                          "type = \"outlet_pressure\"\np = 1.0\nnscbc.L = 1.0\n", "type = \"wall_adiabatic\"\n",
+                          "type = \"wall_adiabatic\"\n"),
+                      20));
     }
 }
 

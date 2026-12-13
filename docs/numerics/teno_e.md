@@ -279,13 +279,39 @@ bound is 4 rather than 10: [3D stability](#3d-stability). What the constant
 bounds, how the bounds were chosen and what they change against fixed
 stencil sizes: [Lebesgue-bound design notes](../design/lebesgue_stencils.md).
 
+**Weighted fit at order 4** (#1136). At order 4 ($r = 3$) the least-squares
+fit weights each entry $s$ by the inverse distance of its centroid (of its
+mirrored centroid, for a mirror image) from the cell's, in cell sizes:
+
+$$
+\begin{equation}
+w_s = \frac{h_i}{\lVert\mathbf{x}_s - \mathbf{x}_i\rVert}, \qquad
+\mathbf{P} = (\mathbf{W}\mathbf{A})^{+}\,\mathbf{W}, \qquad
+\mathbf{W} = \operatorname{diag}(w_s),
+\label{eq:fit-weights}
+\end{equation}
+$$
+
+with $\mathbf{A}$ the fit's matrix of entry means ([theory](../theory/finite_volume.md#teno-e)),
+so the fit minimizes $\sum_s w_s^2$ times the squared residual of entry $s$
+(`WEIGHTED_FIT_DEGREE`, `fit_weight`). The search scores each size with the
+weighted $\mathbf{P}$, so the chosen size is the weighted fit's: Kuhn
+tetrahedra take 58 entries instead of 46, and the other lattices keep theirs
+(hexahedra 56, prisms 64, pyramids 85, triangles and quadrilaterals 18). The
+weights enter at set-up only; the kernels are unchanged. Orders 3, 5 and 6
+fit unweighted, bit for bit as before. The weights take the slow growth of
+the order-4 fits on lattices of triangles and tetrahedra down by 40 to 200
+times, and lower order 4's face-value and advection errors on every cell
+type at the finer meshes, at 17% more cost per step on tetrahedra
+([3D stability](#3d-stability)).
+
 **Pyramids at odd degrees.** At orders 4 and 6 ($r = 3$, 5), a pyramid
 starts from
 $n_0 = \max\left(\lceil f N_r\rceil, \lceil 2.5\,N_{r+1}\rceil\right)$
 entries (`PYRAMID_ODD_FACTOR`), 85 and 208 instead of 38 and 110, and so does
 a pyramid fitting the odd `curved_wall_degree` 3 at a curved wall. Smaller
 stencils within the bound give pyramid lattices growing modes
-([3D stability](#3d-stability)). Other cells, and pyramids at orders 3 and 5,
+([3D stability](#3d-stability)), at order 4 with the weights too. Other cells, and pyramids at orders 3 and 5,
 start from $\lceil f N_r\rceil$.
 
 **Curved walls.** A stencil without mirror images at a curved wall is
@@ -690,7 +716,7 @@ is the representative's fit, which no fit of another cell reproduces bitwise in
 single precision: `rebuild_cells` then sets every table up again.
 
 **Cache.** `cache_file` writes the tables after the setup and reads them back
-on later runs (format version 26; one file per MPI rank). The file is used
+on later runs (format version 29; one file per MPI rank). The file is used
 only if its key matches: the options that change the tables, the precision,
 the rank count and rank, and a hash of the mesh (nodes, connectivity,
 boundary conditions, partition, curved geometry, periodic shifts,
@@ -795,7 +821,7 @@ stencil (mesh too small for this order?)".
 near $k = 0$ and near the grid scale, rather than at the box's own
 wavevectors, shows slow growing modes on other lattices at the even orders.
 Largest real part (sound speeds over the block size), by central stencil
-size; the defaults are the first entries:
+size, with unweighted fits; the defaults were the first entries:
 
 | Lattice | Order | Entries: largest real part |
 |---|---|---|
@@ -855,23 +881,77 @@ Larger starts, like the pyramids', therefore stabilize these lattices only
 from about 27 entries on triangles and 78 on Kuhn tetrahedra, and they cost
 accuracy. Maximum density error of the
 [advection study](../verification/index.md) on the finer mesh, against the
-default: triangles +46% from 24 entries and +136% from 27; Kuhn tetrahedra
-+11% (58 entries), +24% (66) and +37% (78). Weighting the fit by the inverse
-centroid distance lowers the triangles' errors (advection −16%) and the
-growth to $1.5\times10^{-7}$ and $5\times10^{-8}$, but does not remove it,
-and on Kuhn tetrahedra it leaves $2.4\times10^{-7}$. Neither is adopted,
-and neither was tried on the hexahedral mode. A criterion tied to the sign of
-the jump's dissipation, covering every cell shape, is the planned fix (#1268).
+unweighted default: triangles +46% from 24 entries and +136% from 27; Kuhn
+tetrahedra +11% (58 entries), +24% (66) and +37% (78). With the unweighted
+fits, SSPRK3 at `cfl = 1` damped the order-4 modes on both triangle lattices
+(they appeared below `cfl` of about 0.8 on `cartesian_tri` and between 0.6
+and 0.7 on squares split in four) and left $5.5\times10^{-7}$ on Kuhn
+tetrahedra.
 
-With SSPRK3 the time integrator damps the order-4 modes at `cfl = 1`: the
-amplification factor of the full step leaves no growth on either triangle
-lattice (it appears below `cfl` of about 0.8 on `cartesian_tri` and between
-0.6 and 0.7 on squares split in four) and $5.5\times10^{-7}$ on Kuhn tetrahedra. The tests
-`TENOLattice` (2D) and `TENO3DKuhnLattice` record the semi-discrete rates
-above and fail when they change.
+**Weighted fit at order 4.** Weighting each entry by the inverse distance of
+its centroid ([central stencil](#central-stencil)) keeps the stencil size of
+every order-4 lattice but the Kuhn tetrahedra's, and makes the jump of the
+fits dissipative for the long waves. Largest real part, the same scans (pyramids: the
+norm $\max\lVert\exp(5000\,S)\rVert$ on $12^3$ blocks, from 1 when nothing
+grows; graded hexahedra: below):
+
+| Lattice, order 4 (entries) | Unweighted | Weighted |
+|---|---|---|
+| `cartesian_tri` (18) | 1.24e-5 | 5.8e-8 |
+| squares split into four triangles (18) | 9.4e-7 | 2.3e-8 |
+| Kuhn tetrahedra (46 / 58) | 1.20e-5 | 2.1e-7 |
+| pyramids (85), norm at $t = 5000$ | 6.10 | 4.31 |
+| graded hexahedra, β = 0.6 / 0.9 / 1.5 | 7.5e-7 / 0.057 / 0.052 | < 1e-9 / 0.051 / 0.038 |
+
+The triangle lattices fall to the level of the stable orders 3 and 5 (below
+$10^{-7}$), Kuhn tetrahedra 58 times lower (one e-folding in $5\times10^6\,h/c$),
+and hexahedra (56 entries), prisms (64) and pyramids stay below
+$3\times10^{-10}$ over every wavevector. The weights do not replace the
+pyramids' start: from $\lceil f N_r\rceil$ (57 entries) the weighted pyramid
+lattice grows at about $5\times10^{-3}$, as the unweighted one. The exponent
+of the distance is the most that tetrahedra take without losing accuracy: an
+exponent of 1.5 also removes the Kuhn mode ($-2.9\times10^{-9}$) but makes
+tetrahedra 10% to 15% less accurate, and 1.25 raises their advection error
+by 6%. Weights at order 6 cost tetrahedra 8% to 18% of accuracy at every
+exponent tried, and weights in the fit alone, with the unweighted search's
+46 entries on tetrahedra, lower the Kuhn mode only 3 times and raise the
+tetrahedra's advection error by 13%. The tests `TENOLattice` (2D),
+`TENO3DKuhnLattice` and `TENO3DGradedLattice` record the weighted rates and
+fail if the weights are lost. A criterion tied to the sign of the jump's
+dissipation, covering every cell shape, would remove the rest (#1268).
+
+**Accuracy and cost of the weights.** Order 4's studies of the
+[verification manual](../verification/index.md), weighted against
+unweighted (change of the error on the coarser / finer mesh):
+
+| Cells | Face values | Advection |
+|---|---|---|
+| quadrilaterals | −10% / −9% | −20% / −15% |
+| triangles | −11% / −10% | −18% / −16% |
+| hexahedra | −12% / −19% | −12% / −12% |
+| tetrahedra | +4% / −12% | −9% / −1% |
+| prisms | −15% / −14% | −28% / −32% |
+| pyramids | −9% / −17% | −22% / −21% |
+| mixed | −2% / −16% | −17% / −19% |
+
+![Growth rates of the order-4 lattices with unweighted and weighted fits, and the change of order 4's verification errors by cell type](../images/theory/teno_fit_weights-light.svg#gh-light-mode-only)
+![Growth rates of the order-4 lattices with unweighted and weighted fits, and the change of order 4's verification errors by cell type](../images/theory/teno_fit_weights-dark.svg#gh-dark-mode-only)
+
+The face values next to symmetry walls improve by 21% to 27%, the
+axisymmetric residuals by 12% to 38% and the curved-wall values by 7% to 44%
+(finer meshes). Two studies lose: the gas velocity interpolated at particles
+on tetrahedra, whose largest error over the cells rises by 23% and 26% on
+the two finer meshes ($12^3$ and $24^3$ blocks; −34% on $6^3$, order 3.95),
+and the wall values of straight-sided cells at curved walls, which converge
+at first order whatever the scheme and rise by up to 5%. The observed orders
+stay within their bounds. The cost is the tetrahedra's larger stencils: on a
+periodic box of $16^3 \times 6$ Kuhn tetrahedra (2 threads of an Apple M4
+Pro, SSPRK3) a step takes 378 ms instead of 323 (+17%), and the setup
+0.60 s instead of 0.59. Other cells keep their stencils and their cost.
 
 **Graded hexahedra** (#1232). Orders 4 and 6 grow on hexahedra graded along
-one axis from 5% cell-to-cell growth, the default order 5 and order 3 do not.
+one axis, order 6 from 5% cell-to-cell growth and order 4, with its weighted
+fit, from 11%; the default order 5 and order 3 do not.
 On a periodic box of 24 cells along x with `stretching = [β, 0, 0]` and cells
 of the mean spacing across, the fastest mode is a sound wave along the grading,
 uniform across, of 4 to 6 cells per wavelength. Largest real part of the
@@ -881,7 +961,8 @@ over the mean cell size), the column as the block of a Bloch analysis:
 | β (largest cell-to-cell ratio) | 0.6 (1.05) | 0.9 (1.11) | 1.5 (1.25) |
 |---|---|---|---|
 | order 3, order 5 | < 1e-9 | < 1e-9 | < 1e-9 |
-| order 4 | 7.5e-7 | 5.7e-2 | 5.1e-2 |
+| order 4, unweighted fit | 7.5e-7 | 5.7e-2 | 5.1e-2 |
+| order 4 | < 1e-9 | 5.1e-2 | 3.8e-2 |
 | order 6 | 5.7e-2 | 4.7e-2 | 5.1e-5 |
 
 The cause is the ranking by physical distance. On the uniform box every cell
@@ -892,7 +973,7 @@ entries, mostly three layers along x plus single cells two or three layers
 away on the finer side only, and the size jumps between neighbors (39, 43, 63
 entries in a row). An odd degree's own dissipation does not cover the
 mismatch between the face values of such neighbors. Ranking experiments (a
-scratch build, both orders, β = 0.6 / 0.9 / 1.5):
+scratch build before the order-4 weights, both orders, β = 0.6 / 0.9 / 1.5):
 
 | Ranking | Order 4 | Order 6 |
 |---|---|---|
@@ -924,7 +1005,8 @@ shells it nearly restores. None of it is adopted:
     outermost halo layer lacks.
 
 `TENO3DGradedLattice` records the rates of order 4 at β = 0.9 and 1.5 and of
-order 6 at β = 0.6 and 0.9, and keeps orders 3 and 5 below 1e-7 at β = 1.5;
+order 6 at β = 0.6 and 0.9, keeps orders 3 and 5 below 1e-7 at β = 1.5 and
+order 4 at β = 0.6;
 a fix gives orders 4 and 6 that bound.
 
 **Ranking metric.** Physical distance on thin cells takes the whole
@@ -977,8 +1059,8 @@ changed by +10% (hexahedra, walls only), +22% (prisms), +11% (tetrahedra),
     robustness checks that order 5 passes
     ([order-4 study](../design/teno4_robustness.md)): it amplifies an
     outgoing acoustic wave on a radially stretched O-grid (#975) and grows
-    acoustic modes on graded hexahedra from 5% cell-to-cell grading, as
-    order 6 does ([graded hexahedra](#3d-stability), #1232). Its undershoots
+    acoustic modes on graded hexahedra from 11% cell-to-cell grading (order 6
+    from 5%; [graded hexahedra](#3d-stability), #1232). Its undershoots
     ahead of plane shocks, once about 10 times order 5's (#977), are down to
     order 5's on quads ([troubled cells](#troubled-cells)); where shocks start
     from a corner it still undershoots. The odd-even wall
@@ -1004,13 +1086,12 @@ changed by +10% (hexahedra, walls only), +22% (prisms), +11% (tetrahedra),
     6.25:1, since a ball holds the same density in every direction, so its
     radius would need to follow the spacing.
 
-- **Slow growing modes at the even orders on lattices.** The pyramid rule
-    above is tied to the cell type. With their default stencils, Kuhn
-    tetrahedra and `cartesian_tri` triangles at order 4 grow at about
-    $1.3\times 10^{-5}$ sound speeds over the block size, squares split into
-    four triangles at $10^{-6}$, and hexahedra at order 6 at
-    $5.25\times10^{-5}$ (#1136;
-    [3D stability](#3d-stability)). The cause is the Riemann solver's jump
-    term; larger stencils remove the order-4 modes only at 37% to 136% more
-    error, so the defaults stay, and SSPRK3 at `cfl = 1` damps them on
-    triangles.
+- **Slow growing modes at the even orders on lattices** (#1136,
+    [3D stability](#3d-stability)). The weighted order-4 fit brings the
+    triangle lattices to the level of the stable orders, but Kuhn
+    tetrahedra still grow at $2.1\times10^{-7}$ sound speeds over the block
+    size (one e-folding in $5\times10^6\,h/c$), and hexahedra at order 6 at
+    $5.25\times10^{-5}$. The cause is the Riemann solver's jump term. The
+    pyramids' larger start at the odd degrees is still a rule tied to the
+    cell type: the weights do not remove the pyramid lattice's growth from
+    smaller stencils.

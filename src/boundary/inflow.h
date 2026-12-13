@@ -171,6 +171,29 @@ struct PerfectGas {
 };
 
 /**
+ * @brief Temperature and pressure on the isentrope through (T0, p0) at speed
+ *        V: h(T) = h(T0) - V^2 / 2, at least 1e-3 T0.
+ */
+template <typename Gas>
+KOKKOS_INLINE_FUNCTION void isentrope_at_speed(const Gas & gas, const double T0, const double p0, const double V2,
+                                               double & T, double & p) {
+    const double T_low = 1e-3 * T0;
+    const double target = gas.h(T0) - 0.5 * Kokkos::fmin(V2, 2.0 * (gas.h(T0) - gas.h(T_low)));
+    double lo = T_low, hi = T0;
+    T = T0;
+    for (int it = 0; it < 100; it++) {
+        const double f = gas.h(T) - target;
+        if (f > 0.0) hi = T; else lo = T;
+        double T_new = T - f / gas.cp(T);
+        if (!(T_new >= lo && T_new <= hi)) T_new = 0.5 * (lo + hi);
+        const bool done = Kokkos::fabs(T_new - T) <= 1e-13 * T0;
+        T = T_new;
+        if (done) break;
+    }
+    p = p0 * Kokkos::exp(gas.log_p_ratio(T, T0));
+}
+
+/**
  * @brief The state a subsonic stagnation inlet (T0, p0, direction d as in
  *        stagnation_state) settles at once the pressure p inside reaches it:
  *        on the isentrope through (T0, p0) at p, at rest when p >= p0.

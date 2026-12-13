@@ -57,3 +57,32 @@ def render(draw, out, name):
 def label_box(t):
     """Text box style for labels drawn over fields or meshes."""
     return {"boxstyle": "round,pad=0.25", "facecolor": t["surface"], "edgecolor": "none", "alpha": 0.9}
+
+
+def check_legends(fig):
+    """Raise if a legend of fig covers any of its axes' data: line vertices, scatter points or bars."""
+    import numpy as np
+    from matplotlib.collections import PathCollection
+    from matplotlib.patches import Rectangle
+
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for ax in fig.axes:
+        legend = ax.get_legend()
+        if legend is None:
+            continue
+        box = legend.get_window_extent(renderer)
+        clip = ax.get_window_extent(renderer)
+        points = [line.get_transform().transform(np.column_stack(line.get_data())) for line in ax.lines
+                  if np.size(line.get_xdata())]
+        points += [c.get_offset_transform().transform(c.get_offsets()) for c in ax.collections
+                   if isinstance(c, PathCollection) and len(c.get_offsets())]
+        for p in points:
+            p = p[np.isfinite(p).all(axis=1)]
+            on_axes = (p[:, 0] >= clip.x0) & (p[:, 0] <= clip.x1) & (p[:, 1] >= clip.y0) & (p[:, 1] <= clip.y1)
+            inside = (p[:, 0] >= box.x0) & (p[:, 0] <= box.x1) & (p[:, 1] >= box.y0) & (p[:, 1] <= box.y1)
+            if (inside & on_axes).any():
+                raise SystemExit(f"legend of '{ax.get_title()}' covers data at {p[inside & on_axes][0]}")
+        for patch in ax.patches:
+            if isinstance(patch, Rectangle) and patch.get_window_extent(renderer).overlaps(box):
+                raise SystemExit(f"legend of '{ax.get_title()}' covers a bar")
