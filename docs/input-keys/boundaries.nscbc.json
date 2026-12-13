@@ -12,7 +12,9 @@
   "examples/forced_inlet/input.toml",
   "examples/precursor_channel/input.toml",
   "examples/pulsed_jet/input.toml",
-  "examples/turbulent_inflow_duct/input.toml"
+  "examples/turbulent_inflow_duct/input.toml",
+  "tools/dev/catalog_inputs/2d/outlet_convective.toml",
+  "tools/dev/catalog_inputs/3d/outlet_convective.toml"
  ],
  "when": "type = \"inlet_state\", \"inlet_stagnation\", \"inlet_mass_flow\" or \"outlet_pressure\""
 }
