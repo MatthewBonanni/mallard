@@ -19,9 +19,12 @@ concurrency:
   group: coverage-${{ github.ref }}
   cancel-in-progress: false
 
-# Compiles through sccache, as ci.yml's builds do
+# Compiles through sccache, as ci.yml's builds do (see its env)
 env:
   SCCACHE_GHA_ENABLED: "true"
+  SCCACHE_GHA_RW_MODE: >-
+    ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/batch/slot-'))
+        && 'READ_WRITE' || 'READ_ONLY' }}
 
 jobs:
   changed:
@@ -50,6 +53,8 @@ jobs:
           sh tools/dev/apt_install.sh
           clang-22 llvm-22 libopenmpi-dev openmpi-bin libtbb-dev libhdf5-openmpi-dev
       - uses: mozilla-actions/sccache-action@v0.0.9
+        with:
+          version: v0.21.0
       # The mpi backend's configuration, with Clang's source-based coverage
       - name: Build (2D and 3D)
         run: |
