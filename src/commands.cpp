@@ -1164,7 +1164,7 @@ constexpr Command COMMANDS[] = {
         .summary = "The gas models a case chooses between, and the keys that select each",
         .synopsis = "mallard list models [INPUT] [--format text|json]",
         .description =
-            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry, flamelet table (FPV) and "
+            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry, flamelet table (FPV or FPI) and "
             "frozen flamelet table, each with the keys it sets (and their values), the keys it requires and the "
             "keys and tables it does not read, which switching a case to it removes before setting its keys. With "
             "an input file, reads its keys (not its mesh or mechanism) and marks the model it chooses. --format "
@@ -1455,8 +1455,9 @@ constexpr Command COMMANDS[] = {
             "\n"
             "The averages are a snapshot of the last step, OUTPUT/NAME.vtkhdf, as a run writes its "
             "[statistics]. --homogeneous averages them further over directions in which the flow is statistically "
-            "uniform and writes a CSV profile (the kept coordinates, N_CELLS, then the columns), which synthetic "
-            "inflow profile reads; --statistics does that to the [statistics] fields one snapshot already holds. "
+            "uniform and writes a CSV profile (the kept coordinates, N_CELLS, then the columns, described by a "
+            "# mallard-profile comment under the header: coordinates, units, source), which synthetic inflow profile "
+            "and [[boundaries.data]] read; --statistics does that to the [statistics] fields one snapshot already holds. "
             "The states are read one at a time, so memory does not grow with the number of snapshots.\n"
             "\n"
             "FILE, the case and the choice of snapshots are as for mallard post extract: the case comes from -i, "

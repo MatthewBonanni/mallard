@@ -75,6 +75,16 @@ whole column `(n_rows,)`. One read for tables and probe HDF5 files.
 The `Geometry` of a snapshot (default the last): the cells of snapshots and mesh files, the points
 and cells of probe files. Restart files and tables hold none: the error says where to look.
 
+#### `file.to_xarray(fields=None)`
+
+The file as an [xarray](https://docs.xarray.dev) `Dataset`, one variable per field (`fields`, a list
+of names, selects some): over `time` and `cell` (`point` for probe files), and `component` (`x`, `y`,
+`z`) for vectors; a table's columns over `row`. Each variable has its field's `units` and `long_name`
+as attributes, where the file records them; the coordinate `time` is the snapshots' times, in s, and
+`step` their steps where the file records them. The values are `read_all`'s, without a copy. Needs
+xarray: `pip install "mallard-python[xarray]"`. Raises `ValueError` for mesh files, which hold no
+values, and for series whose snapshots differ in size.
+
 #### `file[field]`
 
 `f["RHO"]` is `f.read("RHO")`: the last snapshot.
@@ -209,6 +219,16 @@ option).
 - `stdout`, `stderr`: what it printed.
 - `result`: the JSON it printed, parsed, or `None`.
 
+### `mallard.share()`
+
+The directory of Mallard's examples, mechanisms and templates, which installs call `MALLARD_SHARE`:
+`MALLARD_SHARE` when set, else that of the solvers of `pip install mallard-solver`, else that of the install
+tree or checkout this package belongs to. Raises `RuntimeError` when there is none. In a shell:
+
+```sh
+export MALLARD_SHARE=$(python -c 'import mallard; print(mallard.share())')
+```
+
 ## `mallard.post`
 
 ### `mallard.post.extract(files, **options)`
@@ -265,6 +285,19 @@ Reports the metrics a case's script measured: {name: value}, or {name: (value, r
 reference the script computes (an exact solution of the input's parameters). Under `mallard validate`,
 hands them to the runner and returns 0; run by hand, compares them with the tolerances of DIRECTORY's
 validate.toml (the full variant of the case that names them), prints each, and returns 1 if one fails.
+
+### `mallard.validate.run(directory, text=None, input='input.toml', log='log.txt')`
+
+Runs mallard -i INPUT in DIRECTORY (made if missing), first writing TEXT to it if given, for a case's
+script that makes its own runs (resolutions, variants). Under `mallard validate` the run takes its launcher
+and Kokkos options; by hand, set them in MALLARD_VALIDATE_LAUNCHER ("mpirun -n 2") and
+MALLARD_VALIDATE_KOKKOS ("--kokkos-num-threads=4"). A run that finished with the same input is not run
+again. Returns the directory; raises RuntimeError, with the log's last error, if the run fails.
+
+### `mallard.validate.figures()`
+
+The directory a case's script draws its figures in (made if missing): `figures` in the current directory,
+the case's directory under `mallard validate`. Its PNG and SVG files go into the report.
 
 ### `mallard.validate.cases(root=None)`
 

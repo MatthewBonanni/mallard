@@ -618,6 +618,14 @@ inline double find_double_or(const Input & v, const std::string & key, const Dim
     return value ? as_double(*value, input_detail::path_of(v, key), dimension) : fallback;
 }
 
+/** @brief An optional double-precision key with no default; `unset` says what absence means (see find_optional). */
+inline std::optional<double> find_double_optional(const Input & v, const std::string & key, const Dimension & dimension,
+                                                  const std::string & unset) {
+    const Input * value = input_detail::lookup(input_detail::holder(v, key), key, {"number", dimension, "", false, unset});
+    if (!value) return std::nullopt;
+    return as_double(*value, input_detail::path_of(v, key), dimension);
+}
+
 inline rtype find_real(const Input & v, const std::string & key, const Dimension & dimension) {
     const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
                                                input_detail::real_use("number", dimension, "", true));

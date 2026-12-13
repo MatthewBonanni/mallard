@@ -102,19 +102,26 @@ Results: [Reading output](../docs/design/output_reader.md#cost-against-paraview)
 
 `make_cases.py OUT` writes four cases (2D, 115k triangles and 1M
 quadrilaterals; 3D, 1M and 8M hexahedra), each a `serial.toml` writing 5
-snapshots as VTKHDF and XDMF and an `mpi.toml` writing them as VTU, run on 4
-ranks for PVTU. `read_mallard.py` and `read_pvbatch.py` read the last snapshot
-(geometry, `RHO`, `U`) or `RHO` at every snapshot; `run.sh` (Linux, GNU
-`time`) runs both in fresh processes and prints the time in the script, the
-whole script's wall time and peak memory as CSV, and saves the values read
-to `npy/` for comparison. ParaView is not a dependency of Mallard: install it
-for the benchmark only.
+snapshots as VTKHDF and XDMF and an `mpi.toml` writing them as VTU, run on
+several ranks for PVTU. `read_mallard.py` and `read_pvbatch.py` do the same
+post-processing tasks: `field` (`RHO` of the last snapshot), `one` (geometry,
+`RHO` and `U` of the last snapshot), `series` (`RHO` at every snapshot),
+`probe` (`RHO` at a point at every snapshot; `ProbeLocation` in ParaView) and
+`average` (the time average of `RHO`; `TemporalStatistics`). `run.sh` (GNU
+`time` on Linux, BSD `time` on macOS) runs both in fresh processes and prints
+the time in the script, the whole script's wall time and peak memory as CSV,
+and saves the values computed to `npy/`; `summarize.py` takes the best of the
+repeats and checks that both tools' values agree. ParaView is not a dependency
+of Mallard: install it for the benchmark only.
 
 ```bash
 python benchmarks/python_read/make_cases.py cases
-cd cases/big3d && mallard -i serial.toml && mpirun -n 4 mallard -i mpi.toml && cd ../..
-PYTHONPATH=tools benchmarks/python_read/run.sh /opt/ParaView-6.2.0/bin/pvbatch cases/big3d > read.csv
+cd cases/big3d && mallard -i serial.toml && mpirun -n 3 mallard -i mpi.toml && cd ../..
+PYTHONPATH=tools benchmarks/python_read/run.sh /path/to/pvbatch cases/big3d > read.csv
+python benchmarks/python_read/summarize.py read.csv --json tools/docs/python_read.json
 ```
+
+`TASKS` and `FILES` choose the tasks and files, `REPEATS` the repeats (3).
 
 Results: [The Python package](../docs/design/python_package.md#performance).
 
