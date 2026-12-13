@@ -90,17 +90,22 @@ def check(mallard, path, work):
     return json.loads(keys.read_text()) if keys.exists() else None
 
 
-def require_hdf5(mallard):
-    """Defaults that depend on the build (write_data's format) are the HDF5 builds' ones."""
+def require_build(mallard):
+    """The HDF5 builds' defaults (write_data's format differs without), and CoolProp, without which the
+    inputs of named liquids stop at setup and their remaining keys go unrecorded."""
     out = subprocess.run([str(Path(mallard).resolve()), "version", "--format", "json"],
                          capture_output=True, text=True, check=True).stdout
-    if not json.loads(out)["build"]["hdf5"]:
+    build = json.loads(out)["build"]
+    if not build["hdf5"]:
         sys.exit(f"{mallard} is built without HDF5, whose defaults differ: build with -DMallard_ENABLE_HDF5=ON")
+    if not build.get("coolprop"):
+        sys.exit(f"{mallard} is built without CoolProp, without which the inputs of named liquids "
+                 "(particles.liquid.fluid) lose their keys: build with -DMallard_ENABLE_COOLPROP=ON")
 
 
 def build(args):
-    require_hdf5(args.mallard_2d)
-    require_hdf5(args.mallard_3d)
+    require_build(args.mallard_2d)
+    require_build(args.mallard_3d)
     merged = {}
     with tempfile.TemporaryDirectory() as tmp:
         for path, dim in inputs():

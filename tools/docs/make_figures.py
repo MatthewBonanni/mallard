@@ -32,6 +32,7 @@ import domains
 import effective_resolution
 import entropy_flux
 import flamelet
+import flamelet_fpi
 import geometry
 import gui_mockups
 import high_order_cost
@@ -44,6 +45,7 @@ import limiter_frames
 import limiters
 import liquid_library
 import mesh_fields
+import particle_clustering
 import particle_coupling
 import particle_evaporation
 import particle_injection
@@ -92,6 +94,7 @@ def main():
     effective_resolution.figures()
     entropy_flux.figures()
     flamelet.figures()
+    flamelet_fpi.figures()
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()
     high_order_cost.figures()
@@ -102,6 +105,7 @@ def main():
     limiter_frames.figures()
     limiters.figures()
     liquid_library.figures()
+    particle_clustering.figures()
     particle_coupling.figures(args.mallard)
     particle_evaporation.figures(args.mallard)
     particle_injection.figures(args.mallard)
