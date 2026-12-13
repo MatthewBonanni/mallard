@@ -157,7 +157,7 @@ void read_motion(const Input & input, const Input & table, particles::Solid & so
         const std::vector<rtype> g = read_vector(table, "gravity", dim::acceleration);
         FOR_I_DIM solid.gravity[i] = g[i];
     }
-    const std::vector<std::string> forces = {"added_mass", "pressure_gradient", "saffman_lift"};
+    const std::vector<std::string> forces = {"added_mass", "pressure_gradient", "saffman_lift", "thermophoresis"};
     record_options("particles.forces", forces);
     record_models("particles.forces",
                   {{"added_mass", "docs/theory/particles.md#added-mass-force", "Maxey & Riley 1983"},
@@ -168,6 +168,7 @@ void read_motion(const Input & input, const Input & table, particles::Solid & so
         solid.added_mass = solid.added_mass || force == "added_mass";
         solid.pressure_gradient = solid.pressure_gradient || force == "pressure_gradient";
         solid.lift = solid.lift || force == "saffman_lift";
+        solid.thermophoresis = solid.thermophoresis || force == "thermophoresis";
     }
 }
 
@@ -186,6 +187,13 @@ particles::Solid read_solid(const Input & input, const Input & table, const Eule
     if (contains_optional(table, "diameter")) solid.diameter = positive(table, "diameter", dim::length);
     solid.density = positive(table, "density", dim::density);
     read_motion(input, table, solid);
+    if (solid.thermophoresis) {
+        if (!contains_optional(table, "conductivity")) {
+            throw missing_key(table, "particles.conductivity",
+                              "Give the thermal conductivity of the particle material, which \"thermophoresis\" needs");
+        }
+        solid.conductivity = positive(table, "conductivity", dim::of(1, 1, -3, -1));
+    }
     if (contains_optional(table, "specific_heat")) solid.specific_heat = positive(table, "specific_heat", dim::specific_heat);
     return solid;
 }
@@ -400,6 +408,13 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
     motion.density = static_cast<rtype>(l.density);
     motion.diameter = positive(table, "diameter", dim::length);
     read_motion(input, table, motion);
+    if (motion.thermophoresis) {
+        throw InputError(Diagnostic{.key = "particles.forces",
+                                    .line = line_of(table, "forces"),
+                                    .message = "\"thermophoresis\" is for solid particles; droplets do not have it yet",
+                                    .fix = "Remove \"thermophoresis\" from forces",
+                                    .docs = DROPLET_DOCS});
+    }
     for (const char * key : {"density", "specific_heat"}) {
         if (contains_optional(table, key)) {
             throw InputError(Diagnostic{.key = std::string("particles.") + key,
@@ -503,6 +518,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
     start.first_quantity = is_droplet ? N_DIM + particles::Droplet::N_VALUES
                                     : is_solid ? 2 * N_DIM + (heated ? 1 : 0)
                                                : N_DIM;
+    sort_interval = find_value_or<uint64_t>(table, "sort_interval", 10);
     quantities.init(table, regions, start.first_quantity, R > 0.0 || is_droplet);
     probes.init(table, regions, quantities);
     return start;
@@ -883,6 +899,33 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     if (distributed) uniform_parcels = comm::allreduce(uniform_parcels ? 1 : 0, comm::Op::MIN) == 1;
     init_crossings(input, table, regions);
     init_trajectories(input, table, regions, points);
+    if (sort_interval > 0 && capacity > 0) {
+        const size_t bytes = std::max({size_t(width) * sizeof(rtype), aux.extent(1) * sizeof(rtype),
+                                       size_t(n_props) * sizeof(rtype), 3 * sizeof(double), sizeof(uint64_t)});
+        cell_sort.init(mesh->n_cells, capacity, bytes);
+        sort();
+    }
+}
+
+void Particles::sort() {
+    if (!cell_sort.initialized()) return;
+    cell_sort.order(id, cell);
+    cell_sort.apply(x.data(), width, width, 1, 0.0_r);
+    const uint32_t n_aux = static_cast<uint32_t>(aux.extent(1));
+    cell_sort.apply(aux.data(), n_aux, n_aux, 1, 0.0_r);
+    cell_sort.apply(props.data(), n_props, n_props, 1, 0.0_r);
+    if (at_gas.is_allocated()) cell_sort.apply(at_gas.data(), 1, 1, 1, uint8_t(0));
+    if (crossing_id.is_allocated()) {
+        cell_sort.apply(crossing_id.data(), 1, 1, 1, particles::EMPTY);
+        cell_sort.apply(crossing_start.data(), 3, 1, crossing_start.stride(1), 0.0);
+    }
+    cell_sort.apply(cell.data(), 1, 1, 1, 0u);
+    cell_sort.apply(id.data(), 1, 1, 1, particles::EMPTY);
+}
+
+bool Particles::in_cell_order() const {
+    const bool ordered = particles::CellSort::in_order(id, cell);
+    return distributed ? comm::allreduce(ordered ? 1 : 0, comm::Op::MIN) == 1 : ordered;
 }
 
 void Particles::evaluate_gas(const ParticleView & x_stage, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
@@ -1845,6 +1888,7 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
     std::string text = n_restored > 0 ? logging::count(n_restored, noun) + " from the restart file"
                                       : logging::count(n_seeded, noun);
     text += ", " + logging::count(capacity, "slot") + " per rank";
+    text += sort_interval > 0 ? ", sorted by cell every " + logging::count(sort_interval, "step") : ", never sorted";
     std::vector<std::pair<std::string, std::string>> lines = {{"Particles", text}};
     if (is_solid) {
         std::string g;
@@ -1858,6 +1902,9 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
         if (solid.pressure_gradient) solid_text += ", pressure gradient";
         if (solid.added_mass) solid_text += ", added mass";
         if (solid.lift) solid_text += ", Saffman lift";
+        if (solid.thermophoresis) {
+            solid_text += ", thermophoresis (conductivity " + logging::real(static_cast<double>(solid.conductivity)) + ")";
+        }
         if (heated) solid_text += ", Ranz-Marshall heat transfer (specific heat " + logging::real(static_cast<double>(solid.specific_heat)) + ")";
         if (is_droplet) {
             const particles::Liquid & l = droplet.liquid;
@@ -1914,9 +1961,13 @@ particles::InjectionTarget Particles::injection_target() const {
     return target;
 }
 
-void Particles::inject(const rtype t_now) { injectors.inject(t_now, injection_target()); }
+void Particles::inject(const rtype t_now, const StateView & flow, const bool use_nccl) {
+    injectors.inject(t_now, injection_target(), flow, use_nccl);
+}
 
-void Particles::inject(const rtype * t_now) { injectors.inject(t_now, injection_target()); }
+void Particles::inject(const rtype * t_now, const StateView & flow, const bool use_nccl) {
+    injectors.inject(t_now, injection_target(), flow, use_nccl);
+}
 
 void Particles::check_capacity() const {
     injectors.check_values();

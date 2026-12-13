@@ -1,0 +1,1 @@
+- `mallard version --format json` and the provenance of output files report `coolprop` in `build`, whether the build has CoolProp's named liquids; `tools/dev/input_catalog.py build` refuses builds without it, which dropped the keys of `droplet_turbulence` and `named_liquid` from the catalog (#1820).
