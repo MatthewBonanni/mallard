@@ -1100,7 +1100,7 @@ void SyntheticInflow::fill_solenoidal(const Kokkos::View<rtype *[N_DIM]> & targe
             for (uint32_t k = 0; k < nc; k++) {
                 rtype value = 0.0_r, slope[N_T] = {};
                 for (int k0 = 0; k0 < 4; k0++) {
-                    if constexpr (N_T == 1) {
+                    if (N_T == 1) {
                         const rtype p = P(slot, k, index(i, 0, k0));
                         value += w(i, 0, k0) * p;
                         slope[0] += dw(i, 0, k0) * p;
