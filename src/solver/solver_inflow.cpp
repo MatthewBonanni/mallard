@@ -89,7 +89,10 @@ void Solver::init_inlets(const std::vector<Input> & input_boundaries,
 MassFlowInput Solver::read_mass_flow(const Input & bound, const BoundaryCondition & bc, const std::string & where) {
     MassFlowInput m;
     // An expression for mass_flux is BoundaryFields'
-    if (bc.type != BoundaryType::INLET_MASS_FLOW || !contains_optional(bound, "mdot")) return m;
+    if ((bc.type != BoundaryType::INLET_MASS_FLOW && bc.type != BoundaryType::OUTLET_MASS_FLOW) ||
+        !contains_optional(bound, "mdot")) {
+        return m;
+    }
     m.given = true;
     // mdot: a number, or an expression of t, a total over the inlet
     if (BoundaryValue::is_expression(bound.at("mdot"))) {
@@ -99,7 +102,7 @@ MassFlowInput Solver::read_mass_flow(const Input & bound, const BoundaryConditio
         const BoundaryValue v(bound.at("mdot"), where + ".mdot", dim::mass_flow, BoundaryValue::variables(bound));
         for (uint16_t i = 0; i < boundary_variable::COUNT; i++) {
             if (i != boundary_variable::T && v.compiled()->uses(i)) {
-                throw InputError(where + ".mdot is the total mass flow through the inlet, so it may depend on t but "
+                throw InputError(where + ".mdot is the total mass flow through the boundary, so it may depend on t but "
                                  "not on x, y, z, the local coordinates or data: give its shape across the inlet in "
                                  "profile, or the local flux in mass_flux.");
             }
@@ -139,7 +142,7 @@ std::vector<double> Solver::mass_flow_inlet_fluxes(const BoundaryEntry & entry, 
     for (size_t k = 0; shape && k < faces.size(); k++) {
         if (!(value[k] >= 0.0)) {
             error = where + ".profile must be non-negative at every face" + (profile_of_t ? " and time" : "") +
-                    ": it shapes the mass flux into the domain; shift or clip it, e.g. max(..., 0).";
+                    ": it shapes the mass flux across the boundary; shift or clip it, e.g. max(..., 0).";
         }
     }
     if (const std::string first = comm::first_error(error); !first.empty()) throw InputError(first);

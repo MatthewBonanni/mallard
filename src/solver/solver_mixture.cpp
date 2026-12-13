@@ -744,7 +744,7 @@ void Solver::read_mixture_boundary(const Input & bound, BoundaryEntry & entry) c
         throw InputError(where + ": " + what + " is not yet supported with gas = \"" +
                          (mixture_model->tabulated() ? "flamelet" : "mixture") +
                          "\" (it is with outlet_extrapolation, symmetry, the wall_* types, inlet_state, "
-                         "inlet_stagnation, inlet_mass_flow and outlet_pressure without average).");
+                         "inlet_stagnation, inlet_mass_flow, outlet_pressure without average, and outlet_mass_flow).");
     };
     switch (entry.bc.type) {
         case BoundaryType::OUTLET_EXTRAPOLATION:
@@ -752,6 +752,8 @@ void Solver::read_mixture_boundary(const Input & bound, BoundaryEntry & entry) c
         case BoundaryType::WALL_ADIABATIC:
         case BoundaryType::WALL_ISOTHERMAL:
         case BoundaryType::WALL_HEAT_FLUX:
+        case BoundaryType::OUTLET_MASS_FLOW:
+            return;
         case BoundaryType::OUTLET_PRESSURE:
             if (entry.bc.has(BoundaryCondition::AVERAGE)) unsupported("average = true");
             if (entry.bc.has(BoundaryCondition::BACKFLOW)) {

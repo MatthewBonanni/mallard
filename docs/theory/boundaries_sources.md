@@ -34,6 +34,7 @@ $u_n = \mathbf{u}^L\cdot\mathbf{n}$, the exterior states $\mathbf{W}^b = [\rho, 
 - `outlet_pressure`: subsonic ($u_n < a^L$): $[\rho^L p_b/p^L,\ \mathbf{u}^L,\ p_b]$, keeping $T$; supersonic: $\mathbf{W}^L$;
 - `outlet_pressure` with `average`: as `outlet_pressure` with $p^L + \Delta p$, $\Delta p$ the target minus the area average of the adjacent cells' pressure, updated at every stage (and $p \ge 10^{-3}p^L$);
 - `outlet_pressure` with `backflow`, where $u_n < 0$: eq. $\eqref{eq:outlet-backflow}$ with $p_0$ the back pressure $p_b$ (with `average`, $p^L + \Delta p$);
+- `outlet_mass_flow`: eq. $\eqref{eq:outlet-mass-flow}$, whose physical flux is the face's;
 - `outlet_extrapolation`: the image-face state, below;
 - `outlet_pressure`, `inlet_state`, `inlet_stagnation` and `inlet_mass_flow` with `nscbc`: eq. $\eqref{eq:characteristic-boundaries-3}$.
 
@@ -180,6 +181,33 @@ $dp^b/dV = -\rho^b V$ for the Newton step; $Z$ is the interior's. The ghost's
 $[\gamma, e_0]$ are the mixture's at $T^b$, and the species flux through
 the face upwinds the backflow's mass fractions where its mass flux enters
 and the interior's where it leaves.
+
+`outlet_mass_flow` imposes the mass flux $G = \rho\,\mathbf{u}\cdot\mathbf{n}$
+out of the domain (`mass_flux`, or `mdot` divided among the faces as at
+`inlet_mass_flow`) on subsonic faces ($u_n^L < a^L$), with the interior's
+entropy (at the frozen $\gamma_c$), composition and tangential velocity;
+the outgoing acoustic wave of $\mathbf{W}^L$ gives the pressure
+(`inflow::outflow_mass_state`):
+
+$$
+\begin{equation}
+\rho^L \left(\frac{p^b}{p^L}\right)^{1/\gamma_c} \left(w - p^b\right) = Z G, \quad w = p^L + Z u_n^L, \qquad
+\rho^b = \rho^L \left(\frac{p^b}{p^L}\right)^{1/\gamma_c}, \qquad
+\mathbf{u}^b = \mathbf{u}^L + \left(\frac{G}{\rho^b} - u_n^L\right)\mathbf{n}.
+\label{eq:outlet-mass-flow}
+\end{equation}
+$$
+
+The left side rises with $p^b$ up to $p^b = w/(1 + \gamma_c)$ and falls
+beyond it to zero at $w$; the root on the falling branch, where a higher
+pressure lets less flow out, is the subsonic one (a uniform interior that
+carries $G$ is its root $p^b = p^L$ up to Mach 1), found by a Newton
+iteration safeguarded by bisection to $10^{-14}p^L$. A $G$ above the
+branch's largest flux takes $p^b = w/(1 + \gamma_c)$, still with
+$u_n^b = G/\rho^b$. As at `inlet_mass_flow`, the face's flux is the physical
+flux $\mathbf{F}_n(\mathbf{W}^b)$ alone, whose mass flux is $G$ at every
+quadrature point; supersonic outflow ($u_n^L \ge a^L$) takes
+$\mathbf{W}^L$.
 
 Both inlets' exterior states are solved for the flux only: the gradients and the
 mirror cells of TENO-E stencils take the cell's own state at these faces

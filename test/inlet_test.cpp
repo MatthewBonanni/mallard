@@ -693,6 +693,93 @@ TEST(MassFlowInletTest, ClosedHeatedDuctGainsExactlyTheInflow) {
     EXPECT_GT(std::abs(fixed.added / fixed.expected - 1.0), 1e-2);
 }
 
+// A duct closed at the right and heated in its middle, drained through an
+// outlet_mass_flow at the left: the pressure and density at the outlet change
+// all along, and the mass in the duct still falls by exactly mdot t, for a
+// single gas and a mixture, a mass flux, an mdot with a profile and an mdot of
+// t. Fails if the outlet's face flux is a Riemann flux (which carries G only
+// where the ghost and the interior agree) or its mdot is not divided among the
+// faces at every stage.
+TEST(MassFlowOutletTest, ClosedHeatedDuctLosesExactlyTheOutflow) {
+    const double A = N_DIM == 2 ? 0.1 : 0.01, G = 20.0;
+    const std::string mixture = "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" + H2O2 + "\"\n";
+    const std::string flux = "type = \"outlet_mass_flow\"\nmass_flux = 20.0\n";
+    const std::string total = "type = \"outlet_mass_flow\"\nmdot = " + std::to_string(G * A) +
+                              "\nprofile = \"1 + 40 * y * (1 + sin(3000 * t))\"\n";
+    const std::string muscl = "[numerics]\nriemann_solver = \"HLLC\"\n[numerics.face_reconstruction]\ntype = \"MUSCL\"\n";
+    for (const auto & [outlet, gas] : {std::array<std::string, 2>{flux, PERFECT_GAS_AIR},
+                                      std::array<std::string, 2>{total, PERFECT_GAS_AIR},
+                                      std::array<std::string, 2>{flux, mixture},
+                                      std::array<std::string, 2>{total, mixture}}) {
+        const ClosedDuct r = closed_heated_duct(outlet, muscl, gas, [&](double t) { return -G * A * t; });
+        EXPECT_NEAR(r.added, r.expected, tol(1e-11, 1e-4) * -r.expected) << outlet << gas;
+    }
+    const std::string cubic = "type = \"outlet_mass_flow\"\nmdot = \"" + std::to_string(G * A) +
+                              " * (1 + 300 * t - 1e5 * t^2 + 1e7 * t^3)\"\n";
+    const ClosedDuct r = closed_heated_duct(cubic, muscl, PERFECT_GAS_AIR, [&](double t) {
+        return -G * A * (t + 150.0 * t * t - 1e5 / 3.0 * t * t * t + 2.5e6 * t * t * t * t);
+    });
+    EXPECT_NEAR(r.added, r.expected, tol(1e-11, 1e-4) * -r.expected);
+    // A pressure outlet lets out what the pressure drives instead
+    const ClosedDuct pressure = closed_heated_duct("type = \"outlet_pressure\"\np = 0.9e5\n", muscl, PERFECT_GAS_AIR,
+                                                   [&](double t) { return -G * A * t; });
+    EXPECT_GT(std::abs(pressure.added / pressure.expected - 1.0), 1e-2);
+}
+
+// The outlet's ghost carries the target mass flux out with the interior's
+// entropy and tangential velocity, and its pressure meets the interior's
+// outgoing acoustic wave; a uniform flow that carries the target is its own
+// ghost on the subsonic branch up to Mach 1 (not the other root, which the
+// higher pressure picks above Mach 1 / gamma); a target beyond what the wave
+// can carry still leaves at the target, at the branch's end. Fails if the
+// wrong root is taken, the entropy or tangential velocity is not the
+// interior's, or a supersonic interior is overridden.
+TEST(MassFlowOutletTest, GhostCarriesTheFluxOnTheSubsonicBranch) {
+    const double gamma = 1.4;
+    rtype n[N_DIM] = {};
+    n[0] = 1.0_r;
+    for (const double M : {0.0, 0.3, 0.8, 0.95}) {
+        rtype W_i[N_DIM + 2] = {};
+        W_i[0] = 1.2_r;
+        W_i[N_DIM + 1] = 1.0e5_r;
+        const double c = std::sqrt(gamma * 1.0e5 / 1.2);
+        W_i[1] = static_cast<rtype>(M * c);
+        W_i[2] = 10.0_r;
+        rtype W_g[N_DIM + 2];
+        inflow::outflow_mass_state(gamma, 1.2 * M * c, W_i, n, W_g);
+        for (uint8_t i = 0; i < N_DIM + 2; i++) {
+            EXPECT_NEAR(double(W_g[i]), double(W_i[i]), tol(1e-10, 1e-4) * (std::abs(double(W_i[i])) + c)) << M;
+        }
+    }
+    rtype W_i[N_DIM + 2] = {};
+    W_i[0] = 1.2_r;
+    W_i[1] = -20.0_r;
+    W_i[2] = 10.0_r;
+    W_i[N_DIM + 1] = 1.0e5_r;
+    const double Z = std::sqrt(gamma * 1.0e5 * 1.2), w = 1.0e5 + Z * -20.0;
+    for (const double G : {0.0, 50.0, 1.0e4}) {
+        rtype W_g[N_DIM + 2];
+        inflow::outflow_mass_state(gamma, G, W_i, n, W_g);
+        const double p = double(W_g[N_DIM + 1]), rho = double(W_g[0]), u_n = double(W_g[1]);
+        EXPECT_NEAR(rho * u_n, G, tol(1e-12, 1e-5) * (G + 1.0)) << G;
+        EXPECT_NEAR(p / std::pow(rho, gamma), 1.0e5 / std::pow(1.2, gamma), tol(1e-12, 1e-5) * 1.0e5) << G;
+        EXPECT_EQ(W_g[2], W_i[2]) << G;
+        if (G < 1.0e3) {
+            EXPECT_NEAR(p + Z * u_n, w, tol(1e-10, 1e-5) * w) << G;
+            EXPECT_GT(p, w / (1.0 + gamma)) << G;
+        } else {
+            EXPECT_NEAR(p, w / (1.0 + gamma), tol(1e-12, 1e-5) * w) << G;
+        }
+    }
+    rtype W_s[N_DIM + 2] = {};
+    W_s[0] = 1.2_r;
+    W_s[1] = 500.0_r;
+    W_s[N_DIM + 1] = 1.0e5_r;
+    rtype W_g[N_DIM + 2];
+    inflow::outflow_mass_state(gamma, 10.0, W_s, n, W_g);
+    for (uint8_t i = 0; i < N_DIM + 2; i++) EXPECT_EQ(W_g[i], W_s[i]);
+}
+
 TEST(MassFlowInletTest, ProfileOfTimeCarriesMdotAtEveryStage) {
     // Every rank integrates the profile over every face of the inlet in one
     // order: the fluxes do not depend on which faces a rank holds, and their

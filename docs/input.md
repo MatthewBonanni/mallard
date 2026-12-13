@@ -649,6 +649,7 @@ type that takes them; which options each type takes is the guide's
 | `inlet_stagnation` | Subsonic inflow at stagnation pressure `p0` and temperature `T0`, for nozzles, ducts and intakes where the mass flow is part of the solution: the outgoing Riemann invariant of the interior sets the speed, and the state lies on the isentrope through (`T0`, `p0`) with `h(T) + |u|^2 / 2 = h(T0)`, with the mixture's own `h(T)` and `s(T, p)` for thermally perfect gases. An interior above `p0` sees the stagnation state at rest; supersonic inflow keeps the interior speed. See [docs/design/inlets.md](design/inlets.md) | `p0`, `T0`, `direction` (flow direction: numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face), `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `inlet_mass_flow` | Subsonic inflow at a given mass flux and temperature: the outgoing acoustic wave of the interior sets the pressure, the density follows, and the face flux is the physical flux of that state, so the mass entering is exactly the target whatever the inlet density | `T`; `mass_flux` (`rho u` into the domain [kg/(m^2 s)]: a number or expression, or a vector `m`, which flows along `m / |m|` with `m . n_in` at each face) or `mdot` (the total over the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t`, non-negative) with an optional `profile` (expression of `x`, `y`, `z`, `t`, non-negative, default uniform) shaping it along the inlet, rescaled to `mdot` at every stage; `direction` (numbers or expressions of `x`, `y`, `z`, `t`, into the domain at every face and time; default the inward normal of each face; not with a `mass_flux` vector); `X` or `Y` for mixtures, `Z` and `C` with `gas = "flamelet"` (as `inlet_state`); option `nscbc` (below) |
 | `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; `p` then may depend on `t` only; default `false`; not with mixtures) or `nscbc` (below), and `backflow` (below) |
+| `outlet_mass_flow` | Outlet at a given mass flux: on subsonic faces the outgoing acoustic wave of the interior sets the pressure at which the interior's entropy, composition and tangential velocity carry it, and the face flux is the physical flux of that state, so the mass leaving is exactly the target; supersonic faces take the interior state | `mass_flux` (`rho u` out of the domain [kg/(m^2 s)], a non-negative number or expression) or `mdot` (the total over the entry's faces, as `inlet_mass_flow`) with an optional `profile` (as `inlet_mass_flow`) |
 | `outlet_extrapolation` | Transmissive: the exterior state is the solution translated from inside the domain | |
 | `farfield` | Characteristic far field for a free stream: the outgoing Riemann invariant comes from the interior, the incoming one from the free stream, so waves leave and the boundary works for inflow, outflow and tangential flow alike (single gases) | `u` (a vector), `p`, `T` (free stream) |
 | `symmetry` | Slip wall / symmetry plane | |
@@ -669,9 +670,9 @@ of the case's types, and the key catalog says which types take each key
 | `rho` | (`dirichlet`) Exterior density [kg/m^3] |
 | `q` | (`wall_heat_flux`) Heat flux into the fluid [W/m^2] |
 | `p0`, `T0` | (`inlet_stagnation`) Stagnation pressure [Pa] and temperature [K] |
-| `mass_flux` | (`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the flow's direction; not with `mdot` |
-| `mdot` | (`inlet_mass_flow`) Total mass flow through the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux` |
-| `profile` | (`inlet_mass_flow`, with `mdot`) Shape of the mass flux along the inlet, an expression of `x`, `y`, `z`, `t`, non-negative, rescaled to `mdot` at every stage (default uniform) |
+| `mass_flux` | (`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the flow's direction; (`outlet_mass_flow`) `rho u` out of the domain, a number; not with `mdot` |
+| `mdot` | (`inlet_mass_flow`, `outlet_mass_flow`) Total mass flow through the entry's faces, in or out [kg/s; per unit depth in 2D, per radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux` |
+| `profile` | (`inlet_mass_flow`, `outlet_mass_flow`, with `mdot`) Shape of the mass flux along the boundary, an expression of `x`, `y`, `z`, `t`, non-negative, rescaled to `mdot` at every stage (default uniform) |
 | `direction` | Flow direction of inlets, or direction of a wall's speed `u`: `N_DIM` numbers or expressions, normalized at each face (default the inward normal; not with a vector `u` or `mass_flux`) |
 | `X` or `Y` | (inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in [`[initialize]`](#initialize) |
 | `balance` | (inlets, mixtures) Species taking `1 - sum` of the listed fractions |
@@ -699,8 +700,8 @@ Every number of a condition may be a number, a quantity with a unit
 `z`, `t`, the [local coordinates](#local-coordinates) and the
 [data](#boundariesdata) in SI units: `u`, `p`, `T` of `inlet_state` and `farfield`, `p0`
 and `T0`, `mass_flux` and `T` of `inlet_mass_flow`, the wall velocity, `T`
-of `wall_isothermal`, `q` of `wall_heat_flux`, `p` of `outlet_pressure`, and
-for mixtures the inflow composition. They are evaluated at each face center,
+of `wall_isothermal`, `q` of `wall_heat_flux`, `p` of `outlet_pressure`,
+`mass_flux` of `outlet_mass_flow`, and for mixtures the inflow composition. They are evaluated at each face center,
 so each face gets a condition of its own, and those of `t` at every
 Runge-Kutta stage time, as `dirichlet`'s: pulsed or acoustically forced
 inlets converge at the time integrator's order (with `nscbc` at first

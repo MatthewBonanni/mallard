@@ -75,6 +75,7 @@ bool prescribes_state(const BoundaryType type, const bool mixture) {
         case BoundaryType::FARFIELD:
         case BoundaryType::DIRICHLET:
         case BoundaryType::OUTLET_PRESSURE:
+        case BoundaryType::OUTLET_MASS_FLOW:
             return true;
         case BoundaryType::INLET_STAGNATION:
         case BoundaryType::INLET_MASS_FLOW:
