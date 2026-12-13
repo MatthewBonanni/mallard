@@ -20,6 +20,7 @@
 #include "boundary.h"
 #include "common.h"
 #include "flux_functor.h"
+#include "mixture_entropy_flux.h"
 #include "riemann_solver.h"
 #include "scalar_reconstruction.h"
 #include "state.h"
@@ -65,7 +66,10 @@ struct MixtureFluxFunctor {
     Kokkos::View<rtype *> upwind;  // hybrid flux: upwind fraction of each cell, else empty
     Kokkos::View<rtype ***> quad_normals;  // curved meshes: (face, q, dim) unit normals; else empty
     CentralStates central_states;  // hybrid flux, central = "cell_averages": the cells' W and [gamma, e0]
-    TwoPointFlux two_point = TwoPointFlux::KEEP;  // hybrid flux: KEEP, or PEP with ApecEnergyFunctor
+    TwoPointFlux two_point = TwoPointFlux::KEEP;  // hybrid flux: KEEP, PEP with ApecEnergyFunctor, or GOUASMI
+    HybridDissipation dissipation = HybridDissipation::RIEMANN;  // hybrid flux: its dissipation on interior faces
+    MixtureEntropyCells entropy_cells;  // GOUASMI: the cells' thermodynamics
+    Kokkos::View<rtype *[2]> face_central;  // GOUASMI: (face, [U_f, A_f]) for GouasmiSpeciesFunctor
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t i_face) const {
@@ -93,6 +97,17 @@ struct MixtureFluxFunctor {
             }
         }
 
+        // Gouasmi et al.'s flux on the cells' values; the species part goes to the slots (GouasmiSpeciesFunctor)
+        const bool gouasmi = cell_central && two_point == TwoPointFlux::GOUASMI;
+        const bool entropy_stable = gouasmi && dissipation == HybridDissipation::ENTROPY_STABLE;
+        GouasmiFace g;
+        rtype D[N_CONSERVATIVE] = {};
+        if (gouasmi) {
+            g = GouasmiFace(entropy_cells, cells_of_face(i_face, 0), c1, W_0, W_1, n_unit, entropy_stable && phi > 0.0_r);
+            if (entropy_stable && phi > 0.0_r) g.dissipation(entropy_cells, cells_of_face(i_face, 0), c1, D);
+        }
+        rtype sum_un = 0.0_r, sum_w = 0.0_r;
+
         rtype flux[N_CONSERVATIVE] = {};
         for (uint8_t i_quad = 0; i_quad < n_quad; i_quad++) {
             rtype n_q[N_DIM];
@@ -108,6 +123,37 @@ struct MixtureFluxFunctor {
                 }
             }
             rtype W_l[N_CONSERVATIVE], W_r[N_CONSERVATIVE], flux_q[N_CONSERVATIVE];
+            if (gouasmi) {
+                rtype ec[N_CONSERVATIVE];
+                g.flux(n_point, ec);
+                sum_un = fmadd(w_q, fma_dot<N_DIM>(g.u, n_point), sum_un);
+                sum_w += w_q;
+                rtype mdot = 0.0_r;
+                if (entropy_stable) {
+                    FOR_I_CONSERVATIVE flux_q[i] = fmadd(phi, D[i], ec[i]);
+                } else if (phi > 0.0_r) {
+                    rtype th_l[2], th_r[2];
+                    FOR_I_CONSERVATIVE {
+                        W_l[i] = face_solution(i_face, i_quad, 0, i);
+                        W_r[i] = face_solution(i_face, i_quad, 1, i);
+                    }
+                    for (uint8_t k = 0; k < 2; k++) {
+                        th_l[k] = face_thermo(i_face, i_quad, 0, k);
+                        th_r[k] = face_thermo(i_face, i_quad, 1, k);
+                    }
+                    if (low_mach_cutoff < 1.0_r) low_mach_correction(W_l, W_r, th_l[0], th_r[0], low_mach_cutoff);
+                    rtype F_R[N_CONSERVATIVE];
+                    T_riemann_solver::calc_flux(F_R, n_point, W_l, W_r, riemann::SideThermo{th_l[0], th_l[1]},
+                                                riemann::SideThermo{th_r[0], th_r[1]});
+                    FOR_I_CONSERVATIVE flux_q[i] = fmadd(phi, F_R[i] - ec[i], ec[i]);
+                    mdot = phi * F_R[0];
+                } else {
+                    FOR_I_CONSERVATIVE flux_q[i] = ec[i];
+                }
+                face_mdot(i_face, i_quad) = mdot;
+                FOR_I_CONSERVATIVE flux[i] = fmadd(w_q, flux_q[i], flux[i]);
+                continue;
+            }
             rtype th_l[2], th_r[2];
             FOR_I_CONSERVATIVE W_l[i] = face_solution(i_face, i_quad, 0, i);
             th_l[0] = face_thermo(i_face, i_quad, 0, 0);
@@ -160,6 +206,10 @@ struct MixtureFluxFunctor {
         // Weights sum to 2 (Gauss-Legendre on [-1, 1] in 2D)
         const rtype scale = 0.5_r * face_area(i_face);
         FOR_I_CONSERVATIVE face_flux(i_face, i) = -scale * flux[i];
+        if (gouasmi) {
+            face_central(i_face, 0) = (entropy_stable ? scale : (1.0_r - phi) * scale) * sum_un;
+            face_central(i_face, 1) = entropy_stable ? phi * scale * sum_w : 0.0_r;
+        }
     }
 };
 
