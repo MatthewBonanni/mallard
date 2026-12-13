@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -404,13 +405,28 @@ TEST(SyntheticInflowTest, FieldDependsOnlyOnTimeAndSeed) {
     EXPECT_GT(diff, 0.01);
 }
 
+namespace {
+
+/** @brief duct_input with the given extra keys in its turbulence table. */
+std::string duct_input_with(const std::string & extra, const std::string & dir, const std::string & init,
+                            uint32_t n_steps) {
+    std::string text = duct_input(dir, init, n_steps);
+    const std::string seed = "seed = 7\n";
+    text.replace(text.find(seed), seed.size(), seed + extra);
+    return text;
+}
+
+} // namespace
+
 TEST(SyntheticInflowTest, RestartedRunMatchesUninterruptedRunExactly) {
     // The generator has no state; the characteristic faces' state goes into the restart file. Without nscbc the
     // face states are the generator's at each stage
-    for (const bool nscbc : {true, false}) {
-        const std::string dir = (rank_scratch_dir() / "mallard_inflow_restart_test").string() + (nscbc ? "" : "_state");
+    for (const auto & [nscbc, extra] : {std::pair<bool, std::string>{true, ""}, {true, "solenoidal = true\n"},
+                                        {false, ""}}) {
+        const std::string dir = (rank_scratch_dir() / "mallard_inflow_restart_test").string() +
+                                (extra.empty() ? "" : "_solenoidal") + (nscbc ? "" : "_state");
         auto input = [&](const std::string & sub, const std::string & init, uint32_t n) {
-            std::string s = duct_input(dir + sub, init, n);
+            std::string s = duct_input_with(extra, dir + sub, init, n);
             if (!nscbc) s.replace(s.find("nscbc.L = 1.0\n"), 14, "");
             return s;
         };
@@ -435,12 +451,12 @@ TEST(SyntheticInflowTest, RestartedRunMatchesUninterruptedRunExactly) {
         double v_max = 0.0;
         for (uint32_t i = 0; i < straight.get_mesh()->n_cells; i++) {
             for (uint8_t v = 0; v < N_CONSERVATIVE; v++) {
-                EXPECT_EQ(second.h_conservatives(i, v), straight.h_conservatives(i, v)) << nscbc;
+                EXPECT_EQ(second.h_conservatives(i, v), straight.h_conservatives(i, v)) << nscbc << extra;
             }
             v_max = std::max(v_max, std::abs(double(straight.h_primitives(i, 2))));
         }
         // The turbulence has entered the domain
-        EXPECT_GT(v_max, 0.01) << nscbc;
+        EXPECT_GT(v_max, 0.01) << nscbc << extra;
     }
 }
 
@@ -516,6 +532,248 @@ TEST(SyntheticInflowTest, InletWithoutNscbcImposesTheGeneratorsVelocity) {
         // The field is turbulence (u' = 70 m/s, 20 m/s at one instant over three eddies across)
         EXPECT_GT(std::sqrt(v_rms), 10.0) << mixture;
     }
+
+namespace {
+
+/** @brief An inlet of isotropic turbulence (u' = 0.1), with the extra keys of its turbulence table. */
+std::string isotropic_inlet_with(const std::string & extra) {
+    std::ostringstream b;
+    b << "name = \"left\"\ntype = \"inlet_state\"\nu = [1.0, 0.0" << (N_DIM == 3 ? ", 0.0" : "") << "]\n"
+      << "p = 1.0\nT = 1.0\nnscbc.L = 1.0\n[turbulence]\nreynolds_stress = " << stress_list(0.01, 0.01, 0.01, 0.0)
+      << "\n" << extra;
+    return b.str();
+}
+
+/** @brief Derivative at the second of four points spaced h apart, exact for cubics. */
+double slope(const double f[4], double h) { return (-2.0 * f[0] - 3.0 * f[1] + 6.0 * f[2] - f[3]) / (6.0 * h); }
+
+/**
+ * @brief Divergence of the inlet's field by Taylor's hypothesis, du/dx = -(1 / U_c) du/dt, at faces and times
+ *        inside the cells of the generator's grid in space and time (4 faces and 4 times a cell), against the
+ *        rms of dv/dy. Inside a cell the solenoidal field is a cubic in each variable, which the differences
+ *        differentiate exactly.
+ */
+std::pair<double, double> inlet_divergence(const std::string & turbulence) {
+    // L = 0.125 at 4 points per length: a grid spacing of 1/32 across a period of 1 and in time (U_c = 1)
+    const uint32_t n = 128, per_cell = 4;
+    const double h = 1.0 / n, dt_plane = 1.0 / 32;
+    auto mesh = inlet_mesh(n, 1.0);
+    const std::vector<uint32_t> faces = zone_faces(*mesh, "left");
+    const size_t n_f = faces.size();
+    std::vector<int32_t> chars(n_f);
+    std::vector<size_t> at(N_DIM == 3 ? size_t(n) * n : n);
+    for (size_t i = 0; i < n_f; i++) {
+        chars[i] = static_cast<int32_t>(i);
+        const size_t iy = static_cast<size_t>(std::floor(double(mesh->h_face_coords(faces[i], 1)) / h));
+        const size_t iz = N_DIM == 3 ? static_cast<size_t>(std::floor(double(mesh->h_face_coords(faces[i], N_DIM - 1)) / h)) : 0;
+        at[iy * (N_DIM == 3 ? n : 1) + iz] = i;
+    }
+    SyntheticInflow inflow = inflow_of(parse_toml(isotropic_inlet_with(turbulence)), "inlet", 0, *mesh, faces,
+                                       points_of(*mesh, faces), chars);
+    EXPECT_EQ(inflow.time_spacing(), dt_plane);
+    EXPECT_EQ(inflow.convection_velocity(), 1.0);
+    Kokkos::View<rtype *[N_DIM]> target("target", n_f);
+    double max_div = 0.0, sum2 = 0.0;
+    size_t count = 0;
+    for (const int64_t m : {3, 17, 40}) {
+        std::vector<std::vector<std::array<double, N_DIM>>> u(4, std::vector<std::array<double, N_DIM>>(n_f));
+        for (uint32_t k = 0; k < 4; k++) {
+            inflow.fill((double(m) + 0.25 * k) * dt_plane, target);
+            auto h_target = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), target);
+            for (size_t i = 0; i < n_f; i++) {
+                for (size_t d = 0; d < N_DIM; d++) u[k][i][d] = double(h_target(i, d));
+            }
+        }
+        const size_t n_z = N_DIM == 3 ? n : 1;
+        for (size_t cy = 0; cy < n; cy += per_cell) {
+            for (size_t cz = 0; cz < n_z; cz += (N_DIM == 3 ? per_cell : 1)) {
+                const size_t iz = cz + (N_DIM == 3 ? 1 : 0);
+                const size_t center = at[(cy + 1) * n_z + iz];
+                double fx[4], fy[4], fz[4];
+                for (size_t k = 0; k < 4; k++) {
+                    fx[k] = u[k][center][0];
+                    fy[k] = u[1][at[(cy + k) * n_z + iz]][1];
+                    fz[k] = N_DIM == 3 ? u[1][at[(cy + 1) * n_z + cz + k]][N_DIM - 1] : 0.0;
+                }
+                const double dvdy = slope(fy, h);
+                const double div = -slope(fx, 0.25 * dt_plane) + dvdy + (N_DIM == 3 ? slope(fz, h) : 0.0);
+                max_div = std::max(max_div, std::abs(div));
+                sum2 += dvdy * dvdy;
+                count++;
+            }
+        }
+    }
+    return {max_div, std::sqrt(sum2 / double(count))};
+}
+
+} // namespace
+
+TEST(SyntheticInflowTest, SolenoidalFieldIsDivergenceFree) {
+    const std::string grid = "length_scale = 0.125\npoints_per_length = 4\nzero_net_flux = false\n";
+    const auto [div, dvdy] = inlet_divergence(grid + "solenoidal = true\n");
+    const auto [div_filter, dvdy_filter] = inlet_divergence(grid);
+    std::printf("inlet divergence / rms dv/dy: solenoidal %.3g, digital filter %.3g\n", div / dvdy,
+                div_filter / dvdy_filter);
+    EXPECT_GT(dvdy, 0.1);
+    EXPECT_LT(div / dvdy, precision_tol(1e-10, 1e-3));
+    // The same differences find the divergence of the independent components
+    EXPECT_GT(div_filter / dvdy_filter, 0.3);
+}
+
+namespace {
+
+/** @brief Pooled covariance of the inlet's fluctuations, and the integral scales of u along t (times U_c) and of v along y. */
+struct InletStatistics {
+    double cov[N_DIM][N_DIM] = {};
+    double L_t_u = 0.0, L_y_v = 0.0;
+};
+
+InletStatistics inlet_statistics(const std::string & boundary, uint32_t n, double width, uint32_t n_t, double dt) {
+    auto mesh = inlet_mesh(n, width);
+    const Sampled s = sample(boundary, *mesh, n_t, dt);
+    const size_t n_f = s.faces.size();
+    InletStatistics r;
+    double mean[N_DIM] = {};
+    for (const auto & row : s.u) {
+        for (const auto & u : row) {
+            for (size_t i = 0; i < N_DIM; i++) mean[i] += u[i] / double(n_t * n_f);
+        }
+    }
+    for (const auto & row : s.u) {
+        for (const auto & u : row) {
+            for (size_t i = 0; i < N_DIM; i++) {
+                for (size_t j = 0; j < N_DIM; j++) r.cov[i][j] += (u[i] - mean[i]) * (u[j] - mean[j]) / double(n_t * n_f);
+            }
+        }
+    }
+    const double h = width / n;
+    std::vector<size_t> at(size_t(n) * n, 0);
+    std::vector<uint32_t> iy(n_f), iz(n_f, 0);
+    for (size_t i = 0; i < n_f; i++) {
+        iy[i] = static_cast<uint32_t>(std::floor(double(mesh->h_face_coords(s.faces[i], 1)) / h));
+        if constexpr (N_DIM == 3) iz[i] = static_cast<uint32_t>(std::floor(double(mesh->h_face_coords(s.faces[i], 2)) / h));
+        at[size_t(iy[i]) * n + iz[i]] = i;
+    }
+    std::vector<double> rho_y(n / 2, 0.0), rho_t(80, 0.0);
+    for (size_t i = 0; i < n_f; i++) {
+        for (uint32_t lag = 0; lag < n / 2; lag++) {
+            const size_t j = at[size_t((iy[i] + lag) % n) * n + iz[i]];
+            for (uint32_t t = 0; t < n_t; t++) rho_y[lag] += (s.u[t][i][1] - mean[1]) * (s.u[t][j][1] - mean[1]);
+        }
+        for (uint32_t lag = 0; lag < rho_t.size(); lag++) {
+            double sum = 0.0;
+            for (uint32_t t = 0; t + lag < n_t; t++) sum += (s.u[t][i][0] - mean[0]) * (s.u[t + lag][i][0] - mean[0]);
+            rho_t[lag] += sum / double(n_t - lag);
+        }
+    }
+    for (double & x : rho_y) x /= double(n_f * n_t) * r.cov[1][1];
+    for (double & x : rho_t) x /= double(n_f) * r.cov[0][0];
+    r.L_y_v = integral_scale(rho_y, h);
+    r.L_t_u = integral_scale(rho_t, dt) * U0;
+    return r;
+}
+
+std::string solenoidal_inlet(const std::string & stress, const std::string & length_scale) {
+    return "name = \"left\"\ntype = \"inlet_state\"\nu = [1.0, 0.0" + std::string(N_DIM == 3 ? ", 0.0" : "") +
+           "]\np = 1.0\nT = 1.0\nnscbc.L = 1.0\n[turbulence]\nreynolds_stress = " + stress +
+           "\nlength_scale = " + length_scale + "\nzero_net_flux = false\nsolenoidal = true\n";
+}
+
+} // namespace
+
+TEST(SyntheticInflowTest, SolenoidalInletReproducesTargetStressesAndScales) {
+    // The curl's components are normalized to unit variance and uncorrelated, so Lund's factor gives any
+    // stress; length_scale gives the potential's scales, the longitudinal integral scales of the velocity
+    const double width = 2.0, L_x = 0.5, L_y = 0.2;
+    const uint32_t n = 40, n_t = N_DIM == 3 ? 3000 : 20000;
+    const std::string scales = "[" + std::to_string(L_x) + ", " + std::to_string(L_y) + (N_DIM == 3 ? ", 0.2]" : "]");
+    const double R_xx = 0.04, R_yy = 0.01, R_zz = 0.02, R_xy = -0.012;
+    const InletStatistics sheared = inlet_statistics(solenoidal_inlet(stress_list(R_xx, R_yy, R_zz, R_xy), scales),
+                                                     n, width, n_t, 0.02);
+    // Without shear, v is the curl's v alone, whose scale along y is longitudinal
+    const InletStatistics normal = inlet_statistics(solenoidal_inlet(stress_list(R_xx, R_yy, R_zz, 0.0), scales),
+                                                    n, width, n_t, 0.02);
+    std::printf("solenoidal inlet: R_xx %.4f R_yy %.4f R_xy %.4f R_zz %.4f (target %.4f %.4f %.4f %.4f), "
+                "U_c T(u) %.4f (%.4f), L_y(v) %.4f (%.4f)\n", sheared.cov[0][0], sheared.cov[1][1],
+                sheared.cov[0][1], sheared.cov[N_DIM - 1][N_DIM - 1], R_xx, R_yy, R_xy, N_DIM == 3 ? R_zz : R_yy,
+                sheared.L_t_u, L_x, normal.L_y_v, L_y);
+    EXPECT_NEAR(sheared.cov[0][0] / R_xx, 1.0, 0.05);
+    EXPECT_NEAR(sheared.cov[1][1] / R_yy, 1.0, 0.05);
+    EXPECT_NEAR(sheared.cov[0][1] / R_xy, 1.0, 0.07);
+    if constexpr (N_DIM == 3) {
+        EXPECT_NEAR(sheared.cov[2][2] / R_zz, 1.0, 0.05);
+        EXPECT_NEAR(sheared.cov[0][2], 0.0, 0.03 * std::sqrt(R_xx * R_zz));
+    }
+    EXPECT_NEAR(sheared.L_t_u / L_x, 1.0, 0.12);
+    EXPECT_NEAR(normal.L_y_v / L_y, 1.0, 0.1);
+}
+
+namespace {
+
+/**
+ * @brief Pressure fluctuation (rms in time, averaged over the cells) next to a turbulent inlet_state with nscbc
+ *        of u' = 0.1 at U = 1 and M = 0.3, after the turbulence has crossed the first cells.
+ */
+double inlet_pressure_rms(bool solenoidal) {
+    const uint32_t nx = N_DIM == 2 ? 24 : 16, ny = N_DIM == 2 ? 16 : 10;
+    const double h = 0.05 * (N_DIM == 2 ? 1.0 : 1.6);
+    std::ostringstream s;
+    s.precision(17);
+    s << "[run]\nn_steps = 100000\ncfl = 0.5\n"
+      << "[mesh]\ntype = \"cartesian\"\nNx = " << nx << "\nNy = " << ny << "\nLx = " << nx * h << "\nLy = " << ny * h << "\n"
+      << (N_DIM == 3 ? "Nz = " + std::to_string(ny) + "\nLz = " + std::to_string(ny * h) +
+                           "\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : std::string())
+      << "[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+      << "[initialize]\n" << duct_constant()
+      << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = [1.0, 0.0" << (N_DIM == 3 ? ", 0.0" : "")
+      << "]\np = " << P_DUCT << "\nT = 1.0\nnscbc.L = 1.0\n"
+      << "[boundaries.turbulence]\nreynolds_stress = " << stress_list(0.01, 0.01, 0.01, 0.0)
+      << "\nlength_scale = " << 4 * h << "\nsolenoidal = " << (solenoidal ? "true" : "false") << "\n"
+      << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = " << P_DUCT << "\nnscbc.L = 1.0\n"
+      << "[numerics]\nriemann_solver = \"HLLC\"\ntime_integrator = \"SSPRK3\"\n"
+      << "[numerics.face_reconstruction]\ntype = \"MUSCL\"\n"
+      << "[physics]\ntype = \"navier_stokes\"\nmu = 0.0005\nPr = 0.72\ngamma = 1.4\np_ref = " << P_DUCT
+      << "\nT_ref = 1.0\nrho_ref = 1.0\n[output]\ncheck_interval = 1000000\nrun_log = \"\"\nreport = \"\"\n";
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_toml(s.str()));
+    solver.start_run();
+    const auto mesh = solver.get_mesh();
+    std::vector<uint32_t> cells;
+    for (uint32_t i = 0; i < mesh->n_owned(); i++) {
+        if (double(mesh->h_cell_coords(i, 0)) < 2 * h) cells.push_back(i);
+    }
+    // Samples every 0.01 over t = 0.5-2.5, after the inflow has crossed the cells
+    const uint32_t n_samples = 200;
+    std::vector<std::vector<double>> p(cells.size());
+    for (uint32_t k = 0; k < n_samples; k++) {
+        solver.advance_run(std::numeric_limits<uint64_t>::max(), static_cast<rtype>(0.5 + 0.01 * (k + 1)));
+        solver.copy_device_to_host();
+        for (size_t c = 0; c < cells.size(); c++) {
+            const double rho = double(solver.h_conservatives(cells[c], 0));
+            double m2 = 0.0;
+            for (uint32_t d = 1; d <= N_DIM; d++) m2 += std::pow(double(solver.h_conservatives(cells[c], d)), 2);
+            p[c].push_back(0.4 * (double(solver.h_conservatives(cells[c], N_DIM + 1)) - 0.5 * m2 / rho));
+        }
+    }
+    solver.finish_run();
+    double variance = 0.0;
+    for (const auto & series : p) {
+        double mean = 0.0;
+        for (double x : series) mean += x / n_samples;
+        for (double x : series) variance += (x - mean) * (x - mean) / n_samples / double(cells.size());
+    }
+    return std::sqrt(variance);
+}
+
+} // namespace
+
+TEST(SyntheticInflowTest, SolenoidalInflowLowersInletPressureFluctuations) {
+    // The flow sheds the independent components' dilatational part as pressure next to the inlet
+    // (about rho U u'); the curl enters as vortices alone
+    const double filter = inlet_pressure_rms(false), solenoidal = inlet_pressure_rms(true);
+    std::printf("inlet p'_rms / (rho U u'): digital filter %.4f, solenoidal %.4f\n", filter / 0.1, solenoidal / 0.1);
+    EXPECT_LT(solenoidal, 0.5 * filter);
 }
 
 TEST(SyntheticInflowTest, InvalidInputIsRejected) {
@@ -533,6 +791,10 @@ TEST(SyntheticInflowTest, InvalidInputIsRejected) {
              with(stress, "reynolds_stress = " + stress_list(0.01, 0.005, 0.005, 0.02) + "\n"),  // not semidefinite
              with(stress, "reynolds_stress = [0.01]\n"),
              with(stress, "profile = \"no_such_file.csv\"\n"),
+             // A solenoidal field cannot take scales per component
+             with("length_scale = 0.2\n", std::string("solenoidal = true\nlength_scale = ") +
+                                              (N_DIM == 3 ? "[[0.2, 0.2, 0.2], [0.1, 0.1, 0.1], [0.1, 0.1, 0.1]]\n"
+                                                          : "[[0.2, 0.2], [0.1, 0.1]]\n")),
          }) {
         Solver solver;
         EXPECT_THROW(solver.init(parse_toml(input)), std::runtime_error) << input;

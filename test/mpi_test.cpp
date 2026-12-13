@@ -952,14 +952,16 @@ TEST(MPITest, SyntheticTurbulenceMatchesSerial) {
 
 TEST(MPITest, SyntheticTurbulenceInletMatchesSerialWithAndWithoutStepGraphs) {
     // A step graph picks and filters the inflow planes at the device's stage and
-    // step-end times; planes enter and leave the cache within the run
+    // step-end times; planes enter and leave the cache within the run. The solenoidal
+    // field's zero net flux sums the potential's derivatives over the whole inlet
     const std::string inlet = "type = \"inlet_state\"\nu = [0.3, 0.0]\np = 1.0\nT = 1.0\nnscbc.L = 1.0\n"
                               "[boundaries.turbulence]\nreynolds_stress = [0.004, 0.002, -0.001]\nlength_scale = 0.2\n"
                               "convection_velocity = 2.0\n";
     // Without nscbc the generator writes the inlet's face states
     std::string state = inlet;
     state.replace(state.find("nscbc.L = 1.0\n"), 14, "");
-    for (const std::string & turbulent : {inlet, inlet + "zero_net_flux = false\n", state}) {
+    for (const std::string & turbulent :
+         {inlet, inlet + "zero_net_flux = false\n", inlet + "solenoidal = true\n", state}) {
         expect_matches_serial_with_and_without_step_graphs(
             box_input("cartesian_tri", "type = \"MUSCL\"\n", NS,
                       bcs(turbulent.c_str(), "type = \"outlet_pressure\"\np = 1.0\nnscbc.L = 1.0\n",
