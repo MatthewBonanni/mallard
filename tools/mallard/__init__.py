@@ -8,8 +8,8 @@ tools/ still use.
 """
 from . import post
 from ._version import __version__
-from .commands import CommandError, command, diff, info, pack, report
+from .commands import CommandError, command, diff, info, pack, report, share
 from .reader import Field, File, Geometry, Snapshot, open, run_files, run_record, series
 
 __all__ = ["CommandError", "Field", "File", "Geometry", "Snapshot", "__version__", "command", "diff", "info",
-           "open", "pack", "post", "report", "run_files", "run_record", "series"]
+           "open", "pack", "post", "report", "run_files", "run_record", "series", "share"]

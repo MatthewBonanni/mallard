@@ -1,6 +1,6 @@
 # References
 
-The numerical methods Mallard implements and the reference data it is validated against, grouped by topic. Each entry says where Mallard uses it. Techniques with no entry here (the transmissive image faces, the mirror ghost cells of TENO-E stencils, the deterministic face-flux accumulation, the stencil-driven halo depth) are Mallard's own and are described in [Numerical methods](numerics/overview.md). The design notes ([distributed memory](design/mpi.md), [chemistry](design/chemistry.md)) cite their own sources for work not yet implemented.
+The numerical methods Mallard implements and the reference data it is validated against, grouped by topic. Each entry says where Mallard uses it. Techniques with no entry here (the transmissive image faces, the mirror ghost cells of TENO-E stencils, the deterministic face-flux accumulation, the stencil-driven halo depth) are Mallard's own and are described in the [theory manual](theory/index.md). The design notes ([distributed memory](design/mpi.md), [chemistry](design/chemistry.md)) cite their own sources for work not yet implemented.
 
 ## Reconstruction
 
@@ -150,6 +150,8 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="fjordholm-mishra-tadmor-2012"></a>U. S. Fjordholm, S. Mishra and E. Tadmor, Arbitrarily high-order accurate entropy stable essentially nonoscillatory schemes for systems of conservation laws, *SIAM J. Numer. Anal.* 50, 544–573 (2012). [doi:10.1137/110836961](https://doi.org/10.1137/110836961)
   Used in: `[numerics.hybrid] dissipation = "entropy_stable"` (`riemann::EntropyStableDissipation`), dissipation of the reconstructed jump in scaled entropy variables with the sign of the cells' jump (TeCNO).
 - <a id="barth-1999"></a>T. J. Barth, Numerical methods for gasdynamic systems on unstructured meshes, in *An Introduction to Recent Developments in Theory and Numerics for Conservation Laws*, Lect. Notes Comput. Sci. Eng. 5, 195–285 (1999). [doi:10.1007/978-3-642-58535-7_5](https://doi.org/10.1007/978-3-642-58535-7_5)
+- <a id="gouasmi-2020"></a>A. Gouasmi, K. Duraisamy and S. M. Murman, Formulation of entropy-stable schemes for the multicomponent compressible Euler equations, *Comput. Methods Appl. Mech. Eng.* 363, 112912 (2020). [doi:10.1016/j.cma.2020.112912](https://doi.org/10.1016/j.cma.2020.112912)
+- <a id="chandrashekar-2013"></a>P. Chandrashekar, Kinetic energy preserving and entropy stable finite volume schemes for compressible Euler and Navier-Stokes equations, *Commun. Comput. Phys.* 14, 1252–1286 (2013). [doi:10.4208/cicp.170712.010313a](https://doi.org/10.4208/cicp.170712.010313a)
   Used in: the scaling of the Euler eigenvectors with $\mathbf{R}\mathbf{T}\mathbf{R}^\mathsf{T} = \partial\mathbf{U}/\partial\mathbf{v}$ of the entropy-stable dissipation.
 - <a id="subbareddy-candler-2009"></a>P. K. Subbareddy and G. V. Candler, A fully discrete, kinetic energy consistent finite-volume scheme for compressible flows, *J. Comput. Phys.* 228, 1347–1364 (2009). [doi:10.1016/j.jcp.2008.10.026](https://doi.org/10.1016/j.jcp.2008.10.026)
   Used in: `[numerics.hybrid] central = "cell_averages"`, a kinetic-energy-consistent central flux on the cell values with upwind dissipation from the reconstructed states.
@@ -282,7 +284,7 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="soderlind-wang-2006"></a>G. Söderlind and L. Wang, Adaptive time-stepping and computational stability, *J. Comput. Appl. Math.* 185, 225–243 (2006). [doi:10.1016/j.cam.2005.03.008](https://doi.org/10.1016/j.cam.2005.03.008)
   Used in: the step-ratio limiter `1 + atan(x - 1)` of the error controller.
 - <a id="ranocha-2020"></a>H. Ranocha, M. Sayyari, L. Dalcin, M. Parsani and D. I. Ketcheson, Relaxation Runge–Kutta methods: fully discrete explicit entropy-stable schemes for the compressible Euler and Navier–Stokes equations, *SIAM J. Sci. Comput.* 42, A612–A638 (2020). [doi:10.1137/19M1263480](https://doi.org/10.1137/19M1263480)
-  Not implemented yet: relaxation needs an entropy-stable spatial discretization (#288) to make the step entropy-conservative or -dissipative ([time step](numerics/overview.md#time-integrators)).
+  Not implemented yet: relaxation needs an entropy-stable spatial discretization (#288) to make the step entropy-conservative or -dissipative ([time integration](theory/time_integration.md#runge-kutta-methods)).
 - <a id="blazek-2015"></a>J. Blazek, *Computational Fluid Dynamics: Principles and Applications*, 3rd ed., Butterworth-Heinemann (2015). [doi:10.1016/C2013-0-19038-1](https://doi.org/10.1016/C2013-0-19038-1)
   Used in: the local time step from convective and viscous spectral radii (`Solver::calc_dt_cfl1`), and the characteristic far-field condition (`type = "farfield"`), which takes the outgoing Riemann invariant from the interior and the incoming one from the free stream.
 
@@ -372,6 +374,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the coefficient 1.615 of the `"saffman_lift"` force.
 - <a id="saffman-1965"></a>P. G. Saffman, The lift on a small sphere in a slow shear flow, *J. Fluid Mech.* 22, 385–400 (1965). [doi:10.1017/S0022112065000824](https://doi.org/10.1017/S0022112065000824)
   Used in: the `"saffman_lift"` force of solid particles.
+- <a id="talbot-1980"></a>L. Talbot, R. K. Cheng, R. W. Schefer and D. R. Willis, Thermophoresis of particles in a heated boundary layer, *J. Fluid Mech.* 101, 737–758 (1980). [doi:10.1017/S0022112080001905](https://doi.org/10.1017/S0022112080001905)
+  Used in: the `"thermophoresis"` force of solid particles (`src/particles/particle_forces.h`).
 - <a id="ranz-marshall-1952"></a>W. E. Ranz and W. R. Marshall, Evaporation from drops, *Chem. Eng. Prog.* 48, 141–146 and 173–180 (1952).
   Used in: the Nusselt number of the heat transfer of solid particles (`specific_heat` in `[particles]`), and the Sherwood and Nusselt numbers of evaporating droplets.
 - <a id="abramzon-sirignano-1989"></a>B. Abramzon and W. A. Sirignano, Droplet vaporization model for spray combustion calculations, *Int. J. Heat Mass Transfer* 32, 1605–1618 (1989). [doi:10.1016/0017-9310(89)90043-4](https://doi.org/10.1016/0017-9310(89)90043-4)
@@ -399,6 +403,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the forces on a particle that Mallard leaves out, and their magnitudes.
 - <a id="haselbacher-2007"></a>A. Haselbacher, F. M. Najjar and J. P. Ferry, An efficient and robust particle-localization algorithm for unstructured grids, *J. Comput. Phys.* 225, 2198–2213 (2007). [doi:10.1016/j.jcp.2007.03.018](https://doi.org/10.1016/j.jcp.2007.03.018)
   Used in: the location of particles by walking across faces (`Walker`, `src/particles/particles.h`).
+- <a id="ireland-2016"></a>P. J. Ireland, A. D. Bragg and L. R. Collins, The effect of Reynolds number on inertial particle dynamics in isotropic turbulence. Part 1. Simulations without gravitational effects, *J. Fluid Mech.* 796, 617–658 (2016). [doi:10.1017/jfm.2016.238](https://doi.org/10.1017/jfm.2016.238)
+  Used in: `examples/particle_clustering` and its `particle_clustering.py` (the exponent c1 of the particles' radial distribution function against the Stokes number, `examples/particle_clustering/reference/ireland2016_c1.csv`, read from figure 22(b)).
 
 ## Derived output fields
 

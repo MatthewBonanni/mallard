@@ -18,6 +18,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -78,7 +79,14 @@ std::string list_text(const std::vector<std::string> & items) {
     return out;
 }
 
-std::string seconds(double t) { return format("%.9g", t); }
+// The fewest digits (at most 9) that give back the run's own time: 0.02, not 0.0199999996, in single precision
+std::string seconds(double t) {
+    for (int digits = 1; digits < 9; digits++) {
+        const std::string text = format("%.*g", digits, t);
+        if (static_cast<rtype>(std::stod(text)) == static_cast<rtype>(t)) return text;
+    }
+    return format("%.9g", t);
+}
 
 std::string units_text(const std::string & units) {
     if (units.empty()) return "not recorded";
@@ -1315,21 +1323,57 @@ void add_rms(homogeneous::Profile & p) {
     p.values = std::move(values);
 }
 
+std::string json_strings(const std::vector<std::string> & items) {
+    std::string out = "[";
+    for (const auto & s : items) out += (out.size() > 1 ? "," : "") + json::quote(s);
+    return out + "]";
+}
+
+/** @brief Where a profile comes from, for its metadata: the command and the snapshots it averaged. */
+std::string profile_source(const std::vector<Selected> & selected, const std::string & homogeneous, const bool statistics) {
+    std::string axes;
+    for (const char d : homogeneous) axes += std::string(axes.empty() ? "" : ",") + d;
+    std::string text = std::string("mallard post average") + (statistics ? " --statistics" : "") + " --homogeneous " +
+                       axes + " of ";
+    const output::Snapshot & first = selected.front().snapshot, & last = selected.back().snapshot;
+    if (selected.size() == 1) return text + first.file + " at t = " + seconds(first.t) + " s";
+    return text + count(selected.size(), "snapshot") + ", " + first.file + " at t = " + seconds(first.t) + " s to " +
+           last.file + " at t = " + seconds(last.t) + " s";
+}
+
+/**
+ * @brief The "# mallard-profile" metadata of a profile (docs/guide/boundary_conditions.md#profile-files-metadata-and-rescaling):
+ *        its coordinates, the SI unit of each column of a case in SI units (none for a nondimensional case, so that
+ *        rescaling it is an error), and its source.
+ */
+std::string profile_metadata(const homogeneous::Profile & p, const Input & input, const std::string & source) {
+    json::Object units;
+    if (find_value_or<std::string>(input, "physics", "units", "SI") == "SI") {
+        for (const std::string & a : p.axes) units.add(a, std::string("m"));
+        units.add("N_CELLS", std::string("1"));
+        for (const std::string & name : p.names) {
+            const std::optional<FieldDescription> f = field_units::find(name);
+            if (!f || !f->non_si_units.empty()) continue;
+            units.add(name, f->dimension.same_as(dim::none) ? std::string("1") : f->dimension.symbol());
+        }
+    }
+    json::Object o;
+    o.raw("coordinates", json_strings(p.axes));
+    if (!units.empty()) o.raw("units", units.str());
+    return o.add("source", source).raw("transforms", "[]").str();
+}
+
 /** @brief Writes the profile to OUTPUT/NAME.csv (rank 0); its path. */
-std::string write_profile(const homogeneous::Profile & p, const cli::Args & args, const std::string & dir) {
+std::string write_profile(homogeneous::Profile & p, const cli::Args & args, const std::string & dir, const Input & input,
+                          const std::string & source) {
     const std::string path = under(dir, args.value_or("--name", "average") + ".csv");
+    p.metadata = profile_metadata(p, input, source);
     if (!comm::is_root()) return path;
     fs::create_directories(dir);
     std::ofstream out(path);
     out << p.csv();
     if (!out) throw std::runtime_error("cannot write " + path);
     return path;
-}
-
-std::string json_strings(const std::vector<std::string> & items) {
-    std::string out = "[";
-    for (const auto & s : items) out += (out.size() > 1 ? "," : "") + json::quote(s);
-    return out + "]";
 }
 
 std::string directions_text(const std::string & directions) {
@@ -1478,7 +1522,7 @@ int average_statistics(const cli::Args & args, const std::string & dir, const st
     homogeneous::Profile profile = homogeneous::average(centers, weights, density,
                                                         columns, a.homogeneous, a.rtol);
     add_rms(profile);
-    const std::string path = write_profile(profile, args, dir);
+    const std::string path = write_profile(profile, args, dir, input, profile_source(selected, a.homogeneous, true));
     if (!comm::is_root()) return 0;
     if (report == "json") {
         json::Object o;
@@ -1660,7 +1704,7 @@ int average(const cli::Args & args) {
             const std::vector<double> region_weights = comm::is_root() ? averages.weights : std::vector<double>{};
             profile = homogeneous::average(global_cell_centers(mesh), region_weights, density, columns, a.homogeneous, a.rtol);
             add_rms(profile);
-            profile_path = write_profile(profile, args, dir);
+            profile_path = write_profile(profile, args, dir, input, profile_source(selected, a.homogeneous, false));
         }
     } else if (a.homogeneous.empty() && !a.fields.empty()) {
         solver.write_output_of_state(false);
@@ -1704,7 +1748,7 @@ int average(const cli::Args & args) {
         profile = homogeneous::average(cell_centers(mesh), cell_weights(args, input, mesh), density, columns,
                                        a.homogeneous, a.rtol);
         add_rms(profile);
-        profile_path = write_profile(profile, args, dir);
+        profile_path = write_profile(profile, args, dir, input, profile_source(selected, a.homogeneous, false));
     }
     comm::barrier();
     std::cout.rdbuf(out);

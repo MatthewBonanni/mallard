@@ -159,7 +159,7 @@ def particle_drag(P):
     ax.set_xlabel("particle Reynolds number $Re_p$")
     ax.set_ylabel("drag coefficient $C_D$")
     ax.set_ylim(0.1, 3000)
-    ax.legend(fontsize=10)
+    ax.legend(fontsize=10, loc="upper right", bbox_to_anchor=(0.79, 1.0))
     return fig
 
 

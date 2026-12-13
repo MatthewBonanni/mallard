@@ -40,6 +40,7 @@ struct Profile {
     std::vector<uint64_t> n_cells;  ///< per row, the cells averaged
     std::vector<std::string> names;
     std::vector<double> values;  ///< row-major, names.size() per row
+    std::string metadata;        ///< a JSON object, written as the comment "# mallard-profile {...}" under the header
 
     size_t rows() const { return n_cells.size(); }
     /** @brief The columns as CSV: the kept directions, n_cells, then each name; full precision. */

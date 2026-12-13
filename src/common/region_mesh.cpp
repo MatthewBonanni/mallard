@@ -1760,8 +1760,20 @@ LevelCells level_cells(const Mesh & mesh, const Region & region) {
     return out;
 }
 
-std::optional<uint32_t> single_level(const Mesh & mesh, const Region & region) {
-    return mesh.curved_geometry ? std::nullopt : single_level(region);
+bool cuts_on_device(const Mesh & mesh, const Region & region) {
+    if (mesh.curved_geometry || region.dimension() == N_DIM || region.pieces().empty()) return false;
+    const auto clips = [&](auto && self, const uint32_t i) -> bool {
+        const Filled & f = region.filled()[i];
+        if (f.kind == Filled::Kind::SHAPES) return region.bounded();
+        if (f.kind == Filled::Kind::CONDITION || f.cells) return true;
+        if (f.parts.empty()) return false;
+        return std::all_of(f.parts.begin(), f.parts.end(), [&](const uint32_t k) { return self(self, k); });
+    };
+    return std::all_of(region.pieces().begin(), region.pieces().end(), [&](const Piece & p) {
+        return cut_from_conditions(region, p) && p.carriers.size() == 1 &&
+               std::all_of(p.inside.begin(), p.inside.end(), [&](const uint32_t i) { return clips(clips, i); }) &&
+               std::all_of(p.outside.begin(), p.outside.end(), [&](const uint32_t i) { return clips(clips, i); });
+    });
 }
 
 std::optional<uint32_t> single_level(const Region & region) {
