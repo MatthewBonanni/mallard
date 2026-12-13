@@ -6,7 +6,7 @@ the Euler and Navier-Stokes operators, the time integrators, boundary
 conditions, curved boundaries, remapping, gas mixtures and Lagrangian
 particles. The methods are
 described in the [theory manual](../theory/index.md); stability limits and
-other measurements are in [Numerical methods](../numerics/overview.md).
+other measurements are in [Numerical studies](../numerics/overview.md).
 
 <!-- BEGIN GENERATED summary -->
 232 convergence studies from commit `53dbe1d8ce` (2026-12-07): all within their tests' bounds.
