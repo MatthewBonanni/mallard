@@ -673,19 +673,34 @@ void Solver::read_numerics() {
     }
     hybrid_dissipation = dissipations.at(dissipation);
     const bool entropy_stable = hybrid_dissipation == HybridDissipation::ENTROPY_STABLE;
-    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {
-        {"keep", TwoPointFlux::KEEP}, {"ranocha", TwoPointFlux::RANOCHA}, {"pep", TwoPointFlux::PEP}};
+    static const std::map<std::string, TwoPointFlux> two_point_fluxes = {{"gouasmi", TwoPointFlux::GOUASMI},
+                                                                         {"keep", TwoPointFlux::KEEP},
+                                                                         {"ranocha", TwoPointFlux::RANOCHA},
+                                                                         {"pep", TwoPointFlux::PEP}};
+    const char * entropy_conservative = is_mixture() ? "gouasmi" : "ranocha";
     const std::string two_point =
-        find_value_or<std::string>(hybrid_input, "two_point", entropy_stable ? "ranocha" : "keep");
+        find_value_or<std::string>(hybrid_input, "two_point", entropy_stable ? entropy_conservative : "keep");
     if (!two_point_fluxes.contains(two_point)) {
-        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"keep", "pep", "ranocha"});
+        throw not_accepted(hybrid_input, "numerics.hybrid.two_point", two_point, {"gouasmi", "keep", "pep", "ranocha"});
     }
     hybrid_two_point = two_point_fluxes.at(two_point);
     if (hybrid_two_point == TwoPointFlux::RANOCHA && is_mixture()) {
         throw InputError({.key = "numerics.hybrid.two_point",
                           .line = line_of(hybrid_input, "two_point"),
                           .message = "\"ranocha\" is for a single gas: its entropy is the perfect gas's",
-                          .fix = "Use two_point = \"pep\" or \"keep\" with a gas mixture"});
+                          .fix = "Use two_point = \"gouasmi\", \"pep\" or \"keep\" with a gas mixture"});
+    }
+    if (hybrid_two_point == TwoPointFlux::GOUASMI && (!is_mixture() || mixture.tabulated() || double_flux)) {
+        throw InputError({.key = "numerics.hybrid.two_point",
+                          .line = line_of(hybrid_input, "two_point"),
+                          .message = !is_mixture()          ? "\"gouasmi\" is for gas mixtures"
+                                     : mixture.tabulated() ? "\"gouasmi\" needs the species' thermodynamics, which a "
+                                                              "flamelet gas does not have"
+                                                            : "\"gouasmi\" conserves entropy with the mixture's energy, "
+                                                              "which double flux does not conserve",
+                          .fix = !is_mixture() ? "Use two_point = \"ranocha\" with a single gas"
+                                 : mixture.tabulated() ? "Use two_point = \"keep\" with a flamelet gas"
+                                                       : "Remove double_flux from [numerics], or use two_point = \"pep\""});
     }
     if (hybrid_two_point == TwoPointFlux::PEP && (reacting || mixture.tabulated())) {
         // docs/design/les.md, section 4.5: flame fronts expand hot gas into dense fresh gas, where the
@@ -700,20 +715,31 @@ void Solver::read_numerics() {
         {"reconstructed", CentralFlux::RECONSTRUCTED}, {"cell_averages", CentralFlux::CELL_AVERAGES}};
     // TENO's states make KEEP add kinetic energy (docs/design/les.md, section 4.4); the
     // entropy-conservative flux conserves entropy on the cells' values only
-    const bool cell_default = teno || hybrid_two_point == TwoPointFlux::RANOCHA;
+    const bool cell_default =
+        teno || hybrid_two_point == TwoPointFlux::RANOCHA || hybrid_two_point == TwoPointFlux::GOUASMI;
     const std::string central =
         find_value_or<std::string>(hybrid_input, "central", cell_default ? "cell_averages" : "reconstructed");
     if (!central_fluxes.contains(central)) {
         throw not_accepted(hybrid_input, "numerics.hybrid.central", central, {"cell_averages", "reconstructed"});
     }
     hybrid_central = central_fluxes.at(central);
-    if (entropy_stable && (hybrid_two_point != TwoPointFlux::RANOCHA || hybrid_central != CentralFlux::CELL_AVERAGES)) {
+    const bool conserves_entropy =
+        hybrid_two_point == TwoPointFlux::RANOCHA || hybrid_two_point == TwoPointFlux::GOUASMI;
+    if (entropy_stable && (!conserves_entropy || hybrid_central != CentralFlux::CELL_AVERAGES)) {
         throw InputError({.key = "numerics.hybrid.dissipation",
                           .line = line_of(hybrid_input, "dissipation"),
                           .message = "\"entropy_stable\" dissipates entropy on top of the entropy-conservative flux on "
                                      "the cells' values, and needs both",
-                          .fix = "Remove two_point and central from [numerics.hybrid]: their defaults with "
-                                 "\"entropy_stable\" are \"ranocha\" and \"cell_averages\""});
+                          .fix = std::string("Remove two_point and central from [numerics.hybrid]: their defaults with "
+                                             "\"entropy_stable\" are \"") +
+                                 entropy_conservative + "\" and \"cell_averages\""});
+    }
+    if (hybrid_two_point == TwoPointFlux::GOUASMI && hybrid_central != CentralFlux::CELL_AVERAGES) {
+        throw InputError({.key = "numerics.hybrid.central",
+                          .line = line_of(hybrid_input, "central"),
+                          .message = "\"gouasmi\" takes the cells' values, whose species it carries itself",
+                          .fix = "Remove central from [numerics.hybrid]: its default with \"gouasmi\" is "
+                                 "\"cell_averages\""});
     }
     if (!(hybrid_threshold >= 0.0_r && hybrid_threshold <= 1.0_r) || !(hybrid_floor >= 0.0_r && hybrid_floor <= 1.0_r)) {
         throw InputError({.key = "numerics.hybrid",
@@ -946,11 +972,13 @@ void Solver::read_particles(region::Regions & regions) const {
 
 void Solver::init_particles(region::Regions & regions) {
     if (!Particles::configured(input)) return;
-    // A restart file's particles continue; a file without them (or a remap) seeds them from [particles]
+    // A restart file's particles continue, those of a remap's file relocated onto this mesh; a file without them
+    // seeds them from [particles]
     std::optional<RestartArrays> restart;
     double t_begin = 0.0;
-    if (find_value_or<std::string>(input, "initialize", "type", "constant") == "restart" &&
-        input.at("initialize").contains("file")) {
+    const std::string type = find_value_or<std::string>(input, "initialize", "type", "constant");
+    const bool relocate = type == "remap";
+    if ((type == "restart" || relocate) && input.at("initialize").contains("file")) {
         const std::string file = find_value<std::string>(input, "initialize", "file");
         std::ifstream in(file, std::ios::binary);
         if (in) {
@@ -968,7 +996,7 @@ void Solver::init_particles(region::Regions & regions) {
     }
     particles = std::make_unique<Particles>();
     particles->init(input, mesh, boundary_data, is_distributed() ? &distribution : nullptr,
-                    restart ? &*restart : nullptr, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
+                    restart ? &*restart : nullptr, relocate, regions, is_mixture() ? nullptr : &physics, mixture_model.get(),
                     cell_scalars, t_begin, t_end);
     if (particles->two_way() && axisymmetric) {
         throw InputError(Diagnostic{.key = "particles.coupling",

@@ -136,7 +136,7 @@ Particles enter the run in these ways, which combine freely:
 | On a regular lattice | [`[particles.lattice]`](#tracers-particles) | At the start |
 | At random in a region, on boundary zones or at a point | [`[[particles.injectors]]`](#injectors) with `count`, or `mass` (solid particles) | All at once, at the start (or at its `start`) |
 | At random in a region, on boundary zones or at a nozzle, continuously | [`[[particles.injectors]]`](#injectors) with `rate` or `mass_flow` | Every step from `start` to `end` |
-| From a restart file | [`[initialize] type = "restart"`](#restarts) | The file's particles continue; a file without particles, or a `remap` start, seeds them as above |
+| From a restart file | [`[initialize] type = "restart"` or `"remap"`](#restarts) | The file's particles continue (relocated onto the mesh by a `remap`); a file without particles seeds them as above |
 
 1000 tracers at random in a disk at the start:
 
@@ -217,8 +217,19 @@ that has released its particles does not release them again, and a rate
 continues its count. A restart file written without particles (by a run without
 `[particles]`) seeds them, which adds tracers to a developed flow: run the
 flow to its statistically steady state, then restart from it with
-`[particles]`. A `remap` start seeds them too. In both, `count` injectors
-whose `start` has passed release their particles at the restart's time.
+`[particles]`; its `count` injectors whose `start` has passed release their
+particles at the restart's time.
+
+A [`remap` start](initialization.md#remap-from-another-mesh), from a restart
+file of another mesh, carries the particles over too: each goes to the cell of
+the new mesh that contains its position, with its position, velocity,
+temperature, mass, diameter, weight and quantities unchanged, so a spray run
+continues on a refined mesh with every droplet and all of its liquid. Where the
+meshes cover different domains, particles outside the new mesh are dropped,
+counted as lost and reported (`W-PARTICLES-OUTSIDE`, with the first one's id and
+position). A particle on a face goes to the cell with the lowest global id, so
+every rank count relocates the same particles into the same cells, and a remap
+onto the source's own mesh continues the run bit for bit.
 
 ### Boundaries
 
@@ -901,7 +912,8 @@ Where:
 - `point`: every particle at a nozzle;
 - `region` a boundary zone (or several, `{type = "zones", ...}`): uniformly
   over the zone's faces, by area, with the velocity along the inward normal
-  unless `direction` is given;
+  unless `direction` is given; `weighting = "mass_flux"` weighs the faces by
+  the gas's mass flux into the domain instead (below);
 - `region` a filled region of shapes (a sphere, a box, their booleans) or of
   the mesh (`"domain"`, a cell zone), inline or by name: uniformly in its
   volume.
@@ -1016,12 +1028,35 @@ sends every particle along `direction`.*
 | `velocity`, `speed` | the gas velocity where each enters | The particles' velocity, or their speed along `direction` (solid particles; at most one) |
 | `direction` | the inward normal of a zone | Direction of the velocity with `speed` |
 | `cone_angle` | 0 | Half angle of the cone of velocities, degrees |
+| `weighting` | `"area"` | How a boundary zone's faces share the parcels: `"area"`, or `"mass_flux"`, by the gas's inflow through each |
 | `diameter` | `[particles] diameter` | A diameter or a size distribution |
 | `weight` | `[particles] weight` | Particles per parcel |
 | `temperature` | `[particles] temperature`, else the gas temperature where each enters | With heat transfer |
 
-Every key but `name`, `point`, `region`, `count`, `mass`, `start` and `end`
-may be an expression ([Settings that vary](#injectors)).
+Every key but `name`, `point`, `region`, `count`, `mass`, `start`, `end` and
+`weighting` may be an expression ([Settings that vary](#injectors)).
+
+**Seeding with the flow.** Tracers that mark a stream (the fuel, for its
+residence time) enter where its mass enters: on an inlet whose velocity or
+density varies across it (a boundary layer, a profile, a turbulent inflow),
+`weighting = "mass_flux"` gives each face a share of the parcels in proportion
+to $\rho\,\mathbf{u}\cdot\mathbf{n}_{in}\,A$ of the gas there, recomputed
+at every step, so the parcels follow an inflow that changes in time:
+
+```toml
+[[particles.injectors]]
+name = "fuel"
+region = "fuel_inlet"
+rate = 2e5
+weighting = "mass_flux"
+```
+
+Faces where the gas leaves get none; where no gas enters through any of the
+injector's faces, they share the parcels by area. The mass flux is that of
+the cell next to each face, the cell average, so a face's share is that of
+its cell's row of the profile. The parcels are still uniform within each face, and `rate`
+stays the number of parcels per second: a flux-weighted average over the
+inlet is the plain average over these parcels.
 
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-light.svg#gh-light-mode-only)
 ![Parcels injected against rate times time for 0.7 parcels per step with the fraction carried over, and the mass of a mass_flow injector against mass_flow times time](../images/guide/particle_injection_rate-dark.svg#gh-dark-mode-only)
@@ -1500,6 +1535,51 @@ In practice:
   trajectory statistic at two values of `cfl` when it matters.
 - Particle counts at a wall (deposition) and in regions are discrete:
   converge them in the number of particles as well as the mesh.
+
+### Clustering in turbulence
+
+Inertial particles in turbulence leave the vortices and gather in the strained,
+low-vorticity regions between them (preferential concentration), most strongly
+at Kolmogorov-scale Stokes numbers $St = \tau_p / \tau_\eta$ near 1. The
+[`particle_clustering`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-clustering)
+example measures it as DNS studies do: the radial distribution function
+$g(r)$ of each class of particles (pairs closer than $r$ over those of as many
+uniformly random particles) follows $g \approx c_0 (\eta / r)^{c_1}$ at the
+dissipative scales, and $c_1$ against $St$ is compared with Ireland, Bragg
+and Collins ([2016](../references.md#ireland-2016)). Eight injectors seed
+50,000 particles each at once, one diameter per injector:
+
+```toml
+[particles]
+type = "solid"
+density = 1000.0
+drag = "stokes"
+
+[[particles.injectors]]
+name = "tau_0_4"
+region = "box"          # the whole periodic box, a region of [regions]
+count = 50000
+diameter = 4.2208269018e-03
+```
+
+![Particles of two Stokes numbers over the vorticity in a slab of the box, their radial distribution functions, and the clustering exponent c1 against the Stokes number beside the DNS of Ireland et al.](../images/guide/particle_clustering-light.svg#gh-light-mode-only)
+![Particles of two Stokes numbers over the vorticity in a slab of the box, their radial distribution functions, and the clustering exponent c1 against the Stokes number beside the DNS of Ireland et al.](../images/guide/particle_clustering-dark.svg#gh-dark-mode-only)
+
+*The example on $64^3$ hexahedra (TENO5), decaying from $Re_\lambda = 35$
+(a Mallard run). Top: the particles of $St = 0.06$ and $0.53$ in a slab one
+cell thick over the vorticity magnitude at $t / \tau = 4$; the latter
+avoid the vortices. Bottom left: $g(r / \eta)$ of every class. Bottom right:
+$c_1$ of every class at five times, as the decaying turbulence lowers its
+Stokes number, against the DNS at $Re_\lambda = 88$ (line) to $597$ (band).*
+
+For $St < 0.5$, where the DNS finds $c_1$ independent of the Reynolds
+number, the run agrees with it within 0.03 on average. The peak, 0.55 at
+$St \approx 0.5$ against 0.72 at $St = 0.7$, and the clustering of heavier
+particles are lower: in the DNS they grow with $Re_\lambda$, and this run's
+$Re_\lambda$ of 13 to 17 has almost no inertial range ($48^3$ cells give
+the same $c_1$ within 0.04, so the mesh is not the cause). Clustering at
+$St \gtrsim 1$ needs the Reynolds numbers of the DNS, and so meshes that
+resolve $\eta$ at them ($256^3$ at $Re_\lambda = 100$).
 
 ## Performance
 
