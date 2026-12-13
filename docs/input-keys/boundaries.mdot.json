@@ -1,5 +1,5 @@
 {
- "description": "(`inlet_mass_flow`) Total mass flow through the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux`",
+ "description": "(`inlet_mass_flow`, `outlet_mass_flow`) Total mass flow through the entry's faces, in or out [kg/s; per unit depth in 2D, per radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux`",
  "dimension": "mass flow (kg s^-1)",
  "dims": [
   2
@@ -23,5 +23,5 @@
   "examples/heated_duct/closed.toml"
  ],
  "type": "number",
- "when": "type = \"inlet_mass_flow\""
+ "when": "type = \"inlet_mass_flow\" or \"outlet_mass_flow\""
 }
