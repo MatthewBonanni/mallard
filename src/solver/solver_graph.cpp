@@ -425,6 +425,15 @@ void Solver::device_step_body() {
     // At the time the step reached: nothing after a rejected step
     if (particles) particles->inject(step_time_device());
     settle_injected_particles();
+    if (particles && particles->get_sort_interval() > 0) {
+        const Kokkos::View<uint32_t> due = particle_sort_due;
+        const uint64_t every = particles->get_sort_interval();
+        gated::parallel_for("particle_sort_due", 1, KOKKOS_LAMBDA(const int) {
+            const step_queue::Loop & L = loop();
+            due() = L.advanced && L.step % every == 0;
+        });
+        device_if(due.data(), [&] { particles->sort(); });
+    }
     const uint32_t * const advanced = &step_loop.data()->advanced;
     run_health.ledger.end_step(step_scalars.data() + STEP_DT, advanced);
     if (reacting) {
@@ -1215,6 +1224,7 @@ void Solver::begin_device_steps() {
         statistics.stage_spectra(n_records);
     }
     if (timed_boundaries) boundary_failed = Kokkos::View<double *>("step_boundary_failed", 1);
+    if (particles && particles->get_sort_interval() > 0) particle_sort_due = Kokkos::View<uint32_t>("step_particle_sort_due");
     if (defer_chemistry) {
         chemistry_flush = Kokkos::View<uint32_t *>("step_chemistry_flush", 2);
         allocate_unflushed();
