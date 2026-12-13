@@ -26,6 +26,7 @@
 #include "comm.h"
 #include "commands.h"
 #include "json.h"
+#include "probe_spectra.h"
 #include "scratch.h"
 #include "statistical_convergence.h"
 #include "test_fixtures.h"
@@ -312,6 +313,18 @@ TEST(PostSignalTest, ForceCoefficientsAlongAndAcrossTheReferenceVelocity) {
     ASSERT_EQ(cl.status, 0) << cl.err;
     EXPECT_NEAR(cl.json()["spectrum"]["peak"]["f"].number, 0.1, 1e-3);
     EXPECT_NEAR(cl.json()["spectrum"]["peak"]["amplitude"].number, 0.3, 0.003);
+    // The pressure and viscous parts: 3/4 and 1/4 of each force here, and the two add up to the whole
+    const auto mean = [&](const std::string & column) {
+        const Result r = signal_cmd({file, "--column", column, "--reference", reference, "--format", "json"});
+        EXPECT_EQ(r.status, 0) << r.err;
+        return r.json()["statistics"]["mean"].number;
+    };
+    EXPECT_NEAR(mean("CD_PRESSURE"), 0.75 * 1.3, 1e-12);
+    EXPECT_NEAR(mean("CD_VISCOUS"), 0.25 * 1.3, 1e-12);
+    EXPECT_NEAR(mean("CD_PRESSURE") + mean("CD_VISCOUS"), mean("CD"), 1e-12);
+    EXPECT_NEAR(mean("CL_PRESSURE") + mean("CL_VISCOUS"), mean("CL"), 1e-12);
+    const Result part = signal_cmd({file, "--column", "CL_PRESSURE", "--reference", reference, "--format", "json"});
+    EXPECT_NEAR(part.json()["spectrum"]["peak"]["amplitude"].number, 0.75 * 0.3, 0.003);
 
     // 3D forces take an area, and the units must agree with the reference
     const Result wrong = signal_cmd({file, "--column", "CD", "--reference", "{rho = 1.2, u = [3, 4], area = 0.1}"});
@@ -384,6 +397,76 @@ TEST(PostSignalTest, BadColumnsAndFilesAreExplained) {
 
     EXPECT_EQ(signal_cmd({file, "--column", "U_Y", "--times", "50:60"}).status, 1);
     EXPECT_EQ(signal_cmd({file, "--column", "U_Y", "--segment", "1000"}).status, 1);
-    EXPECT_EQ(signal_cmd({file, "--column", "U_Y", "--window", "hamming"}).status, 2);
+    EXPECT_EQ(signal_cmd({file, "--column", "U_Y", "--window", "kaiser"}).status, 2);
     EXPECT_EQ(signal_cmd({file}).status, 2);
+}
+
+TEST(PostSignalTest, HammingAndBlackmanWindowsKeepTheSinesAmplitudeAndPower) {
+    if (!comm::is_root()) GTEST_SKIP() << "runs on one rank";
+    // The periodic windows, as scipy.signal.get_window gives them
+    const std::vector<double> hamming = probe_spectra::window(probe_spectra::Window::HAMMING, 4);
+    const std::vector<double> blackman = probe_spectra::window(probe_spectra::Window::BLACKMAN, 4);
+    const std::vector<double> hamming_expected = {0.08, 0.54, 1.0, 0.54}, blackman_expected = {0.0, 0.34, 1.0, 0.34};
+    for (size_t i = 0; i < 4; i++) {
+        EXPECT_NEAR(hamming[i], hamming_expected[i], 1e-15);
+        EXPECT_NEAR(blackman[i], blackman_expected[i], 1e-15);
+    }
+    // 2.37 Hz between bins of 0.1 Hz, amplitude 0.8: each window's main lobe holds the sine's power
+    const double dt = 0.01, f0 = 2.37, amplitude = 0.8;
+    std::vector<double> x(20000);
+    for (size_t i = 0; i < x.size(); i++) {
+        x[i] = amplitude * std::sin(2.0 * std::numbers::pi * f0 * dt * static_cast<double>(i));
+    }
+    const std::string file = series_file("windows", x, dt);
+    for (const std::string window : {"hamming", "blackman"}) {
+        const Result r =
+            signal_cmd({file, "--column", "U_Y", "--segment", "10", "--window", window, "--format", "json"});
+        ASSERT_EQ(r.status, 0) << r.err;
+        const json::Value j = r.json();
+        const json::Value & sp = j["spectrum"];
+        EXPECT_EQ(sp["window"].string, window);
+        EXPECT_NEAR(sp["peak"]["f"].number, f0, 0.01) << window;
+        EXPECT_NEAR(sp["peak"]["amplitude"].number, amplitude, 0.01 * amplitude) << window;
+        double power = 0.0;
+        for (const auto & p : sp["psd"].array) power += p.number * sp["df"].number;
+        EXPECT_NEAR(power, 0.5 * amplitude * amplitude, 0.01) << window;
+    }
+    const Result bad = signal_cmd({file, "--column", "U_Y", "--window", "kaiser"});
+    EXPECT_EQ(bad.status, 2);
+}
+
+TEST(PostSignalTest, RunningMeanEndsAtTheWindowsMeanAndInterval) {
+    if (!comm::is_root()) GTEST_SKIP() << "runs on one rank";
+    std::vector<double> x = ar1(0.5, 4000, 11);
+    for (double & v : x) v += 10.0;
+    const std::string file = series_file("running", x, 0.1);
+    const Result r = signal_cmd({file, "--column", "U_Y", "--running", "50", "--format", "json"});
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value j = r.json();
+    const json::Value & run = j["running"];
+    const size_t n = run["t"].array.size();
+    ASSERT_GE(n, 2u);
+    ASSERT_LE(n, 50u);
+    const uint64_t analyzed = static_cast<uint64_t>(j["statistics"]["samples"].number);
+    // From twice the 20 batches to every analyzed sample, the last checkpoint is the window's own statistics
+    EXPECT_EQ(run["samples"].array.front().number, 40.0);
+    EXPECT_EQ(run["samples"].array.back().number, static_cast<double>(analyzed));
+    EXPECT_EQ(run["mean"].array.back().number, j["statistics"]["mean"].number);
+    EXPECT_EQ(run["ci"].array.back().number, j["statistics"]["mean_ci"].number);
+    EXPECT_EQ(run["t"].array.back().number, j["t_last"].number);
+    for (size_t i = 1; i < n; i++) EXPECT_GT(run["t"].array[i].number, run["t"].array[i - 1].number);
+    // Without --running, none
+    const Result plain = signal_cmd({file, "--column", "U_Y", "--format", "json"});
+    EXPECT_TRUE(plain.json()["running"].is_null());
+}
+
+TEST(PostSignalTest, CapabilitiesListTheWindowsCoefficientsAndRunningMean) {
+    const json::Value caps = json::parse(capabilities_json());
+    const json::Value & signal = caps["interfaces"]["signal"];
+    EXPECT_EQ(signal["schema"].string, "mallard-signal");
+    std::vector<std::string> windows;
+    for (const auto & w : signal["windows"].array) windows.push_back(w.string);
+    EXPECT_EQ(windows, (std::vector<std::string>{"hann", "hamming", "blackman", "rectangular"}));
+    EXPECT_EQ(signal["coefficients"].array.size(), 6u);
+    EXPECT_TRUE(signal["running"].boolean);
 }

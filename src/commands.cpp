@@ -487,14 +487,16 @@ constexpr Option FLAME_OPTIONS[] = {
 constexpr Option SIGNAL_OPTIONS[] = {
     {"--column", "", "NAME",
      "The column to analyze, as the file's header names it (U_Y, INTEGRAL_P, F_Y_PRESSURE), or with --reference "
-     "the force coefficient CD or CL. Required."},
+     "the force coefficient CD or CL, or its pressure or viscous part (CD_PRESSURE, CD_VISCOUS, CL_PRESSURE, "
+     "CL_VISCOUS). Required."},
     {"--point", "", "K",
      "In a probe file of several samples (one row per sample at each time), the K-th row of each time, from 0: "
      "the value of its point, face or cell column. Default: the one row of each time."},
     {"--times", "", "T1:T2",
      "Only the rows with T1 <= t <= T2, in the file's time units; either may be left out (T1:). Default: every "
      "row. Rows a restarted run appended replace those of the same and later times."},
-    {"--window", "", "hann|rectangular", "The window of each segment of the spectrum. Default: hann."},
+    {"--window", "", "hann|hamming|blackman|rectangular",
+     "The window of each segment of the spectrum. Default: hann."},
     {"--segment", "", "T",
      "The length of each segment of Welch's spectrum, in time units: its bin width is 1 / T. Default: the whole "
      "signal, one segment."},
@@ -506,6 +508,9 @@ constexpr Option SIGNAL_OPTIONS[] = {
     {"--max-lag", "", "T",
      "The autocorrelation up to lag T, in time units. Default: up to Sokal's window, where the integrated "
      "autocorrelation time stops."},
+    {"--running", "", "N",
+     "Also the running mean: the mean of the analyzed samples up to each of N checkpoints, from twice the batches "
+     "to all of them, with its batch-means interval and its number of samples. Default: none."},
     {"--batches", "", "B", "The batches of the batch-means confidence intervals. Default: 20."},
     {"--confidence", "", "C", "The confidence level of the intervals. Default: 0.95."},
     {"--tolerance", "", "TOL",
@@ -518,8 +523,8 @@ constexpr Option SIGNAL_OPTIONS[] = {
      "in 2D (forces per unit depth), {rho, u, area} in 3D; u is the free-stream velocity, along which CD is, "
      "and CL is across it (u turned by +90 degrees in 2D), or along lift = [x, y, z]. Default: none."},
     {"--output", "-o", "DIR",
-     "Also write DIR/statistics.csv, DIR/autocorrelation.csv and DIR/spectrum.csv, each with a units line. "
-     "Default: none."},
+     "Also write DIR/statistics.csv, DIR/autocorrelation.csv and DIR/spectrum.csv (and with --running "
+     "DIR/running.csv), each with a units line. Default: none."},
     {"--format", "", "text|json",
      "text: sections and tables, with the units of every quantity; json: everything as one JSON object, the "
      "spectrum and autocorrelation included, for scripts. Default: text."},
@@ -1672,7 +1677,7 @@ constexpr Command COMMANDS[] = {
         .summary = "Spectrum, autocorrelation and window statistics of a column of a probe, force or integral file",
         .synopsis = "mallard post signal FILE --column NAME [--point K] [--times T1:T2] [--segment T] "
                     "[--strouhal L,U] [-o DIR]\n"
-                    "mallard post signal FORCES.csv --column CD|CL --reference TABLE",
+                    "mallard post signal FORCES.csv --column CD|CL[_PRESSURE|_VISCOUS] --reference TABLE",
         .description =
             "Analyzes a column of a CSV file a run wrote ([[probes]], [[forces]], [integrals], and the tables of "
             "mallard post extract) after the run, by the run's own code, so that the run and a later analysis "
@@ -1688,7 +1693,7 @@ constexpr Command COMMANDS[] = {
             "squared, the PSD in its squared per frequency; a nondimensional run's units are 1. The spectrum "
             "needs samples equally spaced in time (a probe's time_interval); other signals (forces, written "
             "every interval steps) get the statistics and the autocorrelation alone. A probe file of several samples needs --point; a [[forces]] file "
-            "with --reference also has the coefficients CD and CL. It reads the file where it is and runs on "
+            "with --reference also has the coefficients CD and CL and their pressure and viscous parts. It reads the file where it is and runs on "
             "one rank.",
         .options = SIGNAL_OPTIONS,
         .arguments = FILE_ARGUMENTS,
@@ -1969,6 +1974,14 @@ std::string capabilities_json() {
     control.pop_back();
     control += ",\"commands\":" + strings_json(run_control::COMMANDS) + ",\"files\":" + strings_json(run_control::FILES) + "}";
     const auto entry = [](const interfaces::Schema & s) { return schema_json(s.name, s.version); };
+    // What post signal takes beyond its first release: its windows, the coefficients' parts, --running
+    std::string signal = entry(interfaces::SIGNAL);
+    signal.pop_back();
+    static constexpr const char * WINDOWS[] = {"hann", "hamming", "blackman", "rectangular"};
+    static constexpr const char * COEFFICIENTS[] = {"CD",         "CL",          "CD_PRESSURE",
+                                                    "CD_VISCOUS", "CL_PRESSURE", "CL_VISCOUS"};
+    signal += ",\"windows\":" + strings_json(WINDOWS) + ",\"coefficients\":" + strings_json(COEFFICIENTS) +
+              ",\"running\":true}";
     const std::string list = json::Object()
                                  .raw("capabilities", entry(interfaces::CAPABILITIES))
                                  .raw("key_catalog", entry(interfaces::KEY_CATALOG))
@@ -1990,7 +2003,7 @@ std::string capabilities_json() {
                                  .raw("convergence", entry(interfaces::CONVERGENCE))
                                  .raw("pack", entry(interfaces::PACK))
                                  .raw("gas_models", entry(interfaces::GAS_MODELS))
-                                 .raw("signal", entry(interfaces::SIGNAL))
+                                 .raw("signal", signal)
                                  .raw("expressions", entry(interfaces::EXPRESSIONS))
                                  .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
                                  .raw("table_check", entry(interfaces::TABLE_CHECK))

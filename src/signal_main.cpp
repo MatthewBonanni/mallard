@@ -47,8 +47,11 @@ const double NaN = std::numeric_limits<double>::quiet_NaN();
 /** @brief Samples further apart than this fraction of their mean spacing are not equally spaced. */
 constexpr double SPACING_TOLERANCE = 1e-6;
 
-/** @brief The bins on each side of the peak whose power gives its amplitude: the Hann window's main lobe. */
-constexpr uint32_t PEAK_BINS = 2;
+/** @brief The bins on each side of the peak whose power gives its amplitude: the window's main lobe. */
+uint32_t peak_bins(probe_spectra::Window w) { return w == probe_spectra::Window::BLACKMAN ? 3 : 2; }
+
+/** @brief The force coefficients of --reference: CD and CL, and each of the pressure and viscous forces alone. */
+const std::vector<std::string> COEFFICIENTS = {"CD", "CL", "CD_PRESSURE", "CD_VISCOUS", "CL_PRESSURE", "CL_VISCOUS"};
 
 /** @brief Sokal's window factor and MSER-5's least number of batches, as [statistics.convergence] uses them. */
 constexpr double SOKAL_C = 5.0;
@@ -202,11 +205,12 @@ struct Analysis {
     std::vector<double> rho;
     std::optional<Spectrum> spectrum;
     double strouhal_length = 0.0, strouhal_velocity = 0.0;
+    /** @brief --running: the mean of the window's first samples, and its interval, at each checkpoint. */
+    struct Running {
+        std::vector<double> t, samples, mean, ci;
+    };
+    std::optional<Running> running;
 };
-
-const char * window_name(probe_spectra::Window w) {
-    return w == probe_spectra::Window::HANN ? "hann" : "rectangular";
-}
 
 const char * detrend_name(probe_spectra::Detrend d) {
     switch (d) {
@@ -346,14 +350,16 @@ Signal read_signal(const std::string & path, const cli::Args & args) {
                                .docs = DOCS});
         }
         reference = parse_reference(args.value_or("--reference", ""), axes, c.field("F_X_PRESSURE")->units);
-        columns.emplace_back("CD");
-        if (!reference->lift.empty()) columns.emplace_back("CL");
+        for (const std::string & name : COEFFICIENTS) {
+            if (name.starts_with("CD") || !reference->lift.empty()) columns.push_back(name);
+        }
     }
-    const bool coefficient = reference && (s.column == "CD" || s.column == "CL");
+    const bool coefficient_name = std::find(COEFFICIENTS.begin(), COEFFICIENTS.end(), s.column) != COEFFICIENTS.end();
+    const bool coefficient = reference && coefficient_name && (s.column.starts_with("CD") || !reference->lift.empty());
     if (!coefficient && std::find(columns.begin(), columns.end(), s.column) == columns.end()) {
         throw OptionError({.key = "--column",
                            .message = "\"" + s.column + "\" is not a column of " + path +
-                                      (axes >= 2 && !reference && (s.column == "CD" || s.column == "CL")
+                                      (axes >= 2 && !reference && coefficient_name
                                            ? " (the coefficients need --reference)"
                                            : ""),
                            .valid = columns,
@@ -363,18 +369,25 @@ Signal read_signal(const std::string & path, const cli::Args & args) {
 
     std::vector<double> all;
     if (coefficient) {
-        const std::vector<double> & e = s.column == "CD" ? reference->drag : reference->lift;
+        const bool drag = s.column.starts_with("CD");
+        const std::string part = s.column.size() > 2 ? s.column.substr(3) : "";  // PRESSURE, VISCOUS or both
+        const std::vector<double> & e = drag ? reference->drag : reference->lift;
         const double q = 0.5 * reference->rho * reference->speed * reference->speed * reference->size;
         for (uint32_t a = 0; a < axes; a++) {
             const std::string f = std::string("F_") + "XYZ"[a];
             const std::vector<double> p = output::read_all(c, f + "_PRESSURE"), v = output::read_all(c, f + "_VISCOUS");
             if (all.empty()) all.assign(p.size(), 0.0);
-            for (size_t i = 0; i < p.size(); i++) all[i] += (p[i] + v[i]) * e[a] / q;
+            for (size_t i = 0; i < p.size(); i++) {
+                const double force = part.empty() ? p[i] + v[i] : part == "PRESSURE" ? p[i] : v[i];
+                all[i] += force * e[a] / q;
+            }
         }
         s.units = "1";
-        s.notes.push_back(s.column + " = (F_pressure + F_viscous) . e / (rho |u|^2 / 2 " +
+        const std::string force = part.empty() ? "(F_pressure + F_viscous)" : part == "PRESSURE" ? "F_pressure"
+                                                                                                  : "F_viscous";
+        s.notes.push_back(s.column + " = " + force + " . e / (rho |u|^2 / 2 " +
                           (axes == 3 ? "area" : "length") + "), e " +
-                          (s.column == "CD" ? "along u" : reference->lift_given ? "along lift" : "u turned by +90 degrees"));
+                          (drag ? "along u" : reference->lift_given ? "along lift" : "u turned by +90 degrees"));
     } else {
         all = output::read_all(c, s.column);
         s.units = c.field(s.column)->units;
@@ -501,6 +514,27 @@ Analysis analyze(const Signal & s, const cli::Args & args) {
                                              time_series::student_t(a.confidence, a.batches - 1));
     a.converged = a.truncation.accepted &&
                   time_series::converged(a.stats, a.tau, a.tolerance, a.variance_tolerance);
+    if (args.has("--running")) {
+        const double k = parse_number(args.value_or("--running", ""), "--running");
+        if (k < 2.0 || k != std::floor(k) || k > 1e6) throw UsageError("--running takes an integer of at least 2");
+        // The window's first samples, from twice the batches (each batch of 2 or more) to all of them
+        const double t_q = time_series::student_t(a.confidence, a.batches - 1);
+        const uint64_t n_window = n - a.i0, first = std::min<uint64_t>(2 * uint64_t(a.batches), n_window);
+        Analysis::Running r;
+        uint64_t last = 0;
+        for (uint64_t j = 0; j < static_cast<uint64_t>(k); j++) {
+            const uint64_t m = first + (n_window - first) * j / (static_cast<uint64_t>(k) - 1);
+            if (m == last) continue;
+            last = m;
+            const time_series::WindowStatistics w =
+                time_series::window_statistics(s1.data(), s2.data(), s.x.front(), a.i0, a.i0 + m, a.batches, t_q);
+            r.t.push_back(s.t[a.i0 + m - 1]);
+            r.samples.push_back(static_cast<double>(m));
+            r.mean.push_back(w.mean);
+            r.ci.push_back(w.ci);
+        }
+        a.running = r;
+    }
 
     uint64_t max_lag = a.sokal_window;
     if (args.has("--max-lag")) {
@@ -536,7 +570,11 @@ Analysis analyze(const Signal & s, const cli::Args & args) {
     }
     Spectrum sp;
     sp.window = choose<probe_spectra::Window>(
-        args, "--window", {{"hann", probe_spectra::Window::HANN}, {"rectangular", probe_spectra::Window::RECTANGULAR}},
+        args, "--window",
+        {{"hann", probe_spectra::Window::HANN},
+         {"hamming", probe_spectra::Window::HAMMING},
+         {"blackman", probe_spectra::Window::BLACKMAN},
+         {"rectangular", probe_spectra::Window::RECTANGULAR}},
         probe_spectra::Window::HANN);
     sp.detrend = choose<probe_spectra::Detrend>(args, "--detrend",
                                                 {{"constant", probe_spectra::Detrend::CONSTANT},
@@ -573,8 +611,9 @@ Analysis analyze(const Signal & s, const cli::Args & args) {
     sp.peak = probe_spectra::peak(sp.psd, sp.df);
     if (sp.peak.bin > 0) {
         double power = 0.0;
-        const uint32_t lo = sp.peak.bin > PEAK_BINS ? sp.peak.bin - PEAK_BINS : 1;
-        const uint32_t hi = std::min<uint32_t>(sp.peak.bin + PEAK_BINS, static_cast<uint32_t>(sp.psd.size() - 1));
+        const uint32_t bins = peak_bins(sp.window);
+        const uint32_t lo = sp.peak.bin > bins ? sp.peak.bin - bins : 1;
+        const uint32_t hi = std::min<uint32_t>(sp.peak.bin + bins, static_cast<uint32_t>(sp.psd.size() - 1));
         for (uint32_t k = lo; k <= hi; k++) power += sp.psd[k];
         sp.amplitude = std::sqrt(2.0 * power * sp.df);
     }
@@ -657,7 +696,8 @@ std::string signal_json(const Signal & s, const Analysis & a) {
     if (a.spectrum) {
         const Spectrum & sp = *a.spectrum;
         json::Object j;
-        j.add("window", std::string(window_name(sp.window))).add("detrend", std::string(detrend_name(sp.detrend)));
+        j.add("window", std::string(probe_spectra::window_name(sp.window)));
+        j.add("detrend", std::string(detrend_name(sp.detrend)));
         j.add("segment_samples", sp.m).add("segment", static_cast<double>(sp.m) * a.dt);
         j.add("overlap", sp.overlap).add("segments", sp.segments).add("df", sp.df);
         std::vector<double> f = frequencies(sp);
@@ -675,6 +715,14 @@ std::string signal_json(const Signal & s, const Analysis & a) {
         o.raw("spectrum", j.str());
     } else {
         o.raw("spectrum", "null");
+    }
+    if (a.running) {
+        json::Object r;
+        r.raw("t", numbers_json(a.running->t)).raw("samples", numbers_json(a.running->samples));
+        r.raw("mean", numbers_json(a.running->mean)).raw("ci", numbers_json(a.running->ci));
+        o.raw("running", r.str());
+    } else {
+        o.raw("running", "null");
     }
     std::string notes = "[";
     for (const auto & note : s.notes) notes += (notes.size() > 1 ? "," : "") + json::quote(note);
@@ -739,8 +787,8 @@ report::Text signal_text(const Signal & s, const Analysis & a) {
         text.section("Spectrum");
         text.note(format("Welch: %u segments of %u samples (%s%s), %s window, overlap %g, detrend %s; bin width %s%s",
                          sp.segments, sp.m, number(static_cast<double>(sp.m) * a.dt).c_str(), time_units(u.t).c_str(),
-                         window_name(sp.window), sp.overlap, detrend_name(sp.detrend), number(sp.df).c_str(),
-                         time_units(u.f).c_str()));
+                         probe_spectra::window_name(sp.window), sp.overlap, detrend_name(sp.detrend),
+                         number(sp.df).c_str(), time_units(u.f).c_str()));
         rows = {{Status::NONE, {"peak frequency", number(sp.peak.f), units_cell(u.f)}},
                 {Status::NONE, {"peak amplitude", number(sp.amplitude), units_cell(u.value)}},
                 {Status::NONE, {"peak PSD", number(sp.peak.psd), units_cell(u.psd)}}};
@@ -811,6 +859,11 @@ std::vector<std::string> write_tables(const fs::path & dir, const Signal & s, co
         columns.push_back(a.spectrum->psd);
         write_csv(dir / "spectrum.csv", header, units, columns);
         written.push_back((dir / "spectrum.csv").string());
+    }
+    if (a.running) {
+        write_csv(dir / "running.csv", {"t", "samples", "mean", "mean_ci"}, {u.t, "1", u.value, u.value},
+                  {a.running->t, a.running->samples, a.running->mean, a.running->ci});
+        written.push_back((dir / "running.csv").string());
     }
     return written;
 }

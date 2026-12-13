@@ -26,12 +26,18 @@
 
 namespace probe_spectra {
 
-enum class Window { HANN, RECTANGULAR };
+enum class Window { HANN, RECTANGULAR, HAMMING, BLACKMAN };
+
+/** @brief The window's name as options take it: hann, rectangular, hamming, blackman. */
+const char * window_name(Window w);
 
 /** @brief What each segment has removed before its window: nothing, its mean, or its least-squares line. */
 enum class Detrend { NONE, CONSTANT, LINEAR };
 
-/** @brief The periodic window of m points: Hann w_n = (1 - cos(2 pi n / m)) / 2, or all ones. */
+/**
+ * @brief The periodic window of m points, a = 2 pi n / m: Hann w_n = (1 - cos a) / 2, Hamming 0.54 - 0.46 cos a,
+ *        Blackman 0.42 - 0.5 cos a + 0.08 cos 2a, or all ones.
+ */
 std::vector<double> window(Window w, uint32_t m);
 
 /** @brief Length of each of K segments overlapping by half in n samples: floor(2 n / (K + 1)). */
