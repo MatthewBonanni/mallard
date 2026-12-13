@@ -18,6 +18,7 @@ input file and the Python scripts that set it up and draw its figures, and
 | `airfoil/` | [Laminar airfoil](../docs/tutorials/airfoil.md) (2D, Gmsh): NACA 0012 drag and lift against the High-Order CFD Workshop |
 | `tracers/` | [Tracers in a cylinder wake](../docs/tutorials/tracers.md) (2D, the cylinder's Gmsh mesh): tracers seeded in the developed wake, pathlines, streaklines, the residence time in the recirculation, and Lagrangian statistics |
 | `campaign/` | [Campaigns](../docs/tutorials/campaigns.md) (2D, the cylinder's input and Gmsh script): a Reynolds sweep against Williamson's Strouhal curve and a mesh study with the GCI, as two campaign files |
+| `sampling/` | [Sampling a design space](../docs/tutorials/sampling.md) (2D, the wedge's generated mesh): a Sobol design over the Mach number and γ against the θ-β-M relation, run again with continuation |
 
 `ci.sh` runs every tutorial at reduced size on two MPI ranks, as CI does, with the steps in each
 tutorial's own `ci.sh`, through the `mallard` of an install with both dimensions:
