@@ -238,12 +238,12 @@ class File:
         `z`) for vectors; a table's columns over `row`. Each variable has its field's `units` and `long_name`
         as attributes, where the file records them; the coordinate `time` is the snapshots' times, in s, and
         `step` their steps where the file records them. The values are `read_all`'s, without a copy. Needs
-        xarray: `pip install "mallard-python[xarray]"`. Raises `ValueError` for mesh files, which hold no
+        xarray: `uv pip install "mallard-python[xarray]"`. Raises `ValueError` for mesh files, which hold no
         values, and for series whose snapshots differ in size."""
         try:
             import xarray as xr
         except ImportError:
-            raise ImportError('File.to_xarray() needs xarray: pip install "mallard-python[xarray]"') from None
+            raise ImportError('File.to_xarray() needs xarray: uv pip install "mallard-python[xarray]"') from None
         if self.kind == "mesh":
             raise ValueError(f"{self.path} is a mesh file, which holds no values; read it with geometry()")
         table = self.kind == "table"
