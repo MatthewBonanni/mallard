@@ -119,17 +119,37 @@ ramp = 0.5
 ```
 
 - **`Face`** gives the face center `x(d)`, the unit normal `normal(d)` (out
-  of the domain), the stage time `t()`, and the gas's `R()` and `gamma()`.
+  of the domain), the stage time `t()`, the state of the face's cell at the
+  stage, `interior()` (`rho`, `u[d]`, `p`), and for a single gas its `R()`
+  and `gamma()`.
 - **`Exterior`** takes the state outside the face: `rho` (kg/m^3), `u[d]`
   (m/s), `p` (Pa). Set all of them.
-- Like `dirichlet`, the state is prescribed whole, which over-specifies
-  subsonic flow: it suits supersonic inflow, exact solutions and states you
-  control.
+- **Reading the interior:** the example's `zero_gradient` copies the cell's
+  state, at a back pressure `p` if one is given, an outlet in a few lines:
+
+  ```cpp
+  KOKKOS_FUNCTION void operator()(const Face & face, Exterior & exterior) const {
+      const mallard::plugin::Interior w = face.interior();
+      exterior.rho = w.rho;
+      for (int d = 0; d < dim; d++) exterior.u[d] = w.u[d];
+      exterior.p = w.p;
+  }
+  ```
+
+  The interior is the cell's average, the state its gradients and
+  reconstruction see beyond the face too; at first order `zero_gradient` steps
+  bit for bit like `outlet_extrapolation`.
+- **Gas mixtures** (`gas = "mixture"`): `Exterior::Y(k)` sets the mass
+  fraction of species `k` (in the order of `keys.species()`) outside the
+  face; it starts as the cell's, `face.Y(k)`, so a condition that sets none
+  lets the interior's composition through. Where flow enters, the flux
+  carries the exterior's; Mallard computes its thermodynamics (and, viscous,
+  its transport) at the temperature of `rho` and `p`. `ramped_inflow` takes
+  `Y = [...]`, one per species. Flamelet gases are an input error.
+- The state is prescribed whole: what to impose and what to take from the
+  interior is the condition's choice, as in characteristic analysis.
 - `name`, `type` and `where` belong to Mallard; every other key of the entry
   is the plugin's.
-- **Single gases only** for now: a plugin boundary condition with
-  `gas = "mixture"` or `"flamelet"` is an input error, as `dirichlet` is.
-  The exterior state does not depend on the interior one.
 
 ## SGS models
 

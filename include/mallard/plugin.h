@@ -275,9 +275,21 @@ struct BoundaryLaunch {
     Strided<const double> x;           ///< (face, [x, y(, z)]): centers
     Strided<const double> normal;      ///< (face, d): unit normal, out of the domain
     const int32_t * row = nullptr;     ///< (face): its row of exterior
-    double R = 0.0;                    ///< gas constant, J/(kg K)
-    double gamma = 0.0;                ///< ratio of specific heats
+    double R = 0.0;                    ///< gas constant, J/(kg K) (single gas)
+    double gamma = 0.0;                ///< ratio of specific heats (single gas)
+    Strided<const Real> interior;      ///< (face, [rho, u, p]): the state of the face's cell
+    uint32_t n_species = 0;            ///< gas mixtures: the run's species (0 for a single gas)
+    Strided<const Real> interior_Y;    ///< (face, k): the mass fractions of the face's cell
+    const int32_t * composition_row = nullptr;  ///< (face): its row of exterior_Y
     Strided<Real> exterior;            ///< (row, [rho, u, p]): the exterior states are written here
+    Strided<Real> exterior_Y;          ///< (composition row, k): the exterior mass fractions are written here
+};
+
+/** @brief The state of a boundary face's cell, at the stage. */
+struct Interior {
+    Real rho = 0;          ///< density, kg/m^3
+    Real u[dim] = {};      ///< velocity, m/s
+    Real p = 0;            ///< pressure, Pa
 };
 
 /** @brief One boundary face, as a boundary's functor sees it. */
@@ -293,21 +305,42 @@ class Face {
         KOKKOS_INLINE_FUNCTION double x(const int d) const { return l.x(i, static_cast<std::size_t>(d)); }
         /** @brief Component d of the unit normal, pointing out of the domain. */
         KOKKOS_INLINE_FUNCTION double normal(const int d) const { return l.normal(i, static_cast<std::size_t>(d)); }
-        /** @brief The gas constant, J/(kg K). */
+        /** @brief The gas constant, J/(kg K) (single gas). */
         KOKKOS_INLINE_FUNCTION double R() const { return l.R; }
-        /** @brief The ratio of specific heats. */
+        /** @brief The ratio of specific heats (single gas). */
         KOKKOS_INLINE_FUNCTION double gamma() const { return l.gamma; }
+        /** @brief The state of the face's cell at the stage: density, velocity and pressure. */
+        KOKKOS_INLINE_FUNCTION Interior interior() const {
+            Interior w;
+            w.rho = l.interior(i, 0);
+            for (int d = 0; d < dim; d++) w.u[d] = l.interior(i, static_cast<std::size_t>(1 + d));
+            w.p = l.interior(i, dim + 1);
+            return w;
+        }
+        /** @brief Gas mixtures: the number of species (0 for a single gas). */
+        KOKKOS_INLINE_FUNCTION int n_species() const { return static_cast<int>(l.n_species); }
+        /** @brief Gas mixtures: the mass fraction of species k (in the order of Keys::species) in the face's cell. */
+        KOKKOS_INLINE_FUNCTION Real Y(const int k) const { return l.interior_Y(i, static_cast<std::size_t>(k)); }
 
     private:
         const BoundaryLaunch & l;
         uint32_t i;
 };
 
-/** @brief The exterior state of a face, which the functor sets: the flux and the gradients take it, as `dirichlet`'s. */
+/**
+ * @brief The exterior state of a face, which the functor sets: the flux and the gradients take it, as `dirichlet`'s.
+ *        Gas mixtures: its composition Y(k) starts as the face's cell's; the flux carries it where flow enters.
+ */
 struct Exterior {
     Real rho = 0;          ///< density, kg/m^3
     Real u[dim] = {};      ///< velocity, m/s
     Real p = 0;            ///< pressure, Pa
+
+    /** @brief Gas mixtures: the mass fraction of species k (in the order of Keys::species), to set. */
+    KOKKOS_INLINE_FUNCTION Real & Y(const int k) const { return composition(row, static_cast<std::size_t>(k)); }
+
+    Strided<Real> composition;  ///< set by Mallard
+    std::size_t row = 0;        ///< set by Mallard
 };
 
 /** @brief A boundary condition of the run, as Mallard calls it: one kernel per call (Mallard's side of BoundaryOf). */
@@ -329,6 +362,11 @@ struct BoundaryKernel {
         if (l.gate && !*l.gate) return;
         const Face face(l, k);
         Exterior e;
+        if (l.n_species > 0) {
+            e.composition = l.exterior_Y;
+            e.row = static_cast<std::size_t>(l.composition_row[k]);
+            for (uint32_t s = 0; s < l.n_species; s++) e.Y(static_cast<int>(s)) = l.interior_Y(k, s);
+        }
         f(face, e);
         const auto r = static_cast<std::size_t>(l.row[k]);
         l.exterior(r, 0) = e.rho;

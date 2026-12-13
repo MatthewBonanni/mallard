@@ -346,6 +346,28 @@ class TimedBoundaryFields {
             Kokkos::View<rtype **, Kokkos::LayoutRight> bc_Y;
             Kokkos::View<rtype *[2]> bc_thermo;
             Kokkos::View<rtype **, Kokkos::LayoutRight> transport;  // (T or h, X) per condition; empty if inviscid
+
+            /** @brief Mixtures: [gamma, e0] and the transport values of condition i_bc's composition at T. */
+            KOKKOS_INLINE_FUNCTION
+            void set_thermo(const uint32_t i_bc, const double T, const double R_bc) const {
+                const BoundaryComposition y{bc_Y, static_cast<int32_t>(i_bc)};
+                double e, cv;
+                gas.e_cv(T, y, e, cv);
+                bc_thermo(i_bc, 0) = static_cast<rtype>((cv + R_bc) / cv);
+                bc_thermo(i_bc, 1) = static_cast<rtype>(e - cv * T);
+                if (transport.extent(0) == 0) return;
+                const uint32_t n_species = static_cast<uint32_t>(bc_Y.extent(1));
+                transport(i_bc, 0) = static_cast<rtype>(gas.conducted(T, y, 0.0));  // inflow: no subgrid variance
+                if (gas.tabulated()) {
+                    for (uint32_t i = 0; i < n_species; i++) transport(i_bc, 1 + i) = static_cast<rtype>(y(i));
+                    return;
+                }
+                double moles = 0.0;
+                for (uint32_t i = 0; i < n_species; i++) moles += y(i) * gas.thermo.inv_W(i);
+                for (uint32_t i = 0; i < n_species; i++) {
+                    transport(i_bc, 1 + i) = static_cast<rtype>(y(i) * gas.thermo.inv_W(i) / moles);
+                }
+            }
         };
 
         /** @brief The faces' conditions at the time held in `time`. */

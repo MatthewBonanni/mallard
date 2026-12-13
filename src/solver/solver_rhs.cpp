@@ -192,13 +192,19 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
     StateView solution = state.flow;
     StateView rhs = rhs_state.flow;
     // The first stage reuses the halo that calc_dt filled, and the reconstruction it started
-    const bool exchange = halo.active() && !(halo_current && solution.data() == conservatives.data());
+    bool exchange = halo.active() && !(halo_current && solution.data() == conservatives.data());
     const bool started = reconstruction_started && solution.data() == conservatives.data();
     if (reconstruction_started && !started) discard_reconstruction();
     halo_current = false;
     update_boundary_states(t_stage, c);
     if (!average_pressure_outlets.empty()) {
         update_average_pressure_outlets(solution);
+    }
+    if (!plugin_boundaries.empty()) {
+        // They read the stage's state, halo included
+        if (exchange) halo.exchange(state);
+        exchange = false;
+        apply_plugin_boundaries(state);
     }
 
     const uint32_t n_owned = mesh->n_owned();
