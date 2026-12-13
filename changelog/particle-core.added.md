@@ -1,0 +1,1 @@
+- Particle injectors on boundary zones can weigh the faces by the gas's mass flux into the domain, recomputed every step (`weighting = "mass_flux"`), so tracers seeded with a stream enter where its mass does (#766).
