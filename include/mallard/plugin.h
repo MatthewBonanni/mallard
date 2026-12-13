@@ -1,7 +1,7 @@
 /**
  * @file plugin.h
- * @brief Mallard's plugin API: source terms and boundary conditions from a shared library that the input names
- *        (`plugins = [...]`).
+ * @brief Mallard's plugin API: source terms, boundary conditions and SGS models from a shared library that the input
+ *        names (`plugins = [...]`).
  *
  * Build a plugin with `find_package(Mallard)` and link Mallard::plugin2d or Mallard::plugin3d, which define
  * MALLARD_PLUGIN_DIM and MALLARD_PLUGIN_REAL and give Kokkos's compile options without linking Kokkos: the
@@ -366,6 +366,117 @@ class BoundaryOf final : public Boundary {
 /** @brief Makes a boundary condition from its entry's keys. */
 using BoundaryFactory = std::unique_ptr<Boundary> (*)(Keys & keys, std::string_view type);
 
+/** @brief A rank-3 array of the solver's, by pointer and strides: (i, j, k) is data[i * s0 + j * s1 + k * s2]. */
+template <class T>
+struct Strided3 {
+    T * data = nullptr;
+    std::size_t s0 = 0, s1 = 0, s2 = 0;
+
+    KOKKOS_INLINE_FUNCTION T & operator()(const std::size_t i, const std::size_t j, const std::size_t k) const {
+        return data[i * s0 + j * s1 + k * s2];
+    }
+};
+
+/**
+ * @brief What an SGS model's kernel reads and writes, as Mallard passes it at each launch. The pointers are in the
+ *        execution space's memory.
+ */
+struct SubgridLaunch {
+    uint32_t n_cells = 0;              ///< the cells whose eddy viscosity is updated
+    const uint32_t * gate = nullptr;   ///< device flag: the kernel does nothing while it is 0 (null: it runs)
+    Strided3<const Real> gradient;     ///< (cell, i, j): d u_i / d x_j, i, j < dim
+    Strided<const Real> W;             ///< (cell, [rho, u, p])
+    Strided<const Real> x;             ///< (cell, [x, y(, z)]): centroids
+    const Real * delta = nullptr;      ///< (cell): the filter width, m
+    double * D = nullptr;              ///< (cell): the model's operator is written here
+};
+
+/** @brief One cell, as an SGS model's functor sees it. */
+class SubgridCell {
+    public:
+        KOKKOS_INLINE_FUNCTION SubgridCell(const SubgridLaunch & launch, const uint32_t c) : l(launch), i(c) {}
+
+        /** @brief The cell's index on this rank. */
+        KOKKOS_INLINE_FUNCTION uint32_t index() const { return i; }
+        /** @brief Component d of the centroid, m. */
+        KOKKOS_INLINE_FUNCTION Real x(const int d) const { return l.x(i, static_cast<std::size_t>(d)); }
+        /** @brief Density, kg/m^3. */
+        KOKKOS_INLINE_FUNCTION Real rho() const { return l.W(i, 0); }
+        /** @brief Component d of the velocity, m/s. */
+        KOKKOS_INLINE_FUNCTION Real u(const int d) const { return l.W(i, static_cast<std::size_t>(1 + d)); }
+        /** @brief The filter width Delta, m. */
+        KOKKOS_INLINE_FUNCTION Real delta() const { return l.delta[i]; }
+        /**
+         * @brief The resolved velocity gradient as a 3 x 3 tensor, g[a][b] = d u_a / d x_b, 1/s: a 2D gradient is
+         *        that of a 3D flow with u_z = d/dz = 0, as for Mallard's own models.
+         */
+        KOKKOS_INLINE_FUNCTION void gradient(double g[3][3]) const {
+            for (int a = 0; a < 3; a++) {
+                for (int b = 0; b < 3; b++) g[a][b] = 0.0;
+            }
+            for (int a = 0; a < dim; a++) {
+                for (int b = 0; b < dim; b++) {
+                    g[a][b] = static_cast<double>(l.gradient(i, static_cast<std::size_t>(a), static_cast<std::size_t>(b)));
+                }
+            }
+        }
+
+    private:
+        const SubgridLaunch & l;
+        uint32_t i;
+};
+
+/** @brief An SGS model of the run, as Mallard calls it: one kernel per call (Mallard's side of SubgridModelOf). */
+class SubgridModel {
+    public:
+        virtual ~SubgridModel() = default;
+        /** @brief Enqueues the model's kernel: no fence, no copy to the host, so that step graphs capture it. */
+        virtual void evaluate(const SubgridLaunch & launch) const = 0;
+};
+
+namespace detail {
+
+template <class F>
+struct SubgridKernel {
+    F f;
+    SubgridLaunch l;
+
+    KOKKOS_FUNCTION void operator()(const uint32_t c) const {
+        if (l.gate && !*l.gate) return;
+        l.D[c] = f(SubgridCell(l, c));
+    }
+};
+
+} // namespace detail
+
+/**
+ * @brief The SGS model of functor F: F(Keys &) reads its parameters once at setup; F's
+ *        `KOKKOS_FUNCTION double operator()(const SubgridCell &) const` runs in a kernel over the cells wherever
+ *        Mallard updates the eddy viscosity and returns the model's operator D [1/s]: the eddy viscosity is
+ *        nu_t = C^2 Delta^2 D, with C the [les] table's (default 1). F is copied to the device: trivially copyable,
+ *        no pointers to host memory.
+ */
+template <class F>
+class SubgridModelOf final : public SubgridModel {
+        static_assert(std::is_trivially_copyable_v<F>, "an SGS model's functor is copied to the device: make it trivially copyable");
+        static_assert(std::is_invocable_r_v<double, const F &, const SubgridCell &>,
+                      "an SGS model's functor needs KOKKOS_FUNCTION double operator()(const SubgridCell &) const");
+
+    public:
+        SubgridModelOf(F functor, std::string_view type) : f(functor), label("plugin_sgs_" + std::string(type)) {}
+        void evaluate(const SubgridLaunch & launch) const override {
+            Kokkos::parallel_for(label, Kokkos::RangePolicy<ExecutionSpace, Kokkos::IndexType<uint32_t>>(0u, launch.n_cells),
+                                 detail::SubgridKernel<F>{f, launch});
+        }
+
+    private:
+        F f;
+        std::string label;
+};
+
+/** @brief Makes an SGS model from the [les] table's keys. */
+using SubgridFactory = std::unique_ptr<SubgridModel> (*)(Keys & keys, std::string_view type);
+
 /** @brief Where a plugin adds its extensions, by the type name the input gives them. */
 class Registry {
     public:
@@ -393,10 +504,24 @@ class Registry {
             });
         }
 
+        /**
+         * @brief Adds the SGS model: `[les] model = "<type>"` is F(keys) of the [les] table (see SubgridModelOf).
+         * @param description One line, for mallard check and the run log.
+         */
+        template <class F>
+        void subgrid_model(std::string_view type, std::string_view description) {
+            static_assert(std::is_constructible_v<F, Keys &>, "an SGS model's functor needs a constructor F(Keys &)");
+            add_subgrid_model(type, description, [](Keys & keys, std::string_view t) -> std::unique_ptr<SubgridModel> {
+                return std::make_unique<SubgridModelOf<F>>(F(keys), t);
+            });
+        }
+
         /** @brief What source() calls. */
         virtual void add_source(std::string_view type, std::string_view description, SourceFactory make) = 0;
         /** @brief What boundary() calls. */
         virtual void add_boundary(std::string_view type, std::string_view description, BoundaryFactory make) = 0;
+        /** @brief What subgrid_model() calls. */
+        virtual void add_subgrid_model(std::string_view type, std::string_view description, SubgridFactory make) = 0;
 
         virtual ~Registry() = default;
 };
