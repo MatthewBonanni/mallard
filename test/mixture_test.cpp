@@ -663,7 +663,7 @@ std::string farfield_box(const std::string & physics, const std::string & X, con
     std::ostringstream s;
     s.precision(17);
     const std::string vector = N_DIM == 2 ? "[" + std::to_string(u) + ", 0.0]" : "[" + std::to_string(u) + ", 0.0, 0.0]";
-    s << "[run]\nn_steps = " << n_steps << "\ncfl = 0.4\n" << mesh_block("cartesian", 16, 4, 1.0, 0.25, "yz")
+    s << "[run]\nn_steps = " << n_steps << "\ncfl = 0.4\n" << mesh_block("cartesian", 16, 4, 1.0, 0.25, N_DIM == 3 ? "yz" : "y")
       << numerics("type = \"MUSCL\"\n", "HLLC") << "[initialize]\ntype = \"constant\"\np = 1.0e5\nT = " << T
       << "\nu = " << vector << "\n" << X << "\n";
     const std::string ff = "type = \"farfield\"\nu = " + vector + "\np = 1.0e5\nT = " + std::to_string(T_inf) + "\n" +
@@ -677,8 +677,8 @@ std::pair<double, double> farfield_deviation(Solver & solver, double u) {
     solver.copy_device_to_host();
     double dp = 0.0, du = 0.0;
     for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
-        dp = std::max(dp, std::abs(double(solver.h_primitives(c, N_DIM + 1)) - 1.0e5) / 1.0e5);
-        du = std::max(du, std::abs(double(solver.h_primitives(c, 1)) - u) / std::abs(u));
+        dp = std::max(dp, std::abs(double(solver.h_primitives(c, N_DIM)) - 1.0e5) / 1.0e5);
+        du = std::max(du, std::abs(double(solver.h_primitives(c, 0)) - u) / std::abs(u));
     }
     return {dp, du};
 }

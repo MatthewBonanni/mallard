@@ -988,6 +988,10 @@ struct BoundaryData {
             outlet.ghost_W(W_i, n, gamma, R, viscous, W_g, false);
             return;
         }
+        if (mixture && bc.type == BoundaryType::FARFIELD) {
+            mixture_farfield_W(i_bc, W_i, n, gamma, W_g);
+            return;
+        }
         bc.ghost_W(W_i, n, gamma, R, viscous, W_g, !mixture);
     }
 
