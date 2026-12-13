@@ -19,5 +19,5 @@
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",
   "tools/dev/catalog_inputs/3d/mixture_backflow.toml"
  ],
- "when": "type = \"inlet_state\", \"inlet_stagnation\" or \"inlet_mass_flow\""
+ "when": "type = \"inlet_state\", \"inlet_stagnation\", \"inlet_mass_flow\" or \"farfield\""
 }

@@ -12,5 +12,5 @@
   "examples/triple_flame/tfles/input.toml",
   "examples/triple_flame/thick/input.toml"
  ],
- "when": "type = \"inlet_state\", \"inlet_stagnation\" or \"inlet_mass_flow\""
+ "when": "type = \"inlet_state\", \"inlet_stagnation\", \"inlet_mass_flow\" or \"farfield\""
 }
