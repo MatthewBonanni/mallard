@@ -37,7 +37,7 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
         {T::INLET_STATE, {"u", "p", "T"}, {"direction"}, {"nscbc", "turbulence", "precursor", "composition", "u-field"}},
         {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"nscbc", "composition"}},
         {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"nscbc", "composition"}},
-        {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc"}},
+        {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc", "backflow"}},
         {T::OUTLET_EXTRAPOLATION, {}, {}, {}},
         {T::FARFIELD, {"u", "p", "T"}, {}, {"u-field"}},
         {T::SYMMETRY, {}, {}, {}},
@@ -49,7 +49,7 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
 const std::vector<std::string> & boundary_option_keys(const std::string & option) {
     static const std::unordered_map<std::string, std::vector<std::string>> keys = {
         {"nscbc", {"nscbc"}},           {"average", {"average"}}, {"turbulence", {"turbulence"}},
-        {"precursor", {"precursor"}},   {"wall_model", {"wall_model"}},
+        {"precursor", {"precursor"}},   {"wall_model", {"wall_model"}}, {"backflow", {"backflow"}},
         {"composition", {"X", "Y", "balance", "Z", "C"}}, {"u-field", {}},
     };
     return keys.at(option);
@@ -155,6 +155,22 @@ void read_nscbc(const Input & entry, const std::string & where, BoundaryConditio
         bc.relax[Relax::TEMPERATURE] = rate("sigma_T", -1.0_r);
         bc.relax[Relax::TANGENTIAL] = rate("sigma_t", -1.0_r);
     }
+}
+
+/** @brief The backflow table of an outlet: the stagnation temperature of re-entering flow into bc.data[1]. */
+void read_backflow(const Input & entry, const std::string & where, BoundaryCondition & bc) {
+    const std::string anchor = "backflow-re-entering-flow";
+    const Input & table = entry.at("backflow");
+    const std::string tw = where + ".backflow";
+    if (!table.is_table()) fail(entry, where, "backflow", "must be a table", "Write backflow = { T = ... }", anchor);
+    if (!table.contains("T")) {
+        fail(table, tw, "T", "missing; backflow needs T, the stagnation temperature of the flow that re-enters",
+             "Use the temperature of the gas beyond the outlet, e.g. backflow = { T = 300.0 }", anchor);
+    }
+    const rtype T = find_real(table, "T", dim::temperature);
+    if (!(T > 0.0_r)) fail(table, tw, "T", "must be positive", "", anchor);
+    bc.data[1] = T;
+    bc.options = static_cast<uint8_t>(bc.options | BoundaryCondition::BACKFLOW);
 }
 
 } // namespace
@@ -301,6 +317,7 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
         FOR_I_DIM bc.data[1 + i] = dv[i] / norm;
     }
     if (bc.has(NSCBC)) read_nscbc(input, where, bc);
+    if (present("backflow")) read_backflow(input, where, bc);
     bc.set_dispatch();
     return bc;
 }

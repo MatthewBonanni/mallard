@@ -85,7 +85,8 @@ static const std::unordered_map<BoundaryType, std::string> BOUNDARY_NAMES = {
  *   interior state is copied; nothing an owned cell uses depends on it.
  * - OUTLET_PRESSURE: data[N_DIM + 1] = back pressure (with AVERAGE the target
  *   area-averaged pressure, and data[0] = current pressure shift: target minus
- *   the average of the adjacent cells, updated every stage)
+ *   the average of the adjacent cells, updated every stage); with BACKFLOW
+ *   data[1] = stagnation temperature of re-entering flow
  * - walls: data[1..N_DIM] = wall velocity; WALL_ISOTHERMAL: data[0] = wall
  *   temperature; WALL_HEAT_FLUX: data[N_DIM + 1] = heat flux into the fluid.
  *   Gas mixtures' walls are non-catalytic (zero species diffusive flux)
@@ -117,6 +118,7 @@ struct BoundaryCondition {
         AVERAGE = 2,  // OUTLET_PRESSURE: the area-averaged pressure is the target
         FACE_T = 4,   // INLET_STATE with NSCBC: the target temperature is per face (BoundaryData::char_thermo)
         FACE_RHO = 8, // INLET_STATE with NSCBC: the target density is per face (BoundaryData::char_thermo)
+        BACKFLOW = 16, // OUTLET_PRESSURE: re-entering flow comes from a reservoir at the back pressure and data[1]
     };
 
     /**
@@ -275,7 +277,9 @@ struct BoundaryCondition {
             }
             case Dispatch::PRESSURE: {
                 const rtype a = Kokkos::sqrt(gamma * W_i[E] / W_i[0]);
-                if (u_n < a) {
+                if (u_n < 0.0_r && has(BACKFLOW)) {
+                    backflow_W(W_i, n, gamma, R, data[E], W_g);
+                } else if (u_n < a) {
                     // Subsonic: impose pressure, keep temperature
                     W_g[0] = W_i[0] * data[E] / W_i[E];
                     W_g[E] = data[E];
@@ -288,12 +292,27 @@ struct BoundaryCondition {
                     // Subsonic: shift the local pressure so the boundary average
                     // matches the target, keeping temperature
                     const rtype p_g = Kokkos::fmax(W_i[E] + data[0], 1e-3_r * W_i[E]);
+                    if (u_n < 0.0_r && has(BACKFLOW)) {
+                        backflow_W(W_i, n, gamma, R, p_g, W_g);
+                        break;
+                    }
                     W_g[0] = W_i[0] * p_g / W_i[E];
                     W_g[E] = p_g;
                 }
                 break;
             }
         }
+    }
+
+    /**
+     * @brief Ghost of a face where flow re-enters an outlet with BACKFLOW:
+     *        inflow along the inward normal from a reservoir at the back
+     *        pressure p0 and the stagnation temperature data[1].
+     */
+    KOKKOS_INLINE_FUNCTION
+    void backflow_W(const rtype * W_i, const rtype * n, const rtype gamma, const rtype R, const rtype p0,
+                    rtype * W_g) const {
+        inflow::backflow_state(double(gamma), double(R), double(data[1]), double(p0), W_i, n, W_g);
     }
 };
 
@@ -637,11 +656,12 @@ struct BoundaryData {
      *        the incoming convective waves of the transmissive state W_e;
      *        inlets relax their temperature and tangential velocity toward the
      *        target. Stagnation and mass-flow inlets impose the flow direction
-     *        and the temperature of the ghost's speed (from T0) or their own.
+     *        and the temperature of the ghost's speed (from T0) or their own;
+     *        so does an outlet's BACKFLOW, along the normal.
      * @param gamma_l Ratio of specific heats of W_l.
      * @return The source of the ghost's entropy (and composition): the
      *         interior (outflow), W_e (backflow at outlets) or the target
-     *         (inflow at inlets).
+     *         (inflow at inlets, backflow with BACKFLOW).
      */
     KOKKOS_INLINE_FUNCTION
     GhostEntropy characteristic_W(const uint32_t i_face, const rtype * W_l, const rtype * W_e, const rtype * n,
@@ -678,6 +698,14 @@ struct BoundaryData {
             W_g[0] = rho * Kokkos::pow(p_g / p, 1.0_r / gamma_l);
             FOR_I_DIM W_g[1 + i] = W_l[1 + i] + (u_n_g - u_n) * n[i];
             return GhostEntropy::INTERIOR;
+        }
+        if (!inlet && bc.has(BoundaryCondition::BACKFLOW)) {
+            // Re-entering along the normal at the stagnation temperature data[1]
+            const rtype T_g = Kokkos::fmax(bc.data[1] - 0.5_r * u_n_g * u_n_g * (gamma_l - 1.0_r) / (gamma_l * R),
+                                           1e-3_r * bc.data[1]);
+            W_g[0] = p_g / (R * T_g);
+            FOR_I_DIM W_g[1 + i] = u_n_g * n[i];
+            return GhostEntropy::TARGET;
         }
         if (!inlet) {
             W_g[0] = W_e[0] * Kokkos::pow(p_g / W_e[E], 1.0_r / gamma_l);

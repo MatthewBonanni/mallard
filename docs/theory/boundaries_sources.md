@@ -33,6 +33,7 @@ $u_n = \mathbf{u}^L\cdot\mathbf{n}$, the exterior states $\mathbf{W}^b = [\rho, 
 - `inlet_mass_flow`: eq. $\eqref{eq:inlet-mass-flow}$, whose physical flux is the face's;
 - `outlet_pressure`: subsonic ($u_n < a^L$): $[\rho^L p_b/p^L,\ \mathbf{u}^L,\ p_b]$, keeping $T$; supersonic: $\mathbf{W}^L$;
 - `outlet_pressure` with `average`: as `outlet_pressure` with $p^L + \Delta p$, $\Delta p$ the target minus the area average of the adjacent cells' pressure, updated at every stage (and $p \ge 10^{-3}p^L$);
+- `outlet_pressure` with `backflow`, where $u_n < 0$: eq. $\eqref{eq:outlet-backflow}$ with $p_0$ the back pressure $p_b$ (with `average`, $p^L + \Delta p$);
 - `outlet_extrapolation`: the image-face state, below;
 - `outlet_pressure`, `inlet_state`, `inlet_stagnation` and `inlet_mass_flow` with `nscbc`: eq. $\eqref{eq:characteristic-boundaries-3}$.
 
@@ -142,7 +143,36 @@ $\mathbf{F}_n(\mathbf{W}^b)$ ([Numerical fluxes](fluxes.md)) of the exterior sta
 both sides). Its mass flux is $-G$ at every quadrature point, and species
 enter at $G Y_k$.
 
-Both exterior states are solved for the flux only: the gradients and the
+`outlet_pressure` with `backflow` treats faces where the flow re-enters
+($u_n^L < 0$) as an inlet along $-\mathbf{n}$ from a reservoir at the
+stagnation temperature $T_0$ (`backflow.T`) and the back pressure $p_0$
+(`inflow::backflow_state`). As at `inlet_mass_flow`, pressure and normal
+velocity meet the outgoing acoustic wave of $\mathbf{W}^L$, and the state
+lies on the reservoir's isentrope:
+
+$$
+\begin{equation}
+p^b - Z V = p^L + Z u_n^L, \qquad
+p^b = p_0 \left(1 - \frac{V^2}{2 c_p T_0}\right)^{\gamma/(\gamma - 1)}, \qquad
+T^b = T_0 - \frac{V^2}{2 c_p}, \qquad \mathbf{u}^b = -V\mathbf{n}, \qquad \rho^b = \frac{p^b}{R\,T^b}.
+\label{eq:outlet-backflow}
+\end{equation}
+$$
+
+The left side falls with $V$ and the right is fixed, so a Newton iteration
+safeguarded by bisection finds $V$ in $[0, \sqrt{2 c_p T_0})$ to
+$10^{-14}\sqrt{2 c_p T_0}$; $V = 0$ (the reservoir at rest) when
+$p^L + Z u_n^L \ge p_0$. The Riemann invariant of `inlet_stagnation` would
+couple the interior's sound speed to the reservoir's, $2(a^b - a^L)/(\gamma - 1)$,
+which for a reservoir much hotter than the interior (ambient air behind a
+flame is the opposite case) drives a spurious inflow of the order of the
+sound speed; the acoustic wave does not depend on the reservoir's
+temperature beyond $O(V^2)$. With `nscbc`, eq.
+$\eqref{eq:characteristic-boundaries-3}$ gives $p^b$ and $u_n^b$ as at
+other faces, and the backflow ghost takes $T^b = T_0 - (u_n^b)^2/(2c_p)$ and
+$\mathbf{u}^b = u_n^b\mathbf{n}$.
+
+Both inlets' exterior states are solved for the flux only: the gradients and the
 mirror cells of TENO-E stencils take the cell's own state at these faces
 (`BoundaryData::ghost_W`). With `nscbc`, both are characteristic boundaries
 instead ([below](#characteristic-boundaries)).
