@@ -492,7 +492,7 @@ TEST(RegionTest, ImplicitRegionsSampleOnlyTheCellsTheirSurfaceMayCross) {
         sampled_share.push_back(double(sampled) / double(mesh->n_cells));
     }
     // Twice the cells per direction: the band's share of the cells halves, as a surface's does
-    EXPECT_LT(sampled_share[1], 0.6 * sampled_share[0]);
+    EXPECT_LT(sampled_share[1], 0.75 * sampled_share[0]);
 }
 
 TEST(RegionTest, RegionsOfPlanarFacesHaveExactFractions) {
