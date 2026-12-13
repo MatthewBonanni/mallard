@@ -23,6 +23,7 @@
 #include "comm.h"
 #include "data_paths.h"
 #include "exact_riemann.h"
+#include "gmsh_fixtures.h"
 #include "input.h"
 #include "riemann_solver.h"
 #include "solver.h"
@@ -141,14 +142,30 @@ std::unique_ptr<Solver> make_solver(const std::string & input) {
     return solver;
 }
 
-/** @brief Periodic Euler box [0, 1]^d of n^d cells (triangles, tetrahedra) with a smooth vortical field. */
+/**
+ * @brief Periodic Euler box [0, 1]^d with a smooth vortical field: n^d cells
+ *        (triangles, tetrahedra), or the mesh file mesh_file.
+ */
 std::string euler_box(const uint32_t n, const std::string & numerics, const std::string & reconstruction,
-                      const std::string & initial) {
+                      const std::string & initial, const std::string & mesh_file = "") {
     std::ostringstream s;
-    s << "[run]\nn_steps = 10\ncfl = 0.5\n[mesh]\ntype = \"" << (N_DIM == 2 ? "cartesian_tri" : "cartesian_tet")
-      << "\"\nNx = " << n << "\nNy = " << n << "\nLx = 1.0\nLy = 1.0\n"
-      << (N_DIM == 3 ? "Nz = " + std::to_string(n) + "\nLz = 1.0\n[[periodic]]\nzones = [\"back\", \"front\"]\n" : "")
-      << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+    s << "[run]\nn_steps = 10\ncfl = 0.5\n[mesh]\n";
+    if (mesh_file.empty()) {
+        s << "type = \"" << (N_DIM == 2 ? "cartesian_tri" : "cartesian_tet") << "\"\nNx = " << n << "\nNy = " << n
+          << "\nLx = 1.0\nLy = 1.0\n" << (N_DIM == 3 ? "Nz = " + std::to_string(n) + "\nLz = 1.0\n" : "");
+    } else {
+        s << "type = \"file\"\nfilename = \"" << mesh_file << "\"\n";
+    }
+    // A mesh file's periodic zones need their translation
+    const auto shift = [&](const int d) {
+        if (mesh_file.empty()) return std::string();
+        std::string t = "translation = [";
+        for (int i = 0; i < static_cast<int>(N_DIM); i++) t += std::string(i ? ", " : "") + (i == d ? "1.0" : "0.0");
+        return t + "]\n";
+    };
+    s << (N_DIM == 3 ? "[[periodic]]\nzones = [\"back\", \"front\"]\n" + shift(2) : "")
+      << "[[periodic]]\nzones = [\"left\", \"right\"]\n" << shift(0) << "[[periodic]]\nzones = [\"bottom\", \"top\"]\n"
+      << shift(1)
       << "[initialize]\ntype = \"analytical\"\n" << initial
       << "[numerics]\nriemann_solver = \"HLLC\"\n" << numerics << "[numerics.face_reconstruction]\n" << reconstruction
       << "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n"
@@ -222,6 +239,28 @@ TEST(EntropyFlux, CellAverageRanochaFluxProducesNoEntropyOnAPeriodicMesh) {
     reconstructed->run();
     const auto [rec_rate, rec_scale] = entropy_rate(*reconstructed);
     EXPECT_GT(std::abs(rec_rate), 1e-6 * rec_scale);
+}
+
+TEST(EntropyFlux, CellAverageFluxConservesEntropyOnAJitteredMixedMeshAndDissipationDissipatesIt) {
+    // Quadrilaterals and triangles in 2D, hexahedra and prisms in 3D, every
+    // interior node displaced: faces of several quadrature rules and
+    // non-orthogonal normals, which the identity holds through only if each
+    // face's weights sum to its area and both cells see the same normal
+    const std::string mesh = N_DIM == 2
+                                 ? write_temp_shared("mallard_entropy_mixed.msh", jittered_mixed_mesh(12))
+                                 : write_temp_shared("mallard_entropy_mixed.msh", jittered_periodic_mesh_3d(5, 0.2));
+    const std::string teno = "type = \"TENO\"\norder = 3\n";
+    auto ec = make_solver(euler_box(0, CENTRAL + "two_point = \"ranocha\"\n", teno, VORTICAL, mesh));
+    ec->run();
+    const auto [rate, scale] = entropy_rate(*ec);
+    EXPECT_GT(scale, 1.0);
+    EXPECT_NEAR(rate, 0.0, precision_tol<double>(1e-12, 1e-5) * scale);
+    auto es = make_solver(euler_box(0, "convective_flux = \"hybrid\"\n[numerics.hybrid]\n"
+                                       "dissipation = \"entropy_stable\"\nupwind_floor = 1.0\n",
+                                    teno, VORTICAL, mesh));
+    es->run();
+    const auto [es_rate, es_scale] = entropy_rate(*es);
+    EXPECT_LT(es_rate, -1e-4 * es_scale);
 }
 
 TEST(EntropyFlux, RanochaFluxKeepsPressureAndVelocityUniformAcrossDensityWaves) {

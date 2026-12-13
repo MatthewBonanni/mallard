@@ -55,13 +55,15 @@ def _search_dirs():
     # An install tree: PREFIX/share/mallard/tools/mallard
     prefix = os.path.join(here, "..", "..", "..", "..")
     dirs += [os.path.join(prefix, "lib"), os.path.join(prefix, "lib64")]
+    # A wheel's own libraries, in the package
+    dirs.append(here)
     return [os.path.normpath(d) for d in dirs]
 
 
 @functools.lru_cache(maxsize=None)
 def libraries():
     """The libraries found, 2D first: MALLARD_LIBRARY (paths separated by os.pathsep), else next to the
-    mallard executable and in the install tree this package belongs to."""
+    mallard executable, in the install tree this package belongs to, and in the package (a wheel's)."""
     if os.environ.get("MALLARD_LIBRARY"):
         paths = os.environ["MALLARD_LIBRARY"].split(os.pathsep)
     else:
@@ -74,8 +76,8 @@ def libraries():
                     break
     libs = sorted((Library(p) for p in paths if p), key=lambda lib: lib.dim)
     if not libs:
-        raise RuntimeError("no libmallard2d or libmallard3d found: build Mallard with -DMallard_ENABLE_PYTHON=ON, "
-                           "and put its mallard on PATH or set MALLARD_LIBRARY to the library's path")
+        raise RuntimeError("No Mallard library found. Install the wheel (`uv pip install mallard-python`, which "
+                           "includes it), or put an installed Mallard's `mallard` on PATH, or set MALLARD_LIBRARY.")
     return libs
 
 
@@ -83,5 +85,7 @@ def executable(required=True):
     """The mallard executable: MALLARD_EXECUTABLE, else mallard on PATH."""
     exe = os.environ.get("MALLARD_EXECUTABLE") or shutil.which("mallard")
     if not exe and required:
-        raise RuntimeError("no mallard executable: put it on PATH or set MALLARD_EXECUTABLE")
+        raise RuntimeError("Mallard's solver is not installed: `uv pip install mallard-solver` (or see "
+                           "https://matthewbonanni.github.io/mallard/docs/installation/). If it is installed "
+                           "elsewhere, put its `mallard` on PATH or set MALLARD_LIBRARY / MALLARD_EXECUTABLE.")
     return exe
