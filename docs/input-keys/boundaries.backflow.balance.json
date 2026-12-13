@@ -1,7 +1,8 @@
 {
  "description": "Not taken here: the flow that re-enters has one composition, given in full by `X` or `Y`",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#re-entering-flow-backflow",
  "set_in": []

@@ -1,0 +1,9 @@
+{
+ "description": "Not taken here: the gas blown in has one composition, given in full by `X` or `Y`",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#blowing-and-suction-transpiration",
+ "set_in": []
+}

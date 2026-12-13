@@ -10,6 +10,7 @@
  "set_in": [
   "tools/dev/catalog_inputs/2d/mixture_backflow.toml",
   "tools/dev/catalog_inputs/2d/outlet_backflow.toml",
+  "tools/dev/catalog_inputs/3d/mixture_backflow.toml",
   "tools/dev/catalog_inputs/3d/outlet_backflow.toml"
  ],
  "type": "number"

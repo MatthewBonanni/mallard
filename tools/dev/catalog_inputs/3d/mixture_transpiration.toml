@@ -8,11 +8,16 @@ n_steps = 1
 type = "cartesian"
 Nx = 4
 Ny = 8
-Nz = 2
+Nz = 4
 Lx = 0.002
 Ly = 0.01
 Lz = 0.001
-periodic = ["x", "z"]
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["back", "front"]
 
 [initialize]
 p = 101325.0

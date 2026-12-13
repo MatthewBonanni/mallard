@@ -1,0 +1,15 @@
+{
+ "description": "Mass flux [kg/(m^2 s)] or its total over the entry's faces [kg/s; per unit depth in 2D], positive to blow gas in, negative to draw it out; numbers (one required)",
+ "dimension": "mass flow (kg s^-1)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#blowing-and-suction-transpiration",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/wall_transpiration.toml",
+  "tools/dev/catalog_inputs/3d/wall_transpiration.toml"
+ ],
+ "type": "number"
+}
