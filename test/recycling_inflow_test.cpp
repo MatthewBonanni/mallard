@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "solver.h"
+#include "step_graph_guard.h"
 #include "test_fixtures.h"
 
 namespace {
@@ -144,6 +145,38 @@ TEST(RecyclingInflowTest, RescalingSetsTheInletsThickness) {
     EXPECT_NEAR(delta, delta_in, 1.0 / NY);
     // Below the edge the thinner layer is faster than the plane at the same height
     EXPECT_GT(m[NY / 8], std::tanh(2.6467 * y[NY / 8] / 0.5));
+}
+
+// Steps queued in step graphs (uncaptured off CUDA) match steps taken one at a time, bit for bit, and their
+// capture records no host work. Fails if the plane's sampling or rescaling leaves the device or reads the host
+TEST(RecyclingInflowTest, StepGraphsMatchStepsOneAtATime) {
+    std::vector<std::vector<rtype>> states;
+    for (const int queue : {0, 3}) {
+        std::string input = recycling_box("distance = 1.03\nthickness = 0.25\n",
+                                          vector_of("tanh(2.6467 * y / 0.5) * (1 + 0.05 * sin(12 * z + 3 * x))",
+                                                    "0.02 * sin(7 * x)", "0.01 * cos(5 * y)"));
+        input.replace(input.find("n_steps = 1\n"), 12, "n_steps = 6\nstep_queue = " + std::to_string(queue) + "\n");
+        const StepGraphGuard guard;
+        Solver solver;
+        solver.set_distributed(false);
+        solver.set_uncaptured_step_graphs(queue > 0);
+        solver.init(parse_toml(input));
+        solver.run();
+        if (queue > 0) {
+            EXPECT_TRUE(solver.step_graph_unsupported().empty()) << solver.step_graph_unsupported();
+            EXPECT_GT(guard.captures(), 0u);
+            EXPECT_GT(solver.get_queued_steps(), 0u);
+            for (const std::string & v : guard.violations()) ADD_FAILURE() << "in a step graph's capture: " << v;
+        }
+        solver.copy_device_to_host();
+        std::vector<rtype> state;
+        for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+            for (uint8_t v = 0; v < N_CONSERVATIVE; v++) state.push_back(solver.h_conservatives(c, v));
+        }
+        states.push_back(state);
+    }
+    ASSERT_EQ(states[0].size(), states[1].size());
+    for (size_t i = 0; i < states[0].size(); i++) ASSERT_EQ(states[0][i], states[1][i]) << i;
 }
 
 TEST(RecyclingInflowTest, InvalidInputIsRejected) {

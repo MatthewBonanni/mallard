@@ -74,10 +74,12 @@ class RecyclingInflow {
         /**
          * @brief The targets of the inlet's faces from the state `solution`
          *        (conservatives of a single gas), into target and target_next
-         *        (the same: the recycled plane has no known future).
+         *        (the same: the recycled plane has no known future). On
+         *        several ranks the plane is summed on the device (NCCL if
+         *        use_nccl), so the step graph captures it.
          */
         void fill(const StateView & solution, const Kokkos::View<rtype *[N_DIM]> & target,
-                  const Kokkos::View<rtype *[N_DIM]> & target_next) const;
+                  const Kokkos::View<rtype *[N_DIM]> & target_next, bool use_nccl) const;
 
         std::string summary() const { return summary_; }
 

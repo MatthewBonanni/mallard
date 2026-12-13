@@ -15,10 +15,10 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
-#include <span>
 #include <sstream>
 
 #include "comm.h"
+#include "device_comm.h"
 #include "log.h"
 #include "mesh.h"
 
@@ -250,7 +250,7 @@ RecyclingInflow::RecyclingInflow(const Settings & settings, const Mesh & mesh, c
 }
 
 void RecyclingInflow::fill(const StateView & solution, const Kokkos::View<rtype *[N_DIM]> & target,
-                           const Kokkos::View<rtype *[N_DIM]> & target_next) const {
+                           const Kokkos::View<rtype *[N_DIM]> & target_next, const bool use_nccl) const {
     const Kokkos::View<int32_t *> cell = plane_cell;
     const Kokkos::View<rtype *[N_DIM]> u = plane_u;
     gated::parallel_for("recycling_sample", cell.extent(0), KOKKOS_LAMBDA(const uint32_t p) {
@@ -258,10 +258,8 @@ void RecyclingInflow::fill(const StateView & solution, const Kokkos::View<rtype 
         FOR_I_DIM u(p, i) = c >= 0 ? solution(c, 1 + i) / solution(c, 0) : 0.0_r;
     });
     if (distributed) {
-        // Each point has one owner: the sum is its value on every rank
-        auto h_u = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), u);
-        comm::allreduce(std::span<rtype>(h_u.data(), h_u.size()), comm::Op::SUM);
-        Kokkos::deep_copy(u, h_u);
+        // Each point has one owner and zeros elsewhere: the sum is its value, exactly, on every rank
+        comm::allreduce_device(Kokkos::View<rtype *>(u.data(), u.span()), comm::Op::SUM, use_nccl);
     }
     const Kokkos::View<int32_t *> chars = face_char;
     const Kokkos::View<uint32_t *> point = face_point;

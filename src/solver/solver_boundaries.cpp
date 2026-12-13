@@ -778,7 +778,8 @@ void Solver::update_boundary_states(const rtype t_eval, const rtype c, const Sta
     update_boundary_fields(t_eval, c);
     update_inflow(t_eval, c);
     for (const RecyclingInflow & r : recycling_inlets) {
-        r.fill(solution.data() ? solution : conservatives, boundary_data.char_target, boundary_data.char_target_next);
+        r.fill(solution.data() ? solution : conservatives, boundary_data.char_target, boundary_data.char_target_next,
+               halo.uses_nccl());
     }
 }
 
