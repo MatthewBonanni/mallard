@@ -374,6 +374,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the coefficient 1.615 of the `"saffman_lift"` force.
 - <a id="saffman-1965"></a>P. G. Saffman, The lift on a small sphere in a slow shear flow, *J. Fluid Mech.* 22, 385–400 (1965). [doi:10.1017/S0022112065000824](https://doi.org/10.1017/S0022112065000824)
   Used in: the `"saffman_lift"` force of solid particles.
+- <a id="talbot-1980"></a>L. Talbot, R. K. Cheng, R. W. Schefer and D. R. Willis, Thermophoresis of particles in a heated boundary layer, *J. Fluid Mech.* 101, 737–758 (1980). [doi:10.1017/S0022112080001905](https://doi.org/10.1017/S0022112080001905)
+  Used in: the `"thermophoresis"` force of solid particles (`src/particles/particle_forces.h`).
 - <a id="ranz-marshall-1952"></a>W. E. Ranz and W. R. Marshall, Evaporation from drops, *Chem. Eng. Prog.* 48, 141–146 and 173–180 (1952).
   Used in: the Nusselt number of the heat transfer of solid particles (`specific_heat` in `[particles]`), and the Sherwood and Nusselt numbers of evaporating droplets.
 - <a id="abramzon-sirignano-1989"></a>B. Abramzon and W. A. Sirignano, Droplet vaporization model for spray combustion calculations, *Int. J. Heat Mass Transfer* 32, 1605–1618 (1989). [doi:10.1016/0017-9310(89)90043-4](https://doi.org/10.1016/0017-9310(89)90043-4)
@@ -401,6 +403,8 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the forces on a particle that Mallard leaves out, and their magnitudes.
 - <a id="haselbacher-2007"></a>A. Haselbacher, F. M. Najjar and J. P. Ferry, An efficient and robust particle-localization algorithm for unstructured grids, *J. Comput. Phys.* 225, 2198–2213 (2007). [doi:10.1016/j.jcp.2007.03.018](https://doi.org/10.1016/j.jcp.2007.03.018)
   Used in: the location of particles by walking across faces (`Walker`, `src/particles/particles.h`).
+- <a id="ireland-2016"></a>P. J. Ireland, A. D. Bragg and L. R. Collins, The effect of Reynolds number on inertial particle dynamics in isotropic turbulence. Part 1. Simulations without gravitational effects, *J. Fluid Mech.* 796, 617–658 (2016). [doi:10.1017/jfm.2016.238](https://doi.org/10.1017/jfm.2016.238)
+  Used in: `examples/particle_clustering` and its `particle_clustering.py` (the exponent c1 of the particles' radial distribution function against the Stokes number, `examples/particle_clustering/reference/ireland2016_c1.csv`, read from figure 22(b)).
 
 ## Derived output fields
 

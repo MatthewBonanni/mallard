@@ -38,6 +38,7 @@
 #include "expression.h"
 #include "interfaces.h"
 #include "json.h"
+#include "liquid_library.h"
 #include "output_reader.h"
 
 #ifdef Mallard_HAS_HDF5
@@ -1194,9 +1195,10 @@ TEST(CliTest, VersionJsonGivesTheBuildAndTheSchemaOfEveryInterface) {
     EXPECT_EQ(v["schema"].string, "mallard-capabilities");
     EXPECT_EQ(v["mallard"]["version"].string, mallard_version());
     EXPECT_EQ(v["build"]["dim"].number, Mallard_DIM);
-    for (const char * key : {"precision", "backend", "host_backend", "mpi", "gpu_aware_mpi", "nccl", "hdf5", "cgns", "zlib"}) {
+    for (const char * key : {"precision", "backend", "host_backend", "mpi", "gpu_aware_mpi", "nccl", "hdf5", "coolprop", "cgns", "zlib"}) {
         EXPECT_TRUE(v["build"].has(key)) << key;
     }
+    EXPECT_EQ(v["build"]["coolprop"].boolean, particles::coolprop_available());
     const auto & dims = v["dimensions"].array;
     EXPECT_TRUE(std::any_of(dims.begin(), dims.end(), [](const json::Value & d) { return d.number == Mallard_DIM; }));
     const json::Value & interfaces = v["interfaces"];
@@ -2043,6 +2045,17 @@ TEST(CliTest, TableCheckReadsTablesAsARunDoes) {
     const Result f32 = run({"table", "check", source_dir() + "/test/data/flamelet/fixture_fpv_f32.h5", "--format", "json"});
     ASSERT_EQ(f32.status, 0) << f32.err;
     EXPECT_EQ(json::parse(f32.out)["table"]["precision"].string, "float32");
+    EXPECT_TRUE(t["flame"].is_null());
+    EXPECT_TRUE(t["flammability"].is_null());
+
+    const Result fpi = run({"table", "check", source_dir() + "/test/data/flamelet/fixture_fpi.h5", "--format", "json"});
+    ASSERT_EQ(fpi.status, 0) << fpi.err;
+    const json::Value premixed = json::parse(fpi.out)["table"];
+    EXPECT_EQ(premixed["model"].string, "fpi");
+    EXPECT_EQ(premixed["flame"].string, "free");
+    ASSERT_EQ(premixed["flammability"].array.size(), 2u);
+    EXPECT_EQ(premixed["flammability"].array[0].number, 0.05);
+    EXPECT_EQ(premixed["flammability"].array[1].number, 0.8);
 
     const Result text = run({"table", "check", fixture});
     EXPECT_EQ(text.status, 0) << text.err;
