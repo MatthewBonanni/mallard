@@ -46,7 +46,7 @@ for file in "$work/expression/solut/"*; do
 done
 test "$n" -gt 0 || { echo "mallard -i wrote no files in solut/"; exit 1; }
 echo "the plugin's source and its expression wrote the same $n files, bit for bit"
-sed 's/^radius = 0.1$/radius = 0.1\nradiuss = 0.2/' "$work/plugin/input.toml" > "$work/plugin/misspelled.toml"
+awk '{ print } /^radius = 0.1$/ { print "radiuss = 0.2" }' "$work/plugin/input.toml" > "$work/plugin/misspelled.toml"
 if (cd "$work/plugin" && "$prefix/bin/mallard" check misspelled.toml > "$work/check.txt" 2>&1); then
     cat "$work/check.txt"
     echo "mallard check accepted a key the plugin does not read"
