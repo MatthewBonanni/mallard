@@ -54,6 +54,7 @@ set(MALLARD_TEST_SOURCES
     remap_test.cpp
     les_test.cpp
     entropy_flux_test.cpp
+    mixture_entropy_flux_test.cpp
     numerics_preset_test.cpp
     tfles_test.cpp
     check_test.cpp
@@ -92,6 +93,7 @@ set(MALLARD_TEST_SOURCES
     particle_output_test.cpp
     particle_crossings_test.cpp
     particle_trajectories_test.cpp
+    particle_sort_test.cpp
     particles_breakup_test.cpp
     particles_coupling_test.cpp
     particles_evaporation_test.cpp
@@ -150,7 +152,8 @@ set_target_properties(mallard-test PROPERTIES OUTPUT_NAME mallard-test${Mallard_
 # The compiled expressions round every operation on its own, and so must their hand-written references
 mallard_no_contraction(kexpr_test.cpp)
 # They inline the Riemann solvers, which src/CMakeLists.txt compiles without contraction
-mallard_no_contraction(riemann_solver_test.cpp riemann3d_test.cpp mixture_test.cpp teno3d_test.cpp entropy_flux_test.cpp)
+mallard_no_contraction(riemann_solver_test.cpp riemann3d_test.cpp mixture_test.cpp teno3d_test.cpp entropy_flux_test.cpp
+                       mixture_entropy_flux_test.cpp)
 target_include_directories(mallard-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(mallard-test PRIVATE MALLARD_EXECUTABLE="$<TARGET_FILE:mallard>")
 add_dependencies(mallard-test mallard)

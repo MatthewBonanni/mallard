@@ -1,0 +1,16 @@
+{
+ "default": "\"area\"",
+ "description": "How the faces of boundary zones share the parcels: `\"area\"` (uniformly over the faces), or `\"mass_flux\"` (in proportion to the gas's inflow `rho u . n` times the area of each, recomputed every step; none where the gas leaves, by area where none enters), default `\"area\"`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesinjectors",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml"
+ ],
+ "type": "string",
+ "values": [
+  "area",
+  "mass_flux"
+ ]
+}
