@@ -84,7 +84,7 @@ def figure(data, case):
         for ax in axes:
             ax.xaxis.set_minor_formatter(NullFormatter())
             ax.yaxis.set_minor_formatter(NullFormatter())
-        axes[0].legend(loc="lower left", fontsize=10.5)
+        axes[1].legend(*axes[0].get_legend_handles_labels(), loc="lower left", fontsize=10.5)
         fig.suptitle(spec["title"], fontsize=14)
         fig.tight_layout()
         return fig

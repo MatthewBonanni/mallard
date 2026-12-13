@@ -1,0 +1,123 @@
+# The Shu-Osher problem of the validation page: `mallard validate shu_osher` runs examples/shu_osher at four
+# resolutions with RHLL and HLLC and compares the density with a fine 1D WENO5 reference computed by the
+# script (docs/guide/validation.md).
+[[case]]
+name = "shu_osher"
+title = "Shu-Osher problem"
+validates = "TENO-E 5 on a Mach 3 shock running into an entropy wave: the small-scale waves behind the shock, with the RHLL and HLLC Riemann solvers"
+reference = "1D WENO5-JS (characteristic-wise, SSP-RK3) on 12,800 cells, computed by the case's script"
+reference_kind = "code"
+tags = ["shocks"]
+dim = 2
+cost = "about 9 minutes on 2 CPU threads, most of it the reference"
+cpu_minutes = 10
+docs = ["validation.md#shu-osher-problem"]
+post = [["shu_osher.py"]]
+
+[[case.metric]]
+name = "rhll_l1_200"
+quantity = "L1 density difference from the reference, RHLL, 200 cells"
+max = 0.726
+
+[[case.metric]]
+name = "rhll_l1_400"
+quantity = "L1 density difference from the reference, RHLL, 400 cells"
+max = 0.22
+
+[[case.metric]]
+name = "rhll_l1_800"
+quantity = "L1 density difference from the reference, RHLL, 800 cells"
+max = 0.099
+
+[[case.metric]]
+name = "rhll_l1_1600"
+quantity = "L1 density difference from the reference, RHLL, 1600 cells"
+max = 0.0473
+
+[[case.metric]]
+name = "hllc_l1_200"
+quantity = "L1 density difference from the reference, HLLC, 200 cells"
+max = 0.715
+
+[[case.metric]]
+name = "hllc_l1_400"
+quantity = "L1 density difference from the reference, HLLC, 400 cells"
+max = 0.231
+
+[[case.metric]]
+name = "hllc_l1_800"
+quantity = "L1 density difference from the reference, HLLC, 800 cells: the grid-aligned shock instability, which keeps HLLC from converging beyond 400 cells"
+min = 0.2
+max = 1.0
+
+[[case.metric]]
+name = "hllc_l1_1600"
+quantity = "L1 density difference from the reference, HLLC, 1600 cells: the grid-aligned shock instability, which keeps HLLC from converging beyond 400 cells"
+min = 0.2
+max = 1.0
+
+[[case.metric]]
+name = "hllc_row_spread_800"
+quantity = "Largest density difference between the strip's rows, HLLC, 800 cells: the grid-aligned shock instability (its L1 error depends on round-off, its spread does not)"
+min = 0.5
+
+[[case.metric]]
+name = "rhll_row_spread_800"
+quantity = "Largest density difference between the strip's rows, RHLL, 800 cells: the flow stays one-dimensional"
+max = 0.1
+
+[[case.metric]]
+name = "hllc_row_spread_1600"
+quantity = "Largest density difference between the strip's rows, HLLC, 1600 cells: the grid-aligned shock instability (its L1 error depends on round-off, its spread does not)"
+min = 0.5
+
+[[case.metric]]
+name = "rhll_row_spread_1600"
+quantity = "Largest density difference between the strip's rows, RHLL, 1600 cells: the flow stays one-dimensional"
+max = 0.1
+
+[case.reduced]
+cost = "a few minutes on 2 CPU threads"
+cpu_minutes = 8
+post = [["shu_osher.py", "--reduced"]]
+
+[[case.reduced.metric]]
+name = "rhll_l1_200"
+quantity = "L1 density difference from the reference, RHLL, 200 cells"
+max = 0.726
+
+[[case.reduced.metric]]
+name = "rhll_l1_400"
+quantity = "L1 density difference from the reference, RHLL, 400 cells"
+max = 0.22
+
+[[case.reduced.metric]]
+name = "rhll_l1_800"
+quantity = "L1 density difference from the reference, RHLL, 800 cells"
+max = 0.099
+
+[[case.reduced.metric]]
+name = "hllc_l1_200"
+quantity = "L1 density difference from the reference, HLLC, 200 cells"
+max = 0.715
+
+[[case.reduced.metric]]
+name = "hllc_l1_400"
+quantity = "L1 density difference from the reference, HLLC, 400 cells"
+max = 0.231
+
+[[case.reduced.metric]]
+name = "hllc_l1_800"
+quantity = "L1 density difference from the reference, HLLC, 800 cells: the grid-aligned shock instability, which keeps HLLC from converging beyond 400 cells"
+min = 0.2
+max = 1.0
+
+[[case.reduced.metric]]
+name = "hllc_row_spread_800"
+quantity = "Largest density difference between the strip's rows, HLLC, 800 cells: the grid-aligned shock instability (its L1 error depends on round-off, its spread does not)"
+min = 0.5
+
+[[case.reduced.metric]]
+name = "rhll_row_spread_800"
+quantity = "Largest density difference between the strip's rows, RHLL, 800 cells: the flow stays one-dimensional"
+max = 0.1
