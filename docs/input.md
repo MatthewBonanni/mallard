@@ -2370,6 +2370,16 @@ pieces write faster beyond a few ranks (2.1M hexahedra, 16 ranks: 115 ms per
 HDF5 snapshot against 72 ms, 1 rank: 140 ms against 1.1 s). VTU output remains
 the simpler choice for small runs. The [Python package](guide/python.md) reads the files (`mallard.open`).
 
+## `[[plugin_outputs]]`
+
+Outputs of [plugins](guide/plugins.md#outputs) the input loads (`plugins`):
+host code called on every rank when due, at the start and at the run's end.
+
+| Key | Description |
+|---|---|
+| `type` | An output type of a plugin the input loads (required); the entry's other keys are the plugin's |
+| `interval` / `time_interval` | Call it every this many steps / this much simulation time (exactly one). With `time_interval` the time step is shortened to land on each call's time |
+
 ## `mallard reactor`
 
 `mallard reactor -i input.toml` integrates one adiabatic, constant-volume

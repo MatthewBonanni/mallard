@@ -1,6 +1,7 @@
 // A Mallard plugin: the source type heat_blob, a Gaussian heat release q = rate exp(-|x - center|^2 / radius^2),
 // the boundary type ramped_inflow, a state entering normal to the boundary at speed (1 + ramp t), and the SGS
-// model strain, Smagorinsky's operator sqrt(2 S:S) (the start of a model of your own).
+// model strain, Smagorinsky's operator sqrt(2 S:S) (the start of a model of your own), and the output energy_log,
+// a CSV of the kinetic and total energy in the domain.
 // Build it against an installed Mallard (CMakeLists.txt), then name it in the input:
 //   plugins = ["build/libheat_blob.so"]
 //   [[sources]]
@@ -17,7 +18,14 @@
 //   [les]
 //   model = "strain"
 //   C = 0.17
+//   [[plugin_outputs]]
+//   type = "energy_log"
+//   interval = 10
+//   file = "energy.csv"
 #include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -26,7 +34,9 @@
 using mallard::plugin::Cell;
 using mallard::plugin::Exterior;
 using mallard::plugin::Face;
+using mallard::plugin::ExecutionSpace;
 using mallard::plugin::Keys;
+using mallard::plugin::OutputContext;
 using mallard::plugin::Rates;
 using mallard::plugin::SubgridCell;
 using mallard::plugin::Real;
@@ -97,8 +107,47 @@ struct Strain {
     }
 };
 
+// Host code, called on every rank when due and at the run's end: may keep state and write files. Each rank writes
+// its own cells' sums (file.r<rank> with several ranks); MPI_Allreduce on MPI_Comm_f2c(context.comm) would total them
+struct EnergyLog {
+    std::string file;
+    std::ofstream out;
+    uint64_t last_step = std::numeric_limits<uint64_t>::max();
+
+    explicit EnergyLog(Keys & keys) : file(keys.string("file")) {}
+
+    void operator()(const OutputContext & context) {
+        if (context.last && context.step == last_step) return;  // written at this step already
+        if (!out.is_open()) {
+            out.open(context.n_ranks > 1 ? file + ".r" + std::to_string(context.rank) : file);
+            out << "step,t,kinetic_energy,total_energy\n";
+            out.precision(17);
+        }
+        const auto U = context.U;
+        const Real * volume = context.volume;
+        double kinetic = 0.0, total = 0.0;
+        Kokkos::parallel_reduce(
+            "energy_log", Kokkos::RangePolicy<ExecutionSpace, Kokkos::IndexType<uint32_t>>(0u, context.n_cells),
+            KOKKOS_LAMBDA(const uint32_t c, double & k, double & e) {
+                double m2 = 0.0;
+                for (int d = 0; d < dim; d++) {
+                    const double m = static_cast<double>(U(c, static_cast<size_t>(1 + d)));
+                    m2 += m * m;
+                }
+                const double V = static_cast<double>(volume[c]);
+                k += 0.5 * m2 / static_cast<double>(U(c, 0)) * V;
+                e += static_cast<double>(U(c, dim + 1)) * V;
+            },
+            kinetic, total);
+        out << context.step << ',' << context.t << ',' << kinetic << ',' << total << '\n';
+        out.flush();
+        last_step = context.step;
+    }
+};
+
 MALLARD_PLUGIN("heat_blob", "1.0.0", registry) {
     registry.source<HeatBlob>("heat_blob", "Gaussian heat release: rate exp(-|x - center|^2 / radius^2)");
     registry.boundary<RampedInflow>("ramped_inflow", "inflow normal to the boundary at speed (1 + ramp t)");
     registry.subgrid_model<Strain>("strain", "Smagorinsky's operator sqrt(2 S:S)");
+    registry.output<EnergyLog>("energy_log", "kinetic and total energy in the domain, a CSV row per call");
 }

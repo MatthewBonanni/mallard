@@ -125,6 +125,7 @@ void Solver::start_run() {
                 copy_device_to_host();
                 const snapshot_block::Reason reason(snapshot_block::reason::START);
                 write_data(true);
+                write_plugin_outputs(false);
                 write_probes();
                 write_particle_trajectories();
                 update_convergence();
@@ -244,6 +245,7 @@ int Solver::finish_run() {
         probes.finish(step, t);
         copy_device_to_host();
         write_data(true);
+        write_plugin_outputs(true);
         const snapshot_block::Reason reason(snapshot_block::reason::STOP);
         const std::string restart_file =
             control_stop.empty() && trigger_stop.empty() ? std::string() : write_restarts();
@@ -298,6 +300,7 @@ void Solver::after_step(const Kokkos::Timer & step_timer, const double capture_b
     update_convergence();
     act_on_triggers();
     write_data();
+    write_plugin_outputs(false);
     if (checkpoint_requested) write_checkpoint();
     t_wall_output += output_timer.seconds();
     // The last row comes after the end's own output
@@ -334,6 +337,9 @@ bool Solver::state_needed() const {
     if (!stop_reason().empty() || checkpoint_requested || step % check_interval == 0) return true;
     for (const auto & writer : data_writers) {
         if (writer->due(step, t)) return true;
+    }
+    for (const auto & output : plugin_outputs) {
+        if (output.clock.due(step, t)) return true;
     }
     for (const auto & monitor : force_monitors) {
         if (step % monitor.interval == 0) return true;

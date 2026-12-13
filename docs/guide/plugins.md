@@ -1,10 +1,11 @@
 # Plugins
 
-A plugin adds source terms, boundary conditions and SGS models to Mallard
-without changing it. A later release adds output hooks. A plugin is a
+A plugin adds source terms, boundary conditions, SGS models and outputs to
+Mallard without changing it. A plugin is a
 small C++ shared library that you build against an installed Mallard. The
 input names it, and its types work like the built-in ones: a `[[sources]]`
-or `[[boundaries]]` entry with its `type`, or `[les] model`. The plugin's per-cell and
+`[[boundaries]]` or `[[plugin_outputs]]` entry with its `type`, or
+`[les] model`. The plugin's per-cell and
 per-face code runs in a kernel on the device, so plugin types are as fast as
 built-in ones on CPUs and GPUs, and they keep steps in CUDA graphs.
 
@@ -175,6 +176,57 @@ C = 0.17
 - `dynamic = true` is an input error: the dynamic procedure test-filters the
   operator inside Mallard's kernels, which a plugin's model cannot join.
 
+## Outputs
+
+An output is host code that Mallard calls on every rank at the start, every
+`interval` steps (or `time_interval` of simulated time), and at the run's end:
+for in-situ analysis, custom files, or coupling to another program. Unlike the
+other types it may keep state, allocate, write files and call MPI. The
+example's `energy_log` writes the kinetic and total energy in the domain:
+
+```cpp
+struct EnergyLog {
+    std::string file;
+    std::ofstream out;
+
+    explicit EnergyLog(Keys & keys) : file(keys.string("file")) {}
+
+    void operator()(const OutputContext & context) {
+        if (!out.is_open()) out.open(file);
+        const auto U = context.U;
+        const Real * volume = context.volume;
+        double total = 0.0;
+        Kokkos::parallel_reduce("energy_log", Kokkos::RangePolicy<ExecutionSpace>(0, context.n_cells),
+            KOKKOS_LAMBDA(const int c, double & e) { e += U(c, dim + 1) * volume[c]; }, total);
+        out << context.step << ',' << context.t << ',' << total << '\n';
+    }
+};
+
+MALLARD_PLUGIN("heat_blob", "1.0.0", registry) {
+    registry.output<EnergyLog>("energy_log", "total energy in the domain, a CSV row per call");
+}
+```
+
+```toml
+[[plugin_outputs]]
+type = "energy_log"
+interval = 10
+file = "energy.csv"
+```
+
+- **`OutputContext`** gives the step and time, `last` (the call at the run's
+  end, which may follow a due call at the same step), and this rank's owned
+  cells: the conservative state `U`, the partial densities `rhoY` of
+  mixtures, the centroids `x` and the `volume`s, in the device's memory. Read
+  them with your own kernels, as above, or copy them to the host. For a single
+  gas it also gives `R` and `gamma`.
+- **MPI:** `rank`, `n_ranks`, and `comm`, the run's communicator as a Fortran
+  handle (`MPI_Comm_f2c(context.comm)`), so the plugin's MPI headers need not
+  be Mallard's. Every rank is called at the same steps; make the same
+  collective calls on each.
+- Mallard fences the device before the call, and the call is outside step
+  graphs: the steps around it stay captured.
+
 ## Building a plugin
 
 Build Mallard and install it (`cmake --install build --prefix <prefix>`).
@@ -217,7 +269,7 @@ The run records each plugin's path, name, version and SHA-256 with the files
 it read (the run log's start record and the run block of every output), so
 the outputs show which build of the plugin made them. A restart loads the
 plugins again from its input. Plugin sources and boundary conditions hold no
-state of their own.
+state of their own; an output that keeps state keeps its own files.
 
 Sources and SGS models act on each rank's own cells, boundary conditions on its
 own faces. A
@@ -237,4 +289,5 @@ types do.
 
 The design is in [Plugins](../design/plugins.md); the keys in
 [`plugins`](../input.md#top-level-keys), [`[[sources]]`](../input.md#sources) and
-[`[[boundaries]]`](../input.md#boundaries) and [`[les]`](../input.md#les).
+[`[[boundaries]]`](../input.md#boundaries), [`[les]`](../input.md#les) and
+[`[[plugin_outputs]]`](../input.md#plugin_outputs).

@@ -39,6 +39,7 @@ rtype Solver::next_target_time(const bool unstaged) const {
     for (const auto & writer : data_writers) {
         if (!(unstaged && staged_outputs)) t_target = std::min(t_target, writer->next_time());
     }
+    for (const auto & output : plugin_outputs) t_target = std::min(t_target, output.clock.next_time());
     return std::min(t_target, probes.next_time(unstaged));
 }
 

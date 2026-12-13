@@ -135,6 +135,7 @@ add_library(MallardCore STATIC
     solver/solver_flamelet.cpp
     solver/solver_mixture.cpp
     solver/solver_les.cpp
+    solver/solver_plugin_outputs.cpp
     solver/solver_wall_model.cpp
     solver/solver_rhs.cpp
     solver/solver_convective_flux.cpp
