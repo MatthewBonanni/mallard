@@ -1161,6 +1161,8 @@ p = 101325.0
 backflow = { T = 300.0 }  # stagnation temperature of the flow that re-enters [K]
 ```
 
+*Used in:* no example yet.
+
 On faces where the flow re-enters (the interior's normal velocity points
 into the domain), the outlet becomes an inlet from a reservoir at rest at
 the back pressure (with `average`, each face's shifted pressure) and the
