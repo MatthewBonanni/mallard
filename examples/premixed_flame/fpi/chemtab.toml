@@ -1,0 +1,26 @@
+# chemtab: FPI table of premixed hydrogen-air flames, unity Lewis number
+[mechanism]
+file = "h2o2.yaml"
+
+[streams.fuel]
+X = { H2 = 1.0 }
+T = 300.0
+
+[streams.oxidizer]
+X = { O2 = 0.21, N2 = 0.79 }
+T = 300.0
+
+[source]
+type = "premixed_cantera"
+pressure = 101325.0
+transport = "unity-lewis"
+phi_min = 0.7
+phi_factor = 1.03
+phi_max = 1.4
+
+[table]
+model = "fpi"
+progress_variable = { H2O = 1.0 }
+output = "h2_fpi.h5"
+species = ["OH", "H2O"]
+tolerance = 1e-2
