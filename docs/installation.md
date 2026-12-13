@@ -164,7 +164,7 @@ For tab completion, add `source <(mallard completion bash)` (or the [zsh or fish
 
 ### Your own module
 
-Sites rarely provide Mallard, so most users make their own module: it takes about a minute and needs no admin. Each way below gives a Tcl modulefile, which Lmod and Environment Modules both read.
+Making your own module takes about a minute and needs no admin. Each way below gives a Tcl modulefile, which Lmod and Environment Modules both read.
 
 **Your own Spack install.** Spack writes no modulefiles until enabled. Then it writes one for every installed package (`mallard`'s loads its dependencies'), and for later installs as they install:
 

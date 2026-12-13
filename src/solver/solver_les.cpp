@@ -1054,7 +1054,7 @@ void Solver::thicken_transport() {
 
 void Solver::read_les() {
     if (!les_on) return;
-    les = LES::from_input(input);
+    les = LES::from_input(input, is_mixture());
     if (axisymmetric) throw InputError("[les] is not available for axisymmetric runs.");
     if (les.reconstruction_gradients && face_reconstruction_type != FaceReconstructionType::TENO) {
         throw InputError("les.gradients = \"reconstruction\" takes the models' velocity gradients from the "
@@ -1083,7 +1083,9 @@ void Solver::read_les() {
         pasr_on = true;
         return;
     }
-    thickened_flame = ThickenedFlame::from_input(combustion, mixture.tabulated());
+    thickened_flame = ThickenedFlame::from_input(
+        combustion, mixture.tabulated(),
+        mixture.tabulated() ? mixture_model->flamelet().laminar_flame() : std::optional<std::array<double, 2>>());
     tfles_on = true;
     if (thickened_flame.sensor_type == ThickenedFlame::Sensor::REACTION) read_reaction_sensor(combustion);
 }

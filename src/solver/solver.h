@@ -180,6 +180,7 @@ struct ViscousFluxFunctor;
 template <typename T_riemann_solver>
 struct ConvectiveFluxFunctor;
 struct CentralStates;
+struct MixtureEntropyCells;
 
 /** @brief Default [numerics.hybrid] dilatation_scale (docs/design/les.md, section 4.3). */
 inline constexpr double DEFAULT_DILATATION_SCALE = 1e-5;
@@ -1393,6 +1394,7 @@ class Solver {
         bool staged_time_outputs = false;        // some of them by time
         Kokkos::View<OutputClock *> output_clocks;  // of the writers, on the device
         Kokkos::View<uint32_t *> output_due;     // the launch stages writer k's output (n: any, n + 1: a region of the solution)
+        Kokkos::View<uint32_t> particle_sort_due;  // the current launch sorts the particles
         Kokkos::View<uint32_t *> output_follows;  // writer k follows the solution (bit 0), projects it (bit 1)
         Kokkos::View<uint32_t *, Kokkos::SharedHostPinnedSpace> output_staged;  // writer k's output is staged, until the host wrote it
         uint64_t n_staged_outputs = 0;           // records whose outputs the host wrote
@@ -1517,6 +1519,7 @@ class Solver {
         template <typename T_riemann_solver>
         ConvectiveFluxFunctor<T_riemann_solver> flux_functor() const;
         CentralStates central_states() const;  // the hybrid flux's cell values where its central part takes them
+        MixtureEntropyCells entropy_cells() const;  // two_point = "gouasmi": the cells' thermodynamics, else empty
         Kokkos::View<uint8_t *> central_faces;  // empty: no face takes the cells' values (with "reconstructed")
         template <typename T_riemann_solver>
         void launch_flux_functor(const IndexSet & faces);
@@ -1782,6 +1785,8 @@ class Solver {
         // Gas mixtures
         ScalarView cell_scalars;                              // (cell, [Y_1 .. Y_Ns, gamma, e0])
         Kokkos::View<rtype **, Kokkos::LayoutRight> cell_epsilon;  // APEC: (cell, k) e_k - R_k T / (gamma - 1)
+        Kokkos::View<rtype **, Kokkos::LayoutRight> cell_entropy;  // two_point = "gouasmi": MixtureEntropyCells::data
+        Kokkos::View<rtype *[2]> face_central;                     // two_point = "gouasmi": GouasmiSpeciesFunctor's
         Kokkos::View<rtype *> cell_molar_mass;                // TENO: troubled-cell indicator
         bool double_flux = false;
         bool cells_frozen = false;                            // within a double-flux step
