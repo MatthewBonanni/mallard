@@ -12,10 +12,10 @@ campaign() {
         sed -i.bak -e 's|^window = \[[0-9.]*, "end"\]|window = [0.0, "end"]|' "$f"
         rm -f "$f.bak"
     done
-    python3 -m mallard.campaign run re_sweep.toml > run.log 2>&1
-    python3 -m mallard.campaign results re_sweep.toml >> run.log
-    python3 -m mallard.campaign run mesh_study.toml >> run.log 2>&1
+    "$mallard" campaign run re_sweep.toml > run.log 2>&1
+    "$mallard" campaign results re_sweep.toml >> run.log
+    "$mallard" campaign run mesh_study.toml >> run.log 2>&1
     # Too short a run for a converging study: the command must run, whatever its verdict
-    python3 -m mallard.campaign convergence mesh_study.toml >> run.log || [ $? -eq 1 ]
+    "$mallard" campaign convergence mesh_study.toml >> run.log || [ $? -eq 1 ]
     python3 "$here/campaign/plot_campaign.py" . --out figures
 }

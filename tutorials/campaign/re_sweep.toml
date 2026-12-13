@@ -2,8 +2,8 @@
 # number, drag and lift of each (docs/tutorials/campaigns.md). In a copy of
 # tutorials/cylinder/input.toml and cylinder.geo:
 #
-#   python -m mallard.campaign run re_sweep.toml
-#   python -m mallard.campaign results re_sweep.toml
+#   mallard campaign run re_sweep.toml
+#   mallard campaign results re_sweep.toml
 
 base = "input.toml"
 prepare = "gmsh cylinder.geo -2 -o cylinder.msh"

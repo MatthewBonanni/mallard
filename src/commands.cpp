@@ -650,6 +650,41 @@ constexpr std::string_view CONVERT_ARGUMENTS[] = {"INPUT", "OUTPUT.h5"};
 constexpr std::string_view PACK_ARGUMENTS[] = {"RUN_DIR|FILE"};
 constexpr std::string_view OPTIONAL_INPUT[] = {"[INPUT]"};
 constexpr std::string_view INPUT_ARGUMENT[] = {"INPUT"};
+constexpr std::string_view CAMPAIGN_ARGUMENT[] = {"campaign.toml"};
+
+constexpr Option CAMPAIGN_FORMAT = {"--format", "", "text|json",
+                                   "text: a table; json: one JSON object, for scripts. Default: text."};
+constexpr Option CAMPAIGN_FORCE = {"--force", "", "",
+                                  "Start afresh the points that already ran whose input the campaign changed (their "
+                                  "directories are moved aside)."};
+constexpr Option CAMPAIGN_ONLY = {"--only", "", "PATTERN",
+                                 "Only the points whose names match this shell pattern; repeat for several."};
+
+constexpr Option CAMPAIGN_PLAN_OPTIONS[] = {CAMPAIGN_FORCE, CAMPAIGN_FORMAT};
+constexpr Option CAMPAIGN_RUN_OPTIONS[] = {
+    CAMPAIGN_FORCE,
+    CAMPAIGN_ONLY,
+    {"--retry", "", "", "Run again the points that failed every attempt in an earlier run of the campaign."},
+    {"--concurrency", "", "N", "Points at a time. Default: [run] concurrency."},
+    {"--no-wait", "", "",
+     "Return once the points that can start have started (submitted, with a scheduler); mallard campaign status "
+     "follows them, and run again starts the rest."},
+    CAMPAIGN_FORMAT,
+};
+constexpr Option CAMPAIGN_STATUS_OPTIONS[] = {CAMPAIGN_ONLY, CAMPAIGN_FORMAT};
+constexpr Option CAMPAIGN_RESULTS_OPTIONS[] = {
+    CAMPAIGN_ONLY,
+    {"--output", "", "FILE",
+     "The table: .csv, or .parquet with pyarrow. Default: NAME.results.csv next to the campaign file NAME.toml."},
+    CAMPAIGN_FORMAT,
+};
+constexpr Option CAMPAIGN_CONVERGENCE_OPTIONS[] = {
+    {"--axis", "", "NAME", "The refinement axis. Default: the campaign's only mesh or time axis."},
+    {"--order", "", "P",
+     "The design order to compare with (mallard post convergence --order). Default: the runs' scheme's."},
+    CAMPAIGN_FORMAT,
+};
+
 constexpr std::string_view KEYS_ARGUMENTS[] = {"[SECTION]", "[INPUT]"};
 constexpr std::string_view COMPLETION_ARGUMENTS[] = {"bash|zsh|fish"};
 constexpr std::string_view VALIDATE_ARGUMENTS[] = {"[CASE...]"};
@@ -865,6 +900,115 @@ constexpr Command COMMANDS[] = {
                        "1  an error in the input or the integration, or more than one rank\n"
                        "2  usage error",
         .run = reactor_main,
+    },
+    {
+        .name = "campaign plan",
+        .group = "Run",
+        .summary = "Write the case directory of every point of a campaign (sweep, sample or refinement study)",
+        .synopsis = "mallard campaign plan campaign.toml [--force] [--format text|json]",
+        .description =
+            "Reads the campaign file: a base case, the axes it varies and how they are combined or sampled. "
+            "Writes one case directory per point, its input.toml the base with the point's settings, and lists "
+            "the points, running nothing. A point that already ran keeps its directory; one whose input the "
+            "campaign changed is an error until --force moves it aside.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_PLAN_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign plan sweep.toml\n"
+                    "$ mallard campaign plan sweep.toml --format json",
+        .exit_status = "0  planned\n"
+                       "1  an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_plan_main,
+    },
+    {
+        .name = "campaign run",
+        .group = "Run",
+        .summary = "Run the points of a campaign that are not done, with retries; running it again resumes",
+        .synopsis = "mallard campaign run campaign.toml [--only PATTERN] [--retry] [--concurrency N] [--no-wait]\n"
+                    "                    [--force] [--format text|json]",
+        .description =
+            "Plans the campaign and runs every point that is not done, at most [run] concurrency at a time, on "
+            "this machine or through Slurm, PBS or Kubernetes ([run] launcher). A failed point is retried from "
+            "its newest restart. A point continued from a finished neighbor ([continuation]) waits for it. "
+            "Running it again after an interruption resumes: points done are skipped, points running are "
+            "followed.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_RUN_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign run sweep.toml\n"
+                    "$ mallard campaign run sweep.toml --only 'Re-1*' --concurrency 4\n"
+                    "$ mallard campaign run sweep.toml --no-wait",
+        .exit_status = "0  every point is done (with --no-wait: none failed)\n"
+                       "1  a point failed, an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_run_main,
+    },
+    {
+        .name = "campaign status",
+        .group = "Run",
+        .summary = "The state of every point of a campaign: done, running, failed, waiting or pending",
+        .synopsis = "mallard campaign status campaign.toml [--only PATTERN] [--format text|json]",
+        .description =
+            "Lists each point with its state, attempts, simulated time, wall time and outcome, from the point "
+            "directories and the run records in them, without starting anything.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_STATUS_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign status sweep.toml",
+        .exit_status = "0  listed\n"
+                       "1  an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_status_main,
+    },
+    {
+        .name = "campaign results",
+        .group = "Run",
+        .summary = "One table of a campaign: each point's axis values, quantities of interest and provenance",
+        .synopsis = "mallard campaign results campaign.toml [--only PATTERN] [--output FILE] [--format text|json]",
+        .description =
+            "Computes each [[qoi]] of every point from the CSV files its run wrote (an expression of the columns "
+            "over a time window, reduced to one number, with a 95% confidence interval for a mean) and writes "
+            "one row per point with its axis values, status and provenance (input hash, run ID, Mallard version "
+            "and git hash).\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_RESULTS_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign results sweep.toml\n"
+                    "$ mallard campaign results sweep.toml --output sweep.parquet",
+        .exit_status = "0  written\n"
+                       "1  an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_results_main,
+    },
+    {
+        .name = "campaign convergence",
+        .group = "Run",
+        .summary = "Observed order, extrapolated value and GCI of each quantity of interest along a refinement axis",
+        .synopsis = "mallard campaign convergence campaign.toml [--axis NAME] [--order P] [--format text|json]",
+        .description =
+            "Groups the points by every axis but the refinement one (a mesh or time axis) and runs mallard post "
+            "convergence on each group with the quantities of interest the campaign computes for them, so the "
+            "observed order, Richardson extrapolation and grid convergence index come from one implementation.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_CONVERGENCE_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign convergence mesh_study.toml\n"
+                    "$ mallard campaign convergence mesh_study.toml --order 2 --format json",
+        .exit_status = "0  studied\n"
+                       "1  a group could not be studied, an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_convergence_main,
     },
     {
         .name = "new",
@@ -1783,6 +1927,7 @@ constexpr Command COMMANDS[] = {
 };
 
 constexpr Family FAMILIES[] = {
+    {"campaign", "Simulation campaigns: parameter sweeps and samples, refinement studies, continuation and quantities of interest."},
     {"expression", "Commands on expressions: evaluate one as the solver does."},
     {"input", "Commands on input files."},
     {"install", "Commands on this install of Mallard."},
