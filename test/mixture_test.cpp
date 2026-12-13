@@ -17,6 +17,7 @@
 #include <array>
 #include <iomanip>
 #include <limits>
+#include <memory>
 #include <iostream>
 #include <cmath>
 #include <filesystem>
@@ -677,12 +678,16 @@ TEST(MixtureTest, InvalidMixtureInputsAreRejected) {
                                 "type = \"outlet_extrapolation\"\n", "type = \"symmetry\"\n", "type = \"symmetry\"\n") +
                      mixture(H2O2),
                  "farfield");
-    expect_error(base + init + "X = { H2 = 1.0 }\n" +
-                     boundaries("type = \"outlet_extrapolation\"\n",
-                                "type = \"outlet_pressure\"\np = 1.0e5\nbackflow = { T = 300.0 }\n",
-                                "type = \"symmetry\"\n", "type = \"symmetry\"\n") +
-                     mixture(H2O2),
-                 "backflow is not yet supported");
+    auto backflow = [&](const std::string & table) {
+        return base + init + "X = { H2 = 1.0 }\n" +
+               boundaries("type = \"outlet_extrapolation\"\n",
+                          "type = \"outlet_pressure\"\np = 1.0e5\nbackflow = " + table + "\n",
+                          "type = \"symmetry\"\n", "type = \"symmetry\"\n") +
+               mixture(H2O2);
+    };
+    expect_error(backflow("{ T = 300.0 }"), "backflow: give the composition as exactly one of X and Y");
+    expect_error(backflow("{ T = 300.0, X = { O2 = \"x\" } }"), "backflow: the composition of flow that re-enters");
+    expect_error(backflow("{ T = 300.0, X = { CH4 = 1.0 } }"), "backflow.X.CH4");
     expect_error(base + init + "X = { H2 = 1.0 }\n" + bcs + mixture(H2O2) + "[chemistry]\nintegrator = \"rkc\"\n",
                  "chemistry.integrator");
     expect_error(base + init + "X = { N2 = 1.0 }\n" + bcs + mixture(PERFECT_AIR) + "[chemistry]\n", "no reactions");
@@ -700,6 +705,44 @@ TEST(MixtureTest, InvalidMixtureInputsAreRejected) {
                      "X = { H2 = 1.0 }\n" + bcs + mixture(H2O2) + "[chemistry]\ncoupling = \"simpler\"\n",
                  "hybrid\" is not available with chemistry.coupling");
     expect_error(base + init + "[chemistry]\n" + bcs + perfect_air(), "[chemistry] needs");
+}
+
+TEST(MixtureTest, BackflowReentersWithItsCompositionAndLeavesWithTheInteriors) {
+    // Nitrogen at 300 K in a channel whose right outlet has backflow of hot
+    // oxygen: flow drawn in through the outlet fills the cells next to it
+    // with oxygen at the reservoir's temperature; flow leaving through it
+    // lets no oxygen in
+    const std::string bc = "type = \"symmetry\"\n";
+    auto run = [&](const std::string & u) {
+        auto solver = std::make_unique<Solver>();
+        solver->set_distributed(false);
+        solver->init(parse_toml(
+            "[run]\nn_steps = 600\ncfl = 0.5\n" + mesh_block("cartesian", 20, 2, 1.0, 0.1) +
+            "[initialize]\ntype = \"constant\"\np = 1.0e5\nT = 300.0\nX = { N2 = 1.0 }\nu = [" + u +
+            (N_DIM == 2 ? ", 0.0]\n" : ", 0.0, 0.0]\n") +
+            boundaries("type = \"outlet_extrapolation\"\n",
+                       "type = \"outlet_pressure\"\np = 1.0e5\nbackflow = { T = 600.0, X = { O2 = 1.0 } }\n", bc,
+                       bc) +
+            numerics("type = \"FO\"\n", "HLLC") + mixture(H2O2)));
+        solver->run();
+        solver->copy_device_to_host();
+        return solver;
+    };
+    const std::unique_ptr<Solver> in = run("-50.0");
+    const std::vector<std::string> & names = in->get_species_names();
+    const size_t O2 = static_cast<size_t>(std::find(names.begin(), names.end(), "O2") - names.begin());
+    ASSERT_LT(O2, names.size());
+    const Mesh & mesh = *in->get_mesh();
+    uint32_t n_near = 0;
+    for (uint32_t c = 0; c < mesh.n_cells; c++) {
+        if (mesh.h_cell_coords(c, 0) < 0.85_r) continue;
+        n_near++;
+        EXPECT_GT(double(in->h_species(c, O2) / in->h_conservatives(c, 0)), 0.99) << c;
+        EXPECT_NEAR(double(in->h_primitives(c, N_DIM + 1)), 600.0, 5.0) << c;
+    }
+    EXPECT_GT(n_near, 0u);
+    const std::unique_ptr<Solver> out = run("50.0");
+    for (uint32_t c = 0; c < mesh.n_cells; c++) EXPECT_EQ(double(out->h_species(c, O2)), 0.0) << c;
 }
 
 TEST(MixtureTest, RestartedRunMatchesUninterruptedRunExactly) {

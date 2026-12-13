@@ -172,6 +172,15 @@ $\eqref{eq:characteristic-boundaries-3}$ gives $p^b$ and $u_n^b$ as at
 other faces, and the backflow ghost takes $T^b = T_0 - (u_n^b)^2/(2c_p)$ and
 $\mathbf{u}^b = u_n^b\mathbf{n}$.
 
+For gas mixtures the reservoir has the backflow's composition and its
+thermally perfect isentrope, $h(T^b) + V^2/2 = h(T_0)$ and
+$\ln(p^b/p_0) = (s^0(T^b) - s^0(T_0))/R$ (as at `inlet_stagnation`), in
+place of the closed forms of eq. $\eqref{eq:outlet-backflow}$, with
+$dp^b/dV = -\rho^b V$ for the Newton step; $Z$ is the interior's. The ghost's
+$[\gamma, e_0]$ are the mixture's at $T^b$, and the species flux through
+the face upwinds the backflow's mass fractions where its mass flux enters
+and the interior's where it leaves.
+
 Both inlets' exterior states are solved for the flux only: the gradients and the
 mirror cells of TENO-E stencils take the cell's own state at these faces
 (`BoundaryData::ghost_W`). With `nscbc`, both are characteristic boundaries

@@ -1,5 +1,5 @@
 {
- "description": "(`outlet_pressure`) A table: flow that re-enters comes in along the inward normal from a reservoir at the back pressure and the stagnation temperature `T` ([below](docs/input.md#re-entering-flow-backflow)); not with mixtures",
+ "description": "(`outlet_pressure`) A table: flow that re-enters comes in along the inward normal from a reservoir at the back pressure and the stagnation temperature `T`, with the composition `X` or `Y` (gas mixtures) ([below](docs/input.md#re-entering-flow-backflow))",
  "dims": [
   2,
   3
@@ -7,6 +7,7 @@
  "docs": "docs/input.md#boundaries",
  "form": "table",
  "set_in": [
+  "tools/dev/catalog_inputs/2d/mixture_backflow.toml",
   "tools/dev/catalog_inputs/2d/outlet_backflow.toml",
   "tools/dev/catalog_inputs/3d/outlet_backflow.toml"
  ],

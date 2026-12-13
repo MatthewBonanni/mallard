@@ -275,49 +275,47 @@ KOKKOS_INLINE_FUNCTION void mass_flow_state(const double gamma_c, const double R
 
 /**
  * @brief Inflow along -n from a reservoir at stagnation temperature T0 and
- *        pressure p0 (a calorically perfect gas) given the interior state
- *        W_i: pressure and normal velocity are continuous across the contact
- *        between the entering gas and the interior, so the outgoing acoustic
- *        wave p + Z_i u_n of W_i, with Z_i = rho_i c_i, fixes the speed V on
- *        the isentrope p = p0 (1 - V^2 / (2 cp T0))^(gamma / (gamma - 1)).
- *        Unlike stagnation_state it does not take the ghost's sound speed
- *        into the interior's Riemann invariant, so a reservoir much hotter or
- *        colder than the interior gives the same entering speed. At rest
- *        (V = 0) when the interior's wave already reaches p0.
+ *        pressure p0 of the gas gas (PerfectGas or ThermallyPerfectGas)
+ *        given the interior state W_i: pressure and normal velocity are
+ *        continuous across the contact between the entering gas and the
+ *        interior, so the outgoing acoustic wave p + Z_i u_n of W_i, with
+ *        Z_i = sqrt(gamma_i p_i rho_i), fixes the speed V on the reservoir's
+ *        isentrope, h(T) + V^2 / 2 = h(T0). Unlike stagnation_state it does
+ *        not take the ghost's sound speed into the interior's Riemann
+ *        invariant, so a reservoir much hotter or colder than the interior
+ *        gives the same entering speed. At rest (V = 0) when the interior's
+ *        wave already reaches p0.
+ * @param T_b Temperature of the ghost (output).
  */
-KOKKOS_INLINE_FUNCTION void backflow_state(const double gamma, const double R, const double T0, const double p0,
-                                           const rtype * W_i, const rtype * n, rtype * W_g) {
+template <typename Gas>
+KOKKOS_INLINE_FUNCTION void backflow_state(const Gas & gas, const double gamma_i, const double T0, const double p0,
+                                           const rtype * W_i, const rtype * n, rtype * W_g, double & T_b) {
     constexpr uint8_t E = N_DIM + 1;
     double u_n = 0.0;
     FOR_I_DIM u_n += double(W_i[1 + i]) * double(n[i]);
     const double rho_i = double(W_i[0]), p_i = double(W_i[E]);
-    const double Z = Kokkos::sqrt(gamma * p_i * rho_i);
+    const double Z = Kokkos::sqrt(gamma_i * p_i * rho_i);
     const double w_out = p_i + Z * u_n;
-    const double g1 = gamma - 1.0;
-    const double H0 = gamma * R / g1 * T0;
-    const double k = gamma / g1;
-    // f(V) = p(V) - Z V - w_out falls from p0 - w_out at rest to -Z V_max - w_out
-    double V = 0.0;
+    double V = 0.0, T = T0, p = p0;
+    // f(V) = p(V) - Z V - w_out falls from p0 - w_out at rest, with dp/dV = -rho V on the isentrope
     if (p0 > w_out) {
-        const double V_max = Kokkos::sqrt(2.0 * H0);
+        const double V_max = Kokkos::sqrt(2.0 * (gas.h(T0) - gas.h(1e-3 * T0)));
         double lo = 0.0, hi = V_max;
         V = Kokkos::fmin((p0 - w_out) / Z, 0.5 * V_max);
         for (int it = 0; it < 100; it++) {
-            const double x = 1.0 - 0.5 * V * V / H0;
-            const double p = p0 * Kokkos::pow(x, k);
+            isentrope_at_speed(gas, T0, p0, V * V, T, p);
             const double f = p - Z * V - w_out;
             if (f > 0.0) lo = V; else hi = V;
-            const double slope = -p0 * k * Kokkos::pow(x, k - 1.0) * V / H0 - Z;
-            double V_new = V - f / slope;
+            double V_new = V - f / (-p / (gas.R * T) * V - Z);
             if (!(V_new > lo && V_new < hi)) V_new = 0.5 * (lo + hi);
             const bool done = Kokkos::fabs(V_new - V) <= 1e-14 * V_max;
             V = V_new;
             if (done) break;
         }
+        isentrope_at_speed(gas, T0, p0, V * V, T, p);
     }
-    const double T = T0 - 0.5 * V * V * g1 / (gamma * R);
-    const double p = p0 * Kokkos::pow(T / T0, k);
-    W_g[0] = static_cast<rtype>(p / (R * T));
+    T_b = T;
+    W_g[0] = static_cast<rtype>(p / (gas.R * T));
     FOR_I_DIM W_g[1 + i] = static_cast<rtype>(-V * double(n[i]));
     W_g[E] = static_cast<rtype>(p);
 }

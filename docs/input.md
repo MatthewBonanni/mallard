@@ -677,7 +677,7 @@ of the case's types, and the key catalog says which types take each key
 | `balance` | (inlets, mixtures) Species taking `1 - sum` of the listed fractions |
 | `Z`, `C` | (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"` takes the table's burnt value at `Z` |
 | `average` | (`outlet_pressure`) `true`: shift the pressure of subsonic faces so that its area average over the boundary is `p`, which may then depend on `t` only (default `false`; not with `nscbc` or mixtures) |
-| `backflow` | (`outlet_pressure`) A table: flow that re-enters comes in along the inward normal from a reservoir at the back pressure and the stagnation temperature `T` ([below](#re-entering-flow-backflow)); not with mixtures |
+| `backflow` | (`outlet_pressure`) A table: flow that re-enters comes in along the inward normal from a reservoir at the back pressure and the stagnation temperature `T`, with the composition `X` or `Y` (gas mixtures) ([below](#re-entering-flow-backflow)) |
 
 Types renamed in 0.9.0 and removed in 0.10.0 (`mallard input upgrade` rewrites
 them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
@@ -821,11 +821,15 @@ face's shifted pressure) and the stagnation temperature `T`, at the speed at
 which its pressure meets the interior's outgoing acoustic wave; with `nscbc`,
 the incoming acoustic wave sets pressure and normal velocity, and the flow
 re-enters at the stagnation temperature `T` along the normal. Faces where the
-flow leaves are unchanged. Not with gas mixtures yet.
+flow leaves are unchanged. With gas mixtures the flow that re-enters has the
+composition `X` or `Y`, and species fluxes take it where a face's mass flux
+enters and the interior's where it leaves.
 
 | Key | Description |
 |---|---|
 | `T` | Stagnation temperature [K] of the flow that re-enters (required) |
+| `X`, `Y` | (gas mixtures) Composition of the flow that re-enters: a table of mole (`X`) or mass (`Y`) fractions by species, normalized; one of them is required with species mixtures; constants only. Flamelet gases take `Z` and `C` instead, as at inlets (default 0) |
+| `balance` | Not taken here: the flow that re-enters has one composition, given in full by `X` or `Y` |
 
 ```toml
 [[boundaries]]

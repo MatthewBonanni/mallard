@@ -96,7 +96,7 @@ where = "x >= 1/6"
 
 *Composition* is `X` or `Y` (and `balance`) for gas mixtures. Mixtures run
 every type except `farfield`, `dirichlet` and `outlet_pressure` with
-`average` or `backflow`; their walls are non-catalytic (no species crosses them). Further
+`average`; their walls are non-catalytic (no species crosses them). Further
 keys of a type (`u` and `direction` of walls, `direction` of inlets,
 `profile`) are in its section.
 
@@ -115,7 +115,7 @@ may be an expression of x, y, z, t, as a vector or a speed along `direction`
 | `inlet_state` | ✓ | — | — | ✓ | ✓ | — | ✓ | ✓ | `turbulence` without `nscbc`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `inlet_stagnation` | ✓ | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `inlet_mass_flow` | ✓ | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
-| `outlet_pressure` | ✓ | ✓ | ✓ | — | — | — | — | — | `average` with `nscbc`, convective outflow, `backflow` with gas mixtures: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_pressure` | ✓ | ✓ | ✓ | — | — | — | — | — | `average` with `nscbc`, convective outflow: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `outlet_extrapolation` | — | — | — | — | — | — | — | — | |
 | `farfield` | — | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `symmetry` | — | — | — | — | — | — | — | — | |
@@ -1118,9 +1118,8 @@ Pitfalls:
 - Without `backflow`, flow that re-enters keeps the velocity and temperature
   it had inside: nothing about what lies beyond the outlet enters with it.
 
-**Not supported (yet):** `average` with `nscbc`, convective outflow, and
-`backflow` with gas mixtures (its composition), planned in
-[#565](https://github.com/MatthewBonanni/mallard/issues/565).
+**Not supported (yet):** `average` with `nscbc` and convective outflow,
+planned in [#565](https://github.com/MatthewBonanni/mallard/issues/565).
 
 #### `average`: area-averaged pressure
 
@@ -1177,9 +1176,19 @@ acoustic wave still sets the pressure and normal velocity, and the
 re-entering gas takes the stagnation temperature `T` and no tangential
 velocity (instead of the exterior's).
 
+With gas mixtures, the re-entering gas has the backflow's composition, on
+the isentrope of that mixture (its `h(T)` and entropy at each temperature),
+and each species flux through a face takes the backflow's mass fractions
+where the face's mass flux enters and the interior's where it leaves.
+
+```toml
+backflow = { T = 300.0, X = { O2 = 0.21, N2 = 0.79 } }  # ambient air re-enters
+```
+
 | Key | Default | Meaning |
 |---|---|---|
 | `T` | required | Stagnation temperature of the flow that re-enters (a number) |
+| `X` or `Y` | required with species mixtures | Composition of the flow that re-enters: mole or mass fractions by species, constants (flamelet gases: `Z` and `C`, as at inlets) |
 
 **Use** where a recirculation or a vortex can reach the outlet: wakes, jets
 and plumes into a box, flames near the exit. The re-entering flow has to be
@@ -1192,8 +1201,8 @@ Pitfalls:
 - `backflow` sets what re-enters; it does not stop the flow from
   re-entering. Move the outlet downstream, or add a sponge, if the
   recirculation should not reach it at all.
-- Not with gas mixtures yet: their composition would need the backflow's
-  `X` or `Y` ([#565](https://github.com/MatthewBonanni/mallard/issues/565)).
+- With gas mixtures the composition is one composition for the whole
+  outlet: no expressions of `x`, `y`, `z` or `t`, and no `balance`.
 
 ### `outlet_extrapolation`
 
