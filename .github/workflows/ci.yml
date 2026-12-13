@@ -84,15 +84,20 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Every compile goes through sccache, which keeps each object in the GitHub Actions cache keyed
-# by its preprocessed source, compiler and flags, so a run fetches any object an earlier run
-# compiled on its own branch or on main, in any build. What a branch writes only that branch
-# reads, so the landing tooling's one-time batch/<date> branches only read; main, its reused
-# batch/slot-<n> branches and every other branch write (fuzz.yml alike).
+# by its preprocessed source, compiler and flags. GitHub lets a run read what its own branch
+# and main wrote, so only main and the landing tooling's reused batch/slot-<n> branches write:
+# a batch reads what the batch before it compiled, and every branch reads main's nightly
+# build. Anything another branch wrote no other branch could read, and it would only push
+# those objects out of the repository's 10 GB (fuzz.yml and coverage.yml alike). sccache is
+# pinned, since its version is part of every key; the cache statistics step lists why writes
+# failed (sccache logs them at debug level only).
 env:
   SCCACHE_GHA_ENABLED: "true"
   SCCACHE_GHA_RW_MODE: >-
-    ${{ startsWith(github.ref, 'refs/heads/batch/') && !startsWith(github.ref, 'refs/heads/batch/slot-')
-        && 'READ_ONLY' || 'READ_WRITE' }}
+    ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/batch/slot-'))
+        && 'READ_WRITE' || 'READ_ONLY' }}
+  SCCACHE_LOG: sccache::server=debug
+  SCCACHE_ERROR_LOG: /tmp/sccache.log
 
 jobs:
   # First and fast: a branch that changes src/ adds a changelog fragment
@@ -457,6 +462,8 @@ jobs:
           echo "/opt/cmake-$VERSION-linux-$(uname -m)/bin" >> "$GITHUB_PATH"
       - &sccache
         uses: mozilla-actions/sccache-action@v0.0.9
+        with:
+          version: v0.21.0
       - &configure
         name: Configure
         run: >
@@ -471,7 +478,7 @@ jobs:
       - &sccache-stats
         name: Cache statistics
         if: always()
-        run: sccache --show-stats
+        run: sh tools/dev/sccache_stats.sh
       # The backend's test durations, which split its tests among processes and shards: those
       # of the run the matrix job picked, or else tools/dev/test_times.json
       - &download-times
@@ -869,6 +876,8 @@ jobs:
         run: sh tools/dev/ci_status.sh running
       - &cuda-sccache
         uses: mozilla-actions/sccache-action@v0.0.9
+        with:
+          version: v0.21.0
       - &cuda-sccache-nvcc
         name: Put sccache in front of nvcc
         run: |
@@ -900,7 +909,7 @@ jobs:
       - &cuda-stats
         name: Cache statistics
         if: always()
-        run: sccache --show-stats
+        run: sh tools/dev/sccache_stats.sh
       - name: Package the objects
         working-directory: build
         run: |
@@ -1044,6 +1053,8 @@ jobs:
         run: sh tools/dev/ci_status.sh running
       - uses: mozilla-actions/sccache-action@v0.0.9
         if: matrix.toolchain.launcher == 'sccache'
+        with:
+          version: v0.21.0
       - name: Restore compiler cache
         if: matrix.toolchain.launcher == 'ccache'
         uses: actions/cache/restore@v4
@@ -1069,7 +1080,7 @@ jobs:
           fi
       - name: Cache statistics
         if: always()
-        run: $LAUNCHER --show-stats
+        run: if [ "$LAUNCHER" = sccache ]; then sh tools/dev/sccache_stats.sh; else ccache --show-stats; fi
       - name: Save compiler cache
         if: matrix.toolchain.launcher == 'ccache' && env.SCCACHE_GHA_RW_MODE == 'READ_WRITE'
         uses: actions/cache/save@v4

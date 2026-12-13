@@ -31,8 +31,8 @@ permissions:
 env:
   SCCACHE_GHA_ENABLED: "true"
   SCCACHE_GHA_RW_MODE: >-
-    ${{ startsWith(github.ref, 'refs/heads/batch/') && !startsWith(github.ref, 'refs/heads/batch/slot-')
-        && 'READ_ONLY' || 'READ_WRITE' }}
+    ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/batch/slot-'))
+        && 'READ_WRITE' || 'READ_ONLY' }}
 
 jobs:
   fuzz:
@@ -67,6 +67,8 @@ jobs:
           libclang-rt-22-dev libhdf5-dev libcgns-dev
       - uses: mozilla-actions/sccache-action@v0.0.9
         if: steps.changed.outputs.skip != 'true'
+        with:
+          version: v0.21.0
       - name: Restore corpus
         if: steps.changed.outputs.skip != 'true'
         uses: actions/cache/restore@v4
