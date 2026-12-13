@@ -85,6 +85,13 @@ struct Launch {
  */
 std::string launch(const Launch & launch);
 
+/**
+ * @brief Whether the process is running on this host. On Linux, false once it has exited even if it has not been
+ *        reaped: a run started by launch() is an orphan, which stays a zombie under an init that does not reap, as
+ *        in a container.
+ */
+bool pid_alive(long pid);
+
 } // namespace run_ctl
 
 #endif // RUN_CTL_H
