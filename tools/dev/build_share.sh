@@ -18,9 +18,11 @@ shift 2
 # Each object through its target's own makefile, without the targets' order, which would leave
 # cores idle while a library's last objects compile. Objects include the sources of the
 # external projects (ExternalProject), so their download steps come first.
+projects() {
+    grep -l -- '-stamp/[^ /:]*-download:' "$build"/CMakeFiles/*.dir/build.make 2> /dev/null || true
+}
 sources() {
-    grep -l -- '-stamp/[^ /:]*-download:' "$build"/CMakeFiles/*.dir/build.make 2> /dev/null |
-    while read -r f; do
+    projects | while read -r f; do
         grep -o '^[^ ]*-stamp/[^ /:]*-download:' "$f" | tr -d : | sort -u |
         while read -r t; do (cd "$build" && make -s -f "${f#"$build"/}" "$t"); done
     done
@@ -58,6 +60,13 @@ link)
     shards=$1
     name=$2
     sources
+    # The external projects build meanwhile: only the link needs them
+    externals=$(projects | sed 's|.*/CMakeFiles/\(.*\)\.dir/build\.make$|\1|')
+    if [ -n "$externals" ]; then
+        # shellcheck disable=SC2086
+        cmake --build "$build" -j "$(getconf _NPROCESSORS_ONLN)" --target $externals > "$build/externals.log" 2>&1 &
+        externals_pid=$!
+    fi
     compile 1 "$shards"
     dir=$(mktemp -d)
     api="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -89,6 +98,12 @@ link)
             sleep 30
         fi
     done
+    if [ -n "$externals" ]; then
+        status=0
+        wait "$externals_pid" || status=$?
+        cat "$build/externals.log"
+        [ "$status" = 0 ]
+    fi
     find "$dir" -name '*.tar' -exec tar -xmf {} -C "$build" \;
     cmake --build "$build" -j "$(getconf _NPROCESSORS_ONLN)" -- -k
     ;;
