@@ -218,15 +218,15 @@ def main():
         ax1.set_ylabel(r"$d^2 / d_0^2$")
         ax1.set_ylim(0, 1.15)
         ax1.set_xlim(0, t_end * 1e3)
-        ax1.legend(frameon=False, fontsize=10, labelcolor=fg)
         ax2.plot(tm * 1e3, Tgm, color=c_mix, lw=1.8, ls="-.", label="well-mixed box")
         ax2.plot(integ["t"] * 1e3, Tg_run, color=c_run, lw=2.2, label="Mallard, mean gas temperature")
         ax2.axhline(T_end, color=muted, lw=1.2, ls=":", label=f"end state, all evaporated: {T_end:.1f} K")
         ax2.set_xlabel("t [ms]")
         ax2.set_ylabel("T [K]")
         ax2.set_xlim(0, t_end * 1e3)
-        ax2.legend(frameon=False, fontsize=10, labelcolor=fg)
         for ax in (ax1, ax2):
+            ax.legend(frameon=False, fontsize=10, labelcolor=fg, loc="lower left", bbox_to_anchor=(0, 1.02),
+                      borderaxespad=0)
             ax.set_facecolor("none")
             for s in ("left", "bottom"):
                 ax.spines[s].set_color(muted)

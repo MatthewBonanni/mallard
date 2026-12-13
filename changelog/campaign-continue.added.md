@@ -1,0 +1,1 @@
+- Campaign continuation: with `[continuation]`, a point starts from the last restart file of its nearest point (axes scaled to their ranges, optional `weights`; never across a different value of a non-numeric axis), remapped onto its own mesh with `[initialize] type = "remap"`, once that point has finished; a point whose source failed starts from the base input's initial state.

@@ -68,7 +68,7 @@ fields = ["RHO", "U_X", "P", "T"]
 
 | Table | Required | Topic |
 |---|---|---|
-| `[run]` | yes | [Time stepping](numerics.md#time-step-and-stopping): `cfl` or `dt`, and a stop condition |
+| `[run]` | yes | [Time step](numerics.md#time-step): `cfl` or `dt`, and a [stop condition](running.md#stop-conditions) |
 | `[mesh]`, `[[mesh.curved]]`, `[[periodic]]` | yes | [Meshes](meshes.md) |
 | `[physics]` | yes | [Physics](physics.md); gas mixtures: [Thermochemistry](thermochemistry.md) |
 | `[initialize]` | yes | [Initialization and restarts](initialization.md) |
@@ -560,6 +560,8 @@ An input still being written fails on what it does not have yet: a required key 
 | <a id="w-cfl-limit"></a>`W-CFL-LIMIT` | The CFL number at the initial state is above the time integrator's stability limit for smooth flow (1.2 for SSPRK3, 1.35 for RK4) | Lower `run.cfl`, or `run.dt` |
 | <a id="w-positivity-cfl"></a>`W-POSITIVITY-CFL` | TENO's `bound_preserving` turns the [positivity limiter](numerics.md#positivity-limiter) on, but the time step cannot give its guarantee: `cfl` above 0.5, a fixed `dt`, or an integrator other than `FE`, `SSPRK3` and `SSPRK54` | Set `run.cfl` to 0.5 or less with `SSPRK3` |
 | <a id="w-trigger-never"></a>`W-TRIGGER-NEVER` | A `[[triggers]]` entry cannot fire before `t_stop`: its `for` is longer than the run, or its condition reads only `t`, compared with numbers, and is false at every time to `t_stop` | Check the condition's numbers and their units (seconds), or `for`; raise `run.t_stop` if the run is too short ([Triggers](running.md#triggers)) |
+| <a id="e-restart-incompatible"></a>`E-RESTART-INCOMPATIBLE` | A start from a restart file whose input the case changes so that the file cannot be continued: another mesh, units, variables (species), dimension or precision, or other averages to continue ([Restarting with an edited input](#restarting-with-an-edited-input)) | Undo the change; start on another mesh with `[initialize] type = "remap"`; set `statistics.reset = true` for other averages |
+| <a id="w-restart-resets"></a>`W-RESTART-RESETS` | A start from a restart file whose input the case changes so that some state the file holds starts afresh: the averages of `statistics.reset`, an averaged probe's average, particles' added properties, characteristic boundary states, a renamed trigger's firings ([Restarting with an edited input](#restarting-with-an-edited-input)) | None needed if that is intended |
 | <a id="w-tfles-thickening"></a>`W-TFLES-THICKENING` | TFLES thickens the flame by more than 5 (`F = n_res Delta / delta_L`). Beyond that the flame's response to turbulence is unreliable | Refine the mesh where the flame goes, or lower `les.combustion.n_res` ([LES](les.md#thickened-flames-lescombustion)) |
 | <a id="w-wall-y-plus"></a>`W-WALL-Y-PLUS` | First cells of walls without a wall model above y+ 1, which DNS and wall-resolved LES need. The message gives the first-cell distance to aim for | Refine toward the walls, or model them (`wall_model`) ([Resolution](#resolution)) |
 | <a id="w-wall-spacing"></a>`W-WALL-SPACING` | Wall cells longer along the flow (x+) or wider across it (z+) than the regime needs: 15 and 8 for DNS, 150 and 40 for wall-resolved LES | Refine along the walls ([Resolution](#resolution)) |
@@ -575,7 +577,7 @@ An input still being written fails on what it does not have yet: a required key 
 | <a id="w-output-size"></a>`W-OUTPUT-SIZE` | A `[[write_data]]` entry writes a [high-order view](output.md#high-order-view) of more than 10 GB per snapshot. The message gives its size and that of the cell values | Write that entry less often, or set `high_order = false` to write the cell values alone (`mallard post derive --high-order on` can write the view later) |
 | <a id="e-env-gpu-aware-mpi"></a>`E-ENV-GPU-AWARE-MPI` | The build passes device buffers to MPI (`-DMallard_GPU_AWARE_MPI=ON`), but the MPI library says it cannot read device memory (Open MPI's `MPIX_Query_cuda_support`, `MPIX_Query_rocm_support`): the run would crash or read garbage | Load an MPI built with CUDA or ROCm support, or rebuild with `-DMallard_GPU_AWARE_MPI=OFF` ([MPI](parallel.md#mpi)) |
 | <a id="w-env-host-staging"></a>`W-ENV-HOST-STAGING` | A GPU run on several ranks whose halo exchanges copy device buffers to host memory and back: neither NCCL (`[parallel] halo_exchange = "nccl"`) nor GPU-aware MPI | Use NCCL, or rebuild with `-DMallard_ENABLE_NCCL=ON` or `-DMallard_GPU_AWARE_MPI=ON` |
-| <a id="w-env-placement"></a>`W-ENV-PLACEMENT` | Ranks placed so that they waste hardware: several ranks on a GPU, more ranks than GPUs on a node, an idle GPU while others are shared, ranks on CPUs away from their GPU's NUMA node; on CPUs, more threads than cores on a node, or pinned threads of ranks that share cores | One rank per GPU, each bound to the cores next to it ([Running on clusters](parallel.md#running-on-clusters)) |
+| <a id="w-env-placement"></a>`W-ENV-PLACEMENT` | Ranks placed so that they waste hardware: several ranks on a GPU, more ranks than GPUs on a node, an idle GPU while others are shared, ranks on CPUs away from their GPU's NUMA node; on CPUs, more threads than cores on a node, or pinned threads of ranks that share cores | One rank per GPU, each bound to the cores next to it ([GPUs and cores](parallel.md#gpus-and-cores), [the rank report](parallel.md#the-rank-report)) |
 | <a id="w-env-thread-binding"></a>`W-ENV-THREAD-BINDING` | OpenMP builds: ranks with several threads but neither `OMP_PROC_BIND` nor `OMP_PLACES` set, so their threads may migrate between cores | Set `OMP_PROC_BIND=spread` and `OMP_PLACES=threads` |
 
 ### The report as JSON
@@ -601,11 +603,29 @@ An input still being written fails on what it does not have yet: a required key 
 | `outputs` | `[{prefix, format, bytes, high_order_bytes}]`, one per `[[write_data]]`: the bytes of a snapshot before compression (the mesh counted where each snapshot repeats it), and of its [high-order view](output.md#high-order-view) (0 without one) |
 | `sizing` | `name`, `gpu`, `memory`, `margin`, `outside_kokkos`, `bytes_per_cell`, `fixed_bytes`, `max_local_cells`, `limit` (`memory` or `view_entries`: what limits `max_local_cells`), `min_ranks`, `min_owned`, `min_halo`, `min_peak`, `halo_ranks`, ... |
 | `environment` | `build` and `dependencies` (the run block's), `solvers` (the dimensions installed), `ranks`, `hosts`, `ranks_per_host`, `gpu_aware_mpi` (`library`: what the MPI library says, `null` if it does not; `used`), `nccl` (`used`), `placement`: `[{rank, host, device, threads, cpus, omp_bind, gpu, gpu_index, gpu_numa, gpus_visible}]` |
+| `restart` | `null`, or for a start from a restart file: `{file, step, t, run_id, input_recorded, changes: [{key, restart, case, effect, detail}]}` ([Restarting with an edited input](#restarting-with-an-edited-input); JSON Schema: [`docs/schemas/check-restart.schema.json`](../schemas/check-restart.schema.json)) |
 | `cost` | `cells`, `ranks`, `throughput` (cells/s of one rank alone), `wall_per_time` (wall seconds per unit simulated time on `ranks`), `flow_through_time`, `t_stop`, `n_steps`; `throughput_source` (`option`, `steps`, `model`, or empty without an estimate), `throughput_basis`, `throughput_uncertainty`, `measured_throughput` (`--steps`: cells/s per rank on this check's ranks), the workload (`device`, `hardware`, `threads`, `reconstruction`, `physics`, `species`, `particles`), `ranks_per_node`, `efficiency`, `uncertainty` (relative, of the wall times), `model` (the step-time coefficients `t0`, `beta`, `gamma`, `delta`, `particle`, `particle_mpi`, with `runs`, `cases`, `fit_error`, `held_out_error`, `held_out` and `basis`; null without one) and `scaling`: per rank count `ranks`, `nodes`, the largest part's `owned`, `halo`, `neighbors`, `remote_neighbors` and `halo_remote`, `step` (s), `efficiency`, `wall_per_time` and `hours_per_time` |
 
 ```sh
 mallard check input.toml --format json | python3 -c "import json, sys; r = json.load(sys.stdin); print(r['status'], [d['code'] for d in r['diagnostics']])"
 ```
+
+### Restarting with an edited input
+
+`mallard check input.toml --restart FILE` (or an input with `[initialize] type = "restart"`) checks the run as
+started from FILE, and compares the case's resolved input with the one the file was written with (its run block's).
+Each key that differs is listed with both values and what a start from the file does with it:
+
+| Effect | Means | Keys |
+|---|---|---|
+| `accepted` | The run continues the file's state with the new value | Most: stop conditions, CFL, output, numerics, models without state, boundary values |
+| `resets` | The run starts, and some state the file holds starts afresh at its time (a `W-RESTART-RESETS` warning) | Any `[statistics]` key with `reset = true`; a probe with `average` or `spectra`; `[particles]` (added velocities, temperatures, quantities); a boundary's `type` (characteristic wave states); a trigger's `name` |
+| `incompatible` | The file cannot be continued (an `E-RESTART-INCOMPATIBLE` error) | `[mesh]` (except `cell_order` and curved geometry), `physics.units`, a change of the variables (species) the file holds, other `[statistics]` fields, products, batches, spectra, phase or conditional averages without `reset = true`, another dimension or precision |
+
+`[initialize]`, which the restart replaces, is left out. Values are compared as resolved, so a file named by
+another path (relative in one input, absolute in the other) counts as a change. A setup that stops on an error
+lists only the keys it got to. A file whose run block holds no resolved input (written before Mallard 0.10) lists
+no keys. The JSON report's `restart` member holds the list.
 
 ### Resolution
 
@@ -750,7 +770,9 @@ A `[[boundaries]]` entry's keys are those its `type` takes (the guide's
 `direction` nor `wall_model`. A key that applies only to some types, or only
 under a condition, says when in `when` (`"type = \"wall_adiabatic\",
 \"wall_isothermal\" or \"wall_heat_flux\""` for `wall_model`, `"an expression
-of the entry reads n or n_m"` for `walls`). A key that takes an expression lists
+of the entry reads n or n_m"` for `walls`). A default that depends on another
+key gives the default for each of its values, `"default_by": {"key": "les.model",
+"defaults": {"vreman": "0.07", "wale": "0.5", ...}}` for `les.C`. A key that takes an expression lists
 the variables it may read, `"expression": {"variables": ["x", "y", "z", "t"]}`,
 with those the case defines (its species, its data's `<name>_<column>`) apart
 in `case_variables`; `mallard input resolve --format json` gives them key by
@@ -760,7 +782,7 @@ entry's data.
 tutorial, and of the inputs of `tools/dev/catalog_inputs/` for the keys none of
 them sets, in 2D and 3D, into [`docs/input-keys/`](../input-keys/), one file per
 key named by its path (percent-encoded outside lowercase letters, digits, `_`, `.`
-and `-`); CI checks that it is up to date, and `tools/dev/input_catalog.py docs`
+and `-`), from builds with HDF5 and CoolProp (it refuses others); CI checks that it is up to date, and `tools/dev/input_catalog.py docs`
 that every key this reference documents is in it and that the defaults it states
 match it. Each key of `docs/input-keys/` also has a `description`, the text of
 its row in the [input reference](../input.md) (Markdown, its links as paths of

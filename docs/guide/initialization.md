@@ -21,7 +21,7 @@ T = 1.0
 [`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct)
-and 15 more.
+and 16 more.
 
 ## Expressions
 
@@ -45,7 +45,7 @@ p = """\
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 30 more.
+and 31 more.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -186,6 +186,7 @@ at = ["hypot(x - 0.6, y)"]   # the distance from the bubble's center
 [`shock_bubble_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#shock-bubble-2d),
 [`mallard_logo`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard-logo),
 [`vortex_ring_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#vortex-ring-3d),
+[`premixed_flame`](https://matthewbonanni.github.io/mallard/docs/examples/#premixed-flame),
 [`counterflow_diffusion`](https://matthewbonanni.github.io/mallard/docs/examples/#counterflow-diffusion).
 
 Each `[[initialize.data]]` entry reads a CSV file (a header of column names,
@@ -429,7 +430,7 @@ mallard -i input.toml --restart latest
 
 `--restart latest` resumes the run from the newest restart file it wrote, or
 starts it from `[initialize]` if there is none, so the same command starts a
-run and continues it after every stop, as the [job scripts](parallel.md#job-scripts)
+run and continues it after every stop, as the [job scripts](running.md#job-scripts)
 do. `mallard check input.toml --restart latest` checks the run it would start.
 
 - It looks at the restart files of the input's `[[write_data]]` writers with

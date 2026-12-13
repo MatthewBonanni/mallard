@@ -1,0 +1,29 @@
+# The Sod shock tube in 3D of the validation page: `mallard validate sod_3d` runs input.toml on the 3D solver
+# and compares every cell with the exact solution (docs/guide/validation.md).
+[[case]]
+name = "sod_3d"
+title = "Sod shock tube in 3D"
+validates = "the 3D solver on hexahedra: the Sod shock tube along x stays one-dimensional to round-off"
+reference = "the exact solution of the Riemann problem, averaged over each cell"
+reference_kind = "exact"
+tags = ["shocks", "verification", "3d"]
+dim = 3
+cost = "seconds on 2 CPU threads"
+cpu_minutes = 0.1
+docs = ["validation.md#sod-3d"]
+post = [["sod_3d.py"]]
+
+[[case.metric]]
+name = "l1_rho"
+quantity = "L1 density error, 200 x 4 x 4 hexahedra"
+max = 2.8e-3
+
+[[case.metric]]
+name = "transverse_velocity"
+quantity = "largest velocity across the tube"
+max = 1e-12
+
+[[case.metric]]
+name = "cross_section_spread"
+quantity = "largest density spread across a cross-section"
+max = 1e-12
