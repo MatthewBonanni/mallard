@@ -94,6 +94,7 @@
   "tools/dev/catalog_inputs/2d/outlet_backflow.toml",
   "tools/dev/catalog_inputs/2d/outlet_convective.toml",
   "tools/dev/catalog_inputs/2d/profile_files.toml",
+  "tools/dev/catalog_inputs/2d/recycling.toml",
   "tools/dev/catalog_inputs/3d/flamelet.toml",
   "tools/dev/catalog_inputs/3d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/3d/flamelet_transported.toml",

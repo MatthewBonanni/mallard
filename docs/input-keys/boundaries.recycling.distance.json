@@ -1,0 +1,13 @@
+{
+ "description": "From the inlet to the recycling plane, along the inward normal (required)",
+ "dimension": "length (m)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#recycling-inflow-boundariesrecycling",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/recycling.toml"
+ ],
+ "type": "number"
+}

@@ -15,6 +15,7 @@
   "examples/pulsed_jet/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "tools/dev/catalog_inputs/2d/outlet_convective.toml",
+  "tools/dev/catalog_inputs/2d/recycling.toml",
   "tools/dev/catalog_inputs/3d/outlet_convective.toml"
  ],
  "type": "number"

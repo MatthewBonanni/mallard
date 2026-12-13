@@ -1,0 +1,13 @@
+{
+ "description": "An `inlet_state` with `nscbc` and a `recycling` table takes its target velocity from the cells `distance` into the domain along the inward normal of its faces, at every stage, from the stage's state. With `thickness` the inlet is a boundary layer on one wall, and the plane's mean and fluctuations are rescaled to that thickness (Lund, Wu & Squires 1998). The inlet takes no `u`, is planar and normal to an axis, and with `thickness` its faces form rows of equal wall distance. Single gases only. Runs are bitwise the same on any number of ranks and across restarts. See the [guide](docs/guide/boundary_conditions.md#recycling-inflow-recycling).",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#recycling-inflow-boundariesrecycling",
+ "form": "table",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/recycling.toml"
+ ],
+ "when": "type = \"inlet_state\""
+}

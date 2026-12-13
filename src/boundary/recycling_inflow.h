@@ -32,7 +32,7 @@ class Mesh;
 
 /**
  * @brief The [boundaries.recycling] table of an `inlet_state` with `nscbc`
- *        (docs/design/recycling_inflow.md).
+ *        (docs/guide/boundary_conditions.md#recycling-inflow-recycling).
  *
  * Every face of the inlet samples the cell containing its center moved
  * `distance` into the domain along the inward normal: the recycling plane.
