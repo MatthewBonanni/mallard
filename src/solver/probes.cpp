@@ -3716,7 +3716,7 @@ bool Probes::can_stage(const size_t k, const Statistics & statistics) const {
         return statistics.device_column(c.second->name()).exists();
     });
     const bool cut = !p.isosurface || p.isosurface->per_cell ||
-                     region::single_level(*p.isosurface->mesh, *p.isosurface->region).has_value();
+                     region::cuts_on_device(*p.isosurface->mesh, *p.isosurface->region);
     return !p.snapshot && cut && device_columns &&
            (p.interval > 0 || p.time_interval > 0.0_r);
 }
@@ -3780,8 +3780,7 @@ void Probes::stage(const size_t k, const uint64_t n_records, const Statistics & 
             const uint64_t per_cell = all_crossed > 0 ? (all_points + all_crossed - 1) / all_crossed : 1;
             const uint32_t capacity = static_cast<uint32_t>(
                 std::max<uint64_t>({2 * n_points, per_cell * iso.capacity, 256}));
-            iso.cut = std::make_shared<region::LevelCut>(*iso.mesh, *region::single_level(*iso.mesh, *iso.region),
-                                                         iso.levels, capacity);
+            iso.cut = std::make_shared<region::LevelCut>(*iso.mesh, *iso.region, *iso.extraction, iso.levels, capacity);
             Samples & q = iso.points;
             q.cells = iso.cut->cells();
             q.count = iso.cut->total();
