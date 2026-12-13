@@ -1,0 +1,93 @@
+# Freely propagating stoichiometric H2/air flame at 300 K and 1 atm with
+# tabulated chemistry: an FPI table of premixed flames (gas = "flamelet",
+# model fpi; chemtab.toml: free flames of h2o2.yaml at unity Lewis number,
+# C = Y_H2O), in the flame's frame. The fresh mixture (Z = 0.028512, the
+# stoichiometric mixture fraction of H2 and air) enters on the left, given
+# Cantera's unity-Lewis flame speed 1.63701 m/s (inlet_state also holds the
+# pressure, so the fresh gas settles at 1.60 m/s and the flame drifts
+# upstream), and leaves through a pressure outlet. 300 cells, 20 per thermal
+# thickness (0.2922 mm), from 6 thicknesses upstream of the flame to 9
+# downstream; five flame times. The table's flames and the flamelet gas both
+# diffuse at unity Lewis number, so the flame computed from the table's
+# source and diffusivity of C is Cantera's: its consumption speed is within
+# 0.2% of Cantera's grid-converged flame speed, its displacement speed
+# within 0.5% (0.03% and 0.6% at 40 cells per thickness).
+#
+# Make the table and the initial state, from this directory (chemtab from
+# github.com/MatthewBonanni/chemtab, 10 s; flame_reference.py, 5 s):
+#
+#   chemtab run chemtab.toml
+#   python ../../../tools/setup/flame_reference.py --single h2 1.0 300 full
+#   python fpi_setup.py profile full/h2_phi1_T300_unity_full.csv .
+#
+# then run (2 minutes on 2 threads) and measure the flame speeds:
+#
+#   mallard -i input.toml
+#   python fpi_setup.py speed . --table h2_fpi.h5 --hrr-reference ../reference/h2_phi1.0_unity.csv
+
+[run]
+t_stop = 8.92e-4
+cfl = 1.0
+
+[mesh]
+type = "cartesian"
+Nx = 300
+Ny = 1
+Lx = 0.0043832297421599765
+Ly = 1.4610765807199922e-05
+
+[initialize]
+type = "analytical"
+p = "101325"
+T = "flame_T"
+u = ["flame_u", "0"]
+Z = "0.028511625275782243"
+C = "flame_C"
+
+[[initialize.data]]
+name = "flame"
+file = "flame_profile.csv"
+at = ["x"]
+
+[[boundaries]]
+name = "left"
+type = "inlet_state"
+u = [1.637007536, 0.0]
+p = 101325.0
+T = 300.0
+Z = 0.028511625275782243
+C = 0.0
+
+[[boundaries]]
+name = "right"
+type = "outlet_pressure"
+p = 101325.0
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+
+[physics]
+type = "navier_stokes"
+gas = "flamelet"
+table = "h2_fpi.h5"
+
+[output]
+check_interval = 5000
+
+[[write_data]]
+prefix = "./solut/flame"
+format = "vtu"
+time_interval = 1.784e-5
+fields = ["RHO", "U_X", "P", "T", "T_TABLE", "HRR", "C_NORM", "Y_OH", "Y_H2O"]
