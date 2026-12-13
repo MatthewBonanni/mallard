@@ -196,10 +196,11 @@ def _restart_of(end):
     return "latest" if last else None
 
 
-def run(campaign, pts, retry=False, concurrency=None, report=None):
+def run(campaign, pts, retry=False, concurrency=None, report=None, wait=True):
     """Runs every point of `pts` that is not done: at most `concurrency` at a time, each failed one again up to
     `retries` times (from its newest restart file, if it wrote one). A point that failed all its attempts in an
-    earlier driver is left alone unless `retry`. Returns {name: status}."""
+    earlier driver is left alone unless `retry`. Without `wait`, returns once the points it can start have
+    started (submitted, for a scheduler); running it again follows them. Returns {name: status}."""
     cfg = campaign.run
     launcher = LAUNCHERS[cfg.launcher](cfg)
     limit = concurrency or cfg.concurrency
@@ -282,6 +283,8 @@ def run(campaign, pts, retry=False, concurrency=None, report=None):
                     queue.remove(p)
                     statuses[p.name] = WAITING
                     report(f"skipped  {p.name}: {verdict}")
+        if not wait:
+            break
         if queue and not handles and not progressed:
             for p in queue:
                 statuses[p.name] = WAITING

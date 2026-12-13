@@ -518,3 +518,76 @@ def test_a_real_continuation_remaps_its_source(tmp_path, monkeypatch):
     start = json.loads(open(tmp_path / "points" / "h-0.5" / "mallard.jsonl").readline())
     files = {f["kind"]: f["path"] for f in start["provenance"].get("files", [])}
     assert files["remap_source"].startswith("../h-1/restart_")
+
+
+@pytest.fixture
+def scheduler(tmp_path, mock, monkeypatch):
+    state = tmp_path / "scheduler"
+    state.mkdir()
+    for tool in ("sbatch", "squeue", "qsub", "qselect", "kubectl"):
+        exe = mock.parent / tool
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{os.path.join(HERE, "fake_scheduler.py")}" {tool} "$@"\n')
+        exe.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{mock.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_SCHEDULER_STATE", str(state))
+    return state
+
+
+JOB = '#!/bin/bash\n"$MALLARD_EXECUTABLE" -i input.toml --restart latest\n'
+SCHEDULED = """\
+base = "input.toml"
+[run]
+launcher = "{launcher}"
+script = "{script}"
+concurrency = 2
+poll = 0.05
+{extra}
+[[axis]]
+name = "physics.mu"
+values = [0.001, 0.002]
+"""
+
+
+@pytest.mark.parametrize("launcher", ["slurm", "pbs"])
+def test_a_scheduler_runs_each_point_as_a_job_of_the_script(tmp_path, scheduler, launcher):
+    (tmp_path / "job.sh").write_text(JOB)
+    path = case(tmp_path, SCHEDULED.format(launcher=launcher, script="job.sh", extra=""))
+    assert cli("run", path) == 0
+    submitted = sorted(open(scheduler / "submitted").read().splitlines())
+    assert [s.split()[:2] for s in submitted] == [["mallard-mu-0.001", str(tmp_path / "points" / "mu-0.001")],
+                                                  ["mallard-mu-0.002", str(tmp_path / "points" / "mu-0.002")]]
+    status = json.load(open(tmp_path / "points" / "mu-0.001" / "campaign.status.json"))
+    assert status["job_name"] == "mallard-mu-0.001" and status["state"] == "done"
+    assert open(tmp_path / "points" / "mu-0.001" / "job.sh").read() == JOB
+
+
+def test_kubernetes_jobs_get_their_name_and_working_directory(tmp_path, scheduler):
+    (tmp_path / "job.yaml").write_text('kind: Job\nmetadata:\n  name: {name}\nspec:\n  workingDir: {workdir}\n'
+                                       '  args: ["\\"$MALLARD_EXECUTABLE\\" -i input.toml --restart latest"]\n')
+    path = case(tmp_path, SCHEDULED.format(launcher="kubernetes", script="job.yaml",
+                                           extra=f'container_root = "{tmp_path}"'))
+    assert cli("run", path) == 0
+    manifest = open(tmp_path / "points" / "mu-0.001" / "job.yaml").read()
+    assert "name: mallard-mu-0-001\n" in manifest and f"workingDir: {tmp_path}/points/mu-0.001\n" in manifest
+
+
+def test_run_without_waiting_submits_and_status_follows(tmp_path, scheduler, capsys):
+    (tmp_path / "job.sh").write_text(JOB)
+    path = case(tmp_path, SCHEDULED.format(launcher="slurm", script="job.sh", extra=""),
+                BASE + "[mock]\nsleep = 1.0\n")
+    assert cli("run", path, "--no-wait", "--format", "json") == 0
+    rows = json.loads(capsys.readouterr().out)["points"]
+    assert [r["status"] for r in rows] == ["running", "running"]
+    assert cli("run", path) == 0  # follows the jobs it submitted, submits nothing new
+    assert len(open(scheduler / "submitted").read().splitlines()) == 2
+
+
+@pytest.mark.parametrize("extra, message", [("ranks = 2", "is for the local launcher"),
+                                            ('script = "missing.sh"', "does not exist")])
+def test_scheduler_configuration_errors(tmp_path, scheduler, extra, message):
+    text = SCHEDULED.format(launcher="slurm", script="job.sh", extra=extra)
+    if "script" in extra:
+        text = text.replace('script = "job.sh"\n', "")
+    (tmp_path / "job.sh").write_text(JOB)
+    with pytest.raises(spec.CampaignError, match=message):
+        spec.load(case(tmp_path, text))
