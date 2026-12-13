@@ -106,7 +106,7 @@ time_interval = 0.1
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 7 more.
+and 8 more.
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
