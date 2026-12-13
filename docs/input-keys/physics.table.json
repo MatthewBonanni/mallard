@@ -1,5 +1,5 @@
 {
- "description": "(`flamelet`) The flamelet table, an FPV table in [Mallard's format](docs/design/table_format.md) with `saghafian2015` thermodynamics (written by [chemtab](https://github.com/MatthewBonanni/chemtab)), its path relative to the directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport` (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error",
+ "description": "(`flamelet`) The flamelet table, of model `fpv` (non-premixed flamelets) or `fpi` (premixed flames) in [Mallard's format](docs/design/table_format.md) with `saghafian2015` thermodynamics (written by [chemtab](https://github.com/MatthewBonanni/chemtab)), its path relative to the directory the run starts in; needs a build with HDF5. Looked up in the table's precision (float64 or float32); a table of other than unity-Lewis `transport` (`mixture-averaged`, `multicomponent`) warns `W-TABLE-TRANSPORT`, and any other `transport` is an error",
  "dims": [
   2,
   3
@@ -7,6 +7,7 @@
  "docs": "docs/input.md#physics",
  "required": true,
  "set_in": [
+  "examples/premixed_flame/fpi/input.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
