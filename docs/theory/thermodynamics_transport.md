@@ -4,8 +4,10 @@ With `[physics] gas = "mixture"`, the gas is a thermally perfect mixture of
 the $N_s$ species of a Cantera YAML mechanism, with temperature-dependent
 species properties, mixture-averaged (or constant-Lewis-number) molecular
 transport and optional thermal diffusion. This chapter gives the equation of
-state, the transport coefficients and diffusive fluxes, and the double-flux
-model. Mallard reads the mechanism itself and does not link Cantera; its
+state and the transport coefficients and diffusive fluxes; the frozen
+surrogates through which the numerical fluxes see a mixture and the
+double-flux model are in [Numerical fluxes](fluxes.md#gas-mixtures). Mallard
+reads the mechanism itself and does not link Cantera; its
 thermodynamics and transport reproduce Cantera's
 ([Cantera](../references.md#cantera);
 [Kee, Coltrin & Glarborg 2003](../references.md#kee-coltrin-glarborg-2003)).
@@ -106,26 +108,6 @@ $[T_\mathrm{min}, T_\mathrm{max}]$ the range covered by every species' data,
 is replaced by the bracket's midpoint. Iterations stop when
 $\lvert T^{m+1} - T^m\rvert \le 10^{-10} T^m$ (at most 200). Then
 $p = \rho R T$.
-
-### Frozen surrogates
-
-The numerical fluxes see a cell's thermodynamics through two surrogates, the
-frozen ratio of specific heats and an energy offset
-(`Mixture::cell_state`, `src/physics/mixture.h`):
-
-$$
-\begin{equation}
-\gamma = \frac{c_p(T)}{c_v(T)}, \qquad e_0 = e - c_v(T)\,T, \qquad
-\rho E = \frac{p}{\gamma - 1} + \rho e_0 + \tfrac12\rho\lvert\mathbf{u}\rvert^2,
-\label{eq:frozen-surrogates}
-\end{equation}
-$$
-
-so that eq. $\eqref{eq:frozen-surrogates}$ holds exactly at the cell state; $e_0 = 0$ for a
-calorically perfect gas. The sound speed of the fluxes is the frozen one,
-$a = \sqrt{\gamma p/\rho}$. Reconstructed face states carry their own
-$(\gamma, e_0)$ ([Finite-volume discretization and reconstruction](finite_volume.md#gas-mixtures)), and the Riemann
-solvers use each side's pair ([Numerical fluxes](fluxes.md#gas-mixtures)).
 
 ## Transport
 
@@ -257,68 +239,3 @@ polynomial of degree 8 in $\ln T^{\ast}$ over the table rows that bracket the
 mechanism's range of $T^{\ast}$ (fitted in the reduced dipole moment for polar
 pairs). The $D_k^T$ sum to zero, so the correction velocity of eq. $\eqref{eq:diffusive-fluxes-1}$
 remains that of the Fickian part.
-
-### Time-step diffusivity
-
-Each cell's effective diffusivity for the viscous time-step limit
-([Time integration](time_integration.md#time-step)) is
-
-$$
-\begin{equation}
-\nu_\mathrm{eff} = \max\left(\frac{4}{3}\frac{\mu}{\rho},\ \frac{\lambda}{\rho c_v},\ \max_k D_k\right);
-\label{eq:time-step-diffusivity}
-\end{equation}
-$$
-
-thermal diffusion couples the species to $T$ one way and adds no diffusive
-eigenvalue.
-
-## Double flux
-
-A conservative scheme for a mixture whose $\gamma$ varies across a contact
-(for example cold hydrogen against hot air) perturbs pressure and velocity
-there: the conservative update of $\rho E$ mixes cells with different
-$(\gamma, e_0)$, and eq. $\eqref{eq:frozen-surrogates}$ then returns a non-uniform pressure. The
-double-flux model ([Abgrall & Karni 2001](../references.md#abgrall-karni-2001);
-[Billet & Abgrall 2003](../references.md#billet-abgrall-2003);
-[Ma, Lv & Ihme 2017](../references.md#ma-lv-ihme-2017)),
-`[numerics] double_flux = true`, removes these oscillations at the cost of
-exact energy conservation (`src/solver/solver_mixture.cpp`,
-`src/numerics/mixture_flux.h`):
-
-1. At the start of each time step, every cell freezes its
-    $(\gamma_i^{\ast}, e_{0,i}^{\ast})$ from the true equation of state, eq. $\eqref{eq:frozen-surrogates}$.
-2. Within all the stages of the step, cell pressures come from the frozen
-    pair, $p_i = (\gamma_i^{\ast} - 1)\left(\rho E_i - \rho_i e_{0,i}^{\ast} - \tfrac12\rho_i\lvert\mathbf{u}_i\rvert^2\right)$,
-    and each face computes two numerical fluxes from the same reconstructed
-    $\mathbf{W}^L$, $\mathbf{W}^R$: $\hat{\mathbf{F}}^{(L)}$ converts both
-    sides to conservative variables with the left cell's frozen pair, and
-    $\hat{\mathbf{F}}^{(R)}$ with the right cell's. Mass and momentum use their mean, which keeps them
-    conservative; the energy of each cell uses the flux computed with its own
-    pair:
-
-    $$
-    \begin{equation}
-    \hat F_{\rho} = \tfrac12\left(\hat F^{(L)}_{\rho} + \hat F^{(R)}_{\rho}\right), \qquad
-    \hat{\mathbf{F}}_{\rho\mathbf{u}} = \tfrac12\left(\hat{\mathbf{F}}^{(L)}_{\rho\mathbf{u}} + \hat{\mathbf{F}}^{(R)}_{\rho\mathbf{u}}\right), \qquad
-    \hat F_{\rho E}\big\vert_{\text{cell } L} = \hat F^{(L)}_{\rho E}, \quad
-    \hat F_{\rho E}\big\vert_{\text{cell } R} = \hat F^{(R)}_{\rho E}.
-    \label{eq:double-flux}
-    \end{equation}
-    $$
-
-    Both fluxes estimate their wave speeds with each side's own frozen pair
-    (`riemann::SideThermo`), so their mass fluxes agree at a contact for every
-    Riemann solver. With the hybrid flux, each of the two is blended with the
-    central flux computed with the same pair ([Numerical fluxes](fluxes.md#hybrid-central-upwind-flux)). The
-    species fluxes use the mean mass flux ([Numerical fluxes](fluxes.md#species-fluxes)).
-
-3. After the step, $\rho E$ of each cell is reset to the true equation of
-    state at the pressure the frozen pair gives, keeping $\rho$, $\rho\mathbf{u}$
-    and the composition: $T = p/(\rho R)$ and
-    $\rho E = \rho\,e(T; Y) + \tfrac12\rho\lvert\mathbf{u}\rvert^2$.
-
-A contact between gases at uniform pressure and velocity then stays exactly
-uniform in $p$ and $\mathbf{u}$. Double flux cannot be combined with SIMPLER
-splitting, whose reaction substep within the step would leave the frozen
-thermodynamics stale ([Chemistry and radiation](chemistry_radiation.md#simpler-balanced-splitting)).

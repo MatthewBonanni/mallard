@@ -1,1 +1,0 @@
-- `mallard list keys` and the key catalog (`docs/input-keys/`) no longer list `type`, `point`, `start`, `end`, `boundary`, `boundary_type` and `reference` under `[[write_data]]`: an entry whose region is a boundary zone or a probe type never took them, and one set there is now reported as an unused key (MatthewBonanni/mallard-gui#75).

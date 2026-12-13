@@ -96,7 +96,10 @@ with `Contents` passed as the JSON of `to_json`, values as arrays of doubles,
 and errors as a message, so that no C++ exception or type crosses it. The
 package loads it with ctypes, and its numpy arrays view the library's arrays
 without a copy: each holds the library's result, which the last of them to go
-frees. A read peaks at the size of what it returns
+frees. The reader itself makes no second copy: HDF5 reads go straight into the
+result, VTU arrays are converted into it through a buffer of 1 MiB or one
+compressed block, and a PVTU's pieces are appended to it in place. A read
+peaks at the size of what it returns
 ([measurements](python_package.md#performance)):
 
 - **C and ctypes, not a binding library.** pybind11 or nanobind would give

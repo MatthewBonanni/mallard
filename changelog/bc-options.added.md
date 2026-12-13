@@ -1,1 +1,0 @@
-- `nscbc` on `inlet_stagnation` and `inlet_mass_flow`: partially non-reflecting stagnation and mass-flow inlets, whose incoming acoustic wave relaxes the stagnation pressure toward `p0` or the mass flux toward its target, for combustor LES fed from a plenum or at a given mass flow ([#565](https://github.com/MatthewBonanni/mallard/issues/565)).

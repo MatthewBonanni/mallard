@@ -1,0 +1,1 @@
+- `mallard campaign plan|run|status|results|convergence campaign.toml` runs the campaign driver with the Python package of the install and this `mallard` for the runs; it needs Python 3 with numpy (`python3`, or `MALLARD_PYTHON`).

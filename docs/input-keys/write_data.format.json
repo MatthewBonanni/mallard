@@ -45,7 +45,9 @@
   "examples/turbulent_inflow_duct/input.toml",
   "examples/vortex_ring_3d/coarse.toml",
   "examples/vortex_ring_3d/input.toml",
+  "tools/dev/catalog_inputs/2d/compressed_output.toml",
   "tools/dev/catalog_inputs/2d/high_order_view.toml",
+  "tools/dev/catalog_inputs/3d/compressed_output.toml",
   "tutorials/cluster/input.toml"
  ],
  "type": "string",
