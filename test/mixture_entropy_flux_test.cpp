@@ -74,8 +74,8 @@ std::string mixture_box(const std::string & hybrid, const std::string & reconstr
     return s.str();
 }
 
-// A threshold of 1 never selects the dissipation
-const std::string CENTRAL = "sensor_threshold = 1.0\n";
+// A threshold of 1 never selects the dissipation, and no contact threshold leaves it to that sensor
+const std::string CENTRAL = "sensor_threshold = 1.0\ncontact_threshold = 0.0\n";
 
 std::unique_ptr<Solver> run(const std::string & input) {
     auto solver = std::make_unique<Solver>();
