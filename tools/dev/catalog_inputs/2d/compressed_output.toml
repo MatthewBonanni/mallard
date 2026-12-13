@@ -1,0 +1,48 @@
+# For the key catalog only (tools/dev/input_catalog.py): compressed snapshots and
+# restart files, and snapshots written whole, of an advected density wave.
+
+[run]
+n_steps = 10
+cfl = 0.8
+
+[mesh]
+type = "cartesian"
+Nx = 8
+Ny = 8
+Lx = 1.0
+Ly = 1.0
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[initialize]
+type = "analytical"
+rho = "1.0 + 0.1 * sin(2 * pi * x)"
+p = "1.0"
+u = ["0.2", "0.0"]
+
+[physics]
+type = "euler"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+
+[[write_data]]
+prefix = "flow/flow"
+interval = 10
+format = "vtkhdf"
+fields = ["RHO", "U", "P"]
+series = false
+compression = "zlib"
+relative_error = 1e-6
+
+[[write_data]]
+prefix = "restart/restart"
+interval = 10
+format = "restart"
+compression = "zlib"
+chunk_cells = 4096

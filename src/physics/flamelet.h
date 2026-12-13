@@ -15,7 +15,9 @@
 #ifndef FLAMELET_H
 #define FLAMELET_H
 
+#include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -194,6 +196,12 @@ class FlameletModel {
 
         /** @brief The pressure the table was generated at (Pa). */
         double pressure() const { return m_pressure; }
+        /**
+         * @brief The fastest laminar flame speed s_L (m/s) and the thinnest thickness delta_L (m) of
+         *        an fpi table's flames at zero variance, from its fields SL and DELTA_L; empty for a
+         *        table without them.
+         */
+        const std::optional<std::array<double, 2>> & laminar_flame() const { return m_laminar_flame; }
         const Gas<> & device() const { return gas; }
         const Gas<Kokkos::HostSpace> & host() const { return host_gas; }
         bool viscous() const { return m_viscous; }
@@ -256,6 +264,8 @@ class FlameletModel {
         std::string m_table;      // "<generator>, <n> x <n> x <n> nodes"
         std::string m_mechanism;  // as Table::mechanism()
         double m_pressure = 0.0;
+        std::string m_premixed;  // fpi: "<flame> premixed flames, Z from <lean> to <rich>"
+        std::optional<std::array<double, 2>> m_laminar_flame;
         std::vector<std::string> m_output_names;
         std::vector<RecordView<3, Kokkos::HostSpace>> m_output_fields;  // after T_TABLE: the fields of m_output_names
         bool m_heat_release = false;  // the first of m_output_fields is HRR

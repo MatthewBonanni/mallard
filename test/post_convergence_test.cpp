@@ -316,6 +316,32 @@ TEST(PostConvergenceTest, TwoRunsOfDifferentSchemesAreWarnings) {
     EXPECT_EQ(q["verdict"].string.rfind("2 grids: order assumed, not observed; Fs = 3", 0), 0u);
 }
 
+TEST(PostConvergenceTest, ValuesGivenForTheRunsAreStudiedAtTheirCellSizes) {
+    if (comm::size() > 1) GTEST_SKIP() << "runs on one rank";
+    const std::string coarse = wave_run(8), medium = wave_run(16), fine = wave_run(32);
+    // phi = 1 + h^2 with h = (1 / cells)^(1/dim): order 2 and a limit of 1, whatever the runs' tables hold
+    const auto phi = [](const uint32_t n) { return 1.0 + std::pow(1.0 / cells(n), 2.0 / N_DIM); };
+    const std::string file = fresh_dir("values") + "/values.json";
+    std::ofstream(file) << "[{\"Cd\": " << json::number(phi(16)) << ", \"text\": \"x\"}, {\"Cd\": " << json::number(phi(32))
+                        << "}, {\"Cd\": " << json::number(phi(8)) << "}]";
+    const Result r = convergence_cmd({medium, fine, coarse, "--values", file, "--quantity", "Cd", "--format", "json"});
+    ASSERT_EQ(r.status, 0) << r.err;
+    const json::Value v = json::parse(r.out);
+    const json::Value & q = v["quantities"].array[0];
+    EXPECT_EQ(q["name"].string, "Cd");
+    EXPECT_DOUBLE_EQ(q["values"].array[0].number, phi(8));
+    EXPECT_DOUBLE_EQ(q["values"].array[2].number, phi(32));
+    EXPECT_NEAR(q["estimate"]["order"].number, 2.0, 1e-9);
+    EXPECT_NEAR(q["estimate"]["extrapolated"].number, 1.0, 1e-12);
+    EXPECT_EQ(r.out.find("different times"), std::string::npos) << r.out;
+
+    const Result both = convergence_cmd({coarse, medium, "--values", file, "--average", "0:1"});
+    EXPECT_EQ(both.status, 2);
+    const Result count = convergence_cmd({coarse, medium, "--values", file, "--order", "2"});
+    EXPECT_EQ(count.status, 1);
+    EXPECT_NE(count.err.find("array of 2 objects"), std::string::npos) << count.err;
+}
+
 TEST(PostConvergenceTest, MisuseIsAUsageErrorAndOneRunTwiceAnError) {
     if (comm::size() > 1) GTEST_SKIP() << "runs on one rank";
     const std::string coarse = wave_run(8);

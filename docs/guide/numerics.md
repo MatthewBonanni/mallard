@@ -202,12 +202,12 @@ for TENO-E 5 it is 14% of the run on 2,048 cells and 5% on 32,768 (it grows
 with the cells, the time stepping with cells times steps; seconds per
 million cells on a GPU, minutes on CPUs), and it holds more memory per cell.
 
-## Time step and stopping
+## Time step
 
 ```toml
 [run]
 cfl = 1.0          # or dt = 1.0e-4 (exactly one of the two)
-t_stop = 0.2       # and/or n_steps, t_wall_stop
+t_stop = 0.2       # or another stop condition
 ```
 
 *Used in:*
@@ -216,21 +216,18 @@ t_stop = 0.2       # and/or n_steps, t_wall_stop
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 65 more.
+and 66 more.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `cfl` | — | CFL number: the time step adapts to it every step |
 | `dt` | — | Fixed time step |
-| `t_stop` | none | Stop at this time; the last step is shortened to land on it |
-| `n_steps` | none | Stop after this many steps |
-| `t_wall_stop` | none | Stop after this many seconds of wall time |
 | `cuda_graphs` | `true` | CUDA builds: launch each step as one CUDA graph where possible (same results) |
 | `step_queue` | 3 | Steps the host enqueues ahead of the GPU; 1 waits for each step, 0 has the host take each step (same results) |
 
 With a [numerics preset](#presets) `cfl` may be left out: the preset sets it.
 
-At least one stop condition is required; the first one reached ends the run.
+A run also needs a [stop condition](running.md#stop-conditions).
 `cfl` is the usual unstructured CFL number: on a uniform 2D grid of spacing h,
 `dt = cfl * h / (|u| + |v| + 2a)` (viscous, diffusive and source limits
 included). Boundary faces count the wave speed of their exterior state too
@@ -269,7 +266,7 @@ order = 5          # TENO: 3 to 6
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 64 more.
+and 65 more.
 
 !!! note "Defaults"
     Without a [preset](#presets) or this table Mallard runs the `high_order`
@@ -523,7 +520,7 @@ riemann_solver = "HLLC"   # default
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 65 more.
+and 66 more.
 
 | `riemann_solver` | Use |
 |---|---|

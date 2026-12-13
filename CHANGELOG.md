@@ -14,6 +14,15 @@ Unreleased`); release notes start from `python3 tools/dev/changelog.py notes X.Y
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-12
+
+### Added
+
+- Every install from CMake and every portable-binary archive carries a modulefile, `share/modulefiles/mallard/<version>` (Tcl, read by Lmod and Environment Modules): `module use <prefix>/share/modulefiles && module load mallard` puts it on `PATH` and sets `MALLARD_SHARE`, wherever the prefix or archive is. [Installation](docs/installation.md#modules-hpc) gains a section on making your own module from a Spack install, a portable binary, or a source build, kept across logins, and on loading a center's module ([#1840](https://github.com/MatthewBonanni/mallard/pull/1840)).
+- `uv tool install "mallard-solver[cuda]"`: Mallard for NVIDIA GPUs from PyPI. The extra installs the wheel `mallard-solver-cuda13` for Linux (x86-64 and arm64, manylinux_2_28), whose solvers the `mallard`, `mallard2d` and `mallard3d` commands run wherever the NVIDIA driver finds a GPU, falling back to the CPU solvers, with a message, where it does not: CUDA 13 as PTX for every GPU from the A100 on, which the driver compiles at the first run and caches, the CUDA runtime linked in, so it needs only a driver of R580 or newer; built and smoke-tested by the release workflow ([#1837](https://github.com/MatthewBonanni/mallard/issues/1837)).
+- `pip install mallard-solver` (or `uv pip install mallard-solver`): wheels of Mallard itself, with no compiler, so `mallard -i input.toml` runs right after on Linux (x86-64 and arm64, glibc 2.28 and newer) and macOS 14 and newer (Apple silicon). They install `mallard`, `mallard2d` and `mallard3d`, which run on one node (OpenMP on Linux, built for x86-64 and x86-64-v3 and picked by the CPU; Kokkos' Threads on macOS; no MPI) with HDF5, CGNS and zlib, the examples, mechanisms and templates (`mallard new` works, and `mallard.share()` gives the directory to set `MALLARD_SHARE` to), and `mallard-python` of the same version ([#1836](https://github.com/MatthewBonanni/mallard/issues/1836)).
+- `pip install mallard-python`: wheels of the Python package for Linux (x86-64 and arm64, manylinux_2_28) and macOS 14 (Apple silicon), carrying `libmallard2d` and `libmallard3d` with HDF5 and zlib, so the package reads every output file without a Mallard install; built and smoke-tested by the release workflow and uploaded to PyPI with each release. `File.to_xarray()` gives a file as an xarray `Dataset` over `time` and `cell` (`point` for probes, `row` for tables) with the files' `units` and `long_name` attributes, with the optional extra `mallard-python[xarray]` ([#792](https://github.com/MatthewBonanni/mallard/issues/792)).
+
 ## [0.12.0] - 2026-12-10
 
 ### Added
@@ -938,7 +947,8 @@ HDF5 output and AMD GPUs.
 Versions 0.1.0–0.5.0 are described in their
 [GitHub releases](https://github.com/MatthewBonanni/mallard/releases).
 
-[Unreleased]: https://github.com/MatthewBonanni/mallard/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/MatthewBonanni/mallard/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/MatthewBonanni/mallard/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/MatthewBonanni/mallard/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/MatthewBonanni/mallard/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/MatthewBonanni/mallard/compare/v0.9.1...v0.10.0
