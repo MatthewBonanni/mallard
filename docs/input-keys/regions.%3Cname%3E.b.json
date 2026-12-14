@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "difference"
+   ]
+  }
+ ],
  "description": "(`difference`) The region and what is taken out of it",
  "dims": [
   2,

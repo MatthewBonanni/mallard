@@ -17,9 +17,15 @@
   "analytical",
   "constant"
  ],
- "required": true,
  "required_for": [
   "constant"
+ ],
+ "required_when": [
+  {
+   "initialize.type": [
+    "constant"
+   ]
+  }
  ],
  "set_in": [
   "examples/ash_plume/input.toml",
@@ -56,6 +62,7 @@
   "tools/dev/catalog_inputs/2d/curved_stagnation.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
+  "tools/dev/catalog_inputs/2d/flamelet_euler.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",

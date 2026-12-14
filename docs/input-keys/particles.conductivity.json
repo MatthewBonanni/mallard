@@ -1,13 +1,17 @@
 {
+ "applies_when": [
+  {
+   "particles.drag": [
+    "singh"
+   ]
+  }
+ ],
  "description": "Thermal conductivity of the particle material (`\"solid\"` with `\"thermophoresis\"` in `forces`). Required there",
  "dimension": "thermal conductivity (kg m s^-3 K^-1)",
  "dims": [
   2
  ],
  "docs": "docs/input.md#particles",
- "for_types": [
-  "solid"
- ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ],

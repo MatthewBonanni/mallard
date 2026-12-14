@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "box",
+    "rectangle"
+   ]
+  }
+ ],
  "description": "Edge lengths [m] of a `box` or `rectangle`",
  "dimension": "length (m)",
  "dims": [

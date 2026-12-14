@@ -1,4 +1,13 @@
 {
+ "applies_when": [
+  {
+   "probes.region.type": [
+    "circle",
+    "rectangle",
+    "sphere"
+   ]
+  }
+ ],
  "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
  "dimension": "length (m)",
  "dims": [

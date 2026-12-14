@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "les.combustion.sensor": [
+    "temperature"
+   ]
+  }
+ ],
  "description": "`temperature` only: temperatures of the fresh and burnt gas (K)",
  "dimension": "temperature (K)",
  "dims": [

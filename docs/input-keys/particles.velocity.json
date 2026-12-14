@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "particles.type": [
+    "droplet",
+    "solid"
+   ]
+  }
+ ],
  "description": "Velocity of every seeded particle (`\"solid\"`, `\"droplet\"`), default the gas velocity at its seed",
  "dimension": "velocity (m s^-1)",
  "dims": [

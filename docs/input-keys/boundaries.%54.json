@@ -1,4 +1,14 @@
 {
+ "applies_when": [
+  {
+   "boundaries.type": [
+    "farfield",
+    "inlet_mass_flow",
+    "inlet_state",
+    "wall_isothermal"
+   ]
+  }
+ ],
  "description": "Temperature [K]: of the inflow (`inlet_state`, `inlet_mass_flow`), free stream (`farfield`) or wall (`wall_isothermal`)",
  "dimension": "temperature (K)",
  "dims": [
@@ -115,6 +125,7 @@
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
+  "tools/dev/catalog_inputs/2d/flamelet_euler.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",

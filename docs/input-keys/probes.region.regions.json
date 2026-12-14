@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "probes.region.type": [
+    "difference"
+   ]
+  }
+ ],
  "description": "(`union`, `intersection`, `difference`) The regions combined, tables or names",
  "dims": [
   2

@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "boundaries.data.type": [
+    "points"
+   ]
+  }
+ ],
  "description": "Units of columns, e.g. `{y = \"mm\"}` (default: the file's metadata, else SI)",
  "dims": [
   2

@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "particles.injectors.diameter.distribution": [
+    "nukiyama_tanasawa"
+   ]
+  }
+ ],
  "description": "(`nukiyama_tanasawa`) Exponent p",
  "dims": [
   2

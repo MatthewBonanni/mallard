@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "obj",
+    "stl"
+   ]
+  }
+ ],
  "description": "(`stl`, `obj`) The surface file and the unit of length of its coordinates (both required)",
  "dims": [
   2,

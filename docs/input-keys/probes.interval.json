@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "probes.sampling": [
+    "cell"
+   ]
+  }
+ ],
  "default": "1",
  "description": "Every this many steps (default 1) / this much simulation time; with `time_interval` the time step is shortened to land on each output time, as for `[[write_data]]`",
  "dims": [
@@ -6,19 +13,6 @@
   3
  ],
  "docs": "docs/input.md#probes",
- "for_types": [
-  "",
-  "arc",
-  "circle",
-  "curve",
-  "cut_plane",
-  "line",
-  "plane",
-  "point",
-  "points",
-  "polyline",
-  "surface"
- ],
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",

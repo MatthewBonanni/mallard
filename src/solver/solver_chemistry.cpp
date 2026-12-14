@@ -42,11 +42,7 @@ void Solver::init_chemistry() {
     if (!input.contains("chemistry")) return;
     const Input & table = input.at("chemistry");
     if (!find_value_or<bool>(table, "enabled", true)) return;
-    const std::string coupling = find_value_or<std::string>(table, "coupling", "strang");
-    if (coupling != "strang" && coupling != "simpler") {
-        throw InputError("chemistry.coupling = \"" + coupling + "\" is not one of: strang, simpler.");
-    }
-    simpler = coupling == "simpler";
+    simpler = find_choice_or(table, "chemistry.coupling", "strang", {"strang", "simpler"}) == "simpler";
     chemistry_load_balance = find_value_or<bool>(table, "load_balance", false);
     const chemistry::Mechanism & mech = mixture_model->mechanism();
     if (mech.reactions.empty()) {

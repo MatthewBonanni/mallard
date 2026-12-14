@@ -1,4 +1,14 @@
 {
+ "applies_when": [
+  {
+   "physics.gas": [
+    "perfect"
+   ],
+   "physics.type": [
+    "navier_stokes"
+   ]
+  }
+ ],
  "default": "0.72",
  "description": "(`navier_stokes`) Prandtl number, default 0.72",
  "dims": [
@@ -6,9 +16,6 @@
   3
  ],
  "docs": "docs/input.md#physics",
- "for_types": [
-  "navier_stokes"
- ],
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/cbc_les/input.toml",

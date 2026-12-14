@@ -1,4 +1,14 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "cone",
+    "cylinder",
+    "frustum",
+    "torus"
+   ]
+  }
+ ],
  "description": "Axis of a `cylinder`, `cone` or `torus` (default z in 2D)",
  "dims": [
   2,

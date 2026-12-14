@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "probes.type": [
+    "arc",
+    "circle"
+   ]
+  }
+ ],
  "description": "(`circle`, `arc`) The center [m] and the radius [m]",
  "dimension": "length (m)",
  "dims": [

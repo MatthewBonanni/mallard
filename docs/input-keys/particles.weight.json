@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "particles.type": [
+    "droplet",
+    "solid"
+   ]
+  }
+ ],
  "description": "Particles per parcel (`\"solid\"`, `\"droplet\"`; per meter of depth in 2D), default 1",
  "dimension": "m^-1",
  "dims": [

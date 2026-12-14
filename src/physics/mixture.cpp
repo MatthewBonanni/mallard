@@ -38,26 +38,20 @@ MixtureModel MixtureModel::from_input(const Input & input) {
     model.host_thermo = chemistry::make_thermo_table<Kokkos::HostSpace>(model.mech);
     model.gas.thermo = chemistry::make_thermo_table(model.mech);
     model.gas.n_species = model.mech.n_species();
-    const std::string type = find_value_or<std::string>(physics, "type", "euler");
-    if (type != "euler" && type != "navier_stokes") {
-        throw not_accepted(physics, "physics.type", type, {"euler", "navier_stokes"});
-    }
+    const std::string type = find_choice_or(physics, "physics.type", "euler", {"euler", "navier_stokes"});
     if (type == "euler") {
         if (physics.contains("transport") || physics.contains("lewis") || physics.contains("soret")) {
             throw InputError("physics: transport, lewis and soret need type = \"navier_stokes\".");
         }
         return model;
     }
-    model.transport_name = find_value_or<std::string>(physics, "transport", "mixture_averaged");
+    model.transport_name = find_choice_or(physics, "physics.transport", "mixture_averaged",
+                                          {"constant_lewis", "mixture_averaged", "unity_lewis"});
     const std::map<std::string, chemistry::TransportModel> models = {
         {"mixture_averaged", chemistry::TransportModel::MIXTURE_AVERAGED},
         {"unity_lewis", chemistry::TransportModel::UNITY_LEWIS},
         {"constant_lewis", chemistry::TransportModel::CONSTANT_LEWIS}};
     const auto it = models.find(model.transport_name);
-    if (it == models.end()) {
-        throw not_accepted(physics, "physics.transport", model.transport_name,
-                           {"constant_lewis", "mixture_averaged", "unity_lewis"});
-    }
     std::vector<double> lewis;
     if (it->second == chemistry::TransportModel::CONSTANT_LEWIS) {
         lewis.assign(model.mech.n_species(), 1.0);
@@ -258,10 +252,7 @@ chemistry::ReactorOptions reactor_options(const Input & input) {
     chemistry::ReactorOptions options;
     if (!input.contains("chemistry")) return options;
     const Input & table = input.at("chemistry");
-    const std::string integrator = find_value_or<std::string>(table, "integrator", "rosenbrock");
-    if (integrator != "rosenbrock" && integrator != "bdf") {
-        throw not_accepted(table, "chemistry.integrator", integrator, {"bdf", "rosenbrock"});
-    }
+    const std::string integrator = find_choice_or(table, "chemistry.integrator", "rosenbrock", {"bdf", "rosenbrock"});
     options.method = integrator == "bdf" ? chemistry::Integrator::BDF : chemistry::Integrator::RODAS;
     options.integrator.rtol = find_double_or(table, "rtol", dim::none, options.integrator.rtol);
     options.atol_Y = find_double_or(table, "atol", dim::none, options.atol_Y);

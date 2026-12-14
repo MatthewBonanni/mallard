@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "write_data.compression": [
+    "none",
+    "zlib"
+   ]
+  }
+ ],
  "description": "Write every this many steps / this much simulation time (exactly one). With `time_interval` the time step is shortened to land on each output time.",
  "dims": [
   2,

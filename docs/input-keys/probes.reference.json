@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "probes.type": [
+    "arc",
+    "circle"
+   ]
+  }
+ ],
  "description": "`{rho, u = [...], p}`: free stream of `CF` and `CP`. Default: `[output] reference`",
  "dims": [
   2,

@@ -24,7 +24,12 @@ not complete) and those it was required under ("required_for"), what an array ke
 holds under each type ("shapes": a point, points, a direction, an extent), each of these
 three per build too where the builds differ ("values_by_dim", "required_for_by_dim",
 "shapes_by_dim": a region's type, a circle probe's normal, 3D only), the conditions
-on its entry it is read under ("with"),
+on its entry it is read under ("with"), what it needs elsewhere in the input ("requires": any one of
+lists of conditions on full key paths, all of which hold), where it applies
+("applies_when": alternatives of values of its entry's selectors, the fewest that tell
+the entries the inputs' setups read it in from those they did not; checks that did not
+complete count only where they read it) and where it is required ("required" wherever it
+applies, else "required_when"),
 the builds (2D, 3D) whose setup read it, and the inputs that set it. A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
@@ -38,6 +43,7 @@ build --check in the tutorials job, which has both builds, and docs in
 tools/dev/precheck.sh.
 """
 import argparse
+import itertools
 import json
 import re
 import subprocess
@@ -92,11 +98,11 @@ def check(mallard, path, work):
     keys = work / (path.relative_to(ROOT).as_posix().replace("/", "_") + ".json")
     try:
         copy.write_text(shrink(path.read_text()))
-        subprocess.run([str(mallard), "check", copy.name, "--catalog", str(keys), "--kokkos-num-threads=1"],
-                       cwd=path.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+        run = subprocess.run([str(mallard), "check", copy.name, "--catalog", str(keys), "--kokkos-num-threads=1"],
+                             cwd=path.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
     finally:
         copy.unlink(missing_ok=True)
-    return json.loads(keys.read_text()) if keys.exists() else None
+    return (json.loads(keys.read_text()), run.returncode == 0) if keys.exists() else None
 
 
 def require_build(mallard):
@@ -112,10 +118,16 @@ def require_build(mallard):
                  "(particles.liquid.fluid) lose their keys: build with -DMallard_ENABLE_COOLPROP=ON")
 
 
-def merge(merged, keys, dim, source):
-    """Adds the catalog of one input (keys, from a build of dimension dim) to merged."""
+def merge(merged, keys, dim, source, complete=True):
+    """Adds the catalog of one input (keys, from a build of dimension dim) to merged. complete: its setup ran to
+    the end, so a key its setup did not read in an entry was not read there (only then are entries counted)."""
     for key, entry in keys.items():
         m = merged.setdefault(key, {"dims": [], "set_in": []})
+        seen = (source, dim)
+        for field in ("read_under", "required_under"):
+            m.setdefault(f"_{field}", set()).update((seen, frozenset(u.items())) for u in entry.get(field, []))
+        if complete:
+            m.setdefault("_entries", set()).update((seen, frozenset(u.items())) for u in entry.get("entries", []))
         if dim not in m["dims"]:
             m["dims"].append(dim)
         if entry.get("set") and source not in m["set_in"]:
@@ -130,7 +142,7 @@ def merge(merged, keys, dim, source):
                 m["default"] = entry["default"]
             else:
                 m.setdefault("defaults_by_dim", {})[str(dim)] = entry["default"]
-        for field in ("dimension", "unit", "unset", "when", "references", "with"):
+        for field in ("dimension", "unit", "unset", "when", "references", "with", "requires"):
             if field in entry:
                 m[field] = entry[field]
         if "default_by" in entry:
@@ -158,8 +170,97 @@ def merge(merged, keys, dim, source):
             by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
 
 
+MAX_SELECTORS = 2  # the most selectors a key's applicability is searched over
+
+
+def separating(positive, negative, names):
+    """The smallest list of selector names (of rows of their values, in the order of names) on which no positive
+    row projects onto a negative one, and each of which some positive and negative row differ in alone (any
+    selector one of them leaves unread aside): evidence that the key depends on it, which a coincidence of the
+    inputs' other settings is not. Selectors named type come first, then those more rows set; None if none."""
+    def project(rows, chosen):
+        return {tuple(u[names.index(n)] for n in chosen) for u in rows}
+
+    def shown(name):
+        i = names.index(name)
+        return any(p[i] != n[i] and all(p[j] == n[j] or "" in (p[j], n[j]) for j in range(len(names)) if j != i)
+                   for p in positive for n in negative)
+
+    weight = {n: sum(1 for u in positive | negative if u[names.index(n)]) for n in names}
+    order = sorted(names, key=lambda n: (n != "type", -weight[n], n))
+    for size in range(1, min(len(order), MAX_SELECTORS) + 1):
+        for chosen in itertools.combinations(order, size):
+            if not project(positive, chosen) & project(negative, chosen) and all(shown(n) for n in chosen):
+                return sorted(chosen)
+    return None
+
+
+def alternatives(tuples, chosen, table):
+    """Tuples of selector values as alternatives of value lists by full key path: those that differ in one
+    selector only are joined."""
+    alts = [{n: {v} for n, v in zip(chosen, u)} for u in sorted(tuples)]
+    joined = True
+    while joined:
+        joined = False
+        for a, b in itertools.combinations(range(len(alts)), 2):
+            differ = [n for n in chosen if alts[a][n] != alts[b][n]]
+            if len(differ) <= 1:
+                for n in differ:
+                    alts[a][n] |= alts[b][n]
+                del alts[b]
+                joined = True
+                break
+    return sorted(({f"{table}.{n}": sorted(v) for n, v in alt.items()} for alt in alts),
+                  key=lambda alt: json.dumps(alt, sort_keys=True))
+
+
+def condition(key, m, table):
+    """applies_when, required_when and whether the key is required wherever it applies, from the entries of its
+    table the inputs' setups read it in, required it in, and did not read it in."""
+    names = sorted({n for _, u in table["_entries"] for n, _ in u} - {key.rpartition(".")[2]})
+
+    def row(u):
+        d = dict(u)
+        return tuple(d.get(n, "") for n in names)
+
+    entries = {(s, row(u)) for s, u in table["_entries"]}
+    read = {(s, row(u)) for s, u in m["_read_under"]}
+    positive = {u for _, u in read}
+    required = {row(u) for _, u in m["_required_under"]}
+    negative = {u for _, u in entries - read} - positive  # a tuple the key was read under in any entry applies
+    out = {"required": bool(positive) and positive <= required}
+    for field, yes, no in (("applies_when", positive, negative),
+                           ("required_when", required, (positive - required) | negative)):
+        if not yes or not no or (field == "required_when" and out["required"]):
+            continue
+        chosen = separating(yes, no, names)
+        if chosen:
+            index = [names.index(n) for n in chosen]
+            out[field] = alternatives({tuple(u[i] for i in index) for u in yes}, chosen, table_path(key))
+    return out
+
+
+def table_path(key):
+    return key.rpartition(".")[0]
+
+
 def finish(merged):
     """The merged catalog's last rules."""
+    for key, m in merged.items():
+        table = merged.get(table_path(key))
+        if m.get("_read_under") and table and table.get("_entries"):
+            found = condition(key, m, table)
+            m.pop("required", None)
+            if found.pop("required"):
+                m["required"] = True
+            m.update(found)
+            # for_types (and required_for) say where a key applies only when its entry's type alone decides it
+            if any(k != f"{table_path(key)}.type" for alt in m.get("applies_when", []) for k in alt):
+                for field in ("for_types", "required_for", "required_for_by_dim"):
+                    m.pop(field, None)
+    for m in merged.values():
+        for field in ("_read_under", "_required_under", "_entries"):
+            m.pop(field, None)
     for m in merged.values():
         if "default_by" in m:  # each case's default is its own value of the other key's
             m.pop("default", None)
@@ -188,9 +289,9 @@ def build(args):
     with tempfile.TemporaryDirectory() as tmp:
         for path, dim in inputs():
             mallard = Path(args.mallard_2d if dim == 2 else args.mallard_3d).resolve()
-            keys = check(mallard, path, Path(tmp))
-            if keys is not None:
-                merge(merged, keys, dim, path.relative_to(ROOT).as_posix())
+            checked = check(mallard, path, Path(tmp))
+            if checked is not None:
+                merge(merged, checked[0], dim, path.relative_to(ROOT).as_posix(), complete=checked[1])
     finish(merged)
     for key, text in descriptions(merged).items():
         merged[key].update(text)

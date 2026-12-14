@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "ellipse",
+    "ellipsoid"
+   ]
+  }
+ ],
  "description": "Semi-axes [m] of an `ellipsoid` or `ellipse`",
  "dimension": "length (m)",
  "dims": [

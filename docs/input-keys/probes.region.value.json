@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "probes.region.type": [
+    "isosurface"
+   ]
+  }
+ ],
  "description": "(`isosurface`) The variable of `where` and the value [its units] of the surface",
  "dimension": "temperature (K)",
  "dims": [

@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "particles.type": [
+    "droplet",
+    "solid"
+   ]
+  }
+ ],
  "default": "[]",
  "description": "Forces besides drag and gravity (`\"solid\"`): any of `\"pressure_gradient\"` (in place of the buoyancy), `\"added_mass\"`, `\"saffman_lift\"`, `\"thermophoresis\"`, default none",
  "dims": [

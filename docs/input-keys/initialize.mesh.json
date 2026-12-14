@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "initialize.type": [
+    "remap"
+   ]
+  }
+ ],
  "description": "The source run's `[mesh]` table (a generated mesh or a mesh file)",
  "dims": [
   2,

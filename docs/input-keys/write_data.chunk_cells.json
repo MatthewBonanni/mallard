@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "write_data.compression": [
+    "zlib"
+   ]
+  }
+ ],
  "description": "(`restart`, with `compression = \"zlib\"`) Cells per compressed chunk (default 65536); a rank reading some cells decompresses only the chunks that hold them",
  "dims": [
   2,

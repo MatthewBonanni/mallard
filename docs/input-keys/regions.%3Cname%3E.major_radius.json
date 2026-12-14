@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "torus"
+   ]
+  }
+ ],
  "description": "Radii [m] of a `torus`",
  "dimension": "length (m)",
  "dims": [

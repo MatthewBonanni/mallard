@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "boundaries.data.type": [
+    "table"
+   ]
+  }
+ ],
  "default": "\"linear\"",
  "description": "(tables) `linear` (default) or `cubic` (4-point Lagrange per axis)",
  "dims": [

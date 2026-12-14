@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "implicit"
+   ]
+  }
+ ],
  "description": "(`implicit`) Expression in `x`, `y`, `z` that is negative inside",
  "dims": [
   2,

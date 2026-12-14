@@ -6,6 +6,14 @@
  ],
  "docs": "docs/input.md#radiation",
  "form": "table",
+ "requires": [
+  [
+   {
+    "key": "physics.gas",
+    "value": "mixture"
+   }
+  ]
+ ],
  "set_in": [
   "examples/flame_vortex_quenching/input.toml"
  ]

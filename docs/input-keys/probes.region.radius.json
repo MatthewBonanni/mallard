@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "probes.region.type": [
+    "circle",
+    "sphere"
+   ]
+  }
+ ],
  "description": "Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`",
  "dimension": "length (m)",
  "dims": [

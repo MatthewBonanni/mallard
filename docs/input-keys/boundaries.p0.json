@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "boundaries.type": [
+    "inlet_stagnation"
+   ]
+  }
+ ],
  "description": "(`inlet_stagnation`) Stagnation pressure [Pa] and temperature [K]",
  "dimension": "pressure (kg m^-1 s^-2)",
  "dims": [

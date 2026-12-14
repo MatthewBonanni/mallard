@@ -1,4 +1,14 @@
 {
+ "applies_when": [
+  {
+   "mesh.type": [
+    "cartesian",
+    "cartesian_mixed",
+    "cartesian_tri",
+    "wedge"
+   ]
+  }
+ ],
  "default": "1.0",
  "description": "Domain size; the domain is `[0, Lx] x [0, Ly]` (default 1)",
  "dimension": "length (m)",
@@ -102,6 +112,7 @@
   "tools/dev/catalog_inputs/2d/compressed_output.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
+  "tools/dev/catalog_inputs/2d/flamelet_euler.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/2d/high_order_view.toml",

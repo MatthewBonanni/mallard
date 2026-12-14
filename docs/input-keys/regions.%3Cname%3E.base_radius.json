@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "cone",
+    "frustum"
+   ]
+  }
+ ],
  "description": "Center of the base [m] and the radii [m] of a `cone` (`top_radius` default 0)",
  "dimension": "length (m)",
  "dims": [

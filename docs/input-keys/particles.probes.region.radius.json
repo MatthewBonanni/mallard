@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "particles.probes.region.type": [
+    "disk"
+   ]
+  }
+ ],
  "description": "Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`",
  "dimension": "length (m)",
  "dims": [

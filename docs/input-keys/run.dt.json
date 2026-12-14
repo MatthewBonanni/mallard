@@ -6,7 +6,6 @@
   3
  ],
  "docs": "docs/input.md#run",
- "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/check.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",

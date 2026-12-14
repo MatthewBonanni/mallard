@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "write_data.region.type": [
+    "isosurface"
+   ]
+  }
+ ],
  "default": "false",
  "description": "(surfaces and curves) `true` reverses the side they face (below)",
  "dims": [

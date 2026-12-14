@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "numerics.face_reconstruction.type": [
+    "TENO"
+   ]
+  }
+ ],
  "default": "0.001",
  "description": "(`TENO`) Troubled-cell threshold on the density-jump variance, default 1e-3",
  "dims": [

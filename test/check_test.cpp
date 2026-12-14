@@ -32,6 +32,7 @@
 #include "test_fixtures.h"
 #include "case_image.h"
 #include "check.h"
+#include "tfles.h"
 #include "comm.h"
 #include "cost_model.h"
 #include "cost_model_data.h"
@@ -451,6 +452,23 @@ TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
     EXPECT_EQ(catalog["les.C"]["default_by"]["key"].string, "les.model");
     EXPECT_EQ(catalog["les.C"]["default_by"]["defaults"].keys(), models);
     EXPECT_EQ(catalog["les.C"]["default_by"]["defaults"]["wale"].string, "0.5");
+}
+
+TEST(CheckKeys, ClosedSetStringKeysListTheirValues) {
+    const Input input = parse_input_string("[les.combustion]\nmodel = \"tfles\"\ndelta_L = 5e-4\ns_L = 0.4\n"
+                                           "T_unburnt = 300.0\nT_burnt = 2000.0\nefficiency = \"none\"\n");
+    ThickenedFlame::from_input(input.at("les").at("combustion"), false);
+    const json::Value catalog = json::parse(key_catalog(resolve_input(input)));
+    std::vector<std::string> names;
+    for (const auto & v : catalog["les.combustion.efficiency"]["values"].array) names.push_back(v.string);
+    EXPECT_EQ(names, (std::vector<std::string>{"dynamic", "charlette", "none"}));
+    EXPECT_THROW(ThickenedFlame::from_input(parse_input_string("[les.combustion]\nmodel = \"tfles\"\ndelta_L = 5e-4\n"
+                                                               "s_L = 0.4\nT_unburnt = 300.0\nT_burnt = 2000.0\n"
+                                                               "efficiency = \"dynamik\"\n")
+                                                .at("les")
+                                                .at("combustion"),
+                                            false),
+                 InputError);
 }
 
 TEST(CheckKeys, NormalSetupRejectsUnusedKeys) {
@@ -948,6 +966,70 @@ std::string tfles_box(double delta_L) {
 }
 
 } // namespace
+
+TEST(CheckKeys, CombustionLesIsAcceptedWhereTheRequirementTheCatalogRecordsHolds) {
+    const std::string reacting = tfles_box(0.01);
+    Solver solver;
+    solver.set_distributed(false);
+    solver.init(parse_input_string(reacting));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    ASSERT_TRUE(catalog["les.combustion"].has("requires"));
+    // Each condition holds by the key's value, or its default when unset; one without a value by the key being set
+    const auto meets = [&](const std::string & text) {
+        const Input input = unrecorded(parse_input_string(text));
+        for (const json::Value & all_of : catalog["les.combustion"]["requires"].array) {
+            bool met = true;
+            for (const json::Value & c : all_of.array) {
+                const std::string key = c["key"].string;
+                const Input * v = &input;
+                for (size_t start = 0; v && start <= key.size();) {
+                    const size_t dot = std::min(key.find('.', start), key.size());
+                    const std::string name = key.substr(start, dot - start);
+                    const bool has = v->is_table() && v->as_table().unobserved().contains(name);
+                    v = has ? &v->as_table().unobserved().at(name) : nullptr;
+                    start = dot + 1;
+                }
+                if (!c.has("value")) {
+                    met = met && v;
+                    continue;
+                }
+                std::string value;
+                if (v && v->is_string()) value = v->as_string();
+                if (v && v->is_boolean()) value = v->as_boolean() ? "true" : "false";
+                if (!v && catalog.has(key) && catalog[key].has("default")) value = catalog[key]["default"].string;
+                if (value.size() > 1 && value.front() == '"') value = value.substr(1, value.size() - 2);
+                met = met && value == c["value"].string;
+            }
+            if (met) return true;
+        }
+        return false;
+    };
+    EXPECT_TRUE(meets(reacting));
+    std::string frozen = reacting;
+    frozen.replace(frozen.find("[chemistry]\n"), 12, "[chemistry]\nenabled = false\n");
+    std::string inert = reacting;
+    inert.erase(inert.find("[chemistry]\n"), 12);
+    std::string inviscid = reacting;
+    inviscid.replace(inviscid.find("type = \"navier_stokes\""), 22, "type = \"euler\"");
+    for (const std::string & text : {frozen, inert, inviscid}) {
+        EXPECT_FALSE(meets(text)) << text;
+        EXPECT_FALSE(check(text).ok()) << text;
+    }
+}
+
+TEST(CheckKeys, EachKeyOfAnEntryListsItsSelectorsValuesWhereSetupReadIt) {
+    Solver solver;
+    solver.init(parse_input_string(box()));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    ASSERT_EQ(catalog["physics.gamma"]["read_under"].array.size(), 1u);
+    const json::Value & under = catalog["physics.gamma"]["read_under"].array[0];
+    EXPECT_EQ(under["gas"].string, "perfect");
+    EXPECT_EQ(under["type"].string, "euler");
+    EXPECT_FALSE(catalog["physics.gas"]["read_under"].array[0].has("gas"));
+    ASSERT_EQ(catalog["physics"]["entries"].array.size(), 1u);
+    EXPECT_EQ(catalog["physics"]["entries"].array[0]["gas"].string, "perfect");
+    EXPECT_FALSE(catalog.has("physics.mechanism"));
+}
 
 TEST(CheckSettings, TflesThickeningAboveFiveIsAWarning) {
     // Delta = 1 cm (4 x 4 cells of a 4 cm box), so F = n_res Delta / delta_L

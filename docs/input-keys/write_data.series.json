@@ -1,4 +1,22 @@
 {
+ "applies_when": [
+  {
+   "write_data.compression": [
+    "none"
+   ],
+   "write_data.format": [
+    ""
+   ]
+  },
+  {
+   "write_data.compression": [
+    "zlib"
+   ],
+   "write_data.format": [
+    "vtkhdf"
+   ]
+  }
+ ],
  "description": "(`vtkhdf`) `true` (default): a file per snapshot, `PREFIX_NNNNNN.vtkhdf`, written once, its mesh arrays linked to `PREFIX_mesh.vtkhdf`, and the series file `PREFIX.vtkhdf` (VTKHDF temporal data: HDF5 virtual datasets over the snapshots' files), which a restarted run continues after its snapshots up to the restart time; `false`: each snapshot whole, `PREFIX_NNNNNN.vtkhdf`, indexed by `PREFIX.vtkhdf.series`, for scripts that take one snapshot file at a time or move or delete snapshots as they go",
  "dims": [
   2,

@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "write_data.region.type": [
+    "isosurface"
+   ]
+  }
+ ],
  "description": "(outermost filled region of primitives) Width [m] of a smooth edge (default 0: sharp; below)",
  "dims": [
   3

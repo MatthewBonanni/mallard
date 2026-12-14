@@ -1,4 +1,16 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "annulus",
+    "circle",
+    "disk",
+    "ellipse",
+    "half_space",
+    "rectangle"
+   ]
+  }
+ ],
  "description": "Normal of a 3D flat surface or curve, or of a `half_space`",
  "dims": [
   2,

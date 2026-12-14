@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "boundary",
+    "interior"
+   ]
+  }
+ ],
  "description": "(`boundary`, `interior`) The region whose boundary or interior it is, a table or a name",
  "dims": [
   2,

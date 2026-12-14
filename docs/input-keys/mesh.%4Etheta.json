@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "mesh.type": [
+    "annulus"
+   ]
+  }
+ ],
  "default": "64",
  "description": "Cells around and across (default 64 and 16)",
  "dims": [

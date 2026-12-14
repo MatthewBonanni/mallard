@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "initialize.type": [
+    "analytical"
+   ]
+  }
+ ],
  "description": "`constant`: `p` and `T`; `analytical`: exactly two of the three, as expressions in `x`, `y`, `z`",
  "dims": [
   2,

@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "numerics.face_reconstruction.type": [
+    "MUSCL"
+   ]
+  }
+ ],
  "default": "5.0",
  "description": "(`MUSCL`) Venkatakrishnan threshold constant, default 5",
  "dims": [

@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "numerics.convective_flux": [
+    "hybrid"
+   ]
+  }
+ ],
  "description": "The shock sensor and central flux of `convective_flux = \"hybrid\"`.",
  "dims": [
   2,

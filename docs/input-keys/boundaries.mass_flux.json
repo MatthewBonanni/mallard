@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "boundaries.type": [
+    "inlet_mass_flow"
+   ]
+  }
+ ],
  "description": "(`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the flow's direction; not with `mdot`",
  "dimension": "mass flux (kg m^-2 s^-1)",
  "dims": [

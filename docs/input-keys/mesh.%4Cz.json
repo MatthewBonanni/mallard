@@ -1,4 +1,13 @@
 {
+ "applies_when": [
+  {
+   "mesh.type": [
+    "annulus",
+    "cartesian",
+    "cartesian_mixed"
+   ]
+  }
+ ],
  "default": "1.0",
  "description": "(3D) Cells along and length of the axis (default 16 and 1)",
  "dimension": "length (m)",

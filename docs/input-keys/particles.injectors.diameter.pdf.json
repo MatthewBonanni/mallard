@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "particles.injectors.diameter.distribution": [
+    "table"
+   ]
+  }
+ ],
  "description": "(`table`) Diameters, increasing, and the PDF at each",
  "dimension": "m^-1",
  "dims": [

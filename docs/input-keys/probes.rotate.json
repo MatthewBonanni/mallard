@@ -1,13 +1,20 @@
 {
+ "applies_when": [
+  {
+   "probes.sampling": [
+    "cell"
+   ],
+   "probes.type": [
+    "line"
+   ]
+  }
+ ],
  "description": "Transform of the geometry, as for [regions](docs/input.md#regions): scaled (a factor, or one per axis), then rotated (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`), both about `pivot` (default the origin), then translated",
  "dims": [
   2,
   3
  ],
  "docs": "docs/input.md#probes",
- "for_types": [
-  "line"
- ],
  "form": "table",
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml",

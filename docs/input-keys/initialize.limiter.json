@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "initialize.type": [
+    "remap"
+   ]
+  }
+ ],
  "default": "\"bounds\"",
  "description": "`bounds` (default): each polynomial stays within the averages of its cell and vertex neighbors (one factor for the density and the species); `none` keeps the full order, for smooth fields",
  "dims": [
@@ -12,5 +19,9 @@
  "set_in": [
   "examples/taylor_green_3d/remap.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "bounds",
+  "none"
+ ]
 }

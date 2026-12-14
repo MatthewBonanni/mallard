@@ -93,7 +93,7 @@ std::string join(const std::vector<std::string> & path) {
 const Input * lookup(const Input & input, const std::vector<std::string> & path) {
     const Input * v = &input;
     for (const auto & part : path) {
-        if (!v->is_table() || !v->contains(part)) return nullptr;
+        if (!v->is_table() || !contains_optional(*v, part)) return nullptr;
         v = &v->at(part);
     }
     return v;

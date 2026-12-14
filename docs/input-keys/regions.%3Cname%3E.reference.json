@@ -1,4 +1,16 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "annulus",
+    "circle",
+    "disk",
+    "ellipse",
+    "polygon",
+    "rectangle"
+   ]
+  }
+ ],
  "description": "(3D flat surfaces and curves) A vector not along `normal` giving the first in-plane axis (below)",
  "dims": [
   3
