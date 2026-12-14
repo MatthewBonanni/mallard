@@ -6,6 +6,39 @@
  ],
  "docs": "docs/input.md#lescombustion",
  "form": "table",
+ "requires": [
+  [
+   {
+    "key": "physics.gas",
+    "value": "mixture"
+   },
+   {
+    "key": "physics.type",
+    "value": "navier_stokes"
+   },
+   {
+    "key": "chemistry"
+   },
+   {
+    "key": "chemistry.enabled",
+    "value": "true"
+   }
+  ],
+  [
+   {
+    "key": "physics.gas",
+    "value": "flamelet"
+   },
+   {
+    "key": "physics.type",
+    "value": "navier_stokes"
+   },
+   {
+    "key": "chemistry.enabled",
+    "value": "true"
+   }
+  ]
+ ],
  "set_in": [
   "examples/flame_turbulence/les.toml",
   "examples/triple_flame/tfles/input.toml",

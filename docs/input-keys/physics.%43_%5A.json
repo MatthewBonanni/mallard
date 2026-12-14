@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "physics.variance": [
+    "algebraic"
+   ]
+  }
+ ],
  "default": "0.1",
  "description": "(`flamelet`, `variance = \"algebraic\"`) The constant of the algebraic variance, non-negative, default 0.1",
  "dims": [
@@ -6,9 +13,6 @@
   3
  ],
  "docs": "docs/input.md#physics",
- "for_types": [
-  "navier_stokes"
- ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/3d/flamelet.toml"

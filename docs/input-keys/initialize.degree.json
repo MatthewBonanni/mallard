@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "initialize.type": [
+    "remap"
+   ]
+  }
+ ],
  "default": "2",
  "description": "Degree of the source cells' least-squares polynomials, 0 to 5 (default 2)",
  "dims": [

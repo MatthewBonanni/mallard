@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "write_data.region.type": [
+    "isosurface"
+   ]
+  }
+ ],
  "description": "A displacement",
  "dims": [
   3

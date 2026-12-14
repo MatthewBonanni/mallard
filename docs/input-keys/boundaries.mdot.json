@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "boundaries.type": [
+    "inlet_mass_flow"
+   ]
+  }
+ ],
  "description": "(`inlet_mass_flow`) Total mass flow through the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux`",
  "dimension": "mass flow (kg s^-1)",
  "dims": [

@@ -1,4 +1,13 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "difference",
+    "intersection",
+    "union"
+   ]
+  }
+ ],
  "description": "(`union`, `intersection`, `difference`) The regions combined, tables or names",
  "dims": [
   2,

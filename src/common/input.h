@@ -348,6 +348,12 @@ struct KeyCondition {
 /** @brief Record that setup reads a key only when its entry meets one of these conditions, by its path. */
 void record_with(const std::string & key, std::vector<KeyCondition> any_of);
 
+/**
+ * @brief Record what a key or section needs elsewhere in the input, by its path: any one of these alternatives,
+ *        each met when all of its conditions are (keys by their full paths: [chemistry] set, physics.gas = "mixture").
+ */
+void record_requires(const std::string & key, std::vector<std::vector<KeyCondition>> any_of);
+
 /** @brief A default that depends on another key's value: that key's path, and the default (as TOML) for each value. */
 struct DefaultBy {
     std::string key;
@@ -368,10 +374,12 @@ struct KeyRecord {
     DefaultBy default_by;             // the default for each value of another key (record_default_by), or no key
     std::string references;           // what its values name (record_reference), or empty
     std::vector<KeyCondition> with;   // the conditions on its entry under which setup reads it (record_with)
+    std::vector<std::vector<KeyCondition>> requirements;  // what it needs elsewhere in the input (record_requires)
     std::map<std::string, std::string> shapes;  // what it holds under each type of its entry (record_shape)
     bool set = false;                 // in the input, or written into it by the program (a preset, --restart)
     bool by_name = true;              // looked up by its name, not only read by iterating its table
     bool iterated = false;            // a table whose entries setup iterated
+    bool optional = false;            // looked up as optional (contains_optional): it applies, set or not
     std::string value;                // as TOML: the input's (in the key's plain units) or the default; empty
                                       // for a table, an array of tables, or a key with neither
 };
@@ -396,7 +404,11 @@ ResolvedInput resolve_input(const Input & input);
 
 /**
  * @brief The key catalog of the records: every key path (without array indices),
- *        whether the input set it, and its KeyUse and accepted values, as JSON.
+ *        whether the input set it, and its KeyUse and accepted values, as JSON. The selectors of an entry are
+ *        its string keys of accepted values (physics.gas, physics.type, a region's type); each key read in an
+ *        entry with selectors lists their values there ("read_under", "required_under": {"gas": "mixture", ...},
+ *        "" for a selector not read), and the entry's table lists those of each of its entries ("entries"), from
+ *        which tools/dev/input_catalog.py finds the selectors that decide where a key applies.
  */
 std::string key_catalog(const ResolvedInput & resolved);
 
@@ -587,6 +599,16 @@ T find_value_or(const Input & v, const std::string & table_name, const std::stri
                                                {input_detail::type_name<T>(), {}, input_detail::toml_text(fallback), false, ""});
     return value ? input_detail::get<T>(*value, input_detail::path_of(v, table_name + "." + key)) : fallback;
 }
+
+/**
+ * @brief A string key that takes one of names: its value, or fallback if the table leaves it out; any other value
+ *        is an error listing names, which are recorded for the key catalog. path: the key's full path.
+ */
+std::string find_choice_or(const Input & table, const std::string & path, const std::string & fallback,
+                           std::vector<std::string> names);
+
+/** @brief find_choice_or for a required key. */
+std::string find_choice(const Input & table, const std::string & path, std::vector<std::string> names);
 
 /**
  * Optional keys with no default: absent, the feature they set is off or the run

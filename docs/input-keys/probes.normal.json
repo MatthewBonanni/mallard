@@ -1,4 +1,13 @@
 {
+ "applies_when": [
+  {
+   "probes.type": [
+    "arc",
+    "circle",
+    "cut_plane"
+   ]
+  }
+ ],
  "description": "(`cut_plane`; 3D `circle`, `arc`) The normal of the plane",
  "dims": [
   2,

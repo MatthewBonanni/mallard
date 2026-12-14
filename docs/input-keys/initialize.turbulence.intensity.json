@@ -7,7 +7,13 @@
   3
  ],
  "docs": "docs/input.md#initializeturbulence",
- "required": true,
+ "required_when": [
+  {
+   "initialize.turbulence.spectrum": [
+    "passot_pouquet"
+   ]
+  }
+ ],
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/particle_clustering/input.toml",

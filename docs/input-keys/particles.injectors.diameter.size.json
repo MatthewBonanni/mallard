@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "particles.injectors.diameter.distribution": [
+    "nukiyama_tanasawa",
+    "rosin_rammler"
+   ]
+  }
+ ],
  "description": "(`rosin_rammler`, `nukiyama_tanasawa`) Size X and spread q",
  "dimension": "length (m)",
  "dims": [

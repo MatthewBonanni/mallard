@@ -1,4 +1,16 @@
 {
+ "applies_when": [
+  {
+   "probes.format": [
+    "csv"
+   ],
+   "probes.type": [
+    "",
+    "cut_plane",
+    "point"
+   ]
+  }
+ ],
  "description": "(`point`, `cut_plane`, or without `type`) The point [m]",
  "dimension": "length (m)",
  "dims": [
@@ -6,28 +18,7 @@
   3
  ],
  "docs": "docs/input.md#probes",
- "for_types": [
-  "",
-  "cut_plane",
-  "point"
- ],
  "required": true,
- "required_for": [
-  "",
-  "cut_plane",
-  "point"
- ],
- "required_for_by_dim": {
-  "2": [
-   "",
-   "cut_plane",
-   "point"
-  ],
-  "3": [
-   "cut_plane",
-   "point"
-  ]
- },
  "set_in": [
   "examples/pulsed_jet/input.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",

@@ -2551,10 +2551,10 @@ std::vector<std::string> boundary_zones(const Input & input, const Input & entry
         }
     }
     if (entry.contains("boundary_type")) {
-        const std::string zone_type = find_value<std::string>(entry, "boundary_type");
-        if (zone_type != "wall" && BOUNDARY_TYPES.find(zone_type) == BOUNDARY_TYPES.end()) {
-            throw InputError(key + ".boundary_type = \"" + zone_type + "\" is not wall or a boundary type.");
-        }
+        std::vector<std::string> zone_types = {"wall"};
+        for (const auto & [name, type] : BOUNDARY_TYPES) zone_types.push_back(name);
+        std::sort(zone_types.begin() + 1, zone_types.end());
+        const std::string zone_type = find_choice(entry, key + ".boundary_type", zone_types);
         for (const auto & b : find_value_or<std::vector<Input>>(input, "boundaries", {})) {
             const std::string t = find_value_or<std::string>(b, "type", "");
             const auto it = BOUNDARY_TYPES.find(t);

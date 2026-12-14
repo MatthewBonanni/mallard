@@ -1,4 +1,14 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "annulus",
+    "cone",
+    "cylinder",
+    "frustum"
+   ]
+  }
+ ],
  "description": "Length [m] of a `cylinder` (default infinite) or `cone` along its axis",
  "dimension": "length (m)",
  "dims": [
@@ -16,10 +26,17 @@
   "cylinder",
   "frustum"
  ],
- "required": true,
  "required_for": [
   "cone",
   "frustum"
+ ],
+ "required_when": [
+  {
+   "regions.<name>.type": [
+    "cone",
+    "frustum"
+   ]
+  }
  ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/region_types.toml",

@@ -6,7 +6,8 @@
  ],
  "docs": "docs/input.md#regions",
  "for_types": [
-  "disk"
+  "disk",
+  "rectangle"
  ],
  "set_in": [],
  "type": "bool"

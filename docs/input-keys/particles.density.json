@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "particles.type": [
+    "droplet",
+    "solid"
+   ]
+  }
+ ],
  "description": "Material density (`\"solid\"`; a droplet's is the liquid's). Required for solid particles",
  "dimension": "density (kg m^-3)",
  "dims": [
@@ -9,9 +17,15 @@
  "for_types": [
   "solid"
  ],
- "required": true,
  "required_for": [
   "solid"
+ ],
+ "required_when": [
+  {
+   "particles.type": [
+    "solid"
+   ]
+  }
  ],
  "set_in": [
   "examples/ash_plume/input.toml",

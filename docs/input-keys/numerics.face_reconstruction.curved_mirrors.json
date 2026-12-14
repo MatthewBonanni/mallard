@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "numerics.face_reconstruction.type": [
+    "TENO"
+   ]
+  }
+ ],
  "default": "false",
  "description": "(`TENO`) Also take mirror images across curved wall and symmetry faces (across each face's plane) into the stencils, default false: stencils are one-sided at curved walls, where mirroring is only second-order consistent (curved far fields and inflows keep their mirror images)",
  "dims": [

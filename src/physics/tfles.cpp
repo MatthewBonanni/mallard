@@ -74,6 +74,7 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
     const std::string sensor = flamelet && !table.contains("sensor")
                                    ? "progress"
                                    : find_value_or<std::string>(table, "sensor", "temperature");
+    record_options("les.combustion.sensor", {"temperature", "reaction", "progress"});
     if (flamelet != (sensor == "progress")) {
         throw InputError(Diagnostic{
             .key = "les.combustion.sensor",
@@ -137,16 +138,11 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
     }
     const bool reaction = tf.sensor_type == Sensor::REACTION;
     tf.n_res = find_double_or(table, "n_res", dim::none, 5.0);
-    const std::string efficiency = find_value_or<std::string>(table, "efficiency", reaction ? "charlette" : "dynamic");
-    if (efficiency == "charlette") {
-        tf.efficiency = Efficiency::CHARLETTE;
-    } else if (efficiency == "dynamic") {
-        tf.efficiency = Efficiency::DYNAMIC;
-    } else if (efficiency == "none") {
-        tf.efficiency = Efficiency::NONE;
-    } else {
-        throw InputError("les.combustion.efficiency = \"" + efficiency + "\" is not one of: dynamic, charlette, none.");
-    }
+    const std::string efficiency = find_choice_or(table, "les.combustion.efficiency", reaction ? "charlette" : "dynamic",
+                                                  {"dynamic", "charlette", "none"});
+    tf.efficiency = efficiency == "charlette" ? Efficiency::CHARLETTE
+                    : efficiency == "dynamic" ? Efficiency::DYNAMIC
+                                              : Efficiency::NONE;
     if (reaction && tf.efficiency == Efficiency::DYNAMIC) {
         throw InputError("les.combustion.efficiency = \"dynamic\" needs sensor = \"temperature\": its procedure "
                          "filters the progress variable of one fresh-gas state. Use efficiency = \"charlette\" or "
@@ -163,10 +159,8 @@ ThickenedFlame ThickenedFlame::from_input(const Input & table, const bool flamel
     // Read only where they are accepted, so that the resolved input does not write them
     if (tf.efficiency != Efficiency::DYNAMIC) {
         tf.beta = find_double_or(table, "beta", dim::none, 0.5);
-        const std::string velocity = find_value_or<std::string>(table, "subgrid_velocity", "colin");
-        if (velocity != "colin" && velocity != "eddy_viscosity") {
-            throw InputError("les.combustion.subgrid_velocity = \"" + velocity + "\" is not one of: colin, eddy_viscosity.");
-        }
+        const std::string velocity =
+            find_choice_or(table, "les.combustion.subgrid_velocity", "colin", {"colin", "eddy_viscosity"});
         tf.eddy_viscosity_velocity = velocity == "eddy_viscosity";
         tf.C_u = find_double_or(table, "C_u", dim::none, 28.0);
         if (!(tf.C_u > 0.0)) throw InputError("les.combustion.C_u must be positive.");

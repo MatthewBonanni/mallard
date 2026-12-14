@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "particles.type": [
+    "droplet",
+    "solid"
+   ]
+  }
+ ],
  "description": "Temperature of every seeded particle (`\"solid\"` with `specific_heat`, default the gas temperature at its seed; `\"droplet\"`, below the liquid's `critical_temperature`, required)",
  "dimension": "temperature (K)",
  "dims": [

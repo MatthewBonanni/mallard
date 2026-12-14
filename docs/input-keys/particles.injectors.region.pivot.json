@@ -6,11 +6,13 @@
  ],
  "docs": "docs/input.md#regions",
  "for_types": [
-  "disk"
+  "disk",
+  "rectangle"
  ],
  "set_in": [],
  "shapes": {
-  "disk": "point"
+  "disk": "point",
+  "rectangle": "point"
  },
  "type": "array"
 }

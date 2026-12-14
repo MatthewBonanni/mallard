@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "particles.type": [
+    "droplet",
+    "solid"
+   ]
+  }
+ ],
  "description": "Specific heat of the particle material (`\"solid\"`): the particles exchange heat with the gas (Ranz-Marshall), default none (no heat transfer)",
  "dimension": "specific heat (m^2 s^-2 K^-1)",
  "dims": [

@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "particles.type": [
+    "droplet",
+    "solid"
+   ]
+  }
+ ],
  "description": "Gravity on the particles (`\"solid\"`), default `[source] gravity`, else none",
  "dimension": "acceleration (m s^-2)",
  "dims": [

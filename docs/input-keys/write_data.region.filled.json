@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "write_data.region.type": [
+    "isosurface"
+   ]
+  }
+ ],
  "description": "(filled regions and flat surfaces) `false`: the region's boundary instead (default `true`; below)",
  "dims": [
   3

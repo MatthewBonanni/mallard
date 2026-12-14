@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "numerics.face_reconstruction.type": [
+    "MUSCL"
+   ]
+  }
+ ],
  "default": "\"venkatakrishnan\"",
  "description": "(`MUSCL`) `venkatakrishnan` (default), `barth_jespersen` or `none`",
  "dims": [
@@ -29,6 +36,7 @@
   "examples/turbulent_inflow_duct/input.toml",
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
+  "tools/dev/catalog_inputs/2d/flamelet_euler.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",

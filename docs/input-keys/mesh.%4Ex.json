@@ -1,4 +1,14 @@
 {
+ "applies_when": [
+  {
+   "mesh.type": [
+    "cartesian",
+    "cartesian_mixed",
+    "cartesian_tri",
+    "wedge"
+   ]
+  }
+ ],
  "default": "100",
  "description": "Number of quads in x and y (default 100)",
  "dims": [
@@ -101,6 +111,7 @@
   "tools/dev/catalog_inputs/2d/compressed_output.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
+  "tools/dev/catalog_inputs/2d/flamelet_euler.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/2d/high_order_view.toml",

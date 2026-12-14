@@ -1,4 +1,14 @@
 {
+ "applies_when": [
+  {
+   "boundaries.type": [
+    "dirichlet",
+    "farfield",
+    "inlet_state",
+    "wall_isothermal"
+   ]
+  }
+ ],
  "description": "Velocity [m/s]: the inflow (`inlet_state`), free-stream (`farfield`), exterior (`dirichlet`) or wall velocity, a vector or (walls, `inlet_state`) a speed along `direction`",
  "dims": [
   2,
@@ -84,6 +94,7 @@
   "examples/wedge/input.toml",
   "tools/dev/catalog_inputs/2d/boundary_data.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",
+  "tools/dev/catalog_inputs/2d/flamelet_euler.toml",
   "tools/dev/catalog_inputs/2d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/2d/flamelet_transported.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",

@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "isosurface"
+   ]
+  }
+ ],
  "description": "(`isosurface`) The variable of `where` and the value [its units] of the surface",
  "dims": [
   2,

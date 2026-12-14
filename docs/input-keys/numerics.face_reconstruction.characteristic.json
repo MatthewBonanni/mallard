@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "numerics.face_reconstruction.type": [
+    "TENO"
+   ]
+  }
+ ],
  "default": "true",
  "description": "(`TENO`) Select stencils on characteristic variables, default true",
  "dims": [

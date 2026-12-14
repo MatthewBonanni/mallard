@@ -6,6 +6,20 @@
  ],
  "docs": "docs/input.md#chemistry",
  "form": "table",
+ "requires": [
+  [
+   {
+    "key": "physics.gas",
+    "value": "mixture"
+   }
+  ],
+  [
+   {
+    "key": "physics.gas",
+    "value": "flamelet"
+   }
+  ]
+ ],
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/detonation_1d/input.toml",

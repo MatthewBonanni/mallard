@@ -1,14 +1,17 @@
 {
- "description": "(`mixture`) Phase of the file to use; default the first",
+ "applies_when": [
+  {
+   "physics.gas": [
+    "mixture"
+   ]
+  }
+ ],
+ "description": "(`gas = \"mixture\"` only) The Cantera phase to use, by its `name` in the mechanism file's `phases` list (a file may define several, e.g. `gas` and `ohmech`); default the file's first phase",
  "dims": [
   2,
   3
  ],
  "docs": "docs/input.md#physics",
- "for_types": [
-  "euler",
-  "navier_stokes"
- ],
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/droplet_turbulence/input.toml",

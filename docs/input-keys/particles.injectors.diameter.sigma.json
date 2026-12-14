@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "particles.injectors.diameter.distribution": [
+    "log_normal"
+   ]
+  }
+ ],
  "description": "(`log_normal`) Median diameter and the standard deviation of ln d",
  "dims": [
   2

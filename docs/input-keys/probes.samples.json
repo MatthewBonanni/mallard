@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "probes.format": [
+    "csv",
+    "planes"
+   ]
+  }
+ ],
  "default": "true",
  "description": "`false` writes only the reductions (default `true`)",
  "dims": [
@@ -6,19 +14,6 @@
   3
  ],
  "docs": "docs/input.md#probes",
- "for_types": [
-  "",
-  "arc",
-  "circle",
-  "curve",
-  "cut_plane",
-  "line",
-  "plane",
-  "point",
-  "points",
-  "polyline",
-  "surface"
- ],
  "set_in": [],
  "type": "bool"
 }

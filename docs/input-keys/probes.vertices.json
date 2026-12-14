@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "probes.type": [
+    "polyline"
+   ]
+  }
+ ],
  "description": "(`polyline`) The vertices [m]",
  "dimension": "length (m)",
  "dims": [

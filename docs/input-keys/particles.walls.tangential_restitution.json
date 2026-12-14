@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "particles.walls.interaction": [
+    "rebound"
+   ]
+  }
+ ],
  "default": "1.0",
  "description": "Tangential restitution coefficient in [0, 1] (rebound), default 1",
  "dims": [

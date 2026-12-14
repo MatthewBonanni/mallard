@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "initialize.regions.region.type": [
+    "half_space"
+   ]
+  }
+ ],
  "description": "A point [m] of a `half_space`'s plane (default the origin)",
  "dimension": "length (m)",
  "dims": [

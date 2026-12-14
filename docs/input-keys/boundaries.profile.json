@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "boundaries.type": [
+    "inlet_mass_flow"
+   ]
+  }
+ ],
  "description": "(`inlet_mass_flow`, with `mdot`) Shape of the mass flux along the inlet, an expression of `x`, `y`, `z`, `t`, non-negative, rescaled to `mdot` at every stage (default uniform)",
  "dims": [
   2

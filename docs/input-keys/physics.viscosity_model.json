@@ -1,4 +1,14 @@
 {
+ "applies_when": [
+  {
+   "physics.gas": [
+    "perfect"
+   ],
+   "physics.type": [
+    "navier_stokes"
+   ]
+  }
+ ],
  "default": "\"constant\"",
  "description": "(`navier_stokes`) `constant` (default), `sutherland` or `power_law` (`mu (T / T_mu_ref)^viscosity_exponent`)",
  "dims": [
@@ -6,9 +16,6 @@
   3
  ],
  "docs": "docs/input.md#physics",
- "for_types": [
-  "navier_stokes"
- ],
  "set_in": [
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",

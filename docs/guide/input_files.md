@@ -799,7 +799,30 @@ probe's `normal` is required only in 3D). A key the setup reads only when its
 entry sets another, or another's value,
 says which in `with`, any one of them sufficing: `[{"key": "region"}]` for
 `probes.copies`, `[{"key": "reductions", "value": "moment"}]` for
-`probes.moment_center`. A key that takes an expression lists
+`probes.moment_center`. A section that needs others says what in `requires`:
+any one of its lists, each met when all of its conditions on full key paths
+hold (`{"key": "chemistry"}`: the section is set; with `value`, the key has it
+or defaults to it), so a client can offer it only when it applies:
+`[les.combustion]` needs a viscous `mixture` with `[chemistry]` or a viscous
+`flamelet` gas; `[chemistry]` a `mixture` or `flamelet` gas, `[radiation]` a
+`mixture`. A string key that takes fixed names lists them in `values`.
+
+In the merged catalog, `applies_when` says where a key applies, from the keys
+of its entry that select among fixed names (`physics.gas`, `physics.type`,
+`physics.transport`, a region's `type`): any one of its alternatives, each met
+when every listed key has one of the listed values,
+`[{"physics.gas": ["mixture"], "physics.type": ["navier_stokes"]}]` for
+`physics.transport`. `""` stands for a selector that does not apply in that
+entry. It is found from the entries in which the inputs' setups read the key
+and those in which they did not, as the fewest selectors that tell the two
+apart, so `physics.mechanism` applies with `gas = "mixture"` and not under
+perfect-gas Euler. A key without it applies wherever its table does. Its
+`default` holds where it applies. `required` means the key is required wherever
+it applies; a key required only under some selectors' values says which in
+`required_when`, of the same form. Where `applies_when` names a selector other
+than the entry's `type`, `for_types` and `required_for` are left out.
+
+A key that takes an expression lists
 the variables it may read, `"expression": {"variables": ["x", "y", "z", "t"]}`,
 with those the case defines (its species, its data's `<name>_<column>`) apart
 in `case_variables`; `mallard input resolve --format json` gives them key by

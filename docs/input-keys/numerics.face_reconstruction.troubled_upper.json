@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "numerics.face_reconstruction.type": [
+    "TENO"
+   ]
+  }
+ ],
  "default": "0.01",
  "description": "(`TENO`) Variance at which the adaptive cutoff reaches its largest value (most dissipative), default 1e-2",
  "dims": [

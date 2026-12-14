@@ -87,10 +87,7 @@ FlameletModel FlameletModel::from_input(const Input & input) {
                           "written by a table generator");
     }
     const std::string file = find_value<std::string>(physics, "table");
-    const std::string type = find_value_or<std::string>(physics, "type", "euler");
-    if (type != "euler" && type != "navier_stokes") {
-        throw not_accepted(physics, "physics.type", type, {"euler", "navier_stokes"});
-    }
+    const std::string type = find_choice_or(physics, "physics.type", "euler", {"euler", "navier_stokes"});
     // The variance keys before the table, which a build without HDF5 cannot read
     const bool les = input.contains("les");
     for (const char * key : {"variance", "C_Z", "C_chi"}) {
@@ -110,6 +107,7 @@ FlameletModel FlameletModel::from_input(const Input & input) {
         const std::string name = thickened && !physics.contains("variance")
                                      ? "none"
                                      : find_value_or<std::string>(physics, "variance", "algebraic");
+        record_options("physics.variance", {"none", "algebraic", "transported"});
         if (name != "none" && name != "algebraic" && name != "transported") {
             throw not_accepted(physics, "physics.variance", name, {"none", "algebraic", "transported"});
         }

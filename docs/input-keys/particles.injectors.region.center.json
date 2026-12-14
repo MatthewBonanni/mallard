@@ -11,11 +11,13 @@
   ]
  },
  "for_types": [
-  "disk"
+  "disk",
+  "rectangle"
  ],
  "required": true,
  "required_for": [
-  "disk"
+  "disk",
+  "rectangle"
  ],
  "set_in": [
   "examples/ash_plume/input.toml",
@@ -23,7 +25,8 @@
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],
  "shapes": {
-  "disk": "point"
+  "disk": "point",
+  "rectangle": "point"
  },
  "type": "array"
 }

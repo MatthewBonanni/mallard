@@ -50,11 +50,11 @@ Point read_point(const Input & v, const std::string & key) {
 /** @brief The seed points of [particles], in id order: points, then the lattice with x varying fastest. */
 std::vector<Point> seed_points(const Input & table, const bool injected) {
     std::vector<Point> points;
-    if (table.contains("points")) {
+    if (contains_optional(table, "points")) {
         const auto list = find_value<std::vector<Input>>(table, "points");
         for (size_t p = 0; p < list.size(); p++) points.push_back(read_point(list[p], "particles.points[" + std::to_string(p) + "]"));
     }
-    if (table.contains("lattice")) {
+    if (contains_optional(table, "lattice")) {
         const std::vector<rtype> lo = find_real_vector(table, "lattice", "lo", dim::length);
         const std::vector<rtype> hi = find_real_vector(table, "lattice", "hi", dim::length);
         const auto n = find_value<std::vector<uint64_t>>(table, "lattice", "n");

@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "polygon"
+   ]
+  }
+ ],
  "description": "Vertices [m] of a `polygon`",
  "dimension": "length (m)",
  "dims": [

@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "mesh.type": [
+    "annulus"
+   ]
+  }
+ ],
  "default": "1.0",
  "description": "Radii (default 1 and 2)",
  "dimension": "length (m)",

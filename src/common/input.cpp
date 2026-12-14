@@ -333,6 +333,11 @@ std::map<std::string, std::vector<KeyCondition>> & recorded_with() {
     return with;
 }
 
+std::map<std::string, std::vector<std::vector<KeyCondition>>> & recorded_requirements() {
+    static std::map<std::string, std::vector<std::vector<KeyCondition>>> requirements;
+    return requirements;
+}
+
 /** @brief A key path without the indices of its last part: boundaries[name = "inlet"].u for ...u[0]. */
 std::string without_last_indices(std::string path) {
     while (!path.empty() && path.back() == ']') {
@@ -446,6 +451,7 @@ struct Resolver {
     std::map<std::string, DefaultBy> defaults_by;
     std::map<std::string, std::string> references;
     std::map<std::string, std::vector<KeyCondition>> with;
+    std::map<std::string, std::vector<std::vector<KeyCondition>>> requirements;
     std::map<std::string, std::map<std::string, std::string>> shapes;
     std::vector<KeyRecord> keys;
 
@@ -496,6 +502,7 @@ struct Resolver {
             KeyRecord record;
             record.path = join(path, key);
             record.by_name = made.keys.count(key) > 0;
+            record.optional = made.optional.count(key) > 0;
             if (const auto use = made.uses.find(key); use != made.uses.end()) record.use = use->second;
             const std::string catalog = catalog_path(record.path);
             const auto d = dimensions.find(catalog);
@@ -505,6 +512,7 @@ struct Resolver {
             if (const auto b = defaults_by.find(catalog); b != defaults_by.end()) record.default_by = b->second;
             if (const auto r = references.find(catalog); r != references.end()) record.references = r->second;
             if (const auto c = with.find(catalog); c != with.end()) record.with = c->second;
+            if (const auto q = requirements.find(catalog); q != requirements.end()) record.requirements = q->second;
             if (const auto s = shapes.find(catalog); s != shapes.end()) record.shapes = s->second;
             add_expression(record, join(named, key));
             std::optional<Input> resolved;
@@ -573,6 +581,11 @@ void record_with(const std::string & key, std::vector<KeyCondition> any_of) {
     recorded_with()[catalog_path(key)] = std::move(any_of);
 }
 
+void record_requires(const std::string & key, std::vector<std::vector<KeyCondition>> any_of) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_requirements()[catalog_path(key)] = std::move(any_of);
+}
+
 void record_case_variables(const std::vector<std::string> & names) {
     std::lock_guard<std::mutex> lock(options_mutex());
     recorded_case_variables().insert(names.begin(), names.end());
@@ -598,6 +611,7 @@ ResolvedInput resolve_input(const Input & input) {
         r.defaults_by = recorded_defaults_by();
         r.references = recorded_references();
         r.with = recorded_with();
+        r.requirements = recorded_requirements();
         r.shapes = recorded_shapes();
     }
     ResolvedInput resolved;
@@ -677,9 +691,11 @@ std::string key_catalog(const ResolvedInput & resolved) {
         DefaultBy default_by;
         std::string references;
         std::vector<KeyCondition> with;
+        std::vector<std::vector<KeyCondition>> requirements;
         std::map<std::string, std::string> shapes;
         std::set<std::string> types;  // of the entries setup read it in, "" for those without a type
         std::set<std::string> required_types;  // of those, the ones it was required in
+        std::set<std::string> read_under, required_under, entries;  // selector values, as JSON objects
         bool set = false;
     };
     const std::map<std::string, std::string> forms = section_forms(resolved.keys);
@@ -714,6 +730,7 @@ std::string key_catalog(const ResolvedInput & resolved) {
         }
         if (!record.references.empty()) entry.references = record.references;
         if (!record.with.empty()) entry.with = record.with;
+        if (!record.requirements.empty()) entry.requirements = record.requirements;
         entry.shapes.insert(record.shapes.begin(), record.shapes.end());
         if (!record.values.empty()) entry.values = record.values;
         for (const auto & [from, to] : {std::pair{&record.expression, &entry.expression},
@@ -725,6 +742,49 @@ std::string key_catalog(const ResolvedInput & resolved) {
         if (!record.when.empty()) entry.when = record.when;
         if (!record.default_by.key.empty()) entry.default_by = record.default_by;
         entry.set = entry.set || record.set;
+    }
+    // The selectors of each entry (its keys that choose among fixed names), with the values the case gave them:
+    // the read of every key of the entry is recorded under them, and every entry under them all
+    std::map<std::string, std::map<std::string, std::string>> selectors;  // by entry path, with indices
+    for (const auto & record : resolved.keys) {
+        const size_t dot = record.path.rfind('.');
+        if (!record.by_name || record.values.empty() || record.use.type != "string" || dot == std::string::npos) continue;
+        std::string value;
+        if (!record.value.empty() && record.value.front() == '"') {
+            value = parse_input_string("v = " + record.value).as_table().entries().at("v").as_string();
+        }
+        selectors[record.path.substr(0, dot)][record.path.substr(dot + 1)] = value;
+    }
+    const auto tuple = [](const std::map<std::string, std::string> & of, const std::string & without) {
+        std::string text = "{";
+        for (const auto & [name, value] : of) {
+            if (name == without) continue;
+            text += (text.size() > 1 ? ", " : "") + json_string(name) + ": " + json_string(value);
+        }
+        return text + "}";
+    };
+    std::set<std::string> selected_tables;
+    for (const auto & [entry_path, of] : selectors) selected_tables.insert(catalog_path(entry_path));
+    std::set<std::string> entry_paths;
+    for (const auto & record : resolved.keys) {
+        const size_t dot = record.path.rfind('.');
+        if (!record.by_name || dot == std::string::npos) continue;
+        const std::string parent = record.path.substr(0, dot);
+        if (!selected_tables.contains(catalog_path(parent))) continue;
+        entry_paths.insert(parent);
+        if (record.use.type.empty() && !record.set && !record.optional) continue;
+        const auto of = selectors.find(parent);
+        const std::string under = tuple(of == selectors.end() ? std::map<std::string, std::string>{} : of->second,
+                                        record.path.substr(dot + 1));
+        Entry & entry = keys[catalog_path(record.path)];
+        entry.read_under.insert(under);
+        if (record.use.required) entry.required_under.insert(under);
+    }
+    for (const std::string & parent : entry_paths) {
+        const auto table = keys.find(catalog_path(parent));
+        if (table == keys.end()) continue;
+        const auto of = selectors.find(parent);
+        table->second.entries.insert(tuple(of == selectors.end() ? std::map<std::string, std::string>{} : of->second, ""));
     }
     std::string out = "{\n";
     bool first = true;
@@ -760,12 +820,20 @@ std::string key_catalog(const ResolvedInput & resolved) {
             }
             out += "}";
         }
-        if (!entry.with.empty()) {
-            out += ", \"with\": [";
-            for (size_t i = 0; i < entry.with.size(); i++) {
-                out += std::string(i ? ", " : "") + "{\"key\": " + json_string(entry.with[i].key);
-                if (!entry.with[i].value.empty()) out += ", \"value\": " + json_string(entry.with[i].value);
-                out += "}";
+        const auto conditions = [](const std::vector<KeyCondition> & all_of) {
+            std::string text = "[";
+            for (size_t i = 0; i < all_of.size(); i++) {
+                text += std::string(i ? ", " : "") + "{\"key\": " + json_string(all_of[i].key);
+                if (!all_of[i].value.empty()) text += ", \"value\": " + json_string(all_of[i].value);
+                text += "}";
+            }
+            return text + "]";
+        };
+        if (!entry.with.empty()) out += ", \"with\": " + conditions(entry.with);
+        if (!entry.requirements.empty()) {
+            out += ", \"requires\": [";
+            for (size_t i = 0; i < entry.requirements.size(); i++) {
+                out += std::string(i ? ", " : "") + conditions(entry.requirements[i]);
             }
             out += "]";
         }
@@ -778,6 +846,14 @@ std::string key_catalog(const ResolvedInput & resolved) {
             out += ", \"expression\": {\"variables\": " + list(entry.expression);
             if (!entry.case_variables.empty()) out += ", \"case_variables\": " + list(entry.case_variables);
             out += "}";
+        }
+        for (const auto & [field, tuples] : {std::pair{"read_under", &entry.read_under},
+                                              std::pair{"required_under", &entry.required_under},
+                                              std::pair{"entries", &entry.entries}}) {
+            if (tuples->empty()) continue;
+            out += std::string(", \"") + field + "\": [";
+            for (auto it = tuples->begin(); it != tuples->end(); ++it) out += (it == tuples->begin() ? "" : ", ") + *it;
+            out += "]";
         }
         if (!entry.when.empty()) out += ", \"when\": " + json_string(entry.when);
         if (!entry.default_by.key.empty()) {
@@ -1239,6 +1315,25 @@ InputError not_accepted(const Input & table, const std::string & key, const std:
     d.suggestion = suggest_value(value, valid);
     d.valid = std::move(valid);
     return InputError(d);
+}
+
+std::string find_choice_or(const Input & table, const std::string & path, const std::string & fallback,
+                           std::vector<std::string> names) {
+    const size_t dot = path.find_last_of('.');
+    const std::string key = dot == std::string::npos ? path : path.substr(dot + 1);
+    const std::string value = find_value_or<std::string>(table, key, fallback);
+    record_options(path, names);
+    if (std::find(names.begin(), names.end(), value) == names.end()) throw not_accepted(table, path, value, names);
+    return value;
+}
+
+std::string find_choice(const Input & table, const std::string & path, std::vector<std::string> names) {
+    const size_t dot = path.find_last_of('.');
+    const std::string key = dot == std::string::npos ? path : path.substr(dot + 1);
+    const std::string value = find_value<std::string>(table, key);
+    record_options(path, names);
+    if (std::find(names.begin(), names.end(), value) == names.end()) throw not_accepted(table, path, value, names);
+    return value;
 }
 
 namespace input_detail {

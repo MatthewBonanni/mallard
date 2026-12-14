@@ -7,5 +7,15 @@
  ],
  "docs": "docs/input.md#lescombustion",
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "values": [
+  "colin",
+  "eddy_viscosity"
+ ],
+ "values_by_dim": {
+  "2": [
+   "colin",
+   "eddy_viscosity"
+  ]
+ }
 }

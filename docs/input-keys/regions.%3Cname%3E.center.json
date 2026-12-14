@@ -1,4 +1,20 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "annulus",
+    "box",
+    "circle",
+    "cylinder",
+    "disk",
+    "ellipse",
+    "ellipsoid",
+    "rectangle",
+    "sphere",
+    "torus"
+   ]
+  }
+ ],
  "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
  "dimension": "length (m)",
  "dims": [

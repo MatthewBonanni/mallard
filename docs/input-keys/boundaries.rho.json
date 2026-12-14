@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "boundaries.type": [
+    "dirichlet"
+   ]
+  }
+ ],
  "description": "(`dirichlet`) Exterior density [kg/m^3]",
  "dims": [
   2

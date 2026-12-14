@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "probes.type": [
+    "arc"
+   ]
+  }
+ ],
  "description": "(`arc`) `[start, end]` in degrees",
  "dimension": "angle (rad)",
  "dims": [

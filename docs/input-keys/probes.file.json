@@ -1,4 +1,12 @@
 {
+ "applies_when": [
+  {
+   "probes.format": [
+    "csv",
+    "planes"
+   ]
+  }
+ ],
  "default": "\"probe_inlet_p.csv\"",
  "defaults_by_dim": {
   "2": "\"probe_plane.csv\"",
@@ -10,19 +18,6 @@
   3
  ],
  "docs": "docs/input.md#probes",
- "for_types": [
-  "",
-  "arc",
-  "circle",
-  "curve",
-  "cut_plane",
-  "line",
-  "plane",
-  "point",
-  "points",
-  "polyline",
-  "surface"
- ],
  "set_in": [
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",

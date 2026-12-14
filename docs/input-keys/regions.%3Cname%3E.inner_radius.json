@@ -1,4 +1,13 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "annulus",
+    "cylinder",
+    "disk"
+   ]
+  }
+ ],
  "description": "Inner radius [m] of a `cylinder` (default 0: solid) or `annulus`",
  "dimension": "length (m)",
  "dims": [
@@ -16,9 +25,15 @@
   "cylinder",
   "disk"
  ],
- "required": true,
  "required_for": [
   "annulus"
+ ],
+ "required_when": [
+  {
+   "regions.<name>.type": [
+    "annulus"
+   ]
+  }
  ],
  "set_in": [
   "examples/source_regions/input.toml",

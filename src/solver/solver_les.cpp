@@ -1063,6 +1063,10 @@ void Solver::read_les() {
                          ". Set [numerics.face_reconstruction] type = \"TENO\", or remove the key "
                          "(docs/guide/les.md).");
     }
+    record_requires("les.combustion", {{{"physics.gas", "mixture"}, {"physics.type", "navier_stokes"}, {"chemistry", ""},
+                                        {"chemistry.enabled", "true"}},
+                                       {{"physics.gas", "flamelet"}, {"physics.type", "navier_stokes"},
+                                        {"chemistry.enabled", "true"}}});
     if (!(reacting || progress_source) || !is_viscous()) { // unread, so the key catalog leaves it out
         if (input.at("les").as_table().entries().contains("combustion")) {
             throw InputError("[les.combustion] needs a reacting viscous mixture (gas = \"mixture\", navier_stokes, "

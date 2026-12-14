@@ -323,7 +323,7 @@ class Parser {
         }
 
         Parsed parse_table(const Input & t, const std::string & where, const Frame & parent) {
-            if (!t.is_table() || !t.contains("repeat")) return parse_body(t, where, parent);
+            if (!t.is_table() || !contains_optional(t, "repeat")) return parse_body(t, where, parent);
             const std::vector<std::vector<Step>> chains = copies(t.at("repeat"), where + ".repeat");
             std::vector<Parsed> parts;
             for (const auto & chain : chains) {
@@ -1915,7 +1915,7 @@ Definition parse(const Input & value, const std::string & where, const Input * n
     const bool named = value.is_string() && names && names->as_table().entries().contains(value.as_string());
     const Input * table = value.is_table() ? &value : named ? &names->at(value.as_string()) : nullptr;
     const std::string key = named ? "regions." + value.as_string() : where;
-    if (table && table->contains("edge")) {
+    if (table && contains_optional(*table, "edge")) {
         if (d.dimension < N_DIM) {
             fail(key + ".edge", line_of(*table, "edge"),
                  "a smooth edge ramps a " + dimension_name(N_DIM).substr(N_DIM == 2 ? 3 : 2) + ", and this region is " +

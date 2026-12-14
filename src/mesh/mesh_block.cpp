@@ -459,7 +459,7 @@ bool is_hdf5_mesh(const std::string & filename) {
 MeshInput read_mesh_input(const Input & input) {
     MeshInput m;
     const std::string type = find_value_or<std::string>(input, "mesh", "type", "file");
-    m.type = find_option(MESH_TYPES, "mesh.type", type,
+    m.type = find_option(MESH_TYPES, input.contains("mesh") ? input_detail::path_of(input.at("mesh"), "type") : "mesh.type", type,
                          input.contains("mesh") ? line_of(input.at("mesh"), "type") : size_t(0))->second;
     m.transform = mesh_transform(input);
     m.stretching = mesh_stretching(input);

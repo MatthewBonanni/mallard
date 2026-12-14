@@ -1,4 +1,24 @@
 {
+ "applies_when": [
+  {
+   "probes.format": [
+    "csv"
+   ],
+   "probes.type": [
+    "",
+    "line",
+    "plane"
+   ]
+  },
+  {
+   "probes.format": [
+    "planes"
+   ],
+   "probes.type": [
+    "plane"
+   ]
+  }
+ ],
  "description": "(`line`, or without `type`) The ends of the line [m]",
  "dimension": "length (m)",
  "dims": [
@@ -6,17 +26,7 @@
   3
  ],
  "docs": "docs/input.md#probes",
- "for_types": [
-  "",
-  "line",
-  "plane"
- ],
  "required": true,
- "required_for": [
-  "",
-  "line",
-  "plane"
- ],
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",

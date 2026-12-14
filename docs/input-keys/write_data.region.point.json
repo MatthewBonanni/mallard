@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "write_data.region.type": [
+    "cut_plane"
+   ]
+  }
+ ],
  "description": "A point [m] of a `half_space`'s plane (default the origin)",
  "dimension": "length (m)",
  "dims": [

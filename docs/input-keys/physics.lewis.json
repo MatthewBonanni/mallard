@@ -1,5 +1,5 @@
 {
- "description": "(`constant_lewis`) Lewis numbers by species, e.g. `lewis = { H2 = 0.3, H = 0.18 }`; others 1",
+ "description": "(`gas = \"mixture\"`, `transport = \"constant_lewis\"` only) Lewis numbers by species, e.g. `lewis = { H2 = 0.3, H = 0.18 }`; others 1",
  "dims": [
   2,
   3

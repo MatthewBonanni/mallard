@@ -1,52 +1,36 @@
 {
+ "applies_when": [
+  {
+   "probes.format": [
+    "csv"
+   ],
+   "probes.type": [
+    "",
+    "arc",
+    "circle",
+    "curve",
+    "line",
+    "plane",
+    "polyline",
+    "surface"
+   ]
+  },
+  {
+   "probes.format": [
+    "planes"
+   ],
+   "probes.type": [
+    "plane"
+   ]
+  }
+ ],
  "description": "Samples of a curve, `[n_u, n_v]` of a `surface`, or a grid of samples of a region (below)",
  "dims": [
   2,
   3
  ],
  "docs": "docs/input.md#probes",
- "for_types": [
-  "",
-  "arc",
-  "circle",
-  "curve",
-  "line",
-  "plane",
-  "polyline",
-  "surface"
- ],
  "required": true,
- "required_for": [
-  "",
-  "arc",
-  "circle",
-  "curve",
-  "line",
-  "plane",
-  "polyline",
-  "surface"
- ],
- "required_for_by_dim": {
-  "2": [
-   "",
-   "arc",
-   "circle",
-   "curve",
-   "line",
-   "plane",
-   "polyline"
-  ],
-  "3": [
-   "",
-   "arc",
-   "circle",
-   "curve",
-   "line",
-   "plane",
-   "polyline",
-   "surface"
-  ]
- },
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",

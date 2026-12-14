@@ -1,4 +1,15 @@
 {
+ "applies_when": [
+  {
+   "regions.<name>.type": [
+    "annulus",
+    "circle",
+    "cylinder",
+    "disk",
+    "sphere"
+   ]
+  }
+ ],
  "description": "Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`",
  "dimension": "length (m)",
  "dims": [

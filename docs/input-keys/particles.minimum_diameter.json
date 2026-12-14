@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "particles.type": [
+    "droplet"
+   ]
+  }
+ ],
  "default": "1.5000000000000002e-07",
  "defaults_by_dim": {
   "2": "5.000000000000001e-07"

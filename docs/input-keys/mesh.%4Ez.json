@@ -1,4 +1,13 @@
 {
+ "applies_when": [
+  {
+   "mesh.type": [
+    "annulus",
+    "cartesian",
+    "cartesian_mixed"
+   ]
+  }
+ ],
  "default": "100",
  "defaults_by_dim": {
   "2": "16",

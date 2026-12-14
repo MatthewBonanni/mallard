@@ -1,4 +1,11 @@
 {
+ "applies_when": [
+  {
+   "probes.region.type": [
+    "rectangle"
+   ]
+  }
+ ],
  "description": "Edge lengths [m] of a `box` or `rectangle`",
  "dimension": "length (m)",
  "dims": [
