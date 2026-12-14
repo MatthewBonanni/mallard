@@ -21,7 +21,7 @@ T = 1.0
 [`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct)
-and 16 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 ## Expressions
 
@@ -45,7 +45,7 @@ p = """\
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 30 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -405,7 +405,7 @@ interval = 10000
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step)
-and 17 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 `format = "restart"` in `[[write_data]]` writes the conservative variables
 (and whatever else the run needs to continue: chemistry sub-steps, the soot
@@ -526,7 +526,9 @@ Each source cell's polynomial is integrated **exactly** over its intersection
 with every target cell, so the integrals of all conserved variables are kept
 to rounding and polynomial fields up to `degree` are remapped exactly. Every
 variable of the file is remapped: the flow, species, temperature seeds and
-`[statistics]` averages. The run continues from the file's step and time with
+`[statistics]` averages. The file's [particles](particles.md#restarts) are
+relocated onto the new mesh with all their attributes, those outside it dropped
+and reported. The run continues from the file's step and time with
 fresh output series; the terminal output reports how closely the integrals were kept.
 
 ![A target triangle cut into pieces by the source quadrilaterals it overlaps](../images/guide/remap-supermesh-light.svg#gh-light-mode-only)
