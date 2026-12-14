@@ -52,10 +52,11 @@ MeshSetup describe_mesh(const Mesh & mesh) {
     auto owned = [&](int32_t c) { return c >= 0 && static_cast<uint32_t>(c) < n_owned; };
 
     constexpr int MAX_NODES = 9;
-    std::array<uint64_t, MAX_NODES + 2> counts{};  // cells by node count, then faces, boundary faces
+    constexpr int POLYHEDRA = MAX_NODES + 2;
+    std::array<uint64_t, MAX_NODES + 3> counts{};  // cells by node count, then faces, boundary faces, polyhedra
     rtype v_min = std::numeric_limits<rtype>::max(), v_max = 0.0;
     for (uint32_t i = 0; i < n_owned; i++) {
-        counts[std::min<uint32_t>(mesh.h_n_nodes_of_cell(i), MAX_NODES - 1)]++;
+        counts[mesh.h_polyhedron(i).empty() ? std::min<uint32_t>(mesh.h_n_nodes_of_cell(i), MAX_NODES - 1) : POLYHEDRA]++;
         v_min = std::min(v_min, mesh.h_cell_volume(i));
         v_max = std::max(v_max, mesh.h_cell_volume(i));
     }
@@ -96,6 +97,7 @@ MeshSetup describe_mesh(const Mesh & mesh) {
         const auto it = names.find(k);
         m.cells.emplace_back(it != names.end() ? std::string(it->second) : std::to_string(k) + "-node", counts[k]);
     }
+    if (counts[POLYHEDRA] > 0) m.cells.emplace_back("polyhedron", counts[POLYHEDRA]);
     m.faces = counts[MAX_NODES];
     m.boundary_faces = counts[MAX_NODES + 1];
     for (size_t d = 0; d < N_DIM; d++) {

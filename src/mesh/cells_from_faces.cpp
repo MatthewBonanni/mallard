@@ -114,7 +114,10 @@ std::vector<Corners> sorted_faces(const std::vector<Face> & faces) {
 
 } // namespace
 
-std::vector<uint64_t> cell_corners(const std::vector<std::span<const uint64_t>> & cf, uint64_t c, const std::string & source) {
+namespace {
+
+/** @brief cell_corners, or empty if the faces are no cell of a standard type. */
+Corners standard_corners(const std::vector<Face> & cf) {
     Corners corners;
     if constexpr (N_DIM == 2) {
         if ((cf.size() == 3 || cf.size() == 4) && std::all_of(cf.begin(), cf.end(), [](const Face & f) { return f.size() == 2; })) {
@@ -138,13 +141,67 @@ std::vector<uint64_t> cell_corners(const std::vector<std::span<const uint64_t>> 
         const std::vector<Face> spans(local.begin(), local.end());
         if (sorted_faces(spans) != sorted_faces(cf)) corners.clear();
     }
+    return corners;
+}
+
+std::string face_sizes(const std::vector<Face> & cf) {
+    std::string sizes;
+    for (const Face & f : cf) sizes += (sizes.empty() ? "" : ", ") + std::to_string(f.size());
+    return sizes;
+}
+
+} // namespace
+
+std::vector<uint64_t> cell_corners(const std::vector<std::span<const uint64_t>> & cf, uint64_t c, const std::string & source) {
+    Corners corners = standard_corners(cf);
     if (corners.empty()) {
-        std::string sizes;
-        for (const Face & f : cf) sizes += (sizes.empty() ? "" : ", ") + std::to_string(f.size());
         throw std::runtime_error(source + ": cell " + std::to_string(c + 1) + " has " + std::to_string(cf.size()) +
-                                 " faces with " + sizes + " nodes; Mallard supports " +
+                                 " faces with " + face_sizes(cf) + " nodes; Mallard supports " +
                                  (N_DIM == 2 ? "triangles and quadrilaterals" : "tetrahedra, pyramids, prisms and hexahedra") +
                                  " (no general polygons or polyhedra).");
     }
     return corners;
+}
+
+bool cell_of_faces(const std::vector<std::span<const uint64_t>> & cf, const std::vector<bool> & reversed, uint64_t c,
+                   const std::string & source, std::vector<uint64_t> & nodes, std::vector<uint32_t> & faces) {
+    nodes = standard_corners(cf);
+    faces.clear();
+    if (!nodes.empty() || N_DIM == 2) {
+        if (nodes.empty()) nodes = cell_corners(cf, c, source);
+        return false;
+    }
+    auto fail = [&](const std::string & why) {
+        throw std::runtime_error(source + ": cell " + std::to_string(c + 1) + " (" + std::to_string(cf.size()) +
+                                 " faces with " + face_sizes(cf) + " nodes) " + why);
+    };
+    if (cf.size() < 4) fail("has fewer than 4 faces.");
+    // Distinct nodes in the order the faces reach them; faces as positions among them, outward or all inward
+    std::vector<std::pair<uint64_t, uint64_t>> edges;
+    for (size_t k = 0; k < cf.size(); k++) {
+        const Face & f = cf[k];
+        if (f.size() < 3) fail("has a face of fewer than 3 nodes.");
+        faces.push_back(static_cast<uint32_t>(f.size()));
+        for (size_t i = 0; i < f.size(); i++) {
+            const uint64_t n = f[reversed[k] ? f.size() - 1 - i : i];
+            const auto it = std::find(nodes.begin(), nodes.end(), n);
+            faces.push_back(static_cast<uint32_t>(it - nodes.begin()));
+            if (it == nodes.end()) nodes.push_back(n);
+        }
+        for (size_t i = 0; i < f.size(); i++) {
+            const uint64_t a = f[reversed[k] ? f.size() - 1 - i : i];
+            const uint64_t b = f[reversed[k] ? (2 * f.size() - 2 - i) % f.size() : (i + 1) % f.size()];
+            if (a == b) fail("has a face that repeats a node.");
+            edges.emplace_back(a, b);
+        }
+    }
+    // Closed and consistently oriented: every edge is crossed once each way
+    std::sort(edges.begin(), edges.end());
+    for (size_t k = 0; k < edges.size(); k++) {
+        if (k + 1 < edges.size() && edges[k] == edges[k + 1]) fail("has two faces that cross an edge the same way.");
+        if (!std::binary_search(edges.begin(), edges.end(), std::make_pair(edges[k].second, edges[k].first))) {
+            fail("is not closed: its faces leave an edge open.");
+        }
+    }
+    return true;
 }
