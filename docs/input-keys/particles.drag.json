@@ -25,6 +25,7 @@
   }
  },
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
