@@ -14,6 +14,7 @@
 
 #include "input.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -139,7 +140,66 @@ void Solver::read_frame() {
                           .fix = "Remove [frame] or [particles]",
                           .docs = docs});
     }
+    check_periodic_axis();
     frame.on = true;
+}
+
+void Solver::check_periodic_axis() const {
+    const std::vector<Mesh::PeriodicPair> pairs = Mesh::periodic_pairs(input);
+    const std::vector<Input> entries = contains_optional(input, "periodic")
+                                           ? find_value<std::vector<Input>>(input, "periodic")
+                                           : std::vector<Input>{};
+    const double w = std::sqrt(double(frame.omega[0]) * double(frame.omega[0]) +
+                               double(frame.omega[1]) * double(frame.omega[1]) +
+                               double(frame.omega[2]) * double(frame.omega[2]));
+    for (size_t e = 0; e < pairs.size() && e < entries.size(); e++) {
+        const Mesh::PeriodicPair & pair = pairs[e];
+        if (pair.angle == 0.0_r || !(w > 0.0)) continue;
+        double a[3] = {0.0, 0.0, 1.0}, norm = 1.0;
+        if constexpr (N_DIM == 3) {
+            norm = 0.0;
+            for (size_t i = 0; i < 3; i++) norm += double(pair.axis[i]) * double(pair.axis[i]);
+            norm = std::sqrt(norm);
+            for (size_t i = 0; i < 3; i++) a[i] = double(pair.axis[i]) / norm;
+        }
+        // The frame's axis direction and the offset of its origin from the pair's center, across the pair's axis
+        double cross = 0.0, d[3] = {}, along = 0.0, offset = 0.0, scale = 0.0;
+        for (size_t i = 0; i < 3; i++) {
+            const size_t j = (i + 1) % 3, k = (i + 2) % 3;
+            const double c = (a[j] * double(frame.omega[k]) - a[k] * double(frame.omega[j])) / w;
+            cross += c * c;
+        }
+        FOR_I_DIM {
+            d[i] = double(frame.origin[i]) - double(pair.center[i]);
+            scale = std::max({scale, std::abs(double(frame.origin[i])), std::abs(double(pair.center[i]))});
+        }
+        for (size_t i = 0; i < 3; i++) along += d[i] * a[i];
+        for (size_t i = 0; i < 3; i++) offset += (d[i] - along * a[i]) * (d[i] - along * a[i]);
+        const double tol = precision_tol(1e-9, 1e-5);
+        const std::string key = "periodic[" + std::to_string(e) + "]";
+        const std::string fix = N_DIM == 3 ? "Give [frame] the axis of the periodic rotation: angular_velocity "
+                                             "along the pair's axis and origin on it (or the pair's axis and center "
+                                             "those of the frame)"
+                                           : "Give [frame] origin the pair's center, or the pair's center the "
+                                             "frame's origin";
+        if (std::sqrt(cross) > tol) {
+            throw InputError({.key = key + ".axis",
+                              .line = line_of(entries[e], entries[e].contains("axis") ? "axis" : "zones"),
+                              .message = "turns about another axis than [frame]: a periodic rotation maps the "
+                                         "relative velocity of one zone onto the other only about the frame's axis",
+                              .fix = fix,
+                              .docs = "docs/guide/sources.md#rotating-frame"});
+        }
+        if (std::sqrt(offset) > tol * std::max(scale, 1e-300)) {
+            throw InputError({.key = key + ".center",
+                              .line = line_of(entries[e], entries[e].contains("center") ? "center" : "zones"),
+                              .message = "is " + logging::real(std::sqrt(offset)) + " m from the axis of [frame]: "
+                                         "a periodic rotation maps the flow of one zone onto the other only about "
+                                         "the frame's axis",
+                              .fix = fix,
+                              .docs = "docs/guide/sources.md#rotating-frame"});
+        }
+    }
 }
 
 void Solver::init_sources(region::Regions & regions) {
