@@ -1,0 +1,3 @@
+- `Geometry.triangles()` of the Python package handles Lagrange triangles and quadrilaterals of any order: it raised `IndexError` on the high-order surfaces of TENO runs above order 3 (boundary zones, cut planes) and on every Lagrange quadrilateral; `tools/post/plot_vtu.py` colors such surfaces by their node values, and the `sphere_mach3` template's `post.sh` works again.
+- `tools/post/plot_channel.py` downloads the Moser, Kim & Mansour reference data with a timeout and retries, never leaves a partial file in the cache, and names the URL and the path to place the file by hand when the download fails.
+- `tutorials/requirements.txt` lists `h5py` again: the case templates' scripts that read snapshots through `mallard.vtu` need it.

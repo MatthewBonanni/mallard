@@ -21,6 +21,8 @@ read from --mkm (downloaded there if missing).
 import argparse
 import os
 import sys
+import tempfile
+import time
 import tomllib
 import urllib.request
 
@@ -33,6 +35,27 @@ MKM_URL = "https://turbulence.oden.utexas.edu/data/MKM/chan{0}/profiles/"
 MKM_RE_TAU = {180: 178.12, 395: 392.24, 590: 587.19}
 
 
+def download(url, path, attempts=3, timeout=30):
+    """url into path, written whole or not at all: a temporary file renamed once complete."""
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as response:
+                body = response.read()
+            break
+        except OSError as e:
+            if attempt == attempts - 1:
+                raise RuntimeError(f"could not download {url} ({e}); without network, place the file at {path}") from e
+            time.sleep(2 ** (attempt + 1))
+    fd, partial = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(body)
+        os.replace(partial, path)
+    except BaseException:
+        os.unlink(partial)
+        raise
+
+
 def mkm(directory, case=180):
     os.makedirs(directory, exist_ok=True)
     data = {}
@@ -40,7 +63,7 @@ def mkm(directory, case=180):
         name = f"chan{case}.{kind}"
         path = os.path.join(directory, name)
         if not os.path.exists(path):
-            urllib.request.urlretrieve(MKM_URL.format(case) + name, path)
+            download(MKM_URL.format(case) + name, path)
         data[kind] = np.loadtxt(path, comments="#")
     m, r = data["means"], data["reystress"]
     return {"y": m[:, 0], "yp": m[:, 1], "U": m[:, 2], "uu": r[:, 2], "vv": r[:, 3], "ww": r[:, 4],
