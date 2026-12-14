@@ -209,7 +209,10 @@ OpenFOAM meshes are read from `points`, `faces` (`faceList` or
 (32- or 64-bit labels and scalars); compressed (`.gz`) and decomposed
 (`processor*`) meshes must be decompressed or reconstructed first. Each patch
 becomes a boundary zone of its name (cyclic patches too, to pair with
-`[[periodic]]`). Cells are rebuilt from their faces as for Fluent. The 2D
+`[[periodic]]`). Cells are rebuilt from their faces as for Fluent, except
+that in 3D a cell of any other shape is read as a polyhedron (faces of any
+number of nodes; one rank, first-order or MUSCL reconstruction and VTU output
+so far: see [Polyhedral cells](guide/meshes.md#polyhedral-cells)). The 2D
 build reads a mesh one cell thick in z between `empty` patches (as for 2D
 OpenFOAM runs): each cell is its face at the lowest z, the other patches give
 the boundary edges, and the empty patches disappear.
@@ -674,6 +677,7 @@ of the case's types, and the key catalog says which types take each key
 | `mdot` | (`inlet_mass_flow`, `outlet_mass_flow`) Total mass flow through the entry's faces, in or out [kg/s; per unit depth in 2D, per radian in axisymmetric runs], a number or an expression of `t`; not with `mass_flux` |
 | `profile` | (`inlet_mass_flow`, `outlet_mass_flow`, with `mdot`) Shape of the mass flux along the boundary, an expression of `x`, `y`, `z`, `t`, non-negative, rescaled to `mdot` at every stage (default uniform) |
 | `direction` | Flow direction of inlets, or direction of a wall's speed `u`: `N_DIM` numbers or expressions, normalized at each face (default the inward normal; not with a vector `u` or `mass_flux`) |
+| `frame` | (walls, `inlet_state` and `farfield`, with [`[frame]`](#frame)) The frame of `u`: `relative` (default, the rotating frame) or `absolute`, the laboratory frame (a wall with no `u` is then at rest in the laboratory); not with `nscbc` |
 | `X` or `Y` | (inlets, mixtures) Mole or mass fractions of the inflow by species, numbers or expressions, as in [`[initialize]`](#initialize) |
 | `balance` | (inlets, mixtures) Species taking `1 - sum` of the listed fractions |
 | `Z`, `C` | (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"` takes the table's burnt value at `Z` |
@@ -719,7 +723,12 @@ A vector (`u` of `inlet_state`, walls and `farfield`; `mass_flux`) is either
 `N_DIM` components (each a number or an expression), or one number or
 expression, a magnitude along `direction` (normalized; default the inward
 normal of each face). A vector together with `direction` is an error; a wall
-speed needs its `direction`, and `farfield` takes a vector only. `direction`
+speed needs its `direction`, and `farfield` takes a vector only. With
+[`[frame]`](#frame), `frame = "absolute"` on a wall, `inlet_state` (without
+`nscbc`) or `farfield` gives its `u` in the laboratory frame, converted at
+each face to the relative `u - Omega x r`; a wall with `frame = "absolute"`
+and no `u` is at rest in the laboratory. The default, `"relative"`, gives
+`u` relative to the frame. `direction`
 (also the flow direction of `inlet_stagnation` and `inlet_mass_flow`) is
 `N_DIM` numbers or expressions of `x`, `y`, `z`, `t`, normalized at each
 face; at inlets it must point into the domain at every face and time.
@@ -1992,11 +2001,13 @@ The scheme is not exactly well balanced: hydrostatic states carry small spurious
 
 Optional: solve in a frame rotating at a constant angular velocity. Velocities
 everywhere in the input (initial state, walls, inflows) and in the output are
-relative to the frame; walls without `u` turn with it. The momentum gains the
+relative to the frame (boundary velocities may be given in the laboratory
+frame with [`frame = "absolute"`](#values); the derived output fields
+`U_ABS_X`, `U_ABS_Y`, `U_ABS_Z` and `ROTHALPY` are absolute); walls without `u` turn with it. The momentum gains the
 Coriolis and centrifugal forces `-2 rho Omega x u + rho a_c`,
 `a_c = -Omega x (Omega x r)`, and the energy their work `rho u . a_c`; wall and
 symmetry ghost states continue the centrifugal pressure gradient. Not available
-with `[particles]` or `axisymmetric`. Guide: [rotating frame](guide/sources.md#rotating-frame).
+with `axisymmetric`; particles feel its Coriolis and centrifugal forces. Guide: [rotating frame](guide/sources.md#rotating-frame).
 
 | Key | Description |
 |---|---|
@@ -2375,7 +2386,7 @@ Snapshots of the solution (one entry per series of files) and restart files.
 | Key | Description |
 |---|---|
 | `prefix` | Output path prefix; directories are created as needed |
-| `format` | Which to choose: [output](guide/output.md#which-format). `vtkhdf` (default: VTK's HDF5 format, see below; ParaView 5.12+, PyVista, the [Python package](guide/python.md), h5py), `vtu` (with a `.pvd` series next to it; any VTK XML reader, e.g. Tecplot, and builds without HDF5), `xdmf` (XDMF indexes over HDF5 files, see below; VisIt, meshio, ParaView of any version) or `restart`. `hdf5`, the name of `xdmf` before 0.10.0, is an error (VTKHDF is HDF5 too); `mallard input upgrade` rewrites it to `vtkhdf`. Builds without HDF5, or without parallel HDF5 on several ranks, default to `vtu` with a warning |
+| `format` | Which to choose: [output](guide/output.md#which-format). `vtkhdf` (default: VTK's HDF5 format, see below; ParaView 5.12+, PyVista, the [Python package](guide/python.md), h5py), `vtu` (with a `.pvd` series next to it; any VTK XML reader, e.g. Tecplot, and builds without HDF5), `xdmf` (XDMF indexes over HDF5 files, see below; VisIt, meshio, ParaView of any version) or `restart`. `hdf5`, the name of `xdmf` before 0.10.0, is an error (VTKHDF is HDF5 too); `mallard input upgrade` rewrites it to `vtkhdf`. Builds without HDF5, or without parallel HDF5 on several ranks, default to `vtu` with a warning; meshes with [polyhedral cells](guide/meshes.md#polyhedral-cells) default to `vtu` and take `vtu` or `restart` only |
 | `series` | (`vtkhdf`) `true` (default): a file per snapshot, `PREFIX_NNNNNN.vtkhdf`, written once, its mesh arrays linked to `PREFIX_mesh.vtkhdf`, and the series file `PREFIX.vtkhdf` (VTKHDF temporal data: HDF5 virtual datasets over the snapshots' files), which a restarted run continues after its snapshots up to the restart time; `false`: each snapshot whole, `PREFIX_NNNNNN.vtkhdf`, indexed by `PREFIX.vtkhdf.series`, for scripts that take one snapshot file at a time or move or delete snapshots as they go |
 | `interval` / `time_interval` | Write every this many steps / this much simulation time (exactly one). With `time_interval` the time step is shortened to land on each output time. |
 | `fields` | (`vtkhdf`, `vtu`, `xdmf`) Any of `RHO`, `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, `CFL`, `MACH` (with each cell's frozen gamma for mixtures), the vectors `RHOU` and `U` (written with 3 components, zero z in 2D), `VORTICITY` (3D: the vector of `VORTICITY_X`, `VORTICITY_Y`, `VORTICITY_Z`; 2D: the scalar dv/dx - du/dy), `Q_CRITERION` (the Q-criterion: half the squared norm of the rotation rate minus that of the strain rate, with the hoop strain in axisymmetric runs; called `Q` before 0.10.0, which is now an error), `LAMBDA2` (the middle eigenvalue of S² + Ω², negative in vortex cores) and `SCHLIEREN` (the density gradient magnitude, kg/m⁴), with the gradients of the `[integrals]` monitor (TENO reconstruction polynomials, else least squares; see [derived fields](guide/output.md#derived-fields)), with TENO `TENO_SIGMA` (the troubled-cell indicator; stencil selection is active where it exceeds `troubled_threshold`), and for mixtures `Y_<species>`, `X_<species>` and `RHOY_<species>` (with `navier_stokes` also `MU`, `LAMBDA` and the diffusion coefficients `D_<species>`, and with `soret` the thermal diffusion coefficients `DT_<species>` [kg/(m s)]; with `[chemistry]` also `HRR`, `CHEM_COST` and the mass production rates `OMEGA_<species>` [kg/(m³ s)]; with `[radiation]` also `QRAD` [W/m³]), with `[[sources]]` (or `[source]` expressions) `SOURCE_<conservative>` and `SOURCE_RHOY_<species>`, the sources per unit volume, and `P_MAX`, the largest pressure of each cell at the end of any step so far (a numerical soot foil of detonation cells; restart files then carry it, so it continues across restarts), the `[statistics]` averages `MEAN_<A>`, `COV_<A>_<B>` and `PHASE_<bin>_<A>`, and the [mesh and stencil fields](guide/output.md#mesh-and-stencil-fields) `NON_ORTHOGONALITY`, `SKEWNESS`, `ASPECT_RATIO`, `VOLUME_RATIO` and `STENCIL_SIZE`, `STENCIL_SECTORS`, `STENCIL_DEGREE`, `STENCIL_CONDITION`, `STENCIL_WALL`, `STENCIL_SEAM`, `STENCIL_PARTITION`, and the [structured fast path](guide/performance.md#structured-fast-path)'s `STRUCTURED_BLOCK` (-1 outside the blocks), `BLOCK_PATH` and (TENO) `TENO_TABLE_GROUP` (-1 with other reconstructions). A trailing `*` selects every field with that prefix, e.g. `Y_*`; `mallard list fields input.toml` lists those of a case |
