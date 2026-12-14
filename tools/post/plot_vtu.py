@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a cell field from a Mallard snapshot (VTKHDF, VTU, HDF5 or a series: its last snapshot) to PNG.
+"""Render a cell (or Lagrange node) field from a Mallard snapshot (VTKHDF, VTU, HDF5 or a series: its last snapshot) to PNG.
     plot_vtu.py SNAPSHOT OUTPUT.png [--var RHO] [--contours N] [--line]
         [--slice z] [--at VALUE]
 2D meshes are drawn cell by cell; --line plots the field against x instead
@@ -69,7 +69,9 @@ def main():
 
     snapshot = mallard.open(args.vtu)
     g = snapshot.geometry()
-    centers, vals = g.vertex_averages(), scalar(snapshot.read(args.var))
+    vals = scalar(snapshot.read(args.var))
+    on_points = vals.shape[0] != g.n_cells  # high-order surfaces hold the field at their Lagrange nodes
+    centers = g.points if on_points else g.vertex_averages()
     is_3d = np.isin(g.types, VOLUME_TYPES).any()
     title = f"t = {snapshot.snapshots[-1].t:.4g}   {args.var}  min={vals.min():.4g} max={vals.max():.4g}"
     if args.line:
@@ -83,7 +85,10 @@ def main():
     else:
         tris, tri_cell = g.triangles()
         fig, ax = plt.subplots(figsize=(7, 6))
-        tpc = ax.tripcolor(g.points[:, 0], g.points[:, 1], tris, facecolors=vals[tri_cell], cmap="viridis")
+        if on_points:
+            tpc = ax.tripcolor(g.points[:, 0], g.points[:, 1], tris, vals, shading="gouraud", cmap="viridis")
+        else:
+            tpc = ax.tripcolor(g.points[:, 0], g.points[:, 1], tris, facecolors=vals[tri_cell], cmap="viridis")
         if args.contours:
             ax.tricontour(centers[:, 0], centers[:, 1], vals, args.contours, colors="k", linewidths=0.4)
         fig.colorbar(tpc, ax=ax, label=args.var)
