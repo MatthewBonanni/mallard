@@ -1,0 +1,2 @@
+- `tools/post/plot_channel.py` and the `channel_les` tutorial read the Moser, Kim & Mansour profiles shipped in `tools/post/mkm`; the host they downloaded them from no longer answers ([#1853](https://github.com/MatthewBonanni/mallard/pull/1853)).
+- The Spack `kaminpar` package builds dKaMinPar again: a patch adds the `<sstream>` include that `kaminpar-mpi/wrapper.h` got only through kassert ([#1853](https://github.com/MatthewBonanni/mallard/pull/1853)).
