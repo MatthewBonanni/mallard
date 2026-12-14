@@ -335,14 +335,14 @@ constexpr double WEIGHT = 2e5;
  * @brief Droplets of diameter d0 thrown through a Taylor-Green flow of a periodic box of 10 cm, in a two-way
  *        coupled closed system of air between 600 and 1400 K, with the given extra [particles] keys.
  */
-std::string thrown(double d0, uint32_t n_steps, const std::string & extra = "") {
+std::string thrown(double d0, uint32_t n_steps, const std::string & extra = "", uint32_t n = 8) {
     std::ostringstream keys;
     keys.precision(17);
     keys << "coupling = \"two-way\"\nweight = " << WEIGHT << "\ndiameter = " << d0
          << "\ntemperature = 320.0\nvelocity = " << vector3(9.0, -4.0, 2.0) << "\n" << extra
          << "[particles.lattice]\nlo = " << vector3(0.007, 0.011, 0.013) << "\nhi = " << vector3(0.093, 0.087, 0.041)
          << "\nn = " << (N_DIM == 3 ? "[5, 4, 2]" : "[5, 4]") << "\n";
-    return box(0.1, 8,
+    return box(0.1, n,
                "[\"5 * sin(2 * pi * x / 0.1) * cos(2 * pi * y / 0.1)\", \"-5 * cos(2 * pi * x / 0.1) * sin(2 * pi * y / "
                "0.1)\"" + std::string(N_DIM == 3 ? ", \"0.0\"]" : "]"),
                run(n_steps, 5e-6), keys.str(), "", "1000 + 400 * sin(2 * pi * x / 0.1)");
@@ -518,6 +518,116 @@ TEST(DropletTest, RestartedDropletsContinueExactly) {
         EXPECT_TRUE(same_bits(second.get_statistics().get_conditional()[e].result(),
                               straight.get_statistics().get_conditional()[e].result())) << e;
     }
+}
+
+namespace {
+
+/** @brief thrown() with n cells per side, starting from [initialize] init in place of its own. */
+std::string thrown_from(uint32_t n_steps, const std::string & init, const std::string & extra = "", uint32_t n = 8) {
+    std::string text = thrown(8e-6, n_steps, "deposition_width = 0.02\n", n) + extra;
+    if (!init.empty()) {
+        const size_t at = text.find("[initialize]");
+        text.replace(at, text.find("[numerics]") - at, "[initialize]\n" + init);
+    }
+    return text;
+}
+
+/** @brief [initialize] of a remap from file, written on thrown()'s mesh of 8 cells per side. */
+std::string remap_from(const std::string & file) {
+    return "type = \"remap\"\nfile = \"" + file + "\"\n[initialize.mesh]\ntype = \"cartesian\"\nNx = 8\nNy = 8\nLx = 0.1\n"
+           "Ly = 0.1\n" + std::string(N_DIM == 3 ? "Nz = 4\nLz = 0.05\n" : "");
+}
+
+} // namespace
+
+TEST(DropletTest, ARemapOnTheSameMeshAndAnotherRankCountContinuesExactly) {
+    // On several ranks rank 0 continues the distributed run's file serially
+    const std::string dir = (scratch_dir() / "droplet_remap_ranks").string();
+    const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 70\n";
+    Solver straight;
+    straight.init(parse_toml(thrown_from(140, "")));
+    straight.run();
+    // Collective: before the other ranks leave
+    const std::vector<particles::Record> expected = straight.get_particles()->gather();
+    const uint64_t evaporated = straight.get_particles()->evaporated();
+    Solver first;
+    first.init(parse_toml(thrown_from(70, "", writer)));
+    first.run();
+    comm::barrier();
+    if (!comm::is_root()) return;
+    Solver second;
+    second.set_distributed(false);
+    second.init(parse_toml(thrown_from(140, remap_from(dir + "/restart_000070.restart"))));
+    second.run();
+    const std::vector<particles::Record> records = second.get_particles()->gather();
+    ASSERT_GT(expected.size(), 0u);
+    ASSERT_EQ(records.size(), expected.size());
+    for (size_t k = 0; k < records.size(); k++) {
+        EXPECT_EQ(records[k].id, expected[k].id);
+        EXPECT_EQ(records[k].x, expected[k].x) << "droplet " << k;
+        EXPECT_EQ(records[k].v, expected[k].v) << "droplet " << k;
+        EXPECT_EQ(records[k].T, expected[k].T) << "droplet " << k;
+        EXPECT_EQ(records[k].m, expected[k].m) << "droplet " << k;
+    }
+    EXPECT_EQ(second.get_particles()->evaporated(), evaporated);
+}
+
+TEST(DropletTest, ARemapOntoAFinerMeshKeepsEveryDropletAndTheLiquidMass) {
+    // Each rank runs serially and writes its own files; 12 cells per side do not nest in 8
+    const std::string dir = (rank_scratch_dir() / "droplet_remap_finer").string();
+    const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 70\n";
+    Solver first;
+    first.set_distributed(false);
+    first.init(parse_toml(thrown_from(70, "", writer)));
+    first.run();
+    const std::vector<particles::Record> expected = first.get_particles()->gather();
+    ASSERT_GT(expected.size(), 0u);
+    Solver finer;
+    finer.set_distributed(false);
+    finer.init(parse_toml(thrown_from(140, remap_from(dir + "/restart_000070.restart"), "", 12)));
+    const std::vector<particles::Record> records = finer.get_particles()->gather();
+    ASSERT_EQ(records.size(), expected.size());
+    double liquid = 0.0, expected_liquid = 0.0;
+    for (size_t k = 0; k < records.size(); k++) {
+        EXPECT_EQ(records[k].id, expected[k].id);
+        EXPECT_EQ(records[k].x, expected[k].x) << "droplet " << k;
+        EXPECT_EQ(records[k].v, expected[k].v) << "droplet " << k;
+        EXPECT_EQ(records[k].T, expected[k].T) << "droplet " << k;
+        liquid += WEIGHT * records[k].m;
+        expected_liquid += WEIGHT * expected[k].m;
+    }
+    EXPECT_EQ(liquid, expected_liquid);
+    EXPECT_EQ(finer.get_particles()->removed(), first.get_particles()->removed());
+    // and the run continues from them
+    finer.run();
+    EXPECT_GT(finer.get_particles()->count(), 0u);
+}
+
+TEST(DropletTest, ARemapCountsTheDropletsOutsideTheNewMeshAsLost) {
+    const std::string dir = (rank_scratch_dir() / "droplet_remap_shorter").string();
+    const std::string writer = "[[write_data]]\nprefix = \"" + dir + "/restart\"\nformat = \"restart\"\ninterval = 70\n";
+    Solver first;
+    first.set_distributed(false);
+    first.init(parse_toml(thrown_from(70, "", writer)));
+    first.run();
+    const std::vector<particles::Record> all = first.get_particles()->gather();
+    std::vector<uint64_t> inside;
+    for (const auto & r : all) {
+        if (r.x[0] < 0.05) inside.push_back(r.id);
+    }
+    ASSERT_GT(inside.size(), 0u);
+    ASSERT_LT(inside.size(), all.size());
+    // Half as long along x: the [mesh] table comes before [initialize.mesh]
+    std::string input = thrown_from(140, remap_from(dir + "/restart_000070.restart"));
+    const size_t at = input.find("Lx = ");
+    input.replace(at, input.find('\n', at) - at, "Lx = 0.05");
+    Solver shorter;
+    shorter.set_distributed(false);
+    shorter.init(parse_toml(input));
+    const std::vector<particles::Record> records = shorter.get_particles()->gather();
+    ASSERT_EQ(records.size(), inside.size());
+    for (size_t k = 0; k < records.size(); k++) EXPECT_EQ(records[k].id, inside[k]);
+    EXPECT_EQ(shorter.get_particles()->removed()[1], first.get_particles()->removed()[1] + all.size() - inside.size());
 }
 
 TEST(DropletTest, UnsupportedInputIsRefusedNamingTheKey) {
