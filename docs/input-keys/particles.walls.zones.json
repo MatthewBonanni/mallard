@@ -6,6 +6,7 @@
  "docs": "docs/input.md#particleswalls",
  "required": true,
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
