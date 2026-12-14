@@ -528,6 +528,7 @@ Levels CrossedLevels::update(const double t) const {
 LevelCut::LevelCut(const Mesh & mesh, const Region & region, const Extraction & extraction,
                    std::shared_ptr<const CrossedLevels> crossed, const uint32_t capacity) :
     m_crossed(std::move(crossed)) {
+    mesh.require_no_polyhedra("A region of solution levels");
     if (!cuts_on_device(mesh, region)) throw std::logic_error("region::LevelCut: the region is not cut on the device.");
     const uint32_t n_owned = mesh.n_owned();
     std::vector<uint32_t> h_offsets{0}, h_nodes;
@@ -750,6 +751,7 @@ MovingFractions::MovingFractions(const Mesh & mesh, const Region & region, const
                                  std::shared_ptr<const SolutionLevels> levels) :
     n_cells(mesh.n_cells), bounded(region.bounded()), axisymmetric(mesh.axisymmetric), m_levels(std::move(levels)) {
     if (region.dimension() != N_DIM) throw std::logic_error("MovingFractions: the region is not filled.");
+    mesh.require_no_polyhedra("A moving region of cells");
     if (region.solution() && !m_levels) throw std::logic_error("MovingFractions: the region's conditions need levels.");
     Kokkos::View<Node *> d_nodes("region_moving_nodes", region.nodes().size());
     Kokkos::deep_copy(d_nodes, Kokkos::View<const Node *, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>(
