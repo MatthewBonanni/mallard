@@ -22,6 +22,7 @@
   "constant"
  ],
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml",
   "examples/droplet_turbulence/input.toml",

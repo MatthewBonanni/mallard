@@ -105,8 +105,8 @@ time_interval = 0.1
 [`particle_settling`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-settling),
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
-[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
-and 6 more.
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
 where it is, with no effect on the flow. Mallard evaluates that velocity from
@@ -136,7 +136,7 @@ Particles enter the run in these ways, which combine freely:
 | On a regular lattice | [`[particles.lattice]`](#tracers-particles) | At the start |
 | At random in a region, on boundary zones or at a point | [`[[particles.injectors]]`](#injectors) with `count`, or `mass` (solid particles) | All at once, at the start (or at its `start`) |
 | At random in a region, on boundary zones or at a nozzle, continuously | [`[[particles.injectors]]`](#injectors) with `rate` or `mass_flow` | Every step from `start` to `end` |
-| From a restart file | [`[initialize] type = "restart"`](#restarts) | The file's particles continue; a file without particles, or a `remap` start, seeds them as above |
+| From a restart file | [`[initialize] type = "restart"` or `"remap"`](#restarts) | The file's particles continue (relocated onto the mesh by a `remap`); a file without particles seeds them as above |
 
 1000 tracers at random in a disk at the start:
 
@@ -217,8 +217,19 @@ that has released its particles does not release them again, and a rate
 continues its count. A restart file written without particles (by a run without
 `[particles]`) seeds them, which adds tracers to a developed flow: run the
 flow to its statistically steady state, then restart from it with
-`[particles]`. A `remap` start seeds them too. In both, `count` injectors
-whose `start` has passed release their particles at the restart's time.
+`[particles]`; its `count` injectors whose `start` has passed release their
+particles at the restart's time.
+
+A [`remap` start](initialization.md#remap-from-another-mesh), from a restart
+file of another mesh, carries the particles over too: each goes to the cell of
+the new mesh that contains its position, with its position, velocity,
+temperature, mass, diameter, weight and quantities unchanged, so a spray run
+continues on a refined mesh with every droplet and all of its liquid. Where the
+meshes cover different domains, particles outside the new mesh are dropped,
+counted as lost and reported (`W-PARTICLES-OUTSIDE`, with the first one's id and
+position). A particle on a face goes to the cell with the lowest global id, so
+every rank count relocates the same particles into the same cells, and a remap
+onto the source's own mesh continues the run bit for bit.
 
 ### Boundaries
 
@@ -269,9 +280,9 @@ interaction = "stick"
 [`particle_settling`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-settling),
 [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
 [`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge),
-[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
-[`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
-and 3 more.
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume),
+[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A solid particle is a small rigid sphere with a velocity of its own, which
 drag pulls toward the gas velocity and gravity (less the buoyancy of the gas it
@@ -489,6 +500,37 @@ is removed and counted as deposited.
 *The [`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce)
 example: Mallard's particles (dots) against their exact trajectories
 (lines).*
+
+**Deposition.** A sticking wall with a [crossing](#particle-crossings) on its
+zone records where and how fast each particle landed. The
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume)
+example ejects ash of a range of sizes into a buoyant plume in a crosswind,
+`[source] gravity` pulling on the gas and the ash alike, and catches it on the
+ground:
+
+```toml
+[[particles.walls]]
+zones = ["bottom"]          # a symmetry plane (slip ground), or a wall
+interaction = "stick"
+
+[[particles.crossings]]
+name = "floor"
+region = "bottom"
+fields = ["V", "D_P"]       # impact velocity and diameter of each parcel
+```
+
+![The ash plume at t = 150: temperature with the airborne ash colored by diameter, where the ash landed against its diameter, and the impact velocity of the ash landing downwind against its terminal velocity](../images/guide/ash_plume-light.svg#gh-light-mode-only)
+![The ash plume at t = 150: temperature with the airborne ash colored by diameter, where the ash landed against its diameter, and the impact velocity of the ash landing downwind against its terminal velocity](../images/guide/ash_plume-dark.svg#gh-dark-mode-only)
+
+*The `ash_plume` example (a Mallard run, 256 × 96 cells). Top left: the
+plume rises in puffs, carrying the fine ash up and away while the coarse ash
+falls back around the vent at x = 1. Bottom left: the ground sorts the ash by
+size, the coarsest landing within 0.3 of the vent and the finest up to 6
+downwind. Right: the ash landing more than 2 downwind, having fallen out of
+the plume, hits the ground at its Schiller–Naumann terminal velocity (median
+ratio 0.991). Every parcel injected is airborne, on the ground, or out of the
+domain, to the fraction of a parcel the injector carries over
+(`tools/docs/ash_plume.py`).*
 
 **Pitfalls.**
 
@@ -1235,11 +1277,11 @@ interval = 100
 
 *Used in:*
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
+[`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume),
 [`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
 [`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex),
-[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step),
-[`particle_wake`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-wake)
-and 2 more.
+[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A particle probe writes, every `interval` steps, the number of particles in
 its region and the mean, standard deviation, minimum and maximum of each field
