@@ -189,6 +189,7 @@ const std::string H2_AIR_INIT = "type = \"constant\"\np = 101325.0\nT = 300.0\nu
 const std::vector<ExampleCase> EXAMPLES = {
     {"average_outlet/input.toml", "second_order", 2, "", {}, ""},
     {"average_outlet/local.toml", "second_order", 2, "", {}, ""},
+    {"ash_plume/input.toml", "second_order", 2, "", {}, ""},
     {"autoignition_2d/input.toml", "reacting", 2,
      "type = \"constant\"\np = 4.154e6\nT = 1070.0\nu = [0.0, 0.0]\nX = { H2 = 0.04, O2 = 0.2, N2 = 0.76 }\n", {}, ""},
     {"channel_inlet/input.toml", "second_order", 2, "", {}, ""},
