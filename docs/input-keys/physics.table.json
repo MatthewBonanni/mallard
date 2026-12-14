@@ -9,6 +9,9 @@
   "navier_stokes"
  ],
  "required": true,
+ "required_for": [
+  "navier_stokes"
+ ],
  "set_in": [
   "examples/premixed_flame/fpi/input.toml",
   "tools/dev/catalog_inputs/2d/flamelet.toml",

@@ -7,7 +7,15 @@
  "for_types": [
   "half_space"
  ],
+ "required": true,
+ "required_for": [
+  "half_space"
+ ],
  "set_in": [
   "examples/shock_bubble_2d/input.toml"
- ]
+ ],
+ "shapes": {
+  "half_space": "direction"
+ },
+ "type": "array"
 }

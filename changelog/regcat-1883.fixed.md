@@ -1,0 +1,1 @@
+- The key catalog lists `cut_plane` and, in 3D, `surface` among a probe's `type` values, which setup accepted but the catalog left out; a curve probe without `n_points` now says the key is missing (#1883).

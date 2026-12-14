@@ -1,5 +1,4 @@
 {
- "default": "0",
  "description": "Samples of a curve, `[n_u, n_v]` of a `surface`, or a grid of samples of a region (below)",
  "dims": [
   2,
@@ -13,8 +12,41 @@
   "curve",
   "line",
   "plane",
-  "polyline"
+  "polyline",
+  "surface"
  ],
+ "required": true,
+ "required_for": [
+  "",
+  "arc",
+  "circle",
+  "curve",
+  "line",
+  "plane",
+  "polyline",
+  "surface"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "",
+   "arc",
+   "circle",
+   "curve",
+   "line",
+   "plane",
+   "polyline"
+  ],
+  "3": [
+   "",
+   "arc",
+   "circle",
+   "curve",
+   "line",
+   "plane",
+   "polyline",
+   "surface"
+  ]
+ },
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",
@@ -25,8 +57,20 @@
   "examples/taylor_couette_rotating/input.toml",
   "examples/turbulent_inflow_duct/input.toml",
   "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
   "tools/dev/catalog_inputs/3d/compressed_output.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml",
   "tutorials/wedge/input.toml"
  ],
- "type": "integer"
+ "shapes": {
+  "plane": "[2]",
+  "surface": "[2]"
+ },
+ "shapes_by_dim": {
+  "3": {
+   "plane": "[2]",
+   "surface": "[2]"
+  }
+ },
+ "type": "array|integer"
 }

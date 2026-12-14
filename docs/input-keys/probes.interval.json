@@ -13,9 +13,11 @@
   "curve",
   "cut_plane",
   "line",
+  "plane",
   "point",
   "points",
-  "polyline"
+  "polyline",
+  "surface"
  ],
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",

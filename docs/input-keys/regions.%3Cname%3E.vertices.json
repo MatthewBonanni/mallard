@@ -1,0 +1,24 @@
+{
+ "description": "Vertices [m] of a `polygon`",
+ "dimension": "length (m)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "for_types": [
+  "polygon"
+ ],
+ "required": true,
+ "required_for": [
+  "polygon"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "polygon": "points"
+ },
+ "type": "array"
+}

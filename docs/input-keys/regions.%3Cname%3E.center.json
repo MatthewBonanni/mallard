@@ -1,5 +1,6 @@
 {
  "description": "Center [m] of a `sphere`, `ellipsoid`, `cylinder`, `annulus`, `box`, `rectangle`, `disk`, `circle`, `ellipse` or `torus`",
+ "dimension": "length (m)",
  "dims": [
   2,
   3
@@ -13,13 +14,97 @@
  "for_types": [
   "annulus",
   "box",
+  "circle",
+  "cylinder",
   "disk",
-  "rectangle"
+  "ellipse",
+  "ellipsoid",
+  "rectangle",
+  "sphere",
+  "torus"
  ],
+ "required": true,
+ "required_for": [
+  "annulus",
+  "box",
+  "circle",
+  "cylinder",
+  "disk",
+  "ellipse",
+  "ellipsoid",
+  "rectangle",
+  "sphere",
+  "torus"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "annulus",
+   "circle",
+   "cylinder",
+   "disk",
+   "ellipse",
+   "ellipsoid",
+   "rectangle",
+   "sphere",
+   "torus"
+  ],
+  "3": [
+   "annulus",
+   "box",
+   "circle",
+   "cylinder",
+   "disk",
+   "ellipse",
+   "ellipsoid",
+   "rectangle",
+   "sphere",
+   "torus"
+  ]
+ },
  "set_in": [
   "examples/moving_heaters/input.toml",
   "examples/particle_clustering/input.toml",
   "examples/source_regions/input.toml",
-  "tools/dev/catalog_inputs/2d/check.toml"
- ]
+  "tools/dev/catalog_inputs/2d/check.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "annulus": "point",
+  "box": "point",
+  "circle": "point",
+  "cylinder": "point",
+  "disk": "point",
+  "ellipse": "point",
+  "ellipsoid": "point",
+  "rectangle": "point",
+  "sphere": "point",
+  "torus": "point"
+ },
+ "shapes_by_dim": {
+  "2": {
+   "annulus": "point",
+   "circle": "point",
+   "cylinder": "point",
+   "disk": "point",
+   "ellipse": "point",
+   "ellipsoid": "point",
+   "rectangle": "point",
+   "sphere": "point",
+   "torus": "point"
+  },
+  "3": {
+   "annulus": "point",
+   "box": "point",
+   "circle": "point",
+   "cylinder": "point",
+   "disk": "point",
+   "ellipse": "point",
+   "ellipsoid": "point",
+   "rectangle": "point",
+   "sphere": "point",
+   "torus": "point"
+  }
+ },
+ "type": "array"
 }

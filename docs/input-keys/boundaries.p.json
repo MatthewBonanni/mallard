@@ -57,6 +57,22 @@
   "outlet_pressure"
  ],
  "required": true,
+ "required_for": [
+  "farfield",
+  "inlet_state",
+  "outlet_pressure"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "farfield",
+   "inlet_state",
+   "outlet_pressure"
+  ],
+  "3": [
+   "inlet_state",
+   "outlet_pressure"
+  ]
+ },
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/average_outlet/input.toml",

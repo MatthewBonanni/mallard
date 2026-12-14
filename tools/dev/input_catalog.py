@@ -20,7 +20,11 @@ variables of the expressions it takes (without those of one case's species or
 data; per build in expression_by_dim when the builds differ), what its values name
 ("references": regions, zones, species, fields, ...), the values of its table's type
 some input had it read under ("for_types", "" for an entry without one; known to apply,
-not complete), the conditions on its entry it is read under ("with"),
+not complete) and those it was required under ("required_for"), what an array key
+holds under each type ("shapes": a point, points, a direction, an extent), each of these
+three per build too where the builds differ ("values_by_dim", "required_for_by_dim",
+"shapes_by_dim": a region's type, a circle probe's normal, 3D only), the conditions
+on its entry it is read under ("with"),
 the builds (2D, 3D) whose setup read it, and the inputs that set it. A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
@@ -47,7 +51,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "docs" / "input-keys"
 PLAIN = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.-")
 SIZE_KEYS = ("Nx", "Ny", "Nz")
-FORMS = ("array", "table", "named")  # a table one input reads by fixed keys is not named
+FORMS = ("array", "table", "named")
+BY_DIM = ("values", "required_for", "shapes")  # given per build too, where the builds differ  # a table one input reads by fixed keys is not named
 TUTORIAL_DIMS = {"wedge": 2, "cylinder": 2, "measuring": 2, "cone": 3, "channel_les": 3, "cluster": 2, "post_processing": 2}
 
 
@@ -131,9 +136,18 @@ def merge(merged, keys, dim, source):
         if "default_by" in entry:
             by = m.setdefault("default_by", {"key": entry["default_by"]["key"], "defaults": {}})
             by["defaults"].update(entry["default_by"]["defaults"])
-        for field in ("values", "for_types"):
+        if "shapes" in entry:
+            m.setdefault("shapes", {}).update(entry["shapes"])
+        for field in ("values", "for_types", "required_for"):
             if field in entry:
                 m[field] = sorted(set(m.get(field, [])) | set(entry[field]))
+        for field in BY_DIM:
+            if field in entry:
+                by_dim = m.setdefault(f"{field}_by_dim", {})
+                if field == "shapes":
+                    by_dim.setdefault(str(dim), {}).update(entry[field])
+                else:
+                    by_dim[str(dim)] = sorted(set(by_dim.get(str(dim), [])) | set(entry[field]))
         if "form" in entry:
             m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
         if "expression" in entry:
@@ -152,6 +166,11 @@ def finish(merged):
             m.pop("defaults_by_dim", None)
         m["dims"].sort()
         m["set_in"].sort()
+        for field in BY_DIM:
+            by_dim = m.pop(f"{field}_by_dim", None)
+            differ = len({json.dumps(v, sort_keys=True) for v in (by_dim or {}).values()}) > 1
+            if by_dim and (len(by_dim) < len(m["dims"]) or differ):
+                m[f"{field}_by_dim"] = by_dim
         by_dim = m.pop("expression_by_dim", None)
         if by_dim:
             union = []

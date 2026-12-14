@@ -1,5 +1,6 @@
 {
  "description": "Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`",
+ "dimension": "length (m)",
  "dims": [
   2,
   3
@@ -14,8 +15,22 @@
   "circle",
   "sphere"
  ],
+ "required": true,
+ "required_for": [
+  "circle",
+  "sphere"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "circle"
+  ],
+  "3": [
+   "sphere"
+  ]
+ },
  "set_in": [
   "examples/source_regions/input.toml",
   "tools/dev/catalog_inputs/3d/compressed_output.toml"
- ]
+ ],
+ "type": "number"
 }

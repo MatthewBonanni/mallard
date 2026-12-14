@@ -1,5 +1,6 @@
 {
  "description": "Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`",
+ "dimension": "length (m)",
  "dims": [
   2
  ],
@@ -12,8 +13,13 @@
  "for_types": [
   "disk"
  ],
+ "required": true,
+ "required_for": [
+  "disk"
+ ],
  "set_in": [
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"
- ]
+ ],
+ "type": "number"
 }

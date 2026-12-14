@@ -1,15 +1,50 @@
 {
  "description": "(`cut_plane`; 3D `circle`, `arc`) The normal of the plane",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#probes",
  "for_types": [
+  "arc",
+  "circle",
   "cut_plane"
  ],
  "required": true,
- "set_in": [
-  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+ "required_for": [
+  "arc",
+  "circle",
+  "cut_plane"
  ],
+ "required_for_by_dim": {
+  "2": [
+   "cut_plane"
+  ],
+  "3": [
+   "arc",
+   "circle",
+   "cut_plane"
+  ]
+ },
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "arc": "direction",
+  "circle": "direction",
+  "cut_plane": "direction"
+ },
+ "shapes_by_dim": {
+  "2": {
+   "cut_plane": "direction"
+  },
+  "3": {
+   "arc": "direction",
+   "circle": "direction",
+   "cut_plane": "direction"
+  }
+ },
  "type": "array"
 }

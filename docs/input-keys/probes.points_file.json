@@ -1,8 +1,13 @@
 {
  "description": "(`points`) The points, or a text file of them (above)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#probes",
- "set_in": []
+ "for_types": [
+  "points"
+ ],
+ "set_in": [],
+ "type": "string"
 }

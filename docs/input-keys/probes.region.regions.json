@@ -9,7 +9,12 @@
  ],
  "form": "array",
  "references": "regions",
+ "required": true,
+ "required_for": [
+  "difference"
+ ],
  "set_in": [
   "examples/source_regions/input.toml"
- ]
+ ],
+ "type": "array"
 }

@@ -9,9 +9,15 @@
   "cut_plane"
  ],
  "required": true,
+ "required_for": [
+  "cut_plane"
+ ],
  "set_in": [
   "examples/droplet_turbulence/input.toml",
   "examples/taylor_green_3d/mixed.toml"
  ],
+ "shapes": {
+  "cut_plane": "point"
+ },
  "type": "array"
 }

@@ -331,6 +331,14 @@ void record_when(const std::string & key, const std::string & when);
  */
 void record_reference(const std::string & key, const std::string & names);
 
+/**
+ * @brief Record what an array key of a typed entry holds under that entry's type (the table's `type`, "" for none),
+ *        by its path, so a client can start an entry of that type: "point" (a position), "points" (a list of
+ *        them), "direction", "extent" (a length along each axis), or "[n]", n of the key's own kind (n_points
+ *        [n_u, n_v], angles [a, b]); "extent[n]" for an extent of n lengths other than the dimension's.
+ */
+void record_shape(const std::string & key, const std::string & type, const std::string & shape);
+
 /** @brief A key of an entry that is set, or with value, whose value is value or a list that holds it. */
 struct KeyCondition {
     std::string key;
@@ -360,6 +368,7 @@ struct KeyRecord {
     DefaultBy default_by;             // the default for each value of another key (record_default_by), or no key
     std::string references;           // what its values name (record_reference), or empty
     std::vector<KeyCondition> with;   // the conditions on its entry under which setup reads it (record_with)
+    std::map<std::string, std::string> shapes;  // what it holds under each type of its entry (record_shape)
     bool set = false;                 // in the input, or written into it by the program (a preset, --restart)
     bool by_name = true;              // looked up by its name, not only read by iterating its table
     bool iterated = false;            // a table whose entries setup iterated

@@ -1,0 +1,27 @@
+{
+ "description": "Semi-axes [m] of an `ellipsoid` or `ellipse`",
+ "dimension": "length (m)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "for_types": [
+  "ellipse",
+  "ellipsoid"
+ ],
+ "required": true,
+ "required_for": [
+  "ellipse",
+  "ellipsoid"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "ellipse": "extent[2]",
+  "ellipsoid": "extent"
+ },
+ "type": "array"
+}

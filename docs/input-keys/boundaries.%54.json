@@ -57,6 +57,24 @@
   "wall_isothermal"
  ],
  "required": true,
+ "required_for": [
+  "farfield",
+  "inlet_mass_flow",
+  "inlet_state",
+  "wall_isothermal"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "farfield",
+   "inlet_mass_flow",
+   "inlet_state",
+   "wall_isothermal"
+  ],
+  "3": [
+   "inlet_state",
+   "wall_isothermal"
+  ]
+ },
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/average_outlet/input.toml",

@@ -4,7 +4,12 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/3d/compressed_output.toml"
- ]
+ ],
+ "shapes": {
+  "": "direction"
+ },
+ "type": "array"
 }

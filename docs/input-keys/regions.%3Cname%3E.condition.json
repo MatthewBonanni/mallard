@@ -1,11 +1,33 @@
 {
  "description": "(`where`) Comparisons of expressions of the solution that hold inside",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
  "expression": {
   "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "RHO",
+   "U_X",
+   "U_Y",
+   "U_Z",
+   "P",
+   "T",
+   "MACH",
+   "H",
+   "VORTICITY_X",
+   "VORTICITY_Y",
+   "VORTICITY_Z",
+   "Q_CRITERION",
+   "VORTICITY"
+  ]
+ },
+ "expression_by_dim": {
+  "2": [
    "x",
    "y",
    "z",
@@ -19,14 +41,37 @@
    "H",
    "VORTICITY",
    "Q_CRITERION"
+  ],
+  "3": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "RHO",
+   "U_X",
+   "U_Y",
+   "U_Z",
+   "P",
+   "T",
+   "MACH",
+   "H",
+   "VORTICITY_X",
+   "VORTICITY_Y",
+   "VORTICITY_Z",
+   "Q_CRITERION"
   ]
  },
  "for_types": [
   "where"
  ],
  "required": true,
+ "required_for": [
+  "where"
+ ],
  "set_in": [
-  "examples/hot_gas_regions/input.toml"
+  "examples/hot_gas_regions/input.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
  ],
  "type": "string"
 }

@@ -20,6 +20,42 @@
  ],
  "references": "zones",
  "required": true,
+ "required_for": [
+  "dirichlet",
+  "farfield",
+  "inlet_mass_flow",
+  "inlet_stagnation",
+  "inlet_state",
+  "outlet_extrapolation",
+  "outlet_pressure",
+  "symmetry",
+  "wall_adiabatic",
+  "wall_heat_flux",
+  "wall_isothermal"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "dirichlet",
+   "farfield",
+   "inlet_mass_flow",
+   "inlet_stagnation",
+   "inlet_state",
+   "outlet_extrapolation",
+   "outlet_pressure",
+   "symmetry",
+   "wall_adiabatic",
+   "wall_heat_flux",
+   "wall_isothermal"
+  ],
+  "3": [
+   "inlet_state",
+   "outlet_extrapolation",
+   "outlet_pressure",
+   "symmetry",
+   "wall_adiabatic",
+   "wall_isothermal"
+  ]
+ },
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/average_outlet/input.toml",

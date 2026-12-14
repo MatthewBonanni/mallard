@@ -1,7 +1,8 @@
 {
  "description": "(`cut_plane`) `[[lo...], [hi...]]`: the box whose samples it keeps",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#probes",
  "set_in": []

@@ -16,7 +16,8 @@
   "plane",
   "point",
   "points",
-  "polyline"
+  "polyline",
+  "surface"
  ],
  "set_in": [
   "examples/hot_gas_regions/input.toml",

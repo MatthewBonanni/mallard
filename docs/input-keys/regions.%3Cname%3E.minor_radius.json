@@ -1,0 +1,26 @@
+{
+ "description": "Radii [m] of a `torus`",
+ "dimension": "length (m)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "for_types": [
+  "torus"
+ ],
+ "required": true,
+ "required_for": [
+  "torus"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "type": "number"
+}

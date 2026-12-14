@@ -12,9 +12,43 @@
   "point"
  ],
  "required": true,
+ "required_for": [
+  "",
+  "cut_plane",
+  "point"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "",
+   "cut_plane",
+   "point"
+  ],
+  "3": [
+   "cut_plane",
+   "point"
+  ]
+ },
  "set_in": [
   "examples/pulsed_jet/input.toml",
-  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
  ],
+ "shapes": {
+  "": "point",
+  "cut_plane": "point",
+  "point": "point"
+ },
+ "shapes_by_dim": {
+  "2": {
+   "": "point",
+   "cut_plane": "point",
+   "point": "point"
+  },
+  "3": {
+   "cut_plane": "point",
+   "point": "point"
+  }
+ },
  "type": "array"
 }

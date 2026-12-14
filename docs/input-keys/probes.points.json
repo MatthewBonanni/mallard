@@ -1,13 +1,25 @@
 {
  "description": "(`points`) The points, or a text file of them (above)",
+ "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#probes",
  "for_types": [
   "points"
  ],
+ "required": true,
+ "required_for": [
+  "points"
+ ],
  "set_in": [
-  "tools/dev/catalog_inputs/2d/mesh_file.toml"
- ]
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "points": "points"
+ },
+ "type": "array"
 }

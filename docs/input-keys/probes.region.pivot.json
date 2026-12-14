@@ -1,9 +1,36 @@
 {
  "description": "Center of `scale` and `rotate` (default the origin)",
+ "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
  "docs": "docs/input.md#regions",
- "set_in": []
+ "for_types": [
+  "circle",
+  "difference",
+  "isosurface",
+  "rectangle",
+  "sphere"
+ ],
+ "set_in": [],
+ "shapes": {
+  "circle": "point",
+  "difference": "point",
+  "isosurface": "point",
+  "rectangle": "point",
+  "sphere": "point"
+ },
+ "shapes_by_dim": {
+  "2": {
+   "circle": "point",
+   "difference": "point",
+   "isosurface": "point",
+   "rectangle": "point"
+  },
+  "3": {
+   "sphere": "point"
+  }
+ },
+ "type": "array"
 }

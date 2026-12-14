@@ -10,6 +10,9 @@
   "navier_stokes"
  ],
  "required": true,
+ "required_for": [
+  "navier_stokes"
+ ],
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/cbc_les/input.toml",

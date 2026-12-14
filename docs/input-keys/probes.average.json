@@ -16,7 +16,8 @@
   "plane",
   "point",
   "points",
-  "polyline"
+  "polyline",
+  "surface"
  ],
  "set_in": [],
  "type": "bool"

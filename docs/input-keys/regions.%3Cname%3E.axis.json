@@ -1,0 +1,44 @@
+{
+ "description": "Axis of a `cylinder`, `cone` or `torus` (default z in 2D)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "for_types": [
+  "cone",
+  "cylinder",
+  "frustum",
+  "torus"
+ ],
+ "required": true,
+ "required_for": [
+  "cone",
+  "cylinder",
+  "frustum",
+  "torus"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "cone",
+   "frustum"
+  ],
+  "3": [
+   "cone",
+   "cylinder",
+   "frustum",
+   "torus"
+  ]
+ },
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "cone": "direction",
+  "cylinder": "direction",
+  "frustum": "direction",
+  "torus": "direction"
+ },
+ "type": "array"
+}

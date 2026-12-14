@@ -1,7 +1,9 @@
 {
  "description": "Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`",
+ "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
  "expression": {
@@ -11,10 +13,24 @@
  },
  "for_types": [
   "annulus",
-  "disk"
+  "circle",
+  "cylinder",
+  "disk",
+  "sphere"
+ ],
+ "required": true,
+ "required_for": [
+  "annulus",
+  "circle",
+  "cylinder",
+  "disk",
+  "sphere"
  ],
  "set_in": [
   "examples/moving_heaters/input.toml",
-  "examples/source_regions/input.toml"
- ]
+  "examples/source_regions/input.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "type": "number"
 }

@@ -1,20 +1,49 @@
 {
- "description": "(`curve`) Expressions of `s` (3D: and `z`) and its range; of a `surface`, of `u` and `v` (above)",
+ "description": "(`curve`) Expressions of `s` (3D: and `z`) and its range; of a `surface`, of `u` and `v` over `u_range` and `v_range` (above)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#probes",
  "expression": {
   "variables": [
+   "s",
+   "u",
+   "v"
+  ]
+ },
+ "expression_by_dim": {
+  "2": [
    "s"
+  ],
+  "3": [
+   "s",
+   "u",
+   "v"
   ]
  },
  "for_types": [
-  "curve"
+  "curve",
+  "surface"
  ],
  "required": true,
+ "required_for": [
+  "curve",
+  "surface"
+ ],
+ "required_for_by_dim": {
+  "2": [
+   "curve"
+  ],
+  "3": [
+   "curve",
+   "surface"
+  ]
+ },
  "set_in": [
-  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
  ],
  "type": "string"
 }

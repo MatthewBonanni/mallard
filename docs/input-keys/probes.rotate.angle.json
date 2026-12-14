@@ -1,10 +1,14 @@
 {
  "description": "Transform of the geometry, as for [regions](docs/input.md#regions): scaled (a factor, or one per axis), then rotated (2D: `rotate = <degrees>`; 3D: `rotate = {axis = [x, y, z], angle = <degrees>}` or `{axes = [[...], [...], [...]]}`), both about `pivot` (default the origin), then translated",
+ "dimension": "angle (rad)",
  "dims": [
   3
  ],
  "docs": "docs/input.md#probes",
+ "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/3d/compressed_output.toml"
- ]
+ ],
+ "type": "number",
+ "unit": "deg"
 }

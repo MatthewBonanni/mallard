@@ -1,0 +1,28 @@
+{
+ "description": "(`implicit`) Expression in `x`, `y`, `z` that is negative inside",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t"
+  ]
+ },
+ "for_types": [
+  "implicit"
+ ],
+ "required": true,
+ "required_for": [
+  "implicit"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "type": "string"
+}

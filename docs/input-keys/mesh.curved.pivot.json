@@ -1,8 +1,16 @@
 {
  "description": "Center of `scale` and `rotate` (default the origin)",
+ "dimension": "length (m)",
  "dims": [
   2
  ],
  "docs": "docs/input.md#regions",
- "set_in": []
+ "for_types": [
+  "circle"
+ ],
+ "set_in": [],
+ "shapes": {
+  "circle": "point"
+ },
+ "type": "array"
 }

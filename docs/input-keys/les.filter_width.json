@@ -14,5 +14,14 @@
  "values": [
   "scotti",
   "volume"
- ]
+ ],
+ "values_by_dim": {
+  "2": [
+   "volume"
+  ],
+  "3": [
+   "scotti",
+   "volume"
+  ]
+ }
 }

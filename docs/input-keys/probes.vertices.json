@@ -1,13 +1,25 @@
 {
  "description": "(`polyline`) The vertices [m]",
+ "dimension": "length (m)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#probes",
  "for_types": [
   "polyline"
  ],
+ "required": true,
+ "required_for": [
+  "polyline"
+ ],
  "set_in": [
-  "tools/dev/catalog_inputs/2d/mesh_file.toml"
- ]
+  "tools/dev/catalog_inputs/2d/mesh_file.toml",
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "shapes": {
+  "polyline": "points"
+ },
+ "type": "array"
 }

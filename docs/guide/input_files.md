@@ -783,7 +783,20 @@ values of that type its entry had where the setup read it, `for_types` (`""`
 for an entry without one). It says where a key is known to apply, not where it
 does not: it holds only the types under which some input had setup read the key
 (a probe's `pivot` is read for every geometry, but only when the probe also sets
-`rotate` or `scale`), so a type missing from it may still read the key. A key the setup reads only when its entry sets another, or another's value,
+`rotate` or `scale`), so a type missing from it may still read the key. Of
+those types, `required_for` lists the ones the key is required under: a region's
+`radius` for `disk` and `cylinder`, a probe's `vertices` for `polyline`; where it
+is present it decides, and `required` says only that some type requires the key.
+Every region type and probe type has its keys recorded this way, with their
+`type` and `dimension`, and for an array, what it holds under each type,
+`shapes` (`"center": {"shapes": {"disk": "point", ...}}`; `point`, `points`,
+`direction`, `extent`, `extent[2]` for two lengths, or `[2]` for two values of
+the key's own kind), so a client can start a new entry of any type from its
+required keys. Where the 2D and 3D builds differ, the catalog gives each build's
+`values`, `required_for` and `shapes` in `values_by_dim`, `required_for_by_dim`
+and `shapes_by_dim` (`box` regions and `surface` probes are 3D only; a circle
+probe's `normal` is required only in 3D). A key the setup reads only when its
+entry sets another, or another's value,
 says which in `with`, any one of them sufficing: `[{"key": "region"}]` for
 `probes.copies`, `[{"key": "reductions", "value": "moment"}]` for
 `probes.moment_center`. A key that takes an expression lists

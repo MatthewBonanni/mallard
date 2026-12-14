@@ -1,0 +1,26 @@
+{
+ "description": "(`union`, `intersection`, `difference`) The regions combined, tables or names",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "for_types": [
+  "difference",
+  "intersection",
+  "union"
+ ],
+ "form": "array",
+ "references": "regions",
+ "required": true,
+ "required_for": [
+  "difference",
+  "intersection",
+  "union"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/region_types.toml",
+  "tools/dev/catalog_inputs/3d/region_types.toml"
+ ],
+ "type": "array"
+}

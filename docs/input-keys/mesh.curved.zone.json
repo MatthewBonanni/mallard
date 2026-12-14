@@ -9,6 +9,9 @@
  ],
  "references": "zones",
  "required": true,
+ "required_for": [
+  "circle"
+ ],
  "set_in": [
   "examples/taylor_couette_rotating/inertial.toml",
   "examples/taylor_couette_rotating/input.toml",

@@ -1,8 +1,8 @@
 {
  "default": "\"probe_inlet_p_reductions.csv\"",
  "defaults_by_dim": {
-  "2": "\"probe_cut_reductions.csv\"",
-  "3": "\"probe_ball_reductions.csv\""
+  "2": "\"probe_plane_reductions.csv\"",
+  "3": "\"probe_surface_reductions.csv\""
  },
  "description": "Default `probe_<name>_reductions.csv`",
  "dims": [
@@ -20,7 +20,8 @@
   "plane",
   "point",
   "points",
-  "polyline"
+  "polyline",
+  "surface"
  ],
  "set_in": [],
  "type": "string"
