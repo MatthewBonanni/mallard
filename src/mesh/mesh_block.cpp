@@ -592,6 +592,10 @@ bool have_parallel_hdf5() { return PARALLEL_HDF5; }
 void write_mesh_h5(const std::string & filename, const MeshBlock & block) {
     const std::lock_guard<std::mutex> lock(h5::mutex());
     const int p = comm::size(), r = comm::rank();
+    if (comm::allreduce(int(block.has_polyhedra()), comm::Op::MAX)) {
+        throw std::runtime_error("HDF5 mesh files hold no polyhedral cells yet (issue #484); read the mesh in its own "
+                                 "format.");
+    }
     if (p > 1 && !PARALLEL_HDF5) {
         throw std::runtime_error("Writing an HDF5 mesh from several ranks needs parallel HDF5.");
     }
