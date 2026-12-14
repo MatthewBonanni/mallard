@@ -9,7 +9,8 @@ file. The line is the first paragraph starting with "*Used in:*" in that section
 lists up to five examples in the order of examples/README.md, linked to their cards
 on the website's Examples page, or the rule's fallback text when no example uses the
 feature. Each example is on a line of its own, so that changes to different examples
-of a line touch different lines.
+of a line touch different lines, and a longer list ends in a link to the Examples page
+rather than a count, which every new example would change.
 """
 import re
 import sys
@@ -158,7 +159,7 @@ def line(test, fallback, cases):
     if not names:
         return f"*Used in:* {fallback or 'no example yet'}."
     links = [f"[`{n}`]({CARDS}#{n.replace('_', '-')})" for n in names[:MAX]]
-    more = f"\nand {len(names) - MAX} more" if len(names) > MAX else ""
+    more = f"\nand [more]({CARDS})" if len(names) > MAX else ""
     return "*Used in:*\n" + ",\n".join(links) + more + "."
 
 
