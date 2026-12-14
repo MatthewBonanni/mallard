@@ -1,0 +1,1 @@
+- Particles in a rotating `[frame]`: solid particles and droplets feel the Coriolis acceleration (with their added mass) and the centrifugal one, which acts on them as gravity does; the combination was rejected before (#1690).

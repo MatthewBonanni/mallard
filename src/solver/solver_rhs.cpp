@@ -80,6 +80,7 @@ struct LedgerSources {
     Kokkos::View<double *> mass_flow;        // [2] is the force of this stage; empty without mass flow
     RotatingFrame frame;
     Kokkos::View<rtype *[N_DIM]> coords;
+    FrameMoments moments;
 
     KOKKOS_INLINE_FUNCTION void operator()(const uint32_t c, rtype * out) const {
         const double V = static_cast<double>(measure(c)), rho = static_cast<double>(U(c, 0));
@@ -97,6 +98,8 @@ struct LedgerSources {
                 x[i] = coords(c, i);
             }
             frame.source(U(c, 0), m, x, f);
+            rtype M[N_DIM + 1][N_DIM];
+            if (moments.on() && moments.first(c, M)) frame.moment_source(M, f);
             for (uint8_t i = 0; i <= N_DIM; i++) s[1 + i] += static_cast<double>(f[i]) * V;
         }
         if (mass_flow.extent(0) > 0) {
@@ -155,7 +158,8 @@ void Solver::ledger_stage(const State & state, const ViscousFluxFunctor * viscou
     if (!is_mixture()) ledger_boundary_flux(viscous);
     if (has_gravity || hold_mass_flow || frame.on) {
         LedgerSources sources{state.flow, mesh->cell_measure, mesh->cell_volume, {}, has_gravity, {},
-                              hold_mass_flow ? mass_flow_totals : Kokkos::View<double *>(), frame, mesh->cell_coords};
+                              hold_mass_flow ? mass_flow_totals : Kokkos::View<double *>(), frame, mesh->cell_coords,
+                              frame_moments};
         FOR_I_DIM {
             sources.g[i] = static_cast<double>(gravity[i]);
             sources.direction[i] = static_cast<double>(mass_flow_direction[i]);
@@ -422,13 +426,15 @@ void Solver::add_sources(const State & solution, const State & rhs_state, const 
         const Kokkos::View<rtype *> vol = mesh->cell_measure;
         const Kokkos::View<rtype *[N_DIM]> x_c = mesh->cell_coords;
         const RotatingFrame f = frame;
+        const FrameMoments moments = frame_moments;
         gated::parallel_for("rhs_rotating_frame", mesh->n_owned(), KOKKOS_LAMBDA(const uint32_t i_cell) {
-            rtype m[N_DIM], x[N_DIM], s[N_DIM + 1];
+            rtype m[N_DIM], x[N_DIM], s[N_DIM + 1], M[N_DIM + 1][N_DIM];
             FOR_I_DIM {
                 m[i] = U(i_cell, 1 + i);
                 x[i] = x_c(i_cell, i);
             }
             f.source(U(i_cell, 0), m, x, s);
+            if (moments.on() && moments.first(i_cell, M)) f.moment_source(M, s);
             const rtype V = vol(i_cell);
             for (uint8_t i = 0; i <= N_DIM; i++) rhs(i_cell, 1 + i) += s[i] * V;
         });
