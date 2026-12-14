@@ -34,6 +34,7 @@ def mesh_types_2d(P):
         m = meshes.generated(dict(type=kind, Nx=8 if kind == "wedge" else 6, Ny=6 if kind == "wedge" else 4,
                                   Lx=L[0], Ly=L[1]))
         draw_cells(ax, m, P, lw=0.9)
+        ax.autoscale_view()
         bare(ax)
         ax.set_title(f'"{kind}"', fontsize=11.5, family="monospace", color=P["fg"])
     return fig
