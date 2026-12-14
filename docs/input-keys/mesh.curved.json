@@ -5,7 +5,11 @@
   3
  ],
  "docs": "docs/input.md#curved-boundaries-meshcurved",
+ "for_types": [
+  "annulus"
+ ],
  "form": "array",
+ "references": "regions",
  "required": true,
  "set_in": [
   "examples/taylor_couette_rotating/inertial.toml",

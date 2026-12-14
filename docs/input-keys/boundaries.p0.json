@@ -17,6 +17,9 @@
    "u_m"
   ]
  },
+ "for_types": [
+  "inlet_stagnation"
+ ],
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/curved_stagnation.toml"

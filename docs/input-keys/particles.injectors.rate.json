@@ -2,7 +2,8 @@
  "description": "Parcels per second; an expression of `t`",
  "dimension": "rate (s^-1)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particlesinjectors",
  "expression": {

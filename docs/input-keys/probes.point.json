@@ -1,11 +1,20 @@
 {
  "description": "(`point`, `cut_plane`, or without `type`) The point [m]",
+ "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  "",
+  "cut_plane",
+  "point"
+ ],
+ "required": true,
  "set_in": [
-  "examples/pulsed_jet/input.toml"
- ]
+  "examples/pulsed_jet/input.toml",
+  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+ ],
+ "type": "array"
 }

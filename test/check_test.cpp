@@ -320,6 +320,65 @@ TEST(CheckKeys, WriteDataListsTheCompressionAndSeriesKeysOnlyWhereTheyApply) {
               std::string::npos);
 }
 
+TEST(CheckKeys, TheCatalogSaysWhatKeysNameAndWhichEntriesReadThem) {
+    const std::string two = N_DIM == 3 ? ", 0.1" : "";
+    const std::string ball = N_DIM == 2 ? "{type = \"disk\", center = [0.5, 0.5], radius = 0.3}"
+                                        : "{type = \"sphere\", center = [0.5, 0.5, 0.125], radius = 0.1}";
+    const std::string extra =
+        "[regions]\nball = " + ball + "\n"
+        "[[probes]]\nname = \"wake\"\ntype = \"line\"\nfields = [\"P\"]\nstart = [1.5, 0.1" + two + "]\n"
+        "end = [1.5, 0.9" + two + "]\nn_points = 5\n"
+        "[[probes]]\nname = \"tap\"\ntype = \"point\"\nfields = [\"P\"]\npoint = [0.25, 0.75" + two + "]\n"
+        "[[probes]]\nname = \"in\"\nfields = [\"P\"]\nregion = \"ball\"\n"
+        "[[write_data]]\nprefix = \"out/flow\"\nformat = \"vtu\"\nfields = [\"P\"]\ninterval = 5\n";
+    Solver solver;
+    solver.init(parse_input_string(box("1.0", "t_stop = 0.5\ncfl = 0.8\n", extra)));
+    const json::Value catalog = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    for (const auto & [key, names] : {std::pair{"probes.fields", "fields"}, std::pair{"write_data.fields", "fields"},
+                                      std::pair{"probes.region", "regions"}, std::pair{"boundaries.name", "zones"}}) {
+        ASSERT_TRUE(catalog.has(key)) << key;
+        EXPECT_EQ(catalog[key]["references"].string, names) << key;
+    }
+    const auto types = [&](const std::string & key) {
+        std::vector<std::string> out;
+        for (const json::Value & t : catalog[key]["for_types"].array) out.push_back(t.string);
+        return out;
+    };
+    EXPECT_EQ(types("probes.fields"), (std::vector<std::string>{"", "line", "point"}));
+    EXPECT_EQ(types("probes.n_points"), std::vector<std::string>{"line"});
+    EXPECT_EQ(types("probes.copies"), std::vector<std::string>{""});
+    ASSERT_EQ(catalog["probes.copies"]["with"].array.size(), 1u);
+    EXPECT_EQ(catalog["probes.copies"]["with"].array[0]["key"].string, "region");
+    EXPECT_FALSE(catalog["write_data.fields"].has("for_types"));
+}
+
+TEST(CheckKeys, TheCaseCatalogListsTheKeysPastAMissingOneAsRequired) {
+    const std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[[triggers]]\nname = \"hot\"\n");
+    Solver solver;
+    const CheckReport report = solver.read_keys(parse_input_string(input));
+    ASSERT_FALSE(report.setup_done);
+    ASSERT_TRUE(report.only_missing());
+    const json::Value first = json::parse(key_catalog(resolve_input(solver.resolved_input())));
+    EXPECT_FALSE(first.has("triggers.do"));
+    const json::Value catalog = json::parse(key_catalog(solver.keys_past_missing(parse_input_string(input), report, "")));
+    for (const char * key : {"triggers.when", "triggers.do"}) {
+        ASSERT_TRUE(catalog.has(key)) << key;
+        EXPECT_TRUE(catalog[key]["required"].boolean) << key;
+        EXPECT_FALSE(catalog[key]["set"].boolean) << key;
+    }
+    EXPECT_EQ(catalog["triggers.repeat"]["default"].string, "false");
+
+    // A missing type has no stand-in that would choose the keys of some type
+    std::string untyped = box();
+    const std::string left = "name = \"left\"\ntype = \"symmetry\"\n";
+    untyped.replace(untyped.find(left), left.size(), "name = \"left\"\n");
+    Solver again;
+    const CheckReport missing_type = again.read_keys(parse_input_string(untyped));
+    const json::Value boundaries = json::parse(key_catalog(again.keys_past_missing(parse_input_string(untyped), missing_type, "")));
+    EXPECT_TRUE(boundaries["boundaries.type"]["required"].boolean);
+    EXPECT_FALSE(boundaries.has("boundaries.p"));
+}
+
 TEST(CheckKeys, LesKeysListOnlyWhatThisCaseAccepts) {
     std::string input = box("1.0", "t_stop = 0.5\ncfl = 0.8\n", "[les]\nmodel = \"vreman\"\n");
     input.replace(input.find("type = \"euler\""), 14, "type = \"navier_stokes\"\nmu = 1e-3");

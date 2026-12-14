@@ -1,0 +1,1 @@
+- A probe reads `copies` only with a `region`, and `pivot` only with `rotate` or `scale`: set without them, each is an unused key (#1843).

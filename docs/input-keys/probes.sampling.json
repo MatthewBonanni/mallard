@@ -6,6 +6,18 @@
   3
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  "",
+  "arc",
+  "circle",
+  "curve",
+  "cut_plane",
+  "line",
+  "plane",
+  "point",
+  "points",
+  "polyline"
+ ],
  "set_in": [
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",

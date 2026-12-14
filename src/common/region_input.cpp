@@ -317,6 +317,7 @@ class Parser {
         std::map<std::string, Surface> surfaces;  // read from files, by type, file and units
 
         Parsed parse(const Input & value, const std::string & where, const Frame & parent, const bool top = false) {
+            if (catalog_path(where) != "regions.<name>") record_reference(where, "regions");
             if (value.is_string()) return named(value, where, parent, top);
             return parse_table(value, where, parent);
         }

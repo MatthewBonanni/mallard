@@ -483,7 +483,8 @@ Transform Transform::read(const Input & entry, const std::string & key) {
         for (size_t j = 0; j < 3; j++) T.A[i][j] = R[i][j] * s[j];
     }
     // About the pivot: x -> A (x - pivot) + pivot + translate
-    if (entry.contains("pivot")) {
+    record_with(key + ".pivot", {{"rotate", ""}, {"scale", ""}});
+    if ((entry.contains("rotate") || entry.contains("scale")) && entry.contains("pivot")) {
         const Vec3 pivot = read_vector(entry, "pivot", key);
         T.t = sub(pivot, T.vector(pivot));
     }

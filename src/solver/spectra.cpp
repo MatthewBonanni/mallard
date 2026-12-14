@@ -128,6 +128,8 @@ void Spectra::read(const Input & table, const Input & input, uint64_t interval_i
         }
         pairs.emplace_back(a, b);
     };
+    record_reference(key + ".fields", "fields");
+    record_reference(key + ".products", "field_products");
     for (const auto & name : find_value_or<std::vector<std::string>>(table, "fields", {})) {
         const uint32_t a = add_field(name);
         add_pair(a, a, name);

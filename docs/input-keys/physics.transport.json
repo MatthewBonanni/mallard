@@ -6,6 +6,9 @@
   3
  ],
  "docs": "docs/input.md#physics",
+ "for_types": [
+  "navier_stokes"
+ ],
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/droplet_turbulence/input.toml",

@@ -9,6 +9,10 @@
    "t"
   ]
  },
+ "for_types": [
+  "annulus",
+  "disk"
+ ],
  "set_in": [
   "examples/moving_heaters/input.toml",
   "examples/source_regions/input.toml"

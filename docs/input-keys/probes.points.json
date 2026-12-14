@@ -1,0 +1,13 @@
+{
+ "description": "(`points`) The points, or a text file of them (above)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#probes",
+ "for_types": [
+  "points"
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+ ]
+}

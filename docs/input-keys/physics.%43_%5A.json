@@ -6,6 +6,9 @@
   3
  ],
  "docs": "docs/input.md#physics",
+ "for_types": [
+  "navier_stokes"
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/flamelet.toml",
   "tools/dev/catalog_inputs/3d/flamelet.toml"

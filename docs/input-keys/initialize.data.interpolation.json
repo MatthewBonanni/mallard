@@ -5,6 +5,9 @@
   2
  ],
  "docs": "docs/input.md#initializedata",
+ "for_types": [
+  "table"
+ ],
  "set_in": [
   "examples/shock_bubble_2d/input.toml"
  ],

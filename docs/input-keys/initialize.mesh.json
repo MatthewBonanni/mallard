@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#type--remap",
+ "for_types": [
+  "remap"
+ ],
  "form": "table",
  "set_in": [
   "examples/riemann_2d_quads/remap.toml",

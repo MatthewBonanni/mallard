@@ -5,9 +5,13 @@
   3
  ],
  "docs": "docs/input.md#particlesinjectors",
+ "for_types": [
+  "solid"
+ ],
  "form": "array",
  "set_in": [
   "examples/ash_plume/input.toml",
+  "examples/particle_clustering/input.toml",
   "tools/dev/catalog_inputs/2d/particle_injector_expressions.toml",
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],

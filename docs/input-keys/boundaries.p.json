@@ -50,6 +50,12 @@
    "theta"
   ]
  },
+ "for_types": [
+  "dirichlet",
+  "farfield",
+  "inlet_state",
+  "outlet_pressure"
+ ],
  "required": true,
  "set_in": [
   "examples/ash_plume/input.toml",

@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#initializeregions",
+ "for_types": [
+  "analytical",
+  "constant"
+ ],
  "form": "array",
  "set_in": [
   "examples/shock_bubble_2d/input.toml",

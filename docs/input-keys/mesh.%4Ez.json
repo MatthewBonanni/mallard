@@ -10,6 +10,11 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "annulus",
+  "cartesian",
+  "cartesian_mixed"
+ ],
  "set_in": [
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",
@@ -28,6 +33,7 @@
   "examples/flame_turbulence/les.toml",
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/isotropic_turbulence/input.toml",
+  "examples/particle_clustering/input.toml",
   "examples/precursor_channel/input.toml",
   "examples/precursor_channel/precursor.toml",
   "examples/rotational_sector/annulus_3d.toml",

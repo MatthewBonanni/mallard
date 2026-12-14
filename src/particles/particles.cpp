@@ -281,6 +281,7 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
     particles::Droplet drop;
     drop.gas = mixture->device();
     if (!contains_optional(liquid, "species")) throw missing_key(liquid, "particles.liquid.species");
+    record_reference("particles.liquid.species", "species");
     vapor_name = find_value<std::string>(liquid, "species");
     const std::vector<std::string> names = mixture->species_names();
     const auto found = std::find(names.begin(), names.end(), vapor_name);
@@ -1314,6 +1315,7 @@ std::vector<Particles::Wall> Particles::wall_entries(const Input & table) const 
         Wall wall;
         wall.where = "particles.walls[" + std::to_string(k) + "]";
         wall.line = line_of(e, "zones");
+        record_reference("particles.walls.zones", "zones");
         wall.zones = find_value<std::vector<std::string>>(e, "zones");
         const std::string interaction = find_value_or<std::string>(e, "interaction", "rebound");
         if (interaction != "rebound" && interaction != "stick") {

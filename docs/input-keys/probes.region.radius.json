@@ -1,10 +1,21 @@
 {
  "description": "Radius [m] of a `sphere`, `cylinder`, `annulus`, `disk` or `circle`",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "t"
+  ]
+ },
+ "for_types": [
+  "circle",
+  "sphere"
+ ],
  "set_in": [
-  "examples/source_regions/input.toml"
+  "examples/source_regions/input.toml",
+  "tools/dev/catalog_inputs/3d/compressed_output.toml"
  ]
 }

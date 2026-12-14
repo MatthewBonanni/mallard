@@ -5,8 +5,17 @@
   2
  ],
  "docs": "docs/input.md#probes",
+ "for_types": [
+  ""
+ ],
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml"
  ],
- "type": "array"
+ "type": "array",
+ "with": [
+  {
+   "key": "reductions",
+   "value": "moment"
+  }
+ ]
 }

@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#boundaries",
+ "for_types": [
+  "inlet_state"
+ ],
  "form": "named",
  "set_in": [
   "examples/flame_2d/input.toml",

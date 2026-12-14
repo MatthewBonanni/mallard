@@ -275,6 +275,16 @@ TEST(SessionTest, AnswersAsItsOneShotCommandsDo) {
     EXPECT_EQ(violations("mallard-key-catalog", json::parse(keys.out)), "");
     const Result catalog = run({"list", "keys", "numerics", "--format", "json"});
     ASSERT_EQ(catalog.status, 0) << catalog.err;
+    for (const std::string * out : {&keys.out, &catalog.out}) {
+        const json::Value listed = json::parse(*out)["keys"];
+        for (size_t i = 0; i < listed.names.size(); i++) {
+            std::string text;
+            for (const std::string & e : schemas().validate(schema_file("mallard-key-catalog") + "#/$defs/key", listed.members[i])) {
+                text += e + "\n";
+            }
+            EXPECT_EQ(text, "") << listed.names[i];
+        }
+    }
     EXPECT_EQ(json::dump(response(list, 4)["result"]), json::dump(json::parse(catalog.out)));
     // Progress names the request it reports on
     bool progress = false;

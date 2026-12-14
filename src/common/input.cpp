@@ -318,6 +318,16 @@ std::map<std::string, DefaultBy> & recorded_defaults_by() {
     return defaults_by;
 }
 
+std::map<std::string, std::string> & recorded_references() {
+    static std::map<std::string, std::string> references;
+    return references;
+}
+
+std::map<std::string, std::vector<KeyCondition>> & recorded_with() {
+    static std::map<std::string, std::vector<KeyCondition>> with;
+    return with;
+}
+
 /** @brief A key path without the indices of its last part: boundaries[name = "inlet"].u for ...u[0]. */
 std::string without_last_indices(std::string path) {
     while (!path.empty() && path.back() == ']') {
@@ -429,6 +439,8 @@ struct Resolver {
     std::set<std::string> case_variables;
     std::map<std::string, std::string> when;
     std::map<std::string, DefaultBy> defaults_by;
+    std::map<std::string, std::string> references;
+    std::map<std::string, std::vector<KeyCondition>> with;
     std::vector<KeyRecord> keys;
 
     /** @brief named: the path with entries that have a name selected by it (boundaries[name = "inlet"]), as setup
@@ -485,6 +497,8 @@ struct Resolver {
             if (const auto o = options.find(catalog); o != options.end()) record.values = o->second;
             if (const auto w = when.find(catalog); w != when.end()) record.when = w->second;
             if (const auto b = defaults_by.find(catalog); b != defaults_by.end()) record.default_by = b->second;
+            if (const auto r = references.find(catalog); r != references.end()) record.references = r->second;
+            if (const auto c = with.find(catalog); c != with.end()) record.with = c->second;
             add_expression(record, join(named, key));
             std::optional<Input> resolved;
             if (const auto entry = entries.find(key); entry != entries.end()) {
@@ -537,6 +551,16 @@ void record_default_by(const std::string & key, DefaultBy by) {
     recorded_defaults_by()[catalog_path(key)] = std::move(by);
 }
 
+void record_reference(const std::string & key, const std::string & names) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_references()[catalog_path(key)] = names;
+}
+
+void record_with(const std::string & key, std::vector<KeyCondition> any_of) {
+    std::lock_guard<std::mutex> lock(options_mutex());
+    recorded_with()[catalog_path(key)] = std::move(any_of);
+}
+
 void record_case_variables(const std::vector<std::string> & names) {
     std::lock_guard<std::mutex> lock(options_mutex());
     recorded_case_variables().insert(names.begin(), names.end());
@@ -560,6 +584,8 @@ ResolvedInput resolve_input(const Input & input) {
         r.case_variables = recorded_case_variables();
         r.when = recorded_when();
         r.defaults_by = recorded_defaults_by();
+        r.references = recorded_references();
+        r.with = recorded_with();
     }
     ResolvedInput resolved;
     write_table(r.table(input, "", ""), "", resolved.toml);
@@ -606,6 +632,27 @@ std::map<std::string, std::string> section_forms(const std::vector<KeyRecord> & 
     return forms;
 }
 
+std::string json_strings(const std::vector<std::string> & strings) {
+    std::string out = "[";
+    for (size_t i = 0; i < strings.size(); i++) out += (i ? ", " : "") + json_string(strings[i]);
+    return out + "]";
+}
+
+/**
+ * @brief The value of the type of the entry a record's key is in ("line" for probes[0].n_points): "" for an entry
+ *        without one, nullopt for a table setup looks up no type in, and for the type itself.
+ */
+std::optional<std::string> entry_type(const KeyRecord & record, const std::map<std::string, const KeyRecord *> & by_path) {
+    const size_t dot = record.path.rfind('.');
+    if (dot == std::string::npos || record.path.compare(dot + 1, std::string::npos, "type") == 0) return std::nullopt;
+    const auto type = by_path.find(record.path.substr(0, dot + 1) + "type");
+    if (type == by_path.end()) return std::nullopt;
+    const std::string & text = type->second->value;
+    if (text.empty() || text.front() != '"') return "";
+    const Input value = parse_input_string("v = " + text).as_table().entries().at("v");
+    return value.as_string();
+}
+
 } // namespace
 
 std::string key_catalog(const ResolvedInput & resolved) {
@@ -615,14 +662,29 @@ std::string key_catalog(const ResolvedInput & resolved) {
         std::vector<std::string> expression, case_variables;
         std::string when;
         DefaultBy default_by;
+        std::string references;
+        std::vector<KeyCondition> with;
+        std::set<std::string> types;  // of the entries setup read it in, "" for those without a type
         bool set = false;
     };
     const std::map<std::string, std::string> forms = section_forms(resolved.keys);
+    std::map<std::string, const KeyRecord *> by_path;
+    for (const auto & record : resolved.keys) by_path.emplace(record.path, &record);
     std::map<std::string, Entry> keys;
     for (const auto & record : resolved.keys) {
         if (!record.by_name) continue;
         Entry & entry = keys[catalog_path(record.path)];
-        if (!record.use.type.empty()) entry.use = record.use;
+        if (!record.use.type.empty()) {
+            entry.use = record.use;
+        } else if (record.use.required) {
+            entry.use.required = true;
+        }
+        // A key read, not only looked up for an error, applies to its entry's type
+        if (!record.use.type.empty() || record.set) {
+            if (const auto type = entry_type(record, by_path)) entry.types.insert(*type);
+        }
+        if (!record.references.empty()) entry.references = record.references;
+        if (!record.with.empty()) entry.with = record.with;
         if (!record.values.empty()) entry.values = record.values;
         for (const auto & [from, to] : {std::pair{&record.expression, &entry.expression},
                                          std::pair{&record.case_variables, &entry.case_variables}}) {
@@ -645,18 +707,24 @@ std::string key_catalog(const ResolvedInput & resolved) {
             out += ", \"type\": " + json_string(entry.use.type);
             if (!d.same_as(dim::none)) out += ", \"dimension\": " + json_string(d.describe());
             if (std::string(d.plain_unit) != "SI") out += ", \"unit\": " + json_string(d.plain_unit);
-            if (entry.use.required) {
-                out += ", \"required\": true";
-            } else if (!entry.use.fallback.empty()) {
+            if (!entry.use.required && !entry.use.fallback.empty()) {
                 out += ", \"default\": " + json_string(entry.use.fallback);
-            } else if (!entry.use.unset.empty()) {
+            } else if (!entry.use.required && !entry.use.unset.empty()) {
                 out += ", \"unset\": " + json_string(entry.use.unset);
             }
         }
+        if (entry.use.required) out += ", \"required\": true";
         if (const auto form = forms.find(path); form != forms.end()) out += ", \"form\": " + json_string(form->second);
-        if (!entry.values.empty()) {
-            out += ", \"values\": [";
-            for (size_t i = 0; i < entry.values.size(); i++) out += (i ? ", " : "") + json_string(entry.values[i]);
+        if (!entry.values.empty()) out += ", \"values\": " + json_strings(entry.values);
+        if (!entry.references.empty()) out += ", \"references\": " + json_string(entry.references);
+        if (!entry.types.empty()) out += ", \"for_types\": " + json_strings({entry.types.begin(), entry.types.end()});
+        if (!entry.with.empty()) {
+            out += ", \"with\": [";
+            for (size_t i = 0; i < entry.with.size(); i++) {
+                out += std::string(i ? ", " : "") + "{\"key\": " + json_string(entry.with[i].key);
+                if (!entry.with[i].value.empty()) out += ", \"value\": " + json_string(entry.with[i].value);
+                out += "}";
+            }
             out += "]";
         }
         if (!entry.expression.empty() || !entry.case_variables.empty()) {

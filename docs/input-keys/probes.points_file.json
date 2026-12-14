@@ -1,0 +1,8 @@
+{
+ "description": "(`points`) The points, or a text file of them (above)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#probes",
+ "set_in": []
+}

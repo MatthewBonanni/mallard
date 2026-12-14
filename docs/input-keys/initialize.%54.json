@@ -13,6 +13,10 @@
    "z"
   ]
  },
+ "for_types": [
+  "analytical",
+  "constant"
+ ],
  "required": true,
  "set_in": [
   "examples/ash_plume/input.toml",
@@ -31,6 +35,7 @@
   "examples/moving_heaters/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_cloud/input.toml",
+  "examples/particle_clustering/input.toml",
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",
   "examples/poiseuille_pipe/input.toml",

@@ -122,6 +122,8 @@ void Statistics::read_fields(const Input & table) {
         fields.push_back(name);
         return static_cast<uint32_t>(fields.size() - 1);
     };
+    record_reference("statistics.fields", "fields");
+    record_reference("statistics.products", "field_products");
     for (const auto & name : find_value_or<std::vector<std::string>>(table, "fields", {})) {
         if (std::find(fields.begin(), fields.end(), name) != fields.end()) {
             throw InputError("statistics.fields: \"" + name + "\" is listed twice.");
@@ -691,6 +693,7 @@ void PhaseAverage::read_variables(const Input & table) {
     const std::string key = "statistics.phase";
     bins = find_value<uint32_t>(table, "bins");
     if (bins == 0) throw InputError(key + ".bins must be positive.");
+    record_reference(key + ".fields", "fields");
     fields = find_value_or<std::vector<std::string>>(table, "fields", {});
     if (fields.empty()) throw InputError(key + ".fields: list at least one variable.");
     for (size_t i = 0; i < fields.size(); i++) {
@@ -718,6 +721,7 @@ void PhaseAverage::read(const Input & table, uint64_t interval_in, rtype t_start
         if (x.size() != N_DIM) throw InputError(key + ".probe must have " + std::to_string(N_DIM) + " components.");
         for (size_t d = 0; d < N_DIM; d++) trigger_point[d] = static_cast<double>(x[d]);
         if (!table.contains("variable")) throw InputError(key + ": variable (of the probe) not specified.");
+        record_reference(key + ".variable", "fields");
         trigger_variable = find_value<std::string>(table, "variable");
         level = find_double_or(table, "level", variable_dimension(trigger_variable), 0.0);
     }

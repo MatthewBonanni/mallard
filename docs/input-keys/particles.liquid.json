@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#particlesliquid",
+ "for_types": [
+  "droplet"
+ ],
  "form": "table",
  "set_in": [
   "examples/droplet_turbulence/input.toml",

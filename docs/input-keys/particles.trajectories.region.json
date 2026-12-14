@@ -5,6 +5,7 @@
  ],
  "docs": "docs/input.md#particlestrajectories",
  "form": "table",
+ "references": "regions",
  "set_in": [
   "tools/dev/catalog_inputs/2d/solid_particles.toml"
  ]

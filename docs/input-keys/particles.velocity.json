@@ -6,6 +6,10 @@
   3
  ],
  "docs": "docs/input.md#particles",
+ "for_types": [
+  "droplet",
+  "solid"
+ ],
  "set_in": [
   "examples/methane_spray/input.toml",
   "examples/particle_bounce/input.toml",

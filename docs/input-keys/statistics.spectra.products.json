@@ -5,6 +5,7 @@
   2
  ],
  "docs": "docs/input.md#statisticsspectra",
+ "references": "field_products",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

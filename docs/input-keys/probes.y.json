@@ -1,0 +1,20 @@
+{
+ "description": "(`curve`) Expressions of `s` (3D: and `z`) and its range; of a `surface`, of `u` and `v` (above)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#probes",
+ "expression": {
+  "variables": [
+   "s"
+  ]
+ },
+ "for_types": [
+  "curve"
+ ],
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/mesh_file.toml"
+ ],
+ "type": "string"
+}

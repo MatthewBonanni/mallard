@@ -6,6 +6,12 @@
   3
  ],
  "docs": "docs/input.md#mesh",
+ "for_types": [
+  "cartesian",
+  "cartesian_mixed",
+  "cartesian_tri",
+  "wedge"
+ ],
  "set_in": [
   "examples/ash_plume/input.toml",
   "examples/autoignition_2d/input.toml",
@@ -51,6 +57,7 @@
   "examples/noh_axisymmetric/input.toml",
   "examples/particle_bounce/input.toml",
   "examples/particle_cloud/input.toml",
+  "examples/particle_clustering/input.toml",
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",

@@ -5,6 +5,9 @@
   3
  ],
  "docs": "docs/input.md#synthetic-turbulence-boundariesturbulence",
+ "for_types": [
+  "inlet_state"
+ ],
  "form": "table",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",

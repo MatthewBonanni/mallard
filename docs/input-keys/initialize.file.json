@@ -5,6 +5,10 @@
   3
  ],
  "docs": "docs/input.md#initialize",
+ "for_types": [
+  "remap",
+  "restart"
+ ],
  "required": true,
  "set_in": [
   "examples/autoignition_2d/input.toml",

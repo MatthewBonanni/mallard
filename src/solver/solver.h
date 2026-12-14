@@ -1010,6 +1010,15 @@ class Solver {
          */
         CheckReport read_keys(const Input & input, const std::string & input_file = "");
 
+        /**
+         * @brief The key reads of read_keys(input) (report: its report), and those past its missing keys: each
+         *        missing key without a closed set of values is given a stand-in value, in a copy of the input
+         *        read anew, until no new key is missing. The stand-ins are recorded as required and not set; a
+         *        missing key with a closed set of values is not given one, since its value decides what applies,
+         *        nor a missing table, and stand-ins that stop the reads short of where they got are dropped.
+         */
+        ResolvedInput keys_past_missing(const Input & input, const CheckReport & report, const std::string & input_file);
+
         StateView conservatives;
         SpeciesView species;
         Kokkos::View<rtype *[N_PRIMITIVE]> primitives;

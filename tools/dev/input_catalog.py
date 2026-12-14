@@ -17,8 +17,11 @@ it out means ("unset": a key with no default, whose absence turns its feature of
 or lets the run choose), the accepted values, a table's form (table, array of
 tables, or named: a table any input shows reading a key it lacks is a table), the
 variables of the expressions it takes (without those of one case's species or
-data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
-set it. A key's file is its path, percent-encoded
+data; per build in expression_by_dim when the builds differ), what its values name
+("references": regions, zones, species, fields, ...), the values of its table's type
+some input had it read under ("for_types", "" for an entry without one; known to apply,
+not complete), the conditions on its entry it is read under ("with"),
+the builds (2D, 3D) whose setup read it, and the inputs that set it. A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
 them, and exits 1 if they differ.
@@ -104,49 +107,45 @@ def require_build(mallard):
                  "(particles.liquid.fluid) lose their keys: build with -DMallard_ENABLE_COOLPROP=ON")
 
 
-def build(args):
-    require_build(args.mallard_2d)
-    require_build(args.mallard_3d)
-    merged = {}
-    with tempfile.TemporaryDirectory() as tmp:
-        for path, dim in inputs():
-            mallard = Path(args.mallard_2d if dim == 2 else args.mallard_3d).resolve()
-            keys = check(mallard, path, Path(tmp))
-            if keys is None:
-                continue
-            source = path.relative_to(ROOT).as_posix()
-            for key, entry in keys.items():
-                m = merged.setdefault(key, {"dims": [], "set_in": []})
-                if dim not in m["dims"]:
-                    m["dims"].append(dim)
-                if entry.get("set") and source not in m["set_in"]:
-                    m["set_in"].append(source)
-                if "type" in entry:
-                    types = set(filter(None, m.get("type", "").split("|"))) | set(entry["type"].split("|"))
-                    m["type"] = "|".join(sorted(types))
-                if entry.get("required"):
-                    m["required"] = True
-                if "default" in entry:
-                    if m.get("default") in (None, entry["default"]):
-                        m["default"] = entry["default"]
-                    else:
-                        m.setdefault("defaults_by_dim", {})[str(dim)] = entry["default"]
-                for field in ("dimension", "unit", "unset", "when"):
-                    if field in entry:
-                        m[field] = entry[field]
-                if "default_by" in entry:
-                    by = m.setdefault("default_by", {"key": entry["default_by"]["key"], "defaults": {}})
-                    by["defaults"].update(entry["default_by"]["defaults"])
-                if "values" in entry:
-                    m["values"] = sorted(set(m.get("values", [])) | set(entry["values"]))
-                if "form" in entry:
-                    m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
-                if "expression" in entry:
-                    # Within a build, the variables every case gives the key; case_variables (species, data) are left out
-                    names = entry["expression"]["variables"]
-                    by_dim = m.setdefault("expression_by_dim", {})
-                    have = by_dim.get(str(dim))
-                    by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
+def merge(merged, keys, dim, source):
+    """Adds the catalog of one input (keys, from a build of dimension dim) to merged."""
+    for key, entry in keys.items():
+        m = merged.setdefault(key, {"dims": [], "set_in": []})
+        if dim not in m["dims"]:
+            m["dims"].append(dim)
+        if entry.get("set") and source not in m["set_in"]:
+            m["set_in"].append(source)
+        if "type" in entry:
+            types = set(filter(None, m.get("type", "").split("|"))) | set(entry["type"].split("|"))
+            m["type"] = "|".join(sorted(types))
+        if entry.get("required"):
+            m["required"] = True
+        if "default" in entry:
+            if m.get("default") in (None, entry["default"]):
+                m["default"] = entry["default"]
+            else:
+                m.setdefault("defaults_by_dim", {})[str(dim)] = entry["default"]
+        for field in ("dimension", "unit", "unset", "when", "references", "with"):
+            if field in entry:
+                m[field] = entry[field]
+        if "default_by" in entry:
+            by = m.setdefault("default_by", {"key": entry["default_by"]["key"], "defaults": {}})
+            by["defaults"].update(entry["default_by"]["defaults"])
+        for field in ("values", "for_types"):
+            if field in entry:
+                m[field] = sorted(set(m.get(field, [])) | set(entry[field]))
+        if "form" in entry:
+            m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
+        if "expression" in entry:
+            # Within a build, the variables every case gives the key; case_variables (species, data) are left out
+            names = entry["expression"]["variables"]
+            by_dim = m.setdefault("expression_by_dim", {})
+            have = by_dim.get(str(dim))
+            by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
+
+
+def finish(merged):
+    """The merged catalog's last rules."""
     for m in merged.values():
         if "default_by" in m:  # each case's default is its own value of the other key's
             m.pop("default", None)
@@ -161,6 +160,19 @@ def build(args):
             m["expression"] = {"variables": union}
             if len({tuple(v) for v in by_dim.values()}) > 1:
                 m["expression_by_dim"] = by_dim
+
+
+def build(args):
+    require_build(args.mallard_2d)
+    require_build(args.mallard_3d)
+    merged = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for path, dim in inputs():
+            mallard = Path(args.mallard_2d if dim == 2 else args.mallard_3d).resolve()
+            keys = check(mallard, path, Path(tmp))
+            if keys is not None:
+                merge(merged, keys, dim, path.relative_to(ROOT).as_posix())
+    finish(merged)
     for key, text in descriptions(merged).items():
         merged[key].update(text)
     files = {file_name(key): json.dumps(entry, indent=1, sort_keys=True) + "\n" for key, entry in merged.items()}
@@ -298,7 +310,7 @@ SAME_AS = {
 }
 # Keys whose row documents the keys of their table too: those the case names (species, columns) and
 # the few fixed ones the row lists ({length = ..., velocity = ...})
-TABLE_ROWS = ("X", "Y", "units", "rhoY", "scale", "reference", "fuel", "oxidizer", "winding")
+TABLE_ROWS = ("X", "Y", "units", "rhoY", "scale", "rotate", "reference", "fuel", "oxidizer", "winding")
 # Keys setup looks up where the input may not set them, which therefore have no description:
 # the probe keys looked up on [[write_data]] entries (#1487 stops these lookups)
 UNDESCRIBED = {f"write_data.{k}" for k in ("boundary", "boundary_type", "end", "point", "reference", "start", "type")}

@@ -2501,7 +2501,9 @@ void Probes::add_entries(const Input & input, const Mesh * mesh, region::Regions
                          const std::vector<Data> * cell_data) {
     if (!contains_optional(input, "probes")) return;
     for (const auto & entry : find_value<std::vector<Input>>(input, "probes")) {
-        const std::string copies = find_value_or<std::string>(entry, "copies", "combined");
+        record_with("probes.copies", {{"region", ""}});
+        const std::string copies =
+            entry.contains("region") ? find_value_or<std::string>(entry, "copies", "combined") : "combined";
         record_options("probes.copies", {"combined", "each"});
         if (copies == "combined") {
             add(input, mesh, regions, species_names, resume, viscous, entry, nullptr, cell_data);
@@ -2540,6 +2542,7 @@ std::vector<std::string> boundary_zones(const Input & input, const Input & entry
         if (entry.contains(k)) throw InputError(key + ": boundary probes take no " + k + ".");
     }
     if (entry.contains("boundary")) {
+        record_reference("probes.boundary", "zones");
         const Input & b = entry.at("boundary");
         if (b.is_string()) {
             zones.push_back(b.as_string());
@@ -2867,6 +2870,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
         return nullptr;
     };
     std::vector<std::string> listed;
+    record_reference(snapshot ? "write_data.fields" : "probes.fields", "fields");
     for (const auto & v : find_value<std::vector<std::string>>(entry, "fields")) {
         const bool probe_name = v == "U" || v == "RHOU" || v == "MOMENTUM_FLUX" || v == "TRACTION_PRESSURE" ||
                                 v == "TRACTION_VISCOUS" || v == "Y_*" || v == "RHOY_*" || v == "SPECIES_FLUX_*" ||
@@ -3021,6 +3025,7 @@ void Probes::add(const Input & input, const Mesh * mesh_in, region::Regions & re
                                         .fix = "Add TRACTION_PRESSURE or TRACTION_VISCOUS (or MOMENTUM_FLUX) to fields",
                                         .docs = "docs/guide/probes.md#boundary-data"});
         }
+        record_with("probes.moment_center", {{"reductions", "moment"}});
         const std::vector<rtype> center = contains_optional(entry, "moment_center")
                                               ? find_real_vector(entry, "moment_center", dim::length)
                                               : std::vector<rtype>(N_DIM, 0.0_r);

@@ -1366,6 +1366,13 @@ Types (`[x, y(, z)]` points):
 | `point` | (`point`, `cut_plane`, or without `type`) The point [m] |
 | `start`, `end` | (`line`, or without `type`) The ends of the line [m] |
 | `n_points` | Samples of a curve, `[n_u, n_v]` of a `surface`, or a grid of samples of a region (below) |
+| `points`, `points_file` | (`points`) The points, or a text file of them (above) |
+| `vertices` | (`polyline`) The vertices [m] |
+| `center`, `radius` | (`circle`, `arc`) The center [m] and the radius [m] |
+| `angles` | (`arc`) `[start, end]` in degrees |
+| `normal` | (`cut_plane`; 3D `circle`, `arc`) The normal of the plane |
+| `bounds` | (`cut_plane`) `[[lo...], [hi...]]`: the box whose samples it keeps |
+| `x`, `y`, `s_range` | (`curve`) Expressions of `s` (3D: and `z`) and its range; of a `surface`, of `u` and `v` (above) |
 
 The curves (`line`, `polyline`, `circle`, `arc`, `curve`) take `n_points = "cells"` instead of a number: one sample per cell the curve crosses (below).
 
