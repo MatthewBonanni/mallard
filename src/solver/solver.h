@@ -587,7 +587,6 @@ class Solver {
         /** @brief Start of the [statistics] averages, -inf before they run. */
         double averages_start() const;
         void publish_status();
-        std::string stop_conditions() const;
 
         // Steps decided on the device, enqueued ahead of it, in CUDA builds as one CUDA graph each; see solver_graph.cpp
         /** @brief Why steps are not decided on the device ([run] step_queue, the host taking part), else empty. */
@@ -1176,6 +1175,10 @@ class Solver {
         void read_sources(region::Regions & regions);
         /** @brief Reads [frame], the rotating reference frame. */
         void read_frame();
+        /** @brief Throws if a rotational periodic pair turns about another axis than [frame]'s. */
+        void check_periodic_axis() const;
+        /** @brief With [frame] and TENO: TENO::first_moments and their geometry, read by frame_moments. */
+        void init_frame_moments();
         void init_sources(region::Regions & regions);
         /** @brief Reads and checks [[sponges]] without the mesh; init_sponges reads them again. */
         void read_sponges(region::Regions & regions) const;
@@ -1220,7 +1223,6 @@ class Solver {
         void stage_mixture_fractions(bool Y, bool X);
         std::vector<std::string> restart_variables() const;  // Flow block, then RHOY_<species>
         RunEnd stop_reason() const;       // Empty while no stop condition holds
-        rtype t_stop_reached() const;     // The run has reached t_stop once t is at least this
         bool state_needed() const;        // Whether output, checks or the end of the run read the state now
         double progress() const;          // Fraction of the run done, by the first stop condition to hit
         void print_setup(const ResolvedInput & resolved) const;
@@ -1573,9 +1575,6 @@ class Solver {
         std::vector<input_upgrade::Finding> deprecated_keys;  // read under their new names
 
         // Run parameters
-        std::optional<uint64_t> n_steps;  // empty: no limit, as t_stop and t_wall_stop
-        std::optional<rtype> t_stop;
-        std::optional<rtype> t_wall_stop;
         bool use_cfl;
         rtype dt = 0.0;
         rtype dt_cfl1 = 0.0;  // stable time step at CFL 1
@@ -1830,6 +1829,7 @@ class Solver {
         bool has_gravity = false;
         rtype gravity[N_DIM] = {};
         RotatingFrame frame;  // [frame]: the equations of the velocity relative to it
+        FrameMoments frame_moments;  // off unless TENO reconstructs the conservative variables
         std::unique_ptr<sources::SourceTerms> source_terms;
         Kokkos::View<rtype> stage_time;  // device: the time of the stage being evaluated
         bool recording_step = false;     // inside the capture of a step graph

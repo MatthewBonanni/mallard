@@ -1136,7 +1136,8 @@ std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::arr
             for (uint32_t k = 0; k < n_nodes; k++) {
                 for (size_t d = 0; d < 3; d++) cell_nodes[k][d] = d < N_DIM ? node(c, k, d) : 0.0;
             }
-            if (warped(cell_nodes, tol)) cell_tetrahedra(cell_nodes, tets);
+            const PolyhedronFaces polyhedron = mesh.h_polyhedron(c);
+            if (!polyhedron.empty() || warped(cell_nodes, tol)) cell_tetrahedra(cell_nodes, tets, polyhedron);
         }
         // Else each face's plane through its centroid, with the normal out of c
         auto contains = [&](const std::array<double, N_DIM> & x) {
