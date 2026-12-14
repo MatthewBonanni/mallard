@@ -263,6 +263,7 @@ FaceZone * Mesh::get_face_zone(const std::string& name) {
 
 CellType Mesh::h_cell_type(uint32_t i_cell) const {
     if constexpr (N_DIM == 3) {
+        if (!h_polyhedron(i_cell).empty()) return CellType::POLYHEDRON;
         switch (h_n_nodes_of_cell(i_cell)) {
             case 4: return CellType::TETRAHEDRON;
             case 5: return CellType::PYRAMID;
@@ -280,10 +281,18 @@ CellType Mesh::h_cell_type(uint32_t i_cell) const {
     }
 }
 
+void Mesh::require_no_polyhedra(const std::string & feature) const {
+    if (!has_polyhedra()) return;
+    throw std::runtime_error(feature + " does not support polyhedral cells yet, and this mesh has some; see "
+                             "docs/guide/meshes.md#polyhedral-cells for what runs on them (issue #484).");
+}
+
 uint32_t Mesh::structured_lattice(std::vector<int32_t> & position) const {
     CellNodes cells;
     cells.offsets.assign(h_offsets_nodes_of_cell.data(), h_offsets_nodes_of_cell.data() + n_cells + 1);
     cells.nodes.assign(h_nodes_of_cell.data(), h_nodes_of_cell.data() + cells.offsets.back());
+    cells.polyhedron_offsets = h_polyhedron_offsets;
+    cells.polyhedron_faces = h_polyhedron_faces;
     return ::structured_lattice(cells, n_cells, position, h_node_key);
 }
 
