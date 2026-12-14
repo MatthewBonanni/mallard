@@ -454,7 +454,7 @@ the [LES guide](guide/les.md) ([design notes](design/les.md)).
 | `model` | `sigma` (default in 3D), `wale` (default in 2D), `vreman` or `smagorinsky`; see below |
 | `C` | Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky) |
 | `Pr_t` | Turbulent Prandtl number, default 0.9 |
-| `Sc_t` | (`gas = "mixture"`, `"flamelet"`) Turbulent Schmidt number, default 0.9 |
+| `Sc_t` | (`gas = "mixture"`, `"flamelet"`, or particles with `subgrid_dispersion`) Turbulent Schmidt number, default 0.9 |
 | `filter_width` | `scotti` (default in 3D): `V^(1/3) f(a_1, a_2)`, Scotti, Meneveau & Lilly's correction for anisotropic cells, `f = cosh(sqrt(4/27 ((ln a_1)^2 - ln a_1 ln a_2 + (ln a_2)^2)))` of the ratios `a_1 = h_1 / h_3`, `a_2 = h_2 / h_3` of the cell's extents (`V` over the eigenvalues of its projected-area tensor `1/2 sum_f A_f A_f^T / |A_f|`; 1.2 for an aspect ratio of 5, 1.4 for 10; 1 on cubes and regular cells); `volume` (the 2D default): `Delta = V^(1/d)`. For the eddy viscosity and the flamelet gas's subgrid variance only (`[les.combustion]` keeps `V^(1/3)`). Channel at `Re_tau = 395` and 590: `Re_tau` within 0.7% and 1.6% of MKM with `scotti`, 2.6% and 4.1% with `volume` |
 | `gradients` | The models' velocity gradients: `least_squares` (the least-squares gradients on the face neighbors, as the viscous fluxes'), or `reconstruction` (`TENO` only): in the cells TENO finds smooth (`TENO_SIGMA` below `troubled_threshold`), the gradient at the centroid of the central polynomial, which the reconstruction computes with it; troubled cells keep the least-squares gradients. Decaying isotropic turbulence with TENO5 and HLLC at $32^3$: spectral error 0.091 / 0.094 against 0.112 / 0.113 with `least_squares` at $32^3$, but 0.120 / 0.156 against 0.117 / 0.140 at $64^3$: experimental, for under-resolved meshes. With `[numerics] viscous_gradients = "reconstruction"` the models always take `reconstruction` (wall fits in wall cells, also for the dynamic procedure and the thickened flame's vorticity), and `least_squares` is an error. See the [LES guide](guide/les.md#gradients-of-the-reconstruction). Default `least_squares`, `reconstruction` with `viscous_gradients = "reconstruction"` |
 | `dynamic` | `true`: the constant from the global dynamic procedure (Germano et al. 1991; Lilly 1992), once per step from the state: `C^2 = <L^d : M> / <M : M>` (Vreman's `c` without the square) summed over the domain, `L = (rho u u)^ - (rho u)^ (rho u)^ / rho^`, `M = 2 ((rho Delta^2 D(g) S^d)^ - rho^ Delta_hat^2 D(g^) S^d(g^))`, with `^` the volume-weighted average over a cell and its vertex neighbors, of width `Delta_hat^2 = Delta^2 + 12 / d tr(cov)` from the covariance of the neighbors' centroids (`3 Delta` on uniform hexahedra), and filtered gradients for the gradients of the filtered field. Clipped at zero; `C` is the value until the first step. The sums are exact (fixed point), so the constant is independent of the rank count. `integrals.csv` gets the column `LES_C`. Default `false` |
@@ -1704,7 +1704,8 @@ it); a file without particles seeds them from these keys.
 | `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
 | `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`) |
-| `seed` | Seed of the injectors' random numbers, default 0 |
+| `seed` | Seed of the injectors' and the subgrid dispersion's random numbers, default 0 |
+| `subgrid_dispersion` | `true`: the seeds (and the injectors, by default) move with a Langevin subgrid velocity of the eddy viscosity of `[les]` besides the resolved one (`"tracer"`; [Subgrid dispersion](guide/particles.md#subgrid-dispersion)), default `false` |
 | `sort_interval` | Steps between sorts of each rank's particles by the cell holding them, which keeps the particles of a cell, and of the cells near it, together in memory ([Performance](guide/particles.md#performance)); 0 never sorts. Results are bitwise the same with any value. Default 10 |
 
 ### `[particles.liquid]`
@@ -1767,6 +1768,7 @@ when it enters ([Settings that vary](guide/particles.md#injectors)).
 | `diameter` | A diameter (*expression*), or a size distribution `{distribution, basis, ...}` (`"solid"`), default `[particles] diameter` |
 | `weight` | Particles per parcel (`"solid"`; *expression*), default `[particles] weight` |
 | `temperature` | Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default `[particles] temperature`, else the gas temperature where each enters |
+| `subgrid_dispersion` | `true`: its particles have [subgrid dispersion](guide/particles.md#subgrid-dispersion) (`"tracer"`), default `[particles] subgrid_dispersion` |
 
 A size distribution is a table of (its parameters `size`, `spread`, `median`, `sigma`,
 `exponent`, `min` and `max` are *expressions*, but not those of `"table"`):

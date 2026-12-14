@@ -343,6 +343,7 @@ void Solver::setup_from_input() {
         }
         if (!geometry_only) {
             init_les();
+            if (particles && particles->disperses()) particles->set_subgrid(les_coefficients, les_width);
             init_rhs_split();
         }
         statistics.init(input, species_names, *mesh, derived_selection,
