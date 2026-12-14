@@ -2576,6 +2576,9 @@ struct TENOFunctor {
     // TENO::face_point_gradients: when allocated, the smooth passes also write there the gradients of their cells'
     // central polynomials at the face points
     FacePointGradients point_gradients{};
+    // TENO::first_moments and first_moment_geometry
+    Kokkos::View<rtype *[N_DIM + 1][N_DIM]> first_moments{};
+    Kokkos::View<rtype ***> first_moment_geometry{};
     teno::WallFits wall_fits{};
     struct WallFitPass {};
     // GradientPass's centroid gradients of the wall-fitted cells below this from their wall fits
@@ -2612,6 +2615,29 @@ struct TENOFunctor {
             point_gradients.primitive_gradient(W_q, dU, g);
             point_gradients.store(f, q, side, v, g);
         }
+    }
+
+    KOKKOS_INLINE_FUNCTION
+    bool has_first_moments(const uint32_t i_cell) const { return !PRIM && i_cell < first_moments.extent(0); }
+
+    /** @brief first_moments of variables [v0, v1) of cell i_cell from its central coefficients a(l, var) (scaled frame). */
+    template <typename A>
+    KOKKOS_INLINE_FUNCTION
+    void store_first_moments(const uint32_t i_cell, A && a, const uint8_t v0 = 0, const uint8_t v1 = N_DIM + 1) const {
+        const rtype h = scale(i_cell);
+        for (uint8_t v = v0; v < v1; v++) {
+            FOR_I_DIM {
+                rtype m = 0.0_r;
+                for (uint8_t l = 0; l < NK; l++) m = fmadd(a(l, v), first_moment_geometry(i_cell, l, i), m);
+                first_moments(i_cell, v, i) = h * m;
+            }
+        }
+    }
+
+    /** @brief Marks cell i_cell's first_moments unusable: TENO selects stencils there, or its face values are the mean. */
+    KOKKOS_INLINE_FUNCTION
+    void mark_first_moments(const uint32_t i_cell) const {
+        first_moments(i_cell, 0, 0) = Kokkos::Experimental::quiet_NaN_v<rtype>;
     }
 
     /** @brief Marks cell i_cell's sides of point_gradients unusable: TENO selects stencils there, or its face values are the mean. */
@@ -3557,6 +3583,7 @@ struct TENOFunctor {
         sigma_out(i_cell) = sigma;
         if (sigma >= sigma_threshold) {
             if constexpr (GRADIENTS) mark_point_gradients(i_cell);
+            if (has_first_moments(i_cell)) mark_first_moments(i_cell);
             const uint32_t j = Kokkos::atomic_fetch_add(&n_troubled(), 1u);
             troubled_cells(j) = i_cell;
             if (j < coeffs.extent(0)) {
@@ -3566,6 +3593,7 @@ struct TENOFunctor {
             }
             return;
         }
+        if (has_first_moments(i_cell)) store_first_moments(i_cell, [&](const uint8_t l, const uint8_t i) { return aK[l][i]; });
         if (gradients.extent(0)) {
             rtype dU[N_CONSERVATIVE][N_DIM];
             const rtype inv_h = 1.0_r / scale(i_cell);
@@ -3607,6 +3635,7 @@ struct TENOFunctor {
         if (!admissible) {
             // The viscous flux would pair the polynomial's gradients with the cell mean
             if constexpr (GRADIENTS) mark_point_gradients(i_cell);
+            if (has_first_moments(i_cell)) mark_first_moments(i_cell);
             for (uint8_t k = 0; k < n_faces; k++) {
                 const uint32_t f = faces_of_cell(f_begin + k);
                 const uint8_t side = (cells_of_face(f, 0) == static_cast<int32_t>(i_cell)) ? 0 : 1;
@@ -3828,6 +3857,16 @@ struct TENOFunctor {
         if constexpr (GRADIENTS) {
             if (active && !smooth && part == 0) mark_point_gradients(i_cell);
         }
+        if (active && has_first_moments(i_cell)) {
+            // Thread part takes the moments of variable part
+            if (!smooth) {
+                if (part == 0) mark_first_moments(i_cell);
+            } else if (part <= N_DIM) {
+                store_first_moments(
+                    i_cell, [&](const uint8_t l, const uint8_t i) { return aK[(l * N_CONSERVATIVE + i) * TEAM_CELLS + lane]; },
+                    part, static_cast<uint8_t>(part + 1));
+            }
+        }
         if (active && !smooth && slot < static_cast<int>(coeffs.extent(0))) {
             with_chunk(part, [&](auto C) {
                 constexpr uint8_t L0 = decltype(C)::value * CHUNK;
@@ -3887,6 +3926,7 @@ struct TENOFunctor {
             if constexpr (GRADIENTS) {
                 if (part == 0) mark_point_gradients(i_cell);
             }
+            if (part == 0 && has_first_moments(i_cell)) mark_first_moments(i_cell);
             rtype W0[N_CONSERVATIVE];
             FOR_I_CONSERVATIVE W0[i] = W(i_cell, i);
             for (uint32_t p = part; p < n_points; p += PARTS) {
@@ -4608,6 +4648,8 @@ void TENO::launch_reconstruction(const Kokkos::DefaultExecutionSpace & exec,
                     entry_rotations, boundary_faces};
     set_wall_constraints(*this, functor);
     functor.point_gradients = face_point_gradients;
+    functor.first_moments = first_moments;
+    functor.first_moment_geometry = first_moment_geometry;
     using Dynamic = Kokkos::Schedule<Kokkos::Dynamic>;
     using Space = Kokkos::DefaultExecutionSpace;
     // A cell's place in the queue follows the order of the atomic increments.
