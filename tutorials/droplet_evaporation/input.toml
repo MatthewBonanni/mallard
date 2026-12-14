@@ -1,0 +1,70 @@
+# Single-droplet evaporation (2D build, Navier-Stokes, gas mixture): a 1.05 mm
+# water droplet at rest in dry air at 298 K and 1 atm, the suspended droplet of
+# Ranz & Marshall (1952), against the d^2 law and their measurements. The
+# tutorial runs it a second time released colder, at 275 K, to watch it heat
+# up to the wet-bulb temperature. Tutorial: docs/tutorials/droplet_evaporation.md.
+#
+# The droplet is one-way coupled: the gas is a uniform reservoir of air at
+# rest, and its cells only hold it. Cells 500 m wide allow a step of 0.5 s
+# (acoustic CFL 0.7), 1,700 steps over the droplet's 14-minute life.
+
+[run]
+t_stop = 850.0
+dt = 0.5
+
+[mesh]
+type = "cartesian"
+Nx = 4
+Ny = 4
+Lx = 2000.0
+Ly = 2000.0
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[initialize]
+p = 101325.0
+T = 298.0
+u = [0.0, 0.0]
+X = {O2 = 0.21, N2 = 0.79}
+
+[numerics]
+preset = "first_order"
+
+[physics]
+type = "navier_stokes"
+gas = "mixture"
+mechanism = "../../mechanisms/h2o2.yaml"
+transport = "mixture_averaged"
+
+[output]
+check_interval = 200
+
+# The droplet of Ranz & Marshall, released at the wet-bulb temperature
+[particles]
+type = "droplet"
+diameter = 1.05e-3
+temperature = 282.0
+evaporation = "d2_law"
+velocity = [0.0, 0.0]
+points = [[1000.0, 1000.0]]
+
+# Water near room temperature; the saturation pressure from Antoine's
+# equation, valid from 274 to 373 K
+[particles.liquid]
+species = "H2O"
+density = 1000.0
+specific_heat = 4190.0
+latent_heat = 2.257e6
+boiling_temperature = 373.15
+critical_temperature = 647.1
+critical_pressure = 22.064e6
+antoine = [10.19621, 1730.63, -39.724]
+
+# The droplet's diameter and temperature, every step
+[[particles.probes]]
+name = "drop"
+fields = ["D_P", "T_P"]
