@@ -154,7 +154,6 @@ GUARDS = [
     ("src/solver/solver_step_control.cpp", "is not available with numerics.double_flux", "error_control", "double_flux"),
     ("src/solver/solver_sources.cpp", "is not available in axisymmetric runs, which have no swirl", "rotating_frame",
      "axisymmetric"),
-    ("src/solver/solver_sources.cpp", "is not yet available with [particles]", "rotating_frame", "particles"),
 ]
 # Input guards that make a feature need another: (file, part of the message, feature, needed feature).
 # The feature is rejected with the other choices of the needed one, and with whatever the needed one is.

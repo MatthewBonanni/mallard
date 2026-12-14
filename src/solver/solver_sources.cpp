@@ -142,14 +142,6 @@ void Solver::read_frame() {
                           .fix = "Remove [frame], or run the case in 3D (a sector with rotational periodicity)",
                           .docs = docs});
     }
-    if (input.contains("particles")) {
-        throw InputError({.key = "frame.angular_velocity",
-                          .line = line_of(table, "angular_velocity"),
-                          .message = "is not yet available with [particles]: the particles would move without the "
-                                     "frame's Coriolis and centrifugal forces",
-                          .fix = "Remove [frame] or [particles]",
-                          .docs = docs});
-    }
     check_periodic_axis();
     frame.on = true;
     for (BoundaryEntry & e : boundary_entries) {
