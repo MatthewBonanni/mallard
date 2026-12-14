@@ -1,0 +1,13 @@
+{
+ "dims": [
+  3
+ ],
+ "set_in": [
+  "tools/dev/catalog_inputs/3d/rotating_frame.toml"
+ ],
+ "type": "string",
+ "values": [
+  "absolute",
+  "relative"
+ ]
+}
