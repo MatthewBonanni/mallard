@@ -105,8 +105,7 @@ time_interval = 0.1
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
 [`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`particle_settling`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-settling),
-[`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce),
-[`particle_centrifuge`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-centrifuge)
+[`particle_bounce`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-bounce)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A tracer is a zero-Stokes particle: massless, its velocity the gas velocity
@@ -1351,8 +1350,7 @@ interval = 100
 [`tracer_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#tracer-vortex),
 [`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`ash_plume`](https://matthewbonanni.github.io/mallard/docs/examples/#ash-plume),
-[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud),
-[`particle_vortex`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-vortex)
+[`particle_cloud`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-cloud)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 A particle probe writes, every `interval` steps, the number of particles in
