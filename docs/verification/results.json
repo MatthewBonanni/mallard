@@ -5003,6 +5003,374 @@
    "max_order": null,
    "order": 2.792131,
    "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "MUSCL",
+   "cells": "quadrilaterals",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/0",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.0002224685,
+    5.560553e-05,
+    1.390027e-05
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 2.000116,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO3",
+   "cells": "quadrilaterals",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/1",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    2.047736e-05,
+    1.311572e-06,
+    8.248228e-08
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.991069,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO4",
+   "cells": "quadrilaterals",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "DISABLED_Verification/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/0",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    1.229422e-06,
+    2.012704e-08,
+    3.181969e-10
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 5.983071,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO5",
+   "cells": "quadrilaterals",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/2",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    2.699358e-06,
+    4.565154e-08,
+    7.282022e-10
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 5.970181,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "MUSCL",
+   "cells": "triangles",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/3",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.0002129756,
+    5.355196e-05,
+    1.340493e-05
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 1.998175,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO3",
+   "cells": "triangles",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/4",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    6.362037e-06,
+    4.033252e-07,
+    2.529117e-08
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.995238,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO4",
+   "cells": "triangles",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "DISABLED_Verification/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/1",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    5.728373e-07,
+    1.764128e-08,
+    5.494204e-10
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 5.004901,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO5",
+   "cells": "triangles",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/5",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    1.000525e-06,
+    1.65656e-08,
+    2.626272e-10
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 5.979031,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "MUSCL",
+   "cells": "hexahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/0",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    0.0009195821,
+    0.0004189659,
+    0.0002383217
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 1.961081,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO3",
+   "cells": "hexahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/1",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    0.0002658731,
+    5.800678e-05,
+    1.90447e-05
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.871535,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO4",
+   "cells": "hexahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "DISABLED_Verification/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/0",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    6.121593e-05,
+    6.335435e-06,
+    1.200146e-06
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 5.783173,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO5",
+   "cells": "hexahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/2",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    0.0001374424,
+    1.522087e-05,
+    2.949425e-06
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 5.704413,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "MUSCL",
+   "cells": "tetrahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/3",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    0.0007573004,
+    0.0003453858,
+    0.0001960338
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 1.968753,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO3",
+   "cells": "tetrahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/4",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    7.555912e-05,
+    1.570542e-05,
+    5.060814e-06
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.936563,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO4",
+   "cells": "tetrahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "DISABLED_Verification/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/1",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    1.146334e-05,
+    1.391178e-06,
+    3.133551e-07
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 5.181306,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO5",
+   "cells": "tetrahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/5",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    2.716064e-05,
+    2.769664e-06,
+    5.195135e-07
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 5.817494,
+   "pass": true
   }
  ]
 }

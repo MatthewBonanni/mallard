@@ -393,11 +393,10 @@ MeshBlock read_openfoam_block(const std::string & path) {
                 f.items(list, first_face, end_face, [&](Tokens & t) {
                     const int64_t n_nodes = t.integer<int64_t>();
                     if (n_nodes < 3) f.fail("has a bad face size.");
-                    if (n_nodes > 4) {
+                    if (N_DIM == 2 && n_nodes > 4) {
                         f.fail("has a face of " + std::to_string(n_nodes) + " points (line " +
-                               std::to_string(parallel_read::line_of(f.name, t.start())) + "); " +
-                               (N_DIM == 3 ? "Mallard reads tetrahedra, pyramids, prisms and hexahedra, not polyhedra."
-                                           : "Mallard reads 2D meshes of triangles and quadrilaterals."));
+                               std::to_string(parallel_read::line_of(f.name, t.start())) +
+                               "); Mallard reads 2D meshes of triangles and quadrilaterals.");
                     }
                     t.expect('(');
                     for (int64_t i = 0; i < n_nodes; i++) faces.words.push_back(node(t.integer<int64_t>()));
@@ -480,7 +479,8 @@ MeshBlock read_openfoam_block(const std::string & path) {
         }
         release(owner);
         release(neighbour);
-        parallel_read::cells_of_faces(n_cells, std::move(face_ids), std::move(faces), std::move(face_cells), where, block);
+        parallel_read::cells_of_faces(n_cells, std::move(face_ids), std::move(faces), std::move(face_cells), where, block,
+                                      true);
     } else {
         // A 2D mesh is one cell thick between the faces of empty patches, normal to z: each cell is its face at the lower z
         if (std::none_of(patches.begin(), patches.end(), [](const Patch & q) { return q.type == "empty"; })) {

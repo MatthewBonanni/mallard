@@ -1,0 +1,1 @@
+- A rotational `[[periodic]]` pair must turn about the axis of `[frame]`: the setup now checks that its axis is parallel to the angular velocity and that the frame's origin lies on it, instead of running with the relative velocity mapped about the wrong axis (#1690).

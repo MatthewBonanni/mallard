@@ -154,7 +154,6 @@ GUARDS = [
     ("src/solver/solver_step_control.cpp", "is not available with numerics.double_flux", "error_control", "double_flux"),
     ("src/solver/solver_sources.cpp", "is not available in axisymmetric runs, which have no swirl", "rotating_frame",
      "axisymmetric"),
-    ("src/solver/solver_sources.cpp", "is not yet available with [particles]", "rotating_frame", "particles"),
 ]
 # Input guards that make a feature need another: (file, part of the message, feature, needed feature).
 # The feature is rejected with the other choices of the needed one, and with whatever the needed one is.
@@ -191,6 +190,7 @@ OTHER_GUARDS = [
     ("src/solver/solver_mixture.cpp", "with Z varying in time is not supported"),
     ("src/particles/particles.cpp", "the drag of mixtures is not available yet"),
     ("src/solver/solver.cpp", "\"two-way\" is not available in axisymmetric runs"),
+    ("src/boundary/boundary_fields.cpp", "\"absolute\" is not available with nscbc"),
 ]
 GUARD_WORDS = re.compile(r"not (supported|available)")
 
@@ -206,6 +206,7 @@ VERIFICATION_ANCHORS = {
     "remap": "remapping",
     "mixtures": "gas-mixtures",
     "particles": "lagrangian-particles",
+    "rotating_frame": "rotating-frame",
 }
 METHOD_TOKENS = {"FO": "fo", "MUSCL": "muscl", "TENO3": "teno3", "TENO4": "teno4", "TENO5": "teno5",
                  "TENO6": "teno6", "FE": "fe", "SSPRK3": "ssprk3", "RK4": "rk4", "SSPRK54": "ssprk54",
