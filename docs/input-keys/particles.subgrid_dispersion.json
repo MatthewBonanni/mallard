@@ -1,0 +1,10 @@
+{
+ "default": "false",
+ "description": "`true`: the seeds (and the injectors, by default) move with a Langevin subgrid velocity of the eddy viscosity of `[les]` besides the resolved one (`\"tracer\"`; [Subgrid dispersion](docs/guide/particles.md#subgrid-dispersion)), default `false`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particles",
+ "set_in": [],
+ "type": "bool"
+}

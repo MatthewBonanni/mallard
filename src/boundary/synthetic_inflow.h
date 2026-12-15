@@ -95,6 +95,12 @@ class InletProfile {
  * grid point, plane): every plane is a function of its index alone, so the
  * field at time t does not depend on the number of ranks, on the time steps
  * taken before, or on a restart; the generator has no state to store.
+ *
+ * With `solenoidal`, the filtered fields are the components of a vector
+ * potential (a stream function in 2D), interpolated by cubic B-splines in
+ * space and time, and the fluctuation is its curl, with the streamwise
+ * derivative from Taylor's hypothesis: divergence-free by construction, before
+ * the Cholesky factor scales it.
  */
 class SyntheticInflow : public InflowGenerator {
     public:
@@ -107,6 +113,7 @@ class SyntheticInflow : public InflowGenerator {
             double L[N_DIM][N_DIM];               // integral length scales: (velocity component, direction)
             double convection_velocity = 0.0;     // 0: the area-averaged mean inflow speed
             bool timed_mean = false;              // the mean velocity depends on t
+            bool solenoidal = false;              // the curl of a filtered vector potential
         };
         static Settings read(const Input & boundary, const std::string & where);
 
@@ -144,10 +151,10 @@ class SyntheticInflow : public InflowGenerator {
         void random_planes();
         void time_filter();
         void net_flux();
+        void fill_solenoidal(const Kokkos::View<rtype *[N_DIM]> & target);
 
     private:
         static constexpr int N_T = N_DIM - 1;  // transverse directions
-        static constexpr uint32_t N_CACHE = 4;  // filtered planes kept
         static constexpr uint32_t CHUNK = 256;  // points per partial sum of the net flux
         static constexpr int64_t NO_PLANE = INT64_MIN;
 
@@ -169,6 +176,18 @@ class SyntheticInflow : public InflowGenerator {
         bool zero_net_flux = true;
         bool timed_mean = false;    // the mean depends on t: superposed on the target, not face_mean
         double area = 0.0;          // of the whole inlet
+        uint32_t n_comp = N_DIM;    // filtered fields: velocity components, or those of the potential
+        uint32_t n_planes = 2;      // planes in time around t: m, m + 1 (linear), or m - 1 to m + 2 (cubic B-spline)
+        uint32_t n_cache = 4;       // planes filtered in time kept
+
+        // Solenoidal: the local frame is (inward normal, transverse directions)
+        bool solenoidal = false;
+        double inward = 1.0;               // sign of the inward normal along normal_axis
+        double h_stream = 0.0;             // U_c dt_plane
+        double norm[N_DIM] = {};           // 1 / standard deviation of each component of the curl
+        Kokkos::View<int32_t *[N_T][4]> face_spline;      // grid indices of the B-spline per transverse direction
+        Kokkos::View<rtype *[N_T][4]> face_spline_value;  // its weights
+        Kokkos::View<rtype *[N_T][4]> face_spline_slope;  // their derivatives along the direction
         // Filters: (component, direction: transverse ones, then time), half widths and kernels
         int32_t half_width[N_DIM][N_DIM] = {};
         double rho1[N_DIM][N_DIM] = {};  // correlation of neighboring points of the filtered field
@@ -182,7 +201,7 @@ class SyntheticInflow : public InflowGenerator {
         Kokkos::View<rtype *[N_T]> face_fraction;
         Kokkos::View<rtype *[N_DIM]> face_scale;       // 1 / standard deviation of the interpolated field
         Kokkos::View<rtype *[N_DIM]> face_mean;
-        Kokkos::View<rtype *[N_STRESS]> face_cholesky;  // lower triangle, row by row
+        Kokkos::View<rtype *[N_STRESS]> face_cholesky;  // lower triangle, row by row (solenoidal: of the local frame)
 
         // Planes, and which of them are cached, on the device
         int64_t n_filtered = 0;                  // slots of planes filtered in space: 2 n_time + 3
@@ -191,12 +210,12 @@ class SyntheticInflow : public InflowGenerator {
         Kokkos::View<rtype ***> planes;          // (cache slot, component, point): filtered in space and time
         // [plane of each cache slot, its last use, use count, plane of each filtered slot]
         Kokkos::View<int64_t *> cache;
-        // [plane to filter in space per slot, planes m and m + 1 to filter in time, their cache slots]
+        // [plane to filter in space per slot, the n_planes planes to filter in time (or none), the cache slots of all]
         Kokkos::View<int64_t *> jobs;
         Kokkos::View<double> time_fraction;      // (t - t_m) / dt_plane
         Kokkos::View<rtype> host_time;
         Kokkos::View<rtype **> flux_weight;      // (component, point): weight of the net normal flux
-        Kokkos::View<rtype ***> chunk_sums;      // (plane m or m + 1, chunk, component)
+        Kokkos::View<rtype ***> chunk_sums;      // (plane around t, chunk, component)
         Kokkos::View<rtype **> plane_flux;       // (cache slot, component): sum of flux_weight * plane
 };
 
