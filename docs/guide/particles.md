@@ -1268,7 +1268,11 @@ Where:
 - `region` a boundary zone (or several, `{type = "zones", ...}`): uniformly
   over the zone's faces, by area, with the velocity along the inward normal
   unless `direction` is given; `weighting = "mass_flux"` weighs the faces by
-  the gas's mass flux into the domain instead (below);
+  the gas's mass flux into the domain instead (below). On straight faces the
+  normal is the face's; on [curved boundaries](meshes.md#curved-boundaries)
+  (`[[mesh.curved]]` or high-order mesh elements) particles enter on the
+  curve or surface itself, uniformly in its true area, along its normal where
+  each enters, so a circle sends a uniform radial fan however coarse its faces;
 - `region` a filled region of shapes (a sphere, a box, their booleans) or of
   the mesh (`"domain"`, a cell zone), inline or by name: uniformly in its
   volume.
@@ -1361,13 +1365,14 @@ holds 5873 parcels (24.60 µg per meter of depth) against 5873.3 for the
 integral of `mass_flow` over the mass of a parcel; at every step the count is
 below the integral by the fraction of a parcel carried over, less than one.*
 
-![Where injectors put particles: along the inward normal of a boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-light.svg#gh-light-mode-only)
-![Where injectors put particles: along the inward normal of a boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-dark.svg#gh-dark-mode-only)
+![Where injectors put particles: along the normal of a curved boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-light.svg#gh-light-mode-only)
+![Where injectors put particles: along the normal of a curved boundary zone, uniformly in a filled region, and from points with and without a cone](../images/guide/particle_injection_sites-dark.svg#gh-dark-mode-only)
 
 *Each panel a Mallard run of solid particles of 100 µm into air at rest.
-Left: `region = "inner"`, the inner circle of an annulus, with `speed = 5.0`
-and no `direction`: particles enter uniformly along the circle and move along
-its inward normal (arrows), radially out, after 6 ms. Middle: a filled region,
+Left: `region = "inner"`, the inner circle of an annulus of 48 cells around,
+curved (`[[mesh.curved]]` with `type = "circle"`), with `speed = 5.0` and no
+`direction`: particles enter uniformly along the circle and move along its
+normal where each enters (arrows), a uniform radial fan, after 6 ms. Middle: a filled region,
 the union of a disk and a tilted rectangle, with `velocity = [0.0, 0.0]`:
 particles fill it uniformly in area, whatever cells (gray) it cuts. Right: two
 `point` injectors with `speed = 10.0` along x, after 5 ms: `cone_angle = 15`
