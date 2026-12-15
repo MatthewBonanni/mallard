@@ -1,10 +1,10 @@
 # Polyhedral cells
 
-Status: first part of #484. 3D polyhedra are read from OpenFOAM polyMesh
-directories and run serially with first-order and MUSCL reconstruction,
-inviscid and viscous, with VTU output. Fluent and CGNS polyhedra, distributed
-runs, TENO-E and the features listed under [What is left](#what-is-left)
-follow.
+Status: part of #484. 3D polyhedra are read from OpenFOAM polyMesh
+directories and Fluent mesh and case files, and run serially with first-order
+and MUSCL reconstruction, inviscid and viscous, with VTU output. CGNS
+polyhedra, distributed runs, TENO-E and the features listed under
+[What is left](#what-is-left) follow.
 
 Production meshes from snappyHexMesh, polyDualMesh, Fluent and Star are
 largely polyhedral: hexahedra cut by refinement interfaces (a hexahedron
@@ -63,10 +63,11 @@ of features that do not handle them yet.
 Face-based formats (Fluent, OpenFOAM) rebuild cells from their faces
 (`cells_of_faces`, `cells_from_faces.cpp`). A cell whose faces are exactly
 those of a standard cell becomes that cell, as before. Otherwise, where the
-reader allows polyhedra (OpenFOAM so far), `cell_of_faces` builds a
+reader allows polyhedra (OpenFOAM and Fluent), `cell_of_faces` builds a
 polyhedron: its nodes in the order its faces (in file order) reach them, and
 each face reversed where the cell lies on the side its normal points to
-(OpenFOAM: the cell is the face's neighbor), so all faces point out of the
+(OpenFOAM: the cell is the face's neighbor; Fluent: its `c1`, toward which the
+right-hand normal points), so all faces point out of the
 cell or all into it. The cell must be closed and consistently oriented,
 every edge crossed once each way, or the reader names the cell and the
 problem. Building the mesh orients each polyhedron outward by the sign of its
@@ -135,9 +136,9 @@ default, and asking for the others is an input error.
 
 `PolyhedraTest` checks the exact volume and centroid of a non-convex
 polyhedron in either orientation, reading faces into standard cells or
-polyhedra, the exact geometry and closure of an OpenFOAM mesh, free-stream
-preservation and conservation with first order and MUSCL, and the VTU
-output. The meshes are a snappyHexMesh-like 2:1 refinement written by the
+polyhedra, the exact geometry and closure of OpenFOAM and Fluent meshes
+(ASCII and binary, faces of either orientation), free-stream preservation
+and conservation with first order and MUSCL, and the VTU output. The meshes are a snappyHexMesh-like 2:1 refinement written by the
 tests (`test/polyhedral_fixtures.h`): blocks in a checkerboard, every other
 one split into 8 hexahedra, the others whole polyhedra of 26 nodes and 24
 faces, with the interior nodes moved by a smooth map that warps the faces
@@ -151,9 +152,8 @@ and first order at first; the numbers are in the theory section.
 Each of these refuses polyhedral meshes with a message naming #484 until it
 handles them:
 
-- Fluent (cell type 7, `0x2` face trees off) and CGNS (`NGON_n`/`NFACE_n`)
-  readers, which reuse `cell_of_faces`; snappyHexMesh meshes beyond the
-  OpenFOAM reader are no separate work.
+- The CGNS (`NGON_n`/`NFACE_n`) reader, which reuses `cell_of_faces`;
+  snappyHexMesh meshes beyond the OpenFOAM reader are no separate work.
 - Distributed runs: `DistributedMesh` moves cells between ranks as node
   lists, which must carry their face tables; HDF5 mesh files must hold them.
 - TENO-E stencils, moments and face quadrature, and the troubled-cell
