@@ -22,7 +22,8 @@
 #include "log.h"
 #include "report.h"
 
-enum class SGSModel : uint8_t { SMAGORINSKY, WALE, VREMAN, SIGMA };
+// PLUGIN: a plugin's model (les.model names it), whose operator D(g) the Solver evaluates in the plugin's kernel
+enum class SGSModel : uint8_t { SMAGORINSKY, WALE, VREMAN, SIGMA, PLUGIN };
 
 static const std::unordered_map<std::string, SGSModel> SGS_MODELS = {
     {"smagorinsky", SGSModel::SMAGORINSKY},
@@ -48,7 +49,8 @@ struct LES {
     // The models' velocity gradients from the reconstruction's central polynomials (TENO) in its smooth cells
     bool reconstruction_gradients = false;
 
-    /** @brief The [les] table of an input (see in_input); species: a mixture or flamelet gas, which reads Sc_t. */
+    /** @brief The [les] table of an input (see in_input); species: Sc_t applies (a mixture or flamelet gas, or
+     *        the subgrid dispersion of particles). */
     static LES from_input(const Input & input, bool species);
 
     static bool in_input(const Input & input) { return input.contains("les"); }
@@ -86,10 +88,16 @@ struct LES {
     /** @brief nu_t with the constant C_ in place of C (the dynamic procedure's, on the device). */
     KOKKOS_INLINE_FUNCTION
     rtype nu_t(const double g[3][3], const rtype delta, const rtype C_) const {
+        return nu_t_of(operator_of(model, g), delta, C_);
+    }
+
+    /** @brief nu_t of the operator D = D(g), with the constant C_. */
+    KOKKOS_INLINE_FUNCTION
+    rtype nu_t_of(const double D, const rtype delta, const rtype C_) const {
         const double c = static_cast<double>(C_);
         const double coefficient = model == SGSModel::VREMAN ? c : c * c;
         const double d = static_cast<double>(delta);
-        return static_cast<rtype>(coefficient * d * d * operator_of(model, g));
+        return static_cast<rtype>(coefficient * d * d * D);
     }
 
     KOKKOS_INLINE_FUNCTION
