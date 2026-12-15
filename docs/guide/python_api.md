@@ -792,7 +792,8 @@ an expression to a key that takes one.
 | `config.OutputMixtureOxidizer()` | `[output.mixture.oxidizer]` | `X`, `Y`, `balance` |
 | `config.OutputMixtureProgress()` | `[output.mixture.progress]` | `T_burnt`, `T_unburnt`, `species` |
 | `config.Parallel()` | `[parallel]` | `halo_exchange`, `particle_weight`, `partitioner` |
-| `config.Particles()` | `[particles]` | `capacity`, `conductivity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `sort_interval`, `specific_heat`, `subgrid_dispersion`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
+| `config.Particles()` | `[particles]` | `breakup`, `capacity`, `conductivity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `flash_boiling`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `sort_interval`, `specific_heat`, `subgrid_dispersion`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
+| `config.ParticlesBreakup()` | `[particles.breakup]` | `B0`, `B1`, `C_RT`, `C_tau`, `flash`, `model`, `seed`, `shed_fraction`, `void_fraction` |
 | `config.ParticlesCrossings()` | `[[particles.crossings]]` | `fields`, `file`, `name`, `region` |
 | `config.ParticlesFluxes()` | `[[particles.fluxes]]` | `file`, `interval`, `name`, `region` |
 | `config.ParticlesInjectors()` | `[[particles.injectors]]` | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `subgrid_dispersion`, `temperature`, `velocity`, `weight`, `weighting` |
