@@ -2527,9 +2527,12 @@ TEST(ProbesTest, MovingPointsAndCurvesSampleTheFieldWhereTheyAreAtEachWrite) {
             continue;
         }
         n++;
-        sum += row.at("RHO");
+        // Written to the digits that round-trip the build's precision: the value the reductions summed
+        sum += double(static_cast<rtype>(row.at("RHO")));
         // Away from the jump of rho across the periodic boundary at x = 1
-        if (x < 0.9) EXPECT_NEAR(row.at("RHO"), 1.0 + 0.5 * x, tol) << "x " << x;
+        if (x < 0.9) {
+            EXPECT_NEAR(row.at("RHO"), 1.0 + 0.5 * x, tol) << "x " << x;
+        }
     }
     const auto reduced = read_csv(dir + "/points_red.csv");
     ASSERT_EQ(reduced.size(), 5u);
