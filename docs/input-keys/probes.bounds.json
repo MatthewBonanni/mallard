@@ -1,6 +1,8 @@
 {
+ "description": "(`cut_plane`) `[[lo...], [hi...]]` [m]: keeps the part of the plane inside that box",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": []
 }
