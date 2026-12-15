@@ -1,5 +1,6 @@
-# find_package(Mallard [VERSION] [COMPONENTS 2d 3d]): Mallard::mallard2d and Mallard::mallard3d, the C++ library
-# API of the solver of each dimension installed in this prefix (docs/guide/cpp_api.md)
+# find_package(Mallard [VERSION] [COMPONENTS 2d 3d plugin2d plugin3d]): Mallard::mallard2d and Mallard::mallard3d,
+# the C++ library API of the solver of each dimension installed in this prefix (docs/guide/cpp_api.md), and, as
+# components asked for, Mallard::plugin2d and Mallard::plugin3d, which plugins of each link (docs/guide/plugins.md)
 @PACKAGE_INIT@
 
 set(Mallard_DIMENSIONS)
@@ -10,7 +11,12 @@ foreach(_mallard_dim 2 3)
     endif()
 endforeach()
 foreach(_mallard_component IN LISTS Mallard_FIND_COMPONENTS)
-    if(_mallard_component MATCHES "^[23]d$" AND TARGET Mallard::mallard${_mallard_component})
+    if(_mallard_component MATCHES "^plugin[23]d$")
+        set(Mallard_${_mallard_component}_FOUND FALSE)
+        if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/Mallard${_mallard_component}.cmake")
+            include("${CMAKE_CURRENT_LIST_DIR}/Mallard${_mallard_component}.cmake")
+        endif()
+    elseif(_mallard_component MATCHES "^[23]d$" AND TARGET Mallard::mallard${_mallard_component})
         set(Mallard_${_mallard_component}_FOUND TRUE)
     else()
         set(Mallard_${_mallard_component}_FOUND FALSE)

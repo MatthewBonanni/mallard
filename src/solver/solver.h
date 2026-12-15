@@ -119,6 +119,7 @@ struct KineticEnergyBudget {
 struct DirichletBoundary {
     std::vector<uint32_t> faces;
     std::vector<std::shared_ptr<const kexpr::Program>> W;
+    std::shared_ptr<const mallard::plugin::Boundary> plugin;  // a plugin's condition sets the states in place of W
 };
 
 class BoundaryProfiles;
@@ -140,6 +141,8 @@ struct BoundaryEntry {
     WallModelSpec wall_model;
     std::shared_ptr<const Expression> where;  // keeps the zone's faces where nonzero; null: every face
     std::vector<std::shared_ptr<const kexpr::Program>> dirichlet;  // rho, u and p of a dirichlet condition
+    std::shared_ptr<const mallard::plugin::Boundary> plugin;        // a plugin's condition (a dirichlet one)
+    std::string plugin_type;
     std::shared_ptr<BoundaryFields> fields;
     std::shared_ptr<const BoundaryProfiles> profiles;
     std::vector<uint16_t> coordinates;  // the local coordinates its expressions and data read
@@ -587,7 +590,6 @@ class Solver {
         /** @brief Start of the [statistics] averages, -inf before they run. */
         double averages_start() const;
         void publish_status();
-        std::string stop_conditions() const;
 
         // Steps decided on the device, enqueued ahead of it, in CUDA builds as one CUDA graph each; see solver_graph.cpp
         /** @brief Why steps are not decided on the device ([run] step_queue, the host taking part), else empty. */
@@ -1045,6 +1047,8 @@ class Solver {
         /** @brief Mixtures: the temperature and composition of an entry, or an error for an unsupported type. */
         void read_mixture_boundary(const Input & bound, BoundaryEntry & entry) const;
         void init_mesh();
+        /** @brief The cells (global ids) of the particles of the restart file the run starts from, if any. */
+        std::vector<double> restart_particle_cells() const;
         /**
          * @brief Curved meshes: halo cells take their owners' centroids, volumes and (axisymmetric) measures and
          *        covariances. A curved cell's rule sums over its faces as the local mesh orients them, which
@@ -1226,7 +1230,6 @@ class Solver {
         void stage_mixture_fractions(bool Y, bool X);
         std::vector<std::string> restart_variables() const;  // Flow block, then RHOY_<species>
         RunEnd stop_reason() const;       // Empty while no stop condition holds
-        rtype t_stop_reached() const;     // The run has reached t_stop once t is at least this
         bool state_needed() const;        // Whether output, checks or the end of the run read the state now
         double progress() const;          // Fraction of the run done, by the first stop condition to hit
         void print_setup(const ResolvedInput & resolved) const;
@@ -1427,6 +1430,10 @@ class Solver {
         std::optional<TENO::Carried> carried_tables;    // for the next init_numerics (drop_unread_halo)
         bool keep_unread_halo = false;                  // set_keep_unread_halo
         std::string partitioner;
+        /** @brief The cost of a particle's step in cells' steps, measured on CPUs. */
+        static constexpr double DEFAULT_PARTICLE_WEIGHT = 0.1;
+        double particle_weight = DEFAULT_PARTICLE_WEIGHT;  // [parallel]: partition weight of a restart file's particle
+        std::vector<uint64_t> particles_per_rank;  // a restart file's, as the partition places them
         bool nccl_exchange = false;  // [parallel] halo_exchange = "nccl"
         Distribution distribution;
         HaloExchange halo;
@@ -1579,9 +1586,6 @@ class Solver {
         std::vector<input_upgrade::Finding> deprecated_keys;  // read under their new names
 
         // Run parameters
-        std::optional<uint64_t> n_steps;  // empty: no limit, as t_stop and t_wall_stop
-        std::optional<rtype> t_stop;
-        std::optional<rtype> t_wall_stop;
         bool use_cfl;
         rtype dt = 0.0;
         rtype dt_cfl1 = 0.0;  // stable time step at CFL 1
@@ -1628,6 +1632,31 @@ class Solver {
         BoundaryData boundary_data;
         std::vector<uint8_t> image_reach;  // Halo depth each cell's image neighbors need (make_boundary_data)
         DirichletStates dirichlet_states;
+        struct PluginBoundary {
+            std::shared_ptr<const mallard::plugin::Boundary> boundary;
+            Kokkos::View<int32_t *> rows;          // of BoundaryData::face_state, per face
+            Kokkos::View<double *[N_DIM]> x;       // face centers
+            Kokkos::View<double *[N_DIM]> normal;  // unit, out of the domain
+            Kokkos::View<int32_t *> cells;         // the faces' cells
+            Kokkos::View<int32_t *> conditions;    // gas mixtures: the faces' conditions (bc_Y, bc_thermo)
+            Kokkos::View<rtype *[N_DIM + 2]> interior;  // W of the faces' cells
+            Kokkos::View<rtype **, Kokkos::LayoutRight> interior_Y;  // gas mixtures: Y of the faces' cells
+        };
+        std::vector<PluginBoundary> plugin_boundaries;
+        struct PluginOutput {
+            std::string where, type;
+            OutputClock clock;
+            std::unique_ptr<mallard::plugin::Output> output;
+        };
+        std::vector<PluginOutput> plugin_outputs;  // [[plugin_outputs]]
+        void read_plugin_outputs();
+        /** @brief The plugin outputs due at this step, or with last every one (the run's end). */
+        void write_plugin_outputs(bool last);
+        /**
+         * @brief The plugin boundaries' exterior states, from the interior of state s: a single gas's from its
+         *        conservatives, a mixture's from W_cells and cell_scalars, which must be s's.
+         */
+        void apply_plugin_boundaries(const State & s);
         struct AveragePressureOutlet {
             int32_t i_bc;
             Kokkos::View<uint32_t *> faces;   // Faces of owned cells
@@ -1704,6 +1733,9 @@ class Solver {
         Kokkos::View<rtype *> les_delta;               // (cell): filter width V^(1/d)
         Kokkos::View<rtype *> les_width;               // (cell): the eddy viscosity's width (les_delta or Scotti's)
         Kokkos::View<rtype *[3]> les_coefficients;     // (cell, [mu_t, lambda_t, mu_t / (Sc_t W)]), empty without LES
+        std::shared_ptr<const mallard::plugin::SubgridModel> les_plugin;  // a plugin's les.model
+        Kokkos::View<double *> les_operator;           // (cell): les_plugin's operator D(g), empty without it
+        void evaluate_les_plugin(uint32_t n);  // les_operator of the first n cells
         // [les] gradients = "reconstruction": the models' velocity gradients (cell, i, j) = d u_i / d x_j
         Kokkos::View<rtype *[N_DIM][N_DIM]> les_velocity_gradients;
         struct ReconstructionGradients {

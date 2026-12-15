@@ -1,6 +1,7 @@
 {
  "description": "Edge lengths [m] of a `box` or `rectangle`",
  "dims": [
+  2,
   3
  ],
  "docs": "docs/input.md#regions",
@@ -10,6 +11,7 @@
   ]
  },
  "set_in": [
+  "examples/couette_dispersion/input.toml",
   "examples/droplet_turbulence/input.toml"
  ]
 }
