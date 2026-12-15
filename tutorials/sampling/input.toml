@@ -1,0 +1,81 @@
+# The wedge tutorial's oblique shock (docs/tutorials/wedge.md) on a coarser
+# mesh of a taller domain, so that the steepest shock the campaigns sample
+# leaves through the outlet, run to a steady state: the base case of the
+# sampling tutorial (docs/tutorials/sampling.md), whose campaigns set the Mach
+# number and gamma.
+#
+# SI units, R = p_ref / (rho_ref T_ref) = 277.4 J/(kg K): the 600 m/s inflow at
+# 300 K is Mach 1.759 with gamma = 1.4. The probe sits behind the shock, above
+# the ramp, for every inflow the campaigns sample.
+
+[run]
+t_stop = 0.2
+cfl = 1.0
+
+[mesh]
+type = "wedge"
+Nx = 80
+Ny = 80
+Lx = 2.0
+Ly = 2.0
+
+[initialize]
+type = "constant"
+u = [600.0, 0.0]
+p = 101325.0
+T = 300.0
+
+[[boundaries]]
+name = "left"
+type = "inlet_state"
+u = [600.0, 0.0]
+p = 101325.0
+T = 300.0
+
+[[boundaries]]
+name = "right"
+type = "outlet_extrapolation"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+check_nan = true
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+limiter = "venkatakrishnan"
+
+[physics]
+type = "euler"
+gamma = 1.4
+p_ref = 101325.0
+T_ref = 298.15
+rho_ref = 1.225
+
+[output]
+check_interval = 50
+
+# Stop once the state no longer changes: a steady shock
+[[triggers]]
+name = "steady"
+when = "residuals_RHO < 1e-6 and residuals_MOMENTUM < 1e-6 and residuals_ENERGY < 1e-6"
+do = "stop"
+
+[[probes]]
+name = "ramp"
+point = [1.4, 0.2]
+fields = ["P", "T", "U_X", "U_Y"]
+interval = 10
+
+[[write_data]]
+prefix = "./solut/restart"
+format = "restart"
+time_interval = 0.01

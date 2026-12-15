@@ -31,23 +31,34 @@ mallard campaign results campaign.toml   # campaign.results.csv: a row per point
 ```
 
 The [campaigns tutorial](../tutorials/campaigns.md) runs the cylinder at five
-Reynolds numbers and on three meshes, end to end.
+Reynolds numbers and on three meshes, end to end; the
+[sampling tutorial](../tutorials/sampling.md) samples the oblique shock over two
+parameters with a Sobol design, against theory, and continues each point from its
+nearest neighbor.
 
 ## Commands
 
 | Command | Does |
 |---|---|
-| `plan` | Writes every point's directory (its `input.toml`, `point.json` and links to the base case's files) and lists the points; runs nothing |
-| `run` | Plans, then runs the points that are not done, `[run] concurrency` at a time, retrying failures; `--only PATTERN` (shell pattern on point names, repeatable), `--retry`, `--concurrency N`, `--no-wait`, `--force` |
-| `status` | Each point's state (`pending`, `running`, `done`, `failed`), attempts, time reached, wall time and outcome |
-| `results` | The table of QoIs: `NAME.results.csv` next to the campaign file `NAME.toml`, or `--output FILE` (`.parquet` with pyarrow) |
+| `plan` | Writes every point's directory (its `input.toml`, `point.json` and links to the base case's files) and lists the points; runs nothing. `--force` |
+| `run` | Plans, then runs the points that are not done, `[run] concurrency` at a time, retrying failures; `--only PATTERN`, `--retry`, `--concurrency N`, `--no-wait`, `--force` |
+| `status` | Each point's state (`pending`, `running`, `done`, `failed`), attempts, time reached, wall time and outcome; `--only PATTERN` |
+| `results` | The table of QoIs: `NAME.results.csv` next to the campaign file `NAME.toml`, or `--output FILE` (`.parquet` with pyarrow); `--only PATTERN` |
 | `convergence` | Observed order, extrapolated value and GCI of each QoI over the refinement axis, per group of the other axes (`--axis NAME`, `--order P`) |
 
-Every command takes the campaign file and `--format json` (one JSON object,
-for scripts). `mallard campaign` runs the driver of the
+`--only PATTERN` keeps the points whose names match a shell pattern (`'Re-1*'`;
+repeat it for several), `--retry` runs again the points that used up their
+attempts in an earlier `run`, `--concurrency N` overrides `[run] concurrency`,
+`--no-wait` returns once what can start has started, and `--force` starts afresh
+the points whose input the campaign changed (see
+[Running and resuming](#running-and-resuming)). `run` exits with 1 when a point
+failed (with `--no-wait`, only when one has failed so far), `convergence` when a
+group could not be studied. Every command takes the campaign file and
+`--format json` (one JSON object, for scripts). `mallard campaign` runs the driver of the
 [Python package](python.md) the install has, `python -m mallard.campaign`, with
 `python3` or the interpreter `MALLARD_PYTHON` names; it needs only numpy. Either
-form takes the same commands and options.
+form takes the same commands and options; run directly, the driver runs the
+`mallard` that `MALLARD_EXECUTABLE` names, else the one on `PATH`.
 
 ## The campaign file
 
@@ -59,7 +70,7 @@ it. Paths are relative to the campaign file.
 | `base` | required (or `template`) | The input file every point starts from |
 | `template` | | Instead of `base`: a [`mallard new`](cli.md#mallard-new) template, made once into `DIRECTORY/_base` |
 | `quick` | `false` | With `template`: its quick version |
-| `prepare` | | A shell command run once in the base case's directory before planning (e.g. making the mesh) |
+| `prepare` | | A shell command run once in the base case's directory before planning (e.g. making the mesh); it leaves a `.prepared` file there, and runs again once that file is deleted |
 | `directory` | `"points"` | Where the point directories go |
 | `links` | the files `mallard files` lists | Files (or shell patterns) of the base case's directory each point links to; without it, the relative paths [`mallard files`](cli.md#mallard-files) lists for the base input (its mesh, tables, profiles) |
 
@@ -67,14 +78,14 @@ it. Paths are relative to the campaign file.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | required | The axis; also the solver key it sets when there is no `set` (`"physics.mu"`) |
+| `name` | required | The axis (letters, digits and `_`, and `.` and `[]` for a solver key); also the solver key it sets when there is no `set` (`"physics.mu"`) |
 | `values` | | The values: numbers, strings or booleans |
 | `range` | | Instead of `values`: `[low, high]`, with `n` points in a product design, or sampled by a sampled design |
-| `n` | | Points of a `range` in a product design |
+| `n` | | Points of a `range` in a product design, evenly spaced from `low` to `high` (by the logarithm with `"log"`); a sampled design takes no `n` here |
 | `spacing` | `"linear"` | `"log"`: a range spaced (and sampled, and measured for continuation) by its logarithm |
 | `set` | the key `name` | Solver keys and their values for this axis (`{}`: none, for an axis only other expressions read) |
 | `kind` | `"parameter"` | `"mesh"` or `"time"`: a [refinement axis](#refinement-studies) |
-| `command` | | A shell command run in each point's directory when it is written, e.g. to make its mesh |
+| `command` | | A shell command run in each point's directory when it is written, e.g. to make its mesh, with `{...}` replaced as in `set`; it runs again only when its text changes |
 
 A key of `set` is a path into the input: `physics.mu`, `run.t_stop`, and an
 entry of an array of tables by its index or by its `name`, `zone` or `prefix`:
@@ -121,7 +132,7 @@ their values (`Re-100`, `mu-0.001_h-0.5`), sampled points also by their index.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | required | The QoI's column in the results table |
+| `name` | required | The QoI's column in the results table: letters, digits and `_`, not the name of an axis or of another QoI |
 | `file` | required | A CSV file a run writes, relative to its directory: forces, integrals, probes |
 | `value` | required | An expression of the file's columns and the axes, e.g. `"(F_X_PRESSURE + F_X_VISCOUS) / 0.02"` |
 | `reduce` | `"mean"` | `mean`, `last`, `min`, `max`, `rms`, `std`, `amplitude` (half the peak-to-peak), `frequency` (of the largest spectral peak) |
@@ -137,17 +148,20 @@ and is not running. Each point also keeps `campaign.status.json` (its attempts,
 process or job, times) and `mallard.out` (what it printed). So `run` resumes:
 points done are left alone, points still running from an earlier `run` are
 followed, and the rest start. A failed point gets `retries` more attempts in each
-`run`; once out of attempts it waits for `run --retry`.
+`run`, each from its newest restart file when it wrote one (`mallard --restart
+latest`); once out of attempts it waits for `run --retry`.
 
 Changing the campaign changes the inputs of the points it plans. A point that has
 already run keeps its directory, and `plan` and `run` refuse to change its input:
 move it aside, or `--force` to move it to `NAME.<date>-<time>` and start it
-afresh. One driver at a time works on a campaign directory.
+afresh. One driver at a time works on a campaign directory: `run` holds a lock,
+`DIRECTORY/.campaign.lock`.
 
 With a scheduler, each point's job is the `script` submitted from its directory
 (`sbatch --job-name=PREFIX-POINT --chdir=DIR`, `qsub -N PREFIX-POINT`, `kubectl
 apply` of the manifest with `{name}` and `{workdir}` replaced), and the point is
-running while the scheduler has a job of that name. The scripts of `tools/jobs/`
+running while the scheduler has a job of that name (`squeue -n`, `qselect -N`,
+or for Kubernetes a job that has not completed or failed). The scripts of `tools/jobs/`
 resubmit themselves after a time limit and resume from the newest restart; that
 stays the same point. `run --no-wait` submits what can start and returns; `status`
 and `run` follow the jobs later.
@@ -222,9 +236,15 @@ never continue each other. The sources form a tree grown from the first point
 (each point's source is the nearest one already in it), so a point waits only
 for its source, and points with finished sources run concurrently. A point whose
 source failed starts from the base input's initial state. The base input needs a
-`[[write_data]]` entry with `format = "restart"`. `degree` and `limiter` set the
-remap's options. Each continued point's `point.json` records its source, and its
-`input.toml` the remap it starts from.
+`[[write_data]]` entry with `format = "restart"`. Each continued point's
+`point.json` records its source, and its `input.toml` the remap it starts from.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `from` | `"nearest"` | `"nearest"`: continue each point from its nearest point; `"none"`: start every point from the base input, as without the table |
+| `weights` | 1 for every axis | A table of axis names and weights, at least 0: how much each axis counts in the distance (0: not at all) |
+| `degree` | 2 | The remap's `degree`: of each source cell's least-squares polynomial |
+| `limiter` | `"bounds"` | The remap's `limiter`: `"bounds"` (no new extrema) or `"none"` |
 
 ## Pitfalls
 
@@ -234,12 +254,20 @@ remap's options. Each continued point's `point.json` records its source, and its
   is biased. Use `"stationary"`, or a start after it, and check `<name>_ci`.
 - **Too few samples.** `frequency` needs several periods in the window; its
   resolution is about one over the window's length, refined by the peak fit.
+- **The time of a continued point.** A remap continues the source's step and time, so the end time
+  grows along a chain of continued points; give `t_stop` room for the whole chain (or stop each run by a
+  [trigger](running.md#triggers)). A point that starts at or past `t_stop` runs no steps, and its QoIs
+  are `nan`.
+- **Continuation that does not pay.** A flow that forgets its initial state quickly, such as a supersonic
+  one, can take longer from a neighbor's state than from its own initial state; measure it on a few
+  points first, as the [sampling tutorial](../tutorials/sampling.md#5-continuation) does.
 - **A string that is not meant as arithmetic.** A `set` string that reads an
   axis is evaluated; spell such a value with braces, `"{Re}"`, if you want text.
 
 ## See also
 
 - [Campaigns tutorial](../tutorials/campaigns.md): a Reynolds-number sweep and a mesh study of the cylinder
+- [Sampling tutorial](../tutorials/sampling.md): a Sobol design over two parameters against theory, with continuation
 - [Grid convergence](convergence.md): the method of `convergence`
 - [Parallel runs](parallel.md): the job scripts the schedulers run
 - [Python package](python.md): reading the points' output
