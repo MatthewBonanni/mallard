@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MatthewBonanni/mallard/blob/main/docs/schemas/templates.schema.json",
+  "title": "mallard list templates --format json",
+  "description": "The case templates of mallard new, from templates/manifest.toml. Readers ignore fields they do not know.",
+  "type": "object",
+  "required": ["schema", "version", "groups", "templates"],
+  "properties": {
+    "schema": {"const": "mallard-templates"},
+    "version": {"const": 1},
+    "groups": {
+      "type": "array",
+      "description": "The groups of templates, in the order mallard list templates shows them.",
+      "items": {
+        "type": "object",
+        "required": ["name", "title"],
+        "properties": {
+          "name": {"type": "string"},
+          "title": {"type": "string"}
+        }
+      }
+    },
+    "templates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "group", "summary", "dim", "installed", "threads", "cost", "source", "files", "results", "packages"],
+        "properties": {
+          "name": {"type": "string", "description": "What mallard new takes: mallard new NAME [DIRECTORY]."},
+          "group": {"type": "string", "description": "The name of its group."},
+          "summary": {"type": "string", "description": "What the case shows, one line."},
+          "dim": {"enum": [2, 3], "description": "The dimension of the build it needs."},
+          "installed": {"type": "boolean", "description": "Whether that dimension's solver is installed next to this Mallard."},
+          "threads": {"type": "integer", "description": "run.sh's default thread count."},
+          "cost": {"type": "string", "description": "Its size and run time."},
+          "source": {"type": "string", "description": "The example or tutorial directory it is made from, relative to the source tree."},
+          "files": {"type": "array", "items": {"type": "string"}, "description": "The files copied from source; the first is the input, written as input.toml."},
+          "results": {"type": "string", "description": "What post.sh produces; empty without post-processing."},
+          "packages": {"type": "array", "items": {"type": "string"}, "description": "Python packages its scripts outside tools/ need."}
+        }
+      }
+    }
+  }
+}

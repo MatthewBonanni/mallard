@@ -8,6 +8,7 @@
  "docs": "docs/input.md#physics",
  "required": true,
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/cbc_les/input.toml",
   "examples/channel_inflow_retau180/input.toml",
   "examples/channel_inlet/input.toml",
@@ -19,6 +20,7 @@
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
+  "examples/couette_dispersion/input.toml",
   "examples/flame_turbulence/hit.toml",
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/heated_wall/input.toml",
@@ -26,6 +28,7 @@
   "examples/particle_bounce/input.toml",
   "examples/particle_centrifuge/input.toml",
   "examples/particle_cloud/input.toml",
+  "examples/particle_clustering/input.toml",
   "examples/particle_settling/input.toml",
   "examples/particle_settling/smoke.toml",
   "examples/particle_vortex/input.toml",

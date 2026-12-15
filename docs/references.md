@@ -261,7 +261,7 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="bailly-juve-1999"></a>C. Bailly and D. Juvé, A stochastic approach to compute subsonic noise using linearized Euler's equations, AIAA Paper 99-1872, 5th AIAA/CEAS Aeroacoustics Conference (1999). [doi:10.2514/6.1999-1872](https://doi.org/10.2514/6.1999-1872)
   Used in: the von Kármán-Pao spectrum of synthetic turbulence (`spectrum = "von_karman_pao"`) and its dissipation range.
 - <a id="pope-2000"></a>S. B. Pope, *Turbulent Flows*, Cambridge University Press (2000).
-  Used in: the integral length scale of synthetic turbulence (`length_scale`), from the energy spectrum (§6.5).
+  Used in: the integral length scale of synthetic turbulence (`length_scale`), from the energy spectrum (§6.5); the Langevin subgrid velocity of `subgrid_dispersion` (§12.3) and its constant C<sub>k</sub> = 0.094 (§13.4).
 
 ## Time integration and time step
 
@@ -377,11 +377,31 @@ The numerical methods Mallard implements and the reference data it is validated 
 - <a id="talbot-1980"></a>L. Talbot, R. K. Cheng, R. W. Schefer and D. R. Willis, Thermophoresis of particles in a heated boundary layer, *J. Fluid Mech.* 101, 737–758 (1980). [doi:10.1017/S0022112080001905](https://doi.org/10.1017/S0022112080001905)
   Used in: the `"thermophoresis"` force of solid particles (`src/particles/particle_forces.h`).
 - <a id="ranz-marshall-1952"></a>W. E. Ranz and W. R. Marshall, Evaporation from drops, *Chem. Eng. Prog.* 48, 141–146 and 173–180 (1952).
-  Used in: the Nusselt number of the heat transfer of solid particles (`specific_heat` in `[particles]`), and the Sherwood and Nusselt numbers of evaporating droplets.
+  Used in: the Nusselt number of the heat transfer of solid particles (`specific_heat` in `[particles]`), and the Sherwood and Nusselt numbers of evaporating droplets; their suspended water droplet is the experiment of the [single-droplet evaporation tutorial](tutorials/droplet_evaporation.md).
+- <a id="yu-zhang-2021"></a>Z. Yu and H. Zhang, Reaction front development from ignition spots in n-heptane/air mixtures: low-temperature chemistry effects induced by ultrafine water droplet evaporation, arXiv:2104.00823 (2021). [arXiv:2104.00823](https://arxiv.org/abs/2104.00823)
+  Used in: Ranz & Marshall's water-droplet measurements, replotted in its Fig. A2, read for the [single-droplet evaporation tutorial](tutorials/droplet_evaporation.md).
+- <a id="huang-zhao-xu-li-zhang-2021"></a>Z. Huang, M. Zhao, Y. Xu, G. Li and H. Zhang, Eulerian-Lagrangian modelling of detonative combustion in two-phase gas-droplet mixtures with OpenFOAM: validations and verifications, arXiv:2009.09596 (2021). [arXiv:2009.09596](https://arxiv.org/abs/2009.09596)
+  Used in: Ranz & Marshall's water-droplet measurements, replotted in its Fig. 11, read for the [single-droplet evaporation tutorial](tutorials/droplet_evaporation.md).
 - <a id="abramzon-sirignano-1989"></a>B. Abramzon and W. A. Sirignano, Droplet vaporization model for spray combustion calculations, *Int. J. Heat Mass Transfer* 32, 1605–1618 (1989). [doi:10.1016/0017-9310(89)90043-4](https://doi.org/10.1016/0017-9310(89)90043-4)
   Used in: `evaporation = "abramzon_sirignano"` of droplets: the film correction F(B), the heat transfer number B_T and the 1/3 rule (`src/particles/particle_evaporation.h`).
 - <a id="spalding-1953"></a>D. B. Spalding, The combustion of liquid fuels, *Proc. Combust. Inst.* 4, 847–864 (1953). [doi:10.1016/S0082-0784(53)80110-4](https://doi.org/10.1016/S0082-0784(53)80110-4)
   Used in: the mass transfer number B_M and the d^2 law of `evaporation = "d2_law"`.
+- <a id="adachi-1997"></a>M. Adachi, V. G. McDonell, D. Tanaka, J. Senda and H. Fujimoto, Characterization of fuel vapor concentration inside a flash boiling spray, SAE Technical Paper 970871 (1997). [doi:10.4271/970871](https://doi.org/10.4271/970871)
+  Used in: `flash_boiling = "adachi"` of droplets: the coefficient of the heat transfer from a superheated liquid to the bubbles inside it, $h(\Delta T)$ in three power laws of the superheat (`particles::flash_coefficient`, `src/particles/particle_evaporation.h`).
+- <a id="zuo-2000"></a>B. Zuo, A. M. Gomes and C. J. Rutland, Modelling superheated fuel sprays and vaporization, *Int. J. Engine Res.* 1, 321–336 (2000). [doi:10.1243/1468087001545218](https://doi.org/10.1243/1468087001545218)
+  Used in: the flash-boiling droplet whose evaporation adds the flash rate $\pi d^2 h(\Delta T)\,\Delta T / L$ to the surface evaporation of a boiling droplet, at the boiling temperature of the gas pressure.
+- <a id="orourke-amsden-1987"></a>P. J. O'Rourke and A. A. Amsden, The TAB method for numerical calculation of spray droplet breakup, SAE Technical Paper 872089 (1987). [doi:10.4271/872089](https://doi.org/10.4271/872089)
+  Used in: `model = "tab"` of `[particles.breakup]`: the Taylor analogy of the droplet's distortion, its constants, and the Sauter radius of the children (`src/particles/particle_breakup.h`).
+- <a id="reitz-1987"></a>R. D. Reitz, Modeling atomization processes in high-pressure vaporizing sprays, *Atomisation Spray Technol.* 3, 309–337 (1987).
+  Used in: `model = "kh_rt"` of `[particles.breakup]`: the wavelength and growth rate of the fastest Kelvin-Helmholtz wave and the stripping toward `B0` times the wavelength (`src/particles/particle_breakup.h`).
+- <a id="beale-reitz-1999"></a>J. C. Beale and R. D. Reitz, Modeling spray atomization with the Kelvin-Helmholtz/Rayleigh-Taylor hybrid model, *Atomization Sprays* 9, 623–650 (1999). [doi:10.1615/AtomizSpr.v9.i6.40](https://doi.org/10.1615/AtomizSpr.v9.i6.40)
+  Used in: `model = "kh_rt"` of `[particles.breakup]`: the Rayleigh-Taylor breakup of decelerating droplets and the constants `B1`, `C_RT`, and `C_tau` (`src/particles/particle_breakup.h`).
+- <a id="kawano-2004"></a>D. Kawano, Y. Goto, M. Odaka and J. Senda, Modeling atomization and vaporization processes of flash-boiling spray, SAE Technical Paper 2004-01-0534 (2004). [doi:10.4271/2004-01-0534](https://doi.org/10.4271/2004-01-0534)
+  Used in: `flash = "senda"` of `[particles.breakup]`: the critical void fraction 0.55 (`void_fraction`) at which a flashing droplet bursts and the diameter of its fragments, the spacing of its bubbles (`src/particles/particle_breakup.h`).
+- <a id="senda-1994"></a>J. Senda, Y. Hojyo and H. Fujimoto, Modeling of atomization process in flash boiling spray, SAE Technical Paper 941925 (1994). [doi:10.4271/941925](https://doi.org/10.4271/941925)
+  Used in: `flash = "senda"` of `[particles.breakup]`: the number of bubbles per volume of a superheated liquid, $5.757\times10^{12} \exp(-5.279/\Delta T)$ per m³ (`src/particles/particle_breakup.h`).
+- <a id="saha-2023"></a>A. Saha, A. Y. Deshmukh, T. Grenga and H. Pitsch, Physics-based reduced-order modeling of flash-boiling sprays in the context of internal combustion engines, arXiv:2307.03722 (2023). [doi:10.48550/arXiv.2307.03722](https://doi.org/10.48550/arXiv.2307.03722)
+  Used in: `flash = "senda"` of `[particles.breakup]`: the inertial growth of the bubbles, $\dot R = (2/3\,(p_{sat} - p)/\rho_l)^{1/2}$, to the critical void fraction (`src/particles/particle_breakup.h`).
 - <a id="bell-2014"></a>I. H. Bell, J. Wronski, S. Quoilin and V. Lemort, Pure and pseudo-pure fluid thermophysical property evaluation and the open-source thermophysical property library CoolProp, *Ind. Eng. Chem. Res.* 53, 2498–2508 (2014). [doi:10.1021/ie4033999](https://doi.org/10.1021/ie4033999)
   Used in: the tables of the named liquids of droplets (`fluid` in `[particles.liquid]`, `src/particles/liquid_coolprop.cpp`), from CoolProp's equations of state and transport and surface tension correlations, whose sources the [guide's table](guide/particles.md#named-liquids) lists.
 - <a id="miller-harstad-bellan-1998"></a>R. S. Miller, K. Harstad and J. Bellan, Evaluation of equilibrium and non-equilibrium evaporation models for many-droplet gas-liquid flow simulations, *Int. J. Multiphase Flow* 24, 1025–1055 (1998). [doi:10.1016/S0301-9322(98)00028-7](https://doi.org/10.1016/S0301-9322(98)00028-7)
@@ -392,6 +412,12 @@ The numerical methods Mallard implements and the reference data it is validated 
   Used in: the size distributions of `[[particles.injectors]]` (Rosin-Rammler, log-normal, Nukiyama-Tanasawa) and their mean diameters.
 - <a id="steele-2014"></a>G. L. Steele, D. Lea and C. H. Flood, Fast splittable pseudorandom number generators, *Proc. 2014 ACM Int. Conf. on Object Oriented Programming Systems Languages & Applications (OOPSLA)*, 453–472 (2014). [doi:10.1145/2660193.2660195](https://doi.org/10.1145/2660193.2660195)
   Used in: the counter-based random numbers of `[[particles.injectors]]` (SplitMix64's finalizer, `particles::Random` in `src/particles/particle_injection.h`).
+- <a id="taylor-1922"></a>G. I. Taylor, Diffusion by continuous movements, *Proc. London Math. Soc.* s2-20, 196–212 (1922). [doi:10.1112/plms/s2-20.1.196](https://doi.org/10.1112/plms/s2-20.1.196)
+  Used in: the long-time diffusivity σ² T of the subgrid velocity of `subgrid_dispersion`, set to the LES's ν<sub>t</sub> / Sc<sub>t</sub>.
+- <a id="gillespie-1996"></a>D. T. Gillespie, Exact numerical simulation of the Ornstein-Uhlenbeck process and its integral, *Phys. Rev. E* 54, 2084–2091 (1996). [doi:10.1103/PhysRevE.54.2084](https://doi.org/10.1103/PhysRevE.54.2084)
+  Used in: the exact joint sampling over a step of the subgrid velocity and displacement of `subgrid_dispersion` (`src/particles/particle_dispersion.h`).
+- <a id="thomson-1987"></a>D. J. Thomson, Criteria for the selection of stochastic models of particle trajectories in turbulent flows, *J. Fluid Mech.* 180, 529–556 (1987). [doi:10.1017/S0022112087001940](https://doi.org/10.1017/S0022112087001940)
+  Used in: the well-mixed condition, whose drift for inhomogeneous turbulence `subgrid_dispersion` leaves out.
 - <a id="maxey-1987"></a>M. R. Maxey, The gravitational settling of aerosol particles in homogeneous turbulence and random flow fields, *J. Fluid Mech.* 174, 441–465 (1987). [doi:10.1017/S0022112087000193](https://doi.org/10.1017/S0022112087000193)
 - <a id="ferry-balachandar-2001"></a>J. Ferry and S. Balachandar, A fast Eulerian method for disperse two-phase flow, *Int. J. Multiphase Flow* 27, 1199–1226 (2001). [doi:10.1016/S0301-9322(00)00069-0](https://doi.org/10.1016/S0301-9322%2800%2900069-0)
   Used in (these two): the expansion of a small particle's velocity in its relaxation time, whose first term is the equilibrium velocity toward which particles faster than the step relax.

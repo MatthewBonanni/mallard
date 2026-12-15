@@ -2,7 +2,8 @@
  "description": "Mass per second (`\"solid\"`; per meter of depth in 2D): `rate` is `mass_flow / (weight m)`, `m` the mean particle mass of `diameter` (a number, as `weight`); an expression of `t`",
  "dimension": "dynamic viscosity (kg m^-1 s^-1)",
  "dims": [
-  2
+  2,
+  3
  ],
  "docs": "docs/input.md#particlesinjectors",
  "expression": {

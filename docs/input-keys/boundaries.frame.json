@@ -1,0 +1,17 @@
+{
+ "description": "(walls, `inlet_state` and `farfield`, with [`[frame]`](#frame)) The frame of `u`: `relative` (default, the rotating frame) or `absolute`, the laboratory frame (a wall with no `u` is then at rest in the laboratory); not with `nscbc`",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#boundaries",
+ "set_in": [
+  "tools/dev/catalog_inputs/3d/rotating_frame.toml"
+ ],
+ "type": "string",
+ "values": [
+  "absolute",
+  "relative"
+ ],
+ "when": "type = \"wall_adiabatic\", \"wall_isothermal\", \"wall_heat_flux\", \"inlet_state\" or \"farfield\""
+}
