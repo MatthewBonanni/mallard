@@ -82,7 +82,7 @@ of names, selects some): over `time` and `cell` (`point` for probe files), and `
 `z`) for vectors; a table's columns over `row`. Each variable has its field's `units` and `long_name`
 as attributes, where the file records them; the coordinate `time` is the snapshots' times, in s, and
 `step` their steps where the file records them. The values are `read_all`'s, without a copy. Needs
-xarray: `pip install "mallard-python[xarray]"`. Raises `ValueError` for mesh files, which hold no
+xarray: `uv pip install "mallard-python[xarray]"`. Raises `ValueError` for mesh files, which hold no
 values, and for series whose snapshots differ in size.
 
 #### `file[field]`
@@ -222,7 +222,7 @@ option).
 ### `mallard.share()`
 
 The directory of Mallard's examples, mechanisms and templates, which installs call `MALLARD_SHARE`:
-`MALLARD_SHARE` when set, else that of the solvers of `pip install mallard-solver`, else that of the install
+`MALLARD_SHARE` when set, else that of the solvers installed by `uv tool install mallard-solver`, else that of the install
 tree or checkout this package belongs to. Raises `RuntimeError` when there is none. In a shell:
 
 ```sh
