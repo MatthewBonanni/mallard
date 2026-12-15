@@ -98,7 +98,7 @@ const std::string LINEAR_FIT = "type = \"MUSCL\"\n";
  *        and a pair entry (the lattice's neighbors) every 4 steps from t = start.
  */
 std::string rotation(const std::string & dir, const std::string & name, uint64_t n_steps, const std::string & init = "",
-                     const std::string & extra = "", const std::string & recon = "type = \"TENO\"\norder = 4\n") {
+                     const std::string & extra = "", const std::string & recon = "type = \"TENO\"\norder = 3\n") {
     std::ostringstream s;
     s.precision(17);
     s << "[run]\nn_steps = " << n_steps << "\ndt = 0.025\n"
