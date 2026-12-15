@@ -1232,11 +1232,12 @@ struct InitialState::Impl {
         const std::vector<std::string> & coordinates = entry.coordinates;
         Mapping m;
         m.dims = static_cast<uint32_t>(coordinates.size());
-        Described info{.where = where,
-                       .name = entry.name,
-                       .head = "data \"" + entry.name + "\" (" + entry.file + ", " + entry.kind + "):",
-                       .line = line_of(e, "outside"),
-                       .columns = coordinates};
+        Described info;
+        info.where = where;
+        info.name = entry.name;
+        info.head = "data \"" + entry.name + "\" (" + entry.file + ", " + entry.kind + "):";
+        info.line = line_of(e, "outside");
+        info.columns = coordinates;
         const std::string outside = find_value_or<std::string>(e, "outside", "hold");
         record_options(where + ".outside", {"hold", "error"});
         if (outside != "hold" && outside != "error") throw not_accepted(e, where + ".outside", outside, {"error", "hold"});
