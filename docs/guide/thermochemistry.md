@@ -384,6 +384,7 @@ nscbc = { L = 0.008451577905790990 }
 [boundaries.turbulence]
 reynolds_stress = [23.7169, 23.7169, 23.7169, 0.0, 0.0, 0.0]   # u' = 4.87 m/s = 2.1 S_L
 length_scale = 8.0e-4                                          # l_t = 2.4 delta_L
+solenoidal = true
 
 [[boundaries]]
 name = "right"
@@ -402,19 +403,20 @@ the flame in decaying turbulence.
 (R<sub>ii</sub> = u′²; anisotropic or sheared turbulence by the other entries)
 and `length_scale` the integral length (one number, one per direction, or one
 list per component); neither changes the geometry or the other. Change the
-initial region's `intensity` and `length_scale` with them. Less than the
-inlet's u′ reaches the flame, for two reasons. The digital filter's
-fluctuations are not solenoidal, and the flow keeps only their solenoidal
-part: for isotropic turbulence half their energy in 2D, two thirds in 3D. On
-this inlet without a flame, at u′ = 0.1 u<sub>in</sub>, 0.66-0.70 of the
-inlet's v′ is left 0.5-1 mm in (the 2D projection keeps 0.71), the same with
-TENO-E 5 and MUSCL and with 10 and 20 cells per l<sub>t</sub>. And at
-u′ ≈ u<sub>in</sub>, as here, the eddies turn over (l<sub>t</sub> / u′ = 0.16 ms)
-within their transit from the inlet, and decay on the way as any unforced
-turbulence does. What arrives is steady in time. To hold a given u′ at the
-flame, raise `reynolds_stress` by the measured ratio, or move the flame closer
-to the inlet (at least a few l<sub>t</sub>), and keep the box a few
-l<sub>t</sub> wide, as the generator's largest eddies need room.
+initial region's `intensity` and `length_scale` with them. `solenoidal = true`
+makes the inflow's fluctuations divergence-free, so that all of
+`reynolds_stress` enters the flow: the default digital filter's are not, and
+the flow keeps only their solenoidal part, half their energy in 2D and two
+thirds in 3D. On this inlet without a flame (2D, 10 cells per l<sub>t</sub>,
+mean over 0.5-1 ms), the v′ left 0.5-2 mm in is 0.79-0.91 of the inlet's at
+u′ = 0.1 u<sub>in</sub> with `solenoidal = true` and 0.43-0.65 without; at the
+example's u′ ≈ u<sub>in</sub>, 0.78-1.16 against 0.51-0.63. At u′ ≈ u<sub>in</sub>
+the eddies also turn over (l<sub>t</sub> / u′ = 0.16 ms) within their transit
+from the inlet, and decay on the way as any unforced turbulence does; what
+arrives is steady in time. To hold a given u′ at the flame, raise
+`reynolds_stress` by the measured ratio, or move the flame closer to the inlet
+(at least a few l<sub>t</sub>), and keep the box a few l<sub>t</sub> wide, as
+the generator's largest eddies need room.
 
 **The mean inflow.** The flame stays put if the fresh gas enters at the
 turbulent flame speed S<sub>T</sub>, which is not known beforehand and
@@ -434,7 +436,8 @@ the measured S<sub>C</sub>.
 cells of δ<sub>L</sub> / 10, the example's cells in x and y (24 per
 l<sub>t</sub>), against the same run without the inflow's turbulence
 (`python tools/docs/flame_synthetic_inflow.py --compute`, about 15 hours on
-2 CPU threads each):
+2 CPU threads each). These runs predate `solenoidal`: their inflow is the
+default digital filter, whose v′ arrives at a little over half the inlet's:
 
 ![The transverse velocity fluctuation across the channel at 0.5, 1.5 and 2.5 mm from the inlet against time, with and without the synthetic inflow, and its mean over 0.5 to 1 ms against the distance from the inlet: with the inflow it stays near S_L at every station, without it it dies out from the inlet on](../images/guide/flame_inflow_turbulence-light.svg#gh-light-mode-only)
 ![The transverse velocity fluctuation across the channel at 0.5, 1.5 and 2.5 mm from the inlet against time, with and without the synthetic inflow, and its mean over 0.5 to 1 ms against the distance from the inlet: with the inflow it stays near S_L at every station, without it it dies out from the inlet on](../images/guide/flame_inflow_turbulence-dark.svg#gh-dark-mode-only)
@@ -453,7 +456,8 @@ below 0.2 S<sub>L</sub> everywhere ahead of the flame, whose consumption speed
 falls back to 1.2 S<sub>L</sub>. With it, v′ over 0.5-1 ms is
 1.1-1.25 S<sub>L</sub> from 0.25 to 1.25 mm, steady in time, a little over
 half the inlet's 2.1 S<sub>L</sub> (1.1-1.15 on a mesh 2.5 times coarser: the
-loss is the projection and the eddies' evolution above, not the resolution),
+loss is the projection and the eddies' evolution above, not the resolution;
+the example's `solenoidal = true` removes the projection's share),
 rising to 1.7 S<sub>L</sub> at 2.5 mm, where the flame's own motion adds to it; after
 0.3 ms S<sub>c</sub> stays at 2 S<sub>L</sub> or above (mean 4.2 over
 0.5-1 ms). 2D turbulence wrinkles a flame far more than 3D turbulence of the

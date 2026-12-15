@@ -13,8 +13,8 @@
 # right. The flame starts as a tanh front 2.64 mm (8 delta_L, 3.3 l_t) from
 # the inlet and forms within about 0.03 ms.
 #
-# Turbulence: [boundaries.turbulence] adds digital-filter turbulence to the
-# inflow, isotropic, u' = 4.87 m/s (2.1 S_L, R_ii = 23.7 m^2/s^2) and integral
+# Turbulence: [boundaries.turbulence] adds divergence-free digital-filter
+# turbulence (solenoidal = true) to the inflow, isotropic, u' = 4.87 m/s (2.1 S_L, R_ii = 23.7 m^2/s^2) and integral
 # length 0.8 mm (2.4 delta_L), the values of input.toml at the time its flame
 # meets them. The fresh gas starts with Passot-Pouquet turbulence of the same
 # u' and l_t ([[initialize.regions]]), so the flame is wrinkled from the start
@@ -49,8 +49,9 @@
 #   python ../../tools/docs/flame_synthetic_inflow.py --compute --mallard ../../build2d/src/mallard
 # Over 0.5-1 ms the transverse fluctuation across the channel holds at
 # 1.1-1.25 S_L from 0.25 to 1.25 mm from the inlet, a little over half the
-# inlet's 2.1 S_L (the digital filter's fluctuations are not solenoidal, and at
-# u' ~ u_in the eddies turn over on their way; see the guide), where without
+# inlet's 2.1 S_L (those runs predate solenoidal = true: the default filter's
+# fluctuations lose their dilatational part, and at u' ~ u_in the eddies turn
+# over on their way; see the guide), where without
 # the inflow's turbulence it falls to 0.02 S_L or less; S_C stays at 2 S_L or
 # more after 0.3 ms, against 1.2 S_L without. The 2D flame, much faster than a
 # 3D one, came to 0.9 mm from the inlet. The 3D run has not been made.
@@ -102,6 +103,7 @@ nscbc = { L = 0.008451577905790990 }
 [boundaries.turbulence]
 reynolds_stress = [23.7169, 23.7169, 23.7169, 0.0, 0.0, 0.0]   # u' = 4.87 m/s
 length_scale = 8.0e-4
+solenoidal = true
 
 [[boundaries]]
 name = "right"

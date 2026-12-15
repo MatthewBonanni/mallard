@@ -5,6 +5,8 @@
   3
  ],
  "docs": "docs/input.md#synthetic-turbulence-boundariesturbulence",
- "set_in": [],
+ "set_in": [
+  "examples/flame_turbulence/synthetic_inflow.toml"
+ ],
  "type": "bool"
 }
