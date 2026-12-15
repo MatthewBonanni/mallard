@@ -1,6 +1,6 @@
 {
  "default": "\"spectra.csv\"",
- "description": "Output file, default `spectra.csv` (`spectra/spectra.csv` with `average = false`)",
+ "description": "Output file (`spectra/spectra.csv` with `average = false`)",
  "dims": [
   2
  ],

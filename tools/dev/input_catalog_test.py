@@ -69,5 +69,81 @@ class UnlistedChoicesTest(unittest.TestCase):
         ]), [])
 
 
+DOC = """
+## `[a]`
+
+| Key | Default | Description |
+|---|---|---|
+| `n` | `2` | A count |
+| `on` | required | The variable |
+| `period` | required without `probe` | A period |
+| `name` | `out.csv` | A file |
+| `level` | none | A level |
+| `width` | the mesh's size | Prose, not compared |
+
+## `[b]`
+
+| Key | Description |
+|---|---|
+| `x` | A number, default 1 |
+
+## Notes
+
+| Key | Description |
+|---|---|
+| `orphan` | Under a heading that names no table |
+| `[a] n` | Names its table |
+
+## `mallard tool`
+
+| Key | Description |
+|---|---|
+| `[a] n` | Another command's input, default 7 |
+| `[c]` | A table of it |
+"""
+
+CATALOG = {"a.n": {"type": "integer", "default": "2"}, "a.on": {"type": "string", "required": True},
+           "a.period": {"type": "number", "required": True}, "a.name": {"type": "string", "default": '"out.csv"'},
+           "a.level": {"type": "number", "unset": "no level"}, "a.width": {"type": "number", "default": "1.0"},
+           "b.x": {"type": "number", "default": "1.0"}}
+
+
+class DefaultColumnTest(unittest.TestCase):
+    def errors(self, catalog):
+        return input_catalog.default_errors(catalog, input_catalog.documentation(DOC)[0])
+
+    def test_matching_catalog_passes(self):
+        self.assertEqual(self.errors(CATALOG), [])
+
+    def test_a_changed_default_is_caught_in_either_layout(self):
+        catalog = CATALOG | {"a.n": {"type": "integer", "default": "3"}, "b.x": {"type": "number", "default": "2.0"}}
+        self.assertEqual(self.errors(catalog), ["a.n: setup uses 3, docs/input.md says 2",
+                                                "b.x: setup uses 2.0, docs/input.md says 1"])
+
+    def test_required_marks_match_setup_both_ways(self):
+        catalog = CATALOG | {"a.on": {"type": "string", "default": '"T"'}, "a.n": CATALOG["a.n"] | {"required": True}}
+        self.assertEqual(sorted(self.errors(catalog)), [
+            "a.n: setup requires it, docs/input.md's Default column says `2`",
+            "a.on: setup does not require it, docs/input.md's Default column says required"])
+
+    def test_none_needs_no_default(self):
+        catalog = CATALOG | {"a.level": {"type": "number", "default": "0.0"}}
+        self.assertEqual(self.errors(catalog), ["a.level: setup uses 0.0, docs/input.md says none"])
+
+
+class EverySectionTest(unittest.TestCase):
+    def test_rows_under_headings_that_name_no_table(self):
+        rows, _, unread = input_catalog.documentation(DOC)
+        paths = [r[0] for r in rows]
+        self.assertIn(["a.n"], paths[paths.index(["b.x"]):])
+        self.assertIn(["<mallard tool>.a.n"], paths)
+        self.assertIn(["<mallard tool>.c"], paths)
+        self.assertEqual(unread, ["notes: `orphan`"])
+
+    def test_another_commands_keys_are_not_the_solvers(self):
+        rows = input_catalog.documentation(DOC)[0]
+        self.assertNotIn("7", input_catalog.documented_defaults(rows).values())
+
+
 if __name__ == "__main__":
     unittest.main()

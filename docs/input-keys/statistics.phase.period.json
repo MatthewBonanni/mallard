@@ -1,5 +1,5 @@
 {
- "description": "A fixed period, phase 0 at `t_reference` (default 0), or",
+ "description": "A fixed period",
  "dimension": "time (s)",
  "dims": [
   2

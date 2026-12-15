@@ -1128,197 +1128,81 @@ rate is `-dE/dt` and its viscous part `2 mu * ENSTROPHY / rho0`.
 
 ## `[statistics]`
 
-Running time averages, kept per cell on the device. Every `interval` steps
-once `t > t_start`, the sample at time `t` enters with weight `t - t_prev`
-(the time since the previous sample, or since `t_start` for the first), so the
-averages approximate time integrals over `(t_start, t]` also when the time
-step varies. Each cell's averages are its own (no communication), so they are
-bitwise the same on any number of ranks, and sampling reads the state without
-changing it.
+Running time averages and covariances per cell, output as `MEAN_<A>` and
+`COV_<A>_<B>` and carried by restart files ([guide](guide/statistics.md#time-averages-statistics)).
 
-| Key | Description |
-|---|---|
-| `fields` | Variables to average: `RHO`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, the conserved `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, for mixtures `Y_<species>` and `RHOY_<species>`, with `[chemistry]` the heat release rate `HRR` and the mass production rates `OMEGA_<species>` (evaluated at each sample from the state), and the [derived fields](guide/output.md#derived-fields) of the derived and mixture groups of `mallard list fields` (`MACH`, `P0`, `ENSTROPHY`, `MIXTURE_FRACTION`, ...), computed at each sample as `[[write_data]]` writes them, with the `[output]` input they need |
-| `products` | Pairs `"A*B"` of those variables (e.g. `"U_X*U_X"`, `"U_X*U_Y"`, `"T*T"`, `"P*MACH"`) whose covariance to keep; their means are kept too |
-| `t_start` | Start time, default 0; a [trigger](#triggers) with `"start statistics"` starts them instead |
-| `interval` | Every this many steps, default 1 |
-| `reset` | `true` starts the averages afresh on a restart instead of continuing those of the restart file (default `false`) |
-| `batch` | Confidence intervals of the averages by batch means: the duration of a batch (time), at least 10 integrated autocorrelation times; default none (no intervals) |
-| `confidence` | Confidence of those intervals, default 0.95 (with `batch`) |
-
-With `batch`, the samples also fall in consecutive batches of that duration
-from the start of the averages (a sample in the batch that holds its time);
-each batch keeps its own averages, and when a sample opens a batch, the last
-one's averages join the mean and the sum of squared deviations of the batch
-values (Welford). `CI_MEAN_<A>` and `CI_COV_<A>_<B>` are the half widths
-`t s / sqrt(n)` of the intervals over the `n` closed batches (Student's t with
-`n - 1` degrees of freedom; NaN before two). Memory: three more device arrays
-per average (the current batch and the two batch sums), four times what the
-averages take, and on the host also the half widths; restart files carry
-the batch state as `BATCH_<average>`, `BATCH_AVG_<average>` and
-`BATCH_M2_<average>`.
-
-The averages are output variables for `[[write_data]]`: `MEAN_<A>` and
-`COV_<A>_<B>`, the covariance `<A'B'> = <AB> - <A><B>` (kept directly, by a
-weighted Welford update, rather than as `<AB>`, which loses the fluctuations
-to round-off when they are small), e.g. `MEAN_U` (a vector), `COV_U_X_U_Y`, or
-`MEAN_*`, `COV_*`. Restart files carry them and their weights (format version
-3), so a restarted run continues the averages bitwise, also on a different
-number of ranks; a restart file without them starts them afresh, and one with
-only some of them is an error unless `reset = true`. With
-`chemistry.fuse_half_steps`, sampling steps read the state as output does.
-`mallard post average --statistics --homogeneous x,z` averages them further
-over homogeneous directions (e.g. over x and z of a channel, as a function of
-y), and `mallard post average` computes the same averages from saved
-snapshots of a run without them
-([guide](guide/statistics.md#averages-of-saved-snapshots-mallard-post-average)). `fields` and
-`products` may be left out when `[statistics.spectra]`,
-`[statistics.phase]` or `[[statistics.conditional]]` is given, or a probe with `average = true`; these take
-`interval` and `t_start` from `[statistics]` unless they set their own, and `reset` applies to them too.
-Probes may list the averages as variables (`MEAN_P`, ...), and probes with
-`average = true` sample on the schedule of `interval` and `t_start`
-([time averages](#probes)).
+| Key | Default | Description |
+|---|---|---|
+| `fields` | none | Variables to average: `RHO`, `U_X`, `U_Y`, (3D) `U_Z`, `P`, `T`, `H`, the conserved `RHOU_X`, `RHOU_Y`, (3D) `RHOU_Z`, `RHOE`, for mixtures `Y_<species>` and `RHOY_<species>`, with `[chemistry]` the heat release rate `HRR` and the mass production rates `OMEGA_<species>`, and the [derived fields](guide/output.md#derived-fields) of the derived and mixture groups of `mallard list fields` (`MACH`, `P0`, `ENSTROPHY`, `MIXTURE_FRACTION`, ...), with the `[output]` input they need. May be left out when a table below or a probe with `average = true` is given |
+| `products` | none | Pairs `"A*B"` of those variables (e.g. `"U_X*U_Y"`, `"T*T"`) whose covariance to keep; their means are kept too |
+| `t_start` | `0` | Start time; a [trigger](#triggers) with `"start statistics"` starts them instead |
+| `interval` | `1` | Sample every this many steps, weighted by the time since the previous sample |
+| `reset` | `false` | `true`: start the averages, and those of the tables below, afresh on a restart instead of continuing the restart file's |
+| `batch` | none | Duration of a batch (time), at least 10 integrated autocorrelation times: adds the [confidence intervals](guide/statistics.md#confidence-intervals) `CI_MEAN_<A>` and `CI_COV_<A>_<B>` by batch means |
+| `confidence` | `0.95` | Confidence of those intervals (with `batch`) |
 
 ### `[statistics.spectra]`
 
-Spectra and two-point correlations along homogeneous directions of a
-generated `cartesian` mesh (quadrilaterals or hexahedra): directions that are
-periodic and not stretched. At each position of the other (inhomogeneous)
-directions, e.g. at each y of a channel, a sample takes the discrete Fourier
-transform over the homogeneous directions H of every field,
-`a_hat(k) = sum_x a(x) exp(-i k.x) / N_H`, and of every pair the cross
-spectrum `a_hat conj(b_hat)` summed over the wavenumbers of all directions
-of H but one, `h`: the one-dimensional spectrum along `h`. With every
-direction homogeneous (a periodic box), also the shell spectrum, sums of the
-real part over `|k|` in shells of width `dk = 2 pi / L_max` around `s dk`.
-These and the plane means are time-averaged like the `[statistics]` means
-(weight `t - t_prev`); the outputs subtract the product of the averaged plane
-means, so they describe the fluctuations `a' = a - <a>`. The values are those
-of the cells (cell averages, no deconvolution).
+Spectra and two-point correlations along the homogeneous (periodic, unstretched) directions of a generated `cartesian` mesh ([guide](guide/statistics.md#spectra-and-two-point-correlations-statisticsspectra)).
 
-| Key | Description |
-|---|---|
-| `fields` | Variables whose spectra (autospectra) to keep: any of the `[statistics]` fields |
-| `products` | Pairs `"A*B"` whose cross spectra (co-spectra) and cross correlations to keep |
-| `directions` | Homogeneous directions, default all periodic directions of the mesh |
-| `average` | `true` (default): running time averages, written to `file` with the other output (`[[write_data]]`) and at the end, and carried by restart files; `false`: each sample's spectra, written to `<file stem>_<step>.csv` (e.g. the instantaneous spectra of decaying turbulence) |
-| `file` | Output file, default `spectra.csv` (`spectra/spectra.csv` with `average = false`) |
-| `interval`, `t_start` | Sampling, default those of `[statistics]` |
-
-The output CSV starts with a comment line (step, time, samples, total
-weight), then the columns `quantity, a, b, direction, position, <the
-inhomogeneous axes' cell-center coordinates>, index, abscissa, value`, with
-`quantity`
-
-- `mean`: the plane mean of `a`;
-- `spectrum`: the one-sided spectrum `E_ab(k_n)`, `n = 0 .. N/2`, `k_n = 2 pi n / L`
-  (abscissa), the real part (co-spectrum) of the two-sided one folded onto
-  `n >= 0`; it sums (it is not a density) to the covariance `<a'b'>`;
-- `correlation`: `R_ab(r_m) = <a'(x) b'(x + r_m e_h)>`, `r_m = m L / N`,
-  `m = 0 .. N - 1` (periodic; `R(-r) = R(L - r)`), the inverse transform of
-  the two-sided spectrum, so `R_ab(0) = <a'b'>`;
-- `shell`: the shell spectrum (`direction` `k`), sums to `<a'b'>` too.
-
-The results are bitwise the same on any number of ranks
-([design](design/insitu_statistics.md)). Restart files (format version 6)
-carry the averages as named arrays; a restart file holding spectra of other
-fields or directions is an error unless `reset = true`.
-`tools/post/insitu_statistics.py` recomputes the same quantities from restart
-files, compares two spectra files and plots them.
+| Key | Default | Description |
+|---|---|---|
+| `fields` | none | Variables whose autospectra to keep: any of the `[statistics]` fields |
+| `products` | none | Pairs `"A*B"` whose cross spectra (co-spectra) and cross correlations to keep |
+| `directions` | every periodic direction of the mesh | Homogeneous directions |
+| `average` | `true` | `true`: running time averages, written to `file` with the other output (`[[write_data]]`) and at the end, and carried by restart files; `false`: each sample's spectra, written to `<file stem>_<step>.csv` |
+| `file` | `spectra.csv` | Output file (`spectra/spectra.csv` with `average = false`) |
+| `interval`, `t_start` | those of `[statistics]` | Sampling |
 
 ### `[statistics.phase]`
 
-Phase averages: per cell, the time-weighted means of `fields` over the
-samples whose phase falls in each of `bins` equal bins, output as
-`PHASE_<bin>_<field>` (bins zero-padded, `PHASE_*` selects them all). The
-phase is either `(t - t_reference) / period` modulo 1, or set by a trigger:
-with the upward crossings of `level` by `variable` in the cell holding
-`probe` (located like a probe point), detected between consecutive samples
-and interpolated linearly in time, the phase of a sample at `t` is
-`(t - t_n) / (t_n - t_{n-1})` for the last two crossings `t_{n-1} < t_n`;
-phases past 1 (a period longer than the last) fall in the last bin, and
-samples before the second crossing are skipped. The trigger is read at every
-sampling step, also before `t_start`. Restart files carry the bins, their
-weights and the trigger state.
+Per-cell means over the samples whose phase in a cycle falls in each of `bins`
+equal bins, output as `PHASE_<bin>_<field>`; the phase comes from a fixed
+`period` or from a probe's level crossings ([guide](guide/statistics.md#phase-averages-statisticsphase)).
 
-| Key | Description |
-|---|---|
-| `fields` | Variables to average: any of the `[statistics]` fields |
-| `bins` | Number of phase bins (required) |
-| `period`, `t_reference` | A fixed period, phase 0 at `t_reference` (default 0), or |
-| `probe`, `variable`, `level` | The trigger point `[x, y(, z)]`, its variable and the level of its upward crossings (default 0) |
-| `interval`, `t_start` | Sampling, default those of `[statistics]` |
+| Key | Default | Description |
+|---|---|---|
+| `fields` | none | Variables to average: any of the `[statistics]` fields |
+| `bins` | required | Number of phase bins |
+| `period` | required without `probe` | A fixed period |
+| `t_reference` | `0` | Time of phase 0, with `period` |
+| `probe` | required without `period` | The trigger point `[x, y(, z)]`, located like a probe point |
+| `variable` | required with `probe` | Variable at `probe` whose upward crossings of `level` start each cycle |
+| `level` | `0` | Level of those crossings |
+| `interval`, `t_start` | those of `[statistics]` | Sampling |
 
 ### `[[statistics.conditional]]`
 
 PDFs of one variable, joint PDFs of two, and the conditional means and
 variances of fields on them, e.g. on the mixture fraction or the progress
 variable of a flame ([guide](guide/statistics.md#conditional-statistics-and-pdfs-statisticsconditional)).
-Each sample adds every owned cell, weighted by its volume (or mass) times its
-fraction in `region` and the time since the previous sample, to the bin of its
-values of `on`; cells outside the ranges count in the total weight only. The
-per-bin sums of a sample are exact (fixed point of two 64-bit integer limbs,
-reduced over the ranks with NCCL in NCCL runs, else MPI), so the results are
-the same bit for bit on any number of ranks, and every rank holds them.
 
-| Key | Description |
-|---|---|
-| `on` | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z`. Required |
-| `bins` | Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and at most 1048576 in all (default 50) |
-| `range` | `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units; default `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, required for other variables. The upper end falls in the last bin |
-| `fields` | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on` (default none: the PDF only) |
-| `particles` | `true`: the samples are the [particles](guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells (default `false`) |
-| `weight` | `"volume"` (default) or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`, `"number"` (default: the particles of each parcel) or `"mass"` (their mass) |
-| `region` | A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction in it (default the whole mesh) |
-| `file` | Output CSV file, default `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables); entries need files of their own |
-| `interval`, `t_start` | Sampling, default those of `[statistics]` |
-
-The file, written with the other output (`[[write_data]]`) and at the end,
-holds the run and snapshot comment lines (the averaging window and samples), a
-`# conditional` comment line (the variables, bins, ranges, weighting, region
-and `outside`, the fraction of the total weight outside the ranges), the
-header and a units line, then a row per bin, the second variable's bins
-fastest: the bin centers, `PDF` (the bin's weight over the total weight and
-the bin's width: per unit of each variable), and per field `MEAN_<f>`,
-`COV_<f>_<f>` (the conditional variance) and `RMS_<f>`, `nan` in bins no
-cell reached. A `particles` entry whose `on` are all cell fields also bins the
-cells' volumes, and writes after `PDF` the particles per volume of the bin,
-`NUMBER_DENSITY` (`MASS_DENSITY` by `"mass"`). Restart files (format version 6) carry each entry's weights,
-means and sums of squared deviations by its position in the list; one holding
-an entry of other variables, bins or fields there is an error unless
-`statistics.reset = true`. `mallard post average --conditional` computes them
-from saved snapshots.
+| Key | Default | Description |
+|---|---|---|
+| `on` | required | One variable (a PDF) or an array of two (a joint PDF): any of the `[statistics]` fields, and with `particles` the particle's own `D_P`, `T_P`, `M_P`, `MDOT_P`, `V_X`, `V_Y`, `V_Z` |
+| `bins` | `50` | Equal bins of each range: an integer for every variable, or an array of one per variable, 1 to 65536 and at most 1048576 in all |
+| `range` | `[0.0, 1.0]` for `MIXTURE_FRACTION`, `PROGRESS_VARIABLE` and `C_NORM`, else required | `[low, high]` of the variable (`[[low, high], [low, high]]` for two), in its units. The upper end falls in the last bin |
+| `fields` | none (the PDF only) | Variables whose conditional mean and variance to keep: any of the `[statistics]` fields, and with `particles` the particle's own variables of `on` |
+| `particles` | `false` | `true`: the samples are the [particles](guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells |
+| `weight` | `"volume"`; `"number"` with `particles` | `"volume"` or `"mass"`: density-weighted (Favre) PDFs and moments; with `particles`, `"number"` (the particles of each parcel) or `"mass"` (their mass) |
+| `region` | the whole mesh | A region of the mesh's dimension, its name, or a region of the mesh: each cell weighted by its fraction in it |
+| `file` | `conditional_<on>.csv` (`conditional_<on>_<on>.csv` for two variables) | Output CSV file; entries need files of their own |
+| `interval`, `t_start` | those of `[statistics]` | Sampling |
 
 ### `[statistics.convergence]`
 
-The end of the initial transient and confidence intervals of monitored values
-([guide](guide/statistics.md#convergence-statisticsconvergence)): each listed
-value gets a sample each time its monitor writes it. MSER-5 on each signal
-finds where its transient ends, again each time its series has grown by 5%;
-the run is stationary once an end in the first half of the series has been
-accepted for every signal, from the latest of the latest accepted ends
-(`T_STATIONARY`, which can move later as the series grow). From then on, the samples after `T_STATIONARY` and after
-the start of the `[statistics]` averages give the mean and the variance
-(of `(x - mean)^2`) with confidence intervals by non-overlapping batch means
-and Student's t, the integrated autocorrelation time `tau` (samples, Sokal's
-window `M >= 5 tau`) and `N_EFF = samples / tau`. Converged: stationary, every
-half width within `tolerance` of the mean (and `variance_tolerance` of the
-variance) and every batch at least `10 tau` long. Triggers read the values as
-`convergence_STATIONARY`, `convergence_T_STATIONARY`, `convergence_CONVERGED`
-and `convergence_<signal>_{MEAN, CI, VARIANCE, VARIANCE_CI, TAU, N_EFF,
-SAMPLES}` (NaN before the run is stationary); restart files carry the
-histories (reset with `statistics.reset`). Runs on the host, on every rank,
-only when a signal has a new sample.
+The end of the initial transient and confidence intervals of monitored values,
+read by triggers as `convergence_<value>` ([guide](guide/statistics.md#convergence-statisticsconvergence)).
 
-| Key | Description |
-|---|---|
-| `signals` | Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>`. Required |
-| `confidence` | Confidence of the intervals, default 0.95 |
-| `batches` | Batches of the batch means (at least 2), default 20 |
-| `tolerance` | Relative half width of every mean at which the run is converged (adds `CONVERGED`), default none |
-| `variance_tolerance` | Also of every variance (needs `tolerance`), default none |
-| `min_samples` | Samples of a signal before MSER-5 is tried (at least 10), default 100 |
-| `file` | Output CSV (`step, t` and the values, with units), default `convergence.csv` |
+| Key | Default | Description |
+|---|---|---|
+| `signals` | required | Monitored values, named as in `[[triggers]]`: `integrals_<column>`, `forces_<zone>_<column>`, `<probe>_<REDUCTION>_<variable>`, `<probe>_<variable>` |
+| `confidence` | `0.95` | Confidence of the intervals |
+| `batches` | `20` | Batches of the batch means (at least 2) |
+| `tolerance` | none | Relative half width of every mean at which the run is converged (adds `CONVERGED`) |
+| `variance_tolerance` | none | Also of every variance (needs `tolerance`) |
+| `min_samples` | `100` | Samples of a signal before MSER-5 is tried (at least 10) |
+| `file` | `convergence.csv` | Output CSV (`step, t` and the values, with units) |
 
 ## `[[probes]]`
 
