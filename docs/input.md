@@ -1369,6 +1369,8 @@ Types (`[x, y(, z)]` points):
 |---|---|
 | `point` | (`point`, `cut_plane`, or without `type`) The point [m] |
 | `start`, `end` | (`line`, or without `type`) The ends of the line [m] |
+| `normal` | (`cut_plane`) The plane's normal (the line's in 2D) |
+| `bounds` | (`cut_plane`) `[[lo...], [hi...]]` [m]: keeps the part of the plane inside that box |
 | `n_points` | Samples of a curve, `[n_u, n_v]` of a `surface`, or a grid of samples of a region (below) |
 
 The curves (`line`, `polyline`, `circle`, `arc`, `curve`) take `n_points = "cells"` instead of a number: one sample per cell the curve crosses (below).

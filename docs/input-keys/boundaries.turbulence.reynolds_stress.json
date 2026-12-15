@@ -22,6 +22,7 @@
   ]
  },
  "set_in": [
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/turbulent_inflow_duct/input.toml"
  ]
 }

@@ -1,0 +1,12 @@
+{
+ "description": "(`cut_plane`) The plane's normal (the line's in 2D)",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#probes",
+ "required": true,
+ "set_in": [
+  "examples/flame_turbulence/synthetic_inflow.toml"
+ ],
+ "type": "array"
+}

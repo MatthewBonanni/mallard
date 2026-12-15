@@ -7,6 +7,7 @@
  "docs": "docs/input.md#initializeregions",
  "form": "table",
  "set_in": [
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/turbulent_hot_spot_2d/input.toml"
  ]
 }

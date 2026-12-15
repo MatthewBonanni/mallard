@@ -30,6 +30,7 @@ import continuous_volumes
 import domains
 import effective_resolution
 import entropy_flux
+import flame_synthetic_inflow
 import flamelet
 import flamelet_fpi
 import geometry
@@ -93,6 +94,7 @@ def main():
     domains.figures()
     effective_resolution.figures()
     entropy_flux.figures()
+    flame_synthetic_inflow.figures()
     flamelet.figures()
     flamelet_fpi.figures()
     geometry.figures(args.mallard, args.mallard3d)

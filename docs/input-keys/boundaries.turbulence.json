@@ -8,6 +8,7 @@
  "form": "table",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/turbulent_inflow_duct/input.toml"
  ],
  "when": "type = \"inlet_state\""

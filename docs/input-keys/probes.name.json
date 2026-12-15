@@ -10,6 +10,7 @@
   "examples/cad_regions/input.toml",
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",
+  "examples/flame_turbulence/synthetic_inflow.toml",
   "examples/hot_gas_regions/input.toml",
   "examples/hydrogen_slab/input.toml",
   "examples/moving_heaters/input.toml",
