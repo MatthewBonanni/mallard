@@ -100,6 +100,71 @@ Equations are LaTeX, which both GitHub and the website (MathJax 3) render:
 - Plain-text formulas in backticks (`dt = cfl * h / (|u| + |v| + 2a)`) remain fine
   where a formula is simple or reads like code (input keys, expressions).
 
+## The key catalog
+
+`--catalog keys.json` also writes, as JSON, every key the setup looked up for
+this input: whether the input set it, the type the setup reads it as, its
+physical dimension (see [units](../guide/units.md)), its default (as TOML), that it is
+required, or, for a key with no default, what leaving it out means (`"unset":
+"no wall-clock limit"`: the feature is off, or the run chooses), and the values
+it accepts, by path
+(`numerics.riemann_solver`, `boundaries.type`). It is written even when the
+setup stops on an error, with the keys read up to there. The setup's accessors
+(`find_value`, `find_value_or`, `find_optional`, `find_real_or` and `find_option` in
+`src/common/input.h`) record these, so the catalog is what the code does; a key
+the setup reads only when present, which it tests with `contains_optional`, is
+optional.
+A `[[boundaries]]` entry's keys are those its `type` takes (the guide's
+[support matrix](../guide/boundary_conditions.md#support-matrix)), and `corners` and
+`toward` are 3D keys: a case whose boundaries are all `farfield` lists neither
+`direction` nor `wall_model`. A key that applies only to some types, or only
+under a condition, says when in `when` (`"type = \"wall_adiabatic\",
+\"wall_isothermal\" or \"wall_heat_flux\""` for `wall_model`, `"an expression
+of the entry reads n or n_m"` for `walls`). A default that depends on another
+key gives the default for each of its values, `"default_by": {"key": "les.model",
+"defaults": {"vreman": "0.07", "wale": "0.5", ...}}` for `les.C`. A key that takes an expression lists
+the variables it may read, `"expression": {"variables": ["x", "y", "z", "t"]}`,
+with those the case defines (its species, its data's `<name>_<column>`) apart
+in `case_variables`; `mallard input resolve --format json` gives them key by
+key (`"expressions": {"boundaries[0].T": {...}}`), each with only its own
+entry's data.
+`tools/dev/input_catalog.py build` merges the catalogs of every example and
+tutorial, and of the inputs of `tools/dev/catalog_inputs/` for the keys none of
+them sets, in 2D and 3D, into [`docs/input-keys/`](../input-keys/), one file per
+key named by its path (percent-encoded outside lowercase letters, digits, `_`, `.`
+and `-`), from builds with HDF5 and CoolProp (it refuses others); CI checks that it is up to date, and `tools/dev/input_catalog.py docs`
+that every key this reference documents is in it and that the defaults it states
+match it. Each key of `docs/input-keys/` also has a `description`, the text of
+its row in the [input reference](../input.md) (Markdown, its links as paths of
+the repository), and `docs`, the reference's section, `"docs/input.md#mesh"`; a
+table has the first paragraph of its section, and a key the reference documents
+once for several tables takes that row (every region's keys those of
+[Regions](../input.md#regions), a species of `X` the row of `X`,
+`[initialize.mesh]` the rows of `[mesh]`). The reference is their one source:
+`input_catalog.py docs` fails on a key it does not describe and on a description
+that is not its row's, and `input_catalog.py docs --write` rewrites them.
+
+`mallard list keys` shows that catalog as tables, one per input table, with
+each key's type, units, default (`unset: ...` for a key with none) and accepted values, and each table's form:
+a `table`, an `array` of tables (`[[boundaries]]`) or `named` entries under
+names the input chooses (`[regions]`, `X`), the `form` of its JSON; `mallard list keys
+input.toml` shows the catalog of one case (what `--catalog` writes, with
+whether the input sets each key, read without the mesh; an optional table the
+input does not set, as `[boundaries.turbulence]`, has the `type` and `form` of
+the general catalog), and a section keeps one table or key path.
+For an input still being written it lists the keys of the reads that
+completed, with exit status 0 when the only errors are
+[missing pieces](../guide/check.md#diagnostics); its JSON then has `complete: false`, `missing`
+(the required keys not set) and `diagnostics` (as in
+[the report as JSON](../guide/check.md#the-report-as-json)), which `mallard input resolve
+--format json` gives too. A mesh file not there yet is no error of either: the
+keys need no mesh, and `mallard check --partial` reports it:
+
+```bash
+mallard list keys numerics                  # every [numerics] key there is
+mallard list keys write_data input.toml     # the [[write_data]] keys this case reads
+```
+
 ## Changelog
 
 [`CHANGELOG.md`](../../CHANGELOG.md) follows

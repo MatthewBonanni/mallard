@@ -18,7 +18,7 @@ page explains the regions they share and how Mallard puts them on a mesh. Every 
 | `mallard post extract` `--region` | what a `[[probes]]` `region` takes, sampled on the state of existing output; [regions defined by the solution](#regions-defined-by-the-solution) are placed on that state | [Probes](probes.md#probes-of-existing-output) |
 | `mallard post average` `--region` | what `[[write_data]]` `region` takes; with `--homogeneous`, a filled region, cells weighted by their fraction in it; [regions defined by the solution](#regions-defined-by-the-solution) are placed on each snapshot's state, and their integrals, means, covariances and profiles averaged in time | [Statistics](statistics.md#averages-of-saved-snapshots-mallard-post-average) |
 | `mallard check` `--mesh-fields` `--region` | a [region](#regions) or its [name](#named-regions): the cells whose stencils to write | [Mesh and stencil fields](output.md#mesh-and-stencil-fields) |
-| `mallard check` (`--view DIR`) | every region used and the mesh's own: dimension, measure, cells; a ParaView file and an annotated image of them; regions defined by the solution are placed on the initial solution | [Checking regions](#checking-regions), [the case view](input_files.md#the-case-view) |
+| `mallard check` (`--view DIR`) | every region used and the mesh's own: dimension, measure, cells; a ParaView file and an annotated image of them; regions defined by the solution are placed on the initial solution | [Checking regions](#checking-regions), [the case view](check.md#the-case-view) |
 | `[[statistics.conditional]]` `region` | a filled [region](#regions), its [name](#named-regions), or a [region of the mesh](#regions-of-the-mesh): cells weighted by their fraction in it | [Statistics](statistics.md#conditional-statistics-and-pdfs-statisticsconditional) |
 | `[statistics.phase]` `probe` | a point | [Statistics](statistics.md#phase-averages-statisticsphase) |
 | `[initialize]` `type = "analytical"` | expressions of `x`, `y`, `z`, averaged over each cell | [Initialization](initialization.md#expressions) |
@@ -591,11 +591,11 @@ holds it as placed:
 ...
   ERROR   E-REGION-OUTSIDE  region sponges[0].region lies outside the domain: it spans (4.5, 4) to (5.5, 6) m, the
                             domain (0, 0) to (2, 1) m: move or resize it (--view shows both)
-                            docs/guide/input_files.md#e-region-outside
+                            docs/guide/check.md#e-region-outside
 ```
 
 `mallard check input.toml --view view` also writes the
-[case view](input_files.md#the-case-view): `view/case-light.svg` and
+[case view](check.md#the-case-view): `view/case-light.svg` and
 `view/case-dark.svg`, an image of the mesh, its zones and every region, each
 labeled, and `view/case.vtkhdf`, with one block per region (filled regions as
 their cells with `FRACTION`; surfaces, curves and points with `NORMAL` or, for

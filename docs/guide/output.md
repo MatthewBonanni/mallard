@@ -915,7 +915,7 @@ mallard info mesh.msh --mesh-fields mesh                       # the quality fie
 
 `--mesh-fields PREFIX` writes `PREFIX_000000.vtkhdf` (`.vtu` in builds without
 HDF5), one value per cell of each field below, the
-[resolution](input_files.md#resolution) fields of the case, and with `--cells`
+[resolution](check.md#resolution) fields of the case, and with `--cells`
 or `--region` a field `STENCIL_<id>` per selected cell (the first 64): 1 on the
 cells of its central stencil only, 2 of a sector stencil only, 3 of both, 4 on
 the cell itself. `--cells` takes global cell ids (from 0, as `mallard check`
@@ -1076,7 +1076,7 @@ row gives their units:
 | `written` | files | Files written since the previous row, by kind (`2 vtu, 1 restart`) |
 
 Every column keeps one unit, so a column reads straight down. In a
-nondimensional case (`physics.units = "nondimensional"`, [Units](input_files.md#units))
+nondimensional case (`physics.units = "nondimensional"`, [Units](units.md))
 the units row shows `-` for the simulated quantities. The files themselves
 are named in the [run record](#run-record-mallardjsonl) and the summary;
 `mallard -i input.toml --verbose` adds a line for each between the rows.
@@ -1278,14 +1278,14 @@ write.
 
 #### The check at setup
 
-At the end of setup a run measures, as [`mallard check`](input_files.md#checking-an-input)
+At the end of setup a run measures, as [`mallard check`](check.md)
 does and with the same code, the mesh quality and the resolution of the case's
 physical scales, and records them with the time step's stability limit and the
 memory after setup in the `start` record's `check`:
 
 | Member | Holds |
 |---|---|
-| `status`, `diagnostics` | As in [the check's JSON](input_files.md#the-report-as-json): `ok` or `warning`, and the warnings with their codes (`W-QUALITY-SKEWNESS`, `W-CFL-LIMIT`, `W-WALL-Y-PLUS`, ...) |
+| `status`, `diagnostics` | As in [the check's JSON](check.md#the-report-as-json): `ok` or `warning`, and the warnings with their codes (`W-QUALITY-SKEWNESS`, `W-CFL-LIMIT`, `W-WALL-Y-PLUS`, ...) |
 | `mesh_quality`, `resolution` | As in the check's JSON, with the 3 worst cells of each metric |
 | `time_step` | `integrator`, `cfl_limit` (its stability limit for smooth flow), `set_by` (`CFL` or `fixed`), and `cfl` (`run.cfl`) when set by CFL |
 | `memory` | Bytes of the rank that uses the most, after setup: `host`, `host_peak`, `device`, `device_total` (`null` where unknown) |
@@ -1464,7 +1464,7 @@ Every value Mallard writes is in SI units (the mesh-quality angle
 `NON_ORTHOGONALITY` excepted, in degrees), and every output file says which,
 as metadata in the way its format's tools expect; field names never change.
 In a nondimensional case (`physics.units = "nondimensional"`,
-[Units](input_files.md#units)) every physical quantity's units are `1`, in
+[Units](units.md)) every physical quantity's units are `1`, in
 every file and block below.
 Restart files are the exception: they hold the conservative variables, in SI
 units by definition, for Mallard to read back.

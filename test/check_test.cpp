@@ -2203,7 +2203,7 @@ TEST(Diagnostics, AWarningNamesItsCodeAndTheDocsThatExplainIt) {
     EXPECT_EQ(logging::diagnostic(false, diagnostic_code::CUDA_GRAPH, "steps run kernel by kernel", false),
               "warning W-CUDA-GRAPH: steps run kernel by kernel\n  docs/guide/running.md#w-cuda-graph");
     EXPECT_EQ(logging::diagnostic(true, diagnostic_code::INPUT, "input.toml: line 6", false),
-              "error E-INPUT: input.toml: line 6\n  docs/guide/input_files.md#e-input");
+              "error E-INPUT: input.toml: line 6\n  docs/guide/check.md#e-input");
     EXPECT_THROW(diagnostic_code::docs("W-NOT-A-CODE"), std::logic_error);
 }
 

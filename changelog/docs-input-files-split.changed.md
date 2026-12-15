@@ -1,0 +1,1 @@
+- The guide's Units and Checking an input sections are pages of their own (`docs/guide/units.md`, `docs/guide/check.md`), and the docs links that errors, warnings and `mallard check` print point to them ([#1025](https://github.com/MatthewBonanni/mallard/issues/1025)).

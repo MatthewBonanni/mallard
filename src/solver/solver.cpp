@@ -522,7 +522,7 @@ void Solver::init_physics() {
                           .line = line_of(input.at("physics"), "units"),
                           .message = "a gas mixture reads real thermochemistry, so its numbers are always in SI units",
                           .fix = "Remove units = \"nondimensional\" from [physics]",
-                          .docs = "docs/guide/input_files.md#units"});
+                          .docs = "docs/guide/units.md"});
     }
     units::set_system(unit_system == "SI" ? units::System::SI : units::System::NONDIMENSIONAL);
     if (gas == "perfect") {

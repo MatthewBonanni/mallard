@@ -188,11 +188,11 @@ A warning that holds on several nodes is printed once, with the number of other 
 the job's launcher (`srun mallard check`, `mpirun -n 8 mallard check`), as
 `W-ENV-PLACEMENT` warnings, and adds what the build and the MPI library give
 the run: GPU-aware MPI, NCCL, unbound OpenMP threads
-([Checking an input](input_files.md#checking-an-input)).
+([Checking an input](check.md)).
 
 ## The cost estimate
 
-`mallard check`'s cost section ([Checking an input](input_files.md#checking-an-input)) gives the wall time,
+`mallard check`'s cost section ([Checking an input](check.md)) gives the wall time,
 the compute hours and the parallel efficiency of a run on `--ranks N`, and, from a serial check, on every power
 of two up to four times that (at least 8, parts of at least 1,000 cells). Two models make it, both fitted only to
 measured runs; `tools/perf/cost_model.py` regenerates their coefficients (`src/solver/cost_model_data.h`) from the

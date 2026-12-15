@@ -1269,7 +1269,7 @@ std::string expected_text(const Dimension & d) {
     diagnostic.message = message;
     diagnostic.suggestion = suggestion;
     diagnostic.expected = expected_text(d);
-    diagnostic.docs = "docs/guide/input_files.md#units";
+    diagnostic.docs = "docs/guide/units.md";
     throw InputError(diagnostic);
 }
 

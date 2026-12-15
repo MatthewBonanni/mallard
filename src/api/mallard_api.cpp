@@ -40,7 +40,7 @@ std::string error_text(const std::exception & e) {
     while (!text.empty() && text.back() == '\n') text.pop_back();
     if (dynamic_cast<const std::bad_alloc *>(&e) || text.find("failed to allocate memory") != std::string::npos) {
         text += "\nThe run is out of memory. mallard check input.toml --ranks N estimates the memory per rank: "
-                "run on more ranks or GPUs, or on a coarser mesh. See docs/guide/input_files.md#checking-an-input.";
+                "run on more ranks or GPUs, or on a coarser mesh. See docs/guide/check.md.";
     }
     return text;
 }

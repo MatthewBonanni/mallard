@@ -24,7 +24,7 @@
 
 namespace {
 
-// Targets (docs/guide/input_files.md#resolution): cell size in Kolmogorov lengths for DNS, first-cell y+ for
+// Targets (docs/guide/check.md#resolution): cell size in Kolmogorov lengths for DNS, first-cell y+ for
 // DNS and wall-resolved LES, wall-parallel spacings in wall units (DNS: about Kim, Moin & Moser 1987's; LES:
 // the upper ends of Georgiadis, Rizzetta & Fureby 2010's ranges), the log layer's lower edge for wall models
 constexpr double DNS_DELTA_OVER_ETA = 2.0;

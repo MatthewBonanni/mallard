@@ -75,7 +75,7 @@ struct CheckDiagnostic {
     size_t column = 0;         // on that line, 0 if unknown
     bool missing = false;      // a required key, table or file that is absent: the input is incomplete, not wrong
 
-    /** @brief The page and anchor that explain the code: "docs/guide/input_files.md#w-cfl-limit". */
+    /** @brief The page and anchor that explain the code: "docs/guide/check.md#w-cfl-limit". */
     std::string docs() const;
     /** @brief The element of an array of tables the key is in ("boundaries[1]", "write_data[prefix = \"a\"]"), or empty. */
     std::string element() const;
@@ -426,7 +426,7 @@ std::string check_text(const CheckReport & report, bool color);
  */
 std::string diagnostics_json(const std::vector<CheckDiagnostic> & diagnostics);
 
-/** @brief The report as one JSON object (docs/guide/input_files.md#the-report-as-json). */
+/** @brief The report as one JSON object (docs/guide/check.md#the-report-as-json). */
 std::string check_json(const CheckReport & report);
 
 /**
