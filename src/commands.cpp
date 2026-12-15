@@ -1040,6 +1040,7 @@ constexpr Command COMMANDS[] = {
             "\n"
             "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools). It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
         .options = CAMPAIGN_KEYS_OPTIONS,
+        .arguments = {},
         .examples = "$ mallard campaign keys\n"
                     "$ mallard campaign keys --format json",
         .exit_status = "0  listed\n"
