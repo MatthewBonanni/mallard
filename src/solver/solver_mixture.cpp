@@ -746,7 +746,8 @@ void Solver::read_mixture_boundary(const Input & bound, BoundaryEntry & entry) c
         throw InputError(where + ": " + what + " is not yet supported with gas = \"" +
                          (mixture_model->tabulated() ? "flamelet" : "mixture") +
                          "\" (it is with outlet_extrapolation, symmetry, the wall_* types, inlet_state, "
-                         "inlet_stagnation, inlet_mass_flow, outlet_pressure without average, and outlet_mass_flow).");
+                         "inlet_stagnation, inlet_mass_flow, farfield, outlet_pressure without average, and "
+                         "outlet_mass_flow).");
     };
     switch (entry.bc.type) {
         case BoundaryType::OUTLET_EXTRAPOLATION:
@@ -780,6 +781,13 @@ void Solver::read_mixture_boundary(const Input & bound, BoundaryEntry & entry) c
                 entry.Y = mixture_model->mass_fractions(backflow, where + ".backflow");
             }
             return;
+        case BoundaryType::FARFIELD:
+            // One free stream: its temperature may vary along the boundary and in time, its composition not
+            if (MixtureModel::composition_varies(bound)) {
+                throw InputError(where + ": the free stream of a farfield is one composition; give X or Y as "
+                                 "constants, without expressions or a balance species.");
+            }
+            [[fallthrough]];
         case BoundaryType::INLET_STATE:
         case BoundaryType::INLET_STAGNATION:
         case BoundaryType::INLET_MASS_FLOW: {
@@ -812,7 +820,7 @@ void Solver::init_mixture_boundaries(const std::vector<std::array<uint32_t, 2>> 
     // Prescribed state of condition i_bc
     auto prescribe = [&](size_t i_bc, const std::vector<double> & Y, double T) {
         BoundaryCondition & bc = bcs[i_bc];
-        if (bc.type == BoundaryType::INLET_STATE) {
+        if (bc.type == BoundaryType::INLET_STATE || bc.type == BoundaryType::FARFIELD) {
             const double p = static_cast<double>(bc.data[N_DIM + 1]);
             bc.data[0] = static_cast<rtype>(p / (mixture_model->gas_constant(Y) * T));
         }
@@ -824,7 +832,8 @@ void Solver::init_mixture_boundaries(const std::vector<std::array<uint32_t, 2>> 
         const BoundaryEntry & entry = boundary_entries[i_bc];
         const BoundaryType type = bcs[i_bc].type;
         if (type != BoundaryType::INLET_STATE && type != BoundaryType::INLET_STAGNATION &&
-            type != BoundaryType::INLET_MASS_FLOW && !bcs[i_bc].has(BoundaryCondition::BACKFLOW) &&
+            type != BoundaryType::INLET_MASS_FLOW && type != BoundaryType::FARFIELD &&
+            !bcs[i_bc].has(BoundaryCondition::BACKFLOW) &&
             !(bcs[i_bc].has(BoundaryCondition::TRANSPIRATION) && bcs[i_bc].transpiration[0] > 0.0_r)) {
             continue;
         }

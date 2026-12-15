@@ -671,7 +671,7 @@ type that takes them; which options each type takes is the guide's
 | `outlet_pressure` | Outlet: imposes `p` on subsonic faces, keeping the interior temperature and velocity; supersonic faces take the interior state | `p`; options `average` (`true`: on subsonic faces, shift the local pressure so that its area average over the boundary equals `p`, preserving the transverse profile, for mixed subsonic/supersonic outflow; with `nscbc`, relax toward `p` by the area-averaged pressure; `p` then may depend on `t` only; default `false`; not with mixtures), `nscbc` (below, with `convective`), and `backflow` (below) |
 | `outlet_mass_flow` | Outlet at a given mass flux: on subsonic faces the outgoing acoustic wave of the interior sets the pressure at which the interior's entropy, composition and tangential velocity carry it, and the face flux is the physical flux of that state, so the mass leaving is exactly the target; supersonic faces take the interior state | `mass_flux` (`rho u` out of the domain [kg/(m^2 s)], a non-negative number or expression) or `mdot` (the total over the entry's faces, as `inlet_mass_flow`) with an optional `profile` (as `inlet_mass_flow`) |
 | `outlet_extrapolation` | Transmissive: the exterior state is the solution translated from inside the domain | |
-| `farfield` | Characteristic far field for a free stream: the outgoing Riemann invariant comes from the interior, the incoming one from the free stream, so waves leave and the boundary works for inflow, outflow and tangential flow alike (single gases) | `u` (a vector), `p`, `T` (free stream) |
+| `farfield` | Characteristic far field for a free stream: the outgoing Riemann invariant comes from the interior, the incoming one from the free stream, so waves leave and the boundary works for inflow, outflow and tangential flow alike; with gas mixtures each invariant is its own side's gas's, and the face's pressure and normal velocity are where they meet | `u` (a vector), `p`, `T` (free stream; `T` and `p` may vary along it); `X` or `Y` for mixtures, one composition (`Z` and `C` with `gas = "flamelet"`) |
 | `symmetry` | Slip wall / symmetry plane | |
 | `dirichlet` | Exterior state from expressions in `x`, `y`, `z`, `t`, evaluated at face centers at every stage (single gases) | `rho`, `u` (one expression per component), `p` |
 
@@ -711,7 +711,7 @@ them): `upt` is `inlet_state`, `p_out` `outlet_pressure`,
 
 Not supported yet, each an error naming both, and planned in
 [#565](https://github.com/MatthewBonanni/mallard/issues/565): `nscbc` on
-walls; `turbulence` on `inlet_stagnation` and `inlet_mass_flow`; `farfield` with gas mixtures.
+walls; `turbulence` on `inlet_stagnation` and `inlet_mass_flow`.
 `precursor` without `nscbc` is an error too. A wall speed
 without `direction` is an error too: gas crossing a wall is `transpiration`'s.
 

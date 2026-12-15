@@ -847,7 +847,7 @@ struct TimedFieldsFunctor : FirstError {
                 bc.data[E] = static_cast<rtype>(value[BoundaryFields::SLOT_FLUX]);
             }
         }
-        if (!gas.mixture || !inlet || !has[BoundaryFields::SLOT_T]) return;
+        if (!gas.mixture || !(inlet || type == BoundaryType::FARFIELD) || !has[BoundaryFields::SLOT_T]) return;
         gas.set_thermo(i_bc, value[BoundaryFields::SLOT_T], R);
     }
 };

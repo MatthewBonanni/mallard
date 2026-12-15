@@ -1,0 +1,1 @@
+- `farfield` with gas mixtures: the free stream's composition (`X` or `Y`), with each Riemann invariant on its own side's gas, so a free stream of another gas or temperature enters without a pressure wave ([#565](https://github.com/MatthewBonanni/mallard/issues/565)).

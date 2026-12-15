@@ -6,5 +6,5 @@
  ],
  "docs": "docs/input.md#boundaries",
  "set_in": [],
- "when": "type = \"inlet_state\", \"inlet_stagnation\" or \"inlet_mass_flow\""
+ "when": "type = \"inlet_state\", \"inlet_stagnation\", \"inlet_mass_flow\" or \"farfield\""
 }
