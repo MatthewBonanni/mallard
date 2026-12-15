@@ -61,7 +61,7 @@ LES LES::from_input(const Input & input, const bool species) {
     record_default_by("les.C", std::move(constants));
     les.C = find_real_or(table, "C", dim::none, default_constant(les.model));
     les.Pr_t = find_real_or(table, "Pr_t", dim::none, 0.9_r);
-    record_when("les.Sc_t", "physics.gas = \"mixture\" or \"flamelet\"");
+    record_when("les.Sc_t", "physics.gas = \"mixture\" or \"flamelet\", or particles.subgrid_dispersion");
     if (species) les.Sc_t = find_real_or(table, "Sc_t", dim::none, 0.9_r);
     const std::string width = find_value_or<std::string>(table, "filter_width", N_DIM == 3 ? "scotti" : "volume");
     if (N_DIM == 2 && width == "scotti") throw InputError("les.filter_width = \"scotti\" is for 3D builds.");

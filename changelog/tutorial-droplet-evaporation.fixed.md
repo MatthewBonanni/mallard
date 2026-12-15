@@ -1,0 +1,1 @@
+- `[[particles.injectors]]` with droplets is refused as unavailable for droplets, as documented, instead of for the first droplet key an injector reads (`temperature: is the temperature of particles with heat transfer`), whose suggested fix led to the same refusal.

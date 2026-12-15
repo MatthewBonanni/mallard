@@ -9,5 +9,9 @@
  "set_in": [
   "examples/taylor_green_3d/remap.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "bounds",
+  "none"
+ ]
 }
