@@ -23,6 +23,7 @@
 #include <tuple>
 #include <vector>
 
+#include "comm.h"
 #include "data_paths.h"
 #include "mesh.h"
 #include "solver.h"
@@ -706,7 +707,7 @@ TEST(WallModel3D, MixtureWallCarriesTheModelOfItsPerfectGas) {
             for (uint32_t i = 0; i < mesh.n_owned(); i++) {
                 sum += double(mesh.h_cell_volume(i)) * double(solver.h_conservatives(i, 1));
             }
-            return sum;
+            return comm::allreduce(sum, comm::Op::SUM);
         };
         const double force = double(solver.calc_force(device_zone_faces(mesh, "bottom"))[3]);
         const double before = momentum();
@@ -771,7 +772,7 @@ TEST(WallModel3D, NonEquilibriumWallsHoldLaminarPoiseuilleFlow) {
             m += double(mesh.h_cell_volume(i)) * double(solver.h_conservatives(i, 1) / solver.h_conservatives(i, 0));
             V += double(mesh.h_cell_volume(i));
         }
-        return m / V;
+        return comm::allreduce(m, comm::Op::SUM) / comm::allreduce(V, comm::Op::SUM);
     };
     const double tau_A = 6.0 * mu * U_b * 0.6;
     const std::string held = "mass_flow = [" + std::to_string(U_b) + ", 0.0, 0.0]\n";
