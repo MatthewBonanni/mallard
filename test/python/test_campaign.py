@@ -315,6 +315,12 @@ def test_a_window_selects_the_times_reduced(tmp_path, mock, capsys):
     assert cd == pytest.approx(np.mean(1 + 2 / 64 ** 2 + 0.05 + 0.1 * np.sin(2 * np.pi * 0.2 * t) + 0.25) / 0.125)
 
 
+def test_qoi_functions_and_conditionals_apply_to_each_row():
+    q = qoi.Qoi("q", "f.csv", "sqrt(x**2) + max(x, 2) + (x if x > 1 else 0) + min(U, 1)")
+    v, _, _ = qoi.evaluate(q, {"t": np.array([0.0, 1.0, 2.0]), "x": np.array([1.0, -3.0, 4.0])}, {"U": 0.5})
+    assert v == pytest.approx(np.mean([1 + 2 + 0, 3 + 2 + 0, 4 + 4 + 4]) + 0.5)
+
+
 def test_mser5_cuts_the_initial_transient():
     rng = np.random.default_rng(3)
     t = np.arange(2000)
@@ -500,6 +506,29 @@ def test_a_continued_point_starts_from_its_sources_restart_after_it(tmp_path, mo
     points.materialize(spec.load(path))  # the continued input is not a change of the campaign
 
 
+def test_a_continued_point_starts_at_zero_time_whatever_its_sources_end(tmp_path, mock):
+    path = case(tmp_path, CONTINUED.format(weights="", extra=""), RESTARTS)
+    assert cli("run", path) == 0
+    d = tomlio.load(tmp_path / "points" / "mu-0.002" / "input.toml")
+    assert d["initialize"]["time"] == "zero"
+    t = qoi.read_csv(str(tmp_path / "points" / "mu-0.002" / "forces_wall.csv"))["t"]
+    assert t.size == 100 and t[0] == pytest.approx(0.01) and t[-1] == pytest.approx(1.0)
+
+
+def test_status_shows_continued_points_waiting_for_their_sources(tmp_path, mock, capsys):
+    path = case(tmp_path, CONTINUED.format(weights="", extra=""), RESTARTS)
+
+    def status():
+        capsys.readouterr()
+        assert cli("status", path, "--format", "json") == 0
+        return [r["status"] for r in json.loads(capsys.readouterr().out)["points"]]
+
+    assert cli("plan", path) == 0
+    assert status() == ["pending", "waiting", "waiting", "waiting"]  # mu 0.001, 0.004, 0.002, 0.003
+    assert cli("run", path, "--only", "mu-0.001") == 0
+    assert status() == ["done", "waiting", "pending", "waiting"]
+
+
 def test_a_source_without_restarts_fails_its_continuation_alone(tmp_path, mock, capsys):
     path = case(tmp_path, CONTINUED.format(weights="", extra=""))
     assert cli("run", path) == 1
@@ -518,6 +547,8 @@ def test_a_real_continuation_remaps_its_source(tmp_path, monkeypatch):
     start = json.loads(open(tmp_path / "points" / "h-0.5" / "mallard.jsonl").readline())
     files = {f["kind"]: f["path"] for f in start["provenance"].get("files", [])}
     assert files["remap_source"].startswith("../h-1/restart_")
+    end = json.loads(open(tmp_path / "points" / "h-0.5" / "mallard.jsonl").read().splitlines()[-1])
+    assert end["type"] == "end" and end["steps"] == end["step"] > 0  # from step 0, not the source's last
 
 
 @pytest.fixture
@@ -580,6 +611,17 @@ def test_run_without_waiting_submits_and_status_follows(tmp_path, scheduler, cap
     assert [r["status"] for r in rows] == ["running", "running"]
     assert cli("run", path) == 0  # follows the jobs it submitted, submits nothing new
     assert len(open(scheduler / "submitted").read().splitlines()) == 2
+
+
+def test_a_continued_point_waits_for_a_source_job_outside_only(tmp_path, scheduler):
+    (tmp_path / "job.sh").write_text(JOB)
+    path = case(tmp_path, SCHEDULED.format(launcher="slurm", script="job.sh", extra="") + "[continuation]\n",
+                RESTARTS + "[mock]\nsleep = 1.0\n")
+    assert cli("run", path, "--only", "mu-0.001", "--no-wait") == 0
+    assert cli("run", path, "--only", "mu-0.002", "--no-wait") == 0
+    assert len(open(scheduler / "submitted").read().splitlines()) == 1  # its source's job is still running
+    assert cli("run", path) == 0
+    assert tomlio.load(tmp_path / "points" / "mu-0.002" / "input.toml")["initialize"]["type"] == "remap"
 
 
 @pytest.mark.parametrize("extra, message", [("ranks = 2", "is for the local launcher"),

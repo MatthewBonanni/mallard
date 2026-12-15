@@ -69,7 +69,7 @@ which the driver compiles at the first run and caches in ~/.nv/ComputeCache (rai
 needed). Install it through mallard-solver, whose \`mallard\` command then runs it on the GPU:
 
 \`\`\`sh
-uv tool install "mallard-solver[cuda]"      # or, in an environment: pip install "mallard-solver[cuda]"
+uv tool install "mallard-solver[cuda]"      # or, in a uv environment: uv pip install "mallard-solver[cuda]"
 mallard new sod && cd sod && mallard -i input.toml
 \`\`\`
 

@@ -7,6 +7,7 @@
  "docs": "docs/input.md#initialize",
  "required": true,
  "set_in": [
+  "examples/droplet_breakup/input.toml",
   "examples/droplet_turbulence/input.toml",
   "tools/dev/catalog_inputs/2d/droplets.toml",
   "tools/dev/catalog_inputs/2d/mixture_sponges.toml",

@@ -107,7 +107,7 @@ def pack(path, verify=False, **options):
 
 def share():
     """The directory of Mallard's examples, mechanisms and templates, which installs call `MALLARD_SHARE`:
-    `MALLARD_SHARE` when set, else that of the solvers of `pip install mallard-solver`, else that of the install
+    `MALLARD_SHARE` when set, else that of the solvers installed by `uv tool install mallard-solver`, else that of the install
     tree or checkout this package belongs to. Raises `RuntimeError` when there is none. In a shell:
 
     ```sh
@@ -124,5 +124,5 @@ def share():
     d = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     if os.path.isdir(os.path.join(d, "examples")) and os.path.isdir(os.path.join(d, "mechanisms")):
         return d
-    raise RuntimeError("no examples or mechanisms found: pip install mallard-solver, or set MALLARD_SHARE to the "
+    raise RuntimeError("no examples or mechanisms found: uv tool install mallard-solver, or set MALLARD_SHARE to the "
                        "share/mallard directory of a Mallard install")
