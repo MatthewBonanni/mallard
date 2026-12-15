@@ -1,5 +1,6 @@
 // A Mallard plugin: the source type heat_blob, a Gaussian heat release q = rate exp(-|x - center|^2 / radius^2),
-// and the boundary type ramped_inflow, a state entering normal to the boundary at speed (1 + ramp t).
+// the boundary type ramped_inflow, a state entering normal to the boundary at speed (1 + ramp t), and the SGS
+// model strain, Smagorinsky's operator sqrt(2 S:S) (the start of a model of your own).
 // Build it against an installed Mallard (CMakeLists.txt), then name it in the input:
 //   plugins = ["build/libheat_blob.so"]
 //   [[sources]]
@@ -13,6 +14,9 @@
 //   p = "1 atm"
 //   speed = 10.0
 //   ramp = 0.5
+//   [les]
+//   model = "strain"
+//   C = 0.17
 #include <cmath>
 #include <string>
 #include <vector>
@@ -24,6 +28,7 @@ using mallard::plugin::Exterior;
 using mallard::plugin::Face;
 using mallard::plugin::Keys;
 using mallard::plugin::Rates;
+using mallard::plugin::SubgridCell;
 using mallard::plugin::Real;
 using mallard::plugin::dim;
 
@@ -73,7 +78,27 @@ struct RampedInflow {
     }
 };
 
+struct Strain {
+    explicit Strain(Keys &) {}
+
+    // Runs in a kernel over the cells wherever Mallard updates the eddy viscosity: the operator D, 1/s, of
+    // nu_t = C^2 Delta^2 D
+    KOKKOS_FUNCTION double operator()(const SubgridCell & cell) const {
+        double g[3][3];
+        cell.gradient(g);
+        double s = 0.0;
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                const double s_ij = 0.5 * (g[i][j] + g[j][i]);
+                s += s_ij * s_ij;
+            }
+        }
+        return Kokkos::sqrt(2.0 * s);
+    }
+};
+
 MALLARD_PLUGIN("heat_blob", "1.0.0", registry) {
     registry.source<HeatBlob>("heat_blob", "Gaussian heat release: rate exp(-|x - center|^2 / radius^2)");
     registry.boundary<RampedInflow>("ramped_inflow", "inflow normal to the boundary at speed (1 + ramp t)");
+    registry.subgrid_model<Strain>("strain", "Smagorinsky's operator sqrt(2 S:S)");
 }
