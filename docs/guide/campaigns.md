@@ -133,7 +133,7 @@ their values (`Re-100`, `mu-0.001_h-0.5`), sampled points also by their index.
 | `mpirun` | `"mpirun"` | (local) The MPI launcher command |
 | `threads` | Kokkos's default | (local) `--kokkos-num-threads` of each point |
 | `args` | `[]` | (local) More arguments for `mallard` |
-| `script` | | (schedulers) The job script each point runs: a copy of one of the [job scripts](running.md#job-scripts) edited for the machine |
+| `script` | | (schedulers) The job script each point runs: a copy of one of the [job scripts](parallel.md#job-scripts) edited for the machine |
 | `submit_args` | `[]` | (schedulers) More arguments for `sbatch`, `qsub` or `kubectl` |
 | `job_prefix` | `"mallard"` | (schedulers) Job names are `PREFIX-POINT` |
 | `container_root` | | (kubernetes) The campaign directory's path in the container |
