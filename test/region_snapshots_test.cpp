@@ -456,10 +456,6 @@ TEST(RegionSnapshotsTest, KeysThatDoNotFitTheRegionAreErrors) {
     EXPECT_NE(message("format = \"vtu\"\nregion = {type = \"sphere\", center = " + point(5, 5, 5) + ", radius = 0.1}\n")
                   .find("part of any cell"),
               std::string::npos);
-    const std::string moving_shell = std::string("{type = \"boundary\", of = {type = \"") + (N_DIM == 3 ? "box" : "rectangle") +
-                                     "\", center = [\"0.5 + t\", 0.5" + (N_DIM == 3 ? ", 0.5" : "") + "], size = [0.2, 0.2" +
-                                     (N_DIM == 3 ? ", 0.2" : "") + "]}}";
-    EXPECT_NE(message("format = \"vtu\"\nregion = " + moving_shell + "\n").find("moves"), std::string::npos);
     EXPECT_EQ(message("format = \"vtu\"\nregion = " + slice + "\n"), "");
 }
 
@@ -572,6 +568,41 @@ TEST(RegionSnapshotsTest, RegionsThatMoveOrFollowTheSolutionWriteTheCellsTheyCov
         }
         EXPECT_EQ(h5_values<rtype>(one, "VTKHDF/CellData/REGION_FRACTION"), fraction);
 #endif
+    }
+}
+
+TEST(RegionSnapshotsTest, SurfacesAndCurvesThatMoveWriteTheirElementsWhereTheyAreAtEachWrite) {
+    // A circle (3D: a sphere's surface) at x = 0.4 + 25 t, written at t = 0, 4e-3 and 8e-3: each snapshot's elements
+    // have the exact length (area), and their measure-weighted centers are at the circle's center then
+    const std::string dir = fresh_dir("moving_elements");
+    const double r = 0.25;
+    const std::string shell = N_DIM == 3 ? "{type = \"sphere\", center = [\"0.4 + 25 * t\", 0.5, 0.5], radius = 0.25, "
+                                           "filled = false}"
+                                         : "{type = \"circle\", center = [\"0.4 + 25 * t\", 0.5], radius = 0.25}";
+    run_case(box_case("cartesian", "type = \"MUSCL\"\n",
+                      "[[write_data]]\nprefix = \"" + dir + "/e\"\nformat = \"vtu\"\ninterval = 2\nfields = [\"P\"]\n"
+                      "region = " + shell + "\n"));
+    if (!comm::is_root()) return;
+    for (const int step : {0, 2, 4}) {
+        std::ostringstream name;
+        name << dir << "/e_" << std::setw(6) << std::setfill('0') << step << ".vtp";
+        const std::string text = read_all(name.str());
+        const std::vector<double> measure = as<double>(appended_array(text, "AREA")),
+                                  points = as<double>(appended_array(text, "Points"));
+        const std::vector<int64_t> connectivity = as<int64_t>(appended_array(text, "connectivity")),
+                                   offsets = as<int64_t>(appended_array(text, "offsets"));
+        ASSERT_EQ(offsets.size(), measure.size()) << step;
+        double total = 0.0, x = 0.0;
+        int64_t first = 0;
+        for (size_t k = 0; k < offsets.size(); k++) {
+            double c = 0.0;
+            for (int64_t v = first; v < offsets[k]; v++) c += points[3 * size_t(connectivity[size_t(v)])];
+            total += measure[k];
+            x += measure[k] * c / double(offsets[k] - first);
+            first = offsets[k];
+        }
+        EXPECT_NEAR(total, N_DIM == 3 ? 4.0 * std::numbers::pi * r * r : 2.0 * std::numbers::pi * r, 1e-9) << step;
+        EXPECT_NEAR(x / total, 0.4 + 25.0 * 2.0e-3 * step, 1e-2) << step;
     }
 }
 

@@ -344,6 +344,66 @@ Reynolds stress imposed as
     mean of the normal fluctuation over the whole inlet is subtracted, so the
     inlet's mean mass flow is not perturbed.
 
+### Divergence-free variant
+
+With `solenoidal = true` the fluctuation is the curl of a vector potential,
+the construction [Kempf, Klein & Janicka 2005](../references.md#kempf-2005)
+use for a stream function (`SyntheticInflow::fill_solenoidal`). In the local
+frame $(\xi, \eta, \zeta)$, $\xi$ along the inward normal and $\eta$, $\zeta$
+the transverse axes, Taylor's hypothesis turns time into distance:
+$\partial/\partial\xi = -U_c^{-1}\,\partial/\partial t$.
+
+1. **Potential.** The filtered fields of step 2 are the components of a
+    potential $\mathbf{A}$ (2D: one stream function $\psi$), all filtered with
+    the same kernels, one length $L_d$ per direction.
+2. **Interpolation.** Faces interpolate $\mathbf{A}$ with uniform cubic
+    B-splines in both transverse directions and in time (the planes $m-1$ to
+    $m+2$ around $t$), so $\mathbf{A}$ is twice continuously differentiable
+    and a polynomial inside every cell of the grid in space and time. The
+    B-spline smooths over a variance of $h^2/3$, so the kernel takes
+    $n^2 - \pi/3$ in place of $n^2$ in
+    $\eqref{eq:synthetic-inflow-turbulence-1}$: the integral length stays $n$
+    spacings.
+3. **Curl.** With the derivatives of the B-splines,
+
+    $$
+    \begin{equation}
+    \text{2D: } v_\xi = \frac{\partial\psi}{\partial\eta},\quad v_\eta = -\frac{\partial\psi}{\partial\xi}; \qquad
+    \text{3D: } \mathbf{v} = \nabla\times\mathbf{A}.
+    \label{eq:divergence-free-variant-1}
+    \end{equation}
+    $$
+
+    The mixed derivatives of a polynomial commute, so
+    $\nabla\cdot\mathbf{v} = 0$ at every point and time, to round-off.
+4. **Normalization.** Each component is divided by its standard deviation
+    $\sigma_i$, computed exactly from the kernels: with $S_d$ and $D_d$ the
+    variances of the interpolated field and of its derivative along $d$
+    (from the autocorrelation $\sum_k b_k b_{k+m}$ of the filtered grid
+    values and the B-spline weights, averaged over the position in a cell),
+    $\sigma_\xi^2 = S_\xi (D_\eta S_\zeta + S_\eta D_\zeta)$ and cyclically
+    (2D: $\sigma_\xi^2 = S_\xi D_\eta$, $\sigma_\eta^2 = D_\xi S_\eta$). The
+    components of a Gaussian potential's curl are uncorrelated at a point, and
+    $v_i$'s longitudinal correlation along $i$ is that of $\mathbf{A}$, whose
+    integral is $L_i$. The transverse scales follow from continuity: half
+    the longitudinal one for isotropic 3D turbulence, and an integral of zero
+    in 2D.
+5. **Reynolds stress.** $\eqref{eq:synthetic-inflow-turbulence-2}$ with the
+    Cholesky factor of $\mathbf{R}$ in the local frame, $\xi$ first:
+    $\mathbf{u}' = \mathbf{L}_R\,\mathrm{diag}(\sigma_i^{-1})\,\mathbf{v}$
+    ([Lund, Wu & Squires 1998](../references.md#lund-1998)). When
+    $\mathbf{L}_R\,\mathrm{diag}(\sigma_i^{-1})$ is a multiple of the identity
+    (a uniform isotropic $\mathbf{R}$ and one length in every direction),
+    $\mathbf{u}'$ is divergence-free; otherwise its divergence is that of the
+    rescaling, of the order of the anisotropy. The divergence-free synthetic
+    eddies of [Poletto, Craft & Revell 2013](../references.md#poletto-2013)
+    have the same limit.
+6. **Zero net flux.** The normal fluctuation $\sigma_\xi^{-1} L_{R,\xi\xi} v_\xi$
+    holds no streamwise derivative, so its area mean over the inlet is a sum
+    over the potential's grid values of the plane, as in step 5. On a periodic
+    inlet it is the integral of a transverse derivative over a period, zero up
+    to the faces' quadrature.
+
 ## Modeled walls
 
 A wall with a `wall_model` table takes its shear stress and heat flux from a
@@ -476,9 +536,38 @@ $$
 
 with the cell averages and the centroid $\mathbf{x}_i$. The Coriolis term
 is exact, being linear in the conserved momentum. $\mathbf{a}_c$ is linear
-in $\mathbf{x}$, so the centrifugal terms are exact where the density (or
-the momentum, for the energy) is uniform over the cell, and second order
-otherwise. Gas of uniform density at rest in the frame, with the pressure
+in $\mathbf{x}$, $\mathbf{a}_c(\mathbf{x}) = \mathbf{a}_c(\mathbf{x}_i) + \mathsf{K}\,(\mathbf{x} - \mathbf{x}_i)$
+with the constant symmetric $\mathsf{K} = \lvert\boldsymbol{\Omega}\rvert^2\mathsf{I} - \boldsymbol{\Omega}\boldsymbol{\Omega}^{\mathsf{T}}$,
+so the centrifugal terms of $\eqref{eq:rotating-frame-sources}$ miss exactly
+
+$$
+\begin{equation}
+\mathsf{K}\,\mathbf{M}_{\rho,i}\,\lvert\Omega_i\rvert, \qquad
+\mathsf{K} : \mathsf{M}_{\rho\mathbf{u},i}\,\lvert\Omega_i\rvert, \qquad
+\mathbf{M}_{\rho,i} = \frac{1}{\lvert\Omega_i\rvert}\int_{\Omega_i}(\rho - \bar\rho_i)(\mathbf{x} - \mathbf{x}_i)\,\mathrm{d}V,
+\label{eq:rotating-frame-moments}
+\end{equation}
+$$
+
+the first moments of the density and (as a tensor) of the momentum, which
+vanish where these are uniform over the cell and are $O(h^2)$ otherwise.
+With TENO the momentum and energy sources add $\eqref{eq:rotating-frame-moments}$
+for the cell's central polynomial $\bar U_i + \sum_l c_l\,\big((\mathbf{x} - \mathbf{x}_i)^{\alpha_l} - \overline{(\mathbf{x} - \mathbf{x}_i)^{\alpha_l}}\big)$
+of the conservative variables: $\mathbf{M}_i = \sum_l c_l\,\big(\overline{(\mathbf{x} - \mathbf{x}_i)^{\alpha_l}(\mathbf{x} - \mathbf{x}_i)} - \overline{(\mathbf{x} - \mathbf{x}_i)^{\alpha_l}}\;\overline{\mathbf{x} - \mathbf{x}_i}\big)$,
+with the cells' geometric moments (overbars, means over the cell) computed
+once at setup from the cell quadrature of curved cells, exact for the
+polynomials' degree plus one on straight and curved cells alike. A
+polynomial of order $p$ is within $O(h^p)$ of the field, and
+$\mathbf{x} - \mathbf{x}_i = O(h)$, so the sources are $O(h^{p+1})$, above
+the scheme's own order, where the centroid rule is second order. Troubled
+cells, MUSCL and gas mixtures (whose TENO reconstructs the primitive
+variables) keep $\eqref{eq:rotating-frame-sources}$.
+
+![The frame's momentum and energy sources of a smooth state of varying density and momentum against their exact cell averages: the centroid rule of MUSCL at second order, TENO's polynomial moments at order p + 1, on quadrilaterals and triangles (2D) and hexahedra and tetrahedra (3D)](../images/verification/rotating_frame-light.svg#gh-light-mode-only)
+![The frame's momentum and energy sources of a smooth state of varying density and momentum against their exact cell averages: the centroid rule of MUSCL at second order, TENO's polynomial moments at order p + 1, on quadrilaterals and triangles (2D) and hexahedra and tetrahedra (3D)](../images/verification/rotating_frame-dark.svg#gh-dark-mode-only)
+
+The figure is from the verification manual's
+[rotating frame](../verification/index.md#rotating-frame) studies. Gas of uniform density at rest in the frame, with the pressure
 $p_0 + \rho\,\phi$ ([Governing equations](governing_equations.md#rotating-frame)), is
 then a discrete steady state of TENO of order 3 and above to round-off on
 meshes of hexahedra and quadrilaterals between walls and symmetry planes:

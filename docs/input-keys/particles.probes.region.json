@@ -8,6 +8,8 @@
  "form": "table",
  "references": "regions",
  "set_in": [
+  "examples/cad_regions/input.toml",
+  "examples/couette_dispersion/input.toml",
   "examples/droplet_turbulence/input.toml",
   "examples/particle_vortex/input.toml",
   "examples/tracer_vortex/input.toml"
