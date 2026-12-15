@@ -423,8 +423,17 @@ void Solver::device_step_body() {
         if (L.advanced) s(T) = record.t_end;
     });
     // At the time the step reached: nothing after a rejected step
-    if (particles) particles->inject(step_time_device());
+    if (particles) particles->inject(step_time_device(), state().flow, nccl_exchange);
     settle_injected_particles();
+    if (particles && particles->get_sort_interval() > 0) {
+        const Kokkos::View<uint32_t> due = particle_sort_due;
+        const uint64_t every = particles->get_sort_interval();
+        gated::parallel_for("particle_sort_due", 1, KOKKOS_LAMBDA(const int) {
+            const step_queue::Loop & L = loop();
+            due() = L.advanced && L.step % every == 0;
+        });
+        device_if(due.data(), [&] { particles->sort(); });
+    }
     const uint32_t * const advanced = &step_loop.data()->advanced;
     run_health.ledger.end_step(step_scalars.data() + STEP_DT, advanced);
     if (reacting) {
@@ -1215,6 +1224,7 @@ void Solver::begin_device_steps() {
         statistics.stage_spectra(n_records);
     }
     if (timed_boundaries) boundary_failed = Kokkos::View<double *>("step_boundary_failed", 1);
+    if (particles && particles->get_sort_interval() > 0) particle_sort_due = Kokkos::View<uint32_t>("step_particle_sort_due");
     if (defer_chemistry) {
         chemistry_flush = Kokkos::View<uint32_t *>("step_chemistry_flush", 2);
         allocate_unflushed();
@@ -1361,8 +1371,8 @@ void Solver::begin_device_steps() {
 
 step_queue::Horizon Solver::step_horizon() const {
     step_queue::Horizon h;
-    if (n_steps) h.at_step(*n_steps);
-    if (t_stop) h.at_time(t_stop_reached());
+    if (triggers.limits().n_steps) h.at_step(*triggers.limits().n_steps);
+    if (triggers.limits().t_stop) h.at_time(triggers.t_stop_reached());
     h.at_step(pause_step);
     if (pause_time < std::numeric_limits<rtype>::infinity()) {
         h.at_time(pause_time - precision_tol(1e-9, 1e-5) * Kokkos::abs(pause_time));
@@ -1448,7 +1458,7 @@ void Solver::resume_device_steps() {
 void Solver::post_requests() {
     // Acted on by every rank after the step whose time-step reduction carries it
     poll_control_files();
-    if (t_wall_stop && timer.seconds() >= double(*t_wall_stop)) run_control::request(run_control::WALL_TIME);
+    if (triggers.wall_due(timer.seconds())) run_control::request(run_control::WALL_TIME);
     const int pending = run_control::pending();
     for (int k = 0; k < run_control::N_REQUESTS; k++) requests_posted(k) = (pending >> k) & 1 ? rtype(-1) : rtype(0);
     // Rank 0's wall time, as the host's triggers read it: the reduction's minimum of its negative

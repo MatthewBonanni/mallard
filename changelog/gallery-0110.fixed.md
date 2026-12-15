@@ -1,1 +1,0 @@
-- `mallard check`'s memory breakdown counts flamelet tables and droplet liquid tables as chemistry instead of leaving them unclassified.

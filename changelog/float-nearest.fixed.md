@@ -1,0 +1,1 @@
+- Point clouds with repeated points give the value of the lower-indexed one on GPUs too, and anywhere else multiplies and adds are fused. The tree search had skipped a node holding a tied point when the box distance rounded an ulp above the point's distance.

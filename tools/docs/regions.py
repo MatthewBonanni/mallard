@@ -319,7 +319,7 @@ def smooth_edge(P, args):
     ax.set_ylabel("volume fraction")
     ax.set_xlim(0, 0.6)
     ax.set_ylim(-0.05, 1.18)
-    ax.legend(loc="lower left", fontsize=10)
+    ax.legend(loc="center right", fontsize=10)
     return fig
 
 

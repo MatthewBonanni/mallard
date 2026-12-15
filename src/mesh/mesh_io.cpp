@@ -36,13 +36,38 @@ constexpr uint32_t NO_NODE = ~uint32_t(0);
 constexpr int KEY = N_DIM == 2 ? 2 : 4;
 using FaceKey = std::array<uint32_t, KEY>;
 
+/**
+ * A face's key: its sorted node ids, padded with NO_NODE (triangles in 3D); a
+ * polygon of n > 4 nodes (a polyhedron's face) by its three smallest ids and
+ * NO_NODE - n, which no node id reaches. Polygons with equal keys are told
+ * apart by same_polygon.
+ */
 template <typename Nodes>
 FaceKey face_key(const Nodes & nodes, size_t n) {
     FaceKey key;
     key.fill(NO_NODE);
+    if (n > KEY) {
+        std::vector<uint32_t> sorted(nodes.begin(), nodes.begin() + std::ptrdiff_t(n));
+        std::partial_sort(sorted.begin(), sorted.begin() + KEY - 1, sorted.end());
+        for (size_t k = 0; k + 1 < KEY; k++) key[k] = sorted[k];
+        key[KEY - 1] = NO_NODE - static_cast<uint32_t>(n);
+        return key;
+    }
     for (size_t k = 0; k < n; k++) key[k] = nodes[k];
     std::sort(key.begin(), key.end());  // the NO_NODE padding sorts last
     return key;
+}
+
+/** @brief Whether a key is a polygon's (see face_key): its last entry NO_NODE - n, n > 4. */
+bool is_polygon(const FaceKey & key) {
+    return N_DIM == 3 && key[KEY - 1] != NO_NODE && key[KEY - 1] > NO_NODE - (uint32_t(1) << 20);
+}
+
+/** @brief Whether two polygons have the same nodes (in any order). */
+bool same_polygon(std::vector<uint32_t> a, std::vector<uint32_t> b) {
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    return a == b;
 }
 
 /** @brief "(x, y)" of the centroid of a face's nodes. */
@@ -86,7 +111,7 @@ void Mesh::init_from_connectivity(std::vector<std::array<rtype, N_DIM>> nodes, C
             ordered.nodes.reserve(cells.nodes.size());
             h_global_cell_id.resize(n_cells);
             for (uint32_t c = 0; c < n_cells; c++) {
-                ordered.add(cells[numbered.order[c]]);
+                ordered.append(cells, numbered.order[c]);
                 h_global_cell_id[c] = numbered.order[c];
             }
             cells = std::move(ordered);
@@ -127,13 +152,28 @@ void Mesh::init_from_connectivity(std::vector<std::array<rtype, N_DIM>> nodes, C
     const std::vector<uint32_t> & cell_node_offsets = cells.offsets;
     const std::vector<uint32_t> & cell_nodes = cells.nodes;
 
-    // Local face k of every cell (a "half face"), its nodes ordered outward
-    std::vector<uint32_t> cell_face_offsets(n_cells + 1, 0);
+    // Local face k of every cell (a "half face"), its nodes ordered outward; a polyhedron's half faces
+    // start at polyhedron_start in its faces
+    std::vector<uint32_t> cell_face_offsets(n_cells + 1, 0), polyhedron_start;
     for (uint32_t c = 0; c < n_cells; c++) {
         const uint32_t n = cell_node_offsets[c + 1] - cell_node_offsets[c];
-        cell_face_offsets[c + 1] = cell_face_offsets[c] + (N_DIM == 2 ? n : static_cast<uint32_t>(cell_local_faces(n).size()));
+        const PolyhedronFaces faces = cells.polyhedron(c);
+        uint32_t n_local = N_DIM == 2 ? n : 0;
+        if (N_DIM == 3 && faces.empty()) n_local = static_cast<uint32_t>(cell_local_faces(n).size());
+        for (size_t k = 0; k < faces.size(); k += faces[k] + 1) n_local++;
+        cell_face_offsets[c + 1] = cell_face_offsets[c] + n_local;
     }
     const uint32_t n_half = cell_face_offsets[n_cells];
+    if (!cells.polyhedron_offsets.empty()) {
+        polyhedron_start.assign(n_half, NO_NODE);
+        for (uint32_t c = 0; c < n_cells; c++) {
+            const PolyhedronFaces faces = cells.polyhedron(c);
+            uint32_t h = cell_face_offsets[c];
+            for (size_t k = 0; k < faces.size(); k += faces[k] + 1) {
+                polyhedron_start[h++] = cells.polyhedron_offsets[c] + static_cast<uint32_t>(k);
+            }
+        }
+    }
     std::vector<uint32_t> half_nodes;
     auto half_face = [&](uint32_t c, uint32_t k, std::vector<uint32_t> & face) {
         const uint32_t * cn = &cell_nodes[cell_node_offsets[c]];
@@ -141,9 +181,17 @@ void Mesh::init_from_connectivity(std::vector<std::array<rtype, N_DIM>> nodes, C
         face.clear();
         if constexpr (N_DIM == 2) {
             face = {cn[k], cn[(k + 1) % n]};
+        } else if (!polyhedron_start.empty() && polyhedron_start[cell_face_offsets[c] + k] != NO_NODE) {
+            const uint32_t * f = &cells.polyhedron_faces[polyhedron_start[cell_face_offsets[c] + k]];
+            for (uint32_t i = 1; i <= f[0]; i++) face.push_back(cn[f[i]]);
         } else {
             for (uint8_t i : cell_local_faces(n)[k]) face.push_back(cn[i]);
         }
+    };
+    auto half_of = [&](uint32_t h, std::vector<uint32_t> & face) {
+        const uint32_t c = static_cast<uint32_t>(std::upper_bound(cell_face_offsets.begin(), cell_face_offsets.end(), h) -
+                                                 cell_face_offsets.begin()) - 1;
+        half_face(c, h - cell_face_offsets[c], face);
     };
 
     // Half faces sorted by node set pair up into faces. Faces are numbered in the
@@ -169,6 +217,19 @@ void Mesh::init_from_connectivity(std::vector<std::array<rtype, N_DIM>> nodes, C
                                      "duplicate or overlapping cells. Remove duplicate elements and nodes in the "
                                      "mesh generator (in Gmsh: Coherence Mesh).");
         }
+        if (j - i == 2 && is_polygon(halves[i].first)) {
+            // Polygons: their three smallest nodes and size agree, and so must the rest
+            std::vector<uint32_t> other;
+            half_of(halves[i].second, half_nodes);
+            half_of(halves[i + 1].second, other);
+            keyed(half_nodes);
+            keyed(other);
+            if (!same_polygon(half_nodes, other)) {
+                throw std::runtime_error("Mesh: two polygonal faces at " + centroid_text(nodes, half_nodes) + " and " +
+                                         centroid_text(nodes, other) + " share three nodes but differ, so the mesh "
+                                         "has overlapping cells.");
+            }
+        }
         if (j - i == 2) {
             partner[halves[i].second] = halves[i + 1].second;
             partner[halves[i + 1].second] = halves[i].second;
@@ -180,14 +241,23 @@ void Mesh::init_from_connectivity(std::vector<std::array<rtype, N_DIM>> nodes, C
     }
     // The half face of every boundary face (NO_NODE if none), so the halves can go now
     std::vector<uint32_t> boundary_half(boundary_faces.size(), NO_NODE);
+    std::vector<uint32_t> candidate;
     for (size_t b = 0; b < boundary_faces.size(); b++) {
         const auto & bf = boundary_faces[b];
-        if (bf.nodes.size() > KEY) continue;
+        if (N_DIM == 2 && bf.nodes.size() > KEY) continue;
         half_nodes.assign(bf.nodes.begin(), bf.nodes.end());
         keyed(half_nodes);
         const FaceKey key = face_key(half_nodes, half_nodes.size());
-        const auto it = std::lower_bound(halves.begin(), halves.end(), std::make_pair(key, uint32_t(0)));
-        if (it != halves.end() && it->first == key) boundary_half[b] = it->second;
+        for (auto it = std::lower_bound(halves.begin(), halves.end(), std::make_pair(key, uint32_t(0)));
+             it != halves.end() && it->first == key; ++it) {
+            if (bf.nodes.size() > KEY) {
+                half_of(it->second, candidate);
+                keyed(candidate);
+                if (!same_polygon(candidate, half_nodes)) continue;
+            }
+            boundary_half[b] = it->second;
+            break;
+        }
     }
     release(halves);
     n_faces = n_half - n_pairs;
@@ -371,6 +441,8 @@ void Mesh::allocate_and_fill(std::vector<std::array<rtype, N_DIM>> && nodes, Cel
         std::copy(offsets_in.begin(), offsets_in.end(), h_offsets.data());
         release(offsets_in);
     };
+    h_polyhedron_offsets = std::move(cells.polyhedron_offsets);
+    h_polyhedron_faces = std::move(cells.polyhedron_faces);
     copy_csr(cells.offsets, cells.nodes, nodes_of_cell, offsets_nodes_of_cell, h_nodes_of_cell,
              h_offsets_nodes_of_cell, "nodes_of_cell");
     copy_csr(cell_face_offsets, cell_faces, faces_of_cell, offsets_faces_of_cell, h_faces_of_cell,
@@ -485,6 +557,9 @@ void Mesh::init_from_block(MeshBlock block, const std::vector<PeriodicPair> & pe
     release(block.cell_offsets);
     cells.nodes.assign(block.cell_nodes.begin(), block.cell_nodes.end());
     release(block.cell_nodes);
+    cells.polyhedron_offsets.assign(block.polyhedron_offsets.begin(), block.polyhedron_offsets.end());
+    release(block.polyhedron_offsets);
+    cells.polyhedron_faces = std::move(block.polyhedron_faces);
     std::vector<BoundaryFace> boundary_faces(block.n_faces());
     for (uint64_t f = 0; f < block.n_faces(); f++) {
         boundary_faces[f].nodes.assign(block.face_nodes.begin() + static_cast<std::ptrdiff_t>(block.face_offsets[f]),

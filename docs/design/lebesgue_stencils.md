@@ -152,7 +152,10 @@ builds compiled with each bound (and with $10^{300}$: no criterion, the
 first full-rank stencil of $\lceil f N_r\rceil$ entries, the fixed size of
 TENO on unstructured meshes). The constants are recomputed from each cell's
 stored pseudo-inverse and face points, and must reproduce the kernel's face
-values. The meshes are boxes with symmetry walls on every side: in 3D
+values. The order-4 results are those of the unweighted fit, before order 4
+weighted its rows by the inverse centroid distance (#1136, which changes
+the stencils of tetrahedra only on the lattices: 58 entries instead of 46).
+The meshes are boxes with symmetry walls on every side: in 3D
 $4^3$ blocks of each generated tiling and a jittered Kuhn tetrahedral mesh
 (`jittered_tetrahedral_mesh(4)`), in 2D $10^2$ blocks of quadrilaterals,
 triangles and jittered mixed cells, and a wall-layer transition: four rows of

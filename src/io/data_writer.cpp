@@ -203,29 +203,32 @@ DataWriter::Settings DataWriter::read(const Input & input) {
                               .fix = "List the fields to write, e.g. [\"RHO\", \"U\", \"P\"]"});
         }
     }
-    if (input.contains("series")) {
-        if (input.contains("format") && out.format != DataFormat::VTKHDF) {
-            throw InputError("write_data.series is for format = \"vtkhdf\".");
-        }
+    // Keys that don't apply are tested for unrecorded, so the key catalog lists them only where they apply
+    const auto & given = input.as_table().unobserved();
+    record_when("write_data.series", "format = \"vtkhdf\" (the default with HDF5)");
+    if (out.format && *out.format != DataFormat::VTKHDF) {
+        if (given.contains("series")) throw InputError("write_data.series is for format = \"vtkhdf\".");
+    } else if (contains_optional(input, "series")) {
         out.series = find_value<bool>(input, "series");
     }
     const std::string compression_str = find_value_or<std::string>(input, "compression", "none");
     out.compression =
         find_option(COMPRESSION_TYPES, "write_data.compression", compression_str, line_of(input, "compression"))->second;
-    if (input.contains("chunk_cells")) {
-        if (!restart || out.compression == Compression::NONE) {
-            throw InputError("write_data.chunk_cells is for compressed restart files.");
-        }
+    const bool compressed = out.compression != Compression::NONE;
+    record_when("write_data.chunk_cells", "format = \"restart\" and compression = \"zlib\"");
+    if (!restart || !compressed) {
+        if (given.contains("chunk_cells")) throw InputError("write_data.chunk_cells is for compressed restart files.");
+    } else if (contains_optional(input, "chunk_cells")) {
         out.chunk_cells = find_value<uint64_t>(input, "chunk_cells");
         if (out.chunk_cells == 0) throw InputError("write_data.chunk_cells must be positive.");
     }
-    if (input.contains("relative_error")) {
-        if (restart) {
-            throw InputError("write_data.relative_error: restart files are lossless.");
+    record_when("write_data.relative_error", "compression = \"zlib\", and format is not \"restart\"");
+    if (restart || !compressed) {
+        if (given.contains("relative_error")) {
+            throw InputError(restart ? "write_data.relative_error: restart files are lossless."
+                                     : "write_data.relative_error needs compression = \"zlib\".");
         }
-        if (out.compression == Compression::NONE) {
-            throw InputError("write_data.relative_error needs compression = \"zlib\".");
-        }
+    } else if (contains_optional(input, "relative_error")) {
         out.relative_error = double(find_real(input, "relative_error", dim::none));
         if (!(out.relative_error > 0.0 && out.relative_error < 1.0)) {
             throw InputError("write_data.relative_error must be between 0 and 1.");
@@ -264,6 +267,16 @@ void DataWriter::init(const Input & input,
     mesh_output = settings.mesh_output;
     if (settings.format) {
         format = *settings.format;
+        if (mesh->has_polyhedra() && format != DataFormat::VTU && format != DataFormat::RESTART) {
+            throw InputError({.key = "write_data.format",
+                              .line = line_of(input, "format"),
+                              .message = "= \"" + FORMAT_NAMES.at(format) + "\" holds no polyhedral cells yet, and "
+                                         "this mesh has some (issue #484)",
+                              .fix = "Set format = \"vtu\", or remove format (VTU is then the default)",
+                              .docs = "docs/guide/meshes.md#polyhedral-cells"});
+        }
+    } else if (mesh->has_polyhedra()) {
+        format = DataFormat::VTU;
     } else if (!have_hdf5() || (many_writers && !have_parallel_hdf5())) {
         format = DataFormat::VTU;
         static bool told = false;
@@ -2194,20 +2207,37 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
             for (uint8_t i = N_DIM; i < 3; i++) points.push_back(static_cast<rtype>(0.0));
         }
         vtu_points = points.size() / 3;
-        std::vector<int64_t> connectivity, offsets;
+        std::vector<int64_t> connectivity, offsets, faces, face_offsets;
         std::vector<uint8_t> types;
         int64_t cell_offset = 0;
         for (uint32_t k = 0; k < n_out; k++) {
             const uint32_t i = subset ? subset_cells[k] : owned_by_id[k];
             const uint32_t n_nodes = mesh->h_n_nodes_of_cell(i);
+            const PolyhedronFaces polyhedron = mesh->h_polyhedron(i);
             for (uint32_t j = 0; j < n_nodes; j++) {
-                connectivity.push_back(point_of[mesh->h_node_of_cell(i, vtk_local_node(n_nodes, j))]);
+                const uint32_t local = polyhedron.empty() ? vtk_local_node(n_nodes, j) : j;
+                connectivity.push_back(point_of[mesh->h_node_of_cell(i, local)]);
             }
             cell_offset += n_nodes;
             offsets.push_back(cell_offset);
-            types.push_back(vtk_cell_type(N_DIM, n_nodes));
+            types.push_back(polyhedron.empty() ? vtk_cell_type(N_DIM, n_nodes) : VTK_POLYHEDRON);
+            if (!mesh->has_polyhedra()) continue;
+            // VTU polyhedra: each one's face count, then each face's size and points, ending at its face offset
+            if (!polyhedron.empty()) {
+                const auto list = polyhedron_face_list(polyhedron);
+                faces.push_back(static_cast<int64_t>(list.size()));
+                for (const auto & face : list) {
+                    faces.push_back(static_cast<int64_t>(face.size()));
+                    for (const uint32_t j : face) faces.push_back(point_of[mesh->h_node_of_cell(i, j)]);
+                }
+            }
+            face_offsets.push_back(polyhedron.empty() ? -1 : static_cast<int64_t>(faces.size()));
         }
         arrays = {as_bytes(points), as_bytes(connectivity), as_bytes(offsets), as_bytes(types)};
+        if (mesh->has_polyhedra()) {
+            arrays.push_back(as_bytes(faces));
+            arrays.push_back(as_bytes(face_offsets));
+        }
         if (zlib) {
             for (auto & array : arrays) array = vtu_zlib_array(array.data(), array.size(), io_threads);
         }
@@ -2278,6 +2308,10 @@ void DataWriter::write_vtu(const std::string & filename, const Block & block, Va
     data_array("Int64", "connectivity", 1, appended_size(0, &arrays[1]));
     data_array("Int64", "offsets", 1, appended_size(0, &arrays[2]));
     data_array("UInt8", "types", 1, appended_size(0, &arrays[3]));
+    if (arrays.size() > 4) {
+        data_array("Int64", "faces", 1, appended_size(0, &arrays[4]));
+        data_array("Int64", "faceoffsets", 1, appended_size(0, &arrays[5]));
+    }
     out << "      </Cells>\n";
     out << "    </Piece>\n";
     out << "  </UnstructuredGrid>\n";

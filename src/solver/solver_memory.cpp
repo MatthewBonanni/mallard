@@ -55,7 +55,7 @@ void Solver::allocate_memory() {
         vortex_fields = Kokkos::View<rtype **>("vortex_fields", mesh->n_cells, N_DIM == 2 ? 1 : 3);
         h_vortex_fields = pinned_mirrors(vortex_fields);
     }
-    derived_settings = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous());
+    derived_settings = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous(), frame);
     derived_selection = {};
     for (uint8_t f = 0; f < derived::N_FIELDS; f++) {
         const auto field = static_cast<derived::Field>(f);
@@ -96,6 +96,10 @@ void Solver::allocate_memory() {
         if (double_flux) frozen_thermo = Kokkos::View<rtype *[2]>("frozen_thermo", mesh->n_cells);
         if (hybrid_flux && hybrid_two_point == TwoPointFlux::PEP && !double_flux) {
             cell_epsilon = Kokkos::View<rtype **, Kokkos::LayoutRight>("cell_epsilon", mesh->n_cells, n_species);
+        }
+        if (hybrid_flux && hybrid_two_point == TwoPointFlux::GOUASMI) {
+            cell_entropy = Kokkos::View<rtype **, Kokkos::LayoutRight>("cell_entropy", mesh->n_cells, 2 * n_species + 2);
+            face_central = Kokkos::View<rtype *[2]>("face_central", mesh->n_faces);
         }
         if (auto * teno = dynamic_cast<TENO *>(face_reconstruction.get())) {
             cell_molar_mass = Kokkos::View<rtype *>("cell_molar_mass", mesh->n_cells);

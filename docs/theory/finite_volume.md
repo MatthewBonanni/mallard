@@ -9,7 +9,7 @@ TENO-E), the low-Mach correction of those states and the cell gradients of
 the viscous terms. The numerical fluxes are in [Numerical fluxes](fluxes.md) and
 the time integration in [Time integration](time_integration.md). Usage:
 [Numerics](../guide/numerics.md); measured stability and accuracy limits:
-[Numerical methods](../numerics/overview.md).
+[Numerical studies](../numerics/overview.md).
 
 ## Semi-discrete equations
 
@@ -173,6 +173,11 @@ neighbors make weakly limited MUSCL unstable, and cells on characteristic
 boundaries, whose zero-gradient ghosts would halve outgoing waves, use the
 linear fit over their vertex neighbors instead (the same fit as eq. $\eqref{eq:muscl-2}$
 over the vertex-neighbor stencil of [below](#gradients-for-the-viscous-terms)).
+A 1% acoustic pulse grows without bound in a box of generated tetrahedra
+with symmetry walls, and in a Delaunay tetrahedral mesh, with the face
+neighbors. Vertex neighbors are not used everywhere because their one-sided
+stencils at boundaries break the exact one-dimensionality of flows along
+aligned quadrilaterals.
 
 **Limiters.** With $\Delta_{-} = \nabla W_i\cdot(\mathbf{x}_f - \mathbf{x}_i)$
 at each face centroid and $\Delta_{\max}$, $\Delta_{\min}$ the largest and
@@ -327,7 +332,12 @@ $$
 whose pseudo-inverse $\mathbf{P}$ is computed once, at start-up, by
 Householder QR after column equilibration; a stencil whose equilibrated
 $\mathbf{R}$ factor has a diagonal ratio above `max_condition` ($10^8$) is
-rejected. Cell averages of monomials are integrated exactly (polygon or
+rejected. At order 4 the rows are weighted by the inverse centroid distance
+$h_i/\lVert\mathbf{x}_s - \mathbf{x}_i\rVert$, $\mathbf{P} = (\mathbf{W}\mathbf{A})^{+}\mathbf{W}$,
+which damps the slow growth of long acoustic waves that the unweighted
+degree-3 fits leave on lattices of triangles and tetrahedra
+([TENO-E details](../numerics/teno_e.md#central-stencil)); the other orders
+fit unweighted. Cell averages of monomials are integrated exactly (polygon or
 tetrahedral decompositions, or the cone rules of curved cells; in 3D from
 central moments shifted binomially). Axisymmetric runs fit r-weighted
 averages.
@@ -595,7 +605,7 @@ $\gamma$, and $M_\mathrm{cut}$ = `[numerics] low_mach_cutoff` (default 0.1;
 1 disables the correction). Density, pressure and the Riemann solver are
 unchanged, and supersonic faces ($z = 1$) are untouched. It applies at
 interior faces and at characteristic boundaries. Its motivation and
-measured effects: [Numerical methods](../numerics/overview.md#low-mach-correction).
+measured effects: [Numerical studies](../numerics/overview.md#low-mach-correction).
 
 ## Gradients for the viscous terms
 
@@ -639,6 +649,77 @@ $[\mathbf{u}, T, X_1,\dots,X_{N_s}]$ directly, with the wall velocity at
 viscous walls and the prescribed $T$ and $X_k$ at `inlet_state` boundaries
 (the cell's own values elsewhere). The face gradients built from these are
 in [Numerical fluxes](fluxes.md#viscous-fluxes).
+
+## Polyhedral cells
+
+Polyhedra ([Meshes](../guide/meshes.md#polyhedral-cells)) have no reference
+element: their geometry comes from the decomposition that defines every 3D
+cell's (`cell_tetrahedra`, `Mesh::compute_geometry`; [design
+notes](../design/polyhedra.md)). A face of nodes
+$\mathbf{x}_1, \dots, \mathbf{x}_n$ (cyclic, $\mathbf{x}_{n+1} = \mathbf{x}_1$),
+planar or not, is the fan of triangles around its vertex average
+$\mathbf{c}_f = \frac{1}{n}\sum_k \mathbf{x}_k$, with area vector and centroid
+
+$$
+\begin{equation}
+\mathbf{A}_f = \sum_k \mathbf{a}_k, \quad
+\mathbf{a}_k = \tfrac{1}{2}(\mathbf{x}_k - \mathbf{c}_f)\times(\mathbf{x}_{k+1} - \mathbf{c}_f), \qquad
+\mathbf{x}_f = \frac{\sum_k w_k\,(\mathbf{c}_f + \mathbf{x}_k + \mathbf{x}_{k+1})/3}{\sum_k w_k}, \quad
+w_k = \mathbf{a}_k\cdot\frac{\mathbf{A}_f}{\lvert\mathbf{A}_f\rvert}.
+\label{eq:polyhedral-cells-1}
+\end{equation}
+$$
+
+$\mathbf{A}_f = \tfrac{1}{2}\sum_k \mathbf{x}_k\times\mathbf{x}_{k+1}$ whatever the
+center, so the two cells of a face see the same vector, and the faces of a
+cell sum to zero. The cell, with vertex average $\mathbf{o}$ and its faces
+ordered outward, is the union of the tetrahedra
+$(\mathbf{o}, \mathbf{c}_f, \mathbf{x}_k, \mathbf{x}_{k+1})$ of all its faces' fans:
+
+$$
+\begin{equation}
+V = \sum_{f,k} V_{f,k}, \quad
+V_{f,k} = \tfrac{1}{6}(\mathbf{c}_f - \mathbf{o})\cdot\left[(\mathbf{x}_k - \mathbf{o})\times(\mathbf{x}_{k+1} - \mathbf{o})\right], \qquad
+\mathbf{x}_c = \frac{1}{V}\sum_{f,k} V_{f,k}\,\frac{\mathbf{o} + \mathbf{c}_f + \mathbf{x}_k + \mathbf{x}_{k+1}}{4}.
+\label{eq:polyhedral-cells-2}
+\end{equation}
+$$
+
+By the divergence theorem, $V = \frac{1}{3}\oint(\mathbf{x} - \mathbf{o})\cdot\mathbf{n}\,\mathrm{d}S$
+over the triangulated surface for any $\mathbf{o}$, and likewise for the
+first moments, so eq. $\eqref{eq:polyhedral-cells-2}$ is exact for any closed
+polyhedron, convex or not: tetrahedra that reach outside a non-convex cell
+have negative $V_{f,k}$ and cancel. For tetrahedra, pyramids, prisms and
+hexahedra this is the decomposition Mallard always used, so mixed meshes stay
+closed. Cell averages of initial conditions integrate over the same
+tetrahedra.
+
+First order and MUSCL need nothing more: the least-squares gradients over
+face or vertex neighbors, the limiters and the viscous gradients of
+eq. $\eqref{eq:gradients-for-the-viscous-terms}$ use only centroids, volumes,
+face vectors and neighbors. On a snappyHexMesh-like mesh (blocks of a
+checkerboard, every other one split into 8 hexahedra, the others polyhedra of
+26 nodes and 24 faces, with the faces warped by a smooth map of the nodes),
+advecting a periodic density wave with RK4 converges as on hexahedra and
+tetrahedra of the same block size $1/n$:
+
+| $n$ | polyhedra, MUSCL | order | hexahedra, MUSCL | order | tetrahedra, MUSCL | order | polyhedra, first order | order |
+|---|---|---|---|---|---|---|---|---|
+| 4 | 7.72e-2 | | 5.88e-2 | | 7.04e-2 | | 1.42e-1 | |
+| 8 | 2.41e-2 | 1.68 | 2.65e-2 | 1.15 | 2.40e-2 | 1.55 | 1.21e-1 | 0.23 |
+| 16 | 5.83e-3 | 2.05 | 5.46e-3 | 2.28 | 5.04e-3 | 2.25 | 7.64e-2 | 0.66 |
+| 32 | 1.43e-3 | 2.02 | 1.13e-3 | 2.27 | 1.02e-3 | 2.30 | 4.26e-2 | 0.84 |
+
+Max density error at $t = 1/4$ (`PeriodicAdvection3D` in `test/periodic3d_test.cpp`,
+`limiter = "none"`); $n$ is blocks per side for polyhedra (4.5 $n^3$ cells:
+147,456 at $n = 32$), cells per side for hexahedra ($n^3$) and cubes of 6
+tetrahedra ($6n^3$).
+
+![A polyhedron's tetrahedra, and the convergence of first order and MUSCL on polyhedra, hexahedra and tetrahedra](../images/theory/polyhedra-light.svg#gh-light-mode-only)
+![A polyhedron's tetrahedra, and the convergence of first order and MUSCL on polyhedra, hexahedra and tetrahedra](../images/theory/polyhedra-dark.svg#gh-dark-mode-only)
+
+TENO-E does not run on polyhedra yet: its moments, sector stencils and face
+quadrature are written for the standard types.
 
 ## Axisymmetric cells
 

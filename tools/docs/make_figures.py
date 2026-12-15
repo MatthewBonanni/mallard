@@ -18,6 +18,7 @@ Each module's figures are drawn by one call below, in alphabetical order.
 import argparse
 import sys
 
+import ash_plume
 import axisymmetric_curved
 import boundary_coordinates
 import boundary_data
@@ -30,6 +31,7 @@ import domains
 import effective_resolution
 import entropy_flux
 import flamelet
+import flamelet_fpi
 import geometry
 import gui_mockups
 import high_order_cost
@@ -42,17 +44,22 @@ import limiter_frames
 import limiters
 import liquid_library
 import mesh_fields
+import particle_clustering
 import particle_coupling
+import particle_dispersion
 import particle_evaporation
 import particle_injection
 import particle_lagrangian
 import particle_output
 import particles
+import polyhedra
 import post_flame
+import post_signal
 import precursor_inflow
 import pressure_equilibrium
 import probes
 import python
+import python_read
 import regions
 import rotating_frame
 import run_report
@@ -78,6 +85,7 @@ def main():
     ap.add_argument("--mallard3d", help="3D Mallard executable, for the 3D region, probe and mesh-field figures")
     ap.add_argument("--mpirun", default="mpirun")
     args = ap.parse_args()
+    ash_plume.figures()
     axisymmetric_curved.figures()
     boundary_coordinates.figures(args.mallard, args.mallard3d)
     boundary_data.figures()
@@ -87,6 +95,7 @@ def main():
     effective_resolution.figures()
     entropy_flux.figures()
     flamelet.figures()
+    flamelet_fpi.figures()
     geometry.figures(args.mallard, args.mallard3d)
     gui_mockups.figures()
     high_order_cost.figures()
@@ -97,15 +106,20 @@ def main():
     limiter_frames.figures()
     limiters.figures()
     liquid_library.figures()
+    particle_clustering.figures()
     particle_coupling.figures(args.mallard)
+    particle_dispersion.figures(args.mallard)
     particle_evaporation.figures(args.mallard)
     particle_injection.figures(args.mallard)
     particle_lagrangian.figures(args.mallard)
     particle_output.figures(args.mallard)
     particles.figures(args.mallard)
+    polyhedra.figures()
     post_flame.figures()
+    post_signal.figures()
     precursor_inflow.figures()
     pressure_equilibrium.figures()
+    python_read.figures()
     rotating_frame.figures()
     scaling.figures()
     schematics.figures()

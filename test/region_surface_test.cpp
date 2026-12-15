@@ -336,6 +336,51 @@ TEST(RegionSurfaceTest, UnitsAndTransformsPlaceTheSurface) {
     }
 }
 
+TEST(RegionSurfaceTest, UnitsTheFileStatesNeedNoUnitsKey) {
+    // The box in millimeters (OBJ: inches), stated in a binary STL header, an ASCII STL solid line or an OBJ
+    // comment, placed as with units given
+    std::vector<Tri> mm = cube(LO, HI);
+    for (Tri & t : mm) {
+        for (Vec & x : t) {
+            for (double & v : x) v *= 1000.0;
+        }
+    }
+    std::string binary = stl_binary(mm);
+    const std::string header = "nozzle UNITS=mm";
+    binary.replace(0, header.size(), header);
+    std::string ascii = stl_ascii(mm);
+    ascii.replace(0, ascii.find('\n'), "solid part units: millimeters");
+    std::ostringstream obj;
+    obj.precision(17);
+    obj << "# exported\n# Units = inches\n";
+    for (int c = 0; c < 8; c++) {
+        obj << "v " << ((c & 1) ? HI[0] : LO[0]) / 0.0254 << " " << ((c & 2) ? HI[1] : LO[1]) / 0.0254 << " "
+            << ((c & 4) ? HI[2] : LO[2]) / 0.0254 << "\n";
+    }
+    const int faces[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    for (const auto & f : faces) obj << "f " << f[0] + 1 << " " << f[1] + 1 << " " << f[2] + 1 << " " << f[3] + 1 << "\n";
+    const std::string files[3][2] = {{"stl", file("stated_binary.stl", binary)},
+                                     {"stl", file("stated_ascii.stl", ascii)},
+                                     {"obj", file("stated.obj", obj.str())}};
+    const region::Region box = read(box_region());
+    for (const auto & [type, path] : files) {
+        const region::Region stated = read("{type = \"" + type + "\", file = \"" + path + "\"}");
+        for (const Vec & x : random_points(500, -0.3, 1.3, 4)) {
+            EXPECT_NEAR(stated.distance(x.data()), box.distance(x.data()), 1e-12) << path;
+        }
+    }
+    // A units key that agrees is accepted, one that differs is an error, and a header whose unit is not a length
+    // states none
+    EXPECT_EQ(error_of("{type = \"stl\", file = \"" + files[1][1] + "\", units = \"mm\"}"), "");
+    EXPECT_NE(error_of("{type = \"stl\", file = \"" + files[1][1] + "\", units = \"m\"}")
+                  .find("is \"m\", but " + files[1][1] + " states its units are \"mm\""),
+              std::string::npos);
+    std::string vague = stl_ascii(mm);
+    vague.replace(0, vague.find('\n'), "solid part units: none");
+    EXPECT_NE(error_of("{type = \"stl\", file = \"" + file("vague.stl", vague) + "\"}").find("does not state"),
+              std::string::npos);
+}
+
 TEST(RegionSurfaceTest, CavitiesAndSeparateBodiesAreTheirsWhateverTheFilesOrientation) {
     // A box with a box-shaped cavity, both facing out in the file, and a second body beside it
     const double z0 = N_DIM == 3 ? 0.1 : -1.0, z1 = N_DIM == 3 ? 0.6 : 1.0;
