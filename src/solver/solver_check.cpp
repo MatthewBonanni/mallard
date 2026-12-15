@@ -899,8 +899,8 @@ void Solver::check_sizing(CheckReport & r, const CheckOptions & options) const {
 }
 
 void Solver::check_cost(CheckReport & r, const CheckOptions & options, memory::Tracker & tracker) {
-    r.t_stop = t_stop ? static_cast<double>(*t_stop) : 0.0;
-    r.n_steps = n_steps.value_or(0);
+    r.t_stop = triggers.limits().t_stop ? static_cast<double>(*triggers.limits().t_stop) : 0.0;
+    r.n_steps = triggers.limits().n_steps.value_or(0);
     double step_measured = 0.0;
     if (options.steps > 0) {
         calc_dt();
@@ -1126,6 +1126,7 @@ void Solver::check_settings(CheckReport & r) const {
         }
     }
     const double t0 = static_cast<double>(t);
+    const std::optional<rtype> & t_stop = triggers.limits().t_stop;
     const double t_end = t_stop ? static_cast<double>(*t_stop) : std::numeric_limits<double>::infinity();
     for (size_t i = 0; i < triggers.size(); i++) {
         const Triggers::Trigger & trigger = triggers[i];
@@ -1188,10 +1189,11 @@ void Solver::check_particles(CheckReport & r) {
         j.mean_diameter = info.mean_diameter;
         j.sauter_diameter = info.sauter_diameter;
         double run_end = std::numeric_limits<double>::infinity();
-        if (t_stop) {
-            run_end = static_cast<double>(*t_stop);
-        } else if (!use_cfl && n_steps) {
-            run_end = static_cast<double>(t) + static_cast<double>(*n_steps) * static_cast<double>(dt_fixed);
+        const Triggers::Limits & limits = triggers.limits();
+        if (limits.t_stop) {
+            run_end = static_cast<double>(*limits.t_stop);
+        } else if (!use_cfl && limits.n_steps) {
+            run_end = static_cast<double>(t) + static_cast<double>(*limits.n_steps) * static_cast<double>(dt_fixed);
         }
         const double stop = std::fmin(info.end, run_end);
         const double from = std::fmax(info.start, static_cast<double>(t));

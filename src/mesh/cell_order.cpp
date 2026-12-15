@@ -214,7 +214,7 @@ LocalityOrder locality_order(const CellNumbering & numbering, const std::vector<
         for (uint32_t c = 0; c < n_owned; c++) {
             if (near[c]) continue;
             interior.push_back(c);
-            interior_cells.add(cells[c]);
+            interior_cells.append(cells, c);
         }
         result.blocks = structured_blocks(interior_cells, result.n_interior, 2 * numbering.layers + 1, block_cells, node_key);
         for (uint32_t & c : block_cells) c = interior[c];
