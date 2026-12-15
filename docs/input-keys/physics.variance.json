@@ -14,5 +14,10 @@
   "tools/dev/catalog_inputs/3d/flamelet_tfles.toml",
   "tools/dev/catalog_inputs/3d/flamelet_transported.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "algebraic",
+  "none",
+  "transported"
+ ]
 }

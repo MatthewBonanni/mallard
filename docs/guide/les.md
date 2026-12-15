@@ -38,10 +38,10 @@ budget = true              # model vs numerical dissipation in integrals.csv
 
 *Used in:*
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
-[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
+[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 The `les` [preset](numerics.md#presets), second order (MUSCL), is the setup of the `channel_les`
@@ -60,10 +60,10 @@ model = "wale"     # sigma (default in 3D), wale, vreman or smagorinsky
 
 *Used in:*
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
-[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
+[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles)
 and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | `model` | Eddy viscosity vanishes for | Use |
