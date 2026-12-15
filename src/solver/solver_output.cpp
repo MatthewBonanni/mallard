@@ -52,7 +52,7 @@ void Solver::read_output() {
         find_value<double>(input.at("output"), "steady_residual");
         find_value_or<uint64_t>(input, "output", "stall_steps", 10000);
     }
-    const derived::Settings on_request = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous());
+    const derived::Settings on_request = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous(), frame);
     for (uint8_t f = 0; f < derived::N_FIELDS; f++) {
         if (writes_variable(input, derived::FIELDS[f].name)) on_request.require(static_cast<derived::Field>(f), input);
     }
