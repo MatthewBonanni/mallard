@@ -349,7 +349,8 @@ std::vector<std::string> Solver::init_fields(const Input & input_in) {
     deprecated_keys = input_upgrade::apply(input);
     preset = numerics_preset::apply(input);
     init_physics();
-    derived_settings = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous());
+    read_frame();
+    derived_settings = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous(), frame);
     // In the order of register_data
     std::vector<std::string> names(CONSERVATIVE_NAMES.begin(), CONSERVATIVE_NAMES.end());
     for (const auto & s : species_names) names.push_back("RHOY_" + s);

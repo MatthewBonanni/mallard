@@ -380,12 +380,14 @@ void place_faces(const std::vector<uint64_t> & position, Records && faces, uint6
  *        faces, by their position in the file (face_ids), corners (records)
  *        and one or two cells (-1: none), go to the ranks whose cells they
  *        bound, each cell its corners from its faces in file order
- *        (cell_corners). Frees the faces once sent, as 32-bit words if every
- *        cell, face id and node fits. Throws, naming source, for a face of a
- *        cell past n_cells (collective).
+ *        (cell_corners), or with polyhedra, a cell of any other shape as a
+ *        polyhedron (cell_of_faces). Frees the faces once sent, as 32-bit
+ *        words if every cell, face id and node fits. Throws, naming source,
+ *        for a face of a cell past n_cells (collective).
  */
 void cells_of_faces(uint64_t n_cells, std::vector<uint64_t> && face_ids, Records && faces,
-                    std::vector<std::array<int64_t, 2>> && face_cells, const std::string & source, MeshBlock & block);
+                    std::vector<std::array<int64_t, 2>> && face_cells, const std::string & source, MeshBlock & block,
+                    bool polyhedra = false);
 
 } // namespace parallel_read
 
