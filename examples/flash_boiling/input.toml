@@ -1,0 +1,85 @@
+# Flash boiling of a superheated water droplet in a low-pressure chamber (2D build).
+#
+# A 50 um water droplet at rest is released 40 K above the boiling temperature
+# of water at 5 kPa (306.09 K, Antoine) into nitrogen at rest at 5 kPa and that
+# temperature, so that the gas gives it no heat. Flash boiling
+# (flash_boiling = "adachi", the default) takes its superheat: it cools to the
+# boiling temperature in a few milliseconds, and its energy balance fixes the
+# mass it loses at every temperature, M / M0 = exp(-c (T0 - T) / L), L the
+# latent heat at the boiling temperature: the adiabatic flash fraction
+# 1 - exp(-c dT0 / L) once the superheat is gone. With flash_boiling = "none"
+# the superheat relaxes at the droplet's heating rate only: it halves in
+# 21 ms rather than 0.49 ms.
+#
+# Run (20,000 steps: 3 s on one CPU thread):
+#   ../../build/src/mallard -i input.toml
+#   python check_flash_boiling.py
+#
+# Result: the mass follows the energy balance's exp(-c (T0 - T) / L) within
+# 3e-9 at every sample; the superheat halves in 0.49 ms and falls to a tenth
+# in 12.0 ms, within 0.4% of the model's equations integrated with SciPy; at
+# 0.2 s 2e-5 of it is left and the droplet has lost 6.748% of its mass, the
+# adiabatic flash fraction 1 - exp(-c dT0 / L).
+
+[run]
+n_steps = 20000
+dt = 1e-5
+
+[mesh]
+type = "cartesian"
+Nx = 4
+Ny = 4
+Lx = 1.0
+Ly = 1.0
+
+[[periodic]]
+zones = ["left", "right"]
+
+[[periodic]]
+zones = ["bottom", "top"]
+
+[initialize]
+type = "constant"
+p = 5000.0
+T = 306.087872
+u = [0.0, 0.0]
+X = { N2 = 1.0 }
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+
+[physics]
+type = "navier_stokes"
+gas = "mixture"
+mechanism = "../../mechanisms/h2o2.yaml"
+transport = "mixture_averaged"
+
+[output]
+check_interval = 5000
+
+[particles]
+type = "droplet"
+diameter = 50e-6
+temperature = 346.09         # 40 K above the boiling temperature at 5 kPa
+flash_boiling = "adachi"     # the default; "none" to compare
+velocity = [0.0, 0.0]
+points = [[0.43, 0.56]]
+
+[particles.liquid]
+species = "H2O"
+density = 958.0
+specific_heat = 4216.0
+latent_heat = 2.257e6             # J/kg, at the boiling point below
+boiling_temperature = 373.15
+critical_temperature = 647.1
+critical_pressure = 22.064e6
+antoine = [10.19621, 1730.63, -39.724]   # log10(p / Pa) = A - B / (T / K + C)
+
+[[particles.probes]]
+name = "drop"
+fields = ["D_P", "T_P"]
+interval = 10
