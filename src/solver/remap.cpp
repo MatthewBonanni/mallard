@@ -729,10 +729,9 @@ Request read_request(const Input & input) {
         throw not_accepted(init, "initialize.limiter", limiter, {"bounds", "none"});
     }
     r.options.limit = limiter == "bounds";
+    record_options("initialize.time", {"file", "zero"});
     const std::string time = find_value_or<std::string>(init, "time", "file");
-    if (time != "file" && time != "zero") {
-        throw InputError("initialize.time = \"" + time + "\" is not one of: file, zero.");
-    }
+    if (time != "file" && time != "zero") throw not_accepted(init, "initialize.time", time, {"file", "zero"});
     r.zero_time = time == "zero";
     r.source_input.as_table()["mesh"] = init.at("mesh");
     if (init.contains("periodic")) {

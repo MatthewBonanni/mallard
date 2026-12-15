@@ -7,5 +7,9 @@
  ],
  "docs": "docs/input.md#type--remap",
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "values": [
+  "file",
+  "zero"
+ ]
 }
