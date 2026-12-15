@@ -204,8 +204,25 @@ std::vector<double> Solver::mass_flow_inlet_fluxes(const BoundaryEntry & entry, 
     return value;
 }
 
+void Solver::prepare_inflows(const rtype t_eval) {
+    // Stages of the host's step run from its start t, not in order of time
+    const double a = std::min(double(t), double(t_eval)), b = std::max(double(t), double(t_eval));
+    for (auto & inflow : inflows) inflow->prepare(a, b - a);
+}
+
+double Solver::prepare_inflows_ahead() {
+    // The device stops after the first step that ends past the limit, so the planes reach one step beyond it: three
+    // of the last step, or of the CFL number's, allow for its growth until then
+    const double step_dt = std::max(double(dt), use_cfl ? double(cfl) * double(dt_cfl1) : double(dt_fixed));
+    const double reach = 3.0 * step_dt;
+    double limit = std::numeric_limits<double>::infinity();
+    for (auto & inflow : inflows) limit = std::min(limit, inflow->prepare(double(t), reach) - reach);
+    return limit;
+}
+
 void Solver::update_inflow(rtype t_eval, rtype c) {
     if ((inflows.empty() && timed_inlets.empty()) || t_eval == t_inflow) return;
+    if (!recording_step) prepare_inflows(t_eval);
     // Timed means first: the fluctuations of their inlets are superposed on them
     set_stage_time(t_eval, c);
     timed_inlets.fill(stage_time, boundary_data.char_target);
