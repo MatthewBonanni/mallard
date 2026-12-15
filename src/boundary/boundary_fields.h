@@ -190,7 +190,8 @@ struct VectorKey {
  *        inlet_state, farfield and walls, given as components or as a speed
  *        along a direction; p and T of inlet_state (whose velocity with nscbc
  *        is InletProfile's) and farfield; p0 and T0 of inlet_stagnation;
- *        mass_flux (a number or a vector) and T of inlet_mass_flow; T of
+ *        mass_flux (a number or a vector) and T of inlet_mass_flow, mass_flux
+ *        of outlet_mass_flow; T of
  *        wall_isothermal, q of wall_heat_flux and p of outlet_pressure.
  */
 class BoundaryFields {

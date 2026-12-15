@@ -466,6 +466,7 @@ struct ViscousFluxFunctor {
             } else if (boundaries.face_image_face(i_face) >= 0) {
                 interior_face(static_cast<uint32_t>(boundaries.face_image_face(i_face)), q_f, g_f);
             } else if (bc.type == BoundaryType::OUTLET_EXTRAPOLATION || bc.type == BoundaryType::OUTLET_PRESSURE ||
+                       bc.type == BoundaryType::OUTLET_MASS_FLOW ||
                        bc.type == BoundaryType::FARFIELD ||
                        bc.type == BoundaryType::PARTITION || bc.is_characteristic()) {
                 // Zero normal derivatives across transmissive and outflow boundaries

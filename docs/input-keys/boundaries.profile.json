@@ -1,5 +1,5 @@
 {
- "description": "(`inlet_mass_flow`, with `mdot`) Shape of the mass flux along the inlet, an expression of `x`, `y`, `z`, `t`, non-negative, rescaled to `mdot` at every stage (default uniform)",
+ "description": "(`inlet_mass_flow`, `outlet_mass_flow`, with `mdot`) Shape of the mass flux along the boundary, an expression of `x`, `y`, `z`, `t`, non-negative, rescaled to `mdot` at every stage (default uniform)",
  "dims": [
   2
  ],
@@ -20,5 +20,5 @@
   "examples/channel_inlet/input.toml",
   "examples/channel_inlet_data/input.toml"
  ],
- "when": "type = \"inlet_mass_flow\""
+ "when": "type = \"inlet_mass_flow\" or \"outlet_mass_flow\""
 }

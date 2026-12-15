@@ -1,5 +1,5 @@
 {
- "description": "(`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the flow's direction; not with `mdot`",
+ "description": "(`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the flow's direction; (`outlet_mass_flow`) `rho u` out of the domain, a number; not with `mdot`",
  "dimension": "mass flux (kg m^-2 s^-1)",
  "dims": [
   2
@@ -22,5 +22,5 @@
   "examples/pulsed_jet/input.toml"
  ],
  "type": "number",
- "when": "type = \"inlet_mass_flow\""
+ "when": "type = \"inlet_mass_flow\" or \"outlet_mass_flow\""
 }

@@ -56,6 +56,7 @@ RULES = {
         ("wall_adiabatic", None), ("wall_isothermal", None),
         ("wall_heat_flux", None),
         ("inlet_state", None), ("inlet_stagnation", None), ("inlet_mass_flow", None), ("outlet_pressure", None),
+        ("outlet_mass_flow", "no example yet"),
         ("outlet_extrapolation", None), ("farfield", None), ("symmetry", None), ("dirichlet", None)]},
     ("boundary_conditions.md", "### Wall models (`wall_model`)"):
         (lambda t: any("wall_model" in b for b in boundaries(t)), None),

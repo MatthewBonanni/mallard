@@ -108,6 +108,7 @@
   "inlet_stagnation",
   "inlet_state",
   "outlet_extrapolation",
+  "outlet_mass_flow",
   "outlet_pressure",
   "symmetry",
   "wall_adiabatic",

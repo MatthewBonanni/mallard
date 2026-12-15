@@ -88,6 +88,7 @@ where = "x >= 1/6"
 | [`inlet_stagnation`](#inlet_stagnation) | inlet | `p0`, `T0` | `nscbc`, composition | Subsonic inflow from a plenum: the mass flow follows from the flow |
 | [`inlet_mass_flow`](#inlet_mass_flow) | inlet | `mass_flux` or `mdot`, `T` | `nscbc`, composition | Subsonic inflow at a fixed mass flow, whatever the inlet density |
 | [`outlet_pressure`](#outlet_pressure) | outlet | `p` | `average` or `nscbc`, `backflow` | Subsonic outlet at pressure `p` |
+| [`outlet_mass_flow`](#outlet_mass_flow) | outlet | `mass_flux` or `mdot` | — | Subsonic outlet at a fixed mass flow (bleeds, duct splits): the pressure follows from the flow |
 | [`outlet_extrapolation`](#outlet_extrapolation) | outlet | — | — | Transmissive: supersonic outflow, or waves leaving a box |
 | [`farfield`](#farfield) | far field | `u`, `p`, `T` | — | Free stream around a body: inflow, outflow and tangential flow |
 | [`symmetry`](#symmetry) | symmetry | — | — | Slip wall, symmetry plane, axis of axisymmetric runs |
@@ -116,13 +117,11 @@ may be an expression of x, y, z, t, as a vector or a speed along `direction`
 | `inlet_stagnation` | ✓ | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `inlet_mass_flow` | ✓ | — | — | — | — | — | ✓ | — | `turbulence`: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `outlet_pressure` | ✓ | ✓ | ✓ | — | — | — | — | — | `average` with `nscbc`, convective outflow: [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
+| `outlet_mass_flow` | — | — | — | — | — | — | — | — | `nscbc`, `backflow` |
 | `outlet_extrapolation` | — | — | — | — | — | — | — | — | |
 | `farfield` | — | — | — | — | — | — | — | ✓ | gas mixtures (composition): [#565](https://github.com/MatthewBonanni/mallard/issues/565) |
 | `symmetry` | — | — | — | — | — | — | — | — | |
 | `dirichlet` | — | — | — | — | — | — | — | ✓ | |
-
-A mass-flow outlet (`outlet_mass_flow`, for bleeds and duct splits) is
-planned as a type of its own in [#565](https://github.com/MatthewBonanni/mallard/issues/565).
 
 Choosing:
 
@@ -140,6 +139,7 @@ Choosing:
 - **Recirculation reaching an outlet** (wakes, jets into a box, flames
   near the exit): `outlet_pressure` with `backflow`, so that the flow that
   re-enters comes in from a reservoir at a set temperature.
+- **Bleeds, duct splits, a fixed flow drawn off:** `outlet_mass_flow`.
 - **Supersonic inflow:** `inlet_state`. **Supersonic outflow:**
   `outlet_extrapolation`, or `outlet_pressure` with `average = true` if part
   of the outlet is subsonic.
@@ -1205,6 +1205,55 @@ Pitfalls:
   recirculation should not reach it at all.
 - With gas mixtures the composition is one composition for the whole
   outlet: no expressions of `x`, `y`, `z` or `t`, and no `balance`.
+
+### `outlet_mass_flow`
+
+```toml
+[[boundaries]]
+name = "bleed"
+type = "outlet_mass_flow"
+mdot = 0.05                     # total mass flow out [kg/s]; or mass_flux [kg/(m^2 s)]
+# profile = "1 - (y / 0.05)^2"  # shape of the mass flux along the outlet
+```
+
+*Used in:* no example yet.
+
+**Imposes** the mass flux out of the domain, `rho u . n`, on subsonic faces
+(the incoming acoustic wave), with the entropy, composition and tangential
+velocity of the interior (the other waves leave): the pressure is the one at
+which the interior's outgoing acoustic wave (`p + rho c u_n`) carries that
+mass flux, so it rises or falls with the flow arriving. The face's flux is
+the physical flux of that state, so exactly the target leaves through every
+subsonic face, whatever the density there. Supersonic faces take the
+interior state (nothing can be imposed). A flux beyond the largest the
+interior's wave can carry takes the pressure of that largest flux, still at
+the target.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mass_flux` | `mass_flux` or `mdot` required | Mass flux out of the domain [kg/(m^2 s)], non-negative: a number or an expression of x, y, z, t |
+| `mdot` | | Total mass flow out through the entry's faces [kg/s; per unit depth in 2D, per radian in axisymmetric runs]: a number or an expression of `t` |
+| `profile` | uniform | With `mdot`: the shape of the mass flux along the outlet, rescaled to `mdot` at every stage |
+
+`mdot` is divided among the faces as at [`inlet_mass_flow`](#inlet_mass_flow).
+
+**Use** where the flow leaving a boundary is set by what lies beyond it: a
+bleed or a suction slot that draws a known flow, the branch of a duct split,
+a pump. Where the pressure beyond is known instead, use `outlet_pressure`.
+
+Pitfalls:
+
+- Something else has to set the pressure level: with mass-flow boundaries
+  only (an `inlet_mass_flow` and an `outlet_mass_flow` of the same flow),
+  the mass in the domain is fixed but nothing fixes the pressure, which
+  drifts with any imbalance.
+- Drawing more than the flow can supply (more than enters, for a long time)
+  empties the domain: the pressure drops until the outlet chokes.
+
+**Not supported (yet):** `nscbc` and `backflow`
+([#565](https://github.com/MatthewBonanni/mallard/issues/565)).
+
+Theory: [mass-flow outlets](../theory/boundaries_sources.md#stagnation-and-mass-flow-inlets).
 
 ### `outlet_extrapolation`
 

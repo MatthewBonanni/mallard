@@ -39,6 +39,7 @@ enum class BoundaryType {
     FARFIELD,
     INLET_STAGNATION,
     INLET_MASS_FLOW,
+    OUTLET_MASS_FLOW,
     PARTITION,
 };
 
@@ -53,7 +54,8 @@ static const std::unordered_map<std::string, BoundaryType> BOUNDARY_TYPES = {
     {"dirichlet", BoundaryType::DIRICHLET},
     {"farfield", BoundaryType::FARFIELD},
     {"inlet_stagnation", BoundaryType::INLET_STAGNATION},
-    {"inlet_mass_flow", BoundaryType::INLET_MASS_FLOW}
+    {"inlet_mass_flow", BoundaryType::INLET_MASS_FLOW},
+    {"outlet_mass_flow", BoundaryType::OUTLET_MASS_FLOW}
 };
 
 static const std::unordered_map<BoundaryType, std::string> BOUNDARY_NAMES = {
@@ -68,6 +70,7 @@ static const std::unordered_map<BoundaryType, std::string> BOUNDARY_NAMES = {
     {BoundaryType::FARFIELD, "farfield"},
     {BoundaryType::INLET_STAGNATION, "inlet_stagnation"},
     {BoundaryType::INLET_MASS_FLOW, "inlet_mass_flow"},
+    {BoundaryType::OUTLET_MASS_FLOW, "outlet_mass_flow"},
     {BoundaryType::PARTITION, "partition"}
 };
 
@@ -96,6 +99,8 @@ static const std::unordered_map<BoundaryType, std::string> BOUNDARY_NAMES = {
  * - INLET_MASS_FLOW: data = [T, flow direction (as INLET_STAGNATION), mass
  *   flux rho u . -n]; its faces' flux is the physical flux of the ghost state
  *   (without NSCBC)
+ * - OUTLET_MASS_FLOW: data[N_DIM + 1] = mass flux rho u . n out of the domain;
+ *   its faces' flux is the physical flux of the ghost state
  *
  * Characteristic conditions (option NSCBC) also use relax, indexed by Relax.
  * Their exterior state for the Riemann solver is BoundaryData::characteristic_W;
@@ -139,6 +144,7 @@ struct BoundaryCondition {
         FARFIELD,
         STAGNATION,
         MASS_FLOW,
+        MASS_FLOW_OUT,
     };
 
     BoundaryType type = BoundaryType::OUTLET_EXTRAPOLATION;
@@ -178,7 +184,9 @@ struct BoundaryCondition {
      *        ghost's mass flux is the face's exactly.
      */
     KOKKOS_INLINE_FUNCTION
-    bool flux_of_ghost() const { return type == BoundaryType::INLET_MASS_FLOW && !is_characteristic(); }
+    bool flux_of_ghost() const {
+        return (type == BoundaryType::INLET_MASS_FLOW && !is_characteristic()) || type == BoundaryType::OUTLET_MASS_FLOW;
+    }
 
     /** @brief Whether the ghost state is a value at the face (not a mirror of the cell) for gradients. */
     KOKKOS_INLINE_FUNCTION
@@ -249,6 +257,9 @@ struct BoundaryCondition {
             case Dispatch::MASS_FLOW:
                 inflow::mass_flow_state(double(gamma), double(R), double(data[0]), double(data[E]), data + 1, W_i, n,
                                         W_g);
+                break;
+            case Dispatch::MASS_FLOW_OUT:
+                inflow::outflow_mass_state(double(gamma), double(data[E]), W_i, n, W_g);
                 break;
             case Dispatch::DIRICHLET:
                 // Handled per face by BoundaryData
