@@ -1635,6 +1635,10 @@ class Solver {
             Kokkos::View<int32_t *> rows;          // of BoundaryData::face_state, per face
             Kokkos::View<double *[N_DIM]> x;       // face centers
             Kokkos::View<double *[N_DIM]> normal;  // unit, out of the domain
+            Kokkos::View<int32_t *> cells;         // the faces' cells
+            Kokkos::View<int32_t *> conditions;    // gas mixtures: the faces' conditions (bc_Y, bc_thermo)
+            Kokkos::View<rtype *[N_DIM + 2]> interior;  // W of the faces' cells
+            Kokkos::View<rtype **, Kokkos::LayoutRight> interior_Y;  // gas mixtures: Y of the faces' cells
         };
         std::vector<PluginBoundary> plugin_boundaries;
         struct PluginOutput {
@@ -1646,7 +1650,11 @@ class Solver {
         void read_plugin_outputs();
         /** @brief The plugin outputs due at this step, or with last every one (the run's end). */
         void write_plugin_outputs(bool last);
-        void apply_plugin_boundaries();
+        /**
+         * @brief The plugin boundaries' exterior states, from the interior of state s: a single gas's from its
+         *        conservatives, a mixture's from W_cells and cell_scalars, which must be s's.
+         */
+        void apply_plugin_boundaries(const State & s);
         struct AveragePressureOutlet {
             int32_t i_bc;
             Kokkos::View<uint32_t *> faces;   // Faces of owned cells

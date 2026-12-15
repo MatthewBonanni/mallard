@@ -14,6 +14,8 @@
 #include <gtest/gtest.h>
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -81,6 +83,34 @@ std::string les_box(const std::string & les, const bool mixture, const std::stri
       << (mixture ? "gas = \"mixture\"\nmechanism = \"" + source_dir() + "/mechanisms/h2o2.yaml\"\n"
                   : "gamma = 1.4\np_ref = 1.0e5\nT_ref = 600.0\nrho_ref = 0.5807200929152149\nmu = 1.8e-5\nPr = 0.71\n")
       << "[output]\ncheck_interval = 1000000\n" << les;
+    return s.str();
+}
+
+/**
+ * @brief Gas flowing right through the unit square or cube, from a symmetry plane on the left to the condition
+ *        `right`, at first order. A mixture: nitrogen, with oxygen entering through `left` if it is an inflow.
+ */
+std::string channel(const std::string & right, const bool mixture, const std::string & left = "type = \"symmetry\"\n",
+                    const std::string & plugins = "plugins = [\"" + PLUGIN + "\"]\n") {
+    std::ostringstream s;
+    s << plugins << "[run]\nn_steps = 6\n" << (mixture ? "dt = 2e-6\n" : "cfl = 0.5\n")
+      << "[mesh]\ntype = \"cartesian\"\nNx = 12\nNy = 6\nLx = " << (mixture ? "0.01" : "1.0") << "\nLy = "
+      << (mixture ? "0.005" : "0.5") << "\n" << (N_DIM == 3 ? std::string("Nz = 3\nLz = ") + (mixture ? "0.005" : "0.5") + "\n" : "")
+      << "[initialize]\ntype = \"analytical\"\nu = " << (N_DIM == 2 ? "[\"" : "[\"") << (mixture ? "40.0" : "0.3")
+      << "\", \"0.0\"" << (N_DIM == 3 ? ", \"0.0\"" : "") << "]\n";
+    if (mixture) {
+        s << "p = \"1.0e5 * (1 + 0.05 * sin(628.3185307179586 * x))\"\nT = \"300.0\"\nX = { N2 = 1.0 }\n"
+          << "[physics]\ntype = \"euler\"\ngas = \"mixture\"\nmechanism = \"" << source_dir() << "/mechanisms/h2o2.yaml\"\n";
+    } else {
+        s << "p = \"1.0 + 0.1 * sin(6.283185307179586 * x)\"\nT = \"1.0\"\n"
+          << "[physics]\ntype = \"euler\"\nunits = \"nondimensional\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n";
+    }
+    for (const char * zone : {"left", "right", "bottom", "top", "back", "front"}) {
+        if (N_DIM == 2 && (std::string(zone) == "back" || std::string(zone) == "front")) break;
+        const std::string z = zone;
+        s << "[[boundaries]]\nname = \"" << z << "\"\n" << (z == "left" ? left : z == "right" ? right : "type = \"symmetry\"\n");
+    }
+    s << "[numerics]\npreset = \"first_order\"\n[output]\ncheck_interval = 1000000\n";
     return s.str();
 }
 
@@ -177,6 +207,54 @@ TEST(PluginsTest, ABoundarysKeysAndTypeAreCheckedAsMallards) {
     EXPECT_NE(error.find("ramped_inflow"), std::string::npos) << error;
     error = error_of(closed_box("", plugins, "type = \"ramped_inflow\"\nrho = 1.0\np = 1.0\n"));
     EXPECT_NE(error.find("speed"), std::string::npos) << error;
+}
+
+TEST(PluginsTest, ABoundaryReadsTheStagesInteriorAsOutletExtrapolationBitForBit) {
+    // Fails if the boundary saw the interior of another stage, or the halo before its exchange
+    const std::vector<double> plugin = state_after(channel("type = \"zero_gradient\"\n", false));
+    const std::vector<double> built_in = state_after(channel("type = \"outlet_extrapolation\"\n", false, "type = \"symmetry\"\n", ""));
+    ASSERT_EQ(plugin.size(), built_in.size());
+    for (size_t i = 0; i < plugin.size(); i++) ASSERT_EQ(plugin[i], built_in[i]) << "value " << i;
+}
+
+TEST(PluginsTest, ABoundaryReadingTheInteriorRunsInStepGraphsOnAnyRankCount) {
+    expect_matches_serial_with_and_without_step_graphs(channel("type = \"zero_gradient\"\np = 0.9\n", false));
+    expect_matches_serial_with_and_without_step_graphs(channel("type = \"zero_gradient\"\n", true));
+}
+
+TEST(PluginsTest, AMixtureBoundarySetsTheCompositionThatEnters) {
+    // ramped_inflow of oxygen against inlet_state's, and zero_gradient against outlet_extrapolation; the plugins'
+    // exterior gas comes from its temperature on the device, the built-ins' from the host
+    const double R_O2 = 8.31446261815324 / 31.998e-3, T = 300.0, p = 1.0e5;
+    std::ostringstream ramped;
+    ramped.precision(17);
+    ramped << "type = \"ramped_inflow\"\nrho = " << p / (R_O2 * T) << "\np = " << p << "\nspeed = 40.0\n"
+           << "Y = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]\n";
+    const std::string inlet = std::string("type = \"inlet_state\"\nu = [40.0, 0.0") + (N_DIM == 3 ? ", 0.0" : "") +
+                              "]\np = 1.0e5\nT = 300.0\nX = { O2 = 1.0 }\n";
+    Solver plugin, built_in;
+    for (Solver * solver : {&plugin, &built_in}) {
+        const bool p_in = solver == &plugin;
+        solver->set_distributed(false);
+        solver->init(parse_toml(channel(p_in ? "type = \"zero_gradient\"\n" : "type = \"outlet_extrapolation\"\n", true,
+                                        p_in ? ramped.str() : inlet, p_in ? "plugins = [\"" + PLUGIN + "\"]\n" : "")));
+        solver->run();
+        solver->copy_device_to_host();
+    }
+    const auto & names = plugin.get_species_names();
+    const size_t O2 = static_cast<size_t>(std::find(names.begin(), names.end(), "O2") - names.begin());
+    double entered = 0.0;
+    for (uint32_t c = 0; c < plugin.get_mesh()->n_owned(); c++) {
+        FOR_I_CONSERVATIVE {
+            const double a = static_cast<double>(plugin.h_conservatives(c, i));
+            const double b = static_cast<double>(built_in.h_conservatives(c, i));
+            ASSERT_NEAR(a, b, 1e-9 * std::max(1.0, std::fabs(b))) << "cell " << c << ", value " << int(i);
+        }
+        const double rhoY = static_cast<double>(plugin.h_species(c, O2));
+        ASSERT_NEAR(rhoY, static_cast<double>(built_in.h_species(c, O2)), 1e-9) << "cell " << c;
+        entered += rhoY;
+    }
+    EXPECT_GT(entered, 0.0);
 }
 
 TEST(PluginsTest, AnSGSModelGivesItsBuiltInTwinsEddyViscosityBitForBit) {

@@ -74,7 +74,7 @@ Keys outside every table, at the top of the input.
 
 | Key | Description |
 |---|---|
-| `plugins` | Paths of [plugin](guide/plugins.md) libraries that add source types to the input, relative to the working directory, e.g. `["build/libheat_blob.so"]`. Each is built against this install of Mallard, which checks it at load. Default: `[]` |
+| `plugins` | Paths of [plugin](guide/plugins.md) libraries that add source, boundary, SGS model and output types to the input, relative to the working directory, e.g. `["build/libheat_blob.so"]`. Each is built against this install of Mallard, which checks it at load. Default: `[]` |
 
 ```toml
 plugins = ["build/libheat_blob.so"]

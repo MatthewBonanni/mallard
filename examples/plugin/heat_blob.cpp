@@ -1,5 +1,6 @@
 // A Mallard plugin: the source type heat_blob, a Gaussian heat release q = rate exp(-|x - center|^2 / radius^2),
-// the boundary type ramped_inflow, a state entering normal to the boundary at speed (1 + ramp t), and the SGS
+// the boundary types ramped_inflow, a state entering normal to the boundary at speed (1 + ramp t), and
+// zero_gradient, the state of the face's cell (at a back pressure if given), the SGS
 // model strain, Smagorinsky's operator sqrt(2 S:S) (the start of a model of your own), and the output energy_log,
 // a CSV of the kinetic and total energy in the domain.
 // Build it against an installed Mallard (CMakeLists.txt), then name it in the input:
@@ -26,6 +27,7 @@
 #include <cstdint>
 #include <fstream>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -70,14 +72,26 @@ struct HeatBlob {
 };
 
 struct RampedInflow {
+    static constexpr int MAX_SPECIES = 64;
     double rho;    // kg/m^3
     double p;      // Pa
     double speed;  // m/s at t = 0
     double ramp;   // 1/s
+    int n_species = 0;
+    double Y[MAX_SPECIES] = {};  // gas mixtures: mass fractions, in the order of keys.species()
 
     explicit RampedInflow(Keys & keys)
         : rho(keys.real("rho", "kg/m^3")), p(keys.real("p", "Pa")), speed(keys.real("speed", "m/s")),
-          ramp(keys.real_or("ramp", "1/s", 0.0)) {}
+          ramp(keys.real_or("ramp", "1/s", 0.0)) {
+        const std::vector<std::string> species = keys.species();
+        if (species.empty()) return;
+        const std::vector<double> y = keys.reals("Y", "1");
+        if (y.size() != species.size() || species.size() > MAX_SPECIES) {
+            throw std::invalid_argument("Y needs one mass fraction per species (" + std::to_string(species.size()) + ")");
+        }
+        n_species = static_cast<int>(y.size());
+        for (int k = 0; k < n_species; k++) Y[k] = y[static_cast<std::size_t>(k)];
+    }
 
     // Runs in a kernel over the entry's faces at every Runge-Kutta stage: the state outside each face
     KOKKOS_FUNCTION void operator()(const Face & face, Exterior & exterior) const {
@@ -85,6 +99,25 @@ struct RampedInflow {
         exterior.rho = static_cast<Real>(rho);
         for (int d = 0; d < dim; d++) exterior.u[d] = static_cast<Real>(s * -face.normal(d));
         exterior.p = static_cast<Real>(p);
+        for (int k = 0; k < n_species; k++) exterior.Y(k) = static_cast<Real>(Y[k]);
+    }
+};
+
+struct ZeroGradient {
+    double p = -1.0;  // Pa, the back pressure; negative: none
+
+    explicit ZeroGradient(Keys & keys) : p(keys.real_or("p", "Pa", -1.0)) {}
+
+    // The state of the face's cell, at the back pressure if one is given; mixtures keep the cell's composition
+    KOKKOS_FUNCTION void operator()(const Face & face, Exterior & exterior) const {
+        const mallard::plugin::Interior w = face.interior();
+        exterior.rho = w.rho;
+        for (int d = 0; d < dim; d++) exterior.u[d] = w.u[d];
+        exterior.p = w.p;
+        if (p > 0.0) {
+            exterior.rho = static_cast<Real>(w.rho * p / w.p);
+            exterior.p = static_cast<Real>(p);
+        }
     }
 };
 
@@ -148,6 +181,7 @@ struct EnergyLog {
 MALLARD_PLUGIN("heat_blob", "1.0.0", registry) {
     registry.source<HeatBlob>("heat_blob", "Gaussian heat release: rate exp(-|x - center|^2 / radius^2)");
     registry.boundary<RampedInflow>("ramped_inflow", "inflow normal to the boundary at speed (1 + ramp t)");
+    registry.boundary<ZeroGradient>("zero_gradient", "the state of the face's cell, at the back pressure p if given");
     registry.subgrid_model<Strain>("strain", "Smagorinsky's operator sqrt(2 S:S)");
     registry.output<EnergyLog>("energy_log", "kinetic and total energy in the domain, a CSV row per call");
 }
