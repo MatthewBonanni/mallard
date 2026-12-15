@@ -29,7 +29,7 @@ nscbc = { L = 1.0 }     # an option: non-reflecting
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 55 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 The `type` names the condition: its kind first (`wall_`, `inlet_`,
 `outlet_`), then what it prescribes. It is always explicit, never inferred
@@ -678,6 +678,7 @@ the three types differ in what they impose on the energy equation.
 |---|---|---|
 | `u` | at rest | Wall velocity [m/s]: a vector, or a speed along `direction`; numbers or expressions of x, y, z, t (a rotating wall: `u = ["-omega * y", "omega * x"]`) |
 | `direction` | — | With a speed `u`: the direction the wall moves in (numbers or expressions of x, y, z, t) |
+| `frame` | `"relative"` | With [`[frame]`](sources.md#rotating-frame): `"absolute"` gives `u` in the laboratory frame (without `u`: a wall at rest in the laboratory) |
 | `wall_model` | none | A [wall model](#wall-models-wall_model) for this wall, with its own model and parameters |
 
 A wall moving along its own normal (blowing, suction) is not supported yet:
@@ -697,7 +698,7 @@ type = "wall_adiabatic"
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
 [`heated_wall`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-wall)
-and 10 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** zero heat flux and, in viscous runs, the wall velocity (through a
 mirrored ghost velocity, `2 u_w - u`); density and pressure come from the
@@ -730,7 +731,7 @@ T = 300.0                   # [K]; or an expression: "300 + 200 * x"
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
 [`taylor_couette_rotating`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-couette-rotating),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180)
-and 4 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** the wall temperature `T` (required) and the wall velocity as
 `wall_adiabatic`: a single gas through the ghost density and the viscous
@@ -832,7 +833,7 @@ T = 300.0
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
 [`average_outlet`](https://matthewbonanni.github.io/mallard/docs/examples/#average-outlet)
-and 16 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** the full exterior state: velocity, pressure, temperature and
 composition, nothing from the interior. For **supersonic inflow** this is
@@ -846,6 +847,7 @@ sees the Riemann flux against the prescribed state; it is not an outlet.
 |---|---|---|
 | `u` | required (not with `precursor`) | Velocity [m/s]: a vector, or a speed along `direction` |
 | `direction` | inward normal | With a speed `u`: numbers or expressions of x, y, z, t, into the domain at every face and time |
+| `frame` | `"relative"` | With [`[frame]`](sources.md#rotating-frame): `"absolute"` gives `u` in the laboratory frame; not with `nscbc` |
 | `p`, `T` | required | Pressure and temperature |
 | `X` / `Y`, `balance` | required for mixtures | Composition |
 | `nscbc` | none | [Non-reflecting treatment](#nscbc-characteristic-boundaries) |
@@ -1087,7 +1089,7 @@ p = 101325.0
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct),
 [`average_outlet`](https://matthewbonanni.github.io/mallard/docs/examples/#average-outlet),
 [`forced_inlet`](https://matthewbonanni.github.io/mallard/docs/examples/#forced-inlet)
-and 18 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** the pressure `p` on subsonic faces (the incoming acoustic wave),
 with the velocity and temperature of the interior (the other waves leave);
@@ -1158,7 +1160,7 @@ type = "outlet_extrapolation"
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach),
 [`explosion_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#explosion-3d)
-and 8 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** nothing: the exterior state is the solution translated from
 inside the domain (the reconstructed state on the image face one cell
@@ -1195,7 +1197,7 @@ T = 1.0
 [`sphere_axisymmetric`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-axisymmetric),
 [`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet),
 [`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
-and 2 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** a characteristic free stream: the outgoing Riemann invariant
 comes from the interior and the incoming one from the free stream, entropy and
@@ -1228,7 +1230,7 @@ type = "symmetry"
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach),
 [`wedge`](https://matthewbonanni.github.io/mallard/docs/examples/#wedge),
 [`explosion_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#explosion-3d)
-and 33 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 **Imposes** zero normal velocity and zero normal gradients (the ghost mirrors
 the interior); under gravity it continues the hydrostatic pressure.
@@ -1289,7 +1291,7 @@ axis = [0.0, 0.0, 1.0]
 [`poiseuille_pipe`](https://matthewbonanni.github.io/mallard/docs/examples/#poiseuille-pipe),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
 [`vortex_ring_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#vortex-ring-3d)
-and 23 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Rules: zone B must match zone A node for node (to 1e-6 of the zones' shortest
 edge) after the translation or rotation, and a node without a partner is
@@ -1317,7 +1319,7 @@ nscbc = { L = 0.1 }        # a length of the domain [m]; sigma = 0.25 by default
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
 [`turbulent_inflow_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#turbulent-inflow-duct),
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel)
-and 4 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 `nscbc` makes `outlet_pressure` and the inlets Navier–Stokes characteristic
 boundary conditions, partially non-reflecting (Poinsot & Lele 1992, with the
@@ -1419,6 +1421,33 @@ bitwise the same on any number of ranks and across restarts.
 | `seed` | 1 | Random seed |
 | `zero_net_flux` | `true` | Remove the area mean of the normal fluctuation (no plane acoustic wave) |
 | `points_per_length` | 6 | Generator grid points per smallest integral length |
+| `solenoidal` | `false` | Divergence-free fluctuations: the curl of a filtered vector potential |
+
+**Divergence-free fluctuations.** The digital filter draws each velocity
+component independently, so its field is not solenoidal. A low-Mach flow
+keeps only the solenoidal part: of isotropic turbulence, half the energy in
+2D (u′ × 0.71) and a third less in 3D (× 0.82) arrive, and the rest leaves
+as pressure fluctuations next to the inlet. With `solenoidal = true` the
+fluctuations are the curl of a filtered vector potential (a stream function
+in 2D), with the streamwise derivative from Taylor's hypothesis, so the
+`reynolds_stress` you give is the one that enters, with no over-specification:
+
+```toml
+[boundaries.turbulence]
+reynolds_stress = [0.01, 0.01, 0.01, 0.0, 0.0, 0.0]
+length_scale = 0.25
+solenoidal = true
+```
+
+`length_scale` is then one number or one per direction (the components of a
+curl cannot have their own): each velocity component's longitudinal integral
+scale along its own direction. The transverse scales follow from continuity,
+half the longitudinal one in isotropic 3D turbulence. The field is exactly
+divergence-free for a uniform isotropic `reynolds_stress` and one length;
+anisotropic stresses and lengths are imposed by rescaling the components,
+which leaves a divergence of the order of the anisotropy. Its cost is
+negligible against the flow solver's, as the default's is. Everything else (statistics from a `profile`, a mean of `t`,
+determinism across ranks and restarts) is as without it.
 
 **A mean that depends on `t`.** `u` may be an expression of `t`: the
 fluctuations are added on the device, at every stage, to the mean evaluated

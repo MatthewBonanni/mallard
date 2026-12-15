@@ -54,7 +54,7 @@ fields = ["P", "T"]
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 66 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -105,6 +105,10 @@ other fields.
 |  | `ENSTROPHY` | `s-2` | enstrophy | every case | write_data, post derive |
 |  | `STRAIN_RATE` | `s-1` | strain-rate magnitude | every case | write_data, post derive |
 |  | `CP` | `1` | pressure coefficient | [output] reference = {rho, u, p} | write_data, probes, post derive |
+|  | `U_ABS_X` | `m s-1` | x component of the absolute velocity u + Omega x r | a rotating [frame] | write_data, post derive |
+|  | `U_ABS_Y` | `m s-1` | y component of the absolute velocity u + Omega x r | a rotating [frame] | write_data, post derive |
+|  | `U_ABS_Z` | `m s-1` | z component of the absolute velocity u + Omega x r | a rotating [frame] in a 3D build | write_data, post derive |
+|  | `ROTHALPY` | `m2 s-2` | rothalpy h + u^2 / 2 - (Omega x r)^2 / 2 | a rotating [frame] | write_data, post derive |
 |  | `CFL` | `1` | local CFL number | every case | write_data |
 |  | `P_MAX` | `kg m-1 s-2` | largest pressure seen | every case | write_data |
 |  | `TENO_SIGMA` | `1` | TENO troubled-cell indicator | face_reconstruction type = "TENO" | write_data |
@@ -219,6 +223,8 @@ fields = ["RHO", "U", "P", "MACH", "P0", "Q_CRITERION", "LAMBDA2", "SCHLIEREN", 
 | `ENSTROPHY` | `s-2` | Enstrophy \|ω\|² / 2 |
 | `STRAIN_RATE` | `s-1` | Strain-rate magnitude \|S\| = √(2 S_ij S_ij), as LES models use it |
 | `CP` | `1` | Pressure coefficient (p − p_ref) / q_ref, q_ref = ρ_ref \|u_ref\|² / 2 of `[output] reference = {rho, u, p}`; the same definition and reference as the wall probes' `CP`. Without a reference it is an error that asks for one |
+| `U_ABS_X`, `U_ABS_Y`, `U_ABS_Z` | `m s-1` | With a rotating [`[frame]`](sources.md#rotating-frame): the absolute velocity u + Ω × r, the velocity in the laboratory frame of each cell center (`U` is relative to the frame). `U_ABS_Z` is 3D only. Without a frame they are errors: `U` is then absolute |
+| `ROTHALPY` | `m2 s-2` | With a rotating `[frame]`: the rothalpy h + \|u\|² / 2 − \|Ω × r\|² / 2 of the relative velocity u, constant along the relative streamlines of a steady, inviscid, adiabatic flow in the frame, as the total enthalpy is in a fixed one |
 
 S and Ω are the symmetric and antisymmetric parts of the velocity
 gradient ∂u_i/∂x_j. A 2D run treats its flow as a 3D one
@@ -1008,7 +1014,7 @@ check_interval = 100   # a progress row every 100 steps
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 68 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Rank 0 prints a header (version, build, device), the setup time of each
 stage, then the Mesh, Physics (with the case's units, `physics.units`),

@@ -189,8 +189,10 @@ const std::string H2_AIR_INIT = "type = \"constant\"\np = 101325.0\nT = 300.0\nu
 const std::vector<ExampleCase> EXAMPLES = {
     {"average_outlet/input.toml", "second_order", 2, "", {}, ""},
     {"average_outlet/local.toml", "second_order", 2, "", {}, ""},
+    {"ash_plume/input.toml", "second_order", 2, "", {}, ""},
     {"autoignition_2d/input.toml", "reacting", 2,
      "type = \"constant\"\np = 4.154e6\nT = 1070.0\nu = [0.0, 0.0]\nX = { H2 = 0.04, O2 = 0.2, N2 = 0.76 }\n", {}, ""},
+    {"cad_regions/input.toml", "second_order", 2, "", {}, ""},
     {"channel_inlet/input.toml", "second_order", 2, "", {}, ""},
     {"channel_inlet_data/input.toml", "second_order", 2, "", {}, ""},
     {"cylinder/input.toml", "high_order", 2, "",
@@ -255,6 +257,7 @@ const std::vector<ExampleCase> EXAMPLES = {
     {"tracer_vortex/input.toml", "high_order", 2, "", {}, ""},
     {"particle_cloud/input.toml", "high_order", 2, "", {}, ""},
     {"particle_vortex/input.toml", "high_order", 2, "", {}, ""},
+    {"couette_dispersion/input.toml", "second_order", 2, "", {}, ""},
     {"methane_spray/input.toml", "reacting", 2, "", {}, ""},
     {"particle_wake/flow.toml", "high_order", 2, "", {{"inner", "cylinder"}, {"outer", "farfield"}},
      "type = \"annulus\"\nr_inner = 0.5\nr_outer = 25.0\nNtheta = 32\nNr = 8\n"},

@@ -1592,7 +1592,8 @@ TEST(ParticleForcesTest, PressureGradientAddedMassAndSaffmanLift) {
     }
     const double tau_stokes = rho_p * d * d / (18.0 * mu);
     const auto check = [&](const char * what, double tau, const std::array<double, 3> & a) {
-        const particles::Solid::Response r = solid.response(W, G, vp, 1.0_r);
+        const rtype x[N_DIM] = {};
+        const particles::Solid::Response r = solid.response(W, G, x, vp, 1.0_r);
         EXPECT_NEAR(r.tau, tau, roundoff(1e-14) * tau) << what;
         FOR_I_DIM EXPECT_NEAR(r.a[i], a[i], roundoff(1e-13)) << what << ", direction " << int(i);
     };
@@ -1695,7 +1696,7 @@ TEST(ParticleForcesTest, ThermophoreticVelocityOfTalbotAndItsFreeMolecularLimit)
     solid.density = 2.0_r;
     solid.thermophoresis = true;
     solid.conductivity = static_cast<rtype>(k_p);
-    rtype W[N_CONSERVATIVE] = {}, G[N_CONSERVATIVE * N_DIM] = {}, v[N_DIM] = {};
+    rtype W[N_CONSERVATIVE] = {}, G[N_CONSERVATIVE * N_DIM] = {}, x[N_DIM] = {}, v[N_DIM] = {};
     W[0] = static_cast<rtype>(rho);
     W[N_DIM + 1] = static_cast<rtype>(p);
     G[1] = static_cast<rtype>(drho);
@@ -1704,7 +1705,7 @@ TEST(ParticleForcesTest, ThermophoreticVelocityOfTalbotAndItsFreeMolecularLimit)
     const double lambda = nu * std::sqrt(std::numbers::pi * rho / (2.0 * p)), grad = dp / p - drho / rho;
     const auto slip = [&](double d) {
         solid.diameter = static_cast<rtype>(d);
-        const particles::Solid::Response r = solid.response(W, G, v, static_cast<rtype>(p / rho));
+        const particles::Solid::Response r = solid.response(W, G, x, v, static_cast<rtype>(p / rho));
         EXPECT_EQ(r.a[0], 0.0_r);
         return static_cast<double>(r.tau * r.a[1]);
     };

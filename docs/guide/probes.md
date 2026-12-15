@@ -39,9 +39,9 @@ interval = 10
 [`pulsed_jet`](https://matthewbonanni.github.io/mallard/docs/examples/#pulsed-jet),
 [`source_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#source-regions),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
-[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
-[`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder)
-and 8 more.
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions),
+[`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 ```toml
 # Wake survey: high-order point values on an arc, a VTK series for ParaView,
@@ -487,6 +487,7 @@ interval = 10
 *Used in:*
 [`source_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#source-regions),
 [`moving_heaters`](https://matthewbonanni.github.io/mallard/docs/examples/#moving-heaters),
+[`cad_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#cad-regions),
 [`hot_gas_regions`](https://matthewbonanni.github.io/mallard/docs/examples/#hot-gas-regions),
 [`hydrogen_slab`](https://matthewbonanni.github.io/mallard/docs/examples/#hydrogen-slab).
 
@@ -563,7 +564,10 @@ the integrals, the mean that integral over the mean measure in the domain
 means are kept, and written to restart files, for the cells it has covered
 only, so their memory follows the region's sweep, not the mesh. With
 `copies = "each"`, a region with [`repeat`](geometry.md#arrays-of-copies) gives
-one probe per copy, `<name>_copy<k>`, each with its own reductions file.
+one probe per copy, `<name>_copy<k>`, each with its own reductions file. A
+surface, curve or points that moves is extracted by the host where it is at
+each write (and each sample of `average = true`), and averaged per cell it
+crosses, as an isosurface is below; its writes stop a step queue.
 
 **Regions defined by the solution.** A `where` region and an `isosurface`
 ([Regions defined by the solution](geometry.md#regions-defined-by-the-solution))
@@ -656,9 +660,10 @@ Pitfalls:
   include cells the region only touches.
 - Only a surface or a filled region with `n_points` has samples: otherwise
   `type`, `format`, `file` and `samples` do not apply to a region probe.
-- A [moving](geometry.md#moving-regions) region and one
+- A [moving](geometry.md#moving-regions) filled region and one
   [defined by the solution](geometry.md#regions-defined-by-the-solution) take
-  neither `sampling = "point"` nor `n_points`.
+  neither `sampling = "point"` nor `n_points`; a moving surface or curve
+  takes `sampling = "point"` but not `n_points`.
 
 ### Probes of existing output
 
@@ -755,7 +760,7 @@ interval = 10        # default 1
 [`sphere_axisymmetric`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-axisymmetric),
 [`cylinder`](https://matthewbonanni.github.io/mallard/docs/examples/#cylinder),
 [`sphere_re300`](https://matthewbonanni.github.io/mallard/docs/examples/#sphere-re300)
-and 4 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Writes `step, t` and the pressure and viscous force components of the fluid
 on the zone, per unit depth in 2D (per radian in axisymmetric runs). Divide by
@@ -778,7 +783,7 @@ budget = true        # kinetic-energy budget (LES), default false
 [`taylor_green_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#taylor-green-3d),
 [`isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#isotropic-turbulence),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180)
-and 8 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Writes `integrals.csv` with the volume integrals of the kinetic energy,
 enstrophy, squared dilatation and pressure dilatation, and of `|u|^2`,

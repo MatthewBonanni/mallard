@@ -38,11 +38,11 @@ budget = true              # model vs numerical dissipation in integrals.csv
 
 *Used in:*
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
-[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
-and 2 more.
+[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 The `les` [preset](numerics.md#presets), second order (MUSCL), is the setup of the `channel_les`
 and `cbc_les` examples: the channel at
@@ -60,11 +60,11 @@ model = "wale"     # sigma (default in 3D), wale, vreman or smagorinsky
 
 *Used in:*
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les),
-[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles),
-[`volvo_bluff_body`](https://matthewbonanni.github.io/mallard/docs/examples/#volvo-bluff-body)
-and 2 more.
+[`channel_wmles`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-wmles)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | `model` | Eddy viscosity vanishes for | Use |
 |---|---|---|
@@ -150,7 +150,7 @@ budget = true      # the model's, the scheme's and molecular dissipation
 [`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
 [`droplet_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-turbulence),
 [`channel_les`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-les)
-and 4 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 Upwind Riemann solvers dissipate kinetic energy at the grid scale, the very
 scales the SGS model is meant to handle. `convective_flux = "hybrid"` uses the
