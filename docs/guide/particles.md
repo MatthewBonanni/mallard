@@ -1480,12 +1480,13 @@ row on (`TAU` = 0):
   time scale $T_L = \int_0^\infty \rho\, d\tau$. The velocity is the gas's
   at the particle for tracers, their own for solid particles and droplets.
   The same rows give the single-particle (absolute) dispersion: the mean
-  squared displacement since the origin $X^2 = \langle |\mathbf x(t_0 + \tau)
-  - \mathbf x(t_0)|^2 \rangle$, its components and the mean displacement,
-  columns `X2`, `X2_X`, `X2_Y`, (`X2_Z`), `DX_X`, `DX_Y`, (`DX_Z`). The
-  variance of the displacement, `X2_X - DX_X^2`, follows Taylor's
-  $2 \int_0^\tau (\tau - s)\, C_{xx}(s)\, ds$ in stationary turbulence: $\tau^2$
-  at first, then $2 T_L \tau$.
+  squared displacement since the origin
+  $X^2 = \langle |\mathbf x(t_0 + \tau) - \mathbf x(t_0)|^2 \rangle$, its
+  components and the mean displacement, columns `X2`, `X2_X`, `X2_Y`,
+  (`X2_Z`), `DX_X`, `DX_Y`, (`DX_Z`). The variance of the displacement,
+  `X2_X - DX_X^2`, follows Taylor's $2 \int_0^\tau (\tau - s)\, C_{xx}(s)\,
+  ds$ in stationary turbulence: $C_{xx}(0)\, \tau^2$ at first, then
+  $2 C_{xx}(0)\, T_L \tau$.
 - **`[[particles.pairs]]`**: the members between `separation = [min, max]`
   apart at the origin form its pairs; each row has the mean squared
   separation $R^2 = \langle |\mathbf r|^2 \rangle$, the mean squared change
