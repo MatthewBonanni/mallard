@@ -1,7 +1,8 @@
 {
- "default": "\"particle_probe_box.csv\"",
+ "default": "\"particle_probe_airborne.csv\"",
  "defaults_by_dim": {
-  "2": "\"particle_probe_core.csv\""
+  "2": "\"particle_probe_core.csv\"",
+  "3": "\"particle_probe_box.csv\""
  },
  "description": "Its CSV file, default `particle_probe_<name>.csv`",
  "dims": [
