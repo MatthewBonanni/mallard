@@ -1,0 +1,1 @@
+- Recycling inflow: `[boundaries.recycling]` on an `inlet_state` with `nscbc` takes the target velocity from the flow `distance` inside the domain, and with `thickness` rescales a boundary layer to the inlet's thickness (Lund, Wu & Squires 1998) ([#565](https://github.com/MatthewBonanni/mallard/issues/565)).

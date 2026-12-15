@@ -34,7 +34,7 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
         {T::WALL_ADIABATIC, {}, {"u", "direction", "frame"}, wall},
         {T::WALL_ISOTHERMAL, {"T"}, {"u", "direction", "frame"}, wall},
         {T::WALL_HEAT_FLUX, {"q"}, {"u", "direction", "frame"}, wall},
-        {T::INLET_STATE, {"u", "p", "T"}, {"direction", "frame"}, {"nscbc", "turbulence", "precursor", "composition", "u-field"}},
+        {T::INLET_STATE, {"u", "p", "T"}, {"direction", "frame"}, {"nscbc", "turbulence", "precursor", "recycling", "composition", "u-field"}},
         {T::INLET_STAGNATION, {"p0", "T0"}, {"direction"}, {"nscbc", "composition"}},
         {T::INLET_MASS_FLOW, {"mass_flux|mdot", "T"}, {"direction", "profile"}, {"nscbc", "composition"}},
         {T::OUTLET_PRESSURE, {"p"}, {}, {"average", "nscbc", "convective", "backflow"}},
@@ -50,7 +50,8 @@ const std::vector<BoundarySubtype> & boundary_subtypes() {
 const std::vector<std::string> & boundary_option_keys(const std::string & option) {
     static const std::unordered_map<std::string, std::vector<std::string>> keys = {
         {"nscbc", {"nscbc"}},           {"average", {"average"}}, {"turbulence", {"turbulence"}},
-        {"precursor", {"precursor"}},   {"wall_model", {"wall_model"}}, {"backflow", {"backflow"}},
+        {"precursor", {"precursor"}},   {"recycling", {"recycling"}},   {"wall_model", {"wall_model"}},
+        {"backflow", {"backflow"}},
         {"convective", {"convective"}}, {"transpiration", {"transpiration"}},
         {"composition", {"X", "Y", "balance", "Z", "C"}}, {"u-field", {}},
     };
@@ -289,7 +290,9 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
             input.at("turbulence").is_table() && input.at("turbulence").as_table().entries().contains("profile")) {
             continue;  // the mean velocity is the profile's
         }
-        if (r == "u" && bc.type == BoundaryType::INLET_STATE && present("precursor")) continue;  // the planes'
+        if (r == "u" && bc.type == BoundaryType::INLET_STATE && (present("precursor") || present("recycling"))) {
+            continue;  // the planes'
+        }
         std::vector<std::string> alternatives;
         std::stringstream ss(r);
         std::string key;
@@ -318,6 +321,11 @@ BoundaryCondition BoundaryCondition::from_input(const Input & input, const Euler
         fail(input, where, "precursor", "needs `nscbc` on `inlet_state`: the planes set the target velocity of the "
                                         "characteristic inlet",
              "Add nscbc = { L = ... }", "precursor-inflow-precursor");
+    }
+    if (present("recycling") && !bc.has(NSCBC)) {
+        fail(input, where, "recycling", "needs `nscbc` on `inlet_state`: the recycling plane sets the target velocity "
+                                        "of the characteristic inlet",
+             "Add nscbc = { L = ... }", "recycling-inflow-recycling");
     }
     if (present("profile") && !present("mdot")) {
         fail(input, where, "profile", "goes with mdot: it shapes a total flow rate across the boundary",

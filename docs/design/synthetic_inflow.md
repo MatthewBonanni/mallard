@@ -27,7 +27,10 @@ requirements on top of that:
 
 Recycling-rescaling is ruled out as the primary method: it does not apply to
 free shear flows or flames, and it needs an equilibrium flow at the recycle
-plane. Between the synthetic methods, the digital filter reproduces any
+plane. It is available as a complement for equilibrium wall-bounded
+flows (`recycling`, [boundary conditions](../guide/boundary_conditions.md#recycling-inflow-recycling)):
+the cell containing each inlet face's center moved downstream, read on every
+rank that owns one and summed across the ranks. Between the synthetic methods, the digital filter reproduces any
 realizable `R_ij` exactly and controls the length scales of every component
 in every direction independently, and its cost does not grow with the
 ratio of the inlet to the scales. Its fluctuations are not solenoidal, which

@@ -1,0 +1,12 @@
+{
+ "description": "The boundary layer's thickness (99%) at the inlet: rescales the plane's velocity to it. Default: none, the plane's velocity as it is",
+ "dimension": "length (m)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#recycling-inflow-boundariesrecycling",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/recycling.toml"
+ ],
+ "type": "number"
+}

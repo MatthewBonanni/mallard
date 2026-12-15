@@ -200,7 +200,7 @@ void Solver::calc_rhs(State state, State rhs_state, rtype t_stage, rtype c) {
     const bool started = reconstruction_started && solution.data() == conservatives.data();
     if (reconstruction_started && !started) discard_reconstruction();
     halo_current = false;
-    update_boundary_states(t_stage, c);
+    update_boundary_states(t_stage, c, solution);
     if (!average_pressure_outlets.empty()) {
         update_average_pressure_outlets(solution);
     }
@@ -378,7 +378,7 @@ void Solver::reconstruct_near_partition(const State & state, const bool exchange
 void Solver::exchange_for_first_stage(const bool overlap) {
     // The first stage's interior reconstruction does not depend on dt: start it
     // before the exchange and the dt reduction, so that it covers both
-    if (overlap && halo.active() && exchanges_partition_faces() && inflows.empty() && face_inflows.empty() &&
+    if (overlap && halo.active() && exchanges_partition_faces() && inflows.empty() && face_inflows.empty() && recycling_inlets.empty() &&
         average_pressure_outlets.empty()) {
         if (reconstruction_started) {
             discard_reconstruction();

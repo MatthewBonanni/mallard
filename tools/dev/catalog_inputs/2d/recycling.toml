@@ -1,0 +1,49 @@
+# For the key catalog only (tools/dev/input_catalog.py): a boundary layer on
+# the bottom wall whose inlet recycles and rescales the velocity downstream.
+
+[run]
+n_steps = 1
+
+[mesh]
+type = "cartesian"
+Nx = 16
+Ny = 8
+Lx = 2.0
+Ly = 1.0
+
+[initialize]
+p = 101325.0
+T = 300.0
+u = [20.0, 0.0]
+
+[physics]
+type = "euler"
+gamma = 1.4
+p_ref = 101325.0
+T_ref = 300.0
+rho_ref = 1.177
+
+[[boundaries]]
+name = "left"
+type = "inlet_state"
+p = 101325.0
+T = 300.0
+nscbc = { L = 2.0 }
+
+[boundaries.recycling]
+distance = 1.0
+thickness = 0.25
+
+[[boundaries]]
+name = "right"
+type = "outlet_pressure"
+p = 101325.0
+nscbc = { L = 2.0 }
+
+[[boundaries]]
+name = "bottom"
+type = "wall_adiabatic"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"

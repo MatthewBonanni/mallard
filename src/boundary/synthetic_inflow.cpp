@@ -199,7 +199,7 @@ std::string stress_names() {
 } // namespace
 
 InletProfile::InletProfile(const Input & boundary, const std::string & where) {
-    if (boundary.contains("precursor")) return;  // the precursor's planes give the velocity
+    if (boundary.contains("precursor") || boundary.contains("recycling")) return;  // the planes give the velocity
     const Input * turbulence = turbulent(boundary) ? &boundary.at("turbulence") : nullptr;
     if (turbulence && !turbulence->is_table()) throw InputError(where + ".turbulence must be a table.");
     const std::vector<std::string> variables = BoundaryValue::variables(boundary);
