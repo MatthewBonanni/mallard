@@ -8,5 +8,9 @@
  "set_in": [
   "examples/shu_osher/entropy_stable.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "entropy_stable",
+  "riemann"
+ ]
 }
