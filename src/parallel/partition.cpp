@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -72,7 +73,16 @@ bool have_graph_partitioner() {
 }
 
 
-std::vector<int> partition_hilbert(const DistributedMesh & mesh, int n_parts) {
+namespace {
+
+__extension__ typedef unsigned __int128 uint128;
+
+/** @brief floor(a * b / c), exact. */
+uint64_t scaled(uint64_t a, uint64_t b, uint64_t c) { return static_cast<uint64_t>((uint128(a) * b) / c); }
+
+} // namespace
+
+std::vector<int> partition_hilbert(const DistributedMesh & mesh, int n_parts, std::span<const uint64_t> weights) {
     const size_t p = static_cast<size_t>(comm::size());
     const auto centers = mesh.block_cell_centers();
     std::array<double, N_DIM> lo, hi;
@@ -86,9 +96,12 @@ std::vector<int> partition_hilbert(const DistributedMesh & mesh, int n_parts) {
     }
     lo = comm::allreduce(lo, comm::Op::MIN);
     hi = comm::allreduce(hi, comm::Op::MAX);
-    using Item = std::pair<uint64_t, uint64_t>;  // (key, global id): unique, so splitters are exact
+    // (key, global id, weight): key and id unique, so splitters are exact
+    using Item = std::array<uint64_t, 3>;
     std::vector<Item> items(centers.size());
-    for (size_t c = 0; c < centers.size(); c++) items[c] = {hilbert_key(centers[c], lo, hi), mesh.first_cell() + c};
+    for (size_t c = 0; c < centers.size(); c++) {
+        items[c] = {hilbert_key(centers[c], lo, hi), mesh.first_cell() + c, weights.empty() ? 1 : weights[c]};
+    }
     std::sort(items.begin(), items.end());
 
     // Sample sort: evenly spaced samples from every rank pick p - 1 splitters.
@@ -99,41 +112,47 @@ std::vector<int> partition_hilbert(const DistributedMesh & mesh, int n_parts) {
     std::vector<uint64_t> samples;
     for (size_t k = 0; k < n_samples && !items.empty(); k++) {
         const Item & s = items[(items.size() * k) / n_samples];
-        samples.push_back(s.first);
-        samples.push_back(s.second);
+        samples.push_back(s[0]);
+        samples.push_back(s[1]);
     }
+    using Key = std::pair<uint64_t, uint64_t>;
     const std::vector<uint64_t> all = comm::allgatherv(samples);
-    std::vector<Item> sorted_samples;
+    std::vector<Key> sorted_samples;
     for (size_t i = 0; i < all.size(); i += 2) sorted_samples.push_back({all[i], all[i + 1]});
     std::sort(sorted_samples.begin(), sorted_samples.end());
-    std::vector<Item> splitters;
+    std::vector<Key> splitters;
     for (size_t k = 1; k < p && !sorted_samples.empty(); k++) {
         splitters.push_back(sorted_samples[(sorted_samples.size() * k) / p]);
     }
     std::vector<std::vector<uint64_t>> send(p);
     for (const Item & item : items) {
-        const size_t dest = static_cast<size_t>(std::upper_bound(splitters.begin(), splitters.end(), item) - splitters.begin());
-        send[dest].push_back(item.first);
-        send[dest].push_back(item.second);
+        const Key key{item[0], item[1]};
+        const size_t dest = static_cast<size_t>(std::upper_bound(splitters.begin(), splitters.end(), key) - splitters.begin());
+        send[dest].insert(send[dest].end(), item.begin(), item.end());
     }
     items.clear();
     for (const auto & from : comm::alltoallv(send)) {
-        for (size_t i = 0; i < from.size(); i += 2) items.push_back({from[i], from[i + 1]});
+        for (size_t i = 0; i < from.size(); i += 3) items.push_back({from[i], from[i + 1], from[i + 2]});
     }
     std::sort(items.begin(), items.end());
 
-    // Position along the curve -> part, sent to each cell's block rank
-    const std::vector<uint64_t> counts = comm::allgatherv(std::vector<uint64_t>{items.size()});
-    uint64_t first = 0;
-    for (size_t r = 0; r < static_cast<size_t>(comm::rank()); r++) first += counts[r];
-    const uint64_t n = mesh.n_global_cells();
+    // Weight before each cell along the curve -> part, sent to each cell's block rank
+    uint64_t local = 0;
+    for (const Item & item : items) local += item[2];
+    const std::vector<uint64_t> totals = comm::allgatherv(std::vector<uint64_t>{local});
+    uint64_t before = 0, total = 0;
+    for (size_t r = 0; r < totals.size(); r++) {
+        if (r < static_cast<size_t>(comm::rank())) before += totals[r];
+        total += totals[r];
+    }
     const auto & dist = mesh.cell_distribution();
     send.assign(p, {});
-    for (size_t k = 0; k < items.size(); k++) {
-        const uint64_t g = items[k].second;
+    for (const Item & item : items) {
+        const uint64_t g = item[1];
         const size_t r = static_cast<size_t>(std::upper_bound(dist.begin(), dist.end(), g) - dist.begin() - 1);
         send[r].push_back(g);
-        send[r].push_back(((first + k) * static_cast<uint64_t>(n_parts)) / n);
+        send[r].push_back(scaled(before, static_cast<uint64_t>(n_parts), total));
+        before += item[2];
     }
     std::vector<int> owner(mesh.n_block_cells());
     for (const auto & from : comm::alltoallv(send)) {
@@ -183,7 +202,7 @@ uint64_t ordered_bits(double x) {
 
 } // namespace
 
-std::vector<int> partition_multijagged(const DistributedMesh & mesh, int n_parts) {
+std::vector<int> partition_multijagged(const DistributedMesh & mesh, int n_parts, std::span<const uint64_t> weights) {
     const auto centers = mesh.block_cell_centers();
     std::array<double, N_DIM> lo, hi, extent;
     lo.fill(std::numeric_limits<double>::max());
@@ -200,7 +219,7 @@ std::vector<int> partition_multijagged(const DistributedMesh & mesh, int n_parts
     const std::array<int, N_DIM> shape = grid_shape(n_parts, extent);
 
     // Each axis splits every group of the previous axes into shape[d] pieces of
-    // equal count, at keys (coordinate, global id) found by distributed bisection
+    // equal weight, at keys (coordinate, global id) found by distributed bisection
     using Key = std::pair<uint64_t, uint64_t>;
     constexpr uint64_t MAX_KEY = std::numeric_limits<uint64_t>::max();
     std::vector<uint32_t> group(centers.size(), 0);
@@ -208,25 +227,33 @@ std::vector<int> partition_multijagged(const DistributedMesh & mesh, int n_parts
     for (size_t d = 0; d < N_DIM; d++) {
         const auto f = static_cast<uint32_t>(shape[d]);
         if (f == 1) continue;
-        std::vector<std::vector<Key>> keys(n_groups);
+        std::vector<std::vector<std::pair<Key, uint64_t>>> weighted(n_groups);
         for (size_t c = 0; c < centers.size(); c++) {
-            keys[group[c]].push_back({ordered_bits(centers[c][d]), mesh.first_cell() + c});
+            weighted[group[c]].push_back({{ordered_bits(centers[c][d]), mesh.first_cell() + c}, weights.empty() ? 1 : weights[c]});
         }
+        std::vector<std::vector<Key>> keys(n_groups);
+        std::vector<std::vector<uint64_t>> below(n_groups);  // weight of the keys before each, and the group's
         std::vector<uint64_t> size(n_groups);
         for (uint32_t g = 0; g < n_groups; g++) {
-            std::sort(keys[g].begin(), keys[g].end());
-            size[g] = keys[g].size();
+            std::sort(weighted[g].begin(), weighted[g].end());
+            below[g].assign(1, 0);
+            for (const auto & [key, weight] : weighted[g]) {
+                keys[g].push_back(key);
+                below[g].push_back(below[g].back() + weight);
+            }
+            size[g] = below[g].back();
         }
+        weighted.clear();
         comm::allreduce(std::span<uint64_t>(size), comm::Op::SUM);
         auto count_le = [&](size_t g, const Key & k) {
-            return uint64_t(std::upper_bound(keys[g].begin(), keys[g].end(), k) - keys[g].begin());
+            return below[g][size_t(std::upper_bound(keys[g].begin(), keys[g].end(), k) - keys[g].begin())];
         };
 
-        // Split s of group g is the key with exactly target[s] keys of the group below it
+        // Split s of group g is the first key with more than target[s] of the group's weight at or below it
         const size_t n_splits = size_t(n_groups) * (f - 1);
         std::vector<uint64_t> target(n_splits);
         for (size_t g = 0; g < n_groups; g++) {
-            for (uint32_t s = 1; s < f; s++) target[g * (f - 1) + s - 1] = size[g] * s / f;
+            for (uint32_t s = 1; s < f; s++) target[g * (f - 1) + s - 1] = scaled(size[g], s, f);
         }
         std::vector<Key> split(n_splits);
         std::vector<uint64_t> a(n_splits), b(n_splits), counts(n_splits);
@@ -291,10 +318,11 @@ std::vector<int> partition_multijagged(const DistributedMesh & mesh, int n_parts
     return owner;
 }
 
-std::vector<int> partition_graph(const DistributedMesh & mesh, int n_parts) {
+std::vector<int> partition_graph(const DistributedMesh & mesh, int n_parts, std::span<const uint64_t> weights) {
 #ifdef Mallard_HAS_KAMINPAR
     using kaminpar::dist::GlobalEdgeID;
     using kaminpar::dist::GlobalNodeID;
+    using kaminpar::dist::GlobalNodeWeight;
     const auto & d = mesh.cell_distribution();
     std::vector<GlobalNodeID> vtxdist(d.begin(), d.end());
     std::vector<GlobalEdgeID> xadj(mesh.graph_offsets().begin(), mesh.graph_offsets().end());
@@ -303,15 +331,65 @@ std::vector<int> partition_graph(const DistributedMesh & mesh, int n_parts) {
     kaminpar::dKaMinPar::reseed(0);
     kaminpar::dKaMinPar partitioner(comm::communicator(), 1, kaminpar::dist::create_default_context());
     partitioner.set_output_level(kaminpar::OutputLevel::QUIET);
-    partitioner.copy_graph(vtxdist, xadj, adjncy);
+    std::vector<GlobalNodeWeight> vwgt;
+    for (const uint64_t w : weights) vwgt.push_back(static_cast<GlobalNodeWeight>(w));
+    partitioner.copy_graph(vtxdist, xadj, adjncy, vwgt);
     std::vector<kaminpar::dist::BlockID> blocks(mesh.n_block_cells());
     partitioner.compute_partition(static_cast<kaminpar::dist::BlockID>(n_parts), blocks);
     return std::vector<int>(blocks.begin(), blocks.end());
 #else
     (void)mesh;
     (void)n_parts;
+    (void)weights;
     throw std::runtime_error("This build has no graph partitioner (configure with Mallard_ENABLE_KAMINPAR=ON).");
 #endif
+}
+
+std::vector<uint64_t> particle_weights(const DistributedMesh & mesh, const int n_parts,
+                                       std::span<const double> particle_cells, const double particle_cost) {
+    if (!(particle_cost > 0.0) || particle_cells.empty()) return {};
+    const auto per_particle = static_cast<uint64_t>(std::llround(particle_cost * double(CELL_WEIGHT)));
+    std::vector<uint64_t> weights(mesh.n_block_cells(), CELL_WEIGHT);
+    const uint64_t first = mesh.first_cell();
+    for (const double cell : particle_cells) {
+        const auto g = static_cast<uint64_t>(cell);
+        if (g >= first && g - first < weights.size()) weights[g - first] += per_particle;
+    }
+    // The largest cap c with 32 n_parts c <= sum of min(w, c): the left side grows faster in c than the right
+    const auto fits = [&](const uint64_t c) {
+        uint64_t total = 0;
+        for (const uint64_t w : weights) total += std::min(w, c);
+        return uint128(32 * uint64_t(n_parts)) * c <= comm::allreduce(total, comm::Op::SUM);
+    };
+    uint64_t lo = CELL_WEIGHT;
+    uint64_t hi = comm::allreduce(weights.empty() ? 0 : *std::max_element(weights.begin(), weights.end()), comm::Op::MAX);
+    if (!fits(lo)) {
+        hi = lo;
+    } else {
+        while (lo < hi) {
+            const uint64_t mid = hi - (hi - lo) / 2;
+            if (fits(mid)) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+    }
+    for (uint64_t & w : weights) w = std::min(w, hi);
+    return weights;
+}
+
+std::vector<uint64_t> particles_per_part(const DistributedMesh & mesh, const std::vector<int> & owner, const int n_parts,
+                                         std::span<const double> particle_cells) {
+    std::vector<uint64_t> count(static_cast<size_t>(n_parts), 0);
+    const uint64_t first = mesh.first_cell();
+    for (const double cell : particle_cells) {
+        const auto g = static_cast<uint64_t>(cell);
+        if (g < first || g - first >= owner.size()) continue;
+        count[static_cast<size_t>(owner[g - first])]++;
+    }
+    comm::allreduce(std::span<uint64_t>(count), comm::Op::SUM);
+    return count;
 }
 
 PartSize largest_part(const MeshBlock & block, const std::vector<int> & owner, const int n_parts,

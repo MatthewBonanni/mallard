@@ -322,30 +322,7 @@ std::pair<bool, std::string> Solver::apply_setting(const std::string & key, cons
     uint64_t n = 0;
     double x = 0.0;
     const bool is_uint = parse_count(value, n), is_time = parse_time(value, x);
-    if (key == "n_steps" || key == "t_stop" || key == "t_wall_stop") {
-        const std::optional<uint64_t> old_n_steps = n_steps;
-        const std::optional<rtype> old_t_stop = t_stop, old_t_wall_stop = t_wall_stop;
-        std::string old;
-        if (key == "n_steps") {
-            if (!is_uint) return rejected("expected a non-negative integer (0: no step limit)");
-            old = n_steps ? std::to_string(*n_steps) : "none";
-            n_steps = n > 0 ? std::optional(n) : std::nullopt;
-        } else {
-            if (!is_time) return rejected("expected a time in seconds or with a unit, e.g. 2h (0 or less: no limit)");
-            std::optional<rtype> & target = key == "t_stop" ? t_stop : t_wall_stop;
-            old = target ? logging::real(double(*target)) : "none";
-            target = x > 0.0 ? std::optional(static_cast<rtype>(x)) : std::nullopt;
-        }
-        const bool none = !n_steps && !t_stop && !t_wall_stop;
-        if (none || !apply) {
-            n_steps = old_n_steps;
-            t_stop = old_t_stop;
-            t_wall_stop = old_t_wall_stop;
-        }
-        // Checked at the time it applies, as another setting may have added a limit by then
-        if (none && apply) return rejected("at least one of n_steps, t_stop and t_wall_stop must remain");
-        return {true, key + " = " + value + " (was " + old + ")"};
-    }
+    if (Triggers::is_limit(key)) return triggers.set_limit(key, value, apply);
     if (key == "control_file_interval") {
         if (!is_uint) return rejected("expected a non-negative integer (0: never)");
         const std::string old = control_file_interval ? std::to_string(*control_file_interval) : "none";
@@ -469,22 +446,6 @@ void Solver::poll_control_files() {
     }
 }
 
-std::string Solver::stop_conditions() const {
-    std::string text;
-    if (n_steps) text += "n_steps = " + std::to_string(*n_steps);
-    if (t_stop) text += (text.empty() ? "" : ", ") + std::string("t_stop = ") + logging::real(double(*t_stop));
-    if (t_wall_stop) {
-        text += (text.empty() ? "" : ", ") + std::string("t_wall_stop = ") + logging::real(double(*t_wall_stop)) + " s";
-    }
-    for (size_t i = 0; i < triggers.size(); i++) {
-        const Triggers::Trigger & trigger = triggers[i];
-        const bool stops = std::any_of(trigger.actions.begin(), trigger.actions.end(),
-                                       [](const Triggers::Act & a) { return a.action == Triggers::Action::STOP; });
-        if (stops) text += (text.empty() ? "" : ", ") + std::string("trigger ") + trigger.name + " (" + trigger.when + ")";
-    }
-    return text;
-}
-
 void Solver::publish_status() {
     if (!publishing) return;
     run_control::Status s;
@@ -494,7 +455,7 @@ void Solver::publish_status() {
 #elif defined(KOKKOS_ENABLE_HIP)
     s.device = Kokkos::DefaultExecutionSpace().hip_device();
 #endif
-    s.stop_conditions = stop_conditions();
+    s.stop_conditions = triggers.stop_conditions();
     s.monitors = monitor_values;
     for (const auto & [name, state] : triggers.states()) s.triggers.emplace_back("trigger " + name, state);
     run_control::publish(s);

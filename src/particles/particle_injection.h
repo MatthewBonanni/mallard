@@ -329,6 +329,7 @@ struct InjectorSpec {
     double rate_scale = 1.0;  // parcels per unit of the rate's expression (mass_flow: 1 / (weight m))
     Law law = Law::TABLE;     // a size distribution of expressions, in place of the table
     bool by_mass = false;     // and its basis
+    bool dispersed = false;     // subgrid_dispersion
     bool by_mass_flux = false;  // weighting = "mass_flux": its faces by the gas's inflow through them
     uint32_t flux_first = 0;    // its first entry in Injectors::flux_entries
 };
@@ -569,6 +570,7 @@ struct InjectionTarget {
     bool heated = false;
     Solid sphere;
     uint32_t first_quantity = N_DIM;
+    uint32_t dispersion = 0;  // the subgrid velocity's first column, then the column of subgrid_dispersion; 0 without
     Kokkos::View<uint8_t *> at_gas;  // (slot): SETTLE_VELOCITY | SETTLE_TEMPERATURE of the particles to take the gas's
 };
 
@@ -587,6 +589,7 @@ struct InjectorInfo {
     bool along_normal = false;       // direction: the zones' inward normal
     bool gas_velocity = false;       // the gas velocity where each particle enters
     bool gas_temperature = false;    // the gas temperature there (with heat transfer)
+    bool dispersed = false;          // subgrid_dispersion
     bool by_mass_flux = false;       // faces weighted by the gas's mass flux in, else by area
     std::array<double, 3> direction{};
     double speed = 0.0, cone_angle = 0.0;  // m/s, degrees (half angle)
@@ -623,6 +626,7 @@ class Injectors {
             rtype weight = 1.0_r;
             bool temperature_given = false;
             rtype temperature = 0.0_r;
+            bool dispersed = false;  // [particles] subgrid_dispersion
         };
 
         /**
