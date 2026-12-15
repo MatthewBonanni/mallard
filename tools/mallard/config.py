@@ -518,16 +518,18 @@ class BoundariesTurbulence(Table):
         'profile': ('profile', 'value', None),
         'reynolds_stress': ('reynolds_stress', 'value', None),
         'seed': ('seed', 'value', None),
+        'solenoidal': ('solenoidal', 'value', None),
         'zero_net_flux': ('zero_net_flux', 'value', None),
     }
 
-    def __init__(self, *, convection_velocity: object = None, length_scale: object = None, points_per_length: float | None = None, profile: str | Expression | None = None, reynolds_stress: object = None, seed: object = None, zero_net_flux: bool | None = None):
+    def __init__(self, *, convection_velocity: object = None, length_scale: object = None, points_per_length: float | None = None, profile: str | Expression | None = None, reynolds_stress: object = None, seed: object = None, solenoidal: bool | None = None, zero_net_flux: bool | None = None):
         r"""
         convection_velocity: `U_c` of Taylor's hypothesis (default the area-averaged mean inflow speed); with a
             `u` of `t`, that of `t = 0`, so set it when the mean starts at rest or varies widely. 3D.
         length_scale: Integral length scales: a number, `[L_x, L_y, L_z]` (along each direction, for all
-            components), or one such list per velocity component. The one along the inlet normal sets the integral
-            time scale `L / U_c`. 3D.
+            components), or one such list per velocity component (not with `solenoidal`). The one along the inlet
+            normal sets the integral time scale `L / U_c`. With `solenoidal`, those of the potential: the
+            longitudinal integral scale of each velocity component along its own direction. 3D.
         points_per_length: Resolution of the generator's grid on the inlet: points per smallest integral length
             (default 6, at least 2). 3D.
         profile: Instead of `u` and `reynolds_stress`: the statistics of a precursor run, the columns
@@ -541,11 +543,17 @@ class BoundariesTurbulence(Table):
             expressions in `x`, `y`, `z` (not `t`, even when `u` depends on `t`), positive semidefinite. 3D.
         seed: Random seed, a non-negative integer (default 1); inlets also differ by their position in
             `[[boundaries]]`. 3D.
+        solenoidal: `true`: the fluctuations are the curl of a filtered vector potential (a stream function in
+            2D), with the streamwise derivative from Taylor's hypothesis, so they are divergence-free and enter the
+            flow in full instead of shedding their dilatational part as pressure next to the inlet (half the energy
+            of isotropic turbulence in 2D, a third in 3D). Exactly divergence-free for a uniform isotropic
+            `reynolds_stress` and one `length_scale`; otherwise Lund's rescaling leaves a divergence of the order of
+            the anisotropy. Default `false`. 3D.
         zero_net_flux: `true` (default) removes the area mean of the normal fluctuation over the inlet at every
             instant, which would otherwise drive a plane acoustic wave; it also removes about `4 L_y L_z / A` of the
             normal Reynolds stress for an inlet of area `A`. 3D.
         """
-        super().__init__("", {'convection_velocity': convection_velocity, 'length_scale': length_scale, 'points_per_length': points_per_length, 'profile': profile, 'reynolds_stress': reynolds_stress, 'seed': seed, 'zero_net_flux': zero_net_flux})
+        super().__init__("", {'convection_velocity': convection_velocity, 'length_scale': length_scale, 'points_per_length': points_per_length, 'profile': profile, 'reynolds_stress': reynolds_stress, 'seed': seed, 'solenoidal': solenoidal, 'zero_net_flux': zero_net_flux})
 
 class BoundariesWallModel(Table):
     """[boundaries.wall_model]: the keys of this table its parent's keyword takes."""
@@ -755,7 +763,7 @@ class LesCombustion(Table):
         'subgrid_velocity': ('subgrid_velocity', 'value', None),
     }
 
-    def __init__(self, *, C_u: float | None = None, T_burnt: float | str | tuple | None = None, T_unburnt: float | str | tuple | None = None, beta: float | None = None, delta_L: float | str | tuple | None = None, efficiency: Literal['charlette', 'dynamic', 'none'] | str | None = None, efficiency_max: object = None, flame_table: str | None = None, fuel: LesCombustionFuel | dict | Inline | str | None = None, model: Literal['pasr', 'tfles'] | str | None = None, n_res: float | None = None, oxidizer: LesCombustionOxidizer | dict | Inline | str | None = None, s_L: float | str | tuple | None = None, sensor: str | None = None, sensor_species: str | None = None, subgrid_velocity: Literal['colin', 'eddy_viscosity'] | str | None = None):
+    def __init__(self, *, C_u: float | None = None, T_burnt: float | str | tuple | None = None, T_unburnt: float | str | tuple | None = None, beta: float | None = None, delta_L: float | str | tuple | None = None, efficiency: Literal['charlette', 'dynamic', 'none'] | str | None = None, efficiency_max: object = None, flame_table: str | None = None, fuel: LesCombustionFuel | dict | Inline | str | None = None, model: Literal['pasr', 'tfles'] | str | None = None, n_res: float | None = None, oxidizer: LesCombustionOxidizer | dict | Inline | str | None = None, s_L: float | str | tuple | None = None, sensor: Literal['progress', 'reaction', 'temperature'] | str | None = None, sensor_species: str | None = None, subgrid_velocity: Literal['colin', 'eddy_viscosity'] | str | None = None):
         r"""
         C_u: `charlette` only: constant of `subgrid_velocity = "eddy_viscosity"`, default 28 (a priori from a
             DNS at `Delta = 0.8 delta_L`; 22-39 over `Delta = 0.4-1.6 delta_L`).
@@ -799,7 +807,7 @@ class LesCombustion(Table):
             stream's most abundant species with O and without C or H is not positive), filtered by two passes of the
             volume average over the cell and its vertex neighbors and doubled (clipped at 1); $F$ and $E$ take
             `s_L(Z)` and `delta_L(Z)`; 0 (no thickening) where $Z$ is outside the table (the flammability limits).
-            Guide.
+            Guide. One of progress, reaction, temperature.
         sensor_species: `reaction` only: the species of `omega_max` and of the flame index; default the fuel
             stream's most abundant species with C or H. 2D.
         subgrid_velocity: `charlette` only: the `u'` of the efficiency: `colin` (default), `u' = 2 Delta^3
@@ -996,7 +1004,7 @@ class NumericsHybrid(Table):
         'upwind_floor': ('upwind_floor', 'value', None),
     }
 
-    def __init__(self, *, central: str | None = None, dilatation_scale: float | None = None, dissipation: str | None = None, sensor_threshold: float | None = None, two_point: str | None = None, upwind_floor: float | None = None):
+    def __init__(self, *, central: Literal['cell_averages', 'reconstructed'] | str | None = None, dilatation_scale: float | None = None, dissipation: Literal['entropy_stable', 'riemann'] | str | None = None, sensor_threshold: float | None = None, two_point: Literal['gouasmi', 'keep', 'pep', 'ranocha'] | str | None = None, upwind_floor: float | None = None):
         r"""
         central: The central flux's states: `cell_averages`, KEEP on the two cells' values, which changes the
             kinetic energy by exactly the pressure work on interior faces (second order where the sensor is off; the
@@ -1006,7 +1014,7 @@ class NumericsHybrid(Table):
             adds kinetic energy), `reconstructed` with MUSCL and first order (the `les` preset's; with no viscosity
             or SGS model to remove energy, MUSCL's states add it too, so Euler runs set `cell_averages`). With a gas
             mixture, `cell_averages` takes each cell's `gamma` and `e0` (with `double_flux`, the cell's frozen
-            ones). Design. 2D.
+            ones). Design. One of cell_averages, reconstructed; 2D.
         dilatation_scale: `kappa` in the sensor's `eps = (kappa c / h)^2`, with each cell's sound speed `c` and
             size `h = V^(1/d)`, default 1e-5: a compression without vorticity is a shock only above `|div u| = kappa
             sqrt(sensor_threshold / (1 - sensor_threshold)) c / h`, so round-off compressions of uniform flow are
@@ -1020,7 +1028,7 @@ class NumericsHybrid(Table):
             "ranocha"` (`gouasmi` for a gas mixture) and `central = "cell_averages"` and needs them. For a gas
             mixture the dissipation is scalar, the faster cell's `abs(u_n) + a` times `dU/dv` of the mean state, on
             the cells' jump in the entropy variables: entropy stable, first order where the sensor fires. Theory,
-            mixtures. 2D.
+            mixtures. One of entropy_stable, riemann; 2D.
         sensor_threshold: Ducros sensor above which a cell compressing the flow is a shock, default 0.65 (1
             disables the Riemann solver). 2D.
         two_point: The central part's two-point flux: `keep` (default), the kinetic-energy- and
@@ -1041,7 +1049,7 @@ class NumericsHybrid(Table):
             Riemann part only. A species absent from one side of a face (zero `rho Y_k`) does not cross it in the
             central part, so gases with no species in common meet without the central part moving them. Gas mixtures
             with species thermodynamics only, not with `double_flux` or a flamelet gas. Theory, pressure
-            equilibrium, mixtures. 2D.
+            equilibrium, mixtures. One of gouasmi, keep, pep, ranocha; 2D.
         upwind_floor: Upwind fraction of the other cells, default 0; a small value (e.g. 0.05) damps grid-scale
             noise on very irregular meshes, at the cost of numerical dissipation the budget then reports. 2D.
         """
@@ -1133,13 +1141,14 @@ class ParticlesInjectors(Table):
         'region': ('region', 'table', 'Region'),
         'speed': ('speed', 'quantity', None),
         'start': ('start', 'quantity', None),
+        'subgrid_dispersion': ('subgrid_dispersion', 'value', None),
         'temperature': ('temperature', 'quantity', None),
         'velocity': ('velocity', 'quantity', None),
         'weight': ('weight', 'quantity', None),
         'weighting': ('weighting', 'value', None),
     }
 
-    def __init__(self, *, cone_angle: float | str | tuple | Expression | None = None, count: int | None = None, diameter: ParticlesInjectorsDiameter | dict | Inline | str | Expression | None = None, direction: list | None = None, end: float | str | tuple | None = None, mass: float | str | tuple | None = None, mass_flow: float | str | tuple | Expression | None = None, name: str | None = None, point: list | None = None, rate: float | str | tuple | Expression | None = None, region: Region | dict | Inline | str | None = None, speed: float | str | tuple | Expression | None = None, start: float | str | tuple | None = None, temperature: float | str | tuple | Expression | None = None, velocity: list | None = None, weight: float | str | tuple | Expression | None = None, weighting: Literal['area', 'mass_flux'] | str | None = None):
+    def __init__(self, *, cone_angle: float | str | tuple | Expression | None = None, count: int | None = None, diameter: ParticlesInjectorsDiameter | dict | Inline | str | Expression | None = None, direction: list | None = None, end: float | str | tuple | None = None, mass: float | str | tuple | None = None, mass_flow: float | str | tuple | Expression | None = None, name: str | None = None, point: list | None = None, rate: float | str | tuple | Expression | None = None, region: Region | dict | Inline | str | None = None, speed: float | str | tuple | Expression | None = None, start: float | str | tuple | None = None, subgrid_dispersion: bool | None = None, temperature: float | str | tuple | Expression | None = None, velocity: list | None = None, weight: float | str | tuple | Expression | None = None, weighting: Literal['area', 'mass_flux'] | str | None = None):
         r"""
         cone_angle: Half angle in degrees, in [0, 90], of the cone about the direction the velocities fill
             (uniformly in angle in 2D, in solid angle in 3D; *expression*), default 0. Angle (rad), a number in deg
@@ -1170,6 +1179,8 @@ class ParticlesInjectors(Table):
             enters. Velocity (m s^-1), a number in SI units or a quantity with its unit; 2D.
         start: Times it injects between, default 0 and for ever (`count` and `mass`: `start` only). Time (s), a
             number in SI units or a quantity with its unit; 2D.
+        subgrid_dispersion: `true`: its particles have subgrid dispersion (`"tracer"`), default `[particles]
+            subgrid_dispersion`. 2D.
         temperature: Temperature of the particles (`"solid"` with `specific_heat`; *expression*), default
             `[particles] temperature`, else the gas temperature where each enters. Temperature (K), a number in SI
             units or a quantity with its unit; 2D.
@@ -1182,7 +1193,7 @@ class ParticlesInjectors(Table):
             step; none where the gas leaves, by area where none enters), default `"area"`. One of area, mass_flux;
             2D.
         """
-        super().__init__("", {'cone_angle': cone_angle, 'count': count, 'diameter': diameter, 'direction': direction, 'end': end, 'mass': mass, 'mass_flow': mass_flow, 'name': name, 'point': point, 'rate': rate, 'region': region, 'speed': speed, 'start': start, 'temperature': temperature, 'velocity': velocity, 'weight': weight, 'weighting': weighting})
+        super().__init__("", {'cone_angle': cone_angle, 'count': count, 'diameter': diameter, 'direction': direction, 'end': end, 'mass': mass, 'mass_flow': mass_flow, 'name': name, 'point': point, 'rate': rate, 'region': region, 'speed': speed, 'start': start, 'subgrid_dispersion': subgrid_dispersion, 'temperature': temperature, 'velocity': velocity, 'weight': weight, 'weighting': weighting})
 
 class ParticlesLattice(Table):
     """[particles.lattice]: the keys of this table the case sets."""
@@ -1494,6 +1505,7 @@ class Boundaries(Table):
         'corners': ('corners', 'value', None),
         'data': ('data', 'array', 'BoundariesData'),
         'direction': ('direction', 'value', None),
+        'frame': ('frame', 'value', None),
         'mass_flux': ('mass_flux', 'quantity', None),
         'mdot': ('mdot', 'quantity', None),
         'name': ('name', 'value', None),
@@ -1514,7 +1526,7 @@ class Boundaries(Table):
         'where': ('where', 'value', None),
     }
 
-    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | Expression | None = None, T0: float | str | tuple | Expression | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, mass_flux: float | str | tuple | Expression | None = None, mdot: float | str | tuple | Expression | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | Expression | None = None, p0: float | str | tuple | Expression | None = None, precursor: BoundariesPrecursor | dict | Inline | str | None = None, profile: object = None, q: float | str | tuple | Expression | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | Expression | None = None):
+    def __init__(self, index, *, C: float | None = None, T: float | str | tuple | Expression | None = None, T0: float | str | tuple | Expression | None = None, X: dict | None = None, Y: dict | None = None, Z: float | None = None, average: bool | None = None, balance: object = None, corners: object = None, data: list[BoundariesData] | None = None, direction: object = None, frame: Literal['absolute', 'relative'] | str | None = None, mass_flux: float | str | tuple | Expression | None = None, mdot: float | str | tuple | Expression | None = None, name: str | None = None, nscbc: BoundariesNscbc | dict | Inline | str | None = None, origin: object = None, p: float | str | tuple | Expression | None = None, p0: float | str | tuple | Expression | None = None, precursor: BoundariesPrecursor | dict | Inline | str | None = None, profile: object = None, q: float | str | tuple | Expression | None = None, rho: object = None, toward: object = None, turbulence: BoundariesTurbulence | dict | Inline | str | None = None, type: Literal['dirichlet', 'farfield', 'inlet_mass_flow', 'inlet_stagnation', 'inlet_state', 'outlet_extrapolation', 'outlet_pressure', 'symmetry', 'wall_adiabatic', 'wall_heat_flux', 'wall_isothermal'] | str | None = None, u: object = None, wall_model: BoundariesWallModel | dict | Inline | str | None = None, walls: object = None, where: str | Expression | None = None):
         r"""
         C: (inlets, `gas = "flamelet"`) Mixture fraction and progress variable of the inflow; `C = "burnt"`
             takes the table's burnt value at `Z`.
@@ -1537,6 +1549,9 @@ class Boundaries(Table):
         data: A key of the input.
         direction: Flow direction of inlets, or direction of a wall's speed `u`: `N_DIM` numbers or expressions,
             normalized at each face (default the inward normal; not with a vector `u` or `mass_flux`).
+        frame: (walls, `inlet_state` and `farfield`, with [`[frame]`](#frame)) The frame of `u`: `relative`
+            (default, the rotating frame) or `absolute`, the laboratory frame (a wall with no `u` is then at rest in
+            the laboratory); not with `nscbc`. One of absolute, relative; 3D.
         mass_flux: (`inlet_mass_flow`) `rho u` into the domain [kg/(m^2 s)], or a vector that also gives the
             flow's direction; not with `mdot`. Mass flux (kg m^-2 s^-1), a number in SI units or a quantity with its
             unit; 2D.
@@ -1575,7 +1590,7 @@ class Boundaries(Table):
         where: An expression of `x`, `y`, `z`: the entry takes the faces of the zone whose centers satisfy it,
             so that several entries share a zone. Not of `t`, the local coordinates or the data.
         """
-        super().__init__(f"boundaries[{index}]", {'C': C, 'T': T, 'T0': T0, 'X': X, 'Y': Y, 'Z': Z, 'average': average, 'balance': balance, 'corners': corners, 'data': data, 'direction': direction, 'mass_flux': mass_flux, 'mdot': mdot, 'name': name, 'nscbc': nscbc, 'origin': origin, 'p': p, 'p0': p0, 'precursor': precursor, 'profile': profile, 'q': q, 'rho': rho, 'toward': toward, 'turbulence': turbulence, 'type': type, 'u': u, 'wall_model': wall_model, 'walls': walls, 'where': where})
+        super().__init__(f"boundaries[{index}]", {'C': C, 'T': T, 'T0': T0, 'X': X, 'Y': Y, 'Z': Z, 'average': average, 'balance': balance, 'corners': corners, 'data': data, 'direction': direction, 'frame': frame, 'mass_flux': mass_flux, 'mdot': mdot, 'name': name, 'nscbc': nscbc, 'origin': origin, 'p': p, 'p0': p0, 'precursor': precursor, 'profile': profile, 'q': q, 'rho': rho, 'toward': toward, 'turbulence': turbulence, 'type': type, 'u': u, 'wall_model': wall_model, 'walls': walls, 'where': where})
 
 class Check(Table):
     """[check]: the keys of this table the case sets."""
@@ -1734,7 +1749,7 @@ class Initialize(Table):
         'u': ('u', 'quantity', None),
     }
 
-    def __init__(self, *, C: float | None = None, T: float | str | tuple | Expression | None = None, X: dict | None = None, Y: object = None, Z: float | None = None, balance: str | None = None, data: list[InitializeData] | None = None, degree: int | None = None, file: str | None = None, limiter: str | None = None, mesh: InitializeMesh | dict | Inline | str | None = None, n_subdivisions: int | None = None, p: float | str | tuple | Expression | None = None, periodic: object = None, regions: list[InitializeRegions] | None = None, rho: object = None, turbulence: InitializeTurbulence | dict | Inline | str | None = None, type: Literal['analytical', 'constant', 'remap', 'restart'] | str | None = None, u: list | None = None):
+    def __init__(self, *, C: float | None = None, T: float | str | tuple | Expression | None = None, X: dict | None = None, Y: object = None, Z: float | None = None, balance: str | None = None, data: list[InitializeData] | None = None, degree: int | None = None, file: str | None = None, limiter: Literal['bounds', 'none'] | str | None = None, mesh: InitializeMesh | dict | Inline | str | None = None, n_subdivisions: int | None = None, p: float | str | tuple | Expression | None = None, periodic: object = None, regions: list[InitializeRegions] | None = None, rho: object = None, turbulence: InitializeTurbulence | dict | Inline | str | None = None, type: Literal['analytical', 'constant', 'remap', 'restart'] | str | None = None, u: list | None = None):
         r"""
         C: (`flamelet`) Mixture fraction in [0, 1] and progress variable within the table's range at `Z`, both
             default 0; numbers (`constant`) or expressions (`analytical`); `C = "burnt"` takes the table's burnt
@@ -1759,7 +1774,8 @@ class Initialize(Table):
             version 1 (Mallard 0.3 and earlier) are still read, and files of a newer version are rejected
             (compatibility). Required.
         limiter: `bounds` (default): each polynomial stays within the averages of its cell and vertex neighbors
-            (one factor for the density and the species); `none` keeps the full order, for smooth fields.
+            (one factor for the density and the species); `none` keeps the full order, for smooth fields. One of
+            bounds, none.
         mesh: The source run's `[mesh]` table (a generated mesh or a mesh file).
         n_subdivisions: (`analytical`, and any state with regions or turbulence) Resolution of the cell
             averages. 2D: each cell's triangles are split into `n_subdivisions`² sub-triangles (default 4). 3D: each
@@ -1826,7 +1842,8 @@ class Les(Table):
         r"""
         C: Model constant; defaults 1.35 (Sigma), 0.5 (WALE), 0.07 (Vreman's `c`), 0.17 (Smagorinsky).
         Pr_t: Turbulent Prandtl number, default 0.9.
-        Sc_t: (`gas = "mixture"`, `"flamelet"`) Turbulent Schmidt number, default 0.9.
+        Sc_t: (`gas = "mixture"`, `"flamelet"`, or particles with `subgrid_dispersion`) Turbulent Schmidt
+            number, default 0.9.
         combustion: A key of the input.
         dynamic: `true`: the constant from the global dynamic procedure (Germano et al. 1991; Lilly 1992), once
             per step from the state: `C^2 = <L^d : M> / <M : M>` (Vreman's `c` without the square) summed over the
@@ -2077,14 +2094,20 @@ class Parallel(Table):
     """[parallel]: the keys of this table the case sets."""
     _keys = {
         'halo_exchange': ('halo_exchange', 'value', None),
+        'particle_weight': ('particle_weight', 'value', None),
         'partitioner': ('partitioner', 'value', None),
     }
 
-    def __init__(self, *, halo_exchange: Literal['mpi', 'nccl'] | str | None = None, partitioner: Literal['graph', 'hilbert', 'multijagged'] | str | None = None):
+    def __init__(self, *, halo_exchange: Literal['mpi', 'nccl'] | str | None = None, particle_weight: float | None = None, partitioner: Literal['graph', 'hilbert', 'multijagged'] | str | None = None):
         r"""
         halo_exchange: `nccl` (NCCL operations on the GPU's stream: no host synchronization per exchange;
             default when built with `Mallard_ENABLE_NCCL`) or `mpi` (nonblocking MPI; the default otherwise).
             Results are the same bit for bit. One of mpi, nccl; 2D.
+        particle_weight: The cost of a particle relative to a cell in the partition of a run that restarts from
+            a file with particles (default `0.1`, measured on CPUs: a particle's drag, walk and migration cost a
+            tenth of a cell's step): each particle adds this many cells' weight to its cell, up to 1/32 of the
+            average rank's weight, so that a dense spray spreads over the ranks; `0` weighs cells alone. Results are
+            the same bit for bit (details). 2D.
         partitioner: `multijagged` (default: cells split into equal slabs along x, each slab along y, and in 3D
             along z, with the number of pieces per axis that leaves the least area between the blocks of the mesh's
             bounding box; a box of cuboid cells gets cuboid parts), `hilbert` (cells split along a Hilbert curve of
@@ -2092,7 +2115,7 @@ class Parallel(Table):
             needs a build with `Mallard_ENABLE_KAMINPAR`). Results are the same bit for bit. One of graph, hilbert,
             multijagged; 2D.
         """
-        super().__init__('parallel', {'halo_exchange': halo_exchange, 'partitioner': partitioner})
+        super().__init__('parallel', {'halo_exchange': halo_exchange, 'particle_weight': particle_weight, 'partitioner': partitioner})
 
 class Particles(Table):
     """[particles]: the keys of this table the case sets."""
@@ -2119,6 +2142,7 @@ class Particles(Table):
         'seed': ('seed', 'value', None),
         'sort_interval': ('sort_interval', 'value', None),
         'specific_heat': ('specific_heat', 'quantity', None),
+        'subgrid_dispersion': ('subgrid_dispersion', 'value', None),
         'temperature': ('temperature', 'quantity', None),
         'trajectories': ('trajectories', 'array', 'ParticlesTrajectories'),
         'type': ('type', 'value', None),
@@ -2127,7 +2151,7 @@ class Particles(Table):
         'weight': ('weight', 'quantity', None),
     }
 
-    def __init__(self, *, capacity: int | None = None, conductivity: float | str | tuple | None = None, coupling: Literal['one-way', 'two-way'] | str | None = None, crossings: list[ParticlesCrossings] | None = None, density: float | str | tuple | None = None, deposition_width: float | str | tuple | None = None, diameter: float | str | tuple | None = None, drag: Literal['schiller_naumann', 'singh', 'stokes'] | str | None = None, evaporation: Literal['abramzon_sirignano', 'd2_law'] | str | None = None, fluxes: list[ParticlesFluxes] | None = None, forces: list | None = None, gravity: list | None = None, injectors: list[ParticlesInjectors] | None = None, lattice: ParticlesLattice | dict | Inline | str | None = None, liquid: ParticlesLiquid | dict | Inline | str | None = None, minimum_diameter: float | str | tuple | None = None, points: list | None = None, probes: list[ParticlesProbes] | None = None, quantities: list[ParticlesQuantities] | None = None, seed: int | None = None, sort_interval: int | None = None, specific_heat: float | str | tuple | None = None, temperature: float | str | tuple | None = None, trajectories: list[ParticlesTrajectories] | None = None, type: Literal['droplet', 'solid', 'tracer'] | str | None = None, velocity: list | None = None, walls: list[ParticlesWalls] | None = None, weight: float | str | tuple | None = None):
+    def __init__(self, *, capacity: int | None = None, conductivity: float | str | tuple | None = None, coupling: Literal['one-way', 'two-way'] | str | None = None, crossings: list[ParticlesCrossings] | None = None, density: float | str | tuple | None = None, deposition_width: float | str | tuple | None = None, diameter: float | str | tuple | None = None, drag: Literal['schiller_naumann', 'singh', 'stokes'] | str | None = None, evaporation: Literal['abramzon_sirignano', 'd2_law'] | str | None = None, fluxes: list[ParticlesFluxes] | None = None, forces: list | None = None, gravity: list | None = None, injectors: list[ParticlesInjectors] | None = None, lattice: ParticlesLattice | dict | Inline | str | None = None, liquid: ParticlesLiquid | dict | Inline | str | None = None, minimum_diameter: float | str | tuple | None = None, points: list | None = None, probes: list[ParticlesProbes] | None = None, quantities: list[ParticlesQuantities] | None = None, seed: int | None = None, sort_interval: int | None = None, specific_heat: float | str | tuple | None = None, subgrid_dispersion: bool | None = None, temperature: float | str | tuple | None = None, trajectories: list[ParticlesTrajectories] | None = None, type: Literal['droplet', 'solid', 'tracer'] | str | None = None, velocity: list | None = None, walls: list[ParticlesWalls] | None = None, weight: float | str | tuple | None = None):
         r"""
         capacity: Particles each rank can hold, default the number seeded (or restored from the restart file)
             plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`).
@@ -2165,13 +2189,16 @@ class Particles(Table):
             SI units or a quantity with its unit; required.
         probes: A key of the input.
         quantities: A key of the input.
-        seed: Seed of the injectors' random numbers, default 0. 2D.
+        seed: Seed of the injectors' and the subgrid dispersion's random numbers, default 0. 2D.
         sort_interval: Steps between sorts of each rank's particles by the cell holding them, which keeps the
             particles of a cell, and of the cells near it, together in memory (Performance); 0 never sorts. Results
             are bitwise the same with any value. Default 10. 2D.
         specific_heat: Specific heat of the particle material (`"solid"`): the particles exchange heat with the
             gas (Ranz-Marshall), default none (no heat transfer). Specific heat (m^2 s^-2 K^-1), a number in SI
             units or a quantity with its unit.
+        subgrid_dispersion: `true`: the seeds (and the injectors, by default) move with a Langevin subgrid
+            velocity of the eddy viscosity of `[les]` besides the resolved one (`"tracer"`; Subgrid dispersion),
+            default `false`. 2D.
         temperature: Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas
             temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required). Temperature
             (K), a number in SI units or a quantity with its unit.
@@ -2185,7 +2212,7 @@ class Particles(Table):
         weight: Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1. M^-1, a
             number in SI units or a quantity with its unit.
         """
-        super().__init__('particles', {'capacity': capacity, 'conductivity': conductivity, 'coupling': coupling, 'crossings': crossings, 'density': density, 'deposition_width': deposition_width, 'diameter': diameter, 'drag': drag, 'evaporation': evaporation, 'fluxes': fluxes, 'forces': forces, 'gravity': gravity, 'injectors': injectors, 'lattice': lattice, 'liquid': liquid, 'minimum_diameter': minimum_diameter, 'points': points, 'probes': probes, 'quantities': quantities, 'seed': seed, 'sort_interval': sort_interval, 'specific_heat': specific_heat, 'temperature': temperature, 'trajectories': trajectories, 'type': type, 'velocity': velocity, 'walls': walls, 'weight': weight})
+        super().__init__('particles', {'capacity': capacity, 'conductivity': conductivity, 'coupling': coupling, 'crossings': crossings, 'density': density, 'deposition_width': deposition_width, 'diameter': diameter, 'drag': drag, 'evaporation': evaporation, 'fluxes': fluxes, 'forces': forces, 'gravity': gravity, 'injectors': injectors, 'lattice': lattice, 'liquid': liquid, 'minimum_diameter': minimum_diameter, 'points': points, 'probes': probes, 'quantities': quantities, 'seed': seed, 'sort_interval': sort_interval, 'specific_heat': specific_heat, 'subgrid_dispersion': subgrid_dispersion, 'temperature': temperature, 'trajectories': trajectories, 'type': type, 'velocity': velocity, 'walls': walls, 'weight': weight})
 
 class Periodic(Table):
     """[[periodic]]: the keys of this array of tables the case sets in its element index (its length appends one)."""
@@ -2240,7 +2267,7 @@ class Physics(Table):
         'viscosity_model': ('viscosity_model', 'value', None),
     }
 
-    def __init__(self, *, C_Z: float | None = None, C_chi: float | None = None, Pr: float | None = None, T_mu_ref: float | str | tuple | None = None, T_ref: float | str | tuple | None = None, axisymmetric: bool | None = None, gamma: float | None = None, gas: Literal['flamelet', 'mixture', 'perfect'] | str | None = None, lewis: object = None, mechanism: str | None = None, mu: float | str | tuple | None = None, p_ref: float | str | tuple | None = None, phase: str | None = None, rho_ref: float | str | tuple | None = None, soret: bool | None = None, sutherland_S: float | str | tuple | None = None, table: str | None = None, transport: Literal['constant_lewis', 'mixture_averaged', 'unity_lewis'] | str | None = None, type: Literal['euler', 'navier_stokes'] | str | None = None, units: Literal['SI', 'nondimensional'] | str | None = None, variance: str | None = None, viscosity_exponent: float | None = None, viscosity_model: Literal['constant', 'power_law', 'sutherland'] | str | None = None):
+    def __init__(self, *, C_Z: float | None = None, C_chi: float | None = None, Pr: float | None = None, T_mu_ref: float | str | tuple | None = None, T_ref: float | str | tuple | None = None, axisymmetric: bool | None = None, gamma: float | None = None, gas: Literal['flamelet', 'mixture', 'perfect'] | str | None = None, lewis: object = None, mechanism: str | None = None, mu: float | str | tuple | None = None, p_ref: float | str | tuple | None = None, phase: str | None = None, rho_ref: float | str | tuple | None = None, soret: bool | None = None, sutherland_S: float | str | tuple | None = None, table: str | None = None, transport: Literal['constant_lewis', 'mixture_averaged', 'unity_lewis'] | str | None = None, type: Literal['euler', 'navier_stokes'] | str | None = None, units: Literal['SI', 'nondimensional'] | str | None = None, variance: Literal['algebraic', 'none', 'transported'] | str | None = None, viscosity_exponent: float | None = None, viscosity_model: Literal['constant', 'power_law', 'sutherland'] | str | None = None):
         r"""
         C_Z: (`flamelet`, `variance = "algebraic"`) The constant of the algebraic variance, non-negative,
             default 0.1.
@@ -2292,7 +2319,7 @@ class Physics(Table):
             Moin 1998) with the LES filter width; `transported`: `Z2 - Z^2` of the transported second moment `Z2`
             (output `Y_Z2`), with the sink `2 rho D |grad Z|^2 + C_chi rho (D + D_t) Zvar / Delta^2`; `none`: zero
             variance, the table's `SZ = 0` slice (default, and the only choice, with `[les.combustion]`: the
-            thickened flame is resolved); see LES of flamelets.
+            thickened flame is resolved); see LES of flamelets. One of algebraic, none, transported.
         viscosity_exponent: (`power_law`) Reference temperature and exponent, both required. Required; 3D.
         viscosity_model: (`navier_stokes`) `constant` (default), `sutherland` or `power_law` (`mu (T /
             T_mu_ref)^viscosity_exponent`). One of constant, power_law, sutherland.
@@ -2728,7 +2755,8 @@ class WriteData(Table):
             Tecplot, and builds without HDF5), `xdmf` (XDMF indexes over HDF5 files, see below; VisIt, meshio,
             ParaView of any version) or `restart`. `hdf5`, the name of `xdmf` before 0.10.0, is an error (VTKHDF is
             HDF5 too); `mallard input upgrade` rewrites it to `vtkhdf`. Builds without HDF5, or without parallel
-            HDF5 on several ranks, default to `vtu` with a warning. One of restart, vtkhdf, vtu, xdmf.
+            HDF5 on several ranks, default to `vtu` with a warning; meshes with polyhedral cells default to `vtu`
+            and take `vtu` or `restart` only. One of restart, vtkhdf, vtu, xdmf.
         high_order: (`vtkhdf`, `vtu`, the whole mesh, TENO) Also write the high-order view,
             `PREFIX_high_order...` in the same format and layout: each cell a VTK Lagrange cell (pyramids two
             tetrahedra) of the degree of the reconstruction polynomials (order 3: quadratic), its nodes holding the
