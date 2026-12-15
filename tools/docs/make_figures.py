@@ -18,6 +18,7 @@ Each module's figures are drawn by one call below, in alphabetical order.
 import argparse
 import sys
 
+import ash_plume
 import axisymmetric_curved
 import boundary_coordinates
 import boundary_data
@@ -45,10 +46,12 @@ import liquid_library
 import mesh_fields
 import particle_clustering
 import particle_coupling
+import particle_dispersion
 import particle_evaporation
 import particle_injection
 import particle_output
 import particles
+import polyhedra
 import post_flame
 import post_signal
 import precursor_inflow
@@ -81,6 +84,7 @@ def main():
     ap.add_argument("--mallard3d", help="3D Mallard executable, for the 3D region, probe and mesh-field figures")
     ap.add_argument("--mpirun", default="mpirun")
     args = ap.parse_args()
+    ash_plume.figures()
     axisymmetric_curved.figures()
     boundary_coordinates.figures(args.mallard, args.mallard3d)
     boundary_data.figures()
@@ -103,10 +107,12 @@ def main():
     liquid_library.figures()
     particle_clustering.figures()
     particle_coupling.figures(args.mallard)
+    particle_dispersion.figures(args.mallard)
     particle_evaporation.figures(args.mallard)
     particle_injection.figures(args.mallard)
     particle_output.figures(args.mallard)
     particles.figures(args.mallard)
+    polyhedra.figures()
     post_flame.figures()
     post_signal.figures()
     precursor_inflow.figures()

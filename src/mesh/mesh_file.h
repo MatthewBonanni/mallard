@@ -68,6 +68,19 @@ MeshBlock read_openfoam_block(const std::string & path);
 std::vector<uint64_t> cell_corners(const std::vector<std::span<const uint64_t>> & faces, uint64_t c,
                                    const std::string & source);
 
+/**
+ * @brief Cell c of a face-based mesh from its faces (each by its nodes in
+ *        cyclic order, reversed[k] where the cell is on the side the right-hand
+ *        normal of face k points to): as cell_corners into nodes if it is a
+ *        standard cell (false), else, in 3D, as a polyhedron (true): its
+ *        distinct nodes in the order the faces reach them, and its faces
+ *        (PolyhedronFaces, all outward or all inward). Throws, naming source,
+ *        for a polyhedron that is not closed and consistently oriented.
+ */
+bool cell_of_faces(const std::vector<std::span<const uint64_t>> & faces, const std::vector<bool> & reversed,
+                   uint64_t c, const std::string & source, std::vector<uint64_t> & nodes,
+                   std::vector<uint32_t> & polyhedron_faces);
+
 /** @brief The cell dimension of a CGNS file's base. */
 int cgns_dimension(const std::string & filename);
 

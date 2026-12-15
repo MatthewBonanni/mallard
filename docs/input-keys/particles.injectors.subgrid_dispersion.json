@@ -1,0 +1,12 @@
+{
+ "default": "false",
+ "description": "`true`: its particles have [subgrid dispersion](docs/guide/particles.md#subgrid-dispersion) (`\"tracer\"`), default `[particles] subgrid_dispersion`",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesinjectors",
+ "set_in": [
+  "examples/couette_dispersion/input.toml"
+ ],
+ "type": "bool"
+}

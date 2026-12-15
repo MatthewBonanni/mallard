@@ -123,6 +123,12 @@ SetupSection mesh_section(const MeshSetup & m) {
                                               logging::count(p.owned_max), "cells",
                                               "imbalance " + format("%.3f", static_cast<double>(p.owned_max) / mean) +
                                                   " (largest / mean)"}});
+        if (p.particles > 0) {
+            ranges.rows.push_back({Status::NONE, {"particles per rank", logging::count(p.particles_min),
+                                                  logging::count(p.particles_max), "particles",
+                                                  "work imbalance " + format("%.3f", p.work_imbalance) +
+                                                      " (cells + " + real(p.particle_weight) + " per particle)"}});
+        }
         s.quantities.push_back({Status::NONE, {"ranks", std::to_string(p.ranks), "ranks", "", ""}});
         s.quantities.push_back({Status::NONE, {"halo layers", std::to_string(p.halo_layers), "layers", "", ""}});
         s.quantities.push_back({Status::NONE, {"halo cells", logging::count(p.halo_max), "cells", "",
