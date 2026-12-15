@@ -1159,6 +1159,10 @@ class Solver {
         void init_inlets(const std::vector<Input> & input_boundaries,
                          const std::vector<std::pair<size_t, std::vector<uint32_t>>> & inlets);
         void update_inflow(rtype t_eval, rtype c = 0.0_r);
+        /** @brief Before the host's stage at t_eval of the step from t: what the inflows read, on the device. */
+        void prepare_inflows(rtype t_eval);
+        /** @brief Before steps the device decides: the same from t on, and the time after which the host must refill. */
+        double prepare_inflows_ahead();
         /** @brief The faces' own conditions and dirichlet states that depend on t, on the device at the stage time. */
         void update_boundary_fields(rtype t_eval, rtype c);
         /** @brief The faces' own conditions and dirichlet states that depend on t, at the time in stage_time. */

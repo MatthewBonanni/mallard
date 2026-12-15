@@ -185,6 +185,7 @@ void Solver::flag_timed_boundaries() {
     timed_fields.flag_error(boundary_failed);
     dirichlet_states.flag_error(boundary_failed);
     timed_inlets.flag_error(boundary_failed);
+    for (const auto & inflow : inflows) inflow->flag_error(boundary_failed);
     if (is_distributed()) comm::allreduce_device(boundary_failed, comm::Op::MAX, halo.uses_nccl());
     const Kokkos::View<step_queue::Loop> loop = step_loop;
     const Kokkos::View<step_queue::Record *, Kokkos::SharedHostPinnedSpace> records = step_records;
@@ -1411,6 +1412,9 @@ void Solver::resume_device_steps() {
     loop.active = 1;
     loop.check_interval = check_interval;
     loop.horizon = step_horizon();
+    if (const double limit = prepare_inflows_ahead(); limit < std::numeric_limits<double>::infinity()) {
+        loop.horizon.at_time(static_cast<rtype>(limit));
+    }
     if (staged_intervals) statistics.refresh_intervals(step, loop.horizon.step_limit);
     loop.outputs_staged = n_staged_outputs;
     if (reacting) {

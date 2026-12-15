@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <sstream>
 
 #include "comm.h"
@@ -41,10 +42,21 @@ KOKKOS_INLINE_FUNCTION rtype plane_before(const double r, const double dt, const
     return static_cast<rtype>(x - double(m));
 }
 
+/** @brief The device's planes: the slot of each plane in the window (-1: not resident). */
+struct Window {
+    Kokkos::View<rtype ***, Kokkos::LayoutRight> P;
+    Kokkos::View<int32_t *> slot;
+    Kokkos::View<int32_t> missed;
+};
+
 /** @brief Plane m and m + 1 at fraction a in time, bilinear in space, of component j at a face. */
-template <typename Planes>
-KOKKOS_INLINE_FUNCTION rtype plane_value(const Planes & P, const int64_t m, const rtype a, const uint32_t j,
+KOKKOS_INLINE_FUNCTION rtype plane_value(const Window & W, const int64_t m, const rtype a, const uint32_t j,
                                          const int32_t * corner, const rtype * fraction, const int32_t * n) {
+    const int32_t s0 = W.slot(m), s1 = W.slot(m + 1);
+    if (s0 < 0 || s1 < 0) {
+        W.missed() = 1;
+        return 0.0_r;
+    }
     rtype sum = 0.0_r;
     for (uint32_t bits = 0; bits < (1u << (N_DIM - 1)); bits++) {
         int32_t p = 0;
@@ -54,7 +66,7 @@ KOKKOS_INLINE_FUNCTION rtype plane_value(const Planes & P, const int64_t m, cons
             p = p * n[d] + corner[d] + static_cast<int32_t>(up);
             w *= up ? fraction[d] : 1.0_r - fraction[d];
         }
-        sum += w * ((1.0_r - a) * P(m, j, p) + a * P(m + 1, j, p));
+        sum += w * ((1.0_r - a) * W.P(s0, j, p) + a * W.P(s1, j, p));
     }
     return sum;
 }
@@ -100,12 +112,11 @@ KOKKOS_INLINE_FUNCTION rtype mean_value(const Mean & M, const uint32_t j, const 
 }
 
 /** @brief The fluctuation of component j about mean_j at a face and record time, blended across the loop. */
-template <typename Planes>
-KOKKOS_INLINE_FUNCTION rtype fluctuation(const Planes & P, const RecordTime & rt, const uint32_t j, const rtype mean_j,
+KOKKOS_INLINE_FUNCTION rtype fluctuation(const Window & W, const RecordTime & rt, const uint32_t j, const rtype mean_j,
                                          const int32_t * corner, const rtype * fraction, const int32_t * n) {
-    rtype v = plane_value(P, rt.m0, rt.a0, j, corner, fraction, n) - mean_j;
+    rtype v = plane_value(W, rt.m0, rt.a0, j, corner, fraction, n) - mean_j;
     if (rt.blending) {
-        v = rt.norm * (rt.w * v + (1.0_r - rt.w) * (plane_value(P, rt.m1, rt.a1, j, corner, fraction, n) - mean_j));
+        v = rt.norm * (rt.w * v + (1.0_r - rt.w) * (plane_value(W, rt.m1, rt.a1, j, corner, fraction, n) - mean_j));
     }
     return v;
 }
@@ -200,6 +211,17 @@ PrecursorInflow::Settings PrecursorInflow::read(const Input & boundary, const st
                               .fix = "Write fields = [\"U\"" + extra + "]", .docs = DOCS});
         }
     }
+    if (contains_optional(table, "resident_planes")) {
+        // A stage in a loop's blend reads two planes of each pass
+        const int64_t n = find_value<int64_t>(table, "resident_planes");
+        if (n < 4 || n > int64_t(std::numeric_limits<int32_t>::max())) {
+            throw InputError({.key = s.where + ".resident_planes", .line = line_of(table, "resident_planes"),
+                              .message = "is " + std::to_string(n) + "; the device holds at least 4 planes",
+                              .fix = "Give resident_planes = 4 or more, or remove it to hold the whole record",
+                              .docs = DOCS});
+        }
+        s.resident_planes = static_cast<uint32_t>(n);
+    }
     return s;
 }
 
@@ -241,7 +263,6 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
     }
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return headers[a].time < headers[b].time; });
     // The record from start_time on: the planes before it (a precursor's spin-up) are not read
-    std::vector<std::string> record_files;
     {
         const double first = headers[order.front()].time, last = headers[order.back()].time;
         const double tol = 1e-6 * (last - first) / double(std::max<size_t>(files.size() - 1, 1));
@@ -277,8 +298,7 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
         column[i] = static_cast<size_t>(it - headers[0].fields.begin());
     }
     const uint32_t n_components = N_DIM + (thermo ? 1u : 0u);
-    std::array<size_t, N_DIM + 1> columns{};
-    std::copy(column.begin(), column.end(), columns.begin());
+    columns.assign(column.begin(), column.end());
     if (thermo) {
         const std::string name = settings.thermo == Settings::Thermo::T ? "T" : "RHO";
         const auto it = std::find(headers[0].fields.begin(), headers[0].fields.end(), name);
@@ -288,7 +308,7 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
                               .fix = "Give the precursor's plane probe fields = [\"U\", \"" + name + "\"]",
                               .docs = DOCS});
         }
-        columns[N_DIM] = static_cast<size_t>(it - headers[0].fields.begin());
+        columns.push_back(static_cast<size_t>(it - headers[0].fields.begin()));
     }
     for (size_t k = 1; k < headers.size(); k++) {
         if (!headers[k].grid.same(grid) || headers[k].fields != headers[0].fields) {
@@ -377,25 +397,23 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
     Kokkos::deep_copy(face_corner, h_corner);
     Kokkos::deep_copy(face_fraction, h_fraction);
 
-    // The planes' velocities and their time mean, on ranks with faces of the inlet
+    // The planes' velocities and their time mean, on ranks with faces of the inlet; the device holds the first
+    // capacity_ planes until prepare() moves the window
+    where_ = where;
+    for (const inflow_plane::Plane & h : headers) record_times.push_back(h.time);
+    capacity_ = settings.resident_planes == 0 ? n_planes_ : std::min(settings.resident_planes, n_planes_);
+    h_plane_in.assign(capacity_, -1);
+    h_slot_of.assign(n_planes_, -1);
     if (n_faces > 0) {
-        planes = Kokkos::View<rtype ***>("precursor_planes", n_planes_, n_components, n_points);
+        planes = Kokkos::View<rtype ***, Kokkos::LayoutRight>("precursor_planes", capacity_, n_components, n_points);
+        slot_of = Kokkos::View<int32_t *>("precursor_slot_of", n_planes_);
+        missed = Kokkos::View<int32_t>("precursor_missed");
         mean = Kokkos::View<rtype **>("precursor_mean", n_components, n_points);
-        auto h_planes = Kokkos::create_mirror_view(planes);
         auto h_mean = Kokkos::create_mirror_view(mean);
         std::vector<double> sum(size_t(n_components) * n_points, 0.0);
-        const size_t n_fields = headers[0].fields.size();
         for (uint32_t k = 0; k < n_planes_ && error.empty(); k++) {
             try {
-                const inflow_plane::Plane plane = inflow_plane::read(record_files[k]);
-                if (plane.time != headers[k].time) throw std::runtime_error(record_files[k] + " changed while read");
-                for (uint32_t j = 0; j < n_components; j++) {
-                    for (uint32_t p = 0; p < n_points; p++) {
-                        const double v = plane.values[size_t(p) * n_fields + columns[j]];
-                        h_planes(k, j, p) = static_cast<rtype>(v);
-                        sum[size_t(j) * n_points + p] += v;
-                    }
-                }
+                load(k, k < capacity_ ? int32_t(k) : -1, &sum);
             } catch (const std::runtime_error & e) {
                 error = where + ".planes: " + e.what();
             }
@@ -405,8 +423,9 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
                 h_mean(j, p) = static_cast<rtype>(sum[size_t(j) * n_points + p] / double(n_planes_));
             }
         }
-        Kokkos::deep_copy(planes, h_planes);
         Kokkos::deep_copy(mean, h_mean);
+        Kokkos::deep_copy(slot_of, Kokkos::View<const int32_t *, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>(
+                                       h_slot_of.data(), h_slot_of.size()));
     }
     agree(error);
 
@@ -417,6 +436,7 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
     text << ", loop every " << logging::real(period_)
          << " with a blend of " << logging::real(blend);
     if (thermo) text << ", with " << (settings.thermo == Settings::Thermo::T ? "T" : "RHO");
+    if (capacity_ < n_planes_) text << ", " << capacity_ << " on the device at once";
     if (rotated) text << ", rotated";
     if (mean_scale != 1.0 || fluctuation_scale != 1.0) {
         text << ", mean x " << logging::real(mean_scale) << ", fluctuations x " << logging::real(fluctuation_scale);
@@ -424,7 +444,116 @@ PrecursorInflow::PrecursorInflow(const Settings & settings, const Mesh & mesh, c
     summary_ = text.str();
 }
 
+void PrecursorInflow::load(const uint32_t k, const int32_t slot, std::vector<double> * sum) {
+    const inflow_plane::Plane plane = inflow_plane::read(record_files[k]);
+    if (plane.time != record_times[k]) throw std::runtime_error(record_files[k] + " changed while read");
+    const uint32_t n_components = static_cast<uint32_t>(columns.size());
+    const size_t n_fields = plane.fields.size();
+    if (sum) {
+        for (uint32_t j = 0; j < n_components; j++) {
+            for (uint32_t p = 0; p < n_points; p++) (*sum)[size_t(j) * n_points + p] += plane.values[size_t(p) * n_fields + columns[j]];
+        }
+    }
+    if (slot < 0) return;
+    Kokkos::View<rtype **, Kokkos::LayoutRight, Kokkos::HostSpace> h("precursor_plane", n_components, n_points);
+    for (uint32_t j = 0; j < n_components; j++) {
+        for (uint32_t p = 0; p < n_points; p++) h(j, p) = static_cast<rtype>(plane.values[size_t(p) * n_fields + columns[j]]);
+    }
+    Kokkos::deep_copy(Kokkos::subview(planes, slot, Kokkos::ALL, Kokkos::ALL), h);
+    h_plane_in[size_t(slot)] = static_cast<int32_t>(k);
+    h_slot_of[k] = slot;
+    loads_++;
+}
+
+std::vector<char> PrecursorInflow::needed(const double t0, const double t1) const {
+    std::vector<char> need(n_planes_, 0);
+    // The device's record time is of rtype: a margin for its rounding at plane and pass boundaries
+    const double pad = 1e-6 * dt_plane + 8.0 * double(std::numeric_limits<rtype>::epsilon()) * (std::abs(t1) + dt_plane);
+    const double ra = std::max(t0 - pad, 0.0), rb = std::max(t1 + pad, 0.0);
+    const int64_t last = static_cast<int64_t>(n_planes_) - 2;
+    auto mark = [&](const double s_lo, const double s_hi) {
+        const int64_t a = std::min(static_cast<int64_t>(std::floor(s_lo / dt_plane)), last);
+        const int64_t b = std::min(static_cast<int64_t>(std::floor(s_hi / dt_plane)), last);
+        for (int64_t m = std::max<int64_t>(a, 0); m <= b + 1; m++) need[size_t(m)] = 1;
+    };
+    const double k_lo = std::floor(ra / period_), k_hi = std::floor(rb / period_);
+    if (k_hi - k_lo > 2.0) return std::vector<char>(n_planes_, 1);
+    for (double k = k_lo; k <= k_hi; k += 1.0) {
+        const double s_lo = std::max(ra - k * period_, 0.0), s_hi = std::min(rb - k * period_, period_);
+        mark(s_lo, s_hi);
+        if (k > 0.0 && s_lo < blend) mark(s_lo + period_, std::min(s_hi, blend) + period_);
+    }
+    return need;
+}
+
+double PrecursorInflow::prepare(const double t, const double reach) {
+    if (capacity_ >= n_planes_) return std::numeric_limits<double>::infinity();
+    const double t_end = t + reach;
+    if (t >= covered_from && t_end <= covered_to) return covered_to;
+    auto count = [](const std::vector<char> & need) { return static_cast<uint32_t>(std::count(need.begin(), need.end(), 1)); };
+    if (const uint32_t n = count(needed(t, t_end)); n > capacity_) {
+        throw InputError({.key = where_ + ".resident_planes",
+                          .message = "is " + std::to_string(capacity_) + ", but the stages from t = " +
+                                     logging::real(t) + " to " + logging::real(t_end) + " read " + std::to_string(n) +
+                                     " planes (every " + logging::real(dt_plane) + ")",
+                          .fix = "Raise resident_planes to " + std::to_string(2 * n) + " or more",
+                          .docs = DOCS});
+    }
+    // The window reaches as far as it holds: the latest end time whose stages read at most capacity_ planes. A span
+    // of the record and a period reads every plane.
+    double lo = t_end, hi = t + 2.0 * (period_ + blend) + 2.0 * dt_plane;
+    for (int i = 0; i < 64 && hi - lo > 1e-9 * dt_plane; i++) {
+        const double mid = 0.5 * (lo + hi);
+        (count(needed(t, mid)) <= capacity_ ? lo : hi) = mid;
+    }
+    covered_from = t;
+    covered_to = lo;
+    if (n_faces == 0) return covered_to;
+    const std::vector<char> need = needed(t, lo);
+    std::vector<int32_t> open_slots;
+    for (uint32_t s = 0; s < capacity_; s++) {
+        const int32_t m = h_plane_in[s];
+        if (m >= 0 && need[size_t(m)]) continue;
+        if (m >= 0) h_slot_of[size_t(m)] = -1;
+        h_plane_in[s] = -1;
+        open_slots.push_back(static_cast<int32_t>(s));
+    }
+    for (uint32_t m = 0; m < n_planes_; m++) {
+        if (!need[m] || h_slot_of[m] >= 0) continue;
+        try {
+            load(m, open_slots.back(), nullptr);
+        } catch (const std::runtime_error & e) {
+            throw InputError(where_ + ".planes: " + e.what());
+        }
+        open_slots.pop_back();
+    }
+    Kokkos::deep_copy(slot_of, Kokkos::View<const int32_t *, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>(
+                                   h_slot_of.data(), h_slot_of.size()));
+    return covered_to;
+}
+
+void PrecursorInflow::check() const {
+    if (!missed.is_allocated()) return;
+    int32_t m = 0;
+    Kokkos::deep_copy(m, missed);
+    if (m == 0) return;
+    throw InputError({.key = where_ + ".resident_planes",
+                      .message = "is " + std::to_string(capacity_) + ", and a stage read a plane that was not on the "
+                                 "device: the time step outgrew the window between the host's stops",
+                      .fix = "Raise resident_planes, or remove it to hold the whole record",
+                      .docs = DOCS});
+}
+
+void PrecursorInflow::flag_error(const Kokkos::View<double *> & failed) const {
+    if (!missed.is_allocated()) return;
+    const Kokkos::View<int32_t> m = missed;
+    gated::parallel_for("precursor_error_flag", 1, KOKKOS_LAMBDA(const int) {
+        if (m() != 0) failed(0) = 1.0;
+    });
+}
+
 void PrecursorInflow::fill(const double t, const Kokkos::View<rtype *[N_DIM]> & target) {
+    prepare(t, 0.0);
     if (n_faces == 0) return;
     if (!host_time.is_allocated()) host_time = Kokkos::View<rtype>("precursor_time");
     Kokkos::deep_copy(host_time, static_cast<rtype>(t));
@@ -433,7 +562,7 @@ void PrecursorInflow::fill(const double t, const Kokkos::View<rtype *[N_DIM]> & 
 
 void PrecursorInflow::fill(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *[N_DIM]> & target) {
     if (n_faces == 0) return;
-    const Kokkos::View<rtype ***> P = planes;
+    const Window W{planes, slot_of, missed};
     const Kokkos::View<rtype **> M = mean;
     const Kokkos::View<int32_t *> chars = face_char;
     const Kokkos::View<int32_t *[N_T]> corner = face_corner;
@@ -457,7 +586,7 @@ void PrecursorInflow::fill(const Kokkos::View<rtype> & time, const Kokkos::View<
         rtype u[N_DIM];
         for (uint32_t j = 0; j < N_DIM; j++) {
             const rtype mean_j = mean_value(M, j, c, f, n.data());
-            u[j] = ms * mean_j + fs * fluctuation(P, rt, j, mean_j, c, f, n.data());
+            u[j] = ms * mean_j + fs * fluctuation(W, rt, j, mean_j, c, f, n.data());
         }
         for (uint32_t j = 0; j < N_DIM; j++) {
             rtype v = u[j];
@@ -472,7 +601,7 @@ void PrecursorInflow::fill(const Kokkos::View<rtype> & time, const Kokkos::View<
 
 void PrecursorInflow::fill_thermo(const Kokkos::View<rtype> & time, const Kokkos::View<rtype *> & target) {
     if (n_faces == 0 || !thermo) return;
-    const Kokkos::View<rtype ***> P = planes;
+    const Window W{planes, slot_of, missed};
     const Kokkos::View<rtype **> M = mean;
     const Kokkos::View<int32_t *> chars = face_char;
     const Kokkos::View<int32_t *[N_T]> corner = face_corner;
@@ -491,6 +620,6 @@ void PrecursorInflow::fill_thermo(const Kokkos::View<rtype> & time, const Kokkos
             f[d] = fraction(i, d);
         }
         const rtype mean_j = mean_value(M, N_DIM, c, f, n.data());
-        target(chars(i)) = mean_j + fs * fluctuation(P, rt, N_DIM, mean_j, c, f, n.data());
+        target(chars(i)) = mean_j + fs * fluctuation(W, rt, N_DIM, mean_j, c, f, n.data());
     });
 }

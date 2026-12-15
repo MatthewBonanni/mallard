@@ -1552,7 +1552,8 @@ the precursor's statistics, correlations and spectra, solenoidal, where
 statistics it is given and sheds a third of its energy in the first eddy
 turnovers. The precursor writes the planes with a
 [plane probe](probes.md#planes-for-precursor-inflows) in `format = "planes"`;
-the inlet loads them all at setup and, at every stage, interpolates them
+the inlet loads them at setup (all, or a window of them that moves with the
+time) and, at every stage, interpolates them
 bilinearly to its faces and linearly in time
 ([theory](../theory/les.md#precursor-inflow)).
 
@@ -1570,6 +1571,7 @@ bilinearly to its faces and linearly in time
 | `rotate` | none | Turns the planes onto an inlet normal to no axis (or another axis): 2D an angle in degrees, counterclockwise; 3D `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`; the velocity turns with them |
 | `pivot` | `[0, 0, 0]` | The center of `rotate` |
 | `fields` | `["U"]` | What the planes set: the velocity `"U"`, and the temperature `"T"` or the density `"RHO"` |
+| `resident_planes` | the whole record | Planes each device holds at once (at least 4): a window read from the files as the run goes, for records larger than device memory |
 
 - **Geometry.** The planes are normal to a coordinate axis, and so is the
   inlet unless `rotate` turns the planes onto it; the inlet may lie anywhere
@@ -1602,7 +1604,13 @@ bilinearly to its faces and linearly in time
   its own `T`.
 - **Memory.** Every plane is held on each device with inlet faces: 8 bytes ×
   components (one more with `T` or `RHO`) × points × planes (100 MB for 1,000 planes of 65 × 65 points in
-  3D). Thin the record (`time_interval`) or the grid if that is too much.
+  3D). For a record larger than that, `resident_planes = n` holds `n` of
+  them: the planes from the run's time on, read from the files whenever the
+  run stops for the host (an output, a progress row, or the window's end) and
+  bitwise the same run as with the whole record. The window must hold the
+  planes of a few time steps, plus those of the record's end while a loop
+  blends; a smaller one stops the run naming `resident_planes`. Planes read
+  again cost file reads at those stops, so hold as many as fit.
 - **Ranks, restarts and step graphs.** Every rank reads the same files and
   evaluates its own faces from the device's time: the run is bitwise the same
   on any number of ranks, the precursor's and the main run's partitions need
