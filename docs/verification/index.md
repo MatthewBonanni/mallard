@@ -549,7 +549,9 @@ and the interpolation study above covers the particles there.
   integrator, above, and against Cantera in the
   [validation cases](https://matthewbonanni.github.io/mallard/validation/)).
 - Mixture-averaged transport, LES models and characteristic boundaries,
-  which are tested for exactness and consistency, not for an order.
+  which are tested for exactness and consistency, not for an order; the LES
+  models are validated against experiments and DNS in
+  [LES validation](les.md).
 - Discontinuous solutions, whose errors converge at order 1 or below
   regardless of the scheme; see the validation cases.
 - The exact properties of the particles, which have no order: tracers in
