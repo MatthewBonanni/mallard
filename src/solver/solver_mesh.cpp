@@ -456,7 +456,8 @@ void Solver::init_rhs_split() {
         local_faces = IndexSet::of(local, "local_faces");
         partition_faces = IndexSet::of(remote, "partition_faces");
         const FacePlan plan = plan_face_exchange(distribution, *mesh, needed);
-        face_exchange = FaceExchange(plan, static_cast<uint8_t>(face_solution.extent(1)), halo.uses_nccl());
+        face_exchange = FaceExchange(plan, static_cast<uint8_t>(face_reconstruction->n_face_quadrature_points()),
+                                     halo.uses_nccl());
         if (polynomial_viscous) {
             point_gradient_exchange = FaceExchange(
                 plan, static_cast<uint8_t>(FacePointGradients::n_slots(face_reconstruction->n_face_quadrature_points())),

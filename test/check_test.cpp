@@ -719,6 +719,21 @@ TEST(CheckSizing, AGpuSizedFromAHostBuildLeavesOutWhatGpusFreeAfterSetup) {
     EXPECT_NEAR(predicted_peak(kept, n) - predicted_peak(r, n), double(released) / double(r.local_cells) * n, 1.0);
 }
 
+TEST(CheckSizing, NoPhaseOfTheSetupHoldsMorePerCellThanTheSteps) {
+    // The stages and face buffers come once the setup freed the mesh's node lists on GPUs, not next to them: the
+    // setup's ended phases, their workspace of a fixed size aside, hold no more per cell than the steady state
+    CheckOptions options;
+    ASSERT_EQ(set_memory_target("a100-80", options), "");
+    const CheckReport r = check(sized_box(64, 32), options);
+    ASSERT_TRUE(r.ok()) << first_error(r);
+    ASSERT_GE(r.setup_phases.size(), 2u);
+    CheckReport ended = r, steady = r;
+    ended.setup_phases.pop_back();  // the open one, which the steps continue
+    steady.setup_phases.clear();
+    const double n = 1e9;
+    EXPECT_EQ(predicted_peak(ended, n), predicted_peak(steady, n));
+}
+
 TEST(CheckSizing, CellsPerRankStayWithinTheEntriesOfAView) {
     // With a terabyte per rank, a View of rank 2 or more runs out of entries before the memory does
     CheckOptions options;
