@@ -24,6 +24,7 @@
  ],
  "set_in": [
   "examples/moving_heaters/input.toml",
+  "examples/particle_clustering/input.toml",
   "examples/source_regions/input.toml",
   "tools/dev/catalog_inputs/2d/check.toml",
   "tools/dev/catalog_inputs/2d/regions.toml",
