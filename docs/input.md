@@ -585,6 +585,7 @@ Tables and point clouds from CSV files, read by the expressions of
 | `interpolation` | (tables) `linear` (default) or `cubic` (4-point Lagrange per axis) |
 | `neighbors` | (points) Nearest points weighted by inverse distance squared, 1 to 16 (default 1: the nearest) |
 | `units` | Units of columns, e.g. `{x = "mm"}` (default: the file's metadata, else SI) |
+| `rotate` | Turn the vector and tensor columns, after `scale`: 2D an angle in degrees, counterclockwise; 3D `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}`. A column named with one token `X`, `Y` or `Z` (`U_X`, `MEAN_U_Y`) is a vector component, with two (`COV_U_X_U_Y`) a tensor component; every component a turned value combines must be read. Default none |
 | `scale` | Rescale the data to these scales: `length`, `velocity`, `density`, `temperature`, e.g. `{length = 0.02, velocity = 15}`; each column by its dimension (velocities by the velocity ratio, Reynolds stresses by its square, pressures as `rho U^2`), so every column needs a unit (`"1"` if dimensionless). Default none |
 | `reference` | With `scale`: the scales of the data, e.g. `{length = 0.01, velocity = 30}` (default: the file's metadata) |
 
@@ -777,6 +778,7 @@ variable at the faces and the faces outside a table. Guide:
 | `units` | Units of columns, e.g. `{y = "mm"}` (default: the file's metadata, else SI) |
 | `scale` | Rescale the data to these scales, as in [`[[initialize.data]]`](#initializedata) (default none) |
 | `reference` | With `scale`: the scales of the data (default: the file's metadata) |
+| `rotate` | Turn the vector and tensor columns into the inlet's frame, as in [`[[initialize.data]]`](#initializedata) (default none) |
 | `outside` | (tables) Faces beyond a coordinate column's range: `hold` (default), the column's end values; `error`, an input error saying how many |
 
 ### Characteristic boundaries (`nscbc`)

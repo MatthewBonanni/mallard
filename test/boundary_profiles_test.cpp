@@ -16,6 +16,7 @@
 #include <cmath>
 #include <iomanip>
 #include <memory>
+#include <numbers>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -60,6 +61,17 @@ std::string profile_csv(double n_max) {
 
 std::string euler_physics() {
     return "[physics]\ntype = \"euler\"\ngamma = 1.4\np_ref = 1.0\nT_ref = 1.0\nrho_ref = 1.0\n";
+}
+
+/** @brief The message of read_entry's error on an entry, or "no error". */
+std::string entry_error(const std::string & keys) {
+    tabulated::Data data;
+    try {
+        tabulated::read_entry(parse_toml(keys), "bl", "docs", data);
+    } catch (const InputError & e) {
+        return e.what();
+    }
+    return "no error";
 }
 
 std::string sides(const std::string & type) {
@@ -360,6 +372,75 @@ TEST(BoundaryProfilesTest, ScaleRescalesEachColumnByItsDimension) {
             EXPECT_NEAR(host(entry.set, f, q), expected[f], 1e-12 * std::abs(expected[f])) << f << " at " << d[k];
         }
     }
+}
+
+TEST(BoundaryProfilesTest, RotateTurnsVectorAndTensorColumns) {
+    // A velocity and a Reynolds stress (XY written as COV_U_Y_U_X) rescaled
+    // to twice the velocity, then turned: 3D by the exact axes x -> z, y -> x,
+    // z -> y, so U' = (U_Y, U_Z, U_X) and T'_ij = T_p(i)p(j), p = (y, z, x);
+    // 2D by 30 degrees counterclockwise. The scalar T is not turned.
+    const bool d3 = N_DIM == 3;
+    const std::string file = write_temp(
+        "rotated.csv",
+        "# mallard-profile {\"units\": {\"d\": \"m\", \"U_X\": \"m/s\", \"U_Y\": \"m/s\", \"U_Z\": \"m/s\", "
+        "\"T\": \"K\", \"COV_U_X_U_X\": \"m^2/s^2\", \"COV_U_Y_U_X\": \"m^2/s^2\", \"COV_U_Y_U_Y\": \"m^2/s^2\", "
+        "\"COV_U_X_U_Z\": \"m^2/s^2\", \"COV_U_Y_U_Z\": \"m^2/s^2\", \"COV_U_Z_U_Z\": \"m^2/s^2\"}, "
+        "\"reference\": {\"velocity\": 1.0}}\n"
+        "d, U_X, U_Y, U_Z, T, COV_U_X_U_X, COV_U_Y_U_X, COV_U_Y_U_Y, COV_U_X_U_Z, COV_U_Y_U_Z, COV_U_Z_U_Z\n"
+        "0, 1, 2, 3, 300, 0.5, 0.25, 0.75, 0.125, 0.375, 0.625\n"
+        "1, -4, 5, -6, 310, 1.5, -0.5, 2.5, -0.25, 0.75, 3.5\n");
+    const std::string columns = d3 ? "" : "columns = [\"U_X\", \"U_Y\", \"T\", \"COV_U_X_U_X\", \"COV_U_Y_U_X\", "
+                                          "\"COV_U_Y_U_Y\"]\n";
+    tabulated::Data data;
+    const tabulated::Entry entry = tabulated::read_entry(
+        parse_toml("name = \"bl\"\nfile = \"" + file + "\"\n" + columns + "scale = {velocity = 2.0}\n" +
+                   (d3 ? "rotate = {axes = [[0, 0, 1], [1, 0, 0], [0, 1, 0]]}\n" : "rotate = 30\n")),
+        "bl", "docs", data);
+    EXPECT_NE(entry.kind.find(", scaled: velocity x2, rotated: U_*, COV_U_*_U_*"), std::string::npos) << entry.kind;
+    const auto host = data.host();
+    const double U[2][3] = {{1, 2, 3}, {-4, 5, -6}}, T[2] = {300, 310};
+    // [row][xx, yx, yy, xz, yz, zz]
+    const double R[2][6] = {{0.5, 0.25, 0.75, 0.125, 0.375, 0.625}, {1.5, -0.5, 2.5, -0.25, 0.75, 3.5}};
+    for (int k = 0; k < 2; k++) {
+        const double q[tabulated::MAX_DIMS] = {double(k), 0.0, 0.0};
+        auto value = [&](uint32_t f) { return host(entry.set, f, q); };
+        const double * u = U[k], * r = R[k];
+        if (d3) {
+            const double expected[10] = {2 * u[1], 2 * u[2], 2 * u[0], T[k], 4 * r[2], 4 * r[4],
+                                         4 * r[5], 4 * r[1], 4 * r[3], 4 * r[0]};
+            for (uint32_t f = 0; f < 10; f++) EXPECT_EQ(value(f), expected[f]) << entry.variables[f] << " at " << k;
+        } else {
+            const double c = std::cos(std::numbers::pi / 6), s = std::sin(std::numbers::pi / 6);
+            const double expected[6] = {2 * (c * u[0] - s * u[1]),
+                                        2 * (s * u[0] + c * u[1]),
+                                        T[k],
+                                        4 * (c * c * r[0] - 2 * c * s * r[1] + s * s * r[2]),
+                                        4 * (c * s * (r[0] - r[2]) + (c * c - s * s) * r[1]),
+                                        4 * (s * s * r[0] + 2 * c * s * r[1] + c * c * r[2])};
+            for (uint32_t f = 0; f < 6; f++) {
+                EXPECT_NEAR(value(f), expected[f], 1e-14 * (1 + std::abs(expected[f])))
+                    << entry.variables[f] << " at " << k;
+            }
+        }
+    }
+}
+
+TEST(BoundaryProfilesTest, RotateNeedsEveryComponentItCombines) {
+    const std::string file = write_temp(
+        "rotate_errors.csv",
+        "d, u_x, u_y, T, COV_U_X_U_X, COV_U_X_U_Y, COV_U_Y_U_Y, S_X_Y_Z\n0, 1, 2, 3, 4, 5, 6, 7\n1, 1, 2, 3, 4, 5, 6, 7\n");
+    const std::string entry = "name = \"bl\"\nfile = \"" + file + "\"\n" +
+                              (N_DIM == 3 ? "rotate = {axis = [0, 0, 1], angle = 30}\n" : "rotate = 30\n");
+    auto error = [&](const std::string & columns) { return entry_error(entry + "columns = " + columns + "\n"); };
+    EXPECT_NE(error("[\"u_x\"]").find("turns u_*, and its component u_y is not read"), std::string::npos)
+        << error("[\"u_x\"]");
+    EXPECT_NE(error("[\"COV_U_X_U_X\", \"COV_U_Y_U_Y\"]").find("its component COV_U_X_U_Y is not read"),
+              std::string::npos);
+    EXPECT_NE(error("[\"T\"]").find("turns vectors and tensors, and no column read is one (T)"), std::string::npos)
+        << error("[\"T\"]");
+    EXPECT_NE(error("[\"u_x\", \"u_y\", \"S_X_Y_Z\"]").find("column S_X_Y_Z has 3 components x, y or z"),
+              std::string::npos);
+    EXPECT_EQ(error("[\"u_x\", \"u_y\", \"T\", \"COV_U_X_U_X\", \"COV_U_X_U_Y\", \"COV_U_Y_U_Y\"]"), "no error");
 }
 
 TEST(BoundaryProfilesTest, MisdescribedProfilesAreInputErrors) {
