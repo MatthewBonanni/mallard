@@ -25,6 +25,21 @@
 namespace {
 
 /**
+ * @brief Derivatives with respect to Y_k at a cell's p and T (powers p, gas
+ *        constant R, cv and gamma): of gamma, of e0 and of log rho.
+ */
+KOKKOS_INLINE_FUNCTION
+void composition_derivatives(const chemistry::ThermoTable<> & thermo, const uint32_t k,
+                             const chemistry::ThermoTable<>::Powers & p, const double R, const double cv,
+                             const double gamma, double * d) {
+    const double R_k = chemistry::GAS_CONSTANT * thermo.inv_W(k);
+    const double cp_R = thermo.cp_R(k, p);
+    d[0] = R_k * (cp_R - gamma * (cp_R - 1.0)) / cv;
+    d[1] = R_k * p.T * (thermo.h_RT(k, p) - cp_R);
+    d[2] = -R_k / R;
+}
+
+/**
  * @brief Least-squares gradients of the scalars (with the flow block's
  *        neighbors and ghost placement, see LSQGradientFunctor) and the
  *        shared limiter of each cell; ROTATIONS = false for meshes without
@@ -116,18 +131,10 @@ struct ScalarLimiterFunctor {
                (d_plus * d_plus + 2.0_r * d_minus * d_minus + d_minus * d_plus + eps2);
     }
 
-    /**
-     * @brief Derivatives with respect to Y_k at the cell's p and T (powers p,
-     *        gas constant R, cv and gamma): of gamma, of e0 and of log rho.
-     */
     KOKKOS_INLINE_FUNCTION
     void composition_derivatives(const uint32_t k, const chemistry::ThermoTable<>::Powers & p, const double R,
                                  const double cv, const double gamma, double * d) const {
-        const double R_k = chemistry::GAS_CONSTANT * thermo.inv_W(k);
-        const double cp_R = thermo.cp_R(k, p);
-        d[0] = R_k * (cp_R - gamma * (cp_R - 1.0)) / cv;
-        d[1] = R_k * p.T * (thermo.h_RT(k, p) - cp_R);
-        d[2] = -R_k / R;
+        ::composition_derivatives(thermo, k, p, R, cv, gamma, d);
     }
 
     KOKKOS_INLINE_FUNCTION
@@ -364,7 +371,7 @@ rtype scalar_factor(const Eval & values, const uint32_t c, const uint32_t j, con
  * @brief TENO: the bound-preserving factor theta of cell c from its face values without theta (values). In a
  *        smooth cell, the largest in [0, 1] keeping every scalar within its bounds (scalar_factor). In a
  *        troubled cell, where each mass fraction has its own factor (TENOScalarValues), the largest keeping
- *        the most abundant species, which takes up the others' cuts, within [0, 1] and its neighbor range; 1
+ *        the most abundant species, which takes up the others' cuts, within its bounds (species_bounds); 1
  *        for flamelet scalars, which have no composition to keep summing to one.
  */
 template <typename Eval>
@@ -384,13 +391,17 @@ rtype bound_factor(const Eval & values, const uint32_t c, const bool troubled, c
         for (uint8_t q = 0; q < values.n_quad(); q++) S[i][q] = S_m - S[i][q];
     }
     rtype lo, hi;
-    values.neighbor_range(c, m, lo, hi);
-    return values.fit_factor(c, S_m, S, Kokkos::fmax(lo, 0.0_r), Kokkos::fmin(hi, 1.0_r));
+    values.species_bounds(c, m, lo, hi);
+    return values.fit_factor(c, S_m, S, lo, hi);
 }
 
 /**
- * @brief TENO: the bound-preserving factor theta of each cell, then the face values of [gamma, e0] with it, or
- *        in a troubled cell with their own factor, the largest keeping both within their bounds.
+ * @brief TENO: the bound-preserving factor theta of each cell, then the face values of [gamma, e0]. In a smooth
+ *        cell they scale by theta with the mass fractions. In a troubled cell, where each mass fraction has its
+ *        own factor, they move from their unscaled values with the change that makes of the composition, at the
+ *        cell's p and T (as MUSCL's cuts do), so that the face state stays that of its composition; one factor
+ *        then keeps gamma - 1 above half its cell value. Flamelet scalars, which have no composition, scale
+ *        gamma and e0 by the factor keeping both within their bounds.
  */
 template <typename Eval>
 struct ScalarThetaFunctor {
@@ -400,6 +411,41 @@ struct ScalarThetaFunctor {
     Kokkos::View<rtype *> sigma;
     rtype sigma_threshold;
     uint32_t n_species;
+    Kokkos::View<rtype *[N_CONSERVATIVE]> W;
+    chemistry::ThermoTable<> thermo;
+
+    /** @brief Troubled cell c: G[t] += the change of gamma (t = 0) and e0 (1) with the face composition. */
+    KOKKOS_INLINE_FUNCTION
+    void follow_composition(const uint32_t c, FacePointValues G[2][teno::MAX_FACES]) const {
+        const uint32_t m = values.major(c);
+        const uint8_t n_faces = values.n_faces(c), nq = values.n_quad();
+        double sum = 0.0;
+        for (uint32_t k = 0; k < n_species; k++) sum += static_cast<double>(values.scalars(c, k)) * thermo.inv_W(k);
+        const double R = chemistry::GAS_CONSTANT * sum;
+        const auto powers = chemistry::ThermoTable<>::powers(static_cast<double>(W(c, N_DIM + 1)) /
+                                                             (static_cast<double>(W(c, 0)) * R));
+        const double gamma = static_cast<double>(values.scalars(c, n_species));
+        const double cv = R / (gamma - 1.0);
+        double d_m[3];
+        composition_derivatives(thermo, m, powers, R, cv, gamma, d_m);
+        for (uint32_t k = 0; k < n_species; k++) {
+            if (k == m) continue;
+            FacePointValues S[teno::MAX_FACES];
+            values.cell_values(c, k, S);
+            const rtype s = theta(c) * values.own_factor(c, k, S);
+            if (s >= 1.0_r) continue;
+            double d_k[3];
+            composition_derivatives(thermo, k, powers, R, cv, gamma, d_k);
+            const rtype S_c = values.scalars(c, k);
+            for (uint8_t i = 0; i < n_faces; i++) {
+                for (uint8_t q = 0; q < nq; q++) {
+                    const double dY = static_cast<double>((s - 1.0_r) * (S[i][q] - S_c));
+                    G[0][i][q] += static_cast<rtype>((d_k[0] - d_m[0]) * dY);
+                    G[1][i][q] += static_cast<rtype>((d_k[1] - d_m[1]) * dY);
+                }
+            }
+        }
+    }
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -408,18 +454,31 @@ struct ScalarThetaFunctor {
         const uint8_t nq = values.n_quad();
         const bool troubled = sigma(c) >= sigma_threshold;
         theta(c) = bound_factor(values, c, troubled, n_species);
-        const rtype t = troubled ? Kokkos::fmax(Kokkos::fmin(scalar_factor(values, c, n_species, true, n_species),
-                                                             scalar_factor(values, c, n_species + 1, true, n_species)),
-                                                0.0_r)
-                                 : theta(c);
-        for (uint32_t j = n_species; j < n_species + 2; j++) {
-            const rtype S_c = values.scalars(c, j);
-            FacePointValues S[teno::MAX_FACES];
-            values.cell_values(c, j, S);
+        FacePointValues G[2][teno::MAX_FACES];
+        for (uint32_t t = 0; t < 2; t++) values.cell_values(c, n_species + t, G[t]);
+        rtype factor = theta(c);
+        if (troubled && values.independent) {
+            factor = Kokkos::fmax(Kokkos::fmin(scalar_factor(values, c, n_species, true, n_species),
+                                               scalar_factor(values, c, n_species + 1, true, n_species)),
+                                  0.0_r);
+        } else if (troubled) {
+            follow_composition(c, G);
+            const rtype gamma_c = values.scalars(c, n_species);
+            const rtype lo = 1.0_r + 0.5_r * (gamma_c - 1.0_r);
+            factor = 1.0_r;
+            for (uint8_t i = 0; i < n_faces; i++) {
+                for (uint8_t q = 0; q < nq; q++) {
+                    if (G[0][i][q] < lo) factor = Kokkos::fmin(factor, (lo - gamma_c) / (G[0][i][q] - gamma_c));
+                }
+            }
+            factor = Kokkos::fmax(factor, 0.0_r);
+        }
+        for (uint32_t t = 0; t < 2; t++) {
+            const rtype S_c = values.scalars(c, n_species + t);
             for (uint8_t i = 0; i < n_faces; i++) {
                 const uint32_t f = values.faces_of_cell(begin + i);
                 const uint8_t side = (values.cells_of_face(f, 0) == static_cast<int32_t>(c)) ? 0 : 1;
-                for (uint8_t q = 0; q < nq; q++) face_thermo(f, q, side, j - n_species) = S_c + t * (S[i][q] - S_c);
+                for (uint8_t q = 0; q < nq; q++) face_thermo(f, q, side, t) = S_c + factor * (G[t][i][q] - S_c);
             }
         }
     }
@@ -500,12 +559,13 @@ ScalarFaceValues ScalarReconstruction::face_values(ScalarView scalars) const {
 }
 
 template <uint8_t DEG>
-void ScalarReconstruction::calc_teno(ScalarView scalars, Kokkos::View<rtype **[2][2]> face_thermo) {
+void ScalarReconstruction::calc_teno(ScalarView scalars, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
+                                     Kokkos::View<rtype **[2][2]> face_thermo) {
     const auto values = make_teno_scalar_values<DEG>(*teno, *mesh, boundaries, scalars, Kokkos::View<rtype *>(),
                                                      n_species, independent);
     gated::parallel_for("scalar_theta", HeavyRange<>(0, mesh->n_reconstructed()),
                          ScalarThetaFunctor<TENOScalarValues<DEG>>{values, theta, face_thermo, teno->troubled,
-                                                                   teno->sigma_threshold, n_species});
+                                                                   teno->sigma_threshold, n_species, W, thermo});
 }
 
 void ScalarReconstruction::calc(ScalarView scalars, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
@@ -513,10 +573,10 @@ void ScalarReconstruction::calc(ScalarView scalars, Kokkos::View<rtype *[N_CONSE
                                 Kokkos::View<rtype **[2][2]> face_thermo) {
     if (teno) {
         switch (teno->degree) {
-            case 2: calc_teno<2>(scalars, face_thermo); break;
-            case 3: calc_teno<3>(scalars, face_thermo); break;
-            case 4: calc_teno<4>(scalars, face_thermo); break;
-            case 5: calc_teno<5>(scalars, face_thermo); break;
+            case 2: calc_teno<2>(scalars, W, face_thermo); break;
+            case 3: calc_teno<3>(scalars, W, face_thermo); break;
+            case 4: calc_teno<4>(scalars, W, face_thermo); break;
+            case 5: calc_teno<5>(scalars, W, face_thermo); break;
             default: throw std::runtime_error("ScalarReconstruction: unsupported TENO degree.");
         }
         return;

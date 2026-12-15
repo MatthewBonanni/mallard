@@ -32,8 +32,7 @@
  *        bound-preserving factor theta (ScalarReconstruction) scales the
  *        deviation from the cell value. With theta, a troubled cell bounds
  *        each mass fraction by its own factor b_k, the largest in [0, 1]
- *        keeping it within [0, 1] and the range of the cell and its face
- *        neighbors, and its most abundant species takes what the others give
+ *        keeping it within its bounds (species_bounds), and its most abundant species takes what the others give
  *        up, Y_m = Y_m,c - theta sum_k b_k (Y_k - Y_k,c), so that they still
  *        sum to one; theta then keeps that species within its own range.
  *
@@ -243,12 +242,29 @@ struct TENOScalarValues {
         return Kokkos::fmax(b, 0.0_r);
     }
 
+    /**
+     * @brief Troubled cell c: the bounds of mass fraction j at its face points, within [0, 1] and the range of
+     *        the cell and its face neighbors, and no farther above the cell value than the lower bound is below
+     *        it, nor below than the upper is above: so a species the cell holds none of (or nothing but) stays
+     *        so at its faces, and cannot flow out of a cell that does not hold it.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void species_bounds(const uint32_t c, const uint32_t j, rtype & lo, rtype & hi) const {
+        neighbor_range(c, j, lo, hi);
+        lo = Kokkos::fmax(lo, 0.0_r);
+        hi = Kokkos::fmin(hi, 1.0_r);
+        const rtype S_c = scalars(c, j);
+        const rtype room = Kokkos::fmin(S_c - lo, hi - S_c);
+        lo = S_c - room;
+        hi = S_c + room;
+    }
+
     /** @brief Troubled cell c: the own factor b_j of mass fraction j, given its values S without any factor. */
     KOKKOS_INLINE_FUNCTION
     rtype own_factor(const uint32_t c, const uint32_t j, const rtype S[][MAX_Q]) const {
         rtype lo, hi;
-        neighbor_range(c, j, lo, hi);
-        return fit_factor(c, scalars(c, j), S, Kokkos::fmax(lo, 0.0_r), Kokkos::fmin(hi, 1.0_r));
+        species_bounds(c, j, lo, hi);
+        return fit_factor(c, scalars(c, j), S, lo, hi);
     }
 
     /**

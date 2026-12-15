@@ -230,7 +230,8 @@ class ScalarReconstruction {
         void launch_slots(const Eval & values, Kokkos::View<rtype **> face_mdot, Kokkos::View<rtype *> quad_weights,
                           FaceWeights<> face_weights, Kokkos::View<rtype ***, Kokkos::LayoutRight> slots);
         template <uint8_t DEG>
-        void calc_teno(ScalarView scalars, Kokkos::View<rtype **[2][2]> face_thermo);
+        void calc_teno(ScalarView scalars, Kokkos::View<rtype *[N_CONSERVATIVE]> W,
+                       Kokkos::View<rtype **[2][2]> face_thermo);
         template <uint8_t DEG>
         void launch_point_gradients(ScalarView scalars, const FacePointGradients & point_gradients) const;
         template <uint8_t DEG>
