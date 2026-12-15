@@ -1,0 +1,1 @@
+- `[run] n_steps`, `t_stop` and `t_wall_stop` are built-in triggers: the triggers own them and decide when they stop the run, with the limits' semantics, so runs stop at the same step with the same results, outcome and output files as before.
