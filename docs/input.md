@@ -893,7 +893,8 @@ length_scale = 0.25
 
 An `inlet_state` with `nscbc` and a `precursor` table takes its target velocity
 from the planes a precursor run wrote with a `[[probes]]` entry of
-`type = "plane"` and `format = "planes"`: loaded at setup, interpolated
+`type = "plane"` and `format = "planes"`: loaded at setup (or, with
+`resident_planes`, a window of them that moves with the time), interpolated
 bilinearly to the faces and linearly in time at every stage, and looped over
 when the run outlasts them. The inlet takes no `u`. The planes are normal to
 an axis and evenly spaced in time; `rotate` turns them onto an inlet that is
@@ -912,6 +913,7 @@ the same on any number of ranks and across restarts. See the
 | `rotate` | Turns the planes onto an inlet normal to no axis: the planes' point `q` lands at `R (q - pivot) + pivot + translate` and their velocity turns by `R`. 2D: an angle in degrees, counterclockwise; 3D: `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}` |
 | `pivot` | The center of `rotate` (default zero) |
 | `fields` | What the planes set: `"U"` (the velocity, always) and `"T"` (target temperature) or `"RHO"` (target density, as the temperature `p / (R rho)` at the inlet's `p`): the record's mean plus `fluctuation_scale` times its fluctuation; single gases only. Default `["U"]` |
+| `resident_planes` | For records larger than device memory: the planes each device holds at once (at least 4), a window read from the files ahead of the run's time; the run is bitwise the same as with the whole record. It must hold the planes of a few time steps. Default: the whole record |
 
 ```toml
 [[boundaries]]
