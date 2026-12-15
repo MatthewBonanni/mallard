@@ -31,6 +31,13 @@ constexpr uint32_t MAX_DIMS = 3;
 constexpr uint32_t MAX_NEIGHBORS = 16;
 /** @brief Depth of a point cloud's tree traversal stack. */
 constexpr uint32_t MAX_DEPTH = 64;
+/**
+ * @brief A tree node is skipped only when its box is farther than this times
+ *        the distance to beat: a box and a point on its face can round their
+ *        equal distances apart where multiply-adds are fused (GPUs), and a
+ *        node skipped on an ulp would lose a tie to the lower index.
+ */
+constexpr double PRUNE_MARGIN = 1.0 + 0x1p-40;
 
 /** @brief A data set: where its values, grid axes or tree are in the shared arrays. */
 struct Set {
@@ -167,7 +174,7 @@ struct DataView {
         stack[top++] = 0;
         while (top > 0) {
             const TreeNode & node = nodes(set.nodes + stack[--top]);
-            if (found == k && box_distance(node) > best_d[k - 1]) continue;
+            if (found == k && box_distance(node) > best_d[k - 1] * PRUNE_MARGIN) continue;
             if (node.count > 0) {
                 for (uint32_t j = node.first; j < node.first + node.count; j++) {
                     const uint32_t id = order(set.items + j);

@@ -155,7 +155,6 @@ GUARDS = [
     ("src/solver/solver_step_control.cpp", "is not available with numerics.double_flux", "error_control", "double_flux"),
     ("src/solver/solver_sources.cpp", "is not available in axisymmetric runs, which have no swirl", "rotating_frame",
      "axisymmetric"),
-    ("src/solver/solver_sources.cpp", "is not yet available with [particles]", "rotating_frame", "particles"),
     ("src/solver/solver_conjugate.cpp", "[[solids]] are not available with gas mixtures", "solids", "mixture"),
     ("src/solver/solver_conjugate.cpp", "[[solids]] are not available in axisymmetric runs", "solids", "axisymmetric"),
     ("src/solver/solver_conjugate.cpp", "[[solids]] are not available with [[periodic]]", "solids", "periodic"),
@@ -187,7 +186,7 @@ OTHER_GUARDS = [
     ("src/mesh/read_gmsh.cpp", "parametric nodes are not supported"),
     ("src/mesh/curved.cpp", "a curved zone on an open surface from an STL or OBJ file is not supported yet"),
     ("src/solver/probes.cpp", "is not supported for a moving region"),
-    ("src/common/region_input.cpp", "only filled regions move"),
+    ("src/common/region_input.cpp", "both moves (it has expressions of"),
     ("src/particles/particles.cpp", "are not available for droplets yet"),
     ("src/solver/solver.cpp", "is not available yet with chemistry.coupling"),
     ("src/solver/solver.cpp", "is not available for flamelet gases yet"),
@@ -197,6 +196,7 @@ OTHER_GUARDS = [
     ("src/solver/solver_mixture.cpp", "with Z varying in time is not supported"),
     ("src/particles/particles.cpp", "the drag of mixtures is not available yet"),
     ("src/solver/solver.cpp", "\"two-way\" is not available in axisymmetric runs"),
+    ("src/boundary/boundary_fields.cpp", "\"absolute\" is not available with nscbc"),
 ]
 GUARD_WORDS = re.compile(r"not (supported|available)")
 
@@ -212,6 +212,7 @@ VERIFICATION_ANCHORS = {
     "remap": "remapping",
     "mixtures": "gas-mixtures",
     "particles": "lagrangian-particles",
+    "rotating_frame": "rotating-frame",
 }
 METHOD_TOKENS = {"FO": "fo", "MUSCL": "muscl", "TENO3": "teno3", "TENO4": "teno4", "TENO5": "teno5",
                  "TENO6": "teno6", "FE": "fe", "SSPRK3": "ssprk3", "RK4": "rk4", "SSPRK54": "ssprk54",

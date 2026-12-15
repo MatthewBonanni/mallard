@@ -50,6 +50,13 @@ struct Packed {
 std::vector<Triangle> read(const std::string & file, const std::string & format, double factor, const Where & where);
 
 /**
+ * @brief The unit of length a surface file states, or empty if it states none: "units = U" or "units: U" (any
+ *        case; U a symbol such as "mm" or a word such as "millimeters", given as its symbol) in a binary STL
+ *        file's 80-byte header, an ASCII one's solid line, or an OBJ file's comment lines before its first vertex.
+ */
+std::string stated_units(const std::string & file, const std::string & format, const Where & where);
+
+/**
  * @brief The surface of the triangles, laid out for Kind::TRIANGLES: every edge of at most two triangles and
  *        every corner's triangles one fan, the triangles of no area dropped. A closed surface (every edge of two
  *        triangles) has each of its closed surfaces oriented to face out of the solid it bounds (into a cavity
