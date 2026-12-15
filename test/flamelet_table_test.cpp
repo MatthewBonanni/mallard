@@ -179,6 +179,38 @@ std::vector<double> fpv_device(const flamelet::FPV<Value> & fpv, const std::vect
     }
     return out;
 }
+
+/**
+ * @brief At each point q[i] = (Z, Zvar, H, C), field 0 of the heat-loss map's record and the point's H_NORM (from
+ *        the axis' nodes H_nodes), looked up in a device kernel: out[2 i], out[2 i + 1].
+ */
+std::vector<double> heat_loss_device(const flamelet::HeatLoss<> & map, const std::vector<double> & H_nodes,
+                                     const std::vector<std::array<double, 4>> & q) {
+    const uint32_t n = static_cast<uint32_t>(q.size());
+    Kokkos::View<double *[4]> d_q("q", n);
+    Kokkos::View<double *[2]> d_out("out", n);
+    Kokkos::View<double *> d_H_nodes("H_nodes", H_nodes.size());
+    auto h_q = Kokkos::create_mirror_view(d_q);
+    auto h_H_nodes = Kokkos::create_mirror_view(d_H_nodes);
+    for (uint32_t i = 0; i < n; i++) {
+        for (uint32_t a = 0; a < 4; a++) h_q(i, a) = q[i][a];
+    }
+    for (size_t k = 0; k < H_nodes.size(); k++) h_H_nodes(k) = H_nodes[k];
+    Kokkos::deep_copy(d_q, h_q);
+    Kokkos::deep_copy(d_H_nodes, h_H_nodes);
+    Kokkos::parallel_for("heat_loss", n, KOKKOS_LAMBDA(const uint32_t i) {
+        const flamelet::Point<4> p = map.locate(d_q(i, 0), d_q(i, 1), d_q(i, 2), d_q(i, 3));
+        d_out(i, 0) = map.table(p, 0);
+        d_out(i, 1) = d_H_nodes(p.lo[2]) + p.t[2] * (d_H_nodes(p.lo[2] + 1) - d_H_nodes(p.lo[2]));
+    });
+    auto h_out = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_out);
+    std::vector<double> out(2 * static_cast<size_t>(n));
+    for (uint32_t i = 0; i < n; i++) {
+        out[2 * i] = h_out(i, 0);
+        out[2 * i + 1] = h_out(i, 1);
+    }
+    return out;
+}
 #endif
 
 } // namespace
@@ -346,14 +378,11 @@ TEST(FlameletTableTest, ReadsTheHeatLossFixture) {
 // H_NORM (or of H_NORM = 0 or 1), the enthalpy normalized against the bounds of C, and an unclamped H_NORM.
 TEST(FlameletTableTest, HeatLossMapLocatesTheEnthalpyThenTheProgressVariable) {
     const Table t = Table::read(FIXTURE_HEAT_LOSS);
-    const flamelet::HeatLoss<> map = t.heat_loss_map({"Y_H2O"});
     const std::vector<double> & H_nodes = t.axes()[2].nodes;
     std::mt19937 rng(631);
     std::uniform_real_distribution<double> u(0.0, 1.0);
     const uint32_t n = 300;
-    Kokkos::View<double *[4]> d_q("q", n);
-    Kokkos::View<double *[2]> d_out("out", n);
-    auto h_q = Kokkos::create_mirror_view(d_q);
+    std::vector<std::array<double, 4>> q(n);
     std::vector<double> expected_C(n), expected_H(n);
     for (uint32_t i = 0; i < n; i++) {
         const double Z = u(rng), Sz = u(rng) * u(rng), Hn = -0.2 + 1.4 * u(rng);
@@ -362,23 +391,12 @@ TEST(FlameletTableTest, HeatLossMapLocatesTheEnthalpyThenTheProgressVariable) {
         const double lo = heat_loss_C_min(expected_H[i]), hi = heat_loss_C_max(Z, Sz, expected_H[i]);
         const double C = lo + (-0.2 + 1.4 * u(rng)) * (hi - lo);
         expected_C[i] = std::clamp(C, lo, hi);
-        h_q(i, 0) = Z;
-        h_q(i, 1) = Sz * Z * (1.0 - Z);
-        h_q(i, 2) = H_min + Hn * (H_max - H_min);
-        h_q(i, 3) = C;
+        q[i] = {Z, Sz * Z * (1.0 - Z), H_min + Hn * (H_max - H_min), C};
     }
-    Kokkos::deep_copy(d_q, h_q);
-    Kokkos::View<double *> d_H_nodes("H_nodes", H_nodes.size());
-    Kokkos::deep_copy(d_H_nodes, Kokkos::View<const double *, Kokkos::HostSpace>(H_nodes.data(), H_nodes.size()));
-    Kokkos::parallel_for("heat_loss", n, KOKKOS_LAMBDA(const uint32_t i) {
-        const flamelet::Point<4> p = map.locate(d_q(i, 0), d_q(i, 1), d_q(i, 2), d_q(i, 3));
-        d_out(i, 0) = map.table(p, 0);
-        d_out(i, 1) = d_H_nodes(p.lo[2]) + p.t[2] * (d_H_nodes(p.lo[2] + 1) - d_H_nodes(p.lo[2]));
-    });
-    auto out = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_out);
+    const auto out = heat_loss_device(t.heat_loss_map({"Y_H2O"}), H_nodes, q);
     for (uint32_t i = 0; i < n; i++) {
-        EXPECT_NEAR(out(i, 0), expected_C[i], 1e-12) << i;
-        EXPECT_NEAR(out(i, 1), expected_H[i], 1e-12) << i;
+        EXPECT_NEAR(out[2 * i], expected_C[i], 1e-12) << i;
+        EXPECT_NEAR(out[2 * i + 1], expected_H[i], 1e-12) << i;
     }
     expect_refused([&] { t.fpv({"Y_H2O"}); }, "it has the heat-loss axis H_NORM, where this map of (Z, Zvar, C)");
     expect_refused([&] { Table::read(FIXTURE).heat_loss_map({"Y_H2O"}); }, "it has no heat-loss axis H_NORM");
