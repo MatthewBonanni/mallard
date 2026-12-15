@@ -49,6 +49,7 @@ MixtureModel MixtureModel::from_input(const Input & input) {
         }
         return model;
     }
+    record_options("physics.transport", {"constant_lewis", "mixture_averaged", "unity_lewis"});
     model.transport_name = find_value_or<std::string>(physics, "transport", "mixture_averaged");
     record_options("physics.transport", {"constant_lewis", "mixture_averaged", "unity_lewis"});
     record_models("physics.transport",
@@ -271,6 +272,7 @@ chemistry::ReactorOptions reactor_options(const Input & input) {
     chemistry::ReactorOptions options;
     if (!input.contains("chemistry")) return options;
     const Input & table = input.at("chemistry");
+    record_options("chemistry.integrator", {"bdf", "rosenbrock"});
     const std::string integrator = find_value_or<std::string>(table, "integrator", "rosenbrock");
     record_options("chemistry.integrator", {"bdf", "rosenbrock"});
     record_models("chemistry.integrator",

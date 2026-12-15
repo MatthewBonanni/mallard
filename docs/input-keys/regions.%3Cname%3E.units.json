@@ -14,6 +14,7 @@
   "stl"
  ],
  "set_in": [
+  "examples/cad_regions/input.toml",
   "tools/dev/catalog_inputs/2d/regions.toml"
  ],
  "type": "string"
