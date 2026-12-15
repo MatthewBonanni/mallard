@@ -20,10 +20,13 @@
 #include <utility>
 #include <vector>
 
+#include "cell_fields.h"
 #include "input.h"
 #include "region.h"
 
 namespace region {
+
+class MovingFractions;
 
 /**
  * @brief What a region may refer to besides [regions]: the mesh, whose
@@ -97,9 +100,6 @@ void require_full_dimension(const Region & region, const Input & value, const st
  */
 bool conditions_read_gradients(const Input & input);
 
-/** @brief An error unless the region given at where is fixed: what, the key's use, does not follow moving regions. */
-void require_fixed(const Region & region, const Input & value, const std::string & where, const std::string & what);
-
 /**
  * @brief The regions that the region keys of a run give on its mesh. A named
  *        region is parsed, and its volume fractions computed, once for all
@@ -124,6 +124,15 @@ class Regions {
         /** @brief Its volume fractions in every cell of the mesh (see cell_fractions). Collective. */
         const std::vector<double> & fractions(const Input & value, const std::string & where);
 
+        /**
+         * @brief The fractions of a moving filled region (or one of the
+         *        solution) on mesh, with the levels of its conditions on
+         *        fields: one for every key whose region has its definition, so
+         *        that its consumers place it once per time. Collective.
+         */
+        std::shared_ptr<const MovingFractions> moving(const Mesh & mesh, const Region & region,
+                                                      const std::vector<std::string> & species, const CellFields & fields);
+
         /** @brief The regions the run uses, in the order of first use: by name, or by the key of inline ones. */
         std::vector<std::pair<std::string, const Region *>> used() const;
 
@@ -143,6 +152,7 @@ class Regions {
         MeshRegions m_automatic;
         std::vector<std::unique_ptr<Entry>> m_entries;
         std::map<std::string, size_t> m_by_name;  // names, and the keys of inline regions
+        std::map<std::pair<const Mesh *, std::string>, std::shared_ptr<const MovingFractions>> m_moving;  // by definition
 };
 
 } // namespace region

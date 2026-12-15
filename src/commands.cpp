@@ -10,6 +10,7 @@
 #include <string>
 
 #include "build_info.h"
+#include "common_typedef.h"
 #include "case_template.h"
 #include "cli.h"
 #include "commands.h"
@@ -20,6 +21,8 @@
 #include "provenance.h"
 #include "run_control.h"
 #include "run_log.h"
+#include "session/run_ctl.h"
+#include "session/session.h"
 #include "snapshot_block.h"
 #include "diagnostic_code.h"
 #include "log.h"
@@ -41,6 +44,11 @@ constexpr Option RUN_OPTIONS[] = {
     {"--verbose", "", "",
      "A line for every file written, between the progress rows. Default: the progress table's written column "
      "counts them, and mallard.jsonl and the summary name them."},
+    {"--detach", "", "",
+     "Start the run in the background, in a session of its own, and return once it has written its endpoint "
+     "record mallard.run.json: prints the launch as one JSON object (run ID, directory, PID). The run's output "
+     "goes to mallard.out; mallard ctl controls it. Not under mpirun: the session's run.launch starts runs on "
+     "several ranks."},
     {"--log-format", "", "text|jsonl",
      "text: the setup, the progress table and the summary on stdout; jsonl: on stdout only the run record's "
      "progress records, one JSON object per line as mallard.jsonl has them, for live monitoring and plotting, "
@@ -118,8 +126,19 @@ constexpr Option CHECK_OPTIONS[] = {
      "and periodic pair (a setup that stops draws the mesh alone); and DIR/case-light.svg and DIR/case-dark.svg, the annotated image (3D: an isometric "
      "view over three orthographic ones) with every boundary labeled by its name and condition and every region "
      "and probe by its name, a legend, axes, a scale bar and the domain's extent in its units. Every block "
-     "carries its metadata (kind, key, element, element_index, zone) as field data, and the JSON report's view "
-     "lists them. Default: none."},
+     "carries its metadata (kind, key, element, element_index, zone) as field data. With --format json, the "
+     "report's view lists the files, every block with its metadata and condition, and the frame of each "
+     "boundary's local coordinates: where u starts, which way it grows, the inward normal and the length. "
+     "Default: none."},
+    {"--boundary-values", "", "DIR",
+     "Write each [[boundaries]] entry's values at its faces, as the boundary evaluates them at the initial "
+     "time: DIR/boundaries_<index>_<zone>.csv with each face's center, inward normal, the local coordinates "
+     "its expressions read, every key it prescribes (u, p, T, p0, T0, mass_flux, q) and the velocity it "
+     "prescribes; for inlet_stagnation and inlet_mass_flow, the density, velocity, speed, mass flux into the domain (rho_u_n) and "
+     "pressure it settles at against the initial pressure inside, estimated (the first steps' transient "
+     "differs). With "
+     "--format json, the report's boundary_values gives each file and each column's min, area mean and "
+     "max. Default: none."},
     {"--geometry-only", "", "",
      "Set up and check only what the case view draws: the mesh, its zones, the boundaries' conditions, the "
      "regions, probes, snapshot regions and periodic pairs, without the numerics (stencils), the initial state "
@@ -129,10 +148,41 @@ constexpr Option CHECK_OPTIONS[] = {
     KOKKOS,
 };
 
+constexpr Option CTL_OPTIONS[] = {
+    {"--wait", "", "accepted|done",
+     "accepted: return once the run has queued the request; done: once it has acted on it (the restart written, "
+     "the settings applied). Default: done."},
+    {"--timeout", "", "SECONDS",
+     "Give up after this long. Default: 30 s for accepted, none for done (a step of a large run can take minutes)."},
+    {"--format", "", "text|json",
+     "text: the run's reply; json: the result as one JSON object (schema mallard-run-control), errors as "
+     "{\"error\": {...}}. Default: text."},
+    {"--id", "", "ID", "The request's ID, to find its control records in the run log. Default: a new UUID."},
+    {"--allow-files", "", "",
+     "If no other route reaches the run, write a STOP or CHECKPOINT file in its directory (the run must poll for "
+     "them: [run] control_file_interval)."},
+    {"--direct", "", "", "Only the socket in RUN_DIR, on this host: what the remote end of a route runs."},
+};
+
+constexpr Option SESSION_OPTIONS[] = {
+    KOKKOS,
+};
+
 constexpr Option LIST_OPTIONS[] = {
     {"--format", "", "text|json",
      "text: one table per group (of fields) or table (of keys), with units; json: the same as one JSON "
      "object, for scripts. Default: text."},
+    KOKKOS,
+};
+
+constexpr Option TEMPLATES_OPTIONS[] = {
+    {"--format", "", "text|json",
+     "text: the templates by group; json: the same as one JSON object, for scripts. Default: text."},
+};
+
+constexpr Option FILES_OPTIONS[] = {
+    {"--sha256", "", "", "Also each file's SHA-256 (reads every file)."},
+    {"--format", "", "text|json", "text: a table; json: one JSON object (mallard-case-files), for scripts. Default: text."},
     KOKKOS,
 };
 
@@ -275,7 +325,7 @@ constexpr Option EXTRACT_OPTIONS[] = {
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
      "only. Default: off."},
     {"--continuity", "", "discontinuous|C0",
-     "Of a --snapshot of an isosurface or unbounded cut plane --region: C0 cuts it from the reconstruction "
+     "Of a --snapshot of an isosurface, cut plane or shape's surface --region: C0 cuts it from the reconstruction "
      "averaged at the mesh nodes, watertight with point data at shared vertices, as [[write_data]] continuity "
      "does (docs/guide/output.md#continuous-surfaces). Default: discontinuous."},
     {"--steps", "", "LIST",
@@ -321,7 +371,7 @@ constexpr Option DERIVE_OPTIONS[] = {
      "Lagrange cells, as [[write_data]] high_order does (docs/guide/output.md#high-order-view); the whole mesh "
      "only. Default: off."},
     {"--continuity", "", "discontinuous|C0",
-     "Of an isosurface or unbounded cut plane --region: C0 cuts it from the reconstruction averaged at the mesh "
+     "Of an isosurface, cut plane or shape's surface --region: C0 cuts it from the reconstruction averaged at the mesh "
      "nodes, watertight with point data at shared vertices, as [[write_data]] continuity does "
      "(docs/guide/output.md#continuous-surfaces). Default: discontinuous."},
     {"--steps", "", "LIST",
@@ -439,6 +489,47 @@ constexpr Option FLAME_OPTIONS[] = {
     KOKKOS,
 };
 
+constexpr Option SIGNAL_OPTIONS[] = {
+    {"--column", "", "NAME",
+     "The column to analyze, as the file's header names it (U_Y, INTEGRAL_P, F_Y_PRESSURE), or with --reference "
+     "the force coefficient CD or CL. Required."},
+    {"--point", "", "K",
+     "In a probe file of several samples (one row per sample at each time), the K-th row of each time, from 0: "
+     "the value of its point, face or cell column. Default: the one row of each time."},
+    {"--times", "", "T1:T2",
+     "Only the rows with T1 <= t <= T2, in the file's time units; either may be left out (T1:). Default: every "
+     "row. Rows a restarted run appended replace those of the same and later times."},
+    {"--window", "", "hann|rectangular", "The window of each segment of the spectrum. Default: hann."},
+    {"--segment", "", "T",
+     "The length of each segment of Welch's spectrum, in time units: its bin width is 1 / T. Default: the whole "
+     "signal, one segment."},
+    {"--overlap", "", "F", "The fraction by which successive segments overlap, from 0 to below 1. Default: 0.5."},
+    {"--detrend", "", "constant|linear|none",
+     "What each segment has removed before its window: its mean, its least-squares line, or nothing. Default: "
+     "constant."},
+    {"--strouhal", "", "L,U", "Add Strouhal numbers St = f L / U to the spectrum and its peak. Default: none."},
+    {"--max-lag", "", "T",
+     "The autocorrelation up to lag T, in time units. Default: up to Sokal's window, where the integrated "
+     "autocorrelation time stops."},
+    {"--batches", "", "B", "The batches of the batch-means confidence intervals. Default: 20."},
+    {"--confidence", "", "C", "The confidence level of the intervals. Default: 0.95."},
+    {"--tolerance", "", "TOL",
+     "Report whether the mean is converged: its interval at most TOL times its magnitude, with batches of at "
+     "least 10 autocorrelation times, as [statistics.convergence] tolerance. Default: none."},
+    {"--variance-tolerance", "", "TOL",
+     "With --tolerance, also the variance's interval at most TOL times the variance. Default: none."},
+    {"--reference", "", "TABLE",
+     "For a [[forces]] file, the reference of the coefficients CD and CL, an inline TOML table: {rho, u, length} "
+     "in 2D (forces per unit depth), {rho, u, area} in 3D; u is the free-stream velocity, along which CD is, "
+     "and CL is across it (u turned by +90 degrees in 2D), or along lift = [x, y, z]. Default: none."},
+    {"--output", "-o", "DIR",
+     "Also write DIR/statistics.csv, DIR/autocorrelation.csv and DIR/spectrum.csv, each with a units line. "
+     "Default: none."},
+    {"--format", "", "text|json",
+     "text: sections and tables, with the units of every quantity; json: everything as one JSON object, the "
+     "spectrum and autocorrelation included, for scripts. Default: text."},
+};
+
 constexpr Option CONVERGENCE_OPTIONS[] = {
     {"--quantity", "", "NAMES",
      "The quantities to study, separated by commas: TABLE:COLUMN (integrals:rho2, forces_wall:F_x), a column "
@@ -458,6 +549,10 @@ constexpr Option CONVERGENCE_OPTIONS[] = {
     {"--sizes", "", "LIST",
      "A representative cell size of each run, in the order given, separated by commas: for refinements that are "
      "not uniform, or time-step studies. Default: (1 / cells)^(1/dim) from each run's cell count."},
+    {"--values", "", "NAME.json",
+     "Quantities computed elsewhere instead of the runs' tables: a JSON array with one object of names and "
+     "numbers per run, in the order given ([{\"Cd\": 1.36}, ...]), such as a campaign's QoIs. The runs still "
+     "give the cell counts, inputs and design order."},
     {"--field", "", "NAME",
      "Instead of quantities, the L1, L2 and Linf errors of this field of each run's last snapshot (NAME[k] for "
      "a component of a vector) against --exact, or without it against the finest run's, remapped "
@@ -496,13 +591,38 @@ constexpr Option TABLE_CHECK_OPTIONS[] = {
 constexpr Option RESOLVE_OPTIONS[] = {
     {"--restart", "", "FILE", "The input of the run as started from this restart file."},
     {"--format", "", "toml|json", "toml (default), or JSON: the resolved input as text, the numerics preset as run "
-                                  "blocks record it, the Preset row of mallard check, and complete, missing and "
-                                  "diagnostics as mallard list keys gives them (also of an input with errors)."},
+                                  "blocks record it, the Preset row of mallard check, the variables of each key "
+                                  "that takes an expression, by its path (those of its entry's data apart), and "
+                                  "complete, missing and diagnostics as mallard list keys gives them (also of an "
+                                  "input with errors)."},
     KOKKOS,
 };
 
 constexpr Option REACTOR_OPTIONS[] = {
     {"-i", "", "FILE", "The input file, with a [reactor] table, or a [benchmark] table too. Required."},
+    KOKKOS,
+};
+
+constexpr Option VALIDATE_OPTIONS[] = {
+    {"--list", "", "",
+     "List the cases instead of running them (those named, else every one): what each validates, its "
+     "reference, its metrics with their tolerances, its cost and whether it has a reduced variant."},
+    {"--all", "", "", "Every case."},
+    {"--tag", "", "TAG", "The cases with this tag (reacting, particles, ...); give it again for more tags."},
+    {"--dim", "", "2|3", "Only the 2D or the 3D cases. Default: both."},
+    {"--reduced", "", "",
+     "Run each case's reduced variant, sized for a CPU, with its own tolerances; a case without one runs as it "
+     "is, if it runs on a CPU. Default: the full cases."},
+    {"--ranks", "", "N", "Run the cases on N MPI ranks (mpirun -n N). Default: each case's own, 1 for most."},
+    {"--launcher", "", "COMMAND",
+     "Run the cases under this command, split at spaces (\"srun -n 4\"), instead of mpirun -n N. Default: "
+     "mpirun -n N for a case on more than one rank, else none."},
+    {"--output", "", "DIR",
+     "Run each case in DIR/CASE, a copy of its directory, with its log and report. Default: validation, in "
+     "the current directory."},
+    {"--format", "", "text|json",
+     "text: each metric with its value, reference, tolerance and verdict; json: the reports as one JSON object "
+     "(schema mallard-validate; mallard-validate-list for --list). Default: text."},
     KOKKOS,
 };
 
@@ -526,7 +646,7 @@ constexpr Option GLOBAL_OPTIONS[] = {
 
 constexpr std::string_view CHECK_ARGUMENTS[] = {"[INPUT]"};
 constexpr std::string_view NEW_ARGUMENTS[] = {"[TEMPLATE]", "[DIRECTORY]"};
-constexpr std::string_view CTL_ARGUMENTS[] = {"RUN_DIR", "status|checkpoint|stop|set", "[KEY=VALUE...]"};
+constexpr std::string_view CTL_ARGUMENTS[] = {"RUN_DIR|RUN_ID", "status|checkpoint|stop|set", "[KEY=VALUE...]"};
 constexpr std::string_view FILE_ARGUMENTS[] = {"FILE"};
 constexpr std::string_view DIFF_ARGUMENTS[] = {"FILE_A", "FILE_B"};
 constexpr std::string_view FILES_ARGUMENTS[] = {"FILE", "[FILE...]"};
@@ -535,8 +655,44 @@ constexpr std::string_view CONVERT_ARGUMENTS[] = {"INPUT", "OUTPUT.h5"};
 constexpr std::string_view PACK_ARGUMENTS[] = {"RUN_DIR|FILE"};
 constexpr std::string_view OPTIONAL_INPUT[] = {"[INPUT]"};
 constexpr std::string_view INPUT_ARGUMENT[] = {"INPUT"};
+constexpr std::string_view CAMPAIGN_ARGUMENT[] = {"campaign.toml"};
+
+constexpr Option CAMPAIGN_FORMAT = {"--format", "", "text|json",
+                                   "text: a table; json: one JSON object, for scripts. Default: text."};
+constexpr Option CAMPAIGN_FORCE = {"--force", "", "",
+                                  "Start afresh the points that already ran whose input the campaign changed (their "
+                                  "directories are moved aside)."};
+constexpr Option CAMPAIGN_ONLY = {"--only", "", "PATTERN",
+                                 "Only the points whose names match this shell pattern; repeat for several."};
+
+constexpr Option CAMPAIGN_PLAN_OPTIONS[] = {CAMPAIGN_FORCE, CAMPAIGN_FORMAT};
+constexpr Option CAMPAIGN_RUN_OPTIONS[] = {
+    CAMPAIGN_FORCE,
+    CAMPAIGN_ONLY,
+    {"--retry", "", "", "Run again the points that failed every attempt in an earlier run of the campaign."},
+    {"--concurrency", "", "N", "Points at a time. Default: [run] concurrency."},
+    {"--no-wait", "", "",
+     "Return once the points that can start have started (submitted, with a scheduler); mallard campaign status "
+     "follows them, and run again starts the rest."},
+    CAMPAIGN_FORMAT,
+};
+constexpr Option CAMPAIGN_STATUS_OPTIONS[] = {CAMPAIGN_ONLY, CAMPAIGN_FORMAT};
+constexpr Option CAMPAIGN_RESULTS_OPTIONS[] = {
+    CAMPAIGN_ONLY,
+    {"--output", "", "FILE",
+     "The table: .csv, or .parquet with pyarrow. Default: NAME.results.csv next to the campaign file NAME.toml."},
+    CAMPAIGN_FORMAT,
+};
+constexpr Option CAMPAIGN_CONVERGENCE_OPTIONS[] = {
+    {"--axis", "", "NAME", "The refinement axis. Default: the campaign's only mesh or time axis."},
+    {"--order", "", "P",
+     "The design order to compare with (mallard post convergence --order). Default: the runs' scheme's."},
+    CAMPAIGN_FORMAT,
+};
+
 constexpr std::string_view KEYS_ARGUMENTS[] = {"[SECTION]", "[INPUT]"};
 constexpr std::string_view COMPLETION_ARGUMENTS[] = {"bash|zsh|fish"};
+constexpr std::string_view VALIDATE_ARGUMENTS[] = {"[CASE...]"};
 
 constexpr Option VERSION_OPTIONS[] = {
     {"--format", "", "text|json",
@@ -553,17 +709,76 @@ int new_main(const Args & args) {
 }
 
 int ctl_main(const Args & args) {
-    const std::string & verb = args.positional[1];
-    std::string request = verb;
-    if (verb == "set") {
-        if (args.positional.size() < 3) return usage_error(*command("ctl"), "set needs KEY=VALUE");
-        for (size_t i = 2; i < args.positional.size(); i++) request += " " + args.positional[i];
-    } else if (verb != "status" && verb != "checkpoint" && verb != "stop") {
-        return usage_error(*command("ctl"), "unknown command " + verb + " (status, checkpoint, stop, set)");
-    } else if (args.positional.size() > 2) {
-        return usage_error(*command("ctl"), "unexpected argument " + args.positional[2]);
+    run_ctl::Request request;
+    request.run = args.positional[0];
+    request.action = args.positional[1];
+    request.settings.assign(args.positional.begin() + 2, args.positional.end());
+    if (request.action != "status" && request.action != "checkpoint" && request.action != "stop" &&
+        request.action != "set") {
+        return usage_error(*command("ctl"), "unknown command " + request.action + " (status, checkpoint, stop, set)");
     }
-    return run_control::ctl(args.positional[0], request);
+    if (request.action == "set" && request.settings.empty()) return usage_error(*command("ctl"), "set needs KEY=VALUE");
+    if (request.action != "set" && !request.settings.empty()) {
+        return usage_error(*command("ctl"), "unexpected argument " + request.settings[0]);
+    }
+    request.id = args.value_or("--id", "");
+    request.wait = args.value_or("--wait", "done");
+    if (request.wait != "accepted" && request.wait != "done") {
+        return usage_error(*command("ctl"), "--wait takes accepted or done, not " + request.wait);
+    }
+    if (args.has("--timeout")) {
+        try {
+            request.timeout = std::stod(args.value_or("--timeout", ""));
+        } catch (const std::exception &) {
+            return usage_error(*command("ctl"), "--timeout takes seconds");
+        }
+        if (request.timeout < 0.0) return usage_error(*command("ctl"), "--timeout takes seconds");
+    }
+    request.direct = args.has("--direct");
+    request.allow_files = args.has("--allow-files");
+    const std::string format = args.value_or("--format", "text");
+    if (format != "text" && format != "json") return usage_error(*command("ctl"), "--format takes text or json");
+    try {
+        const std::string result = run_ctl::control(request);
+        const json::Value r = json::parse(result);
+        const std::string status = r["status"].string;
+        if (format == "json") {
+            std::cout << result << std::endl;
+        } else if (status == "sent") {
+            std::cout << "sent by " << r["route"].string << "; the run log is not visible here to confirm it\n";
+        } else if (!r["replies"].array.empty()) {
+            const json::Value & last = r["replies"].array.back();
+            if (const json::Value * message = last.find("message"); message && !message->string.empty()) {
+                std::cout << message->string << (message->string.back() == '\n' ? "" : "\n");
+            } else {
+                std::cout << last["status"].string << " at step " << json::number(last["step"].number) << ", t = "
+                          << json::number(last["t"].number) << "\n";
+            }
+        }
+        std::cout << std::flush;
+        return status == "refused" ? 1 : 0;
+    } catch (const session::Error & e) {
+        if (format == "json") {
+            json::Object error;
+            error.add("code", e.code).add("message", std::string(e.what()));
+            if (!e.data.empty()) error.raw("data", e.data);
+            std::cout << json::Object().raw("error", error.str()).str() << std::endl;
+        } else {
+            std::cerr << "mallard ctl: " << e.what() << "\n";
+            if (!e.data.empty()) {
+                const json::Value data = json::parse(e.data);
+                if (const json::Value * hint = data.find("route_hint")) {
+                    std::string line;
+                    for (const json::Value & word : (*hint)["argv"].array) line += (line.empty() ? "" : " ") + word.string;
+                    std::cerr << "  run where " << (*hint)["argv"].array[0].string << " reaches the run: " << line << "\n";
+                }
+                if (const json::Value * tried = data.find("tried")) {
+                    for (const json::Value & t : tried->array) std::cerr << "  tried " << t.string << "\n";
+                }
+            }
+        }
+        return 1;
+    }
 }
 
 int upgrade_main(const Args & args) {
@@ -586,60 +801,13 @@ int completion_main(const Args & args) {
     return 0;
 }
 
-std::string strings_json(std::span<const char * const> items) {
-    std::string out = "[";
-    for (const char * item : items) out += (out.size() > 1 ? "," : "") + json::quote(item);
-    return out + "]";
-}
-
-std::string schema_json(const char * schema, int version) {
-    return json::Object().add("schema", schema).add("version", version).str();
-}
-
-std::string capabilities_json() {
-    std::string dimensions = "[";
-    for (const int d : front_end::solvers()) dimensions += (dimensions.size() > 1 ? "," : "") + std::to_string(d);
-    std::string control = schema_json(interfaces::RUN_CONTROL.name, interfaces::RUN_CONTROL.version);
-    control.pop_back();
-    control += ",\"commands\":" + strings_json(run_control::COMMANDS) + ",\"files\":" + strings_json(run_control::FILES) + "}";
-    const auto entry = [](const interfaces::Schema & s) { return schema_json(s.name, s.version); };
-    const std::string list = json::Object()
-                                 .raw("capabilities", entry(interfaces::CAPABILITIES))
-                                 .raw("key_catalog", entry(interfaces::KEY_CATALOG))
-                                 .raw("check_report", entry(interfaces::CHECK_REPORT))
-                                 .raw("case_view", entry(interfaces::CASE_VIEW))
-                                 .raw("run_log", schema_json(run_log::SCHEMA, run_log::VERSION))
-                                 .raw("run_block", schema_json(provenance::SCHEMA, provenance::VERSION))
-                                 .raw("snapshot_block", schema_json(snapshot_block::SCHEMA, snapshot_block::VERSION))
-                                 .raw("probe_sampling_block", schema_json(snapshot_block::PROBE_SAMPLING,
-                                                                          snapshot_block::PROBE_SAMPLING_VERSION))
-                                 .raw("run_directory", entry(interfaces::RUN_DIRECTORY))
-                                 .raw("run_control", control)
-                                 .raw("convergence", entry(interfaces::CONVERGENCE))
-                                 .raw("pack", entry(interfaces::PACK))
-                                 .raw("gas_models", entry(interfaces::GAS_MODELS))
-                                 .raw("expressions", entry(interfaces::EXPRESSIONS))
-                                 .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
-                                 .raw("table_check", entry(interfaces::TABLE_CHECK))
-                                 .str();
-    return json::Object()
-        .add("schema", interfaces::CAPABILITIES.name)
-        .add("version", interfaces::CAPABILITIES.version)
-        .raw("mallard", provenance::code())
-        .raw("build", provenance::build())
-        .raw("dependencies", provenance::dependencies())
-        .raw("dimensions", dimensions + "]")
-        .raw("interfaces", list)
-        .str();
-}
-
 int version_main(const Args & args) {
     const std::string format = args.value_or("--format", "text");
     if (format != "text" && format != "json") {
         return usage_error(*command("version"), "--format takes text or json, not " + format);
     }
     if (format == "json") {
-        std::cout << capabilities_json() << std::endl;
+        std::cout << ::capabilities_json() << std::endl;
     } else {
         std::cout << "Mallard " << mallard_version() << std::endl;
     }
@@ -685,12 +853,17 @@ constexpr Command COMMANDS[] = {
     {
         .name = "ctl",
         .group = "Run",
-        .summary = "Ask a running case for its status, a restart file or a stop, or change its settings",
-        .synopsis = "mallard ctl <run-dir> status | checkpoint | stop\n"
-                    "mallard ctl <run-dir> set <key>=<value> [<key>=<value> ...]",
+        .summary = "Ask a running case for its status, a restart file or a stop, or change its settings, from anywhere",
+        .synopsis = "mallard ctl <run-dir|run-id> status | checkpoint | stop [options]\n"
+                    "mallard ctl <run-dir|run-id> set <key>=<value> [<key>=<value> ...] [options]",
         .description =
-            "Sends a request to the run started in run-dir, through its control socket mallard.sock, and "
-            "prints the reply. It must run on the node of the run's rank 0.\n"
+            "Sends a request to a run and prints its reply. The run is named by its directory or by its run ID "
+            "(the run registry finds it); its endpoint record, mallard.run.json, says where it runs, and ctl "
+            "takes the first route that reaches it: the control socket mallard.sock on the same host, srun "
+            "--overlap into its Slurm job, kubectl exec into its pod, ssh to the node of a PBS or LSF job, then, "
+            "for stop and checkpoint, a signal (SIGUSR2, SIGUSR1) by kill, scancel, qsig or bkill. Control files "
+            "only with --allow-files. Each request has an ID; the run acknowledges it (accepted), then answers "
+            "once it has acted (done), and records both in its run log as control records.\n"
             "\n"
             "status: step, t, dt, CFL number, progress, wall time per step, cells per second, ETA, memory "
             "and the state of each trigger. "
@@ -698,16 +871,18 @@ constexpr Command COMMANDS[] = {
             "run (exit status 3). set: change settings from the next step on: n_steps, t_stop, t_wall_stop "
             "(0 removes a limit; one must remain; times in seconds or with a unit, e.g. t_wall_stop=2h), "
             "check_interval, control_file_interval, write_data.<prefix or index>.interval or .time_interval, "
-            "probes.<name>.interval or .time_interval, forces.<zone>.interval, integrals.interval. Other keys "
-            "are refused. A SET file in run-dir does the same from anywhere the directory is visible, with "
-            "[run] control_file_interval: lines of key = value, the run log the reply.",
-        .options = {},
+            "probes.<name>.interval or .time_interval, forces.<zone>.interval, integrals.interval. ctl refuses "
+            "other keys, and values of the wrong type, before sending (mallard version --format json lists the "
+            "keys under control.settings). A SET file in run-dir does the same from anywhere the directory is "
+            "visible, with [run] control_file_interval: lines of key = value, the run log the reply.",
+        .options = CTL_OPTIONS,
         .arguments = CTL_ARGUMENTS,
         .examples = "$ mallard ctl runs/cylinder status\n"
                     "$ mallard ctl runs/cylinder set t_stop=3.0 write_data.flow.time_interval=0.05\n"
-                    "$ mallard ctl . stop",
-        .exit_status = "0  the run carried out the request\n"
-                       "1  no run answers in run-dir, or the run refused the request\n"
+                    "$ mallard ctl 3a256c99-a024-4845-8b46-5848d430e28b stop --format json\n"
+                    "$ mallard ctl . checkpoint --wait accepted",
+        .exit_status = "0  the run accepted or carried out the request\n"
+                       "1  no route reached the run, the run ended or refused the request, or the timeout passed\n"
                        "2  usage error",
         .run = ctl_main,
     },
@@ -730,6 +905,115 @@ constexpr Command COMMANDS[] = {
                        "1  an error in the input or the integration, or more than one rank\n"
                        "2  usage error",
         .run = reactor_main,
+    },
+    {
+        .name = "campaign plan",
+        .group = "Run",
+        .summary = "Write the case directory of every point of a campaign (sweep, sample or refinement study)",
+        .synopsis = "mallard campaign plan campaign.toml [--force] [--format text|json]",
+        .description =
+            "Reads the campaign file: a base case, the axes it varies and how they are combined or sampled. "
+            "Writes one case directory per point, its input.toml the base with the point's settings, and lists "
+            "the points, running nothing. A point that already ran keeps its directory; one whose input the "
+            "campaign changed is an error until --force moves it aside.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_PLAN_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign plan sweep.toml\n"
+                    "$ mallard campaign plan sweep.toml --format json",
+        .exit_status = "0  planned\n"
+                       "1  an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_plan_main,
+    },
+    {
+        .name = "campaign run",
+        .group = "Run",
+        .summary = "Run the points of a campaign that are not done, with retries; running it again resumes",
+        .synopsis = "mallard campaign run campaign.toml [--only PATTERN] [--retry] [--concurrency N] [--no-wait]\n"
+                    "                    [--force] [--format text|json]",
+        .description =
+            "Plans the campaign and runs every point that is not done, at most [run] concurrency at a time, on "
+            "this machine or through Slurm, PBS or Kubernetes ([run] launcher). A failed point is retried from "
+            "its newest restart. A point continued from a finished neighbor ([continuation]) waits for it. "
+            "Running it again after an interruption resumes: points done are skipped, points running are "
+            "followed.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_RUN_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign run sweep.toml\n"
+                    "$ mallard campaign run sweep.toml --only 'Re-1*' --concurrency 4\n"
+                    "$ mallard campaign run sweep.toml --no-wait",
+        .exit_status = "0  every point is done (with --no-wait: none failed)\n"
+                       "1  a point failed, an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_run_main,
+    },
+    {
+        .name = "campaign status",
+        .group = "Run",
+        .summary = "The state of every point of a campaign: done, running, failed, waiting or pending",
+        .synopsis = "mallard campaign status campaign.toml [--only PATTERN] [--format text|json]",
+        .description =
+            "Lists each point with its state, attempts, simulated time, wall time and outcome, from the point "
+            "directories and the run records in them, without starting anything.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_STATUS_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign status sweep.toml",
+        .exit_status = "0  listed\n"
+                       "1  an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_status_main,
+    },
+    {
+        .name = "campaign results",
+        .group = "Run",
+        .summary = "One table of a campaign: each point's axis values, quantities of interest and provenance",
+        .synopsis = "mallard campaign results campaign.toml [--only PATTERN] [--output FILE] [--format text|json]",
+        .description =
+            "Computes each [[qoi]] of every point from the CSV files its run wrote (an expression of the columns "
+            "over a time window, reduced to one number, with a 95% confidence interval for a mean) and writes "
+            "one row per point with its axis values, status and provenance (input hash, run ID, Mallard version "
+            "and git hash).\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_RESULTS_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign results sweep.toml\n"
+                    "$ mallard campaign results sweep.toml --output sweep.parquet",
+        .exit_status = "0  written\n"
+                       "1  an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_results_main,
+    },
+    {
+        .name = "campaign convergence",
+        .group = "Run",
+        .summary = "Observed order, extrapolated value and GCI of each quantity of interest along a refinement axis",
+        .synopsis = "mallard campaign convergence campaign.toml [--axis NAME] [--order P] [--format text|json]",
+        .description =
+            "Groups the points by every axis but the refinement one (a mesh or time axis) and runs mallard post "
+            "convergence on each group with the quantities of interest the campaign computes for them, so the "
+            "observed order, Richardson extrapolation and grid convergence index come from one implementation.\n"
+            "\n"
+            "Runs the campaign driver, python -m mallard.campaign, with the Python package this install has (share/mallard/tools) and this mallard for the runs. It needs Python 3 with numpy: python3, or the interpreter MALLARD_PYTHON names. The campaign file is described in docs/guide/campaigns.md.",
+        .options = CAMPAIGN_CONVERGENCE_OPTIONS,
+        .arguments = CAMPAIGN_ARGUMENT,
+        .examples = "$ mallard campaign convergence mesh_study.toml\n"
+                    "$ mallard campaign convergence mesh_study.toml --order 2 --format json",
+        .exit_status = "0  studied\n"
+                       "1  a group could not be studied, an error in the campaign file, or Python cannot be run\n"
+                       "2  usage error",
+        .dim = Case::front_end,
+        .run = campaign_convergence_main,
     },
     {
         .name = "new",
@@ -881,7 +1165,9 @@ constexpr Command COMMANDS[] = {
             ".xmf), a restart file (compressed too), a probe file (.csv, .h5, .vtkhdf, .vtp, .pvd), a CSV file of forces "
             "or integrals, or a mesh file (Gmsh or Fluent .msh, .cas, .cgns, an OpenFOAM case, a Mallard HDF5 "
             "mesh). Output files are read by any build, of any dimension and precision; a mesh file by the solver "
-            "of its dimension, which also reports its quality as mallard check does.\n"
+            "of its dimension, which also reports its quality as mallard check does. For a restart file it says "
+            "whether this build continues from it, and if not why (precision, dimension, flow variables, "
+            "compression without zlib): continuable and incompatibilities in --format json (mallard-file-info).\n"
             "\n"
             "RUN_DIR is a directory a run wrote to: its start from mallard.jsonl and, from the same records as its "
             "report.html, its outcome, health (lowest values, repairs, conservation), cost and warnings, each with "
@@ -986,16 +1272,57 @@ constexpr Command COMMANDS[] = {
         .run = list_keys_main,
     },
     {
+        .name = "files",
+        .group = "Inspect",
+        .summary = "The files a case reads, for copying it to another machine",
+        .synopsis = "mallard files INPUT [--sha256] [--format text|json]",
+        .description =
+            "Sets the case up as mallard check does (writing nothing) and lists the input and every file its setup "
+            "read: the mesh, mechanisms, tables and profiles, probe points, surfaces, the restart or remap source it "
+            "starts from. Each with its role, its path as written and resolved, whether it exists and its size; "
+            "--sha256 adds its SHA-256. The list comes from what the setup read, so a file named by a new key is "
+            "never missed. An input still being written lists the files the setup read before it stopped.",
+        .options = FILES_OPTIONS,
+        .arguments = INPUT_ARGUMENT,
+        .examples = "$ mallard files input.toml\n"
+                    "$ mallard files input.toml --sha256 --format json",
+        .exit_status = "0  listed, also of an input whose only errors are missing pieces\n"
+                       "1  the case cannot be set up (the errors are printed)\n"
+                       "2  usage error",
+        .dim = Case::input,
+        .run = files_main,
+    },
+    {
+        .name = "list units",
+        .group = "Inspect",
+        .summary = "The units quantities in input files take, with their dimensions and exact SI values",
+        .synopsis = "mallard list units [--format text|json]",
+        .description =
+            "Lists every unit a quantity such as \"1 atm\" or \"5 mm\" may carry: its dimension, as the key "
+            "catalog's units name it, its SI value as defined (a decimal, or an exact quotient such as 101325/760 "
+            "or pi/180), the offset of an absolute temperature, and whether it takes an SI prefix; then the "
+            "prefixes. --format json adds the exponents of each dimension and its double value, and the named "
+            "dimensions with example units.",
+        .options = LIST_OPTIONS,
+        .arguments = {},
+        .examples = "$ mallard list units\n"
+                    "$ mallard list units --format json",
+        .exit_status = "0  listed\n"
+                       "2  usage error",
+        .run = list_units_main,
+    },
+    {
         .name = "list models",
         .group = "Inspect",
         .summary = "The gas models a case chooses between, and the keys that select each",
         .synopsis = "mallard list models [INPUT] [--format text|json]",
         .description =
-            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry and flamelet table (FPV), each "
-            "with the keys it sets (and their values), the keys it requires and the keys and tables it does not "
-            "read, which switching a case to it removes. With an input file, reads its keys (not its mesh or "
-            "mechanism) and marks the model it chooses. --format json gives the same as one object (schema "
-            "mallard-gas-models, version 1), for front ends that offer the choice.",
+            "Lists the gas models: perfect gas, frozen mixture, finite-rate chemistry, flamelet table (FPV or FPI) and "
+            "frozen flamelet table, each with the keys it sets (and their values), the keys it requires and the "
+            "keys and tables it does not read, which switching a case to it removes before setting its keys. With "
+            "an input file, reads its keys (not its mesh or mechanism) and marks the model it chooses. --format "
+            "json gives the same as one object (schema mallard-gas-models, version 1), for front ends that offer "
+            "the choice.",
         .options = LIST_OPTIONS,
         .arguments = OPTIONAL_INPUT,
         .examples = "$ mallard list models\n"
@@ -1028,14 +1355,52 @@ constexpr Command COMMANDS[] = {
         .name = "list templates",
         .group = "Inspect",
         .summary = "The case templates of mallard new",
-        .synopsis = "mallard list templates",
-        .description = "Lists the templates mallard new creates cases from, with what each shows and what it costs.",
-        .options = {},
+        .synopsis = "mallard list templates [--format text|json]",
+        .description = "Lists the templates mallard new creates cases from, with what each shows and what it costs. "
+                       "--format json gives them as one object (schema mallard-templates, version 1): the groups, "
+                       "and each template's name, group, summary, dimension, whether that dimension's solver is "
+                       "installed, threads, cost, source directory, files, results and Python packages, for front "
+                       "ends that create cases.",
+        .options = TEMPLATES_OPTIONS,
         .arguments = {},
         .examples = "$ mallard list templates\n"
+                    "$ mallard list templates --format json\n"
                     "$ mallard new cylinder",
-        .exit_status = "0  listed",
+        .exit_status = "0  listed\n"
+                       "1  the templates cannot be found (the error is printed)\n"
+                       "2  usage error",
         .run = list_templates_main,
+    },
+    {
+        .name = "session",
+        .group = "Inspect",
+        .summary = "Hold a case and answer JSON-RPC requests on stdin and stdout: the interface for the GUI and scripts",
+        .synopsis = "mallard session [INPUT] [Kokkos options]",
+        .description =
+            "Loads a case once and stays resident, answering JSON-RPC 2.0 requests, one JSON object per line, on "
+            "standard input; responses and notifications go to standard output, one per line, and nothing else "
+            "does (the setup's text goes to standard error). Requests: initialize, case.open, case.update, "
+            "case.close, case.check, case.keys, keys.catalog, run.launch, run.control and shutdown; $/cancel stops a "
+            "request at its next setup phase. Each request that has a one-shot command runs the same code: "
+            "case.check is mallard check INPUT --format json, case.keys and keys.catalog are mallard list keys "
+            "--format json, run.launch is mallard -i INPUT --detach, run.control is mallard ctl RUN ... --format "
+            "json.\n"
+            "\n"
+            "The session keeps what its setups built: a check after an edit (case.update with the whole text, "
+            "which the session never writes back) sets up again only the stages whose reads changed. An edit that "
+            "only [run]'s own settings read (cfl, t_stop, ...) is checked on the setup already there; other edits "
+            "outside [mesh] set the case up again on the mesh already built; a mesh file is read again only if it "
+            "changed. It listens on no network port: run it on another machine through ssh or kubectl exec -i. It "
+            "ends at shutdown or when standard input closes.",
+        .options = SESSION_OPTIONS,
+        .arguments = OPTIONAL_INPUT,
+        .examples = "$ mallard session input.toml\n"
+                    "$ ssh hpc mallard session cases/cylinder/input.toml\n"
+                    "$ echo '{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}' | mallard session",
+        .exit_status = "0  shutdown, or standard input closed\n"
+                       "2  usage error",
+        .dim = Case::input_file,
+        .run = session_main,
     },
     {
         .name = "expression eval",
@@ -1250,8 +1615,9 @@ constexpr Command COMMANDS[] = {
             "\n"
             "The averages are a snapshot of the last step, OUTPUT/NAME.vtkhdf, as a run writes its "
             "[statistics]. --homogeneous averages them further over directions in which the flow is statistically "
-            "uniform and writes a CSV profile (the kept coordinates, N_CELLS, then the columns), which synthetic "
-            "inflow profile reads; --statistics does that to the [statistics] fields one snapshot already holds. "
+            "uniform and writes a CSV profile (the kept coordinates, N_CELLS, then the columns, described by a "
+            "# mallard-profile comment under the header: coordinates, units, source), which synthetic inflow profile "
+            "and [[boundaries.data]] read; --statistics does that to the [statistics] fields one snapshot already holds. "
             "The states are read one at a time, so memory does not grow with the number of snapshots.\n"
             "\n"
             "FILE, the case and the choice of snapshots are as for mallard post extract: the case comes from -i, "
@@ -1311,6 +1677,43 @@ constexpr Command COMMANDS[] = {
                        "2  usage error",
         .dim = Case::output_case,
         .run = flame_main,
+    },
+    {
+        .name = "post signal",
+        .group = "Post",
+        .summary = "Spectrum, autocorrelation and window statistics of a column of a probe, force or integral file",
+        .synopsis = "mallard post signal FILE --column NAME [--point K] [--times T1:T2] [--segment T] "
+                    "[--strouhal L,U] [-o DIR]\n"
+                    "mallard post signal FORCES.csv --column CD|CL --reference TABLE",
+        .description =
+            "Analyzes a column of a CSV file a run wrote ([[probes]], [[forces]], [integrals], and the tables of "
+            "mallard post extract) after the run, by the run's own code, so that the run and a later analysis "
+            "agree: MSER-5's end of the initial transient, then, from it on, the mean, RMS and variance with "
+            "their batch-means confidence intervals and whether they are converged, as [statistics.convergence] "
+            "computes them; the autocorrelation and Sokal's integrated autocorrelation time; and Welch's power "
+            "spectral density, as the probes' time spectra compute it, with its peak, refined by a parabola "
+            "through the logarithms of its largest bins, and the peak's amplitude, from the power within 2 bins "
+            "of it. Without an accepted transient (a signal still drifting), every sample is analyzed, with a "
+            "warning.\n"
+            "\n"
+            "Each quantity has the units of the file's units line, composed: the variance in the column's "
+            "squared, the PSD in its squared per frequency; a nondimensional run's units are 1. The spectrum "
+            "needs samples equally spaced in time (a probe's time_interval); other signals (forces, written "
+            "every interval steps) get the statistics and the autocorrelation alone. A probe file of several samples needs --point; a [[forces]] file "
+            "with --reference also has the coefficients CD and CL. It reads the file where it is and runs on "
+            "one rank.",
+        .options = SIGNAL_OPTIONS,
+        .arguments = FILE_ARGUMENTS,
+        .examples = "$ mallard post signal solut/probe_wake_point.csv --column U_Y --times 60: --strouhal 1,0.2\n"
+                    "$ mallard post signal solut/probe_wake_arc_reductions.csv --column MEAN_P --tolerance 0.01\n"
+                    "$ mallard post signal solut/probe_line.csv --column P --point 12 --segment 20 -o line_12\n"
+                    "$ mallard post signal solut/forces_cylinder.csv --column CD --times 60: \\\n"
+                    "      --reference '{rho = 1, u = [0.2, 0], length = 1}' --format json | jq .statistics",
+        .exit_status = "0  analyzed\n"
+                       "1  the file cannot be read, has no such column or point, or holds too few samples\n"
+                       "2  usage error",
+        .dim = Case::file,
+        .run = signal_main,
     },
     {
         .name = "post convergence",
@@ -1442,6 +1845,36 @@ constexpr Command COMMANDS[] = {
         .run = front_end::test_main,
     },
     {
+        .name = "validate",
+        .group = "Maintain",
+        .summary = "Rerun validation cases and compare each published number with its reference",
+        .synopsis = "mallard validate --list [CASE...] [--format text|json]\n"
+                    "mallard validate CASE... | --all | --tag TAG [--reduced] [--ranks N] [--output DIR] "
+                    "[Kokkos options]",
+        .description =
+            "Runs validation cases, each in a copy of its directory: the runs, the scripts that post-process them, "
+            "and the comparison of every metric with its reference (an exact solution, theory, an experiment, DNS, "
+            "another code or Cantera) within its tolerance. Prints each metric's value, reference, tolerance and "
+            "PASS or FAIL, and writes the report, OUTPUT/CASE/validate.json and validate.html: the metrics, every "
+            "command with its exit status and time, and the provenance (the version and commit of this mallard, "
+            "its build, the devices, ranks and threads, and the run time).\n"
+            "\n"
+            "A case is a [[case]] of a validate.toml in its directory (examples/<case>/validate.toml): its runs, its "
+            "scripts and its metrics with their tolerances, as data, the one source of every number the docs "
+            "publish (docs/guide/validation.md). Runs Python (python3, or MALLARD_PYTHON) with numpy, on the "
+            "runner of Mallard's tools, tools/mallard/validate.py.",
+        .options = VALIDATE_OPTIONS,
+        .arguments = VALIDATE_ARGUMENTS,
+        .examples = "$ mallard validate --list\n"
+                    "$ mallard validate heated_wall --kokkos-num-threads=2\n"
+                    "$ mallard validate --tag particles --reduced --output /tmp/validation",
+        .exit_status = "0  every metric of every case passed\n"
+                       "1  a metric failed, a case could not run or was skipped (its solver is not installed)\n"
+                       "2  usage error, or a case that does not exist",
+        .dim = Case::front_end,
+        .run = validate_main,
+    },
+    {
         .name = "completion",
         .group = "Maintain",
         .summary = "Print the shell completion script for bash, zsh or fish",
@@ -1487,10 +1920,14 @@ constexpr Command COMMANDS[] = {
             "versions of the libraries it uses (dependencies), the dimensions of the solvers installed with it "
             "(mallard --dim 3 version --format json describes the 3D one's build), and under interfaces the "
             "schema name and version of every machine-readable output: the key catalog, the check report, the "
-            "run log, the run, snapshot and probe sampling blocks of output files, the run directory report, run control (with "
-            "its commands and control files), the grid convergence report and the pack manifest. Each of these "
-            "carries the same schema and version fields; an addition keeps the version, a change that breaks "
-            "a reader increments it.",
+            "run log, the run, snapshot and probe sampling blocks of output files, the run directory report, run "
+            "control (with its commands and control files), the run endpoint record, run launch results, the grid "
+            "convergence report and the pack manifest. Each of these carries the same schema and version fields; an addition keeps the version, a change that breaks "
+            "a reader increments it. Also: the session's requests with the one-shot command of each (methods), "
+            "the backend's devices (each GPU visible with its name and memory, and the host's CPU and threads), "
+            "and what run control takes (control: the socket's commands, every key ctl set accepts with its "
+            "type, units and the element it names, the control files, and the routes ctl can take from here). "
+            "The session's initialize answers the same object, with the open case.",
         .options = VERSION_OPTIONS,
         .arguments = {},
         .examples = "$ mallard --version\n"
@@ -1502,10 +1939,11 @@ constexpr Command COMMANDS[] = {
 };
 
 constexpr Family FAMILIES[] = {
+    {"campaign", "Simulation campaigns: parameter sweeps and samples, refinement studies, continuation and quantities of interest."},
     {"expression", "Commands on expressions: evaluate one as the solver does."},
     {"input", "Commands on input files."},
     {"install", "Commands on this install of Mallard."},
-    {"list", "Catalogs: the fields, species, input keys, expression functions and case templates there are."},
+    {"list", "Catalogs: the fields, species, input keys, units, expression functions and case templates there are."},
     {"mesh", "Commands on meshes."},
     {"post", "Commands on a run's output: probes, integrals, snapshots, derived fields and averages of it, the speeds of a premixed flame in it, and the grid convergence of several runs."},
     {"table", "Commands on tables of tabulated chemistry (flamelet tables)."},
@@ -1521,3 +1959,92 @@ std::span<const std::string_view> groups() { return GROUPS; }
 std::span<const Option> global_options() { return GLOBAL_OPTIONS; }
 
 } // namespace cli
+
+namespace {
+
+std::string strings_json(std::span<const char * const> items) {
+    std::string out = "[";
+    for (const char * item : items) out += (out.size() > 1 ? "," : "") + json::quote(item);
+    return out + "]";
+}
+
+std::string schema_json(const char * schema, int version) {
+    return json::Object().add("schema", schema).add("version", version).str();
+}
+
+} // namespace
+
+std::string capabilities_json() {
+    std::string dimensions = "[";
+    for (const int d : front_end::solvers()) dimensions += (dimensions.size() > 1 ? "," : "") + std::to_string(d);
+    std::string control = schema_json(interfaces::RUN_CONTROL.name, interfaces::RUN_CONTROL.version);
+    control.pop_back();
+    control += ",\"commands\":" + strings_json(run_control::COMMANDS) + ",\"files\":" + strings_json(run_control::FILES) + "}";
+    const auto entry = [](const interfaces::Schema & s) { return schema_json(s.name, s.version); };
+    const std::string list = json::Object()
+                                 .raw("capabilities", entry(interfaces::CAPABILITIES))
+                                 .raw("key_catalog", entry(interfaces::KEY_CATALOG))
+                                 .raw("unit_catalog", entry(interfaces::UNIT_CATALOG))
+                                 .raw("case_files", entry(interfaces::CASE_FILES))
+                                 .raw("file_info", entry(interfaces::FILE_INFO))
+                                 .raw("check_report", entry(interfaces::CHECK_REPORT))
+                                 .raw("case_view", entry(interfaces::CASE_VIEW))
+                                 .raw("boundary_values", entry(interfaces::BOUNDARY_VALUES))
+                                 .raw("run_log", schema_json(run_log::SCHEMA, run_log::VERSION))
+                                 .raw("run_block", schema_json(provenance::SCHEMA, provenance::VERSION))
+                                 .raw("snapshot_block", schema_json(snapshot_block::SCHEMA, snapshot_block::VERSION))
+                                 .raw("probe_sampling_block", schema_json(snapshot_block::PROBE_SAMPLING,
+                                                                          snapshot_block::PROBE_SAMPLING_VERSION))
+                                 .raw("run_directory", entry(interfaces::RUN_DIRECTORY))
+                                 .raw("run_control", control)
+                                 .raw("run_endpoint", entry(interfaces::RUN_ENDPOINT))
+                                 .raw("run_launch", entry(interfaces::RUN_LAUNCH))
+                                 .raw("convergence", entry(interfaces::CONVERGENCE))
+                                 .raw("pack", entry(interfaces::PACK))
+                                 .raw("gas_models", entry(interfaces::GAS_MODELS))
+                                 .raw("templates", entry(interfaces::TEMPLATES))
+                                 .raw("signal", entry(interfaces::SIGNAL))
+                                 .raw("expressions", entry(interfaces::EXPRESSIONS))
+                                 .raw("expression_eval", entry(interfaces::EXPRESSION_EVAL))
+                                 .raw("table_check", entry(interfaces::TABLE_CHECK))
+                                 .str();
+    std::string settings = "[";
+    for (const run_control::Setting & s : run_control::SETTINGS) {
+        json::Object o;
+        o.add("key", s.key()).add("type", std::string(s.type));
+        o.raw("units", s.type == "time" ? "\"s\"" : "null");
+        o.raw("selector", s.selector.empty() ? "null" : json::quote(s.selector));
+        settings += (settings.size() > 1 ? "," : "") + o.add("help", std::string(s.help)).str();
+    }
+    const std::string control_member = json::Object()
+                                           .add("schema", interfaces::RUN_CONTROL.name)
+                                           .add("version", interfaces::RUN_CONTROL.version)
+                                           .raw("commands", strings_json(run_control::COMMANDS))
+                                           .raw("settings", settings + "]")
+                                           .raw("files", strings_json(run_control::FILES))
+                                           .raw("routes", run_ctl::routes_json(run_ctl::here()))
+                                           .str();
+    std::string check_options = "[", gpus = "[";
+    for (const cli::Option & o : cli::command("check")->options) {
+        if (!o.name.ends_with('*')) check_options += (check_options.size() > 1 ? "," : "") + json::quote(std::string(o.name));
+    }
+    for (const MemoryGpu & g : memory_gpus()) {
+        gpus += (gpus.size() > 1 ? "," : "") +
+                json::Object().add("key", std::string(g.key)).add("name", std::string(g.name)).add("bytes", g.bytes).str();
+    }
+    const std::string check = json::Object().raw("options", check_options + "]").raw("memory_gpus", gpus + "]").str();
+    return json::Object()
+        .add("schema", interfaces::CAPABILITIES.name)
+        .add("version", interfaces::CAPABILITIES.version)
+        .raw("mallard", provenance::code())
+        .raw("build", provenance::build())
+        .raw("dependencies", provenance::dependencies())
+        .raw("dimensions", dimensions + "]")
+        .add("dimension", N_DIM)
+        .raw("interfaces", list)
+        .raw("methods", session::methods_json())
+        .raw("devices", devices_json())
+        .raw("control", control_member)
+        .raw("check", check)
+        .str();
+}

@@ -1,11 +1,14 @@
 {
  "default": "false",
+ "description": "(`outlet_pressure`) `true`: shift the pressure of subsonic faces so that its area average over the boundary is `p`, which may then depend on `t` only (default `false`; not with `nscbc` or mixtures)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#boundaries",
  "set_in": [
   "examples/average_outlet/input.toml"
  ],
- "type": "bool"
+ "type": "bool",
+ "when": "type = \"outlet_pressure\""
 }

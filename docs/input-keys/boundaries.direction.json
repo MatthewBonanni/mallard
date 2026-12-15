@@ -1,7 +1,10 @@
 {
+ "description": "Flow direction of inlets, or direction of a wall's speed `u`: `N_DIM` numbers or expressions, normalized at each face (default the inward normal; not with a vector `u` or `mass_flux`)",
  "dims": [
   2,
   3
  ],
- "set_in": []
+ "docs": "docs/input.md#boundaries",
+ "set_in": [],
+ "when": "type = \"wall_adiabatic\", \"wall_isothermal\", \"wall_heat_flux\", \"inlet_state\", \"inlet_stagnation\" or \"inlet_mass_flow\""
 }

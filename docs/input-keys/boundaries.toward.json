@@ -1,7 +1,9 @@
 {
+ "description": "3D, with `origin`: a point [m] `u` grows toward: along the side to the corner next to the origin's that is nearest to it, or around a ring or a disk the way that reaches it sooner",
  "dims": [
-  2,
   3
  ],
- "set_in": []
+ "docs": "docs/input.md#local-coordinates",
+ "set_in": [],
+ "when": "3D, and an expression of the entry reads u or v"
 }

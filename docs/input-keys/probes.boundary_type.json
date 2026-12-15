@@ -1,7 +1,9 @@
 {
+ "description": "Instead of, or with, `boundary`: every zone whose `[[boundaries]]` condition has this `type`, or `wall` for all walls",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#probes",
  "set_in": []
 }

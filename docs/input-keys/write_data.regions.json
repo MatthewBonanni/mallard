@@ -1,7 +1,9 @@
 {
+ "description": "(`vtkhdf`, `vtu`) Instead of `region`: a list of regions, each written as `region` writes it, to `PREFIX_<name>` (a named region or zone) or `PREFIX_<index>` (inline, from 0)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#write_data",
  "set_in": []
 }

@@ -114,6 +114,18 @@ TEST_P(MeshTypes3D, LSQGradientsExactForLinearFieldWithDirichletBoundaries) {
     expect_exact_gradient(*mesh, grad_v, false);
 }
 
+TEST_P(MeshTypes3D, LimiterFramesOfBoxesAndTheirKuhnTetrahedraAndPrismsAreTheAxes) {
+    // Limited runs on them are those that limit along the axes; the pyramids' apexes give no frame of edges
+    auto mesh = make_mesh_3d(GetParam(), 4, 3, 4);
+    auto muscl = std::make_unique<MUSCL>();
+    muscl->set_mesh(mesh);
+    muscl->set_boundaries(make_uniform_boundaries(*mesh, BoundaryType::OUTLET_EXTRAPOLATION));
+    muscl->init(parse_toml("type = \"MUSCL\"\nlimiter = \"barth_jespersen\"\n"));
+    const bool pyramids = GetParam() == "cartesian_pyramid" || GetParam() == "cartesian_mixed";
+    EXPECT_EQ(muscl->setup_frames.extent(0), 0u);
+    EXPECT_EQ(muscl->frames.extent(0) > 0, pyramids);
+}
+
 TEST_P(MeshTypes3D, UnlimitedMUSCLReproducesLinearFieldAtInteriorFaces) {
     auto mesh = make_mesh_3d(GetParam(), 4, 3, 4);
     BoundaryData bd = make_uniform_boundaries(*mesh, BoundaryType::OUTLET_EXTRAPOLATION);
@@ -151,8 +163,8 @@ TEST_P(MeshTypes3D, UnlimitedMUSCLReproducesLinearFieldAtInteriorFaces) {
 }
 
 TEST(MUSCL3D, FusedAndBlockPathsGiveTheSeparateKernelsFaceValuesAndLimitersBitwise) {
-    // A blast in a box with walls, and in one periodic in x and y: every cell has a row, and the walls'
-    // cells read their faces
+    // A blast in a box with walls, and in one periodic in x and y: every cell has a row and takes the block
+    // path, the walls' cells with their boundary faces
     for (const bool periodic : {false, true}) {
         Input input = parse_toml(std::string("[mesh]\ntype = \"cartesian\"\nNx = 10\nNy = 10\nNz = 10\n") +
                                  (periodic ? "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n" : ""));
@@ -178,7 +190,7 @@ TEST(MUSCL3D, FusedAndBlockPathsGiveTheSeparateKernelsFaceValuesAndLimitersBitwi
             muscl->block_path = block_path;
             muscl->init(parse_toml("type = \"MUSCL\"\n"));
             EXPECT_EQ(muscl->n_table_cells, uint64_t(mesh->n_cells)) << "periodic " << periodic;
-            EXPECT_EQ(muscl->n_block_cells, block_path ? uint64_t(periodic ? 10 * 10 * 8 : 8 * 8 * 8) : 0u) << "periodic " << periodic;
+            EXPECT_EQ(muscl->n_block_cells, block_path ? uint64_t(mesh->n_cells) : 0u) << "periodic " << periodic;
             Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_W("face_W", mesh->n_faces, 1);
             if (fused) {
                 muscl->calc_cell_face_values(Kokkos::DefaultExecutionSpace(), W, face_W, IndexSet{{}, 0, mesh->n_cells});

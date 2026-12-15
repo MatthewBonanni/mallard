@@ -1,7 +1,9 @@
 {
+ "description": "(extracted surfaces and curves) Halvings of each cell's triangles (tetrahedra) where they cross it (below)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#regions",
  "set_in": []
 }

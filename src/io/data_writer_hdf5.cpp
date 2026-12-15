@@ -23,6 +23,7 @@
 #include "compression.h"
 #include "file_format.h"
 #include "hdf5_util.h"
+#include "node_projection.h"
 #include "provenance.h"
 
 namespace {
@@ -78,6 +79,19 @@ std::string DataWriter::xdmf_grid(const std::string & stem, const IndexEntry & e
             out << indent << "    <Information Name=\"cell_methods\" Value=\"" << methods << "\"/>\n";
         }
         out << indent << "    <DataItem Dimensions=\"" << n_cells << (is_vector ? " 3" : "") << "\" " << real << ">"
+            << data_h5 << ":/fields/" << field.name << "</DataItem>\n"
+            << indent << "  </Attribute>\n";
+    }
+    for (const auto & field : node_fields) {
+        const bool is_vector = field.n_vtk_components() > 1;
+        out << indent << "  <Attribute Name=\"" << field.name << "\" AttributeType=\""
+            << (is_vector ? "Vector" : "Scalar") << "\" Center=\"Node\">\n"
+            << indent << "    <Information Name=\"units\" Value=\"" << field_units::xml_escape(field.description.units())
+            << "\"/>\n"
+            << indent << "    <Information Name=\"long_name\" Value=\""
+            << field_units::xml_escape(field.description.long_name) << "\"/>\n"
+            << indent << "    <Information Name=\"" << continuity::KEY << "\" Value=\"" << continuity::C0 << "\"/>\n"
+            << indent << "    <DataItem Dimensions=\"" << hdf5_n_nodes << (is_vector ? " 3" : "") << "\" " << real << ">"
             << data_h5 << ":/fields/" << field.name << "</DataItem>\n"
             << indent << "  </Attribute>\n";
     }
@@ -184,12 +198,15 @@ void DataWriter::write_hdf5_mesh() {
 
     std::vector<uint64_t> node_ids;
     std::vector<rtype> coords;
+    hdf5_nodes.clear();
     for (uint32_t n = 0; n < mesh->n_nodes; n++) {
         if (!used[n]) continue;
+        hdf5_nodes.push_back(n);
         node_ids.push_back(global_node(n));
         FOR_I_DIM coords.push_back(mesh->h_node_coords(n, i));
     }
-    const GlobalOrder node_order(node_ids, n_nodes, distributed);
+    hdf5_node_order = GlobalOrder(node_ids, n_nodes, distributed);
+    const GlobalOrder & node_order = hdf5_node_order;
     const std::vector<rtype> block_coords = node_order.gather<rtype>(coords, N_DIM);
 
     // This rank's records follow those of the lower ranks; the last rank closes the offsets
@@ -289,6 +306,7 @@ void DataWriter::write_hdf5(const std::string & stem, const Block & meta, const 
         write_attribute(root, "step", static_cast<uint64_t>(meta.step));
         write_attribute(root, "time", meta.time);
         write_strings_attribute(root, "mesh", {file_name(mesh_file(prefix))});
+        if (!meta.continuity.empty()) write_strings_attribute(root, continuity::KEY.c_str(), {meta.continuity});
     }
     if (snapshot_blocks) {
         const std::string text = meta.json();
@@ -309,6 +327,18 @@ void DataWriter::write_hdf5(const std::string & stem, const Block & meta, const 
         annotate(group, field.name, field.description);
         h5::cell_methods(group, field.name, cell_methods(field.name));
         c0 += n_comp;
+    }
+    for (size_t f = 0; f < node_fields.size(); f++) {
+        const Field & field = node_fields[f];
+        const uint32_t n_comp = field.n_vtk_components();
+        std::vector<rtype> local = at_nodes(field, snapshot[fields.size() + f], hdf5_nodes);
+        if (relative_error > 0.0) compression::round_to_relative_error(local, relative_error);
+        const std::vector<rtype> nodal = hdf5_node_order.gather<rtype>(local, n_comp);
+        write_dataset(group, field.name.c_str(), hdf5_n_nodes, int(n_comp), hdf5_node_order.first(),
+                      hdf5_node_order.size(), nodal.data(), dxpl, deflate, !distributed, io_threads);
+        annotate(group, field.name, field.description);
+        snapshot_block::Field point{field.name, "", "", "", 0.0, snapshot_block::value::POINT_VALUE, {}};
+        if (snapshot_blocks) h5::cell_methods(group, field.name, snapshot_block::cell_methods(point));
     }
 }
 

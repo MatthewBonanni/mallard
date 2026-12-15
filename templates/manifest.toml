@@ -106,6 +106,9 @@ title = "Viscous flows"
 name = "turbulence"
 title = "Turbulence"
 [[groups]]
+name = "particles"
+title = "Particles"
+[[groups]]
 name = "reacting"
 title = "Reacting flows and mixtures"
 [[groups]]
@@ -356,6 +359,19 @@ quick = ["run.t_stop = 0.5", "write_data.time_interval = 0.5"]
 # ------------------------------------------------------------ turbulence
 
 [[templates]]
+name = "particle_clustering"
+group = "turbulence"
+summary = "Inertial particles of eight Stokes numbers clustering in decaying isotropic turbulence, against DNS"
+source = "examples/particle_clustering"
+files = ["input.toml", "particle_clustering.py", "reference/ireland2016_c1.csv"]
+dim = 3
+cost = "262,144 cells, 44 minutes on two CPU threads"
+post = ["particle_clustering.py . --plot clustering.png"]
+results = "clustering.csv and clustering.png, the clustering exponent c1 against the Stokes number beside DNS"
+packages = ["numpy", "scipy", "matplotlib"]
+quick = ["mesh.Nx = 16", "mesh.Ny = 16", "mesh.Nz = 16", "run.t_stop = 1.0", "write_data.time_interval = 0.5"]
+
+[[templates]]
 name = "taylor_green_3d"
 group = "turbulence"
 summary = "Taylor-Green vortex at Re = 1600: transition and decay, against DNS"
@@ -366,6 +382,23 @@ cost = "262,144 cells, about an hour on one A100"
 post = ["plot_taylor_green.py integrals.csv"]
 results = "tgv.png, kinetic energy and dissipation rate"
 quick = ["mesh.Nx = 16", "mesh.Ny = 16", "mesh.Nz = 16", "run.t_stop = 0.5"]
+
+# ------------------------------------------------------------- particles
+
+[[templates]]
+name = "ash_plume"
+group = "particles"
+summary = "Ash settling out of a buoyant plume in a crosswind onto the ground, sorted by size"
+source = "examples/ash_plume"
+files = ["input.toml", "check_ash_plume.py", "animate_ash_plume.py", "validate.toml"]
+dim = 2
+threads = 2
+cost = "24,576 quadrilaterals, about 6 minutes on 2 threads"
+post = ["check_ash_plume.py .", "animate_ash_plume.py . --mp4 ash_plume.mp4 --poster ash_plume.jpg"]
+quick_post = ["animate_ash_plume.py . --mp4 ash_plume.mp4 --poster ash_plume.jpg"]
+packages = ["numpy", "h5py", "matplotlib", "imageio", "imageio-ffmpeg"]
+results = "the parcel balance and impact velocities against their tolerances (printed), and the animation ash_plume.mp4"
+quick = ["mesh.Nx = 64", "mesh.Ny = 24", "run.t_stop = 30.0", "write_data.time_interval = 10.0"]
 
 # -------------------------------------------------------------- reacting
 
@@ -436,3 +469,39 @@ packages = ["numpy", "scipy", "matplotlib"]
 results = "figures/, the mesh, profiles and spectra against Moser, Kim & Mansour (docs/tutorials/channel_les.md)"
 quick = ["run.t_stop = 0.5", "statistics.t_start = 0.2", "statistics.interval = 1",
          "integrals.interval = 1", "forces.interval = 1", "write_data.time_interval = 0.25"]
+
+[[templates]]
+name = "tracers"
+group = "tutorials"
+summary = "Tracer pathlines in a cylinder wake: streaklines, residence time in the recirculation, Lagrangian statistics"
+source = "tutorials/tracers"
+files = ["input.toml", "flow.toml"]
+dim = 2
+threads = 2
+cost = "13,000 cells, the flow about 3 minutes and the tracers about 8 on 2 CPU threads"
+mesh = ["gmsh {data}/tutorials/cylinder/cylinder.geo -2 -o cylinder.msh"]
+mesh_creates = "cylinder.msh"
+quick_mesh = ["gmsh {data}/tutorials/cylinder/cylinder.geo -2 -setnumber n_theta 48 -setnumber n_ring 8 -setnumber dn0 0.02 -setnumber h_wake 0.3 -o cylinder.msh"]
+init = ["{mallard} -i flow.toml --kokkos-num-threads=2",
+        "cp \"$(ls solut/flow_*.restart | tail -n 1)\" flow.restart"]
+init_creates = "flow.restart"
+quick_init = ["{mallard} -i flow.toml --set t_stop=4 --kokkos-num-threads=2",
+              "cp \"$(ls solut/flow_*.restart | tail -n 1)\" flow.restart"]
+post = ["{data}/tutorials/tracers/plot_tracers.py . --out figures"]
+quick_post = ["{data}/tutorials/tracers/plot_tracers.py . --t-start 4 --out figures"]
+packages = ["numpy", "scipy", "matplotlib"]
+results = "figures/, the streaklines and pathlines, the bubble's washout and residence times, and the tracers against the gas (docs/tutorials/tracers.md)"
+quick = ["run.t_stop = 8.0", "statistics.t_start = 0.0", "probes.time_interval = 4.0", "write_data.time_interval = 4.0"]
+
+[[templates]]
+name = "droplet_evaporation"
+group = "tutorials"
+summary = "A water droplet evaporating at rest against the d^2 law and Ranz & Marshall's measurements"
+source = "tutorials/droplet_evaporation"
+files = ["input.toml"]
+dim = 2
+threads = 2
+cost = "16 cells and 1,700 steps, seconds on 2 threads"
+post = ["{data}/tutorials/droplet_evaporation/plot_droplet.py . --out figures"]
+packages = ["numpy", "scipy", "matplotlib", "cantera"]
+results = "figures/, d^2 and the heat-up against the d^2 law and Ranz & Marshall (docs/tutorials/droplet_evaporation.md)"

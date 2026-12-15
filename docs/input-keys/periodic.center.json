@@ -1,9 +1,11 @@
 {
+ "description": "With `angle`: a point of the axis, `[x, y]` (`[x, y, z]` in 3D); default the origin",
  "dimension": "length (m)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#periodic",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/sector.toml",

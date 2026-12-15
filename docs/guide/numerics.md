@@ -3,7 +3,8 @@
 Mallard is an explicit, cell-centered finite volume method: each face flux is
 an approximate Riemann solver applied to states reconstructed on both sides,
 and Runge–Kutta schemes advance the cell averages. This page is about choosing
-the options; [Numerical methods](../numerics/overview.md) has the formulation.
+the options; the [theory manual](../theory/index.md) has the formulation and
+[Numerical studies](../numerics/overview.md) the measurements.
 
 ## Presets
 
@@ -182,7 +183,7 @@ Read off the curves (interpolated between the measured meshes):
       (Mach 1 in a Mach 0.2 flow);
     - it undershoots where shocks start from a corner on quads (the density by a
       third in the first steps of the 2D Riemann problem);
-    - it grows acoustic modes on graded hexahedra (from 5% cell-to-cell grading).
+    - it grows acoustic modes on graded hexahedra (from 11% cell-to-cell grading).
 
     Order 5 passes all of these ([robustness study](../design/teno4_robustness.md)).
     For smooth flow, setting `order = 4` under
@@ -201,12 +202,12 @@ for TENO-E 5 it is 14% of the run on 2,048 cells and 5% on 32,768 (it grows
 with the cells, the time stepping with cells times steps; seconds per
 million cells on a GPU, minutes on CPUs), and it holds more memory per cell.
 
-## Time step and stopping
+## Time step
 
 ```toml
 [run]
 cfl = 1.0          # or dt = 1.0e-4 (exactly one of the two)
-t_stop = 0.2       # and/or n_steps, t_wall_stop
+t_stop = 0.2       # or another stop condition
 ```
 
 *Used in:*
@@ -215,25 +216,22 @@ t_stop = 0.2       # and/or n_steps, t_wall_stop
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 62 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
 | `cfl` | — | CFL number: the time step adapts to it every step |
 | `dt` | — | Fixed time step |
-| `t_stop` | none | Stop at this time; the last step is shortened to land on it |
-| `n_steps` | none | Stop after this many steps |
-| `t_wall_stop` | none | Stop after this many seconds of wall time |
 | `cuda_graphs` | `true` | CUDA builds: launch each step as one CUDA graph where possible (same results) |
 | `step_queue` | 3 | Steps the host enqueues ahead of the GPU; 1 waits for each step, 0 has the host take each step (same results) |
 
 With a [numerics preset](#presets) `cfl` may be left out: the preset sets it.
 
-At least one stop condition is required; the first one reached ends the run.
+A run also needs a [stop condition](running.md#stop-conditions).
 `cfl` is the usual unstructured CFL number: on a uniform 2D grid of spacing h,
 `dt = cfl * h / (|u| + |v| + 2a)` (viscous, diffusive and source limits
 included). Boundary faces count the wave speed of their exterior state too
-(the inflow state of `inlet_state`, `dirichlet` and the other inlets, or the
+(the inflow state of `inlet_state` and `dirichlet`, or the
 target of an `inlet_state` with `nscbc`), so a fast jet entering a domain at rest runs from the first
 step at the requested `cfl`.
 
@@ -268,7 +266,7 @@ order = 5          # TENO: 3 to 6
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 62 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 !!! note "Defaults"
     Without a [preset](#presets) or this table Mallard runs the `high_order`
@@ -291,7 +289,11 @@ over two.*
 | `TENO` | 3–6 | TENO-E (Liang, Shyy & Fu 2025): high order in smooth regions, essentially non-oscillatory at shocks. Order 5 is the usual choice |
 
 **MUSCL** keys: `limiter` (`venkatakrishnan`, the default; `barth_jespersen`;
-`none`) and `venkatakrishnan_K` (default 5; larger is less limiting).
+`none`) and `venkatakrishnan_K` (default 5; larger is less limiting). The
+limiters bound the velocity along the axes of a frame of each cell, set by
+its edges on structured cells and by the flow elsewhere, so a limited run
+does not depend on how the mesh is oriented
+([theory](../theory/finite_volume.md#muscl)).
 
 **TENO-E** reconstructs each cell from a large central stencil where the flow
 is smooth, and switches per characteristic variable to the smoothest of its
@@ -318,7 +320,7 @@ bound_preserving = true   # for very strong shocks
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`mallard_logo`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard-logo),
 [`noh_axisymmetric`](https://matthewbonanni.github.io/mallard/docs/examples/#noh-axisymmetric)
-and 1 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -334,7 +336,7 @@ and 1 more.
 | `cache_single_precision` | `false` | Store the cache in single precision (half the size) |
 | `single_precision_tables` | `false` | 3D, single gas: keep the matrices in single precision on the device: ~40% less memory, 3–8% faster, results change at round-off |
 | `troubled_capacity` | 0.125 (3D), 1 (2D) | Share of cells the troubled-cell passes handle at a time (memory) |
-| `curved_mirrors`, `curved_wall_degree` | `false`, 3 | Stencils at [curved walls](meshes.md#curved-boundaries) |
+| `curved_mirrors`, `curved_wall_constraints`, `curved_wall_degree` | `false`, `true`, 3 | Stencils at [curved walls](meshes.md#curved-boundaries) |
 
 Pitfalls:
 
@@ -368,10 +370,53 @@ order under TENO. With `viscous_gradients = "reconstruction"`, each face
 between two cells TENO finds smooth takes the gradients of the two cells'
 TENO polynomials at its quadrature points instead. That is order `order - 1`
 for the face gradients: 3 for TENO4, 4 for TENO5, 5 for TENO6.
+Their mean is damped by the jump of the two polynomials' values over the
+distance of the cell centers, by a fixed 4/3: without it the viscous operator
+has growing modes, and no other value is as accurate on every cell type
+([theory](../theory/fluxes.md#polynomial-face-gradients)).
+
+Walls and symmetry planes take polynomial gradients too:
+
+- **Walls.** TENO's stencils near a wall hold mirror images of cells, whose
+  velocity (and, at isothermal walls, temperature) is reflected oddly about
+  the wall's value. That reflection is smooth only where the second normal
+  derivatives vanish, so the polynomials of those cells give first-order
+  gradients. For the viscous flux, every cell whose stencil mirrors cells
+  across a wall takes a one-sided least-squares fit instead: its stencil's
+  own cells, plus the wall velocity (and isothermal temperature) at the
+  quadrature points of the walls it mirrored across. On the wall faces the
+  fit's gradients, with the jump from its values to the wall's as on interior
+  faces, give the shear stress and the heat flux; adiabatic and heat-flux
+  walls keep their prescribed heat flux.
+- **First cell layer.** On quadrilaterals and hexahedra, the first layer of
+  cells at a wall sees one cell layer too few without the mirror images, so
+  its fit of the density drops a degree. Velocity gradients and isothermal
+  walls' temperature gradients keep their order; next to adiabatic and
+  heat-flux walls the temperature gradients there lose one.
+- **Corners.** Cells whose stencils mirror across walls of different
+  conditions keep their TENO polynomial, and their wall faces least squares.
+- **Symmetry planes** take the cell's polynomial, whose mirror images are
+  exact for a symmetric flow, and keep the normal stress only.
+- Inflow, outflow and transmissive faces keep least squares.
+
+Gas mixtures take the species' gradients from the same polynomials: TENO
+reconstructs `W = [rho, u, p]` and the mass fractions with the same central
+stencils, and at each face point the temperature `T = p / (rho R)` and the
+mole fractions `X_k = Y_k W / W_k` follow from them with their gradients, so
+the species diffusion, Soret and enthalpy fluxes and the heat flux converge at
+the same order as the viscous stress. The transport coefficients stay the
+means of the two cells'. Walls of mixtures keep least squares (the wall fits
+above are for a single gas), as do flamelet gases, which Mallard rejects.
+
+In axisymmetric runs the polynomials are fitted to the r-weighted cell
+averages, the face fluxes are integrated with the weights `r w_q` of the
+revolved faces, and the hoop term `u_r / r` of the stress comes from the
+polynomial at each face point (its limit `du_r/dr` on the axis), so the
+viscous fluxes converge at the same order as in planar runs, up to the axis.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `viscous_gradients` | `"least_squares"` | `reconstruction`: viscous face gradients from the TENO polynomials (TENO4 or higher, single gas, planar runs) |
+| `viscous_gradients` | `"least_squares"` | `reconstruction`: viscous and species diffusion face gradients from the TENO polynomials, and at single-gas walls from one-sided fits (TENO4 or higher, no flamelet gases); with `[les]` the models take the same gradients ([LES guide](les.md#gradients-of-the-reconstruction)) |
 
 Two convergence studies on periodic boxes of every cell type
 (`tools/docs/viscous_gradients.py`) compare the two paths against their design
@@ -380,8 +425,8 @@ solution, converges with `reconstruction` at least at the face gradients'
 order, `order - 1`, and in practice at about `order` (4 for TENO4 and TENO5, 6
 for TENO6); least squares gives second order, and stalls on hexahedra:
 
-![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-shear-wave-light.svg#gh-light-mode-only)
-![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-shear-wave-dark.svg#gh-dark-mode-only)
+![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-shear-wave-light.svg#gh-light-mode-only)
+![Momentum error of a decaying shear wave against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-shear-wave-dark.svg#gh-dark-mode-only)
 
 The viscous residual of a manufactured solution (velocity, temperature and
 density all varying) at its exact cell averages divides the face gradients'
@@ -389,8 +434,8 @@ error by h: design order `order - 2` with `reconstruction` (higher on
 symmetric meshes), 1 with least squares, which does not converge on
 tetrahedra:
 
-![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-residual-light.svg#gh-light-mode-only)
-![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with observed and design orders](../images/guide/viscous-gradients-residual-dark.svg#gh-dark-mode-only)
+![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-residual-light.svg#gh-light-mode-only)
+![Viscous residual error of a manufactured solution against mesh size h on quadrilaterals, triangles, hexahedra, prisms and tetrahedra, least squares and reconstruction gradients with TENO4 to 6, with dotted lines at the design orders](../images/guide/viscous-gradients-residual-dark.svg#gh-dark-mode-only)
 
 Finest-pair orders (design in parentheses), least squares with TENO5:
 
@@ -406,12 +451,30 @@ On 32 × 32 × 2 triangles, TENO5's shear-wave error is 24 times smaller with
 `reconstruction` than with least squares (1.9e-8 against 4.4e-7), and the gap
 grows with resolution.
 
-Cost: each cell keeps its polynomial's coefficients for the stage, 1.4 KB
-per cell for TENO5 in 3D (0.45 KB in 2D), and the halo cells next to
-partition faces receive theirs from their owners. Evaluating the gradients at
-the face points makes a TENO5 step of the 3D Taylor-Green vortex 1.9 times as
-long on hexahedra and 1.6 times on tetrahedra on CPU (16 threads), and 2.2 and
-1.6 times on an A100.
+Derived fields, statistics and resolution diagnostics (vorticity, Q, strain
+rate, dissipation, `SCALAR_DISSIPATION`, ...) take each smooth cell's
+polynomial gradients at its centroid, wall cells' from the one-sided wall
+fits, and mixtures' species gradients from the species polynomials; troubled
+cells keep least squares. On a wall-bounded TENO5 flow (8 to 16 cells across
+the channel) the vorticity error converges at fourth order in the wall cells
+and the interior, against 1.5 to 2 with least squares.
+
+Cost: TENO's smooth pass evaluates each smooth cell's polynomial gradients
+at its face points while it holds the coefficients, and keeps those of u and
+T for the stage, per face side, with their values (for the wall fits): 7.0 KB
+per cell for TENO5 on hexahedra (9 points per face), 3.7 KB on tetrahedra (7),
+0.9 KB on quadrilaterals. Gas mixtures also keep, per point, the density
+and its gradient and each species' mole fraction and its normal derivative.
+The halo sides of partition faces come from their owners with the face states
+(mixtures reconstruct halo cells themselves).
+A step of the 3D Taylor-Green vortex on an A100 (96^3 hexahedra, 48^3 x 6
+tetrahedra) takes, against least squares:
+
+| TENO | hexahedra | tetrahedra |
+|---|---|---|
+| 4 | 1.5 times | 1.6 times |
+| 5 | 1.7 times | 1.3 times |
+| 6 | 1.4 times | 1.3 times |
 
 Pitfalls:
 
@@ -424,14 +487,25 @@ Pitfalls:
   `reconstruction`. Viscous-dominated runs (fine near-wall cells, low Reynolds
   numbers) take up to half the time step; convection-dominated runs are
   unaffected.
-- **Troubled cells and boundaries.** Faces next to a cell where TENO selects
-  stencils, or whose polynomial is negative in density or pressure at a face
-  point, and boundary faces (walls among them), keep the least-squares
-  gradients. Near walls and shocks the flux is then second order, as before.
-- **Not yet available** for gas mixtures (species diffusion), axisymmetric
-  runs, LES, the hybrid convective flux, curved meshes and rotational
-  periodicity, where Mallard reports an error. Probes of the diffusive fluxes
-  on faces (`[[probes]]` surfaces) still report the least-squares fluxes.
+- **Troubled cells.** Faces next to a cell where TENO selects stencils, or
+  whose polynomial is negative in density or pressure at a face point, keep
+  the least-squares gradients, as do the walls and boundaries listed above.
+  Near shocks the flux is then second order, as before.
+- **LES.** The SGS models take the same polynomial gradients, wall fits
+  included ([LES guide](les.md#gradients-of-the-reconstruction)).
+- **Rotational periodicity.** Faces on the periodic seam are interior faces:
+  each side's polynomial and gradients turn into the other's frame, and wall
+  fits take cells across the seam turned into the fitted cell's frame, so a
+  sector gives the full annulus's solution.
+- **Not yet available** for flamelet gases and curved meshes, where Mallard
+  reports an error.
+- **Probes.** Surface probes of the diffusive fluxes (`ENERGY_DIFFUSIVE_FLUX`,
+  `SPECIES_DIFFUSIVE_FLUX_*`) report the polynomial fluxes the scheme applies,
+  at the probe's state: writing them reconstructs that state once more.
+  On walls with a wall fit, the viscous tractions, wall shear stresses and
+  heat fluxes of probes (`TRACTION_VISCOUS`, `TAU_W`, `CF`, `Q_W`, `U_TAU`,
+  `Y_PLUS`) and the viscous forces of `[[forces]]` are the scheme's
+  polynomial wall flux too; other faces keep least squares.
 
 ## Riemann solvers
 
@@ -446,7 +520,7 @@ riemann_solver = "HLLC"   # default
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 62 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | `riemann_solver` | Use |
 |---|---|
@@ -469,6 +543,7 @@ time_integrator = "RK4"
 ```
 
 *Used in:*
+[`couette_dispersion`](https://matthewbonanni.github.io/mallard/docs/examples/#couette-dispersion),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les).
 
 | `[numerics]` key | Default | Meaning |
@@ -578,5 +653,5 @@ Lax-Friedrichs fluxes per face. On 80,000 triangles (2 CPU threads) that is
 ## See also
 
 - [Input reference: `[numerics]`](../input.md#numerics), [`[numerics.face_reconstruction]`](../input.md#numericsface_reconstruction)
-- [Numerical methods](../numerics/overview.md) and [TENO-E details](../numerics/teno_e.md)
+- [Theory manual](../theory/index.md), [Numerical studies](../numerics/overview.md) and [TENO-E details](../numerics/teno_e.md)
 - [Verification: order of accuracy](https://matthewbonanni.github.io/mallard/validation/#accuracy), [shocks](https://matthewbonanni.github.io/mallard/validation/#shocks)

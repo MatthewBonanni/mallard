@@ -14,6 +14,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -26,6 +27,7 @@
 #include "common_typedef.h"
 #include "index_set.h"
 #include "mesh.h"
+#include "face_point_gradients.h"
 #include "face_weights.h"
 #include "quadrature.h"
 #include "boundary.h"
@@ -192,7 +194,7 @@ class FaceReconstruction {
          */
         virtual bool exchanges_partition_faces() const { return false; }
 
-        uint64_t n_block_cells = 0;   // reconstructed cells on the block path (this rank)
+        uint64_t n_block_cells = 0;   // owned cells on the block path (this rank)
         uint32_t n_block_shapes = 0;  // their block shapes (this rank)
 
         /**
@@ -366,6 +368,8 @@ class FaceReconstruction {
         // 3D: reference coordinates of point q on planar faces, (s, t) on quadrilaterals and (a, b) on triangles,
         // from which planar_face_point places it
         Kokkos::View<rtype *[4]> face_rule;
+        // 3D: the points of face_rule on planar quadrilaterals and triangles, the rows after them padding
+        uint8_t n_rule_quadrilateral = 0, n_rule_triangle = 0;
         bool share_weights = true;  // false keeps a row of face_quad_weights per face (tests)
     protected:
         FaceReconstructionType type;
@@ -447,11 +451,13 @@ static const std::unordered_map<LimiterType, std::string> LIMITER_NAMES = {
  *        of the lowest global id, agreed over the ranks, so that a cell's
  *        row does not depend on the partition. Boundary faces' states still
  *        come from LSQGradientFunctor::neighbor. The cells of structured
- *        blocks whose faces all have a neighbor take their neighbors as the
- *        cell plus their block shape's offsets (one per face slot).
+ *        blocks take their neighbors by their block shape's offsets (one per
+ *        face slot, BOUNDARY across a boundary face), from the cell or from
+ *        its lattice position (teno::BlockStencils).
  */
 struct MUSCLTables {
     static constexpr uint32_t NONE = ~0u;
+    static constexpr int32_t BOUNDARY = std::numeric_limits<int32_t>::min();
     Kokkos::View<uint32_t *[2]> row;  // (cell): its weights row and offsets row, or NONE; empty if no cell has one
     Kokkos::View<rtype *> weights;    // ((row stride + slot) N_DIM + d)
     Kokkos::View<rtype *> offsets;    // ((row stride + slot) N_DIM + d)
@@ -464,17 +470,10 @@ struct MUSCLTables {
     KOKKOS_INLINE_FUNCTION
     bool has(const uint32_t c) const { return row.extent(0) && row(c, 0) != NONE; }
 
-    /** @brief Cell c's block offsets, or null if it reads its faces. */
+    /** @brief The neighbor of cell c across its face slot k, by its block shape o or by its face; -1 across a boundary. */
     KOKKOS_INLINE_FUNCTION
-    const int32_t * block_offsets(const uint32_t c) const {
-        const uint32_t k = block.shape_of(c);
-        return k == teno::BlockStencils::NONE ? nullptr : block.offsets_of(k);
-    }
-
-    /** @brief The neighbor of cell c across its face slot k, by offsets o or by its face; -1 across a boundary. */
-    KOKKOS_INLINE_FUNCTION
-    int32_t neighbor(const uint32_t c, const uint32_t k, const int32_t * o) const {
-        if (o) return int32_t(c) + o[k];
+    int32_t neighbor(const uint32_t c, const uint32_t k, const teno::BlockShape & o) const {
+        if (o.offsets) return o.offsets[k] == BOUNDARY ? -1 : o.cell(k);
         const uint32_t f = faces_of_cell(offsets_faces_of_cell(c) + k);
         const int32_t c0 = cells_of_face(f, 0);
         return c0 == int32_t(c) ? cells_of_face(f, 1) : c0;
@@ -514,7 +513,16 @@ class MUSCL : public FaceReconstruction {
         LimiterType limiter = LimiterType::VENKATAKRISHNAN;
         rtype venkat_K = 5.0;
         Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients;
-        Kokkos::View<rtype *[N_CONSERVATIVE]> limiters;
+        Kokkos::View<rtype *[N_CONSERVATIVE]> limiters;  // The velocity's in the cell's frame
+        // (cell): the frame in which it limits its velocity this stage, its unit vectors the rows, so that
+        // limiting does not depend on the orientation of the axes (#459) (LimiterFunctor::flow_frame)
+        Kokkos::View<rtype *[N_DIM][N_DIM]> frames;
+        // (cell): its frame from the geometry, where its velocity has no leading direction; empty where every
+        // cell's is the axes
+        Kokkos::View<rtype *[N_DIM][N_DIM]> setup_frames;
+        // (cell): 1 where it may take the flow's frame, 0 where its edges give its frame; empty where no cell
+        // may. frames is empty, and every cell limits along the axes, where both are
+        Kokkos::View<uint8_t *> flow_cells;
         LSQVertexGradientFunctor gradient;  // Its linear vertex fit serves tetrahedra
         // The cells of structured blocks read their neighbors by offsets (MUSCLTables::block);
         // false (tests only) reads every cell's faces
@@ -528,6 +536,8 @@ class MUSCL : public FaceReconstruction {
         uint64_t n_rows_global = 0;           // distinct rows over the ranks (weights or offsets, the more)
         /** @brief The tables of the cells that have one (MUSCLTables), and the block shapes (collective). */
         void find_tables();
+        /** @brief The geometric frame of each cell (LimiterFunctor::frame_of), and room for the frames. */
+        void find_frames();
         // Measured on A100s: one fused kernel per cell is faster from about 2^17 cells, separate kernels (more
         // parallel, shorter chains) below. Tests lower it to run the fused kernel on small meshes
         static inline uint32_t fused_cells = 1u << 17;
@@ -594,6 +604,18 @@ class TENO : public FaceReconstruction {
         // Largest degree of the central polynomials of cells whose stencils reach a
         // curved wall without mirror images: one-sided fits of higher degree grow there
         uint8_t curved_wall_degree = 3;
+        // Central fits of cells with curved symmetry faces or resting walls take no flow through them
+        // (boundary-constrained least squares, init_wall_constraints)
+        bool wall_constraints = true;
+        // (row + 1): the first of each table row's wall points, empty without any; (point): its face and
+        // quadrature point, unit normal, and gains (l, d) by which the fit's normal momentum there corrects
+        // coefficient l of momentum component d
+        Kokkos::View<uint32_t *> wall_start;
+        Kokkos::View<uint32_t *[2]> wall_point;
+        Kokkos::View<rtype *[N_DIM]> wall_normal;
+        Kokkos::View<rtype ***> wall_gain;
+        /** @brief The wall constraints of the central fits, from the tables (after they are set up or rebuilt). */
+        void init_wall_constraints();
         rtype max_condition = 1.0e8;
         uint8_t slice_shift = teno::SLICE_SHIFT;  // log2 of the cells per slice of the packed stencils
         // Pseudo-inverses stored in single precision (opt-in: halves the
@@ -643,11 +665,27 @@ class TENO : public FaceReconstruction {
         // When allocated (cell, var, d), the reconstruction also writes there the gradients of W that
         // cell_gradients gives, for the cells it finds smooth (sigma < sigma_threshold)
         Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> smooth_gradients;
-        // When allocated (cell / 2, l, cell % 2, var), the reconstruction also writes there the central
-        // coefficients of the conservative variables of the cells it finds smooth, in the unscaled frame
-        // (coefficient l of (x - x_c)^a), and NaN at (l, var) = (0, 0) for the troubled ones and for those
-        // whose face values fall back to the cell mean (inadmissible at a face point)
-        Kokkos::View<rtype **[2][N_CONSERVATIVE]> polynomials;
+        // When allocated, the reconstruction also writes there the gradients of u and T of the central
+        // polynomials of the cells it finds smooth at their face points, and marks the sides of the troubled
+        // cells and of those whose face values fall back to the cell mean (inadmissible at a face point)
+        FacePointGradients face_point_gradients;
+        // When allocated (cell, v, d), cells [0, extent(0)), the smooth passes of the conservative variables also
+        // write there the first moments, mean of (U_v - avg U_v) (x - x_c)_d, of the density and momentum (v <=
+        // N_DIM) of their cells' central polynomials, and NaN at (0, 0) for the troubled cells and those whose face
+        // values fall back to the cell mean
+        Kokkos::View<rtype *[N_DIM + 1][N_DIM]> first_moments;
+        // With first_moments (cell, l, d): mean of xi^a_l xi_d - mean of xi^a_l mean of xi_d over the cell, xi =
+        // (x - x_c) / scale, for the monomials a_l of the central polynomials
+        Kokkos::View<rtype ***> first_moment_geometry;
+        // With face_point_gradients: the wall fits that replace the central polynomials' point gradients and values
+        // of the cells whose stencils mirror cells across a wall, and (face) 1 on the wall faces of their cells
+        teno::WallFits wall_fits;
+        Kokkos::View<uint8_t *> fitted_walls;
+        /**
+         * @brief Sets up wall_fits and fitted_walls for the cells reconstructed every step, once
+         *        face_point_gradients (and its R and gamma) is set.
+         */
+        void init_wall_fits();
 
         // Per-cell precomputed data, by table row (n_rows(); cell_of_row)
         Kokkos::View<rtype *> scale;                       // h = sqrt(V)
@@ -809,7 +847,20 @@ class TENO : public FaceReconstruction {
         /** @brief Switch to the mixture variant with these per-cell views (filled every stage). */
         void set_mixture(Kokkos::View<rtype *, Kokkos::LayoutStride> gamma, Kokkos::View<rtype *> molar_mass);
 
+        /**
+         * @brief For output (gas mixtures): per listed cell c (the first *count, if count is given), its
+         *        troubled-cell measure into sigma(c), and into mask(c) the stencil choice of the entropy field
+         *        for the species as selection holds it per face side, made once for the whole cell: with the
+         *        eigenvector of the cell's own state and order 4's rule for any face. Cells listed once each.
+         */
+        void species_selection(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                               const uint32_t * count, Kokkos::View<rtype *> sigma, Kokkos::View<uint8_t *> mask) const;
+
     private:
+        template <uint8_t DEG>
+        void launch_species_selection(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<uint32_t *> cells,
+                                      const uint32_t * count, Kokkos::View<rtype *> sigma,
+                                      Kokkos::View<uint8_t *> mask) const;
         template <uint8_t DEG, bool PRIM, typename TABLE>
         void launch_source(Kokkos::View<rtype *[N_CONSERVATIVE]> solution, Kokkos::View<rtype *, Kokkos::LayoutStride> mu,
                            Kokkos::View<rtype *> source, uint32_t n_cells);

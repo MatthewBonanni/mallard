@@ -1,0 +1,35 @@
+# This example as a validation case: `mallard validate particle_settling` runs it, post-processes it and compares
+# each metric with its reference (docs/guide/validation.md).
+[[case]]
+name = "particle_settling"
+title = "Particle settling"
+validates = "particle drag laws (Schiller-Naumann) and gravity, and the exponential integration of particles whose relaxation time is below the step"
+reference = "the terminal velocity of the drag law, tau g (1 - rho / rho_p) / f(Re)"
+reference_kind = "exact"
+tags = ["particles"]
+dim = 2
+cost = "under a minute on one CPU thread"
+cpu_minutes = 0.1
+docs = ["examples/README.md"]
+run = ["input.toml", "smoke.toml"]
+post = [["check_particle_settling.py", "droplets"], ["check_particle_settling.py", "smoke", "--input", "smoke.toml"]]
+
+[[case.metric]]
+name = "droplets_velocity"
+quantity = "largest relative difference of a 100 um droplet's settling velocity from the terminal velocity"
+max = 1e-3
+
+[[case.metric]]
+name = "droplets_cross"
+quantity = "largest velocity of a droplet across gravity, relative to the terminal velocity"
+max = 1e-12
+
+[[case.metric]]
+name = "smoke_velocity"
+quantity = "largest relative difference of a 1 um particle's settling velocity from the terminal velocity"
+max = 1e-3
+
+[[case.metric]]
+name = "smoke_cross"
+quantity = "largest velocity of a 1 um particle across gravity, relative to the terminal velocity"
+max = 1e-12

@@ -1,9 +1,11 @@
 {
  "default": "\"trigger_0\"",
+ "description": "Name in the log, the run record and restart files (letters, digits, `_`), default `trigger_<index>`",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#triggers",
  "set_in": [
   "examples/forced_isotropic_turbulence/input.toml",
   "examples/source_regions/input.toml"

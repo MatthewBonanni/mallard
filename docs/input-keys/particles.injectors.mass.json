@@ -1,8 +1,10 @@
 {
+ "description": "Total mass released at once at `start`, as `count` (`\"solid\"`; per meter of depth in 2D): `count` is `mass / (weight m)` rounded, `m` the mean particle mass of `diameter`",
  "dimension": "kg m^-1",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#particlesinjectors",
  "set_in": [
   "tools/dev/catalog_inputs/2d/particle_injectors.toml"
  ],

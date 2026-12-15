@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +23,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "comm.h"
@@ -296,6 +298,59 @@ TEST(TriggersTest, ResumedRunKeepsWhatFiredAndHowLongAConditionHeld) {
     EXPECT_EQ(restart_steps(second), std::vector<uint64_t>({8, 12}));
 }
 
+namespace {
+
+std::string run_log(const std::string & dir) {
+    std::ifstream in(dir + "/mallard.jsonl");
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+} // namespace
+
+TEST(TriggersTest, StepLimitStopsAtTheStateOfATriggerOnTheStepBitwise) {
+    const std::string dir = fresh_dir("limit_steps");
+    Solver limited;
+    limited.init(parse_toml(case_input(dir + "/limit", "n_steps = 7\ncfl = 0.25\n", "", 7)));
+    EXPECT_EQ(run(limited), 0);
+    EXPECT_EQ(limited.get_step(), 7u);
+    EXPECT_NE(run_log(dir + "/limit").find("\"outcome\":\"finished\",\"cause\":\"n_steps\""), std::string::npos);
+    Solver triggered;
+    triggered.init(parse_toml(case_input(dir + "/trigger", "n_steps = 100\ncfl = 0.25\n",
+                                         "[[triggers]]\nwhen = \"step >= 7\"\ndo = \"stop\"\n", 7)));
+    run(triggered);
+    const RestartData a = read_restart(restart_file(dir + "/limit", 7));
+    const RestartData b = read_restart(restart_file(dir + "/trigger", 7));
+    EXPECT_EQ(a.t, b.t);
+    EXPECT_EQ(a.names, b.names);
+    EXPECT_EQ(a.fields, b.fields);
+}
+
+TEST(TriggersTest, TimeLimitLandsOnTStopAndHoldsWithinRoundOffOfIt) {
+    for (const auto & [t_stop, steps, t_end] : {std::tuple{"0.035", 4u, static_cast<rtype>(0.035)},
+                                                {"0.05000000000005", 5u, static_cast<rtype>(-1.0)}}) {
+        const std::string dir = fresh_dir(std::string("limit_time_") + std::to_string(steps));
+        Solver solver;
+        solver.init(parse_toml(case_input(dir, std::string("t_stop = ") + t_stop + "\ndt = 0.01\n")));
+        EXPECT_EQ(run(solver), 0);
+        EXPECT_EQ(solver.get_step(), steps) << t_stop;
+        if (t_end > 0.0_r) {
+            EXPECT_EQ(solver.get_time(), t_end);
+        }
+        EXPECT_NE(run_log(dir).find("\"outcome\":\"finished\",\"cause\":\"t_stop\""), std::string::npos) << t_stop;
+    }
+}
+
+TEST(TriggersTest, WallLimitStopsEveryRankAfterTheNextStepWithItsOwnOutcome) {
+    const std::string dir = fresh_dir("limit_wall");
+    Solver solver;
+    solver.init(parse_toml(case_input(dir, "t_wall_stop = 1e-9\nn_steps = 100\ncfl = 0.25\n")));
+    EXPECT_EQ(run(solver), 0);
+    EXPECT_EQ(solver.get_step(), 1u);
+    const std::string log = run_log(dir);
+    EXPECT_NE(log.find("\"outcome\":\"wall_time_limit\""), std::string::npos) << log;
+    EXPECT_EQ(log.find("\"cause\":"), std::string::npos) << log;
+}
+
 TEST(TriggersTest, UnknownNameInAConditionIsAnInputErrorWithItsLine) {
     const std::string dir = fresh_dir("unknown");
     const std::string input = case_input(dir, "n_steps = 2\ncfl = 0.25\n",
@@ -329,6 +384,28 @@ TEST(TriggersTest, LowercaseNamesOfMonitoredValuesAreInputErrorsNamingTheUpperca
             const std::string what = e.what();
             EXPECT_NE(what.find("did you mean \"" + renamed + "\""), std::string::npos) << what;
             EXPECT_NE(what.find("mallard input upgrade"), std::string::npos) << what;
+        }
+    }
+}
+
+// A condition on the residuals of a run that computes none is an input error naming why, not a trigger that never
+// fires.
+TEST(TriggersTest, ResidualsOfARunWithoutThemAreAnInputError) {
+    const std::string dir = fresh_dir("residuals");
+    const std::string trigger = "[[triggers]]\nwhen = \"residuals_ENERGY < 1e-8\"\ndo = \"stop\"\n";
+    for (const auto & [run, output, reason] : std::vector<std::array<std::string, 3>>{
+             {"keep_last_good = false\n", "", "[run] keep_last_good = false"},
+             {"", "[output]\nhealth = false\n", "[output] health = false"}}) {
+        std::string input = case_input(dir, "n_steps = 2\ncfl = 0.25\n" + run, trigger);
+        if (!output.empty()) input.replace(input.find("[output]\n"), 9, output);
+        Solver solver;
+        try {
+            solver.init(parse_toml(input));
+            ADD_FAILURE() << "no error: " << reason;
+        } catch (const InputError & e) {
+            const std::string what = e.what();
+            EXPECT_NE(what.find("triggers[0].when"), std::string::npos) << what;
+            EXPECT_NE(what.find(reason), std::string::npos) << what;
         }
     }
 }

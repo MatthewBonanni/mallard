@@ -1,9 +1,11 @@
 {
+ "description": "Temperature [K]: of the inflow (`inlet_state`, `inlet_mass_flow`), free stream (`farfield`) or wall (`wall_isothermal`)",
  "dimension": "temperature (K)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#boundaries",
  "expression": {
   "variables": [
    "x",
@@ -50,6 +52,7 @@
  },
  "required": true,
  "set_in": [
+  "examples/ash_plume/input.toml",
   "examples/average_outlet/input.toml",
   "examples/average_outlet/local.toml",
   "examples/channel_inflow_retau180/input.toml",
@@ -62,6 +65,7 @@
   "examples/channel_wmles/lm5200.toml",
   "examples/channel_wmles/tl_m1.7.toml",
   "examples/channel_wmles/tl_m3.0.toml",
+  "examples/couette_dispersion/input.toml",
   "examples/flame_2d/input.toml",
   "examples/flame_2d/unity/input.toml",
   "examples/flame_outflow/input.toml",
@@ -72,6 +76,8 @@
   "examples/heated_duct/closed_upt.toml",
   "examples/heated_duct/input.toml",
   "examples/poiseuille_pipe/input.toml",
+  "examples/precursor_channel/input.toml",
+  "examples/precursor_channel/precursor.toml",
   "examples/premixed_flame/ch4/input.toml",
   "examples/premixed_flame/input.toml",
   "examples/pulsed_jet/input.toml",
@@ -97,5 +103,6 @@
   "tools/dev/catalog_inputs/3d/mesh_file.toml",
   "tutorials/wedge/input.toml"
  ],
- "type": "number"
+ "type": "number",
+ "when": "type = \"wall_isothermal\", \"inlet_state\", \"inlet_mass_flow\" or \"farfield\""
 }

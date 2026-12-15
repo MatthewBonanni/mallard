@@ -1,7 +1,9 @@
 {
+ "description": "(`where`) Comparisons of expressions of the solution that hold inside",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "expression": {
   "variables": [
    "x",

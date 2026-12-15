@@ -1,9 +1,11 @@
 {
  "default": "false",
+ "description": "(`TENO`) Store the pseudo-inverses and smoothness-indicator matrices (3D: the cells' moments, from which the matrices are formed) of `cache_file` in single precision: values take half the bytes (a cell with tables of its own: 17 instead of 32 KB for hexahedra at order 5). The run that writes the cache rounds them too, so it and the runs that read the cache agree with each other, but no longer with a run without it, whose results differ at single-precision round-off. Default false",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numericsface_reconstruction",
  "set_in": [],
  "type": "bool"
 }

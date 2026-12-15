@@ -45,11 +45,14 @@ inline constexpr const char * WALL_MODEL_EXCHANGE = "W-WALL-MODEL-EXCHANGE";
 inline constexpr const char * DNS_ETA = "W-DNS-ETA";
 inline constexpr const char * PARTICLE_SIZE = "W-PARTICLE-SIZE";  // particles not much smaller than their cells
 inline constexpr const char * PARTICLE_VOLUME_FRACTION = "W-PARTICLE-VOLUME-FRACTION";  // not a dilute suspension
+inline constexpr const char * PARAVIEW_VERSION = "W-PARAVIEW-VERSION";  // files that older ParaView does not read
 inline constexpr const char * TABLE_PRESSURE = "W-TABLE-PRESSURE";  // a flamelet run far from its table's pressure
 inline constexpr const char * TABLE_TRANSPORT = "W-TABLE-TRANSPORT";  // a flamelet table of other than unity Lewis number
 inline constexpr const char * SIZING_FIXED = "W-SIZING-FIXED";  // the memory that does not scale with the cells
 inline constexpr const char * SIZING_PARTS = "W-SIZING-PARTS";  // no partition fits
 inline constexpr const char * TRIGGER_NEVER = "W-TRIGGER-NEVER";  // a trigger that cannot fire before the run ends
+inline constexpr const char * RESTART_INCOMPATIBLE = "E-RESTART-INCOMPATIBLE";  // a change a restart file cannot take
+inline constexpr const char * RESTART_RESETS = "W-RESTART-RESETS";  // a change that resets state of the restart file
 inline constexpr const char * OUTPUT_SIZE = "W-OUTPUT-SIZE";  // a snapshot's high-order view above the size worth warning of
 inline constexpr const char * ENV_GPU_AWARE_MPI = "E-ENV-GPU-AWARE-MPI";  // built for it, the MPI library has none
 inline constexpr const char * ENV_HOST_STAGING = "W-ENV-HOST-STAGING";    // device halos go through host memory
@@ -71,6 +74,7 @@ inline constexpr const char * HEALTH_LEDGER = "W-HEALTH-LEDGER";
 inline constexpr const char * HEALTH_NONFINITE = "W-HEALTH-NONFINITE";
 inline constexpr const char * RESTART_SKIPPED = "W-RESTART-SKIPPED";  // --restart latest passed over a file
 inline constexpr const char * MESH_DIFFERS = "W-MESH-DIFFERS";        // a file written on a mesh of other contents
+inline constexpr const char * PARTICLES_OUTSIDE = "W-PARTICLES-OUTSIDE";  // a remap's particles outside the mesh
 inline constexpr const char * SNAPSHOT_INDEX = "W-SNAPSHOT-INDEX";
 inline constexpr const char * FORMAT_VTU = "W-FORMAT-VTU";
 inline constexpr const char * KEY_IGNORED = "W-KEY-IGNORED";
@@ -80,6 +84,7 @@ inline constexpr const char * TENO_CACHE = "W-TENO-CACHE";
 inline constexpr const char * QUADRATURE_WEIGHTS = "W-QUADRATURE-WEIGHTS";
 inline constexpr const char * SIGNAL_HANDLERS = "W-SIGNAL-HANDLERS";
 inline constexpr const char * CONTROL_SOCKET = "W-CONTROL-SOCKET";
+inline constexpr const char * CONTROL = "E-CONTROL";  // a control request refused, or no route reached the run
 inline constexpr const char * SET_REFUSED = "W-SET-REFUSED";  // a setting of the SET file refused
 inline constexpr const char * RUN_REPORT = "W-RUN-REPORT";
 inline constexpr const char * EXTRACT_AVERAGED = "W-EXTRACT-AVERAGED";
@@ -99,6 +104,7 @@ inline constexpr const char * INPUT_UPGRADE = "E-INPUT-UPGRADE";
 inline constexpr const char * EXTRACT = "E-EXTRACT";
 inline constexpr const char * CONVERGENCE = "E-CONVERGENCE";
 inline constexpr const char * PACK = "E-PACK";
+inline constexpr const char * SIGNAL = "E-SIGNAL";
 inline constexpr const char * TABLE = "E-TABLE";  // mallard table check refused the table, or cannot read it
 inline constexpr const char * OPTION_DEPRECATED = "W-OPTION-DEPRECATED";
 
@@ -123,22 +129,22 @@ inline constexpr auto ALL = std::to_array<Entry>({
     {POSITIVITY_CFL, CHECK_PAGE},
     {TFLES_THICKENING, CHECK_PAGE}, {WALL_Y_PLUS, CHECK_PAGE}, {WALL_SPACING, CHECK_PAGE},
     {WALL_MODEL_EXCHANGE, CHECK_PAGE}, {DNS_ETA, CHECK_PAGE}, {PARTICLE_SIZE, CHECK_PAGE},
-    {PARTICLE_VOLUME_FRACTION, CHECK_PAGE}, {TABLE_PRESSURE, CHECK_PAGE}, {TABLE_TRANSPORT, CHECK_PAGE},
-    {SIZING_FIXED, CHECK_PAGE},
-    {SIZING_PARTS, CHECK_PAGE}, {TRIGGER_NEVER, CHECK_PAGE}, {OUTPUT_SIZE, CHECK_PAGE},
+    {PARTICLE_VOLUME_FRACTION, CHECK_PAGE}, {PARAVIEW_VERSION, CHECK_PAGE}, {TABLE_PRESSURE, CHECK_PAGE},
+    {TABLE_TRANSPORT, CHECK_PAGE}, {SIZING_FIXED, CHECK_PAGE}, {SIZING_PARTS, CHECK_PAGE}, {TRIGGER_NEVER, CHECK_PAGE},
+    {OUTPUT_SIZE, CHECK_PAGE}, {RESTART_INCOMPATIBLE, CHECK_PAGE}, {RESTART_RESETS, CHECK_PAGE},
     {ENV_GPU_AWARE_MPI, CHECK_PAGE}, {ENV_HOST_STAGING, CHECK_PAGE}, {ENV_PLACEMENT, CHECK_PAGE},
     {ENV_THREAD_BINDING, CHECK_PAGE},
     {RUN, RUN_PAGE}, {DIVERGED, RUN_PAGE}, {HEALTH_MARGIN, RUN_PAGE},
     {HEALTH_CFL_LIMIT, OUTPUT_PAGE}, {HEALTH_CFL_SPIKE, OUTPUT_PAGE}, {HEALTH_DT_COLLAPSE, OUTPUT_PAGE},
     {HEALTH_REJECTED_STEPS, OUTPUT_PAGE}, {HEALTH_STALL, OUTPUT_PAGE}, {HEALTH_JOB_TIME, OUTPUT_PAGE},
     {HEALTH_LEDGER, OUTPUT_PAGE}, {HEALTH_NONFINITE, OUTPUT_PAGE}, {RESTART_SKIPPED, RUN_PAGE},
-    {MESH_DIFFERS, RUN_PAGE}, {SNAPSHOT_INDEX, RUN_PAGE}, {FORMAT_VTU, RUN_PAGE}, {KEY_IGNORED, RUN_PAGE},
+    {MESH_DIFFERS, RUN_PAGE}, {PARTICLES_OUTSIDE, RUN_PAGE}, {SNAPSHOT_INDEX, RUN_PAGE}, {FORMAT_VTU, RUN_PAGE}, {KEY_IGNORED, RUN_PAGE},
     {SPECTRA_RESTARTED, RUN_PAGE}, {CUDA_GRAPH, RUN_PAGE}, {TENO_CACHE, RUN_PAGE}, {QUADRATURE_WEIGHTS, RUN_PAGE},
-    {SIGNAL_HANDLERS, RUN_PAGE}, {CONTROL_SOCKET, RUN_PAGE}, {SET_REFUSED, RUN_PAGE}, {RUN_REPORT, RUN_PAGE}, {EXTRACT_AVERAGED, RUN_PAGE},
+    {SIGNAL_HANDLERS, RUN_PAGE}, {CONTROL_SOCKET, RUN_PAGE}, {CONTROL, RUN_PAGE}, {SET_REFUSED, RUN_PAGE}, {RUN_REPORT, RUN_PAGE}, {EXTRACT_AVERAGED, RUN_PAGE},
     {PACK_RERUN, RUN_PAGE}, {CONVERGENCE_NONFINITE, RUN_PAGE},
     {USAGE, RUN_PAGE}, {DIMENSION, RUN_PAGE}, {EXECUTABLE, RUN_PAGE}, {ONE_RANK, RUN_PAGE}, {INFO, RUN_PAGE},
     {LIST, RUN_PAGE}, {DIFF, RUN_PAGE}, {MESH_CONVERT, RUN_PAGE}, {INPUT_UPGRADE, RUN_PAGE}, {EXTRACT, RUN_PAGE},
-    {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {TABLE, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
+    {CONVERGENCE, RUN_PAGE}, {PACK, RUN_PAGE}, {SIGNAL, RUN_PAGE}, {TABLE, RUN_PAGE}, {OPTION_DEPRECATED, RUN_PAGE},
 });
 
 /** @brief The warning of each mesh-quality metric, in MeshQuality's order. */

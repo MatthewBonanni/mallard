@@ -11,11 +11,14 @@ a few cells per direction (each check takes seconds; inputs whose mesh file is n
 in the repository are skipped) and
 merges what setup recorded into docs/input-keys/, one file per key path: its type,
 physical dimension (and the unit of a plain number, when not SI), default (as TOML
-text), that it is required, or what leaving it out means ("unset": a key with no
-default, whose absence turns its feature off or lets the run choose), the accepted
-values, the variables of the expressions it takes (without those of one case's
-species or data; per build in expression_by_dim when the builds differ), the builds
-(2D, 3D) whose setup read it, and the inputs that set it. A key's file is its path, percent-encoded
+text) or, for a default that depends on another key, the default for each of its
+values ("default_by": les.C's by les.model), that it is required, or what leaving
+it out means ("unset": a key with no default, whose absence turns its feature off
+or lets the run choose), the accepted values, a table's form (table, array of
+tables, or named: a table any input shows reading a key it lacks is a table), the
+variables of the expressions it takes (without those of one case's species or
+data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
+set it. A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
 them, and exits 1 if they differ.
@@ -23,7 +26,9 @@ them, and exits 1 if they differ.
 docs: checks docs/input.md against the catalog and exits 1 on any difference:
 every key of its key tables (those headed "| Key |") must be in the catalog, and
 the defaults it states ("default X", "Default: X", "X (default)" in a key's row)
-must be the catalog's, and a key with no default ("unset") must state none. CI runs
+must be the catalog's, and a key with no default ("unset") must state none. A string
+key whose row names a choice ("`x` (default)", "Default `x`") must have the accepted
+values (setup records them with record_options or find_option), x among them. CI runs
 build --check in the tutorials job, which has both builds, and docs in
 tools/dev/precheck.sh.
 """
@@ -41,6 +46,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "docs" / "input-keys"
 PLAIN = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.-")
 SIZE_KEYS = ("Nx", "Ny", "Nz")
+FORMS = ("array", "table", "named")  # a table one input reads by fixed keys is not named
 TUTORIAL_DIMS = {"wedge": 2, "cylinder": 2, "measuring": 2, "cone": 3, "channel_les": 3, "cluster": 2, "post_processing": 2}
 
 
@@ -87,17 +93,22 @@ def check(mallard, path, work):
     return json.loads(keys.read_text()) if keys.exists() else None
 
 
-def require_hdf5(mallard):
-    """Defaults that depend on the build (write_data's format) are the HDF5 builds' ones."""
+def require_build(mallard):
+    """The HDF5 builds' defaults (write_data's format differs without), and CoolProp, without which the
+    inputs of named liquids stop at setup and their remaining keys go unrecorded."""
     out = subprocess.run([str(Path(mallard).resolve()), "version", "--format", "json"],
                          capture_output=True, text=True, check=True).stdout
-    if not json.loads(out)["build"]["hdf5"]:
+    build = json.loads(out)["build"]
+    if not build["hdf5"]:
         sys.exit(f"{mallard} is built without HDF5, whose defaults differ: build with -DMallard_ENABLE_HDF5=ON")
+    if not build.get("coolprop"):
+        sys.exit(f"{mallard} is built without CoolProp, without which the inputs of named liquids "
+                 "(particles.liquid.fluid) lose their keys: build with -DMallard_ENABLE_COOLPROP=ON")
 
 
 def build(args):
-    require_hdf5(args.mallard_2d)
-    require_hdf5(args.mallard_3d)
+    require_build(args.mallard_2d)
+    require_build(args.mallard_3d)
     merged = {}
     with tempfile.TemporaryDirectory() as tmp:
         for path, dim in inputs():
@@ -122,11 +133,16 @@ def build(args):
                         m["default"] = entry["default"]
                     else:
                         m.setdefault("defaults_by_dim", {})[str(dim)] = entry["default"]
-                for field in ("dimension", "unit", "unset"):
+                for field in ("dimension", "unit", "unset", "when"):
                     if field in entry:
                         m[field] = entry[field]
+                if "default_by" in entry:
+                    by = m.setdefault("default_by", {"key": entry["default_by"]["key"], "defaults": {}})
+                    by["defaults"].update(entry["default_by"]["defaults"])
                 if "values" in entry:
                     m["values"] = sorted(set(m.get("values", [])) | set(entry["values"]))
+                if "form" in entry:
+                    m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
                 if "expression" in entry:
                     # Within a build, the variables every case gives the key; case_variables (species, data) are left out
                     names = entry["expression"]["variables"]
@@ -134,6 +150,9 @@ def build(args):
                     have = by_dim.get(str(dim))
                     by_dim[str(dim)] = names if have is None else [v for v in have if v in names]
     for m in merged.values():
+        if "default_by" in m:  # each case's default is its own value of the other key's
+            m.pop("default", None)
+            m.pop("defaults_by_dim", None)
         m["dims"].sort()
         m["set_in"].sort()
         by_dim = m.pop("expression_by_dim", None)
@@ -144,6 +163,8 @@ def build(args):
             m["expression"] = {"variables": union}
             if len({tuple(v) for v in by_dim.values()}) > 1:
                 m["expression_by_dim"] = by_dim
+    for key, text in descriptions(merged).items():
+        merged[key].update(text)
     files = {file_name(key): json.dumps(entry, indent=1, sort_keys=True) + "\n" for key, entry in merged.items()}
     present = {f.name: f.read_text() for f in CATALOG.glob("*.json")}
     where = CATALOG.relative_to(ROOT)
@@ -182,35 +203,163 @@ LITERAL = r"(?>`[^`<\s]+`|-?\d[\d.]*(?:[eE][-+]?\d+)?|true|false)"
 DEFAULT = re.compile(rf"[Dd]efault:?\s+({LITERAL})(?![\w<])(?!\s+in\s+[23]D)|({LITERAL})\s+\(default\)")
 
 
-def documented_rows():
-    """(paths, whether they are alternatives, row text) of every row of the key tables of
-    docs/input.md; a row may name several keys (`Nx`, `Ny`) or alternatives (`p` / `p0`,
-    `X` or `Y`).
-    A heading names its table as `[table]`, a subtable of its section as (`name`), or a
-    variant of its section as `type = "..."`; the tables under other headings are skipped."""
-    out, top, section, key_table, previous = [], "", "", False, ""
+REGION = "<region>"  # the section of the keys of any region (## Regions)
+
+
+def slug(heading):
+    """The anchor MkDocs gives a heading (as ErrorMessages.EveryDocsLinkTheCodeWritesExists checks them)."""
+    return "".join(c.lower() if c.isalnum() or c in "_-" else "-" if c == " " else "" for c in heading)
+
+
+def repo_links(text):
+    """Markdown links of docs/input.md made paths of the repository: (#mesh) is (docs/input.md#mesh),
+    (guide/meshes.md#x) is (docs/guide/meshes.md#x)."""
+    def path(m):
+        target = m.group(2)
+        if re.match(r"[a-z]+://", target):
+            return m.group(0)
+        target = "docs/input.md" + target if target.startswith("#") else "docs/" + target
+        return f"{m.group(1)}({target})"
+    return re.sub(r"(\[[^\]]*\])\(([^)\s]+)\)", path, text)
+
+
+def documentation():
+    """The key tables and section texts of docs/input.md: (rows, intros). Each row is (paths, whether
+    they are alternatives, row text, description, anchor); a row may name several keys (`Nx`, `Ny`),
+    alternatives (`p` / `p0`, `X` or `Y`), a subkey (`repeat.count`) or a table by its path
+    (`[initialize.mesh]`). intros: {table path: (its section's first paragraph, anchor)}.
+    A heading names its table as `[table]`, a subtable of its section as (`name`), or a variant of
+    its section as `type = "..."`; a heading of neither names its section's table, and ## Regions
+    the keys of every region (REGION). Tables under other headings are skipped."""
+    rows, intros = [], {}
+    top, section, anchor, key_table, previous, header, seen = "", "", "", False, "", [], {}
+    paragraph, in_code = None, False
     for line in (ROOT / "docs" / "input.md").read_text().splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code:
+            continue
         h = re.match(r"^(#{2,4}) (.*)$", line)
         if h:
-            table = re.search(r"`\[\[?([\w.]+)\]\]?`", h.group(2))
-            subtable = re.search(r"\(`(\w+)`\)$", h.group(2))
+            title = h.group(2)
+            base = slug(title)
+            n = seen.get(base, 0)
+            seen[base] = n + 1
+            anchor = base if n == 0 else f"{base}-{n}"
+            table = re.search(r"`\[\[?([\w.]+)\]\]?`", title)
+            subtable = re.search(r"\(`(\w+)`\)$", title)
             if table:
                 section = table.group(1)
             elif subtable and top:
                 section = f"{top}.{subtable.group(1)}"
-            elif re.match(r'`type = "\w+"`$', h.group(2)):
-                section = top
+            elif len(h.group(1)) == 2:
+                section = REGION if title == "Regions" else ""
             else:
-                section = ""
+                section = top
             if len(h.group(1)) == 2:
                 top = section
+            paragraph = [] if section and section not in intros else None
+            continue
+        if paragraph is not None:
+            if line.strip() and not line.startswith(("|", ">")):
+                paragraph.append(line.strip())
+            elif paragraph:
+                intros[section] = (repo_links(" ".join(paragraph)), anchor)
+                paragraph = None
         if line.startswith("|") and not previous.startswith("|"):
             key_table = line.startswith("| Key |")
+            header = [c.strip() for c in line.strip("|").split("|")]
         previous = line
-        row = re.match(r"^\| (`\w+`(?:(?:, | / | or )`\w+`)*) \| (.*)$", line)
+        name = r"`(?:\[\[?[\w.]+\]\]?|[\w.]+|<name>)`"
+        row = re.match(rf"^\| ({name}(?:(?:, | / | or ){name})*) \| (.*)$", line)
         if row and section and key_table:
-            paths = [f"{section}.{key}" for key in re.findall(r"`(\w+)`", row.group(1))]
-            out.append((paths, ", " not in row.group(1), row.group(2)))
+            paths = []
+            for key in re.findall(r"`([^`]+)`", row.group(1)):
+                table = re.fullmatch(r"\[\[?([\w.]+)\]\]?", key)
+                paths.append(table.group(1) if table else f"{section}.{key}")
+            cells = [c.strip() for c in row.group(2).rstrip().rstrip("|").split(" | ")]
+            column = next((i - 1 for i, c in enumerate(header) if c in ("Description", "Meaning")), len(header) - 2)
+            description = cells[column] if 0 <= column < len(cells) else cells[-1]
+            rows.append((paths, ", " not in row.group(1), row.group(2), repo_links(description), anchor))
+    return rows, intros
+
+
+def documented_rows():
+    """(paths, whether they are alternatives, row text) of every row of the key tables of docs/input.md."""
+    return [(paths, alternatives, text) for paths, alternatives, text, _, _ in documentation()[0]
+            if not any(p.startswith(REGION) for p in paths)]
+
+
+# Tables documented as another one ("as [initialize.turbulence]"): their keys take its rows
+SAME_AS = {
+    "initialize.mesh": "mesh",
+    "initialize.periodic": "periodic",
+    "initialize.regions.turbulence": "initialize.turbulence",
+    "boundaries.data": "initialize.data",
+}
+# Keys whose row documents the keys of their table too: those the case names (species, columns) and
+# the few fixed ones the row lists ({length = ..., velocity = ...})
+TABLE_ROWS = ("X", "Y", "units", "rhoY", "scale", "reference", "fuel", "oxidizer", "winding")
+# Keys setup looks up where the input may not set them, which therefore have no description:
+# the probe keys looked up on [[write_data]] entries (#1487 stops these lookups)
+UNDESCRIBED = {f"write_data.{k}" for k in ("boundary", "boundary_type", "end", "point", "reference", "start", "type")}
+# Keys whose value is a region, and those of a region whose values are regions too
+REGION_KEYS = ("region", "curved")
+REGION_PARTS = ("regions", "a", "b", "of")
+
+
+def region_key(path):
+    """The key of a region a path names (`center` for probes.region.regions.center), or None."""
+    parts = path.split(".")
+    if parts[0] == "regions" and len(parts) > 2:
+        rest = parts[2:]
+    else:
+        i = max((i for i, p in enumerate(parts) if p in REGION_KEYS), default=None)
+        if i is None or i == len(parts) - 1:
+            return None
+        rest = parts[i + 1:]
+    while len(rest) > 1 and rest[0] in REGION_PARTS:
+        rest = rest[1:]
+    return ".".join(rest)
+
+
+def descriptions(keys):
+    """{path: {"description": ..., "docs": "docs/input.md#anchor"}} of the given key paths, from
+    docs/input.md: a key's own row, else (in this order) the row of the table it is documented as
+    (SAME_AS), of the key whose named entries it is (X.<species>), of the region key it is, or for a
+    table the first paragraph of its section. Keys none of them documents are left out."""
+    rows, intros = documentation()
+    by_path = {}
+    for paths, _, _, description, anchor in rows:
+        for p in paths:
+            by_path.setdefault(p, {"description": description, "docs": f"docs/input.md#{anchor}"})
+    for table, (text, anchor) in intros.items():
+        by_path.setdefault(table, {"description": text, "docs": f"docs/input.md#{anchor}"})
+
+    def find(path):
+        if path in by_path:
+            return by_path[path]
+        for table, documented in SAME_AS.items():
+            if path.startswith(table + "."):
+                found = find(documented + path[len(table):])
+                if found:
+                    return found
+        parent = path.rpartition(".")[0]
+        while parent:
+            if parent.rpartition(".")[2] in TABLE_ROWS and parent in by_path:
+                return by_path[parent]
+            parent = parent.rpartition(".")[0]
+        key = region_key(path)
+        if key:
+            return by_path.get(f"{REGION}.{key}")
+        return None
+
+    out = {}
+    for path in keys:
+        found = find(path)
+        if found:
+            out[path] = found
     return out
 
 
@@ -226,12 +375,56 @@ def documented_defaults():
     return out
 
 
+# A choice of a string key named in its row: "`keep` (default)", "`x` (the default ...)", "Default `riemann`"
+CHOICE = re.compile(r"`([a-z][a-z0-9_-]*)` \((?:the )?default|[Dd]efault:? `([a-z][a-z0-9_-]*)`")
+
+
+def unlisted_choices(catalog, rows):
+    """Errors of the string keys whose row of docs/input.md names a choice that the catalog's values do not have."""
+    errors = []
+    for paths, _, text in rows:
+        for m in CHOICE.finditer(text):
+            choice = m.group(1) or m.group(2)
+            for path in paths:
+                entry = catalog.get(path)
+                if not entry or "string" not in entry.get("type", "").split("|"):
+                    continue
+                if "values" not in entry:
+                    errors.append(f"{path}: docs/input.md names the choice {choice}, the catalog has no values")
+                elif choice not in entry["values"]:
+                    errors.append(f"{path}: docs/input.md names the choice {choice}, not one of "
+                                  + ", ".join(entry["values"]))
+    return errors
+
+
 def same(catalog_text, doc_text):
     a, b = catalog_text.strip('"'), doc_text
     try:
         return float(a) == float(b)
     except ValueError:
         return a.lower() == b.lower()
+
+
+def described(catalog, directory, write):
+    """Errors of the catalog's descriptions: keys docs/input.md does not describe, and descriptions that are
+    not docs/input.md's (with write, rewritten instead)."""
+    text = descriptions(catalog)
+    errors = []
+    undescribed = sorted(set(catalog) - set(text) - UNDESCRIBED)
+    if undescribed:
+        errors.append("keys of the catalog that docs/input.md does not describe (give each a row in a key table):\n  "
+                      + "\n  ".join(undescribed))
+    stale = sorted(k for k in catalog if {f: catalog[k].get(f) for f in ("description", "docs")}
+                   != {f: text.get(k, {}).get(f) for f in ("description", "docs")})
+    if stale and write:
+        for key in stale:
+            entry = {k: v for k, v in catalog[key].items() if k not in ("description", "docs")} | text.get(key, {})
+            (Path(directory) / file_name(key)).write_text(json.dumps(entry, indent=1, sort_keys=True) + "\n")
+        print(f"rewrote the descriptions of {len(stale)} keys")
+    elif stale:
+        errors.append("descriptions in the catalog that are not docs/input.md's (python tools/dev/input_catalog.py "
+                      "docs --write):\n  " + "\n  ".join(stale[:10]) + ("\n  ..." if len(stale) > 10 else ""))
+    return errors
 
 
 def docs(args):
@@ -247,15 +440,20 @@ def docs(args):
             continue
         if not same(entry["default"], text) and not any(same(d, text) for d in entry.get("defaults_by_dim", {}).values()):
             wrong.append(f"{path}: setup uses {entry['default']}, docs/input.md says {text}")
-    keys = {path for paths, _, _ in documented_rows() for path in paths}
+    rows = documented_rows()
+    keys = {path for paths, _, _ in rows for path in paths}
     unread = sorted(keys - catalog.keys())
     checked = sum(1 for p in documented if p in catalog and "default" in catalog[p])
-    errors = []
+    errors = described(catalog, args.catalog, args.write)
     if unread:
         errors.append("keys in docs/input.md that setup never reads (or that no input of the catalog sets up):\n  "
                       + "\n  ".join(unread))
     if wrong:
         errors.append("defaults in docs/input.md that setup does not use:\n  " + "\n  ".join(wrong))
+    unlisted = unlisted_choices(catalog, rows)
+    if unlisted:
+        errors.append("string keys whose choices setup does not record (record_options where it reads them, then "
+                      "rebuild the catalog):\n  " + "\n  ".join(unlisted))
     if errors:
         sys.exit("\n".join(errors))
     print(f"{len(keys)} documented keys are in the catalog, {checked} documented defaults match it")
@@ -270,6 +468,7 @@ def main():
     b.add_argument("--check", action="store_true")
     d = sub.add_parser("docs")
     d.add_argument("--catalog", default=str(CATALOG))
+    d.add_argument("--write", action="store_true", help="rewrite the catalog's descriptions from docs/input.md")
     args = ap.parse_args()
     {"build": build, "docs": docs}[args.cmd](args)
 

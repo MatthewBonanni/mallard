@@ -27,6 +27,7 @@
 #include "device_comm.h"
 #include "log.h"
 #include "provenance.h"
+#include "run_endpoint.h"
 #include "run_log.h"
 #include "snapshot_block.h"
 #include "run_report.h"
@@ -104,6 +105,7 @@ constexpr int HEADER_EVERY = 25;
 
 double Solver::progress() const {
     double f = 0.0;
+    const auto & [n_steps, t_stop, t_wall_stop] = triggers.limits();
     if (n_steps) f = std::max(f, static_cast<double>(step) / static_cast<double>(*n_steps));
     if (t_stop) f = std::max(f, static_cast<double>(t / *t_stop));
     if (t_wall_stop) f = std::max(f, timer.seconds() / double(*t_wall_stop));
@@ -279,24 +281,35 @@ void Solver::print_setup(const ResolvedInput & resolved) const {
 
     SetupSection numerics{.title = "Numerics"};
     Settings & numerical = numerics.settings;
+    const Triggers::Limits & limits = triggers.limits();
     numerics.quantities = time_quantities({.use_cfl = use_cfl,
                                            .cfl = double(cfl),
                                            .dt = double(dt_fixed),
                                            .controlled = step_controller.enabled(),
-                                           .n_steps = n_steps,
-                                           .t_stop = t_stop ? std::optional(double(*t_stop)) : std::nullopt,
-                                           .wall_stop = t_wall_stop ? std::optional(double(*t_wall_stop)) : std::nullopt});
+                                           .n_steps = limits.n_steps,
+                                           .t_stop = limits.t_stop ? std::optional(double(*limits.t_stop)) : std::nullopt,
+                                           .wall_stop = limits.t_wall_stop ? std::optional(double(*limits.t_wall_stop)) : std::nullopt});
     if (!preset.name.empty()) numerical.emplace_back("Preset", preset.summary(resolved));
     numerics.add(face_reconstruction->summary());
     if (!block_path_setting.empty()) numerical.emplace_back("Structured blocks", block_path_setting);
     numerical.emplace_back("Riemann solver", RIEMANN_SOLVER_NAMES.at(riemann_solver_type));
     if (hybrid_flux) {
-        numerical.emplace_back("Convective flux", std::string("hybrid: KEEP central on the ") +
+        const char * two_point = hybrid_two_point == TwoPointFlux::RANOCHA   ? "entropy-conservative (Ranocha)"
+                                 : hybrid_two_point == TwoPointFlux::GOUASMI ? "entropy-conservative (Gouasmi et al.)"
+                                 : hybrid_two_point == TwoPointFlux::KEEP    ? "KEEP"
+                                 : cell_epsilon.extent(0) > 0              ? "pressure-equilibrium-preserving (APEC)"
+                                                                           : "pressure-equilibrium-preserving (KEEP-PE)";
+        numerical.emplace_back("Convective flux", std::string("hybrid: ") + two_point + " central on the " +
                                                       (hybrid_central == CentralFlux::CELL_AVERAGES
                                                            ? "cell values"
+                                                       : central_faces.extent(0) > 0
+                                                           ? "reconstructed states (the cell values next to open "
+                                                             "boundaries)"
                                                            : "reconstructed states") +
-                                                      ", the Riemann solver where the compression sensor exceeds "
-                                                      "its threshold");
+                                                      (hybrid_dissipation == HybridDissipation::ENTROPY_STABLE
+                                                           ? ", entropy-stable dissipation"
+                                                           : ", the Riemann solver") +
+                                                      " where the compression sensor exceeds its threshold");
     }
     numerical.emplace_back("Time integrator", TIME_INTEGRATOR_NAMES.at(time_integrator->get_type()));
     if (step_controller.enabled()) numerics.add(step_controller.summary());
@@ -436,6 +449,9 @@ void Solver::print_summary(const RunEnd & end) const {
     for (const auto & file : probes.files()) s.files.push_back({"probes", 0, file});
     if (particles) {
         for (const auto & file : particles->probe_files()) s.files.push_back({"particle probes", 0, file});
+        for (const auto & file : particles->crossing_files()) s.files.push_back({"particle crossings", 0, file});
+        for (const auto & file : particles->flux_files()) s.files.push_back({"particle fluxes", 0, file});
+        for (const auto & file : particles->trajectory_files()) s.files.push_back({"particle trajectories", 0, file});
     }
     report::Text text(logging::color_stdout());
     summary_section(text, s);
@@ -446,6 +462,7 @@ void Solver::print_summary(const RunEnd & end) const {
 
 void Solver::write_end_record(const RunEnd & how) {
     end_recorded = true;
+    if (comm::is_root()) run_endpoint::end(how.outcome);
     const double total = timer.seconds();
     const uint64_t steps = step - step_run_start;
     std::optional<DataWriter::Recorded> snapshot, restart;

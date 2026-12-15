@@ -1,0 +1,13 @@
+{
+ "default": "false",
+ "description": "`true`: the samples are the [particles](docs/guide/statistics.md#droplets-and-sprays), at the fields of their cells, instead of the cells (default `false`)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#statisticsconditional",
+ "set_in": [
+  "examples/methane_spray/input.toml"
+ ],
+ "type": "bool"
+}

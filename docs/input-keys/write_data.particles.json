@@ -1,0 +1,15 @@
+{
+ "default": "\"combined\"",
+ "description": "(with `fields` and `particle_fields`) `combined` (default): the series file `PREFIX.vtkhdf` indexes the mesh and the particles as two blocks, a VTKHDF `PartitionedDataSetCollection` that ParaView 6.0+ reads; `separate`: the mesh's series `PREFIX.vtkhdf` and the particles' `PREFIX_particles.vtkhdf`, for ParaView 5.12+; with `series = false` always separate",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#write_data",
+ "set_in": [],
+ "type": "string",
+ "values": [
+  "combined",
+  "separate"
+ ]
+}

@@ -1,9 +1,11 @@
 {
  "default": "true",
+ "description": "Keep a copy of the state at the start of each step (one copy of the conservatives, and partial densities, per step), so that a diverging run writes the last valid state; see [run control](docs/guide/running.md) (default `true`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#run",
  "set_in": [],
  "type": "bool"
 }

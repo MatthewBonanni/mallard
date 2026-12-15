@@ -167,6 +167,30 @@ void input_section(report::Text & text, const CheckReport & r) {
     text.table({"check", "result"}, rows);
 }
 
+void restart_section(report::Text & text, const CheckReport & r) {
+    const CheckRestart & s = r.restart;
+    Status status = Status::OK;
+    std::vector<Row> rows;
+    for (const restart_changes::Change & c : s.changes) {
+        const Status row = c.effect == restart_changes::Effect::INCOMPATIBLE ? Status::ERROR
+                           : c.effect == restart_changes::Effect::RESETS     ? Status::WARNING
+                                                                             : Status::OK;
+        status = report::worse(status, row);
+        rows.push_back({row, {c.key, c.restart_value.empty() ? "-" : c.restart_value,
+                              c.case_value.empty() ? "-" : c.case_value, restart_changes::name(c.effect),
+                              c.detail.empty() ? "-" : c.detail}});
+    }
+    text.section("Restart", status);
+    text.note("From " + s.file + " (step " + std::to_string(s.step) + ", t = " + g4(s.t) + ")" +
+              (s.run_id.empty() ? "" : ", written by run " + s.run_id) + ".");
+    if (!s.input_recorded) text.note("Its run block holds no resolved input: the keys it was written with are unknown.");
+    if (rows.empty()) {
+        if (s.input_recorded) text.note("The case changes no key of the input the file was written with.");
+        return;
+    }
+    text.table({"key", "restart", "case", "effect", "detail"}, rows);
+}
+
 void boundaries_section(report::Text & text, const CheckReport & r) {
     text.section("Boundaries", Status::OK);
     text.note("Every boundary face has a condition: " + count(r.boundaries.size(), "zone") +
@@ -248,11 +272,14 @@ void regions_section(report::Text & text, const CheckReport & r) {
             lo += (i ? ", " : "(") + logging::real(g.box[0][i]);
             hi += (i ? ", " : "(") + logging::real(g.box[1][i]);
         }
-        boxes.push_back({Status::OK, {g.name, lo + ")", hi + ")"}});
+        const bool own = std::isfinite(g.own_measure);
+        boxes.push_back({Status::OK, {g.name, lo + ")", hi + ")", logging::real(own ? g.own_measure : g.measure),
+                                      measure_units(g), own ? "own" : "in the domain"}});
     }
     if (!boxes.empty()) {
-        text.note("Regions from surface files (STL, OBJ): their bounding box, placed and in meters.");
-        text.table({"region", "from (m)", "to (m)"}, boxes);
+        text.note("Regions from surface files (STL, OBJ): their bounding box, placed and in meters, and their measure: "
+                  "a filled region's own volume (2D: area), a surface's area (2D: length) in the domain.");
+        text.table({"region", "from (m)", "to (m)", {"measure", Kind::VALUE}, {"units", Kind::UNITS}, "of"}, boxes);
     }
     if (!r.view_file.empty()) text.line("Case view (every region and zone, for ParaView): " + r.view_file);
     if (!r.view_images.empty()) {
@@ -815,6 +842,7 @@ std::string check_text(const CheckReport & r, const bool color) {
     overview(text, r);
     if (!environment_only(r)) {
         input_section(text, r);
+        if (r.has_restart) restart_section(text, r);
         if (r.setup_done) boundaries_section(text, r);
         regions_section(text, r);
         if (r.has_quality) quality_section(text, r);
@@ -854,6 +882,25 @@ std::string diagnostics_json(const std::vector<CheckDiagnostic> & diagnostics) {
     });
 }
 
+std::string case_view_json(const CheckReport & r) {
+    if (r.view_file.empty() && !r.view_frames) return "null";
+    const auto vec = [](const std::array<double, 3> & v) {
+        return "[" + json::number(v[0]) + ", " + json::number(v[1]) + ", " + json::number(v[2]) + "]";
+    };
+    std::vector<std::string> files;
+    if (!r.view_file.empty()) files.push_back(r.view_file);
+    files.insert(files.end(), r.view_images.begin(), r.view_images.end());
+    const std::string frames = array_json(r.frames, [&](const CheckFrame & f) {
+        json::Object o;
+        o.add("entry", f.entry).add("zone", f.zone);
+        if (!f.error.empty()) return o.raw("shape", "null").add("error", f.error).str();
+        o.add("shape", f.shape).raw("origin", vec(f.origin)).raw("u_direction", vec(f.u_direction));
+        o.raw("normal", vec(f.normal)).add("length", f.length);
+        return o.raw("width", N_DIM == 3 ? json::number(f.width) : "null").raw("error", "null").str();
+    });
+    return case_view::json(files, r.view_blocks, r.geometry_only, frames);
+}
+
 std::string check_json(const CheckReport & r) {
     json::Object o;
     o.add("schema", interfaces::CHECK_REPORT.name).add("version", interfaces::CHECK_REPORT.version);
@@ -863,6 +910,27 @@ std::string check_json(const CheckReport & r) {
         .add("setup_done", r.setup_done)
         .add("dim", N_DIM);
     o.raw("environment", environment_json(r.environment));
+    if (r.has_restart) {
+        const CheckRestart & s = r.restart;
+        o.raw("restart", json::Object()
+                             .add("file", s.file)
+                             .add("step", s.step)
+                             .raw("t", json::number(s.t))
+                             .raw("run_id", s.run_id.empty() ? "null" : json::quote(s.run_id))
+                             .add("input_recorded", s.input_recorded)
+                             .raw("changes", array_json(s.changes, [](const restart_changes::Change & c) {
+                                      return json::Object()
+                                          .add("key", c.key)
+                                          .raw("restart", c.restart_value.empty() ? "null" : json::quote(c.restart_value))
+                                          .raw("case", c.case_value.empty() ? "null" : json::quote(c.case_value))
+                                          .add("effect", std::string(restart_changes::name(c.effect)))
+                                          .raw("detail", c.detail.empty() ? "null" : json::quote(c.detail))
+                                          .str();
+                                  }))
+                             .str());
+    } else {
+        o.raw("restart", "null");
+    }
     o.raw("diagnostics", diagnostics_json(r));
     o.raw("unused_keys", array_json(r.unused, [](const Diagnostic & d) {
               return json::Object()
@@ -961,9 +1029,8 @@ std::string check_json(const CheckReport & r) {
     o.raw("case_view", r.view_file.empty() ? "null" : json::quote(r.view_file));
     o.raw("case_view_images", array_json(r.view_images, [](const std::string & f) { return json::quote(f); }));
     o.add("geometry_only", r.geometry_only);
-    std::vector<std::string> view_files = r.view_images;
-    if (!r.view_file.empty()) view_files.insert(view_files.begin(), r.view_file);
-    o.raw("view", r.view_file.empty() ? "null" : case_view::json(view_files, r.view_blocks, r.geometry_only));
+    o.raw("view", case_view_json(r));
+    o.raw("boundary_values", r.boundary_values.empty() ? "null" : r.boundary_values);
     o.raw("initial_file", r.initial_file.empty() ? "null" : json::quote(r.initial_file));
     if (r.has_quality) {
         o.raw("mesh_quality", quality_json(r));

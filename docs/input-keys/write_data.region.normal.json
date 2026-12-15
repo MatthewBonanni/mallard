@@ -1,0 +1,13 @@
+{
+ "description": "Normal of a 3D flat surface or curve, or of a `half_space`",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "required": true,
+ "set_in": [
+  "examples/droplet_turbulence/input.toml",
+  "examples/taylor_green_3d/mixed.toml"
+ ],
+ "type": "array"
+}

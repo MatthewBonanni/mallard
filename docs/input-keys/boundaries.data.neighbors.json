@@ -1,8 +1,10 @@
 {
  "default": "1",
+ "description": "(points) Nearest points weighted by inverse distance squared, 1 to 16 (default 1: the nearest)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#boundariesdata",
  "set_in": [
   "tools/dev/catalog_inputs/2d/boundary_data.toml"
  ],

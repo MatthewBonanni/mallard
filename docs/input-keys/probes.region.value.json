@@ -1,7 +1,9 @@
 {
+ "description": "(`isosurface`) The variable of `where` and the value [its units] of the surface",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#regions",
  "set_in": [
   "examples/hot_gas_regions/input.toml"
  ]

@@ -211,7 +211,7 @@ void Solver::apply_initial_variance() {
                          InitialVarianceFunctor{mixture, conservatives, species});
 }
 
-void Solver::check_flamelet_input() const {
+bool Solver::check_flamelet_input() const {
     auto refuse = [&](const char * key, const std::string & message, const std::string & fix) {
         throw InputError({.key = key,
                           .line = line_of(input, key),
@@ -219,9 +219,20 @@ void Solver::check_flamelet_input() const {
                           .fix = fix,
                           .docs = "docs/guide/flamelet.md"});
     };
+    bool source = true;
     if (input.contains("chemistry")) {
-        refuse("chemistry", "finite-rate chemistry does not combine with gas = \"flamelet\": the table holds the chemistry",
-               "Remove [chemistry], or use gas = \"mixture\" with a mechanism");
+        const Input & chemistry = input.at("chemistry");
+        for (const auto & [key, value] : chemistry.as_table().entries()) {
+            if (key == "enabled") continue;
+            throw InputError({.key = "chemistry." + key,
+                              .line = line_of(chemistry, key),
+                              .message = "chemistry." + key + " is a finite-rate chemistry setting, which gas = "
+                                         "\"flamelet\" does not have: the table holds the chemistry",
+                              .fix = "Remove " + key + " from [chemistry] (only enabled applies to a flamelet table), "
+                                     "or use gas = \"mixture\" with a mechanism",
+                              .docs = "docs/guide/flamelet.md#inert-runs"});
+        }
+        source = find_value_or<bool>(chemistry, "enabled", true);
     }
     if (input.contains("radiation")) {
         refuse("radiation", "radiation with gas = \"flamelet\" needs tables with an enthalpy-defect axis, not yet read",
@@ -236,12 +247,15 @@ void Solver::check_flamelet_input() const {
                           .fix = "Use model = \"tfles\" (thickened flame), or remove [les.combustion]",
                           .docs = "docs/guide/flamelet.md#thickened-flames"});
     }
+    return source;
 }
 
 void Solver::add_progress_source(SpeciesView rhs) {
-    gated::parallel_for("progress_source", mesh->n_owned(),
-                         ProgressSourceFunctor{mixture.flamelet, W_cells, cell_scalars, rhs,
-                                               tfles_on ? chem_time_scale : Kokkos::View<rtype *>()});
+    if (progress_source) {
+        gated::parallel_for("progress_source", mesh->n_owned(),
+                             ProgressSourceFunctor{mixture.flamelet, W_cells, cell_scalars, rhs,
+                                                   tfles_on ? chem_time_scale : Kokkos::View<rtype *>()});
+    }
     if (mixture.flamelet.second_moment) {
         gated::parallel_for("second_moment_sink", mesh->n_owned(),
                              SecondMomentSinkFunctor{mixture.flamelet, cell_transport, les_coefficients,

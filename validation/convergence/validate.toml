@@ -1,0 +1,232 @@
+# The design-order studies of the validation page: `mallard validate isentropic_vortex` and
+# `mallard validate periodic_vortex` run the isentropic vortex at four or five resolutions, orders 3 to 6,
+# on quadrilaterals and triangles, and compare the observed orders with the design orders
+# (docs/guide/validation.md).
+
+[[case]]
+name = "isentropic_vortex"
+title = "Isentropic vortex: design order"
+validates = "the design order of TENO-E 3 to 6 on quadrilaterals and triangles: an isentropic vortex advected to t = 1"
+reference = "the exact solution, the vortex advected unchanged; the design order of each reconstruction"
+reference_kind = "exact"
+tags = ["verification", "teno"]
+dim = 2
+cost = "hours on a few CPU threads (TENO-E 6 on 448^2 triangles)"
+cpu_minutes = 600
+docs = ["validation.md#design-order-convergence"]
+post = [["convergence.py"]]
+
+[[case.metric]]
+name = "order_quads_p3"
+quantity = "observed L1 density order, TENO-E 3, quads, 224 to 448 cells per side"
+min = 2.85
+max = 3.3
+
+[[case.metric]]
+name = "order_quads_p4"
+quantity = "observed L1 density order, TENO-E 4, quads, 224 to 448 cells per side"
+min = 3.85
+max = 4.3
+
+[[case.metric]]
+name = "order_quads_p5"
+quantity = "observed L1 density order, TENO-E 5, quads, 224 to 448 cells per side"
+min = 4.85
+max = 5.3
+
+[[case.metric]]
+name = "order_quads_p6"
+quantity = "observed L1 density order, TENO-E 6, quads, 224 to 448 cells per side"
+min = 5.85
+max = 6.3
+
+[[case.metric]]
+name = "order_triangles_p3"
+quantity = "observed L1 density order, TENO-E 3, triangles, 224 to 448 cells per side"
+min = 2.85
+max = 3.3
+
+[[case.metric]]
+name = "order_triangles_p4"
+quantity = "observed L1 density order, TENO-E 4, triangles, 224 to 448 cells per side"
+min = 3.85
+max = 4.3
+
+[[case.metric]]
+name = "order_triangles_p5"
+quantity = "observed L1 density order, TENO-E 5, triangles, 224 to 448 cells per side"
+min = 4.85
+max = 5.3
+
+[[case.metric]]
+name = "order_triangles_p6"
+quantity = "observed L1 density order, TENO-E 6, triangles, 224 to 448 cells per side"
+min = 5.85
+max = 6.3
+
+[case.reduced]
+cost = "about a minute on 2 CPU threads"
+cpu_minutes = 2
+post = [["convergence.py", "--reduced"]]
+
+[[case.reduced.metric]]
+name = "order_quads_p3"
+quantity = "observed L1 density order, TENO-E 3, quads, 56 to 112 cells per side (pre-asymptotic)"
+min = 2.25
+max = 3.5
+
+[[case.reduced.metric]]
+name = "order_quads_p4"
+quantity = "observed L1 density order, TENO-E 4, quads, 56 to 112 cells per side (pre-asymptotic)"
+min = 3.25
+max = 4.5
+
+[[case.reduced.metric]]
+name = "order_quads_p5"
+quantity = "observed L1 density order, TENO-E 5, quads, 56 to 112 cells per side (pre-asymptotic)"
+min = 4.25
+max = 5.5
+
+[[case.reduced.metric]]
+name = "order_quads_p6"
+quantity = "observed L1 density order, TENO-E 6, quads, 56 to 112 cells per side (pre-asymptotic)"
+min = 5.25
+max = 6.5
+
+[[case.reduced.metric]]
+name = "order_triangles_p3"
+quantity = "observed L1 density order, TENO-E 3, triangles, 56 to 112 cells per side (pre-asymptotic)"
+min = 2.25
+max = 3.5
+
+[[case.reduced.metric]]
+name = "order_triangles_p4"
+quantity = "observed L1 density order, TENO-E 4, triangles, 56 to 112 cells per side (pre-asymptotic)"
+min = 3.25
+max = 4.5
+
+[[case.reduced.metric]]
+name = "order_triangles_p5"
+quantity = "observed L1 density order, TENO-E 5, triangles, 56 to 112 cells per side (pre-asymptotic)"
+min = 4.25
+max = 5.5
+
+[[case.reduced.metric]]
+name = "order_triangles_p6"
+quantity = "observed L1 density order, TENO-E 6, triangles, 56 to 112 cells per side (pre-asymptotic)"
+min = 5.25
+max = 6.5
+
+[[case]]
+name = "periodic_vortex"
+title = "Isentropic vortex across a periodic seam"
+validates = "the design order of TENO-E 3 to 6 across the seams of a doubly periodic box, on quadrilaterals and triangles"
+reference = "the exact solution, the vortex advected unchanged; the design order of each reconstruction"
+reference_kind = "exact"
+tags = ["verification", "teno"]
+dim = 2
+cost = "about an hour on a few CPU threads"
+cpu_minutes = 150
+docs = ["validation.md#periodic-seams"]
+post = [["convergence_periodic.py"]]
+
+[[case.metric]]
+name = "order_quads_p3"
+quantity = "observed L1 density order, TENO-E 3, quads, 112 to 224 cells per side"
+min = 2.85
+max = 3.3
+
+[[case.metric]]
+name = "order_quads_p4"
+quantity = "observed L1 density order, TENO-E 4, quads, 112 to 224 cells per side"
+min = 3.85
+max = 4.3
+
+[[case.metric]]
+name = "order_quads_p5"
+quantity = "observed L1 density order, TENO-E 5, quads, 112 to 224 cells per side"
+min = 4.85
+max = 5.3
+
+[[case.metric]]
+name = "order_quads_p6"
+quantity = "observed L1 density order, TENO-E 6, quads, 112 to 224 cells per side"
+min = 5.85
+max = 6.3
+
+[[case.metric]]
+name = "order_triangles_p3"
+quantity = "observed L1 density order, TENO-E 3, triangles, 112 to 224 cells per side"
+min = 2.85
+max = 3.3
+
+[[case.metric]]
+name = "order_triangles_p4"
+quantity = "observed L1 density order, TENO-E 4, triangles, 112 to 224 cells per side"
+min = 3.85
+max = 4.3
+
+[[case.metric]]
+name = "order_triangles_p5"
+quantity = "observed L1 density order, TENO-E 5, triangles, 112 to 224 cells per side"
+min = 4.85
+max = 5.3
+
+[[case.metric]]
+name = "order_triangles_p6"
+quantity = "observed L1 density order, TENO-E 6, triangles, 112 to 224 cells per side"
+min = 5.85
+max = 6.3
+
+[case.reduced]
+cost = "about a minute on 2 CPU threads"
+cpu_minutes = 3
+post = [["convergence_periodic.py", "--reduced"]]
+
+[[case.reduced.metric]]
+name = "order_quads_p3"
+quantity = "observed L1 density order, TENO-E 3, quads, 56 to 112 cells per side (pre-asymptotic)"
+min = 2.25
+max = 3.5
+
+[[case.reduced.metric]]
+name = "order_quads_p4"
+quantity = "observed L1 density order, TENO-E 4, quads, 56 to 112 cells per side (pre-asymptotic)"
+min = 3.25
+max = 4.5
+
+[[case.reduced.metric]]
+name = "order_quads_p5"
+quantity = "observed L1 density order, TENO-E 5, quads, 56 to 112 cells per side (pre-asymptotic)"
+min = 4.25
+max = 5.5
+
+[[case.reduced.metric]]
+name = "order_quads_p6"
+quantity = "observed L1 density order, TENO-E 6, quads, 56 to 112 cells per side (pre-asymptotic)"
+min = 5.25
+max = 6.5
+
+[[case.reduced.metric]]
+name = "order_triangles_p3"
+quantity = "observed L1 density order, TENO-E 3, triangles, 56 to 112 cells per side (pre-asymptotic)"
+min = 2.25
+max = 3.5
+
+[[case.reduced.metric]]
+name = "order_triangles_p4"
+quantity = "observed L1 density order, TENO-E 4, triangles, 56 to 112 cells per side (pre-asymptotic)"
+min = 3.25
+max = 4.5
+
+[[case.reduced.metric]]
+name = "order_triangles_p5"
+quantity = "observed L1 density order, TENO-E 5, triangles, 56 to 112 cells per side (pre-asymptotic)"
+min = 4.25
+max = 5.5
+
+[[case.reduced.metric]]
+name = "order_triangles_p6"
+quantity = "observed L1 density order, TENO-E 6, triangles, 56 to 112 cells per side (pre-asymptotic)"
+min = 5.25
+max = 6.5

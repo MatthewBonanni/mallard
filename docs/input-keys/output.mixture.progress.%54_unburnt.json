@@ -1,8 +1,10 @@
 {
+ "description": "Temperatures of the unburnt and burnt gas, from which the progress variable is the reduced temperature",
  "dimension": "temperature (K)",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#outputmixture",
  "required": true,
  "set_in": [
   "examples/flame_turbulence/input.toml"

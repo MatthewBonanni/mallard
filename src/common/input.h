@@ -66,7 +66,9 @@ class InputTable : public std::map<K, V> {
             std::set<K> keys;
             std::map<K, KeyUse> uses;
             std::set<K> optional;
+            std::set<K> not_applicable;
             bool all = false;
+            bool inspected = false;  // its entries were read without lookups (entries())
         };
 
         using Base::Base;
@@ -89,14 +91,54 @@ class InputTable : public std::map<K, V> {
         auto begin() const { lookups->all = true; return Base::begin(); }
         auto cbegin() const { lookups->all = true; return Base::cbegin(); }
 
-        /** @brief The entries, without counting them as read. */
-        const Base & entries() const { return *this; }
-        Base & entries() { return *this; }
+        /** @brief The entries, without counting them as read; the table is recorded as inspected. */
+        const Base & entries() const { lookups->inspected = true; return *this; }
+        Base & entries() { lookups->inspected = true; return *this; }
+        /** @brief The entries, with nothing recorded at all. */
+        const Base & unobserved() const { return *this; }
         const Lookups & lookups_made() const { return *lookups; }
+        /**
+         * @brief Sets the table's lookups aside, all but which keys are optional, and records anew: what reads it
+         *        next is then what read it alone (mallard session's setup stages). @return the lookups set aside
+         */
+        Lookups set_aside_lookups() const {
+            Lookups aside = *lookups;
+            lookups->keys.clear();
+            lookups->uses.clear();
+            lookups->all = false;
+            lookups->inspected = false;
+            return aside;
+        }
+        /** @brief Puts lookups set aside back, with the ones made since after them. */
+        void restore_lookups(const Lookups & aside) const {
+            const Lookups since = *lookups;
+            *lookups = aside;
+            merge_lookups(since);
+        }
+        /** @brief Adds lookups made elsewhere to this table's, as if they had been made on it. */
+        void merge_lookups(const Lookups & more) const {
+            lookups->keys.insert(more.keys.begin(), more.keys.end());
+            for (const auto & [k, use] : more.uses) lookups->uses[k] = use;
+            lookups->optional.insert(more.optional.begin(), more.optional.end());
+            lookups->all = lookups->all || more.all;
+            lookups->inspected = lookups->inspected || more.inspected;
+        }
         void record_use(const K & k, KeyUse use) const {
+            if (lookups->not_applicable.contains(k)) return;
             note(k);
             if (lookups->optional.contains(k)) use.required = false;
             lookups->uses[k] = std::move(use);
+        }
+        /**
+         * @brief Keys that don't apply to this table (those of other types of a [[boundaries]] entry): their
+         *        lookups, made and to come, are not recorded, so the key catalog leaves them out.
+         */
+        void not_applicable(const std::vector<K> & keys) const {
+            for (const K & k : keys) {
+                lookups->not_applicable.insert(k);
+                lookups->keys.erase(k);
+                lookups->uses.erase(k);
+            }
         }
         void forget_lookups() { lookups = std::make_shared<Lookups>(); }
         /** @brief Where the table is in its input file ("boundaries[2]"), empty for the root or a table the program made. */
@@ -104,7 +146,9 @@ class InputTable : public std::map<K, V> {
         void set_path(std::string path) { path_ = std::move(path); }
 
     private:
-        void note(const K & k) const { lookups->keys.insert(k); }
+        void note(const K & k) const {
+            if (!lookups->not_applicable.contains(k)) lookups->keys.insert(k);
+        }
 
         std::shared_ptr<Lookups> lookups = std::make_shared<Lookups>();
         std::string path_;
@@ -135,6 +179,9 @@ Input parse_input(const std::string & filename);
 /** @brief Parse TOML text, with no key counted as read. */
 Input parse_input_string(const std::string & text, const std::string & name = "input");
 
+/** @brief A copy of an input whose reads (e.g. formatting it) do not count as reads of the original. */
+Input unrecorded(Input value);
+
 /**
  * @brief A problem with one key of the input, as normal runs and --check report
  *        it: what is wrong, where, what the key takes, what to do about it, and
@@ -159,6 +206,20 @@ struct Diagnostic {
  *        the setup looked up, at the same level or (exact name) elsewhere.
  */
 std::vector<Diagnostic> unused_keys(const Input & input);
+
+/** @brief A key path from its file name in the key catalog, which percent-encodes it (tools/dev/input_catalog.py). */
+std::string catalog_key_of_file(const std::string & stem);
+
+/** @brief The key paths of the key catalog (docs/input-keys/: no indices, regions.<name>); empty if not found. */
+const std::set<std::string> & catalog_keys();
+
+/**
+ * @brief The keys of the input unknown to Mallard, for a setup that stopped before it read them all: keys setup did
+ *        not read, also within tables it did not read, that are not in catalog, named like no part of its keys nor
+ *        any key setup looked up, and not in a table of species or data columns (X, Y, rhoY, lewis, units). None if
+ *        catalog is empty.
+ */
+std::vector<Diagnostic> unknown_keys(const Input & input, const std::set<std::string> & catalog);
 
 /** @brief "line 12: mesh.Nxx (did you mean mesh.Nx?)". */
 std::string describe(const Diagnostic & key);
@@ -260,6 +321,18 @@ void record_expression(const std::string & key, const std::vector<std::string> &
 /** @brief Record variables of expressions that the case defines (of its species, of its data), not every case has. */
 void record_case_variables(const std::vector<std::string> & names);
 
+/** @brief Record when a key applies, where setup reads it only then ("3D", "type = \"farfield\""), by its path. */
+void record_when(const std::string & key, const std::string & when);
+
+/** @brief A default that depends on another key's value: that key's path, and the default (as TOML) for each value. */
+struct DefaultBy {
+    std::string key;
+    std::map<std::string, std::string> defaults;
+};
+
+/** @brief Record that a key's default depends on another key's value (les.C on les.model), by its path. */
+void record_default_by(const std::string & key, DefaultBy by);
+
 /** @brief A key setup looked up, as the accessors recorded it, and the value the run used. */
 struct KeyRecord {
     std::string path;                 // "boundaries[0].p"
@@ -267,8 +340,11 @@ struct KeyRecord {
     std::vector<std::string> values;  // accepted values, if a closed set
     std::vector<std::string> expression;      // the variables of an expression it takes, if it takes one
     std::vector<std::string> case_variables;  // those of them the case defines (record_case_variables)
+    std::string when;                 // when it applies (record_when), or empty
+    DefaultBy default_by;             // the default for each value of another key (record_default_by), or no key
     bool set = false;                 // in the input, or written into it by the program (a preset, --restart)
     bool by_name = true;              // looked up by its name, not only read by iterating its table
+    bool iterated = false;            // a table whose entries setup iterated
     std::string value;                // as TOML: the input's (in the key's plain units) or the default; empty
                                       // for a table, an array of tables, or a key with neither
 };
@@ -552,6 +628,14 @@ inline double find_double_or(const Input & v, const std::string & key, const Dim
     return value ? as_double(*value, input_detail::path_of(v, key), dimension) : fallback;
 }
 
+/** @brief An optional double-precision key with no default; `unset` says what absence means (see find_optional). */
+inline std::optional<double> find_double_optional(const Input & v, const std::string & key, const Dimension & dimension,
+                                                  const std::string & unset) {
+    const Input * value = input_detail::lookup(input_detail::holder(v, key), key, {"number", dimension, "", false, unset});
+    if (!value) return std::nullopt;
+    return as_double(*value, input_detail::path_of(v, key), dimension);
+}
+
 inline rtype find_real(const Input & v, const std::string & key, const Dimension & dimension) {
     const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
                                                input_detail::real_use("number", dimension, "", true));
@@ -607,6 +691,17 @@ inline std::vector<rtype> as_real_vector(const Input & v, const std::string & ke
     return out;
 }
 
+inline std::vector<double> find_double_vector(const Input & v, const std::string & key, const Dimension & dimension) {
+    const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
+                                               input_detail::real_use("array", dimension, "", true));
+    const std::string name = input_detail::path_of(v, key);
+    if (!value) throw missing_key(v, name);
+    if (!value->is_array()) throw input_detail::wrong_type(*value, name, "an array of numbers", 0, 0);
+    std::vector<double> out;
+    for (const auto & item : value->as_array()) out.push_back(as_double(item, name, dimension));
+    return out;
+}
+
 inline std::vector<rtype> find_real_vector(const Input & v, const std::string & key, const Dimension & dimension) {
     const Input * value = input_detail::lookup(input_detail::holder(v, key), key,
                                                input_detail::real_use("array", dimension, "", true));
@@ -622,6 +717,22 @@ inline std::vector<rtype> find_real_vector(const Input & v, const std::string & 
     const std::string name = input_detail::path_of(v, table + "." + key);
     if (!value) throw missing_key(t ? *t : v, name);
     return as_real_vector(*value, name, dimension);
+}
+
+inline std::vector<double> as_double_vector(const Input & v, const std::string & key, const Dimension & dimension) {
+    if (!v.is_array()) throw input_detail::wrong_type(v, key, "an array of numbers", 0, 0);
+    std::vector<double> out;
+    for (const auto & item : v.as_array()) out.push_back(as_double(item, key, dimension));
+    return out;
+}
+
+inline std::vector<double> find_double_vector(const Input & v, const std::string & table, const std::string & key,
+                                              const Dimension & dimension) {
+    const Input * t = input_detail::holder(v, table, key);
+    const Input * value = input_detail::lookup(t, key, input_detail::real_use("array", dimension, "", true));
+    const std::string name = input_detail::path_of(v, table + "." + key);
+    if (!value) throw missing_key(t ? *t : v, name);
+    return as_double_vector(*value, name, dimension);
 }
 
 #endif // INPUT_H

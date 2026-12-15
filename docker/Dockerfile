@@ -2,7 +2,7 @@
 #
 #   docker build -f docker/Dockerfile -t mallard .
 #
-# from a checkout with the Kokkos and toml11 submodules.
+# from a checkout; the build downloads Kokkos, CGNS and Mallard's other libraries.
 FROM ubuntu:26.04 AS build
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         build-essential cmake git ca-certificates libopenmpi-dev openmpi-bin libhdf5-openmpi-dev zlib1g-dev libtbb-dev \
@@ -21,7 +21,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
         libgomp1 openmpi-bin libopenmpi40 libhdf5-openmpi-310 libtbb12 \
         python3 python3-numpy python3-scipy python3-matplotlib python3-h5py openssh-client openssh-server \
     && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
-# Mallard's executables only, not the bundled Kokkos's tools
+# Mallard's executables only, not the tools of the Kokkos built with them
 COPY --from=build /opt/mallard/bin/mallard* /opt/mallard/bin/
 COPY --from=build /opt/mallard/share /opt/mallard/share
 # The Python package mallard in the image's Python, and the reader library it loads

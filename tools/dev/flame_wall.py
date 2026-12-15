@@ -5,7 +5,8 @@
     python tools/dev/flame_wall.py analyze RUN_DIR [RUN_DIR ...]
 
 setup computes the H2/air flame (mechanisms/h2o2.yaml, mixture-averaged
-transport, 300 K, 1 atm) with Cantera's FreeFlame and writes RUN_DIR/input.toml
+transport, 300 K, 1 atm) with Cantera's FreeFlame on a converged grid
+(tools/setup/flame_reference.py's converge()) and writes RUN_DIR/input.toml
 and RUN_DIR/flame.restart: a 1D strip with an isothermal wall at x = 0, fresh
 gas at rest between the wall and the flame (its steepest temperature gradient
 --gap from the wall) and burnt gas moving away from it to a pressure outlet
@@ -33,9 +34,13 @@ import argparse
 import json
 import os
 import struct
+import sys
 
 import cantera as ct
 import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../setup"))
+from flame_reference import converge  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MECH = os.path.join(ROOT, "mechanisms", "h2o2.yaml")
@@ -50,16 +55,13 @@ def flame(phi, soret):
     gas.TP = T_U, P
     f = ct.FreeFlame(gas, width=0.02)
     f.soret_enabled = soret
-    f.set_refine_criteria(ratio=2.0, slope=0.02, curve=0.02, prune=0.002)
-    f.solve(loglevel=0, auto=True)
-    return f
+    return converge(f)
 
 
 def setup(args):
-    f = flame(args.phi, args.soret)
+    f, S_L = flame(args.phi, args.soret)
     gas = f.gas
-    x, u, T, rho, Y = f.grid, f.velocity, f.T, f.density, f.Y.T
-    S_L = u[0]
+    x, u, T, rho, Y = f.grid, f.velocity * S_L / f.velocity[0], f.T, f.density, f.Y.T
     dTdx = np.gradient(T, x)
     i_f = np.argmax(dTdx)
     delta_T = (T[-1] - T[0]) / dTdx[i_f]

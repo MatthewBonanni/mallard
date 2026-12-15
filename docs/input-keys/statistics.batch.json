@@ -1,9 +1,11 @@
 {
+ "description": "Confidence intervals of the averages by batch means: the duration of a batch (time), at least 10 integrated autocorrelation times; default none (no intervals)",
  "dimension": "time (s)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#statistics",
  "set_in": [
   "tools/dev/catalog_inputs/2d/statistics.toml"
  ],

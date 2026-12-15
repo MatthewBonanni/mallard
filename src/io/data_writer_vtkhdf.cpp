@@ -20,6 +20,7 @@
 #include <mutex>
 #include <regex>
 #include <sstream>
+#include <tuple>
 
 #include "comm.h"
 #include "common_io.h"
@@ -28,6 +29,7 @@
 #include "hdf5_util.h"
 #include "json.h"
 #include "lagrange.h"
+#include "node_projection.h"
 #include "provenance.h"
 
 namespace {
@@ -38,9 +40,12 @@ bool kept_on_resume(double t_entry, rtype t) {
 
 } // namespace
 
-void DataWriter::write_vtkhdf_series(const Index & list) const {
-    std::ofstream out(partial_name(prefix + ".vtkhdf.series"));
-    if (!out.good()) throw std::runtime_error("DataWriter: Could not open file: " + prefix + ".vtkhdf.series.");
+void DataWriter::write_vtkhdf_series(const Index & list) const { write_series_index(prefix, list); }
+
+void DataWriter::write_series_index(const std::string & file_prefix, const Index & list) {
+    const std::string index = file_prefix + ".vtkhdf.series";
+    std::ofstream out(partial_name(index));
+    if (!out.good()) throw std::runtime_error("DataWriter: Could not open file: " + index + ".");
     out << std::setprecision(std::numeric_limits<double>::max_digits10);
     out << "{\n  \"file-series-version\": \"1.0\",\n  \"files\": [\n";
     for (size_t i = 0; i < list.size(); i++) {
@@ -51,46 +56,59 @@ void DataWriter::write_vtkhdf_series(const Index & list) const {
     }
     out << "  ]\n}\n";
     out.close();
-    if (!out) throw cannot_write("the VTKHDF series index", prefix + ".vtkhdf.series");
-    publish_file("the VTKHDF series index", prefix + ".vtkhdf.series");
+    if (!out) throw cannot_write("the VTKHDF series index", index);
+    publish_file("the VTKHDF series index", index);
 }
 
-void DataWriter::resume_vtkhdf(rtype t) {
-    if (!one_file) {
-        // Keep the snapshots of the previous run's index up to the restart time
-        std::ifstream in(prefix + ".vtkhdf.series");
-        if (!in.good()) return;
-        const std::filesystem::path dir = std::filesystem::path(prefix).parent_path();
-        try {
-            const json::Value index = json::parse(std::string(std::istreambuf_iterator<char>(in), {}));
-            for (const auto & e : index["files"].array) {
-                const double t_entry = e["time"].number;
-                const json::Value * step = e.find("step");
-                if (kept_on_resume(t_entry, t)) {
-                    history.push_back({t_entry, step ? static_cast<int64_t>(step->number) : -1,
-                                       (dir / e["name"].string).string()});
-                }
+DataWriter::Index DataWriter::kept_series(const std::string & file_prefix, rtype t) {
+    Index kept;
+    std::ifstream in(file_prefix + ".vtkhdf.series");
+    if (!in.good()) return kept;
+    const std::filesystem::path dir = std::filesystem::path(file_prefix).parent_path();
+    try {
+        const json::Value index = json::parse(std::string(std::istreambuf_iterator<char>(in), {}));
+        for (const auto & e : index["files"].array) {
+            const double t_entry = e["time"].number;
+            const json::Value * step = e.find("step");
+            if (kept_on_resume(t_entry, t)) {
+                kept.push_back({t_entry, step ? static_cast<int64_t>(step->number) : -1, (dir / e["name"].string).string()});
             }
-        } catch (const std::exception & error) {
-            throw std::runtime_error("DataWriter: " + prefix + ".vtkhdf.series is not a series index: " + error.what());
         }
-        return;
+    } catch (const std::exception & error) {
+        throw std::runtime_error("DataWriter: " + file_prefix + ".vtkhdf.series is not a series index: " + error.what());
     }
-    // Rank 0 keeps the series' snapshots up to the restart time (renaming a series in one file of Mallard 0.11
-    // and earlier, which it continues), and every rank numbers on from their count
-    series_steps.clear();
-    vtkhdf_mesh_ready = false;
-    vtkhdf_reuse_mesh = std::filesystem::exists(vtkhdf_mesh_file());
+    return kept;
+}
+
+std::optional<FieldDescription> particle_field_description(const std::string & name) {
+    if (name == "V" || name == "V_X" || name == "V_Y" || name == "V_Z") {
+        return FieldDescription{dim::velocity, "particle velocity", "", ""};
+    }
+    if (name == "T_P") return FieldDescription{dim::temperature, "particle temperature", "", ""};
+    if (name == "D_P") return FieldDescription{dim::length, "particle diameter", "", ""};
+    if (name == "M_P") return FieldDescription{dim::of(1, 0, 0), "droplet mass", "", ""};
+    if (name == "ID") return FieldDescription{dim::none, "particle id", "", ""};
+    for (const char * gas : {"RHO", "U", "U_X", "U_Y", "U_Z", "P", "T"}) {
+        if (name == gas) return field_units::find(name);
+    }
+    return std::nullopt;
+}
+
+DataWriter::Index DataWriter::resume_index(const std::string & index, rtype t, const std::string & legacy,
+                                           const std::string & block, bool first,
+                                           std::vector<vtkhdf_series::Step> & steps) const {
+    // Rank 0 keeps the series' snapshots up to the restart time, and every rank numbers on from their count
+    steps.clear();
     std::string kept, error;
     if (comm::is_root()) {
         try {
-            series_steps = vtkhdf_series::resume(prefix + ".vtkhdf", double(t), prefix + "_legacy.vtkhdf");
+            steps = vtkhdf_series::resume(index, double(t), legacy, block, first);
         } catch (const std::exception & e) {
             error = e.what();
         }
         std::ostringstream out;
         out << std::setprecision(std::numeric_limits<double>::max_digits10);
-        for (const auto & s : series_steps) {
+        for (const auto & s : steps) {
             const auto step = s.values.find("FieldData/STEP");
             out << s.t << " " << (step == s.values.end() ? int64_t(-1) : int64_t(step->second)) << " " << s.file << "\n";
         }
@@ -101,14 +119,42 @@ void DataWriter::resume_vtkhdf(rtype t) {
         error = comm::broadcast(error);
         kept = comm::broadcast(kept);
     }
-    if (!error.empty()) throw std::runtime_error("DataWriter: continuing " + prefix + ".vtkhdf: " + error);
-    const std::filesystem::path dir = std::filesystem::path(prefix).parent_path();
+    if (!error.empty()) throw std::runtime_error("DataWriter: continuing " + index + ": " + error);
+    const std::filesystem::path dir = std::filesystem::path(index).parent_path();
     std::istringstream in(kept);
+    Index out;
     IndexEntry e;
     while (in >> e.t >> e.step && in.get() && std::getline(in, e.file)) {
         e.file = (dir / e.file).string();
-        history.push_back(e);
+        out.push_back(e);
     }
+    return out;
+}
+
+void DataWriter::resume_particles(rtype t) {
+    particles->series_steps.clear();
+    particles->history.clear();
+    if (!one_file) {
+        particles->history = kept_series(particles->prefix, t);
+    } else if (combined) {
+        particles->history = resume_index(prefix + ".vtkhdf", t, "", PARTICLE_BLOCK, false, particles->series_steps);
+    } else {
+        particles->history = resume_index(particles->prefix + ".vtkhdf", t, particles->prefix + "_legacy.vtkhdf", "",
+                                          true, particles->series_steps);
+    }
+}
+
+void DataWriter::resume_vtkhdf(rtype t) {
+    if (!one_file) {
+        // Keep the snapshots of the previous run's index up to the restart time
+        history = kept_series(prefix, t);
+        return;
+    }
+    // A series in one file of Mallard 0.11 and earlier is renamed, and continued
+    vtkhdf_mesh_ready = false;
+    vtkhdf_reuse_mesh = std::filesystem::exists(vtkhdf_mesh_file());
+    history = resume_index(prefix + ".vtkhdf", t, prefix + "_legacy.vtkhdf", combined ? MESH_BLOCK : "", true,
+                           series_steps);
 }
 
 #ifdef Mallard_HAS_HDF5
@@ -179,6 +225,7 @@ void DataWriter::build_vtkhdf_cells() {
     std::vector<uint64_t> ids(n_out), offsets{0}, records;
     std::vector<bool> used(mesh->n_nodes, false);
     std::vector<uint32_t> corners;
+    vtkhdf.extra_corners.assign(n_out, {});
     for (uint32_t j = 0; j < n_out; j++) {
         const uint32_t i = subset ? subset_cells[j] : j;
         ids[j] = subset ? subset_ids[j] : mesh->h_global_cell(i);
@@ -194,6 +241,12 @@ void DataWriter::build_vtkhdf_cells() {
         records.push_back(n);
         for (uint32_t node : corners) records.push_back(global_node(node));
         records.push_back(extra.size());
+        if (curved) {
+            for (const std::vector<uint8_t> & amid : lagrange::quadratic_corners(n)) {
+                vtkhdf.extra_corners[j].push_back(static_cast<uint32_t>(amid.size()));
+                for (const uint8_t k : amid) vtkhdf.extra_corners[j].push_back(corners[k]);
+            }
+        }
         for (const Vec3 & x : extra) {
             for (double v : x) records.push_back(std::bit_cast<uint64_t>(v));
         }
@@ -215,12 +268,14 @@ void DataWriter::build_vtkhdf_cells() {
     // Points: the mesh's nodes, then the quadratic nodes in the order of their cells
     std::vector<uint64_t> point_ids;
     std::vector<rtype> coords;
+    VtkhdfMesh & m = vtkhdf;
+    m.nodes.clear();
     for (uint32_t n = 0; n < mesh->n_nodes; n++) {
         if (!used[n]) continue;
+        m.nodes.push_back(n);
         point_ids.push_back(global_node(n));
         for (uint32_t i = 0; i < 3; i++) coords.push_back(i < N_DIM ? mesh->h_node_coords(n, i) : rtype(0));
     }
-    VtkhdfMesh & m = vtkhdf;
     m.connectivity.clear();
     m.offsets.clear();
     m.types.clear();
@@ -245,10 +300,28 @@ void DataWriter::build_vtkhdf_cells() {
     m.n_points = n_nodes + extra_total;
     m.first_cell = vtkhdf.order.first();
     m.first_id = id_first;
-    const GlobalOrder point_order(point_ids, m.n_points, distributed);
-    m.points = point_order.gather<rtype>(coords, 3);
-    m.first_point = point_order.first();
+    m.point_order = GlobalOrder(point_ids, m.n_points, distributed);
+    m.points = m.point_order.gather<rtype>(coords, 3);
+    m.first_point = m.point_order.first();
     m.built = true;
+}
+
+void DataWriter::append_quadratic_nodes(const Field & field, const std::vector<rtype> & local,
+                                        std::vector<rtype> & out) const {
+    const uint32_t n_comp = field.n_vtk_components();
+    std::vector<uint64_t> offsets{0}, bits;
+    for (const std::vector<uint32_t> & cell : vtkhdf.extra_corners) {
+        for (size_t i = 0; i < cell.size(); i += 1 + cell[i]) {
+            for (uint32_t k = 0; k < n_comp; k++) {
+                double sum = 0.0;
+                for (uint32_t j = 1; j <= cell[i]; j++) sum += double(local[size_t(cell[i + j]) * n_comp + k]);
+                bits.push_back(std::bit_cast<uint64_t>(sum / double(cell[i])));
+            }
+        }
+        offsets.push_back(bits.size());
+    }
+    const auto [block_offsets, block] = vtkhdf.order.gather_csr(offsets, bits);
+    for (const uint64_t b : block) out.push_back(static_cast<rtype>(std::bit_cast<double>(b)));
 }
 
 namespace {
@@ -265,7 +338,8 @@ std::vector<uint64_t> as_bits(const rtype * values, size_t n) {
 void DataWriter::build_vtkhdf_view() {
     const bool distributed = mesh->n_global_cells > 0;
     const uint32_t n_out = mesh->n_owned();
-    // Each cell's record: its Lagrange cells' count, their types and node counts, then their nodes' coordinates as raw bits
+    // Each cell's record: its Lagrange cells' count, their types and node counts, then their nodes' coordinates as
+    // raw bits, or welded, their points' global ids
     std::vector<uint64_t> ids(n_out), offsets{0}, records;
     for (uint32_t k = 0; k < n_out; k++) {
         ids[k] = mesh->h_global_cell(owned_by_id[k]);
@@ -275,9 +349,13 @@ void DataWriter::build_vtkhdf_view() {
             records.push_back(view->types[e]);
             records.push_back(view->first_node[e + 1] - view->first_node[e]);
         }
-        const std::vector<uint64_t> bits = as_bits(view->points.data() + 3 * view->first_node[e0],
-                                                   3 * (view->first_node[e1] - view->first_node[e0]));
-        records.insert(records.end(), bits.begin(), bits.end());
+        const uint64_t n0 = view->first_node[e0], n1 = view->first_node[e1];
+        if (welded) {
+            for (uint64_t n = n0; n < n1; n++) records.push_back(view->welded.ids[view->welded.point_of[n]]);
+        } else {
+            const std::vector<uint64_t> bits = as_bits(view->points.data() + 3 * n0, 3 * (n1 - n0));
+            records.insert(records.end(), bits.begin(), bits.end());
+        }
         offsets.push_back(records.size());
     }
     VtkhdfMesh & m = vtkhdf;
@@ -306,10 +384,13 @@ void DataWriter::build_vtkhdf_view() {
             const uint64_t n = r[2 + 2 * e];
             m.types.push_back(static_cast<uint8_t>(r[1 + 2 * e]));
             m.offsets.push_back(at);
-            for (uint64_t k = 0; k < n; k++) m.connectivity.push_back(at + static_cast<int64_t>(k));
+            for (uint64_t k = 0; k < n; k++) {
+                m.connectivity.push_back(welded ? static_cast<int64_t>(coords[n_cell_points + k]) : at + static_cast<int64_t>(k));
+            }
             at += static_cast<int64_t>(n);
             n_cell_points += n;
         }
+        if (welded) continue;
         for (uint64_t i = 0; i < 3 * n_cell_points; i++) m.points.push_back(static_cast<rtype>(std::bit_cast<double>(coords[i])));
     }
     const auto [first_cell, n_cells] = scan(m.types.size(), distributed);
@@ -318,6 +399,12 @@ void DataWriter::build_vtkhdf_view() {
     m.n_ids = m.n_points = total;
     m.first_cell = first_cell;
     m.first_id = m.first_point = first;
+    if (welded) {
+        m.point_order = GlobalOrder(view->welded.ids, view->welded.n_global, distributed);
+        m.points = m.point_order.gather<rtype>(view->welded.points, 3);
+        m.n_points = view->welded.n_global;
+        m.first_point = m.point_order.first();
+    }
     m.built = true;
 }
 
@@ -349,7 +436,7 @@ void DataWriter::write_vtkhdf(const std::string & filename, const Block & snapsh
         try {
             Handle root(H5Gopen2(file, "/", H5P_DEFAULT), H5Gclose, "H5Gopen2");
             write_strings_attribute(root, provenance::ATTRIBUTE, {provenance});
-            write_int_attribute(root, "version", static_cast<int>(file_format::VTKHDF_OUTPUT.version));
+            write_int_attribute(root, "version", static_cast<int>(VTKHDF_MESH_VERSION));
             Handle top(H5Gcreate2(file, "VTKHDF", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT), H5Gclose, "creating VTKHDF");
             write_array_attribute(top, "Version", VTKHDF_VERSION);
             write_string_scalar_attribute(top, "Type", "UnstructuredGrid");
@@ -416,6 +503,10 @@ void DataWriter::write_vtkhdf(const std::string & filename, const Block & snapsh
     }
 
     Handle file(create(filename), H5Fclose, "creating " + filename);
+    if (!snapshot.continuity.empty()) {
+        Handle root(H5Gopen2(file, "/", H5P_DEFAULT), H5Gclose, "H5Gopen2");
+        write_strings_attribute(root, continuity::KEY.c_str(), {snapshot.continuity});
+    }
     Handle top(H5Gopen2(file, "VTKHDF", H5P_DEFAULT), H5Gclose, "opening VTKHDF");
     write_mesh(top, linked);
     {
@@ -462,19 +553,97 @@ void DataWriter::write_vtkhdf(const std::string & filename, const Block & snapsh
     Handle point_data(H5Gopen2(top, "PointData", H5P_DEFAULT), H5Gclose, "opening PointData");
     for (size_t f = 0; f < node_fields.size(); f++) {
         const Field & field = node_fields[f];
-        const uint32_t n_comp = LagrangeView::components(field.name);
-        local = values[fields.size() + f];
+        const uint32_t n_comp = node_components(field);
+        local = nodes ? at_nodes(field, values[fields.size() + f], m.nodes) : values[fields.size() + f];
+        if (nodes && mesh->curved_geometry) append_quadratic_nodes(field, values[fields.size() + f], local);
         if (relative_error > 0.0) compression::round_to_relative_error(local, relative_error);
-        std::vector<uint64_t> offsets(view->first_entry.size());
-        for (size_t k = 0; k < offsets.size(); k++) offsets[k] = view->first_node[view->first_entry[k]] * n_comp;
-        const auto [block_offsets, bits] = m.order.gather_csr(offsets, as_bits(local.data(), local.size()));
-        std::vector<rtype> block(bits.size());
-        for (size_t i = 0; i < bits.size(); i++) block[i] = static_cast<rtype>(std::bit_cast<double>(bits[i]));
+        std::vector<rtype> block;
+        if (nodes || welded) {
+            block = m.point_order.gather<rtype>(local, n_comp);
+        } else {
+            std::vector<uint64_t> offsets(view->first_entry.size());
+            for (size_t k = 0; k < offsets.size(); k++) offsets[k] = view->first_node[view->first_entry[k]] * n_comp;
+            const auto [block_offsets, bits] = m.order.gather_csr(offsets, as_bits(local.data(), local.size()));
+            block.resize(bits.size());
+            for (size_t i = 0; i < bits.size(); i++) block[i] = static_cast<rtype>(std::bit_cast<double>(bits[i]));
+        }
         write_dataset(point_data, field.name.c_str(), m.n_points, int(n_comp), m.first_point, block.size() / n_comp,
                       block.data(), dxpl, deflate, serial, io_threads);
         annotate(point_data, field.name, field.description);
         snapshot_block::Field point{field.name, "", "", "", 0.0, snapshot_block::value::POINT_VALUE, {}};
         if (snapshot_blocks) h5::cell_methods(point_data, field.name, snapshot_block::cell_methods(point));
+    }
+}
+
+void DataWriter::write_particles(const std::string & filename, const Block & block, const ParticleCloud & cloud) {
+    const std::lock_guard<std::mutex> lock(h5::mutex());
+    const bool distributed = mesh->n_global_cells > 0;
+    const bool serial = !distributed;
+    const uint64_t mine = first_rank(distributed) ? 1 : 0;
+    const uint64_t n = cloud.id.size();
+    const auto [first, total] = scan(n, distributed);
+    const std::string & provenance = provenance::json();
+    Handle fapl(file_access(distributed), H5Pclose, "H5Pcreate");
+    Handle dxpl(transfer(distributed), H5Pclose, "H5Pcreate");
+    Handle fcpl(file_creation(fapl, provenance.size()), H5Pclose, "H5Pcreate");
+    Handle file(H5Fcreate(partial_name(filename).c_str(), H5F_ACC_TRUNC, fcpl, fapl), H5Fclose, "creating " + filename);
+    {
+        Handle root(H5Gopen2(file, "/", H5P_DEFAULT), H5Gclose, "opening /");
+        write_strings_attribute(root, provenance::ATTRIBUTE, {provenance});
+        write_int_attribute(root, "version", static_cast<int>(file_format::PARTICLE_OUTPUT.version));
+        write_string_scalar_attribute(root, "content", "particles");
+    }
+    Handle top(H5Gcreate2(file, "VTKHDF", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT), H5Gclose, "creating VTKHDF");
+    write_array_attribute(top, "Version", VTKHDF_VERSION);
+    write_string_scalar_attribute(top, "Type", "PolyData");
+    {
+        Handle field_data(H5Gcreate2(top, "FieldData", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT), H5Gclose, "FieldData");
+        put_rows(field_data, "TIME", 1, 1, 0, mine, &block.time, dxpl);
+        annotate(field_data, "TIME", FieldDescription{dim::time, "time", "time", ""});
+        put_rows(field_data, "STEP", 1, 1, 0, mine, &block.step, dxpl);
+        annotate(field_data, "STEP", FieldDescription{dim::none, "time step number", "", ""});
+        const std::string text = block.json();
+        put_string_row(file, snapshot_block::DATASET, 1, 0, mine, text, snapshot_block::dataset_width(text.size()), dxpl);
+    }
+    // One vertex per particle, each rank's after the lower ranks'
+    write_count(top, "NumberOfPoints", total, dxpl, distributed);
+    write_dataset(top, "Points", total, 3, first, n, cloud.x.data(), dxpl, false, serial, io_threads);
+    annotate(top, "Points", FieldDescription{dim::length, "particle positions", "", ""});
+    for (const char * kind : {"Vertices", "Lines", "Polygons", "Strips"}) {
+        Handle group(H5Gcreate2(top, kind, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT), H5Gclose, kind);
+        const bool vertices = std::string(kind) == "Vertices";
+        const uint64_t n_cells = vertices ? total : 0, mine_cells = vertices ? n : 0;
+        write_count(group, "NumberOfCells", n_cells, dxpl, distributed);
+        write_count(group, "NumberOfConnectivityIds", n_cells, dxpl, distributed);
+        // The offsets have one more row than the cells: the last rank writes it
+        std::vector<int64_t> offsets, connectivity;
+        for (uint64_t p = 0; p < mine_cells; p++) offsets.push_back(static_cast<int64_t>(first + p));
+        connectivity = offsets;
+        if (last_rank(distributed)) offsets.push_back(static_cast<int64_t>(n_cells));
+        write_dataset(group, "Offsets", n_cells + 1, 1, vertices ? first : 0, offsets.size(), offsets.data(), dxpl,
+                      false, serial, io_threads);
+        write_dataset(group, "Connectivity", n_cells, 1, vertices ? first : 0, connectivity.size(), connectivity.data(),
+                      dxpl, false, serial, io_threads);
+    }
+    Handle cell_data(H5Gcreate2(top, "CellData", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT), H5Gclose, "CellData");
+    Handle point_data(H5Gcreate2(top, "PointData", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT), H5Gclose, "PointData");
+    const std::vector<int64_t> ids(cloud.id.begin(), cloud.id.end());
+    write_dataset(point_data, "ID", total, 1, first, n, ids.data(), dxpl, false, serial, io_threads);
+    annotate(point_data, "ID", *particle_field_description("ID"));
+    const size_t n_columns = n > 0 ? cloud.values.size() / n : 0;
+    std::vector<double> column;
+    for (const auto & field : particles->fields) {
+        const uint32_t n_comp = field.n_components == 1 ? 1 : 3;
+        column.assign(n * n_comp, 0.0);
+        for (uint64_t p = 0; p < n; p++) {
+            for (uint32_t c = 0; c < field.n_components; c++) {
+                column[p * n_comp + c] = cloud.values[p * n_columns + field.first + c];
+            }
+        }
+        write_dataset(point_data, field.name.c_str(), total, static_cast<int>(n_comp), first, n, column.data(), dxpl,
+                      false, serial, io_threads);
+        if (const auto d = particle_field_description(field.name)) annotate(point_data, field.name, *d);
+        h5::cell_methods(point_data, field.name, N_DIM == 2 ? "area: point" : "volume: point");
     }
 }
 
@@ -485,6 +654,10 @@ void DataWriter::write_vtkhdf(const std::string &, const Block &, const Values &
 }
 
 void DataWriter::build_vtkhdf_cells() {}
+
+void DataWriter::write_particles(const std::string &, const Block &, const ParticleCloud &) {
+    throw std::logic_error("DataWriter: VTKHDF output without HDF5");
+}
 
 void DataWriter::build_vtkhdf_view() {}
 

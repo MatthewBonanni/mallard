@@ -1,7 +1,9 @@
 {
+ "description": "Boundary zone name",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#forces",
  "required": true,
  "set_in": [
   "examples/channel_les/input.toml",

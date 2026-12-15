@@ -16,6 +16,7 @@
 #include <Kokkos_Core.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -1042,6 +1043,57 @@ TEST(StepQueueTest, ProbesOfIsosurfacesCutOnTheDeviceAreStagedWithoutStoppingThe
     EXPECT_EQ(run_case("isosurface_cuts", c, 3).queued, run_case("bare", bare, 3).queued);
 }
 
+TEST(StepQueueTest, ProbesOfMovingSurfacesAreTheSameWhenTheHostExtractsThemAtTheirWrites) {
+    // A sphere's surface (2D: a circle) leaving the box, extracted by the host at each write and sample; the
+    // queue stops at those and its outputs are the unqueued run's
+    const std::string shell = "{type = \"sphere\", center = " + vector_of("0.5 + 10 * t", "0.5", "0.2") +
+                              ", radius = 0.3, filled = false}";
+    Case c;
+    c.run = "n_steps = 24\ncfl = 0.5\n";
+    c.extra = "check_interval = 1000\n"
+              "[[probes]]\nname = \"shell\"\nregion = " + shell + "\nfields = [\"RHO\", \"MASS_FLUX\"]\ninterval = 3\n"
+              "sampling = \"point\"\nreductions = [\"integral\", \"mean\", \"max\"]\nreductions_file = \"{dir}/shell.csv\"\n"
+              "[[probes]]\nname = \"mean_shell\"\nregion = " + shell + "\nfields = [\"RHO\", \"P\"]\naverage = true\n"
+              "interval = 5\nreductions = [\"integral\", \"mean\"]\nreductions_file = \"{dir}/mean_shell.csv\"\n"
+              "[statistics]\ninterval = 2\nt_start = 0.01\n";
+    c.distributed = comm::size() > 1;
+    const Outcome o = expect_queue_invariant("moving_surfaces", c);
+    if (comm::is_root()) {
+        EXPECT_GT(std::count(o.files.at("shell.csv").begin(), o.files.at("shell.csv").end(), '\n'), 8);
+        EXPECT_GT(std::count(o.files.at("mean_shell.csv").begin(), o.files.at("mean_shell.csv").end(), '\n'), 4);
+    }
+}
+
+TEST(StepQueueTest, ProbesOfClippedIsosurfacesAreCutOnTheDeviceWithoutStoppingIt) {
+    // The isobar's mass flux above a line and outside the hot side's condition, and point values of it flipped and
+    // joined with another isobar: cut and sampled by the device, then cut again by the host from the levels it staged
+    const std::string iso = "{type = \"isosurface\", field = \"P\", value = 1.25}";
+    const std::string above = std::string("{type = \"") + (N_DIM == 2 ? "rectangle" : "box") +
+                              "\", center = " + point_of("0.5", "0.75", "0.2") + ", size = " + point_of("2", "0.5", "1") + "}";
+    Case c;
+    c.run = "n_steps = 24\ncfl = 0.5\n";
+    c.extra = "check_interval = 1000\n"
+              "[[probes]]\nname = \"clipped\"\nregion = {type = \"difference\", regions = [{type = \"intersection\", "
+              "regions = [" + iso + ", " + above + "]}, {type = \"where\", condition = \"x > 0.55\"}]}\n"
+              "fields = [\"MASS_FLUX\", \"MEAN_P\"]\ninterval = 3\nreductions = [\"integral\", \"max\"]\n"
+              "reductions_file = \"{dir}/clipped.csv\"\n"
+              "[[probes]]\nname = \"pieces\"\nregion = {type = \"union\", regions = [{type = \"isosurface\", field = \"P\", "
+              "value = 1.25, flip = true}, {type = \"isosurface\", field = \"P\", value = 1.4}]}\nfields = [\"RHO\", \"U\"]\n"
+              "sampling = \"point\"\ninterval = 4\naverage = true\nreductions = [\"integral\", \"min\"]\n"
+              "reductions_file = \"{dir}/pieces.csv\"\n"
+              "[statistics]\ninterval = 2\nt_start = 0.01\nfields = [\"P\"]\n";
+    c.distributed = comm::size() > 1;
+    const Outcome o = expect_queue_invariant("clipped_isosurfaces", c);
+    if (comm::is_root()) {
+        for (const char * f : {"clipped.csv", "pieces.csv"}) {
+            EXPECT_GT(std::count(o.files.at(f).begin(), o.files.at(f).end(), '\n'), 4) << f;
+        }
+    }
+    Case bare = c;
+    bare.extra = "check_interval = 1000\n[statistics]\ninterval = 2\nt_start = 0.01\nfields = [\"P\"]\n";
+    EXPECT_EQ(run_case("clipped_isosurfaces", c, 3).queued, run_case("bare", bare, 3).queued);
+}
+
 TEST(StepQueueTest, ProbesOfMovingRegionsOutgrowingTheirStagingStopTheDevice) {
     // A disk (sphere) growing from a corner covers more cells than its staging holds, at first on the ranks that
     // own the corner alone: every rank's host writes those steps and the device stages it anew
@@ -1168,6 +1220,55 @@ TEST(StepQueueTest, TriggersOnConvergenceAreEvaluatedOnTheDevice) {
     at_step.extra = convergence + "[[triggers]]\nname = \"values\"\nwhen = \"step == " + std::to_string(at) +
                     "\"\ndo = \"checkpoint\"\n";
     EXPECT_EQ(run_case("convergence_triggers", c, 3).queued, run_case("convergence_triggers_at_step", at_step, 3).queued);
+}
+
+// A trigger on the progress rows' residuals reads, from the step after a row, the residuals the host computed at it,
+// and the queue stops at every row for them: the run stops after the first row whose residuals are all at or below
+// the condition's, wherever the device runs ahead, and the firing records them by their names. Catches the device
+// reading stale residuals, residuals under each other's names, or a stop at another step.
+TEST(StepQueueTest, TriggersOnResidualsStopAfterTheRowThatMeetsThem) {
+    Case c;
+    c.run = "n_steps = 60\ncfl = 0.5\n";
+    c.extra = "check_interval = 5\n";
+    c.distributed = comm::size() > 1;
+    const Outcome reference = run_case("residual_triggers_reference", c, 0);
+    std::vector<std::pair<uint64_t, std::array<double, 3>>> rows;
+    // Outcome::log's lines are without_timing's: members as name:value, numbers to 17 digits
+    const auto number = [](const std::string & line, const std::string & name, const size_t from = 0) {
+        for (size_t at = line.find(name + ":", from); at != std::string::npos; at = line.find(name + ":", at + 1)) {
+            if (at > 0 && (line[at - 1] == '{' || line[at - 1] == ',')) return std::stod(line.substr(at + name.size() + 1));
+        }
+        return std::numeric_limits<double>::quiet_NaN();
+    };
+    for (const std::string & line : reference.log) {
+        const size_t r = line.find("residuals:{");
+        if (line.find("type:\"progress\"") == std::string::npos || r == std::string::npos) continue;
+        rows.push_back({uint64_t(number(line, "step")), {number(line, "rho", r), number(line, "momentum", r), number(line, "energy", r)}});
+    }
+    // Every rank reads the run's one log, so root's row alone sets the thresholds
+    const bool sets = comm::is_root() && rows.size() > 6;
+    std::vector<double> at = comm::allgatherv(sets ? std::vector<double>(rows[6].second.begin(), rows[6].second.end())
+                                                   : std::vector<double>{});
+    ASSERT_EQ(at.size(), 3u);
+    char when[256];
+    std::snprintf(when, sizeof when, "residuals_RHO <= %.17g and residuals_MOMENTUM <= %.17g and residuals_ENERGY <= %.17g",
+                  at[0], at[1], at[2]);
+    c.extra += std::string("[[triggers]]\nname = \"steady\"\nwhen = \"") + when + "\"\ndo = \"stop\"\n";
+    const Outcome o = expect_queue_invariant("residual_triggers", c);
+    if (!comm::is_root()) return;
+    const auto met = std::find_if(rows.begin(), rows.end(), [&](const auto & row) {
+        return row.second[0] <= at[0] && row.second[1] <= at[1] && row.second[2] <= at[2];
+    });
+    EXPECT_EQ(o.step, met->first + 1);
+    bool fired = false;
+    for (const std::string & line : o.log) {
+        if (line.find("kind:\"trigger\"") == std::string::npos) continue;
+        fired = true;
+        EXPECT_EQ(number(line, "residuals_RHO"), met->second[0]) << line;
+        EXPECT_EQ(number(line, "residuals_MOMENTUM"), met->second[1]) << line;
+        EXPECT_EQ(number(line, "residuals_ENERGY"), met->second[2]) << line;
+    }
+    EXPECT_TRUE(fired);
 }
 
 /**
@@ -2145,7 +2246,9 @@ ExampleOutcome run_example(const ExampleCase & c, const int depth) {
     o.t = solver.get_time();
     o.rejected = solver.get_rejected_steps();
     o.queued = solver.get_queued_steps();
-    o.host_steps = migrates_particles(solver);
+    // The host writes [[particles.crossings]] after every step, so none runs ahead of it
+    o.host_steps = migrates_particles(solver) ||
+                   (solver.get_particles() && !solver.get_particles()->crossing_files().empty());
     std::ifstream in(log);
     for (std::string line; std::getline(in, line);) {
         const json::Value v = json::parse(line);

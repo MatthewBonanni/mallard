@@ -18,6 +18,7 @@
 
 #include "boundary.h"
 #include "common.h"
+#include "face_point_gradients.h"
 #include "face_reconstruction.h"
 #include "mesh.h"
 #include "teno.h"
@@ -154,6 +155,8 @@ struct ScalarFaceValues {
  *        A mass fraction within SPECIES_NOISE of its cell value over the whole
  *        stencil is constant in the cell and takes no part in the limiter.
  */
+class ScalarPointValues;
+
 class ScalarReconstruction {
     public:
         /**
@@ -184,6 +187,20 @@ class ScalarReconstruction {
         void species_slots(ScalarView scalars, Kokkos::View<rtype **> face_mdot, Kokkos::View<rtype *> quad_weights,
                            FaceWeights<> face_weights, Kokkos::View<rtype ***, Kokkos::LayoutRight> slots);
 
+        /**
+         * @brief TENO, after calc(): turn the flow block's point_gradients of W into those of T and add the
+         *        mole fractions (MixturePointGradientsFunctor).
+         */
+        void point_gradients(ScalarView scalars, const FacePointGradients & point_gradients) const;
+
+        /**
+         * @brief TENO, after calc(): the centroid gradients of the combinations sum_k combinations(v, k) Y_k from the
+         *        species' central polynomials (scaled by theta, as their face values), into out(c, v, i), in
+         *        the first n_cells cells that TENO finds smooth; the others keep what out holds.
+         */
+        void cell_gradients(ScalarView scalars, Kokkos::View<rtype **, Kokkos::LayoutRight> combinations,
+                            Kokkos::View<rtype ***, Kokkos::LayoutRight> out, uint32_t n_cells) const;
+
         /** @brief Device evaluator of first-order and MUSCL face values, valid after calc(). */
         ScalarFaceValues face_values(ScalarView scalars) const;
 
@@ -209,8 +226,14 @@ class ScalarReconstruction {
                           FaceWeights<> face_weights, Kokkos::View<rtype ***, Kokkos::LayoutRight> slots);
         template <uint8_t DEG>
         void calc_teno(ScalarView scalars, Kokkos::View<rtype **[2][2]> face_thermo);
+        template <uint8_t DEG>
+        void launch_point_gradients(ScalarView scalars, const FacePointGradients & point_gradients) const;
+        template <uint8_t DEG>
+        void launch_cell_gradients(ScalarView scalars, Kokkos::View<rtype **, Kokkos::LayoutRight> combinations,
+                                   Kokkos::View<rtype ***, Kokkos::LayoutRight> out, uint32_t n_cells) const;
 
     private:
+        friend class ScalarPointValues;
         std::shared_ptr<Mesh> mesh;
         BoundaryData boundaries;
         const TENO * teno = nullptr;
@@ -224,6 +247,68 @@ class ScalarReconstruction {
         Kokkos::View<rtype *[N_DIM]> density_slope;  // change of the face density with the bounded composition
         Kokkos::View<rtype *> limiter;
         Kokkos::View<rtype *> theta;  // TENO
+};
+
+/**
+ * @brief For output (the C0 projection and the welded high-order view): the
+ *        mass fractions at points inside cells, from the polynomials that
+ *        ScalarReconstruction gives the faces, on views of its own, so that the
+ *        step's work memory is never touched and its results stay the same:
+ *        - first order: the cell values;
+ *        - MUSCL: the linear reconstruction S_c + phi_c grad S_c . r with the
+ *          step's limiter, run again on the current state;
+ *        - TENO: the large central stencil in smooth cells and, in troubled
+ *          cells, the sectors the entropy field keeps, chosen once for the whole
+ *          cell (TENO::species_selection; the step chooses per face, so this is
+ *          the step's polynomial wherever every face keeps the central one),
+ *          scaled by the step's bound-preserving factor theta, which keeps the
+ *          values in their bounds at the face points.
+ *        The bounds hold where the step enforces them, at the face points, so
+ *        mass fractions at other points can leave [0, 1] slightly; they sum to
+ *        one to round-off and SPECIES_NOISE, as at the faces. Capturable.
+ */
+class ScalarPointValues {
+    public:
+        /** @brief Allocates its per-cell views (MUSCL: gradients and limiters of every scalar of every cell). */
+        void init(const ScalarReconstruction & reconstruction);
+
+        bool active() const { return owner != nullptr; }
+        uint32_t n_species() const { return owner ? owner->n_species : 0; }
+
+        /**
+         * @brief The per-cell part for the listed cells (each once; the first *count, if count is given), from the
+         *        current cell scalars and states W, halo included.
+         */
+        void prepare(ScalarView scalars, Kokkos::View<rtype *[N_CONSERVATIVE]> W, Kokkos::View<uint32_t *> cells,
+                     const uint32_t * count) const;
+
+        /**
+         * @brief out(p, k) = Y_k at offset offsets(p) from the centroid of its cell, prepared: run r (the first
+         *        *n_runs, if given) is cell cells(r) with the points first(r) to first(r + 1), or, with first
+         *        empty, r * m to (r + 1) * m.
+         */
+        void evaluate(ScalarView scalars, Kokkos::View<uint32_t *> cells, Kokkos::View<uint32_t *> first, uint32_t m,
+                      const uint32_t * n_runs, Kokkos::View<rtype *[N_DIM]> offsets,
+                      Kokkos::View<rtype **, Kokkos::LayoutRight> out) const;
+
+        // Public because nvcc rejects device lambdas in non-public member functions
+        template <uint8_t DEG>
+        void evaluate_teno(ScalarView scalars, Kokkos::View<uint32_t *> cells, Kokkos::View<uint32_t *> first,
+                           uint32_t m, const uint32_t * n_runs, Kokkos::View<rtype *[N_DIM]> offsets,
+                           Kokkos::View<rtype **, Kokkos::LayoutRight> out) const;
+        template <uint8_t DEG>
+        void prepare_teno(ScalarView scalars, Kokkos::View<uint32_t *> cells, const uint32_t * count) const;
+        void evaluate_linear(ScalarView scalars, Kokkos::View<uint32_t *> cells, Kokkos::View<uint32_t *> first,
+                             uint32_t m, const uint32_t * n_runs, Kokkos::View<rtype *[N_DIM]> offsets,
+                             Kokkos::View<rtype **, Kokkos::LayoutRight> out) const;
+
+    private:
+        const ScalarReconstruction * owner = nullptr;
+        Kokkos::View<rtype ***, Kokkos::LayoutRight> gradients;  // MUSCL
+        Kokkos::View<rtype *[N_DIM]> density_slope;
+        Kokkos::View<rtype *> limiter;
+        Kokkos::View<rtype *> theta, sigma;  // TENO
+        Kokkos::View<uint8_t *> selection;
 };
 
 #endif // SCALAR_RECONSTRUCTION_H

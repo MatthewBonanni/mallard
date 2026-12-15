@@ -1,7 +1,9 @@
 {
+ "description": "Sub-steps allowed per cell and chemistry call (default 100000); more stop the run",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#chemistry",
  "set_in": []
 }

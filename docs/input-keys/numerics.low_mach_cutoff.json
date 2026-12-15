@@ -1,9 +1,11 @@
 {
  "default": "0.1",
+ "description": "Low-Mach correction of the convective flux: the velocity jump across each interior face is scaled by `z = min(1, max(M_L, M_R, low_mach_cutoff))` before the Riemann solver, so that upwind dissipation scales with the flow speed rather than the sound speed. Default 0.1; 1 disables it. See [`numerics/overview.md`](docs/numerics/overview.md)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#numerics",
  "set_in": [],
  "type": "number"
 }

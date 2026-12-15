@@ -1,8 +1,10 @@
 {
+ "description": "Mass, momentum (one per component) and energy sources: numbers, quantities with units (`rhoE = \"5 MW/m^3\"`, with `total`: `\"50 W\"`) or expressions (in SI units)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#sources",
  "expression": {
   "variables": [
    "x",

@@ -1,8 +1,11 @@
 {
  "default": "1e-06",
+ "description": "With `fluid`: the tables' largest relative interpolation error, between 1e-10 and 1e-2, default 1e-6",
  "dims": [
-  2
+  2,
+  3
  ],
+ "docs": "docs/input.md#particlesliquid",
  "set_in": [
   "tools/dev/catalog_inputs/2d/named_liquid.toml"
  ],

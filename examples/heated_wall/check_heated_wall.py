@@ -4,15 +4,17 @@ against the heat that entered through the floor, q A t, and where it entered.
 
     check_heated_wall.py PREFIX      (e.g. solut/box)
 
-Globally: the energy gained at each snapshot against q A t (a relative
-difference above 1e-10 fails). Locally, at the first snapshot after the start
-(1 ms, when the heat has conducted 0.15 mm into the 2.5 mm floor cells): the
-heat taken up by the floor cells of each of 8 bins along x, sum rho cp (T -
+Globally: the largest relative difference between the energy gained at each
+snapshot and q A t (energy_balance). Locally, at the first snapshot after the
+start (1 ms, when the heat has conducted 0.15 mm into the 2.5 mm floor cells):
+the heat taken up by the floor cells of each of 8 bins along x, sum rho cp (T -
 T_far) V with T_far the mean temperature of the upper half (which the box's
-uniform compression warms), against the integral of q over the bin times t. A
-uniform q of the same total would give every bin the same heat, while q gives
-the bins under the cosine's peak about 2.6 times those under its trough; a
-bin more than 2% off fails. Exits 1 on any failure.
+uniform compression warms), against the integral of q over the bin times t; the
+largest relative difference is local_heat. A uniform q of the same total would
+give every bin the same heat, while q gives the bins under the cosine's peak
+about 2.6 times those under its trough. Exits 1 if a metric is beyond its
+tolerance in validate.toml (`mallard validate heated_wall` runs the case and
+this script).
 """
 import argparse
 import os
@@ -21,7 +23,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../tools"))
-from mallard import vtu  # noqa: E402
+from mallard import validate, vtu  # noqa: E402
 
 Q_TOTAL = 2.0e4 * 0.1   # W per meter of depth: the integral of q over the 0.1 m floor (the cosine integrates to 0)
 LX, CP = 0.1, 1.4 * 287.0 / 0.4
@@ -79,7 +81,8 @@ def main():
     print("heat of each bin's floor cells / (integral of q over the bin) t:", " ".join(f"{r:.3f}" for r in ratio))
     print(f"peak bins / trough bins: {taken[[0, -1]].mean() / taken[[3, 4]].mean():.2f} "
           f"(q: {given[[0, -1]].mean() / given[[3, 4]].mean():.2f}, a uniform q: 1)")
-    sys.exit(0 if worst < 1e-10 and np.all(np.abs(ratio - 1.0) < 0.02) else 1)
+    sys.exit(validate.verdict(os.path.dirname(os.path.abspath(__file__)),
+                              {"energy_balance": worst, "local_heat": float(np.max(np.abs(ratio - 1.0)))}))
 
 
 if __name__ == "__main__":

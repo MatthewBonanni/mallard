@@ -65,6 +65,9 @@ void start_run();
 /** @brief The run's id (rank 0's once shared). */
 const std::string & run_id();
 
+/** @brief A new version 4 UUID (run and request IDs). */
+std::string new_uuid();
+
 /**
  * @brief The run this one restarted from: that run's id (empty where its
  *        file records none: written before Mallard 0.10), the restart file
@@ -105,11 +108,22 @@ void read_start_file(const std::string & kind, const std::string & path, const s
 /** @brief A large file read that carries no identity (a remap source mesh): its size and modification time. */
 void read_large_file(const std::string & kind, const std::string & path);
 
+/** @brief The paths of the files this rank recorded as read (read_file and the like) since start_run, in order. */
+std::vector<std::string> read_paths();
+
 /**
  * @brief The block's files: each file every rank read, once, with its path as given and resolved, its size,
  *        and its SHA-256 or identity (collective; rank 0 hashes).
  */
 void set_read_files();
+
+/** @brief A file this rank's setup read: its kind (mesh, mechanism, profile, ...) and its path as given. */
+struct FileRead {
+    std::string kind, path;
+};
+
+/** @brief The files this rank's setup read since start_run: the mesh file, then the others, each once. */
+std::vector<FileRead> files_read();
 
 /** @brief The input with every key explicit, as setup used it (ResolvedInput::toml). */
 void set_resolved(const std::string & toml);

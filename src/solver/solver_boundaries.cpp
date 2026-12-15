@@ -102,6 +102,28 @@ std::vector<CheckUnassigned> Solver::zones_without_condition(const std::vector<i
     return out;
 }
 
+void Solver::check_frames(CheckReport & r) const {
+    const std::vector<Input> entries =
+        contains_optional(input, "boundaries") ? find_value<std::vector<Input>>(input, "boundaries") : std::vector<Input>{};
+    for (size_t i = 0; i < boundary_summary.size() && i < entries.size(); i++) {
+        CheckFrame f;
+        f.zone = boundary_summary[i].zone;
+        f.entry = "boundaries[name = \"" + f.zone + "\"]";
+        try {
+            const BoundaryFrame b = boundary_frame(*mesh, boundary_entry_faces[i], entries[i], f.entry, is_distributed());
+            f.shape = b.shape;
+            f.origin = b.origin;
+            f.u_direction = b.u_direction;
+            f.normal = b.normal;
+            f.length = b.length;
+            f.width = b.width;
+        } catch (const InputError & e) {
+            f.error = e.diagnostic.message.empty() ? e.what() : e.diagnostic.message;
+        }
+        r.frames.push_back(f);
+    }
+}
+
 void Solver::read_boundaries() {
     const std::vector<Input> input_boundaries =
         contains_optional(input, "boundaries") ? find_value<std::vector<Input>>(input, "boundaries")
@@ -182,6 +204,12 @@ void Solver::read_boundaries() {
                                    .fix = "Remove " + key + ", or write a value in the local coordinates",
                                    .docs = "docs/guide/boundary_conditions.md#local-coordinates"});
             };
+            record_when("boundaries.walls", "an expression of the entry reads n or n_m");
+            record_when("boundaries.origin", "an expression of the entry reads u or v");
+            if (N_DIM == 3) {
+                record_when("boundaries.corners", "3D, and an expression of the entry reads u or v");
+                record_when("boundaries.toward", "3D, and an expression of the entry reads u or v");
+            }
             if (bound.contains("walls")) {
                 if (!reads_n) throw unused_key("walls", "the wall distance n");
                 e.walls = find_value<std::vector<std::string>>(bound, "walls");
@@ -194,7 +222,11 @@ void Solver::read_boundaries() {
                 }
             }
             for (const char * key : {"corners", "origin", "toward"}) {
-                if (!bound.contains(key)) continue;
+                // In 2D only origin applies: corners and toward are looked up without recording them
+                if (N_DIM == 2 && std::string(key) != "origin" ? !bound.as_table().entries().contains(key)
+                                                               : !bound.contains(key)) {
+                    continue;
+                }
                 if (N_DIM == 2 && std::string(key) != "origin") {
                     throw InputError({.key = where_name + "." + key, .line = line_of(bound, key),
                                       .message = std::string(key) == "corners"
@@ -214,6 +246,22 @@ void Solver::read_boundaries() {
             if (e.bc.type == BoundaryType::INLET_STATE && e.bc.is_characteristic()) {
                 e.inlet = std::make_shared<const InletProfile>(bound, where_name);
                 if (InletProfile::turbulent(bound)) e.turbulence = SyntheticInflow::read(bound, where_name);
+                if (bound.contains("precursor")) {
+                    e.precursor = PrecursorInflow::read(bound, where_name);
+                    if (e.precursor->thermo != PrecursorInflow::Settings::Thermo::NONE) {
+                        if (is_mixture()) {
+                            throw InputError({.key = where_name + ".precursor.fields",
+                                              .message = "takes T or RHO from the planes, which a gas mixture's "
+                                                         "inlet cannot: its thermodynamics are those of its own T",
+                                              .fix = "Keep fields = [\"U\"], and give the inlet's T",
+                                              .docs = "docs/guide/boundary_conditions.md#precursor-inflow-precursor"});
+                        }
+                        e.bc.options = static_cast<uint8_t>(
+                            e.bc.options | (e.precursor->thermo == PrecursorInflow::Settings::Thermo::T
+                                                ? BoundaryCondition::FACE_T
+                                                : BoundaryCondition::FACE_RHO));
+                    }
+                }
             }
         });
     }
@@ -227,6 +275,7 @@ void Solver::init_boundaries() {
     std::vector<int32_t> face_bc(mesh->n_faces, -1);
     std::vector<BoundaryCondition> bcs;
     boundary_summary.clear();
+    boundary_entry_faces.clear();
     wall_model_specs.clear();
     std::vector<DirichletBoundary> dirichlet_boundaries;
     average_pressure_outlets.clear();
@@ -459,6 +508,7 @@ void Solver::init_boundaries() {
             profiled_flux.push_back(flux.empty() ? std::nan("") : flux[k]);
         }
         if (bcs.back().type == BoundaryType::INLET_STATE && bcs.back().is_characteristic()) inlets.emplace_back(i_bc, dirichlet.faces);
+        boundary_entry_faces.push_back(dirichlet.faces);
         if (bcs.back().type == BoundaryType::DIRICHLET) {
             dirichlet_boundaries.push_back(std::move(dirichlet));
         } else if (bcs.back().type == BoundaryType::OUTLET_PRESSURE && bcs.back().has(BoundaryCondition::AVERAGE)) {
@@ -609,7 +659,8 @@ void Solver::init_boundaries() {
     init_inlets(input_boundaries, inlets);
     const bool timed = !timed_fields.empty() || !dirichlet_states.empty() || !timed_inlets.empty();
     timed_boundaries = comm::allreduce(static_cast<int>(timed), comm::Op::MAX) > 0;
-    boundary_points.clear();
+    // A check keeps them for the boundaries' values at their faces
+    if (!check_only) boundary_points.clear();
 }
 
 FacePoint Solver::boundary_point(const uint32_t f) const {

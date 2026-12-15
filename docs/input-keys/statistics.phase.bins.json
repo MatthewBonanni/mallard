@@ -1,7 +1,9 @@
 {
+ "description": "Number of phase bins (required)",
  "dims": [
   2
  ],
+ "docs": "docs/input.md#statisticsphase",
  "required": true,
  "set_in": [
   "tools/dev/catalog_inputs/2d/mesh_file.toml",

@@ -1,7 +1,9 @@
 {
+ "description": "(`power_law`) Reference temperature and exponent, both required",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#physics",
  "required": true,
  "set_in": [
   "examples/channel_wmles/tl_m1.7.toml",

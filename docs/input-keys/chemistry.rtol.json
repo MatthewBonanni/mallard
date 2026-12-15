@@ -1,9 +1,11 @@
 {
  "default": "1e-06",
+ "description": "Relative tolerance on the mass fractions and `T` (default `1e-6`)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#chemistry",
  "set_in": [
   "examples/autoignition_2d/input.toml",
   "examples/detonation_1d/input.toml",

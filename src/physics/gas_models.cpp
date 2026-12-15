@@ -34,10 +34,17 @@ const std::vector<GasModel> & all() {
          .requires_keys = {"physics.mechanism"},
          .removes = {"physics.table", "physics.units"}},
         {.name = "flamelet",
-         .title = "Flamelet table (FPV)",
-         .description = "Flamelet/progress-variable combustion: the thermochemistry read from a table.",
+         .title = "Flamelet table (FPV or FPI)",
+         .description = "Tabulated combustion, non-premixed (FPV) or premixed (FPI): the thermochemistry read from a table.",
          .docs = "docs/guide/flamelet.md",
          .sets = {{"physics.gas", "\"flamelet\""}},
+         .requires_keys = {"physics.table"},
+         .removes = {"physics.mechanism", "physics.units", "chemistry", "radiation"}},
+        {.name = "frozen_flamelet",
+         .title = "Frozen flamelet table",
+         .description = "A flamelet table without its progress-variable source: Z and C mix as passive scalars.",
+         .docs = "docs/guide/flamelet.md#inert-runs",
+         .sets = {{"physics.gas", "\"flamelet\""}, {"chemistry.enabled", "false"}},
          .requires_keys = {"physics.table"},
          .removes = {"physics.mechanism", "physics.units", "chemistry", "radiation"}},
     };
@@ -46,10 +53,11 @@ const std::vector<GasModel> & all() {
 
 std::string of(const Input & input) {
     const std::string gas = find_value_or<std::string>(input, "physics", "gas", "perfect");
-    if (gas == "perfect" || gas == "flamelet") return gas;
-    if (gas != "mixture") return "";
-    const bool reacting = input.contains("chemistry") && find_value_or<bool>(input.at("chemistry"), "enabled", true);
-    return reacting ? "finite_rate" : "frozen";
+    if (gas == "perfect") return gas;
+    if (gas != "mixture" && gas != "flamelet") return "";
+    const bool enabled = !input.contains("chemistry") || find_value_or<bool>(input.at("chemistry"), "enabled", true);
+    if (gas == "flamelet") return enabled ? "flamelet" : "frozen_flamelet";
+    return input.contains("chemistry") && enabled ? "finite_rate" : "frozen";
 }
 
 }  // namespace gas_models

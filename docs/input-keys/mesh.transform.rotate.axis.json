@@ -1,7 +1,9 @@
 {
+ "description": "(3D) The axis of `rotate`, through the origin",
  "dims": [
   3
  ],
+ "docs": "docs/input.md#meshtransform",
  "set_in": [
   "tools/dev/catalog_inputs/3d/mesh_file.toml"
  ]

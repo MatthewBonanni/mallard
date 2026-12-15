@@ -1,9 +1,11 @@
 {
  "default": "1",
+ "description": "Threads that copy out each snapshot and compress its files (default 1)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "set_in": [],
  "type": "integer"
 }

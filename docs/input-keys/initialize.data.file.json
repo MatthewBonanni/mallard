@@ -1,8 +1,10 @@
 {
+ "description": "CSV file: a header of column names, rows of numbers, `#` comments (required)",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#initializedata",
  "required": true,
  "set_in": [
   "examples/shock_bubble_2d/input.toml",

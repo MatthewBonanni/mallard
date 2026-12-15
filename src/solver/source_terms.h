@@ -175,7 +175,7 @@ class SourceTerms {
         /** @brief The tables of the input that hold source terms, and where each is ("source", "sources[0]"). */
         static std::vector<std::pair<const Input *, std::string>> tables_of(const Input & input);
         struct Moving {
-            std::unique_ptr<region::MovingFractions> fractions;
+            std::shared_ptr<const region::MovingFractions> fractions;
             uint32_t row = 0;
             int32_t integral = -1;
         };

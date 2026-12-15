@@ -1,0 +1,25 @@
+# This example as a validation case: `mallard validate heated_wall` runs it, post-processes it and compares
+# each metric with its reference (docs/guide/validation.md).
+[[case]]
+name = "heated_wall"
+title = "Heated wall"
+validates = "wall_heat_flux with a heat flux varying along the wall: the energy balance of a closed box and where the heat enters"
+reference = "the heat that entered through the floor, q A t, and the integral of q over each stretch of it"
+reference_kind = "exact"
+tags = ["boundary-conditions", "heat-transfer"]
+dim = 2
+cost = "seconds on one CPU thread"
+cpu_minutes = 0.1
+docs = ["examples/README.md"]
+run = ["input.toml"]
+post = [["check_heated_wall.py", "solut/box"]]
+
+[[case.metric]]
+name = "energy_balance"
+quantity = "largest relative difference between the energy gained and q A t"
+max = 1e-10
+
+[[case.metric]]
+name = "local_heat"
+quantity = "largest relative difference between the heat a stretch of floor takes up and the integral of q over it"
+max = 0.02

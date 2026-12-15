@@ -1,7 +1,9 @@
 {
+ "description": "`{rho, u = [...], p}`: the free stream of the [derived field](docs/guide/output.md#derived-fields) `CP`, and the default `reference` of every `[[probes]]` entry's `CF` and `CP` (a probe's own replaces it). Default none: `CP` is then an error that asks for it",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#output",
  "set_in": []
 }

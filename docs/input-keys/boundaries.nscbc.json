@@ -1,13 +1,18 @@
 {
+ "description": "An `nscbc` table on `outlet_pressure`, `inlet_state`, `inlet_stagnation` or `inlet_mass_flow` makes it a partially non-reflecting Navier\u2013Stokes characteristic boundary (Poinsot & Lele): outgoing waves leave, and each face's incoming acoustic wave relaxes toward the target at the rate `K = sigma c (1 - M^2) / L`: the pressure `p` (`outlet_pressure`), the normal velocity `u` (`inlet_state`), the stagnation pressure `p0` (`inlet_stagnation`) or the mass flux (`inlet_mass_flow`). Waves of frequency `omega` reflect by `1 / sqrt(1 + (2 omega / K)^2)`. `inlet_state` imposes the temperature and tangential velocity (or relaxes them with `sigma_T`, `sigma_t`) and the composition; supersonic inflow imposes `u`, `p`, `T`. `inlet_stagnation` and `inlet_mass_flow` impose their `direction`, their composition and the temperature (`T`, or the one of `T0` at the inflow speed), for subsonic inflow. With turbulence, an inlet's `u` is of `x`, `y`, `z` only.",
  "dims": [
   2,
   3
  ],
+ "docs": "docs/input.md#characteristic-boundaries-nscbc",
+ "form": "table",
  "set_in": [
   "examples/channel_inflow_retau180/input.toml",
   "examples/flame_outflow/input.toml",
   "examples/forced_inlet/input.toml",
+  "examples/precursor_channel/input.toml",
   "examples/pulsed_jet/input.toml",
   "examples/turbulent_inflow_duct/input.toml"
- ]
+ ],
+ "when": "type = \"inlet_state\", \"inlet_stagnation\", \"inlet_mass_flow\" or \"outlet_pressure\""
 }

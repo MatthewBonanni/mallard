@@ -92,7 +92,7 @@ MeshTransform mesh_transform(const Input & input) {
     }
     const Input & table = input.at("mesh").at("transform");
     if (!table.is_table()) throw InputError("mesh.transform must be a table.");
-    for (const auto & entry : table.as_table()) {
+    for (const auto & entry : table.as_table().entries()) {
         if (entry.first != "scale" && entry.first != "rotate" && entry.first != "translate") {
             throw InputError("mesh.transform: unknown key " + entry.first + " (keys: scale, rotate, translate).");
         }
@@ -592,6 +592,10 @@ bool have_parallel_hdf5() { return PARALLEL_HDF5; }
 void write_mesh_h5(const std::string & filename, const MeshBlock & block) {
     const std::lock_guard<std::mutex> lock(h5::mutex());
     const int p = comm::size(), r = comm::rank();
+    if (comm::allreduce(int(block.has_polyhedra()), comm::Op::MAX)) {
+        throw std::runtime_error("HDF5 mesh files hold no polyhedral cells yet (issue #484); read the mesh in its own "
+                                 "format.");
+    }
     if (p > 1 && !PARALLEL_HDF5) {
         throw std::runtime_error("Writing an HDF5 mesh from several ranks needs parallel HDF5.");
     }

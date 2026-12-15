@@ -1,0 +1,67 @@
+# A slab of hydrogen carried through air at 1000 m/s, uniform pressure,
+# velocity and temperature (300 K), across a periodic channel 1 m long: the
+# exact solution moves the slab unchanged. Hydrogen's sound speed is 3.8 times
+# air's and its gamma 1.41 against 1.40, which makes the two contacts a hard
+# test of pressure equilibrium for a conservative scheme.
+#
+# The hybrid flux's central part is the pressure-equilibrium-preserving one
+# ([numerics.hybrid] two_point = "pep", APEC for a mixture): after a quarter
+# flow-through the pressure stays within 0.3% of 1 bar (probe_range_reductions.csv).
+# With two_point = "keep", the default, it is off by 44%.
+#
+#   ../../build/src/mallard -i input.toml --kokkos-num-threads=2
+
+[run]
+t_stop = 2.5e-4
+cfl = 0.25
+
+[mesh]
+type = "cartesian"
+Nx = 160
+Ny = 1
+Lx = 1.0
+Ly = 0.00625
+
+[[periodic]]
+zones = ["left", "right"]
+
+[initialize]
+type = "analytical"
+p = "1.0e5"
+T = "300.0"
+u = ["1000.0", "0.0"]
+X = { H2 = "0.5 * (tanh((x - 0.25) / 0.02) - tanh((x - 0.75) / 0.02))", O2 = "0.21 * (1 - 0.5 * (tanh((x - 0.25) / 0.02) - tanh((x - 0.75) / 0.02)))", N2 = "0.79 * (1 - 0.5 * (tanh((x - 0.25) / 0.02) - tanh((x - 0.75) / 0.02)))" }
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"
+
+[numerics]
+riemann_solver = "HLLC"
+convective_flux = "hybrid"
+
+[numerics.hybrid]
+two_point = "pep"
+
+[physics]
+type = "euler"
+gas = "mixture"
+mechanism = "../../mechanisms/h2o2.yaml"
+
+[output]
+check_interval = 100
+
+[[probes]]
+name = "range"
+fields = ["P", "U", "T"]
+region = {type = "rectangle", center = [0.5, 0.003125], size = [1.0, 0.00625]}
+reductions = ["min", "max"]
+
+[[write_data]]
+prefix = "./solut/slab"
+time_interval = 5.0e-5
+fields = ["RHO", "P", "U_X", "T", "Y_H2"]

@@ -21,7 +21,7 @@ T = 1.0
 [`ellipsoid`](https://matthewbonanni.github.io/mallard/docs/examples/#ellipsoid),
 [`mallard`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard),
 [`heated_duct`](https://matthewbonanni.github.io/mallard/docs/examples/#heated-duct)
-and 15 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 ## Expressions
 
@@ -45,7 +45,7 @@ p = """\
 [`riemann_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d),
 [`riemann_2d_quads`](https://matthewbonanni.github.io/mallard/docs/examples/#riemann-2d-quads),
 [`double_mach`](https://matthewbonanni.github.io/mallard/docs/examples/#double-mach)
-and 27 more.
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -186,6 +186,7 @@ at = ["hypot(x - 0.6, y)"]   # the distance from the bubble's center
 [`shock_bubble_2d`](https://matthewbonanni.github.io/mallard/docs/examples/#shock-bubble-2d),
 [`mallard_logo`](https://matthewbonanni.github.io/mallard/docs/examples/#mallard-logo),
 [`vortex_ring_3d`](https://matthewbonanni.github.io/mallard/docs/examples/#vortex-ring-3d),
+[`premixed_flame`](https://matthewbonanni.github.io/mallard/docs/examples/#premixed-flame),
 [`counterflow_diffusion`](https://matthewbonanni.github.io/mallard/docs/examples/#counterflow-diffusion).
 
 Each `[[initialize.data]]` entry reads a CSV file (a header of column names,
@@ -402,9 +403,9 @@ interval = 10000
 [`isotropic_turbulence`](https://matthewbonanni.github.io/mallard/docs/examples/#isotropic-turbulence),
 [`channel_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-retau180),
 [`channel_inflow_retau180`](https://matthewbonanni.github.io/mallard/docs/examples/#channel-inflow-retau180),
-[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step),
-[`particle_wake`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-wake)
-and 16 more.
+[`precursor_channel`](https://matthewbonanni.github.io/mallard/docs/examples/#precursor-channel),
+[`particle_step`](https://matthewbonanni.github.io/mallard/docs/examples/#particle-step)
+and [more](https://matthewbonanni.github.io/mallard/docs/examples/).
 
 `format = "restart"` in `[[write_data]]` writes the conservative variables
 (and whatever else the run needs to continue: chemistry sub-steps, the soot
@@ -418,6 +419,7 @@ the total.
   continuing them.
 - Probes and wall forces append to their files on a restart.
 - A restart file is written as `<name>.restart.partial` (in the background with `[output] async`) and renamed to `<name>.restart` once every rank has written its part and it is flushed to storage, so a `.restart` file is always complete. A `.partial` file is what a run killed while writing left behind; resume from the newest `.restart` file instead, as `--restart latest` does.
+- `mallard info FILE.restart` says whether the build that runs it continues from the file, and if not why (another precision or dimension, missing flow variables, compression without zlib): `continuable` and `incompatibilities` in `--format json`, the session's `file.info`. Check it before copying a restart to another machine.
 - A restart on a mesh file whose contents differ from those the file was written on (the hashes in the files' [run blocks](output.md#run-block)) warns, even with as many cells; the log's *Initial state* says when the input differs from the one that wrote the file.
 
 ### Resuming from the newest restart
@@ -428,7 +430,7 @@ mallard -i input.toml --restart latest
 
 `--restart latest` resumes the run from the newest restart file it wrote, or
 starts it from `[initialize]` if there is none, so the same command starts a
-run and continues it after every stop, as the [job scripts](parallel.md#job-scripts)
+run and continues it after every stop, as the [job scripts](running.md#job-scripts)
 do. `mallard check input.toml --restart latest` checks the run it would start.
 
 - It looks at the restart files of the input's `[[write_data]]` writers with
@@ -524,7 +526,9 @@ Each source cell's polynomial is integrated **exactly** over its intersection
 with every target cell, so the integrals of all conserved variables are kept
 to rounding and polynomial fields up to `degree` are remapped exactly. Every
 variable of the file is remapped: the flow, species, temperature seeds and
-`[statistics]` averages. The run continues from the file's step and time with
+`[statistics]` averages. The file's [particles](particles.md#restarts) are
+relocated onto the new mesh with all their attributes, those outside it dropped
+and reported. The run continues from the file's step and time with
 fresh output series; the terminal output reports how closely the integrals were kept.
 
 ![A target triangle cut into pieces by the source quadrilaterals it overlaps](../images/guide/remap-supermesh-light.svg#gh-light-mode-only)
