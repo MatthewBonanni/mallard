@@ -971,7 +971,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::BoundariesData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `outside`, `reference`, `scale`, `type`, `units` |
 | `config::BoundariesNscbc()` | its parent's setter | `L`, `beta`, `sigma`, `sigma_T`, `sigma_t` |
 | `config::BoundariesPrecursor()` | its parent's setter | `blend_time`, `fields`, `fluctuation_scale`, `mean_scale`, `pivot`, `planes`, `rotate`, `start_time`, `translate` |
-| `config::BoundariesTurbulence()` | its parent's setter | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `zero_net_flux` |
+| `config::BoundariesTurbulence()` | its parent's setter | `convection_velocity`, `length_scale`, `points_per_length`, `profile`, `reynolds_stress`, `seed`, `solenoidal`, `zero_net_flux` |
 | `config::BoundariesWallModel()` | its parent's setter | `A_plus`, `Pr_t`, `edge_distance`, `exchange_cells`, `exchange_distance`, `kappa`, `model`, `s` |
 | `config::InitializeData()` | its parent's setter | `at`, `columns`, `coordinates`, `file`, `interpolation`, `name`, `neighbors`, `reference`, `region`, `scale`, `type`, `units` |
 | `config::InitializeMesh()` | `[initialize.mesh]` | `Lx`, `Ly`, `Lz`, `Nx`, `Ny`, `Nz`, `stretching`, `transform`, `type` |
@@ -986,7 +986,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::OutputMixture()` | `[output.mixture]` | `fuel`, `fuel_species`, `oxidizer`, `oxidizer_species`, `progress` |
 | `config::ParticlesCrossings()` | its parent's setter | `fields`, `file`, `name`, `region` |
 | `config::ParticlesFluxes()` | its parent's setter | `file`, `interval`, `name`, `region` |
-| `config::ParticlesInjectors()` | its parent's setter | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `temperature`, `velocity`, `weight`, `weighting` |
+| `config::ParticlesInjectors()` | its parent's setter | `cone_angle`, `count`, `diameter`, `direction`, `end`, `mass`, `mass_flow`, `name`, `point`, `rate`, `region`, `speed`, `start`, `subgrid_dispersion`, `temperature`, `velocity`, `weight`, `weighting` |
 | `config::ParticlesLattice()` | `[particles.lattice]` | `hi`, `lo`, `n` |
 | `config::ParticlesLiquid()` | `[particles.liquid]` | `antoine`, `boiling_pressure`, `boiling_temperature`, `conductivity`, `critical_pressure`, `critical_temperature`, `density`, `fluid`, `latent_heat`, `species`, `specific_heat`, `surface_tension`, `tolerance`, `viscosity` |
 | `config::ParticlesProbes()` | its parent's setter | `fields`, `file`, `interval`, `name`, `region` |
@@ -997,7 +997,7 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::StatisticsConvergence()` | `[statistics.convergence]` | `batches`, `confidence`, `file`, `min_samples`, `signals`, `tolerance`, `variance_tolerance` |
 | `config::StatisticsPhase()` | `[statistics.phase]` | `bins`, `fields`, `interval`, `level`, `period`, `probe`, `t_reference`, `t_start`, `variable` |
 | `config::StatisticsSpectra()` | `[statistics.spectra]` | `average`, `directions`, `fields`, `file`, `interval`, `products`, `t_start` |
-| `config::Boundaries(i)` | `[[boundaries]]`, element `i` | `C`, `T`, `T0`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `p0`, `precursor`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
+| `config::Boundaries(i)` | `[[boundaries]]`, element `i` | `C`, `T`, `T0`, `X`, `Y`, `Z`, `average`, `balance`, `corners`, `data`, `direction`, `frame`, `mass_flux`, `mdot`, `name`, `nscbc`, `origin`, `p`, `p0`, `precursor`, `profile`, `q`, `rho`, `toward`, `turbulence`, `type`, `u`, `wall_model`, `walls`, `where` |
 | `config::Check()` | `[check]` | `regions`, `statistics` |
 | `config::Chemistry()` | `[chemistry]` | `C_reg`, `T_frozen`, `atol`, `coupling`, `enabled`, `explicit_step`, `fuse_half_steps`, `integrator`, `lanes`, `load_balance`, `max_steps`, `rtol`, `sparse` |
 | `config::Forces(i)` | `[[forces]]`, element `i` | `file`, `interval`, `zone` |
@@ -1008,8 +1008,8 @@ derives from `mallard::config::Table`; `mallard::Case::set(table)` writes its ke
 | `config::Mesh()` | `[mesh]` | `Lx`, `Ly`, `Lz`, `Nr`, `Ntheta`, `Nx`, `Ny`, `Nz`, `angle`, `cell_order`, `curved`, `curved_geometry`, `filename`, `r_inner`, `r_outer`, `stretching`, `transform`, `type` |
 | `config::Numerics()` | `[numerics]` | `check_nan`, `convective_flux`, `double_flux`, `error_control`, `face_reconstruction`, `hybrid`, `low_mach_cutoff`, `positivity_limiter`, `preset`, `riemann_solver`, `time_integrator`, `viscous_gradients` |
 | `config::Output()` | `[output]` | `async`, `check_interval`, `divergence_report`, `hash_mesh`, `health`, `heartbeat_interval`, `io_threads`, `mixture`, `reference`, `report`, `run_log`, `stall_steps`, `steady_residual`, `write_stencils` |
-| `config::Parallel()` | `[parallel]` | `halo_exchange`, `partitioner` |
-| `config::Particles()` | `[particles]` | `capacity`, `conductivity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `sort_interval`, `specific_heat`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
+| `config::Parallel()` | `[parallel]` | `halo_exchange`, `particle_weight`, `partitioner` |
+| `config::Particles()` | `[particles]` | `capacity`, `conductivity`, `coupling`, `crossings`, `density`, `deposition_width`, `diameter`, `drag`, `evaporation`, `fluxes`, `forces`, `gravity`, `injectors`, `lattice`, `liquid`, `minimum_diameter`, `points`, `probes`, `quantities`, `seed`, `sort_interval`, `specific_heat`, `subgrid_dispersion`, `temperature`, `trajectories`, `type`, `velocity`, `walls`, `weight` |
 | `config::Periodic(i)` | `[[periodic]]`, element `i` | `angle`, `axis`, `center`, `translation`, `zones` |
 | `config::Physics()` | `[physics]` | `C_Z`, `C_chi`, `Pr`, `T_mu_ref`, `T_ref`, `axisymmetric`, `gamma`, `gas`, `lewis`, `mechanism`, `mu`, `p_ref`, `phase`, `rho_ref`, `soret`, `sutherland_S`, `table`, `transport`, `type`, `units`, `variance`, `viscosity_exponent`, `viscosity_model` |
 | `config::Probes(i)` | `[[probes]]`, element `i` | `average`, `boundary`, `boundary_type`, `continuity`, `copies`, `end`, `fields`, `file`, `format`, `interval`, `moment_center`, `n_points`, `name`, `pivot`, `point`, `reductions`, `reductions_file`, `reference`, `region`, `rotate`, `samples`, `sampling`, `scale`, `spectra`, `start`, `time_interval`, `translate`, `type` |
