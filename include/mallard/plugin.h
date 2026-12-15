@@ -1,7 +1,7 @@
 /**
  * @file plugin.h
- * @brief Mallard's plugin API: source terms, boundary conditions and SGS models from a shared library that the input
- *        names (`plugins = [...]`).
+ * @brief Mallard's plugin API: source terms, boundary conditions, SGS models and outputs from a shared library that
+ *        the input names (`plugins = [...]`).
  *
  * Build a plugin with `find_package(Mallard)` and link Mallard::plugin2d or Mallard::plugin3d, which define
  * MALLARD_PLUGIN_DIM and MALLARD_PLUGIN_REAL and give Kokkos's compile options without linking Kokkos: the
@@ -477,6 +477,58 @@ class SubgridModelOf final : public SubgridModel {
 /** @brief Makes an SGS model from the [les] table's keys. */
 using SubgridFactory = std::unique_ptr<SubgridModel> (*)(Keys & keys, std::string_view type);
 
+/**
+ * @brief What an output sees when it is due: the run's state on this rank, in the execution space's memory, after
+ *        the step. The output may read it with its own kernels (wrap the pointers in unmanaged Kokkos::Views) or copy
+ *        it to the host. Nothing runs on the solver's streams meanwhile.
+ */
+struct OutputContext {
+    uint64_t step = 0;                 ///< the step just taken
+    double t = 0.0;                    ///< its time, s
+    bool last = false;                 ///< the run's end (also called when not due)
+    uint32_t n_cells = 0;              ///< owned cells
+    uint32_t n_species = 0;            ///< 0 for a single gas
+    Strided<const Real> U;             ///< (cell, [rho, rho u, rho E])
+    Strided<const Real> rhoY;          ///< (cell, species): partial densities, kg/m^3
+    Strided<const Real> x;             ///< (cell, [x, y(, z)]): centroids
+    const Real * volume = nullptr;     ///< (cell): volumes, m^3 (2D: per unit depth)
+    double R = 0.0;                    ///< single gas: gas constant, J/(kg K)
+    double gamma = 0.0;                ///< single gas: ratio of specific heats
+    int rank = 0;                      ///< this rank
+    int n_ranks = 1;                   ///< ranks of the run
+    int comm = 0;                      ///< the run's communicator as MPI_Comm_c2f gives it (MPI_Comm_f2c to use it); 0 without MPI
+};
+
+/** @brief An output of the run, as Mallard calls it (Mallard's side of OutputOf). Host code. */
+class Output {
+    public:
+        virtual ~Output() = default;
+        /** @brief At every due step, and at the run's end. */
+        virtual void write(const OutputContext & context) = 0;
+};
+
+/**
+ * @brief The output of class F: F(Keys &) reads its parameters once at setup; F's
+ *        `void operator()(const OutputContext &)` runs on the host on every rank when the output is due (its entry's
+ *        interval or time_interval) and at the run's end (context.last), after the step. It may keep state, write
+ *        files and call MPI on context.comm; every rank must make the same collective calls.
+ */
+template <class F>
+class OutputOf final : public Output {
+        static_assert(std::is_invocable_v<F &, const OutputContext &>,
+                      "an output needs void operator()(const OutputContext &)");
+
+    public:
+        explicit OutputOf(Keys & keys) : f(keys) {}
+        void write(const OutputContext & context) override { f(context); }
+
+    private:
+        F f;
+};
+
+/** @brief Makes an output from its entry's keys. */
+using OutputFactory = std::unique_ptr<Output> (*)(Keys & keys, std::string_view type);
+
 /** @brief Where a plugin adds its extensions, by the type name the input gives them. */
 class Registry {
     public:
@@ -516,12 +568,26 @@ class Registry {
             });
         }
 
+        /**
+         * @brief Adds the output type: `[[plugin_outputs]] type = "<type>"` entries are F(keys) (see OutputOf).
+         * @param description One line, for mallard check and the run log.
+         */
+        template <class F>
+        void output(std::string_view type, std::string_view description) {
+            static_assert(std::is_constructible_v<F, Keys &>, "an output needs a constructor F(Keys &)");
+            add_output(type, description, [](Keys & keys, std::string_view) -> std::unique_ptr<Output> {
+                return std::make_unique<OutputOf<F>>(keys);
+            });
+        }
+
         /** @brief What source() calls. */
         virtual void add_source(std::string_view type, std::string_view description, SourceFactory make) = 0;
         /** @brief What boundary() calls. */
         virtual void add_boundary(std::string_view type, std::string_view description, BoundaryFactory make) = 0;
         /** @brief What subgrid_model() calls. */
         virtual void add_subgrid_model(std::string_view type, std::string_view description, SubgridFactory make) = 0;
+        /** @brief What output() calls. */
+        virtual void add_output(std::string_view type, std::string_view description, OutputFactory make) = 0;
 
         virtual ~Registry() = default;
 };

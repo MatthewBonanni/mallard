@@ -51,6 +51,7 @@ struct Type {
 using SourceType = Type<mallard::plugin::SourceFactory>;
 using BoundaryKind = Type<mallard::plugin::BoundaryFactory>;
 using SubgridKind = Type<mallard::plugin::SubgridFactory>;
+using OutputKind = Type<mallard::plugin::OutputFactory>;
 
 /** @brief The source type of this name of one of input's plugins, or nullptr. */
 const SourceType * source_type(const Input & input, const std::string & type);
@@ -69,6 +70,12 @@ const SubgridKind * subgrid_model(const Input & input, const std::string & type)
 
 /** @brief The SGS models of input's plugins, sorted. */
 std::vector<std::string> subgrid_models(const Input & input);
+
+/** @brief The output type of this name of one of input's plugins, or nullptr. */
+const OutputKind * output_type(const Input & input, const std::string & type);
+
+/** @brief The output types of input's plugins, sorted. */
+std::vector<std::string> output_types(const Input & input);
 
 /**
  * @brief The plugin's view of one entry of the input: reads through input.h's accessors, so lookups are recorded

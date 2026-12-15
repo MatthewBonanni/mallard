@@ -411,6 +411,7 @@ bool Solver::read_input(SetupStages * stages) {
     Probes probe_reader;
     probe_reader.read(input, regions, species_names, is_viscous());
     read_write_data(regions, probe_reader);
+    read_plugin_outputs();
     read_initialize();
     read_particles(regions);
     stop_if_failed();

@@ -14,6 +14,8 @@
 #include <gtest/gtest.h>
 #include <Kokkos_Core.hpp>
 
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -201,4 +203,55 @@ TEST(PluginsTest, AnSGSModelHasNoDynamicProcedure) {
     EXPECT_NE(error.find("les.dynamic"), std::string::npos) << error;
     error = error_of(les_box("[les]\nmodel = \"strian\"\n", false));
     EXPECT_NE(error.find("strain"), std::string::npos) << error;
+}
+
+TEST(PluginsTest, AnOutputIsCalledWhenDueAndAtTheEndWithTheState) {
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / "mallard_plugins_test_energy.csv";
+    const std::string output = "[[plugin_outputs]]\ntype = \"energy_log\"\ninterval = 3\nfile = \"" + file.string() + "\"\n";
+    // Steps queued on the device too: the host takes the steps the output is due at
+    for (const bool graphs : {false, true}) {
+        SCOPED_TRACE(graphs ? "step graphs" : "no step graphs");
+        std::filesystem::remove(file);
+        std::string text = closed_box(BLOB + output);
+        text.insert(text.find("[run]\n") + 6, std::string("cuda_graphs = ") + (graphs ? "true" : "false") + "\n");
+        Solver solver;
+        solver.set_distributed(false);
+        solver.set_uncaptured_step_graphs(graphs);
+        solver.init(parse_toml(text));
+        solver.run();
+        solver.copy_device_to_host();
+        double total = 0.0;
+        for (uint32_t c = 0; c < solver.get_mesh()->n_owned(); c++) {
+            total += static_cast<double>(solver.h_conservatives(c, N_DIM + 1)) *
+                     static_cast<double>(solver.get_mesh()->h_cell_volume(c));
+        }
+        std::ifstream in(file);
+        std::string line;
+        std::vector<uint64_t> steps;
+        double last_total = 0.0;
+        std::getline(in, line);
+        while (std::getline(in, line)) {
+            std::stringstream row(line);
+            std::string cell;
+            std::getline(row, cell, ',');
+            steps.push_back(std::stoull(cell));
+            std::getline(row, cell, ',');
+            std::getline(row, cell, ',');
+            std::getline(row, cell, ',');
+            last_total = std::stod(cell);
+        }
+        // At steps 0 and 3, then at the end (step 4)
+        EXPECT_EQ(steps, (std::vector<uint64_t>{0, 3, 4}));
+        EXPECT_NEAR(last_total, total, 1e-12 * total);
+    }
+    std::filesystem::remove(file);
+}
+
+TEST(PluginsTest, AnOutputsScheduleAndTypeAreCheckedAsMallards) {
+    std::string error = error_of(closed_box("[[plugin_outputs]]\ntype = \"energy_log\"\nfile = \"e.csv\"\n"));
+    EXPECT_NE(error.find("plugin_outputs[0].interval"), std::string::npos) << error;
+    error = error_of(closed_box("[[plugin_outputs]]\ntype = \"energy_lg\"\ninterval = 1\nfile = \"e.csv\"\n"));
+    EXPECT_NE(error.find("energy_log"), std::string::npos) << error;
+    error = error_of(closed_box("[[plugin_outputs]]\ntype = \"energy_log\"\ninterval = 1\nfile = \"e.csv\"\nfiles = 2\n"));
+    EXPECT_NE(error.find("files"), std::string::npos) << error;
 }
