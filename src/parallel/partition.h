@@ -77,9 +77,11 @@ inline constexpr uint64_t CELL_WEIGHT = 1024;
 std::vector<uint64_t> particle_weights(const DistributedMesh & mesh, int n_parts, std::span<const double> particle_cells,
                                        double particle_cost);
 
-/** @brief The particles each part holds, from their cells (global ids), with the owner of each block cell (collective). */
-std::vector<uint64_t> particles_per_part(const DistributedMesh & mesh, const std::vector<int> & owner, int n_parts,
-                                         std::span<const double> particle_cells);
+/**
+ * @brief The global id of the block cell whose vertex average is nearest each point, ties to the lowest id
+ *        (collective; every rank gives the same points). For particle_weights, before the mesh is distributed.
+ */
+std::vector<double> nearest_block_cells(const DistributedMesh & mesh, std::span<const std::array<double, N_DIM>> points);
 
 /** @brief Whether this build has a graph partitioner. */
 bool have_graph_partitioner();

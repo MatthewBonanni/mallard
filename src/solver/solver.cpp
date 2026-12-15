@@ -1010,4 +1010,5 @@ void Solver::init_particles(region::Regions & regions) {
     if (particles->reads_time() && !stage_time.is_allocated()) stage_time = Kokkos::View<rtype>("stage_time");
     allocate_viscous_gradients();
     for (auto & setting : particles->settings()) mesh_setup.settings.push_back(setting);
+    describe_particle_balance();
 }

@@ -580,7 +580,7 @@ void Particles::read(const Input & input, region::Regions & regions, const Euler
     wall_entries(table);
     crossing_entries(table, regions);
     trajectory_entries(table, regions);
-    seed_points(table, contains_optional(table, "injectors"));
+    ::seed_points(table, contains_optional(table, "injectors"));
     find_optional<uint64_t>(table, "capacity", "room for every particle on every rank");
 }
 
@@ -681,7 +681,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         defaults.dispersed = seeds_dispersed;
         injectors.init(table, *mesh, regions, global_cell, distributed, defaults);
     }
-    const std::vector<Point> points = seed_points(table, injects());
+    const std::vector<Point> points = ::seed_points(table, injects());
     if (is_solid && !points.empty() && !(solid.diameter > 0.0_r)) {
         throw missing_key(table, "diameter", "Give the diameter of the seeded particles");
     }
@@ -1838,13 +1838,23 @@ particles::Validity Particles::validity(const double limit) const {
     return v;
 }
 
-uint64_t Particles::count() const {
+uint64_t Particles::local_count() const {
     const auto ids = id;
     uint64_t n = 0;
     gated::parallel_reduce("particle_count", capacity, KOKKOS_LAMBDA(const uint32_t i, uint64_t & s) {
         s += ids(i) != EMPTY ? 1u : 0u;
     }, n);
+    return n;
+}
+
+uint64_t Particles::count() const {
+    const uint64_t n = local_count();
     return distributed ? comm::allreduce(n, comm::Op::SUM) : n;
+}
+
+std::vector<std::array<double, N_DIM>> Particles::seed_points(const Input & input) {
+    const Input & table = input.at("particles");
+    return ::seed_points(table, contains_optional(table, "injectors"));
 }
 
 std::array<uint64_t, 3> Particles::removed() const {

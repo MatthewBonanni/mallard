@@ -1159,6 +1159,81 @@ TEST(MPITest, ParticleWeightedPartitionSpreadsADenseSprayAndChangesNoBit) {
     comm::barrier();
 }
 
+namespace {
+
+/**
+ * @brief The spray case's flow and box, with 64 tracers in each of the 8 x 8 cells of its corner, on a lattice of
+ *        spacing an eighth of a cell that keeps them off the faces.
+ */
+std::string seeded_case(uint32_t n_steps, const std::string & extra) {
+    std::string input = spray_case(n_steps, SPRAY_FLOW, "");
+    input = input.substr(0, input.find("[[particles.injectors]]"));
+    const double h = 1.0 / 32.0;
+    std::ostringstream s;
+    s.precision(17);
+    s << "[particles.lattice]\nlo = [" << h / 16 << ", " << h / 16 << "]\nhi = [" << 8 * h - h / 16 << ", "
+      << 8 * h - h / 16 << "]\nn = [64, 64]\n";
+    return input + s.str() + extra;
+}
+
+/** @brief Largest over mean work, owned cells plus a tenth of a cell per tracer, from where seeded_case puts them. */
+double seeded_imbalance(const Solver & solver) {
+    const Mesh & mesh = *solver.get_mesh();
+    uint64_t tracers = 0;
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        std::array<double, N_DIM> x{};
+        const uint32_t n = mesh.h_n_nodes_of_cell(c);
+        for (uint32_t k = 0; k < n; k++) FOR_I_DIM x[i] += double(mesh.h_node_coords(mesh.h_node_of_cell(c, k), i)) / n;
+        if (x[0] < 0.25 && x[1] < 0.25) tracers += 64;
+    }
+    const double work = double(mesh.n_owned()) + 0.1 * double(tracers);
+    return comm::allreduce(work, comm::Op::MAX) * comm::size() / (1024.0 + 0.1 * 4096.0);
+}
+
+} // namespace
+
+/**
+ * @brief Seeds weigh the partition as a restart file's particles do: the corner's tracers spread over the ranks, the
+ *        run report's work imbalance is that of where they are, and the run matches a serial one bit for bit.
+ */
+TEST(MPITest, SeededParticlesWeighThePartitionAndChangeNoBit) {
+    Solver reference;
+    reference.set_distributed(false);
+    reference.init(parse_toml(seeded_case(10, "")));
+    reference.run();
+    const auto U_ref = gather(reference);
+    const std::vector<particles::Record> expected = reference.get_particles()->gather();
+    ASSERT_EQ(expected.size(), 4096u);
+
+    Solver weighted;
+    weighted.init(parse_toml(seeded_case(10, "")));
+    const double balanced = seeded_imbalance(weighted);
+    if (comm::size() > 1) {
+        const MeshSetup::Partition & p = *weighted.get_mesh_setup().partition;
+        EXPECT_EQ(p.particles, 4096u);
+        EXPECT_DOUBLE_EQ(p.work_imbalance, balanced);
+        EXPECT_NE(p.partitioner.find("weighted by particles"), std::string::npos) << p.partitioner;
+    }
+    weighted.run();
+    EXPECT_EQ(max_rel_diff(gather(weighted), U_ref), 0.0);
+    const std::vector<particles::Record> records = weighted.get_particles()->gather();
+    ASSERT_EQ(records.size(), expected.size());
+    for (size_t k = 0; k < records.size(); k++) {
+        ASSERT_EQ(records[k].id, expected[k].id);
+        for (size_t d = 0; d < N_DIM; d++) EXPECT_EQ(records[k].x[d], expected[k].x[d]) << "particle " << k;
+    }
+
+    if (comm::size() > 1) {
+        Solver unweighted;
+        unweighted.init(parse_toml(seeded_case(10, "[parallel]\nparticle_weight = 0.0\n")));
+        const double skewed = seeded_imbalance(unweighted);
+        EXPECT_DOUBLE_EQ(unweighted.get_mesh_setup().partition->work_imbalance, skewed);
+        EXPECT_GT(skewed, 1.25);
+        EXPECT_LT(balanced, 1.1);
+    }
+    comm::barrier();
+}
+
 TEST(MPITest, AsynchronousAndCompressedRestartFilesDoNotDependOnTheRankCount) {
     // Each rank writes its runs of cells (or chunks) on its own, at offsets
     // agreed on beforehand: the file is that of a serial run byte for byte
