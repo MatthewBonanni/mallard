@@ -66,6 +66,7 @@ checks() {
     run "release manifest" "$python" tools/dev/release_manifest_test.py
     run "key catalog build requirements" "$python" tools/dev/input_catalog_test.py
     run "documented input keys and defaults" "$python" tools/dev/input_catalog.py docs
+    run "documented choices check" "$python" tools/dev/input_catalog_test.py
     run "TOML snippets of the docs" "$python" tools/dev/check_doc_toml.py
     run "lists of the docs on the website" "$python" tools/dev/check_doc_lists.py
     run "links between the docs" "$python" tools/dev/check_doc_links.py

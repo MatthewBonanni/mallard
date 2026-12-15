@@ -11,6 +11,8 @@
 
 #include "case_template.h"
 #include "input.h"
+#include "interfaces.h"
+#include "json.h"
 #include "mesh_block.h"
 
 #include <algorithm>
@@ -272,6 +274,41 @@ void print_list(const Manifest & m) {
         std::cout << "\n" << dim << "D templates need mallard" << dim << "d, which is not installed next to this "
                   << "Mallard: build it with -DMallard_DIM=" << dim << ".\n";
     }
+}
+
+std::string strings_json(const std::vector<std::string> & items) {
+    std::string out = "[";
+    for (const std::string & s : items) out += (out.size() > 1 ? "," : "") + json::quote(s);
+    return out + "]";
+}
+
+std::string list_json(const Manifest & m) {
+    std::string groups = "[";
+    for (const auto & g : m.groups) {
+        groups += (groups.size() > 1 ? "," : "") + json::Object().add("name", g.name).add("title", g.title).str();
+    }
+    std::string templates = "[";
+    for (const auto & t : m.templates) {
+        templates += (templates.size() > 1 ? "," : "") + json::Object()
+                                                             .add("name", t.name)
+                                                             .add("group", t.group)
+                                                             .add("summary", t.summary)
+                                                             .add("dim", t.dim)
+                                                             .add("installed", solver_installed(t.dim))
+                                                             .add("threads", t.threads)
+                                                             .add("cost", t.cost)
+                                                             .add("source", t.source)
+                                                             .raw("files", strings_json(t.files))
+                                                             .add("results", t.results)
+                                                             .raw("packages", strings_json(t.packages))
+                                                             .str();
+    }
+    return json::Object()
+        .add("schema", interfaces::TEMPLATES.name)
+        .add("version", interfaces::TEMPLATES.version)
+        .raw("groups", groups + "]")
+        .raw("templates", templates + "]")
+        .str();
 }
 
 /**
@@ -700,6 +737,17 @@ std::string relocate(const std::string & text) {
     out = replace_all(out, "../../tools", "tools");
     out = replace_all(out, "../../mechanisms/", "mechanisms/");
     return out;
+}
+
+int list_templates(const bool as_json) {
+    if (!as_json) return new_case({}, true, false, false);
+    try {
+        std::cout << list_json(load_manifest()) << "\n";
+        return 0;
+    } catch (const std::exception & e) {
+        std::cerr << "mallard list templates: " << e.what() << "\n";
+        return 1;
+    }
 }
 
 int new_case(const std::vector<std::string> & positional, bool list, bool quick, bool force) {
