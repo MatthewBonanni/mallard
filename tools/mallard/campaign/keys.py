@@ -112,7 +112,7 @@ KEYS = [
     Key("run.threads", "integer", "`--kokkos-num-threads` of each point", unset="Kokkos's default", applies=_LOCAL),
     Key("run.args", "array", "More arguments for `mallard`", default=[], applies=_LOCAL),
     Key("run.script", "string", "The job script each point runs: a copy of one of the "
-        "[job scripts](docs/guide/parallel.md#job-scripts) edited for the machine", applies=_SCHEDULERS),
+        "[job scripts](docs/guide/running.md#job-scripts) edited for the machine", applies=_SCHEDULERS),
     Key("run.submit_args", "array", "More arguments for `sbatch`, `qsub` or `kubectl`", default=[],
         applies=_SCHEDULERS),
     Key("run.job_prefix", "string", "Job names are `PREFIX-POINT`", default="mallard", applies=_SCHEDULERS),
