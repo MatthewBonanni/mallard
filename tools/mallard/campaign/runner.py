@@ -116,7 +116,8 @@ def _alive(pid):
 
 
 def point_status(point, launcher=None):
-    """`done`, `failed`, `running` or `pending`, with the status file's record and the run log's end record."""
+    """`done`, `failed`, `running` or `pending` (summary tells `waiting` from it), with the status file's record and
+    the run log's end record."""
     record = read_status(point.directory)
     _, progress, end = read_log(point.directory)
     if record.get("state") == RUNNING:
@@ -295,11 +296,15 @@ def run(campaign, pts, retry=False, concurrency=None, report=None, wait=True):
 
 
 def summary(campaign, pts):
-    """A row per point: name, status, attempts, t of its last record and of its end, wall time, exit status."""
+    """A row per point: name, status, attempts, t of its last record and of its end, wall time, exit status. A
+    pending point that cannot start yet (a continued point whose source has not finished) is waiting."""
     launcher = LAUNCHERS[campaign.run.launcher](campaign.run)
+    found = [point_status(p, launcher) for p in pts]
+    statuses = {p.name: f[0] for p, f in zip(pts, found)}
     rows = []
-    for p in pts:
-        s, record, progress, end = point_status(p, launcher)
+    for p, (s, record, progress, end) in zip(pts, found):
+        if s == PENDING and any(hook(campaign, p, statuses) is not True for hook in READY_HOOKS):
+            s = WAITING
         last = end or progress or {}
         rows.append({"name": p.name, "directory": p.directory, "status": s, "attempts": record.get("attempts", 0),
                      "step": last.get("step"), "t": last.get("t"), "wall": last.get("wall"),

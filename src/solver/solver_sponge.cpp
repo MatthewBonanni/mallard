@@ -244,6 +244,7 @@ void Solver::update_characteristic_boundaries(const rtype t_stage) {
             gated::parallel_for("characteristic_time", 1, KOKKOS_LAMBDA(const int) { t_next() = *t_step + *s; });
         } else {
             const rtype t_end = t + dt;
+            prepare_inflows(t_end);
             gated::parallel_for("characteristic_time", 1, KOKKOS_LAMBDA(const int) { t_next() = t_end; });
         }
         timed_inlets.fill(t_next, boundary_data.char_target_next);

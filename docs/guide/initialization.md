@@ -521,6 +521,7 @@ Ny = 100
 | `[[initialize.periodic]]` | the run's `[[periodic]]` | The source mesh's periodic zone pairs |
 | `degree` | 2 | Degree of each source cell's least-squares polynomial |
 | `limiter` | `"bounds"` | `bounds`: no new extrema, no negative partial densities; `none`: full order |
+| `time` | `"file"` | `file`: continue from the file's step and time; `zero`: start at step 0 and t = 0, as a new run (without the file's averages) |
 
 Each source cell's polynomial is integrated **exactly** over its intersection
 with every target cell, so the integrals of all conserved variables are kept
@@ -530,6 +531,10 @@ variable of the file is remapped: the flow, species, temperature seeds and
 relocated onto the new mesh with all their attributes, those outside it dropped
 and reported. The run continues from the file's step and time with
 fresh output series; the terminal output reports how closely the integrals were kept.
+With `time = "zero"` it starts at step 0 and t = 0 instead, from the file's state
+alone: a new run that only borrows its initial state, as a
+[campaign's continued point](campaigns.md#continuation) does, so that its times,
+windows and `t_stop` mean the same as a run from its own initial state.
 
 ![A target triangle cut into pieces by the source quadrilaterals it overlaps](../images/guide/remap-supermesh-light.svg#gh-light-mode-only)
 ![A target triangle cut into pieces by the source quadrilaterals it overlaps](../images/guide/remap-supermesh-dark.svg#gh-dark-mode-only)

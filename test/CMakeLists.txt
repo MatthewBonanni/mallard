@@ -96,6 +96,7 @@ set(MALLARD_TEST_SOURCES
     particle_lagrangian_test.cpp
     particle_trajectories_test.cpp
     particle_sort_test.cpp
+    particles_breakup_test.cpp
     particles_coupling_test.cpp
     particles_dispersion_test.cpp
     particles_evaporation_test.cpp
