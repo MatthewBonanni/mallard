@@ -15,6 +15,7 @@ set(MALLARD_TEST_SOURCES
     region_sampler_test.cpp
     region_surface_test.cpp
     initial_state_test.cpp
+    point_cloud_test.cpp
     source_terms_test.cpp
     rotating_frame_test.cpp
     case_template_test.cpp
@@ -95,6 +96,7 @@ set(MALLARD_TEST_SOURCES
     particle_trajectories_test.cpp
     particle_sort_test.cpp
     particles_coupling_test.cpp
+    particles_dispersion_test.cpp
     particles_evaporation_test.cpp
     particles_injection_test.cpp
     liquid_library_test.cpp
@@ -143,6 +145,7 @@ else()
     io3d_test.cpp
     mpi3d_test.cpp
     periodic3d_test.cpp
+    polyhedra_test.cpp
     )
 endif()
 add_executable(mallard-test ${MALLARD_TEST_SOURCES})
@@ -153,6 +156,10 @@ mallard_no_contraction(kexpr_test.cpp)
 # They inline the Riemann solvers, which src/CMakeLists.txt compiles without contraction
 mallard_no_contraction(riemann_solver_test.cpp riemann3d_test.cpp mixture_test.cpp teno3d_test.cpp entropy_flux_test.cpp
                        mixture_entropy_flux_test.cpp)
+# The point-cloud search must keep its ties where GPU kernels fuse multiplies and adds
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT mallard_nvcc)
+    set_source_files_properties(point_cloud_test.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=fast)
+endif()
 target_include_directories(mallard-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(mallard-test PRIVATE MALLARD_EXECUTABLE="$<TARGET_FILE:mallard>")
 add_dependencies(mallard-test mallard)

@@ -52,10 +52,9 @@ void Solver::init_radiation() {
     if (!input.contains("radiation")) return;
     if (!is_mixture()) throw InputError("[radiation] needs physics.gas = \"mixture\".");
     const Input & table = input.at("radiation");
+    record_options("radiation.model", {"optically_thin"});
     const std::string model = find_value_or<std::string>(table, "model", "optically_thin");
-    if (model != "optically_thin") {
-        throw InputError("radiation.model = \"" + model + "\" is not one of: optically_thin.");
-    }
+    if (model != "optically_thin") throw not_accepted(table, "radiation.model", model, {"optically_thin"});
     const double T_ambient = find_double_or(table, "T_ambient", dim::temperature, 300.0);
     if (!(T_ambient >= 0.0)) throw InputError("radiation.T_ambient must be >= 0.");
     const chemistry::Mechanism & mech = mixture_model->mechanism();
