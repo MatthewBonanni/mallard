@@ -1,6 +1,6 @@
 {
  "default": "0",
- "description": "Seed of the injectors' random numbers, default 0",
+ "description": "Seed of the injectors' and the subgrid dispersion's random numbers, default 0",
  "dims": [
   2
  ],
