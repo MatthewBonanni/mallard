@@ -222,7 +222,7 @@ def write(rows, path):
             import pyarrow as pa
             import pyarrow.parquet as pq
         except ImportError:
-            raise spec.CampaignError("a .parquet table needs pyarrow (pip install pyarrow)") from None
+            raise spec.CampaignError("a .parquet table needs pyarrow (uv pip install pyarrow)") from None
         pq.write_table(pa.Table.from_pylist(rows), path)
         return
     columns = list(rows[0]) if rows else []
