@@ -893,7 +893,8 @@ length_scale = 0.25
 
 An `inlet_state` with `nscbc` and a `precursor` table takes its target velocity
 from the planes a precursor run wrote with a `[[probes]]` entry of
-`type = "plane"` and `format = "planes"`: loaded at setup, interpolated
+`type = "plane"` and `format = "planes"`: loaded at setup (or, with
+`resident_planes`, a window of them that moves with the time), interpolated
 bilinearly to the faces and linearly in time at every stage, and looped over
 when the run outlasts them. The inlet takes no `u`. The planes are normal to
 an axis and evenly spaced in time; `rotate` turns them onto an inlet that is
@@ -912,6 +913,7 @@ the same on any number of ranks and across restarts. See the
 | `rotate` | Turns the planes onto an inlet normal to no axis: the planes' point `q` lands at `R (q - pivot) + pivot + translate` and their velocity turns by `R`. 2D: an angle in degrees, counterclockwise; 3D: `{axis = [x, y, z], angle = degrees}` or `{axes = [[...], [...], [...]]}` |
 | `pivot` | The center of `rotate` (default zero) |
 | `fields` | What the planes set: `"U"` (the velocity, always) and `"T"` (target temperature) or `"RHO"` (target density, as the temperature `p / (R rho)` at the inlet's `p`): the record's mean plus `fluctuation_scale` times its fluctuation; single gases only. Default `["U"]` |
+| `resident_planes` | For records larger than device memory: the planes each device holds at once (at least 4), a window read from the files ahead of the run's time; the run is bitwise the same as with the whole record. It must hold the planes of a few time steps. Default: the whole record |
 
 ```toml
 [[boundaries]]
@@ -1693,7 +1695,7 @@ it); a file without particles seeds them from these keys.
 | `density` | Material density (`"solid"`; a droplet's is the liquid's). Required for solid particles |
 | `drag` | `"stokes"`, `"schiller_naumann"` or `"singh"` (`"solid"`; [drag laws](guide/particles.md#drag-laws)), default `"schiller_naumann"` |
 | `gravity` | Gravity on the particles (`"solid"`), default `[source] gravity`, else none |
-| `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, `"thermophoresis"`, default none |
+| `forces` | Forces besides drag and gravity (`"solid"`): any of `"pressure_gradient"` (in place of the buoyancy), `"added_mass"`, `"saffman_lift"`, `"basset_history"` ([the history force](guide/particles.md#solid-particles); not for droplets yet), `"thermophoresis"`, default none. All but `"basset_history"` are cheap; `mallard list keys particles` rates each |
 | `conductivity` | Thermal conductivity of the particle material (`"solid"` with `"thermophoresis"` in `forces`). Required there |
 | `velocity` | Velocity of every seeded particle (`"solid"`, `"droplet"`), default the gas velocity at its seed |
 | `specific_heat` | Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas (Ranz-Marshall), default none (no heat transfer) |

@@ -14,10 +14,11 @@ physical dimension (and the unit of a plain number, when not SI), default (as TO
 text) or, for a default that depends on another key, the default for each of its
 values ("default_by": les.C's by les.model), that it is required, or what leaving
 it out means ("unset": a key with no default, whose absence turns its feature off
-or lets the run choose), the accepted values, a table's form (table, array of
-tables, or named: a table any input shows reading a key it lacks is a table), the
-variables of the expressions it takes (without those of one case's species or
-data; per build in expression_by_dim when the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
+or lets the run choose), the accepted values (with what each does and costs, where
+setup describes them), a table's form (table, array of tables, or named: a table
+any input shows reading a key it lacks is a table), the variables of the
+expressions it takes (without those of one case's species or data; per build in
+expression_by_dim when the builds differ), the builds (2D, 3D) whose setup read it, and the inputs that
 set it. A key's file is its path, percent-encoded
 outside [a-z0-9_.-] (file systems that ignore case keep sigma_t and sigma_T apart),
 plus .json. With --check it compares with the committed files instead of writing
@@ -141,6 +142,8 @@ def build(args):
                     by["defaults"].update(entry["default_by"]["defaults"])
                 if "values" in entry:
                     m["values"] = sorted(set(m.get("values", [])) | set(entry["values"]))
+                if "value_notes" in entry:
+                    m["value_notes"] = {**m.get("value_notes", {}), **entry["value_notes"]}
                 if "form" in entry:
                     m["form"] = min(m.get("form", entry["form"]), entry["form"], key=FORMS.index)
                 if "expression" in entry:

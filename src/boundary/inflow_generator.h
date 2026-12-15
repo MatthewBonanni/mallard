@@ -13,6 +13,7 @@
 #ifndef INFLOW_GENERATOR_H
 #define INFLOW_GENERATOR_H
 
+#include <limits>
 #include <string>
 
 #include <Kokkos_Core.hpp>
@@ -36,6 +37,15 @@ class InflowGenerator {
          *        BoundaryData::char_thermo, for generators that set them (BoundaryCondition::FACE_T, FACE_RHO).
          */
         virtual void fill_thermo(const Kokkos::View<rtype> & /*time*/, const Kokkos::View<rtype *> & /*thermo*/) {}
+        /**
+         * @brief Before stages from host time t to t + reach: make what they read resident on the device. Returns
+         *        the time up to which it is (at least t + reach), for steps the device decides without the host.
+         */
+        virtual double prepare(double /*t*/, double /*reach*/) { return std::numeric_limits<double>::infinity(); }
+        /** @brief Throw if a stage read what prepare had not made resident. */
+        virtual void check() const {}
+        /** @brief Set failed(0) to 1 if check() would throw (kernels only, capturable in a step graph). */
+        virtual void flag_error(const Kokkos::View<double *> & /*failed*/) const {}
         /** @brief One-line description for the run log. */
         virtual std::string summary() const = 0;
 };
