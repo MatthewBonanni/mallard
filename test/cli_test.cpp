@@ -2057,6 +2057,15 @@ TEST(CliTest, TableCheckReadsTablesAsARunDoes) {
     EXPECT_EQ(premixed["flammability"].array[0].number, 0.05);
     EXPECT_EQ(premixed["flammability"].array[1].number, 0.8);
 
+    const Result heated =
+        run({"table", "check", source_dir() + "/test/data/flamelet/fixture_fpv_heat_loss.h5", "--format", "json"});
+    ASSERT_EQ(heated.status, 0) << heated.err;
+    const json::Value heated_table = json::parse(heated.out);
+    const json::Value & heated_axes = heated_table["table"]["axes"];
+    ASSERT_EQ(heated_axes.array.size(), 4u);
+    EXPECT_EQ(heated_axes.array[2]["name"].string, "H_NORM");
+    EXPECT_EQ(heated_axes.array[2]["quantity"].string, "H");
+
     const Result text = run({"table", "check", fixture});
     EXPECT_EQ(text.status, 0) << text.err;
     EXPECT_TRUE(has_row(text.out, {"SZ", "3", "0", "1", "1", "ZVAR", "normalized-variance of Z"})) << text.out;
