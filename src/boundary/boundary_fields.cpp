@@ -302,6 +302,28 @@ BoundaryFields::BoundaryFields(const Input & input, const BoundaryCondition & bc
         default:
             break;
     }
+    if (contains_optional(input, "frame")) {
+        const std::string f = find_value<std::string>(input, "frame");
+        record_options(where + ".frame", {"absolute", "relative"});
+        if (f != "relative" && f != "absolute") {
+            throw InputError({.key = where + ".frame",
+                              .line = line_of(input, "frame"),
+                              .message = "is \"" + f + "\"",
+                              .valid = {"absolute", "relative"},
+                              .fix = "Write frame = \"absolute\" for a velocity in the laboratory frame, or leave it "
+                                     "out for one relative to [frame]",
+                              .docs = "docs/guide/sources.md#rotating-frame"});
+        }
+        absolute = f == "absolute";
+        if (absolute && bc.is_characteristic()) {
+            throw InputError({.key = where + ".frame",
+                              .line = line_of(input, "frame"),
+                              .message = "\"absolute\" is not available with nscbc, whose target velocity is "
+                                         "relative to [frame]",
+                              .fix = "Give u relative to the frame, u_lab - Omega x r, or remove nscbc",
+                              .docs = "docs/guide/sources.md#rotating-frame"});
+        }
+    }
     if ((type == BoundaryType::INLET_STAGNATION || type == BoundaryType::INLET_MASS_FLOW) &&
         vector != Vector::COMPONENTS && DirectionKey::is_expression(input)) {
         directed = true;
@@ -317,6 +339,7 @@ std::vector<const BoundaryValue *> BoundaryFields::values() const {
 }
 
 bool BoundaryFields::varies() const {
+    if (absolute) return true;
     if (directed && !direction.constant()) return true;
     for (const BoundaryValue * v : values()) {
         if (v->varies()) return true;
@@ -384,13 +407,22 @@ void BoundaryFields::apply(BoundaryCondition & bc, const FacePoint & x, const do
         }
         FOR_I_DIM bc.data[1 + i] = static_cast<rtype>(m[i] / norm);
         if (!numbers_only) bc.data[E] = static_cast<rtype>(G);
-    } else if (u_now && vector == Vector::SPEED) {
-        const double speed = u[0].at(x, t);
-        const Point d = !directed ? n_in : inlet && !direction.constant() ? direction.inward(x, t, n_in)
-                                                                          : direction.at(x, t);
-        FOR_I_DIM bc.data[1 + i] = static_cast<rtype>(speed * d[i]);
-    } else if (u_now) {
-        FOR_I_DIM bc.data[1 + i] = static_cast<rtype>(u[i].at(x, t));
+    } else if (u_now || (absolute && !numbers_only)) {
+        double v[N_DIM] = {};
+        if (u_now && vector == Vector::SPEED) {
+            const double speed = u[0].at(x, t);
+            const Point d = !directed ? n_in : inlet && !direction.constant() ? direction.inward(x, t, n_in)
+                                                                              : direction.at(x, t);
+            FOR_I_DIM v[i] = speed * d[i];
+        } else if (u_now) {
+            FOR_I_DIM v[i] = u[i].at(x, t);
+        }
+        if (absolute && !numbers_only) {
+            double w[N_DIM];
+            frame.velocity(x.v.data(), w);
+            FOR_I_DIM v[i] = u_now ? v[i] - w[i] : -w[i];
+        }
+        FOR_I_DIM bc.data[1 + i] = static_cast<rtype>(v[i]);
     }
     switch (type) {
         case BoundaryType::INLET_STATE:
@@ -500,7 +532,7 @@ void TimedBoundaryFields::finish() {
         FOR_I_DIM h_direction(k, i) = d[i];
     }
     std::vector<const kexpr::Program *> all;
-    set_type = Kokkos::View<uint8_t *[2]>("timed_set_type", n_sets);
+    set_type = Kokkos::View<uint8_t *[3]>("timed_set_type", n_sets);
     set_slot = Kokkos::View<int32_t *[BoundaryFields::N_SLOTS]>("timed_set_slot", n_sets);
     set_composition = Kokkos::View<int32_t *[4]>("timed_set_composition", n_sets);
     set_direction = Kokkos::View<int32_t *[N_DIM]>("timed_set_direction", n_sets);
@@ -512,6 +544,8 @@ void TimedBoundaryFields::finish() {
     for (size_t s = 0; s < n_sets; s++) {
         h_type(s, 0) = static_cast<uint8_t>(sets[s]->get_type());
         h_type(s, 1) = static_cast<uint8_t>(sets[s]->get_vector());
+        h_type(s, 2) = sets[s]->is_absolute() ? 1 : 0;
+        if (sets[s]->is_absolute()) frame = sets[s]->get_frame();
         for (int k = 0; k < BoundaryFields::N_SLOTS; k++) {
             const BoundaryValue * v = sets[s]->slot(k);
             h_slot(s, k) = v ? static_cast<int32_t>(all.size()) : -1;
@@ -664,7 +698,7 @@ struct TimedFieldsFunctor : FirstError {
     Kokkos::View<uint32_t *> face_set;
     Kokkos::View<double *[boundary_variable::COUNT]> face_x;
     Kokkos::View<double *[N_DIM]> face_direction;
-    Kokkos::View<uint8_t *[2]> set_type;
+    Kokkos::View<uint8_t *[3]> set_type;
     Kokkos::View<int32_t *[BoundaryFields::N_SLOTS]> set_slot;
     Kokkos::View<int32_t *[4]> set_composition;
     Kokkos::View<int32_t *[N_DIM]> set_direction;
@@ -674,6 +708,7 @@ struct TimedFieldsFunctor : FirstError {
     Kokkos::View<rtype> time;
     Kokkos::View<BoundaryCondition *> bcs;
     TimedBoundaryFields::Gas gas;
+    RotatingFrame frame;
 
     KOKKOS_INLINE_FUNCTION void operator()(const uint32_t k, LaunchError & found) const {
         constexpr uint8_t E = N_DIM + 1;
@@ -723,10 +758,16 @@ struct TimedFieldsFunctor : FirstError {
             if (!(norm > 0.0) || !(G >= 0.0)) fail(k, BoundaryFields::SLOT_U, t, G);
             FOR_I_DIM bc.data[1 + i] = static_cast<rtype>(value[i] / norm);
             bc.data[E] = static_cast<rtype>(G);
-        } else if (vector == BoundaryFields::Vector::SPEED) {
-            FOR_I_DIM bc.data[1 + i] = static_cast<rtype>(value[BoundaryFields::SLOT_U] * direction[i]);
-        } else if (vector == BoundaryFields::Vector::COMPONENTS) {
-            FOR_I_DIM bc.data[1 + i] = static_cast<rtype>(value[BoundaryFields::SLOT_U + i]);
+        } else if (vector != BoundaryFields::Vector::NONE) {
+            double v[N_DIM], w[N_DIM] = {};
+            FOR_I_DIM v[i] = vector == BoundaryFields::Vector::SPEED ? value[BoundaryFields::SLOT_U] * direction[i]
+                                                                     : value[BoundaryFields::SLOT_U + i];
+            if (set_type(s, 2)) {
+                double x[N_DIM];
+                FOR_I_DIM x[i] = face_x(k, i);
+                frame.velocity(x, w);
+            }
+            FOR_I_DIM bc.data[1 + i] = static_cast<rtype>(set_type(s, 2) ? v[i] - w[i] : v[i]);
         }
         double R = gas.R;
         if (gas.mixture) {
@@ -807,24 +848,7 @@ struct TimedFieldsFunctor : FirstError {
             }
         }
         if (!gas.mixture || !(inlet || type == BoundaryType::FARFIELD) || !has[BoundaryFields::SLOT_T]) return;
-        const BoundaryComposition y{gas.bc_Y, static_cast<int32_t>(i_bc)};
-        const double T = value[BoundaryFields::SLOT_T];
-        double e, cv;
-        gas.gas.e_cv(T, y, e, cv);
-        gas.bc_thermo(i_bc, 0) = static_cast<rtype>((cv + R) / cv);
-        gas.bc_thermo(i_bc, 1) = static_cast<rtype>(e - cv * T);
-        if (gas.transport.extent(0) == 0) return;
-        const uint32_t n_species = static_cast<uint32_t>(gas.bc_Y.extent(1));
-        gas.transport(i_bc, 0) = static_cast<rtype>(gas.gas.conducted(T, y, 0.0));  // inflow: no subgrid variance
-        if (gas.gas.tabulated()) {
-            for (uint32_t i = 0; i < n_species; i++) gas.transport(i_bc, 1 + i) = static_cast<rtype>(y(i));
-            return;
-        }
-        double moles = 0.0;
-        for (uint32_t i = 0; i < n_species; i++) moles += y(i) * gas.gas.thermo.inv_W(i);
-        for (uint32_t i = 0; i < n_species; i++) {
-            gas.transport(i_bc, 1 + i) = static_cast<rtype>(y(i) * gas.gas.thermo.inv_W(i) / moles);
-        }
+        gas.set_thermo(i_bc, value[BoundaryFields::SLOT_T], R);
     }
 };
 
@@ -989,7 +1013,7 @@ void TimedBoundaryFields::apply(const Kokkos::View<rtype> & time, const Kokkos::
                                 const Gas & gas) const {
     const TimedFieldsFunctor functor{{error_face, error}, face_bc, face_set, face_x, face_direction, set_type,
                                      set_slot, set_composition, set_direction, composition_species,
-                                     composition_program, programs, time, bcs, gas};
+                                     composition_program, programs, time, bcs, gas, frame};
     if (!faces_host.empty()) {
         gated::parallel_reduce("timed_boundary_fields", static_cast<uint32_t>(faces_host.size()), functor,
                                 launch_error);

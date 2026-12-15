@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <Kokkos_Core.hpp>
+#include <mallard/plugin.h>
 #include "cell_fields.h"
 #include "common.h"
 #include "exact_sums.h"
@@ -122,9 +123,15 @@ class SourceTerms {
             std::vector<kexpr::Program> programs;                              // of values
             const Input * region = nullptr;
         };
+        /** @brief A [[sources]] entry of a plugin's type (plugins.h). */
+        struct PluginEntry {
+            std::string where, label, type;
+            std::unique_ptr<mallard::plugin::Source> source;
+        };
         struct Read {
             std::vector<std::string> variables;  // of the expressions
-            std::vector<Entry> entries;
+            std::vector<Entry> entries;          // of expressions
+            std::vector<PluginEntry> plugins;
         };
         /** @brief The source terms of input, read and checked without the mesh; regions gives their regions. */
         static Read read(const Input & input, const std::vector<std::string> & species, region::Regions & regions);
@@ -186,7 +193,12 @@ class SourceTerms {
         std::shared_ptr<Mesh> mesh;
         CellFields fields;
         uint32_t n_species = 0;
-        bool m_empty = true, m_time = false, m_means = false;
+        bool m_empty = true, m_expressions = false, m_time = false, m_means = false;
+        std::vector<PluginEntry> plugin_sources;
+        /** @brief Enqueues the plugins' sources: flow into (cell, column) times measure (null: per unit volume). */
+        void add_plugins(const State & solution, const Kokkos::View<rtype> & time, rtype * flow, size_t flow_stride,
+                         size_t flow_column_stride, rtype * species, size_t species_stride,
+                         size_t species_column_stride, const rtype * measure) const;
         std::vector<kexpr::Program> programs;
         kexpr::ProgramTable<> table;
         Kokkos::View<Term *> dynamic_terms;

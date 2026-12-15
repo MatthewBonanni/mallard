@@ -1188,6 +1188,7 @@ double Geometry::max_shape_offset() const {
 void Mesh::apply_curved(const curved::Surfaces & surfaces) {
     curved_geometry = nullptr;
     if (surfaces.empty()) return;
+    require_no_polyhedra("[[mesh.curved]]");
     auto geometry = std::make_shared<curved::Geometry>(*this, surfaces);
     const double offset = comm::allreduce(geometry->max_shape_offset(), comm::Op::MAX);
     if (offset > 0.05) {

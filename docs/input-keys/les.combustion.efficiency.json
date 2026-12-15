@@ -12,5 +12,10 @@
  "set_in": [
   "examples/triple_flame/tfles/input.toml"
  ],
- "type": "string"
+ "type": "string",
+ "values": [
+  "charlette",
+  "dynamic",
+  "none"
+ ]
 }

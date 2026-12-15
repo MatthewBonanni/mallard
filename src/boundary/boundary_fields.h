@@ -255,6 +255,16 @@ class BoundaryFields {
         /** @brief The key of slot s in messages. */
         std::string slot_key(int s) const;
 
+        /**
+         * @brief Whether the velocity is given in the laboratory frame (frame = "absolute"): the condition
+         *        then takes u - omega x r of the rotating frame at each face.
+         */
+        bool is_absolute() const { return absolute; }
+
+        /** @brief The rotating frame of an absolute velocity. */
+        void set_frame(const RotatingFrame & f) { frame = f; }
+        const RotatingFrame & get_frame() const { return frame; }
+
     private:
         BoundaryType type;
         std::string where;
@@ -265,6 +275,8 @@ class BoundaryFields {
         BoundaryValue p, T, flux;
         bool has_p = false, has_T = false, has_flux = false;
         std::string vector_key, p_key, T_key, flux_key;
+        bool absolute = false;
+        RotatingFrame frame;
 
         std::vector<const BoundaryValue *> values() const;
 };
@@ -347,6 +359,28 @@ class TimedBoundaryFields {
             Kokkos::View<rtype **, Kokkos::LayoutRight> bc_Y;
             Kokkos::View<rtype *[2]> bc_thermo;
             Kokkos::View<rtype **, Kokkos::LayoutRight> transport;  // (T or h, X) per condition; empty if inviscid
+
+            /** @brief Mixtures: [gamma, e0] and the transport values of condition i_bc's composition at T. */
+            KOKKOS_INLINE_FUNCTION
+            void set_thermo(const uint32_t i_bc, const double T, const double R_bc) const {
+                const BoundaryComposition y{bc_Y, static_cast<int32_t>(i_bc)};
+                double e, cv;
+                gas.e_cv(T, y, e, cv);
+                bc_thermo(i_bc, 0) = static_cast<rtype>((cv + R_bc) / cv);
+                bc_thermo(i_bc, 1) = static_cast<rtype>(e - cv * T);
+                if (transport.extent(0) == 0) return;
+                const uint32_t n_species = static_cast<uint32_t>(bc_Y.extent(1));
+                transport(i_bc, 0) = static_cast<rtype>(gas.conducted(T, y, 0.0));  // inflow: no subgrid variance
+                if (gas.tabulated()) {
+                    for (uint32_t i = 0; i < n_species; i++) transport(i_bc, 1 + i) = static_cast<rtype>(y(i));
+                    return;
+                }
+                double moles = 0.0;
+                for (uint32_t i = 0; i < n_species; i++) moles += y(i) * gas.thermo.inv_W(i);
+                for (uint32_t i = 0; i < n_species; i++) {
+                    transport(i_bc, 1 + i) = static_cast<rtype>(y(i) * gas.thermo.inv_W(i) / moles);
+                }
+            }
         };
 
         /** @brief The faces' conditions at the time held in `time`. */
@@ -377,7 +411,8 @@ class TimedBoundaryFields {
         Kokkos::View<double *[boundary_variable::COUNT]> face_x;
         // The speed's direction, or the inward normal (of a mass flux vector, or of a direction of t)
         Kokkos::View<double *[N_DIM]> face_direction;
-        Kokkos::View<uint8_t *[2]> set_type;            // type, Vector
+        Kokkos::View<uint8_t *[3]> set_type;            // type, Vector, absolute velocity
+        RotatingFrame frame;                            // of absolute velocities
         Kokkos::View<int32_t *[BoundaryFields::N_SLOTS]> set_slot;  // program, -1 if none
         Kokkos::View<int32_t *[4]> set_composition;                 // first, count, balance, mole
         Kokkos::View<int32_t *[N_DIM]> set_direction;               // programs of a direction of t, -1 if none

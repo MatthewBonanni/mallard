@@ -1,0 +1,74 @@
+# A source term from a plugin: gas at rest in a closed box, heated by the
+# Gaussian heat release of the heat_blob plugin (heat_blob.cpp). Build the
+# plugin against the install first (README in docs/guide/plugins.md):
+#   cmake -S . -B build -DCMAKE_PREFIX_PATH=<Mallard's install prefix>
+#   cmake --build build
+# The entry's keys other than type and name are the plugin's: mallard check
+# lists them, and a key the plugin does not read is an error. ci.sh runs this
+# case and the same release written as an expression source, and checks that
+# both write the same values bit for bit.
+
+plugins = ["build/libheat_blob.so"]
+
+[run]
+t_stop = 0.2
+cfl = 0.8
+
+[mesh]
+type = "cartesian"
+Nx = 64
+Ny = 64
+Lx = 1.0
+Ly = 1.0
+
+[initialize]
+type = "constant"
+u = [0.0, 0.0]
+p = 1.0
+T = 1.0
+
+[[boundaries]]
+name = "left"
+type = "symmetry"
+
+[[boundaries]]
+name = "right"
+type = "symmetry"
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"
+
+[[sources]]
+name = "blob"
+type = "heat_blob"
+rate = 20.0
+radius = 0.1
+center = [0.5, 0.5]
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+
+[physics]
+type = "euler"
+units = "nondimensional"
+gamma = 1.4
+p_ref = 1.0
+T_ref = 1.0
+rho_ref = 1.0
+
+[output]
+check_interval = 50
+
+[[write_data]]
+prefix = "solut/blob"
+time_interval = 0.1
+fields = ["RHO", "U", "P", "T", "SOURCE_RHOE"]
