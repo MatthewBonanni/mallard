@@ -1,0 +1,1 @@
+- Single-particle (absolute) dispersion in `[[particles.autocorrelation]]`: the mean squared displacement since the origin `X2`, its components and the mean displacement, summed row by row across periodic sides so it stays right past half a period, bit for bit on any rank count and across restarts (#764).

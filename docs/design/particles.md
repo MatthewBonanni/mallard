@@ -563,8 +563,14 @@ per member per row. Keeping the members on every rank costs N_DIM + 1 doubles
 per member (two ids and N_DIM per pair) of host memory, fine to millions.
 Separations take the nearest image over the combinations of the periodic
 translations in {-1, 0, 1}, which is right below half a period; rotational
-periodicity is refused. Restart files carry each origin as
-`PARTICLE_AUTOCORRELATION_<name>` (t0, then per member its id and velocity)
+periodicity is refused. Single-particle displacements cannot take the nearest
+image of x - x0, which wraps past half a period: each row adds the nearest
+image of the step since the member's position at the last row, kept with its
+displacement on every rank (2 N_DIM more doubles per member), so it is right
+while no particle moves half a period between rows; on meshes with rotational
+periodicity the displacement columns are `nan`. Restart files carry each origin as
+`PARTICLE_AUTOCORRELATION_<name>` (t0, then per member its id, its velocity at
+the origin, its position at the last row and its displacement)
 and `PARTICLE_PAIRS_<name>` (t0, then per pair both ids and the separation),
 from which the covariance at the origin is recomputed in the same order.
 
