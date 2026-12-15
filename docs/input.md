@@ -1699,12 +1699,13 @@ it); a file without particles seeds them from these keys.
 | `specific_heat` | Specific heat of the particle material (`"solid"`): the particles exchange heat with the gas (Ranz-Marshall), default none (no heat transfer) |
 | `temperature` | Temperature of every seeded particle (`"solid"` with `specific_heat`, default the gas temperature at its seed; `"droplet"`, below the liquid's `critical_temperature`, required) |
 | `evaporation` | Evaporation model of droplets: `"abramzon_sirignano"` or `"d2_law"`, default `"abramzon_sirignano"` |
+| `flash_boiling` | Flash boiling of superheated droplets ([guide](guide/particles.md#flash-boiling)): `"adachi"` (Adachi et al.'s internal boiling above the boiling temperature at the gas pressure) or `"none"`, default `"adachi"` |
 | `minimum_diameter` | Droplets below this diameter are removed, their remains given to the gas with two-way coupling, default `diameter / 100` |
 | `coupling` | `"one-way"` (the particles feel the gas) or `"two-way"` (the gas feels the mass, momentum and energy they exchange, `"solid"` and `"droplet"`) ([Two-way coupling](guide/particles.md#two-way-coupling)), default `"one-way"` |
 | `weight` | Particles per parcel (`"solid"`, `"droplet"`; per meter of depth in 2D), default 1 |
 | `deposition_width` | Standard deviation of the Gaussian that the coupling sources and dispersed-phase fields spread over (`"solid"`, `"droplet"`), default 0 (each particle's own cell) |
 | `points` | Seed points, `[[x, y], ...]` (`[[x, y, z], ...]` in 3D), default none |
-| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`) |
+| `capacity` | Particles each rank can hold, default the number seeded (or restored from the restart file) plus those the injectors emit up to `[run] t_stop` (or `n_steps` times a fixed `dt`), times `1 + 1 / shed_fraction` with KH-RT breakup (its child parcels) |
 | `seed` | Seed of the injectors' and the subgrid dispersion's random numbers, default 0 |
 | `subgrid_dispersion` | `true`: the seeds (and the injectors, by default) move with a Langevin subgrid velocity of the eddy viscosity of `[les]` besides the resolved one (`"tracer"`; [Subgrid dispersion](guide/particles.md#subgrid-dispersion)), default `false` |
 | `sort_interval` | Steps between sorts of each rank's particles by the cell holding them, which keeps the particles of a cell, and of the cells near it, together in memory ([Performance](guide/particles.md#performance)); 0 never sorts. Results are bitwise the same with any value. Default 10 |
@@ -1731,7 +1732,23 @@ with its constant. Its enthalpy is the vapor's at the boiling point less
 | `boiling_pressure` | Pressure of the boiling point, default 101325 Pa |
 | `critical_temperature`, `critical_pressure` | Critical point, above the boiling point. Required without `fluid` (with it, the end of the tables, 0.999 of the critical temperature, and the saturation pressure there) |
 | `antoine` | `[A, B, C]` of the saturation pressure `log10(p / Pa) = A - B / (T / K + C)`, default the fluid's table, or else Clausius-Clapeyron through the boiling point with `latent_heat` |
-| `viscosity`, `conductivity`, `surface_tension` | The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`). Default the fluid's tables, else none (`nan`) |
+| `viscosity`, `conductivity`, `surface_tension` | The liquid's viscosity, thermal conductivity and surface tension, constant, for particle expressions (`MU_P`, `K_P`, `SIGMA_P`) and breakup (viscosity and surface tension). Default the fluid's tables, else none (`nan`) |
+
+### `[particles.breakup]`
+
+Secondary breakup of droplets ([guide](guide/particles.md#secondary-breakup), [theory](theory/particles.md#secondary-breakup)); a `model` needs the liquid's `viscosity` and `surface_tension`. Mass, momentum and energy are conserved: a parcel breaking up whole takes the children's size and its weight grows, and Kelvin-Helmholtz stripping sheds child parcels.
+
+| Key | Description |
+|---|---|
+| `model` | `"tab"` (O'Rourke and Amsden's Taylor analogy), `"kh_rt"` (Reitz's Kelvin-Helmholtz waves with Rayleigh-Taylor breakup, Beale and Reitz), or `"none"`. Required, unless `flash` is given (default `"none"` then) |
+| `seed` | (`"tab"`) Seed of the random numbers of the children's sizes, default 0 |
+| `B0` | (`"kh_rt"`) Children's radius over the Kelvin-Helmholtz wavelength, default 0.61 |
+| `B1` | (`"kh_rt"`) Kelvin-Helmholtz breakup time constant, default 40 |
+| `C_RT` | (`"kh_rt"`) Rayleigh-Taylor wavelength constant: children of radius `pi C_RT / K_RT`, default 0.1 |
+| `C_tau` | (`"kh_rt"`) Rayleigh-Taylor breakup time over the wave's growth time, default 1 |
+| `shed_fraction` | (`"kh_rt"`) Stripped mass that leaves as a child parcel, as a fraction of the parcel's mass when stripping began, between 0 and 1, default 0.03 |
+| `flash` | `"senda"`: superheated droplets burst when their bubbles reach `void_fraction` of their volume, into droplets of the bubbles' spacing ([guide](guide/particles.md#flash-breakup)); default `"none"` |
+| `void_fraction` | (`flash`) Critical void fraction of the burst, between 0 and 1, default 0.55 |
 
 ### `[particles.lattice]`
 
