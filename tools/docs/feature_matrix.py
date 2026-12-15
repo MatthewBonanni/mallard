@@ -180,7 +180,7 @@ OTHER_GUARDS = [
     ("src/mesh/read_gmsh.cpp", "parametric nodes are not supported"),
     ("src/mesh/curved.cpp", "a curved zone on an open surface from an STL or OBJ file is not supported yet"),
     ("src/solver/probes.cpp", "is not supported for a moving region"),
-    ("src/common/region_input.cpp", "only filled regions move"),
+    ("src/common/region_input.cpp", "both moves (it has expressions of"),
     ("src/particles/particles.cpp", "are not available for droplets yet"),
     ("src/solver/solver.cpp", "is not available yet with chemistry.coupling"),
     ("src/solver/solver.cpp", "is not available for flamelet gases yet"),
@@ -190,6 +190,7 @@ OTHER_GUARDS = [
     ("src/solver/solver_mixture.cpp", "with Z varying in time is not supported"),
     ("src/particles/particles.cpp", "the drag of mixtures is not available yet"),
     ("src/solver/solver.cpp", "\"two-way\" is not available in axisymmetric runs"),
+    ("src/solver/solver_boundaries.cpp", "flamelet gases are not supported"),
     ("src/boundary/boundary_fields.cpp", "\"absolute\" is not available with nscbc"),
 ]
 GUARD_WORDS = re.compile(r"not (supported|available)")

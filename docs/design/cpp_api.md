@@ -206,17 +206,11 @@ bindings' tests check bit for bit against `mallard -i`.
 ### The plugin API (#336)
 
 Plugins are shared libraries built against the installed package
-(`find_package(Mallard)`, target `Mallard::plugin2d`/`3d`, which adds
-`include/mallard/plugin.h` and Kokkos' headers, since plugins run device code)
-and named in the input (`plugins = ["libmybc.so"]`), so the TOML stays the
-record. Each exports `mallard_plugin_api_version()`, checked at load against the
-library's `MALLARD_API_VERSION`, and registers boundary conditions, source terms,
-SGS models and output hooks into registries the setup consults by `type`
-name, as it consults the built-in ones. The plugin's keys are read through the
-same `Input` (a restricted view that records lookups), so unknown plugin keys
-are errors and appear in `mallard check`. Plugins and in-process programs
-share the package, the version policy and the callbacks' types: an output hook
-is the plugin form of `on_output`.
+(`find_package(Mallard COMPONENTS plugin2d)`, target `Mallard::plugin2d`/`3d`,
+which adds `include/mallard/plugin.h` and Kokkos's compile options, since
+plugins run device code) and named in the input (`plugins = ["libheat.so"]`),
+so the TOML stays the record. They share the package and the version policy
+with this API. The design is in [Plugins](plugins.md).
 
 ### The GUI
 

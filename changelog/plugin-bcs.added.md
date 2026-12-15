@@ -1,0 +1,1 @@
+- Plugins: boundary types (`registry.boundary<F>(...)`, `[[boundaries]] type = "..."`). The plugin's per-face functor sets the exterior state (rho, u, p) of each face, as `dirichlet` does with expressions, in a kernel compiled into the plugin. Example: `ramped_inflow` in `examples/plugin`.
