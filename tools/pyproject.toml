@@ -15,7 +15,7 @@ import mallard
 
 f = mallard.open("solut/flow.vtkhdf")
 rho = f.read_all("RHO")    # every snapshot
-ds = f.to_xarray()         # with pip install "mallard-python[xarray]"
+ds = f.to_xarray()         # with uv pip install "mallard-python[xarray]"
 ```
 
 The wheels carry the reader libraries, so they read output without a Mallard install; the commands run a

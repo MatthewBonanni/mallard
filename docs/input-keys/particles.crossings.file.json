@@ -1,5 +1,8 @@
 {
- "default": "\"particle_crossings_ring.csv\"",
+ "default": "\"particle_crossings_top.csv\"",
+ "defaults_by_dim": {
+  "2": "\"particle_crossings_ring.csv\""
+ },
  "description": "Its CSV file, default `particle_crossings_<name>.csv`",
  "dims": [
   2

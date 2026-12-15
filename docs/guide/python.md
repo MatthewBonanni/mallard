@@ -32,7 +32,7 @@ uv pip install mallard-python    # this package alone, to read output
 uv pip install "mallard-python[xarray]"   # with xarray, for File.to_xarray()
 ```
 
-(`pip install` works as well, in an environment; `uv tool install mallard-solver`
+(`uv pip install mallard-solver` works as well, in a uv environment; `uv tool install mallard-solver`
 installs only the commands, in an environment of their own, as the
 [installation guide](../installation.md) does.) Both are wheels for Linux (x86-64 and arm64,
 glibc 2.28 and newer) and macOS 14 and newer (Apple silicon), and need no
@@ -69,7 +69,7 @@ On Linux (x86-64 or arm64, glibc 2.28 and newer) with an NVIDIA GPU, the
 `cuda` extra of `mallard-solver` adds the solvers built for it:
 
 ```bash
-uv tool install "mallard-solver[cuda]"    # or, in an environment: pip install "mallard-solver[cuda]"
+uv tool install "mallard-solver[cuda]"    # or, in a uv environment: uv pip install "mallard-solver[cuda]"
 mallard new sod && cd sod && mallard -i input.toml    # runs on the GPU
 ```
 
@@ -263,7 +263,7 @@ or each library found in turn. Output files are read by either.
 ### xarray
 
 `f.to_xarray()` gives the file as an [xarray](https://docs.xarray.dev)
-`Dataset` (with `pip install "mallard-python[xarray]"`): one variable per
+`Dataset` (with `uv pip install "mallard-python[xarray]"`): one variable per
 field, over the dimensions `time` and `cell` (`point` for probe files), plus
 `component` (`x`, `y`, `z`) for vectors, with the `units` and `long_name` the
 file records as CF attributes. The coordinate `time` holds the snapshots'
