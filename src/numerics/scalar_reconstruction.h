@@ -152,11 +152,12 @@ struct ScalarFaceValues {
  *          largest in [0, 1] keeping every Y_k in [0, 1] and gamma above 1 at
  *          every face point. In troubled cells every scalar stays within the
  *          range of the cell and its face neighbors: each mass fraction by
- *          its own factor, the most abundant species taking up what the
- *          others give up and theta keeping it in range, and gamma and e0 by
- *          one factor of their own, so that no scalar at a bound (a trace
- *          radical ahead of a shock, an inert diluent constant to round-off)
- *          drops the others to first order.
+ *          its own factor (TENOScalarValues::species_bounds), the most
+ *          abundant species taking up what the others give up and theta
+ *          keeping it in range, and gamma and e0 following the face
+ *          composition at the cell's p and T, so that no scalar at a bound
+ *          (a trace radical ahead of a shock, an inert diluent constant to
+ *          round-off) drops the others to first order.
  *        A mass fraction within SPECIES_NOISE of its cell value over the whole
  *        stencil is constant in the cell and takes no part in the limiter.
  */

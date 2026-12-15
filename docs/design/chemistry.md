@@ -421,12 +421,18 @@ The design:
    an inert diluent constant to round-off against a range of zero width, or
    `gamma` at a local extremum (issue #708). There each mass fraction `k`
    other than the cell's most abundant one, `m`, scales its own deviation by
-   `b_k`, the largest in `[0, 1]` keeping it within `[0, 1]` and its range;
-   `m` takes up what they give up,
+   `b_k`, the largest in `[0, 1]` keeping it within `[0, 1]`, its range, and
+   no farther from its cell value on one side than its bound on the other
+   (a species the cell holds none of stays at zero at its faces, so none
+   flows out of it); `m` takes up what they give up,
    `Y_m = Y_m,c - theta sum_k b_k (Y_k - Y_k,c)` at every face point, so the
    face values still sum to one, and `theta` is the largest in `[0, 1]`
-   keeping `Y_m` within its own bounds. `gamma` and `e0` share a factor of
-   their own. Smooth cells are unchanged.
+   keeping `Y_m` within its own bounds. `gamma` and `e0` move from their
+   unscaled values with the change of composition that makes, at the cell's
+   `p` and `T` as MUSCL's cuts do, so that the face state stays that of its
+   composition (without it the H2/air contact's pressure error grows from 3%
+   to 14%); one factor then keeps `gamma - 1` above half its cell value.
+   Smooth cells are unchanged.
 4. **Troubled-cell indicator**: today's density-jump variance misses species
    interfaces at constant density (common in non-premixed flames). It becomes
    the maximum of the variances of `rho` and of the mixture molar mass `W`.

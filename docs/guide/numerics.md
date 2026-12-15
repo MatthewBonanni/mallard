@@ -353,10 +353,11 @@ Pitfalls:
   see where stencils are being selected.
 - **Gas mixtures.** The mass fractions take the stencils TENO chose for the
   contact wave. In troubled cells each stays within `[0, 1]` and its
-  neighbors' range by its own factor, and the most abundant species takes up
-  the difference so the face values still sum to one: a trace radical ahead
-  of a shock is not carried into the shocked gas, and does not drop the other
-  species to first order ([design](../design/chemistry.md#reconstruction)).
+  neighbors' range by its own factor, the most abundant species takes up the
+  difference so the face values still sum to one, and `gamma` and `e0`
+  follow the face composition: a trace radical at its bound ahead of a shock
+  no longer drops the other species to first order
+  ([design](../design/chemistry.md#reconstruction)).
 
 ### Viscous gradients
 
