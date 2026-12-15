@@ -1,4 +1,4 @@
-# Design: curved high-order boundaries
+# Curved high-order boundaries
 
 Status: implemented (#162), 2D and 3D, serial and distributed, CPU and GPU.
 
@@ -30,14 +30,50 @@ DG).
    curved edge. High-order edges whose nodes lie on their chord stay straight
    (Gmsh writes planes at the mesh's order too). `mallard mesh convert` keeps
    the high-order boundary faces in the HDF5 file (`boundary/high_order`).
-2. **Analytic projection** for meshes without high-order nodes (generated, P1
-   Gmsh, HDF5): `[[mesh.curved]]` names a zone and a shape (`circle` in 2D;
-   `sphere` or `cylinder` with an axis in 3D). A point of the straight face is
-   projected radially onto the shape, minus the linear interpolant of the
-   corners' own projection offsets, so faces still meet at the mesh nodes.
+2. **Projection onto a region's surface** for meshes without high-order nodes
+   (generated, P1 Gmsh, HDF5): `[[mesh.curved]]` names a zone and a surface
+   [region](../guide/geometry.md#regions) (#407; 2D: a curve), the boundary
+   of a filled region of primitives, booleans or implicit functions
+   (`filled = false`), or in 2D a `circle` or `ellipse`.
+   A point of the straight face is projected onto the surface, minus the
+   linear interpolant of the corners' own projection offsets, so faces still
+   meet at the mesh nodes.
 
 `[mesh] curved_geometry = false` ignores both, for straight-versus-curved
 comparisons on the same file.
+
+## Projection onto region surfaces
+
+The filled region that the surface bounds is known by its signed distance,
+or for `implicit` regions by any function `phi` negative inside
+(`src/common/geometry.h`), on the host; the zone lies on `phi = 0`. The
+projection of a point `x` is its closest point `p` on `phi = 0`, with the
+Jacobian `dp/dx` that the face map's derivatives need:
+
+- **Closed forms.** `circle` and `disk` (2D), `sphere` and `cylinder`
+  without `length` or `inner_radius` (3D), with `filled = false` where they
+  are filled and no transforms, are projected
+  radially as before regions existed: the same operations on the same
+  numbers, so these walls are bitwise unchanged. Everything else, including
+  a transformed sphere, takes the general path.
+- **Closest-point iterations.** From `p = x`: a Newton step onto the level
+  set along the gradient, `-phi g / |g|^2`, plus the tangential part of the
+  remaining offset toward `x`. The fixed point is the foot of the normal
+  through `x`. The steps stop at round-off (`4 eps (|x| + h)`, `h` the
+  face's longest side) or, below `1e-10 h`, once they stop halving, so `p`
+  is a smooth function of `x` to round-off; 100 steps or a point farther than
+  `h` from `x` is an error naming the zone and the point.
+- **Derivatives.** Gradient and Hessian by fourth-order central differences
+  of step `1e-2 h`, divided by 4 (up to 4 times) until two gradients agree to
+  1e-8, so that stencils do not straddle the creases of booleans and
+  polygons. Then `dp/dx = (I + lambda K)^-1 (I - n n^T)`, with `n` the unit
+  normal, `lambda = (x - p) . n` and `K = T H T / |g|` the shape operator
+  (`T = I - n n^T`). A root where `phi` does not change sign at about
+  `|g| h` across `p` (a double root such as `(x^2 + y^2 - 1)^2`) is an error.
+- **Corner offsets** of a face and the end offsets of its curved edges are
+  projected once, when the face is set up, instead of at every evaluation.
+
+In 2D the surface is the slice `z = 0`, and only `x`, `y` are differenced.
 
 ## Representation
 
@@ -81,8 +117,8 @@ operations, so the geometry does not depend on the partition.
   to each face (`x = o + tau (x_f(xi) - o)`): the tetrahedra of
   `cell_tetrahedra` for straight faces, and tensor Gauss rules over the curved
   ones. The signed cones are exact for polynomials even where a cell is not
-  star-shaped. The volume, centroid, TENO moments (2D on the host; 3D: the
-  rows of the device's moment table) and initial averages of curved cells
+  star-shaped. The volume, centroid, TENO moments (2D: monomial means over the
+  rule, which the host computes; 3D: the rows of the device's moment table) and initial averages of curved cells
   come from this rule.
 
 ## TENO at curved walls
@@ -94,50 +130,97 @@ operations, so the geometry does not depend on the partition.
   there (`curved_mirrors = false`). Curved far fields and inflows keep their
   mirror images: one-sided far fields made the order-5 cylinder's drag noisy
   (high-frequency rms 2.5e-3 against 6e-5).
-- **Degree cap near curved walls.** One-sided central fits of degree 4 and 5
-  grow in time at curved walls: in the vortex, the density error of orders 5
-  and 6 grows exponentially from `t ~ 2` to `6` at every resolution, with
-  Lebesgue bounds of 4 or 2, wall-normal-stretched (deeper) stencils, or degree
-  4 alike. Cells whose central stencil reaches a curved wall (one of its first
-  `ns` candidates has a one-sided wall face) fit degree
-  `curved_wall_degree = 3` from that degree's stencil size: stable, with the
-  error drifting linearly in time as at orders 3 and 4. Orders 5 and 6 are
-  then fourth order at the walls and of their order elsewhere. Design order
-  at the walls needs a boundary-constrained reconstruction (the wall
-  condition imposed at the wall's quadrature points), left for later.
+- **Wall constraints instead of a degree cap.** Unconstrained one-sided
+  central fits of degree 4 and 5 grow in time at curved walls: in the vortex,
+  the density error of orders 5 and 6 grows exponentially from `t ~ 2` to `6`
+  at every resolution, with Lebesgue bounds of 4 or 2, wall-normal-stretched
+  (deeper) stencils, or degree 4 alike. Capping the cells whose central
+  stencil reaches a curved wall at degree 3 is stable, but leaves orders 5
+  and 6 fourth order at the walls. The central fits of the cells on curved
+  symmetry faces and walls at rest instead impose no flow through the wall
+  at its quadrature points, as constraints of the least-squares fit
+  ([Ollivier-Gooch & Van Altena 2002](../references.md#ollivier-gooch-van-altena-2002);
+  [theory](../theory/finite_volume.md#teno-e)): the fits of the full degree
+  are then stable, and orders 5 and 6 reach their order at the walls
+  (`curved_wall_constraints`, default true). The correction is a
+  precomputed gain per wall point and coefficient applied to the
+  unconstrained coefficients, so stencils, pseudo-inverses and the cache
+  layout are unchanged; with the constraints off, results are bitwise those
+  of the cap. Moving curved walls (a nonzero wall velocity, which the
+  constraint would have to carry) keep the cap, `curved_wall_degree = 3`.
+- **Stencils spanning a gap keep the cap.** The constraints act on the cells
+  at the wall; a stencil that reaches two walls facing each other (cells
+  whose outward wall normals point apart) is one-sided at both, and its
+  fits there are unconstrained. In the 3D vortex between coaxial cylinders
+  (hexahedra, `M = 0.8`, to `t = 6`) with 4 cells across the gap, every
+  order-6 stencil spans it, and fitting them at full degree grew (drift
+  8.8e-2, against 2.2e-3 capped). Such stencils fit `curved_wall_degree`,
+  and their wall cells take no constraints: on that mesh orders 5 and 6
+  are bitwise those of the cap. With 8 cells across, 24 of 4096 order-6
+  stencils span the gap, and the drift is 6.7e-5 (2.6e-4 capped, 1.2e-5
+  with the spanning stencils constrained only at their own wall). In 2D no
+  stencil of orders 5 and 6 spans the vortex's gap from 6 cells across.
 
 ## Validation
 
 ### Steady vortex between circular walls
 
-`tools/curved_convergence.py`: the irrotational vortex `u_theta = M / r` in
+`tools/dev/curved_convergence.py`: the irrotational vortex `u_theta = M / r` in
 the annulus `1 <= r <= 1.384` (`M` at the inner wall), an exact steady Euler
 solution, with slip walls (`symmetry`) on both circles and no other boundary.
 Quadrilateral O-grids of `n_r x 16 n_r` cells (triangles: each split in two),
 HLLC, SSPRK3, CFL 0.4, from the exact cell averages to `t = 12`. Density
-error against the exact averages at `t = 12`, A100.
+error against the exact averages at `t = 12`: with the wall constraints (the
+default) on 2 CPU threads, and with the degree cap instead
+(`curved_wall_constraints = false`, bitwise the results before the
+constraints) and with straight walls on an A100.
 
 Subsonic (`M = 0.5`), quadrilaterals:
 
 | Order | Walls | L1, n_r = 8 / 16 / 32 / 64 | L1 rate (last) | Linf, n_r = 64 | Linf rate |
 |---|---|---|---|---|---|
 | 3 | straight | 1.8e-2 / 9.0e-3 / 4.4e-3 / 2.5e-5 | erratic | 5.9e-4 | - |
-| 3 | curved | 3.9e-5 / 3.5e-6 / 3.4e-7 / 4.2e-8 | 3.03 | 3.6e-7 | 2.86 |
+| 3 | curved, cap | 3.9e-5 / 3.5e-6 / 3.4e-7 / 4.2e-8 | 3.03 | 3.6e-7 | 2.86 |
+| 3 | curved | 1.1e-5 / 1.8e-6 / 2.7e-7 / 3.7e-8 | 2.85 | 1.2e-7 | 2.85 |
 | 4 | straight | 1.0e-1 / 6.9e-2 / 7.9e-2 / 7.8e-2 | 0.0 | 6.2e-1 | - |
-| 4 | curved | 1.3e-5 / 1.1e-6 / 1.0e-8 / 3.5e-10 | 4.89 | 8.2e-9 | 3.99 |
+| 4 | curved, cap | 1.3e-5 / 1.1e-6 / 1.0e-8 / 3.5e-10 | 4.89 | 8.2e-9 | 3.99 |
+| 4 | curved | 2.9e-6 / 1.7e-7 / 6.0e-9 / 2.1e-10 | 4.81 | 3.6e-9 | 3.86 |
 | 5 | straight | 6.6e-2 / 7.2e-2 / 6.7e-2 / 4.8e-2 | 0.5 | 5.2e-1 | - |
-| 5 | curved | 1.3e-5 / 2.8e-7 / 9.5e-9 / 3.2e-10 | 4.90 | 7.4e-9 | 3.95 |
+| 5 | curved, cap | 1.3e-5 / 2.8e-7 / 9.5e-9 / 3.2e-10 | 4.90 | 7.4e-9 | 3.95 |
+| 5 | curved | 1.9e-6 / 4.8e-8 / 8.6e-10 / 1.8e-11 | 5.60 | 4.3e-10 | 4.98 |
 | 6 | straight | 1.1e-1 / 7.3e-2 / 4.3e-2 / 2.0e-2 | 1.1 | 3.8e-1 | - |
-| 6 | curved | 1.3e-5 / 1.6e-6 / 1.2e-8 / 3.8e-10 | 4.92 | 7.3e-9 | 3.65 |
+| 6 | curved, cap | 1.3e-5 / 1.6e-6 / 1.2e-8 / 3.8e-10 | 4.92 | 7.3e-9 | 3.65 |
+| 6 | curved | 1.1e-6 / 2.3e-8 / 2.1e-10 / 1.8e-12 | 6.85 | 6.1e-11 | 5.89 |
 
-Triangles, curved walls (straight walls do not converge, L1 2e-2 to 6e-2 at
-`n_r = 64`): L1 rates 3.45, 4.38, 4.91, 4.91 for orders 3-6 (Linf 2.95,
-3.94, 3.94, 3.96), L1 at `n_r = 64` 9.4e-9, 1.8e-10, 1.0e-10, 9.9e-11.
+Orders 5 and 6 now converge at their order at the walls (Linf), with Linf
+errors at `n_r = 64` 17 and 120 times lower than with the cap; orders 3
+and 4, never capped, gain from the walls' condition too. With full-degree
+fits at the walls and no constraints (`curved_wall_degree = 5` and
+`curved_wall_constraints = false`) the error grows exponentially; the
+constraints keep it flat:
+
+![TENO-E wall constraints in the vortex between circular walls](../images/theory/curved_wall_constraints-light.svg#gh-light-mode-only)
+![TENO-E wall constraints in the vortex between circular walls](../images/theory/curved_wall_constraints-dark.svg#gh-dark-mode-only)
+
+With the cap (`curved_wall_constraints = false`), triangles, curved walls
+(straight walls do not converge, L1 2e-2 to 6e-2 at `n_r = 64`): L1 rates
+3.45, 4.38, 4.91, 4.91 for orders 3-6 (Linf 2.95, 3.94, 3.94, 3.96), L1 at
+`n_r = 64` 9.4e-9, 1.8e-10, 1.0e-10, 9.9e-11.
 
 Supersonic (`M = 2.25`, quadrilaterals): straight walls shed waves at every
-node and do not converge (L1 0.05 to 0.26). Curved: L1 rates 3.64, 4.86, 5.00,
-5.57 for orders 3-6 (Linf 2.80, 3.99, 4.07, 4.18), L1 at `n_r = 64` 7.7e-6,
-1.5e-7, 1.0e-7, 1.0e-7.
+node and do not converge (L1 0.05 to 0.26). Curved, with the cap: L1 rates
+3.64, 4.86, 5.00, 5.57 for orders 3-6 (Linf 2.80, 3.99, 4.07, 4.18), L1 at
+`n_r = 64` 7.7e-6, 1.5e-7, 1.0e-7, 1.0e-7.
+
+The same circles projected by closest-point iterations (`--geometry
+curved_general`: the inner wall an `implicit` circle, the outer one an
+`ellipse` of equal semi-axes) give the closed form's errors to 3e-10 relative
+(L1, orders 3-6, `n_r` = 4, 8, 16, `M = 2.25`), and the closed form itself
+is bitwise unchanged by #407. Ellipses, ellipsoids, tori, cones, unions and
+implicit surfaces are checked in `test/curved_test.cpp` and
+`test/curved3d_test.cpp`: closest points and their Jacobians, exact areas,
+volumes and centroids of the curved cells, and TENO wall values at the design
+order on ellipses (2D) and ellipsoids (3D) as on circles and spheres.
 
 P3 walls from the Gmsh file (`line4`) match the projected walls to three
 digits at every level. With mirror images across the curved walls
@@ -161,9 +244,22 @@ digits at every level. With mirror images across the curved walls
 At Re = 100 the viscous layer is resolved by many cells, so curving the wall
 moves the drag by 0.1-0.3% (toward the incompressible 1.33-1.35). On the fine
 mesh, order 5 with straight walls is unstable (drag fluctuations of ±2.9);
-with curved walls it runs, with residual drag noise of rms 7e-4 from the far
-field (the instability noted in `docs/numerics/teno_e.md`, also there with
-mirrored far fields).
+with curved walls it runs. These runs once left order 5 a residual drag noise
+of rms 7e-4 from an odd-even mode of the far field's outermost ring. The
+mode is gone on main (#427). The 2D mirror-image rules and ranking metric of
+#434, which came after those runs, are the likely cause; this was not
+bisected. Rerun at t = 0-160 (`farfield` condition, both circles curved,
+`make_cylinder_mesh.py --order 2`):
+
+| Order | St | mean Cd | Cl' | Cd minus its 1-time-unit moving mean, rms |
+|---|---|---|---|---|
+| 3 | 0.1647 | 1.3629 | 0.334 | 5.3e-5 |
+| 5 | 0.1649 | 1.3627 | 0.334 | 5.9e-5 |
+
+The far field's outermost ring is as smooth at order 5 as at order 3: the
+sign-alternating part of its pressure's second difference, averaged over 9
+faces, stays below 7e-5 of the dynamic pressure up to t = 90, at both orders.
+Both then reach 5e-4 to 1.5e-3 where the wake leaves through the outflow.
 
 ### Mach 3 sphere
 
@@ -200,8 +296,11 @@ the sphere's facets are mirror planes of their own, beyond that limit.
 
 ## Limitations
 
-- Orders 5 and 6 are fourth order at curved walls (degree cap, above).
-- Axisymmetric runs reject curved boundaries.
+- Orders 5 and 6 are fourth order at moving curved walls, and in cells whose
+  stencils span a gap between curved walls (above).
+- A face that spans a crease of a region's surface (a box's edge, where the
+  members of a union meet) is curved onto one side of it; zones should meet
+  at creases.
 - An edge shared by two different analytic shapes takes the first shape's
   curve; the other face's own projection then differs along that edge (the
   closure shift keeps every cell closed).

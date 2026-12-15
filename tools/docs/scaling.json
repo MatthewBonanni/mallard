@@ -1,0 +1,124 @@
+{
+ "device": "NVIDIA A100-SXM4-80GB",
+ "commit": "a7a5432e4 / b3c2c91f7",
+ "from_step": 60,
+ "points": [
+  {
+   "series": "strong",
+   "gpus": 1,
+   "nodes": 1,
+   "cells": 2097152,
+   "ms_per_step": 244.877,
+   "runs": [
+    244.568,
+    245.996
+   ]
+  },
+  {
+   "series": "strong",
+   "gpus": 2,
+   "nodes": 1,
+   "cells": 2097152,
+   "ms_per_step": 119.578,
+   "runs": [
+    118.972,
+    119.878
+   ]
+  },
+  {
+   "series": "strong",
+   "gpus": 4,
+   "nodes": 1,
+   "cells": 2097152,
+   "ms_per_step": 60.941,
+   "runs": [
+    60.973,
+    60.775
+   ]
+  },
+  {
+   "series": "strong",
+   "gpus": 8,
+   "nodes": 1,
+   "cells": 2097152,
+   "ms_per_step": 31.992,
+   "runs": [
+    29.286,
+    32.017
+   ]
+  },
+  {
+   "series": "weak",
+   "gpus": 1,
+   "nodes": 1,
+   "cells": 262144,
+   "ms_per_step": 29.64,
+   "runs": [
+    29.654,
+    29.633,
+    29.637,
+    29.659,
+    29.591,
+    29.639
+   ]
+  },
+  {
+   "series": "weak",
+   "gpus": 2,
+   "nodes": 1,
+   "cells": 524288,
+   "ms_per_step": 29.699,
+   "runs": [
+    29.742,
+    29.599,
+    26.712,
+    29.702,
+    29.868,
+    29.738
+   ]
+  },
+  {
+   "series": "weak",
+   "gpus": 4,
+   "nodes": 1,
+   "cells": 1048576,
+   "ms_per_step": 29.683,
+   "runs": [
+    29.644,
+    29.674,
+    29.692,
+    29.703,
+    29.617,
+    29.835
+   ]
+  },
+  {
+   "series": "weak",
+   "gpus": 8,
+   "nodes": 1,
+   "cells": 2097152,
+   "ms_per_step": 29.811,
+   "runs": [
+    29.759,
+    29.788,
+    29.85,
+    29.911,
+    29.842,
+    29.759
+   ]
+  },
+  {
+   "series": "weak",
+   "gpus": 14,
+   "nodes": 2,
+   "cells": 3670016,
+   "ms_per_step": 30.273,
+   "runs": [
+    30.475,
+    30.139,
+    30.319,
+    30.224
+   ]
+  }
+ ]
+}

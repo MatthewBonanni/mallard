@@ -15,6 +15,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -22,9 +23,12 @@
 #include <Kokkos_Core.hpp>
 #include "input.h"
 
+#include "cell_order.h"
 #include "curved.h"
 #include "periodic_maps.h"
 #include "zone.h"
+
+class BoxTree;
 
 enum class MeshType {
     FROM_FILE,
@@ -90,7 +94,8 @@ enum class CellType {
     TETRAHEDRON,
     PYRAMID,
     PRISM,
-    HEXAHEDRON
+    HEXAHEDRON,
+    POLYHEDRON
 };
 
 static const std::unordered_map<std::string, CellType> CELL_TYPES = {
@@ -99,7 +104,8 @@ static const std::unordered_map<std::string, CellType> CELL_TYPES = {
     {"tetrahedron", CellType::TETRAHEDRON},
     {"pyramid", CellType::PYRAMID},
     {"prism", CellType::PRISM},
-    {"hexahedron", CellType::HEXAHEDRON}
+    {"hexahedron", CellType::HEXAHEDRON},
+    {"polyhedron", CellType::POLYHEDRON}
 };
 
 static const std::unordered_map<CellType, std::string> CELL_NAMES = {
@@ -108,7 +114,8 @@ static const std::unordered_map<CellType, std::string> CELL_NAMES = {
     {CellType::TETRAHEDRON, "tetrahedron"},
     {CellType::PYRAMID, "pyramid"},
     {CellType::PRISM, "prism"},
-    {CellType::HEXAHEDRON, "hexahedron"}
+    {CellType::HEXAHEDRON, "hexahedron"},
+    {CellType::POLYHEDRON, "polyhedron"}
 };
 
 /**
@@ -132,16 +139,62 @@ const std::vector<std::vector<uint8_t>> & cell_local_faces(uint32_t n_nodes);
 
 /**
  * @brief Decompose a 3D cell (node coordinates in Gmsh/VTK order, positively
- *        oriented) into tetrahedra: each face is fanned around its vertex
- *        average and joined to the cell's vertex average. This is the
- *        decomposition that defines the mesh's cell volumes and centroids.
+ *        oriented; a polyhedron's nodes and its faces) into tetrahedra: each
+ *        face is fanned around its vertex average and joined to the cell's
+ *        vertex average. This is the decomposition that defines the mesh's cell
+ *        volumes and centroids; the tetrahedra of a non-convex polyhedron may
+ *        be negatively oriented, and their signed volumes still sum to its own.
  */
 void cell_tetrahedra(const std::vector<std::array<double, 3>> & nodes,
-                     std::vector<std::array<std::array<double, 3>, 4>> & tets);
+                     std::vector<std::array<std::array<double, 3>, 4>> & tets, PolyhedronFaces faces = {});
+
+struct CellGeometry {
+    rtype volume;
+    rtype measure;  // the volume, or per radian int y dA of an axisymmetric cell
+    std::array<rtype, N_DIM> centroid;  // of the measure
+};
+
+/**
+ * @brief Volume (area in 2D), measure and centroid of a straight-sided cell
+ *        of these node coordinates (Gmsh/VTK order, either orientation; a
+ *        polyhedron's nodes and its faces, consistently oriented either way),
+ *        bit for bit as the mesh computes them (after make_axisymmetric when
+ *        axisymmetric).
+ */
+CellGeometry cell_geometry(const std::vector<std::array<rtype, N_DIM>> & cell_nodes, bool axisymmetric = false,
+                           PolyhedronFaces faces = {});
+
+struct AxisymmetricCell {
+    double measure;
+    std::array<double, 2> centroid;
+};
+
+/**
+ * @brief Per radian volume int y dA of a 2D cell about the x axis (y the
+ *        radius) and the centroid of that volume, from its nodes as the mesh
+ *        stores them.
+ */
+AxisymmetricCell axisymmetric_cell(const std::vector<std::array<rtype, N_DIM>> & nodes);
 
 
 struct MeshBlock;
 struct PeriodicNodes;
+
+/**
+ * @brief The vertex neighbors of every cell (the cells sharing a node with it,
+ *        or a periodic node class), CSR, each by increasing global id, and the
+ *        shift row of each: vertex neighbor k of a cell is at
+ *        Q cell_coords(cells(k)) + shifts(shift(k)). shift holds no rows when
+ *        no neighbor crosses a periodic boundary.
+ */
+struct VertexNeighbors {
+    Kokkos::View<uint32_t *> offsets;
+    Kokkos::View<uint32_t *> cells;
+    ShiftRows shift;
+    Kokkos::View<uint32_t *>::host_mirror_type h_offsets;
+    Kokkos::View<uint32_t *>::host_mirror_type h_cells;
+    HostShiftRows h_shift;
+};
 
 class Mesh {
     public:
@@ -176,9 +229,10 @@ class Mesh {
         void init(const Input & input);
 
         /**
-         * @brief Periodic pairs from [[periodic]] entries, and for generated
-         *        meshes from [mesh] periodic: left/right for x, bottom/top for
-         *        y, back/front for z.
+         * @brief Periodic pairs from the [[periodic]] entries. On a generated
+         *        mesh, opposite sides (left/right, bottom/top, back/front, the
+         *        annulus' start/end) need no translation or angle: the mesh
+         *        gives it, and checks one that is set.
          */
         static std::vector<PeriodicPair> periodic_pairs(const Input & input);
 
@@ -260,6 +314,19 @@ class Mesh {
          * @param i_cell Index of the cell.
          */
         CellType h_cell_type(uint32_t i_cell) const;
+        /** @brief The faces of a polyhedral cell (empty for the other cells). */
+        PolyhedronFaces h_polyhedron(uint32_t i_cell) const {
+            if (h_polyhedron_offsets.empty()) return {};
+            return {h_polyhedron_faces.data() + h_polyhedron_offsets[i_cell],
+                    h_polyhedron_offsets[i_cell + 1] - h_polyhedron_offsets[i_cell]};
+        }
+        /** @brief Whether some local cell is a polyhedron. */
+        bool has_polyhedra() const { return !h_polyhedron_faces.empty(); }
+        /**
+         * @brief Throws, naming feature, if the mesh has polyhedra, which it
+         *        does not support yet (#484).
+         */
+        void require_no_polyhedra(const std::string & feature) const;
 
         /**
          * @brief Get neighbors of a cell up to n_order graph distance.
@@ -271,15 +338,8 @@ class Mesh {
                                  uint8_t n_order,
                                  std::vector<uint32_t> & neighbors) const;
 
-        /**
-         * @brief Compute cell centroids.
-         */
-        void compute_cell_centroids();
-
-        /**
-         * @brief Compute cell volumes.
-         */
-        void compute_cell_volumes();
+        /** @brief Cell volumes and centroids (cell_geometry). */
+        void compute_cell_volumes_and_centroids();
 
         /**
          * @brief Compute face areas.
@@ -297,9 +357,10 @@ class Mesh {
         void compute_face_centroids();
 
         /**
-         * @brief Compute all derived geometry (face areas and normals, cell
-         *        volumes and centroids, face centroids) and the vertex-neighbor
-         *        adjacency from the node coordinates and connectivity.
+         * @brief Find the periodic shift rows, then allocate and compute all
+         *        derived geometry (face areas and normals, cell volumes and
+         *        centroids, face centroids) from the node coordinates and
+         *        connectivity.
          */
         void compute_geometry();
 
@@ -310,6 +371,8 @@ class Mesh {
          *        straight edges), and cell_coords become the r-weighted
          *        centroids, where linear functions equal their r-weighted
          *        averages. Planar areas, lengths and normals are kept.
+         *        Curved cells and faces (after apply_curved) are integrated
+         *        over their curved geometry.
          */
         void make_axisymmetric();
 
@@ -319,10 +382,19 @@ class Mesh {
         void h_cell_tetrahedra(uint32_t i_cell, std::vector<std::array<std::array<double, 3>, 4>> & tets) const;
 
         /**
-         * @brief Build the vertex-neighbor (cells sharing a node) adjacency on
-         *        the device.
+         * @brief The vertex neighbors, built on first use: the mesh does not
+         *        hold them until then, and after release_setup_data only the
+         *        kernels that kept their views do (a later call builds them
+         *        again, the same). Host loops on several threads call it
+         *        first outside them.
          */
-        void compute_cell_neighbors();
+        const VertexNeighbors & vertex_neighbors() const;
+
+        /**
+         * @brief Tree of every cell's node box (cell_boxes), built on first
+         *        use and dropped by release_setup_data, as vertex_neighbors.
+         */
+        const BoxTree & cell_tree() const;
 
         /**
          * @brief Copy mesh data from host to device.
@@ -333,6 +405,22 @@ class Mesh {
          * @brief Copy mesh data from device to host.
          */
         void copy_device_to_host();
+
+        /**
+         * @brief Drop what only the setup reads: the node coordinates and the
+         *        cells' and faces' node lists on the device, the zones' device
+         *        lists, and the vertex neighbors. Kernels that read the nodes
+         *        or the vertex neighbors later keep their own views (2D TENO,
+         *        vertex gradients); output keeps the host nodes and connectivity.
+         */
+        void release_setup_data();
+
+        /**
+         * @brief Bytes that release_setup_data frees in device builds but not
+         *        in this build, whose device views are their host mirrors: what
+         *        a host build's memory check leaves out when it sizes a GPU run.
+         */
+        uint64_t released_on_devices = 0;
 
         /**
          * @brief Initialize the mesh as a cartesian grid.
@@ -382,7 +470,10 @@ class Mesh {
          *        zone unlisted_zone. Cells are triangles and quadrilaterals in 2D;
          *        tetrahedra, pyramids, prisms and hexahedra (Gmsh/VTK node
          *        order) in 3D. The zones of each periodic pair are joined into
-         *        interior faces (see docs/design/periodic.md).
+         *        interior faces (see docs/design/periodic.md). Without global
+         *        ids, the cells are numbered by cell_order (their given order
+         *        becoming their global ids); faces are numbered in the order the
+         *        cells reach them and oriented by global ids.
          */
         void init_from_connectivity(const std::vector<std::array<rtype, N_DIM>> & nodes,
                                     const std::vector<std::vector<uint32_t>> & cells,
@@ -393,17 +484,18 @@ class Mesh {
         /**
          * @brief Build the mesh with periodic node classes found beforehand
          *        (e.g. across ranks); boundary faces of classes.zones, if given,
-         *        are dropped.
+         *        are dropped. Takes the nodes, cells and classes, and frees the
+         *        nodes and cells as soon as the mesh holds them.
          */
-        void init_from_connectivity(const std::vector<std::array<rtype, N_DIM>> & nodes,
-                                    const std::vector<std::vector<uint32_t>> & cells,
+        void init_from_connectivity(std::vector<std::array<rtype, N_DIM>> nodes, CellNodes cells,
                                     const std::vector<BoundaryFace> & boundary_faces,
-                                    const std::string & unlisted_zone, const PeriodicNodes & classes);
+                                    const std::string & unlisted_zone, PeriodicNodes classes);
 
         /**
-         * @brief Build the mesh from a block holding the whole mesh.
+         * @brief Build the mesh from a block holding the whole mesh, freeing the
+         *        block's cells and nodes as soon as the mesh holds them.
          */
-        void init_from_block(const MeshBlock & block, const std::vector<PeriodicPair> & periodic = {});
+        void init_from_block(MeshBlock block, const std::vector<PeriodicPair> & periodic = {});
 
         /**
          * @brief Curve the faces on the given surfaces (see curved::Geometry):
@@ -424,7 +516,7 @@ class Mesh {
         bool is_rotational() const { return periodic_rotation.direction >= 0; }
 
         /** @brief Whether shift row s turns vectors. */
-        bool h_rotated_row(uint8_t s) const {
+        bool h_rotated_row(uint32_t s) const {
             return is_rotational() && shift_lattice[s][static_cast<size_t>(periodic_rotation.direction)] != 0;
         }
 
@@ -432,10 +524,10 @@ class Mesh {
         PeriodicMaps periodic_maps() const { return PeriodicMaps{shifts, shift_rotations}; }
 
         /** @brief Host point x of the frame of cell 1 of face f seen from cell 0 (Q x + t). */
-        void h_forward(uint8_t s, const rtype * x, rtype * y) const;
+        void h_forward(uint32_t s, const rtype * x, rtype * y) const;
 
         /** @brief Host inverse of h_forward: Q^T (y - t). */
-        void h_backward(uint8_t s, const rtype * x, rtype * y) const;
+        void h_backward(uint32_t s, const rtype * x, rtype * y) const;
 
         /**
          * @brief Face f's centroid in the frame of cell c, one of its cells
@@ -448,7 +540,7 @@ class Mesh {
 
         /**
          * @brief Read a Mallard HDF5 mesh file (.h5, .hdf5) or another mesh
-         *        file (see read_mesh_file), and map its nodes by transform.
+         *        file (see read_file_block), and map its nodes by transform.
          */
         void init_file(const std::string & filename, const std::vector<PeriodicPair> & periodic = {},
                        const MeshTransform & transform = MeshTransform());
@@ -464,13 +556,17 @@ class Mesh {
         void init_wedge(uint32_t nx, uint32_t ny, rtype Lx, rtype Ly);
 
         /**
-         * @brief Global id of local cell i_cell (i_cell itself unless distributed).
-         *        Connectivity is ordered by global ids, so that every rank count
-         *        builds bitwise identical faces and stencils.
+         * @brief Global id of local cell i_cell (i_cell itself if the cells are
+         *        not renumbered). Connectivity is ordered by global ids, so that
+         *        every rank count and cell order builds bitwise identical faces
+         *        and stencils.
          */
         uint64_t h_global_cell(uint32_t i_cell) const {
             return h_global_cell_id.empty() ? i_cell : h_global_cell_id[i_cell];
         }
+
+        /** @brief Local cells in increasing global id (the first cell to visit a face becomes its cell 0). */
+        std::vector<uint32_t> cells_by_global_id() const;
 
         uint32_t n_cells, n_nodes, n_faces;
         // High-order boundary elements of the mesh file (global node ids), for curved::surfaces_of_mesh
@@ -480,17 +576,41 @@ class Mesh {
         // Cells [0, n_owned()) are owned by this rank; the rest are halo cells
         uint32_t n_owned_cells = 0;
         uint32_t n_owned() const { return n_owned_cells ? n_owned_cells : n_cells; }
+        // Cells [0, n_interior()) are owned and farther than the reconstruction's vertex layers from every halo cell.
+        // Faces are numbered: those of no halo cell, then those between an owned and a halo cell, then the rest
+        uint32_t n_interior_cells = 0;
+        uint32_t n_interior() const { return n_owned_cells ? n_interior_cells : n_cells; }
         // Cells [0, n_reconstructed()) need face values: owned cells and halo layer 1
         uint32_t n_reconstructed_cells = 0;
         uint32_t n_reconstructed() const { return n_reconstructed_cells ? n_reconstructed_cells : n_cells; }
+        // Faces [0, n_state_faces()) hold face states: the faces of cells [0, n_reconstructed()), which come
+        // first since faces are numbered in the order of the local cells, and the image faces they read, which
+        // Solver::init_boundaries adds once the boundary data has found them
+        uint32_t n_state_faces_count = 0;
+        uint32_t n_state_faces() const { return n_state_faces_count ? n_state_faces_count : n_faces; }
         // Cells [0, n_complete()) have all their vertex neighbors: all but the outermost halo layer
         uint32_t n_complete_cells = 0;
         uint32_t n_complete() const { return n_complete_cells ? n_complete_cells : n_cells; }
-        // Distributed runs: global id of every local cell and node, and the global counts (0 otherwise)
+        // Numbering of the cells of a whole mesh (init_from_connectivity); distributed meshes are numbered by
+        // DistributedMesh
+        CellNumbering cell_order;
+        // The order the cells were numbered in
+        CellOrderChoice cell_order_choice;
+        // Structured blocks of owned cells (cell_order auto), each a contiguous range of cells
+        std::vector<StructuredBlock> structured_blocks;
+        /** @brief structured_lattice of the local cells; their positions go to position. */
+        uint32_t structured_lattice(std::vector<int32_t> & position) const;
+        // Global id of every local cell (empty if the local order is the global one). Distributed runs: also of
+        // every local node, and the global counts (0 otherwise)
         std::vector<uint64_t> h_global_cell_id;
         uint64_t n_global_cells = 0;
         std::vector<uint64_t> h_global_node_id;
         uint64_t n_global_nodes = 0;
+        // Cell zones of the mesh file (Gmsh physical groups of cells, Fluent cell zones, CGNS families,
+        // OpenFOAM cellZones), and the zone of every local cell (empty without zones; NO_CELL_ZONE: none)
+        std::vector<std::string> cell_zone_names;
+        std::vector<uint32_t> h_cell_zone;
+        static constexpr uint32_t NO_CELL_ZONE = ~uint32_t(0);
         // Volume of each cell and area of each face in the flow's geometry: the
         // revolved ones per radian in axisymmetric runs, else the same views as
         // cell_volume and face_area
@@ -516,17 +636,18 @@ class Mesh {
         Kokkos::View<uint32_t *> nodes_of_face;
         Kokkos::View<uint32_t *> offsets_nodes_of_face;
         Kokkos::View<int32_t *[2]> cells_of_face;
-        Kokkos::View<uint32_t *> cells_of_cell;            // Vertex neighbors (CSR)
-        Kokkos::View<uint32_t *> offsets_cells_of_cell;
+        // Polyhedra (host): CSR per cell into the faces of each polyhedron (PolyhedronFaces), empty
+        // ranges for the other cells; empty if no local cell is one
+        std::vector<uint32_t> h_polyhedron_offsets;
+        std::vector<uint32_t> h_polyhedron_faces;
         // Periodic maps: row 0 is the identity. Cell 1 of face f, seen from
-        // cell 0, is at Q cell_coords(c1) + shifts(face_shift(f)); vertex
-        // neighbor k of a cell is at Q cell_coords(cells_of_cell(k)) +
-        // shifts(cells_of_cell_shift(k)), with Q that row of shift_rotations
-        // (empty, and Q the identity, without rotational pairs)
+        // cell 0, is at Q cell_coords(c1) + shifts(face_shift(f)), with Q that
+        // row of shift_rotations (empty, and Q the identity, without
+        // rotational pairs). The rows of the vertex neighbors' shifts are
+        // numbered with the mesh, after the faces'
         Kokkos::View<rtype *[N_DIM]> shifts;
         Kokkos::View<rtype *[N_DIM][N_DIM]> shift_rotations;
         Kokkos::View<uint8_t *> face_shift;
-        Kokkos::View<uint8_t *> cells_of_cell_shift;
 
         Kokkos::View<rtype *[N_DIM]>::host_mirror_type h_node_coords;
         Kokkos::View<rtype *[N_DIM]>::host_mirror_type h_cell_coords;
@@ -541,12 +662,9 @@ class Mesh {
         Kokkos::View<uint32_t *>::host_mirror_type h_nodes_of_face;
         Kokkos::View<uint32_t *>::host_mirror_type h_offsets_nodes_of_face;
         Kokkos::View<int32_t *[2]>::host_mirror_type h_cells_of_face;
-        Kokkos::View<uint32_t *>::host_mirror_type h_cells_of_cell;
-        Kokkos::View<uint32_t *>::host_mirror_type h_offsets_cells_of_cell;
         Kokkos::View<rtype *[N_DIM]>::host_mirror_type h_shifts;
         Kokkos::View<rtype *[N_DIM][N_DIM]>::host_mirror_type h_shift_rotations;
         Kokkos::View<uint8_t *>::host_mirror_type h_face_shift;
-        Kokkos::View<uint8_t *>::host_mirror_type h_cells_of_cell_shift;
 
         // Periodicity (host): the translation of each lattice direction (zero
         // for the rotation's), the rotation, the zones the pairs joined, and
@@ -565,36 +683,48 @@ class Mesh {
         uint8_t shift_index(const std::array<int8_t, 3> & lattice);
     protected:
     private:
-        void init_box(uint32_t nx, uint32_t ny, rtype Lx, rtype Ly, bool triangles, bool wedge);
-        // Local cells in increasing global id: the first cell to visit a face becomes its cell 0
-        std::vector<uint32_t> cells_by_global_id() const;
         /**
-         * @brief Positively oriented copy of 3D cells (Gmsh/VTK convention), as
-         *        CSR offsets and node lists.
+         * @brief make_axisymmetric of the curved cells and faces: measures,
+         *        centroids and covariances by the cells' curved rules, and
+         *        int r dS of the curved faces.
          */
-        static void orient_cells_3d(const std::vector<std::array<rtype, N_DIM>> & nodes,
-                                    const std::vector<std::vector<uint32_t>> & cells,
-                                    std::vector<uint32_t> & offsets, std::vector<uint32_t> & cell_nodes);
+        void revolve_curved();
+        void init_box(uint32_t nx, uint32_t ny, rtype Lx, rtype Ly, bool triangles, bool wedge);
+        /** @brief Orient 3D cells positively (Gmsh/VTK convention), in place. */
+        static void orient_cells_3d(const std::vector<std::array<rtype, N_DIM>> & nodes, CellNodes & cells);
 
-        void allocate_and_fill(const std::vector<std::array<rtype, N_DIM>> & nodes,
-                               const std::vector<uint32_t> & cell_node_offsets,
-                               const std::vector<uint32_t> & cell_nodes,
-                               const std::vector<uint32_t> & cell_face_offsets,
-                               const std::vector<uint32_t> & cell_faces,
-                               const std::vector<uint32_t> & face_node_offsets,
-                               const std::vector<uint32_t> & face_nodes,
-                               const std::vector<std::array<int32_t, 2>> & face_cells,
-                               const std::vector<uint8_t> & face_shifts,
-                               const std::vector<uint32_t> & interior,
-                               const std::map<std::string, std::vector<uint32_t>> & zone_faces);
+        /** @brief Allocate the cell and face geometry views (planar measures, no covariance). */
+        void allocate_geometry();
+
+        /** @brief Copy the connectivity into the mesh's views, freeing each vector once copied. */
+        void allocate_and_fill(std::vector<std::array<rtype, N_DIM>> && nodes, CellNodes && cells,
+                               std::vector<uint32_t> && cell_face_offsets,
+                               std::vector<uint32_t> && cell_faces,
+                               std::vector<uint32_t> && face_node_offsets,
+                               std::vector<uint32_t> && face_nodes,
+                               std::vector<std::array<int32_t, 2>> && face_cells,
+                               std::vector<uint8_t> && face_shifts,
+                               std::vector<uint32_t> && interior,
+                               std::map<std::string, std::vector<uint32_t>> && zone_faces);
 
         void h_neighbors_of_cell_helper(uint32_t i_cell,
                                         uint8_t n_order,
                                         std::vector<uint32_t> & neighbors) const;
 
+        /**
+         * @brief Number the shift rows of the vertex neighbors after the
+         *        faces', and check that no cell touches itself or another cell
+         *        both directly and across a periodic boundary; then fill the
+         *        shift views.
+         */
+        void compute_periodic_shifts();
+        VertexNeighbors build_vertex_neighbors() const;
+
         MeshType type = MeshType::FROM_FILE;
         std::vector<CellZone> m_cell_zones;
         std::vector<FaceZone> m_face_zones;
+        mutable std::optional<VertexNeighbors> m_vertex_neighbors;
+        mutable std::shared_ptr<const BoxTree> m_cell_tree;
 };
 
 #endif // MESH_H

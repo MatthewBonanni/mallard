@@ -21,8 +21,10 @@ faces, and its own stencil selection by a Lebesgue bound.
 | File | Contents |
 |---|---|
 | `src/numerics/teno.h` | Monomials, Euler eigenvectors, the adaptive cutoff, packed stencil storage |
-| `src/numerics/teno.cpp` | Options, the 2D setup, the cache, and the reconstruction kernels |
-| `src/numerics/teno_setup.h`, `teno_setup.cpp` | The 3D setup on the device: stencil search, ranking metric, moments, fits |
+| `src/numerics/teno.cpp` | Options, the cache, and the reconstruction kernels |
+| `src/numerics/teno_setup.h`, `teno_setup.cpp` | The setup on the device: stencil search, ranking metric, moments, fits |
+| `src/numerics/teno_shapes.h`, `teno_shapes.cpp` | Stencil-shape keys, so that the setup fits one cell per shape |
+| `src/numerics/teno_sharing.h` | The store of tables shared by the cells of one stencil shape |
 | `src/numerics/teno_scalars.h` | Mixture scalars reconstructed with the flow's stencil choices |
 | `src/numerics/face_reconstruction.h`, `face_reconstruction.cpp` | Face quadrature, and the interface shared with first order and MUSCL |
 
@@ -147,16 +149,30 @@ across each straight boundary line (2D) or plane (3D) that a gathered cell
 touches, except:
 
 - images that land inside a gathered cell (non-convex boundaries);
-- in 2D, images of cells whose foot on the line lies beyond the line's
-    gathered faces, of cells behind the line, and, for a target cell behind
-    the line, all of its images (#382). A facet of a straight-sided curved
-    wall, extended, passes inside the next columns of cells, by about a cell
-    height for the thin wall cells of an airfoil mesh; reflections across it
-    put the wall-normal profile there at the wrong distance from the wall. At
-    a closed trailing edge thinner than its wall cells, the cells on one side
-    mirrored across the other side land next to the cells on the first. Both
-    gave an odd-even mode in the wall pressure of the NACA 0012 tutorial mesh
-    at order 3;
+- images of cells whose foot on the line or plane lies on none of its
+    gathered faces, of cells behind it, and, for a target cell behind it, all
+    of its images (#382, #443). A facet of a straight-sided curved wall,
+    extended, passes inside the next columns of cells, by about a cell height
+    for the thin wall cells of an airfoil mesh; reflections across it put the
+    wall-normal profile there at the wrong distance from the wall. At a closed
+    trailing edge thinner than its wall cells, the cells on one side mirrored
+    across the other side land next to the cells on the first. Both gave an
+    odd-even mode in the wall pressure of the NACA 0012 tutorial mesh at
+    order 3;
+- in 2D, images deeper behind the line than the body under their foot: the
+    path from the foot to the image crosses another boundary face, so the
+    image lands past the far side of the body, among the flow there (#976).
+    Near a closed trailing edge the body is thinner than the stencils, and
+    the cells on one side mirrored across their own side land beyond the
+    other side, where cells of the other side and of the wake are also in
+    the stencil. On the NACA 0012 tutorial mesh this gave an odd-even mode
+    in the wall pressure at order 4 from x = 0.9 to the trailing edge,
+    largest at x = 0.975 (6% of the dynamic pressure at t = 20, against 1%
+    for order 5 anywhere on the wall). The setup finds, for each mirror face,
+    the parts of the other boundary faces in the strip behind it
+    (`boundary_behind_faces`), whose least depth over the foot bounds the
+    body; it searches every boundary face of the rank's mesh, so the far side
+    must lie within its halo;
 - boundaries between MPI ranks (`PARTITION` faces), which are not boundaries
     of the domain;
 - curved wall and symmetry faces, which take no images unless
@@ -165,7 +181,8 @@ touches, except:
 
 Coplanar boundary faces form one plane; each image takes the ghost state of
 the boundary condition (applied to its cell's state) from the face of that
-plane nearest to it, so one plane may carry several conditions. A 3D search
+plane nearest to it (in 3D, nearest among the faces under its cell's foot), so
+one plane may carry several conditions. A 3D search
 may meet at most 255 distinct planes (#392; a faceted curved boundary with
 mirror images has one plane per facet); a cell beyond that stops the setup
 with an error that names it. Counting only interior cells toward
@@ -215,13 +232,17 @@ sizes that split a tie, up to
 
 $$
 \begin{equation}
-n_\mathrm{max} = \lceil 3.5 N_r\rceil \ \text{(2D)}, \qquad
-n_\mathrm{max} = \lceil 3.5 N_r\rceil + 64 \ \text{(3D)},
+n_\mathrm{max} = \lceil (\max(f, 2) + 1.5) N_r\rceil \ \text{(2D)}, \qquad
+n_\mathrm{max} = \lceil (\max(f, 2) + 1.5) N_r\rceil + 64 \ \text{(3D)},
 \label{eq:nmax}
 \end{equation}
 $$
 
-since the equidistant shells of 3D lattices are large. Each full-rank size
+($\lceil 3.5 N_r\rceil$ and $\lceil 3.5 N_r\rceil + 64$ for $f \le 2$),
+since the equidistant shells of 3D lattices are large. The window above
+$n_0$ keeps its width $1.5 N_r$ for larger $f$ (`SEARCH_WINDOW`): with a
+cap fixed at $3.5 N_r$, every size from $3N_r$ up to it splits a shell of
+the square lattice at orders 3 and 4, and no stencil was found (#1683). Each full-rank size
 is scored by the Lebesgue constant of its reconstruction at the cell's own
 face quadrature points $\boldsymbol{\xi}_q$ (`lebesgue_constant`):
 
@@ -254,15 +275,85 @@ the truncation error. The 2 × $N_r$ nearest cells of a jittered hexahedral or
 prism mesh span only about three cell layers per direction, so odd degrees
 (3 and 5) see the extra layer they need only through such offsets:
 Lebesgue constants of 20 to 150 and $O(1)$ errors at order 4. Why the 3D
-bound is 4 rather than 10: [3D stability](#3d-stability).
+bound is 4 rather than 10: [3D stability](#3d-stability). What the constant
+bounds, how the bounds were chosen and what they change against fixed
+stencil sizes: [Lebesgue-bound design notes](../design/lebesgue_stencils.md).
+
+**Weighted fit at order 4** (#1136). At order 4 ($r = 3$) the least-squares
+fit weights each entry $s$ by the inverse distance of its centroid (of its
+mirrored centroid, for a mirror image) from the cell's, in cell sizes:
+
+$$
+\begin{equation}
+w_s = \frac{h_i}{\lVert\mathbf{x}_s - \mathbf{x}_i\rVert}, \qquad
+\mathbf{P} = (\mathbf{W}\mathbf{A})^{+}\,\mathbf{W}, \qquad
+\mathbf{W} = \operatorname{diag}(w_s),
+\label{eq:fit-weights}
+\end{equation}
+$$
+
+with $\mathbf{A}$ the fit's matrix of entry means ([theory](../theory/finite_volume.md#teno-e)),
+so the fit minimizes $\sum_s w_s^2$ times the squared residual of entry $s$
+(`WEIGHTED_FIT_DEGREE`, `fit_weight`). The search scores each size with the
+weighted $\mathbf{P}$, so the chosen size is the weighted fit's: Kuhn
+tetrahedra take 58 entries instead of 46, and the other lattices keep theirs
+(hexahedra 56, prisms 64, pyramids 85, triangles and quadrilaterals 18). The
+weights enter at set-up only; the kernels are unchanged. Orders 3, 5 and 6
+fit unweighted, bit for bit as before. The weights take the slow growth of
+the order-4 fits on lattices of triangles and tetrahedra down by 40 to 200
+times, and lower order 4's face-value and advection errors on every cell
+type at the finer meshes, at 17% more cost per step on tetrahedra
+([3D stability](#3d-stability)).
+
+**Pyramids at odd degrees.** At orders 4 and 6 ($r = 3$, 5), a pyramid
+starts from
+$n_0 = \max\left(\lceil f N_r\rceil, \lceil 2.5\,N_{r+1}\rceil\right)$
+entries (`PYRAMID_ODD_FACTOR`), 85 and 208 instead of 38 and 110, and so does
+a pyramid fitting the odd `curved_wall_degree` 3 at a curved wall. Smaller
+stencils within the bound give pyramid lattices growing modes
+([3D stability](#3d-stability)), at order 4 with the weights too. Other cells, and pyramids at orders 3 and 5,
+start from $\lceil f N_r\rceil$.
 
 **Curved walls.** A stencil without mirror images at a curved wall is
 one-sided there, and one-sided fits of degree 4 and 5 grow in time whatever
-the bound or stencil depth. Cells whose first $n_0$ candidates include a
-cell with a curved wall or symmetry face (without `curved_mirrors`) fit at
-most degree `curved_wall_degree` (default 3), from
+the bound or stencil depth. The central fits of the cells on curved
+symmetry faces and walls at rest impose no flow through them
+([wall constraints](../theory/finite_volume.md#teno-e),
+`curved_wall_constraints`), with which fits of the full degree reaching
+them are stable. Cells whose first $n_0$ candidates include a cell with a
+curved wall or symmetry face that the constraints do not cover (moving
+walls, or the constraints off; never with `curved_mirrors`), or cells at
+two constrained walls whose outward normals point apart (a gap the stencil
+spans, unconstrained away from its own cell), fit at most
+degree `curved_wall_degree` (default 3), from
 $\lceil f N_{r'}\rceil$ entries for that degree $r'$; their coefficients above
-it are zero, so the run-time kernels are unchanged.
+it are zero, so the run-time kernels are unchanged. A stencil that the
+search grows past $n_0$ to such a cell is searched again (#1202): in 2D at
+that degree; in 3D below that cell's position at the full degree, and only if
+no size there fits, at the wall degree, so the full degree is kept where it
+can be. No other stencil changes.
+
+**Meshes one cell thick.** A cell whose central-stencil candidates (mirror
+images aside) all lie level with it along a coordinate axis, as on a 2D strip
+or a 3D slab or pencil one cell thick, has no data across that axis: its
+mirror images only repeat its own column, and every monomial in that
+coordinate makes the fit rank deficient. Its central and sector fits (`flat_axes`,
+`fit_columns`) take only the monomials of the other axes, in a polynomial of
+the same degree (so the design order holds along the strip), from
+$\lceil f N'\rceil$ entries for their number $N'$; the coefficients of the
+dropped monomials are zero, so the run-time kernels are unchanged. A strip
+not aligned with an axis is not detected and still fails as below.
+
+**Past the cap (3D).** Degree $r$ needs $r + 1$ cell layers along every
+axis, and physical distance reaches them along the coarsest axis only from
+about the square of the spacing ratio times as many candidates. Below the
+metric's cut-off that can exceed $n_\mathrm{max}$: order-6 prisms stretched
+1.2 to 1.6 : 1 along their axis, or graded along $x$ with `stretching` of 0.9
+and up, hold five layers along the axis in their nearest $n_\mathrm{max}$
+candidates and need 1.2 to 1.85 times as many (#1232). A cell with no
+full-rank size up to $n_\mathrm{max}$ searches on, the same way, up to
+$2n_\mathrm{max}$ (`WIDE_FACTOR`), on the host; cells with a full-rank size
+within $n_\mathrm{max}$ keep their stencils.
 
 If no size has full rank, the setup stops ("could not build a full-rank
 large stencil"), unless the search was cut off by the halo of an MPI
@@ -280,7 +371,7 @@ fan from the face's first vertex. The stencil has $n_s$ entries
 (`small_stencil_size`: 10 in 2D, $2N_2 = 18$ in 3D), up to $2n_s$ so as not to
 split a tie. A face whose cone holds fewer than $n_s$ candidates, whose tie
 cannot be resolved within $2n_s$, or whose fit is rejected has no sector
-stencil; the log counts these ("sector stencils cut by boundaries"), which
+stencil; the terminal output counts these ("sector stencils cut by boundaries"), which
 occur at corners of the domain. A troubled cell then chooses among the
 stencils it has.
 
@@ -291,15 +382,20 @@ form in them,
 
 $$
 \begin{equation}
-\beta = \sum_{1\le\lvert\boldsymbol{\alpha}\rvert\le r}\int_{\Omega_i}\left(D^{\boldsymbol{\alpha}}u\right)^2\mathrm{d}\boldsymbol{\xi}
+\beta = \sum_{1\le\lvert\boldsymbol{\alpha}\rvert\le r}\frac{\lvert\boldsymbol{\alpha}\rvert!}{\boldsymbol{\alpha}!}\int_{\Omega_i}\left(D^{\boldsymbol{\alpha}}u\right)^2\mathrm{d}\boldsymbol{\xi}
 = \mathbf{a}^T\mathbf{S}\,\mathbf{a}, \qquad
-S_{lm} = \sum_{1\le\lvert\boldsymbol{\alpha}\rvert\le r}\int_{\Omega_i} D^{\boldsymbol{\alpha}}\phi_l\,D^{\boldsymbol{\alpha}}\phi_m\,\mathrm{d}\boldsymbol{\xi},
+S_{lm} = \sum_{1\le\lvert\boldsymbol{\alpha}\rvert\le r}\frac{\lvert\boldsymbol{\alpha}\rvert!}{\boldsymbol{\alpha}!}\int_{\Omega_i} D^{\boldsymbol{\alpha}}\phi_l\,D^{\boldsymbol{\alpha}}\phi_m\,\mathrm{d}\boldsymbol{\xi},
 \label{eq:si}
 \end{equation}
 $$
 
 with derivatives and the integral over the target cell in the scaled frame,
-so that $\beta$ does not depend on the cell size. The sector polynomials use
+so that $\beta$ does not depend on the cell size. The multinomial weight
+$\lvert\boldsymbol{\alpha}\rvert!/\boldsymbol{\alpha}!$ counts every ordering
+of the derivatives, so each degree's sum is the squared Frobenius norm of
+that derivative tensor and $\beta$ does not depend on the orientation of the
+axes (the unweighted sum of Jiang & Shu's indicators does: a rotation by 30
+degrees changed the solution at $10^{-3}$ after one step, #436). The sector polynomials use
 the leading $N_2\times N_2$ block of the same $\mathbf{S}$. 2D stores the
 upper triangle of $\mathbf{S}$ per cell, integrated with the rule of the cell
 averages. 3D stores the cell's central moments $\eqref{eq:moments}$ instead
@@ -312,7 +408,7 @@ multiply-adds, so it equals the entry the setup would have stored.
 
 Each step, every reconstructed cell runs the smooth pass; the troubled cells
 it queues then run the troubled passes, in rounds of at most
-`troubled_capacity` of the cells (default 0.5 in 3D, 1 in 2D) to bound
+`troubled_capacity` of the cells (default 0.125 in 3D, 1 in 2D) to bound
 their scratch memory.
 
 ### Troubled-cell measure
@@ -360,7 +456,14 @@ conservative-variable eigenvectors with the gas's $\gamma$; mixtures the
 primitive-variable ones, valid for any equation of state, with the mean of
 the two cells' $\gamma$ in the sound speed. The variables are ordered
 $u_n - a$, $u_n$ (entropy), $u_n + a$, then one shear wave per tangent.
-`characteristic = false` uses the identity instead.
+In 3D the two shear waves select together, on the sum of their indicators
+($\beta_m$ below), since the tangents are an arbitrary basis of the face's
+plane (`tangent_basis` projects out the coordinate axis least aligned with
+the normal); selecting them one by one made the solution depend on the
+orientation of the axes and on the cell numbering, which flips normals (#436).
+`characteristic = false` uses the identity instead; its momentum
+components then select their stencils separately, so that, unlike the
+characteristic default, the solution depends on the orientation of the axes.
 
 For each characteristic variable $v$, with the central coefficients
 $\mathbf{c}_K = \mathbf{L}_v\mathbf{a}_K$ and the sector ones
@@ -396,6 +499,32 @@ stencil. Renormalizing over the sectors alone in the second case
 the smoothest sector, so $\mathcal{K}$ is never empty. The face values
 $\mathbf{U}_q = \mathbf{R}\,\mathbf{v}_q$ return through the right
 eigenvectors.
+
+**Order 4: faces that look away from a discontinuity.** At order 4 the
+central polynomial is also rejected on a face whose own sector has the
+smallest indicator of all the candidates (ties to round-off included, so
+that mirror-image faces decide alike) while another sector is cut
+($\gamma_k/\sum_{k'}\gamma_{k'} < C_T$). The downstream face of the cell a
+shock is crossing is such a face. The cubic's indicator, an integral over the
+cell, stays within the cut-off there (7.6 to 9.9 times the downstream
+sector's for the $u_n + a$ wave of a Mach 3 shock), but at that face the cubic
+undershoots the state ahead (a density of 0.68 and a pressure of 0.29 against
+1.17 and 1.02 ahead), and the Riemann problem with the cell ahead then drains
+it (#977). Lowest values over every step on 200 × 4 quadrilaterals
+(`examples/sod`, `examples/shu_osher`):
+
+| | Order 4 without the rule | Order 4 | Order 5 |
+|---|---|---|---|
+| Sod, density (0.125 ahead) | 0.1236 | 0.1249 | 0.1249 |
+| Shu–Osher, pressure (1 ahead) | 0.9528 | 0.9976 | 0.9988 |
+
+The rule does not act in smooth flow: every convergence study of the
+[verification manual](../verification/index.md) is unchanged to the last
+bit, and so is a convected density wave of 90% amplitude at 16 to 64 cells
+per wavelength, on quadrilaterals and triangles, with 44 to 100% of the cells
+troubled. Orders 3, 5 and 6 do not have the rule. The [order-4 study](../design/teno4_robustness.md#shocks-undershoots)
+compares the orders' undershoots, and gives what the rule changes in order 4's
+errors on shocks and the one undershoot it leaves.
 
 **Adaptive cutoff.** Unless `C_T` fixes it,
 ([Liang, Shyy & Fu 2025](../references.md#liang-shyy-fu-2025); `teno::adaptive_CT`)
@@ -451,8 +580,22 @@ $$
 
 over the face points $q$ and $v \in \{\rho, p\}$, where $m_v$ and $M_v$ are
 the extrema of $v$ over the cell and its face neighbors (boundary faces add
-none). The scaled values are checked again, and an inadmissible cell still
-falls back to first order.
+none), widened by $10^{-3}\,|v_i|$ (`teno::BOUND_SLACK`). A smooth extremum
+overshoots its neighbors' averages; where a quantity barely varies, such as
+the pressure of a low-Mach flame (ripples of $10^{-4}\,p$), that overshoot is
+small against the quantity but not against its range, and without the
+widening $\theta$ fell to 0 in such cells: first order in the flame made it
+4-6% too fast. The overshoot at a shock is a fraction of the jump, which the
+widening leaves limited. The scaled values are checked again, and an
+inadmissible cell still falls back to first order.
+
+Admissible face values do not make the cell update admissible, since a
+troubled cell's face values come from different stencils and do not average
+to the cell's mean. In planar single-gas runs `bound_preserving = true` also
+turns on `[numerics] positivity_limiter`, which limits the convective fluxes so that every forward-Euler stage keeps each
+cell's density and pressure positive at $\mathrm{CFL} \le 0.5$
+([Hu, Adams & Shu 2013](../references.md#hu-adams-shu-2013); details in the
+[theory manual](../theory/finite_volume.md#reconstruction)).
 
 ### Face quadrature
 
@@ -473,27 +616,107 @@ The same points enter the Lebesgue constant $\eqref{eq:lebesgue}$.
 
 ## Setup and storage
 
-**2D** runs the setup on the host, a cell at a time on host threads.
-**3D** runs it on the device (`teno_setup::Setup3DHandle`): the geometry
-(scales $h_c$, moments, bounding boxes, ranking metrics) once, then the
-stencils, fits and Lebesgue constants of batches of cells sized to the free
-device memory, a team of threads per cell on GPUs. Cells whose search
+The setup runs on the device (`teno_setup::SetupHandle`): the geometry
+(scales $h_c$ and ranking metrics; the rules of curved cells in 2D; moments
+and bounding boxes in 3D) once, then the stencils, fits, Lebesgue constants
+and, in 2D, smoothness-indicator matrices of batches of cells sized to the
+free device memory: a thread per cell in 2D, a team of threads per cell on
+GPUs in 3D. In 2D each cell's scratch is sized from the stencil sizes (twice
+the cells the searches gather). On CUDA a batch is one wave of the kernel's
+threads (as many as the GPU holds at once with the kernel's registers: 41,472
+on an A100), within a quarter of the free memory; on other GPUs it takes as
+many cells as fit what 16,384 cells take with twice that scratch. Meshes of
+at least 16,384 cells share one batch size, so that the setup's workspace
+does not grow with the mesh. Cells whose search
 outgrows their scratch are redone on the host with more room. Every table is
 computed with the same sequence of floating-point operations on the device
 and on the host, so it is independent of the batch, the thread count and
-where it ran. The log's "TENO setup" row gives the execution space and the
+where it ran. The terminal output's "TENO setup" row gives the execution space and the
 time of each phase.
 
 The tables are packed without padding to the largest stencil: per cell, the
 scale $h_i$, the means $\overline{\phi}_{l,i}$, the 2D matrix $\mathbf{S}$ or
-the 3D moments, and per stencil entry its cell, its mirror face (or none)
-and its column of $\mathbf{P}$. On GPUs, 32 consecutive cells form a slice
+the 3D moments, and per stencil entry its cell and its column of
+$\mathbf{P}$. A mirror image's entry instead points into a list of the
+rank's images, which holds the cell and the mirror face. On GPUs, 32 consecutive cells form a slice
 whose entries are interleaved, so that a warp reads consecutive words.
 `single_precision_tables` (3D, single gas) keeps $\mathbf{P}$, and the moments' values, in single
 precision on the device.
 
+**Shared tables.** The cells of one stencil shape share one table of
+pseudo-inverses (`teno_sharing.h`). The slots of a
+stencil are ranked by their columns of $\mathbf{P}$ on a grid of $2^{-30}$ of
+its largest entry, within the central stencil and within each sector, so that
+equal stencils of a lattice, whose equidistant entries the search ranks
+differently from cell to cell, list their entries in the same order. Two cells
+have the same shape if their tables are equal on that grid in that order (on a
+lattice they differ by about $5\times 10^{-14}$); the shape's table is that of
+its cell with the lowest global id, agreed over the ranks at setup, so a cell's
+table does not depend on the partition, the batches, the thread count or the
+slice width. A shape whose entries straddle a grid line becomes two shapes,
+which costs memory only. The tables of the shapes are packed like the cells'
+stencils, in blocks of 32 interleaved tables on GPUs, and each cell reaches its
+own through `pinv_index` (block and lane); on a mesh with a shape per cell this
+is the cells' own packing. A cell keeps its own slots' cells and mirror faces.
+The device setup ranks, hashes and compares the tables where it computes them;
+only the hashes, and the tables that the shapes keep, reach the host, which
+matches the hashes in cell order.
+A caller that knows its stencil shapes, such as a structured block's offset
+pattern, can key a shape itself (`TableStore::add_keyed`) instead of comparing
+tables; such shapes are agreed over the ranks by their key in the same way.
+The basis means of a cell and its moments (3D) or smoothness-indicator matrix
+(2D) depend on its own geometry only, in its scaled frame, so they are equal
+for the cells of a lattice and for every cell of the same shape and
+orientation, whatever its size. They form one row per cell shape, in double precision, shared the same way
+(equal on the grid, the lowest global id's, agreed over the ranks); each cell
+reaches its row through `cell_shape`. The scale $h$ stays per cell.
+
+**One fit per stencil shape.** With shared tables the setup groups the cells
+before fitting any table (`teno_shapes.h`), on the device, so that every backend
+groups them alike and gives the same tables. A cell's search reads the geometry of the cells in its
+vertex-neighbor layers, as many as the layers' cell counts make it take, and
+its own faces; its key hashes exactly that, relative to the cell and in units of
+its size $h$, on a grid of $2^{-30}$: each cell's layer and centroid, its nodes
+and its boundary faces with their conditions, sorted by position so that the
+key does not depend on the numbering, and the cell's own faces in its own order.
+The cell with the lowest global id of each key, over the ranks, is fitted, and
+the other cells of the key take its stencil, each entry mapped to the cell at
+the same position of their own sorted layers, its pseudo-inverses, basis means
+and smoothness-indicator matrix. Batches of fitted cells and cells taken from their
+keys then go through the table comparison above. The tables of a key are
+bitwise equal, so a batch ranks and compares them once, at the key's first cell
+there: the store sees each table once, with the lowest global id of its cells,
+which gives the shapes of ranking every cell, and the key's other cells take its
+shape and canonical order. Cells whose key no other cell
+has, whose layers reach the outermost halo layer or hold two periodic copies of
+a cell, and cells whose layers do not match their key's representative, are
+fitted on their own, so a mesh with a shape per cell is set up as before; so
+are the cells of axisymmetric meshes, whose tables depend on the radius. Once
+the halo is as deep as the searches need, the layers of every reconstructed
+halo cell lie within the complete layers, and the cell counts that decide
+whether a cell has a key are taken over the ranks, halo cells' included, so
+each cell has the same key and the same tables on every rank. Cells of one
+key have geometries that agree to within $2^{-30} h$ in every coordinate the
+key reads, so the tables a cell takes differ from its own fit by what such a
+difference changes, besides round-off. The shared tables are those of the table
+comparison, except where the cells of one key fall on either side of its grid:
+they take one table instead of two. In 2D, a cell whose search reads a wall
+with another boundary behind it (a thin body, whose far side can drop mirror
+images) has no key and is fitted on its own.
+
+In single precision the coordinates carry round-off of about $10^{-7}$ of their
+magnitude, which is more than $2^{-30} h$: cells of one shape would get keys of
+their own (#1172). Single precision keys are on a grid of $h/16$ instead, which
+only groups the cells, and each cell of a group is then compared with the
+group's representative, on the device: every value its key reads, unrounded,
+must agree to within 16 round-offs of the mesh's largest coordinate (with the
+periodic translations), over $h$, relative to the larger of 1 and the value.
+Cells that differ by more are fitted on their own. A table taken from a group
+is the representative's fit, which no fit of another cell reproduces bitwise in
+single precision: `rebuild_cells` then sets every table up again.
+
 **Cache.** `cache_file` writes the tables after the setup and reads them back
-on later runs (format version 11; one file per MPI rank). The file is used
+on later runs (format version 29; one file per MPI rank). The file is used
 only if its key matches: the options that change the tables, the precision,
 the rank count and rank, and a hash of the mesh (nodes, connectivity,
 boundary conditions, partition, curved geometry, periodic shifts,
@@ -526,12 +749,265 @@ sound speed over the box size, with the bound of 10 and of 4:
 | Kuhn tetrahedra, aspect ratio 25, side walls, order 4 / 6 | 1.1 / 0.27 | 8e-8 / 0.022 |
 | mixed tilings (4³), walls, order 4 / 6 | 0.19 / 0.08 | 8e-4 / 1e-7 |
 
+The same growth rates on a log scale, with those of the pyramid lattice's odd
+degrees (below) against the central stencil size:
+
+![Largest growth rate of the linearized operator with Lebesgue bounds 10 and 4 for each 3D case, and on the pyramid lattice against the central stencil size at orders 4 and 6](../images/theory/teno_3d_stability-light.svg#gh-light-mode-only)
+![Largest growth rate of the linearized operator with Lebesgue bounds 10 and 4 for each 3D case, and on the pyramid lattice against the central stencil size at orders 4 and 6](../images/theory/teno_3d_stability-dark.svg#gh-dark-mode-only)
+
 Making only the near-degenerate cells first order removes these modes, and
 in the walled boxes the energy is produced at their wall faces. Bounds of 5
 to 7 do not remove them. Order 6 on tetrahedra and pyramids reaches only
-$\Lambda = 4.3$ to 5, hence the slack of 1.25 above. That leaves one slower
+$\Lambda = 4.3$ to 5 (up to 6.3 in small boxes with walls; every chosen
+constant by cell type and order:
+[design notes](../design/lebesgue_stencils.md#validation)), hence the slack
+of 1.25 above. That leaves one slower
 mode, at order 6 on 25:1 Kuhn tetrahedra with side walls ($+0.022$; $+10^{-7}$
 with the best stencil).
+
+**Pyramids at odd degrees** (#236). On the `cartesian_pyramid` lattice the
+odd degrees grow with every stencil within the Lebesgue bound below a size
+found empirically, about $2.5\,N_{r+1}$ entries. The face jump of the
+leading error of an odd-degree fit (of the even degree $r + 1$, which cancels
+between cells that are point images of each other through the face) does not
+explain it: the face-averaged jump grows with the stable sizes, and the
+`cartesian_tri` lattice, whose faces are all point-symmetric, grows as well.
+What decides is the sign of the scheme's lowest even term (see odd degrees on
+other lattices, below). On the infinite lattice, the largest real part of the
+eigenvalues of the linearized operator (acoustics at rest, HLLC; sound speeds
+over the block size), by the size of the central stencil:
+
+| Order 4: entries | 57 | 65 | 77 | 85 | 89 |
+|---|---|---|---|---|---|
+| $\Lambda$ | 3.95 | 3.96 | 3.69 | 3.52 | 3.54 |
+| largest real part | 6.8e-3 | 8.8e-3 | 9.2e-4 | < 1e-8 | < 1e-8 |
+
+| Order 6: entries | 145 | 165 | 205 | 209 |
+|---|---|---|---|---|
+| $\Lambda$ | 5.20 | 5.09 | 4.44 | 4.42 |
+| largest real part | 2.1e-3 | 1.1e-3 | < 1e-8 | < 1e-8 |
+
+(von Neumann analysis: the Jacobian of the right-hand side in the variables
+of one block's six cells, by finite differences on a periodic $10^3$ box,
+Fourier-transformed over the blocks at $12^3$ wavevectors.) The 85 entries of
+order 4 are 2.5 $N_4$, hence the start from $2.5\,N_{r+1}$
+([central stencil](#central-stencil)). At order 6 a start from $2.0\,N_6$ (166)
+leads the search to 185 entries, which leave slow modes: $2.0\times10^{-7}$ on
+the lattice and $6.8\times10^{-7}$ (sound speed over the box size) on the
+walled 4³ box, against $3\times10^{-9}$ from 209.
+The Lebesgue constants of the stable and the unstable stencils overlap (Kuhn
+tetrahedra at order 4 still grow with 58 entries, $\Lambda = 3.84$; see below). A
+finer scan of the wavevectors confirms 85 and 209 entries (largest real part
+below $4\times10^{-9}$). With the pyramids' start from $2.5\,N_{r+1}$, the largest
+real part on whole boxes (sound speed over the box size):
+
+| Case | From $\lceil f N_r\rceil$ | From $2.5\,N_{r+1}$ |
+|---|---|---|
+| pyramids, order 4, periodic, 4³ / 6³ | 1.6e-2 / 4.1e-2 | < 1e-8 |
+| pyramids, order 4, walls, 4³ / 6³ | 2.3e-2 / – | 5e-9 / 9e-9 |
+| pyramids, order 6, walls, 4³ | 1.7e-5 | 3e-9 |
+| pyramids, aspect ratio 6.25, 6 × 6 × 4, side walls, periodic in z, order 4 / 6 | 0.20 / 4e-8 | 4e-8 / 4e-8 |
+| mixed tilings (4³), walls, order 4 / 6 | 1.6e-3 / 4e-9 | 5e-9 / 3e-9 |
+| mixed tilings (4³), periodic, order 4 / 6 | 3e-9 / 3e-9 | 3e-9 / 3e-9 |
+
+These units agree with the lattice's: 6.8e-3 per block on 6³ blocks is
+4.1e-2 per box. A pyramid's stencils hold 85 entries instead of 57 at order 4
+and 209 instead of 145 at order 6. A pyramid needs at least 85 or 208 cells
+and mirror images within reach of its search, against 38 and 110 for other
+cells; on smaller meshes setup stops with "could not build a full-rank large
+stencil (mesh too small for this order?)".
+
+**Odd degrees on other lattices** (#1136). Scanning the Bloch symbol finely
+near $k = 0$ and near the grid scale, rather than at the box's own
+wavevectors, shows slow growing modes on other lattices at the even orders.
+Largest real part (sound speeds over the block size), by central stencil
+size, with unweighted fits; the defaults were the first entries:
+
+| Lattice | Order | Entries: largest real part |
+|---|---|---|
+| Kuhn tetrahedra | 4 | 46: 1.3e-5; 58: 5.0e-7; 66: 5.2e-7; 78 and 86: < 2e-9 |
+| `cartesian_tri` (squares split in two) | 4 | 18: 1.25e-5; 24 to 30: < 2e-9 |
+| squares split into four triangles at their centers | 4 | 18: 1.0e-6; 23: 1.6e-7; 27: < 1e-9 |
+| hexahedra | 6 | 122: 5.25e-5 |
+| squares split into four triangles | 6 | 42: 2.8e-8 |
+
+Hexahedra at order 4, prisms at orders 4 and 6, Kuhn tetrahedra at order 6,
+pyramids with the start above, and 2D quadrilaterals and `cartesian_tri` at
+order 6 stay below $4\times10^{-9}$.
+
+The order-4 modes are long acoustic waves. The eigenvalue's imaginary part is
+the exact $2\pi\lvert k\rvert$, and its real part grows as $(kh)^6$ up to a
+cut-off of 0.06 to 0.13 cycles per block, beyond which the mode is damped.
+The scheme's lowest even term, $h^5\partial^6$, is then anti-dissipative. An
+odd-degree fit's even error of degree $r + 1$ cancels in the face jump
+only between point images, but the `cartesian_tri` lattice, where it cancels
+at every face, grows as much as the Kuhn lattice: the sign of that term is a
+sum over the whole lattice, which no check of one face or one stencil
+decides. Larger stencils shrink both the growth and the cut-off before the
+term changes sign, so the band of growing waves moves toward $k = 0$.
+
+The hexahedral mode at order 6 is a vortical mode: transverse velocity
+alternating cell by cell along one axis ($k = 1/2$ there) and slowly varying
+across it, growing as the square of the transverse wavenumber up to about
+0.07 cycles per block. HLLC at rest does not damp shear, so only the
+reconstruction can.
+
+Both bands are narrow: the analysis behind the
+[pyramid tables](#3d-stability) sampled $12^3$ wavevectors, multiples of
+$1/12$, which fall outside them, and a test of
+$\max\lVert\exp(5000\,S)\rVert$ sees $1.3\times10^{-5}$ only as a 6% rise.
+Detecting them takes the eigenvalues at wavevectors interpolated between the
+box's (the Jacobian's columns reach only a few blocks), down to about $0.02$
+cycles per block. The growth is slow: $1.3\times10^{-5}$ e-folds once in
+$8\times10^4\,h/c$, about 800 acoustic crossings of a 100-cell domain, and
+the hexahedral order-6 mode ($5.25\times10^{-5}$) in about 190.
+
+The growth comes from the Riemann solver's jump term alone: with the left
+and right states averaged before HLLC (a central flux, in a scratch build),
+the long waves are neutral on all three lattices (below $5\times10^{-9}$).
+The jump of the unweighted degree-3 fits is slightly anti-dissipative for
+them. Its sign is erratic in the stencil size, not a threshold as on
+pyramids (order 4, largest real part):
+
+| Entries | `cartesian_tri` | squares split in four |
+|---|---|---|
+| 14, 16 | < 1e-9 | 1.75 |
+| 18 (default) | 1.25e-5 | 1.0e-6 |
+| 19 or 20 | 1.0e-5 (20) | 4.7e-4 (19) |
+| 23 or 24 | < 1e-9 (24) | 1.6e-7 (23) |
+| 26 to 31 | < 1e-9 | < 1e-9 (27, 31) |
+
+Larger starts, like the pyramids', therefore stabilize these lattices only
+from about 27 entries on triangles and 78 on Kuhn tetrahedra, and they cost
+accuracy. Maximum density error of the
+[advection study](../verification/index.md) on the finer mesh, against the
+unweighted default: triangles +46% from 24 entries and +136% from 27; Kuhn
+tetrahedra +11% (58 entries), +24% (66) and +37% (78). With the unweighted
+fits, SSPRK3 at `cfl = 1` damped the order-4 modes on both triangle lattices
+(they appeared below `cfl` of about 0.8 on `cartesian_tri` and between 0.6
+and 0.7 on squares split in four) and left $5.5\times10^{-7}$ on Kuhn
+tetrahedra.
+
+**Weighted fit at order 4.** Weighting each entry by the inverse distance of
+its centroid ([central stencil](#central-stencil)) keeps the stencil size of
+every order-4 lattice but the Kuhn tetrahedra's, and makes the jump of the
+fits dissipative for the long waves. Largest real part, the same scans (pyramids: the
+norm $\max\lVert\exp(5000\,S)\rVert$ on $12^3$ blocks, from 1 when nothing
+grows; graded hexahedra: below):
+
+| Lattice, order 4 (entries) | Unweighted | Weighted |
+|---|---|---|
+| `cartesian_tri` (18) | 1.24e-5 | 5.8e-8 |
+| squares split into four triangles (18) | 9.4e-7 | 2.3e-8 |
+| Kuhn tetrahedra (46 / 58) | 1.20e-5 | 2.1e-7 |
+| pyramids (85), norm at $t = 5000$ | 6.10 | 4.31 |
+| graded hexahedra, β = 0.6 / 0.9 / 1.5 | 7.5e-7 / 0.057 / 0.052 | < 1e-9 / 0.051 / 0.038 |
+
+The triangle lattices fall to the level of the stable orders 3 and 5 (below
+$10^{-7}$), Kuhn tetrahedra 58 times lower (one e-folding in $5\times10^6\,h/c$),
+and hexahedra (56 entries), prisms (64) and pyramids stay below
+$3\times10^{-10}$ over every wavevector. The weights do not replace the
+pyramids' start: from $\lceil f N_r\rceil$ (57 entries) the weighted pyramid
+lattice grows at about $5\times10^{-3}$, as the unweighted one. The exponent
+of the distance is the most that tetrahedra take without losing accuracy: an
+exponent of 1.5 also removes the Kuhn mode ($-2.9\times10^{-9}$) but makes
+tetrahedra 10% to 15% less accurate, and 1.25 raises their advection error
+by 6%. Weights at order 6 cost tetrahedra 8% to 18% of accuracy at every
+exponent tried, and weights in the fit alone, with the unweighted search's
+46 entries on tetrahedra, lower the Kuhn mode only 3 times and raise the
+tetrahedra's advection error by 13%. The tests `TENOLattice` (2D),
+`TENO3DKuhnLattice` and `TENO3DGradedLattice` record the weighted rates and
+fail if the weights are lost. A criterion tied to the sign of the jump's
+dissipation, covering every cell shape, would remove the rest (#1268).
+
+**Accuracy and cost of the weights.** Order 4's studies of the
+[verification manual](../verification/index.md), weighted against
+unweighted (change of the error on the coarser / finer mesh):
+
+| Cells | Face values | Advection |
+|---|---|---|
+| quadrilaterals | −10% / −9% | −20% / −15% |
+| triangles | −11% / −10% | −18% / −16% |
+| hexahedra | −12% / −19% | −12% / −12% |
+| tetrahedra | +4% / −12% | −9% / −1% |
+| prisms | −15% / −14% | −28% / −32% |
+| pyramids | −9% / −17% | −22% / −21% |
+| mixed | −2% / −16% | −17% / −19% |
+
+![Growth rates of the order-4 lattices with unweighted and weighted fits, and the change of order 4's verification errors by cell type](../images/theory/teno_fit_weights-light.svg#gh-light-mode-only)
+![Growth rates of the order-4 lattices with unweighted and weighted fits, and the change of order 4's verification errors by cell type](../images/theory/teno_fit_weights-dark.svg#gh-dark-mode-only)
+
+The face values next to symmetry walls improve by 21% to 27%, the
+axisymmetric residuals by 12% to 38% and the curved-wall values by 7% to 44%
+(finer meshes). Two studies lose: the gas velocity interpolated at particles
+on tetrahedra, whose largest error over the cells rises by 23% and 26% on
+the two finer meshes ($12^3$ and $24^3$ blocks; −34% on $6^3$, order 3.95),
+and the wall values of straight-sided cells at curved walls, which converge
+at first order whatever the scheme and rise by up to 5%. The observed orders
+stay within their bounds. The cost is the tetrahedra's larger stencils: on a
+periodic box of $16^3 \times 6$ Kuhn tetrahedra (2 threads of an Apple M4
+Pro, SSPRK3) a step takes 378 ms instead of 323 (+17%), and the setup
+0.60 s instead of 0.59. Other cells keep their stencils and their cost.
+
+**Graded hexahedra** (#1232). Orders 4 and 6 grow on hexahedra graded along
+one axis, order 6 from 5% cell-to-cell growth and order 4, with its weighted
+fit, from 11%; the default order 5 and order 3 do not.
+On a periodic box of 24 cells along x with `stretching = [β, 0, 0]` and cells
+of the mean spacing across, the fastest mode is a sound wave along the grading,
+uniform across, of 4 to 6 cells per wavelength. Largest real part of the
+eigenvalues of the linearized operator (acoustics at rest, HLLC; sound speeds
+over the mean cell size), the column as the block of a Bloch analysis:
+
+| β (largest cell-to-cell ratio) | 0.6 (1.05) | 0.9 (1.11) | 1.5 (1.25) |
+|---|---|---|---|
+| order 3, order 5 | < 1e-9 | < 1e-9 | < 1e-9 |
+| order 4, unweighted fit | 7.5e-7 | 5.7e-2 | 5.1e-2 |
+| order 4 | < 1e-9 | 5.1e-2 | 3.8e-2 |
+| order 6 | 5.7e-2 | 4.7e-2 | 5.1e-5 |
+
+The cause is the ranking by physical distance. On the uniform box every cell
+takes the same 56 entries, symmetric along x (5, 13, 20, 13 and 5 cells at
+x offsets −2 to 2). Grading splits each equidistant shell of the lattice by
+the side and the direction of its members: at β = 1.5 neighbors take 39 to 79
+entries, mostly three layers along x plus single cells two or three layers
+away on the finer side only, and the size jumps between neighbors (39, 43, 63
+entries in a row). An odd degree's own dissipation does not cover the
+mismatch between the face values of such neighbors. Ranking experiments (a
+scratch build before the order-4 weights, both orders, β = 0.6 / 0.9 / 1.5):
+
+| Ranking | Order 4 | Order 6 |
+|---|---|---|
+| physical distance | 7.5e-7 / 5.7e-2 / 5.1e-2 | 5.7e-2 / 4.7e-2 / 5.1e-5 |
+| no cut within 1% of the cut distance | < 1e-9 / 3.9e-2 / 8.1e-3 | 5.7e-2 / 4.1e-2 / 4.1e-5 |
+| offsets scaled per axis by $2s_i/(s_i + s_j)$ | < 1e-9 / 4.1e-2 / 3.3e-3 | 3.2e-2 / 4.2e-2 / 1.1e-6 |
+| both | < 1e-9 / < 1e-9 / 1.4e-9 | < 1e-9 / < 1e-9 / 3.8e-7 |
+| both, with $s$ the cube root of the volume | < 1e-9 / 4.0e-2 / 4.6e-2 | 5.9e-3 / 4.1e-2 / 1.1e-2 |
+
+with $s_i$ and $s_j$ the widths of the target cell and of the candidate
+along each axis, a distance in which a geometric grading leaves every shell
+whole. Neither part removes the growth alone, and a scalar size does not:
+the ranking has to undo the grading direction by direction and close the
+shells it nearly restores. None of it is adopted:
+
+- Widths per axis exist only for hexahedra aligned with the axes. The
+    tensor spacing of the vertex neighbors (the [ranking metric's](#candidates)
+    second moment) differs between the cells of the Kuhn and pyramid tilings,
+    so it changes their stencils: the Kuhn rate of #1136 rises from 1.20e-5 to
+    1.48e-5, and pyramids at order 4 grow again. A spacing summed over the
+    centroids around each node of the cell keeps every regular tiling's
+    stencils, but it needs a 2% closure, still grows at β = 1.8 (2.1e-2 at
+    order 4, 1.0e-3 at order 6), and fails to set up order 6 on walled
+    $8^3$ and $16^3$ boxes.
+- Accuracy is not kept everywhere. Order 4's face-value error on walled
+    graded boxes changes by −3% to +7%; applied to every degree it raises
+    order 5's by 35% to 100% at `stretching = [1, 1, 1]`.
+- Each key needs the spacing of every candidate, which a partition's
+    outermost halo layer lacks.
+
+`TENO3DGradedLattice` records the rates of order 4 at β = 0.9 and 1.5 and of
+order 6 at β = 0.6 and 0.9, keeps orders 3 and 5 below 1e-7 at β = 1.5 and
+order 4 at β = 0.6;
+a fix gives orders 4 and 6 that bound.
 
 **Ranking metric.** Physical distance on thin cells takes the whole
 wall-normal column first and resolves the other directions only through
@@ -575,12 +1051,24 @@ changed by +10% (hexahedra, walls only), +22% (prisms), +11% (tetrahedra),
     converge at any order ([curved boundaries](../design/curved_boundaries.md)).
     With curved walls (high-order Gmsh faces or `[[mesh.curved]]`) and the
     degree cap above, orders 5 and 6 are stable: fifth order in $L_1$ and
-    fourth at the walls. The fine cylinder at order 5 keeps a small drag
-    noise (rms $7\times 10^{-4}$) from the outermost ring's odd-even mode
-    along the far field, which every far-field condition tried (`upt`,
-    `p_out`, `farfield`) shows, mirrored or not.
+    fourth at the walls. On the fine cylinder with curved walls and far
+    field, order 5's drag is as smooth as order 3's
+    ([curved boundaries](../design/curved_boundaries.md#cylinder-at-re-100)).
 
-- **Thin cells.** Before the ranking metric, a 1% pressure pulse at rest in
+- **Order 4.** `high_order` stays at order 5 because order 4 fails two
+    robustness checks that order 5 passes
+    ([order-4 study](../design/teno4_robustness.md)): it amplifies an
+    outgoing acoustic wave on a radially stretched O-grid (#975) and grows
+    acoustic modes on graded hexahedra from 11% cell-to-cell grading (order 6
+    from 5%; [graded hexahedra](#3d-stability), #1232). Its undershoots
+    ahead of plane shocks, once about 10 times order 5's (#977), are down to
+    order 5's on quads ([troubled cells](#troubled-cells)); where shocks start
+    from a corner it still undershoots. The odd-even wall
+    pressure it left at the closed trailing edge of the NACA 0012 tutorial
+    mesh (#976) came from mirror images past the far side of the body, which
+    the setup now rejects ([candidates](#candidates)).
+
+- **Thin cells** (#427). Before the ranking metric, a 1% pressure pulse at rest in
     a 16 × 16 × 4 box of `cartesian_prism` cells of
     $0.0625\times 0.0625\times 0.01$ (symmetry walls) reached Mach 0.8 by
     $t = 2$ at order 3, and `cartesian_tet` cells of the same size Mach 1.2.
@@ -598,19 +1086,12 @@ changed by +10% (hexahedra, walls only), +22% (prisms), +11% (tetrahedra),
     6.25:1, since a ball holds the same density in every direction, so its
     radius would need to follow the spacing.
 
-- **Pyramid lattices at orders 4 and 6.** The regular `cartesian_pyramid`
-    lattice is linearly unstable at order 4 on $6^3$ periodic boxes even with
-    the bound of 10 (largest real part $+2\times 10^{-3}$), and the bound of 4
-    makes pure pyramid lattices worse:
-
-    | Case | Bound 10 | Bound 4 |
-    |---|---|---|
-    | order 4, periodic, 4³ / 6³ | 7e-9 / 2e-3 | 8e-3 / 2e-2 |
-    | order 4, walls, 4³ | 3.3e-3 | 1.1e-2 |
-    | order 6, periodic, 4³ | 8e-9 | 1.6e-3 |
-    | order 6, walls, 4³ | 4.7e-3 | 8.5e-6 |
-
-    Order 4 on that lattice is stable only from 85 stencil entries
-    ($\Lambda \approx 3.5$; the bound of 4 takes 57). Mixed meshes with
-    pyramids improve with the bound (table above). Pure pyramid lattices are
-    rare in practice; prefer orders 3 or 5 there.
+- **Slow growing modes at the even orders on lattices** (#1136,
+    [3D stability](#3d-stability)). The weighted order-4 fit brings the
+    triangle lattices to the level of the stable orders, but Kuhn
+    tetrahedra still grow at $2.1\times10^{-7}$ sound speeds over the block
+    size (one e-folding in $5\times10^6\,h/c$), and hexahedra at order 6 at
+    $5.25\times10^{-5}$. The cause is the Riemann solver's jump term. The
+    pyramids' larger start at the odd degrees is still a rule tied to the
+    cell type: the weights do not remove the pyramid lattice's growth from
+    smaller stencils.

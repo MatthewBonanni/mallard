@@ -17,6 +17,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -24,19 +25,17 @@
 
 #include "chemistry_benchmark.h"
 #include "commands.h"
+#include "diagnostic_code.h"
 #include "input.h"
 #include "kinetics.h"
 #include "log.h"
 #include "mixture.h"
 #include "parallel/comm.h"
+#include "provenance.h"
 #include "reactor.h"
 #include "thermo.h"
 
 namespace {
-
-void usage() {
-    std::cerr << "Usage: mallard reactor -i input.toml   (a [reactor] run, or with [benchmark] a chemistry benchmark)\n";
-}
 
 std::string format(const double x) {
     char buffer[32];
@@ -50,15 +49,14 @@ std::string brief(const double x) {
     return buffer;
 }
 
-void run(const std::string & input_file) {
-    const Input input = parse_input(input_file);
-    const MixtureModel model = MixtureModel::from_input(input);
-    if (!input.contains("reactor")) throw InputError("missing [reactor].");
-    const Input & table = input.at("reactor");
-    const std::string type = find_value_or<std::string>(table, "type", "constant_volume");
-    if (type != "constant_volume") {
-        throw InputError("reactor.type = \"" + type + "\": only \"constant_volume\" is supported.");
+void run(const Input & input, const std::string & input_file) {
+    provenance::start_run();
+    {
+        std::ifstream text(input_file);
+        provenance::set_input(input_file, std::string(std::istreambuf_iterator<char>(text), {}));
     }
+    const MixtureModel model = MixtureModel::from_input(input);
+    const Input & table = reactor_table(input);
     const double T0 = find_double(table, "T", dim::temperature), p0 = find_double(table, "p", dim::pressure);
     const double end_time = find_double(table, "end_time", dim::time);
     const double interval = find_double_or(table, "output_interval", dim::time, end_time / 100.0);
@@ -69,6 +67,7 @@ void run(const std::string & input_file) {
     }
     std::vector<double> Y = model.mass_fractions(table, "reactor");
     const chemistry::ReactorOptions options = reactor_options(input);
+    reject_unused_keys(input);
 
     const chemistry::Mechanism & mech = model.mechanism();
     const auto thermo = chemistry::make_thermo_table<Kokkos::HostSpace>(mech);
@@ -79,10 +78,11 @@ void run(const std::string & input_file) {
     chemistry::SparseLUPattern<Kokkos::HostSpace> pattern;
     if (sparse) pattern = chemistry::make_sparse_lu_pattern<Kokkos::HostSpace>(mech);
 
-    logging::items(model.summary());
+    logging::items(model.summary().settings);
     logging::items({
         {"Reactor", "adiabatic, constant volume"},
         {"Initial state", "T = " + brief(T0) + " K, p = " + brief(p0) + " Pa, rho = " + brief(rho) + " kg/m^3"},
+        {"Integrator", options.method == chemistry::Integrator::BDF ? "BDF, orders 1-5" : "RODAS"},
         {"Tolerances", "rtol = " + brief(options.integrator.rtol) + ", atol = " + brief(options.atol_Y)},
         {"Linear solver", sparse ? "sparse LU, " + std::to_string(pattern.nnz) + " entries of " +
                                        std::to_string((ns + 1) * (ns + 1)) + ", " +
@@ -94,17 +94,21 @@ void run(const std::string & input_file) {
 
     std::ofstream out(output);
     if (!out) throw InputError("cannot write reactor.output = \"" + output + "\".");
-    out << "t,T,p";
+    out << "step,t,T,P";
     for (const auto & name : mech.species_names()) out << ",Y_" << name;
-    out << "\n";
+    out << "\n# units: 1,s,K,kg m-1 s-2";
+    for (size_t k = 0; k < mech.species_names().size(); k++) out << ",1";
+    out << "\n" << provenance::csv_comment() << "\n";
     double T = T0;
+    uint64_t row = 0;
     auto write_row = [&](const double t) {
-        out << format(t) << "," << format(T) << "," << format(rho * thermo.gas_constant(chemistry::MassFractions{Y.data()}) * T);
+        out << row++ << "," << format(t) << "," << format(T) << ","
+            << format(rho * thermo.gas_constant(chemistry::MassFractions{Y.data()}) * T);
         for (double y : Y) out << "," << format(y);
         out << "\n";
     };
 
-    std::vector<double> work(chemistry::reactor_work_size(kinetics, sparse ? &pattern : nullptr));
+    std::vector<double> work(chemistry::reactor_work_size(kinetics, sparse ? &pattern : nullptr, options.method));
     std::vector<uint32_t> pivot(ns + 1);
     chemistry::IgnitionObserver observer;
     observer.index = ns;
@@ -146,7 +150,8 @@ void benchmark(const Input & input) {
     if (!out) throw InputError("cannot write benchmark.output = \"" + output + "\".");
     const ChemistryBenchmark b = run_chemistry_benchmark(input);
     out << "mechanism,species,reactions,threads,lanes,shared,cells,igniting,dt,active,seconds,cells_per_second,"
-           "mean_substeps,max_substeps,histogram\n";
+           "mean_substeps,max_substeps,histogram\n"
+           "# units: 1,1,1,1,1,B,1,1,s,1,s,s-1,1,1,1\n";
     for (const ChemistryBenchmarkStep & step : b.steps) {
         out << b.mechanism << "," << b.species << "," << b.reactions << "," << b.threads << "," << b.lanes << ","
             << b.shared_bytes << "," << b.cells << "," << b.igniting << "," << step.dt << "," << step.active << ","
@@ -157,37 +162,35 @@ void benchmark(const Input & input) {
 
 } // namespace
 
-int reactor_main(int argc, char ** argv) {
-    std::string input_file;
-    for (int i = 0; i < argc; ++i) {
-        if (strcmp(argv[i], "-i") == 0 && i + 1 < argc) {
-            input_file = argv[++i];
-        } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            usage();
-            return 0;
-        }
-    }
-    if (input_file.empty()) {
-        usage();
-        return 1;
-    }
+int reactor_main(const cli::Args & args) {
+    if (!args.has("-i")) return cli::usage_error(*cli::command("reactor"), "missing -i input.toml");
+    const std::string input_file = args.value_or("-i", "");
+    int argc = args.argc;
+    char ** argv = args.argv;
     comm::Session session(argc, argv);
     if (comm::size() > 1) {
         std::cerr << "mallard reactor runs on one rank.\n";
         return 1;
     }
     Kokkos::ScopeGuard kokkos(argc, argv);
+    Input input;
+    // As the solver's setup: the unused keys that look misspelled may be why the reading stopped
+    auto misspelled = [&](const char * code) {
+        return input.is_table() && std::strcmp(code, diagnostic_code::KEY_UNUSED) != 0 ? possibly_misspelled(input)
+                                                                                        : std::string();
+    };
     try {
-        if (parse_input(input_file).contains("benchmark")) {
-            benchmark(parse_input(input_file));
+        input = parse_input(input_file);
+        if (input.contains("benchmark")) {
+            benchmark(input);
         } else {
-            run(input_file);
+            run(input, input_file);
         }
     } catch (const InputError & e) {
-        logging::error(input_file + ": " + e.what());
+        logging::error(e.code, input_file + ": " + e.what() + misspelled(e.code));
         return 1;
     } catch (const std::exception & e) {
-        logging::error(e.what());
+        logging::error(diagnostic_code::RUN, e.what() + misspelled(diagnostic_code::RUN));
         return 1;
     }
     return 0;

@@ -1,0 +1,137 @@
+# Regions from CAD surfaces: a nozzle and a baffle drawn in millimeters, in a
+# closed box of air at rest.
+#
+# - nozzle.stl is a closed surface (binary STL) whose header states its units,
+#   UNITS=mm, so its region needs no units key. It is a filled region: the
+#   2D run takes its section by z = 0, the two walls of the nozzle.
+# - The nozzle's walls release a Gaussian pulse of heat whose integral over
+#   them is exactly Q(t) = 2e7 exp(-((t - 1e-3) / 4e-4)^2) W per meter of
+#   depth (total = true): from t = 0 to 4 ms, 2e7 4e-4 sqrt(pi) (1 - erfc(2.5)
+#   / 2) = 14176.7456 J/m. The probe "total" integrates RHOE over the domain:
+#   with symmetry walls the box is closed, and the total energy rises by
+#   exactly that.
+# - 2000 tracers start at random inside the walls (a particle injector in the
+#   same region), and a particle probe counts those still inside them as the
+#   heated gas expands and carries them out.
+# - baffle.stl is an open sheet (ASCII STL) that states no units: units = "mm"
+#   is required. With filled = false it is a surface region, in 2D a curve,
+#   facing +x as its first triangle does: the probe "baffle" records the mean
+#   pressure on it and the mass flux through it, positive downstream.
+# - A snapshot of the region "nozzle" writes the temperature in its cells.
+#
+#   python surfaces.py     # rewrites nozzle.stl and baffle.stl
+#   mallard check input.toml --view view
+#
+# mallard check reports the nozzle's box, (0.1, 0.21) to (0.9, 0.79) m, its
+# own area, 0.192 m^2, and the baffle's length in the domain, 0.688 m. In
+# probe_total_reductions.csv the total energy rises from 375000 to
+# 389176.7456 J/m, the exact 14176.7456 J/m to 1e-10 relatively. The walls'
+# mean temperature levels off near 369 K once the pulse has passed (t = 1.7
+# ms); the heated gas carries about a fifth of the 2000 tracers out of them;
+# the pressure wave from the walls reaches the baffle near t = 0.7 ms, and
+# the mass flux through it peaks at 8.5 kg/(m s) downstream at t = 2.5 ms.
+
+[run]
+t_stop = 4e-3
+cfl = 0.8
+
+[mesh]
+type = "cartesian"
+Nx = 150
+Ny = 100
+Lx = 1.5
+Ly = 1.0
+
+[initialize]
+type = "constant"
+u = [0.0, 0.0]
+p = 1.0e5
+T = 300.0
+
+[[boundaries]]
+name = "left"
+type = "symmetry"
+
+[[boundaries]]
+name = "right"
+type = "symmetry"
+
+[[boundaries]]
+name = "bottom"
+type = "symmetry"
+
+[[boundaries]]
+name = "top"
+type = "symmetry"
+
+[physics]
+type = "euler"
+gamma = 1.4
+p_ref = 1.0e5
+T_ref = 300.0
+rho_ref = 1.1614401858304297
+
+[numerics]
+riemann_solver = "HLLC"
+time_integrator = "SSPRK3"
+
+[numerics.face_reconstruction]
+type = "MUSCL"
+
+[regions]
+nozzle = {type = "stl", file = "nozzle.stl"}
+baffle = {type = "stl", file = "baffle.stl", units = "mm", filled = false}
+
+[[sources]]
+name = "walls"
+total = true
+rhoE = "2e7 * exp(-((t - 1e-3) / 4e-4)^2)"
+region = "nozzle"
+
+[particles]
+type = "tracer"
+
+[[particles.injectors]]
+name = "walls"
+region = "nozzle"
+count = 2000
+
+[[particles.probes]]
+name = "walls"
+region = "nozzle"
+interval = 20
+
+[output]
+check_interval = 50
+
+[[probes]]
+name = "total"
+fields = ["RHOE"]
+region = "domain"
+reductions = ["integral"]
+interval = 20
+
+[[probes]]
+name = "nozzle"
+fields = ["T"]
+region = "nozzle"
+reductions = ["mean", "max"]
+interval = 20
+
+[[probes]]
+name = "baffle"
+fields = ["P", "MASS_FLUX"]
+region = "baffle"
+reductions = ["mean", "integral"]
+interval = 20
+
+[[write_data]]
+prefix = "solut/nozzle"
+region = "nozzle"
+time_interval = 1e-3
+fields = ["T", "P"]
+
+[[write_data]]
+prefix = "solut/flow"
+time_interval = 1e-3
+fields = ["RHO", "U", "P", "T"]

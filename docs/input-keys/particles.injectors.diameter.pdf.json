@@ -1,0 +1,13 @@
+{
+ "description": "(`table`) Diameters, increasing, and the PDF at each",
+ "dimension": "m^-1",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#particlesinjectors",
+ "required": true,
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/particle_injectors.toml"
+ ],
+ "type": "array"
+}

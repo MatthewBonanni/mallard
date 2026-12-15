@@ -53,5 +53,9 @@ runs/
 build-*/
 .venv/
 __pycache__/
+*.egg-info/
 # Spack development-build links (build-<platform>-<os>-<target>-<hash>)
 /build-*-*-*-*
+
+# Dependency sources downloaded by cmake/dependencies.cmake for offline builds
+/external/

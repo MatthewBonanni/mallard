@@ -11,6 +11,9 @@
 
 #include "case_template.h"
 #include "input.h"
+#include "interfaces.h"
+#include "json.h"
+#include "mesh_block.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -250,18 +253,8 @@ size_t edit_distance(const std::string & a, const std::string & b) {
     return row[b.size()];
 }
 
-void print_usage(std::ostream & out) {
-    out << "Usage: mallard new <template> [directory] [--quick] [--force]\n"
-           "       mallard new --list\n"
-           "\n"
-           "Creates a ready-to-run case from one of Mallard's examples or tutorials:\n"
-           "input.toml, run.sh, the mesh or initial-state script it needs, post.sh and\n"
-           "a README. The directory defaults to the template's name.\n"
-           "\n"
-           "  --list, -l   the templates, with what each shows and what it costs\n"
-           "  --quick      a coarse, short version that runs in seconds to a minute:\n"
-           "               for trying the steps, not for the physical result\n"
-           "  --force      write into a directory that is not empty\n";
+bool solver_installed(int dim) {
+    return fs::exists(executable_path().parent_path() / ("mallard" + std::to_string(dim) + "d"));
 }
 
 void print_list(const Manifest & m) {
@@ -276,9 +269,46 @@ void print_list(const Manifest & m) {
                       << (t.dim == 3 ? "3D  " : "2D  ") << t.summary << "\n";
         }
     }
-    std::cout << "\nThis Mallard is a " << Mallard_DIM << "D build; "
-              << (Mallard_DIM == 2 ? "3D templates need one built with -DMallard_DIM=3.\n"
-                                   : "2D templates need one built with -DMallard_DIM=2.\n");
+    for (const int dim : {2, 3}) {
+        if (solver_installed(dim)) continue;
+        std::cout << "\n" << dim << "D templates need mallard" << dim << "d, which is not installed next to this "
+                  << "Mallard: build it with -DMallard_DIM=" << dim << ".\n";
+    }
+}
+
+std::string strings_json(const std::vector<std::string> & items) {
+    std::string out = "[";
+    for (const std::string & s : items) out += (out.size() > 1 ? "," : "") + json::quote(s);
+    return out + "]";
+}
+
+std::string list_json(const Manifest & m) {
+    std::string groups = "[";
+    for (const auto & g : m.groups) {
+        groups += (groups.size() > 1 ? "," : "") + json::Object().add("name", g.name).add("title", g.title).str();
+    }
+    std::string templates = "[";
+    for (const auto & t : m.templates) {
+        templates += (templates.size() > 1 ? "," : "") + json::Object()
+                                                             .add("name", t.name)
+                                                             .add("group", t.group)
+                                                             .add("summary", t.summary)
+                                                             .add("dim", t.dim)
+                                                             .add("installed", solver_installed(t.dim))
+                                                             .add("threads", t.threads)
+                                                             .add("cost", t.cost)
+                                                             .add("source", t.source)
+                                                             .raw("files", strings_json(t.files))
+                                                             .add("results", t.results)
+                                                             .raw("packages", strings_json(t.packages))
+                                                             .str();
+    }
+    return json::Object()
+        .add("schema", interfaces::TEMPLATES.name)
+        .add("version", interfaces::TEMPLATES.version)
+        .raw("groups", groups + "]")
+        .raw("templates", templates + "]")
+        .str();
 }
 
 /**
@@ -304,11 +334,11 @@ std::string annotate(const std::string & text, const Manifest & m) {
 }
 
 /**
- * @brief The tools/X.py scripts a list of commands runs.
+ * @brief The scripts of tools/ (as paths in it, e.g. post/plot_vtu.py) a list of commands runs.
  */
 std::set<std::string> tool_scripts(const std::vector<std::string> & commands) {
     std::set<std::string> scripts;
-    const std::regex re(R"(tools/([A-Za-z0-9_]+\.py))");
+    const std::regex re(R"(tools/((?:[a-z]+/)?[A-Za-z0-9_]+\.py))");
     for (const auto & c : commands) {
         for (std::sregex_iterator it(c.begin(), c.end(), re), end; it != end; ++it) scripts.insert((*it)[1]);
     }
@@ -316,9 +346,11 @@ std::set<std::string> tool_scripts(const std::vector<std::string> & commands) {
 }
 
 /**
- * @brief Adds the tools the scripts import, and returns the third-party
- * Python packages they need. A tool imported only inside a function (such as
- * mallard_h5 for HDF5 snapshots) is copied, but its packages are optional.
+ * @brief Adds the tools the scripts import (the mallard package, and scripts
+ * next to them), and returns the third-party Python packages they need. The
+ * packages of a module imported only inside a function (such as mallard.h5,
+ * for HDF5 snapshots) are optional, as are those the mallard package imports
+ * inside a function (pyvista for mallard.vtu.read_pyvista).
  */
 std::set<std::string> close_imports(const fs::path & tools, const std::vector<fs::path> & extra_scripts,
                                     std::set<std::string> & scripts) {
@@ -326,7 +358,7 @@ std::set<std::string> close_imports(const fs::path & tools, const std::vector<fs
         {"numpy", "numpy"}, {"scipy", "scipy"}, {"matplotlib", "matplotlib"}, {"gmsh", "gmsh"},
         {"cantera", "cantera"}, {"h5py", "h5py"}, {"pyvista", "pyvista"}, {"imageio", "imageio"},
         {"imageio_ffmpeg", "imageio-ffmpeg"}};
-    const std::regex re(R"(^(\s*)(?:import|from)\s+([A-Za-z0-9_]+))");
+    const std::regex re(R"(^(\s*)(?:import|from)\s+([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?(?:\s+import\s+([A-Za-z0-9_]+))?)");
     std::set<std::string> packages;
     std::vector<std::pair<fs::path, bool>> pending;
     for (const auto & s : extra_scripts) pending.emplace_back(s, true);
@@ -342,10 +374,23 @@ std::set<std::string> close_imports(const fs::path & tools, const std::vector<fs
             std::smatch match;
             if (!std::regex_search(line, match, re)) continue;
             const std::string module = match[2];
-            if (fs::exists(tools / (module + ".py"))) {
-                scripts.insert(module + ".py");
-                pending.emplace_back(tools / (module + ".py"), needed && match[1].length() == 0);
-            } else if (needed) {
+            const bool top_level = needed && match[1].length() == 0;
+            const fs::path sibling = script.parent_path() / (module + ".py");
+            if (module == "mallard") {
+                // The whole package (its modules import each other); only those imported here need their packages
+                for (const auto & entry : fs::directory_iterator(tools / "mallard")) {
+                    if (entry.path().extension() == ".py") scripts.insert("mallard/" + entry.path().filename().string());
+                }
+                for (const std::string & sub : {match[3].str(), match[4].str()}) {
+                    if (sub.empty() || !fs::exists(tools / "mallard" / (sub + ".py"))) continue;
+                    // mallard.vtu reads this build's default snapshots (VTKHDF) with mallard.vtkhdf
+                    if (needed && (sub == "vtu" || sub == "vtkhdf") && have_hdf5()) packages.insert("h5py");
+                    pending.emplace_back(tools / "mallard" / (sub + ".py"), top_level);
+                }
+            } else if (script.parent_path().parent_path() == tools && fs::exists(sibling)) {
+                scripts.insert(fs::relative(sibling, tools).generic_string());
+                pending.emplace_back(sibling, top_level);
+            } else if (needed && !(script.parent_path() == tools / "mallard" && match[1].length() != 0)) {
                 for (const auto & [mod, pkg] : known) {
                     if (mod == module) packages.insert(pkg);
                 }
@@ -381,7 +426,7 @@ std::string python_check(const std::string & script, const std::set<std::string>
     return "PYTHON=\"${PYTHON:-python3}\"\n"
            "\"$PYTHON\" -c \"import " + modules + "\" 2>/dev/null || {\n"
            "    echo \"" + script + ": needs Python with " + join(packages, " ") + ":\" >&2\n"
-           "    echo \"    pip install " + join(packages, " ") + "\" >&2\n"
+           "    echo \"    uv pip install " + join(packages, " ") + "\" >&2\n"
            "    echo \"or point PYTHON to a Python that has them: PYTHON=/path/to/python ./" + script + "\" >&2\n"
            "    exit 1\n"
            "}\n";
@@ -397,7 +442,7 @@ std::string step_script(const std::string & name, const std::string & about,
     for (const auto & c : commands) {
         if (c.rfind("gmsh ", 0) == 0 && s.find("command -v gmsh") == std::string::npos) {
             s += "command -v gmsh > /dev/null || {\n"
-                 "    echo \"" + name + ": needs the gmsh command: pip install gmsh, or https://gmsh.info\" >&2\n"
+                 "    echo \"" + name + ": needs the gmsh command: uv pip install gmsh, or https://gmsh.info\" >&2\n"
                  "    exit 1\n"
                  "}\n";
         }
@@ -414,8 +459,8 @@ std::string run_script(const Template & t, const fs::path & mallard, bool mesh, 
         "#   ./run.sh           " + threads + " CPU threads (on a GPU build: the GPU)\n"
         "#   ./run.sh -t 8      8 CPU threads\n"
         "#   ./run.sh -n 4      4 MPI ranks (MPI builds; on GPU builds, one GPU per rank)\n"
-        "# Another Mallard build (this case needs a " + std::to_string(t.dim) + "D one):\n"
-        "#   MALLARD=/path/to/build/src/mallard ./run.sh\n"
+        "# Another Mallard install or build:\n"
+        "#   MALLARD=/path/to/mallard ./run.sh\n"
         "set -e\n"
         "cd \"$(dirname \"$0\")\"\n"
         "MALLARD=\"${MALLARD:-" + mallard.string() + "}\"\n"
@@ -457,7 +502,7 @@ std::string readme(const Template & t, const Manifest & m, bool mesh, bool init,
     r += "```\n\n";
     r += "`MALLARD=/path/to/mallard ./run.sh` runs another build of Mallard";
     if (!packages.empty()) {
-        r += "; the Python scripts need " + join(packages, ", ") + " (`pip install " + join(packages, " ") +
+        r += "; the Python scripts need " + join(packages, ", ") + " (`uv pip install " + join(packages, " ") +
              "`), and `PYTHON=/path/to/python` picks the interpreter";
     }
     r += ".\n\n## Files\n\n";
@@ -468,7 +513,8 @@ std::string readme(const Template & t, const Manifest & m, bool mesh, bool init,
     r += "- `run.sh`: runs Mallard.\n";
     if (!t.post.empty()) r += "- `post.sh`: post-processing.\n";
     r += "- `tools/`: the Python scripts these call, from Mallard's `tools/`.\n";
-    r += "\nSnapshots (`.vtu`, `.pvd`) open in ParaView. To change the case, edit `input.toml` and run again.\n";
+    r += "\nSnapshots open in ParaView: the series `PREFIX.vtkhdf` (`PREFIX.pvd` in builds without HDF5). "
+         "To change the case, edit `input.toml` and run again.\n";
     return r;
 }
 
@@ -496,10 +542,15 @@ int create(const Manifest & m, const Template & t, const fs::path & dir, bool qu
     const fs::path source = m.root / t.source;
     const fs::path tools = m.root / "tools";
 
-    // {data} in a command is the directory of the templates (tutorial scripts run from there)
+    const fs::path front_end = executable_path().parent_path() / "mallard";
+    const fs::path mallard_path = fs::exists(front_end) ? front_end : executable_path();
+    // In a command, {data} is the directory of the templates (tutorial scripts run from there), {mallard} this mallard
     const auto expand = [&](const std::vector<std::string> & commands) {
         std::vector<std::string> out;
-        for (const auto & c : commands) out.push_back(replace_all(c, "{data}", "\"" + m.root.string() + "\""));
+        for (const auto & c : commands) {
+            out.push_back(replace_all(replace_all(c, "{data}", "\"" + m.root.string() + "\""), "{mallard}",
+                                      "\"" + mallard_path.string() + "\""));
+        }
         return out;
     };
     const auto mesh = expand(quick && !t.quick_mesh.empty() ? t.quick_mesh : t.mesh);
@@ -517,13 +568,30 @@ int create(const Manifest & m, const Template & t, const fs::path & dir, bool qu
 
     fs::create_directories(dir);
     write_file(dir / "input.toml", input_header(t, m, quick) + annotate(input, m));
-    std::vector<fs::path> local_scripts;
     for (size_t i = 1; i < t.files.size(); ++i) {
         const fs::path target = dir / t.files[i];
         fs::create_directories(target.parent_path());
-        fs::copy_file(source / t.files[i], target, fs::copy_options::overwrite_existing);
-        if (target.extension() == ".py") local_scripts.push_back(source / t.files[i]);
+        if (target.extension() == ".py") {
+            // The example's own scripts find tools/ next to them in the case
+            write_file(target, relocate(read_file(source / t.files[i])));
+        } else {
+            fs::copy_file(source / t.files[i], target, fs::copy_options::overwrite_existing);
+        }
     }
+    // The example's scripts a list of commands runs
+    const auto local_scripts = [&](const std::vector<std::string> & commands) {
+        std::vector<fs::path> scripts;
+        for (const auto & f : t.files) {
+            if (fs::path(f).extension() != ".py") continue;
+            for (const auto & c : commands) {
+                if (c.rfind(f + " ", 0) == 0 || c == f) {
+                    scripts.push_back(source / f);
+                    break;
+                }
+            }
+        }
+        return scripts;
+    };
 
     std::set<std::string> mechanisms;
     const std::regex mech_re(R"(mechanisms/([A-Za-z0-9_.-]+\.yaml))");
@@ -538,9 +606,9 @@ int create(const Manifest & m, const Template & t, const fs::path & dir, bool qu
     std::set<std::string> mesh_tools = tool_scripts(mesh);
     std::set<std::string> init_tools = tool_scripts(init);
     std::set<std::string> post_tools = tool_scripts(post);
-    auto mesh_packages = close_imports(tools, {}, mesh_tools);
-    auto init_packages = close_imports(tools, {}, init_tools);
-    auto post_packages = close_imports(tools, local_scripts, post_tools);
+    auto mesh_packages = close_imports(tools, local_scripts(mesh), mesh_tools);
+    auto init_packages = close_imports(tools, local_scripts(init), init_tools);
+    auto post_packages = close_imports(tools, local_scripts(post), post_tools);
     for (const auto & p : t.packages) {
         if (!post.empty()) post_packages.insert(p);
         if (!init.empty()) init_packages.insert(p);
@@ -550,6 +618,7 @@ int create(const Manifest & m, const Template & t, const fs::path & dir, bool qu
     all_tools.insert(post_tools.begin(), post_tools.end());
     if (!all_tools.empty()) fs::create_directories(dir / "tools");
     for (const auto & s : all_tools) {
+        fs::create_directories((dir / "tools" / s).parent_path());
         fs::copy_file(tools / s, dir / "tools" / s, fs::copy_options::overwrite_existing);
     }
     std::set<std::string> packages(mesh_packages);
@@ -558,28 +627,38 @@ int create(const Manifest & m, const Template & t, const fs::path & dir, bool qu
 
     std::vector<std::pair<std::string, std::string>> written = {
         {"input.toml", "the case; a comment above each table links to its keys"}};
+    for (size_t i = 1; i < t.files.size(); ++i) {
+        if (fs::path(t.files[i]).extension() == ".py") written.emplace_back(t.files[i], "the example's script");
+    }
+    // The mallard package finds its library next to the mallard that run.sh runs
+    auto package_env = [&](const std::set<std::string> & step_tools) -> std::string {
+        const bool uses = std::any_of(step_tools.begin(), step_tools.end(),
+                                      [](const std::string & s) { return s.rfind("mallard/", 0) == 0; });
+        return uses ? "export MALLARD_EXECUTABLE=\"${MALLARD_EXECUTABLE:-${MALLARD:-" + mallard_path.string() + "}}\"\n" : "";
+    };
     if (!mesh.empty()) {
         write_file(dir / "mesh.sh", step_script("mesh.sh", "Generates the mesh, " + t.mesh_creates + ".", mesh,
-                                                mesh_packages), true);
+                                                mesh_packages, package_env(mesh_tools)), true);
         written.emplace_back("mesh.sh", "generates the mesh, " + t.mesh_creates);
     }
     if (!init.empty()) {
         write_file(dir / "init.sh", step_script("init.sh", "Generates the initial state, " + t.init_creates + ".",
-                                                init, init_packages), true);
+                                                init, init_packages, package_env(init_tools)), true);
         written.emplace_back("init.sh", "generates the initial state, " + t.init_creates);
     }
-    write_file(dir / "run.sh", run_script(t, executable_path(), !mesh.empty(), !init.empty()), true);
+    write_file(dir / "run.sh", run_script(t, mallard_path, !mesh.empty(), !init.empty()), true);
     written.emplace_back("run.sh", "runs it: ./run.sh [-t threads] [-n MPI ranks]");
     if (!post.empty()) {
         const std::string last =
-            "# The newest snapshot PREFIX_N: .vtu, or .pvtu of an MPI run (not its pieces)\n"
+            "# The newest snapshot PREFIX_N: .vtkhdf, or without HDF5 .vtu (.pvtu of an MPI run, not its pieces); .vtp of a region\n"
             "last() {\n"
-            "    newest=$(ls -t \"$1\"_[0-9]*.vtu \"$1\"_[0-9]*.pvtu 2>/dev/null | grep -v '_p[0-9]*\\.vtu$' | head -n 1)\n"
+            "    if [ -f \"$1.vtkhdf\" ]; then echo \"$1.vtkhdf\"; return; fi\n"
+            "    newest=$(ls -t \"$1\"_[0-9]*.vtkhdf \"$1\"_[0-9]*.vtu \"$1\"_[0-9]*.pvtu \"$1\"_[0-9]*.vtp 2>/dev/null | grep -v '_p[0-9]*\\.vtu$' | head -n 1)\n"
             "    [ -n \"$newest\" ] || { echo \"post.sh: no snapshots $1_*: run ./run.sh first\" >&2; exit 1; }\n"
             "    ls \"$1\"_[0-9]*.\"${newest##*.}\" | grep -v '_p[0-9]*\\.vtu$' | tail -n 1\n"
             "}\n";
         write_file(dir / "post.sh", step_script("post.sh", "Post-processing: " + t.results + ".", post,
-                                                post_packages, last), true);
+                                                post_packages, package_env(post_tools) + last), true);
         written.emplace_back("post.sh", t.results);
     }
     write_file(dir / "README.md", readme(t, m, !mesh.empty(), !init.empty(), quick, packages));
@@ -592,21 +671,27 @@ int create(const Manifest & m, const Template & t, const fs::path & dir, bool qu
     for (const auto & [file, about] : written) {
         std::cout << "  " << file << std::string(file.size() < 12 ? 12 - file.size() : 1, ' ') << about << "\n";
     }
-    if (t.dim != Mallard_DIM) {
-        std::cout << "\nNote: this case needs a " << t.dim << "D build of Mallard (cmake -DMallard_DIM=" << t.dim
-                  << "); this one is " << Mallard_DIM << "D. Run it with\n"
-                  << "  MALLARD=/path/to/build" << t.dim << "d/src/mallard ./run.sh\n";
+    if (!solver_installed(t.dim)) {
+        std::cout << "\nNote: this case needs mallard" << t.dim << "d, which is not installed next to this Mallard: "
+                  << "build it with -DMallard_DIM=" << t.dim << ".\n";
     }
     std::cout << "\nNext:\n  cd " << dir.string() << "\n";
     if (!mesh.empty()) std::cout << "  ./mesh.sh\n";
     if (!init.empty()) std::cout << "  ./init.sh\n";
     std::cout << "  ./run.sh      # " << (quick ? "quick version" : t.cost) << "\n";
     if (!post.empty()) std::cout << "  ./post.sh\n";
-    if (!packages.empty()) std::cout << "(the Python scripts need: pip install " << join(packages, " ") << ")\n";
+    if (!packages.empty()) std::cout << "(the Python scripts need: uv pip install " << join(packages, " ") << ")\n";
     return 0;
 }
 
 } // namespace
+
+int template_dimension(const std::string & name) {
+    for (const auto & t : load_manifest().templates) {
+        if (t.name == name) return t.dim;
+    }
+    return 0;
+}
 
 std::string set_key(const std::string & text, const std::string & path, const std::string & value) {
     const auto dot = path.rfind('.');
@@ -649,46 +734,29 @@ std::string relocate(const std::string & text) {
     for (const char * build : {"../../build3d/src/mallard", "../../build-3d/src/mallard", "../../build/src/mallard"}) {
         out = replace_all(out, build, "mallard");
     }
-    out = replace_all(out, "../../tools/", "tools/");
+    out = replace_all(out, "../../tools", "tools");
     out = replace_all(out, "../../mechanisms/", "mechanisms/");
     return out;
 }
 
-int new_main(int argc, char ** argv) {
-    std::vector<std::string> positional;
-    bool list = false;
-    bool quick = false;
-    bool force = false;
-    for (int i = 0; i < argc; ++i) {
-        const std::string arg = argv[i];
-        if (arg == "--list" || arg == "-l") {
-            list = true;
-        } else if (arg == "--quick") {
-            quick = true;
-        } else if (arg == "--force") {
-            force = true;
-        } else if (arg == "--help" || arg == "-h") {
-            print_usage(std::cout);
-            return 0;
-        } else if (arg.rfind('-', 0) == 0) {
-            std::cerr << "mallard new: unknown option " << arg << "\n\n";
-            print_usage(std::cerr);
-            return 2;
-        } else {
-            positional.push_back(arg);
-        }
+int list_templates(const bool as_json) {
+    if (!as_json) return new_case({}, true, false, false);
+    try {
+        std::cout << list_json(load_manifest()) << "\n";
+        return 0;
+    } catch (const std::exception & e) {
+        std::cerr << "mallard list templates: " << e.what() << "\n";
+        return 1;
     }
+}
+
+int new_case(const std::vector<std::string> & positional, bool list, bool quick, bool force) {
     try {
         if (list || positional.empty()) {
             const Manifest m = load_manifest();
             print_list(m);
             if (!list) std::cout << "\nCreate one with: mallard new <template> [directory]\n";
             return list ? 0 : 2;
-        }
-        if (positional.size() > 2) {
-            std::cerr << "mallard new: too many arguments\n\n";
-            print_usage(std::cerr);
-            return 2;
         }
         const Manifest m = load_manifest();
         const std::string & name = positional[0];
@@ -702,7 +770,7 @@ int new_main(int argc, char ** argv) {
         if (best != m.templates.end() && edit_distance(best->name, name) <= 3) {
             std::cerr << " Did you mean " << best->name << "?";
         }
-        std::cerr << "\n`mallard new --list` shows them all.\n";
+        std::cerr << "\n`mallard list templates` shows them all.\n";
         return 2;
     } catch (const std::exception & e) {
         std::cerr << "mallard new: " << e.what() << "\n";

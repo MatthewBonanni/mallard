@@ -16,6 +16,7 @@
 
 #include "boundary.h"
 #include "common.h"
+#include "face_weights.h"
 #include "gradient.h"
 
 /**
@@ -110,8 +111,14 @@ struct CharacteristicTransverseFunctor {
  *        (Poinsot & Lele 1992) at the face, with the transverse terms relaxed
  *        by beta (Lodato, Domingo & Vervisch 2008):
  *          dw-/dt = -K (p - p_t) - beta T-             (outlets)
- *          dw-/dt = K rho c (u_n - u_n,t) - rho c du_n,t/dt - beta T-    (inlets)
- *        with K = sigma c (1 - M^2) / L (K dt capped at 1). The inlet's target
+ *          dw-/dt = K rho c (u_n - u_n,t) - rho c du_n,t/dt - beta T-    (inlet_state)
+ *          dw-/dt = K rho c (u_n + G R T / p) - beta T-        (mass-flow inlets)
+ *          dw-/dt = -K (p - p_s(u_n)) - beta T-                (stagnation inlets)
+ *        with K = sigma c (1 - M^2) / L (K dt capped at 1). G R T / p is the
+ *        inflow speed of mass flux G at the face's pressure; p_s(u_n) is the
+ *        pressure on the isentrope of (T0, p0) at the face's speed along the
+ *        inlet's direction, so that the stagnation pressure relaxes toward p0
+ *        at a rate near K at any Mach number. The inlet_state's target
  *        u_n,t may vary in time (synthetic turbulence): its own incoming wave
  *        -rho c du_n,t/dt over the step (char_target_next - char_target) then
  *        enters without reflecting outgoing waves (Guezennec & Poinsot 2009). On outlet faces with
@@ -120,6 +127,8 @@ struct CharacteristicTransverseFunctor {
  *        contacts, and the outgoing wave comes from the reconstructed interior
  *        state averaged over the face. Faces of supersonic outflow follow the
  *        interior; with initialize, the face starts from the interior state.
+ *        Under error control each try of a step starts from the faces' state at
+ *        the step's start, as the solution does: a rejected try's wave is undone.
  */
 struct CharacteristicStateFunctor {
     BoundaryData boundaries;
@@ -127,13 +136,17 @@ struct CharacteristicStateFunctor {
     Kokkos::View<rtype **[2][N_CONSERVATIVE]> face_solution;
     Kokkos::View<rtype **[2][2]> face_thermo;  // Gas mixtures: [gamma, e0]; empty for a single gas
     Kokkos::View<rtype *> quad_weights;        // 2D
-    Kokkos::View<rtype **> face_weights;       // 3D: (face, q)
-    rtype dt;
+    FaceWeights<> face_weights;                // 3D: (face, q)
+    rtype dt_host;
     bool initialize;
+    const rtype * dt_device = nullptr;  // the step's dt on the device, inside a step graph
+    Kokkos::View<rtype *[2]> state_start;  // error control: char_state at the step's start
+    const rtype * accepted = nullptr;      // error control: the previous try was accepted (device)
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t k) const {
         using Relax = BoundaryCondition::Relax;
+        const rtype dt = dt_device ? *dt_device : dt_host;
         constexpr uint8_t E = N_DIM + 1;
         const uint32_t f = boundaries.char_faces(k);
         const BoundaryCondition & bc = boundaries.bcs(boundaries.face_bc(f));
@@ -168,18 +181,32 @@ struct CharacteristicStateFunctor {
         const rtype Z = W[0] * c;
         const rtype u_n = dot<N_DIM>(W + 1, n);
         const rtype w_out = W[E] + Z * u_n;
-        if (initialize || u_n >= c) {
+        if (accepted && *accepted == 0.0_r) {
+            boundaries.char_state(k, 0) = state_start(k, 0);
+            boundaries.char_state(k, 1) = state_start(k, 1);
+        } else {
+            if (initialize) {
+                boundaries.char_state(k, 0) = W[E];
+                boundaries.char_state(k, 1) = u_n;
+            }
+            if (accepted) {
+                state_start(k, 0) = boundaries.char_state(k, 0);
+                state_start(k, 1) = boundaries.char_state(k, 1);
+            }
+        }
+        if (u_n >= c) {
             boundaries.char_state(k, 0) = W[E];
             boundaries.char_state(k, 1) = u_n;
-            if (u_n >= c) return;
+            return;
         }
-        const bool inlet = bc.type == BoundaryType::NSCBC_INLET;
+        const bool inlet = bc.prescribes_composition();
+        const bool inlet_state = bc.type == BoundaryType::INLET_STATE;
         rtype u_target[N_DIM], du_target[N_DIM];
         FOR_I_DIM {
             u_target[i] = boundaries.char_target(k, i);
             du_target[i] = boundaries.char_target_next(k, i) - u_target[i];
         }
-        if (inlet && u_n <= -c) {
+        if (inlet_state && u_n <= -c) {
             boundaries.char_state(k, 0) = bc.data[E];
             boundaries.char_state(k, 1) = dot<N_DIM>(u_target, n);
             return;
@@ -189,7 +216,27 @@ struct CharacteristicStateFunctor {
         const rtype u_b = 0.5_r * (w_out - w_in) / Z;
         const rtype M2 = dot<N_DIM>(W + 1, W + 1) / c2;
         const rtype K = Kokkos::fmin(bc.relax[Relax::ACOUSTIC] * c * Kokkos::fmax(1.0_r - M2, 0.0_r), 1.0_r / dt);
-        const rtype relaxation = inlet ? K * Z * (u_b - dot<N_DIM>(u_target, n)) : -K * (p_b - bc.data[E]);
+        rtype relaxation;
+        if (inlet_state) {
+            relaxation = K * Z * (u_b - dot<N_DIM>(u_target, n));
+        } else if (inlet) {
+            const int32_t i_bc = boundaries.face_bc(f);
+            const double R_b = boundaries.inflow_gas_constant(i_bc);
+            if (bc.type == BoundaryType::INLET_MASS_FLOW) {
+                const double rho_b = double(Kokkos::fmax(p_b, 1e-3_r * W[E])) / (R_b * double(bc.data[0]));
+                relaxation = K * Z * (u_b + static_cast<rtype>(double(bc.data[E]) / rho_b));
+            } else {
+                rtype dir[N_DIM], d2 = 0.0_r;
+                FOR_I_DIM d2 += bc.data[1 + i] * bc.data[1 + i];
+                FOR_I_DIM dir[i] = (d2 > 0.0_r) ? bc.data[1 + i] : -n[i];
+                const rtype V = u_b / Kokkos::fmin(dot<N_DIM>(dir, n), -1e-6_r);
+                double T_s, p_s;
+                boundaries.stagnation_at_speed(i_bc, R_b, double(V * V), T_s, p_s);
+                relaxation = -K * (p_b - static_cast<rtype>(p_s));
+            }
+        } else {
+            relaxation = -K * (p_b - bc.data[E]);
+        }
         // None on reversed faces of outlets, which nothing leaves through
         const rtype beta = (!inlet && u_n < 0.0_r)             ? 0.0_r
                            : (bc.relax[Relax::BETA] < 0.0_r) ? Kokkos::fmin(Kokkos::sqrt(M2), 1.0_r)
@@ -198,7 +245,7 @@ struct CharacteristicStateFunctor {
                            c * boundaries.char_transverse(k, 2);
         w_in += dt * (relaxation - beta * T_in);
         // A target that varies in time carries its own incoming wave, -Z du_n,t (Guezennec & Poinsot 2009)
-        if (inlet) w_in -= Z * dot<N_DIM>(du_target, n);
+        if (inlet_state) w_in -= Z * dot<N_DIM>(du_target, n);
         boundaries.char_state(k, 0) = 0.5_r * (w_out + w_in);
         boundaries.char_state(k, 1) = 0.5_r * (w_out - w_in) / Z;
     }

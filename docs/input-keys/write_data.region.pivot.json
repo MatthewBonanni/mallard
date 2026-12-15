@@ -1,0 +1,8 @@
+{
+ "description": "Center of `scale` and `rotate` (default the origin)",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": []
+}

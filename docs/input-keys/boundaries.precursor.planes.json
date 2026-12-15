@@ -1,0 +1,12 @@
+{
+ "description": "The directory of the plane files: the plane probe's `file` (required)",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#precursor-inflow-boundariesprecursor",
+ "required": true,
+ "set_in": [
+  "examples/precursor_channel/input.toml"
+ ],
+ "type": "string"
+}

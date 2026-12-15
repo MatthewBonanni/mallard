@@ -3,8 +3,8 @@
 The equations Mallard solves and the methods it solves them with, as
 implemented on `main`: every model and scheme of the solver, with the
 formulas, constants and defaults of the source code it cites. The
-[user guide](../guide/quick_start.md) explains how to use them;
-[Numerical methods](../numerics/overview.md) collects measured stability
+[user guide](../guide/input_files.md) explains how to use them;
+[Numerical studies](../numerics/overview.md) collects measured stability
 limits, accuracy studies and known limitations; the
 [verification manual](../verification/index.md) measures the order of
 accuracy of every method, from the convergence tests; the sources are in
@@ -12,30 +12,42 @@ accuracy of every method, from the convergence tests; the sources are in
 
 ## Chapters
 
+### Part I: the continuous model
+
 1. [Governing equations](governing_equations.md): the compressible
-    Navier-Stokes equations, the single-gas constitutive laws and the
+    Navier-Stokes equations, the single-gas constitutive laws, and the
     axisymmetric form.
 2. [Thermodynamics and transport of mixtures](thermodynamics_transport.md):
-    thermally perfect mixtures, mixture-averaged transport, thermal
-    diffusion and double flux.
+    thermally perfect mixtures, mixture-averaged transport, and thermal
+    diffusion.
 3. [Chemistry and radiation](chemistry_radiation.md): finite-rate kinetics,
-    the RODAS integrator, Strang and SIMPLER splitting, optically thin
-    radiation.
+    the reactor equations, and optically thin radiation.
 4. [Large-eddy simulation](les.md): the filtered equations, SGS models,
-    the dynamic procedure, thickened flames, the partially stirred reactor
-    and synthetic inflow turbulence.
-5. [Wall models](wall_models.md): wall-modeled LES, the exchange point,
-    the equilibrium ODE and Griffin-Fu-Moin models and their coupling to
-    the wall flux.
-6. [Finite-volume discretization and reconstruction](finite_volume.md):
-    face quadrature, curved boundaries, MUSCL, TENO-E and the gradients of
+    the dynamic procedure, thickened flames, the partially stirred reactor,
+    and precursor inflow.
+5. [Wall models](wall_models.md): wall-modeled LES and the equilibrium
+    ODE and Griffin-Fu-Moin models.
+6. [Lagrangian particles](particles.md): tracers and solid particles, the
+    drag laws with their Reynolds, Mach and Knudsen number dependence, the
+    pressure-gradient, added-mass, and Saffman lift forces, heat transfer,
+    walls and other boundaries; their discretization is in
+    [Numerical methods for particles](../numerics/particles.md).
+
+### Part II: the discretization, in the order a step assembles it
+
+1. [Finite-volume discretization and reconstruction](finite_volume.md):
+    face quadrature, curved boundaries, MUSCL, TENO-E, and the gradients of
     the viscous terms.
-7. [Numerical fluxes](fluxes.md): the Riemann solvers, the hybrid
-    central-upwind flux, species fluxes and viscous fluxes.
-8. [Time integration](time_integration.md): Runge-Kutta methods, the time
-    step and the order of operations within a step.
-9. [Boundary conditions and sources](boundaries_sources.md): exterior
-    states, characteristic boundaries, body forces and sponges.
+2. [Numerical fluxes](fluxes.md): the Riemann solvers, the hybrid
+    central-upwind flux, the frozen surrogates of mixtures, double flux,
+    species fluxes, and viscous fluxes.
+3. [Boundary conditions and sources](boundaries_sources.md): exterior
+    states, stagnation and mass-flow inlets, characteristic boundaries,
+    synthetic inflow turbulence, the wall models' exchange point and
+    coupling, body forces, and sponges.
+4. [Time integration](time_integration.md): Runge-Kutta methods, the time
+    step, the order of operations within a step, Strang and SIMPLER
+    splitting, and the RODAS integrator of the chemistry.
 
 ## Notation
 
@@ -56,9 +68,10 @@ accuracy of every method, from the convergence tests; the sources are in
 - $\Delta$, $\mu_t$, $\nu_t$, $Pr_t$, $Sc_t$: LES filter width, eddy viscosity (dynamic and kinematic), turbulent Prandtl and Schmidt numbers
 - $\tau_w$, $q_w$, $u_\tau$, $y^+$: wall shear stress, heat flux into the fluid at the wall, friction velocity, wall units
 - $F$, $\mathcal{E}$, $\Omega$: thickening factor, efficiency and flame sensor of the thickened flame model
+- $\mathbf{x}_p$, $\mathbf{v}$, $d$, $\rho_p$, $\tau$, $Re_p$, $St$: particle position, velocity, diameter, material density, relaxation time, Reynolds number and Stokes number
 
 Vectors and tensors are bold; $\delta_{ij}$ is the Kronecker delta and
 $S_{ij} = \tfrac12(\partial_j u_i + \partial_i u_j)$ the strain rate.
-Units are SI. Chapter 4 alone distinguishes filtered quantities
+Units are SI. The LES chapter alone distinguishes filtered quantities
 ($\overline{\phi}$, and Favre-filtered $\widetilde{\phi}$); elsewhere
 filter symbols are dropped. Equations are numbered within each chapter.

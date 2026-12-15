@@ -13,6 +13,10 @@
 #include <numbers>
 
 #include "comm.h"
+#include "common_io.h"
+#include "data_writer.h"
+#include "json.h"
+#include "log.h"
 
 namespace {
 
@@ -131,12 +135,23 @@ std::array<QualitySummary, MeshQuality::N_METRICS> summarize(const Mesh & mesh, 
         QualitySummary & s = out[m];
         double sum = 0.0;
         uint64_t over = 0;
+        std::array<double, 2> range{std::numeric_limits<double>::infinity(), 0.0};  // -min, max
         for (const double v : values) {
-            s.max = std::max(s.max, v);
+            range = {std::min(range[0], v), std::max(range[1], v)};
             sum += v;
             over += v > MeshQuality::LIMITS[m];
         }
-        s.max = comm::allreduce(s.max, comm::Op::MAX);
+        range[0] = -range[0];
+        range = comm::allreduce(range, comm::Op::MAX);
+        s.min = std::isfinite(range[0]) ? -range[0] : 0.0;
+        s.max = range[1];
+        const size_t n_bins = s.max > s.min ? QualitySummary::N_BINS : 1;
+        s.counts.assign(n_bins, 0);
+        for (const double v : values) {
+            const double at = (v - s.min) / (s.max - s.min) * double(n_bins);
+            s.counts[n_bins == 1 ? 0 : std::min(n_bins - 1, static_cast<size_t>(std::max(at, 0.0)))]++;
+        }
+        comm::allreduce(std::span<uint64_t>(s.counts), comm::Op::SUM);
         const auto totals = comm::allreduce(std::array<double, 2>{sum, static_cast<double>(n_owned)}, comm::Op::SUM);
         s.mean = totals[1] > 0.0 ? totals[0] / totals[1] : 0.0;
         s.n_over_limit = comm::allreduce(over, comm::Op::SUM);
@@ -167,4 +182,53 @@ std::array<QualitySummary, MeshQuality::N_METRICS> summarize(const Mesh & mesh, 
         if (s.worst.size() > n_worst) s.worst.resize(n_worst);
     }
     return out;
+}
+
+std::string histogram_json(const QualitySummary & summary) {
+    const size_t n = summary.counts.size();
+    std::string edges = "[", counts = "[";
+    for (size_t k = 0; k <= n; k++) {
+        const double edge = n == 0 ? summary.min : summary.min + (summary.max - summary.min) * double(k) / double(n);
+        edges += (k ? ", " : "") + json::number(edge);
+    }
+    for (size_t k = 0; k < n; k++) counts += (k ? ", " : "") + std::to_string(summary.counts[k]);
+    return "{\"edges\": " + edges + "], \"counts\": " + counts + "]}";
+}
+
+std::string quality_point(const std::array<double, N_DIM> & x) {
+    std::string text = "(";
+    for (size_t i = 0; i < N_DIM; i++) text += (i ? ", " : "") + logging::format("%.4g", x[i]);
+    return text + ")";
+}
+
+std::string write_quality(std::shared_ptr<Mesh> mesh, const MeshQuality & quality, const std::string & prefix,
+                          const std::vector<std::pair<std::string, std::vector<double>>> & extra) {
+    std::vector<Kokkos::View<rtype *>::host_mirror_type> fields;
+    std::vector<Data> quality_data;
+    std::vector<std::string> names;
+    for (size_t m = 0; m < MeshQuality::N_METRICS; m++) {
+        fields.emplace_back(MeshQuality::FIELDS[m], mesh->n_cells);
+        for (uint32_t c = 0; c < mesh->n_owned(); c++) fields.back()(c) = static_cast<rtype>(quality.cells[m][c]);
+        quality_data.emplace_back(MeshQuality::FIELDS[m], fields.back());
+        names.emplace_back(MeshQuality::FIELDS[m]);
+    }
+    for (const auto & [name, values] : extra) {
+        fields.emplace_back(name, mesh->n_cells);
+        for (uint32_t c = 0; c < mesh->n_owned(); c++) fields.back()(c) = static_cast<rtype>(values[c]);
+        quality_data.emplace_back(name, fields.back());
+        names.emplace_back(name);
+    }
+    Input writer_input(Input::table_type{});
+    writer_input.as_table()["prefix"] = prefix;
+    writer_input.as_table()["interval"] = 1;
+    writer_input.as_table()["fields"] = names;
+    writer_input.as_table()["series"] = false;
+    set_output_files_enabled(true);
+    DataWriter writer;
+    writer.init(writer_input, quality_data, mesh);
+    writer.omit_snapshot_block();
+    writer.write(0, 0.0_r, true);
+    writer.finish();
+    set_output_files_enabled(false);
+    return writer.last_written();
 }

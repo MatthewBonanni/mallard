@@ -1,5 +1,6 @@
 # Triple flame: fuel H2:0.5,N2:0.5 / oxidizer O2:1,N2:3.76 at 300 K, 1 atm; Z_st = 0.30427.
-# Planar flame at Z_st (Cantera): S_L = 1.19142 m/s, delta_L = 0.3847 mm, rho_u / rho_b = 5.9416.
+# Planar flame at Z_st (Cantera, refine criteria 0.02, from which these inputs were built): S_L = 1.19142 m/s,
+# delta_L = 0.3847 mm, rho_u / rho_b = 5.9416 (grid-converged: 1.1959 m/s, 0.382 mm, 5.959).
 # Inlet mixing thickness delta_M = 12 delta_L, inflow 1.6 S_L, 12 cells per delta_L.
 #
 # The triple flame of ../input.toml in a mixing layer three times thicker
@@ -23,7 +24,7 @@ file = "flame.restart"
 
 [[boundaries]]
 name = "left"
-type = "upt"
+type = "inlet_state"
 u = [1.9062673918077171, 0.0]
 p = 101325.0
 T = 300
@@ -31,7 +32,7 @@ Y = { "H2" = "(0.5 * (1 + tanh((y - 0.012350271104943527) / 0.001954653574928702
 
 [[boundaries]]
 name = "right"
-type = "p_out"
+type = "outlet_pressure"
 p = 101325.0
 
 [[boundaries]]
@@ -65,9 +66,8 @@ check_interval = 2000
 
 [[write_data]]
 prefix = "./solut/flame"
-format = "vtu"
 time_interval = 2.6910007109364236e-05
-variables = ["RHO", "U", "T", "HRR", "Y_H2", "Y_O2", "Y_H2O", "Y_N2"]
+fields = ["RHO", "U", "T", "HRR", "Y_H2", "Y_O2", "Y_H2O", "Y_N2"]
 
 [[write_data]]
 prefix = "./restart/flame"

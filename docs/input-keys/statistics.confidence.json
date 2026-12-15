@@ -1,0 +1,12 @@
+{
+ "default": "0.95",
+ "description": "Confidence of those intervals, default 0.95 (with `batch`)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#statistics",
+ "set_in": [
+  "tools/dev/catalog_inputs/2d/statistics.toml"
+ ],
+ "type": "number"
+}

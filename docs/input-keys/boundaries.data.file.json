@@ -1,0 +1,14 @@
+{
+ "description": "CSV file: a header of column names, rows of numbers, `#` comments (required)",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#boundariesdata",
+ "required": true,
+ "set_in": [
+  "examples/channel_inlet_data/input.toml",
+  "tools/dev/catalog_inputs/2d/boundary_data.toml",
+  "tools/dev/catalog_inputs/2d/profile_files.toml"
+ ],
+ "type": "string"
+}

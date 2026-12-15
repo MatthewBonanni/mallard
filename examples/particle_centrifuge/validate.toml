@@ -1,0 +1,25 @@
+# This example as a validation case: `mallard validate particle_centrifuge` runs it, post-processes it and
+# compares each metric with its reference (docs/guide/validation.md).
+[[case]]
+name = "particle_centrifuge"
+title = "Particle centrifuge"
+validates = "inertial particles with Stokes drag in a rotating gas, and a wall that catches them (interaction = \"stick\")"
+reference = "the exact spirals of particles with Stokes drag in solid-body rotation"
+reference_kind = "exact"
+tags = ["particles"]
+dim = 2
+cost = "about 3 minutes on two CPU threads"
+cpu_minutes = 1
+docs = ["examples/README.md"]
+run = ["input.toml"]
+post = [["check_particle_centrifuge.py", "centrifuge"]]
+
+[[case.metric]]
+name = "position"
+quantity = "largest distance of a particle its spiral keeps inside from its exact position at t = 15"
+max = 3e-3
+
+[[case.metric]]
+name = "catch_mismatches"
+quantity = "particles the outer wall caught whose spirals stay inside, or the other way around"
+max = 0

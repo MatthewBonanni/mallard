@@ -11,6 +11,7 @@
  */
 
 #include "solver.h"
+#include "gated.h"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +20,8 @@
 
 #include <Kokkos_Core.hpp>
 
+#include "device_comm.h"
+#include "exact_sums.h"
 #include "input.h"
 #include "launch_bounds.h"
 #include "mixture_viscous_flux.h"
@@ -43,14 +46,20 @@ struct EddyViscosityFunctor {
     rtype cp;
     Kokkos::View<rtype *[N_CONSERVATIVE]> W;
     Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> gradients;
+    Kokkos::View<rtype *[N_DIM][N_DIM]> velocity;  // the models' own (les.reconstruction_gradients), else empty
     Kokkos::View<rtype *> delta;
     Kokkos::View<rtype *[3]> sgs;
+    Kokkos::View<double *> state;  // [C, ...] (Solver::les_state)
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
         double g[3][3];
-        velocity_gradient([&](int i, int j) { return gradients(c, 1 + i, j); }, g);
-        const rtype mu_t = W(c, 0) * les.nu_t(g, delta(c));
+        if (velocity.is_allocated()) {
+            velocity_gradient([&](int i, int j) { return velocity(c, i, j); }, g);
+        } else {
+            velocity_gradient([&](int i, int j) { return gradients(c, 1 + i, j); }, g);
+        }
+        const rtype mu_t = W(c, 0) * les.nu_t(g, delta(c), static_cast<rtype>(state(0)));
         sgs(c, 0) = mu_t;
         sgs(c, 1) = cp * mu_t / les.Pr_t;
         sgs(c, 2) = 0.0_r;
@@ -62,6 +71,8 @@ struct EddyViscosityFunctor {
  *        mu_t / (Sc_t W)], from the transport gradients; the time-step
  *        diffusivity NU_EFF grows by max(4/3 nu_t, lambda_t / (rho cv),
  *        nu_t / Sc_t), a bound on the growth of the largest diffusivity.
+ *        A flamelet gas conducts enthalpy and diffuses its scalars along
+ *        their own gradients: [mu_t, mu_t / Pr_t, mu_t / Sc_t].
  */
 struct MixtureEddyViscosityFunctor {
     LES les;
@@ -70,25 +81,42 @@ struct MixtureEddyViscosityFunctor {
     ScalarView scalars;
     Kokkos::View<rtype **, Kokkos::LayoutRight> values;
     Kokkos::View<rtype ***, Kokkos::LayoutRight> gradients;
+    Kokkos::View<rtype *[N_DIM][N_DIM]> velocity;  // the models' own (les.reconstruction_gradients), else empty
     Kokkos::View<rtype *> delta;
     Kokkos::View<rtype *[3]> coefficients;
     Kokkos::View<rtype *[3]> sgs;
+    Kokkos::View<double *> state;  // [C, ...] (Solver::les_state)
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
         double g[3][3];
-        velocity_gradient([&](int i, int j) { return gradients(c, i, j); }, g);
+        if (velocity.is_allocated()) {
+            velocity_gradient([&](int i, int j) { return velocity(c, i, j); }, g);
+        } else {
+            velocity_gradient([&](int i, int j) { return gradients(c, i, j); }, g);
+        }
         const double rho = static_cast<double>(W(c, 0));
-        const double nu_t = static_cast<double>(les.nu_t(g, delta(c)));
+        const double nu_t = static_cast<double>(les.nu_t(g, delta(c), static_cast<rtype>(state(0))));
         const ScalarMassFractions y{&scalars(c, 0)};
-        const double R = gas.thermo.gas_constant(y);
-        const double cp = gas.thermo.cp_mass(static_cast<double>(values(c, N_DIM)), y);
         const double mu_t = rho * nu_t;
-        const double lambda_t = cp * mu_t / static_cast<double>(les.Pr_t);
-        const double Sc_t = static_cast<double>(les.Sc_t);
+        const double Pr_t = static_cast<double>(les.Pr_t), Sc_t = static_cast<double>(les.Sc_t);
+        double R, cp, lambda_t;
         sgs(c, 0) = static_cast<rtype>(mu_t);
-        sgs(c, 1) = static_cast<rtype>(lambda_t);
-        sgs(c, 2) = static_cast<rtype>(mu_t / Sc_t * R / chemistry::GAS_CONSTANT);
+        if (gas.tabulated()) {
+            // The transport values hold h, not T: the cell's T from its state
+            const double Zvar = gas.flamelet.cell_variance(c);
+            R = gas.gas_constant(y, Zvar);
+            cp = gas.cp_mass(static_cast<double>(W(c, N_DIM + 1)) / (rho * R), y, Zvar);
+            lambda_t = cp * mu_t / Pr_t;
+            sgs(c, 1) = static_cast<rtype>(mu_t / Pr_t);
+            sgs(c, 2) = static_cast<rtype>(mu_t / Sc_t);
+        } else {
+            R = gas.thermo.gas_constant(y);
+            cp = gas.thermo.cp_mass(static_cast<double>(values(c, N_DIM)), y);
+            lambda_t = cp * mu_t / Pr_t;
+            sgs(c, 1) = static_cast<rtype>(lambda_t);
+            sgs(c, 2) = static_cast<rtype>(mu_t / Sc_t * R / chemistry::GAS_CONSTANT);
+        }
         const double growth = Kokkos::fmax(Kokkos::fmax(4.0 / 3.0 * nu_t, lambda_t / (rho * (cp - R))), nu_t / Sc_t);
         coefficients(c, NU_EFF) += static_cast<rtype>(growth);
     }
@@ -165,20 +193,29 @@ struct PressureWorkFunctor {
     }
 };
 
-/** @brief Vorticity of each cell from the mixture transport gradients (2D: its z component only). */
+/**
+ * @brief Vorticity of each cell from the mixture transport gradients, or the models' velocity gradients
+ *        (les.reconstruction_gradients) (2D: its z component only).
+ */
 struct VorticityFunctor {
     Kokkos::View<rtype ***, Kokkos::LayoutRight> gradients;  // (cell, [u, T, X], dimension)
+    Kokkos::View<rtype *[N_DIM][N_DIM]> velocity;            // the models' own, else empty
     Kokkos::View<rtype *[3]> vorticity;
+
+    KOKKOS_INLINE_FUNCTION
+    rtype du(const uint32_t c, const uint8_t i, const uint8_t j) const {
+        return velocity.is_allocated() ? velocity(c, i, j) : gradients(c, i, j);
+    }
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
         if constexpr (N_DIM == 2) {
             vorticity(c, 0) = vorticity(c, 1) = 0.0_r;
-            vorticity(c, 2) = gradients(c, 1, 0) - gradients(c, 0, 1);
+            vorticity(c, 2) = du(c, 1, 0) - du(c, 0, 1);
         } else {
             for (uint8_t k = 0; k < 3; k++) {
                 const uint8_t a = static_cast<uint8_t>((k + 1) % 3), b = static_cast<uint8_t>((k + 2) % 3);
-                vorticity(c, k) = gradients(c, b, a) - gradients(c, a, b);
+                vorticity(c, k) = du(c, b, a) - du(c, a, b);
             }
         }
     }
@@ -207,6 +244,12 @@ struct VorticityGradientFunctor {
                 FOR_I_DIM g[v][i] += w[i] * dq;
             }
         }
+        stencil.for_each_image(c, [&](const uint32_t j, const uint32_t k) {
+            for (uint8_t v = 0; v < 3; v++) {
+                const rtype dq = vorticity(j, v) - q_c[v];
+                FOR_I_DIM g[v][i] += stencil.weights.images(k, i) * dq;
+            }
+        });
         for (uint8_t v = 0; v < 3; v++) FOR_I_DIM gradients(c, v, i) = g[v][i];
     }
 };
@@ -217,6 +260,10 @@ struct VorticityGradientFunctor {
  *        u' = 2 Delta^3 |lap(curl u)|, with the Laplacian of the vorticity the
  *        divergence of its face gradients (cell means corrected along the
  *        line of centroids, as the viscous fluxes); boundary faces carry none.
+ *        With the reaction sensor, Omega is SENSOR_GAIN times the filtered sensor
+ *        within the flame table's range of the cell's mixture fraction (0 outside),
+ *        and s_L, delta_L those of the table there. With the progress sensor (gas = "flamelet"), Omega is the
+ *        sensor of the table's normalized progress variable Lambda.
  */
 struct ThickenedFlameFunctor {
     ThickenedFlame tf;
@@ -238,6 +285,10 @@ struct ThickenedFlameFunctor {
     Kokkos::View<rtype *[3]> fields;
     Kokkos::View<rtype *> time_scale;
     Kokkos::View<rtype *[3]> sgs;  // [mu_t, ...]
+    Kokkos::View<double *> state;  // [..., beta] (Solver::les_state)
+    Kokkos::View<rtype **, Kokkos::LayoutRight> scalars;  // sensor = "reaction": (cell, [Y, ...]); "progress": [Z, C]
+    Kokkos::View<rtype *[3]> reaction;                     // sensor = "reaction": [filtered sensor, ., .]
+    flamelet::Gas<> flamelet;                              // sensor = "progress"
 
     KOKKOS_INLINE_FUNCTION
     void operator()(const uint32_t c) const {
@@ -282,11 +333,29 @@ struct ThickenedFlameFunctor {
         const double rho = static_cast<double>(W(c, 0));
         const double u_prime = tf.eddy_viscosity_velocity ? tf.C_u * static_cast<double>(sgs(c, 0)) / (rho * D)
                                                           : 2.0 * D * D * D * lap_norm;
-        const double omega = tf.sensor(static_cast<double>(values(c, N_DIM)));
-        const double F = tf.thickening(D, omega);
+        double omega, s_L = tf.s_L, delta_L = tf.delta_L;
+        if (tf.sensor_type == ThickenedFlame::Sensor::REACTION) {
+            double Z = tf.z_offset;
+            for (uint32_t k = 0; k < tf.z_weights.extent(0); k++) Z += tf.z_weights(k) * static_cast<double>(scalars(c, k));
+            const ThickenedFlame::Flame flame = tf.flame_of(Z);
+            const double filtered = ThickenedFlame::SENSOR_GAIN * static_cast<double>(reaction(c, 0));
+            omega = flame.flammable ? Kokkos::fmin(1.0, filtered) : 0.0;
+            if (flame.flammable) {
+                s_L = flame.s_L;
+                delta_L = flame.delta_L;
+            }
+        } else if (tf.sensor_type == ThickenedFlame::Sensor::PROGRESS) {
+            using G = flamelet::Gas<>;
+            omega = ThickenedFlame::progress_sensor(flamelet.lambda(
+                static_cast<double>(scalars(c, G::Z)), flamelet.cell_variance(c), static_cast<double>(scalars(c, G::C))));
+        } else {
+            omega = tf.sensor(static_cast<double>(values(c, N_DIM)));
+        }
+        const double F = tf.thickening(D, omega, delta_L);
         const double nu = static_cast<double>(transport(c, MU)) / rho;
-        const double E = tf.efficiency == ThickenedFlame::Efficiency::DYNAMIC ? tf.dynamic_wrinkling(F)
-                                                                               : tf.wrinkling(F, u_prime, nu);
+        const double E = tf.capped(tf.efficiency == ThickenedFlame::Efficiency::DYNAMIC
+                                       ? ThickenedFlame::dynamic_wrinkling(F, state(2))
+                                       : tf.wrinkling(F, u_prime, nu, s_L, delta_L));
         fields(c, 0) = static_cast<rtype>(F);
         fields(c, 1) = static_cast<rtype>(E);
         fields(c, 2) = static_cast<rtype>(omega);
@@ -311,9 +380,42 @@ struct GradientNormFunctor {
             const double dq = static_cast<double>(field(stencil.cells_of_cell(k), in)) - q_c;
             FOR_I_DIM g[i] += static_cast<double>(stencil.weights.cells(k, i)) * dq;
         }
+        stencil.for_each_image(c, [&](const uint32_t j, const uint32_t k) {
+            const double dq = static_cast<double>(field(j, in)) - q_c;
+            FOR_I_DIM g[i] += static_cast<double>(stencil.weights.images(k, i)) * dq;
+        });
         double norm2 = 0.0;
         FOR_I_DIM norm2 += g[i] * g[i];
         field(c, out) = static_cast<rtype>(Kokkos::sqrt(norm2));
+    }
+};
+
+/**
+ * @brief The reaction sensor (component 0) of an owned cell zeroed where the flame is not premixed: where the
+ *        least-squares gradients of the fuel (component 1) and oxidizer (component 2) mass fractions do not point
+ *        the same way (Yamashita, Shimada & Takeno 1996).
+ */
+struct FlameIndexFunctor {
+    LSQVertexGradientFunctor stencil;
+    Kokkos::View<rtype *[3]> field;
+
+    KOKKOS_INLINE_FUNCTION
+    void operator()(const uint32_t c) const {
+        double g[2][N_DIM] = {};
+        for (uint32_t n = 0; n < 2; n++) {
+            const double q_c = static_cast<double>(field(c, n + 1));
+            for (uint32_t k = stencil.offsets_cells_of_cell(c); k < stencil.offsets_cells_of_cell(c + 1); k++) {
+                const double dq = static_cast<double>(field(stencil.cells_of_cell(k), n + 1)) - q_c;
+                FOR_I_DIM g[n][i] += static_cast<double>(stencil.weights.cells(k, i)) * dq;
+            }
+            stencil.for_each_image(c, [&](const uint32_t j, const uint32_t k) {
+                const double dq = static_cast<double>(field(j, n + 1)) - q_c;
+                FOR_I_DIM g[n][i] += static_cast<double>(stencil.weights.images(k, i)) * dq;
+            });
+        }
+        double index = 0.0;
+        FOR_I_DIM index += g[0][i] * g[1][i];
+        if (!(index > 0.0)) field(c, 0) = 0.0_r;
     }
 };
 
@@ -350,7 +452,7 @@ struct TestFilterFunctor {
 struct TestFilterWidthFunctor {
     Kokkos::View<uint32_t *> offsets;
     Kokkos::View<uint32_t *> neighbors;
-    Kokkos::View<uint8_t *> neighbor_shift;
+    ShiftRows neighbor_shift;
     Kokkos::View<rtype *[N_DIM]> shifts;
     Kokkos::View<rtype *[N_DIM]> cell_coords;
     Kokkos::View<rtype *> volume;
@@ -362,10 +464,11 @@ struct TestFilterWidthFunctor {
         for (uint32_t k = offsets(c); k < offsets(c + 1); k++) {
             const uint32_t n = neighbors(k);
             const double w = static_cast<double>(volume(n));
+            const uint32_t s = neighbor_shift(k);
             w_sum += w;
             FOR_I_DIM {
                 const double dx = static_cast<double>(cell_coords(n, i) - cell_coords(c, i)) +
-                                  static_cast<double>(shifts(neighbor_shift(k), i));
+                                  static_cast<double>(shifts(s, i));
                 x1[i] += w * dx;
                 x2[i] += w * dx * dx;
             }
@@ -488,7 +591,7 @@ struct DynamicProcedureFunctor {
     SGSModel model;
     Kokkos::View<uint32_t *> offsets;
     Kokkos::View<uint32_t *> neighbors;
-    Kokkos::View<uint8_t *> neighbor_shift;
+    ShiftRows neighbor_shift;
     PeriodicMaps periodic;
     Kokkos::View<rtype *[N_DIM]> cell_coords;
     Kokkos::View<rtype *> volume;
@@ -504,14 +607,15 @@ struct DynamicProcedureFunctor {
     KOKKOS_INLINE_FUNCTION
     double relative(const uint32_t c, const uint32_t k, const uint32_t end, const uint8_t i) const {
         if (k == end) return 0.0;
+        const uint32_t s = neighbor_shift(k);
         if (periodic.rotated()) {
             rtype x[N_DIM], y[N_DIM];
             for (uint8_t d = 0; d < N_DIM; d++) x[d] = cell_coords(neighbors(k), d);
-            periodic.forward(neighbor_shift(k), x, y);
+            periodic.forward(s, x, y);
             return static_cast<double>(y[i] - cell_coords(c, i));
         }
         return static_cast<double>(cell_coords(neighbors(k), i) - cell_coords(c, i)) +
-               static_cast<double>(periodic.shifts(neighbor_shift(k), i));
+               static_cast<double>(periodic.shifts(s, i));
     }
 
     /** @brief A = Q A Q^T for the 3 x 3 tensor A, Q the rotation of shift row s in its first N_DIM rows and columns. */
@@ -643,46 +747,6 @@ struct DynamicProcedureFunctor {
 };
 
 /**
- * @brief Sums over all ranks of the owned cells' terms, exact in fixed point (each term rounded to 2^-b of
- *        the largest, b leaving room for every cell in 63 bits), so independent of the rank count and order.
- */
-template <size_t N>
-std::array<double, N> exact_sums(const Kokkos::View<double *[N]> & terms, const uint32_t n_owned, const bool distributed) {
-    std::array<double, N> largest = {};
-    for (size_t k = 0; k < N; k++) {
-        double local = 0.0;
-        Kokkos::parallel_reduce(
-            "dynamic_largest", n_owned,
-            KOKKOS_LAMBDA(const uint32_t c, double & m) { m = Kokkos::fmax(m, Kokkos::fabs(terms(c, k))); },
-            Kokkos::Max<double>(local));
-        largest[k] = local;
-    }
-    if (distributed) largest = comm::allreduce(largest, comm::Op::MAX);
-    const uint64_t n_global =
-        distributed ? comm::allreduce(static_cast<uint64_t>(n_owned), comm::Op::SUM) : static_cast<uint64_t>(n_owned);
-    const int bits = 62 - static_cast<int>(std::ceil(std::log2(static_cast<double>(n_global) + 1.0)));
-    std::array<int64_t, N> sums = {};
-    std::array<double, N> scale = {};
-    for (size_t k = 0; k < N; k++) {
-        if (!(largest[k] > 0.0)) continue;
-        const double s = std::ldexp(1.0, bits) / largest[k];
-        scale[k] = s;
-        int64_t local = 0;
-        Kokkos::parallel_reduce(
-            "dynamic_sum", n_owned,
-            KOKKOS_LAMBDA(const uint32_t c, int64_t & sum) {
-                sum += static_cast<int64_t>(Kokkos::round(terms(c, k) * s));
-            },
-            Kokkos::Sum<int64_t>(local));
-        sums[k] = local;
-    }
-    if (distributed) sums = comm::allreduce(sums, comm::Op::SUM);
-    std::array<double, N> result = {};
-    for (size_t k = 0; k < N; k++) result[k] = scale[k] > 0.0 ? static_cast<double>(sums[k]) / scale[k] : 0.0;
-    return result;
-}
-
-/**
  * @brief Extents h_1 <= h_2 <= h_3 of a 3D cell: V over the eigenvalues of its projected-area tensor
  *        1/2 sum_f A_f A_f^T / |A_f| (exact for boxes; equal for regular tetrahedra). Faces only, so cells
  *        on periodic boundaries need no node unwrapping.
@@ -745,67 +809,114 @@ void Solver::update_thickened_flame() {
     if (thickened_flame.efficiency == ThickenedFlame::Efficiency::DYNAMIC) {
         update_dynamic_efficiency();
     } else {
-        Kokkos::parallel_for("tfles_vorticity", mesh->n_cells, VorticityFunctor{transport_gradients, tfles_vorticity});
+        gated::parallel_for("tfles_vorticity", mesh->n_cells, VorticityFunctor{transport_gradients, les_velocity_gradients, tfles_vorticity});
         // The vorticity of outer halo cells misses neighbors: take the owners' before differentiating it again
         exchange_cell_vectors(tfles_vorticity);
-        Kokkos::parallel_for("tfles_vorticity_gradient", mesh->n_cells,
-                             VorticityGradientFunctor{viscous_gradient, tfles_vorticity, tfles_gradients});
+        gated::parallel_for("tfles_vorticity_gradient", mesh->n_cells,
+                             VorticityGradientFunctor{viscous_gradient(), tfles_vorticity, tfles_gradients});
     }
-    Kokkos::parallel_for("tfles_fields", mesh->n_owned(),
+    const bool reaction = thickened_flame.sensor_type == ThickenedFlame::Sensor::REACTION;
+    if (reaction) update_reaction_sensor();
+    gated::parallel_for("tfles_fields", mesh->n_owned(),
                          ThickenedFlameFunctor{thickened_flame, mesh->offsets_faces_of_cell, mesh->faces_of_cell,
                                                mesh->cells_of_face, mesh->face_normals, mesh->face_area,
                                                mesh->cell_volume, mesh->cell_coords, mesh->periodic_maps(),
                                                mesh->face_shift,
                                                tfles_vorticity, tfles_gradients, W_cells, transport_values,
                                                cell_transport, les_delta, tfles_fields, chem_time_scale,
-                                               les_coefficients});
+                                               les_coefficients, les_state, cell_scalars,
+                                               reaction ? tfles_test[ThickenedFlame::SENSOR_PASSES % 2]
+                                                        : Kokkos::View<rtype *[3]>(),
+                                               mixture.flamelet});
     // Halo cells take their owners' fields: the face diffusivities need them
     exchange_cell_vectors(tfles_fields);
+}
+
+void Solver::update_reaction_sensor() {
+    const uint32_t n_owned = mesh->n_owned();
+    cell_chemistry.heat_release(conservatives, species, T_seed, hrr, production, n_owned);
+    const ThickenedFlame tf = thickened_flame;
+    Kokkos::View<rtype **, Kokkos::LayoutRight> Y = cell_scalars, w = production;
+    Kokkos::View<rtype *[3]> sensor = tfles_test[0], filtered = tfles_test[1];
+    gated::parallel_for("tfles_reaction_sensor", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+        sensor(c, 0) = 0.0_r;
+        sensor(c, 1) = Y(c, tf.sensor_species);
+        sensor(c, 2) = Y(c, tf.oxidizer_species);
+        if (c >= n_owned) return;
+        double Z = tf.z_offset;
+        for (uint32_t k = 0; k < tf.z_weights.extent(0); k++) Z += tf.z_weights(k) * static_cast<double>(Y(c, k));
+        const ThickenedFlame::Flame flame = tf.flame_of(Z);
+        const double rate = -static_cast<double>(w(c, tf.sensor_species));
+        sensor(c, 0) = static_cast<rtype>(flame.flammable ? ThickenedFlame::reaction_sensor(rate, flame.omega_max) : 0.0);
+    });
+    gated::parallel_for("tfles_flame_index", n_owned, FlameIndexFunctor{viscous_gradient(), sensor});
+    exchange_cell_vectors(sensor);
+    for (uint32_t pass = 0; pass < ThickenedFlame::SENSOR_PASSES; pass++) {
+        gated::parallel_for("tfles_sensor_filter", n_owned,
+                            TestFilterFunctor{viscous_gradient().offsets_cells_of_cell, viscous_gradient().cells_of_cell,
+                                              mesh->cell_volume, sensor, filtered});
+        // The fields read the last pass on owned cells only
+        if (pass + 1 < ThickenedFlame::SENSOR_PASSES) exchange_cell_vectors(filtered);
+        std::swap(sensor, filtered);
+    }
 }
 
 void Solver::update_dynamic_efficiency() {
     if (tfles_test_passes == 0) return;
     const uint32_t n_owned = mesh->n_owned();
     const ThickenedFlame tf = thickened_flame;
-    Kokkos::View<rtype **, Kokkos::LayoutRight> values = transport_values;
-    Kokkos::View<rtype *[3]> a = tfles_test[0], b = tfles_test[1];
-    Kokkos::parallel_for("tfles_progress", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
-        const double T = static_cast<double>(values(c, N_DIM));
-        a(c, 0) = static_cast<rtype>(Kokkos::fmin(1.0, Kokkos::fmax(0.0, (T - tf.T_u) / (tf.T_b - tf.T_u))));
+    Kokkos::View<rtype **, Kokkos::LayoutRight> values = transport_values, scalars = cell_scalars;
+    const flamelet::Gas<> gas = mixture.flamelet;
+    Kokkos::View<rtype *[3]> progress = tfles_test[0], filtered = tfles_test[1];
+    gated::parallel_for("tfles_progress", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+        using G = flamelet::Gas<>;
+        progress(c, 0) = static_cast<rtype>(
+            tf.sensor_type == ThickenedFlame::Sensor::PROGRESS
+                ? gas.lambda(static_cast<double>(scalars(c, G::Z)), gas.cell_variance(c),
+                             static_cast<double>(scalars(c, G::C)))
+                : tf.progress(static_cast<double>(values(c, N_DIM))));
     });
-    Kokkos::parallel_for("tfles_progress_gradient", n_owned, GradientNormFunctor{viscous_gradient, a, 0, 1});
-    exchange_cell_vectors(a);
+    gated::parallel_for("tfles_progress_gradient", n_owned, GradientNormFunctor{viscous_gradient(), progress, 0, 1});
+    exchange_cell_vectors(progress);
     for (uint32_t pass = 0; pass < tfles_test_passes; pass++) {
-        Kokkos::parallel_for("tfles_test_filter", n_owned,
-                             TestFilterFunctor{mesh->offsets_cells_of_cell, mesh->cells_of_cell, mesh->cell_volume, a, b});
-        exchange_cell_vectors(b);
-        std::swap(a, b);
+        gated::parallel_for("tfles_test_filter", n_owned,
+                            TestFilterFunctor{viscous_gradient().offsets_cells_of_cell, viscous_gradient().cells_of_cell,
+                                              mesh->cell_volume, progress, filtered});
+        exchange_cell_vectors(filtered);
+        std::swap(progress, filtered);
     }
-    Kokkos::parallel_for("tfles_filtered_gradient", n_owned, GradientNormFunctor{viscous_gradient, a, 0, 2});
-    Kokkos::parallel_for("tfles_dynamic_terms", n_owned,
-                         DynamicEfficiencyFunctor{tf, les_delta, mesh->cell_volume, tfles_test_width2, a,
+    gated::parallel_for("tfles_filtered_gradient", n_owned, GradientNormFunctor{viscous_gradient(), progress, 0, 2});
+    gated::parallel_for("tfles_dynamic_terms", n_owned,
+                         DynamicEfficiencyFunctor{tf, les_delta, mesh->cell_volume, tfles_test_width2, progress,
                                                   tfles_test_passes, tfles_dynamic_terms});
-    const auto [resolved, test, log_gamma, scale] = exact_sums(tfles_dynamic_terms, n_owned, is_distributed());
-    // beta = ln(<hat(|grad c|)> / <|grad hat(c)|>) / <ln gamma>, a function of the state alone (restarts reproduce).
-    // A resolved surface below 1e-6 of the thickened volume over Delta_e is round-off in a uniform field: no flame
-    const bool flame = test > 1e-6 * scale && log_gamma > 0.0;
-    thickened_flame.beta = flame ? std::clamp(std::log(resolved / test) / (log_gamma / test), 0.0, 1.0) : 0.0;
+    tfles_dynamic_sums.sum(tfles_dynamic_terms);
+    const Kokkos::View<double *> sums = tfles_dynamic_sums.sums(), state = les_state;
+    gated::parallel_for("tfles_dynamic_beta", 1, KOKKOS_LAMBDA(const int) {
+        const double resolved = sums(0), test = sums(1), log_gamma = sums(2), scale = sums(3);
+        // beta = ln(<hat(|grad c|)> / <|grad hat(c)|>) / <ln gamma>, a function of the state alone (restarts
+        // reproduce). A resolved surface below 1e-6 of the thickened volume over Delta_e is round-off in a
+        // uniform field: no flame
+        const bool flame = test > 1e-6 * scale && log_gamma > 0.0;
+        const double beta = Kokkos::log(resolved / test) / (log_gamma / test);
+        state(2) = flame ? (beta < 0.0 ? 0.0 : (1.0 < beta ? 1.0 : beta)) : 0.0;
+    });
 }
 
 void Solver::init_dynamic_efficiency() {
     const uint32_t n_owned = mesh->n_owned();
     tfles_test_width2 = Kokkos::View<rtype *>("tfles_test_width2", n_owned);
-    Kokkos::parallel_for("tfles_test_width", n_owned,
-                         TestFilterWidthFunctor{mesh->offsets_cells_of_cell, mesh->cells_of_cell,
-                                                mesh->cells_of_cell_shift, mesh->shifts, mesh->cell_coords,
-                                                mesh->cell_volume, tfles_test_width2});
+    gated::parallel_for("tfles_test_width", n_owned,
+                        TestFilterWidthFunctor{viscous_gradient().offsets_cells_of_cell, viscous_gradient().cells_of_cell,
+                                               viscous_gradient().cells_of_cell_shift, mesh->shifts, mesh->cell_coords,
+                                               mesh->cell_volume, tfles_test_width2});
     tfles_dynamic_terms = Kokkos::View<double *[4]>("tfles_dynamic_terms", n_owned);
+    tfles_dynamic_sums = ExactSums(4, n_owned, is_distributed(), halo.uses_nccl());
     // Passes of the test filter: enough for its width to reach the combustion filter width F_max delta_L on
     // average over the thickened cells (gamma >= sqrt(2); 4 passes on uniform hexahedra at n_res = 5)
     Kokkos::View<double *[2]> ratio("tfles_test_ratio", n_owned);
     const ThickenedFlame tf = thickened_flame;
     Kokkos::View<rtype *> delta = les_delta, volume = mesh->cell_volume, width2 = tfles_test_width2;
-    Kokkos::parallel_for("tfles_test_ratio", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+    gated::parallel_for("tfles_test_ratio", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
         const double F_max = tf.thickening(static_cast<double>(delta(c)), 1.0);
         const double delta_e = F_max * tf.delta_L, V = static_cast<double>(volume(c));
         const bool thick = F_max > 1.0;
@@ -818,6 +929,30 @@ void Solver::init_dynamic_efficiency() {
     tfles_test[1] = Kokkos::View<rtype *[3]>("tfles_test_b", mesh->n_cells);
 }
 
+void Solver::read_reaction_sensor(const Input & combustion) {
+    const derived::MixtureFraction z = derived::mixture_fraction(
+        input, combustion, "les.combustion", *mixture_model, "docs/guide/les.md#non-premixed-and-partially-premixed-flames");
+    const std::string name = find_value_or<std::string>(
+        combustion, "sensor_species",
+        z.fuel_species >= 0 ? mixture_model->mechanism().species_names()[static_cast<uint32_t>(z.fuel_species)] : "");
+    const int32_t k = mixture_model->mechanism().species_index(name);
+    if (k < 0) throw mixture_model->unknown_species(combustion, "sensor_species", name);
+    thickened_flame.sensor_species = static_cast<uint32_t>(k);
+    if (z.oxidizer_species < 0)
+        throw InputError(Diagnostic{.key = "les.combustion.oxidizer",
+                                    .line = line_of(combustion, "oxidizer"),
+                                    .message = "the oxidizer stream has no species with O and without C or H, "
+                                               "whose gradient the flame index compares with the fuel's",
+                                    .fix = "Give an oxidizer stream with O2 (or another oxidizer)",
+                                    .docs = "docs/guide/les.md#non-premixed-and-partially-premixed-flames"});
+    thickened_flame.oxidizer_species = static_cast<uint32_t>(z.oxidizer_species);
+    thickened_flame.z_offset = z.offset;
+    thickened_flame.z_weights = Kokkos::View<double *>("tfles_z_weights", z.weights.size());
+    auto h = Kokkos::create_mirror_view(thickened_flame.z_weights);
+    for (size_t i = 0; i < z.weights.size(); i++) h(i) = z.weights[i];
+    Kokkos::deep_copy(thickened_flame.z_weights, h);
+}
+
 void Solver::update_partially_stirred_reactor() {
     const uint32_t n_owned = mesh->n_owned();
     cell_chemistry.heat_release(conservatives, species, T_seed, hrr, production, n_owned);
@@ -828,7 +963,7 @@ void Solver::update_partially_stirred_reactor() {
     Kokkos::View<rtype **, Kokkos::LayoutRight> values = transport_values;
     Kokkos::View<rtype *[3]> transport = cell_transport, sgs = les_coefficients;
     Kokkos::View<rtype *> q = hrr, delta = les_delta, kappa = chem_time_scale;
-    Kokkos::parallel_for("pasr_fraction", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+    gated::parallel_for("pasr_fraction", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
         const double rho = static_cast<double>(W(c, 0));
         const double T = static_cast<double>(values(c, N_DIM));
         const ScalarMassFractions y{&scalars(c, 0)};
@@ -844,9 +979,17 @@ void Solver::update_dynamic_constant() {
     StateView flow = dynamic_halo.flow;
     SpeciesView g = dynamic_halo.species;
     Kokkos::View<rtype *[N_CONSERVATIVE]> W = W_cells;
-    if (is_mixture()) {
+    if (les.reconstruction_gradients) {
+        Kokkos::View<rtype *[N_DIM][N_DIM]> lg = les_velocity_gradients;
+        gated::parallel_for("dynamic_pack", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+            FOR_I_CONSERVATIVE flow(c, i) = W(c, i);
+            for (uint8_t i = 0; i < N_DIM; i++) {
+                for (uint8_t j = 0; j < N_DIM; j++) g(c, 3 * i + j) = lg(c, i, j);
+            }
+        });
+    } else if (is_mixture()) {
         Kokkos::View<rtype ***, Kokkos::LayoutRight> tg = transport_gradients;
-        Kokkos::parallel_for("dynamic_pack", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        gated::parallel_for("dynamic_pack", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
             FOR_I_CONSERVATIVE flow(c, i) = W(c, i);
             for (uint8_t i = 0; i < N_DIM; i++) {
                 for (uint8_t j = 0; j < N_DIM; j++) g(c, 3 * i + j) = tg(c, i, j);
@@ -854,7 +997,7 @@ void Solver::update_dynamic_constant() {
         });
     } else {
         Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> vg = viscous_gradients;
-        Kokkos::parallel_for("dynamic_pack", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        gated::parallel_for("dynamic_pack", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
             FOR_I_CONSERVATIVE flow(c, i) = W(c, i);
             for (uint8_t i = 0; i < N_DIM; i++) {
                 for (uint8_t j = 0; j < N_DIM; j++) g(c, 3 * i + j) = vg(c, 1 + i, j);
@@ -862,45 +1005,91 @@ void Solver::update_dynamic_constant() {
         });
     }
     if (halo.active()) halo.exchange(dynamic_halo);
-    Kokkos::parallel_for("dynamic_stresses", mesh->n_cells,
+    gated::parallel_for("dynamic_stresses", mesh->n_cells,
                          DynamicModelStressFunctor{les.model, flow, g, les_width, dynamic_stresses});
-    Kokkos::parallel_for("dynamic_terms", n_owned,
-                         DynamicProcedureFunctor{les.model, mesh->offsets_cells_of_cell, mesh->cells_of_cell,
-                                                 mesh->cells_of_cell_shift, mesh->periodic_maps(), mesh->cell_coords,
-                                                 mesh->cell_volume, les_width, flow, g, dynamic_stresses,
-                                                 dynamic_terms});
-    const auto [lm, mm] = exact_sums(dynamic_terms, n_owned, is_distributed());
-    // C^2 (Vreman: c) = <L:M> / <M:M>, clipped at zero; a field without resolved strain keeps the previous one
-    if (mm > 0.0) {
-        dynamic_ratio = lm / mm;
-        const double c2 = std::max(0.0, dynamic_ratio);
-        les.C = static_cast<rtype>(les.model == SGSModel::VREMAN ? c2 : std::sqrt(c2));
-    }
+    gated::parallel_for("dynamic_terms", n_owned,
+                        DynamicProcedureFunctor{les.model, viscous_gradient().offsets_cells_of_cell,
+                                                viscous_gradient().cells_of_cell, viscous_gradient().cells_of_cell_shift,
+                                                mesh->periodic_maps(), mesh->cell_coords,
+                                                mesh->cell_volume, les_width, flow, g, dynamic_stresses,
+                                                dynamic_terms});
+    dynamic_sums.sum(dynamic_terms);
+    const Kokkos::View<double *> sums = dynamic_sums.sums(), state = les_state;
+    const bool vreman = les.model == SGSModel::VREMAN;
+    gated::parallel_for("dynamic_constant", 1, KOKKOS_LAMBDA(const int) {
+        // C^2 (Vreman: c) = <L:M> / <M:M>, clipped at zero; a field without resolved strain keeps the previous one
+        if (!(sums(1) > 0.0)) return;
+        const double ratio = sums(0) / sums(1);
+        const double c2 = 0.0 < ratio ? ratio : 0.0;
+        state(0) = static_cast<double>(static_cast<rtype>(vreman ? c2 : Kokkos::sqrt(c2)));
+        state(1) = ratio;
+    });
+}
+
+double Solver::les_value(const int k) const {
+    if (!les_state.is_allocated()) return 0.0;
+    double v = 0.0;
+    Kokkos::deep_copy(v, Kokkos::subview(les_state, k));
+    return v;
 }
 
 void Solver::exchange_cell_vectors(const Kokkos::View<rtype *[3]> & v) {
     if (!halo.active()) return;
     SpeciesView packed = tfles_halo.species;
-    Kokkos::parallel_for("halo_pack", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+    gated::parallel_for("halo_pack", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
         for (int k = 0; k < 3; k++) packed(c, k) = v(c, k);
     });
     halo.exchange(tfles_halo);
-    Kokkos::parallel_for("halo_unpack", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+    gated::parallel_for("halo_unpack", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
         for (int k = 0; k < 3; k++) v(c, k) = packed(c, k);
     });
 }
 
 void Solver::thicken_transport() {
-    Kokkos::parallel_for("tfles_thicken", mesh->n_cells,
+    gated::parallel_for("tfles_thicken", mesh->n_cells,
                          ThickenFunctor{tfles_fields, cell_transport, cell_diffusion, les_coefficients,
                                         mixture.n_species});
 }
 
-void Solver::init_les() {
-    les_on = LES::in_input(input);
+void Solver::read_les() {
     if (!les_on) return;
-    les = LES::from_input(input);
+    les = LES::from_input(input, is_mixture());
     if (axisymmetric) throw InputError("[les] is not available for axisymmetric runs.");
+    if (les.reconstruction_gradients && face_reconstruction_type != FaceReconstructionType::TENO) {
+        throw InputError("les.gradients = \"reconstruction\" takes the models' velocity gradients from the "
+                         "central polynomials of a TENO reconstruction, but this run reconstructs with " +
+                         FACE_RECONSTRUCTION_NAMES.at(face_reconstruction_type) +
+                         ". Set [numerics.face_reconstruction] type = \"TENO\", or remove the key "
+                         "(docs/guide/les.md).");
+    }
+    if (!(reacting || progress_source) || !is_viscous()) { // unread, so the key catalog leaves it out
+        if (input.at("les").as_table().entries().contains("combustion")) {
+            throw InputError("[les.combustion] needs a reacting viscous mixture (gas = \"mixture\", navier_stokes, "
+                             "[chemistry]) or a reacting gas = \"flamelet\" with navier_stokes.");
+        }
+        return;
+    }
+    if (!input.at("les").contains("combustion")) return;
+    const Input & combustion = input.at("les").at("combustion");
+    const std::unordered_map<std::string, bool> models = {{"pasr", true}, {"tfles", false}};
+    if (find_option(models, "les.combustion.model", find_value<std::string>(combustion, "model"),
+                    line_of(combustion, "model"))
+            ->second) {
+        pasr = PartiallyStirredReactor::from_input(combustion);
+        pasr_on = true;
+        return;
+    }
+    thickened_flame = ThickenedFlame::from_input(
+        combustion, mixture.tabulated(),
+        mixture.tabulated() ? mixture_model->flamelet().laminar_flame() : std::optional<std::array<double, 2>>());
+    tfles_on = true;
+    if (thickened_flame.sensor_type == ThickenedFlame::Sensor::REACTION) read_reaction_sensor(combustion);
+}
+
+void Solver::init_les() {
+    if (!les_on) return;
+    // TFLES's setup reads the vertex neighbors
+    init_vertex_gradient();
     les_delta = Kokkos::View<rtype *>("les_delta", mesh->n_cells);
     auto h_delta = Kokkos::create_mirror_view(les_delta);
     for (uint32_t c = 0; c < mesh->n_cells; c++) h_delta(c) = std::pow(mesh->h_cell_volume(c), 1.0_r / N_DIM);
@@ -928,27 +1117,58 @@ void Solver::init_les() {
     if (les.dynamic) {
         dynamic_halo = State("dynamic_halo", mesh->n_cells, 9);
         dynamic_terms = Kokkos::View<double *[2]>("dynamic_terms", mesh->n_owned());
+        dynamic_sums = ExactSums(2, mesh->n_owned(), is_distributed(), halo.uses_nccl());
         dynamic_stresses = Kokkos::View<double *[6]>("dynamic_stresses", mesh->n_cells);
     }
     les_coefficients = Kokkos::View<rtype *[3]>("les_coefficients", mesh->n_cells);
-    h_les_coefficients = Kokkos::create_mirror_view(les_coefficients);
-    if (!input.at("les").contains("combustion")) return;
-    if (!reacting || !is_viscous()) {
-        throw InputError("[les.combustion] needs a reacting viscous mixture (gas = \"mixture\", navier_stokes, [chemistry]).");
+    if (mixture.tabulated() && mixture_model->flamelet().variance() != flamelet::FlameletModel::Variance::NONE) {
+        flamelet_variance = Kokkos::View<rtype *>("flamelet_variance", mesh->n_cells);
+        h_flamelet_variance = pinned_mirrors(flamelet_variance);
+        if (halo.active() && !mixture.flamelet.second_moment) {
+            flamelet_halo = State("flamelet_variance_halo", mesh->n_cells, 1);
+        }
+        mixture.flamelet.variance = flamelet_variance;
     }
-    const Input & combustion = input.at("les").at("combustion");
-    if (find_value_or<std::string>(combustion, "model", "") == "pasr") {
-        pasr = PartiallyStirredReactor::from_input(combustion);
-        pasr_on = true;
+    les_state = Kokkos::View<double *>("les_state", 3);
+    Kokkos::deep_copy(Kokkos::subview(les_state, 0), static_cast<double>(les.C));
+    h_les_coefficients = pinned_mirrors(les_coefficients);
+    if (find_value_or<std::string>(input, "numerics", "viscous_gradients", "least_squares") == "reconstruction") {
+        if (!les.reconstruction_gradients && input.at("les").contains("gradients")) {
+            throw InputError({.key = "les.gradients",
+                              .line = line_of(input.at("les"), "gradients"),
+                              .message = "\"least_squares\" contradicts numerics.viscous_gradients = "
+                                         "\"reconstruction\": the models take the gradients the viscous fluxes take",
+                              .fix = "Remove les.gradients",
+                              .docs = "docs/guide/les.md#gradients-of-the-reconstruction"});
+        }
+        les.reconstruction_gradients = true;
+    }
+    if (les.reconstruction_gradients) {
+        reconstruction_gradients.polynomial =
+            Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("les_polynomial_gradients", mesh->n_cells);
+        dynamic_cast<TENO &>(*face_reconstruction).smooth_gradients = reconstruction_gradients.polynomial;
+        reconstruction_gradients.of_state =
+            Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]>("les_state_polynomial_gradients", mesh->n_owned());
+        if (halo.active()) {
+            reconstruction_gradients.halo = State("les_gradients_halo", mesh->n_cells, N_DIM * N_DIM);
+            reconstruction_gradients.troubled = Kokkos::View<rtype *>("les_troubled", mesh->n_owned());
+        }
+        les_velocity_gradients = Kokkos::View<rtype *[N_DIM][N_DIM]>("les_velocity_gradients", mesh->n_cells);
+    }
+    if (pasr_on) {
         chem_time_scale = Kokkos::View<rtype *>("chem_time_scale", mesh->n_cells);
-        h_chem_time_scale = Kokkos::create_mirror_view(chem_time_scale);
+        h_chem_time_scale = pinned_mirrors(chem_time_scale);
         Kokkos::deep_copy(chem_time_scale, 1.0_r);
         return;
     }
-    thickened_flame = ThickenedFlame::from_input(input.at("les").at("combustion"));
-    tfles_on = true;
+    if (!tfles_on) return;
+    if (thickened_flame.sensor_type == ThickenedFlame::Sensor::REACTION) {
+        tfles_test[0] = Kokkos::View<rtype *[3]>("tfles_sensor_a", mesh->n_cells);
+        tfles_test[1] = Kokkos::View<rtype *[3]>("tfles_sensor_b", mesh->n_cells);
+    }
+    Kokkos::deep_copy(Kokkos::subview(les_state, 2), thickened_flame.beta);
     tfles_fields = Kokkos::View<rtype *[3]>("tfles_fields", mesh->n_cells);
-    h_tfles_fields = Kokkos::create_mirror_view(tfles_fields);
+    h_tfles_fields = pinned_mirrors(tfles_fields);
     chem_time_scale = Kokkos::View<rtype *>("chem_time_scale", mesh->n_cells);
     tfles_halo = State("tfles_halo", mesh->n_cells, 3);
     if (thickened_flame.efficiency == ThickenedFlame::Efficiency::DYNAMIC) {
@@ -959,46 +1179,90 @@ void Solver::init_les() {
     tfles_gradients = Kokkos::View<rtype *[3][N_DIM]>("tfles_gradients", mesh->n_cells);
 }
 
-void Solver::update_eddy_viscosity(const uint32_t n) {
+void Solver::update_eddy_viscosity(const uint32_t n, const bool of_state) {
+    if (les.reconstruction_gradients) update_reconstruction_gradients(n, of_state);
     if (is_mixture()) {
-        Kokkos::parallel_for("eddy_viscosity", n,
+        gated::parallel_for("eddy_viscosity", n,
                              MixtureEddyViscosityFunctor{les, mixture, W_cells, cell_scalars, transport_values,
-                                                         transport_gradients, les_width, cell_transport,
-                                                         les_coefficients});
+                                                         transport_gradients, les_velocity_gradients, les_width,
+                                                         cell_transport, les_coefficients, les_state});
     } else {
-        Kokkos::parallel_for("eddy_viscosity", n,
-                             EddyViscosityFunctor{les, physics.cp, W_cells, viscous_gradients, les_width, les_coefficients});
+        gated::parallel_for("eddy_viscosity", n,
+                             EddyViscosityFunctor{les, physics.cp, W_cells, viscous_gradients,
+                                                  les_velocity_gradients, les_width, les_coefficients, les_state});
     }
+}
+
+void Solver::update_reconstruction_gradients(const uint32_t n, const bool of_state) {
+    const uint32_t n_owned = mesh->n_owned();
+    ReconstructionGradients & r = reconstruction_gradients;
+    const auto & teno = dynamic_cast<const TENO &>(*face_reconstruction);
+    Kokkos::View<rtype *> sigma = of_state && reconstruction_started ? r.troubled : teno.troubled;
+    const rtype threshold = teno.sigma_threshold;
+    Kokkos::View<rtype *[N_CONSERVATIVE][N_DIM]> P = of_state ? r.of_state : r.polynomial, G = viscous_gradients;
+    Kokkos::View<rtype ***, Kokkos::LayoutRight> T = transport_gradients;
+    Kokkos::View<rtype *[N_DIM][N_DIM]> g = les_velocity_gradients;
+    const bool mixture_gradients = is_mixture();
+    gated::parallel_for("les_reconstruction_gradients", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        const bool smooth = sigma(c) < threshold;
+        FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) {
+            g(c, i, j) = smooth ? P(c, 1 + i, j) : mixture_gradients ? T(c, i, j) : G(c, 1 + i, j);
+        }
+    });
+    if (n <= n_owned) return;
+    if (!halo.active()) {
+        gated::parallel_for("les_gradients_rest", Kokkos::RangePolicy<>(n_owned, n), KOKKOS_LAMBDA(const uint32_t c) {
+            FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) g(c, i, j) = mixture_gradients ? T(c, i, j) : G(c, 1 + i, j);
+        });
+        return;
+    }
+    SpeciesView packed = r.halo.species;
+    gated::parallel_for("les_gradients_pack", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+        FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) packed(c, i * N_DIM + j) = g(c, i, j);
+    });
+    halo.exchange(r.halo);
+    gated::parallel_for("les_gradients_unpack", Kokkos::RangePolicy<>(n_owned, n), KOKKOS_LAMBDA(const uint32_t c) {
+        FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) g(c, i, j) = packed(c, i * N_DIM + j);
+    });
 }
 
 void Solver::eddy_viscosity_of_state(const uint32_t n) {
     update_boundary_states(t);
     if (is_mixture()) {
         update_cell_states(state(), false);
-        Kokkos::parallel_for("mixture_transport", mesh->n_cells,
+        gated::parallel_for("mixture_transport", mesh->n_cells,
                              MixtureTransportFunctor{mixture, W_cells, cell_scalars, cell_transport, cell_diffusion,
                                                      transport_values});
-        Kokkos::parallel_for("mixture_gradients", n,
-                             MixtureGradientFunctor{viscous_gradient, transport_values, transport_gradients,
-                                                    bc_transport_values, mixture.n_species, cell_transport});
+        with_rotations(mesh->periodic_maps(), [&](auto rotations) {
+            gated::parallel_for("mixture_gradients", n,
+                                 MixtureGradientFunctor<decltype(rotations)::value>{
+                                     viscous_gradient(), transport_values, transport_gradients, bc_transport_values,
+                                     mixture.n_species, cell_transport, mixture.flamelet});
+        });
     } else {
         const Euler phys = physics;
         StateView U = conservatives;
         Kokkos::View<rtype *[N_CONSERVATIVE]> W = W_cells;
-        Kokkos::parallel_for("les_W", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
+        gated::parallel_for("les_W", mesh->n_cells, KOKKOS_LAMBDA(const uint32_t c) {
             rtype cons[N_CONSERVATIVE], W_c[N_CONSERVATIVE];
             FOR_I_CONSERVATIVE cons[i] = U(c, i);
             phys.compute_W_from_conservatives(W_c, cons);
             FOR_I_CONSERVATIVE W(c, i) = W_c[i];
         });
-        Kokkos::parallel_for("les_gradients", HeavyRange<>(0, n), viscous_gradient);
+        gated::parallel_for("les_gradients", HeavyRange<>(0, n), viscous_gradient());
     }
-    update_eddy_viscosity(n);
+    // The right-hand side's reconstruction writes the polynomials' gradients of its stage, and may be running;
+    // here, those of this state
+    if (les.reconstruction_gradients) {
+        face_reconstruction->cell_gradients(W_cells, reconstruction_gradients.of_state, mesh->n_owned());
+    }
+    update_eddy_viscosity(n, true);
 }
+
 
 rtype Solver::kinetic_energy_rate() const {
     rtype sum = 0.0_r;
-    Kokkos::parallel_reduce("kinetic_energy_rate", mesh->n_owned(),
+    gated::parallel_reduce("kinetic_energy_rate", mesh->n_owned(),
                             KineticEnergyRateFunctor{mesh->offsets_faces_of_cell, mesh->faces_of_cell,
                                                      mesh->cells_of_face, face_flux, W_cells, mesh->periodic_maps(),
                                                      mesh->face_shift},
@@ -1008,7 +1272,7 @@ rtype Solver::kinetic_energy_rate() const {
 
 rtype Solver::pressure_work_rate() const {
     rtype sum = 0.0_r;
-    Kokkos::parallel_reduce("pressure_work_rate", mesh->n_owned(),
+    gated::parallel_reduce("pressure_work_rate", mesh->n_owned(),
                             PressureWorkFunctor{mesh->offsets_faces_of_cell, mesh->faces_of_cell, mesh->cells_of_face,
                                                 mesh->face_normals, face_flux, W_cells, mesh->periodic_maps(),
                                                 mesh->face_shift},
@@ -1016,25 +1280,71 @@ rtype Solver::pressure_work_rate() const {
     return sum;
 }
 
-KineticEnergyBudget Solver::kinetic_energy_budget() {
-    State scratch("budget_rhs", mesh->n_cells, static_cast<uint32_t>(species_names.size()));
-    budget = KineticEnergyBudget{};
+void Solver::kinetic_energy_rate(rtype * const out) const {
+    gated::parallel_reduce("kinetic_energy_rate", mesh->n_owned(),
+                            KineticEnergyRateFunctor{mesh->offsets_faces_of_cell, mesh->faces_of_cell,
+                                                     mesh->cells_of_face, face_flux, W_cells, mesh->periodic_maps(),
+                                                     mesh->face_shift},
+                            Kokkos::View<rtype, Kokkos::DefaultExecutionSpace::memory_space>(out));
+}
+
+void Solver::budget_rates_of_fluxes(const int stage) {
+    const Kokkos::View<rtype *> b = budget_rates;
+    rtype * const rates = budget_rates.data();
+    switch (stage) {
+        case 0:
+            // Before the viscous fluxes: the convective rate and the pressure work
+            gated::fill(budget_rates, 0.0_r);
+            kinetic_energy_rate(rates);
+            gated::parallel_reduce("pressure_work_rate", mesh->n_owned(),
+                                    PressureWorkFunctor{mesh->offsets_faces_of_cell, mesh->faces_of_cell,
+                                                        mesh->cells_of_face, mesh->face_normals, face_flux, W_cells,
+                                                        mesh->periodic_maps(), mesh->face_shift},
+                                    Kokkos::View<rtype, Kokkos::DefaultExecutionSpace::memory_space>(rates + 3));
+            break;
+        case 1:
+            // After them: the viscous rate is what they added
+            kinetic_energy_rate(rates + 1);
+            gated::parallel_for("budget_viscous", 1, KOKKOS_LAMBDA(const int) { b(1) = b(1) - b(0); });
+            break;
+        default:
+            // The SGS fluxes alone: their rate, out of the viscous one
+            kinetic_energy_rate(rates + 2);
+            gated::parallel_for("budget_sgs", 1, KOKKOS_LAMBDA(const int) { b(1) -= b(2); });
+            break;
+    }
+}
+
+void Solver::allocate_budget() {
+    if (budget_rates.is_allocated()) return;
+    budget_rates = Kokkos::View<rtype *>("budget_rates", 4);
+    budget_rhs = State("budget_rhs", mesh->n_cells, static_cast<uint32_t>(species_names.size()));
+    if (double_flux) budget_T_seed = Kokkos::View<rtype *>("budget_T_seed", T_seed.extent(0));
+}
+
+void Solver::enqueue_kinetic_energy_budget() {
+    const Kokkos::DefaultExecutionSpace exec;
+    allocate_budget();
     // Freezing moves the temperature seeds: restored, so that output does not change the solution
-    Kokkos::View<rtype *> seeds;
     if (double_flux) {
-        seeds = Kokkos::View<rtype *>("budget_T_seed", T_seed.extent(0));
-        Kokkos::deep_copy(seeds, T_seed);
+        gated::copy(exec, budget_T_seed, T_seed);
         freeze_thermodynamics();
         cells_frozen = true;
     }
     budget_pass = true;
-    calc_rhs(state(), scratch, t);
+    calc_rhs(state(), budget_rhs, t);
     budget_pass = false;
     if (double_flux) {
         cells_frozen = false;
-        Kokkos::deep_copy(T_seed, seeds);
+        gated::copy(exec, T_seed, budget_T_seed);
     }
-    const std::array<rtype, 4> local = {budget.convective, budget.viscous, budget.sgs, budget.pressure_work};
-    const std::array<rtype, 4> total = comm::allreduce(local, comm::Op::SUM);
+    if (is_distributed()) comm::allreduce_device(budget_rates, comm::Op::SUM, halo.uses_nccl());
+}
+
+KineticEnergyBudget Solver::kinetic_energy_budget() {
+    const comm::SelfScope scope = communication_scope();
+    enqueue_kinetic_energy_budget();
+    rtype total[4];
+    Kokkos::deep_copy(Kokkos::View<rtype *, Kokkos::HostSpace>(total, 4), budget_rates);
     return KineticEnergyBudget{total[0], total[1], total[2], total[3]};
 }

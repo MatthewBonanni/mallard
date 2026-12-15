@@ -5,9 +5,10 @@ solves the filtered equations with an explicit eddy-viscosity model of the
 subgrid scales (SGS). This chapter gives the filtered equations, the four
 SGS models, the filter width, the global dynamic procedure, the two
 turbulent combustion models (thickened flame and partially stirred
-reactor) and the synthetic turbulence of characteristic inlets. The
+reactor) and the precursor inflow of characteristic inlets; their synthetic
+turbulence is in [Boundary conditions and sources](boundaries_sources.md#synthetic-inflow-turbulence). The
 low-dissipation convective flux used with LES is in
-[chapter 7](fluxes.md#hybrid-central-upwind-flux). Usage:
+[Numerical fluxes](fluxes.md#hybrid-central-upwind-flux). Usage:
 [Large-eddy simulation](../guide/les.md); design and validation:
 [LES design notes](../design/les.md).
 
@@ -15,10 +16,10 @@ low-dissipation convective flux used with LES is in
 
 With a spatial filter $\overline{\phi}$ of width $\Delta$ and the Favre
 filter $\widetilde{\phi} = \overline{\rho\phi}/\overline{\rho}$, Mallard
-solves eq. (2) of [chapter 1](governing_equations.md#conservation-laws) for $\overline{\rho}$, $\overline{\rho}\widetilde{\mathbf{u}}$,
+solves eq. (2) of [Governing equations](governing_equations.md#conservation-laws) for $\overline{\rho}$, $\overline{\rho}\widetilde{\mathbf{u}}$,
 $\overline{\rho}\widetilde{E}$ and $\overline{\rho}\widetilde{Y}_k$, with the
 molecular fluxes evaluated at the filtered state and the unclosed SGS fluxes
-modelled by gradient-diffusion closures:
+modeled by gradient-diffusion closures:
 
 $$
 \begin{equation}
@@ -31,18 +32,18 @@ $$
 
 with $\widetilde{\mathbf{S}}^d = \tfrac12(\nabla\widetilde{\mathbf{u}} + \nabla\widetilde{\mathbf{u}}^T) - \tfrac13(\nabla\cdot\widetilde{\mathbf{u}})\mathbf{I}$
 and $\mu_t = \overline{\rho}\,\nu_t$ (`src/solver/solver_les.cpp`). That is,
-$\mu_t$ is added to $\mu$ in eq. (5) of [chapter 1](governing_equations.md#viscous-stress-and-heat-flux), $\lambda_t$ to $\lambda$, and for
-mixtures $\overline{\rho}\,\nu_t/Sc_t$ to every $\rho D_k$ of eq. (10) of [chapter 2](thermodynamics_transport.md#diffusive-fluxes), so
+$\mu_t$ is added to $\mu$ in eq. (5) of [Governing equations](governing_equations.md#viscous-stress-and-heat-flux), $\lambda_t$ to $\lambda$, and for
+mixtures $\overline{\rho}\,\nu_t/Sc_t$ to every $\rho D_k$ of eq. (10) of [Thermodynamics and transport of mixtures](thermodynamics_transport.md#diffusive-fluxes), so
 the SGS species fluxes keep the correction velocity and sum to zero.
 $Pr_t$ = `Pr_t` and $Sc_t$ = `Sc_t` (both default 0.9). The isotropic part
 of the SGS stress, the SGS diffusion of kinetic energy and the
 subgrid parts of the molecular fluxes are neglected, and without a
 combustion model the filtered reaction rates are those of the filtered
 state. Wall faces keep the molecular fluxes only
-([chapter 9](boundaries_sources.md#walls)), or take a wall model's
-([chapter 5](wall_models.md)). The eddy viscosity is
+([Boundary conditions and sources](boundaries_sources.md#walls)), or take a wall model's
+([Wall models](wall_models.md)). The eddy viscosity is
 recomputed at every stage from the cell velocity gradients of the viscous
-terms ([chapter 6](finite_volume.md#gradients-for-the-viscous-terms));
+terms ([Finite-volume discretization and reconstruction](finite_volume.md#gradients-for-the-viscous-terms));
 filter symbols are dropped in the other chapters.
 
 ## Subgrid-scale models
@@ -116,6 +117,18 @@ the default constants (`[les] model`, `C`) are
     ($\sigma_3 = 0$ exactly for planar gradients). Sigma vanishes for every
     2D flow, so 2D builds reject it and default to WALE.
 
+![The operator of each subgrid-scale model for canonical velocity gradients, and its decay toward a no-slip wall](../images/theory/sgs_models-light.svg#gh-light-mode-only)
+![The operator of each subgrid-scale model for canonical velocity gradients, and its decay toward a no-slip wall](../images/theory/sgs_models-dark.svg#gh-dark-mode-only)
+
+*Left: $\mathcal{D}$ of each model relative to $\lvert\mathbf{g}\rvert = (g_{ij}g_{ij})^{1/2}$,
+for unit gradients; the last row is the mean over 2000 random traceless
+gradients. Only Sigma vanishes in every case without turbulence: pure
+shear, solid rotation, axisymmetric strain and any 2D gradient. Right:
+$\mathcal{D}$ of a velocity field expanded from a no-slip wall in the distance
+$y$; WALE and Sigma decay as $y^3$ like the subgrid stresses, Vreman as $y$
+and Smagorinsky not at all
+(`tools/docs/les_models.py`, from the operators in `src/physics/les.h`).*
+
 ## Filter width
 
 The filter width is the cell size $\Delta_V = \lvert\Omega_i\rvert^{1/d}$
@@ -136,6 +149,113 @@ The extents $h_1 \le h_2 \le h_3$ of an arbitrary cell are
 $h_m = \lvert\Omega_i\rvert/\lambda_m$, with $\lambda_m$ the eigenvalues of
 its projected-area tensor $\tfrac12\sum_f A_f\,\mathbf{n}_f\mathbf{n}_f^T$
 (exact for boxes, equal for regular tetrahedra).
+
+![Scotti's correction factor of the filter width against the two aspect ratios of a cell](../images/theory/filter_width-light.svg#gh-light-mode-only)
+![Scotti's correction factor of the filter width against the two aspect ratios of a cell](../images/theory/filter_width-dark.svg#gh-dark-mode-only)
+
+*The factor $\Delta/\Delta_V$ of eq. $\eqref{eq:filter-width}$ over the aspect
+ratios of a cell. Along both edges, pencils ($h_1 = h_2$) and pancakes
+($h_2 = h_3$), it grows to 1.42 at an aspect ratio of 10 and 3.0 at 100: the
+volume size alone underestimates the filter width of stretched wall cells.*
+
+## Resolution of the reconstructions and the model's gradients
+
+$\Delta_V$ does not depend on the reconstruction, but how far below the grid
+cutoff $k_c = \pi/\Delta_V$ a scheme resolves the flow does, and so does how
+well the model sees the resolved velocity gradient.
+
+**Effective resolution.** For linear advection
+$\partial_t u + a\,\partial_x u = 0$, a scheme turns a wave $e^{ikx}$ into
+$\mathrm{d}\overline{u}/\mathrm{d}t = -\mathrm{i}a\tilde k(k)\,\overline{u}$;
+the modified wavenumber $\tilde k$ equals $k$ for an exact scheme, and
+$-\mathrm{Im}\,\tilde k$ measures the numerical dissipation. After the "1%
+rule" of [Moura, Sherwin & Peiró 2015](../references.md#moura-2015), the
+effective wavenumber $k_\mathrm{eff}$ is where the dissipation reaches 1% per
+cell, and $r = \pi/(k_\mathrm{eff}\Delta_V)$ the ratio of the effective filter
+width to $\Delta_V$:
+
+$$
+\begin{equation}
+-\mathrm{Im}\,\tilde k(k_\mathrm{eff})\,\Delta_V = 0.01, \qquad
+\Delta_\mathrm{eff} = \frac{\pi}{k_\mathrm{eff}} = r\,\Delta_V.
+\label{eq:effective-width}
+\end{equation}
+$$
+
+`tools/docs/effective_resolution.py` measures $\tilde k$ of Mallard's own
+reconstructions with the HLLC flux, from one forward-Euler step of a density
+wave at uniform velocity and pressure, projected onto the wave
+([Pirozzoli 2006](../references.md#pirozzoli-2006)'s approximate dispersion
+relation for the nonlinear schemes):
+
+| Scheme | Quadrilaterals | Hexahedra | Irregular triangles |
+|---|---|---|---|
+| First order | 22.4 | | |
+| MUSCL, no limiter | 5.84 | 5.91 | 4.34 |
+| TENO3, central polynomial | 6.77 | 5.27 | 5.45 |
+| TENO4, central polynomial | 3.68 | 3.69 | |
+| TENO5, central polynomial | 4.32 | 3.31 | 3.83 |
+| TENO6, central polynomial | 2.90 | 2.88 | |
+| TENO5, every cell troubled | 4.36 | 3.34 | 3.83 |
+| TENO5, sector stencils only | 6.78 | 4.63 | |
+
+![Modified wavenumbers of the reconstructions](../images/theory/effective_resolution-light.svg#gh-light-mode-only)
+![Modified wavenumbers of the reconstructions](../images/theory/effective_resolution-dark.svg#gh-dark-mode-only)
+
+TENO5 resolves 1.35 (2D) to 1.8 (3D) times MUSCL's wavenumber. A smaller
+width for TENO (Moura et al.'s argument for DG) lowers the model, and in
+decaying isotropic turbulence that made TENO5 less accurate
+([design notes](../design/les.md#31-order-aware-models-660)): what sets the
+balance is the total spectral eddy viscosity near $k_c$, not the resolution.
+
+**Spectral eddy viscosities.** On a developed field of the Comte-Bellot &
+Corrsin case, the numerical and model parts of the spectral eddy viscosity
+$\nu(k) = -T(k)/(2k^2E(k))$ follow from one right-hand side: $T$ is the
+transfer of resolved energy by Mallard's operator minus that of the exact,
+dealiased nonlinear term of the same band-limited field (numerics), or the
+change of $T$ when the model is switched on (model)
+([Domaradzki, Xiao & Smolarkiewicz 2003](../references.md#domaradzki-2003)).
+In units of $\sqrt{E(k_c)/k_c}$ at $32^3$, with HLLC: the numerical part of
+MUSCL rises to 0.27 at $k_c$ and that of TENO5 to 0.39 (less below
+$0.6\,k_c$), while Sigma at its constant adds only 0.07 to 0.12 everywhere.
+The Chollet-Lesieur target ([Chollet & Lesieur 1981](../references.md#chollet-1981))
+is 0.27 on its plateau and 0.71 at $k_c$, so both schemes with the model
+under-dissipate there, as the spectra show.
+
+**The model's gradient.** The models' velocity gradient is the least-squares
+gradient on the face neighbors, second order: on uniform cells its transfer
+function is $\sin(k h)/(k h)$ per direction, near zero at the cutoff. On the
+same fields, Sigma's mean eddy viscosity from these gradients is 0.30-0.65 of
+its value from the exact gradient of the band-limited field (from 32³ to
+128³; lower with the hybrid flux, which leaves more energy at the cutoff, and
+higher with HLLC). The literature constants were set with such gradients
+in mind: undoing the attenuation over-dissipates on resolved meshes, so
+the constants are left as they are
+([design notes](../design/les.md#31-order-aware-models-660)).
+
+With `gradients = "reconstruction"` (TENO), the models take in each smooth cell
+the gradient of TENO's central polynomial $u_i(\mathbf{x}) = \overline{u}_i +
+\sum_l a_{il}\,\psi_l(\mathbf{x})$ (degree $p - 1$ at order $p$, exact for
+polynomials of that degree) at the centroid,
+
+$$
+\begin{equation}
+\frac{\partial u_i}{\partial x_j}\bigg|_{\mathbf{x}_c} = \frac{a_{ij}}{h},
+\label{eq:polynomial-gradient}
+\end{equation}
+$$
+
+the coefficients of the linear monomials (scaled by $h = V^{1/d}$), which
+the reconstruction computes in the same pass over its stencil; velocity
+gradients follow from those of the conservative variables. Troubled cells
+($\sigma_i \ge \sigma_\mathrm{threshold}$), whose faces may use the sector
+stencils, keep the least-squares gradient. The viscous fluxes keep the
+least-squares gradients. The eddy viscosity enters PaSR's mixing time and the
+thickened flame's efficiency as before, so both follow. In decaying isotropic
+turbulence this helps at $32^3$ and hurts from $48^3$ on, where TENO5 plus
+Sigma at its nominal strength over-dissipates above $0.4\,k_c$: a fixed
+model cannot track what the scheme leaves to it
+([design notes](../design/les.md#31-order-aware-models-660)).
 
 ## Global dynamic procedure
 
@@ -214,7 +334,7 @@ by $\mathcal{E}/F$, so that the flame is $F$ times thicker and propagates at
 $\mathcal{E}s_L$; the SGS heat and species fluxes are multiplied by
 $1 - \Omega$, since the thickened flame is resolved. The rate multiplier is
 applied by integrating each cell's chemistry over $(\mathcal{E}/F)\,\tau$
-([chapter 3](chemistry_radiation.md#strang-splitting)).
+([Time integration](time_integration.md#strang-splitting)).
 
 The efficiency $\mathcal{E}$ restores the flame surface that thickening
 removes from the subgrid wrinkling. With `efficiency = "dynamic"` (the
@@ -289,7 +409,7 @@ $$
 with $C_u$ = `C_u` (default 28). The Laplacian of the vorticity is the
 divergence of its face gradients, cell gradients averaged to interior faces
 and corrected along the line of centroids as the viscous fluxes are
-([chapter 7](fluxes.md#viscous-fluxes)); boundary faces carry none. Without
+([Numerical fluxes](fluxes.md#viscous-fluxes)); boundary faces carry none. Without
 the efficiency (`efficiency = "none"`) or where $F = 1$ or $u'_\Delta = 0$,
 $\mathcal{E} = 1$. The fields $\Omega$, $F$ and $\mathcal{E}$ are evaluated
 once per time step and held over its stages.
@@ -313,7 +433,7 @@ $$
 \end{equation}
 $$
 
-with $\dot\omega_T$ the heat release rate of eq. (2) of [chapter 3](chemistry_radiation.md#finite-rate-kinetics) at the filtered
+with $\dot\omega_T$ the heat release rate of eq. (2) of [Chemistry and radiation](chemistry_radiation.md#finite-rate-kinetics) at the filtered
 state, $C_\mathrm{mix}$ = `C_mix` (default 1) and the cell size $\Delta_V$.
 As the mesh resolves the mixing ($\Delta_V \to 0$), $\kappa \to 1$; where the
 chemistry is fast, the rate tends to the mixing-limited
@@ -321,60 +441,73 @@ $\kappa\dot\omega \approx \dot\omega\,\tau_c/\tau_\mathrm{mix}$. $\kappa$ is
 evaluated once per time step and applied as the rate multiplier of the
 chemistry substeps.
 
-## Synthetic inflow turbulence
+## Precursor inflow
 
-A characteristic inlet (`nscbc_inlet`) with a `[boundaries.turbulence]`
-table imposes a target velocity
-$\mathbf{u}^\mathrm{t} = \overline{\mathbf{u}} + \mathbf{u}'$ per face, whose
-fluctuation comes from the digital filter of
-[Klein, Sadiki & Janicka 2003](../references.md#klein-2003) with the
-Reynolds stress imposed as
-[Lund, Wu & Squires 1998](../references.md#lund-1998) propose
-(`src/boundary/synthetic_inflow.cpp`). How the target enters the flow is in
-[chapter 9](boundaries_sources.md#characteristic-boundaries).
+A characteristic inlet with a `[boundaries.precursor]` table takes its target
+velocity from planes that a precursor run wrote: the velocity on a uniform grid
+across a plane normal to a coordinate axis, every $\Delta t_p$, from a
+`[[probes]]` entry of `type = "plane"` with `format = "planes"`
+(`src/boundary/precursor_inflow.cpp`). The precursor is a flow in equilibrium,
+such as a periodic channel or boundary layer, whose turbulence then enters the
+inlet with its own statistics, correlations and spectra, as in the
+precursor simulations reviewed by [Wu 2017](../references.md#wu-2017).
 
-1. **Random field.** Independent unit-variance random numbers
-    $r_j(\mathbf{k}, m)$ for each velocity component $j$ live on an auxiliary
-    uniform grid on the inlet plane, one plane per generator time step
-    $\Delta t_p$. They come from a counter-based hash of (seed, inlet,
-    component, grid point, plane index), so the field at a given time does not
-    depend on the number of ranks, on the time steps taken or on restarts.
-2. **Filter.** Each component is filtered with Gaussian kernels along the
-    two transverse directions and in time, Klein's third direction by
-    Taylor's hypothesis with the convection velocity $U_c$ (`convection_velocity`,
-    default the area-mean inflow speed). For an integral length of $n$ grid
-    spacings (or planes) the kernel is
+1. **Space.** The grid has $n_1 \times n_2$ points from $\mathbf{y}^\mathrm{lo}$
+    to $\mathbf{y}^\mathrm{hi}$ along the transverse axes, ends included. A
+    face whose centroid, less the inlet's `translate` $\mathbf{d}$, lies at
+    grid coordinates
+    $s_d = (y_d - d_d - y^\mathrm{lo}_d)/h_d = i_d + f_d$, with
+    $h_d = (y^\mathrm{hi}_d - y^\mathrm{lo}_d)/(n_d - 1)$, $i_d$ an integer
+    and $0 \le f_d \le 1$, takes the bilinear interpolation
 
     $$
     \begin{equation}
-    b_k = \frac{\exp\left(-\pi k^2/(2n^2)\right)}{\left(\sum_{l=-N}^{N}\exp\left(-\pi l^2/n^2\right)\right)^{1/2}}, \qquad \lvert k\rvert \le N = \lceil 2n\rceil,
-    \label{eq:synthetic-inflow-turbulence-1}
+    \mathbf{u}_m(\mathbf{y}) = \sum_{a, b \in \{0, 1\}} w_a(f_1)\, w_b(f_2)\, \mathbf{u}_m(i_1 + a, i_2 + b),
+    \qquad w_0(f) = 1 - f, \quad w_1(f) = f,
+    \label{eq:precursor-inflow-1}
     \end{equation}
     $$
 
-    normalized to $\sum_k b_k^2 = 1$, so that the filtered field has unit
-    variance and the two-point correlation $\exp(-\pi r^2/(4n^2))$, whose
-    integral is $n$ spacings. The length scales $L_{j,d}$ (`length_scale`)
-    set $n$ per component and direction; the grid spacing is the smallest
-    transverse length divided by `points_per_length` (default 6), and
-    $\Delta t_p = L_\mathrm{stream}/(n_p\,U_c)$ likewise, with $n_p$ = `points_per_length` and $L_\mathrm{stream}$ the smallest streamwise length. On periodic directions
-    the grid wraps and the half width is capped at what fits in a period.
-3. **Interpolation.** Face centroids interpolate the filtered planes
-    bilinearly in space and linearly in time, and divide by the exact
-    standard deviation of the interpolated value (from the correlation
-    $\rho_1$ of neighboring grid points), so that every face's fluctuation
-    $\mathbf{v}$ has unit variance.
-4. **Reynolds stress.** With $\mathbf{R}$ the Reynolds stress of the inlet
-    (`reynolds_stress`, or from a `profile` of plane averages) and
-    $\mathbf{L}_R$ its lower Cholesky factor,
+    of plane $m$ (linear in 2D). Linear fields are reproduced exactly; faces
+    within half a spacing outside the grid take its edge.
+2. **Time.** With the record's planes at $t_0 + m\,\Delta t_p$,
+    $m = 0, \dots, M - 1$ (from `start_time`), the record time
+    $r$ of the run time $t$ falls between planes $m$ and $m + 1$:
 
     $$
     \begin{equation}
-    \mathbf{u}' = \mathbf{L}_R\,\mathbf{v}, \qquad \mathbf{L}_R\mathbf{L}_R^T = \mathbf{R}.
-    \label{eq:synthetic-inflow-turbulence-2}
+    \mathbf{u}(r) = (1 - \alpha)\, \mathbf{u}_m + \alpha\, \mathbf{u}_{m+1},
+    \qquad m = \min\left(\lfloor r/\Delta t_p \rfloor, M - 2\right), \quad \alpha = r/\Delta t_p - m.
+    \label{eq:precursor-inflow-2}
     \end{equation}
     $$
 
-5. **Zero net flux.** With `zero_net_flux = true` (the default), the area
-    mean of the normal fluctuation over the whole inlet is subtracted, so the
-    inlet's mean mass flow is not perturbed.
+3. **Loop.** A run longer than the record $S = (M - 1)\,\Delta t_p$ goes
+    over it again with the period $P = S - B$, $B$ the blend time
+    (`blend_time`, default $\Delta t_p$, at most $S/2$): pass
+    $k = \lfloor t/P \rfloor$ at $s = t - kP$. On passes after the first,
+    the first $B$ of each pass fades the end of the record into its start.
+    With $\overline{\mathbf{u}}$ the record's time mean at each grid point
+    and $w = s/B$,
+
+    $$
+    \begin{equation}
+    \mathbf{u}' = \frac{w\,\left(\mathbf{u}(s) - \overline{\mathbf{u}}\right) + (1 - w)\left(\mathbf{u}(s + P) - \overline{\mathbf{u}}\right)}{\sqrt{w^2 + (1 - w)^2}}, \qquad s < B,
+    \label{eq:precursor-inflow-3}
+    \end{equation}
+    $$
+
+    and $\mathbf{u}' = \mathbf{u}(s) - \overline{\mathbf{u}}$ otherwise. For
+    fluctuations of the two ends that are uncorrelated and of equal variance, the
+    denominator keeps the variance through the blend; at $w = 0$ the target is
+    where the previous pass ended, so the record joins without a jump.
+4. **Scaling.** The target is
+    $\mathbf{u}^\mathrm{t} = c_m\,\overline{\mathbf{u}} + c_f\,\mathbf{u}'$, with
+    $c_m$ = `mean_scale` and $c_f$ = `fluctuation_scale` (both 1 by default):
+    another bulk velocity, or another turbulence intensity.
+
+The target enters through the inlet's incoming acoustic wave like any other
+([Boundary conditions and sources](boundaries_sources.md#characteristic-boundaries)).
+Every rank reads the same files and evaluates its own faces from the device
+time, so the targets are the same on any partition, inside step graphs, and
+after a restart.

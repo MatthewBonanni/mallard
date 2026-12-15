@@ -30,9 +30,9 @@ Q_INF = 0.5 * MACH**2  # 0.5 rho U^2 with rho = 1, U = M
 
 
 def load(run, prefix):
-    """Cells (node coordinates), centroids and arrays of the last snapshot of solut/PREFIX.pvd."""
-    pts, conn, offs, arrays = snapshots.read(snapshots.last(os.path.join(run, "solut", f"{prefix}.pvd")))
-    polys, c = snapshots.cells(pts, conn, offs)
+    """Cells (node coordinates), centroids and arrays of the last snapshot of series solut/PREFIX."""
+    g, arrays = snapshots.read(snapshots.series(os.path.join(run, "solut", prefix)))
+    polys, c = snapshots.cells(g)
     return polys, c, arrays
 
 
@@ -86,7 +86,7 @@ def main():
                         label=f"{label}, θ = {theta:.0f}°" if k == len(probes) - 1 else None)
             f = np.genfromtxt(os.path.join(args.runs[k], "forces_cone.csv"), delimiter=",", names=True)
             area = np.pi * np.tan(np.radians(CONE)) ** 2 / 4  # base area of the quarter cone
-            bx.plot(f["t"], f["Fx_pressure"] / (Q_INF * area) - P_INF / Q_INF, color=t["series"][k], label=label)
+            bx.plot(f["t"], f["F_X_PRESSURE"] / (Q_INF * area) - P_INF / Q_INF, color=t["series"][k], label=label)
         ax.set_xlabel("t (cone lengths / sound speed)")
         ax.set_ylabel("p / p∞ at two probe points, x = 0.8")
         ax.legend(fontsize=8)

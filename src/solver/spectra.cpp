@@ -11,6 +11,7 @@
  */
 
 #include "spectra.h"
+#include "gated.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,10 +23,15 @@
 #include <sstream>
 
 #include "comm.h"
+#include "device_comm.h"
+#include "common_io.h"
+#include "field_units.h"
 #include "input.h"
 #include "log.h"
+#include "mesh.h"
 #include "mesh_block.h"
 #include "provenance.h"
+#include "snapshot_block.h"
 #include "statistics.h"
 
 namespace {
@@ -100,8 +106,7 @@ bool Spectra::homogeneous(size_t axis) const {
     return std::find(directions.begin(), directions.end(), axis) != directions.end();
 }
 
-void Spectra::init(const Input & table, const Input & input, const std::vector<std::string> & species_names,
-                   const Mesh & mesh, uint64_t interval_in, rtype t_start_in) {
+void Spectra::read(const Input & table, const Input & input, uint64_t interval_in, rtype t_start_in) {
     const std::string key = "statistics.spectra";
     interval = find_value_or<uint64_t>(table, "interval", interval_in);
     if (interval == 0) throw InputError(key + ".interval must be positive.");
@@ -135,9 +140,6 @@ void Spectra::init(const Input & table, const Input & input, const std::vector<s
         add_pair(add_field(product.substr(0, star)), add_field(product.substr(star + 1)), product);
     }
     if (pairs.empty()) throw InputError(key + ": list at least one of fields and products.");
-    std::vector<int32_t> h_codes;
-    for (const auto & name : fields) h_codes.push_back(CellSampler::code(name, species_names, key));
-    codes = to_device(h_codes, "spectra_codes");
 
     // The mesh: a generated box of quadrilaterals or hexahedra
     if (find_value_or<std::string>(input, "mesh", "type", "file") != "cartesian") {
@@ -151,7 +153,11 @@ void Spectra::init(const Input & table, const Input & input, const std::vector<s
     }
     const Stretching stretching = mesh_stretching(input);
     std::vector<std::string> periodic;
-    if (input.at("mesh").contains("periodic")) periodic = find_value<std::vector<std::string>>(input, "mesh", "periodic");
+    for (const Mesh::PeriodicPair & pair : Mesh::periodic_pairs(input)) {
+        for (size_t d = 0; d < N_DIM; d++) {
+            if (pair.translation[d] != 0.0_r) periodic.push_back(std::string(1, static_cast<char>('x' + d)));
+        }
+    }
     std::vector<std::string> names =
         find_value_or<std::vector<std::string>>(table, "directions", periodic);
     for (const auto & name : names) {
@@ -196,6 +202,16 @@ void Spectra::init(const Input & table, const Input & input, const std::vector<s
         }
         n_shells = shell_of(std::sqrt(k_max2), dk) + 1;
     }
+}
+
+void Spectra::init(const Input & table, const Input & input, const std::vector<std::string> & species_names,
+                   const Mesh & mesh, uint64_t interval_in, rtype t_start_in, const bool use_nccl_) {
+    use_nccl = use_nccl_;
+    const std::string key = "statistics.spectra";
+    read(table, input, interval_in, t_start_in);
+    std::vector<int32_t> h_codes;
+    for (const auto & name : fields) h_codes.push_back(CellSampler::code(name, species_names, key));
+    codes = to_device(h_codes, "spectra_codes");
 
     // Cells to slabs: owned cells by their (i, j, k), checked against their centroids
     distributed = mesh.n_global_cells > 0;
@@ -316,6 +332,8 @@ void Spectra::init(const Input & table, const Input & input, const std::vector<s
     work = Kokkos::View<Complex *>("spectra_work", n_work);
     send_buffer = Kokkos::View<rtype *>("spectra_send", std::max(to_first.send_from.extent(0),
                                                                2 * to_second.send_from.extent(0)));
+    recv_buffer = Kokkos::View<rtype *>("spectra_recv", std::max(to_first.recv_to.extent(0),
+                                                               2 * to_second.recv_to.extent(0)));
 
     for (size_t d : directions) {
         factors[d] = prime_factors(N[d]);
@@ -335,9 +353,73 @@ void Spectra::init(const Input & table, const Input & input, const std::vector<s
     const uint32_t rows = two_stage ? last.count : static_cast<uint32_t>(uint64_t(last.count) * n_pos / N[last.axis]);
     partial = Kokkos::View<double **, Kokkos::LayoutRight>("spectra_partial", rows,
                                                            spec_width + F + pairs.size() * n_shells);
+    partial_counts = {partial.size()};
+    if (distributed) partial_counts = comm::allgatherv(partial_counts);
+    gathered = Kokkos::View<double *>("spectra_gathered", std::accumulate(partial_counts.begin(), partial_counts.end(),
+                                                                          uint64_t(0)));
     acc_spec.assign(size_t(n_pos) * spec_width, 0.0);
     acc_mean.assign(size_t(n_pos) * F, 0.0);
     acc_shell.assign(pairs.size() * n_shells, 0.0);
+    d_spec = Kokkos::View<double *>("spectra_spec", acc_spec.size());
+    d_mean = Kokkos::View<double *>("spectra_mean", acc_mean.size());
+    d_shell = Kokkos::View<double *>("spectra_shell", acc_shell.size());
+    s_spec = Kokkos::View<double *>("spectra_sample_spec", acc_spec.size());
+    s_mean = Kokkos::View<double *>("spectra_sample_mean", acc_mean.size());
+    s_shell = Kokkos::View<double *>("spectra_sample_shell", acc_shell.size());
+    clock = Kokkos::View<Clock>("spectra_clock");
+    h_clock = pinned(clock);
+    h_spec = pinned(d_spec);
+    h_mean = pinned(d_mean);
+    h_shell = pinned(d_shell);
+    push();
+}
+
+void Spectra::stage_output() {
+    if (average) copy_to_host();
+}
+
+void Spectra::finish_output() {
+    if (average) take_host_copies();
+}
+
+void Spectra::copy_to_host() const {
+    copy_to_pinned(pinned, h_clock, clock);
+    copy_to_pinned(pinned, h_spec, d_spec);
+    copy_to_pinned(pinned, h_mean, d_mean);
+    copy_to_pinned(pinned, h_shell, d_shell);
+}
+
+void Spectra::take_host_copies() const {
+    const Clock k = h_clock();
+    weight = k.weight;
+    t_last = k.t_last;
+    n_samples = k.n_samples;
+    std::copy(h_spec.data(), h_spec.data() + h_spec.span(), acc_spec.begin());
+    std::copy(h_mean.data(), h_mean.data() + h_mean.span(), acc_mean.begin());
+    std::copy(h_shell.data(), h_shell.data() + h_shell.span(), acc_shell.begin());
+}
+
+void Spectra::pull() const {
+    if (!clock.is_allocated() || holding_staged) return;
+    copy_to_host();
+    Kokkos::fence("spectra_pull");
+    take_host_copies();
+}
+
+void Spectra::push() {
+    Clock k{weight, 0.0, t_last, n_samples, t_start};
+    Kokkos::deep_copy(clock, Kokkos::View<Clock, Kokkos::HostSpace>(&k));
+    using Host = Kokkos::View<const double *, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
+    Kokkos::deep_copy(d_spec, Host(acc_spec.data(), acc_spec.size()));
+    Kokkos::deep_copy(d_mean, Host(acc_mean.data(), acc_mean.size()));
+    Kokkos::deep_copy(d_shell, Host(acc_shell.data(), acc_shell.size()));
+}
+
+void Spectra::set_start(const rtype t) {
+    t_start = t;
+    if (!clock.is_allocated()) return;
+    pull();
+    push();
 }
 
 void Spectra::start(rtype t) {
@@ -348,6 +430,7 @@ void Spectra::start(rtype t) {
     std::fill(acc_spec.begin(), acc_spec.end(), 0.0);
     std::fill(acc_mean.begin(), acc_mean.end(), 0.0);
     std::fill(acc_shell.begin(), acc_shell.end(), 0.0);
+    push();
 }
 
 void Spectra::move(const Route & route, uint32_t width, const rtype * src_ptr, rtype * dst_ptr) const {
@@ -355,28 +438,18 @@ void Spectra::move(const Route & route, uint32_t width, const rtype * src_ptr, r
     const auto from = route.send_from;
     const auto to = route.recv_to;
     const auto send = send_buffer;
-    Kokkos::parallel_for("spectra_pack", n_send, KOKKOS_LAMBDA(const size_t i) {
+    gated::parallel_for("spectra_pack", n_send, KOKKOS_LAMBDA(const size_t i) {
         for (uint32_t k = 0; k < width; k++) send(i * width + k) = src_ptr[size_t(from(i)) * width + k];
     });
     Kokkos::View<rtype *> recv = send;
     if (distributed) {
-        const auto h_send = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), send);
-        std::vector<std::vector<rtype>> out(route.send_counts.size());
-        size_t at = 0;
-        for (size_t q = 0; q < out.size(); q++) {
-            out[q].assign(h_send.data() + at, h_send.data() + at + route.send_counts[q] * width);
-            at += route.send_counts[q] * width;
-        }
-        const std::vector<std::vector<rtype>> in = comm::alltoallv(out);
-        std::vector<rtype> flat;
-        flat.reserve(n_recv * width);
-        for (size_t q = 0; q < in.size(); q++) {
-            if (in[q].size() != route.recv_counts[q] * width) throw std::logic_error("spectra: unexpected message size");
-            flat.insert(flat.end(), in[q].begin(), in[q].end());
-        }
-        recv = to_device(flat, "spectra_recv");
+        std::vector<uint64_t> send_counts = route.send_counts, recv_counts = route.recv_counts;
+        for (auto & n : send_counts) n *= width;
+        for (auto & n : recv_counts) n *= width;
+        recv = recv_buffer;
+        comm::alltoallv_device(send, send_counts, recv, recv_counts, use_nccl);
     }
-    Kokkos::parallel_for("spectra_unpack", n_recv, KOKKOS_LAMBDA(const size_t i) {
+    gated::parallel_for("spectra_unpack", n_recv, KOKKOS_LAMBDA(const size_t i) {
         for (uint32_t k = 0; k < width; k++) dst_ptr[size_t(to(i)) * width + k] = recv(i * width + k);
     });
 }
@@ -397,7 +470,7 @@ void Spectra::fft(const Layout & layout, size_t axis) {
     const uint64_t rest = layout.rest;
     const uint64_t lines = rest / n;
     const uint64_t total = uint64_t(layout.count) * fields.size() * lines;
-    Kokkos::parallel_for("spectra_fft", total, KOKKOS_LAMBDA(const uint64_t i) {
+    gated::parallel_for("spectra_fft", total, KOKKOS_LAMBDA(const uint64_t i) {
         const uint64_t pf = i / lines, l = i % lines;
         const uint64_t base = pf * rest + (l / stride) * n * stride + l % stride;
         bool in_data = true;
@@ -476,7 +549,7 @@ void Spectra::sum_planes(const Layout & layout) {
     const uint32_t spec = spec_width;
 
     // Spectra: one thread per (row, pair, direction, n)
-    Kokkos::parallel_for("spectra_sums", uint64_t(rows) * n_pairs * g.per_pair / 2, KOKKOS_LAMBDA(const uint64_t i) {
+    gated::parallel_for("spectra_sums", uint64_t(rows) * n_pairs * g.per_pair / 2, KOKKOS_LAMBDA(const uint64_t i) {
         const uint32_t row = static_cast<uint32_t>(i / (n_pairs * g.per_pair / 2));
         uint32_t s = static_cast<uint32_t>(i % (n_pairs * g.per_pair / 2));
         const uint32_t p = s / (g.per_pair / 2);
@@ -513,7 +586,7 @@ void Spectra::sum_planes(const Layout & layout) {
     });
 
     // Plane means: the mode with every homogeneous rest index 0
-    Kokkos::parallel_for("spectra_means", uint64_t(rows) * F, KOKKOS_LAMBDA(const uint64_t i) {
+    gated::parallel_for("spectra_means", uint64_t(rows) * F, KOKKOS_LAMBDA(const uint64_t i) {
         const uint32_t row = static_cast<uint32_t>(i / F), f = static_cast<uint32_t>(i % F);
         const uint32_t plane = row / pos_per_plane, pos = row % pos_per_plane;
         uint64_t r = 0;
@@ -528,7 +601,7 @@ void Spectra::sum_planes(const Layout & layout) {
     // axis runs only over the indices whose |k| may fall in the shell
     const uint32_t shells = n_shells;
     const double delta = dk;
-    Kokkos::parallel_for("spectra_shells", uint64_t(rows) * n_pairs * shells, KOKKOS_LAMBDA(const uint64_t i) {
+    gated::parallel_for("spectra_shells", uint64_t(rows) * n_pairs * shells, KOKKOS_LAMBDA(const uint64_t i) {
         const uint32_t row = static_cast<uint32_t>(i / (uint64_t(n_pairs) * shells));
         const uint32_t p = static_cast<uint32_t>((i / shells) % n_pairs), s = static_cast<uint32_t>(i % shells);
         const double k_plane = slab_dk * double(signed_index(slab_first + row, slab_n));
@@ -570,11 +643,58 @@ void Spectra::sum_planes(const Layout & layout) {
     });
 }
 
-void Spectra::sample(uint64_t step, rtype t, const CellSampler & sampler) {
+void Spectra::sample(const uint64_t step, const rtype t, const rtype * const t_device, const CellSampler & sampler) {
+    sample_device(t_device, sampler);
+    if (average) return;
+    pull();
+    if (comm::is_root()) write_held(sample_file(step), step, t, snapshot_block::reason::INTERVAL);
+}
+
+std::string Spectra::sample_file(const uint64_t step) const {
+    std::ostringstream name;
+    const std::filesystem::path path(file);
+    name << (path.parent_path() / path.stem()).string() << "_" << std::setw(6) << std::setfill('0') << step
+         << path.extension().string();
+    return name.str();
+}
+
+void Spectra::stage(const uint64_t n_records) {
+    if (average || !comm::is_root()) return;
+    staging = Kokkos::View<double **, Kokkos::LayoutRight, Kokkos::SharedHostPinnedSpace>(
+        "spectra_staging", n_records, acc_spec.size() + acc_mean.size() + acc_shell.size());
+}
+
+void Spectra::copy_to_staging(const uint64_t * const seq) const {
+    if (!staging.is_allocated()) return;
+    const auto st = staging;
+    const uint64_t n_records = staging.extent(0);
+    size_t at = 0;
+    for (const Kokkos::View<double *> & values : {d_spec, d_mean, d_shell}) {
+        const Kokkos::View<double *> v = values;
+        const size_t offset = at;
+        gated::parallel_for("spectra_staged", v.extent(0), KOKKOS_LAMBDA(const size_t i) {
+            st((*seq - 1) % n_records, offset + i) = v(i);
+        });
+        at += v.extent(0);
+    }
+}
+
+void Spectra::write_staged(const uint64_t step, const rtype t, const uint64_t slot) const {
+    if (!staging.is_allocated()) return;
+    const double * row = staging.data() + slot * staging.extent(1);
+    std::copy(row, row + acc_spec.size(), acc_spec.begin());
+    row += acc_spec.size();
+    std::copy(row, row + acc_mean.size(), acc_mean.begin());
+    row += acc_mean.size();
+    std::copy(row, row + acc_shell.size(), acc_shell.begin());
+    write_held(sample_file(step), step, t, snapshot_block::reason::INTERVAL);
+}
+
+void Spectra::sample_device(const rtype * const t, const CellSampler & sampler) {
     const uint32_t F = static_cast<uint32_t>(fields.size());
     const auto values = cell_values;
     const auto code = codes;
-    Kokkos::parallel_for("spectra_sample", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
+    gated::parallel_for("spectra_sample", n_owned, KOKKOS_LAMBDA(const uint32_t c) {
         for (uint32_t f = 0; f < F; f++) values(size_t(c) * F + f) = sampler(c, code(f));
     });
     // The real cell values land in the work buffer, then in the real parts of the slab
@@ -582,7 +702,7 @@ void Spectra::sample(uint64_t step, rtype t, const CellSampler & sampler) {
                                                                               slab.extent(0));
     move(to_first, 1, cell_values.data(), real.data());
     const auto s = slab;
-    Kokkos::parallel_for("spectra_complex", slab.extent(0), KOKKOS_LAMBDA(const size_t i) { s(i) = Complex(real(i), 0.0_r); });
+    gated::parallel_for("spectra_complex", slab.extent(0), KOKKOS_LAMBDA(const size_t i) { s(i) = Complex(real(i), 0.0_r); });
     for (size_t d : directions) {
         if (d != first.axis) fft(first, d);
     }
@@ -593,56 +713,54 @@ void Spectra::sample(uint64_t step, rtype t, const CellSampler & sampler) {
     sum_planes(two_stage ? second : first);
 
     // Rows of every rank in plane order
-    const auto h_partial = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), partial);
-    std::vector<double> local(h_partial.data(), h_partial.data() + h_partial.size());
-    const std::vector<double> all = distributed ? comm::allgatherv(local) : local;
+    const Kokkos::View<double *> local(partial.data(), partial.size());
+    if (distributed) comm::allgatherv_device(local, gathered, partial_counts, use_nccl);
+    const Kokkos::View<double *> all = distributed ? gathered : local;
     const size_t width = partial.extent(1);
     const size_t rows = all.size() / width;
-    const double norm2 = 1.0 / (double(n_modes) * double(n_modes));
-    smp_spec.assign(acc_spec.size(), 0.0);
-    smp_mean.assign(acc_mean.size(), 0.0);
-    smp_shell.assign(acc_shell.size(), 0.0);
+    const double norm2 = 1.0 / (double(n_modes) * double(n_modes)), modes = double(n_modes);
+    const uint32_t sw = spec_width;
+    const auto spec = s_spec, mean_ = s_mean, shell_ = s_shell;
     if (!two_stage) {
         if (rows != n_pos) throw std::logic_error("spectra: missing rows");
-        for (size_t row = 0; row < rows; row++) {
-            for (uint32_t c = 0; c < spec_width; c++) smp_spec[row * spec_width + c] = all[row * width + c] * norm2;
-            for (uint32_t f = 0; f < F; f++) smp_mean[row * F + f] = all[row * width + spec_width + f] / double(n_modes);
-        }
+        gated::parallel_for("spectra_rows", rows, KOKKOS_LAMBDA(const size_t row) {
+            for (uint32_t c = 0; c < sw; c++) spec(row * sw + c) = all(row * width + c) * norm2;
+            for (uint32_t f = 0; f < F; f++) mean_(row * F + f) = all(row * width + sw + f) / modes;
+        });
     } else {
-        for (size_t row = 0; row < rows; row++) {
-            for (uint32_t c = 0; c < spec_width; c++) smp_spec[c] += all[row * width + c];
-            for (size_t c = 0; c < smp_shell.size(); c++) smp_shell[c] += all[row * width + spec_width + F + c];
-        }
-        for (auto & v : smp_spec) v *= norm2;
-        for (auto & v : smp_shell) v *= norm2;
-        for (uint32_t f = 0; f < F; f++) smp_mean[f] = all[spec_width + f] / double(n_modes);
+        const size_t n_shell = shell_.extent(0);
+        // Sums over the rows in their order
+        gated::parallel_for("spectra_plane_sums", sw + n_shell, KOKKOS_LAMBDA(const size_t i) {
+            const size_t c = i < sw ? i : sw + F + (i - sw);
+            double v = 0.0;
+            for (size_t row = 0; row < rows; row++) v += all(row * width + c);
+            if (i < sw) {
+                spec(i) = v * norm2;
+            } else {
+                shell_(i - sw) = v * norm2;
+            }
+        });
+        gated::parallel_for("spectra_plane_means", F, KOKKOS_LAMBDA(const uint32_t f) {
+            mean_(f) = all(sw + f) / modes;
+        });
     }
-
-    if (!average) {
-        acc_spec = smp_spec;
-        acc_mean = smp_mean;
-        acc_shell = smp_shell;
-        n_samples++;
-        t_last = t;
-        std::ostringstream name;
-        const std::filesystem::path path(file);
-        name << (path.parent_path() / path.stem()).string() << "_" << std::setw(6) << std::setfill('0') << step
-             << path.extension().string();
-        if (comm::is_root()) write_file(name.str(), step, t);
-        return;
+    const Kokkos::View<Clock> k = clock;
+    const bool averaged = average;
+    gated::parallel_for("spectra_clock", 1, KOKKOS_LAMBDA(const int) {
+        Clock & c = k();
+        const double w = double(*t - c.t_last);
+        c.t_last = *t;
+        c.n_samples++;
+        c.weight = averaged ? c.weight + w : c.weight;
+        c.a = averaged ? w / c.weight : 0.0;
+    });
+    // Unaveraged: the sample itself
+    for (const auto & [acc, smp] : {std::pair{d_spec, s_spec}, std::pair{d_mean, s_mean}, std::pair{d_shell, s_shell}}) {
+        const Kokkos::View<double *> A = acc, S = smp;
+        gated::parallel_for("spectra_accumulate", A.extent(0), KOKKOS_LAMBDA(const size_t i) {
+            A(i) = averaged ? A(i) + k().a * (S(i) - A(i)) : S(i);
+        });
     }
-    const double w = double(t - t_last);
-    t_last = t;
-    n_samples++;
-    accumulate(w);
-}
-
-void Spectra::accumulate(double w) {
-    weight += w;
-    const double a = w / weight;
-    for (size_t i = 0; i < acc_spec.size(); i++) acc_spec[i] += a * (smp_spec[i] - acc_spec[i]);
-    for (size_t i = 0; i < acc_mean.size(); i++) acc_mean[i] += a * (smp_mean[i] - acc_mean[i]);
-    for (size_t i = 0; i < acc_shell.size(); i++) acc_shell[i] += a * (smp_shell[i] - acc_shell[i]);
 }
 
 std::vector<std::complex<double>> Spectra::fluctuation(uint32_t pos, uint32_t p, uint32_t h) const {
@@ -650,6 +768,7 @@ std::vector<std::complex<double>> Spectra::fluctuation(uint32_t pos, uint32_t p,
     for (uint32_t i = 0; i < h; i++) offset += 2 * N[directions[i]];
     const uint32_t n = N[directions[h]];
     std::vector<std::complex<double>> S(n);
+    pull();
     const double * at = &acc_spec[size_t(pos) * spec_width + offset];
     for (uint32_t k = 0; k < n; k++) S[k] = {at[2 * k], at[2 * k + 1]};
     S[0] -= mean(pos, pairs[p].first) * mean(pos, pairs[p].second);
@@ -678,6 +797,7 @@ std::vector<double> Spectra::correlation(uint32_t pos, uint32_t p, uint32_t h) c
 }
 
 std::vector<double> Spectra::shell(uint32_t p) const {
+    pull();
     std::vector<double> E(acc_shell.begin() + p * n_shells, acc_shell.begin() + (p + 1) * n_shells);
     if (!E.empty()) E[0] -= mean(0, pairs[p].first) * mean(0, pairs[p].second);
     return E;
@@ -707,6 +827,7 @@ void Spectra::restore(const RestartData & restart, const std::string & file_name
     const double * n = restart.attribute(SAMPLES);
     t_last = tl ? static_cast<rtype>(*tl) : t;
     n_samples = n ? static_cast<uint64_t>(*n) : 0;
+    push();
 }
 
 RestartAttributes Spectra::attributes() const {
@@ -721,27 +842,48 @@ RestartArrays Spectra::arrays() const {
     return a;
 }
 
-void Spectra::write(uint64_t step, rtype t) const {
+void Spectra::write(uint64_t step, rtype t, const std::string & reason) const {
     if (!enabled() || !average || !comm::is_root()) return;
-    write_file(file, step, t);
+    write_held(file, step, t, reason);
 }
 
-void Spectra::write_file(const std::string & name, uint64_t step, rtype t) const {
-    const std::filesystem::path parent = std::filesystem::path(name).parent_path();
-    if (!parent.empty()) std::filesystem::create_directories(parent);
-    std::ofstream out(name);
-    if (!out.good()) throw std::runtime_error("Could not open " + name + ".");
+void Spectra::write_held(const std::string & name, uint64_t step, rtype t, const std::string & reason) const {
+    holding_staged = true;
+    try {
+        write_file(name, step, t, reason);
+    } catch (...) {
+        holding_staged = false;
+        throw;
+    }
+    holding_staged = false;
+}
+
+void Spectra::write_file(const std::string & name, uint64_t step, rtype t, const std::string & reason) const {
+    create_parent_directories("the spectra file", name);
+    std::ofstream out(partial_name(name));
+    if (!out.good()) throw cannot_write("the spectra file", name);
     out << provenance::csv_comment() << "\n";
+    snapshot_block::Block block = snapshot_block::make(step, double(t), reason, "spectra", -1, {});
+    block.averaged = true;
+    block.average_start = average ? double(t_last) - weight : double(t);
+    block.average_end = average ? double(t_last) : double(t);
+    block.samples = average ? static_cast<int64_t>(n_samples) : 1;
+    out << provenance::csv_comment(snapshot_block::NAME, block.json()) << "\n";
     out << std::setprecision(std::numeric_limits<double>::max_digits10);
-    out << "# step = " << step << ", t = " << double(t) << ", samples = " << n_samples << ", weight = " << weight
-        << ", t_last = " << double(t_last) << "\n";
     std::vector<size_t> inhomogeneous;
     for (size_t d = 0; d < N_DIM; d++) {
         if (!homogeneous(d)) inhomogeneous.push_back(d);
     }
     out << "quantity,a,b,direction,position";
     for (size_t d : inhomogeneous) out << "," << AXES[d];
-    out << ",index,abscissa,value\n";
+    out << ",index,abscissa,value,units\n";
+    // The value's units: a mean's are its field's; spectra (sums, not densities) and correlations, the product's
+    std::vector<std::string> units(fields.size()), pair_units(pairs.size());
+    for (size_t f = 0; f < fields.size(); f++) units[f] = units::of(field_units::describe(fields[f]).dimension);
+    for (size_t p = 0; p < pairs.size(); p++) {
+        pair_units[p] = units::of(field_units::describe(fields[pairs[p].first])
+                                      .dimension.times(field_units::describe(fields[pairs[p].second]).dimension));
+    }
     auto position = [&](uint32_t pos) {
         std::ostringstream s;
         s << std::setprecision(std::numeric_limits<double>::max_digits10) << pos;
@@ -757,7 +899,7 @@ void Spectra::write_file(const std::string & name, uint64_t step, rtype t) const
     for (uint32_t pos = 0; pos < n_pos; pos++) {
         const std::string where = position(pos);
         for (uint32_t f = 0; f < fields.size(); f++) {
-            out << "mean," << fields[f] << ",,," << where << ",,," << mean(pos, f) << "\n";
+            out << "mean," << fields[f] << ",,," << where << ",,," << mean(pos, f) << "," << units[f] << "\n";
         }
         for (uint32_t p = 0; p < pairs.size(); p++) {
             const std::string ab = fields[pairs[p].first] + "," + fields[pairs[p].second];
@@ -766,12 +908,12 @@ void Spectra::write_file(const std::string & name, uint64_t step, rtype t) const
                 const std::vector<double> E = spectrum(pos, p, h);
                 for (uint32_t k = 0; k < E.size(); k++) {
                     out << "spectrum," << ab << "," << AXES[d] << "," << where << "," << k << ","
-                        << 2.0 * M_PI * k / L[d] << "," << E[k] << "\n";
+                        << 2.0 * M_PI * k / L[d] << "," << E[k] << "," << pair_units[p] << "\n";
                 }
                 const std::vector<double> R = correlation(pos, p, h);
                 for (uint32_t m = 0; m < R.size(); m++) {
                     out << "correlation," << ab << "," << AXES[d] << "," << where << "," << m << ","
-                        << L[d] * m / N[d] << "," << R[m] << "\n";
+                        << L[d] * m / N[d] << "," << R[m] << "," << pair_units[p] << "\n";
                 }
             }
         }
@@ -780,20 +922,25 @@ void Spectra::write_file(const std::string & name, uint64_t step, rtype t) const
         const std::string ab = fields[pairs[p].first] + "," + fields[pairs[p].second];
         const std::vector<double> E = shell(p);
         for (uint32_t s = 0; s < n_shells; s++) {
-            out << "shell," << ab << ",k," << position(0) << "," << s << "," << s * dk << "," << E[s] << "\n";
+            out << "shell," << ab << ",k," << position(0) << "," << s << "," << s * dk << "," << E[s] << ","
+                << pair_units[p] << "\n";
         }
     }
+    out.close();
+    if (!out) throw cannot_write("the spectra file", name);
+    publish_file("the spectra file", name);
+    logging::written(step, double(t), "spectra", name, reason, file);
 }
 
-std::string Spectra::summary() const {
-    std::string text = std::string(average ? "averaged" : "per sample") + " every " + logging::count(interval) +
-                       " steps from t = " + logging::real(double(t_start)) + " along ";
+OutputSummary Spectra::summary() const {
+    std::string text = std::string(average ? "averaged" : "per sample") + " from t = " +
+                       units::with(logging::real(double(t_start)), "s") + " along ";
     for (size_t h = 0; h < directions.size(); h++) text += (h ? ", " : "") + std::string(1, AXES[directions[h]]);
     text += ": ";
     for (size_t p = 0; p < pairs.size(); p++) {
         text += (p ? ", " : "") + fields[pairs[p].first] + (pairs[p].first == pairs[p].second ? "" : "*" + fields[pairs[p].second]);
     }
-    text += " -> " + file;
-    if (n_samples > 0 && average) text += " (" + logging::count(n_samples) + " samples so far)";
-    return text;
+    pull();
+    if (n_samples > 0 && average) text += " (" + logging::count(n_samples, "sample") + " so far)";
+    return {.kind = "spectra", .file = file, .steps = interval, .contents = text};
 }

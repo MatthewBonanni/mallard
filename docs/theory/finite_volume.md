@@ -1,21 +1,21 @@
 # Finite-volume discretization and reconstruction
 
-Mallard discretizes eq. (3) of [chapter 1](governing_equations.md#conservation-laws) with a cell-centered finite-volume method on
+Mallard discretizes eq. (3) of [Governing equations](governing_equations.md#conservation-laws) with a cell-centered finite-volume method on
 unstructured meshes: triangles and quadrilaterals in 2D, tetrahedra,
 hexahedra, prisms and pyramids in 3D, with optionally curved boundary
 faces. This chapter covers the semi-discrete equations, face quadrature,
 curved geometry, the reconstruction of face states (first order, MUSCL,
 TENO-E), the low-Mach correction of those states and the cell gradients of
-the viscous terms. The numerical fluxes are in [chapter 7](fluxes.md) and
-the time integration in [chapter 8](time_integration.md). Usage:
+the viscous terms. The numerical fluxes are in [Numerical fluxes](fluxes.md) and
+the time integration in [Time integration](time_integration.md). Usage:
 [Numerics](../guide/numerics.md); measured stability and accuracy limits:
-[Numerical methods](../numerics/overview.md).
+[Numerical studies](../numerics/overview.md).
 
 ## Semi-discrete equations
 
 The unknowns are the cell averages
 $\overline{\mathbf{U}}_i = \lvert\Omega_i\rvert^{-1}\int_{\Omega_i}\mathbf{U}\,\mathrm{d}V$.
-Integrating eq. (3) of [chapter 1](governing_equations.md#conservation-laws) over cell $i$,
+Integrating eq. (3) of [Governing equations](governing_equations.md#conservation-laws) over cell $i$,
 
 $$
 \begin{equation}
@@ -39,13 +39,13 @@ $$
 
 with face weights normalized to $\sum_q w_{f,q} = 2$ (Gauss-Legendre on
 $[-1, 1]$ in 2D; 3D rules rescaled to that sum). The viscous flux uses one
-point per face ([chapter 7](fluxes.md#viscous-fluxes)). Each face's flux is
+point per face ([Numerical fluxes](fluxes.md#viscous-fluxes)). Each face's flux is
 computed and stored once, and every cell sums its faces in a fixed order
 without atomic operations (`FaceFluxSumFunctor`,
 `src/numerics/flux_functor.h`), so the result is bitwise independent of
 thread count and scheduling. Boundary faces use the exterior state of the
 boundary condition as $\mathbf{U}^R$
-([chapter 9](boundaries_sources.md#weak-imposition)). The source term is
+([Boundary conditions and sources](boundaries_sources.md#weak-imposition)). The source term is
 evaluated at the cell average.
 
 ## Face quadrature
@@ -144,7 +144,8 @@ $$
 \end{equation}
 $$
 
-with one limiter value per variable and cell. A face side whose density or
+with one limiter value per variable and cell; the velocity's are those of
+its components in the cell's frame (below). A face side whose density or
 pressure would be non-positive takes the cell value instead.
 
 **Gradients.** Weighted least squares
@@ -161,14 +162,22 @@ $$
 $$
 
 The neighbors are the face neighbors. A boundary face contributes its ghost
-state ([chapter 9](boundaries_sources.md#weak-imposition)) at the mirror
+state ([Boundary conditions and sources](boundaries_sources.md#weak-imposition)) at the mirror
 image of the cell centroid, $\Delta\mathbf{x} = 2 d\,\mathbf{n}_f$ with $d$
-the centroid's distance to the face; prescribed states (`dirichlet`, `upt`,
-`farfield`) sit at the face centroid instead. Tetrahedra, whose four face
+the centroid's distance to the face; prescribed states (`dirichlet`, `inlet_state`,
+`farfield`) sit at the face centroid instead. Across `outlet_extrapolation` faces
+with an image face ([Boundary conditions and sources](boundaries_sources.md#transmissive-boundaries))
+the neighbor is the image cell, moved outward by the translation that takes
+the image face onto the boundary face. Tetrahedra, whose four face
 neighbors make weakly limited MUSCL unstable, and cells on characteristic
 boundaries, whose zero-gradient ghosts would halve outgoing waves, use the
 linear fit over their vertex neighbors instead (the same fit as eq. $\eqref{eq:muscl-2}$
 over the vertex-neighbor stencil of [below](#gradients-for-the-viscous-terms)).
+A 1% acoustic pulse grows without bound in a box of generated tetrahedra
+with symmetry walls, and in a Delaunay tetrahedral mesh, with the face
+neighbors. Vertex neighbors are not used everywhere because their one-sided
+stencils at boundaries break the exact one-dimensionality of flows along
+aligned quadrilaterals.
 
 **Limiters.** With $\Delta_{-} = \nabla W_i\cdot(\mathbf{x}_f - \mathbf{x}_i)$
 at each face centroid and $\Delta_{\max}$, $\Delta_{\min}$ the largest and
@@ -204,6 +213,85 @@ $$
 with $K$ = `venkatakrishnan_K` (default 5) and the scale $s$ of the
 variable: $\rho_i$ for density, $p_i$ for pressure, the sound speed $a_i$
 for the velocity components.
+
+**Velocity frame.** Limiting the velocity components along the axes would make
+limited runs depend on the orientation of the axes
+([#459](https://github.com/MatthewBonanni/mallard/issues/459)). Each cell
+limits them along the unit vectors $\mathbf{e}_k$ of a frame of its own, the
+rows of $\mathbf{R}_i$:
+
+$$
+\begin{equation}
+\mathbf{u}^L_f = \mathbf{u}_i + \mathbf{R}_i^T\boldsymbol{\phi}_{\mathbf{u},i}\circ\left(\mathbf{R}_i\nabla\mathbf{u}_i\,(\mathbf{x}_f - \mathbf{x}_i)\right),
+\label{eq:muscl-5}
+\end{equation}
+$$
+
+where $\boldsymbol{\phi}_{\mathbf{u},i}$ is eq. $\eqref{eq:muscl-3}$ for the
+components $\mathbf{e}_k\cdot\mathbf{u}$, with their extrema over the cell
+and its neighbors. Cells whose edges give a frame (rectangles and boxes, and
+the right triangles, prisms and Kuhn tetrahedra of split ones) keep that
+frame: on `cartesian`, `cartesian_tri`, `cartesian_prism` and
+`cartesian_tet` meshes it is the axes, and limiting is the componentwise
+limiter, bit for bit. Other cells limit in the frame of the flow, chosen at
+each stage: $\mathbf{e}_1$ is the leading eigenvector of
+
+$$
+\begin{equation}
+\mathbf{M}_i = \nabla\mathbf{u}_i\nabla\mathbf{u}_i^T + \frac{a_i^2}{2}\left(\frac{\nabla\rho_i\nabla\rho_i^T}{\rho_i^2} + \frac{\nabla p_i\nabla p_i^T}{p_i^2}\right),
+\label{eq:muscl-6}
+\end{equation}
+$$
+
+(with $\nabla\mathbf{u}$ the matrix of rows $\nabla u_k$) the direction in
+which the velocity, or the density and pressure, change most: the normal of
+a shock or contact, the velocity jump of a shear layer. It is taken where
+that direction is clear, where the change across the cell is not small,
+$\lambda_1 h_i^2 > 10^{-2}(|\mathbf{u}_i|^2 + a_i^2)$, and $\lambda_2 \le
+\lambda_1/4$; elsewhere the cell keeps a frame of its geometry, of the frames
+made of one face normal and, in 3D, the part of another face normal along
+that face, the one best aligned with the lines between its vertices (the
+largest $\sum_l L_l\sum_k(\mathbf{d}_l\cdot\mathbf{e}_k)^8$ over the lines of
+length $L_l$ and direction $\mathbf{d}_l$). In 3D the flow sets no direction
+across $\mathbf{e}_1$, so the two components across it share one limiter:
+at each face the increment across $\mathbf{e}_1$ stays within the range of
+the neighbors' velocities along its own direction. Every choice moves with
+the mesh and the flow: a limited run rotated or reflected together with its
+mesh, initial and boundary states gives the rotated solution to round-off.
+The face values of the velocity stay within the extrema of its components in
+the cell's frame, which on skewed cells need not be those of its $x$, $y$
+and $z$ components. On the Sod problem on unstructured triangles (h =
+0.005), the L1 error of the density is 1.815e-3 (Venkatakrishnan) and
+1.613e-3 (Barth-Jespersen) at any orientation, against 1.833e-3 and 1.618e-3
+when limiting along the axes with the tube along $x$ and up to 1.938e-3 and
+1.710e-3 at other angles. Several geometric frames of exactly regular cells
+(equilateral triangles, regular tetrahedra) score the same; they take the
+first in a fixed order, the same on every rank, but a rotated copy of such
+a mesh picks by round-off.
+
+![The largest difference between a limited run on a jittered quadrilateral mesh and the same run with mesh, state and boundaries rotated, against the angle of rotation: about 1e-4 when limiting along the axes, round-off in the cells' frames](../images/theory/limiter-frames-light.svg#gh-light-mode-only)
+![The largest difference between a limited run on a jittered quadrilateral mesh and the same run with mesh, state and boundaries rotated, against the angle of rotation: about 1e-4 when limiting along the axes, round-off in the cells' frames](../images/theory/limiter-frames-dark.svg#gh-dark-mode-only)
+
+*Largest difference (density, momentum and energy, relative to their
+largest values) between a run on a jittered 12 x 10 quadrilateral mesh and
+the same run rotated about the origin, after six SSPRK3 steps of a blast
+with gravity (the case of `test/invariance_test.cpp`;
+`tools/docs/limiter_frames.py`). Limiting along the axes (Mallard 0.11.0)
+departs from the rotated solution by about 1e-4 at every angle but
+multiples of 90°; limiting in the cells' frames, like the unlimited scheme,
+stays at round-off.*
+
+![The Barth-Jespersen and Venkatakrishnan limiter values of one face against the ratio of the neighbors' range to the face increment, and the reconstruction of a smooth wave and a jump in 18 cells with each limiter](../images/theory/limiters-light.svg#gh-light-mode-only)
+![The Barth-Jespersen and Venkatakrishnan limiter values of one face against the ratio of the neighbors' range to the face increment, and the reconstruction of a smooth wave and a jump in 18 cells with each limiter](../images/theory/limiters-dark.svg#gh-dark-mode-only)
+
+*Left: $\phi_f$ of eq. $\eqref{eq:muscl-3}$ for $\Delta_+/\Delta_- \ge 0$;
+Venkatakrishnan's is smooth, reaches 1 at $\Delta_+/\Delta_- = 2$ and exceeds
+it by up to 9% beyond, and its threshold $\varepsilon$ lifts it toward 1 where the
+variation is small compared with the cell size. Right: the face values of 18
+uniform cells in 1D (`tools/docs/limiters.py`, with the default $K = 5$).
+Barth-Jespersen flattens the cells at the smooth extrema; Venkatakrishnan keeps
+their slopes there and limits only next to the jump, where the unlimited
+reconstruction (dashed) overshoots.*
 
 ### TENO-E
 
@@ -244,7 +332,12 @@ $$
 whose pseudo-inverse $\mathbf{P}$ is computed once, at start-up, by
 Householder QR after column equilibration; a stencil whose equilibrated
 $\mathbf{R}$ factor has a diagonal ratio above `max_condition` ($10^8$) is
-rejected. Cell averages of monomials are integrated exactly (polygon or
+rejected. At order 4 the rows are weighted by the inverse centroid distance
+$h_i/\lVert\mathbf{x}_s - \mathbf{x}_i\rVert$, $\mathbf{P} = (\mathbf{W}\mathbf{A})^{+}\mathbf{W}$,
+which damps the slow growth of long acoustic waves that the unweighted
+degree-3 fits leave on lattices of triangles and tetrahedra
+([TENO-E details](../numerics/teno_e.md#central-stencil)); the other orders
+fit unweighted. Cell averages of monomials are integrated exactly (polygon or
 tetrahedral decompositions, or the cone rules of curved cells; in 3D from
 central moments shifted binomially). Axisymmetric runs fit r-weighted
 averages.
@@ -287,9 +380,53 @@ can amplify the cell averages, is at most 10 in 2D and 4 in 3D. If no size
 reaches the bound, 2D takes the stencil with the smallest $\Lambda$, and 3D
 the smallest stencil within 1.25 times the smallest $\Lambda$ found. The
 lower 3D bound removes growing modes of the linearized scheme on
-near-degenerate stencils ([TENO-E details](../numerics/teno_e.md#3d-stability)).
-Cells whose central stencil reaches a curved wall fit at most degree
-`curved_wall_degree` (3).
+near-degenerate stencils ([TENO-E details](../numerics/teno_e.md#3d-stability);
+why the constant bounds the reconstruction error:
+[design notes](../design/lebesgue_stencils.md)).
+
+**Wall constraints.** A stencil without mirror images is one-sided at a
+curved wall, and one-sided fits of degree 4 and 5 grow in time there. The
+central fit of a cell on a curved symmetry face or wall at rest therefore
+takes the wall condition itself, as a constraint of the least-squares
+problem ([Ollivier-Gooch & Van Altena 2002](../references.md#ollivier-gooch-van-altena-2002)):
+no flow through the wall at the face's quadrature points $\boldsymbol{\xi}_q$,
+
+$$
+\begin{equation}
+\mathbf{n}_q\cdot\mathbf{m}(\boldsymbol{\xi}_q) = \sum_{d=1}^{D} n_{q,d}\left(\overline{m}_{i,d} + \boldsymbol{\psi}_q^\mathsf{T}\mathbf{a}_d\right) = 0,
+\label{eq:wall-constraints}
+\end{equation}
+$$
+
+with $\mathbf{m}$ the momentum (the velocity for gas mixtures, which fit
+$\mathbf{W}$), $\mathbf{a}_d$ the coefficients of its component $d$ and
+$\boldsymbol{\psi}_q = \boldsymbol{\psi}(\boldsymbol{\xi}_q)$. Minimizing the
+residual of eq. $\eqref{eq:teno-e-2}$ under these constraints corrects the
+unconstrained coefficients $\mathbf{a}^0_d$ by the normal momentum $r_q$ they
+leave at the wall,
+
+$$
+\begin{equation}
+\mathbf{a}_d = \mathbf{a}^0_d - \sum_q \mathbf{g}_{q,d}\,r_q, \qquad
+\mathbf{g}_{q,d} = \sum_{q'} \mathbf{M}\boldsymbol{\psi}_{q'}\,n_{q',d}\,S^{+}_{q'q}, \qquad
+S_{qq'} = (\mathbf{n}_q\cdot\mathbf{n}_{q'})\,\boldsymbol{\psi}_q^\mathsf{T}\mathbf{M}\boldsymbol{\psi}_{q'},
+\label{eq:wall-constraints-2}
+\end{equation}
+$$
+
+where $\mathbf{M} = (\mathbf{A}^\mathsf{T}\mathbf{A})^{-1} = \mathbf{P}\mathbf{P}^\mathsf{T}$
+and $\mathbf{S}^{+}$ is the pseudo-inverse of $\mathbf{S}$ (eigenvalues
+below $10^{-6}$ of the largest left out: the many quadrature points of
+a curved 3D face make $\mathbf{S}$ nearly singular). The gains $\mathbf{g}$ are
+computed once, at start-up; the stencils and $\mathbf{P}$ are unchanged.
+Density, energy and species are not constrained, and the momentum of a flow
+that satisfies eq. $\eqref{eq:wall-constraints}$ is fitted as accurately as
+before: the constrained fits keep the full degree and the design order at
+curved walls ([validation](../design/curved_boundaries.md#steady-vortex-between-circular-walls)). Cells whose central stencil reaches a curved wall that the
+constraints do not cover (moving walls, or `curved_wall_constraints = false`),
+or two curved walls facing each other (a gap a stencil spans, one-sided at
+both walls), fit at most degree `curved_wall_degree` (3), without
+constraints.
 
 **Smooth and troubled cells.** Each cell's troubled-cell measure is the
 variance of the relative density jumps over its central stencil (mixtures:
@@ -313,18 +450,22 @@ central polynomial $K$ and of the sector polynomials $k$,
 
 $$
 \begin{equation}
-\beta = \sum_{1\le\lvert\boldsymbol{\alpha}\rvert\le r}\int_{\Omega_i}\left(D^{\boldsymbol{\alpha}}u\right)^2\mathrm{d}\boldsymbol{\xi}
+\beta = \sum_{1\le\lvert\boldsymbol{\alpha}\rvert\le r}\frac{\lvert\boldsymbol{\alpha}\rvert!}{\boldsymbol{\alpha}!}\int_{\Omega_i}\left(D^{\boldsymbol{\alpha}}u\right)^2\mathrm{d}\boldsymbol{\xi}
 \quad\text{(in the scaled frame)}, \qquad
 \gamma_m = \left(\frac{\min_n(\beta_n + \epsilon)}{\beta_m + \epsilon}\right)^{6}, \quad \epsilon = 10^{-12},
 \label{eq:teno-e-5}
 \end{equation}
 $$
 
-decide: the central polynomial is used if
+decide (the multinomial weights make each degree's sum the squared norm of
+that derivative tensor, so the indicators do not depend on the orientation of
+the axes): the central polynomial is used if
 $\gamma_K/(\gamma_K + \sum_k\gamma_k) \ge C_T$; otherwise every sector
 stencil with $\gamma_k/\sum_{k'}\gamma_{k'} \ge C_T$ is kept, with equal
 weights (the renormalization over the sector stencils alone guarantees a
-survivor). The cutoff adapts to the measure
+survivor). At order 4 the central polynomial is also not used on a face
+whose own sector is the smoothest candidate while another sector is cut
+([details](../numerics/teno_e.md#troubled-cells)). The cutoff adapts to the measure
 ([Liang, Shyy & Fu 2025](../references.md#liang-shyy-fu-2025)):
 
 $$
@@ -344,8 +485,48 @@ density or pressure anywhere falls back to first order. With
 `bound_preserving = true`, troubled cells first scale their deviation from
 the cell average by the largest $\theta\in[0, 1]$ that keeps every face value
 $\overline{v}_i + \theta(v_q - \overline{v}_i)$ within $[m, M]$, for $v = \rho, p$
-and the extrema $m$, $M$ of the cell and its face neighbors
+and the extrema $m$, $M$ of the cell and its face neighbors, widened by
+$10^{-3}\,|\overline{v}_i|$ so that smooth extrema of a nearly uniform field
+(the pressure of a low-Mach flame) stay high order
 ([Zhang & Shu 2010](../references.md#zhang-shu-2010)).
+
+Admissible face values do not make the update admissible: a troubled cell's
+faces take different stencils, so its face values are not those of one
+polynomial with the cell's average, and their fluxes can draw more internal
+energy from the cell than it holds (in flows where the internal energy is a
+small part of the total, Mach 10 and above), and Roe's flux is not
+positivity preserving even between first-order states. With
+`[numerics] positivity_limiter = true` (on by default with
+`bound_preserving = true`), in planar single-gas runs and for any
+reconstruction and Riemann solver, the convective fluxes are then limited
+([Hu, Adams & Shu 2013](../references.md#hu-adams-shu-2013)). With the
+closure $\sum_f A_f\mathbf{n}_f = 0$, the forward-Euler update of cell $i$
+with face rates $\mathbf{R}_f$ (the flux into the cell, integrated over the
+face) is a convex combination of partial states,
+
+$$
+\begin{equation}
+\mathbf{U}_i^{n+1} = \sum_f \mu_f\,\mathbf{U}_i^f, \quad
+\mathbf{U}_i^f = \mathbf{U}_i + \frac{\kappa_i}{A_f\alpha_f}\left(\mathbf{R}_f + A_f\,\mathbf{F}(\mathbf{U}_i)\cdot\mathbf{n}_f\right), \quad
+\mu_f = \frac{A_f\alpha_f}{\sum_g A_g\alpha_g}, \quad
+\kappa_i = \frac{\Delta t}{\lvert\Omega_i\rvert}\sum_g A_g\alpha_g,
+\label{eq:positivity-limiter}
+\end{equation}
+$$
+
+with $\alpha_f$ the larger $\lvert u_n\rvert + a$ of the face's two cell
+averages (or the cell and its ghost), as in the time step. For the local
+Lax-Friedrichs flux of the cell averages, $\mathbf{R}_f^{LF}$, every partial
+state is admissible when $\kappa_i \le 1$, that is $\mathrm{CFL} \le 0.5$ at
+the start of the step. Each face takes
+$\mathbf{R}_f = \mathbf{R}_f^{LF} + \theta_f(\mathbf{R}_f^{HO} - \mathbf{R}_f^{LF})$
+with the largest $\theta_f \in [0, 1]$ that keeps the partial states of both
+its cells above $10^{-10}$ of their Lax-Friedrichs density and pressure:
+linear in $\theta_f$ for the density, and a bound for the pressure, which is
+concave in $\theta_f$; a high-order flux that is not finite takes
+$\theta_f = 0$. Faces that need no limiting keep their flux exactly,
+and the scheme stays conservative. SSP Runge-Kutta stages are convex
+combinations of such steps.
 
 ### Gas mixtures
 
@@ -359,17 +540,47 @@ face point:
 - MUSCL and first order: eq. $\eqref{eq:muscl-2}$ and one limiter value per cell for all
     scalars, the smallest of eq. $\eqref{eq:muscl-3}$ over them (thresholds scaled by 1 for
     $Y_k$, by $\gamma$, and by $\lvert e_0\rvert + p/(\rho(\gamma - 1))$ for
-    $e_0$), further reduced so that every face value keeps $0 \le Y_k \le 1$
-    and $\gamma - 1$ above half its cell value;
+    $e_0$). Each $Y_k$ whose face values would leave $[0, 1]$ by little
+    then scales its own gradient so that they stay in, and the cell's most
+    abundant species takes the gradient the others give up, so that the
+    gradients still sum to zero. A cut that changes $Y_k$ at a face by
+    $c \geq 3\times10^{-4}$ instead goes to the shared value: a cut of one
+    species alone is numerical diffusion of that species only, a
+    differential diffusion of order $u\,\Delta x$ when the cut is large,
+    which slowed a thickened flame by 6% of $s_L$. Between
+    $3\times10^{-5}$ and $3\times10^{-4}$ a cut with own factor $s_k$
+    scales the shared value by $\sigma_k = 1 - (1 - s_k)\,w(c)$ and the
+    species' own gradient by $s_k/\sigma_k$, with $w$ a smoothstep in
+    $\log c$ from 0 to 1, so that the limiter is continuous in the data. The
+    gradients of $\gamma$ and $e_0$, and the face density, change with that
+    composition at the cell's $p$ and $T$:
+    $\Delta\nabla\gamma = \sum_k \partial_{Y_k}\gamma\,\Delta\nabla Y_k$
+    with $\partial_{Y_k}\gamma = (c_{p,k} - \gamma c_{v,k})/c_v$,
+    $\partial_{Y_k} e_0 = e_k - c_{v,k} T$ (exact, as $e_0$ is linear in
+    $Y$ at fixed $T$) and $\partial_{Y_k}\rho = -\rho R_k/R$, so that the
+    face state stays the state of the face composition; otherwise a species
+    cut against a major species with another formation energy or molar mass
+    moves $T$ and $p$ at a contact of uniform $T$ and $p$. The shared value
+    is reduced further only to keep that species in $[0, 1]$ and
+    $\gamma - 1$ above half its cell value. Barth-Jespersen keeps every
+    $Y_k$ within its neighbors' range, inside $[0, 1]$, so with it no slope
+    is ever cut. Shared, the bounds put every scalar of a cell at first order
+    wherever one species is about to vanish, e.g. a trace of $10^{-14}$ next
+    to a cell without it;
 - TENO-E: the central-stencil weights in smooth cells, and in troubled
     cells, on each face, the stencils selected for the entropy (contact)
     characteristic field; a factor $\theta$ per cell then keeps
     $Y_k\in[0, 1]$, $\gamma - 1$ above half its cell value and, in troubled
     cells, every scalar within its neighbors' range.
 
+In both, a mass fraction that differs from its cell value by at most 16
+machine epsilons over the whole stencil (a species absent from the cell next
+to round-off, say $10^{-34}$) is reconstructed constant: it takes no part in
+the limiter, and TENO's $\theta$ ignores it.
+
 The face $(\gamma, e_0)$ pairs enter the Riemann solvers
-([chapter 7](fluxes.md#gas-mixtures)), and the face mass fractions the
-species fluxes ([chapter 7](fluxes.md#species-fluxes)).
+([Numerical fluxes](fluxes.md#gas-mixtures)), and the face mass fractions the
+species fluxes ([Numerical fluxes](fluxes.md#species-fluxes)).
 
 ## Low-Mach correction
 
@@ -394,7 +605,7 @@ $\gamma$, and $M_\mathrm{cut}$ = `[numerics] low_mach_cutoff` (default 0.1;
 1 disables the correction). Density, pressure and the Riemann solver are
 unchanged, and supersonic faces ($z = 1$) are untouched. It applies at
 interior faces and at characteristic boundaries. Its motivation and
-measured effects: [Numerical methods](../numerics/overview.md#low-mach-correction).
+measured effects: [Numerical studies](../numerics/overview.md#low-mach-correction).
 
 ## Gradients for the viscous terms
 
@@ -421,18 +632,98 @@ one-sided stencils of boundary cells and on triangles, where its errors
 cancel only in the interior of regular meshes; stencils that cannot
 determine the quadratic (fewer than $d + d(d+1)/2$ points, or a Cholesky
 pivot below $10^{-10}$ of its diagonal) use the linear fit. Ghosts sit at
-the mirror image of the centroid as for MUSCL; axisymmetric runs fit
+the mirror image of the centroid as for MUSCL. Across `outlet_extrapolation`
+boundaries with image faces the stencil continues instead, as across a
+periodic seam: each boundary node maps to the matching node of its image
+face, and the cells around that node, moved back by the same translation,
+that land outside the domain join the stencil of every cell sharing the
+node (chaining the maps of two or three boundaries at edges and corners).
+Boundary cells then have the stencil of an interior cell in a flow that does
+not vary normal to the boundary; one-sided stencils carry O(h) errors on
+tetrahedra that the interior's do not, which made a channel with
+extrapolation sides first order and drove a cross flow. Axisymmetric runs fit
 r-weighted averages through the cells' second moments. Single gases
 differentiate $\mathbf{W}$, with
 $\nabla T = (\nabla p - R T\nabla\rho)/(\rho R)$; mixtures differentiate
 $[\mathbf{u}, T, X_1,\dots,X_{N_s}]$ directly, with the wall velocity at
-viscous walls and the prescribed $T$ and $X_k$ at `upt` boundaries
+viscous walls and the prescribed $T$ and $X_k$ at `inlet_state` boundaries
 (the cell's own values elsewhere). The face gradients built from these are
-in [chapter 7](fluxes.md#viscous-fluxes).
+in [Numerical fluxes](fluxes.md#viscous-fluxes).
+
+## Polyhedral cells
+
+Polyhedra ([Meshes](../guide/meshes.md#polyhedral-cells)) have no reference
+element: their geometry comes from the decomposition that defines every 3D
+cell's (`cell_tetrahedra`, `Mesh::compute_geometry`; [design
+notes](../design/polyhedra.md)). A face of nodes
+$\mathbf{x}_1, \dots, \mathbf{x}_n$ (cyclic, $\mathbf{x}_{n+1} = \mathbf{x}_1$),
+planar or not, is the fan of triangles around its vertex average
+$\mathbf{c}_f = \frac{1}{n}\sum_k \mathbf{x}_k$, with area vector and centroid
+
+$$
+\begin{equation}
+\mathbf{A}_f = \sum_k \mathbf{a}_k, \quad
+\mathbf{a}_k = \tfrac{1}{2}(\mathbf{x}_k - \mathbf{c}_f)\times(\mathbf{x}_{k+1} - \mathbf{c}_f), \qquad
+\mathbf{x}_f = \frac{\sum_k w_k\,(\mathbf{c}_f + \mathbf{x}_k + \mathbf{x}_{k+1})/3}{\sum_k w_k}, \quad
+w_k = \mathbf{a}_k\cdot\frac{\mathbf{A}_f}{\lvert\mathbf{A}_f\rvert}.
+\label{eq:polyhedral-cells-1}
+\end{equation}
+$$
+
+$\mathbf{A}_f = \tfrac{1}{2}\sum_k \mathbf{x}_k\times\mathbf{x}_{k+1}$ whatever the
+center, so the two cells of a face see the same vector, and the faces of a
+cell sum to zero. The cell, with vertex average $\mathbf{o}$ and its faces
+ordered outward, is the union of the tetrahedra
+$(\mathbf{o}, \mathbf{c}_f, \mathbf{x}_k, \mathbf{x}_{k+1})$ of all its faces' fans:
+
+$$
+\begin{equation}
+V = \sum_{f,k} V_{f,k}, \quad
+V_{f,k} = \tfrac{1}{6}(\mathbf{c}_f - \mathbf{o})\cdot\left[(\mathbf{x}_k - \mathbf{o})\times(\mathbf{x}_{k+1} - \mathbf{o})\right], \qquad
+\mathbf{x}_c = \frac{1}{V}\sum_{f,k} V_{f,k}\,\frac{\mathbf{o} + \mathbf{c}_f + \mathbf{x}_k + \mathbf{x}_{k+1}}{4}.
+\label{eq:polyhedral-cells-2}
+\end{equation}
+$$
+
+By the divergence theorem, $V = \frac{1}{3}\oint(\mathbf{x} - \mathbf{o})\cdot\mathbf{n}\,\mathrm{d}S$
+over the triangulated surface for any $\mathbf{o}$, and likewise for the
+first moments, so eq. $\eqref{eq:polyhedral-cells-2}$ is exact for any closed
+polyhedron, convex or not: tetrahedra that reach outside a non-convex cell
+have negative $V_{f,k}$ and cancel. For tetrahedra, pyramids, prisms and
+hexahedra this is the decomposition Mallard always used, so mixed meshes stay
+closed. Cell averages of initial conditions integrate over the same
+tetrahedra.
+
+First order and MUSCL need nothing more: the least-squares gradients over
+face or vertex neighbors, the limiters and the viscous gradients of
+eq. $\eqref{eq:gradients-for-the-viscous-terms}$ use only centroids, volumes,
+face vectors and neighbors. On a snappyHexMesh-like mesh (blocks of a
+checkerboard, every other one split into 8 hexahedra, the others polyhedra of
+26 nodes and 24 faces, with the faces warped by a smooth map of the nodes),
+advecting a periodic density wave with RK4 converges as on hexahedra and
+tetrahedra of the same block size $1/n$:
+
+| $n$ | polyhedra, MUSCL | order | hexahedra, MUSCL | order | tetrahedra, MUSCL | order | polyhedra, first order | order |
+|---|---|---|---|---|---|---|---|---|
+| 4 | 7.72e-2 | | 5.88e-2 | | 7.04e-2 | | 1.42e-1 | |
+| 8 | 2.41e-2 | 1.68 | 2.65e-2 | 1.15 | 2.40e-2 | 1.55 | 1.21e-1 | 0.23 |
+| 16 | 5.83e-3 | 2.05 | 5.46e-3 | 2.28 | 5.04e-3 | 2.25 | 7.64e-2 | 0.66 |
+| 32 | 1.43e-3 | 2.02 | 1.13e-3 | 2.27 | 1.02e-3 | 2.30 | 4.26e-2 | 0.84 |
+
+Max density error at $t = 1/4$ (`PeriodicAdvection3D` in `test/periodic3d_test.cpp`,
+`limiter = "none"`); $n$ is blocks per side for polyhedra (4.5 $n^3$ cells:
+147,456 at $n = 32$), cells per side for hexahedra ($n^3$) and cubes of 6
+tetrahedra ($6n^3$).
+
+![A polyhedron's tetrahedra, and the convergence of first order and MUSCL on polyhedra, hexahedra and tetrahedra](../images/theory/polyhedra-light.svg#gh-light-mode-only)
+![A polyhedron's tetrahedra, and the convergence of first order and MUSCL on polyhedra, hexahedra and tetrahedra](../images/theory/polyhedra-dark.svg#gh-dark-mode-only)
+
+TENO-E does not run on polyhedra yet: its moments, sector stencils and face
+quadrature are written for the standard types.
 
 ## Axisymmetric cells
 
-In axisymmetric runs ([chapter 1](governing_equations.md#axisymmetric-flows)),
+In axisymmetric runs ([Governing equations](governing_equations.md#axisymmetric-flows)),
 each cell keeps its planar geometry for reconstruction stencils and
 limiters, and adds the revolved measures
 (`Mesh::make_axisymmetric`; [design notes](../design/axisymmetric.md)):
@@ -442,6 +733,6 @@ the one-point viscous fluxes and the time step; the revolved centroid
 $\int_\Omega\mathbf{x}\,r\,\mathrm{d}A/\int_\Omega r\,\mathrm{d}A$, at which a
 linear function equals its r-weighted average; and convective face weights
 $w_{f,q}\,r_q$ in eq. $\eqref{eq:semi-discrete-equations-2}$. The radial momentum source $\int_\Omega(p - \tau_{\theta\theta})\,\mathrm{d}A$
-of eq. (9) of [chapter 1](governing_equations.md#axisymmetric-flows) uses the cell values (first order, MUSCL, troubled TENO cells)
+of eq. (9) of [Governing equations](governing_equations.md#axisymmetric-flows) uses the cell values (first order, MUSCL, troubled TENO cells)
 or, in smooth TENO cells, the central polynomial at a collapsed Gauss rule
 exact to its degree; both are exactly well balanced for uniform pressure.

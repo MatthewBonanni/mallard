@@ -1,6 +1,6 @@
 {
- "commit": "52ed962",
- "date": "2026-10-22",
+ "commit": "53dbe1d8ce",
+ "date": "2026-12-07",
  "studies": [
   {
    "section": "time",
@@ -15,7 +15,7 @@
    ],
    "errors": [
     3.861866e-09,
-    2.38949e-10
+    2.389489e-10
    ],
    "design": 4.0,
    "min_order": 3.8,
@@ -36,12 +36,12 @@
    ],
    "errors": [
     3.68568e-10,
-    2.170253e-11
+    2.170275e-11
    ],
    "design": 4.0,
    "min_order": 3.85,
    "max_order": null,
-   "order": 4.085996,
+   "order": 4.085981,
    "pass": true
   },
   {
@@ -57,7 +57,7 @@
    ],
    "errors": [
     5.225191e-09,
-    3.251873e-10
+    3.251872e-10
    ],
    "design": 3.0,
    "min_order": 2.85,
@@ -329,13 +329,13 @@
     12.0
    ],
    "errors": [
-    0.01119129,
-    0.0008219081
+    0.009869501,
+    0.0006658865
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.767256,
+   "order": 3.889629,
    "pass": true
   },
   {
@@ -434,13 +434,13 @@
     8.0
    ],
    "errors": [
-    0.02581248,
-    0.002199724
+    0.02677559,
+    0.001942897
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.552674,
+   "order": 3.784637,
    "pass": true
   },
   {
@@ -455,13 +455,13 @@
     8.0
    ],
    "errors": [
-    0.02581248,
-    0.002199724
+    0.02677559,
+    0.001942897
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.552674,
+   "order": 3.784637,
    "pass": true
   },
   {
@@ -539,13 +539,13 @@
     12.0
    ],
    "errors": [
-    0.009429046,
-    0.0008065872
+    0.008010668,
+    0.0006940454
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.547209,
+   "order": 3.528821,
    "pass": true
   },
   {
@@ -623,13 +623,13 @@
     12.0
    ],
    "errors": [
-    0.003386089,
-    0.0002457369
+    0.003259786,
+    0.0002356827
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.784434,
+   "order": 3.78986,
    "pass": true
   },
   {
@@ -661,17 +661,17 @@
    "dim": 3,
    "test": "DISABLED_Verification/TENO3DOrder.SmoothReconstructionConvergesAtDesignOrder/9",
    "n": [
-    6.0,
-    12.0
+    8.0,
+    16.0
    ],
    "errors": [
-    0.000439532,
-    9.032072e-06
+    0.0002095297,
+    4.302952e-06
    ],
    "design": 6.0,
    "min_order": 5.5,
    "max_order": null,
-   "order": 5.604768,
+   "order": 5.605684,
    "pass": true
   },
   {
@@ -707,13 +707,13 @@
     12.0
    ],
    "errors": [
-    0.009687556,
-    0.0008219081
+    0.009511298,
+    0.0006940454
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.559084,
+   "order": 3.77654,
    "pass": true
   },
   {
@@ -770,13 +770,13 @@
     32.0
    ],
    "errors": [
-    0.0001914598,
-    1.12876e-05
+    0.0001726769,
+    1.027413e-05
    ],
    "design": 4.0,
    "min_order": 3.8,
    "max_order": null,
-   "order": 4.084231,
+   "order": 4.070987,
    "pass": true
   },
   {
@@ -854,13 +854,13 @@
     32.0
    ],
    "errors": [
-    0.0001256407,
-    7.994203e-06
+    0.0001116726,
+    7.188272e-06
    ],
    "design": 4.0,
    "min_order": 3.8,
    "max_order": null,
-   "order": 3.974206,
+   "order": 3.957486,
    "pass": true
   },
   {
@@ -1043,13 +1043,13 @@
     32.0
    ],
    "errors": [
-    0.0006109695,
-    2.872787e-05
+    0.0004915885,
+    2.453642e-05
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 4.410577,
+   "order": 4.324455,
    "pass": true
   },
   {
@@ -1169,13 +1169,13 @@
     32.0
    ],
    "errors": [
-    0.0001522301,
-    9.159427e-06
+    0.0001245755,
+    7.658291e-06
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 4.054853,
+   "order": 4.023854,
    "pass": true
   },
   {
@@ -1295,13 +1295,13 @@
     16.0
    ],
    "errors": [
-    0.01325806,
-    0.0006921194
+    0.01162791,
+    0.0006097604
    ],
    "design": 4.0,
    "min_order": 3.75,
    "max_order": null,
-   "order": 4.259705,
+   "order": 4.253205,
    "pass": true
   },
   {
@@ -1337,13 +1337,13 @@
     16.0
    ],
    "errors": [
-    0.007776257,
+    0.007792706,
     0.0001158139
    ],
    "design": 6.0,
    "min_order": 5.5,
    "max_order": null,
-   "order": 6.069195,
+   "order": 6.072244,
    "pass": true
   },
   {
@@ -1421,13 +1421,13 @@
     16.0
    ],
    "errors": [
-    0.001661809,
-    9.911749e-05
+    0.001508085,
+    9.799324e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 4.067471,
+   "order": 3.943892,
    "pass": true
   },
   {
@@ -1505,13 +1505,13 @@
     16.0
    ],
    "errors": [
-    0.002984531,
-    0.000162771
+    0.002156044,
+    0.0001113039
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 4.196589,
+   "order": 4.27581,
    "pass": true
   },
   {
@@ -1589,13 +1589,13 @@
     16.0
    ],
    "errors": [
-    0.0009536885,
-    5.263599e-05
+    0.0009481415,
+    4.9937e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 4.179397,
+   "order": 4.246921,
    "pass": true
   },
   {
@@ -1673,13 +1673,13 @@
     16.0
    ],
    "errors": [
-    0.009819672,
-    0.0007295685
+    0.008608567,
+    0.0005847484
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.750559,
+   "order": 3.879885,
    "pass": true
   },
   {
@@ -1736,13 +1736,13 @@
     16.0
    ],
    "errors": [
-    0.0002406635,
-    6.325252e-05
+    0.0002446616,
+    6.328716e-05
    ],
    "design": 2.0,
    "min_order": 1.8,
    "max_order": null,
-   "order": 1.927822,
+   "order": 1.950803,
    "pass": true
   },
   {
@@ -1757,13 +1757,13 @@
     64.0
    ],
    "errors": [
-    3.602378e-05,
-    8.040652e-06
+    4.069583e-05,
+    9.724992e-06
    ],
    "design": 2.0,
    "min_order": 1.8,
    "max_order": null,
-   "order": 2.163565,
+   "order": 2.065112,
    "pass": true
   },
   {
@@ -1904,13 +1904,13 @@
     64.0
    ],
    "errors": [
-    2.688222e-05,
-    1.732765e-06
+    1.978065e-05,
+    1.264003e-06
    ],
    "design": 4.0,
    "min_order": 3.6,
    "max_order": null,
-   "order": 3.955504,
+   "order": 3.968018,
    "pass": true
   },
   {
@@ -1988,13 +1988,13 @@
     64.0
    ],
    "errors": [
-    1.215947e-05,
-    7.735526e-07
+    9.708358e-06,
+    6.085672e-07
    ],
    "design": 4.0,
    "min_order": 3.6,
    "max_order": null,
-   "order": 3.974437,
+   "order": 3.995739,
    "pass": true
   },
   {
@@ -2072,14 +2072,14 @@
     16.0
    ],
    "errors": [
-    0.0002179192,
-    7.258247e-05
+    0.0001935865,
+    4.783191e-05
    ],
    "design": 2.0,
    "min_order": 1.8,
    "max_order": null,
-   "order": 1.5861,
-   "pass": false
+   "order": 2.016933,
+   "pass": true
   },
   {
    "section": "boundaries",
@@ -2093,13 +2093,13 @@
     16.0
    ],
    "errors": [
-    0.0002408004,
-    6.086853e-05
+    0.0002446572,
+    6.32166e-05
    ],
    "design": 2.0,
    "min_order": 1.8,
    "max_order": null,
-   "order": 1.98407,
+   "order": 1.952386,
    "pass": true
   },
   {
@@ -2114,14 +2114,14 @@
     16.0
    ],
    "errors": [
-    0.009046555,
-    0.004596818
+    0.0002643005,
+    6.85832e-05
    ],
    "design": 2.0,
    "min_order": 1.8,
    "max_order": null,
-   "order": 0.976733,
-   "pass": false
+   "order": 1.946252,
+   "pass": true
   },
   {
    "section": "boundaries",
@@ -2135,13 +2135,13 @@
     16.0
    ],
    "errors": [
-    0.001003925,
-    0.0002031877
+    0.0004284682,
+    0.0001179729
    ],
    "design": 2.0,
    "min_order": 1.8,
    "max_order": null,
-   "order": 2.304766,
+   "order": 1.860733,
    "pass": true
   },
   {
@@ -2198,13 +2198,13 @@
     32.0
    ],
    "errors": [
-    0.005404057,
-    0.0002451064
+    0.004556155,
+    0.0001828164
    ],
    "design": 3.0,
    "min_order": 2.7,
    "max_order": null,
-   "order": 4.462563,
+   "order": 4.63935,
    "pass": true
   },
   {
@@ -2261,13 +2261,13 @@
     32.0
    ],
    "errors": [
-    0.007914165,
-    0.0007377102
+    0.007490284,
+    0.0006491397
    ],
    "design": 3.0,
    "min_order": 2.7,
    "max_order": null,
-   "order": 3.423311,
+   "order": 3.52842,
    "pass": true
   },
   {
@@ -2289,6 +2289,48 @@
    "min_order": 3.7,
    "max_order": null,
    "order": 7.198029,
+   "pass": true
+  },
+  {
+   "section": "axisymmetric",
+   "method": "TENO3",
+   "cells": "quadrilaterals, curved walls",
+   "error": "mean residual error, spherical shell",
+   "dim": 2,
+   "test": "Axisymmetric/AxisymmetricCurvedOrder.ResidualBetweenCurvedSpheresConvergesAtDesignOrder/0",
+   "n": [
+    8.0,
+    16.0
+   ],
+   "errors": [
+    0.0027006,
+    0.0004278372
+   ],
+   "design": 2.0,
+   "min_order": 1.7,
+   "max_order": null,
+   "order": 2.658146,
+   "pass": true
+  },
+  {
+   "section": "axisymmetric",
+   "method": "TENO4",
+   "cells": "quadrilaterals, curved walls",
+   "error": "mean residual error, spherical shell",
+   "dim": 2,
+   "test": "Axisymmetric/AxisymmetricCurvedOrder.ResidualBetweenCurvedSpheresConvergesAtDesignOrder/1",
+   "n": [
+    8.0,
+    16.0
+   ],
+   "errors": [
+    0.0004009031,
+    4.958262e-05
+   ],
+   "design": 3.0,
+   "min_order": 2.7,
+   "max_order": null,
+   "order": 3.015347,
    "pass": true
   },
   {
@@ -2377,6 +2419,27 @@
   },
   {
    "section": "curved",
+   "method": "TENO3, curved walls (ellipses)",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/1",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.0005888833,
+    8.008716e-05
+   ],
+   "design": 3.0,
+   "min_order": 2.5,
+   "max_order": null,
+   "order": 2.878339,
+   "pass": true
+  },
+  {
+   "section": "curved",
    "method": "TENO3, straight-sided cells",
    "cells": "quadrilaterals",
    "error": "max wall-value error",
@@ -2387,13 +2450,34 @@
     8.0
    ],
    "errors": [
-    0.0208543,
-    0.009350103
+    0.02209987,
+    0.01083196
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 1.157291,
+   "order": 1.028744,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO3, straight-sided cells (ellipses)",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/1",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.01167943,
+    0.005787429
+   ],
+   "design": 2.0,
+   "min_order": null,
+   "max_order": 2.3,
+   "order": 1.012976,
    "pass": true
   },
   {
@@ -2402,19 +2486,40 @@
    "cells": "quadrilaterals",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/1",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/2",
    "n": [
     4.0,
     8.0
    ],
    "errors": [
-    0.001365178,
-    7.224297e-05
+    0.0008191348,
+    4.030338e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 4.240089,
+   "order": 4.345128,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO4, curved walls (ellipses)",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/3",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.0002351865,
+    6.458133e-06
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 5.186544,
    "pass": true
   },
   {
@@ -2423,19 +2528,40 @@
    "cells": "quadrilaterals",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/1",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/2",
    "n": [
     4.0,
     8.0
    ],
    "errors": [
-    0.02299109,
-    0.01255776
+    0.0153877,
+    0.007504264
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 0.8724959,
+   "order": 1.035995,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO4, straight-sided cells (ellipses)",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/3",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.008803264,
+    0.004275294
+   ],
+   "design": 2.0,
+   "min_order": null,
+   "max_order": 2.3,
+   "order": 1.042015,
    "pass": true
   },
   {
@@ -2444,7 +2570,7 @@
    "cells": "quadrilaterals",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/2",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/4",
    "n": [
     4.0,
     8.0
@@ -2457,6 +2583,48 @@
    "min_order": 4.5,
    "max_order": null,
    "order": 6.170082,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO5, curved walls (ellipses)",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/5",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    3.465932e-05,
+    1.046841e-06
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 5.049129,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO5, curved walls, wall constraints",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "CurvedTENO.CellsReachingCurvedWallsFitAtMostTheWallDegree",
+   "n": [
+    4.0,
+    8.0
+   ],
+   "errors": [
+    0.001415528,
+    4.52698e-05
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 4.966648,
    "pass": true
   },
   {
@@ -2482,44 +2650,44 @@
   },
   {
    "section": "curved",
-   "method": "TENO5, curved walls, wall degree 4",
-   "cells": "quadrilaterals",
-   "error": "max wall-value error",
-   "dim": 2,
-   "test": "CurvedTENO.CellsReachingCurvedWallsFitAtMostTheWallDegree",
-   "n": [
-    4.0,
-    8.0
-   ],
-   "errors": [
-    0.0007002312,
-    9.724377e-06
-   ],
-   "design": 5.0,
-   "min_order": 4.5,
-   "max_order": null,
-   "order": 6.170082,
-   "pass": true
-  },
-  {
-   "section": "curved",
    "method": "TENO5, straight-sided cells",
    "cells": "quadrilaterals",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/2",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/4",
    "n": [
     4.0,
     8.0
    ],
    "errors": [
-    0.04903529,
-    0.01819432
+    0.02156276,
+    0.01056224
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 1.430332,
+   "order": 1.029626,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO5, straight-sided cells (ellipses)",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/5",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.01175602,
+    0.005763838
+   ],
+   "design": 2.0,
+   "min_order": null,
+   "max_order": 2.3,
+   "order": 1.028299,
    "pass": true
   },
   {
@@ -2528,7 +2696,7 @@
    "cells": "quadrilaterals",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/3",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/6",
    "n": [
     4.0,
     8.0
@@ -2545,23 +2713,65 @@
   },
   {
    "section": "curved",
+   "method": "TENO6, curved walls (ellipses)",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/7",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    5.507084e-05,
+    8.210636e-07
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 6.067651,
+   "pass": true
+  },
+  {
+   "section": "curved",
    "method": "TENO6, straight-sided cells",
    "cells": "quadrilaterals",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/3",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/6",
    "n": [
     4.0,
     8.0
    ],
    "errors": [
-    0.05417622,
-    0.01245328
+    0.01929217,
+    0.008964985
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 2.121133,
+   "order": 1.105642,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO6, straight-sided cells (ellipses)",
+   "cells": "quadrilaterals",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/7",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.009997985,
+    0.004529054
+   ],
+   "design": 2.0,
+   "min_order": null,
+   "max_order": 2.3,
+   "order": 1.142428,
    "pass": true
   },
   {
@@ -2570,7 +2780,7 @@
    "cells": "triangles",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/4",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/8",
    "n": [
     4.0,
     8.0
@@ -2587,23 +2797,65 @@
   },
   {
    "section": "curved",
+   "method": "TENO3, curved walls (ellipses)",
+   "cells": "triangles",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/9",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.0003475847,
+    5.105839e-05
+   ],
+   "design": 3.0,
+   "min_order": 2.5,
+   "max_order": null,
+   "order": 2.767145,
+   "pass": true
+  },
+  {
+   "section": "curved",
    "method": "TENO3, straight-sided cells",
    "cells": "triangles",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/4",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/8",
    "n": [
     4.0,
     8.0
    ],
    "errors": [
-    0.03246561,
-    0.01500241
+    0.0176112,
+    0.008851593
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 1.113718,
+   "order": 0.9924838,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO3, straight-sided cells (ellipses)",
+   "cells": "triangles",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/9",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.01026775,
+    0.005226749
+   ],
+   "design": 2.0,
+   "min_order": null,
+   "max_order": 2.3,
+   "order": 0.9741335,
    "pass": true
   },
   {
@@ -2612,19 +2864,40 @@
    "cells": "triangles",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/5",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/10",
    "n": [
     4.0,
     8.0
    ],
    "errors": [
-    0.0005678998,
-    4.265091e-05
+    0.0005531686,
+    3.978021e-05
    ],
    "design": 4.0,
    "min_order": 3.5,
    "max_order": null,
-   "order": 3.734988,
+   "order": 3.797596,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO4, curved walls (ellipses)",
+   "cells": "triangles",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/11",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    8.601117e-05,
+    5.478949e-06
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.972553,
    "pass": true
   },
   {
@@ -2633,19 +2906,40 @@
    "cells": "triangles",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/5",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/10",
    "n": [
     4.0,
     8.0
    ],
    "errors": [
-    0.03390559,
-    0.01621444
+    0.02467211,
+    0.01234223
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 1.064244,
+   "order": 0.9992779,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO4, straight-sided cells (ellipses)",
+   "cells": "triangles",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/11",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.01082647,
+    0.005553083
+   ],
+   "design": 2.0,
+   "min_order": null,
+   "max_order": 2.3,
+   "order": 0.9632019,
    "pass": true
   },
   {
@@ -2654,7 +2948,7 @@
    "cells": "triangles",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/6",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/12",
    "n": [
     4.0,
     8.0
@@ -2671,23 +2965,65 @@
   },
   {
    "section": "curved",
+   "method": "TENO5, curved walls (ellipses)",
+   "cells": "triangles",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/13",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    1.598195e-05,
+    5.443669e-07
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 4.87572,
+   "pass": true
+  },
+  {
+   "section": "curved",
    "method": "TENO5, straight-sided cells",
    "cells": "triangles",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/6",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/12",
    "n": [
     4.0,
     8.0
    ],
    "errors": [
-    0.03423267,
-    0.0162946
+    0.02220384,
+    0.01100562
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 1.07098,
+   "order": 1.012569,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO5, straight-sided cells (ellipses)",
+   "cells": "triangles",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/13",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.0104128,
+    0.005672206
+   ],
+   "design": 2.0,
+   "min_order": null,
+   "max_order": 2.3,
+   "order": 0.8763759,
    "pass": true
   },
   {
@@ -2696,7 +3032,7 @@
    "cells": "triangles",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/7",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/14",
    "n": [
     4.0,
     8.0
@@ -2713,23 +3049,65 @@
   },
   {
    "section": "curved",
+   "method": "TENO6, curved walls (ellipses)",
+   "cells": "triangles",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/15",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    3.74363e-06,
+    5.557727e-08
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 6.073799,
+   "pass": true
+  },
+  {
+   "section": "curved",
    "method": "TENO6, straight-sided cells",
    "cells": "triangles",
    "error": "max wall-value error",
    "dim": 2,
-   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/7",
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/14",
    "n": [
     4.0,
     8.0
    ],
    "errors": [
-    0.0462052,
-    0.02350847
+    0.01712072,
+    0.009246782
    ],
    "design": 2.0,
    "min_order": null,
    "max_order": 2.3,
-   "order": 0.9748746,
+   "order": 0.8887204,
+   "pass": true
+  },
+  {
+   "section": "curved",
+   "method": "TENO6, straight-sided cells (ellipses)",
+   "cells": "triangles",
+   "error": "max wall-value error",
+   "dim": 2,
+   "test": "Curved/CurvedTENOOrder.ReconstructionAtCurvedWallsConvergesAtDesignOrder/15",
+   "n": [
+    6.0,
+    12.0
+   ],
+   "errors": [
+    0.009524491,
+    0.004758454
+   ],
+   "design": 2.0,
+   "min_order": null,
+   "max_order": 2.3,
+   "order": 1.001149,
    "pass": true
   },
   {
@@ -2933,7 +3311,7 @@
     32.0
    ],
    "errors": [
-    8.146797e-06,
+    8.146796e-06,
     1.861906e-06
    ],
    "design": 2.0,
@@ -3038,7 +3416,7 @@
     32.0
    ],
    "errors": [
-    0.000263082,
+    0.0002630819,
     6.439274e-05
    ],
    "design": 2.0,
@@ -3129,6 +3507,1869 @@
    "min_order": 2.4,
    "max_order": null,
    "order": 2.595035,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FO",
+   "cells": "quadrilaterals",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/0",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.002102095,
+    0.0006690879,
+    0.0001448746
+   ],
+   "design": 2.0,
+   "min_order": 1.75,
+   "max_order": null,
+   "order": 2.207391,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "MUSCL",
+   "cells": "quadrilaterals",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "Particles/ParticleSpaceOrder.GasVelocityAtTheParticles/0",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.002102095,
+    0.0006690879,
+    0.0001448746
+   ],
+   "design": 2.0,
+   "min_order": 1.75,
+   "max_order": null,
+   "order": 2.207391,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO3",
+   "cells": "quadrilaterals",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/1",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.001780539,
+    0.0002216117,
+    2.874289e-05
+   ],
+   "design": 3.0,
+   "min_order": 2.75,
+   "max_order": null,
+   "order": 2.946757,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO4",
+   "cells": "quadrilaterals",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "Particles/ParticleSpaceOrder.GasVelocityAtTheParticles/1",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.0001545753,
+    1.866686e-05,
+    1.043583e-06
+   ],
+   "design": 4.0,
+   "min_order": 3.75,
+   "max_order": null,
+   "order": 4.160862,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO5",
+   "cells": "quadrilaterals",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/2",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.0002133217,
+    6.841154e-06,
+    2.25625e-07
+   ],
+   "design": 5.0,
+   "min_order": 4.75,
+   "max_order": null,
+   "order": 4.922241,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FO",
+   "cells": "triangles",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/3",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.002257641,
+    0.0005494734,
+    0.0001221816
+   ],
+   "design": 2.0,
+   "min_order": 1.75,
+   "max_order": null,
+   "order": 2.169023,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "MUSCL",
+   "cells": "triangles",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/4",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.002257641,
+    0.0005494734,
+    0.0001221816
+   ],
+   "design": 2.0,
+   "min_order": 1.75,
+   "max_order": null,
+   "order": 2.169023,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO3",
+   "cells": "triangles",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/5",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.0005834038,
+    7.508976e-05,
+    9.455019e-06
+   ],
+   "design": 3.0,
+   "min_order": 2.75,
+   "max_order": null,
+   "order": 2.989464,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO4",
+   "cells": "triangles",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/6",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    7.335682e-05,
+    8.005211e-06,
+    4.565395e-07
+   ],
+   "design": 4.0,
+   "min_order": 3.75,
+   "max_order": null,
+   "order": 4.132128,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO5",
+   "cells": "triangles",
+   "error": "max gas-velocity error at the particles",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/7",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    9.350427e-05,
+    3.130564e-06,
+    9.952797e-08
+   ],
+   "design": 5.0,
+   "min_order": 4.75,
+   "max_order": null,
+   "order": 4.975177,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FO",
+   "cells": "hexahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/0",
+   "n": [
+    8.0,
+    16.0,
+    32.0
+   ],
+   "errors": [
+    0.03036813,
+    0.005462737,
+    0.0006511079
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 3.068655,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "MUSCL",
+   "cells": "hexahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "Particles/ParticleSpaceOrder.GasVelocityAtTheParticles/0",
+   "n": [
+    8.0,
+    16.0,
+    32.0
+   ],
+   "errors": [
+    0.03036813,
+    0.005462737,
+    0.0006511079
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 3.068655,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO3",
+   "cells": "hexahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/1",
+   "n": [
+    8.0,
+    16.0,
+    32.0
+   ],
+   "errors": [
+    0.0235367,
+    0.00352952,
+    0.0004504165
+   ],
+   "design": 3.0,
+   "min_order": 2.5,
+   "max_order": null,
+   "order": 2.97014,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO4",
+   "cells": "hexahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "Particles/ParticleSpaceOrder.GasVelocityAtTheParticles/1",
+   "n": [
+    8.0,
+    16.0,
+    32.0
+   ],
+   "errors": [
+    0.0147716,
+    0.0009946499,
+    2.959431e-05
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 5.070797,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO5",
+   "cells": "hexahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/2",
+   "n": [
+    8.0,
+    16.0,
+    32.0
+   ],
+   "errors": [
+    0.01846477,
+    0.0009242421,
+    2.911028e-05
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 4.98867,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FO",
+   "cells": "tetrahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/3",
+   "n": [
+    6.0,
+    12.0,
+    24.0
+   ],
+   "errors": [
+    0.05951163,
+    0.01737594,
+    0.004451741
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 1.964649,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "MUSCL",
+   "cells": "tetrahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/4",
+   "n": [
+    6.0,
+    12.0,
+    24.0
+   ],
+   "errors": [
+    0.05951163,
+    0.01737594,
+    0.004451741
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 1.964649,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO3",
+   "cells": "tetrahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/5",
+   "n": [
+    6.0,
+    12.0,
+    24.0
+   ],
+   "errors": [
+    0.02399933,
+    0.003631306,
+    0.0004240039
+   ],
+   "design": 3.0,
+   "min_order": 2.5,
+   "max_order": null,
+   "order": 3.098339,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO4",
+   "cells": "tetrahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/6",
+   "n": [
+    6.0,
+    12.0,
+    24.0
+   ],
+   "errors": [
+    0.01411503,
+    0.001798157,
+    0.0001164817
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.948344,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO5",
+   "cells": "tetrahedra",
+   "error": "max gas-velocity error at the particles",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.GasVelocityAtTheParticles/7",
+   "n": [
+    6.0,
+    12.0,
+    24.0
+   ],
+   "errors": [
+    0.01804367,
+    0.0008883934,
+    2.776668e-05
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 4.999772,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FO",
+   "cells": "quadrilaterals",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/0",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.03077474,
+    0.01711387,
+    0.00893782
+   ],
+   "design": 1.0,
+   "min_order": 0.75,
+   "max_order": null,
+   "order": 0.937171,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "MUSCL",
+   "cells": "quadrilaterals",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "Particles/ParticleSpaceOrder.TracerPathlinesInACompactVortex/0",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.006786994,
+    0.001098412,
+    0.0002200629
+   ],
+   "design": 2.0,
+   "min_order": 1.75,
+   "max_order": null,
+   "order": 2.319431,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO3",
+   "cells": "quadrilaterals",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/1",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.01360612,
+    0.001890818,
+    0.0002461149
+   ],
+   "design": 3.0,
+   "min_order": 2.75,
+   "max_order": null,
+   "order": 2.941606,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO4",
+   "cells": "quadrilaterals",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "Particles/ParticleSpaceOrder.TracerPathlinesInACompactVortex/1",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.002180165,
+    0.0001316176,
+    8.603018e-06
+   ],
+   "design": 4.0,
+   "min_order": 3.75,
+   "max_order": null,
+   "order": 3.935366,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO5",
+   "cells": "quadrilaterals",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/2",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.005774863,
+    0.0002595584,
+    9.07882e-06
+   ],
+   "design": 5.0,
+   "min_order": 4.75,
+   "max_order": null,
+   "order": 4.837411,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FO",
+   "cells": "triangles",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/3",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.02108189,
+    0.009780964,
+    0.005106492
+   ],
+   "design": 1.0,
+   "min_order": 0.75,
+   "max_order": null,
+   "order": 0.937644,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "MUSCL",
+   "cells": "triangles",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/4",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.008021575,
+    0.002646279,
+    0.0005440017
+   ],
+   "design": 2.0,
+   "min_order": 1.75,
+   "max_order": null,
+   "order": 2.282282,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO3",
+   "cells": "triangles",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/5",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.00386497,
+    0.0005331744,
+    5.788642e-05
+   ],
+   "design": 3.0,
+   "min_order": 2.75,
+   "max_order": null,
+   "order": 3.203311,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO4",
+   "cells": "triangles",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/6",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.001091976,
+    7.633038e-05,
+    3.42505e-06
+   ],
+   "design": 4.0,
+   "min_order": 3.75,
+   "max_order": null,
+   "order": 4.478061,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO5",
+   "cells": "triangles",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 2,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/7",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.001673789,
+    6.326356e-05,
+    1.857232e-06
+   ],
+   "design": 5.0,
+   "min_order": 4.75,
+   "max_order": null,
+   "order": 5.090148,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FO",
+   "cells": "hexahedra",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/0",
+   "n": [
+    12.0,
+    24.0,
+    48.0
+   ],
+   "errors": [
+    0.03680796,
+    0.02197973,
+    0.01164845
+   ],
+   "design": 1.0,
+   "min_order": 0.5,
+   "max_order": null,
+   "order": 0.9160354,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "MUSCL",
+   "cells": "hexahedra",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 3,
+   "test": "Particles/ParticleSpaceOrder.TracerPathlinesInACompactVortex/0",
+   "n": [
+    12.0,
+    24.0,
+    48.0
+   ],
+   "errors": [
+    0.01441698,
+    0.002407398,
+    0.0002640479
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 3.188603,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO3",
+   "cells": "hexahedra",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/1",
+   "n": [
+    12.0,
+    24.0,
+    48.0
+   ],
+   "errors": [
+    0.01549079,
+    0.002334692,
+    0.0002931724
+   ],
+   "design": 3.0,
+   "min_order": 2.5,
+   "max_order": null,
+   "order": 2.993411,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO4",
+   "cells": "hexahedra",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 3,
+   "test": "Particles/ParticleSpaceOrder.TracerPathlinesInACompactVortex/1",
+   "n": [
+    12.0,
+    24.0,
+    48.0
+   ],
+   "errors": [
+    0.00704059,
+    0.0003465071,
+    2.467698e-05
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.811648,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "TENO5",
+   "cells": "hexahedra",
+   "error": "max pathline error, tracers in a compact vortex",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleSpaceOrder.TracerPathlinesInACompactVortex/2",
+   "n": [
+    12.0,
+    24.0,
+    48.0
+   ],
+   "errors": [
+    0.006664097,
+    0.0003358321,
+    1.161755e-05
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 4.853363,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "CK45",
+   "cells": "",
+   "error": "max pathline error, tracers in a turning flow",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.TracerPathlinesInATurningFlow/1",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    5.694825e-07,
+    3.685482e-08,
+    2.341311e-09
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 3.976465,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FE",
+   "cells": "",
+   "error": "max pathline error, tracers in a turning flow",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.TracerPathlinesInATurningFlow/0",
+   "n": [
+    80.0,
+    160.0,
+    320.0
+   ],
+   "errors": [
+    0.01278636,
+    0.006147653,
+    0.003010028
+   ],
+   "design": 1.0,
+   "min_order": 0.85,
+   "max_order": null,
+   "order": 1.030259,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RDPK3Sp35",
+   "cells": "",
+   "error": "max pathline error, tracers in a turning flow",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.TracerPathlinesInATurningFlow/2",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    1.099284e-05,
+    1.409338e-06,
+    1.782996e-07
+   ],
+   "design": 3.0,
+   "min_order": 2.85,
+   "max_order": null,
+   "order": 2.982642,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RK4",
+   "cells": "",
+   "error": "max pathline error, tracers in a turning flow",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.TracerPathlinesInATurningFlow/2",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    1.376193e-06,
+    9.076905e-08,
+    5.812422e-09
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 3.964989,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK3",
+   "cells": "",
+   "error": "max pathline error, tracers in a turning flow",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.TracerPathlinesInATurningFlow/1",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    4.398344e-05,
+    5.789638e-06,
+    7.40743e-07
+   ],
+   "design": 3.0,
+   "min_order": 2.85,
+   "max_order": null,
+   "order": 2.966428,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK54",
+   "cells": "",
+   "error": "max pathline error, tracers in a turning flow",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.TracerPathlinesInATurningFlow/0",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    6.537493e-07,
+    4.248651e-08,
+    2.703891e-09
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 3.973896,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RK4",
+   "cells": "",
+   "error": "max position error, Schiller-Naumann step response",
+   "dim": 3,
+   "test": "ParticleOrder.SchillerNaumannResponseToAStepInGasVelocity",
+   "n": [
+    25.0,
+    50.0,
+    100.0
+   ],
+   "errors": [
+    6.686709e-06,
+    3.08833e-07,
+    1.657215e-08
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 4.219995,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK3",
+   "cells": "",
+   "error": "max position error, Stokes settling from rest",
+   "dim": 3,
+   "test": "ParticleOrder.StokesSettlingFromRest",
+   "n": [
+    10.0,
+    20.0,
+    40.0
+   ],
+   "errors": [
+    2.554769e-06,
+    2.649333e-07,
+    2.999685e-08
+   ],
+   "design": 3.0,
+   "min_order": 2.85,
+   "max_order": null,
+   "order": 3.142746,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "CK45",
+   "cells": "",
+   "error": "max position error, drag relaxation near the stiff limit, dt/tau = 1/2 to 1/8",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.DragRelaxationNearTheStiffLimit/1",
+   "n": [
+    100.0,
+    200.0,
+    400.0
+   ],
+   "errors": [
+    1.360431e-08,
+    8.64564e-10,
+    5.44782e-11
+   ],
+   "design": 4.0,
+   "min_order": 3.7,
+   "max_order": null,
+   "order": 3.988222,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FE",
+   "cells": "",
+   "error": "max position error, drag relaxation near the stiff limit, dt/tau = 1/2 to 1/8",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.DragRelaxationNearTheStiffLimit/0",
+   "n": [
+    100.0,
+    200.0,
+    400.0
+   ],
+   "errors": [
+    0.009001752,
+    0.004379981,
+    0.002158056
+   ],
+   "design": 1.0,
+   "min_order": 0.7,
+   "max_order": null,
+   "order": 1.021193,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RDPK3Sp35",
+   "cells": "",
+   "error": "max position error, drag relaxation near the stiff limit, dt/tau = 1/2 to 1/8",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.DragRelaxationNearTheStiffLimit/2",
+   "n": [
+    100.0,
+    200.0,
+    400.0
+   ],
+   "errors": [
+    6.50395e-07,
+    8.230893e-08,
+    1.03511e-08
+   ],
+   "design": 3.0,
+   "min_order": 2.7,
+   "max_order": null,
+   "order": 2.991265,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RK4",
+   "cells": "",
+   "error": "max position error, drag relaxation near the stiff limit, dt/tau = 1/2 to 1/8",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.DragRelaxationNearTheStiffLimit/2",
+   "n": [
+    100.0,
+    200.0,
+    400.0
+   ],
+   "errors": [
+    3.350435e-08,
+    2.146032e-09,
+    1.35719e-10
+   ],
+   "design": 4.0,
+   "min_order": 3.7,
+   "max_order": null,
+   "order": 3.982977,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK3",
+   "cells": "",
+   "error": "max position error, drag relaxation near the stiff limit, dt/tau = 1/2 to 1/8",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.DragRelaxationNearTheStiffLimit/1",
+   "n": [
+    100.0,
+    200.0,
+    400.0
+   ],
+   "errors": [
+    2.671434e-06,
+    3.418748e-07,
+    4.322006e-08
+   ],
+   "design": 3.0,
+   "min_order": 2.7,
+   "max_order": null,
+   "order": 2.983695,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK54",
+   "cells": "",
+   "error": "max position error, drag relaxation near the stiff limit, dt/tau = 1/2 to 1/8",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.DragRelaxationNearTheStiffLimit/0",
+   "n": [
+    100.0,
+    200.0,
+    400.0
+   ],
+   "errors": [
+    1.568299e-08,
+    9.984212e-10,
+    6.296297e-11
+   ],
+   "design": 4.0,
+   "min_order": 3.7,
+   "max_order": null,
+   "order": 3.987073,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "CK45",
+   "cells": "",
+   "error": "max position error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.DragRelaxationInATurningFlow/1",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    4.55763e-07,
+    2.845103e-08,
+    1.775946e-09
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 4.001821,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FE",
+   "cells": "",
+   "error": "max position error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.DragRelaxationInATurningFlow/0",
+   "n": [
+    80.0,
+    160.0,
+    320.0
+   ],
+   "errors": [
+    0.009918159,
+    0.004652957,
+    0.002252923
+   ],
+   "design": 1.0,
+   "min_order": 0.85,
+   "max_order": null,
+   "order": 1.04635,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RDPK3Sp35",
+   "cells": "",
+   "error": "max position error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.DragRelaxationInATurningFlow/2",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    8.680363e-06,
+    1.083449e-06,
+    1.352782e-07
+   ],
+   "design": 3.0,
+   "min_order": 2.85,
+   "max_order": null,
+   "order": 3.001631,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RK4",
+   "cells": "",
+   "error": "max position error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.DragRelaxationInATurningFlow/2",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    1.137137e-06,
+    7.115076e-08,
+    4.442057e-09
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 4.00158,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK3",
+   "cells": "",
+   "error": "max position error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.DragRelaxationInATurningFlow/1",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    3.63658e-05,
+    4.550602e-06,
+    5.681697e-07
+   ],
+   "design": 3.0,
+   "min_order": 2.85,
+   "max_order": null,
+   "order": 3.001664,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK54",
+   "cells": "",
+   "error": "max position error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.DragRelaxationInATurningFlow/0",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    5.26937e-07,
+    3.291128e-08,
+    2.054439e-09
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 4.001766,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RK4, exponential",
+   "cells": "",
+   "error": "max position error, exponential integration, tau = 0.002, dt/tau = 12.5 to 3.1",
+   "dim": 3,
+   "test": "ParticleOrder.ExponentialIntegrationOfRelaxationsStifferThanTheStep",
+   "n": [
+    20.0,
+    40.0,
+    80.0
+   ],
+   "errors": [
+    2.342306e-06,
+    3.519519e-07,
+    4.716614e-08
+   ],
+   "design": 3.0,
+   "min_order": 2.6,
+   "max_order": null,
+   "order": 2.899555,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RK4",
+   "cells": "",
+   "error": "max velocity error, Schiller-Naumann step response",
+   "dim": 3,
+   "test": "ParticleOrder.SchillerNaumannResponseToAStepInGasVelocity",
+   "n": [
+    25.0,
+    50.0,
+    100.0
+   ],
+   "errors": [
+    3.593554e-07,
+    2.01503e-08,
+    1.180936e-09
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 4.092799,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK3",
+   "cells": "",
+   "error": "max velocity error, Stokes settling from rest",
+   "dim": 3,
+   "test": "ParticleOrder.StokesSettlingFromRest",
+   "n": [
+    10.0,
+    20.0,
+    40.0
+   ],
+   "errors": [
+    2.554769e-05,
+    2.649333e-06,
+    2.999685e-07
+   ],
+   "design": 3.0,
+   "min_order": 2.85,
+   "max_order": null,
+   "order": 3.142746,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "CK45",
+   "cells": "",
+   "error": "max velocity error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.DragRelaxationInATurningFlow/1",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    2.856235e-06,
+    1.783165e-07,
+    1.113118e-08
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 4.001762,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "FE",
+   "cells": "",
+   "error": "max velocity error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.DragRelaxationInATurningFlow/0",
+   "n": [
+    80.0,
+    160.0,
+    320.0
+   ],
+   "errors": [
+    0.06269987,
+    0.0294302,
+    0.01425385
+   ],
+   "design": 1.0,
+   "min_order": 0.85,
+   "max_order": null,
+   "order": 1.045946,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RDPK3Sp35",
+   "cells": "",
+   "error": "max velocity error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.DragRelaxationInATurningFlow/2",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    5.428028e-05,
+    6.775875e-06,
+    8.460766e-07
+   ],
+   "design": 3.0,
+   "min_order": 2.85,
+   "max_order": null,
+   "order": 3.001547,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RK4",
+   "cells": "",
+   "error": "max velocity error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.DragRelaxationInATurningFlow/2",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    7.125722e-06,
+    4.459192e-07,
+    2.78412e-08
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 4.001489,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK3",
+   "cells": "",
+   "error": "max velocity error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "Particles/ParticleTimeOrder.DragRelaxationInATurningFlow/1",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    0.0002273508,
+    2.845645e-05,
+    3.553357e-06
+   ],
+   "design": 3.0,
+   "min_order": 2.85,
+   "max_order": null,
+   "order": 3.001501,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "SSPRK54",
+   "cells": "",
+   "error": "max velocity error, drag relaxation, tau = 0.2",
+   "dim": 3,
+   "test": "DISABLED_Verification/ParticleTimeOrder.DragRelaxationInATurningFlow/0",
+   "n": [
+    40.0,
+    80.0,
+    160.0
+   ],
+   "errors": [
+    3.302211e-06,
+    2.062693e-07,
+    1.287665e-08
+   ],
+   "design": 4.0,
+   "min_order": 3.85,
+   "max_order": null,
+   "order": 4.0017,
+   "pass": true
+  },
+  {
+   "section": "particles",
+   "method": "RK4, exponential",
+   "cells": "",
+   "error": "max velocity error, exponential integration, tau = 0.002, dt/tau = 12.5 to 3.1",
+   "dim": 3,
+   "test": "ParticleOrder.ExponentialIntegrationOfRelaxationsStifferThanTheStep",
+   "n": [
+    20.0,
+    40.0,
+    80.0
+   ],
+   "errors": [
+    0.000827102,
+    0.0001532837,
+    2.212997e-05
+   ],
+   "design": 3.0,
+   "min_order": 2.6,
+   "max_order": null,
+   "order": 2.792131,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "MUSCL",
+   "cells": "quadrilaterals",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/0",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.0002224685,
+    5.560553e-05,
+    1.390027e-05
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 2.000116,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO3",
+   "cells": "quadrilaterals",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/1",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    2.047736e-05,
+    1.311572e-06,
+    8.248228e-08
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.991069,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO4",
+   "cells": "quadrilaterals",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "DISABLED_Verification/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/0",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    1.229422e-06,
+    2.012704e-08,
+    3.181969e-10
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 5.983071,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO5",
+   "cells": "quadrilaterals",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/2",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    2.699358e-06,
+    4.565154e-08,
+    7.282022e-10
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 5.970181,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "MUSCL",
+   "cells": "triangles",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/3",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    0.0002129756,
+    5.355196e-05,
+    1.340493e-05
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 1.998175,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO3",
+   "cells": "triangles",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/4",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    6.362037e-06,
+    4.033252e-07,
+    2.529117e-08
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.995238,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO4",
+   "cells": "triangles",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "DISABLED_Verification/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/1",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    5.728373e-07,
+    1.764128e-08,
+    5.494204e-10
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 5.004901,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO5",
+   "cells": "triangles",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 2,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/5",
+   "n": [
+    16.0,
+    32.0,
+    64.0
+   ],
+   "errors": [
+    1.000525e-06,
+    1.65656e-08,
+    2.626272e-10
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 5.979031,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "MUSCL",
+   "cells": "hexahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/0",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    0.0009195821,
+    0.0004189659,
+    0.0002383217
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 1.961081,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO3",
+   "cells": "hexahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/1",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    0.0002658731,
+    5.800678e-05,
+    1.90447e-05
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.871535,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO4",
+   "cells": "hexahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "DISABLED_Verification/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/0",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    6.121593e-05,
+    6.335435e-06,
+    1.200146e-06
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 5.783173,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO5",
+   "cells": "hexahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/2",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    0.0001374424,
+    1.522087e-05,
+    2.949425e-06
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 5.704413,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "MUSCL",
+   "cells": "tetrahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/3",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    0.0007573004,
+    0.0003453858,
+    0.0001960338
+   ],
+   "design": 2.0,
+   "min_order": 1.5,
+   "max_order": null,
+   "order": 1.968753,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO3",
+   "cells": "tetrahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/4",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    7.555912e-05,
+    1.570542e-05,
+    5.060814e-06
+   ],
+   "design": 4.0,
+   "min_order": 3.5,
+   "max_order": null,
+   "order": 3.936563,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO4",
+   "cells": "tetrahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "DISABLED_Verification/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/1",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    1.146334e-05,
+    1.391178e-06,
+    3.133551e-07
+   ],
+   "design": 5.0,
+   "min_order": 4.5,
+   "max_order": null,
+   "order": 5.181306,
+   "pass": true
+  },
+  {
+   "section": "rotating_frame",
+   "method": "TENO5",
+   "cells": "tetrahedra",
+   "error": "mean error of the frame's sources, varying density",
+   "dim": 3,
+   "test": "RotatingFrame/FrameSourceOrder.CentrifugalSourceOfVaryingDensityConvergesAtTheReconstructionsOrder/5",
+   "n": [
+    8.0,
+    12.0,
+    16.0
+   ],
+   "errors": [
+    2.716064e-05,
+    2.769664e-06,
+    5.195135e-07
+   ],
+   "design": 6.0,
+   "min_order": 5.5,
+   "max_order": null,
+   "order": 5.817494,
    "pass": true
   }
  ]

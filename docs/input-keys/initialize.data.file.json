@@ -1,0 +1,16 @@
+{
+ "description": "CSV file: a header of column names, rows of numbers, `#` comments (required)",
+ "dims": [
+  2,
+  3
+ ],
+ "docs": "docs/input.md#initializedata",
+ "required": true,
+ "set_in": [
+  "examples/shock_bubble_2d/input.toml",
+  "examples/vortex_ring_3d/coarse.toml",
+  "examples/vortex_ring_3d/input.toml",
+  "tools/dev/catalog_inputs/2d/profile_files.toml"
+ ],
+ "type": "string"
+}

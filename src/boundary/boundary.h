@@ -12,6 +12,7 @@
 #ifndef BOUNDARY_H
 #define BOUNDARY_H
 
+#include <array>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -21,99 +22,126 @@
 
 #include "common.h"
 #include "inflow.h"
+#include "mixture.h"
 #include "physics.h"
+#include "rotating_frame.h"
 #include "thermo.h"
 
 enum class BoundaryType {
     SYMMETRY,
-    EXTRAPOLATION,
+    OUTLET_EXTRAPOLATION,
     WALL_ADIABATIC,
     WALL_ISOTHERMAL,
     WALL_HEAT_FLUX,
-    UPT,
-    P_OUT,
-    P_OUT_AVERAGE,
+    INLET_STATE,
+    OUTLET_PRESSURE,
     DIRICHLET,
     FARFIELD,
-    NSCBC_OUTLET,
-    NSCBC_INLET,
-    STAGNATION_INLET,
+    INLET_STAGNATION,
+    INLET_MASS_FLOW,
     PARTITION,
 };
 
 static const std::unordered_map<std::string, BoundaryType> BOUNDARY_TYPES = {
     {"symmetry", BoundaryType::SYMMETRY},
-    {"extrapolation", BoundaryType::EXTRAPOLATION},
+    {"outlet_extrapolation", BoundaryType::OUTLET_EXTRAPOLATION},
     {"wall_adiabatic", BoundaryType::WALL_ADIABATIC},
     {"wall_isothermal", BoundaryType::WALL_ISOTHERMAL},
     {"wall_heat_flux", BoundaryType::WALL_HEAT_FLUX},
-    {"upt", BoundaryType::UPT},
-    {"p_out", BoundaryType::P_OUT},
-    {"p_out_average", BoundaryType::P_OUT_AVERAGE},
+    {"inlet_state", BoundaryType::INLET_STATE},
+    {"outlet_pressure", BoundaryType::OUTLET_PRESSURE},
     {"dirichlet", BoundaryType::DIRICHLET},
     {"farfield", BoundaryType::FARFIELD},
-    {"nscbc_outlet", BoundaryType::NSCBC_OUTLET},
-    {"nscbc_inlet", BoundaryType::NSCBC_INLET},
-    {"stagnation_inlet", BoundaryType::STAGNATION_INLET}
+    {"inlet_stagnation", BoundaryType::INLET_STAGNATION},
+    {"inlet_mass_flow", BoundaryType::INLET_MASS_FLOW}
 };
 
 static const std::unordered_map<BoundaryType, std::string> BOUNDARY_NAMES = {
     {BoundaryType::SYMMETRY, "symmetry"},
-    {BoundaryType::EXTRAPOLATION, "extrapolation"},
+    {BoundaryType::OUTLET_EXTRAPOLATION, "outlet_extrapolation"},
     {BoundaryType::WALL_ADIABATIC, "wall_adiabatic"},
     {BoundaryType::WALL_ISOTHERMAL, "wall_isothermal"},
     {BoundaryType::WALL_HEAT_FLUX, "wall_heat_flux"},
-    {BoundaryType::UPT, "upt"},
-    {BoundaryType::P_OUT, "p_out"},
-    {BoundaryType::P_OUT_AVERAGE, "p_out_average"},
+    {BoundaryType::INLET_STATE, "inlet_state"},
+    {BoundaryType::OUTLET_PRESSURE, "outlet_pressure"},
     {BoundaryType::DIRICHLET, "dirichlet"},
     {BoundaryType::FARFIELD, "farfield"},
-    {BoundaryType::NSCBC_OUTLET, "nscbc_outlet"},
-    {BoundaryType::NSCBC_INLET, "nscbc_inlet"},
-    {BoundaryType::STAGNATION_INLET, "stagnation_inlet"},
+    {BoundaryType::INLET_STAGNATION, "inlet_stagnation"},
+    {BoundaryType::INLET_MASS_FLOW, "inlet_mass_flow"},
     {BoundaryType::PARTITION, "partition"}
 };
 
 /**
- * @brief Device-copyable boundary condition.
+ * @brief Device-copyable boundary condition: a subtype and its options.
  *
  * Every boundary condition is imposed weakly through a ghost state that is
  * passed to the Riemann solver (and used for gradient reconstruction).
  * The meaning of data depends on type:
- * - UPT: data = W = [rho, u, p] of the inflow state
+ * - INLET_STATE: data = W = [rho, u, p] of the inflow state; with NSCBC the
+ *   target state, whose velocity is per face (BoundaryData::char_target), and
+ *   with FACE_T or FACE_RHO its temperature or density (BoundaryData::char_thermo)
  * - FARFIELD: data = W = [rho, u, p] of the free stream
  * - PARTITION: faces towards cells of other ranks, at the edge of the halo. The
  *   interior state is copied; nothing an owned cell uses depends on it.
- * - P_OUT: data[N_DIM + 1] = back pressure
- * - P_OUT_AVERAGE: data[N_DIM + 1] = target area-averaged pressure; data[0] =
- *   current pressure shift (target minus the average of the adjacent cells),
- *   updated every stage
+ * - OUTLET_PRESSURE: data[N_DIM + 1] = back pressure (with AVERAGE the target
+ *   area-averaged pressure, and data[0] = current pressure shift: target minus
+ *   the average of the adjacent cells, updated every stage)
  * - walls: data[1..N_DIM] = wall velocity; WALL_ISOTHERMAL: data[0] = wall
  *   temperature; WALL_HEAT_FLUX: data[N_DIM + 1] = heat flux into the fluid.
  *   Gas mixtures' walls are non-catalytic (zero species diffusive flux)
  * - DIRICHLET: unused; the exterior state is set per face (BoundaryData::face_state)
- * - NSCBC_OUTLET: data[N_DIM + 1] = target pressure
- * - NSCBC_INLET: data = [rho, -, p] of the target state; the target velocity
- *   is per face (BoundaryData::char_target)
- * - STAGNATION_INLET: data = [T0, flow direction (zero: along the inward
+ * - INLET_STAGNATION: data = [T0, flow direction (zero: along the inward
  *   normal), p0]
+ * - INLET_MASS_FLOW: data = [T, flow direction (as INLET_STAGNATION), mass
+ *   flux rho u . -n]; its faces' flux is the physical flux of the ghost state
+ *   (without NSCBC)
  *
- * Characteristic conditions (NSCBC_*) also use relax, indexed by Relax. Their
- * exterior state for the Riemann solver is BoundaryData::characteristic_W;
- * ghosts elsewhere are EXTRAPOLATION's (docs/design/nscbc.md).
+ * Characteristic conditions (option NSCBC) also use relax, indexed by Relax.
+ * Their exterior state for the Riemann solver is BoundaryData::characteristic_W;
+ * ghosts elsewhere are OUTLET_EXTRAPOLATION's (docs/design/nscbc.md).
  */
 struct BoundaryCondition {
     /** @brief Entries of relax: relaxation rates over the sound speed are sigma / L (1/length). */
     enum Relax : uint8_t {
         ACOUSTIC = 0,  // sigma / L of the incoming acoustic wave
-        TEMPERATURE,   // NSCBC_INLET: sigma_T / L, negative to impose T exactly
-        TANGENTIAL,    // NSCBC_INLET: sigma_t / L, negative to impose the tangential velocity exactly
+        TEMPERATURE,   // inlets: sigma_T / L, negative to impose T exactly
+        TANGENTIAL,    // inlets: sigma_t / L, negative to impose the tangential velocity exactly
         BETA,          // transverse relaxation in [0, 1], negative for the local Mach number
-        T_TARGET,      // NSCBC_INLET: target temperature
+        T_TARGET,      // inlets: target temperature
         N_RELAX
     };
 
-    BoundaryType type = BoundaryType::EXTRAPOLATION;
+    /** @brief Options, as bits of options: each composes with the subtypes that take it. */
+    enum Option : uint8_t {
+        NSCBC = 1,    // characteristic (non-reflecting) treatment: the inlets, OUTLET_PRESSURE
+        AVERAGE = 2,  // OUTLET_PRESSURE: the area-averaged pressure is the target
+        FACE_T = 4,   // INLET_STATE with NSCBC: the target temperature is per face (BoundaryData::char_thermo)
+        FACE_RHO = 8, // INLET_STATE with NSCBC: the target density is per face (BoundaryData::char_thermo)
+    };
+
+    /**
+     * @brief The ghost state's case, from type and options (set_dispatch): one
+     *        case per variant, so that the device switch of ghost_W is no larger
+     *        than one over the types alone.
+     */
+    enum class Dispatch : uint8_t {
+        SYMMETRY,
+        TRANSMISSIVE,
+        WALL_ADIABATIC,
+        WALL_ISOTHERMAL,
+        WALL_HEAT_FLUX,
+        STATE,
+        PRESSURE,
+        PRESSURE_AVERAGE,
+        DIRICHLET,
+        FARFIELD,
+        STAGNATION,
+        MASS_FLOW,
+    };
+
+    BoundaryType type = BoundaryType::OUTLET_EXTRAPOLATION;
+    uint8_t options = 0;
+    Dispatch dispatch = Dispatch::TRANSMISSIVE;
     rtype data[N_DIM + 2] = {};
     rtype relax[N_RELAX] = {};
     bool modeled = false;  // walls: a wall model gives the viscous flux, and the ghost is a slip wall's
@@ -126,32 +154,48 @@ struct BoundaryCondition {
 
     KOKKOS_INLINE_FUNCTION
     bool is_characteristic() const {
-        return type == BoundaryType::NSCBC_OUTLET || type == BoundaryType::NSCBC_INLET;
+        return options & NSCBC;
     }
+
+    KOKKOS_INLINE_FUNCTION
+    bool has(const Option option) const { return options & option; }
 
     /** @brief Whether inflow through the boundary carries the condition's own composition (bc_Y). */
     KOKKOS_INLINE_FUNCTION
     bool prescribes_composition() const {
-        return type == BoundaryType::UPT || type == BoundaryType::NSCBC_INLET || type == BoundaryType::STAGNATION_INLET;
+        return type == BoundaryType::INLET_STATE || type == BoundaryType::INLET_STAGNATION ||
+               type == BoundaryType::INLET_MASS_FLOW;
     }
+
+    /**
+     * @brief Whether the face flux is the physical flux of the ghost state
+     *        alone (not a Riemann flux with the interior state), so that the
+     *        ghost's mass flux is the face's exactly.
+     */
+    KOKKOS_INLINE_FUNCTION
+    bool flux_of_ghost() const { return type == BoundaryType::INLET_MASS_FLOW && !is_characteristic(); }
 
     /** @brief Whether the ghost state is a value at the face (not a mirror of the cell) for gradients. */
     KOKKOS_INLINE_FUNCTION
     bool ghost_at_face() const {
-        return type == BoundaryType::DIRICHLET || type == BoundaryType::UPT || type == BoundaryType::FARFIELD ||
-               type == BoundaryType::STAGNATION_INLET;
+        if (is_characteristic()) return false;
+        return type == BoundaryType::DIRICHLET || type == BoundaryType::INLET_STATE || type == BoundaryType::FARFIELD ||
+               type == BoundaryType::INLET_STAGNATION || type == BoundaryType::INLET_MASS_FLOW;
     }
 
     /** @brief Whether the exterior state is transmissive away from the Riemann solver (image faces). */
     KOKKOS_INLINE_FUNCTION
     bool is_transmissive() const {
-        return type == BoundaryType::EXTRAPOLATION || is_characteristic();
+        return type == BoundaryType::OUTLET_EXTRAPOLATION || is_characteristic();
     }
 
     /**
      * @brief Parse a [[boundaries]] table entry.
      */
     static BoundaryCondition from_input(const Input & input, const Euler & physics);
+
+    /** @brief Set dispatch from type and options; call after changing either. */
+    void set_dispatch();
 
     /**
      * @brief Ghost state W_g = [rho, u, p] given the interior state W_i.
@@ -171,18 +215,15 @@ struct BoundaryCondition {
         constexpr uint8_t E = N_DIM + 1;
         for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = W_i[i];
         const rtype u_n = dot<N_DIM>(W_i + 1, n);
-        switch (type) {
-            case BoundaryType::EXTRAPOLATION:
-            case BoundaryType::NSCBC_OUTLET:
-            case BoundaryType::NSCBC_INLET:
-            case BoundaryType::PARTITION:
+        switch (dispatch) {
+            case Dispatch::TRANSMISSIVE:
                 break;
-            case BoundaryType::WALL_ADIABATIC:
-            case BoundaryType::WALL_ISOTHERMAL:
-            case BoundaryType::WALL_HEAT_FLUX:
+            case Dispatch::WALL_ADIABATIC:
+            case Dispatch::WALL_ISOTHERMAL:
+            case Dispatch::WALL_HEAT_FLUX:
                 if (viscous && !modeled) {
                     FOR_I_DIM W_g[1 + i] = 2.0_r * data[1 + i] - W_i[1 + i];
-                    if (type == BoundaryType::WALL_ISOTHERMAL && wall_temperature) {
+                    if (dispatch == Dispatch::WALL_ISOTHERMAL && wall_temperature) {
                         const rtype T_i = W_i[E] / (W_i[0] * R);
                         const rtype T_g = Kokkos::fmax(2.0_r * data[0] - T_i, 0.1_r * data[0]);
                         W_g[0] = W_i[E] / (R * T_g);
@@ -190,20 +231,24 @@ struct BoundaryCondition {
                     break;
                 }
                 [[fallthrough]];
-            case BoundaryType::SYMMETRY:
+            case Dispatch::SYMMETRY:
                 FOR_I_DIM W_g[1 + i] = W_i[1 + i] - 2.0_r * u_n * n[i];
                 break;
-            case BoundaryType::UPT:
+            case Dispatch::STATE:
                 for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = data[i];
                 break;
-            case BoundaryType::STAGNATION_INLET:
+            case Dispatch::STAGNATION:
                 inflow::perfect_stagnation_state(double(gamma), double(R), double(data[0]), double(data[E]), data + 1,
                                                  W_i, n, W_g);
                 break;
-            case BoundaryType::DIRICHLET:
+            case Dispatch::MASS_FLOW:
+                inflow::mass_flow_state(double(gamma), double(R), double(data[0]), double(data[E]), data + 1, W_i, n,
+                                        W_g);
+                break;
+            case Dispatch::DIRICHLET:
                 // Handled per face by BoundaryData
                 break;
-            case BoundaryType::FARFIELD: {
+            case Dispatch::FARFIELD: {
                 // Characteristic far field: the outgoing Riemann invariant comes from
                 // the interior, the incoming one from the free stream, and entropy and
                 // tangential velocity from the upwind side
@@ -228,7 +273,7 @@ struct BoundaryCondition {
                 W_g[E] = W_g[0] * a_b * a_b / gamma;
                 break;
             }
-            case BoundaryType::P_OUT: {
+            case Dispatch::PRESSURE: {
                 const rtype a = Kokkos::sqrt(gamma * W_i[E] / W_i[0]);
                 if (u_n < a) {
                     // Subsonic: impose pressure, keep temperature
@@ -237,7 +282,7 @@ struct BoundaryCondition {
                 }
                 break;
             }
-            case BoundaryType::P_OUT_AVERAGE: {
+            case Dispatch::PRESSURE_AVERAGE: {
                 const rtype a = Kokkos::sqrt(gamma * W_i[E] / W_i[0]);
                 if (u_n < a) {
                     // Subsonic: shift the local pressure so the boundary average
@@ -264,11 +309,21 @@ struct BoundaryComposition {
  */
 struct BoundaryData {
     Kokkos::View<int32_t *> face_bc;          // Index into bcs, -1 for interior faces
-    Kokkos::View<int32_t *> face_image;       // Transmissive faces: interior image cell, else -1
-    Kokkos::View<int32_t *> face_image_face;  // Face of the image cell matching the translated face, else -1
-    Kokkos::View<uint8_t *> face_image_side;  // Side of face_image_face belonging to the image cell
-    Kokkos::View<uint8_t *> face_image_flip;  // 2D: whether the image face runs opposite to the boundary face
-    Kokkos::View<uint8_t **> face_image_quad; // 3D: quadrature point of the image face matching each point
+    // Transmissive faces: their row in the image_* tables, else -1 (read through face_image* below)
+    Kokkos::View<int32_t *> image_rows;
+    Kokkos::View<int32_t *> image_cells;   // Interior image cell
+    Kokkos::View<int32_t *> image_faces;   // Face of the image cell matching the translated face, else -1
+    Kokkos::View<uint8_t *> image_sides;   // Side of image_faces belonging to the image cell
+    Kokkos::View<uint8_t *> image_flips;   // 2D: whether the image face runs opposite to the boundary face
+    Kokkos::View<uint8_t **> image_quads;  // 3D: quadrature point of the image face matching each point
+    // Offset moving the image face (or the translated face, in the image cell's frame) onto the boundary face
+    Kokkos::View<rtype *[N_DIM]> image_offsets;
+    // Vertex neighbors of each cell beyond extrapolation boundaries with image
+    // faces: cells translated outward by their image offsets, as the cell would
+    // see them in a flow continued unchanged across the boundary (empty without)
+    Kokkos::View<uint32_t *> image_neighbor_offsets;   // CSR over cells of image_neighbors
+    Kokkos::View<uint32_t *> image_neighbors;
+    Kokkos::View<rtype *[N_DIM]> image_neighbor_shift;  // Offset from each one's centroid to its position
     Kokkos::View<int32_t *> face_state_index; // Dirichlet faces: index into face_state, else -1
     Kokkos::View<rtype *[N_DIM + 2]> face_state; // Exterior W of Dirichlet faces
     Kokkos::View<int32_t *> face_char;           // Characteristic faces: index into char_*, else -1
@@ -278,6 +333,8 @@ struct BoundaryData {
     Kokkos::View<rtype *[2]> char_state;         // [p, u_n] of the face, whose p - rho c u_n is the incoming acoustic wave
     Kokkos::View<rtype *[N_DIM]> char_target;    // Inlets: target velocity of the face at the current stage
     Kokkos::View<rtype *[N_DIM]> char_target_next;  // Inlets: target velocity at the end of the step, for d(w-)/dt
+    // Inlets with FACE_T or FACE_RHO: the face's target temperature or density at the current stage (empty without)
+    Kokkos::View<rtype *> char_thermo;
     Kokkos::View<uint32_t *> char_offsets;       // CSR of char_neighbors
     Kokkos::View<uint32_t *> char_neighbors;     // Characteristic faces of the same orientation sharing an edge (3D) or node (2D)
     Kokkos::View<rtype *[N_DIM]> char_neighbor_dx;  // Center of each neighbor relative to the face, across periodic seams too
@@ -292,17 +349,55 @@ struct BoundaryData {
     bool mixture = false;
     Euler gas;
     rtype gravity[N_DIM] = {};
+    RotatingFrame frame;  // walls and symmetry planes continue its centrifugal pressure gradient
     // Gas mixtures: per condition, the mass fractions and [gamma, e0] of a
-    // prescribed state (UPT); empty for a single gas
+    // prescribed state (INLET_STATE); empty for a single gas
     Kokkos::View<rtype **, Kokkos::LayoutRight> bc_Y;
     Kokkos::View<rtype *[2]> bc_thermo;
-    chemistry::ThermoTable<> thermo;  // Gas mixtures: species thermodynamics
+    Mixture mixture_gas;  // Gas mixtures: their thermodynamics (species or a flamelet table)
+
+    /** @brief Transmissive face i_face's interior image cell, else -1. */
+    KOKKOS_INLINE_FUNCTION
+    int32_t face_image(const uint32_t i_face) const {
+        const int32_t k = image_rows(i_face);
+        return k < 0 ? -1 : image_cells(k);
+    }
+    /** @brief The face of the image cell matching the translated face i_face, else -1. */
+    KOKKOS_INLINE_FUNCTION
+    int32_t face_image_face(const uint32_t i_face) const {
+        const int32_t k = image_rows(i_face);
+        return k < 0 ? -1 : image_faces(k);
+    }
+    // The image face's side, orientation and points, of a face with an image face (face_image_face(i_face) >= 0)
+    /** @brief The side of face_image_face(i_face) belonging to the image cell. */
+    KOKKOS_INLINE_FUNCTION
+    uint8_t face_image_side(const uint32_t i_face) const { return image_sides(image_rows(i_face)); }
+    /** @brief 2D: whether the image face of i_face runs opposite to it. */
+    KOKKOS_INLINE_FUNCTION
+    uint8_t face_image_flip(const uint32_t i_face) const { return image_flips(image_rows(i_face)); }
+    /** @brief 3D: the quadrature point of the image face of i_face matching its point q. */
+    KOKKOS_INLINE_FUNCTION
+    uint8_t face_image_quad(const uint32_t i_face, const uint8_t q) const { return image_quads(image_rows(i_face), q); }
+    /** @brief Component i of the offset moving the image face of i_face onto it (zero without one). */
+    KOKKOS_INLINE_FUNCTION
+    rtype face_image_offset(const uint32_t i_face, const uint8_t i) const {
+        const int32_t k = image_rows(i_face);
+        return k < 0 ? 0.0_r : image_offsets(k, i);
+    }
+
+    /** @brief The image of each face, on the host: face_image, face_image_face, face_image_side, face_image_offset. */
+    struct HostImages {
+        std::vector<int32_t> cell, face;
+        std::vector<uint8_t> side;
+        std::vector<std::array<rtype, N_DIM>> offset;
+    };
+    HostImages host_images() const;
 
     /**
      * @brief Whether scalar j (the mass fractions, then [gamma, e0]) beyond
      *        a face of condition i_bc is prescribed, and its value: the
      *        composition of inlets other than characteristic ones, whose
-     *        stencils mirror the interior, and the surrogates of upt.
+     *        stencils mirror the interior, and the surrogates of inlet_state.
      */
     KOKKOS_INLINE_FUNCTION
     bool prescribed_scalar(const int32_t i_bc, const uint32_t j, const uint32_t n_species, rtype & value) const {
@@ -312,7 +407,7 @@ struct BoundaryData {
             value = bc_Y(i_bc, j);
             return true;
         }
-        if (bc.type != BoundaryType::UPT) return false;
+        if (bc.type != BoundaryType::INLET_STATE && bc.type != BoundaryType::INLET_MASS_FLOW) return false;
         value = bc_thermo(i_bc, j - n_species);
         return true;
     }
@@ -320,27 +415,59 @@ struct BoundaryData {
     /** @brief Whether condition i_bc is a mixture inlet whose state follows from the interior's. */
     KOKKOS_INLINE_FUNCTION
     bool mixture_inflow(const int32_t i_bc) const {
-        return mixture && bcs(i_bc).type == BoundaryType::STAGNATION_INLET;
+        return mixture && !bcs(i_bc).is_characteristic() &&
+               (bcs(i_bc).type == BoundaryType::INLET_STAGNATION || bcs(i_bc).type == BoundaryType::INLET_MASS_FLOW);
+    }
+
+    /** @brief Gas constant of the gas condition i_bc admits (stagnation and mass-flow inlets). */
+    KOKKOS_INLINE_FUNCTION
+    double inflow_gas_constant(const int32_t i_bc) const {
+        return mixture ? mixture_gas.gas_constant(BoundaryComposition{bc_Y, i_bc}) : double(R);
+    }
+
+    /**
+     * @brief Temperature T and pressure p of the inflow of a stagnation inlet
+     *        i_bc at speed V (squared), on the isentrope through its (T0, p0)
+     *        with the gas constant R_b of its gas.
+     */
+    KOKKOS_INLINE_FUNCTION
+    void stagnation_at_speed(const int32_t i_bc, const double R_b, const double V2, double & T, double & p) const {
+        constexpr uint8_t E = N_DIM + 1;
+        const BoundaryCondition & bc = bcs(i_bc);
+        if (mixture) {
+            const inflow::ThermallyPerfectGas<Mixture, BoundaryComposition> isentrope{mixture_gas, {bc_Y, i_bc}, R_b};
+            inflow::isentrope_at_speed(isentrope, double(bc.data[0]), double(bc.data[E]), V2, T, p);
+        } else {
+            inflow::isentrope_at_speed(inflow::PerfectGas{double(gamma), R_b}, double(bc.data[0]), double(bc.data[E]),
+                                       V2, T, p);
+        }
     }
 
     /**
      * @brief Ghost W_g and its [gamma, e0] th_g of a mixture inlet (see
      *        mixture_inflow) at its composition, the thermally perfect
      *        counterpart of BoundaryCondition::ghost_W; bc_thermo holds the
-     *        surrogates at the stagnation temperature.
+     *        surrogates at the stagnation (or the mass-flow inlet's) temperature.
      */
     KOKKOS_INLINE_FUNCTION
     void mixture_inflow_W(const int32_t i_bc, const rtype * W_i, const rtype * n, rtype * W_g, rtype * th_g) const {
         constexpr uint8_t E = N_DIM + 1;
         const BoundaryCondition & bc = bcs(i_bc);
         const BoundaryComposition y{bc_Y, i_bc};
-        const double R_b = thermo.gas_constant(y);
+        const double R_b = mixture_gas.gas_constant(y);
+        if (bc.type == BoundaryType::INLET_MASS_FLOW) {
+            inflow::mass_flow_state(double(bc_thermo(i_bc, 0)), R_b, double(bc.data[0]), double(bc.data[E]), bc.data + 1,
+                                    W_i, n, W_g);
+            th_g[0] = bc_thermo(i_bc, 0);
+            th_g[1] = bc_thermo(i_bc, 1);
+            return;
+        }
         double T_b;
-        const inflow::ThermallyPerfectGas<chemistry::ThermoTable<>, BoundaryComposition> isentrope{thermo, y, R_b};
+        const inflow::ThermallyPerfectGas<Mixture, BoundaryComposition> isentrope{mixture_gas, y, R_b};
         inflow::stagnation_state(isentrope, double(bc_thermo(i_bc, 0)), double(bc.data[0]), double(bc.data[E]),
                                  bc.data + 1, W_i, n, W_g, T_b);
         double e, cv;
-        thermo.e_cv(T_b, y, e, cv);
+        mixture_gas.e_cv(T_b, y, e, cv);
         th_g[0] = static_cast<rtype>((cv + R_b) / cv);
         th_g[1] = static_cast<rtype>(e - cv * T_b);
     }
@@ -349,16 +476,16 @@ struct BoundaryData {
      * @brief Exterior state of a gas mixture on boundary face i_face: W as in
      *        exterior_W (with the interior gamma for subsonic checks), and the
      *        exterior thermodynamic surrogates [gamma, e0]: the image's for
-     *        transmissive faces, the prescribed state's for UPT, else the
+     *        transmissive faces, the prescribed state's for INLET_STATE, else the
      *        interior's.
      * @param th_i Interior [gamma, e0].
      * @param face_thermo Face [gamma, e0], indexed (face, quadrature point, side, 0/1).
      * @param cell_thermo Cell [gamma, e0] by cell, as columns (cell, 0/1).
      */
-    template <typename T_W, typename T_F, typename T_FT, typename T_CT>
+    template <typename T_F, typename T_FT, typename T_CT>
     KOKKOS_INLINE_FUNCTION
     void exterior_mixture(const uint32_t i_face, const uint8_t i_quad, const uint8_t n_quad, const rtype * W_i,
-                          const rtype * th_i, const rtype * n, const T_W & W_cells, const T_F & face_solution,
+                          const rtype * th_i, const rtype * n, const T_F & face_solution,
                           const T_FT & face_thermo, const T_CT & cell_thermo, rtype * W_g, rtype * th_g) const {
         const int32_t i_bc = face_bc(i_face);
         const BoundaryCondition & bc = bcs(i_bc);
@@ -381,14 +508,14 @@ struct BoundaryData {
             th_t[0] = face_thermo(image_face, q, side, 0);
             th_t[1] = face_thermo(image_face, q, side, 1);
         } else if (image >= 0) {
-            for (uint8_t i = 0; i < N_DIM + 2; i++) W_t[i] = W_cells(image, i);
+            for (uint8_t i = 0; i < N_DIM + 2; i++) W_t[i] = face_solution(i_face, i_quad, 1, i);
             th_t[0] = cell_thermo(image, 0);
             th_t[1] = cell_thermo(image, 1);
         } else if (mixture_inflow(i_bc)) {
             mixture_inflow_W(i_bc, W_i, n, W_t, th_t);
         } else {
             bc.ghost_W(W_i, n, th_i[0], R, viscous, W_t, false);
-            if (bc.type == BoundaryType::UPT) {
+            if (bc.type == BoundaryType::INLET_STATE && !characteristic) {
                 th_t[0] = bc_thermo(i_bc, 0);
                 th_t[1] = bc_thermo(i_bc, 1);
             } else {
@@ -399,7 +526,16 @@ struct BoundaryData {
         if (!characteristic) return;
         const GhostEntropy entropy = characteristic_W(i_face, W_i, W_e, n, th_i[0], W_g);
         const rtype * th_src = (entropy == GhostEntropy::INTERIOR) ? th_i : th_e;
-        if (entropy == GhostEntropy::TARGET) {
+        if (entropy == GhostEntropy::TARGET && bc.type == BoundaryType::INLET_STAGNATION) {
+            // At the temperature of the ghost's speed
+            const BoundaryComposition y{bc_Y, i_bc};
+            const double R_b = mixture_gas.gas_constant(y);
+            const double T_g = double(W_g[N_DIM + 1]) / (double(W_g[0]) * R_b);
+            double e, cv;
+            mixture_gas.e_cv(T_g, y, e, cv);
+            th_g[0] = static_cast<rtype>((cv + R_b) / cv);
+            th_g[1] = static_cast<rtype>(e - cv * T_g);
+        } else if (entropy == GhostEntropy::TARGET) {
             th_g[0] = bc_thermo(i_bc, 0);
             th_g[1] = bc_thermo(i_bc, 1);
         } else {
@@ -413,32 +549,45 @@ struct BoundaryData {
      *
      * Transmissive faces take the reconstructed state on their image face: the
      * face of the interior cell found by translating the exterior neighbor inward
-     * along the face normal. This matches what interior faces see for a solution
-     * that does not vary normal to the boundary, at any reconstruction order. A
+     * along the face normal, or without one the image cell's reconstruction at
+     * the translated quadrature point (side 1 of the face, from
+     * FaceReconstruction::image_point_values). This matches what interior faces
+     * see for a solution that does not vary normal to the boundary, at any
+     * reconstruction order. A
      * zero-gradient copy of the face's own interior state instead feeds the
      * boundary cell back to itself at inflow boundaries; on triangles, whose
      * centroids are offset from the face, that creates an O(1) mass imbalance
      * at moving shocks and wrong shock speeds along the boundary.
      */
-    template <typename T_W, typename T_F>
+    template <typename T_F>
     KOKKOS_INLINE_FUNCTION
     void exterior_W(const uint32_t i_face, const uint8_t i_quad, const uint8_t n_quad,
-                    const rtype * W_i, const rtype * n, const T_W & W_cells, const T_F & face_solution,
+                    const rtype * W_i, const rtype * n, const T_F & face_solution,
                     rtype * W_g) const {
         if (bcs(face_bc(i_face)).is_characteristic()) {
             rtype W_e[N_DIM + 2];
-            transmissive_W(i_face, i_quad, n_quad, W_i, n, W_cells, face_solution, W_e);
+            transmissive_W(i_face, i_quad, n_quad, W_i, n, face_solution, W_e);
             characteristic_W(i_face, W_i, W_e, n, gamma, W_g);
             return;
         }
-        transmissive_W(i_face, i_quad, n_quad, W_i, n, W_cells, face_solution, W_g);
+        transmissive_W(i_face, i_quad, n_quad, W_i, n, face_solution, W_g);
+    }
+
+    /**
+     * @brief Whether gradient stencils continue across boundary face i_face
+     *        through image_neighbors rather than through a ghost state.
+     */
+    KOKKOS_INLINE_FUNCTION
+    bool image_stencil(const uint32_t i_face) const {
+        return image_neighbor_offsets.extent(0) > 0 && face_image_face(i_face) >= 0 &&
+               bcs(face_bc(i_face)).type == BoundaryType::OUTLET_EXTRAPOLATION;
     }
 
     /** @brief Exterior state of exterior_W before the characteristic treatment. */
-    template <typename T_W, typename T_F>
+    template <typename T_F>
     KOKKOS_INLINE_FUNCTION
     void transmissive_W(const uint32_t i_face, const uint8_t i_quad, const uint8_t n_quad,
-                        const rtype * W_i, const rtype * n, const T_W & W_cells, const T_F & face_solution,
+                        const rtype * W_i, const rtype * n, const T_F & face_solution,
                         rtype * W_g) const {
         const int32_t image_face = face_image_face(i_face);
         const int32_t image = face_image(i_face);
@@ -453,10 +602,28 @@ struct BoundaryData {
                 W_g[i] = face_solution(image_face, q, face_image_side(i_face), i);
             }
         } else if (image >= 0) {
-            for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = W_cells(image, i);
+            for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = face_solution(i_face, i_quad, 1, i);
         } else {
             ghost_W(i_face, W_i, n, W_g, true);
         }
+    }
+
+    /** @brief Target density of characteristic inlet_state face k: the condition's, or from the face's own. */
+    KOKKOS_INLINE_FUNCTION
+    rtype target_rho(const BoundaryCondition & bc, const int32_t k) const {
+        using C = BoundaryCondition;
+        if (bc.has(C::FACE_RHO)) return char_thermo(k);
+        if (bc.has(C::FACE_T)) return bc.data[0] * bc.relax[C::T_TARGET] / char_thermo(k);
+        return bc.data[0];
+    }
+
+    /** @brief Target temperature of characteristic inlet_state face k, as target_rho. */
+    KOKKOS_INLINE_FUNCTION
+    rtype target_T(const BoundaryCondition & bc, const int32_t k) const {
+        using C = BoundaryCondition;
+        if (bc.has(C::FACE_T)) return char_thermo(k);
+        if (bc.has(C::FACE_RHO)) return bc.data[0] * bc.relax[C::T_TARGET] / char_thermo(k);
+        return bc.relax[C::T_TARGET];
     }
 
     /** @brief Where the entropy of a characteristic ghost state comes from. */
@@ -469,7 +636,8 @@ struct BoundaryData {
      *        face (from char_state, advanced by the LODI relation each step), and
      *        the incoming convective waves of the transmissive state W_e;
      *        inlets relax their temperature and tangential velocity toward the
-     *        target.
+     *        target. Stagnation and mass-flow inlets impose the flow direction
+     *        and the temperature of the ghost's speed (from T0) or their own.
      * @param gamma_l Ratio of specific heats of W_l.
      * @return The source of the ghost's entropy (and composition): the
      *         interior (outflow), W_e (backflow at outlets) or the target
@@ -482,7 +650,7 @@ struct BoundaryData {
         constexpr uint8_t E = N_DIM + 1;
         const BoundaryCondition & bc = bcs(face_bc(i_face));
         const int32_t k = face_char(i_face);
-        const bool inlet = bc.type == BoundaryType::NSCBC_INLET;
+        const bool inlet = bc.prescribes_composition();
         const rtype rho = W_l[0], p = W_l[E];
         const rtype c2 = gamma_l * p / rho;
         const rtype c = Kokkos::sqrt(c2);
@@ -491,8 +659,8 @@ struct BoundaryData {
             for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = W_l[i];
             return GhostEntropy::INTERIOR;
         }
-        if (inlet && u_n <= -c) {
-            W_g[0] = bc.data[0];
+        if (bc.type == BoundaryType::INLET_STATE && u_n <= -c) {
+            W_g[0] = target_rho(bc, k);
             FOR_I_DIM W_g[1 + i] = char_target(k, i);
             W_g[E] = bc.data[E];
             return GhostEntropy::TARGET;
@@ -516,9 +684,23 @@ struct BoundaryData {
             FOR_I_DIM W_g[1 + i] = W_e[1 + i] + (u_n_g - u_n_e) * n[i];
             return GhostEntropy::EXTERIOR;
         }
+        if (bc.type != BoundaryType::INLET_STATE) {
+            // Along the inlet's direction at the ghost's normal velocity, at its temperature
+            const int32_t i_bc = face_bc(i_face);
+            rtype dir[N_DIM], d2 = 0.0_r;
+            FOR_I_DIM d2 += bc.data[1 + i] * bc.data[1 + i];
+            FOR_I_DIM dir[i] = (d2 > 0.0_r) ? bc.data[1 + i] : -n[i];
+            const rtype V = u_n_g / Kokkos::fmin(dot<N_DIM>(dir, n), -1e-6_r);
+            const double R_b = inflow_gas_constant(i_bc);
+            double T_g = double(bc.data[0]), p_s;
+            if (bc.type == BoundaryType::INLET_STAGNATION) stagnation_at_speed(i_bc, R_b, double(V * V), T_g, p_s);
+            W_g[0] = static_cast<rtype>(double(p_g) / (R_b * T_g));
+            FOR_I_DIM W_g[1 + i] = V * dir[i];
+            return GhostEntropy::TARGET;
+        }
         // Inflow: temperature and tangential velocity relax toward the target, at the target's gas constant
-        const rtype T_t = bc.relax[Relax::T_TARGET];
-        const rtype R_t = bc.data[E] / (bc.data[0] * T_t);
+        const rtype R_t = bc.data[E] / (bc.data[0] * bc.relax[Relax::T_TARGET]);
+        const rtype T_t = target_T(bc, k);
         const rtype hc_u = char_depth(k) * c / (-u_n);
         const rtype a_T = (bc.relax[Relax::TEMPERATURE] < 0.0_r)
                               ? 1.0_r : Kokkos::fmin(1.0_r, hc_u * bc.relax[Relax::TEMPERATURE]);
@@ -540,25 +722,35 @@ struct BoundaryData {
 
     /**
      * @brief Ghost state for a point a distance dist outside boundary face
-     *        i_face (the mirror image of an interior point). Under gravity,
-     *        walls and symmetry planes continue the hydrostatic pressure
-     *        gradient instead of mirroring the pressure.
+     *        i_face (the mirror image of the interior point x, of state W_i).
+     *        Under gravity or in a rotating frame, walls and symmetry planes
+     *        continue the pressure gradient that balances the body force
+     *        instead of mirroring the pressure; the centrifugal acceleration,
+     *        linear in x, is taken at the foot of x on the face plane.
      */
     KOKKOS_INLINE_FUNCTION
-    void ghost_W_at(const uint32_t i_face, const rtype * W_i, const rtype * n, const rtype dist,
+    void ghost_W_at(const uint32_t i_face, const rtype * x, const rtype * W_i, const rtype * n, const rtype dist,
                     rtype * W_g) const {
         ghost_W(i_face, W_i, n, W_g);
         const BoundaryCondition & bc = bcs(face_bc(i_face));
         if (bc.is_wall() || bc.type == BoundaryType::SYMMETRY) {
-            W_g[N_DIM + 1] += W_i[0] * dot<N_DIM>(gravity, n) * dist;
+            rtype g[N_DIM];
+            FOR_I_DIM g[i] = gravity[i];
+            if (frame.on) {
+                rtype foot[N_DIM], a[N_DIM];
+                FOR_I_DIM foot[i] = x[i] + 0.5_r * dist * n[i];
+                frame.centrifugal(foot, a);
+                FOR_I_DIM g[i] += a[i];
+            }
+            W_g[N_DIM + 1] += W_i[0] * dot<N_DIM>(g, n) * dist;
         }
     }
 
     /**
      * @brief Ghost state for boundary face i_face.
      * @param flux Whether the ghost is the exterior state of the flux. Away
-     *        from the flux (gradients, TENO's mirror cells) stagnation inlets
-     *        take the cell's state: their solve stays out of the kernels of
+     *        from the flux (gradients, TENO's mirror cells) stagnation and
+     *        mass-flow inlets take the cell's state: their solve stays out of the kernels of
      *        every run, gas mixtures need no thermodynamics there, and a
      *        uniform flow that is the inlet's own state stays exact.
      */
@@ -571,7 +763,7 @@ struct BoundaryData {
             return;
         }
         const BoundaryCondition & bc = bcs(face_bc(i_face));
-        if (!flux && bc.type == BoundaryType::STAGNATION_INLET) {
+        if (!flux && (bc.type == BoundaryType::INLET_STAGNATION || bc.type == BoundaryType::INLET_MASS_FLOW)) {
             for (uint8_t i = 0; i < N_DIM + 2; i++) W_g[i] = W_i[i];
             return;
         }
@@ -593,9 +785,9 @@ struct BoundaryData {
         const int32_t i_bc = face_bc(i_face);
         const BoundaryCondition & bc = bcs(i_bc);
         rtype W_g[N_DIM + 2];
-        if (bc.type == BoundaryType::NSCBC_INLET) {
+        if (bc.type == BoundaryType::INLET_STATE && bc.is_characteristic()) {
             const int32_t k = face_char(i_face);
-            W_g[0] = bc.data[0];
+            W_g[0] = target_rho(bc, k);
             FOR_I_DIM W_g[1 + i] = char_target(k, i);
             W_g[E] = bc.data[E];
         } else if (bc.is_transmissive() || bc.type == BoundaryType::PARTITION) {
@@ -607,6 +799,23 @@ struct BoundaryData {
         return Kokkos::fabs(dot<N_DIM>(W_g + 1, n)) + Kokkos::sqrt(gamma_g * W_g[E] / W_g[0]);
     }
 };
+
+/**
+ * @brief The keys of a [[boundaries]] subtype, as BoundaryCondition::from_input
+ *        checks them and the guide's support matrix lists them.
+ */
+struct BoundarySubtype {
+    BoundaryType type;
+    std::vector<std::string> required;  // keys ("a|b": exactly one of a and b)
+    std::vector<std::string> optional;  // keys
+    std::vector<std::string> options;   // nscbc, average, turbulence, wall_model, composition, u-field
+};
+
+/** @brief Every subtype of [[boundaries]] (PARTITION is internal). */
+const std::vector<BoundarySubtype> & boundary_subtypes();
+
+/** @brief The keys of an option of boundary_subtypes() (none for u-field, which is how u may be given). */
+const std::vector<std::string> & boundary_option_keys(const std::string & option);
 
 class Mesh;
 
@@ -620,11 +829,13 @@ class Mesh;
  * @param R Gas constant.
  * @param viscous Whether walls enforce no-slip.
  * @param gas Gas model (transport properties for heat-flux walls).
+ * @param image_reach If given, receives for every cell the halo depth that
+ *        its image neighbors need (0 without), to compare with its halo layer.
  */
 BoundaryData make_boundary_data(const Mesh & mesh,
                                 const std::vector<int32_t> & h_face_bc,
                                 const std::vector<BoundaryCondition> & h_bcs,
                                 rtype gamma, rtype R = 1.0, bool viscous = false,
-                                const Euler & gas = Euler());
+                                const Euler & gas = Euler(), std::vector<uint8_t> * image_reach = nullptr);
 
 #endif // BOUNDARY_H

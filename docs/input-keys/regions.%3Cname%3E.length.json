@@ -1,0 +1,8 @@
+{
+ "description": "Length [m] of a `cylinder` (default infinite) or `cone` along its axis",
+ "dims": [
+  2
+ ],
+ "docs": "docs/input.md#regions",
+ "set_in": []
+}

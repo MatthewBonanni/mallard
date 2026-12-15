@@ -39,7 +39,7 @@ rtype LES::default_constant(const SGSModel model) {
     }
 }
 
-LES LES::from_input(const Input & input) {
+LES LES::from_input(const Input & input, const bool species) {
     const Input & table = input.at("les");
     if (!table.is_table()) throw InputError("[les] must be a table.");
     if (find_value_or<std::string>(input, "physics", "type", "euler") != "navier_stokes") {
@@ -47,22 +47,33 @@ LES LES::from_input(const Input & input) {
     }
     LES les;
     const std::string name = find_value_or<std::string>(table, "model", N_DIM == 3 ? "sigma" : "wale");
-    const auto it = find_option(SGS_MODELS, "les.model", name);
-    les.model = it->second;
-    if (N_DIM == 2 && les.model == SGSModel::SIGMA) {
+    if (N_DIM == 2 && name == "sigma") {
         throw InputError("les.model = \"sigma\" vanishes for every two-dimensional flow; use \"wale\" or \"vreman\" in "
                          "2D builds.");
     }
+    auto models = SGS_MODELS; // the key catalog lists the models this build accepts
+    if (N_DIM == 2) models.erase("sigma");
+    les.model = find_option(models, "les.model", name, line_of(table, "model"))->second;
+    DefaultBy constants{.key = "les.model", .defaults = {}};
+    for (const auto & [model_name, model] : models) {
+        constants.defaults[model_name] = input_detail::toml_text(default_constant(model));
+    }
+    record_default_by("les.C", std::move(constants));
     les.C = find_real_or(table, "C", dim::none, default_constant(les.model));
     les.Pr_t = find_real_or(table, "Pr_t", dim::none, 0.9_r);
-    les.Sc_t = find_real_or(table, "Sc_t", dim::none, 0.9_r);
+    record_when("les.Sc_t", "physics.gas = \"mixture\" or \"flamelet\", or particles.subgrid_dispersion");
+    if (species) les.Sc_t = find_real_or(table, "Sc_t", dim::none, 0.9_r);
     const std::string width = find_value_or<std::string>(table, "filter_width", N_DIM == 3 ? "scotti" : "volume");
-    if (width != "volume" && width != "scotti") {
-        throw InputError("les.filter_width = \"" + width + "\" is not one of: volume, scotti.");
-    }
-    les.scotti = width == "scotti";
+    if (N_DIM == 2 && width == "scotti") throw InputError("les.filter_width = \"scotti\" is for 3D builds.");
+    std::unordered_map<std::string, bool> widths = {{"volume", false}};
+    if (N_DIM == 3) widths.emplace("scotti", true);
+    les.scotti = find_option(widths, "les.filter_width", width, line_of(table, "filter_width"))->second;
     les.dynamic = find_value_or<bool>(table, "dynamic", false);
-    if (N_DIM == 2 && les.scotti) throw InputError("les.filter_width = \"scotti\" is for 3D builds.");
+    const std::string gradients = find_value_or<std::string>(table, "gradients", "least_squares");
+    const std::unordered_map<std::string, bool> gradient_options = {{"least_squares", false},
+                                                                    {"reconstruction", true}};
+    les.reconstruction_gradients =
+        find_option(gradient_options, "les.gradients", gradients, line_of(table, "gradients"))->second;
     for (const auto & [key, value] : std::initializer_list<std::pair<const char *, rtype>>{
              {"C", les.C}, {"Pr_t", les.Pr_t}, {"Sc_t", les.Sc_t}}) {
         if (!(value > 0.0_r)) throw InputError(std::string("les.") + key + " must be positive.");
@@ -75,11 +86,15 @@ double LES::scotti_factor(const double h1, const double h2, const double h3) {
     return std::cosh(std::sqrt(4.0 / 27.0 * (l1 * l1 - l1 * l2 + l2 * l2)));
 }
 
-logging::Items LES::summary() const {
+report::Summary LES::summary() const {
     using logging::real;
-    return {{"LES", SGS_MODEL_NAMES.at(model) + " (" + (model == SGSModel::VREMAN ? "c " : "C ") +
-                        real(double(C)) + "), Pr_t " + real(double(Pr_t)) + ", Sc_t " + real(double(Sc_t)) +
-                        ", filter width V^(1/" + std::to_string(N_DIM) + ")" +
-                        (scotti ? " times Scotti's f(a_1, a_2)" : "") +
-                        (dynamic ? "; C from the global dynamic procedure" : "")}};
+    report::Summary s;
+    s.setting("LES", SGS_MODEL_NAMES.at(model) + ", filter width V^(1/" + std::to_string(N_DIM) + ")" +
+                         (scotti ? " times Scotti's f(a_1, a_2)" : "") +
+                         (reconstruction_gradients ? ", gradients of the reconstruction polynomials" : "") +
+                         (dynamic ? "; C from the global dynamic procedure" : ""));
+    s.quantity("LES C", real(double(C)), "-", dynamic ? "model constant of the first step" : "model constant");
+    s.quantity("LES Pr_t", real(double(Pr_t)), "-", "turbulent Prandtl number");
+    s.quantity("LES Sc_t", real(double(Sc_t)), "-", "turbulent Schmidt number");
+    return s;
 }

@@ -1,0 +1,32 @@
+{
+ "description": "(`isosurface`) The variable of `where` and the value [its units] of the surface",
+ "dims": [
+  3
+ ],
+ "docs": "docs/input.md#regions",
+ "expression": {
+  "variables": [
+   "x",
+   "y",
+   "z",
+   "t",
+   "RHO",
+   "U_X",
+   "U_Y",
+   "U_Z",
+   "P",
+   "T",
+   "MACH",
+   "H",
+   "VORTICITY_X",
+   "VORTICITY_Y",
+   "VORTICITY_Z",
+   "Q_CRITERION"
+  ]
+ },
+ "required": true,
+ "set_in": [
+  "examples/taylor_green_3d/mixed.toml"
+ ],
+ "type": "string"
+}

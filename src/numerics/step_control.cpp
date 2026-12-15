@@ -10,8 +10,10 @@
  */
 
 #include "step_control.h"
+#include "gated.h"
 
-#include <sstream>
+#include "log.h"
+#include "units.h"
 
 namespace {
 
@@ -38,7 +40,7 @@ struct ErrorFunctor {
 };
 
 void restore_rejected(const Kokkos::View<rtype *> & s, rtype * y, const rtype * y0, const size_t n) {
-    Kokkos::parallel_for("step_control_restore", n, KOKKOS_LAMBDA(const size_t j) {
+    gated::parallel_for("step_control_restore", n, KOKKOS_LAMBDA(const size_t j) {
         if (s(StepController::ACCEPTED) == 0.0_r) y[j] = y0[j];
     });
 }
@@ -65,14 +67,14 @@ void StepController::estimate(const State & u0, const State & u, const State & e
     const ErrorFunctor functor{u0.flow, u.flow, e.flow, u0.species, u.species, e.species, u.n_species(),
                                abs_tol, rel_tol};
     const Kokkos::View<rtype, Kokkos::MemoryTraits<Kokkos::Unmanaged>> error(state.data() + ERROR);
-    Kokkos::parallel_reduce("step_control_error", n_owned, functor,
+    gated::parallel_reduce("step_control_error", n_owned, functor,
                             Kokkos::Max<rtype, Kokkos::DefaultExecutionSpace::memory_space>(error));
 }
 
 void StepController::update(const rtype dt_host, const rtype * dt_device, const State & u, const State & u0) {
     const Kokkos::View<rtype *> s = state;
     const rtype b1 = beta[0] / order, b2 = beta[1] / order, b3 = beta[2] / order;
-    Kokkos::parallel_for("step_control", 1, KOKKOS_LAMBDA(const int) {
+    gated::parallel_for("step_control", 1, KOKKOS_LAMBDA(const int) {
         const rtype dt = dt_device ? *dt_device : dt_host;
         const rtype error = s(ERROR);
         // A non-finite error (a blown-up step) shrinks the step by kappa(0)
@@ -89,6 +91,7 @@ void StepController::update(const rtype dt_host, const rtype * dt_device, const 
     });
     restore_rejected(s, u.flow.data(), u0.flow.data(), u.flow.span());
     if (u.species.span() > 0) restore_rejected(s, u.species.data(), u0.species.data(), u.species.span());
+    if (u.particles.span() > 0) restore_rejected(s, u.particles.data(), u0.particles.data(), u.particles.span());
 }
 
 rtype StepController::read(const Slot slot) const {
@@ -99,9 +102,13 @@ rtype StepController::read(const Slot slot) const {
 
 std::vector<std::pair<std::string, double>> StepController::attributes() const {
     auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), state);
-    return {{ATTRIBUTE_NAMES[0], static_cast<double>(h(DT_NEXT))},
-            {ATTRIBUTE_NAMES[1], static_cast<double>(h(EPS_1))},
-            {ATTRIBUTE_NAMES[2], static_cast<double>(h(EPS_2))}};
+    return attributes(h.data());
+}
+
+std::vector<std::pair<std::string, double>> StepController::attributes(const rtype * slots) {
+    return {{ATTRIBUTE_NAMES[0], static_cast<double>(slots[DT_NEXT])},
+            {ATTRIBUTE_NAMES[1], static_cast<double>(slots[EPS_1])},
+            {ATTRIBUTE_NAMES[2], static_cast<double>(slots[EPS_2])}};
 }
 
 void StepController::restore(const std::vector<std::pair<std::string, double>> & attributes) {
@@ -115,9 +122,15 @@ void StepController::restore(const std::vector<std::pair<std::string, double>> &
     Kokkos::deep_copy(state, h);
 }
 
-std::string StepController::summary() const {
-    std::ostringstream out;
-    out << "embedded error, abs_tol " << abs_tol << ", rel_tol " << rel_tol << ", PID beta (" << beta[0] << ", "
-        << beta[1] << ", " << beta[2] << ")";
-    return out.str();
+report::Summary StepController::summary() const {
+    using logging::real;
+    report::Summary s;
+    s.setting("Step controller", "embedded error estimate, PID control");
+    s.quantity("step controller abs_tolerance", real(double(abs_tol)), units::column("U's"),
+               "absolute, in each conservative variable's units");
+    s.quantity("step controller rel_tolerance", real(double(rel_tol)), "-", "relative");
+    for (size_t i = 0; i < beta.size(); i++) {
+        s.quantity("step controller b" + std::to_string(i + 1), real(double(beta[i])), "-", "PID coefficient");
+    }
+    return s;
 }

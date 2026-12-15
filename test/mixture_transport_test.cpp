@@ -53,7 +53,7 @@ std::string strip(uint32_t nx, double Lx, bool periodic) {
     s << std::setprecision(17) << "[mesh]\ntype = \"cartesian\"\nNx = " << nx << "\nNy = " << ny << "\nLx = " << Lx
       << "\nLy = " << ny * h << "\n";
     if (N_DIM == 3) s << "Nz = 1\nLz = " << h << "\n";
-    if (periodic) s << "periodic = [\"x\", \"y\"]\n";
+    if (periodic) s << "[[periodic]]\nzones = [\"left\", \"right\"]\n[[periodic]]\nzones = [\"bottom\", \"top\"]\n";
     const char * zones[] = {"left", "right", "bottom", "top", "back", "front"};
     for (int k = periodic ? 4 : 0; k < 2 * N_DIM; k++) {
         s << "[[boundaries]]\nname = \"" << zones[k] << "\"\ntype = \"symmetry\"\n";
@@ -87,6 +87,7 @@ double sine_amplitude(const Profile & p, double L) {
 
 /** @brief Run to completion and refresh the host copies. */
 void run(Solver & solver, const std::string & input) {
+    solver.set_distributed(false);  // the checks are over this rank's cells
     solver.init(parse_toml(input));
     solver.run();
     solver.update_primitives();
@@ -98,7 +99,7 @@ Profile column(const Solver & solver, int primitive, int species = -1, int axis 
     Profile p;
     const auto mesh = solver.get_mesh();
     auto coords = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), mesh->cell_coords);
-    for (uint32_t c = 0; c < mesh->n_owned(); c++) {
+    for (uint32_t c : mesh->cells_by_global_id()) {  // along the strip
         p.x.push_back(static_cast<double>(coords(c, axis)));
         p.value.push_back(species >= 0 ? static_cast<double>(solver.h_species(c, species) / solver.h_conservatives(c, 0))
                                        : static_cast<double>(solver.h_primitives(c, primitive)));
@@ -115,8 +116,9 @@ std::string channel(uint32_t ny, double Ly, const std::string & bottom, const st
     std::ostringstream s;
     const double h = Ly / ny;
     s << std::setprecision(17) << "[mesh]\ntype = \"cartesian\"\nNx = 3\nNy = " << ny << "\nLx = " << 3 * h
-      << "\nLy = " << Ly << "\nperiodic = [\"x\"]\n";
+      << "\nLy = " << Ly << "\n";
     if (N_DIM == 3) s << "Nz = 1\nLz = " << h << "\n";
+    s << "[[periodic]]\nzones = [\"left\", \"right\"]\n";
     s << "[[boundaries]]\nname = \"bottom\"\n" << bottom << "[[boundaries]]\nname = \"top\"\n" << top;
     if (N_DIM == 3) {
         s << "[[boundaries]]\nname = \"back\"\ntype = \"symmetry\"\n[[boundaries]]\nname = \"front\"\ntype = \"symmetry\"\n";
@@ -502,6 +504,7 @@ TEST(MixtureTransportTest, WallsAreImpermeableToEverySpecies) {
         std::string text = input.str();
         text.insert(text.find("[physics]\n") + 10, "phase = \"hydrogen\"\n");
         Solver solver;
+        solver.set_distributed(false);
         solver.init(parse_toml(text));
         const std::vector<rtype> before = solver.integrate_species();
         const auto energy_before = solver.integrate_conservatives();
@@ -530,5 +533,49 @@ TEST(MixtureTransportTest, WallsAreImpermeableToEverySpecies) {
             if (T.value[c] < T.value[cold]) cold = c;
         }
         EXPECT_GT(Y.value[hot], Y.value[cold]) << bottom;
+    }
+}
+
+TEST(MixtureTransportTest, SharedStageScratchMatchesSeparateBuffersBitwise) {
+    // The reconstructions' work memory, face_thermo and face_mdot share their memory with cell_diffusion and
+    // the transport values and gradients (Solver::allocate_stage_scratch): a step that reads either group while
+    // the other holds the memory, or reads what an earlier stage left there, changes the bits. A reacting
+    // propane flame between an inlet, an outlet and walls, with Soret diffusion and thickened-flame LES (the
+    // time step's transport), on TENO and on MUSCL (the scalars' gradients)
+    const std::string mechanism = SOURCE_DIR + "/mechanisms/c3h8_2step.yaml";
+    const std::string front = "0.5 * (1 + tanh((x - 0.012) / 0.002))";
+    for (const char * reconstruction : {"type = \"TENO\"\norder = 3", "type = \"MUSCL\""}) {
+        std::ostringstream input;
+        input << "[run]\nn_steps = 3\ncfl = 0.8\n[mesh]\ntype = \"cartesian\"\nNx = 24\nNy = 12\nLx = 0.024\n"
+              << "Ly = 0.012\n";
+        if (N_DIM == 3) input << "Nz = 3\nLz = 0.003\n[[periodic]]\nzones = [\"back\", \"front\"]\n";
+        input << "[initialize]\ntype = \"analytical\"\nu = " << velocity("3.0 * sin(523.6 * x)") << "\n"
+              << "p = \"101325.0\"\nT = \"288.0 + 1478.0 * " << front << "\"\n"
+              << "X = { C3H8 = \"0.13 - 0.13 * " << front << "\", O2 = \"1.0 - 0.65 * " << front
+              << "\", CO2 = \"0.39 * " << front << "\", H2O = \"0.52 * " << front << "\", N2 = \"3.76\" }\n"
+              << "[[boundaries]]\nname = \"left\"\ntype = \"inlet_state\"\nu = " << (N_DIM == 2 ? "[17.3, 0.0]" : "[17.3, 0.0, 0.0]")
+              << "\np = 101325.0\nT = 288.0\nX = { C3H8 = 0.13, O2 = 1.0, N2 = 3.76 }\n"
+              << "[[boundaries]]\nname = \"right\"\ntype = \"outlet_pressure\"\np = 101325.0\n"
+              << "[[boundaries]]\nname = \"bottom\"\ntype = \"wall_isothermal\"\nT = 300.0\n"
+              << "[[boundaries]]\nname = \"top\"\ntype = \"wall_adiabatic\"\n"
+              << "[numerics]\nriemann_solver = \"HLLC\"\nconvective_flux = \"hybrid\"\n"
+              << "[numerics.face_reconstruction]\n" << reconstruction << "\n"
+              << "[physics]\ntype = \"navier_stokes\"\ngas = \"mixture\"\nmechanism = \"" << mechanism << "\"\n"
+              << "phase = \"c3h8_2step\"\ntransport = \"mixture_averaged\"\nsoret = true\n"
+              << "[chemistry]\nT_frozen = 500.0\n[les]\nmodel = \"" << (N_DIM == 2 ? "wale" : "sigma") << "\"\n[les.combustion]\nmodel = \"tfles\"\n"
+              << "delta_L = 4.71e-4\ns_L = 0.2091\nT_unburnt = 288.0\nT_burnt = 1766.0\n"
+              << "efficiency = \"charlette\"\nsubgrid_velocity = \"eddy_viscosity\"\n"
+              << "[output]\ncheck_interval = 1000000\n";
+        Solver shared, separate;
+        separate.set_shared_stage_scratch(false);
+        run(shared, input.str());
+        run(separate, input.str());
+        const uint32_t n = shared.get_mesh()->n_owned(), n_species = static_cast<uint32_t>(shared.h_species.extent(1));
+        uint32_t differ = 0;
+        for (uint32_t c = 0; c < n; c++) {
+            FOR_I_CONSERVATIVE differ += shared.h_conservatives(c, i) != separate.h_conservatives(c, i);
+            for (uint32_t k = 0; k < n_species; k++) differ += shared.h_species(c, k) != separate.h_species(c, k);
+        }
+        EXPECT_EQ(differ, 0u) << reconstruction;
     }
 }
