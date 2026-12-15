@@ -292,11 +292,36 @@ Pitfalls:
   zones: pair them with `[[periodic]]`.
 - OpenFOAM: the 2D build reads a mesh one cell thick in z between `empty`
   patches (OpenFOAM's 2D convention); compressed (`.gz`) and decomposed
-  (`processor*`) meshes must be decompressed or reconstructed first. Cells
-  must be of Mallard's types, as for Fluent.
+  (`processor*`) meshes must be decompressed or reconstructed first. The 3D
+  build reads [polyhedral cells](#polyhedral-cells); 2D cells must be
+  triangles or quadrilaterals.
 - `mallard` runs the solver of the mesh's dimension, which must be installed
   (built with the matching `-DMallard_DIM`); `mallard2d` and `mallard3d` run
   directly reject a mesh of the other dimension.
+
+### Polyhedral cells
+
+OpenFOAM meshes may hold polyhedra of any shape (3D): the hexahedra that
+snappyHexMesh splits at refinement interfaces, the cells of polyDualMesh, or
+any cell that is not a tetrahedron, pyramid, prism or hexahedron. Each is
+read with its own faces, of any number of nodes, warped or not, and need not
+be convex. Cells of the four standard types stay those types.
+
+So far, polyhedral meshes run:
+
+- on one rank (a distributed run stops with an error);
+- with `type = "FO"` or `"MUSCL"` face reconstruction, Euler or Navier-Stokes,
+  any boundary condition and `[[periodic]]` seams;
+- writing VTU snapshots, the default for them (`format = "vtkhdf"` and
+  `"xdmf"` are errors); ParaView shows the polyhedra as they are.
+
+TENO, `[[mesh.curved]]`, regions of cells, particles, remap and values at
+mesh nodes (high-order and continuous output) stop with an error naming
+polyhedral cells, as do Fluent, CGNS and HDF5 meshes with polyhedra. MUSCL
+keeps its second order on them: on a warped snappyHexMesh-like mesh its
+errors match those on hexahedra and tetrahedra of the same size
+([theory](../theory/finite_volume.md#polyhedral-cells)).
+[Design notes](../design/polyhedra.md)
 
 ## Transform on read
 
