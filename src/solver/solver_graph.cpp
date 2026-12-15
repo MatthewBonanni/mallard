@@ -300,7 +300,8 @@ void Solver::record_step() {
     }
     // After a rejected step the positions are those of its start, where they stay
     if (particles) {
-        particles->remove_evaporated(state(), [this](const State & exchanged) { halo.exchange(exchanged); });
+        particles->remove_evaporated(state(), [this](const State & exchanged) { halo.exchange(exchanged); },
+                                     controlled ? step_controller.accepted_device() : nullptr);
         particles->relocate();
     }
     if (double_flux) {
