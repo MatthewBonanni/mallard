@@ -7,5 +7,9 @@
  ],
  "docs": "docs/input.md#chemistry",
  "set_in": [],
- "type": "string"
+ "type": "string",
+ "values": [
+  "bdf",
+  "rosenbrock"
+ ]
 }

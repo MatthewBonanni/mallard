@@ -55,7 +55,7 @@ void Solver::allocate_memory() {
         vortex_fields = Kokkos::View<rtype **>("vortex_fields", mesh->n_cells, N_DIM == 2 ? 1 : 3);
         h_vortex_fields = pinned_mirrors(vortex_fields);
     }
-    derived_settings = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous());
+    derived_settings = derived::Settings::from_input(input, physics, mixture_model.get(), is_viscous(), frame);
     derived_selection = {};
     for (uint8_t f = 0; f < derived::N_FIELDS; f++) {
         const auto field = static_cast<derived::Field>(f);

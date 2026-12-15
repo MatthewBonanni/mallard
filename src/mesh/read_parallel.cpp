@@ -403,7 +403,8 @@ namespace {
 /** @brief cells_of_faces, sending words of type W, which holds every cell, face id and node (NO_CELL: none). */
 template <typename W>
 void cells_of_faces_as(uint64_t n_cells, std::vector<uint64_t> & face_ids, Records & faces,
-                       std::vector<std::array<int64_t, 2>> & face_cells, const std::string & source, MeshBlock & block) {
+                       std::vector<std::array<int64_t, 2>> & face_cells, const std::string & source, bool polyhedra,
+                       MeshBlock & block) {
     const int p = comm::size(), r = comm::rank();
     constexpr W NO_CELL = std::numeric_limits<W>::max();
     // Each face goes once to each rank that holds one of its cells: its two cells, id, size, corners
@@ -457,7 +458,9 @@ void cells_of_faces_as(uint64_t n_cells, std::vector<uint64_t> & face_ids, Recor
     block.cell_nodes.reserve(start.back() * 4 / 3);  // exact for hexahedra
     collectively([&] {
         std::vector<std::span<const uint64_t>> cell_faces;
-        std::vector<uint64_t> words;
+        std::vector<uint64_t> words, nodes;
+        std::vector<bool> reversed;
+        std::vector<uint32_t> polyhedron;
         for (uint64_t c = 0; c < n_mine; c++) {
             const auto first = at.begin() + std::ptrdiff_t(start[c]), last = at.begin() + std::ptrdiff_t(start[c + 1]);
             std::sort(first, last, [&](uint64_t a, uint64_t b) { return got[a + 2] < got[b + 2]; });
@@ -472,7 +475,17 @@ void cells_of_faces_as(uint64_t n_cells, std::vector<uint64_t> & face_ids, Recor
                 const uint64_t * w = words.data();
                 for (auto k = first; k != last; w += got[*k + 3], ++k) cell_faces.emplace_back(w, got[*k + 3]);
             }
-            block.add_cell(cell_corners(cell_faces, block.first_cell + c, source));
+            if (!polyhedra) {
+                block.add_cell(cell_corners(cell_faces, block.first_cell + c, source));
+                continue;
+            }
+            reversed.clear();
+            for (auto k = first; k != last; ++k) reversed.push_back(uint64_t(got[*k]) != block.first_cell + c);
+            if (cell_of_faces(cell_faces, reversed, block.first_cell + c, source, nodes, polyhedron)) {
+                block.add_polyhedron(nodes, polyhedron);
+            } else {
+                block.add_cell(nodes);
+            }
         }
     });
 }
@@ -480,15 +493,16 @@ void cells_of_faces_as(uint64_t n_cells, std::vector<uint64_t> & face_ids, Recor
 } // namespace
 
 void cells_of_faces(uint64_t n_cells, std::vector<uint64_t> && face_ids, Records && faces,
-                    std::vector<std::array<int64_t, 2>> && face_cells, const std::string & source, MeshBlock & block) {
+                    std::vector<std::array<int64_t, 2>> && face_cells, const std::string & source, MeshBlock & block,
+                    bool polyhedra) {
     uint64_t largest = n_cells;
     for (uint64_t f : face_ids) largest = std::max(largest, f);
     for (uint64_t n : faces.words) largest = std::max(largest, n);
     largest = comm::allreduce(largest, comm::Op::MAX);
     if (largest < std::numeric_limits<uint32_t>::max()) {
-        cells_of_faces_as<uint32_t>(n_cells, face_ids, faces, face_cells, source, block);
+        cells_of_faces_as<uint32_t>(n_cells, face_ids, faces, face_cells, source, polyhedra, block);
     } else {
-        cells_of_faces_as<uint64_t>(n_cells, face_ids, faces, face_cells, source, block);
+        cells_of_faces_as<uint64_t>(n_cells, face_ids, faces, face_cells, source, polyhedra, block);
     }
 }
 
