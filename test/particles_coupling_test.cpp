@@ -117,6 +117,19 @@ std::array<double, N_DIM + 1> gas_totals(Solver & solver) {
     return total;
 }
 
+/** @brief Every cell's conservative state by global id, on every rank, whatever the partition (collective). */
+std::vector<double> gas_by_cell(Solver & solver) {
+    solver.copy_device_to_host();
+    const Mesh & mesh = *solver.get_mesh();
+    const uint64_t n = solver.is_distributed() ? mesh.n_global_cells : mesh.n_cells;
+    std::vector<double> U(n * N_CONSERVATIVE, 0.0);
+    for (uint32_t c = 0; c < mesh.n_owned(); c++) {
+        FOR_I_CONSERVATIVE U[mesh.h_global_cell(c) * N_CONSERVATIVE + i] = static_cast<double>(solver.h_conservatives(c, i));
+    }
+    if (solver.is_distributed()) comm::allreduce(std::span<double>(U), comm::Op::SUM);
+    return U;
+}
+
 /** @brief The momentum and total energy of the particles, weight m (v, c_p T_p + |v|^2 / 2) (collective). */
 std::array<double, N_DIM + 1> particle_totals(const Solver & solver, double mass, double c_p) {
     std::array<double, N_DIM + 1> total{};
@@ -324,8 +337,8 @@ TEST(ParticleCouplingTest, RestartedCoupledRunContinuesExactly) {
         EXPECT_EQ(records[k].v, expected[k].v) << "particle " << k;
         EXPECT_EQ(records[k].T, expected[k].T) << "particle " << k;
     }
-    const std::array<double, N_DIM + 1> gas = gas_totals(straight), restarted = gas_totals(second);
-    EXPECT_EQ(gas, restarted);
+    // By cell: the restart partitions by its particles
+    EXPECT_EQ(gas_by_cell(straight), gas_by_cell(second));
 }
 
 TEST(ParticleCouplingTest, CheckWarnsWhereThePointParticleModelBreaks) {
