@@ -273,8 +273,9 @@ with a report): each quantity's verdict says so.
 of the transient, then the mean, RMS and variance with their batch-means intervals (as
 `[statistics.convergence]`), the autocorrelation with Sokal's integrated time, and Welch's spectrum with its
 peak and amplitude (as the probes' time spectra). Options: `point`, `times`, `window`, `segment`, `overlap`,
-`detrend`, `strouhal`, `max_lag`, `batches`, `confidence`, `tolerance`, `variance_tolerance`, `reference`
-(an inline TOML table as a string: with it, `column` may be `"CD"` or `"CL"` of a `[[forces]]` file),
+`detrend`, `strouhal`, `max_lag`, `running`, `batches`, `confidence`, `tolerance`, `variance_tolerance`,
+`reference` (an inline TOML table as a string: with it, `column` may be `"CD"` or `"CL"` of a `[[forces]]`
+file, or its `_PRESSURE` or `_VISCOUS` part),
 `output` (`mallard post signal --help`). Returns the analysis, each quantity with its units.
 
 ## `mallard.validate`
