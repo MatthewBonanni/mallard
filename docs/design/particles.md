@@ -361,9 +361,40 @@ mass), the viscosity at the particle's temperature and the drag correlation f.
 The force per volume is rho_p g, then -rho g (buoyancy) or -grad p, then
 (rho g - grad p) / 2 for added mass, then Saffman lift, all divided by m.
 Pressure and velocity gradients come from the cell's LSQ gradient, which the
-gas evaluation copies per particle only when a force reads it. The Basset
-force needs the history of the slip, a convolution over the path, and is left
-out.
+gas evaluation copies per particle only when a force reads it.
+
+**History force.** The Basset force is a convolution of the slip over the
+path. Its kernel 1 / sqrt(t) is a sum of 29 exponentials (trapezoidal rule on
+its integral representation, two rates per decade from 1e-7 to 1e7 / t_ref,
+t_ref the particle's Stokes time at its first step), so the history is 29
+vectors z_k per particle, kept in `aux` after the quantities' columns with
+the slip and time of the last step start and t_ref. Three choices shape it:
+
+- *Advanced once per step, not integrated by the stages.* As stage
+  components the z_k would put 29 N_DIM values into every stage buffer of
+  every integrator, and their fast rates (lambda dt up to 1e7) would need the
+  exponential path. Instead the slip is linear in time over a step, so the
+  first stage of the next step advances every z_k exactly from the slips at
+  the two step starts. That stage writes aux, like the extrema: a retried
+  step starts at the same time and advances nothing (the time it last
+  advanced to is kept), so rejection needs no restore.
+- *The pre-step history by its mean over the step.* Each stage sees
+  sum a_k phi1(lambda_k dt) z_k, a constant the integrators put into v
+  exactly. The value at the stage time would sample e^{-lambda_k tau_s}, of
+  order-one error for lambda_k dt >> 1, and is unbounded at an impulsive
+  start's first stage.
+- *The step's own slip change by the stage's slip*, sum a_k phi1(lambda_k
+  tau_s) (w - w_0): no derivative of the gas velocity along the path (which
+  Du/Dt ~ g - grad p / rho would get wrong in viscous flow, by a force
+  growing with the memory's length), and the force stays explicit with a gain
+  of (18 rho dt / (pi m tau c))^(1/2), small for particles in gas.
+
+The cost is 58 exponentials per stage and 31 N_DIM + 2 values per particle,
+only with the force. The history is a vector field carried by the particle:
+migration moves it as bits with aux, restart files carry it
+(`PARTICLE_HISTORY`), and across rotational periodic sides relocation walks
+the N_DIM axes with the particle and turns the history by them. An injector
+(#759) must clear the history of a reused slot (t_ref = 0 starts it anew).
 
 **Drag.** Stokes and Schiller-Naumann are functions of Re_p.
 Singh et al. (2022, Appendix C) also reads the slip Mach number, the Knudsen
@@ -598,6 +629,51 @@ is evaluated at `min(T_p, T_crit)`, and seeded temperatures must be below
 `T_crit`. Real-fluid surface equilibrium, multicomponent liquids, internal
 conduction and evaporation of droplets touching walls are left out.
 
+## Secondary breakup (#761)
+
+`particles::Breakup` (`particle_breakup.h`) breaks droplets up after the step,
+at the start of `remove_evaporated`. Three decisions shape it.
+
+**Whole breakup keeps the parcel; stripping sheds child parcels.** Breakup of
+a parcel's droplets into children of radius `r_c` (TAB, Rayleigh-Taylor)
+scales their `M`, `P` and `E` by `f = (r_c / r)^3` and the weight by `1 / f`,
+so the parcel keeps its mass, momentum and energy to round-off. Kelvin-Helmholtz
+stripping, which leaves the parent drop and makes a cloud of small ones, sheds
+child parcels instead (Reitz's picture): the stripped fraction accumulates in
+the parcel's state, without moving mass, until it reaches `shed_fraction` of
+the mass when stripping began; `shed_children()` then lists the shedding slots
+and the free slots by two scans (as injection does) and copies each parent's
+row into a free slot with its values scaled to the child's droplets, the
+parent keeping `1 - sigma` of its own. A parent whose child finds no slot is
+left as it was and counted, and `check_capacity()` stops the run, so mass is
+never held outside a parcel. Ids must not depend on ranks or slot order, and
+restart files store them as doubles: a child is
+`CHILD_ID + (parent << 16) + k` (`CHILD_ID = 2^52`, `k` its parent's count of
+children, kept in its state), and children strip in place rather than shed,
+which bounds the ids. The default capacity is `1 + 1 / shed_fraction` times
+the seeded parcels. Children leave at their parent's velocity (no TAB or KH
+normal velocity, which would change a parcel's momentum).
+
+**Per-droplet state in the properties.** TAB's distortion and its rate, and
+KH-RT's time of Rayleigh-Taylor growth, live in columns 2 and up of `props`
+(`n_props = 2 + n_state()`), relocated and migrated with the weight and written
+to restart files as `PARTICLE_BREAKUP`. TAB's child radius is drawn from
+counter-based random numbers keyed by the seed, the id and the droplet's mass
+bits, so the draw is the same on any rank count and in the step graph.
+
+**Accepted steps only.** The gas, deceleration and step size come from the
+last stage (`W_point`) and the step's starting slots (`U`, `V`, `TAU`, `DT`).
+A step that the controller rejects is retried within the recorded graph, so
+`remove_evaporated` takes the controller's device flag (`accepted_device()`)
+and breaks nothing up after a rejected step; the host path calls it only
+after the accepted retry.
+
+**Flash breakup (#523)** is a second, independent part of `Breakup`: its
+bubble radius takes the column after the model's state, it runs first in the
+same kernel (the gas pressure from `W_point`), and a burst resets the
+model's state and skips the model for that step, so either works alone and
+both compose without a second pass over the slots.
+
 ## Particle probes (#756)
 
 A probe samples on the host after a step it is due at: the gas at the
@@ -646,7 +722,7 @@ Restart files carry the particles as named arrays (version 6), written by rank
 0 sorted by id (every rank gathers them, since each lays out the header): `PARTICLE_ID`, `PARTICLE_CELL` (the global id of the cell
 holding each particle), `PARTICLE_X` (positions, exact in double precision),
 `PARTICLE_V` (velocities of solid particles), `PARTICLE_T` (their temperatures, with heat transfer), `PARTICLE_M`, `PARTICLE_P`
-and `PARTICLE_E` (the block values of droplets, restored exactly), `PARTICLE_Q_<name>` (quantities)
+and `PARTICLE_E` (the block values of droplets, restored exactly), `PARTICLE_Q_<name>` (quantities), `PARTICLE_HISTORY` (the Basset history, 31 N_DIM + 2 values per particle)
 and `PARTICLE_REMOVED` (the counts of particles that left the domain, that
 were lost, that stuck to walls, and of droplets that evaporated; files with
 the first two or three counts restart too). The device copies them into pinned host mirrors with the other restart
@@ -735,13 +811,17 @@ each output.
   Parcel splitting and merging (#291).
 - **Particle fields in the registry** (#502) and Lagrangian statistics (#764).
 - **Further models** (#757 follow-ups): thermophoresis of droplets, the
-  Basset force, splashing, drag and heat transfer of solid particles in mixtures,
+  compressible unsteady force and the history force at finite Re_p (#1462),
+  the history force on droplets, splashing, drag and heat transfer of solid
+  particles in mixtures,
   and validation against DNS of particle-laden flow.
 - **Of #758:** four-way coupling (collisions), statistics and probes of the
   dispersed-phase fields, and run-health warnings.
 - **Of #760:** multicomponent liquids, internal conduction, real-fluid
   (supercritical) droplets, the species composition reconstructed to the
   droplet's position, wall films, and a ledger term for the droplets.
+- **Of #761:** normal velocities of children (in opposite pairs, to conserve momentum), grandchildren, breakup of
+  wall films, and validation against measured spray penetration (#765).
 - **Of #756:** probes through surfaces (fluxes of particles), histograms, the
   residence time per visit and visit counts, crossings located within a stage,
   and probes staged in the step graph.

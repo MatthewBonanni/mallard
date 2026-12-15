@@ -156,13 +156,33 @@ void read_motion(const Input & input, const Input & table, particles::Solid & so
         const std::vector<rtype> g = read_vector(table, "gravity", dim::acceleration);
         FOR_I_DIM solid.gravity[i] = g[i];
     }
-    const std::vector<std::string> forces = {"added_mass", "pressure_gradient", "saffman_lift", "thermophoresis"};
+    const std::vector<std::string> forces = {"added_mass", "basset_history", "pressure_gradient", "saffman_lift", "thermophoresis"};
     record_options("particles.forces", forces);
+    describe_options(
+        "particles.forces",
+        {{"added_mass",
+          {"Half the displaced gas mass moves with the sphere (C_A = 1/2), with the gas's own acceleration",
+           Cost::CHEAP, "reads the cell's gas gradient that the point value already computes; a few operations"}},
+         {"basset_history",
+          {"Basset history force of the slip's past in creeping flow, from 29 exponentials of the kernel",
+           Cost::EXPENSIVE,
+           "29 history vectors per particle (62 values in 2D, 92 in 3D), summed every stage: several times the "
+           "particles' work and memory; order 3/2 in the step"}},
+         {"pressure_gradient",
+          {"Force of the gas pressure gradient over the sphere's volume, in place of plain buoyancy", Cost::CHEAP,
+           "reads the cell's pressure gradient that the point value already computes; a few operations"}},
+         {"saffman_lift",
+          {"Saffman lift of a sphere slipping through a shear", Cost::CHEAP,
+           "reads the cell's velocity gradient already computed: a curl, a square root and a cross product"}},
+         {"thermophoresis",
+          {"Talbot et al. force down the temperature gradient, from the particle's conductivity", Cost::CHEAP,
+           "reads the cell's pressure and density gradients that the point value already computes; a few operations"}}});
     for (const std::string & force : find_value_or<std::vector<std::string>>(table, "forces", {})) {
         if (std::find(forces.begin(), forces.end(), force) == forces.end()) throw not_accepted(table, "particles.forces", force, forces);
         solid.added_mass = solid.added_mass || force == "added_mass";
         solid.pressure_gradient = solid.pressure_gradient || force == "pressure_gradient";
         solid.lift = solid.lift || force == "saffman_lift";
+        if (force == "basset_history" && !solid.history) solid.enable_history();
         solid.thermophoresis = solid.thermophoresis || force == "thermophoresis";
     }
 }
@@ -399,10 +419,23 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
         throw not_accepted(table, "particles.evaporation", model, models);
     }
     drop.model = model == "d2_law" ? particles::Evaporation::D2_LAW : particles::Evaporation::ABRAMZON_SIRIGNANO;
+    const std::vector<std::string> flash_models = {"adachi", "none"};
+    record_options("particles.flash_boiling", flash_models);
+    const std::string flash = find_value_or<std::string>(table, "flash_boiling", "adachi");
+    if (std::find(flash_models.begin(), flash_models.end(), flash) == flash_models.end()) {
+        throw not_accepted(table, "particles.flash_boiling", flash, flash_models);
+    }
+    drop.flash = flash == "none" ? particles::FlashBoiling::NONE : particles::FlashBoiling::ADACHI;
     particles::Solid & motion = drop.motion;
     motion.density = static_cast<rtype>(l.density);
     motion.diameter = positive(table, "diameter", dim::length);
     read_motion(input, table, motion);
+    if (motion.history) {
+        throw InputError(Diagnostic{.key = "particles.forces",
+                                    .line = line_of(table, "forces"),
+                                    .message = "\"basset_history\" is not available for droplets yet",
+                                    .docs = DROPLET_DOCS});
+    }
     if (motion.thermophoresis) {
         throw InputError(Diagnostic{.key = "particles.forces",
                                     .line = line_of(table, "forces"),
@@ -420,6 +453,66 @@ particles::Droplet read_droplet(const Input & input, const Input & table, const 
         }
     }
     return drop;
+}
+
+const std::string BREAKUP_DOCS = "docs/guide/particles.md#secondary-breakup";
+
+/** @brief [particles.breakup] of droplets of the liquid of drop at temperature T. */
+particles::Breakup read_breakup(const Input & table, const particles::Droplet & drop, const double T) {
+    particles::Breakup b;
+    if (!contains_optional(table, "breakup")) return b;
+    const Input & t = table.at("breakup");
+    const std::vector<std::string> flashes = {"none", "senda"};
+    record_options("particles.breakup.flash", flashes);
+    const std::string flash = find_value_or<std::string>(t, "flash", "none");
+    if (std::find(flashes.begin(), flashes.end(), flash) == flashes.end()) {
+        throw not_accepted(t, "particles.breakup.flash", flash, flashes);
+    }
+    b.flash = flash == "senda" ? particles::FlashBreakup::SENDA : particles::FlashBreakup::NONE;
+    const std::vector<std::string> models = {"kh_rt", "none", "tab"};
+    record_options("particles.breakup.model", models);
+    if (!contains_optional(t, "model") && b.flash == particles::FlashBreakup::NONE) {
+        throw missing_key(t, "particles.breakup.model");
+    }
+    const std::string model = find_value_or<std::string>(t, "model", "none");
+    if (std::find(models.begin(), models.end(), model) == models.end()) {
+        throw not_accepted(t, "particles.breakup.model", model, models);
+    }
+    b.model = model == "tab"     ? particles::BreakupModel::TAB
+              : model == "kh_rt" ? particles::BreakupModel::KH_RT
+                                 : particles::BreakupModel::NONE;
+    const auto constant = [&](const char * key, double & value, const double below) {
+        value = static_cast<double>(find_real_or(t, key, dim::none, static_cast<rtype>(value)));
+        if (!(value > 0.0) || !(value < below)) {
+            throw InputError(Diagnostic{.key = std::string("particles.breakup.") + key, .line = line_of(t, key),
+                                        .message = std::isfinite(below) ? "must be between 0 and 1" : "must be positive",
+                                        .docs = BREAKUP_DOCS});
+        }
+    };
+    const double any = std::numeric_limits<double>::infinity();
+    if (b.model == particles::BreakupModel::TAB) {
+        b.seed = find_value_or<uint64_t>(t, "seed", 0);
+    } else if (b.model == particles::BreakupModel::KH_RT) {
+        constant("B0", b.B0, any);
+        constant("B1", b.B1, any);
+        constant("C_RT", b.C_RT, any);
+        constant("C_tau", b.C_tau, any);
+        constant("shed_fraction", b.shed_fraction, 1.0);
+    }
+    if (b.flash != particles::FlashBreakup::NONE) constant("void_fraction", b.void_fraction, 1.0);
+    if (b.model == particles::BreakupModel::NONE) return b;
+    const particles::Liquid & l = drop.liquid;
+    for (const auto & [key, value] : {std::pair<const char *, double>{"surface_tension", l.surface_tension_at(T)},
+                                      std::pair<const char *, double>{"viscosity", l.viscosity_at(T)}}) {
+        if (!(value > 0.0)) {
+            throw InputError(Diagnostic{.key = "particles.breakup",
+                                        .line = line_of(t),
+                                        .message = "needs the liquid's " + std::string(key),
+                                        .fix = "Give " + std::string(key) + " in [particles.liquid], or a named fluid",
+                                        .docs = BREAKUP_DOCS});
+        }
+    }
+    return b;
 }
 
 /**
@@ -481,6 +574,7 @@ Particles::Start Particles::read_settings(const Input & input, region::Regions &
         }
         minimum_diameter = static_cast<double>(d_min);
         droplet.minimum_mass = droplet.mass_of(static_cast<double>(d_min), static_cast<double>(start.T));
+        breakup = read_breakup(table, droplet, static_cast<double>(start.T));
     } else if (is_solid) {
         solid = read_solid(input, table, gas);
         heated = solid.heated();
@@ -602,7 +696,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     const uint32_t first_quantity = start.first_quantity;
     const rtype deposition_width = start.deposition_width;
     width = first_quantity + quantities.n_integrated();
-    const uint32_t n_aux = quantities.n_aux();
+    const uint32_t n_aux = aux_width(), n_quantity_aux = quantities.n_aux();
     n_owned = mesh->n_owned();
 
     // What a particle does at each face
@@ -659,7 +753,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                                     .fix = "Seed the droplets with points or a lattice",
                                     .docs = DROPLET_DOCS});
     }
-    n_props = is_solid ? 2 : 0;
+    n_props = is_solid ? 2 + breakup.n_state() : 0;
     default_diameter = solid.diameter;
     {
         particles::Injectors::Defaults defaults;
@@ -706,10 +800,12 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
             new_values.push_back(seeds_dispersed ? 1.0_r : 0.0_r);
         }
         for (uint32_t k = first_quantity; k < width; k++) new_values.push_back(0.0_r);
-        for (uint32_t j = 0; j < n_aux; j++) new_values.push_back(static_cast<rtype>(quantities.initial_aux(j)));
+        for (uint32_t j = 0; j < n_quantity_aux; j++) new_values.push_back(static_cast<rtype>(quantities.initial_aux(j)));
+        for (uint32_t j = n_quantity_aux; j < n_aux; j++) new_values.push_back(0.0_r);
         if (is_solid) {
             new_values.push_back(solid.diameter);
             new_values.push_back(weight);
+            for (uint32_t k = 0; k < breakup.n_state(); k++) new_values.push_back(0.0_r);
         }
     };
     std::array<uint64_t, 4> removed_before{0, 0, 0, 0};
@@ -752,6 +848,10 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         // Diameters and weights of files written before injectors are those of [particles]
         const std::vector<double> * restored_d = is_solid && !is_droplet ? find_array("PARTICLE_D") : nullptr;
         const std::vector<double> * restored_w = is_solid ? find_array("PARTICLE_W") : nullptr;
+        // The breakup state of the same model continues; another model's, or none, starts at rest
+        const uint32_t n_breakup = breakup.n_state();
+        const std::vector<double> * restored_b = n_breakup > 0 ? find_array("PARTICLE_BREAKUP") : nullptr;
+        if (restored_b && restored_b->size() != size_t(n_breakup) * n_restored) restored_b = nullptr;
         if ((restored_d && restored_d->size() != n_restored) || (restored_w && restored_w->size() != n_restored)) {
             throw std::runtime_error("particles: the restart file's particle diameters or weights are inconsistent.");
         }
@@ -790,6 +890,12 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                 throw std::runtime_error("particles: the restart file's quantity " + quantities.names()[q] +
                                          " is inconsistent.");
             }
+        }
+        // The history of the Basset force continues if the file has it, else starts at the first step
+        const uint32_t n_history = solid.n_history();
+        const std::vector<double> * restored_history = n_history > 0 ? find_array("PARTICLE_HISTORY") : nullptr;
+        if (restored_history && restored_history->size() != size_t(n_history) * n_restored) {
+            throw std::runtime_error("particles: the restart file's particle histories are inconsistent.");
         }
         // Particles of another mesh go to the cells of this one that contain them; those outside it are lost
         std::vector<size_t> outside;
@@ -845,12 +951,20 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
             }
             if (restored_d) new_values[at + width + n_aux] = static_cast<rtype>((*restored_d)[k]);
             if (restored_w) new_values[at + width + n_aux + 1] = static_cast<rtype>((*restored_w)[k]);
+            for (uint32_t j = 0; restored_b && j < n_breakup; j++) {
+                new_values[at + width + n_aux + 2 + j] = static_cast<rtype>((*restored_b)[size_t(n_breakup) * k + j]);
+            }
             for (uint32_t q = 0; q < quantities.size(); q++) {
                 if (!restored_q[q]) continue;
                 const particles::QuantitySpec & spec = quantities.spec(q);
                 const bool integrated = spec.kind == particles::Accumulate::INTEGRAL ||
                                         spec.kind == particles::Accumulate::WINDING;
                 new_values[at + (integrated ? spec.column : width + spec.column)] = static_cast<rtype>((*restored_q[q])[k]);
+            }
+            if (restored_history) {
+                for (uint32_t j = 0; j < n_history; j++) {
+                    new_values[at + width + n_quantity_aux + j] = static_cast<rtype>((*restored_history)[size_t(n_history) * k + j]);
+                }
             }
         }
         if (!distributed || comm::is_root()) {
@@ -917,7 +1031,10 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
                                            "the most that are in it at once",
                                     .docs = "docs/guide/particles.md#injectors"});
     }
-    const uint64_t n_slots = asked.value_or(std::max<uint64_t>(static_cast<uint64_t>(expected), 1));
+    // Kelvin-Helmholtz stripping sheds at most 1 / shed_fraction child parcels per parcel
+    const double per_parcel =
+        breakup.model == particles::BreakupModel::KH_RT ? 1.0 + std::floor(1.0 / breakup.shed_fraction) : 1.0;
+    const uint64_t n_slots = asked.value_or(std::max<uint64_t>(static_cast<uint64_t>(expected * per_parcel), 1));
     if (n_slots < n_local) {
         throw InputError(Diagnostic{.key = "particles.capacity",
                                     .line = line_of(table, "capacity"),
@@ -944,7 +1061,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     initial_aux = Kokkos::View<rtype *>("particle_initial_aux", n_aux);
     {
         auto h = Kokkos::create_mirror_view(initial_aux);
-        for (uint32_t j = 0; j < n_aux; j++) h(j) = static_cast<rtype>(quantities.initial_aux(j));
+        for (uint32_t j = 0; j < n_aux; j++) h(j) = j < n_quantity_aux ? static_cast<rtype>(quantities.initial_aux(j)) : 0.0_r;
         Kokkos::deep_copy(initial_aux, h);
     }
     injectors.reserve(capacity);
@@ -956,6 +1073,13 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
         deposition.init(*mesh, walker, global_cell, capacity, 0, N_CONSERVATIVE, deposition_width, distributed);
     }
     if (is_droplet) work = Kokkos::View<double **, Kokkos::LayoutRight>("particle_work", capacity, droplet.gas.n_species);
+    if (breakup.model == particles::BreakupModel::KH_RT) {
+        shedding = Kokkos::View<double *[2]>("particle_shedding", capacity);
+        shed_list = Kokkos::View<uint32_t *>("particle_shed_list", capacity);
+        shed_free = Kokkos::View<uint32_t *>("particle_shed_free", capacity);
+        shed_counts = Kokkos::View<uint32_t[2]>("particle_shed_counts");
+        shed_overflow = Kokkos::View<uint64_t>("particle_shed_overflow");
+    }
     if (dispersion_column > 0) {
         dispersion_rates = Kokkos::View<rtype **, Kokkos::LayoutRight>("particle_dispersion_rates", capacity, 2 * N_DIM);
         dispersion_draws = Kokkos::View<uint64_t>("particle_dispersion_draws");
@@ -973,7 +1097,7 @@ void Particles::init(const Input & input, std::shared_ptr<const Mesh> mesh_in, c
     Kokkos::deep_copy(h_id, EMPTY);
     Kokkos::deep_copy(h_cell, 0u);
     Kokkos::deep_copy(h_x, 0.0_r);
-    for (uint32_t j = 0; j < n_aux; j++) {
+    for (uint32_t j = 0; j < n_quantity_aux; j++) {
         for (uint32_t s = 0; s < capacity; s++) h_aux(s, j) = static_cast<rtype>(quantities.initial_aux(j));
     }
     const uint32_t n_persistent = persistent();
@@ -1084,8 +1208,8 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
     const bool timed = quantities.reads_time();
     const particles::QuantityFunctor q = quantities.functor();
     const bool observe = first_stage && q.size() > 0;
-    const uint32_t n_aux = quantities.n_aux();
-    const bool inertia = is_solid, heat = heated;
+    const uint32_t n_aux = aux_width(), n_quantity_aux = quantities.n_aux();
+    const bool inertia = is_solid, heat = heated, history = solid.history;
     const particles::Solid shared = solid;
     const bool read_gradients = solid.reads_gradients();
     const auto pc = point_cell;
@@ -1139,7 +1263,8 @@ void Particles::velocity(const ParticleView & x_stage, const ParticleView & dxdt
                 if (two) drop.exchange(values, values + N_DIM, rate, out);
             } else {
                 sphere.rates(Ws, G, values, values + N_DIM, step_dt, first_stage, start.data() + size_t(n_start) * s,
-                             rate);
+                             rate, history ? a.data() + size_t(n_aux) * s + n_quantity_aux : nullptr,
+                             history ? time() : 0.0_r);
                 FOR_I_DIM v[i] = values[N_DIM + i];
                 d = static_cast<double>(sphere.diameter);
                 if (heat) Tp = static_cast<double>(sphere.temperature(values + N_DIM));
@@ -1209,7 +1334,65 @@ void Particles::couple(const ParticleView & x_stage, const State & rhs,
     });
 }
 
-void Particles::remove_evaporated(const State & state, const std::function<void(const State &)> & exchange) {
+namespace {
+using Rows = Kokkos::View<rtype **, Kokkos::LayoutRight>;
+
+/** @brief Copy the child parcels breakup marked in shed into free slots; the parents keep the rest. */
+void shed_into_free_slots(const uint32_t capacity, const uint32_t w, const uint32_t n_prop,
+                          const Kokkos::View<uint64_t *> & ids, const Kokkos::View<uint32_t *> & cells,
+                          const Kokkos::View<double *[2]> & shed, const Kokkos::View<uint32_t *> & list,
+                          const Kokkos::View<uint32_t *> & free, const Kokkos::View<uint32_t[2]> & counts,
+                          const Kokkos::View<uint64_t> & overflow, const ParticleView & xs, const Rows & ax,
+                          const Rows & prop, const Rows & start) {
+    const uint32_t last_slot = capacity - 1;
+    gated::parallel_scan("particle_shed_list", capacity, KOKKOS_LAMBDA(const uint32_t s, uint32_t & m, const bool last) {
+        const bool sheds = ids(s) != EMPTY && shed(s, 1) > 0.0;
+        if (last && sheds) list(m) = s;
+        m += sheds ? 1u : 0u;
+        if (last && s == last_slot) counts(0) = m;
+    });
+    gated::parallel_scan("particle_shed_free", capacity, KOKKOS_LAMBDA(const uint32_t s, uint32_t & m, const bool last) {
+        const bool empty = ids(s) == EMPTY;
+        if (last && empty) free(m) = s;
+        m += empty ? 1u : 0u;
+        if (last && s == last_slot) counts(1) = m;
+    });
+    const uint32_t n_aux = static_cast<uint32_t>(ax.extent(1)), n_start = static_cast<uint32_t>(start.extent(1));
+    gated::parallel_for("particle_shed", capacity, KOKKOS_LAMBDA(const uint32_t m) {
+        if (m >= counts(0)) return;
+        if (m >= counts(1)) {
+            Kokkos::atomic_inc(&overflow());
+            return;
+        }
+        const uint32_t s = list(m), c = free(m);
+        const double child = shed(s, 0), part = shed(s, 1);
+        rtype * parent = xs.data() + size_t(w) * s;
+        rtype * kid = xs.data() + size_t(w) * c;
+        for (uint32_t k = 0; k < w; k++) kid[k] = parent[k];
+        for (uint32_t k = N_DIM; k < N_DIM + particles::Droplet::N_VALUES; k++) {
+            const double value = static_cast<double>(parent[k]);
+            kid[k] = static_cast<rtype>(child * value);
+            parent[k] = static_cast<rtype>((1.0 - part) * value);
+        }
+        for (uint32_t k = 0; k < n_aux; k++) ax(c, k) = ax(s, k);
+        for (uint32_t k = 0; k < n_start; k++) start(c, k) = start(s, k);
+        prop(c, 0) = prop(s, 0);
+        prop(c, 1) = static_cast<rtype>(static_cast<double>(prop(s, 1)) * part / child);
+        for (uint32_t k = 2; k < n_prop; k++) prop(c, k) = 0.0_r;
+        cells(c) = cells(s);
+        ids(c) = particles::Breakup::child_id(ids(s), static_cast<double>(prop(s, 2 + particles::Breakup::CHILDREN)));
+        particles::Breakup::shed(&prop(s, 2));
+    });
+}
+} // namespace
+
+void Particles::shed_children() {
+    shed_into_free_slots(capacity, width, n_props, id, cell, shedding, shed_list, shed_free, shed_counts, shed_overflow,
+                         x, aux, props, step_start);
+}
+
+void Particles::remove_evaporated(const State & state, const std::function<void(const State &)> & exchange,
+                                  const rtype * accepted) {
     if (!is_droplet || capacity == 0) return;
     const auto ids = id;
     const auto xs = x;
@@ -1217,6 +1400,43 @@ void Particles::remove_evaporated(const State & state, const std::function<void(
     const double m_min = droplet.minimum_mass;
     const particles::Droplet drop = droplet;
     const auto prop = props;
+    if (breakup.active()) {
+        // In the gas of the step's last stage, decelerated as at its start, over the step's dt
+        const particles::Breakup model = breakup;
+        const auto Wp = W_point;
+        const auto start = step_start;
+        const auto shed = shedding;
+        const bool sheds = shedding.is_allocated();
+        gated::parallel_for("particle_breakup", capacity, KOKKOS_LAMBDA(const uint32_t s) {
+            if (sheds) shed(s, 1) = 0.0;
+            if (ids(s) == EMPTY || (accepted && *accepted == 0.0_r)) return;
+            rtype * y = xs.data() + size_t(w) * s + N_DIM;
+            rtype v[N_DIM];
+            drop.velocity(y, v);
+            double U2 = 0.0, g2 = 0.0;
+            FOR_I_DIM {
+                const double du = static_cast<double>(Wp(s, 1 + i)) - static_cast<double>(v[i]);
+                const double a = static_cast<double>(start(s, particles::Droplet::U + i) - start(s, particles::Droplet::V + i));
+                U2 += du * du;
+                g2 += a * a;
+            }
+            const double tau = static_cast<double>(start(s, particles::Droplet::TAU));
+            const double g = tau > 0.0 ? Kokkos::sqrt(g2) / tau : 0.0;
+            const particles::Breakup::Split split =
+                model.apply(drop, y, static_cast<double>(Wp(s, 0)), static_cast<double>(Wp(s, N_DIM + 1)),
+                            Kokkos::sqrt(U2), g, static_cast<double>(start(s, particles::Droplet::DT)), ids(s),
+                            &prop(s, 2));
+            if (sheds) {
+                shed(s, 0) = split.child;
+                shed(s, 1) = split.shed;
+            }
+            const double f = split.scale;
+            if (!(f < 1.0)) return;
+            for (uint32_t k = 0; k < particles::Droplet::N_VALUES; k++) y[k] = static_cast<rtype>(f * static_cast<double>(y[k]));
+            prop(s, 1) = static_cast<rtype>(static_cast<double>(prop(s, 1)) / f);
+        });
+        if (sheds) shed_children();
+    }
     const bool two = coupled;
     const auto values = deposition.slot_values();
     const auto removed = n_removed;
@@ -1307,6 +1527,9 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
     const particles::Droplet drop = droplet;
     const auto Y = scalars;
     const auto scratch = work;
+    const auto a = aux;
+    const bool history = solid.history;
+    const uint32_t history_at = quantities.n_aux();
     constexpr uint32_t MAX_START = particles::Droplet::N_START;
     static_assert(particles::Solid::TAU_T + 1 <= MAX_START);
     gated::parallel_for("particle_field_sources", capacity, KOKKOS_LAMBDA(const uint32_t s) {
@@ -1325,7 +1548,13 @@ void Particles::fields(Kokkos::View<rtype *[N_CONSERVATIVE]> W, FaceReconstructi
             drop.rates(Ws, G, &Y(pc(s), 0), position, y, 0.0_r, true, start, rate, &scratch(s, 0));
             drop.exchange(position, y, rate, o);
         } else {
-            sphere.rates(Ws, G, position, y, 0.0_r, true, start, rate);
+            // The history force from the history as the last step's start left it (none before the first step),
+            // on a copy, which the rates do not advance at that time
+            rtype h[particles::Solid::T_REF + 1];
+            const bool started = history && a(s, history_at + particles::Solid::T_REF) > 0.0_r;
+            if (started) for (uint32_t j = 0; j <= particles::Solid::T_REF; j++) h[j] = a(s, history_at + j);
+            sphere.rates(Ws, G, position, y, 0.0_r, true, start, rate, started ? h : nullptr,
+                         started ? h[particles::Solid::T_LAST] : 0.0_r);
             sphere.exchange(position, y, rate, o);
         }
         FOR_I_CONSERVATIVE values(s, i) = static_cast<double>(parcel * o[i]);
@@ -1634,7 +1863,7 @@ void Particles::write_probes(const uint64_t step, const double t) {
     const double rho_solid = is_solid ? static_cast<double>(solid.density) : Kokkos::Experimental::quiet_NaN_v<double>;
     const auto prop = props;
     const particles::QuantityFunctor q = quantities.functor();
-    const uint32_t n_aux = quantities.n_aux();
+    const uint32_t n_aux = aux_width();
     const kexpr::ProgramTable<> table = probes.table();
     const auto field_probe = probes.fields_of();
     const auto probe_region = probes.regions_of();
@@ -1695,11 +1924,16 @@ void Particles::relocate() {
     const bool inertia = is_solid, drops = is_droplet;
     const auto e = restitution;
     const auto step = step_start;
+    const auto a = aux;
+    // The history of the Basset force turns with the particle across rotational periodic sides
+    const bool turn_history = solid.history && mesh->periodic_maps().rotated();
+    const uint32_t history_at = quantities.n_aux();
     gated::parallel_for("particle_relocate", capacity, KOKKOS_LAMBDA(const uint32_t s) {
         if (ids(s) == EMPTY) return;
         uint32_t c = start(s);
-        // The velocity, then the gas velocity and acceleration of the step's start, which turn with it
-        rtype p[N_DIM], v[3 * N_DIM];
+        // The velocity, then the gas velocity and acceleration of the step's start, which turn with it, then
+        // the axes, whose turn the history takes
+        rtype p[N_DIM], v[(3 + N_DIM) * N_DIM];
         FOR_I_DIM p[i] = pos(wd * s + i);
         // A droplet's momentum in place of the velocity: it turns across periodic faces as the velocity does
         const rtype mass = drops ? pos(wd * s + N_DIM + particles::Droplet::MASS) : 1.0_r;
@@ -1707,10 +1941,11 @@ void Particles::relocate() {
             v[i] = inertia ? pos(wd * s + N_DIM + i) : 0.0_r;
             v[N_DIM + i] = inertia ? step(s, particles::Solid::U + i) : 0.0_r;
             v[2 * N_DIM + i] = inertia ? step(s, particles::Solid::A + i) : 0.0_r;
+            for (uint8_t j = 0; j < N_DIM; j++) v[(3 + j) * N_DIM + i] = i == j ? 1.0_r : 0.0_r;
         }
         for (int bounce = 0; bounce <= MAX_BOUNCES; bounce++) {
             int32_t face = -1;
-            const Walker::Outcome outcome = w.walk(c, p, face, inertia ? v : nullptr, 3);
+            const Walker::Outcome outcome = w.walk(c, p, face, inertia ? v : nullptr, turn_history ? 3 + N_DIM : 3);
             if (outcome == Walker::INSIDE) break;
             if (outcome == Walker::STUCK || bounce == MAX_BOUNCES) {
                 Kokkos::atomic_inc(&removed(1));
@@ -1743,6 +1978,18 @@ void Particles::relocate() {
         FOR_I_DIM pos(wd * s + i) = p[i];
         if (inertia) FOR_I_DIM pos(wd * s + N_DIM + i) = v[i];
         start(s) = c;
+        if (!turn_history) return;
+        const rtype * axes = v + 3 * N_DIM;
+        bool turned = false;
+        FOR_I_DIM for (uint8_t j = 0; j < N_DIM; j++) turned = turned || axes[j * N_DIM + i] != (i == j ? 1.0_r : 0.0_r);
+        if (!turned) return;
+        for (uint32_t k = 0; k <= particles::BASSET_MODES; k++) {
+            // The z_k, then the slip at the last step's start
+            rtype * h = &a(s, history_at + N_DIM * k);
+            rtype r[N_DIM] = {};
+            for (uint8_t j = 0; j < N_DIM; j++) FOR_I_DIM r[i] += axes[j * N_DIM + i] * h[j];
+            FOR_I_DIM h[i] = r[i];
+        }
     });
     evaluate_crossings();
     remember_positions();
@@ -1756,7 +2003,7 @@ void Particles::migrate() {
     const auto a = aux;
     const auto prop = props;
     const uint32_t owned = n_owned;
-    const uint32_t w = width, n_aux = quantities.n_aux(), n_p = n_props;
+    const uint32_t w = width, n_aux = aux_width(), n_p = n_props;
     // Slots of the particles that left the owned cells, in slot order
     const auto slot = slots;
     uint32_t n_out = 0;
@@ -1873,6 +2120,32 @@ particles::Validity Particles::validity(const double limit) const {
     return v;
 }
 
+particles::Superheat Particles::superheat(Kokkos::View<rtype *[N_CONSERVATIVE]> W, const bool all_ranks) const {
+    particles::Superheat h;
+    if (!is_droplet) return h;
+    const auto ids = id;
+    const auto start = cell;
+    const particles::Droplet drop = droplet;
+    const auto xs = x;
+    const uint32_t w = width;
+    gated::parallel_reduce("droplet_superheat", capacity, KOKKOS_LAMBDA(const uint32_t s, uint64_t & n, uint64_t & hot, double & m) {
+        if (ids(s) == EMPTY) return;
+        n++;
+        const double dT = drop.temperature(&xs(size_t(w) * s + N_DIM)) -
+                          drop.liquid.boiling_temperature_at(static_cast<double>(W(start(s), N_DIM + 1)));
+        if (dT > 0.0) hot++;
+        m = Kokkos::fmax(m, dT);
+    }, Kokkos::Sum<uint64_t>(h.droplets), Kokkos::Sum<uint64_t>(h.superheated), Kokkos::Max<double>(h.largest));
+    h.largest = std::fmax(h.largest, 0.0);
+    if (all_ranks && distributed) {
+        const std::array<uint64_t, 2> counts = comm::allreduce(std::array<uint64_t, 2>{h.droplets, h.superheated}, comm::Op::SUM);
+        h.droplets = counts[0];
+        h.superheated = counts[1];
+        h.largest = comm::allreduce(h.largest, comm::Op::MAX);
+    }
+    return h;
+}
+
 uint64_t Particles::count() const {
     const auto ids = id;
     uint64_t n = 0;
@@ -1972,7 +2245,7 @@ void Particles::stage_output() {
 }
 
 RestartArrays Particles::restart_arrays() const {
-    const uint32_t n_aux = quantities.n_aux();
+    const uint32_t n_aux = aux_width(), n_history = solid.n_history();
     std::vector<double> local;  // per particle: id, global cell, block values, aux
     for (uint32_t s = 0; s < capacity; s++) {
         if (h_id(s) == EMPTY) continue;
@@ -1996,8 +2269,10 @@ RestartArrays Particles::restart_arrays() const {
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return all[WIDTH * a] < all[WIDTH * b]; });
     std::vector<double> ids(n), cells(n), xs(N_DIM * n), vs(is_solid ? N_DIM * n : 0), Ts(heated || is_droplet ? n : 0),
         Es(solid.energy_state || is_droplet ? n : 0), ds(is_solid ? n : 0), ws(is_solid ? n : 0), Ps(is_droplet ? N_DIM * n : 0),
-        Ms(is_droplet ? n : 0), us(dispersion_column > 0 ? N_DIM * n : 0), dispersed(dispersion_column > 0 ? n : 0);
+        Ms(is_droplet ? n : 0), bs(size_t(breakup.n_state()) * n), us(dispersion_column > 0 ? N_DIM * n : 0),
+        dispersed(dispersion_column > 0 ? n : 0);
     std::vector<std::vector<double>> qs(quantities.size(), std::vector<double>(n));
+    std::vector<double> histories(size_t(n_history) * n);
     for (size_t k = 0; k < n; k++) {
         const double * p = all.data() + WIDTH * order[k];
         ids[k] = p[0];
@@ -2015,6 +2290,7 @@ RestartArrays Particles::restart_arrays() const {
             Es[k] = p[2 + N_DIM + particles::Droplet::ENERGY];
             Ms[k] = p[2 + N_DIM + particles::Droplet::MASS];
             ws[k] = p[2 + width + n_aux + 1];
+            for (uint32_t j = 0; j < breakup.n_state(); j++) bs[breakup.n_state() * k + j] = p[2 + width + n_aux + 2 + j];
         } else if (is_solid) {
             for (size_t d = 0; d < N_DIM; d++) vs[N_DIM * k + d] = p[2 + N_DIM + d];
             ds[k] = p[2 + width + n_aux];
@@ -2036,6 +2312,7 @@ RestartArrays Particles::restart_arrays() const {
                                     spec.kind == particles::Accumulate::WINDING;
             qs[q][k] = p[2 + (integrated ? spec.column : width + spec.column)];
         }
+        for (uint32_t j = 0; j < n_history; j++) histories[size_t(n_history) * k + j] = p[2 + width + n_aux - n_history + j];
     }
     RestartArrays arrays = {{"PARTICLE_ID", std::move(ids)},
                             {"PARTICLE_CELL", std::move(cells)},
@@ -2053,6 +2330,7 @@ RestartArrays Particles::restart_arrays() const {
     if (is_droplet) {
         arrays.emplace_back("PARTICLE_P", std::move(Ps));
         arrays.emplace_back("PARTICLE_M", std::move(Ms));
+        if (breakup.n_state() > 0) arrays.emplace_back("PARTICLE_BREAKUP", std::move(bs));
     }
     if (dispersion_column > 0) {
         arrays.emplace_back("PARTICLE_U_SGS", std::move(us));
@@ -2062,6 +2340,7 @@ RestartArrays Particles::restart_arrays() const {
     for (uint32_t q = 0; q < quantities.size(); q++) {
         arrays.emplace_back("PARTICLE_Q_" + quantities.names()[q], std::move(qs[q]));
     }
+    if (n_history > 0) arrays.emplace_back("PARTICLE_HISTORY", std::move(histories));
     for (auto && a : injectors.restart_arrays()) arrays.push_back(std::move(a));
     for (auto && a : lagrangian.restart_arrays()) arrays.push_back(std::move(a));
     return arrays;
@@ -2086,6 +2365,7 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
         if (solid.pressure_gradient) solid_text += ", pressure gradient";
         if (solid.added_mass) solid_text += ", added mass";
         if (solid.lift) solid_text += ", Saffman lift";
+        if (solid.history) solid_text += ", Basset history";
         if (solid.thermophoresis) {
             solid_text += ", thermophoresis (conductivity " + logging::real(static_cast<double>(solid.conductivity)) + ")";
         }
@@ -2097,7 +2377,14 @@ std::vector<std::pair<std::string, std::string>> Particles::settings() const {
                           logging::real(l.specific_heat) + ", latent heat " + logging::real(l.latent_heat) + " at " +
                           logging::real(l.boiling_temperature) + " K, " + saturation + " saturation pressure), " +
                           (droplet.model == particles::Evaporation::D2_LAW ? "d^2-law" : "Abramzon-Sirignano") +
-                          " evaporation, removed below a diameter of " + logging::real(minimum_diameter);
+                          " evaporation" +
+                          (droplet.flash == particles::FlashBoiling::ADACHI ? ", flash boiling (Adachi et al.)" : "") +
+                          (breakup.model == particles::BreakupModel::TAB     ? ", TAB breakup (O'Rourke-Amsden)"
+                           : breakup.model == particles::BreakupModel::KH_RT ? ", KH-RT breakup (B0 " + logging::real(breakup.B0) +
+                                                                                   ", B1 " + logging::real(breakup.B1) + ")"
+                                                                             : std::string()) +
+                          (flash_breakup() ? ", flash breakup (Senda et al.)" : "") +
+                          ", removed below a diameter of " + logging::real(minimum_diameter);
         }
         lines.emplace_back(is_droplet ? "Droplets" : "Solid particles", solid_text);
         if (!liquid_tables.empty()) lines.emplace_back("Liquid tables", liquid_tables);
@@ -2165,6 +2452,15 @@ void Particles::inject(const rtype * t_now, const StateView & flow, const bool u
 }
 
 void Particles::check_capacity() const {
+    if (shed_overflow.is_allocated()) {
+        uint64_t n = 0;
+        Kokkos::deep_copy(n, shed_overflow);
+        if (distributed) n = comm::allreduce(n, comm::Op::SUM);
+        if (n > 0) {
+            throw std::runtime_error("particles: " + logging::count(n, "child parcel") +
+                                     " of breakup found no free slot; raise [particles] capacity (particles per rank).");
+        }
+    }
     injectors.check_values();
     const uint64_t n = injectors.overflowed();
     if (n == 0) return;

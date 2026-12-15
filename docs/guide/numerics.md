@@ -17,6 +17,7 @@ preset = "high_order"   # the default: without this line, too
 ```
 
 *Used in:*
+[`droplet_breakup`](https://matthewbonanni.github.io/mallard/docs/examples/#droplet-breakup),
 [`cbc_les`](https://matthewbonanni.github.io/mallard/docs/examples/#cbc-les),
 [`detonation_1d`](https://matthewbonanni.github.io/mallard/docs/examples/#detonation-1d).
 
