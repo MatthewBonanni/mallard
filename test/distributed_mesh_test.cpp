@@ -617,7 +617,9 @@ TEST(DistributedMeshTest, NearestBlockCellsMatchASearchOfEveryCell) {
             }
         }
         expected.push_back(best_g);
-        if (&x == &points[points.size() - 2]) EXPECT_EQ(ties, 2);
+        if (&x == &points[points.size() - 2]) {
+            EXPECT_EQ(ties, 2);
+        }
     }
     EXPECT_EQ(nearest_block_cells(mesh, points), expected);
     EXPECT_TRUE(nearest_block_cells(mesh, {}).empty());
