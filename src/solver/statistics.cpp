@@ -1143,12 +1143,12 @@ class BestCells {
         static constexpr double CONTAINED = -1.0;
 
         BestCells(const Mesh & mesh, const size_t n)
-            : mesh(mesh), score(n, std::numeric_limits<double>::infinity()),
+            : m_mesh(mesh), score(n, std::numeric_limits<double>::infinity()),
               gid(n, std::numeric_limits<uint64_t>::max()), cell(n, -1) {}
 
         /** @brief Owned cell c for point p, with score CONTAINED or its squared distance to c's centroid. */
         void offer(const uint32_t p, const uint32_t c, const double s) {
-            const uint64_t g = mesh.h_global_cell(c);
+            const uint64_t g = m_mesh.h_global_cell(c);
             if (s < score[p] || (s == score[p] && g < gid[p])) {
                 score[p] = s;
                 gid[p] = g;
@@ -1183,7 +1183,7 @@ class BestCells {
         }
 
     private:
-        const Mesh & mesh;
+        const Mesh & m_mesh;
         std::vector<double> score;
         std::vector<uint64_t> gid;
         std::vector<int32_t> cell;
@@ -1283,7 +1283,7 @@ std::vector<int32_t> locate_points(const Mesh & mesh, const std::vector<std::arr
     });
 }
 
-PointLocator::PointLocator(const Mesh & mesh) : mesh(&mesh) {
+PointLocator::PointLocator(const Mesh & mesh) : m_mesh(&mesh) {
     cells.resize(mesh.n_owned());
     std::iota(cells.begin(), cells.end(), 0u);
     std::sort(cells.begin(), cells.end(), [&](uint32_t a, uint32_t b) { return mesh.h_global_cell(a) < mesh.h_global_cell(b); });
@@ -1302,7 +1302,7 @@ PointLocator::PointLocator(const Mesh & mesh) : mesh(&mesh) {
 
 std::vector<int32_t> PointLocator::locate(const std::vector<std::array<double, N_DIM>> & points,
                                           std::vector<uint8_t> * contained) const {
-    const Mesh & m = *mesh;
+    const Mesh & m = *m_mesh;
     BestCells best(m, points.size());
     std::vector<uint32_t> items;
     std::vector<Point3> cell_nodes;

@@ -466,7 +466,7 @@ class PointLocator {
                                     std::vector<uint8_t> * contained = nullptr) const;
 
     private:
-        const Mesh * mesh;
+        const Mesh * m_mesh;
         std::vector<uint32_t> cells;  // the tree's items: the owned cells by increasing global id
         std::vector<double> tols;     // of each item's containment test
         std::vector<uint8_t> split;   // the item is tested on its tetrahedra
